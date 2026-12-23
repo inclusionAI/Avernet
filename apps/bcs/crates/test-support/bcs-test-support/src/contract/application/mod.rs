@@ -1,6 +1,7 @@
 //! Application service contract harnesses.
 
 pub mod auth_service;
+pub mod bot_policy;
 pub mod message_delivery;
 pub mod run_budget;
 pub mod queued_task;

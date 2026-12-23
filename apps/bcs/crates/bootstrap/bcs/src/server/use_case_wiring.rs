@@ -65,6 +65,10 @@ pub(super) fn build_use_case_bundle(
     // consumed by the Workbench connect/send admission
     // gates (F4, spec §8.3).
     session_authorization: Arc<dyn bcs_service_api::core::SessionAuthorizationCoreService>,
+    // The dedicated Owner-controlled public-group policy Core. Wired into
+    // the Group management facade before its `for_v1_openapi` clone so both
+    // the legacy and V1 group paths share the same policy view.
+    bot_policy: Arc<dyn BotPolicyCoreService>,
 ) -> crate::Result<UseCaseBundle> {
     let candidate_search = build_candidate_search_bindings(
         config,
@@ -148,7 +152,8 @@ pub(super) fn build_use_case_bundle(
         .with_bot_runtime(bot_use_cases.clone())
         .with_bot_authority(bot_authority_hook.clone())
         .with_session_authorization(session_authorization)
-        .with_caller_config_plane(provider_control_plane.clone()),
+        .with_caller_config_plane(provider_control_plane.clone())
+        .with_bot_policy(bot_policy),
     );
     let group_management_v1: Arc<dyn bcs_service_api::GroupManagementService> =
         Arc::new((*group_management).clone().for_v1_openapi());

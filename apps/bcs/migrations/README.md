@@ -377,6 +377,119 @@ read/write failure propagation on Memory and SQLite. The
 migration; validate the two update paths on the target OceanBase version and
 confirm their SQL no longer compares JSON.
 
+## Permission profile name key (MySQL 054 / SQLite 051)
+
+| Version | File | Purpose |
+| --- | --- | --- |
+| 054 | `mysql/054_bot_policy_profile.sql` | Replace the profile unique key in one ALTER |
+| 051 | `sqlite/051_bot_policy_profile.sql` | Replace the active-only index in one transaction |
+
+Both dialects keep `uk_profile_bot_env_default` but key it on
+`(bot_id, env, name, status)`. A Bot can have `default`, `bot_policy`, `reader`
+and `writer` active at once. The same name can have an active and a deleted
+row, but not two rows of either status. `is_default` is neither part of the
+key nor constrained by a `CHECK`. BCS identifies the active default by **both**
+`name='default'` and `is_default=1`. No column or data is added by this DDL.
+
+**The MySQL ALTER must run in a write-stop window.** It swaps the unique key
+in one atomic `ALTER TABLE`; do not run it while older writers still insert
+profiles. `bcs-admin migrate --apply` guards the version: it executes the ALTER
+only when the live table has the complete pre-054 key, records the version
+without replaying DDL when the post-054 key is already present, and refuses
+an unexpected key or a reserved-name conflict. A version already recorded
+goes through the ordinary checksum validation.
+
+External executors of `bcs-admin migrate --emit-sql` must run these checks
+before importing the emitted SQL on a pre-054 database. **Stop if either of
+the first two queries returns a row.** Existing templates must not be
+reinterpreted as policies or automatically merged. Use the column's collation
+for this check because it also governs uniqueness.
+
+```sql
+SELECT id FROM permission_profiles WHERE name='bot_policy' LIMIT 1;
+SELECT bot_id, env, name, status, COUNT(*) FROM permission_profiles
+GROUP BY bot_id, env, name, status HAVING COUNT(*) > 1 LIMIT 1;
+SELECT index_name, non_unique, seq_in_index, column_name, sub_part FROM information_schema.statistics
+WHERE table_schema=DATABASE() AND table_name='permission_profiles'
+  AND index_name='uk_profile_bot_env_default' ORDER BY seq_in_index;
+```
+
+The last query must return exactly `bot_id`, `env`, `is_default`, `status`
+before 054 or `bot_id`, `env`, `name`, `status` afterwards, all with
+`non_unique=0` and `sub_part IS NULL`. Stop on any other shape. Do not replay
+the ALTER against a completed key.
+
+SQLite startup applies 051 automatically after 050. The migration body runs in
+one transaction: a guard `SELECT` rejects a pre-existing reserved-name row
+before the `DROP INDEX`/`CREATE UNIQUE INDEX` pair, and a failed body leaves
+the old index and all rows in place with no version-51 history record. If the
+body completes but the version row is not written, retrying the same index swap
+converges. Duplicate names in the same status (including deleted history)
+abort the swap on either dialect; resolve them before retrying.
+
+**PR #5458 draft compatibility.** Only this PR's MySQL 054 and SQLite 051
+changed from the earlier slot design (commit `c69afc3c64`). Databases through
+MySQL 053 / SQLite 050 upgrade normally. Check migration history, not just
+profile data. If the earlier draft is recorded, do not replay this version or
+edit the checksum: recreate disposable test databases. For retained data stop
+the rollout, restore the pre-draft snapshot if no writes would be lost, or
+use a separately reviewed forward migration preserving the original history.
+
+Verification: the ordinary `bcs-db-migrations` suite covers the fresh, upgrade,
+reserved-name-conflict and idempotent-replay paths on SQLite. The
+`BCS_TEST_MYSQL_URL`-gated chain test covers MySQL in the full-chain CI job.
+Real MySQL/OceanBase evidence is required before claiming the chain applies.
+
+### Profile audit identity width (MySQL 055)
+
+Apply `mysql/055_profile_audit_user_ids.sql` after 054 in the same write-stop
+window, before enabling policy writes. It widens `permission_profiles.created_by`
+and `updated_by` from 64 to 128 characters to retain the complete Provider
+Owner ID (up to 128 bytes) on both first insert and update. It does not
+change the name key or rewrite any policy value. SQLite already uses TEXT.
+Keep the Provider `initialize` records in `bot_authority_changes` intact:
+policy requests use their count to distinguish same-UUID registrations.
+
+### Initializing missing `bot_policy` rows
+
+Migrations 051/054 only make room for the dedicated profile; they do not create
+policy rows. Existing Bots get their missing row from the maintenance backfill
+(MySQL write-stop window) or the SQLite startup helper, both of which use the
+same store implementation:
+
+- `bcs-admin bot-policy backfill --sqlite-path <db>` is a dry-run that writes
+  nothing and prints the environment, cursor and `scanned/missing/inserted/
+  invalid` counts.
+- Adding `--apply --maintenance` inserts only missing rows. The window must be a
+  write-stop window: a page containing an invalid record (corrupt JSON,
+  duplicate/escape-aliased keys, a tombstone, a duplicate profile or
+  `is_default=1`) performs no writes and stops the command. Each apply page
+  inserts in one Bot-locked transaction and verifies every inserted boolean in
+  the same transaction; any anomaly rolls the page back and stops.
+- The initial value is the CURRENT stored `visibility`: exactly `public` seeds
+  `true`, everything else seeds `false`. Existing rows (including explicit
+  `false`) are never overwritten, so a restart after an interrupted run is
+  idempotent.
+- Before switching traffic, rerun the dry-run from cursor 0 and require
+  `missing=0` and `invalid=0`. A fresh database reports zero on both.
+
+`DbBotPolicyStore::initialize_missing` is the SQLite-startup helper for that
+flow (wired by the rollout task): it applies every page and then performs a
+full dry-run verification, so a restart covers an earlier interrupted run and
+an invalid row stops startup.
+
+**Rollback boundary.** Once any Policy write has happened (backfill, SQLite
+startup seeding or registration initialization), a build that does not know
+`bot_policy` is no longer a rollback candidate: it would not preserve the
+policy row, runtime isolation or the new admission rule, and must not touch the
+upgraded data. A compatible rollback build must keep the same slot/index,
+registration lifecycle and admission behavior. This branch has no such
+previously released build to restore, and the isolated-environment rehearsal
+(stop writes → upgrade → backfill/verify → switch → explicit close → compatible
+rollback → reconnect → re-upgrade) could not be run here. The recorded status is
+**兼容回退未演练**; keep maintenance mode and forward-fix instead. Disabling the
+Owner entry or pausing admission is not a substitute for compatibility.
+
 ## Bot authority generated columns (MySQL/OceanBase 036)
 
 The explicitly requested OceanBase compatibility correction keeps

@@ -205,7 +205,12 @@ GroupsPath:
             schema:
               $ref: ../shared.yaml#/ErrorEnvelope
       "409":
-        description: Group conflicts with an existing resource.
+        description: >-
+          The Group conflicts with an existing resource, or the Owner-controlled
+          public-Group Bot policy denies a fixed participant. A stale write
+          reports `conflict`; a policy denial reports `non_public_participant`
+          and may carry the caller-visible blocking Bot ids in
+          `data.details.blocking_bot_ids`.
         x-error-codes:
           - conflict
           - non_public_participant
@@ -215,6 +220,26 @@ GroupsPath:
           application/json:
             schema:
               $ref: ../shared.yaml#/ErrorEnvelope
+            examples:
+              stale_version:
+                summary: The Group changed concurrently.
+                value:
+                  code: 40900
+                  message: Group changed concurrently
+                  request_id: req_demo
+                  data:
+                    error_code: conflict
+              non_public_participant:
+                summary: A fixed Bot's Owner policy denies public-group use.
+                value:
+                  code: 40900
+                  message: Bot is not eligible for this public group
+                  request_id: req_demo
+                  data:
+                    error_code: non_public_participant
+                    details:
+                      blocking_bot_ids:
+                        - "d:2"
       "500":
         $ref: ../shared.yaml#/InternalErrorResponse
 
@@ -421,7 +446,12 @@ GroupPath:
             schema:
               $ref: ../shared.yaml#/ErrorEnvelope
       "409":
-        description: Patch conflicts with current group state.
+        description: >-
+          The Group changed concurrently, or a private→public transition is
+          denied by the Owner-controlled Bot policy. A stale patch reports
+          `conflict`; a policy denial reports `non_public_participant` and may
+          carry the caller-visible blocking Bot ids in
+          `data.details.blocking_bot_ids`.
         x-error-codes:
           - conflict
           - non_public_participant
@@ -430,6 +460,26 @@ GroupPath:
           application/json:
             schema:
               $ref: ../shared.yaml#/ErrorEnvelope
+            examples:
+              stale_version:
+                summary: The Group changed concurrently.
+                value:
+                  code: 40900
+                  message: Group changed concurrently
+                  request_id: req_demo
+                  data:
+                    error_code: conflict
+              non_public_participant:
+                summary: A fixed Bot's Owner policy denies public-group use.
+                value:
+                  code: 40900
+                  message: Bot is not eligible for this public group
+                  request_id: req_demo
+                  data:
+                    error_code: non_public_participant
+                    details:
+                      blocking_bot_ids:
+                        - "d:2"
       "500":
         $ref: ../shared.yaml#/InternalErrorResponse
   delete:
@@ -673,8 +723,12 @@ CreateCollaborationGroup:
         Group as itself can include public Bots, Bots it currently manages,
         and non-hidden protected or private Bots with an active friendship
         between that Human and Bot. For a Bot originator the existing Bot
-        reachability policy applies. Public Groups still require public Bot
-        participants, and Provider collaboration scope still applies.
+        reachability policy applies. Public Groups additionally require every
+        fixed Bot participant's Owner policy (`allow_public_workflow_usage`)
+        to allow public-group use: the stored policy — never the legacy
+        visibility field — decides, and a denial returns
+        `non_public_participant` with the caller-visible blocking Bot ids.
+        Provider collaboration scope still applies.
         The `dm` group kind does not carry an originator.
     event_subscriptions:
       type: array
@@ -819,7 +873,12 @@ AddGroupParticipantPath:
             schema:
               $ref: ../shared.yaml#/ErrorEnvelope
       "409":
-        description: Participant conflicts with current group state.
+        description: >-
+          The participant already exists, the Group changed concurrently, or
+          the Owner-controlled Bot policy denies the new participant. A policy
+          denial reports `non_public_participant` and may carry ONLY the new
+          participant id in `data.details.blocking_bot_ids`; already-present
+          members are never disclosed.
         x-error-codes:
           - conflict
           - participant_already_exists
@@ -828,6 +887,26 @@ AddGroupParticipantPath:
           application/json:
             schema:
               $ref: ../shared.yaml#/ErrorEnvelope
+            examples:
+              stale_version:
+                summary: The Group changed concurrently.
+                value:
+                  code: 40900
+                  message: Group changed concurrently
+                  request_id: req_demo
+                  data:
+                    error_code: conflict
+              non_public_participant:
+                summary: The new Bot's Owner policy denies public-group use.
+                value:
+                  code: 40900
+                  message: Bot is not eligible for this public group
+                  request_id: req_demo
+                  data:
+                    error_code: non_public_participant
+                    details:
+                      blocking_bot_ids:
+                        - "d:2"
       "500":
         $ref: ../shared.yaml#/InternalErrorResponse
 

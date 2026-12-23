@@ -14,6 +14,7 @@ pub mod bot_authority;
 pub mod bot_provider;
 pub mod bot_actor_config;
 pub mod bot_control_plane;
+pub mod bot_policy;
 pub mod channel;
 pub mod chat_run;
 pub mod collaboration;
@@ -53,6 +54,7 @@ pub use chat_run::{
     ChatRunState, MAX_CONTENT_BYTES,
 };
 pub use bot_control_plane::*;
+pub use bot_policy::BotPolicyRepoPort;
 pub use channel::{
     ChannelBindingRepoPort, ConversationSessionRepoPort, HumanInputEnqueueDisposition,
     HumanInputRequestRepoPort, ImParticipantRepoPort,

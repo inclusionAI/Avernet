@@ -168,14 +168,14 @@ impl Retirement<'_> {
     /// SQLite chain; MySQL stops at the selected 050 target.
     fn tail_applied(&self) -> usize {
         match self {
-            Self::Sqlite => 3,
+            Self::Sqlite => 4,
             Self::Mysql(_) => 1,
         }
     }
 
     fn history_tail(&self) -> usize {
         match self {
-            Self::Sqlite => 2,
+            Self::Sqlite => 3,
             Self::Mysql(_) => 0,
         }
     }
@@ -328,7 +328,7 @@ async fn verify_interrupted_upgrade(db: Arc<dyn DbPlugin>, target: Retirement<'_
         Some("retire_legacy_friendship")
     );
     if matches!(target, Retirement::Sqlite) {
-        for (offset, name) in ["collaboration_checkpoint_progress_version", "chat_dist_sessions"].iter().enumerate() {
+        for (offset, name) in ["collaboration_checkpoint_progress_version", "chat_dist_sessions", "bot_policy_profile"].iter().enumerate() {
             let record = &after.history[version + offset];
             assert_eq!(record.get_i64("version")?, Some((version + offset + 1) as i64));
             assert_eq!(record.get_string("name")?.as_deref(), Some(*name));

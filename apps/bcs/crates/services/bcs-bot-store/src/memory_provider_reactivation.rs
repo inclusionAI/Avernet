@@ -1,6 +1,7 @@
 //! Provider tombstone reactivation with a fresh runtime and authority snapshot.
 
 use bcs_service_api::types::bot_authority::OwnershipInitialization;
+use bcs_service_api::types::bot_policy::initial_usage;
 use bcs_service_api::{BotCapabilities, ServiceError, ServiceResult};
 
 use bcs_config::resolve_env_str as resolve_env;
@@ -90,6 +91,17 @@ impl MemoryBotRepo {
             (MemoryAuthorityEdgeStatus::Approved, 0),
         );
         super::permission_profile::stage_default_profile(&mut staged_profiles, &bot_id, &env)?;
+        // Reactivation is a new registration for policy purposes: the old
+        // value is never inherited and the new visibility seeds it. A
+        // retained tombstone row is reused (same ID, revision + 1); a
+        // residual ACTIVE row blocks the whole reactivation.
+        staged_profiles.stage_policy_reactivate(
+            &env,
+            &bot_id,
+            initial_usage(&capabilities.visibility),
+            "system",
+        )?;
+        let bot_policy = staged_profiles.policy_record(&env, &bot_id)?.cloned();
         let new_humans = stage_initial_managers(
             &bots,
             &deleted,
@@ -144,6 +156,7 @@ impl MemoryBotRepo {
             avatar_url: None,
             agent_card_revision: if generated.is_some() { 1 } else { 0 },
             agent_card: generated,
+            bot_policy,
         };
         // Reactivation deliberately replaces the old tombstone file. In-memory
         // state is published only after this durable overwrite succeeds.

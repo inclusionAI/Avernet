@@ -42,7 +42,7 @@ impl Fixture {
             "ALTER TABLE bcs_bots ADD COLUMN provider_id TEXT",
             "ALTER TABLE bcs_bots ADD COLUMN provider_bot_ref TEXT",
             "CREATE TABLE bcs_provider_bot_bindings (bot_uuid TEXT, env TEXT, provider_id TEXT, provider_bot_ref TEXT, disabled INTEGER, UNIQUE(bot_uuid,env))",
-            "CREATE UNIQUE INDEX one_active_default ON permission_profiles(bot_id,env) WHERE is_default=1 AND status='active'",
+            "CREATE UNIQUE INDEX uk_profile_bot_env_default ON permission_profiles(bot_id, env, name, status)",
         ] { db.execute(DbStatement::new(sql)).await.unwrap(); }
         let directory = tempfile::tempdir().unwrap();
         let providers = Arc::new(MemoryProviderStore::new());
@@ -219,6 +219,31 @@ async fn missing_and_foreign_endpoints_have_identical_http_errors() {
         assert_eq!(errors[0]["data"]["error_code"], "forbidden");
     }
     assert_eq!(fx.db.query(DbStatement::new("SELECT COUNT(*) AS n FROM edge_grants")).await.unwrap()[0].get_i64("n").unwrap(), Some(0));
+}
+
+#[tokio::test]
+async fn a_flagged_reader_is_not_the_default_for_grants_or_friend_rosters() {
+    let fx = Fixture::new().await;
+    fx.edge("PUT", "A", "B").await;
+    fx.edge("PUT", "B", "A").await;
+    // Simulate a legacy template carrying the flag but not the canonical name.
+    fx.db.execute(DbStatement::new(
+        "UPDATE permission_profiles SET name='reader' WHERE bot_id='B' AND env='dev' AND name='default'",
+    )).await.unwrap();
+    fx.effective(false, true).await;
+    fx.rosters(false).await;
+
+    // The reader may coexist with a new default; its grant must remain untouched.
+    assert_eq!(fx.edge("PUT", "A", "B").await["outcome"], "created");
+    fx.rosters(true).await;
+    fx.delete("A", "B", true).await;
+    fx.rosters(false).await;
+    let rows = fx.db.query(DbStatement::new(
+        "SELECT g.status FROM edge_grants g JOIN permission_profiles p ON p.id=g.grant_ref_id \
+         WHERE g.from_id='A' AND g.to_id='B' AND g.env='dev' AND p.name='reader'",
+    )).await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].get_string("status").unwrap().as_deref(), Some("approved"));
 }
 
 #[tokio::test]

@@ -378,6 +378,7 @@ def main():
         )
     for doc in boundary:
         name = doc.relative_to(ROOT).as_posix()
+        errors.extend(f"{name}:{line}: {message}" for line, message in check_doc(doc))
         errors.extend(
             f"{name}:{line}: {message}" for line, message in snapshot_metrics(doc)
         )
@@ -388,8 +389,8 @@ def main():
         return 1
     print(
         f"Checked {len(docs)} active agent docs (links and anchors, script paths, "
-        f"ADR numbering, root byte budgets) and {len(boundary)} context-boundary module docs "
-        "(snapshot metrics)."
+        f"ADR numbering, root byte budgets) and {len(boundary)} context-boundary module "
+        "docs (links and anchors, script paths, snapshot metrics)."
     )
     return 0
 

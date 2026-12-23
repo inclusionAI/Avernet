@@ -153,6 +153,7 @@ from agentclaw.community.core.devices.errors import (
     ResourceInsufficientError,
     DeviceAllocateError,
     DeviceServiceError,
+    batch_all_dead_device_connection_failures,
 )
 from agentclaw.community.core.bot_management.expert_origin import reject_expert_origin_update
 from agentclaw.community.core.devices.models import AllocatedDevice, DeviceAllocationMode, DeviceBindingStatus, OperatorContext, SynlinkMappingInfo
@@ -6944,11 +6945,33 @@ class BotService(BotServiceProtocol):
                 )
                 skipped_targets += 1
             except Exception as e:
-                logger.warning(
-                    f"[_hot_update_service_bot_passport_token] {binding_key} binding update failed: "
-                    f"bot_id={bot_id}, user_id={user_id}, binding_id={binding_id}, error={e}"
-                )
-                errors.append(f"{binding_key}: {e}")
+                if (
+                    binding_key == "verify"
+                    and batch_all_dead_device_connection_failures(e)
+                ):
+                    # Preview (VALIDATING) sandboxes are routinely stopped or
+                    # physically reclaimed while their device entry still
+                    # reports ACTIVE, so every passport refresh used to fail
+                    # the whole callback with a retryable 500 even though the
+                    # live targets rolled out successfully. Mirror the
+                    # BaasBotNotFoundError contract one layer down: a batch
+                    # whose every failed device is a confirmed dead-device
+                    # 502 DEVICE_CONNECTION_FAILED is a skip, not a failure.
+                    # Scope is fail-closed: online/caller/draft targets and
+                    # any other verify error keep the fatal semantics, and
+                    # the lower layers still log their ERROR lines.
+                    logger.warning(
+                        f"[_hot_update_service_bot_passport_token] {binding_key} binding "
+                        f"dead-device batch skipped: bot_id={bot_id}, user_id={user_id}, "
+                        f"binding_id={binding_id}, error_code=DEVICE_CONNECTION_FAILED"
+                    )
+                    skipped_targets += 1
+                else:
+                    logger.warning(
+                        f"[_hot_update_service_bot_passport_token] {binding_key} binding update failed: "
+                        f"bot_id={bot_id}, user_id={user_id}, binding_id={binding_id}, error={e}"
+                    )
+                    errors.append(f"{binding_key}: {e}")
 
         if not has_publish_record:
             logger.info(

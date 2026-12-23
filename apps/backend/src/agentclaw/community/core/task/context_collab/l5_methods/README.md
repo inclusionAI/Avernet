@@ -420,13 +420,8 @@ remain unchanged.
 
 ## Verification
 
-- [Policy regressions](../../../../../../../tests/community/core/task/context_collab/test_l5_open_method_policies.py)
-  cover standalone structural role validation, immutable policy values,
-  self-application bounds, dispatch gating and legacy import identity.
 - [L5 architecture gate](../../../../../../../tests/community/architecture/test_context_collab_l5_dependencies.py)
   rejects L6/product dependencies, including relative and type-checking imports.
-- [L6 profile creation tests](../../../../../../../tests/community/core/task/context_collab/test_l6_product_profile_operations.py)
-  cover policy selection, role mappings and shared creation/catalog validation.
 
 ## Swarm stage handoff and role matching
 
@@ -456,14 +451,10 @@ handler explicitly calls `complete_stage`. There is no artifact predicate engine
 Agent transport adapter in this increment.
 
 Evidence:
-- [Dependency regressions](../../../../../../../tests/community/core/task/context_collab/test_swarm_stage_dependencies.py)
-  cover fan-in, plan isolation, paused completion/resume and failed predecessors.
-- [Role regressions](../../../../../../../tests/community/core/task/context_collab/test_l6_fixed_agent_roles.py)
-  cover scoped assignments, exact local refs and role intersections.
-- [Multi-role coding journey](../../../../../../../tests/community/core/task/context_collab/products/test_task_commission_end_to_end_swarm.py)
-  exercises real DI/SQLite/L4/G1/G4 through L5 in one numbered end-to-end case:
-  explicit product planning, unified Stage/worker decisions, worker reports,
-  independent child Work, five different artifacts and separate root acceptance.
+- [Open + Swarm journey](../../../../../../../tests/community/core/task/context_collab/products/test_task_commission_end_to_end_open_swarm.py)
+  exercises real DI/SQLite/L4/L5/G4 in one numbered end-to-end case:
+  explicit product planning, open recruitment, unified Stage/worker decisions,
+  worker reports, five independent child Tasks and separate worker artifacts.
 
 ## Open + Swarm recruitment journey
 
@@ -527,9 +518,8 @@ The composition adapter resolves the pinned ProductProfile's explicit
 `SwarmMethodPolicy.plan_service_ref` or `SwarmWorkflowPolicy.workflow` on its
 required Swarm declaration and the one ACTIVE Swarm binding. An omitted or unknown
 capability fails closed. No coding names, L6 imports or filesystem predicates
-belong in L5. [Runtime assembly tests](../../../../../../../tests/community/di/modules/test_swarm_runtime.py)
-cover startup identity selection; [wake regressions](../../../../../../../tests/community/core/task/context_collab/test_swarm_driver_wake.py)
-cover construction, startup, coalescing and failure propagation.
+belong in L5. The [Open + Swarm runtime journey](../../../../../../../tests/community/core/task/context_collab/products/test_task_commission_end_to_end_open_swarm.py)
+exercises driver wake, planning, stage dispatch and report diagnostics.
 
 Product Instantiate creates/binds the Collet first; explicit L4 `create_task`
 then creates unstarted root Work while retaining the installed selection and
@@ -648,8 +638,8 @@ serial dispatch; graph layer width remains structural, not execution parallelism
 The driver event budget scales with validated node count (dynamic mode retains
 100). Asynchronous completion still needs an explicit host wake. No automatic
 retry, reassignment, scheduler, persistent Method recovery or root acceptance is
-provided. The [local acceptance test](../../../../../../../tests/community/core/task/context_collab/products/test_swarm_workflow_end_to_end.py)
-uses DB publication, real SQLite, G1/G4 and content-addressed temporary resources.
+provided. The [Open + Swarm acceptance journey](../../../../../../../tests/community/core/task/context_collab/products/test_task_commission_end_to_end_open_swarm.py)
+uses real DI/SQLite and G1/G4 through L4/L5 in one five-Stage Open + Swarm flow.
 
 
 ## Swarm execution Service API

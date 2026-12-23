@@ -560,3 +560,67 @@ binding rows. Cost remains one bounded joined read and one guarded UPDATE per
 successful item, with no transaction held across throttling or Fuse delivery.
 `tests/support/generated_card_binding.rs` supplies the same membership and race
 matrix to SQLite conformance and the existing real-MySQL full-chain gate.
+
+## Dedicated bot_policy profile (memory and durable registration)
+
+`MemoryBotRepo` implements `BotPolicyRepoPort` with the same semantics as the
+SQL `DbBotPolicyStore`. The reserved `bot_policy` profile is stored as a
+`bot_policy` sibling of the durable `bot.json` record; it is never part of
+`BotCapabilities`, the public Agent Card or registration requests. Parsing uses
+`serde_json`'s `raw_value`: only a missing field means "no policy"; explicit
+null, duplicate keys, non-boolean/non-object rules and corrupt text are errors
+and are never rewritten.
+
+`facts` is a pure batch read for live or same-environment positively registered
+cold Bots. It never initializes, never reads visibility/scope and adds no fact
+for a missing policy. `ensure` returns an existing policy untouched; a missing
+one is seeded once from the CURRENT stored registration visibility (`public`
+exactly → true, otherwise false). `save` never calls `ensure`: it writes the
+explicit Owner boolean (including false before any GET), preserves unknown keys
+and keeps the profile id while moving revision/digest/updater. All writes hold
+`record_write_lock` → `profiles.write()` → `bots.read()` → `deleted_bot_ids.read()`
+and publish in-memory state only after the atomic file replacement succeeds.
+`facts` never re-acquires the record gate (admission callers already hold it
+through `policy_write_gate`).
+
+Every new registration (strict, owner-token, legacy first INSERT and Provider
+normal/admin/A2A) seeds exactly one policy from the visibility it writes, in the
+SAME transaction as the physical Bot row and before any first admission read. A
+retained active row blocks the registration instead of being adopted. Reconnects,
+repeated onboard/profile saves, plain visibility updates and ownership backfills
+preserve the saved value and never initialize.
+
+Plain Memory `register` (including admin `ensure`) publishes the initial
+policy with the live Bot while holding the record gate. It must not create
+`bot.json` just to save policy: file existence also signals onboarding. The
+first durable profile write carries the initial value, and reconnecting a
+durable registration restores its policy without deriving a new one.
+Retirement advances a per-environment, per-Bot epoch in the staged profile
+state. Owner requests check it under the record gate before accessing the
+policy. In-flight requests never outlive the process, so the epoch is local.
+
+Retirement and same-ID reactivation are atomic with respect to the policy. SQL
+retirement flips the row to `status='deleted'`, empty-object rules, the SHA-256
+of `{}` and `revision+1`, keeping the row ID so stray historical references stay
+inert. Memory retirement strips the policy from the durable registration in the
+same replacement and stages an inert in-memory record, publishing it only after
+the disk write succeeds. SQL same-ID reactivation conditionally flips the
+retained deleted row back to active (status + revision), reuses the ID and
+rebuilds JSON/digest from the NEW registration's visibility; memory reuses its
+retained record the same way. A residual active row or a failed conditional
+update rolls the whole registration back.
+
+Restart/reconnect restores the matching policy but never restores authority
+edges; evicted Bots keep their loaded policy and cold writes preserve token,
+avatar, Agent Card and other registration siblings. Cross-environment or
+unproven cold files are not targets; a live Bot without a complete record is
+materialized from its live snapshot without registering an unknown identity.
+`tests/conformance_bot_policy.rs` runs the shared port harness plus the
+PATCH-first, visibility, sibling-preservation, corruption and failure cases;
+`tests/memory_agent_restart.rs` covers true and explicit-revocation values
+across plain, organization-scoped and streaming-reconnect rebuilds.
+
+The memory evidence is local SQLite/Memory acceptance, not a MySQL gate; the
+verification record also marks the live cross-service loop and compatible
+rollback rehearsal as unverified:
+[verification.md](../../../specs/2026-12-16-public-group-bot-usage/verification.md).

@@ -192,6 +192,48 @@ class CheckAgentDocsTest(unittest.TestCase):
         result = self.run_gate()
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_broken_link_in_boundary_readme_fails(self):
+        self.write(
+            "apps/backend/skill_center/README.md",
+            "# Skill Center\n\n## Context Boundary\n\n"
+            "[Missing](missing-test.py)\n",
+        )
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "apps/backend/skill_center/README.md:5: missing relative link: "
+            "missing-test.py",
+            result.stderr,
+        )
+
+    def test_broken_anchor_in_boundary_readme_fails(self):
+        self.write("apps/backend/skill_center/guide.md", "# Guide\n")
+        self.write(
+            "apps/backend/skill_center/README.md",
+            "## Context Boundary\n\n[Guide](guide.md#missing-section)\n",
+        )
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "apps/backend/skill_center/README.md:3: missing Markdown anchor: "
+            "guide.md#missing-section",
+            result.stderr,
+        )
+
+    def test_missing_script_in_boundary_readme_fails(self):
+        self.write(
+            "apps/backend/skill_center/README.md",
+            "# Skill Center\n\n## Context Boundary\n\n"
+            "```bash\nbash scripts/missing.sh\n```\n",
+        )
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "apps/backend/skill_center/README.md:6: missing script: "
+            "scripts/missing.sh",
+            result.stderr,
+        )
+
     def test_snapshot_test_count_in_boundary_readme_fails(self):
         self.write(
             "apps/backend/skill_center/README.md",

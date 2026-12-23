@@ -63,6 +63,10 @@ mod profile;
 #[path = "memory_a2a_catalog.rs"]
 mod a2a_catalog;
 pub use a2a_catalog::MemoryA2aCatalogRepo;
+/// Dedicated `bot_policy` profile on the shared Memory state: SQL-equivalent
+/// facts/ensure/save, durable recovery on the owning registration record.
+#[path = "memory_bot_policy.rs"]
+pub mod bot_policy;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -145,8 +149,9 @@ pub struct BotConnection {
 pub struct MemoryBotRepo {
     bots: RwLock<BTreeMap<String, RegisteredBotInner>>,
     /// Serializes local record read-modify-write operations through persistence
-    /// and memory publication. Acquire before the authority/bot/token locks.
-    record_write_lock: Mutex<()>,
+    /// and memory publication. Acquire before the profile/authority/bot/token
+    /// locks. Shared (not copied) with consumers that must hold the same gate.
+    record_write_lock: Arc<Mutex<()>>,
     /// Audit timestamps for the local control-plane projection.
     control_plane_audit: RwLock<HashMap<String, (u64, u64)>>,
     /// Token to bot_uuid mapping for authentication.
@@ -364,7 +369,7 @@ impl MemoryBotRepo {
     ) -> Self {
         Self {
             bots: RwLock::new(BTreeMap::new()),
-            record_write_lock: Mutex::new(()),
+            record_write_lock: Arc::new(Mutex::new(())),
             control_plane_audit: RwLock::new(HashMap::new()),
             token_to_bot: RwLock::new(HashMap::new()),
             deleted_bot_ids: RwLock::new(HashSet::new()),
@@ -393,7 +398,12 @@ impl MemoryBotRepo {
     /// Removes old bindings and adds new ones.
     async fn sync_binding_channel_index(&self, bot_id: &str, capabilities: &BotCapabilities) {
         let mut index = self.binding_channel_index.write().await;
+        Self::replace_channel_bindings(&mut index, bot_id, capabilities);
+    }
 
+    fn replace_channel_bindings(
+        index: &mut HashMap<(String, String), String>, bot_id: &str, capabilities: &BotCapabilities,
+    ) {
         // Remove old bindings for this bot
         index.retain(|_, v| v != bot_id);
 

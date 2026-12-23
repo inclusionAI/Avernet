@@ -787,6 +787,7 @@ dependencies = [
  "bcs-db-local",
  "bcs-db-migrations",
  "bcs-domain",
+ "bcs-edge-permission",
  "bcs-edge-permission-store",
  "bcs-group",
  "bcs-group-store",
@@ -1882,6 +1883,7 @@ dependencies = [
  "bcs-bot-store",
  "bcs-db-api",
  "bcs-db-local",
+ "bcs-db-migrations",
  "bcs-domain",
  "bcs-edge-log-context",
  "bcs-edge-permission-store",
@@ -1906,6 +1908,7 @@ dependencies = [
  "bcs-config-api",
  "bcs-db-api",
  "bcs-db-local",
+ "bcs-db-migrations",
  "bcs-db-mysql",
  "bcs-domain",
  "bcs-edge-log-context",
@@ -2061,6 +2064,7 @@ dependencies = [
  "bcs-db-migrations",
  "bcs-db-mysql",
  "bcs-domain",
+ "bcs-edge-permission-store",
  "bcs-event-store",
  "bcs-service-api",
  "bcs-test-support",
@@ -2630,7 +2634,7 @@ dependencies = [
 
 [[package]]
 name = "bcs-service-api"
-version = "16.0.0"
+version = "17.0.0"
 dependencies = [
  "async-trait",
  "bcs-config-api",

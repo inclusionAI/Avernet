@@ -6,10 +6,12 @@
   then versioned migrations, then index creation
   (`run_sqlite_bootstrap_tables`, `run_sqlite_versioned_migrations`,
   `run_sqlite_bootstrap_indexes`).
-- The versioned SQLite migration chain (versions 1..50) with per-migration
+- The versioned SQLite migration chain (versions 1..51) with per-migration
   SHA-256 checksums, applied-history validation, repair conditions for legacy
   local databases, and the `bcs_schema_migrations` record bookkeeping.
   Version 050 adds [chat gateway storage](../../../migrations/README.md#chat-gateway-storage).
+  Version 051 replaces the active-only default-flag index with the
+  [profile name key](../../../migrations/README.md#permission-profile-name-key-mysql-054--sqlite-051).
 - Migration state inspection (`check_sqlite_migrations`) and the apply-report
   summary (`SqliteMigrationReport` / `SqliteMigrationPlan` /
   `run_sqlite_migrations_with_report`), plus `sqlite_target_version()` and

@@ -1,3 +1,6 @@
+import { draftRuntimeState } from '@/services/botWorkshop/draftRuntimeState';
+import { botWorkshopService } from '@/services/botWorkshop';
+import { applyRestartOutcome } from '@/services/botWorkshop/botRestartTracking';
 import type { ServicePublication, ServicePublicationAction } from '@/domain/botEditor';
 import { serviceBotStageLabel, type BotDomain } from '@/domain/botWorkshop';
 import { botEditorService } from '@/services/botWorkshop/botEditorService';
@@ -66,7 +69,10 @@ export function useBotPublicationMenu(
       const next = await botEditorService.listLifecycle(bot.id, bot.ownerId);
       if (id === request.current) {
         const current = rowPublication(bot, next);
-        setItems(current ? [current] : []);
+        const runtime = draftRuntimeState(bot);
+        setItems(current ? [{ ...current, availableActions: current.availableActions.flatMap((action) =>
+          action === 'publish_staging' && runtime ? (runtime === 'failed' && bot.actions.includes('restart') ? ['retry' as const] : []) : [action],
+        ) }] : []);
       }
     } catch {
       if (id === request.current) {
@@ -76,7 +82,7 @@ export function useBotPublicationMenu(
     } finally {
       if (id === request.current) setLoading(false);
     }
-  }, [bot.id, bot.ownerId, bot.cardId, bot.publicationVersion]);
+  }, [bot.id, bot.ownerId, bot.cardId, bot.publicationVersion, bot.rawStatus, bot.rawPublishStatus, bot.rawDisplayState, bot.actions, bot.serviceMode]);
   useEffect(() => {
     if (open) void reload();
     else {
@@ -98,10 +104,20 @@ export function useBotPublicationMenu(
       if (bot.lock?.status === 'other') throw new Error('该 Bot 正被他人编辑，暂时无法执行此操作。');
       const latest = await botEditorService.listLifecycle(bot.id, bot.ownerId);
       const current = rowPublication(bot, latest);
+      const draftRetry = action === 'retry' && current?.internalStatus?.toUpperCase() === 'DRAFT' && draftRuntimeState(bot) === 'failed';
+      if (current?.internalStatus?.toUpperCase() === 'DRAFT' && (action === 'publish_staging' || draftRetry)) {
+        const fresh = await botWorkshopService.detail(bot.id, bot.ownerId);
+        if (!fresh) throw new Error('无法确认草稿容器状态，请刷新后重试。');
+        if (draftRuntimeState(fresh) || draftRetry) {
+          if (!draftRetry || draftRuntimeState(fresh) !== 'failed' || !fresh.actions.includes('restart')) {
+            throw new Error('草稿容器尚未就绪，请等待部署完成或重试容器后再提交试运行。');
+          }
+        }
+      }
       // reset_to_draft 已进入 available_actions 枚举且由后端版本最新性守卫下发
       // （OpenSpec add-reset-draft-newer-version-guard）：旧失败版本卡不再下发
       // 该动作，可见性与提交校验同源，与其他动作共用同一 freshness 检查。
-      if (current?.publicationId !== item.publicationId || !current.availableActions.includes(action)) {
+      if (current?.publicationId !== item.publicationId || !(current.availableActions.includes(action) || (draftRetry && current.availableActions.includes('publish_staging')))) {
         throw new Error('发布状态已更新，请重新打开状态菜单后操作。');
       }
       if (action === 'publish_staging') {
@@ -124,7 +140,10 @@ export function useBotPublicationMenu(
           await botEditorService.offlineLifecycle(bot.id, bot.ownerId);
           break;
         case 'retry':
-          await botEditorService.retryLifecycle(bot.id, bot.ownerId);
+          if (draftRetry) {
+            const response = await botWorkshopService.restart(bot);
+            applyRestartOutcome(bot, response);
+          } else await botEditorService.retryLifecycle(bot.id, bot.ownerId);
           break;
         case 'reset_to_draft':
           // 契约要求显式 entity_id；他人持锁路径已在上方守卫拦截，此处不做任何抢锁。

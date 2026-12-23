@@ -491,6 +491,10 @@ pub(super) fn build_openapi_v1_state(
     // The SAME edge store Connect uses; the V1 Group/Session
     // collaboration-eligibility friend predicates read ONLY through it.
     edge_grants: Arc<dyn bcs_service_api::port::repo::EdgeGrantRepoPort>,
+    // The dedicated Owner-controlled public-group policy Core. `GroupService`
+    // receives it for its authorized PATCH/member-add legs and a dedicated
+    // `BotPolicyServiceImpl` facade exposes `/bots/{id}/policy`.
+    bot_policy: Arc<dyn BotPolicyCoreService>,
 ) -> (
     ApiState,
     Arc<dyn bcs_service_api::InternalBotAttributesService>,
@@ -556,7 +560,8 @@ pub(super) fn build_openapi_v1_state(
     .with_participant_view_bindings(participant_view_bindings.clone())
     .with_catalog_label_policy(config.catalog_label_policy.clone())
     .with_group_message_history(group_message_history.clone())
-    .with_collaboration_runtime(collaboration_runtime.clone());
+    .with_collaboration_runtime(collaboration_runtime.clone())
+    .with_bot_policy(bot_policy.clone());
     if config.eventing.enabled {
         group_service =
             group_service.with_event_subscription_provisioner(group_event_subscription_provisioner);
@@ -662,6 +667,15 @@ pub(super) fn build_openapi_v1_state(
         collaboration_runtime.clone(),
         judge_available,
     ));
+    // Dedicated, Owner-only policy facade. Unwired state fails closed; this
+    // composition always supplies the same Core the Group service rechecks.
+    let bot_policy_service: Arc<
+        dyn bcs_service_api::application::v1::bot_policy::BotPolicyService,
+    > = Arc::new(BotPolicyServiceImpl::new(
+        registry.clone(),
+        bot_authority_hook.clone(),
+        bot_policy,
+    ));
 
     (
         ApiState::new(
@@ -673,6 +687,7 @@ pub(super) fn build_openapi_v1_state(
             principal_verifier,
         )
         .with_bot_service(bot_service)
+        .with_bot_policy_service(bot_policy_service)
         .with_bot_authority_service(bot_authority_service)
         .with_invite_code_service(invite_code_service)
         .with_invite_code_gate_enabled(invite_code_gate_enabled)

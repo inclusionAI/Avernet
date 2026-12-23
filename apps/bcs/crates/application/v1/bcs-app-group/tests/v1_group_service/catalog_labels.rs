@@ -11,7 +11,11 @@ fn detail_labels(detail:GroupDetail)->bcs_service_api::types::catalog_labels::Ca
 pub(super) fn input(value:serde_json::Value)->Option<bcs_service_api::types::catalog_labels::CatalogLabelsInput> {Some(serde_json::from_value(value).unwrap())}
 #[tokio::test]
 async fn create_patch_omission_replacement_and_public_transition(){
-    let fixture=configure(Fixture::new().await);fixture.add_public_bot("driver").await;
+    let dir=tempfile::tempdir().unwrap();
+    let repo=Arc::new(MemoryBotRepo::with_base_dir(dir.path().into()));
+    let mut fixture=Fixture::new_with_bots(Arc::new(BotCore::with_repo(repo.clone()))).await;
+    fixture.service=fixture.service.with_bot_policy(Arc::new(bcs_edge_permission::BotPolicyCore::new(repo)));
+    let fixture=configure(fixture);fixture.add_public_bot("driver").await;
     let caller=authenticated_bot_principal("driver","owner");
     let mut command=collaboration_create_command();command.caller=caller.clone();
     let CreateGroupSpec::Collaboration(create)=&mut command.group else {panic!()};

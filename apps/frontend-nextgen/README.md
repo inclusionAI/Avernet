@@ -967,3 +967,16 @@ The shared request error formatter translates `Edit lock required` using the
 optional `data.holder_name`: “该 Bot 正由 <花名> 编辑中”. Missing or blank names
 (including older Backend responses) use “该 Bot 正由其他成员编辑中,需要编辑锁”.
 This adds no frontend request or polling.
+
+## Draft container readiness
+
+Service drafts retain their publication phase while PENDING, PROVISIONING and
+REACTIVATING source runtimes display deployment progress. The editor refreshes
+transitional detail every five seconds without replacing the panel with a loader.
+Debug session creation is disabled during those transitions and on failed draft
+runtimes. Draft-container failures expose container retry only when the Bot's
+existing restart permission permits it; they do not invoke publication retry.
+Confirmation rechecks current draft status before trial submission or restart.
+Actual failed publications keep their existing retry, progress and reset actions;
+reset drafts remain editable even when the source runtime has failed. Published
+online and trial versions retain their independent lifecycle.

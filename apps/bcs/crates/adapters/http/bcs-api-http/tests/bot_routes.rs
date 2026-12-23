@@ -16,3 +16,5 @@ mod read;
 mod write;
 #[path = "bot_routes/avatars.rs"]
 mod avatars;
+#[path = "bot_routes/policy.rs"]
+mod policy;

@@ -188,6 +188,11 @@ fn session_application_error_response(
         ApplicationError::Unavailable { code, message } => {
             (StatusCode::SERVICE_UNAVAILABLE, code, message)
         }
+        ApplicationError::NonPublicParticipants { .. } => (
+            StatusCode::CONFLICT,
+            "non_public_participant".to_string(),
+            "Bot is not eligible for this public group".to_string(),
+        ),
         ApplicationError::Internal(message) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             "internal_error".to_string(),

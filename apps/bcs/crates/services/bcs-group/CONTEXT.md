@@ -41,7 +41,14 @@
 - Adding a member to an existing non-public Group checks reachability from the
   driver: a non-hidden private Bot can join through an active friendship. This
   applies to both V1 and non-V1; the stricter V1 creation/DM visibility rule
-  does not apply to member additions. Public Groups still require public Bots.
+  does not apply to member additions. Public admission separately requires
+  Owner consent via [`bot_policy`](../../service-api/bcs-service-api/CONTEXT.md):
+  check all fixed Bots on publication and only the newly added Bot thereafter.
+  Legacy participants may default to Bot even for a personal account. The
+  registry distinguishes Humans from missing policies; a Human-shaped ID alone
+  never grants admission. SQL verifies the live identity in the same locked
+  batch as the original policy bytes. Memory resolves missing facts against
+  the shared registration store under the policy write gate.
 - `GroupCreateCommand.create_initial_session` controls the initial Session and
   its bootstrap delivery for non-provisional normal Groups, including StateMachine. False
   preserves Group authorization, validation, quota and persistence, with no

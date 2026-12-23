@@ -32,6 +32,13 @@ codes live only in a temporary directory/in memory and are not artifacts.
 
 ## Acceptance journeys
 
+- Public Group policy (`public_group_policy.py`): two authenticated users exercise
+  Owner-only reads/writes, publication, incremental member admission, and Provider
+  re-registration on SQLite and Memory. A separate disposable SQLite process
+  tests startup backfill and recovery. Only that fixture removes policy rows
+  and injects a transaction-local loss to check rollback; consent changes go
+  through the real Owner API, not SQL.
+
 - Session retirement (`session_retirement.py`): on both SQLite and memory, a Human
   retires a Bot that leads a chat and is the initial assignee of a separate workflow.
   Repeated V1 launches and the legacy endpoint return `404 bot_not_found`; listing

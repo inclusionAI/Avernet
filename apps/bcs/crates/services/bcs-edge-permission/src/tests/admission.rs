@@ -218,3 +218,34 @@ use super::*;
             "Rules-edge admission is not the public_default path"
         );
     }
+
+#[tokio::test]
+async fn build_authz_context_excludes_the_reserved_bot_policy() {
+    let (eg, pp, _rq, bc, db) = assemble().await;
+    seed_bot(&db, "x:pol", "protected", "protected", "APPROVAL", "online", Some("85020")).await;
+    // Directly inserted, malformed runtime state: an approved edge pointing at
+    // a reserved `bot_policy` profile must never reach the injected context.
+    db.execute(DbStatement::new(
+        "INSERT INTO permission_profiles \
+         (id,bot_id,env,name,rules_template,digest,is_default,created_by) \
+         VALUES (991,'x:pol','dev','bot_policy','{}','d',0,'alice')",
+    ))
+    .await
+    .unwrap();
+    db.execute(DbStatement::new(
+        "INSERT INTO edge_grants(env,from_id,to_id,grant_kind,grant_ref_id) \
+         VALUES('dev','human_1','x:pol','permission_profile',991)",
+    ))
+    .await
+    .unwrap();
+
+    let svc = admission_service(&eg, &bc, &pp);
+    let ctx = svc
+        .build_authz_context("human_1", "x:pol", "o", "t", "r", "dev")
+        .await
+        .expect("ctx");
+    assert!(
+        ctx.grants.is_empty(),
+        "a bot_policy reference is not a runtime template"
+    );
+}

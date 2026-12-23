@@ -18,7 +18,7 @@ pub use authentication::{
 pub use auth_cookies::{challenge_cookie_name, encode_cookie_change};
 pub use composite_principal::CompositePrincipalVerifier;
 pub use csrf::TrustedBrowserOrigins;
-pub use envelope::{Envelope, ErrorData};
+pub use envelope::{BlockingBotDetails, Envelope, ErrorData};
 pub use envelope::with_response_trace_id;
 pub use error::{ErrorResponse, application_error_response, auth_dependency_unavailable, invalid_request};
 pub use identity_policy::{IdentityPolicyMethodRouterExt, RouteIdentityPolicy};

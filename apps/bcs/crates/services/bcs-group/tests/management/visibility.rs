@@ -108,10 +108,68 @@ async fn update_visibility_to_public_rejects_non_public_bot() {
         GroupUseCaseError::Service(ServiceError::ExistNonPublicBots { bots }) => {
             assert_eq!(bots.len(), 1);
             assert_eq!(bots[0].0, "bot_private");
-            assert_eq!(bots[0].1.as_deref(), Some("Private Bot"));
+            // The policy pre-check carries ids only; it never re-reads the
+            // registration display name.
+            assert_eq!(bots[0].1, None);
         }
         other => panic!("expected ExistNonPublicBots, got {:?}", other),
     }
+}
+
+#[tokio::test]
+async fn public_visibility_with_denied_policy_is_rejected() {
+    // Visibility "public" no longer grants admission on its own: the stored
+    // policy is denied, so the Batched pre-check must reject it.
+    let fixture = Fixture::new()
+        .with_bot("bot_a", "Bot A", "public", None)
+        .with_bot("bot_public_denied", "Public but denied", "public", None)
+        .with_policy("bot_a", true)
+        .with_policy("bot_public_denied", false);
+    let service = fixture.service_with_limits(5, 10, 10);
+
+    let mut cmd = create_cmd(Some("bot_a"), "bot_a", vec![
+        participant("bot_a", Some("driver")),
+        participant("bot_public_denied", Some("consultant")),
+    ]);
+    cmd.visibility = Some("public".to_string());
+
+    let result = service.create_group(cmd).await;
+    match result.unwrap_err() {
+        GroupUseCaseError::Service(ServiceError::ExistNonPublicBots { bots }) => {
+            assert_eq!(bots.len(), 1);
+            assert_eq!(bots[0].0, "bot_public_denied");
+        }
+        other => panic!("expected ExistNonPublicBots, got {:?}", other),
+    }
+}
+
+#[tokio::test]
+async fn private_visibility_with_granted_policy_is_allowed_on_existing_group_transition() {
+    // The registration visibility is "private", but the Owner policy grants
+    // public usage, so an existing private Group may transition to public.
+    let fixture = Fixture::new()
+        .with_bot("bot_a", "Bot A", "public", None)
+        .with_bot("bot_private_granted", "Private but granted", "private", None)
+        .with_policy("bot_private_granted", true)
+        .with_friendship("bot_a", "bot_private_granted")
+        .await;
+    let service = fixture.service_with_limits(5, 10, 10);
+
+    let cmd = create_cmd(Some("bot_a"), "bot_a", vec![
+        participant("bot_a", Some("driver")),
+        participant("bot_private_granted", Some("consultant")),
+    ]);
+    service.create_group(cmd).await.unwrap();
+
+    let result = service
+        .update_visibility(GroupUpdateVisibilityCommand {
+            caller_actor_id: "bot_a".to_string(),
+            group_id: "group-under-test".to_string(),
+            visibility: "public".to_string(),
+        })
+        .await;
+    assert!(result.is_ok(), "error: {:?}", result.unwrap_err());
+    assert_eq!(result.unwrap().visibility, "public");
 }
 
 #[tokio::test]
@@ -183,7 +241,13 @@ async fn add_non_public_bot_to_public_group_rejected() {
         message_view_scope: None,
     }).await;
     assert!(result.is_err());
-    assert!(result.unwrap_err().to_string().contains("Cannot add non-public bot"));
+    match result.unwrap_err() {
+        GroupUseCaseError::Service(ServiceError::ExistNonPublicBots { bots }) => {
+            assert_eq!(bots.len(), 1);
+            assert_eq!(bots[0].0, "bot_private");
+        }
+        other => panic!("expected ExistNonPublicBots, got {:?}", other),
+    }
 }
 
 #[tokio::test]

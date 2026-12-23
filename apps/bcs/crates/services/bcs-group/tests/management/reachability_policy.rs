@@ -119,8 +119,8 @@ async fn v1_private_friend_cannot_bypass_hidden_or_public_group_guards() {
             .expect_err("friendship cannot bypass guard");
         match error {
             GroupUseCaseError::Forbidden(message) if hidden => assert!(message.contains("hidden")),
-            GroupUseCaseError::InvalidProposal(message) if !hidden => {
-                assert!(message.contains("public group"))
+            GroupUseCaseError::Service(ServiceError::ExistNonPublicBots { bots }) if !hidden => {
+                assert_eq!(bots, vec![("target".to_string(), None)]);
             }
             error => panic!("hidden={hidden}, group={group_visibility}: {error:?}"),
         }

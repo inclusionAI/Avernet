@@ -6,6 +6,7 @@ use bcs_service_api::application::v1::{
     SessionFileApplicationService, SessionMessageService, SessionService,
 };
 use bcs_service_api::application::v1::bot_authority::BotAuthorityService;
+use bcs_service_api::application::v1::bot_policy::BotPolicyService;
 use bcs_service_api::application::channel::ChannelService;
 use bcs_service_api::application::CollaborationRuntimeService;
 
@@ -59,6 +60,10 @@ pub struct ApiState {
     /// `internal` if None) until the composition root
     /// mounts it.
     pub bot_authority_service: Option<Arc<dyn BotAuthorityService>>,
+    /// The dedicated Owner-only public-group policy surface. Fail-closed
+    /// (the handler answers `internal` when None) until the composition root
+    /// mounts it; a missing wiring never fabricates a default value.
+    pub bot_policy_service: Option<Arc<dyn BotPolicyService>>,
     pub manifest: ManifestConfig,
     pub manifest_env: String,
     pub principal_verifier: Arc<dyn PrincipalVerifier>,
@@ -105,6 +110,7 @@ impl ApiState {
             collaboration_runtime_service: None,
             collaboration_drafts: None,
             bot_authority_service: None,
+            bot_policy_service: None,
             manifest: ManifestConfig::default(),
             manifest_env: "local".to_string(),
             principal_verifier,
@@ -248,6 +254,17 @@ impl ApiState {
         service: Arc<dyn BotAuthorityService>,
     ) -> Self {
         self.bot_authority_service = Some(service);
+        self
+    }
+
+    /// Mount the dedicated Owner-only public-group policy use cases. When
+    /// unwired, the policy route answers an internal error — never a
+    /// fabricated default.
+    pub fn with_bot_policy_service(
+        mut self,
+        service: Arc<dyn BotPolicyService>,
+    ) -> Self {
+        self.bot_policy_service = Some(service);
         self
     }
 
