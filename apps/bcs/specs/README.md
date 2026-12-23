@@ -8,7 +8,7 @@ When a change yields verified reusable knowledge, update its owning documentatio
 
 ## Existing change records
 
-- [2026-12-21 BCN 跨 Provider 单向边授权申请](2026-12-21-cross-provider-directed-authorization/spec.md) — 设计草案：BCN 协调、Provider 审批、Pull 闭环及可选 HTTP Webhook / SOFA RPC 通知；架构路线与有效期待定。
+- [2026-12-21 BCN 跨 Provider 单向边授权申请](2026-12-21-cross-provider-directed-authorization/spec.md) — 设计草案：首选路线 B（独立申请、复用关系事务），Pull 独立闭环；标准 HTTP 回调与宿主传输扩展可选，有效期待定。
 
 - [2026-12-19 BCN Worker 会话唤醒与后台扫描解耦](2026-12-19-worker-session-wake-decoupling/spec.md) — 按 SID 合并接管，每个 Runtime 最多并发 16 个定向冷唤醒，真实负载及部署待验证。
 
