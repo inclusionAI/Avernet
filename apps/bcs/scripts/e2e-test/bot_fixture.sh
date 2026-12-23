@@ -2,6 +2,8 @@
 # Case-owned Bots. All mutations happen in the runner, never in $(...) or pipes.
 # Parallel indexed arrays (Bash 3.2): UUID:attempted:case and current mock owner.
 _bot_pending=()
+# Never infer ownership by listing a resident driver's groups.
+_group_pending=()
 _bot_cleanup_users=()
 # Each CLI session depends on two fixture IDs: uuid_a:uuid_b:directory.
 _bot_session_dirs=()
@@ -263,10 +265,39 @@ bot_fixture_cleanup_sessions() {
     return "$rc"
 }
 
+group_fixture_track() {
+    if [[ $BASH_SUBSHELL != 0 || ! $1 =~ ^[a-zA-Z0-9_-]+$ || ! $2 =~ ^[a-zA-Z0-9_-]+$ ]]; then
+        assert_ok 'cannot track group creation' false
+        return 1
+    fi
+    _group_pending+=("$1:$2")
+}
+
+group_fixture_cleanup() {
+    local i id driver status rc=0
+    for i in "${!_group_pending[@]}"; do
+        id=${_group_pending[$i]%%:*}
+        driver=${_group_pending[$i]#*:}
+        api_delete "/groups/$id?bot_id=$driver"
+        status=$HTTP_STATUS
+        if [[ $status == 200 || $status == 404 ]]; then
+            api_get "/groups/$id"
+            if [[ $HTTP_STATUS == 404 ]]; then
+                unset '_group_pending[i]'
+                continue
+            fi
+        fi
+        assert_ok "group cleanup failed id=$id DELETE=$status" false
+        rc=1
+    done
+    return "$rc"
+}
+
 bot_fixture_end() {
     set +x
     local entry rc=0
     [[ $BASH_SUBSHELL == 0 ]] || return 1
+    group_fixture_cleanup || rc=1
     BOT_FIXTURE_TOKEN='' BOT_FIXTURE_UUID='' _bot_case=''
     for entry in ${_bot_pending[@]+"${_bot_pending[@]}"}; do
         bot_fixture_delete "${entry%%:*}" || rc=1

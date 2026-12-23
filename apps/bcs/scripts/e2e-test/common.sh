@@ -410,56 +410,6 @@ resolve_all_bot_uuids() {
 }
 
 # ============================================================================
-# Group Cleanup
-# ============================================================================
-
-# Delete all normal groups driven by the given bot UUID. The BCS enforces a
-# per-driver active-group cap (20), so leftover groups from previous e2e runs
-# would make `POST /groups` return 400 ("already drives 20 active group(s)")
-# and cascade-fail the member/label/visibility tests. Call this once during
-# setup, after bot UUIDs are resolved, to start from a clean state.
-cleanup_driver_groups() {
-    local driver_uuid="$1"
-    [ -n "$driver_uuid" ] || return 0
-    info "Cleaning up existing groups driven by $driver_uuid..."
-    api_get "/groups?limit=100&group_kind=all"
-    [ "$HTTP_STATUS" = "200" ] || { warn "list groups returned $HTTP_STATUS; skip cleanup"; return 0; }
-    local ids
-    ids=$(echo "$RESPONSE" | python3 -c "
-import json, sys
-try:
-    d = json.load(sys.stdin)
-    items = d.get('items', []) or []
-    for g in items:
-        if g.get('driver_bot') == '$driver_uuid':
-            gid = g.get('id', '')
-            if gid:
-                print(gid)
-except Exception:
-    pass
-")
-    local count=0
-    while IFS= read -r gid; do
-        [ -n "$gid" ] || continue
-        # DELETE /groups/{id} requires bot_id (the driver bot's UUID) as the
-        # caller actor; api_delete doesn't take a query, so call curl directly.
-        local code
-        code=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE \
-            "${BCS_API_BASE_URL}/groups/${gid}?bot_id=${driver_uuid}" \
-            -H "X-Mock-User-Id: $BCS_MOCK_USER_ID" \
-            -H "X-Mock-Nick-Name: $BCS_MOCK_USER_NICK_NAME" 2>/dev/null) || code="000"
-        if [ "$code" = "200" ]; then
-            count=$((count + 1))
-        fi
-    done <<< "$ids"
-    if [ "$count" -gt 0 ]; then
-        pass "Cleaned up $count existing group(s) driven by $driver_uuid"
-    else
-        info "No existing groups to clean up"
-    fi
-}
-
-# ============================================================================
 # bcs-cli E2E helpers
 # ============================================================================
 

@@ -26,6 +26,11 @@ Cleanup requires DELETE and a confirming GET 404. A failed cleanup fails the
 suite even if a later retry succeeds. After an untrappable interruption, use the
 case and UUID in the registration log to investigate, not a Bot name prefix.
 
+The runner never sweeps existing groups by driver. The group helpers record
+only IDs returned by a successful create in this case, then delete those
+IDs as the driver and verify GET 404. A driver already at its active-group
+limit needs a separate test environment or an explicit operator cleanup.
+
 ## Deployment-specific E2E expectations
 
 Singlebox defaults require a missing local secret (404, `not_found`), an

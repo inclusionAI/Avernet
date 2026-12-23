@@ -268,17 +268,6 @@ else
     resolve_all_bot_uuids || exit 2
 fi
 
-# Registration alone does not use groups and must not delete existing ones.
-# The BCS enforces a per-driver active-group cap; without this, repeated e2e
-# runs accumulate groups and `POST /groups` starts returning 400.
-# Clean CEO (default driver) and PM (CLI group tests driver) to ensure a clean state.
-for entry in "${RUN_TESTS[@]}"; do
-    [[ ${entry%%:*} == register ]] && continue
-    cleanup_driver_groups "$BOT_CEO_UUID"
-    cleanup_driver_groups "$BOT_PM_UUID"
-    break
-done
-
 # ============================================================================
 # Run Tests
 # ============================================================================
