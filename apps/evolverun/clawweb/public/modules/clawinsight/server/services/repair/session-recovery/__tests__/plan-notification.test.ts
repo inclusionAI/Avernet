@@ -7,6 +7,7 @@ import type { RecoveryStoredTask } from "../task-contracts.js";
 import { DingTalkCardNotDispatchedError, DingTalkNotificationSender } from "../../../notifications/dingtalk-sender.js";
 import { PLAN_NOTIFICATIONS_KEY } from "../plan-card.js";
 import { PlanNotificationObserver } from "../plan-notification.js";
+import { recoveryToolResult } from "../../common/tool-result.js";
 import { logRepairEvent } from "../../common/logging.js";
 
 vi.mock("../../common/logging.js", () => ({ logRepairEvent: vi.fn() }));
@@ -53,7 +54,7 @@ async function waiting(id: string, bot = "alpha", owner = "owner", taskType = "s
   const task = { taskId: id, controlPlaneEnvironment: "pre", level: "approval", phase: "apply", status: "waiting_owner",
     request: { target: { entity_id: owner, bot_id: bot, env: "prod" }, session_key: "private-session-" + session },
     plan: { digest: "approved-digest", approvedAt: null, summary: "修正输出上限", scope: "当前模型", basis: "上限耗尽",
-      actions: [{ command: "private command" }] }, ownerDeadlineAt: now + 86400000, timeline: [],
+      actions: [{ command: "private command" }] }, ownerDeadlineAt: now + 86400000, timeline: [], evidence: [],
   } as unknown as RecoveryStoredTask;
   await db.exec(`INSERT INTO ce_tasks(task_id,task_name,task_type,user_id,bot_id,status,config_json,created_by)
     VALUES (?,?,?,?,?,'waiting_owner',?,'test')`, [id, id, taskType, owner, bot, JSON.stringify(task)]);
@@ -159,37 +160,67 @@ it("keeps the first link while any member still needs confirmation", async () =>
   expect(await observer.candidates(planning(c))).toEqual([]);
 });
 
-it("does not forward raw dialogue, commands, configuration or credentials as candidate summaries", async () => {
-  const values = ['用户原话：请把样例订单交给小明', '用户说请重发报告', '调整 `cat /tmp/config` 输出',
+it.each(['用户原话：请把样例订单交给小明', '用户说：请重发报告', '调整 `cat /tmp/config` 输出',
     'cat /tmp/config.yaml', 'echo private', '{"value":"private"}', '执行 curl https://example.invalid',
-    'max_output_tokens: 8192', '电话13800000000'];
-  for (const [id, value] of values.entries()) {
+    'max_output_tokens: 8192', '电话13800000000', '请把样例订单交给小明', 'Send the invoice to Alice',
+    'npm install lodash', '当前会话 fake-unique-session-998811', '请处理另一份样例文件',
+    '用户说请重发报告', '用户说「请重发报告」', '“请把样例订单交给小明”', '转述 "Send the invoice to Alice" 的原文',
+    '请转发本月的样例报告'].map((value, id) => ({ value, id })))(
+  "keeps raw dialogue, commands, configuration and credentials out of candidates (case $id)", async ({ value, id }) => {
     const a = await waiting(String(id));
+    a.request.session_id = "fake-unique-session-998811";
+    const result = recoveryToolResult("session_read", {
+      session_id: a.request.session_id,
+      messages: ["请把样例订单交给小明", "请重发报告", "Send the invoice to Alice",
+        'Conversation info (untrusted metadata):\n{"session":"test"}\n[Mon 2026-10-12 12:30 GMT+8] 请转发本月的样例报告',
+      ].map((content, index) => ({
+        line_no: index + 1, record: { type: "message", message: { content, role: "user" } },
+      })),
+    });
+    a.evidence = [{ evidence_id: "ev", source: "session_read", location: "user", tool_call_id: "call",
+      excerpt: JSON.stringify({ ...result as object, trailing: "x".repeat(2100) }).slice(0, 2000) }];
+    a.evidence.push({ evidence_id: "ev-te", source: "trajectory_read", location: "input", tool_call_id: "call-te",
+      excerpt: JSON.stringify(recoveryToolResult("trajectory_read", {
+        read_scope: "content", field: "input", encoding: "json", content: JSON.stringify("请处理另一份样例文件"),
+      })) });
+    a.plan!.actions = ["cat /tmp/config.yaml", "echo private", "curl https://example.invalid", "npm install lodash"]
+      .map(command => ({ ...a.plan!.actions[0], command }));
     const field = ["basis", "summary", "scope"][id % 3];
     await observer.observe(a, { ...independent, problem: { ...problem, [field]: value } });
-  }
-  const b = await waiting("b");
+    const b = await waiting("b");
+    expect(await observer.candidates(planning(b))).toEqual([]);
+  },
+);
+
+it.each([false, true])("checks complete TE user messages before a truncated tail (wrapped: %s)", async wrapped => {
+  const a = await waiting("first"), b = await waiting("second");
+  const messages = [{ content: [{ type: "text", text: "请重发报告" }], role: "user" },
+    { role: "assistant", content: "x".repeat(2500) }];
+  const result = recoveryToolResult("trajectory_read", { read_scope: "content", field: "input", encoding: "json",
+    content: JSON.stringify(wrapped ? { messages } : messages) });
+  a.evidence.push({ evidence_id: "ev", source: "trajectory_read", location: "input", tool_call_id: "call",
+    excerpt: JSON.stringify(result).slice(0, 2000) });
+  await observer.observe(a, { ...independent, problem: { ...problem, basis: "请重发报告" } });
   expect(await observer.candidates(planning(b))).toEqual([]);
 });
 
-it.each(["basis", "summary", "scope"])("rejects unmarked dialogue and business data in %s", async field => {
+it.each(["basis", "summary", "scope"])("keeps invalid %s fields out of candidates", async field => {
   const first = await waiting("first");
   await observer.observe(first, independent);
   const mergeInto = (await record(first)).issue_id;
-  for (const value of ["请把样例订单交给小明", "华东渠道订单尾款八万元", "Send the invoice to Alice", "当前模型 客户甲"]) {
+  for (const value of ["  ", null, ["nested"], "长".repeat(94)]) {
     const task = await waiting(String(objects.size));
     await observer.observe(task, { ...independent, mergeInto, problem: { ...problem, [field]: value } });
     expect((await record(task)).operation).toBe("append");
   }
-  const candidates = await observer.candidates(planning(first));
-  expect(candidates).toEqual([{ ...problem, issueId: mergeInto, affectedSessions: 1 }]);
+  expect(await observer.candidates(planning(first))).toEqual([{ ...problem, issueId: mergeInto, affectedSessions: 1 }]);
 });
 
 it("validates stored summaries again before crossing a session boundary", async () => {
   const task = await waiting("first");
   await observer.observe(task, independent);
   vi.spyOn(tasks.planObservations, "get").mockResolvedValueOnce({
-    advice: { ...independent, problem: { ...problem, summary: "请把样例订单交给小明" } },
+    advice: { ...independent, problem: { ...problem, summary: "电话13800000000" } },
   });
   expect(await observer.candidates(planning(await waiting("next")))).toEqual([]);
 });
@@ -215,17 +246,50 @@ it("returns without candidates when the configuration, database or object store 
     expect.objectContaining({ reason: "timeout" }));
 }, 6000);
 
-it("uses only dedicated descriptions, including model limits, and rejects unsafe copied payloads", async () => {
+it("preserves the agent summary and merges only the issue chosen by the agent", async () => {
   const task = await waiting("task");
   task.plan!.basis = "请把样例订单交给小明";
   task.plan!.summary = '执行 `cat /config/file` 查看 {"value":"private"}';
-  const summary = "将当前模型 max_output_tokens 从 8192 调整到 16384";
   task.plan!.actions[0].operationScope = { operation: "model.output_limit", target: Array(8).fill("a".repeat(8)).join("-"), from: 8192, to: 16384 };
-  await observer.observe(task, independent);
+  task.evidence.push({ evidence_id: "ev", source: "trajectory", location: "usage", tool_call_id: "call", excerpt: "8192" });
+  const first = { basis: "单次输出耗尽 8192 个 token", summary: "提高输出上限（8192 → 16384）", scope: "主会话使用的默认模型" };
+  await observer.observe(task, { ...independent, problem: first });
+  const issueId = (await record(task)).issue_id;
   const next = await waiting("next");
-  await observer.observe(next, { ...independent, problem: { ...problem, summary: task.plan!.summary } });
-  expect(await observer.candidates(planning(next))).toEqual([{ issueId: (await record(task)).issue_id,
-    basis: problem.basis, summary, scope: problem.scope, affectedSessions: 1 }]);
+  expect(await observer.candidates(planning(next))).toEqual([{ issueId, ...first, affectedSessions: 1 }]);
+  next.evidence.push({ evidence_id: "ev", source: "trajectory_read", location: "model", tool_call_id: "call",
+    excerpt: JSON.stringify({ model: "my-model-v2" }) });
+  const repeat = { ...first, scope: "主会话默认模型：my-model-v2", summary: "将当前模型 max_output_tokens 从 8192 调整到 16384" };
+  await observer.observe(next, { problem: repeat, mergeInto: issueId, reason: "同一项调整可同时解决" });
+  expect(await record(next)).toMatchObject({ operation: "merge", issue_id: issueId, first_task_id: "task" });
+  const other = await waiting("other");
+  expect(await observer.candidates(planning(other))).toEqual([{ issueId, ...repeat, affectedSessions: 2 }]);
+  await observer.observe(other, { ...independent, problem: { ...first, scope: "仅子 Agent 的独立模型" } });
+  expect((await record(other)).operation).toBe("append");
+  expect(JSON.stringify(vi.mocked(logRepairEvent).mock.calls)).not.toContain(first.summary);
+});
+
+it("keeps valid agent decisions with technical terms and punctuation", async () => {
+  const a = await waiting("first"), b = await waiting("second");
+  a.evidence.push({ evidence_id: "ev", source: "session_read", location: "user", tool_call_id: "call",
+    excerpt: JSON.stringify({ messages: [{ record: { message: { role: "user", content: "检验" } } }] }) });
+  b.evidence.push({ evidence_id: "ev", source: "session_read", location: "tool", tool_call_id: "call",
+    excerpt: JSON.stringify({ messages: [
+      { record: { message: { content: "请继续", role: "user" } } },
+      { record: { message: { content: [{ type: "text", text: "8192" }], role: "toolResult" } } },
+    ] }) });
+  const details = { basis: "命令执行超时", summary: "调整 `timeout` 到 90s", scope: "主 Bot 的 A/B 检验任务" };
+  await observer.observe(a, { ...independent, problem: details });
+  const issueId = (await record(a)).issue_id;
+  expect(await observer.candidates(planning(b))).toEqual([{ issueId, ...details, affectedSessions: 1 }]);
+  await observer.observe(b, { problem: { ...details, basis: "模型输出达到上限 8192" }, mergeInto: issueId,
+    reason: "同一任务只需调整一次" });
+  expect(await record(b)).toMatchObject({ operation: "merge", issue_id: issueId });
+  const c = await waiting("third");
+  c.evidence = [...a.evidence, ...b.evidence];
+  await observer.observe(c, { problem: { ...details, basis: "模型输出达到上限：8192", scope: "主 Bot 的 A/B 检验" }, mergeInto: issueId,
+    reason: "同一任务只需调整一次" });
+  expect(await record(c)).toMatchObject({ operation: "merge", issue_id: issueId });
 });
 
 it("uses the plan time for a delayed observation without extending its approval deadline", async () => {

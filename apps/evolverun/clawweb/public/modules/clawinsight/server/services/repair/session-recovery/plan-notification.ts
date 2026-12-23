@@ -1,6 +1,5 @@
 import { redactPersistableText } from "@avernet/clawweb-shared/server/services/redaction";
 import { planCardDay, type SessionRecoveryPlanObservations } from "../../../repositories/repair/session-recovery-plan-observation.js";
-import { outputLimitOperation, validateOutputScope } from "../common/agent-tools/teclaw-model.js";
 import { logRepairEvent } from "../common/logging.js";
 import { recoveryCardConfiguration } from "./bot-configuration.js";
 import { deliverPlanCard, planNotificationMode, type PlanCardDeps } from "./plan-card.js";
@@ -10,42 +9,85 @@ type Problem = { basis: string; summary: string; scope: string };
 type Candidate = Problem & { issueId: string; affectedSessions: number };
 type Suggestion = { mergeInto: string | null; reason: string; problem?: Problem; error?: string };
 
-// These choices describe the issue, never decide whether two plans are equivalent.
-// No free-form strings from the agent may enter another session.
-const descriptions = {
-  basis: ["上限耗尽", "上下文过长", "模型不可用", "权限不足", "缺少凭据", "配置异常", "依赖缺失", "网络异常", "引擎异常", "文件异常", "定时任务异常", "工具调用失败"],
-  summary: ["修正输出上限", "调整模型", "清理上下文", "补充授权", "更新凭据", "修正配置", "补齐依赖", "修复网络", "重启引擎", "写入文件", "删除文件", "创建定时任务", "修改定时任务", "删除定时任务", "运行定时任务"],
-  scope: ["当前模型", "子 Agent 模型", "当前会话", "当前 Bot", "当前引擎", "工作区文件", "定时任务", "MCP 服务", "用户 Skill", "网络环境"],
-};
-
-export const planNotificationProtocol = {
-  problem: descriptions,
-  instructions: "仅在 kind=plan 时于顶层附加 notification。problem 的 basis、summary、scope 各从对应列表原样选一项，不写自由文本，输出上限数值由服务端从动作提取。无法准确描述时省略建议。仅已有方案能解除当前阻塞且无需另作决定时，mergeInto 填候选 issueId，否则填 null。分类相同不足以归并，信息不足时独立处理。reason 简述依据。",
-};
+// These are separate, purpose-written descriptions. Never extract fragments of a
+// plan, evidence or the draft to fill missing fields in another task's context.
+function brief(value: unknown): value is string {
+  return typeof value === "string" && !!value.trim() && Buffer.byteLength(value) <= 280
+    && redactPersistableText(value) === value
+    && !/[\p{Cc}\p{Cf}{}]/u.test(value)
+    && !/`[^\s`]+\s+\/[^\s`]+[^`]*`/u.test(value)
+    && !/^[\w.-]+\s*[:=]\s*(?:\d+|true|false|null|".*")$/u.test(value.trim());
+}
 
 function technicalProblem(value: unknown): Problem | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length !== 3) return;
-  const { basis, summary, scope } = value as Problem;
-  if (descriptions.basis.includes(basis) && descriptions.summary.includes(summary) && descriptions.scope.includes(scope)) {
-    return { basis, summary, scope };
+  const { basis, summary, scope } = value as Partial<Problem>;
+  if (brief(basis) && brief(summary) && brief(scope)) return { basis, summary, scope };
+}
+
+// Compare only against the current task's actual sources. Technical terms and
+// punctuation in a summary say nothing about whether two issues are equivalent.
+function copiesSource(problem: Problem, task: RecoveryStoredTask) {
+  const fields = Object.values(problem).map(text => text.trim());
+  const { session_key, session_id, trace_id } = task.request;
+  const references = [session_key, session_id, trace_id, ...task.plan!.actions.map(action => action.command?.trim())];
+  if (references.some(ref => ref && fields.some(text => text.includes(ref)))) return true;
+  const citations = new Set(fields);
+  for (const text of fields) {
+    for (const match of text.matchAll(/\p{Quotation_Mark}([^\p{Quotation_Mark}]+)\p{Quotation_Mark}/gu)) {
+      citations.add(match[1].trim());
+    }
+    const separator = text.search(/[：:]/u);
+    if (separator >= 0) citations.add(text.slice(separator + 1).trim());
   }
+  function quoted(value: unknown) {
+    if (typeof value !== "string" || !value.trim()) return false;
+    // OpenClaw puts a timestamp at the start of the user body after metadata.
+    const stamp = /(?:^|\n)\[[^\]\n]*\d{4}-\d{2}-\d{2} \d{2}:\d{2}[^\]\n]*\]\s*/u.exec(value);
+    const message = (stamp ? value.slice(stamp.index + stamp[0].length) : value).trim();
+    return citations.has(message) || fields.includes("用户说" + message);
+  }
+  return task.evidence.some(({ source, excerpt }) => {
+    if (source !== "session_read" && source !== "trajectory_read") return false;
+    let input = excerpt;
+    if (source === "trajectory_read") {
+      if (!excerpt.includes('"field":"input"')) return false;
+      const prefix = /"content":"((?:[^"\\]|\\.)*)/u.exec(excerpt)?.[1];
+      if (!prefix) return false;
+      try { input = JSON.parse('"' + prefix + '"'); } catch { return false; }
+      if (input.startsWith('"')) {
+        try { return quoted(JSON.parse(input)); } catch { return false; }
+      }
+    }
+    // The ledger excerpt may end mid-page. Inspect complete objects only,
+    // keeping each role and its content together regardless of key order.
+    const starts: number[] = [];
+    for (const token of input.matchAll(/"(?:[^"\\]|\\.)*(?:"|$)|[{}]/gu)) {
+      if (token[0] === "{") starts.push(token.index);
+      if (token[0] !== "}") continue;
+      const start = starts.pop();
+      if (start === undefined) continue;
+      const body = input.slice(start, token.index + 1);
+      if (!body.includes('"role"')) continue;
+      let message;
+      try { message = JSON.parse(body); } catch { continue; }
+      if (message.role !== "user") continue;
+      if (quoted(message.content)) return true;
+      if (Array.isArray(message.content)) {
+        for (const part of message.content) if (part?.type === "text" && quoted(part.text)) return true;
+      }
+    }
+    return false;
+  });
 }
 
-function outputChange(task: RecoveryStoredTask) {
-  const actions = task.plan?.actions.filter(action => action.operationScope?.operation === outputLimitOperation);
-  const scope = actions?.length === 1 ? actions[0].operationScope : undefined;
-  if (!scope) return;
-  validateOutputScope(scope);
-  return { from: scope.from, to: scope.to };
-}
-
-function suggestion(raw: unknown): Suggestion {
+function suggestion(raw: unknown, task: RecoveryStoredTask): Suggestion {
   const value = raw as Partial<Suggestion> | null;
   const problem = technicalProblem(value?.problem);
   if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length !== 3
     || typeof value.reason !== "string" || !value.reason.trim()
     || !(value.mergeInto === null || (typeof value.mergeInto === "string" && /^[a-f0-9-]{36}$/.test(value.mergeInto)))
-    || !problem) {
+    || !problem || copiesSource(problem, task)) {
     return { mergeInto: null, reason: "", error: raw === undefined ? "missing_suggestion" : "invalid_suggestion" };
   }
   return { mergeInto: value.mergeInto, reason: redactPersistableText(value.reason, 1024), problem };
@@ -93,17 +135,9 @@ export class PlanNotificationObserver {
     const result: Candidate[] = [];
     for (const row of rows.slice(0, 8)) {
       signal.throwIfAborted();
-      const { advice, limit } = await this.records.get(JSON.parse(row.artifact_ref)) as {
-        advice: Suggestion; limit?: { from: number; to: number };
-      };
+      const { advice } = await this.records.get(JSON.parse(row.artifact_ref)) as { advice: Suggestion };
       const problem = technicalProblem(advice?.problem);
       if (!problem) continue;
-      if (limit) {
-        if (problem.summary !== "修正输出上限" || problem.scope !== "当前模型"
-          || !Number.isInteger(limit.from) || !Number.isInteger(limit.to)
-          || limit.from < 1 || limit.to <= limit.from || limit.to > 0xffffffff) continue;
-        problem.summary = `将当前模型 max_output_tokens 从 ${limit.from} 调整到 ${limit.to}`;
-      }
       result.push({ issueId: row.issue_id, ...problem, affectedSessions: Number(row.sessions) });
     }
     return result;
@@ -113,15 +147,13 @@ export class PlanNotificationObserver {
     if (task.status !== "waiting_owner" || !task.plan || !this.eligible(task)) return;
     try {
       if (!await this.deps.enabled(task)) return;
-      const advice = suggestion(raw);
+      const advice = suggestion(raw, task);
       const url = new URL(this.deps.taskPageUrl);
       url.searchParams.set("recoveryTaskId", task.taskId);
       const draft = { title: "会话自愈方案待确认", text: task.plan.summary + "\n\n[查看完整方案、证据及任务时间线](" + url.href + ")" };
       const observedAt = task.timeline.findLast(event => event.kind === "plan")?.at_ms ?? this.deps.now();
-      const limit = advice.problem?.summary === "修正输出上限" && advice.problem.scope === "当前模型"
-        ? outputChange(task) : undefined;
       const mode = await planNotificationMode(this.deps);
-      const ref = await this.records.put(task.taskId, { draft, advice, limit, mode });
+      const ref = await this.records.put(task.taskId, { draft, advice, mode });
       if (mode === "observe") {
         const row = await this.records.record(task, observedAt, advice.mergeInto, ref, this.deps.now(), mode);
         if (row) this.log(task, "observed", { operation: row.operation, requestId: row.issue_id,
