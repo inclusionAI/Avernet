@@ -21,6 +21,9 @@ from business rows and append-only `collaboration_dsl.*` control events.
   Hosts must schedule it for each trusted tenant/environment and implement the
   host's `schedule` capability. The worker acts as an explicit system identity,
   not the stored Collet owner. It never holds SQL locks over external IO.
+  The [environment scheduling gate](../../g2_keep_reliable_live/harness/README.md#environment-wide-scheduling)
+  applies to scheduled and immediate drives, new claims and reconciliation,
+  not submissions, status reads or settlement of an existing claim.
 - Each external operation and group member delivery is reserved/claimed with a
   persistent identity and fence. The business-neutral G1
   [candidate-scope hook](README.md#candidate-scope-hooks)
