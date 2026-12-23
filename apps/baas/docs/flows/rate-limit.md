@@ -21,7 +21,9 @@ caller decides whether to deliver again.
 2. **Delivery HTTP surface.** `POST /openapi/v1/messages` and
    `POST /openapi/v1/messages/stream` (Open API), like the Gateway
    `/openapi/v1/chat` and `/openapi/v1/chat/stream` routes, map
-   `BotRateLimitError` to HTTP 429. The detail is
+   `BotRateLimitError` raised during the initial `deliver_message` /
+   `deliver_message_stream` call (before an SSE `StreamingResponse` starts) to
+   HTTP 429. The detail is
    `{"code": 42901, "error_code": <upstream code or RATE_LIMITED>,
    "message": ...}`; `Retry-After` is present only when whole seconds were
    derived. `TooManyRequestsError` is the local task-concurrency rejection and
@@ -41,9 +43,16 @@ caller decides whether to deliver again.
 
 ## Failure boundaries
 
-- HTTP 429 covers both admission rejection and a mid-stream LLM-call limit. It
-  is not proof that no upstream work started; use `error_code` and the
-  transport stage to distinguish them.
+- **HTTP 429 vs. mid-stream SSE HTTP 200.** HTTP 429 is returned only when
+  `BotRateLimitError` (or `TooManyRequestsError`) is raised before the response
+  starts—covering session admission and synchronous delivery rejections. On the
+  Open API and Gateway SSE streaming routes, chunk consumption happens inside
+  `StreamingResponse` after the HTTP 200 headers are sent, so a mid-stream
+  LLM-call limit cannot return HTTP 429; it retains **HTTP 200** and reports the
+  terminal rejection through an SSE `chat` event with `state="rate_limit"`.
+  Streaming clients must check for `chat` events with `state="rate_limit"`
+  rather than relying solely on HTTP 429, and use `error_code` and the transport
+  stage to distinguish admission rejections from mid-stream LLM-call limits.
 - A rate-limited run is terminal. Polling
   `GET /openapi/v1/messages/{message_id}` returns `status=RATE_LIMIT` and the
   stored code, falling back to `"DEFAULT"` when none was stored. `FAILED`
