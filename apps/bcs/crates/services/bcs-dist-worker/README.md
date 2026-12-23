@@ -40,8 +40,11 @@ every `Show`. For the first append to a unit the Worker publishes a matching
 text or parts replacement. Later appends retain the delta, including when the
 baseline came from a restored snapshot or an earlier action in this decision.
 Direct A2A `Observe` forwards Thinking and tool messages outside the display.
-The SDK applies its per-stream Thinking budget. The shared legacy rate limit
-only applies to other runners.
+Connector bounds encoded Thinking content per downstream stream before
+Inbox admission. The protocol host supplies the soft byte limit, defaulting
+to 4 MiB. Overflow emits at most one truncated end for an open segment.
+The server separately enforces its exact per-subscriber wire budget.
+The shared legacy rate limit only applies to other runners.
 
 `CompleteArtifact` closes a known open unit using its existing content. The
 Worker marks the last pending update complete in the same decision or publishes

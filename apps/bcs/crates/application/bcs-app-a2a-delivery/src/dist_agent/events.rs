@@ -221,3 +221,41 @@ impl Mapper {
             .collect()
     }
 }
+
+/// A stream-local bound on encoded status payloads. Global token buckets can
+/// drop a middle fragment or end, and let one caller exhaust another's budget.
+pub(super) struct ThinkingBudget {
+    remaining: usize,
+    open: Option<String>,
+}
+
+impl ThinkingBudget {
+    pub fn new(bytes: usize) -> Self { Self { remaining: bytes, open: None } }
+
+    pub fn admit(&mut self, mut event: RemoteEvent) -> Option<RemoteEvent> {
+        if event.kind != AgentEventKind::Thinking {
+            self.open = None;
+            return Some(event);
+        }
+        if self.remaining == 0 && self.open.is_none() { return None; }
+        let Payload::Inline(body) = &mut event.payload else { return None };
+        let data = body.pointer("/message/parts/0/data")?;
+        let id = data["thinkingId"].as_str()?;
+        let end = match data["phase"].as_str()? {
+            "end" if self.open.as_deref() == Some(id) => true,
+            "delta" => false,
+            _ => return None,
+        };
+        let bytes = serde_json::to_vec(body).ok()?.len();
+        if let Some(remaining) = self.remaining.checked_sub(bytes) {
+            self.remaining = remaining;
+            self.open = (!end).then(|| id.to_owned());
+        } else {
+            self.remaining = 0;
+            let previous = self.open.take()?;
+            let part = json!({"data":{"phase":"end","thinkingId":previous},"metadata":{"truncated":true}});
+            body["message"]["parts"] = json!([part]);
+        }
+        Some(event)
+    }
+}

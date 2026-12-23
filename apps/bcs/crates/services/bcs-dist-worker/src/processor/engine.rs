@@ -40,7 +40,7 @@ pub struct ProcessorConfig {
     pub cancel_grace: Duration,
     pub poll_interval: Duration,
     pub retry_delay: Duration,
-    /// Temporary remote Thinking is lossy above this per-Worker token rate.
+    /// Legacy runners only. Direct A2A uses a per-stream byte budget before Inbox admission.
     pub thinking_events_per_second: u32,
     pub max_commits_per_turn: u32,
     /// Reserved for the actual provider envelope metadata, above the

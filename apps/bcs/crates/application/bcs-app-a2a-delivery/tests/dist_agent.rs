@@ -971,3 +971,30 @@ async fn duplicate_parts_do_not_shift_tool_result_metadata() {
     assert_eq!(payload(&events[0])["message"]["parts"][0], start);
     assert_eq!(payload(&events[1])["message"]["parts"][0], result);
 }
+
+#[tokio::test]
+async fn thinking_budget_closes_only_started_segments_and_resets_on_each_stream() {
+    let thought = |phase, text: &str| {
+        let mut data = json!({"thinkingId":"thought","phase":phase});
+        if phase == "delta" { data["text"] = json!(text); }
+        status("TASK_STATE_WORKING", Some(json!({"role":"ROLE_AGENT","messageId":phase,
+            "extensions":[THINKING_V1],"parts":[{"data":data}]})))
+    };
+    let (client, agent) = fixture_with(vec![THINKING_V1.into()]).await;
+    let client = client.with_thinking_budget_bytes(512);
+    for first in [true, false, true] {
+        let mut frames = vec![json!({"task":task("TASK_STATE_WORKING")}),thought("end", "")];
+        if first { frames.push(thought("delta", "tiny")); }
+        frames.extend([thought("delta", &"x".repeat(1024)), thought("end", ""),
+            status("TASK_STATE_WORKING", Some(agent_message("progress"))),status("TASK_STATE_COMPLETED", None)]);
+        agent.on("SendStreamingMessage", Answer::Sse(frames));
+        let SendOutcome::Accepted { events: Some(stream), .. } = client.start(&target(), request("r")).await else { panic!() };
+        let events = collect(stream).await;
+        if first {
+            assert_eq!(kinds(&events), ["snapshot","thinking","thinking","progress","final"]);
+            let end = &payload(&events[2])["message"]["parts"][0];
+            assert_eq!(end["data"], json!({"thinkingId":"thought","phase":"end"}));
+            assert_eq!(end["metadata"]["truncated"], true);
+        } else { assert_eq!(kinds(&events), ["snapshot","progress","final"]); }
+    }
+}
