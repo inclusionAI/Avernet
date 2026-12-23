@@ -276,6 +276,8 @@ pub trait HeldDispatchPort: Send {
         seq: InputSeq,
         evidence: AcceptanceEvidence,
     ) -> Result<IdempotentWrite, HolderError>;
+    /// Retire a refused structured reply. An uncertain delivery must never use this path.
+    async fn reject_input(&mut self, seq: InputSeq, message: Digest) -> Result<IdempotentWrite, HolderError>;
     async fn record_cancel(
         &mut self,
         observation: CancelObservation,

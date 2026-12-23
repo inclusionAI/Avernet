@@ -209,7 +209,7 @@ fn validate_key(key: &str) -> Result<(), StoreError> {
     Ok(())
 }
 fn validate_record(record: &FinalTaskRecord) -> Result<(), StoreError> {
-    if record.schema_version != 1 {
+    if record.schema_version != TASK_CONTENT_SCHEMA_VERSION {
         return Err(StoreError::UnsupportedFormat {
             format: record.schema_version,
         });

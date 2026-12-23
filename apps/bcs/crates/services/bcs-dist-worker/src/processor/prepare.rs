@@ -277,12 +277,15 @@ impl WorkerProcessor {
                     .view_drafts
                     .get(&input.tid)
                     .unwrap_or(&metadata.content);
-                if !content.interactions.iter().any(|i| i.id == *interaction) {
+                let open = content.detail.waiting.as_ref().is_some_and(|w|
+                    w.input_id.0 == interaction.0 && w.expires_at_ms.is_none_or(|at| now.0 < at));
+                if !open && !content.interactions.iter().any(|i| i.id == *interaction) {
                     return next_checkpoint(&base, slot.completed.as_ref())
                         .map(|c| Some((c, false)))
                         .map_err(store_error);
                 }
                 RunnerInput::HumanReply {
+                    input_id: input.input_id.clone(),
                     tid: input.tid.clone(),
                     interaction: interaction.clone(),
                     responder: responder.clone(),
@@ -329,7 +332,7 @@ impl WorkerProcessor {
                 if matches!(event.kind, AgentEventKind::Final | AgentEventKind::Error) {
                     sequence.terminal_seen = true;
                 }
-                if matches!(event.kind, AgentEventKind::Thinking) {
+                if matches!(event.kind, AgentEventKind::Thinking) && spec.mode_envelope.mode != CollaborationMode::DirectA2a {
                     task.trace_id.clone_from(&input.hop.trace_id);
                     return self
                         .thinking(slot, &base, &metadata, event)
@@ -546,7 +549,7 @@ impl WorkerProcessor {
             for action in &mut frozen.decision.actions {
                 let payload = match action {
                     ActionIntent::Show { update, .. } => match update {
-                        ArtifactUpdate::Upsert { content } | ArtifactUpdate::UpsertParts { content } => Some(content),
+                        ArtifactUpdate::Document { content, .. } | ArtifactUpdate::Upsert { content } | ArtifactUpdate::UpsertParts { content } => Some(content),
                         ArtifactUpdate::AppendText { delta } | ArtifactUpdate::AppendParts { delta } => Some(delta),
                     },
                     ActionIntent::StartDispatch(spec) => Some(&mut spec.request),

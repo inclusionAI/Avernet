@@ -1,43 +1,7 @@
-//! A2A responses → the Connector's remote events, and the payload of
-//! each event kind. Used for the stream of a send, for `subscribe`, and (via
-//! `task_event`) for the snapshot a `query` returns.
-//!
-//! | A2A event | Kind | Payload |
-//! | --- | --- | --- |
-//! | artifact update | `Delta` | `artifact`, `append`, `last_chunk` |
-//! | new tools-extension record on any status or message | `Tool` before the state event | `tool` |
-//! | working / submitted status, or a message, with any other message | `Thinking` | `message` |
-//! | a whole non-terminal task | `Snapshot` | `task` (history left out) |
-//! | status without content announcing a new context | `ContextBound` | null |
-//! | `input-required` / `auth-required` | `InputRequired` / `AuthRequired` | `state`, optional `message` |
-//! | `completed` | `Final` | `state`, optional `message`, `artifacts` (whole task only) |
-//! | `failed`, `canceled`, `rejected` | `Error` | `state`, `code`, optional `message` |
-//!
-//! Rows for a state apply to a status update and to a whole task alike. A
-//! direct message answer to a send (no task) never reaches this mapper as
-//! the first event: `send` turns it into `SendOutcome::Completed` with
-//! `{"state": "completed", "message": ...}`. A message later in a stream is
-//! mapped like a working status message.
-//!
-//! Payloads omit routing context IDs. The remote reference carries them separately.
-//! `state` and `code` are our words; remote free text appears only inside
-//! `message`. The interaction id of a question is a placeholder: the
-//! Connector's rules derive the real one.
-//!
-//! The `state` word is the remote A2A task state in our spelling
-//! (`completed`, `failed`, `canceled`, `rejected`, `input_required`,
-//! `auth_required`). The Connector reads it rather than the payload's other
-//! content: it is part of a key event's business digest (the digest covers
-//! identity and state, not the payload bytes, so a later holder that re-reads
-//! the task reports the same key event), and for an `Error` event it decides
-//! whether the call ends `Canceled` or `Failed`. Example `Error` payload:
-//!
-//! ```text
-//! {"state": "canceled", "code": "agent_canceled", "message": {...}}
-//! ```
-
+//! Map task lifecycle controls independently from the original message. Remote
+//! binding IDs are held separately. Never classify ordinary progress as thinking.
 use a2a::{StreamResponse, Task, TaskState, TaskStatus as RemoteStatus};
-use bcs_dist_model::{AgentEventKind, InteractionId, Payload, RemoteTaskRef, TaskStatus};
+use bcs_dist_model::{AgentEventKind, InputId, Payload, RemoteTaskRef, TaskStatus};
 use bcs_service_api::port::dist_agent::RemoteEvent;
 use serde_json::{Value, json};
 
@@ -47,12 +11,13 @@ pub(super) struct Mapper {
     pub(super) context_id: Option<String>,
     /// Tool-record decoder; remembers the records already seen in this
     /// stream, so a repeated record is recognised.
-    tools: crate::tools::Tools,
+    tools: (bool, bool),
+    last_tool: Option<sha2::digest::Output<sha2::Sha256>>,
 }
 
-/// Placeholder interaction id of a question; see the module doc.
-fn question() -> InteractionId {
-    InteractionId(String::new())
+/// Filled by Connector when assigning the Inbox key.
+fn question() -> InputId {
+    InputId(String::new())
 }
 
 /// The status message as JSON, if any.
@@ -90,7 +55,7 @@ fn state_event(state: &TaskState, message: Option<Value>, artifacts: Option<Valu
     if let Some(code) = code {
         payload["code"] = json!(code);
     }
-    if let (TaskState::Completed, Some(artifacts)) = (state, artifacts) {
+    if let Some(artifacts) = artifacts {
         payload["artifacts"] = artifacts;
     }
     Some((kind, payload))
@@ -104,7 +69,12 @@ fn state_event(state: &TaskState, message: Option<Value>, artifacts: Option<Valu
 /// message history) is the payload, as `{"task": {...}}`. `query` uses this payload as its snapshot.
 pub(super) fn task_event(task: &Task) -> (AgentEventKind, Value) {
     let artifacts = task.artifacts.as_ref().and_then(|a| serde_json::to_value(a).ok());
-    state_event(&task.status.state, message_of(&task.status), artifacts).unwrap_or_else(|| {
+    if let Some((kind, mut payload)) = state_event(&task.status.state, message_of(&task.status), artifacts) {
+        if let Some(timestamp) = &task.status.timestamp { payload["timestamp"] = json!(timestamp); }
+        if let Some(metadata) = &task.metadata { payload["taskMetadata"] = json!(metadata); }
+        return (kind, payload);
+    }
+    {
         let mut snapshot = serde_json::to_value(task).unwrap_or(Value::Null);
         if let Some(object) = snapshot.as_object_mut() {
             object.remove("history");
@@ -115,7 +85,7 @@ pub(super) fn task_event(task: &Task) -> (AgentEventKind, Value) {
             message.remove("taskId");
         }
         (AgentEventKind::Snapshot, json!({ "task": snapshot }))
-    })
+    }
 }
 
 /// Our task status for a remote state.
@@ -135,6 +105,7 @@ pub(super) fn status_of(state: &TaskState) -> TaskStatus {
 /// The remote task reference; an empty context id is no context id.
 pub(super) fn remote_of(task_id: &str, context_id: &str) -> RemoteTaskRef {
     RemoteTaskRef {
+        hitl: false,
         task_id: task_id.to_owned(),
         context_id: Some(context_id.to_owned()).filter(|context| !context.is_empty()),
     }
@@ -146,26 +117,34 @@ impl Mapper {
     pub fn new(v1_negotiated: bool, v2_negotiated: bool) -> Self {
         Self {
             context_id: None,
-            tools: crate::tools::Tools::with_versions(v1_negotiated, v2_negotiated),
+            tools: (v1_negotiated, v2_negotiated),
+            last_tool: None,
         }
     }
 
     pub(super) fn take_tools(&mut self, message: &mut Option<a2a::Message>) -> Vec<Payload> {
-        let Some(message) = message.take_if(|message| {
-            message.metadata.as_ref().is_some_and(|meta| meta.contains_key(crate::tools::EXTENSION))
-                || message.extensions.as_ref().is_some_and(|uris| uris.iter().any(|uri| uri == crate::tools::EXTENSION_V2))
-        }) else {
-            return Vec::new();
-        };
-        match self.tools.decode(&message) {
-            Ok(records) => records.into_iter()
-                .map(|record| Payload::Inline(json!({ "tool": record["data"] })))
-                .collect(),
-            Err(reason) => {
-                tracing::debug!(reason, "tool record ignored");
-                Vec::new()
-            }
-        }
+        let Some(mut msg) = message.take_if(|m| {
+            m.metadata.as_ref().is_some_and(|meta| meta.contains_key(crate::tools::EXTENSION))
+                || m.extensions.as_ref().is_some_and(|uris| uris.iter().any(|uri| uri == crate::tools::EXTENSION_V2))
+        }) else { return Vec::new() };
+        // Validate each frame separately. The durable Runner detects duplicates
+        // and conflicts across both the current stream and previous owners.
+        let mut decoder = crate::tools::Tools::with_versions(self.tools.0, self.tools.1);
+        let Ok(records) = decoder.decode(&msg) else { return Vec::new() };
+        if let Some(meta) = &mut msg.metadata { meta.remove(crate::tools::EXTENSION); }
+        let uris = msg.extensions.get_or_insert_default();
+        if !uris.iter().any(|e| e == crate::tools::EXTENSION_V2) { uris.push(crate::tools::EXTENSION_V2.into()); }
+        let Some(template) = message_payload(&msg) else { return Vec::new() };
+        records.into_iter().enumerate().filter_map(|(i, record)| {
+            let mut message = template.clone();
+            let mut part = template["parts"][i].clone();
+            use sha2::Digest;
+            let digest = sha2::Sha256::digest(part.to_string().as_bytes());
+            if self.last_tool.replace(digest).as_ref() == Some(&digest) { return None; }
+            if !self.tools.1 { part["data"] = record["data"].clone(); }
+            message["parts"] = json!([part]);
+            Some(Payload::Inline(json!({"message":message})))
+        }).collect()
     }
 
     pub fn map(&mut self, response: StreamResponse) -> Vec<RemoteEvent> {
@@ -175,27 +154,42 @@ impl Mapper {
                 (remote_of(&task.id, &task.context_id), tools, Some(task_event(&task)))
             }
             StreamResponse::ArtifactUpdate(update) => {
-                let payload = json!({
-                    "artifact": serde_json::to_value(&update.artifact).unwrap_or(Value::Null),
-                    "append": update.append.unwrap_or(false),
+                let mut payload = json!({
+                    "artifact": update.artifact, "append": update.append.unwrap_or(false),
                     "last_chunk": update.last_chunk.unwrap_or(false),
                 });
+                if let Some(meta) = update.metadata { payload["metadata"] = json!(meta); }
                 (remote_of(&update.task_id, &update.context_id), Vec::new(), Some((AgentEventKind::Delta, payload)))
             }
             StreamResponse::StatusUpdate(mut update) => {
                 let remote = remote_of(&update.task_id, &update.context_id);
-                let tools = self.take_tools(&mut update.status.message);
-                let event = state_event(&update.status.state, message_of(&update.status), None)
-                    .or_else(|| thinking(update.status.message));
+                let had_message = update.status.message.is_some();
+                let mut tools = self.take_tools(&mut update.status.message);
+                let mut event = state_event(&update.status.state, message_of(&update.status), None);
+                if event.is_none() && (!had_message || update.status.message.is_some()) {
+                    let mut payload = json!({"state": if matches!(update.status.state, TaskState::Submitted) {"submitted"} else {"working"}});
+                    let thinking = update.status.message.as_ref().and_then(|m|m.extensions.as_ref())
+                        .is_some_and(|uris| uris.iter().any(|e| e == bcs_dist_model::THINKING_V1));
+                    if let Some(msg) = message_of(&update.status) { payload["message"] = msg; }
+                    event = Some((if thinking { AgentEventKind::Thinking } else { AgentEventKind::Progress }, payload));
+                }
+                for payload in tools.iter_mut().filter_map(|p| match p { Payload::Inline(v) => Some(v), _ => None })
+                    .chain(event.iter_mut().map(|(_, v)| v)) {
+                    if let Some(ts) = &update.status.timestamp { payload["timestamp"] = json!(ts); }
+                    if let Some(meta) = &update.metadata { payload["metadata"] = json!(meta); }
+                }
                 (remote, tools, event)
             }
             StreamResponse::Message(message) => {
                 let remote = RemoteTaskRef {
+                    hitl: false,
                     task_id: message.task_id.clone().unwrap_or_default(), context_id: message.context_id.clone(),
                 };
                 let mut message = Some(message);
                 let tools = self.take_tools(&mut message);
-                (remote, tools, thinking(message))
+                let event = message.as_ref().and_then(message_payload).map(|msg|
+                    (AgentEventKind::Final, json!({"state":"completed", "directMessage":true, "message":msg})));
+                (remote, tools, event)
             }
         };
         if let Some(id) = &remote.context_id && self.context_id.as_ref() != Some(id) {
@@ -212,9 +206,4 @@ impl Mapper {
             })
             .collect()
     }
-}
-
-fn thinking(message: Option<a2a::Message>) -> Option<(AgentEventKind, Value)> {
-    let message = message_payload(&message?)?;
-    Some((AgentEventKind::Thinking, json!({ "message": message })))
 }

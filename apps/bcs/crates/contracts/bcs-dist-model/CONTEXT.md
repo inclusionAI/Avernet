@@ -1,6 +1,12 @@
 # Distributed domain model
 
-Crate version: `0.4.0`. This crate depends only on serde and serde_json.
+Crate version: `0.5.0`. This crate depends only on serde and serde_json.
+
+Task snapshot and terminal record schema 2 retain `StatusDetail`. Output
+stream encoding 2 adds observations and document updates. The remote task
+reference freezes interactive capability across claims. `rejected_input`
+records the last explicitly refused attempt separately from confirmations.
+Deploy together in a fresh namespace after draining all pending tasks.
 
 ## Ownership and navigation
 

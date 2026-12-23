@@ -45,7 +45,7 @@ async fn late_empty_status_and_query_surface_context_on_recovery() {
         status("TASK_STATE_COMPLETED", None),
     ]));
     let events = collect(client.subscribe(&target(), &absent, None).await.unwrap()).await;
-    assert_eq!(kinds(&events), ["context_bound", "final"]);
+    assert_eq!(kinds(&events), ["progress", "progress", "final"]);
     assert_eq!(events[0].as_ref().unwrap().remote, remote());
     agent.on("GetTask", Answer::Result(task("TASK_STATE_WORKING")));
     let QueryOutcome::Found { remote: returned, snapshot: Payload::Inline(snapshot), .. } =

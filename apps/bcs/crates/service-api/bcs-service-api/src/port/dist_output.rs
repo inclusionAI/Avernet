@@ -40,9 +40,11 @@ pub struct FormattedOutputEvent {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum FormattedOutputBody {
+    Update { status: TaskStatus, detail: StatusDetail },
+    Observation { content: Value },
     Status { status: TaskStatus, interactions: Vec<Interaction> },
     Artifact { content: Value },
-    Terminal { status: TerminalStatus, result_ref: BlobRef },
+    Terminal { status: TerminalStatus, result_ref: BlobRef, detail: StatusDetail },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -64,6 +66,10 @@ pub trait DistTaskOutputReaderPort: Send + Sync {
     async fn restore(&self, scope: &TaskScope, tid: &Tid) -> Result<Option<RestoredTask>, StoreError>;
     /// Format a restore whose cursor starts at the observed stream tail.
     async fn restore_at_stream_tail(&self, scope: &TaskScope, tid: &Tid) -> Result<Option<RestoredTask>, StoreError> {
+        self.restore(scope, tid).await
+    }
+    /// Restore the admission cut for a streaming send, including a fast producer.
+    async fn restore_at_start(&self, scope: &TaskScope, tid: &Tid) -> Result<Option<RestoredTask>, StoreError> {
         self.restore(scope, tid).await
     }
     async fn validate_resume(&self, scope: &TaskScope, cursor: &TaskCursor) -> Result<ResumeCheck, StoreError>;

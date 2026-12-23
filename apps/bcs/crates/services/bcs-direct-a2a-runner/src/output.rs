@@ -6,7 +6,7 @@ use bcs_dist_model::*;
 use bcs_service_api::core::dist_runner::{ActionIntent, RunnerError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 enum Origin {
@@ -24,36 +24,8 @@ struct ToolRecords {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(super) struct Artifacts {
-    first: Option<ArtifactId>,
-    parts_slots: BTreeSet<ArtifactId>,
     origins: BTreeMap<ArtifactId, Origin>,
     tools: BTreeMap<ArtifactId, ToolRecords>,
-}
-
-pub(super) fn message_text(message: &Value) -> Option<String> {
-    let parts = message.get("parts")?.as_array()?;
-    let mut text = String::new();
-    for part in parts {
-        if let Some(s) = part.get("text").and_then(Value::as_str) {
-            text.push_str(s);
-        }
-    }
-    (!text.is_empty()).then_some(text)
-}
-
-fn parts_content(source: &Value) -> Option<Value> {
-    let parts = source.get("parts")?.as_array()?;
-    if parts.is_empty() {
-        return None;
-    }
-    // Preserve part boundaries and metadata for text as well as data and files.
-    Some(Value::Array(parts.clone()))
-}
-
-fn plain_text(parts: &Value) -> Option<String> {
-    let [part] = parts.as_array()?.as_slice() else { return None };
-    if part.as_object()?.len() != 1 { return None; }
-    part.get("text")?.as_str().map(str::to_owned)
 }
 
 fn show(
@@ -130,7 +102,7 @@ impl Artifacts {
                     },
                 };
                 self.origins.insert(slot.clone(), origin);
-                actions.push(self.artifact(tid, slot, &value["artifact"], append, completion)
+                actions.push(self.artifact(tid, slot, &value["artifact"], value.get("metadata"), append, completion)
                     .ok_or_else(|| super::invalid("delta_parts"))?);
             }
             AgentEventKind::Snapshot => {
@@ -142,22 +114,20 @@ impl Artifacts {
                 self.artifact_list(tid, &value["task"]["artifacts"], ArtifactCompletion::InProgress, actions);
             }
             AgentEventKind::Tool => {
-                let tool = &value["tool"];
-                if let Some(id) = tool["toolCallId"].as_str() {
-                    let key = ArtifactId(digest_fields(&[b"direct-tool", id.as_bytes()]).0);
-                    let Some(completion) = self.observe_tool(&key, tool)? else { return Ok(()) };
-                    actions.push(show(
-                        tid,
-                        key,
-                        OutputClass::Tool,
-                        completion,
-                        ArtifactUpdate::Upsert { content: Payload::Inline(tool.clone()) },
-                    ));
+                let tool = value.pointer("/message/parts/0/data").unwrap_or(&value["tool"]);
+                let id = tool["toolCallId"].as_str().filter(|s| !s.is_empty()).ok_or_else(|| super::invalid("tool_id"))?;
+                let key = ArtifactId(digest_fields(&[b"direct-tool", id.as_bytes()]).0);
+                if self.observe_tool(&key, tool)?.is_some() {
+                    actions.push(ActionIntent::Observe { tid: tid.clone(), content: event.payload.clone() });
                 }
             }
             _ => {}
         }
         Ok(())
+    }
+
+    pub(super) fn snapshot(&mut self, tid: &Tid, artifacts: &Value, actions: &mut Vec<ActionIntent>) {
+        self.artifact_list(tid, artifacts, ArtifactCompletion::InProgress, actions);
     }
 
     pub(super) fn final_output(
@@ -177,21 +147,14 @@ impl Artifacts {
                 });
             }
         }
-        if self.first.is_some() {
-            return;
-        }
-        if let Some(content) = parts_content(&value["message"]) {
-            let update = match plain_text(&content) {
-                Some(text) => ArtifactUpdate::Upsert { content: Payload::Inline(Value::String(text)) },
-                None => ArtifactUpdate::UpsertParts { content: Payload::Inline(content) },
-            };
-            actions.push(show(
-                tid,
-                ArtifactId("answer".into()),
-                OutputClass::Output,
-                ArtifactCompletion::Completed,
-                update,
-            ));
+        if value["directMessage"] == true && self.origins.is_empty() {
+            let mut artifact = serde_json::json!({"artifactId":"answer", "parts":value["message"]["parts"]});
+            for field in ["extensions", "metadata"] {
+                if let Some(v) = value["message"].get(field) { artifact[field] = v.clone(); }
+            }
+            if let Some(action) = self.artifact(tid, ArtifactId("answer".into()), &artifact, None, false, ArtifactCompletion::Completed) {
+                actions.push(action);
+            }
         }
     }
 
@@ -210,7 +173,7 @@ impl Artifacts {
                 {
                     continue;
                 }
-                if let Some(action) = self.artifact(tid, slot.clone(), artifact, false, completion) {
+                if let Some(action) = self.artifact(tid, slot.clone(), artifact, None, false, completion) {
                     match completion {
                         ArtifactCompletion::InProgress => { self.origins.entry(slot).or_insert(Origin::Snapshot); }
                         ArtifactCompletion::Completed => { self.origins.remove(&slot); }
@@ -226,35 +189,18 @@ impl Artifacts {
         if artifact["parts"].as_array()?.is_empty() {
             return None;
         }
-        let key = ArtifactId(digest_fields(&[b"direct-artifact", id.as_bytes()]).0);
-        Some(if self.first.get_or_insert_with(|| key.clone()) == &key {
-            ArtifactId("answer".into())
-        } else {
-            key
-        })
+        Some(ArtifactId(id.to_owned()))
     }
 
     fn artifact(
-        &mut self,
-        tid: &Tid,
-        slot: ArtifactId,
-        artifact: &Value,
-        append: bool,
-        completion: ArtifactCompletion,
+        &self, tid: &Tid, slot: ArtifactId, artifact: &Value, metadata: Option<&Value>,
+        append: bool, completion: ArtifactCompletion,
     ) -> Option<ActionIntent> {
-        let content = parts_content(artifact)?;
-        let text = plain_text(&content).filter(|_| !append || !self.parts_slots.contains(&slot));
-        let update = if let Some(text) = text {
-            self.parts_slots.remove(&slot);
-            let payload = Payload::Inline(Value::String(text));
-            if append { ArtifactUpdate::AppendText { delta: payload } }
-            else { ArtifactUpdate::Upsert { content: payload } }
-        } else {
-            self.parts_slots.insert(slot.clone());
-            let payload = Payload::Inline(content);
-            if append { ArtifactUpdate::AppendParts { delta: payload } }
-            else { ArtifactUpdate::UpsertParts { content: payload } }
-        };
-        Some(show(tid, slot, OutputClass::Output, completion, update))
+        if artifact["parts"].as_array()?.is_empty() { return None; }
+        let mut document = serde_json::json!({"artifact":artifact});
+        if let Some(meta) = metadata { document["metadata"] = meta.clone(); }
+        Some(show(tid, slot, OutputClass::Output, completion, ArtifactUpdate::Document {
+            content: Payload::Inline(document), append,
+        }))
     }
 }

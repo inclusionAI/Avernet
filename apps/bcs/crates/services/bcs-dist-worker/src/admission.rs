@@ -85,11 +85,12 @@ impl WorkerTaskAdmission {
             .transpose()?;
         let create_task = command.start_task.then(|| TaskSnapshot {
             deadline: None,
-            schema_version: 1,
+            schema_version: TASK_CONTENT_SCHEMA_VERSION,
             scope: scope.clone(),
             sid: input.sid.clone(),
             tid: input.tid.clone(),
             content: TaskContent {
+                detail: Default::default(),
                 status: TaskStatus::Submitted,
                 interactions: vec![],
                 snapshot: Payload::Inline(

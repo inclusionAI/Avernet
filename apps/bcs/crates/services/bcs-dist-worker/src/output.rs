@@ -49,11 +49,21 @@ async fn inline(blobs: &dyn BlobStorePort, payload: Payload) -> Result<Value, St
     }
 }
 
+async fn resolve_detail(blobs: &dyn BlobStorePort, detail: &mut StatusDetail) -> Result<(), StoreError> {
+    for value in detail.payloads_mut() {
+        if matches!(value, Payload::Ref(_)) {
+            *value = Payload::Inline(inline(blobs, value.clone()).await?);
+        }
+    }
+    Ok(())
+}
+
 async fn format_view(
     blobs: &dyn BlobStorePort,
     output: &dyn DistOutputAdapterPort,
     view: &mut TaskView,
 ) -> Result<(), StoreError> {
+    resolve_detail(blobs, &mut view.content.detail).await?;
     let payload = std::mem::replace(&mut view.content.snapshot, Payload::Inline(Value::Null));
     let value = inline(blobs, payload).await?;
     view.content.snapshot = Payload::Inline(output.snapshot(&value).map_err(format_error)?);
@@ -68,9 +78,20 @@ async fn format_event(
 ) -> Result<FormattedOutputEvent, StoreError> {
     let body = match event.body {
         OutputBody::Status { status, interactions } => FormattedOutputBody::Status { status, interactions },
-        OutputBody::Terminal { status, result_ref } => FormattedOutputBody::Terminal { status, result_ref },
+        OutputBody::Terminal { status, result_ref, mut detail } => {
+            resolve_detail(blobs, &mut detail).await?;
+            FormattedOutputBody::Terminal { status, result_ref, detail }
+        }
+        OutputBody::Update { status, mut detail } => {
+            resolve_detail(blobs, &mut detail).await?;
+            FormattedOutputBody::Update { status, detail }
+        }
+        OutputBody::Observation { content } => FormattedOutputBody::Observation { content: inline(blobs, content).await? },
         OutputBody::Artifact { source, artifact_id, class, completion, update } => {
             let update = match update {
+                ArtifactUpdate::Document { content, append } => ArtifactUpdate::Document {
+                    append, content: Payload::Inline(inline(blobs, content).await?),
+                },
                 ArtifactUpdate::Upsert { content } => ArtifactUpdate::Upsert { content: Payload::Inline(inline(blobs, content).await?) },
                 ArtifactUpdate::AppendText { delta } => ArtifactUpdate::AppendText { delta: Payload::Inline(inline(blobs, delta).await?) },
                 ArtifactUpdate::UpsertParts { content } => ArtifactUpdate::UpsertParts { content: Payload::Inline(inline(blobs, content).await?) },
@@ -109,6 +130,11 @@ impl DistTaskOutputReaderPort for WorkerOutputReader {
 
     async fn restore_at_stream_tail(&self, scope: &TaskScope, tid: &Tid) -> Result<Option<RestoredTask>, StoreError> {
         let restored = self.reader.restore_at_stream_tail(scope, tid).await?;
+        self.format_restored(restored).await
+    }
+    /// Restore the admission cut for a streaming send, including a fast producer.
+    async fn restore_at_start(&self, scope: &TaskScope, tid: &Tid) -> Result<Option<RestoredTask>, StoreError> {
+        let restored = self.reader.restore_at_start(scope, tid).await?;
         self.format_restored(restored).await
     }
 

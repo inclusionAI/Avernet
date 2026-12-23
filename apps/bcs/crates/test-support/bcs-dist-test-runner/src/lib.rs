@@ -226,11 +226,12 @@ pub fn specification(sid: Sid) -> SessionSpec {
 pub fn metadata(spec: &SessionSpec, tid: Tid) -> TaskSnapshot {
     TaskSnapshot {
         deadline: None,
-        schema_version: 1,
+        schema_version: 2,
         scope: spec.scope.clone(),
         sid: spec.sid.clone(),
         tid,
         content: TaskContent {
+            detail: Default::default(),
             status: TaskStatus::Submitted,
             interactions: vec![],
             snapshot: Payload::Inline(serde_json::json!({"format_version":1,"units":[]})),

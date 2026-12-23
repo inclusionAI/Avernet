@@ -61,6 +61,7 @@ impl DistGatewayCoreService for AlwaysGap {
                 sid: Sid(SID.into()),
                 tid: Tid(TID.into()),
                 content: TaskContent {
+                    detail: Default::default(),
                     status: TaskStatus::Working,
                     interactions: vec![],
                     snapshot: Payload::Inline(serde_json::Value::Null),

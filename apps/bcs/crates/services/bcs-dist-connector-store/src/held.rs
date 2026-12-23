@@ -114,7 +114,7 @@ fn validate_context(view: &DispatchView, observed: Option<&str>) -> Result<(), H
 
 fn confirm_next(doc: &DispatchDoc, seq: InputSeq) -> Result<DispatchExecution, HolderError> {
     let execution = &doc.view.execution;
-    let confirmed = execution.confirmed_input_through.map_or(0, |s| s.0);
+    let confirmed = execution.settled_input_through().map_or(0, |s| s.0);
     if confirmed.checked_add(1) != Some(seq.0) {
         return invalid("input_gap");
     }
@@ -288,7 +288,7 @@ impl HeldDispatchPort for StoreHeldDispatch {
             let doc = self.read_fenced().await?;
             let recorded = doc.connector.input_sending.is_some_and(|sent| sent >= *seq);
             let mine = self.own_input_intent.is_some_and(|sent| sent >= *seq);
-            let confirmed = doc.view.execution.confirmed_input_through.is_some_and(|c| c >= *seq);
+            let confirmed = doc.view.execution.settled_input_through().is_some_and(|c| c >= *seq);
             if recorded && !mine && !confirmed {
                 return invalid(INPUT_MAYBE_SENT);
             }
@@ -320,7 +320,7 @@ impl HeldDispatchPort for StoreHeldDispatch {
                     if execution.phase != DispatchPhase::Accepted || execution.direct_message.is_some() {
                         return invalid("input_not_allowed_in_phase");
                     }
-                    let confirmed = execution.confirmed_input_through.map_or(0, |s| s.0);
+                    let confirmed = execution.settled_input_through().map_or(0, |s| s.0);
                     if seq.0 != confirmed.saturating_add(1) {
                         return invalid("input_out_of_order");
                     }
@@ -464,7 +464,7 @@ impl HeldDispatchPort for StoreHeldDispatch {
         }
         self.transition(Some(IdempotentWrite::Applied), |doc| {
             let execution = &doc.view.execution;
-            let confirmed = execution.confirmed_input_through.map_or(0, |s| s.0);
+            let confirmed = execution.settled_input_through().map_or(0, |s| s.0);
             if seq.0 <= confirmed {
                 return Ok(Step::Keep(IdempotentWrite::AlreadyApplied));
             }
@@ -478,6 +478,19 @@ impl HeldDispatchPort for StoreHeldDispatch {
             Ok(Step::Write(Box::new(next), doc.connector.clone(), IdempotentWrite::Applied))
         })
         .await
+    }
+
+    async fn reject_input(&mut self, seq: InputSeq, message: Digest) -> Result<IdempotentWrite, HolderError> {
+        self.transition(Some(IdempotentWrite::Applied), |doc| {
+            let execution = &doc.view.execution;
+            if execution.rejected_input.as_ref().is_some_and(|(s, m)| *s == seq && *m == message) {
+                return Ok(Step::Keep(IdempotentWrite::AlreadyApplied));
+            }
+            let mut next = confirm_next(doc, seq)?;
+            next.confirmed_input_through = execution.confirmed_input_through;
+            next.rejected_input = Some((seq, message.clone()));
+            Ok(Step::Write(Box::new(next), doc.connector.clone(), IdempotentWrite::Applied))
+        }).await
     }
 
     /// Stores what the holder knows about carrying out the Worker's cancel

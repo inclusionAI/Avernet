@@ -114,7 +114,8 @@ impl Fixture {
 
 pub fn final_effect() -> (EffectSource, FinalTaskRecord) {
     let record = FinalTaskRecord {
-        schema_version: 1,
+        detail: Default::default(),
+        schema_version: 2,
         scope: TaskScope {
             tenant: TenantId("tenant".into()),
             principal: PrincipalId("principal".into()),

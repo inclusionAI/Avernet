@@ -1,6 +1,6 @@
 //! Stable identities shared by the Connector and its Inbox validator.
 use super::digest_fields;
-use bcs_dist_model::{Did, Digest, InputId, InputSeq, InteractionId, RequestId};
+use bcs_dist_model::{Did, Digest, InputId, InputSeq, RequestId};
 
 /// The key events of one call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,11 +55,6 @@ pub fn key_input_id(did: &Did, key: KeyEvent) -> InputId {
     InputId(format!("ae:{}", key_hex(did, key)))
 }
 
-/// Interaction id of a question round: `ia:<hash>`, same hash as its input id.
-pub fn interaction_id(did: &Did, key: KeyEvent) -> InteractionId {
-    InteractionId(format!("ia:{}", key_hex(did, key)))
-}
-
 /// Business digest covers identity plus the bound context for ContextBound,
 /// or the state word for other reports. Response payload bytes can vary by holder.
 pub fn key_digest(did: &Did, key: KeyEvent, state: &str) -> Digest {
@@ -71,4 +66,19 @@ pub fn key_digest(did: &Did, key: KeyEvent, state: &str) -> Digest {
         &round,
         state.as_bytes(),
     ])
+}
+
+/// The wait is immutable within one round, independent of snapshot artifacts,
+/// transport timestamps and whether the body is externalized.
+pub fn wait_digest(payload: &bcs_dist_model::Payload) -> Option<Digest> {
+    let bcs_dist_model::Payload::Inline(value) = payload else { return None };
+    value.get("message").map(super::digest_json)
+}
+
+pub fn report_digest(did: &Did, key: KeyEvent, state: &str, message: Option<&Digest>) -> Digest {
+    let base = key_digest(did, key, state);
+    match message {
+        None => base,
+        Some(digest) => digest_fields(&[base.0.as_bytes(), digest.0.as_bytes()]),
+    }
 }

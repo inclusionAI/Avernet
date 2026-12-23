@@ -30,6 +30,7 @@ pub(super) struct ValidatedDecision {
     pub usage: OutputUsage,
     pub events: Vec<OutputBody>,
     pub effects: Vec<EffectKind>,
+    pub detail: Option<StatusDetail>,
     pub finish: Option<(TerminalStatus, Payload)>,
     pub deadlines: Vec<Deadline>,
     pub status: Option<(TaskStatus, Vec<Interaction>)>,
@@ -50,7 +51,10 @@ pub(super) fn validate_decision(
     if context.task.phase != TaskPhase::Running || context.task.finalization.is_some() {
         return Err(DecisionFailure::UnsafeState("runner_task_phase"));
     }
-    if decision.actions.len() > limits.max_actions as usize {
+    // A terminal status supplies fields for FinishTask, without its own event.
+    let terminal_detail = decision.actions.iter().any(|a| matches!(a, ActionIntent::ReportStatus {
+        status: TaskStatus::Completed | TaskStatus::Canceled | TaskStatus::Rejected | TaskStatus::Failed, .. }));
+    if decision.actions.len() > limits.max_actions as usize + usize::from(terminal_detail) {
         return Err(DecisionFailure::OutputQuota);
     }
     if encoded_size(&decision.next_state, limits.max_runner_state_bytes as usize).is_none() {
@@ -63,6 +67,7 @@ pub(super) fn validate_decision(
     let mut events = Vec::new();
     let mut effects = Vec::new();
     let mut status_change = None;
+    let mut detail = None;
     let mut finish = None;
     let mut created = BTreeSet::new();
     let confirmation = match (&context.spec.mode_envelope.mode, decision.actions.last()) {
@@ -75,6 +80,22 @@ pub(super) fn validate_decision(
             return Err(DecisionFailure::Invalid("action_after_finish"));
         }
         match action {
+            ActionIntent::Observe { tid, content } => {
+                task_identity(&context, &tid)?;
+                payload(&content, limits)?;
+                events.push(OutputBody::Observation { content });
+            }
+            ActionIntent::ReportStatus { tid, status, detail: update } => {
+                task_identity(&context, &tid)?;
+                if status_change.is_some() || detail.is_some() {
+                    return Err(DecisionFailure::Invalid("multiple_status_actions"));
+                }
+                if matches!(status, TaskStatus::Submitted | TaskStatus::Working | TaskStatus::InputRequired | TaskStatus::AuthRequired) {
+                    events.push(OutputBody::Update { status, detail: update.clone() });
+                    status_change = Some((status, vec![]));
+                }
+                detail = Some(update);
+            }
             ActionIntent::Show {
                 tid,
                 source,
@@ -242,6 +263,7 @@ pub(super) fn validate_decision(
         usage: output.usage,
         events,
         effects,
+        detail,
         finish,
         deadlines: decision.next_deadlines,
         status: status_change,

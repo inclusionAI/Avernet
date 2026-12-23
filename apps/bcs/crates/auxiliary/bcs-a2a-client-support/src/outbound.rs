@@ -20,6 +20,7 @@ tokio::task_local! {
 }
 
 pub struct OutboundContext {
+    pub required_extensions: Vec<String>,
     pub agent_id: Option<String>,
     pub request_id: Option<String>,
     pub update_mode: A2aUpdateMode,
@@ -32,6 +33,7 @@ pub struct OutboundContext {
 impl OutboundContext {
     pub fn new(agent_id: &str, request_id: Option<&str>, update_mode: A2aUpdateMode) -> Self {
         Self {
+            required_extensions: Vec::new(),
             agent_id: diagnostic_id(agent_id).map(str::to_owned),
             request_id: request_id.and_then(diagnostic_id).map(str::to_owned),
             update_mode,

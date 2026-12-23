@@ -286,7 +286,7 @@ pub fn final_event() -> Result<RemoteEvent, AgentReadError> {
 
 pub fn input_required() -> Result<RemoteEvent, AgentReadError> {
     event(
-        AgentEventKind::InputRequired { interaction: InteractionId("from-adapter".into()) },
+        AgentEventKind::InputRequired { interaction: InputId("from-adapter".into()) },
         json!({"state": "input_required", "message": {"parts": [{"text": "A or B?"}]}}),
     )
 }
@@ -551,6 +551,7 @@ impl Rig {
 pub fn kind_name(kind: &AgentEventKind) -> &'static str {
     match kind {
         AgentEventKind::Delta => "delta",
+        AgentEventKind::Progress => "progress",
         AgentEventKind::Thinking => "thinking",
         AgentEventKind::Tool => "tool",
         AgentEventKind::Snapshot => "snapshot",

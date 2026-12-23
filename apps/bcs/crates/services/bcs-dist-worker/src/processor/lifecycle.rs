@@ -32,7 +32,8 @@ pub(super) fn finalize_independently(
         .get(&task.tid)
         .unwrap_or(&metadata.content);
     let record = FinalTaskRecord {
-        schema_version: 1,
+        detail: StatusDetail { task_metadata: content.detail.task_metadata.clone(), reply: content.detail.reply.clone(), ..Default::default() },
+        schema_version: TASK_CONTENT_SCHEMA_VERSION,
         scope: metadata.scope.clone(),
         sid: metadata.sid.clone(),
         tid: task.tid.clone(),
@@ -110,7 +111,7 @@ pub(super) fn business_base<'a>(
         // AwaitingResult -> Done CAS; both terminal writes reverify that archive.
         let appended = batch.effects.iter().any(|effect| matches!(&effect.kind,
             EffectKind::AppendEvents { events, .. } if events.iter().any(|e| e.id == id
-                && e.tid == task.tid && matches!(&e.body, OutputBody::Terminal {status, result_ref}
+                && e.tid == task.tid && matches!(&e.body, OutputBody::Terminal {status, result_ref, ..}
                     if *status == record.status && result_ref == reference))));
         let published = batch.effects.iter().any(|effect| matches!(&effect.kind,
             EffectKind::PublishSnapshot { snapshot } if snapshot.tid == task.tid

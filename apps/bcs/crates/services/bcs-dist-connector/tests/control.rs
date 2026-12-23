@@ -30,8 +30,7 @@ async fn a_reply_continues_the_same_call_on_the_same_remote_task() {
     let AgentEventKind::InputRequired { interaction } = &question.kind else {
         panic!("kind");
     };
-    assert!(interaction.0.starts_with("ia:"), "derived, not the adapter's placeholder");
-    assert_eq!(interaction.0[3..], envelope.input_id.0[3..]);
+    assert_eq!(interaction.0, envelope.input_id.0);
     settle().await;
     assert_eq!(rig.agent.count("subscribe"), 0, "no re-attach while a question is open");
 
@@ -375,7 +374,7 @@ async fn a_waiting_call_notices_when_the_agent_moves_on_without_a_reply() {
     rig.agent.on_task(found(TaskStatus::AuthRequired, json!({"state": "auth_required"})));
     events
         .send(event(
-            AgentEventKind::AuthRequired { interaction: InteractionId("x".into()) },
+            AgentEventKind::AuthRequired { interaction: InputId("x".into()) },
             json!({"state": "auth_required"}),
         ))
         .unwrap();

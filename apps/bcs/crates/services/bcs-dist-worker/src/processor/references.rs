@@ -123,11 +123,13 @@ impl References {
             if let Some(finalization) = &mut task.finalization
                 && finalization.record.source_commit == candidate.commit_seq
             {
+                for value in finalization.record.detail.payloads_mut() { one!(value); }
                 one!(&mut finalization.record.snapshot);
                 one!(&mut finalization.record.result);
             }
         }
         for content in candidate.view_drafts.values_mut() {
+            for value in content.detail.payloads_mut() { one!(value); }
             one!(&mut content.snapshot);
         }
         if let Some(batch) = &mut candidate.outbox {
@@ -135,9 +137,16 @@ impl References {
                 match &mut effect.kind {
                     EffectKind::AppendEvents { events, .. } => {
                         for event in events {
+                            match &mut event.body {
+                                OutputBody::Observation { content } => { one!(content); }
+                                OutputBody::Update { detail, .. } => {
+                                    for value in detail.payloads_mut() { one!(value); }
+                                }
+                                _ => {}
+                            }
                             if let OutputBody::Artifact { update, .. } = &mut event.body {
                                 let value = match update {
-                                    ArtifactUpdate::Upsert { content } | ArtifactUpdate::UpsertParts { content } => content,
+                                    ArtifactUpdate::Document { content, .. } | ArtifactUpdate::Upsert { content } | ArtifactUpdate::UpsertParts { content } => content,
                                     ArtifactUpdate::AppendText { delta } | ArtifactUpdate::AppendParts { delta } => delta,
                                 };
                                 one!(value);
@@ -145,9 +154,11 @@ impl References {
                         }
                     }
                     EffectKind::PublishSnapshot { snapshot } | EffectKind::PublishWorking { snapshot, .. } => {
+                        for value in snapshot.content.detail.payloads_mut() { one!(value); }
                         one!(&mut snapshot.content.snapshot)
                     }
                     EffectKind::SaveResult { record } => {
+                        for value in record.detail.payloads_mut() { one!(value); }
                         one!(&mut record.snapshot);
                         one!(&mut record.result);
                     }

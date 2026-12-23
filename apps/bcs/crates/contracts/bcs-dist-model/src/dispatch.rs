@@ -64,6 +64,9 @@ pub struct Holder {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RemoteTaskRef {
+    /// Frozen interactive policy for continuation, polling and recovery RPCs.
+    #[serde(default)]
+    pub hitl: bool,
     pub task_id: String,
     pub context_id: Option<String>,
 }
@@ -160,6 +163,10 @@ pub struct DispatchExecution {
     pub direct_message: Option<DirectMessage>,
     /// Survives removing pending_input; no acknowledgement may skip an unknown input.
     pub confirmed_input_through: Option<InputSeq>,
+    /// A definitive refusal retires an attempt without claiming acceptance.
+    /// Retain its waiting message digest to re-open only that exact batch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rejected_input: Option<(InputSeq, Digest)>,
     pub cancellation: CancelObservation,
     pub outcome: Option<DispatchOutcome>,
 }
@@ -169,4 +176,10 @@ pub struct DispatchView {
     pub spec: DispatchSpec,
     pub control: DispatchControlState,
     pub execution: DispatchExecution,
+}
+
+impl DispatchExecution {
+    pub fn settled_input_through(&self) -> Option<InputSeq> {
+        self.confirmed_input_through.max(self.rejected_input.as_ref().map(|(seq, _)| *seq))
+    }
 }

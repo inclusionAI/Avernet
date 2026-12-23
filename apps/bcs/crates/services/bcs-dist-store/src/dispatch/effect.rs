@@ -106,6 +106,7 @@ impl StoreDispatch {
                                     phase: DispatchPhase::Created,
                                     remote: None,
                                     direct_message: None,
+                                    rejected_input: None,
                                     confirmed_input_through: None,
                                     cancellation: CancelObservation::NotSent,
                                     outcome: None,

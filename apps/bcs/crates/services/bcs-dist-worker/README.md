@@ -39,8 +39,9 @@ The [Runner](../bcs-direct-a2a-runner/CONTEXT.md) specifies `completion` on
 every `Show`. For the first append to a unit the Worker publishes a matching
 text or parts replacement. Later appends retain the delta, including when the
 baseline came from a restored snapshot or an earlier action in this decision.
-Each Thinking event has its own identity derived from dispatch, holder epoch
-and sequence. It completes immediately and stays out of the display.
+Direct A2A `Observe` forwards Thinking and tool messages outside the display.
+The SDK applies its per-stream Thinking budget. The shared legacy rate limit
+only applies to other runners.
 
 `CompleteArtifact` closes a known open unit using its existing content. The
 Worker marks the last pending update complete in the same decision or publishes

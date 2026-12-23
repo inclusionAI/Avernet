@@ -54,6 +54,20 @@ only that task's display events. Follow starts at the last rendered position
 and delivers subsequent events, including trailing Thinking. Other tasks' rows
 and Thinking inside that range consume the same scan budget.
 
+The [Direct A2A runner](../../../bcs-direct-a2a-runner/CONTEXT.md) uses
+`restore_at_start` for the first delivery, including when the producer has
+already closed. Independent subscriptions use `restore_at_stream_tail` to skip
+old observations. Fold status updates, full artifact changes and terminal
+detail into the view. Resolve immutable status blobs before formatting.
+A terminal lookup checks the status detail and display against the archive.
+
+Before enabling schema 2, drain all tasks including waiting tasks. Switch
+all roles and the archive to a clean namespace together. Keep the previous
+namespace isolated for rollback. Track event bytes and rates, first event,
+first answer and completion latencies, reply uncertainty and protocol errors.
+Never log observation or interaction payloads. The stream retains observations
+until session expiry, so the extra storage scales with their serialized bytes.
+
 All turns of a session share one stream, so a task without coverage must not
 start at the oldest retained entry. Admission reads the stream tail and stores
 it as `output_baseline` in the initial task document. That document is created

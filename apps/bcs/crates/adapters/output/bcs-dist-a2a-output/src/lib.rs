@@ -24,6 +24,14 @@ fn artifact(source: &CorrelationKey, id: &ArtifactId, class: OutputClass, format
     // uses exactly the identity tuple used by the shared display projection.
     let artifact_id = format!("dist:{}:{}:{}:{}", class_name(class), source.0.len(), source.0, id.0);
     let parts = match format {
+        DisplayContentFormat::Document => {
+            let document = &value["artifact"];
+            if document["artifactId"].as_str() != Some(id.0.as_str()) {
+                return Err(invalid("document_identity"));
+            }
+            serde_json::from_value::<a2a::Artifact>(document.clone()).map_err(|_| invalid("document_invalid"))?;
+            return Ok(document.clone());
+        }
         DisplayContentFormat::Json => match value {
             Value::String(text) => json!([{ "text": text }]),
             value => json!([{ "data": value }]),
@@ -73,6 +81,7 @@ impl DistOutputAdapterPort for A2aOutputAdapter {
 
     fn artifact(&self, change: &ArtifactChange) -> Result<Value, OutputAdapterError> {
         let (payload, append, format) = match &change.update {
+            ArtifactUpdate::Document { content, append } => (content, *append, DisplayContentFormat::Document),
             ArtifactUpdate::Upsert { content } => (content, false, DisplayContentFormat::Json),
             ArtifactUpdate::AppendText { delta } => (delta, true, DisplayContentFormat::Json),
             ArtifactUpdate::UpsertParts { content } => (content, false, DisplayContentFormat::Parts),
@@ -92,7 +101,9 @@ impl DistOutputAdapterPort for A2aOutputAdapter {
             "artifact": artifact(&change.source, &change.artifact_id, change.class, format, value)?,
             "append": append,
             "last_chunk": last_chunk,
-            "metadata": { "node": change.source.0, "class": class_name(change.class) },
+            "metadata": if format == DisplayContentFormat::Document {
+                value.get("metadata").cloned().unwrap_or_else(|| json!({}))
+            } else { json!({ "node": change.source.0, "class": class_name(change.class) }) },
         }))
     }
 }

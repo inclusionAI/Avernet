@@ -86,6 +86,7 @@ fn frames(
             events
                 .iter()
                 .enumerate()
+                .filter(|(_, e)| !matches!(e.body, bcs_service_api::application::dist_gateway::FormattedOutputBody::Observation { .. }))
                 .map(|(index, event)| {
                     observer.output(event);
                     let result = mapping::event(context_id, event)?;

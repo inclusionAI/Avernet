@@ -178,6 +178,7 @@ impl DistAgentResolver for AgentRoute {
     async fn resolve(&self, target: &AgentId) -> Result<ResolvedAgent, String> {
         assert_eq!(target.0, "analyst");
         Ok(ResolvedAgent {
+            required_extensions: vec![],
             interface: A2aInterface {
                 url: self.0.clone(),
                 tenant: None,

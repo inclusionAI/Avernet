@@ -94,8 +94,8 @@ async fn terminal(f: &Fixture, app: &Router, tid: &Tid) -> Value {
 async fn working_snapshot_clears_waiting_state_in_get_task_and_follow() {
     for auth in [false, true] {
         let (f, app, tid) = setup().await;
-        let kind = if auth { AgentEventKind::AuthRequired { interaction: InteractionId("q".into()) } }
-            else { AgentEventKind::InputRequired { interaction: InteractionId("q".into()) } };
+        let kind = if auth { AgentEventKind::AuthRequired { interaction: InputId("q".into()) } }
+            else { AgentEventKind::InputRequired { interaction: InputId("q".into()) } };
         report(&f, &tid, 1, kind, json!({"state":if auth {"auth_required"} else {"input_required"},
             "message":{"parts":[{"text":"Confirm"}]}})).await;
         let waiting = if auth { "TASK_STATE_AUTH_REQUIRED" } else { "TASK_STATE_INPUT_REQUIRED" };
@@ -116,7 +116,7 @@ async fn working_snapshot_clears_waiting_state_in_get_task_and_follow() {
                 let item = follow.next().await.unwrap().unwrap();
                 let FormattedFollowItem::Events { events, .. } = item else { panic!("unexpected gap") };
                 if events.iter().any(|event| matches!(&event.body,
-                    FormattedOutputBody::Status { status: TaskStatus::Working, interactions } if interactions.is_empty())) { break; }
+                    FormattedOutputBody::Update { status: TaskStatus::Working, detail } if detail.waiting.is_none())) { break; }
             }
         }).await.unwrap();
         let stale = send(&app, "late reply", Some(sid), Some(&tid.0)).await;
@@ -221,9 +221,9 @@ async fn independent_artifacts_normalize_first_append_and_keep_final_confirmatio
         Some((update, *completion))
     }).collect();
     assert!(matches!(emitted.as_slice(), [
-        (ArtifactUpdate::Upsert { .. }, ArtifactCompletion::InProgress),
-        (ArtifactUpdate::UpsertParts { .. }, ArtifactCompletion::Completed),
-        (ArtifactUpdate::AppendText { .. }, ArtifactCompletion::Completed),
+        (ArtifactUpdate::Document { append:false, .. }, ArtifactCompletion::InProgress),
+        (ArtifactUpdate::Document { append:false, .. }, ArtifactCompletion::Completed),
+        (ArtifactUpdate::Document { append:true, .. }, ArtifactCompletion::Completed),
     ]));
 }
 
@@ -340,17 +340,17 @@ async fn reattached_tool_records_do_not_reopen_or_republish_the_call() {
             AgentEventKind::Final, json!({"state":"completed"})).await;
         let task = terminal(&fixture, &app, &tid).await;
         assert_eq!(task["status"]["state"], "TASK_STATE_COMPLETED", "{task}");
-        assert_eq!(task["artifacts"][0]["parts"][0]["data"], result["tool"]);
+        assert_eq!(task["artifacts"], json!([]));
         let requests = fixture.publisher.append_requests.lock().unwrap();
         let updates = requests.iter().flat_map(|request| &request.events).filter(|event| {
-            matches!(event.body, OutputBody::Artifact { class: OutputClass::Tool, .. })
+            matches!(event.body, OutputBody::Observation { .. })
         }).count();
         assert_eq!(updates, 1 + usize::from(observed_start));
     }
 }
 
 #[tokio::test(start_paused = true)]
-async fn tool_and_answer_survive_worker_publication_and_final_restore() {
+async fn only_answer_survives_final_restore() {
     let (f, app, tid) = setup().await;
     let tool = json!({"toolCallId":"search", "phase":"result"});
     report(&f, &tid, 1, AgentEventKind::Delta, json!({"artifact":{"artifactId":"answer","parts":[{"text":"keep"}]},"append":false,"last_chunk":true})).await;
@@ -359,8 +359,7 @@ async fn tool_and_answer_survive_worker_publication_and_final_restore() {
     report(&f, &tid, 4, AgentEventKind::Final, json!({"state":"completed"})).await;
     let result = terminal(&f, &app, &tid).await;
     assert_eq!(result["status"]["state"], "TASK_STATE_COMPLETED");
-    assert_eq!(result["artifacts"].as_array().unwrap().len(), 2);
+    assert_eq!(result["artifacts"].as_array().unwrap().len(), 1);
     assert_eq!(result["artifacts"][0]["parts"][0]["text"], "keep");
-    assert_eq!(result["artifacts"][1]["parts"][0]["data"], tool);
-    assert_eq!(result["artifacts"][1]["metadata"]["class"], "tool");
+
 }

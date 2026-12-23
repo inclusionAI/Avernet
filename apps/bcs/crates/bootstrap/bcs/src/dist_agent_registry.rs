@@ -27,15 +27,18 @@ impl DistAgentResolver for RegisteredAgentResolver {
             return Err("agent_route_is_not_a2a".to_owned());
         };
         let streaming = interface.update_mode == A2aUpdateMode::Stream;
+        let required_extensions = extensions.iter().filter(|e| e.required == Some(true)).map(|e| e.uri.clone()).collect();
         let extensions = extensions.into_iter()
             .map(|extension| extension.uri)
             .filter(|uri| {
                 uri == bcs_a2a_binding_api::delivery::DEDUP_EXTENSION
-                    || (streaming && bcs_a2a_binding_api::tools::is_extension(uri))
+                    || uri == bcs_dist_model::HITL_V1
+                    || (streaming && (bcs_a2a_binding_api::tools::is_extension(uri) || uri == bcs_dist_model::THINKING_V1))
             })
             .collect();
         let bearer = bearer.expose_secret();
         Ok(ResolvedAgent {
+            required_extensions,
             interface,
             extensions,
             bearer: (!bearer.is_empty()).then(|| bearer.to_owned()),

@@ -19,7 +19,7 @@ pub(super) async fn begin(f: &Fixture, did: &Did) -> Box<dyn HeldDispatchPort> {
 pub(super) async fn accepted(mut held: Box<dyn HeldDispatchPort>, context_id: &str) {
     held.record_acceptance(AcceptanceEvidence {
         operation: SendOperation::Start { request_id: RequestId("send".into()) },
-        remote: RemoteTaskRef { task_id: "remote".into(), context_id: Some(context_id.into()) },
+        remote: RemoteTaskRef { hitl: false, task_id: "remote".into(), context_id: Some(context_id.into()) },
     }).await.unwrap();
 }
 

@@ -89,6 +89,14 @@ impl DistGatewayCoreService for DistGatewayCore {
     ) -> Result<RestoredTaskCut, DistGatewayCoreError> {
         restored_cut(self.tasks.restore_at_stream_tail(scope, tid).await.map_err(read_error)?)
     }
+    /// Restore the admission cut for a streaming send, including a fast producer.
+    async fn restore_task_at_start(
+        &self,
+        scope: &TaskScope,
+        tid: &Tid,
+    ) -> Result<RestoredTaskCut, DistGatewayCoreError> {
+        restored_cut(self.tasks.restore_at_start(scope, tid).await.map_err(read_error)?)
+    }
 
     async fn validate_resume(
         &self,

@@ -262,11 +262,12 @@ fn initial() -> Checkpoint {
 fn metadata(status: TaskStatus) -> TaskSnapshot {
     TaskSnapshot {
         deadline: None,
-        schema_version: 1,
+        schema_version: TASK_CONTENT_SCHEMA_VERSION,
         scope: spec().scope,
         sid: spec().sid,
         tid: task().tid,
         content: TaskContent {
+            detail: Default::default(),
             status,
             interactions: vec![],
             snapshot: Payload::Inline(serde_json::json!({"format_version":1,"units":[]})),

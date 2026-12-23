@@ -88,11 +88,13 @@ use std::time::{Duration, Instant};
 const FIRST_EVENT_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// The `DistAgentClientPort` provider. Holds no per-call state: every
-/// operation resolves the target and builds a fresh binding client.
+/// operation resolves the target. Clients are shared only for matching routes and credentials.
 pub struct A2aDistAgentClient {
     resolver: Arc<dyn DistAgentResolver>,
     observer: Option<OutboundObserver>,
     forward_message_tags: bool,
+    disabled: Vec<&'static str>,
+    custom: std::sync::Mutex<std::collections::VecDeque<([u8; 32], Arc<dyn bcs_a2a_binding_api::Client>)>>,
     http: Arc<dyn HttpDeliveryPeer>,
 }
 
@@ -194,7 +196,14 @@ impl A2aDistAgentClient {
         resolver: Arc<dyn DistAgentResolver>,
         http: Arc<dyn HttpDeliveryPeer>,
     ) -> Self {
-        Self { resolver, observer: None, forward_message_tags: false, http }
+        Self { resolver, observer: None, forward_message_tags: false, disabled: Vec::new(), custom: Default::default(), http }
+    }
+
+    pub fn with_extensions(mut self, thinking: bool, tools: bool, hitl: bool) -> Self {
+        if !thinking { self.disabled.push(THINKING_V1); }
+        if !tools { self.disabled.extend([crate::tools::EXTENSION, TOOLS_V2]); }
+        if !hitl { self.disabled.push(HITL_V1); }
+        self
     }
 
     pub fn with_outbound_observer(
@@ -205,8 +214,9 @@ impl A2aDistAgentClient {
         self
     }
 
-    fn outbound(&self, target: &AgentId, request_id: Option<&str>, mode: A2aUpdateMode) -> OutboundContext {
+    fn outbound(&self, target: &AgentId, request_id: Option<&str>, mode: A2aUpdateMode, required: &[String]) -> OutboundContext {
         let mut context = OutboundContext::new(&target.0, request_id, mode);
+        context.required_extensions = required.to_vec();
         context.observer = self.observer.clone();
         context
     }
@@ -228,8 +238,13 @@ impl A2aDistAgentClient {
     async fn client_and_mode(
         &self,
         target: &AgentId,
-    ) -> Result<(BindingClient, (bool, bool), A2aUpdateMode, Route), String> {
-        let agent = self.resolver.resolve(target).await?;
+        hitl: bool,
+    ) -> Result<(BindingClient, (bool, bool), A2aUpdateMode, Route, Vec<String>), String> {
+        let mut agent = self.resolver.resolve(target).await?;
+        agent.extensions.retain(|uri| (hitl || uri != HITL_V1) && !self.disabled.contains(&uri.as_str()));
+        if agent.required_extensions.iter().any(|uri| !agent.extensions.contains(uri)) {
+            return Err("EXTENSION_SUPPORT_REQUIRED".into());
+        }
         let tools = (
             agent.extensions.iter().any(|uri| uri == crate::tools::EXTENSION),
             agent.extensions.iter().any(|uri| uri == crate::tools::EXTENSION_V2),
@@ -238,16 +253,27 @@ impl A2aDistAgentClient {
         let interface = &agent.interface;
         let route = route_of(interface);
         let client = match interface.binding {
-            A2aBinding::Custom => bcs_a2a_binding_api::registry()
-                .client(
-                    &interface.url,
-                    interface.tenant.as_deref(),
-                    agent.bearer.as_deref(),
-                    &extensions,
-                    FIRST_EVENT_TIMEOUT,
-                )
-                .map(BindingClient::Binding)
-                .map_err(|_| "custom_client_unavailable".to_owned())?,
+            A2aBinding::Custom => {
+                use sha2::Digest;
+                // Resolve on every call to honor credential rotation. Cache only
+                // bounded, process-private clients, scoped by route and policy.
+                let key: [u8; 32] = sha2::Sha256::digest(serde_json::to_vec(&(
+                    &interface.url, &interface.tenant, &agent.bearer, &extensions, &agent.required_extensions,
+                )).map_err(|_| "custom_client_key")?).into();
+                let cached = self.custom.lock().map_err(|_| "custom_client_lock")?.iter()
+                    .find(|(k, _)| k == &key).map(|(_, client)| client.clone());
+                let peer = if let Some(client) = cached { client } else {
+                    let peer = self.outbound(target, None, interface.update_mode, &agent.required_extensions)
+                        .scope(async { bcs_a2a_binding_api::registry().client(
+                            &interface.url, interface.tenant.as_deref(), agent.bearer.as_deref(), &extensions, FIRST_EVENT_TIMEOUT,
+                        ) }).await.map_err(|_| "custom_client_unavailable".to_owned())?;
+                    let mut cache = self.custom.lock().map_err(|_| "custom_client_lock")?;
+                    if cache.len() >= 128 { cache.pop_front(); }
+                    cache.push_back((key, peer.clone()));
+                    peer
+                };
+                BindingClient::Binding(peer)
+            }
             A2aBinding::Grpc => return Err("grpc_not_configured".to_owned()),
             A2aBinding::HttpJson | A2aBinding::JsonRpc => {
                 let mut call = HttpCallTarget {
@@ -274,7 +300,7 @@ impl A2aDistAgentClient {
                 BindingClient::Hosted(self.http.clone(), Arc::new(call))
             }
         };
-        Ok((client, tools, interface.update_mode, route))
+        Ok((client, tools, interface.update_mode, route, agent.required_extensions))
     }
 
     /// One send (start or continue-input); never repeated here.
@@ -290,7 +316,9 @@ impl A2aDistAgentClient {
         remote: Option<&RemoteTaskRef>,
         request: StableSendRequest,
     ) -> SendOutcome {
-        let (client, tools, mode, route) = match self.client_and_mode(target).await {
+        let hitl = remote.map_or_else(|| matches!(&request.payload, Payload::Inline(v) if v["requestHitl"] == true), |r| r.hitl);
+        let (client, tools, mode, route, required) = match self.client_and_mode(target, hitl).await {
+            Err(code) if code == "EXTENSION_SUPPORT_REQUIRED" => return SendOutcome::Rejected { code },
             Ok(client) => client,
             Err(code) => {
                 let outcome = SendOutcome::NotSent { code };
@@ -314,8 +342,9 @@ impl A2aDistAgentClient {
             .or_else(|| remote.and_then(|remote| remote.context_id.as_deref()));
         let task_id = remote.map(|remote| remote.task_id.as_str());
         let log = SendLog::started(target, &request.request_id, context_id, task_id, &route, unary);
-        let context = self.outbound(target, Some(&request.request_id.0), mode);
-        let (outcome, first, remote_task_id) = context.scope(exchange(&client, &message, unary, tools)).await;
+        let context = self.outbound(target, Some(&request.request_id.0), mode, &required);
+        let (mut outcome, first, remote_task_id) = context.scope(exchange(&client, &message, unary, tools)).await;
+        if let SendOutcome::Accepted { remote, .. } = &mut outcome { remote.hitl = hitl; }
         log.first(first, remote_task_id.as_deref(), &outcome);
         outcome
     }
@@ -418,7 +447,7 @@ async fn exchange(
         // A direct answer without a task: the call is complete.
         a2a::StreamResponse::Message(answer) => {
             let remote_task_id = answer.task_id.clone().filter(|id| !id.is_empty());
-            let mut result = json!({ "state": "completed" });
+            let mut result = json!({ "state": "completed", "directMessage": true });
             if let Some(answer) = events::message_payload(answer) {
                 result["message"] = answer;
             }
@@ -490,6 +519,7 @@ fn build_message(
     if forward_message_tags && let Some(tags) = message_tags(payload) {
         message["metadata"] = json!({ "tags": tags });
     }
+    if let Some(ids) = payload.get("referenceTaskIds") { message["referenceTaskIds"] = ids.clone(); }
     let context = request
         .context_id
         .clone()
@@ -499,6 +529,10 @@ fn build_message(
     }
     if let Some(remote) = remote {
         message["taskId"] = json!(remote.task_id);
+        if payload["extensions"].as_array().is_some_and(|uris| uris.iter().any(|uri| uri == HITL_V1)) {
+            if !remote.hitl { return Err("request_invalid"); }
+            message["extensions"] = json!([HITL_V1]);
+        }
     }
     let mut configuration = json!({ "acceptedOutputModes": ["text/plain"] });
     if return_immediately {
@@ -589,17 +623,17 @@ impl DistAgentClientPort for A2aDistAgentClient {
             RemoteQuery::ByRequest(_) => return QueryOutcome::Unsupported,
             RemoteQuery::ByTask(remote) => remote,
         };
-        let (client, tools, mode, _) = match self.client_and_mode(target).await {
+        let (client, tools, mode, _, required) = match self.client_and_mode(target, remote.hitl).await {
             Ok(resolved) => resolved,
             Err(code) => return QueryOutcome::Unavailable { code },
         };
-        let context = self.outbound(target, None, mode);
+        let context = self.outbound(target, None, mode, &required);
         match context.scope(self.task(&client, &remote.task_id)).await {
             Ok(mut task) => {
                 let tool_observations = Mapper::new(tools.0, tools.1).take_tools(&mut task.status.message);
                 let (_, snapshot) = events::task_event(&task);
                 QueryOutcome::Found {
-                    remote: events::remote_of(&task.id, &task.context_id),
+                    remote: RemoteTaskRef { hitl: remote.hitl, ..events::remote_of(&task.id, &task.context_id) },
                     status: events::status_of(&task.status.state),
                     tool_observations,
                     // The payload of the event this state stands for.
@@ -621,10 +655,10 @@ impl DistAgentClientPort for A2aDistAgentClient {
     ) -> Result<RemoteEventStream, AgentReadError> {
         // The bindings expose no replay position, so `after` cannot be used:
         // the stream starts wherever the agent starts it.
-        let (client, tools, mode, _) = self.client_and_mode(target).await.map_err(|code| AgentReadError { code })?;
+        let (client, tools, mode, _, required) = self.client_and_mode(target, remote.hitl).await.map_err(|code| AgentReadError { code })?;
         let request = serde_json::from_value(json!({ "id": remote.task_id }))
             .map_err(|_| AgentReadError { code: "task_id_invalid".into() })?;
-        let responses = self.outbound(target, None, mode)
+        let responses = self.outbound(target, None, mode, &required)
             .scope(client.subscribe_to_task(&request))
             .await
             .map_err(|error| read_error(&error))?;
@@ -644,20 +678,20 @@ impl DistAgentClientPort for A2aDistAgentClient {
     ///   the Connector keeps an unknown cancel supervised.
     async fn cancel(&self, target: &AgentId, remote: &RemoteTaskRef, request_id: RequestId) -> CancelOutcome {
         let unknown = |code: String| CancelOutcome::OutcomeUnknown { code };
-        let (client, _, mode, _) = match self.client_and_mode(target).await {
+        let (client, _, mode, _, required) = match self.client_and_mode(target, remote.hitl).await {
             Ok(resolved) => resolved,
             Err(code) => return unknown(code),
         };
         let Ok(request) = serde_json::from_value(json!({ "id": remote.task_id })) else {
             return CancelOutcome::Rejected { code: "task_id_invalid".into(), remote: None };
         };
-        let context = self.outbound(target, Some(&request_id.0), mode);
+        let context = self.outbound(target, Some(&request_id.0), mode, &required);
         match context.scope(client.cancel_task(&request)).await {
             Ok(task) => cancel_task_result(task, true),
             // "Not cancelable" is either a task that already finished or a
             // refusal: one read tells them apart.
             Err(error) if error.code == a2a::error_code::TASK_NOT_CANCELABLE => {
-                let context = self.outbound(target, None, mode);
+                let context = self.outbound(target, None, mode, &required);
                 match context.scope(self.task(&client, &remote.task_id)).await {
                     Ok(task) => cancel_task_result(task, false),
                     Err(error) => unknown(code_of(&error)),

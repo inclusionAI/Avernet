@@ -86,6 +86,14 @@ pub trait DistGatewayCoreService: Send + Sync {
     ) -> Result<RestoredTaskCut, DistGatewayCoreError> {
         self.restore_task(scope, tid).await
     }
+    /// Restore the admission cut for a streaming send, including a fast producer.
+    async fn restore_task_at_start(
+        &self,
+        scope: &TaskScope,
+        tid: &Tid,
+    ) -> Result<RestoredTaskCut, DistGatewayCoreError> {
+        self.restore_task(scope, tid).await
+    }
     async fn validate_resume(
         &self,
         scope: &TaskScope,

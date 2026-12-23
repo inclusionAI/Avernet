@@ -17,7 +17,8 @@ async fn terminal(f: &Fixture) -> (AppendCommittedEvents, PublishCommittedSnapsh
 
 async fn terminal_with_hop(f: &Fixture, hop: HopMetadata) -> (AppendCommittedEvents, PublishCommittedSnapshot) {
     let record = FinalTaskRecord {
-        schema_version: 1,
+        detail: Default::default(),
+        schema_version: 2,
         scope: scope(),
         sid: Sid(SID.into()),
         tid: Tid(TID.into()),
@@ -48,6 +49,7 @@ async fn terminal_with_hop(f: &Fixture, hop: HopMetadata) -> (AppendCommittedEve
         id: event_id(2, 1),
         tid: Tid(TID.into()),
         body: OutputBody::Terminal {
+            detail: Default::default(),
             status: TerminalStatus::Completed,
             result_ref: reference.clone(),
         },
@@ -352,7 +354,8 @@ async fn final_body_replays_from_its_stream_row_without_a_copy_in_the_terminal_m
     *update = ArtifactUpdate::Upsert { content: Payload::Inline(serde_json::json!("hello")) };
     let mut snapshot = hello_snapshot(8, event_id(8, 1));
     let record = FinalTaskRecord {
-        schema_version: 1, scope: scope(), sid: snapshot.sid.clone(), tid: tid.clone(),
+        detail: Default::default(),
+        schema_version: 2, scope: scope(), sid: snapshot.sid.clone(), tid: tid.clone(),
         status: TerminalStatus::Completed, snapshot: snapshot.content.snapshot.clone(),
         result: Payload::Inline(serde_json::json!("hello")), source_commit: CommitSeq(7),
         finalized_at: TimestampMillis(42),
@@ -371,7 +374,7 @@ async fn final_body_replays_from_its_stream_row_without_a_copy_in_the_terminal_m
     snapshot.content.result_ref = Some(reference.clone());
     let terminal = OutputEvent { id: event_id(8, 1), tid: tid.clone(),
         hop: Default::default(),
-        body: OutputBody::Terminal { status: TerminalStatus::Completed, result_ref: reference } };
+        body: OutputBody::Terminal { detail: Default::default(), status: TerminalStatus::Completed, result_ref: reference } };
     let previous = Some(body.id);
     let sources = f.commit(8, vec![
         EffectKind::AppendEvents { previous, events: vec![terminal.clone()] },
@@ -409,7 +412,8 @@ async fn a_final_body_missing_its_stamp_conflicts_on_replay() {
     let event = text_events(1).remove(0);
     let kind = EffectKind::AppendEvents { previous: None, events: vec![event.clone()] };
     let record = FinalTaskRecord {
-        schema_version: 1, scope: scope(), sid: Sid(SID.into()), tid: event.tid.clone(),
+        detail: Default::default(),
+        schema_version: 2, scope: scope(), sid: Sid(SID.into()), tid: event.tid.clone(),
         status: TerminalStatus::Completed, snapshot: task().content.snapshot,
         result: Payload::Inline(serde_json::json!("he")), source_commit: CommitSeq(1), finalized_at: TimestampMillis(42),
     };

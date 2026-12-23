@@ -267,7 +267,9 @@ impl Call {
                     }
                     let cancel = self.record_start_acceptance(operation, remote, "query", false).await?;
                     self.start_cause = None;
-                    self.report_task_state(status, snapshot, tool_observations).await?;
+                    if self.reconcile_input(status, &snapshot).await? {
+                        self.report_task_state(status, snapshot, tool_observations).await?;
+                    }
                     if !self.ended && !self.awaiting_input {
                         self.reattach().await?;
                     }
@@ -405,7 +407,16 @@ impl Call {
     /// (intermediate); input/auth-required → a question (key); completed →
     /// final; failed/canceled/rejected → error (B10). Terminal events then
     /// end the call through `on_event`.
-    pub async fn report_task_state(&mut self, status: TaskStatus, snapshot: Payload, tools: Vec<Payload>) -> Flow {
+    pub async fn report_task_state(&mut self, status: TaskStatus, mut snapshot: Payload, tools: Vec<Payload>) -> Flow {
+        if status == TaskStatus::InputRequired {
+            let digest = crate::identity::wait_digest(&snapshot);
+            let execution = &self.held.view().execution;
+            if let Some((seq, previous)) = &execution.rejected_input
+                && execution.settled_input_through() == Some(*seq) && digest.as_ref() == Some(previous)
+                && let Payload::Inline(value) = &mut snapshot {
+                value["retryRefused"] = serde_json::Value::Bool(true);
+            }
+        }
         if self.last_polled.as_ref().is_some_and(|(last, value, records)| {
             *last == status && value == &snapshot && records == &tools
         }) {
@@ -415,8 +426,8 @@ impl Call {
         for payload in tools {
             self.report(AgentEventKind::Tool, None, payload).await?;
         }
-        // The interaction ids are placeholders; the rules derive them.
-        let placeholder = || InteractionId(String::new());
+        // The rules bind these placeholders to the Inbox input key.
+        let placeholder = || InputId(String::new());
         let kind = match status {
             TaskStatus::Submitted | TaskStatus::Working => AgentEventKind::Snapshot,
             TaskStatus::InputRequired => AgentEventKind::InputRequired {
@@ -485,7 +496,9 @@ impl Call {
         match self.ports.agent.query(&target, RemoteQuery::ByTask(remote)).await {
             QueryOutcome::Found { remote, status, snapshot, tool_observations } => {
                 if self.observe_remote(remote).await? {
-                    self.report_task_state(status, snapshot, tool_observations).await?;
+                    if self.reconcile_input(status, &snapshot).await? {
+                        self.report_task_state(status, snapshot, tool_observations).await?;
+                    }
                 }
                 Ok(RemoteRead::Found)
             }

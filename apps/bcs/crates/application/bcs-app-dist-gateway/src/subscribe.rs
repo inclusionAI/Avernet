@@ -46,10 +46,11 @@ pub(crate) async fn subscribe(
     let sid = session_of_task(&request.tid)?;
     gateway.check_target(&scope, &sid, &request.target).await?;
     let core = gateway.core.clone();
-    let mut restore_at_tail = false;
-    let live = matches!(request.mode, SubscribeMode::Snapshot);
+    let mut restore_at_tail = matches!(request.mode, SubscribeMode::StreamTail);
+    let initial = matches!(request.mode, SubscribeMode::Initial);
+    let live = !matches!(request.mode, SubscribeMode::Resume(_));
     let resume = match request.mode {
-        SubscribeMode::Snapshot => None,
+        SubscribeMode::Snapshot | SubscribeMode::Initial | SubscribeMode::StreamTail => None,
         SubscribeMode::Resume(cursor) => {
             if cursor.tid != request.tid {
                 return Err(GatewayError::AccessDenied);
@@ -83,7 +84,7 @@ pub(crate) async fn subscribe(
             },
             Some(core.follow_task(scope.clone(), cursor)),
         ),
-        None => snapshot(&core, &scope, &request.tid, restore_at_tail).await?,
+        None => snapshot(&core, &scope, &request.tid, restore_at_tail, initial).await?,
     };
     let subscription = Subscription {
         live,
@@ -111,8 +112,11 @@ async fn snapshot(
     scope: &TaskScope,
     tid: &Tid,
     at_tail: bool,
+    initial: bool,
 ) -> Result<(TaskStreamItem, Option<CoreFollow>), GatewayError> {
-    let cut = if at_tail {
+    let cut = if initial {
+        core.restore_task_at_start(scope, tid).await
+    } else if at_tail {
         core.restore_task_at_stream_tail(scope, tid).await
     } else {
         core.restore_task(scope, tid).await
@@ -133,8 +137,8 @@ async fn snapshot(
 pub(crate) fn ends_stream(event: &FormattedOutputEvent) -> bool {
     match &event.body {
         FormattedOutputBody::Terminal { .. } => true,
-        FormattedOutputBody::Status { status, .. } => !matches!(status, TaskStatus::Submitted | TaskStatus::Working),
-        FormattedOutputBody::Artifact { .. } => false,
+        FormattedOutputBody::Status { status, .. } | FormattedOutputBody::Update { status, .. } => !matches!(status, TaskStatus::Submitted | TaskStatus::Working),
+        FormattedOutputBody::Observation { .. } | FormattedOutputBody::Artifact { .. } => false,
     }
 }
 
@@ -170,7 +174,7 @@ impl Subscription {
                 Some((Err(error), self))
             }
             // The position is gone: start over from the stored view.
-            Some(Ok(CoreFollowItem::Gap)) => match snapshot(&self.core, &self.scope, &self.tid, false).await {
+            Some(Ok(CoreFollowItem::Gap)) => match snapshot(&self.core, &self.scope, &self.tid, true, false).await {
                 Ok((item, follow)) => {
                     self.live = false;
                     self.follow = follow;
@@ -181,4 +185,29 @@ impl Subscription {
             },
         }
     }
+}
+
+/// Open this subscription before admission. Only the committed consumption
+/// event for the submitted reply may begin its continuation stream.
+pub async fn committed_reply(mut items: TaskSubscription, input_id: InputId) -> Result<TaskSubscription, GatewayError> {
+    let Some(Ok(TaskStreamItem::Snapshot { mut view, .. })) = items.next().await else {
+        return Err(GatewayError::Conflict);
+    };
+    if view.content.detail.waiting.is_none() { return Err(GatewayError::Conflict); }
+    let Some(TaskStreamItem::Events { mut events, cursor }) = items.next().await.transpose()? else {
+        return Err(GatewayError::Conflict);
+    };
+    let Some(first) = events.first() else { return Err(GatewayError::Conflict) };
+    let FormattedOutputBody::Update { status: TaskStatus::Working, detail } = &first.body else {
+        return Err(GatewayError::Conflict);
+    };
+    if detail.reply.as_ref() != Some(&input_id) { return Err(GatewayError::Conflict); }
+    view.content.status = TaskStatus::Working;
+    view.content.detail = detail.clone();
+    view.content.interactions.clear();
+    view.covered_through = Some(first.id);
+    events.remove(0);
+    let mut head = vec![Ok(TaskStreamItem::Snapshot { view, cursor: Some(cursor.clone()) })];
+    if !events.is_empty() { head.push(Ok(TaskStreamItem::Events { events, cursor })); }
+    Ok(futures::stream::iter(head).chain(items).boxed())
 }
