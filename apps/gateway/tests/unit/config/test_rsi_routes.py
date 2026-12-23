@@ -40,4 +40,9 @@ def test_mounted_rsi_uses_user_routes():
         "rsi_append",
         "rsi_review",
         "rsi_apply",
+        *{
+            f"rsi_bot_{kind}_{action}"
+            for kind in ("benchmarks", "evaluators")
+            for action in ("list", "show", "version", "publish", "activate")
+        },
     } <= operations

@@ -17,8 +17,7 @@ use super::{human_controls_bot_response, session_error_to_response};
 //
 // Mark / unmark a session as collected by a bot. Caller resolves via
 // resolve_group_chat_caller (bot token -> that bot; human cookie -> must
-// supply an owned bot via the `participant` body/query field, ownership
-// checked via registry.list_bots_by_creator).
+// supply their own actor or a controlled bot via the `participant` field).
 // ---------------------------------------------------------------
 
 #[derive(Debug, Deserialize, Default)]
@@ -47,7 +46,7 @@ pub(super) async fn resolve_collector_bot(
     };
     match caller {
         GroupChatCaller::Bot { bot_uuid } => Ok(bot_uuid),
-        GroupChatCaller::Human(h) => {
+        GroupChatCaller::Human(_) => {
             let bot_uuid = participant.ok_or_else(|| {
                 (
                     StatusCode::BAD_REQUEST,
@@ -58,27 +57,7 @@ pub(super) async fn resolve_collector_bot(
                 )
                     .into_response()
             })?;
-            let owns = if bot_uuid == h.actor_id {
-                // §3.3 Human self right: the caller's
-                // OWN `human_{id}` actor (collect /
-                // collect-listing) passes through its
-                // self identity — there are NO
-                // Human→Human authority edges, so the
-                // control-hook leg must not gate it.
-                // This mirrors the V1 collect seam
-                // (`load_session_for_collection`), and
-                // a different Human actor still falls
-                // through to the control edge below.
-                true
-            } else if bot_uuid.starts_with("human_") {
-                false
-            } else {
-                match human_controls_bot_response(&state, &h.staff_no, bot_uuid).await {
-                    Ok(v) => v,
-                    Err(response) => return Err(response),
-                }
-            };
-            if !owns {
+            if !can_act_as_participant(state, &caller, bot_uuid).await? {
                 return Err((
                     StatusCode::FORBIDDEN,
                     Json(serde_json::json!({
@@ -89,6 +68,24 @@ pub(super) async fn resolve_collector_bot(
                     .into_response());
             }
             Ok(bot_uuid.to_string())
+        }
+    }
+}
+
+/// Both lists and collections use the authenticated actor. Only a Human
+/// can select a different actor, and only through a live Bot control edge.
+pub(super) async fn can_act_as_participant(
+    state: &HttpAppState,
+    caller: &GroupChatCaller,
+    participant: &str,
+) -> Result<bool, Response> {
+    match caller {
+        GroupChatCaller::Bot { bot_uuid } => Ok(bot_uuid == participant),
+        GroupChatCaller::Human(h) if participant.starts_with("human_") => {
+            Ok(h.actor_id == participant)
+        }
+        GroupChatCaller::Human(h) => {
+            human_controls_bot_response(state, &h.staff_no, participant).await
         }
     }
 }

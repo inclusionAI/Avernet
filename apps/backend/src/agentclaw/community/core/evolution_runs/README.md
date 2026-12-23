@@ -22,10 +22,12 @@ at `eval_queued`. Cases stay out of the strategy job. The host supplies the
 paired comparison through the usual evaluation output directory.
 [`evaluate_isolated_pair`](baas_eval_env_runtime.py) provisions two environments
 in sequence with different tags, binding IDs and sandbox IDs. Both revisions
-are prepared before concurrent rollouts. Sessions cannot be reused. Cleanup
+are prepared before concurrent rollouts. Turns in a case continue the same session. Distinct cases and revisions never share one. Cleanup
 runs in reverse order on success, failure and cancellation.
+[Registered Bot evaluations](control/README.md#registered-bot-evaluations)
+pin a benchmark and scoring rule for the entire pair.
 
-The host journals the comparison, `bot_eval_pair` and evidence digests before
+The [mounted Bot runner](control/bot_evaluation.py) journals the comparison, `bot_eval_pair` and evidence digests before
 writing the completion marker. The [loop](mount_loop.py) checks them against
 the run, revisions and cases. PASS stops at `await_human_approval` with a
 recommendation. Other verdicts mark the round `evaluation_blocked` and obey
@@ -94,6 +96,8 @@ internal_dependencies:
   - agentclaw.community.core.bot_chat.log_database
   - agentclaw.community.core.bot_management.manifest_seam
   - agentclaw.community.core.task_queue.types
+  - agentclaw.community.core.workspace.protected_entries
+  - agentclaw.community.kernel.lifecycle
   - agentclaw.community.log
   - agentclaw.community.plugin_api.agentswarm.bot
   - agentclaw.community.plugin_api.object_storage

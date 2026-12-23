@@ -10,7 +10,8 @@
 use axum::http::StatusCode;
 use bcs_domain::{ActorKind, MessageViewScope};
 use bcs_service_api::{
-    GroupStrategy, SessionKind, SessionStatus,
+    BotRegistryCoreService, GroupCoreService, GroupStrategy, Participant, ParticipantRole,
+    SessionKind, SessionStatus,
 };
 use serde_json::json;
 
@@ -473,16 +474,132 @@ async fn list_sessions_propagates_list_failure() {
 }
 
 #[tokio::test]
-async fn list_sessions_keeps_items_for_unauthenticated_callers() {
-    // NOTE: pins current unauthenticated behavior; flagged for owner review.
-    // No identity and no Bot token: the route still lists (caller-scoped
-    // visibility only filters when a caller resolved).
+async fn list_sessions_requires_identity_before_reading_sessions() {
     let env = env(GroupStrategy::Chat, None).await;
+    *env.sessions.list_error.lock().await = Some(Fail::Internal);
 
-    let (status, body) = call(&env.app, get("/groups/group-1/sessions")).await;
+    for request in [
+        get("/groups/group-1/sessions"),
+        get("/groups/group-1/sessions?participant=worker-bot"),
+        get_as("/groups/group-1/sessions", "unknown-token"),
+    ] {
+        let (status, body) = call(&env.app, request).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert!(body.get("items").is_none());
+    }
+}
 
+#[tokio::test]
+async fn list_sessions_rejects_an_unrelated_human_or_bot_before_the_list_query() {
+    let env = env(GroupStrategy::Chat, Some("alice")).await;
+    *env.sessions.list_error.lock().await = Some(Fail::Internal);
+
+    for uri in [
+        "/groups/group-1/sessions?participant=human_bob",
+        "/groups/group-1/sessions?participant=worker-bot",
+        "/groups/group-1/sessions?participant=unmanaged-bot",
+        "/groups/group-missing/sessions?participant=human_bob",
+    ] {
+        let (status, body) = call(&env.app, get(uri)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(body["error"], "forbidden");
+        assert!(body.get("items").is_none());
+    }
+}
+
+#[tokio::test]
+async fn list_sessions_limits_a_session_only_bot_to_itself() {
+    let env = env(GroupStrategy::Chat, None).await;
+    super::register_bot(&env.registry, "guest-bot", "Guest").await;
+    env.registry
+        .store_token_mapping("guest-token".into(), "guest-bot".into())
+        .await;
+    let mut guest_session = session_for("group-1", SessionKind::Chat);
+    guest_session.id = "group-1:00000002".into();
+    guest_session.participants.push(Participant::bot("guest-bot", ParticipantRole::Consultant));
+    env.sessions.sessions.lock().await.push(guest_session);
+
+    for uri in ["/groups/group-1/sessions", "/groups/group-1/sessions?participant=guest-bot"] {
+        let (status, body) = call(&env.app, get_as(uri, "guest-token")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["items"].as_array().unwrap().len(), 1);
+        assert_eq!(body["items"][0]["session_id"], "group-1:00000002");
+    }
+
+    for other in ["driver-bot", "another-guest"] {
+        let uri = format!("/groups/group-1/sessions?participant={other}");
+        let (status, _) = call(&env.app, get_as(&uri, "guest-token")).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+    }
+}
+
+#[tokio::test]
+async fn list_sessions_scopes_a_human_to_self_and_controlled_session_only_bots() {
+    let chain = bcs_test_support::lazy_authority_chain();
+    chain.hook.seed_owner("guest-bot", "alice");
+    let env = builder(GroupStrategy::Chat, Some("alice"))
+        .await
+        .authority(chain.hook.clone())
+        .build();
+    // Leave the fixture's original session unrelated to Alice.
+    let mut own = session_for("group-1", SessionKind::Chat);
+    own.id = "group-1:00000002".into();
+    own.participants.push(Participant::human("human_alice", ParticipantRole::Consultant));
+    let mut managed = session_for("group-1", SessionKind::Chat);
+    managed.id = "group-1:00000003".into();
+    managed.participants.push(Participant::bot("guest-bot", ParticipantRole::Consultant));
+    env.sessions.sessions.lock().await.extend([own, managed]);
+
+    for (query, expected) in [
+        ("", vec!["group-1:00000002", "group-1:00000003"]),
+        ("?participant=human_alice", vec!["group-1:00000002"]),
+        ("?participant=guest-bot", vec!["group-1:00000003"]),
+    ] {
+        let (status, body) = call(&env.app, get(&format!("/groups/group-1/sessions{query}"))).await;
+        assert_eq!(status, StatusCode::OK);
+        let ids: Vec<_> = body["items"].as_array().unwrap().iter()
+            .map(|item| item["session_id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids, expected);
+    }
+
+    chain.hook.seed_owner("guest-bot", "bob");
+    let (status, _) = call(&env.app, get("/groups/group-1/sessions?participant=guest-bot")).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn list_sessions_preserves_formal_member_filters_and_collection_permissions() {
+    let env = env(GroupStrategy::Chat, None).await;
+    let uri = "/groups/group-1/sessions?participant=worker-bot";
+    let (status, body) = call(&env.app, get_as(uri, "driver-token")).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["items"].as_array().unwrap().len(), 1);
+    assert_eq!(body["items"][0]["session_id"], SESSION_ID);
+
+    let (status, _) = call(&env.app, get_as(&format!("{uri}&collected=true"), "driver-token")).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn list_sessions_checks_current_group_membership_of_a_controlled_bot() {
+    let chain = bcs_test_support::lazy_authority_chain();
+    chain.hook.seed_owner("extra-bot", "bob");
+    chain.hook.seed_manager("extra-bot", "alice");
+    let env = builder(GroupStrategy::Chat, Some("alice"))
+        .await
+        .authority(chain.hook.clone())
+        .build();
+
+    // Alice controls a group Bot outside the session. Only formal membership
+    // allows her to select the worker.
+    let uri = "/groups/group-1/sessions?participant=worker-bot";
+    let (status, body) = call(&env.app, get(uri)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["items"][0]["session_id"], SESSION_ID);
+
+    env.groups.remove_participant("group-1", "extra-bot").await.unwrap();
+    let (status, _) = call(&env.app, get(uri)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
 }
 
 #[tokio::test]

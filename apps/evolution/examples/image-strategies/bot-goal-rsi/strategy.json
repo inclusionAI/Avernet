@@ -23,6 +23,7 @@
       "days": { "type": "integer", "minimum": 1, "maximum": 90 },
       "limit": { "type": "integer", "minimum": 1, "maximum": 500 },
       "target_path": { "type": "string", "minLength": 1, "maxLength": 200 },
+      "allowed_genes": { "type": "array", "items": { "type": "string" } },
       "analysis_only": { "type": "boolean" }
     }
   }

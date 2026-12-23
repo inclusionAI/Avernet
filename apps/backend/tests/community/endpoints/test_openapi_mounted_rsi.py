@@ -67,6 +67,16 @@ _OPERATIONS = {
     "apply": "POST /runs/{rid}:apply",
     "evaluators": "GET /evaluators",
     "profiles": "GET /evaluation-profiles",
+    "bot_benchmarks_list": "GET /bot/benchmarks",
+    "bot_benchmarks_publish": "POST /bot/benchmarks",
+    "bot_benchmarks_show": "GET /bot/benchmarks/{name}",
+    "bot_benchmarks_version": "GET /bot/benchmarks/{name}/versions/{version}",
+    "bot_benchmarks_activate": "POST /bot/benchmarks/{name}:activate",
+    "bot_evaluators_list": "GET /bot/evaluators",
+    "bot_evaluators_publish": "POST /bot/evaluators",
+    "bot_evaluators_show": "GET /bot/evaluators/{name}",
+    "bot_evaluators_version": "GET /bot/evaluators/{name}/versions/{version}",
+    "bot_evaluators_activate": "POST /bot/evaluators/{name}:activate",
     "evaluations": "GET /runs/{rid}/evaluations",
     "append": "POST /runs/{rid}/evaluations",
     "evaluation": "GET /evaluations/{eid}",
@@ -77,7 +87,33 @@ _OPERATIONS = {
     "eval_cancel": "POST /evaluations/{eid}:cancel",
 }
 
-_CREATED = {"upload", "publish", "version_create"}
+_CATALOG_BODIES = {
+    "bot_benchmarks_publish": {
+        "name": "sample-name",
+        "version": "1",
+        "cases": [{"case_id": "greet", "turns": ["Say hello"], "keywords": ["hello"]}],
+    },
+    "bot_evaluators_publish": {
+        "name": "sample-name",
+        "version": "1",
+        "rule": {"kind": "keywords"},
+    },
+    "bot_benchmarks_activate": {"version": "1"},
+    "bot_evaluators_activate": {"version": "1"},
+}
+_IF_MATCH = {
+    "version_create",
+    "rollback",
+    "bot_benchmarks_activate",
+    "bot_evaluators_activate",
+}
+_CREATED = {
+    "upload",
+    "publish",
+    "version_create",
+    "bot_benchmarks_publish",
+    "bot_evaluators_publish",
+}
 _ACCEPTED = {
     "run_create",
     "append",
@@ -103,8 +139,10 @@ class _Deployment:
         assert actor.owner == _OWNER and actor.tenant
         assert query["user_id"] == _OWNER
         assert key == "request-" + operation
-        if operation in {"version_create", "rollback"}:
+        if operation in _IF_MATCH:
             assert etag == "current"
+        if operation in _CATALOG_BODIES:
+            assert body == _CATALOG_BODIES[operation] and not files
         if operation == "upload":
             assert body == {"name": "sample"}
             assert files == {"file": ("example.txt", b"sample")}
@@ -143,10 +181,12 @@ def _register(operation, route):
         PRINCIPAL_HEADER: jwt.encode(claims, _KEY, algorithm="HS256"),
         "Idempotency-Key": "request-" + operation,
     }
-    if operation in {"version_create", "rollback"}:
+    if operation in _IF_MATCH:
         headers["If-Match"] = '"current"'
     parts = {}
-    if operation == "upload":
+    if operation in _CATALOG_BODIES:
+        parts = {"json_body": _CATALOG_BODIES[operation]}
+    elif operation == "upload":
         parts = {
             "form_data": {"name": "sample"},
             "files": [("file", ("example.txt", b"sample"))],
