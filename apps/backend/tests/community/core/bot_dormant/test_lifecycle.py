@@ -1,8 +1,9 @@
 """Unit tests for DormantBotLifecycle.
 
 Lifecycle tests:
-  L1 - lock not acquired  → process_run not called, release_lock not called
-  L2 - lock acquired      → process_run called, release_lock called with token
+  L1 - lock not acquired  → process_run not called, release not called
+  L2 - lock acquired      → process_run called, release called with fencing token
+  L3 - stale lock present → token-fenced reclaim + process_run called
 """
 from __future__ import annotations
 
@@ -11,6 +12,17 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from agentclaw.community.core.bot_dormant.lifecycle import DormantBotLifecycle
+from agentclaw.community.core.bot_dormant.scan_lock import (
+    SCAN_LOCK_BOT_ID,
+    SCAN_LOCK_ENTITY_ID,
+    SCAN_LOCK_TTL,
+)
+from agentclaw.community.core.bot_management.repository.models import (
+    BotRestartLockRecord,
+)
+from agentclaw.community.core.repository.protocols.bot import (
+    BotRestartLockRepositoryProtocol,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -18,17 +30,30 @@ from agentclaw.community.core.bot_dormant.lifecycle import DormantBotLifecycle
 # ---------------------------------------------------------------------------
 
 
+def _make_lock_record(
+    *, env: str = "test", holder: str = "dormant_scan:scheduled", token: str = "token-abc"
+) -> BotRestartLockRecord:
+    return BotRestartLockRecord(
+        id=1,
+        env=env,
+        entity_id=SCAN_LOCK_ENTITY_ID,
+        bot_id=SCAN_LOCK_BOT_ID,
+        holder_user_id=holder,
+        lock_token=token,
+    )
+
+
 def _make_lifecycle(
     service=None,
-    cache=None,
+    locks=None,
     scan_policy=None,
 ) -> DormantBotLifecycle:
     if service is None:
         service = MagicMock()
         service.is_dry_run.return_value = False
         service.process_run = AsyncMock(return_value=None)
-    if cache is None:
-        cache = MagicMock()
+    if locks is None:
+        locks = MagicMock(spec=BotRestartLockRepositoryProtocol)
     if scan_policy is None:
         scan_policy = MagicMock()
         scan_policy.get_policy.return_value.scheduled_scan_enabled = True
@@ -37,7 +62,7 @@ def _make_lifecycle(
         scan_policy.get_policy.return_value.source = "test"
     # Patch get_current_env so tests are env-independent
     with patch("agentclaw.community.core.bot_dormant.lifecycle.get_current_env", return_value="test"):
-        lc = DormantBotLifecycle(service, cache, scan_policy)
+        lc = DormantBotLifecycle(service, locks, scan_policy)
     return lc
 
 
@@ -48,23 +73,27 @@ def _make_lifecycle(
 
 @pytest.mark.unit
 def test_scan_skipped_when_lock_not_acquired():
-    """L1: acquire_lock returns None → process_run not called, no release."""
+    """L1: acquire returns None and lock is fresh → process_run not called, no release."""
     svc = MagicMock()
     svc.is_dry_run.return_value = False
     svc.process_run = AsyncMock(return_value=None)
-    cache = MagicMock()
-    cache.acquire_lock.return_value = None  # lock not available
+    locks = MagicMock(spec=BotRestartLockRepositoryProtocol)
+    locks.acquire.return_value = None
+    locks.get_if_stale.return_value = None
     policy = MagicMock()
     policy.get_policy.return_value.scheduled_scan_enabled = True
     policy.get_policy.return_value.dry_run = False
     policy.get_policy.return_value.env = "prod"
     policy.get_policy.return_value.source = "common_config"
 
-    lc = _make_lifecycle(service=svc, cache=cache, scan_policy=policy)
+    lc = _make_lifecycle(service=svc, locks=locks, scan_policy=policy)
     lc._run_scan()
 
     svc.process_run.assert_not_called()
-    cache.release_lock.assert_not_called()
+    locks.release.assert_not_called()
+    locks.get_if_stale.assert_called_once_with(
+        "test", SCAN_LOCK_ENTITY_ID, SCAN_LOCK_BOT_ID, SCAN_LOCK_TTL, use_modified=True
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -74,23 +103,64 @@ def test_scan_skipped_when_lock_not_acquired():
 
 @pytest.mark.unit
 def test_scan_runs_when_lock_acquired():
-    """L2: acquire_lock returns token → process_run called, release_lock with token."""
+    """L2: acquire returns record → process_run called, release called with token."""
     svc = MagicMock()
     svc.is_dry_run.return_value = True
     svc.process_run = AsyncMock(return_value=None)
-    cache = MagicMock()
-    cache.acquire_lock.return_value = "token-abc"
+    locks = MagicMock(spec=BotRestartLockRepositoryProtocol)
+    locks.acquire.return_value = _make_lock_record(token="token-abc")
     policy = MagicMock()
     policy.get_policy.return_value.scheduled_scan_enabled = True
     policy.get_policy.return_value.dry_run = True
     policy.get_policy.return_value.env = "prod"
     policy.get_policy.return_value.source = "common_config"
 
-    lc = _make_lifecycle(service=svc, cache=cache, scan_policy=policy)
+    lc = _make_lifecycle(service=svc, locks=locks, scan_policy=policy)
     lc._run_scan()
 
+    locks.acquire.assert_called_once_with(
+        "test", SCAN_LOCK_ENTITY_ID, SCAN_LOCK_BOT_ID, "dormant_scan:scheduled"
+    )
     svc.process_run.assert_called_once_with(dry_run=True)
-    cache.release_lock.assert_called_once_with(lc._scan_lock, "token-abc")
+    locks.release.assert_called_once_with(
+        "test", SCAN_LOCK_ENTITY_ID, SCAN_LOCK_BOT_ID, "token-abc"
+    )
+
+
+@pytest.mark.unit
+def test_scan_reclaims_stale_lock_and_runs():
+    """L3: stale DB lock is released with its fencing token and reacquired."""
+    svc = MagicMock()
+    svc.process_run = AsyncMock(return_value=None)
+    locks = MagicMock(spec=BotRestartLockRepositoryProtocol)
+    stale_rec = _make_lock_record(holder="dormant_scan:crashed", token="stale-tok")
+    fresh_rec = _make_lock_record(holder="dormant_scan:scheduled", token="fresh-tok")
+    locks.acquire.side_effect = [None, fresh_rec]
+    locks.get_if_stale.return_value = stale_rec
+    locks.release_if_stale.return_value = True
+    policy = MagicMock()
+    policy.get_policy.return_value.scheduled_scan_enabled = True
+    policy.get_policy.return_value.dry_run = False
+    policy.get_policy.return_value.env = "prod"
+    policy.get_policy.return_value.source = "common_config"
+
+    lc = _make_lifecycle(service=svc, locks=locks, scan_policy=policy)
+    lc._run_scan()
+
+    from agentclaw.community.core.bot_dormant.scan_lock import SCAN_LOCK_TTL
+
+    svc.process_run.assert_called_once_with(dry_run=False)
+    locks.release_if_stale.assert_called_once_with(
+        "test",
+        SCAN_LOCK_ENTITY_ID,
+        SCAN_LOCK_BOT_ID,
+        "stale-tok",
+        SCAN_LOCK_TTL,
+        use_modified=True,
+    )
+    locks.release.assert_called_once_with(
+        "test", SCAN_LOCK_ENTITY_ID, SCAN_LOCK_BOT_ID, "fresh-tok"
+    )
 
 
 @pytest.mark.unit
@@ -98,7 +168,7 @@ def test_scan_skipped_when_policy_disabled():
     """Policy disabled → do not acquire lock or call process_run."""
     svc = MagicMock()
     svc.process_run = AsyncMock(return_value=None)
-    cache = MagicMock()
+    locks = MagicMock(spec=BotRestartLockRepositoryProtocol)
     policy = MagicMock()
     policy.get_policy.return_value.scheduled_scan_enabled = False
     policy.get_policy.return_value.dry_run = True
@@ -106,11 +176,11 @@ def test_scan_skipped_when_policy_disabled():
     policy.get_policy.return_value.source = "common_config"
 
     with patch("agentclaw.community.core.bot_dormant.lifecycle.get_current_env", return_value="pre"):
-        lc = DormantBotLifecycle(svc, cache, policy)
+        lc = DormantBotLifecycle(svc, locks, policy)
 
     lc._run_scan()
 
-    cache.acquire_lock.assert_not_called()
+    locks.acquire.assert_not_called()
     svc.process_run.assert_not_called()
 
 
@@ -119,10 +189,10 @@ def test_scan_skipped_when_policy_disabled():
 async def test_startup_starts_auto_scan_thread_outside_prod():
     """Non-prod starts the loop; policy decides at run time whether scan runs."""
     svc = MagicMock()
-    cache = MagicMock()
+    locks = MagicMock(spec=BotRestartLockRepositoryProtocol)
     policy = MagicMock()
     with patch("agentclaw.community.core.bot_dormant.lifecycle.get_current_env", return_value="pre"):
-        lc = DormantBotLifecycle(svc, cache, policy)
+        lc = DormantBotLifecycle(svc, locks, policy)
 
     with patch.object(lc, "_loop") as loop:
         await lc.startup()
@@ -138,10 +208,10 @@ async def test_startup_starts_auto_scan_thread_outside_prod():
 async def test_startup_starts_auto_scan_in_prod():
     """Prod still starts the 03:00 cron thread."""
     svc = MagicMock()
-    cache = MagicMock()
+    locks = MagicMock(spec=BotRestartLockRepositoryProtocol)
     policy = MagicMock()
     with patch("agentclaw.community.core.bot_dormant.lifecycle.get_current_env", return_value="prod"):
-        lc = DormantBotLifecycle(svc, cache, policy)
+        lc = DormantBotLifecycle(svc, locks, policy)
 
     with patch.object(lc, "_loop") as loop:
         await lc.startup()

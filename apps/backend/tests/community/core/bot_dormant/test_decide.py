@@ -43,6 +43,9 @@ from agentclaw.community.core.bot_management.services.bot_service import (
 )
 from agentclaw.community.core.bot_management.engines.restart_contract import RecycleServices, journal
 from agentclaw.community.core.common_config import CommonWhiteListService
+from agentclaw.community.core.repository.protocols.bot import (
+    BotRestartLockRepositoryProtocol,
+)
 from agentclaw.community.core.common_config.models import CommonConfigRecord
 from agentclaw.community.core.common_config.service import CommonConfigService
 from agentclaw.community.core.bot_dormant.service import (
@@ -253,6 +256,7 @@ def _make_service(
         recycle_service=recycle_service,
         scan_policy=scan_policy,
         common_whitelist_service=common_whitelist_service,
+        scan_lock_repo=MagicMock(spec=BotRestartLockRepositoryProtocol),
         N=N,
         M=M,
     )

@@ -25,6 +25,9 @@ from agentclaw.community.core.bot_dormant.scan_policy import (
 from agentclaw.community.core.bot_dormant.service import DormantBotService
 from agentclaw.community.core.bot_dormant.sqlite_models import DormantNotifyLog
 from agentclaw.community.core.common_config import CommonWhiteListService
+from agentclaw.community.core.repository.protocols.bot import (
+    BotRestartLockRepositoryProtocol,
+)
 from agentclaw.community.plugin_api.models import Base, BotModel
 from agentclaw.community.utils.env_utils import get_current_env
 
@@ -134,6 +137,7 @@ def _make_dormant_service(
         recycle_service=recycle_svc,
         scan_policy=policy or _make_policy(N=14, M=3),
         common_whitelist_service=wl,
+        scan_lock_repo=MagicMock(spec=BotRestartLockRepositoryProtocol),
     )
     return svc, recycle_svc
 

@@ -20,6 +20,9 @@ from unittest.mock import MagicMock
 import pytest
 
 from agentclaw.community.core.common_config import CommonWhiteListService
+from agentclaw.community.core.repository.protocols.bot import (
+    BotRestartLockRepositoryProtocol,
+)
 from agentclaw.community.di.config import (
     DormantConfig,
     DormantInternalToken,
@@ -109,6 +112,8 @@ def test_dormant_service_provider_passes_common_whitelist_service():
     module = BotDormantModule()
     common_whitelist_service = MagicMock(spec=CommonWhiteListService)
 
+    locks = MagicMock(spec=BotRestartLockRepositoryProtocol)
+
     service = module._dormant_bot_service(
         db=MagicMock(),
         baas_client=MagicMock(),
@@ -118,7 +123,8 @@ def test_dormant_service_provider_passes_common_whitelist_service():
         common_whitelist_service=common_whitelist_service,
         config=DormantConfig(),
         notify_config=DormantNotifyConfig(),
-        cache=MagicMock(),
+        locks=locks,
     )
 
     assert service._common_whitelist_service is common_whitelist_service
+    assert service._scan_lock_repo is locks
