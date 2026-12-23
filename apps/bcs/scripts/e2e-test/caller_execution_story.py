@@ -28,6 +28,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from caller_identity_story import WorkbenchSocket, segment
+from groups.create_validation import check_group_create_contracts
 from group_session_ws_probe import _gateway_principal_token
 from local_principal_env import isolated_principal_env  # noqa: E402
 
@@ -149,6 +150,8 @@ class Story:
 
     def run(self):
         self.request('POST', '/me/ensure-human')
+        if self.environment == 'local' and self.credential_type == 'iam-token':
+            check_group_create_contracts(self.request)
         trace_query = urlencode({
             'trace_secret': TRACE_QUERY_MARKER,
         })
