@@ -24,8 +24,8 @@ use task_feed_support::*;
 
 /// Working, two text events and the terminal event.
 const EVENTS_PER_TURN: usize = 4;
-/// 80 short turns leave 320 rows: far beyond the 224 a restore may scan.
-const PRIOR_TURNS: u64 = 80;
+/// 81 short turns leave 324 rows, beyond the 224 a restore may scan.
+const PRIOR_TURNS: u64 = 81;
 
 struct Session {
     f: Fixture,
@@ -270,7 +270,7 @@ async fn admission_records_the_output_tail_before_the_task_can_run() {
 }
 
 #[tokio::test]
-async fn a_new_turn_restores_follows_and_completes_after_320_untrimmed_events() {
+async fn a_new_turn_restores_follows_and_completes_after_more_than_320_events() {
     let mut session = Session::with_history().await;
     let history_tail = session.tail;
     let tid = session.submit(PRIOR_TURNS + 1).await;

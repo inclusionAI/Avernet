@@ -1,5 +1,4 @@
-//! A singleton text update or final answer can carry its receipt in the stream
-//! row. The terminal marker can preserve its immediate predecessor's receipt.
+//! A singleton text update or final answer carries its receipt in the stream row.
 use super::*;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -9,7 +8,7 @@ pub(super) struct FinalBodyStamp {
     receipt: Digest,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) struct FinalBodyReceipt {
     pub(super) tid: Tid,
     pub(super) effect: EffectId,
@@ -145,47 +144,6 @@ impl StoreTaskFeed {
         Ok(stored.final_body)
     }
 
-    pub(super) async fn body_before_terminal(
-        &self,
-        tid: &Tid,
-        sid: &Sid,
-        previous: Option<EventId>,
-    ) -> Result<Option<FinalBodyReceipt>, StoreError> {
-        let Some(id) = previous else { return Ok(None) };
-        let cached = self.stream_tip.lock().ok().and_then(|tip| {
-            tip.as_ref()
-                .filter(|tip| tip.sid == *sid && tip.event == id)
-                .map(|tip| tip.body.clone())
-        });
-        let receipt = match cached {
-            Some(body) => body,
-            None => self.stream_body_at(sid, id).await?,
-        };
-        Ok(receipt.filter(|body| body.tid == *tid))
-    }
-
-    pub(super) async fn retained_body(
-        &self,
-        tid: &Tid,
-        effect: &EffectId,
-    ) -> Result<Option<FinalBodyReceipt>, StoreError> {
-        let Some(stored) = self
-            .read::<terminal::TerminalMarker>(&self.layout.task_terminal_append(tid)?)
-            .await?
-        else {
-            return Ok(None);
-        };
-        let marker = stored.value;
-        let Some(body) = &marker.final_body else {
-            return Ok(None);
-        };
-        if body.effect != *effect {
-            return Ok(None);
-        }
-        self.verify_marker(&marker).await?;
-        Ok(Some(body.clone()))
-    }
-
     pub(super) async fn replayed_body(
         &self,
         request: &AppendCommittedEvents,
@@ -206,27 +164,14 @@ impl StoreTaskFeed {
         {
             return Ok(None);
         }
-        // Look up the row first. If trim wins, the marker was durable before deletion.
-        let body = match self.stream_body_at(&effect.sid, event.id).await? {
-            Some(body) if body.effect == *effect => body,
-            _ => match self.retained_body(&event.tid, effect).await? {
-                Some(body) => body,
-                None => return Ok(None),
-            },
+        let Some(body) = self.stream_body_at(&effect.sid, event.id).await? else {
+            return Ok(None);
         };
+        if body.effect != *effect {
+            return Ok(None);
+        }
         if body != FinalBodyReceipt::new(effect, event, request.previous, completion)? {
             return Ok(Some(AppendOutcome::ContentConflict));
-        }
-        if self
-            .stream_removed_through(&effect.sid)
-            .await?
-            .is_some_and(|cut| cut >= event.id)
-        {
-            return Ok(Some(AppendOutcome::Compacted(CompletionCertificate {
-                sid: effect.sid.clone(),
-                covered_commit: effect.commit,
-                proof: self.layout.task_terminal_append(&event.tid)?,
-            })));
         }
         Ok(Some(AppendOutcome::AlreadyApplied))
     }

@@ -1,14 +1,13 @@
-//! The durable outbox fixes the event IDs and the
-//! stream itself rejects insertion behind its last ID, including after trim.
+//! The durable outbox fixes event IDs and the stream rejects insertion behind its last ID.
 use super::*;
 
 impl StoreTaskFeed {
-    pub(super) fn remember_stream_output(&self, sid: &Sid, last: EventId, body: Option<FinalBodyReceipt>) {
+    pub(super) fn remember_stream_output(&self, sid: &Sid, last: EventId) {
         if let Ok(mut tip) = self.stream_tip.lock() {
             if tip.as_ref().is_some_and(|tip| tip.sid == *sid && tip.event >= last) {
                 return;
             }
-            *tip = Some(StreamTip { sid: sid.clone(), event: last, body });
+            *tip = Some(StreamTip { sid: sid.clone(), event: last });
         }
     }
 
@@ -31,7 +30,7 @@ impl StoreTaskFeed {
                 NonZeroU32::MIN, true).await.map_err(|e| crate::error::from_read(&e))
         }).await?;
         let Some(row) = page.entries.first() else {
-            return Ok(self.stream_removed_through(sid).await? == previous);
+            return Ok(previous.is_none());
         };
         if Some(event_id(row.id)?) != previous {
             return Ok(false);
@@ -52,11 +51,11 @@ impl StoreTaskFeed {
         }).await?;
         match page.entries.first() {
             Some(row) => self.row_completed(sid, row).await,
-            None => Ok(self.stream_removed_through(sid).await?.is_some_and(|last| last >= id)),
+            None => Ok(false),
         }
     }
 
-    pub(super) async fn stream_event_completion(
+    async fn stream_event_completion(
         &self, effect: &EffectId, event: &OutputEvent,
     ) -> Result<Option<Completion>, StoreError> {
         if matches!(event.body, OutputBody::Terminal { .. })

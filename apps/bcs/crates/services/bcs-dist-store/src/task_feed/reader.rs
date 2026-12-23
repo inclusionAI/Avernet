@@ -95,22 +95,6 @@ impl StoreTaskFeed {
         Ok(())
     }
 
-    pub(super) async fn has_gap(
-        &self,
-        task: &TaskSnapshot,
-        after: Option<EventId>,
-    ) -> Result<bool, StoreError> {
-        let retention = self
-            .read::<TaskRetention>(&self.layout.task_retention(&task.tid)?)
-            .await?;
-        if let Some(retention) = retention {
-            if retention.value.scope != task.scope || retention.value.sid != task.sid {
-                return Err(invalid("output_retention_scope"));
-            }
-            return Ok(after.is_none_or(|id| id < retention.value.removed_through));
-        }
-        Ok(false)
-    }
     async fn fold(
         &self,
         task: &TaskSnapshot,
@@ -204,112 +188,83 @@ impl StoreTaskFeed {
         tid: &Tid,
         mode: RestoreMode,
     ) -> Result<Option<RestoredTask>, StoreError> {
-        'restore: for _ in 0..3 {
-            let Some((stored, baseline)) = self.task_with_baseline(scope, tid).await? else {
-                return Ok(None);
-            };
-            let task = stored.value;
-            self.projection
-                .validate_limits(&task.output_limits)
-                .map_err(|_| invalid("task_limits"))?;
-            let mut display = self
-                .display(&task.content.snapshot, &task.output_limits)
-                .await?;
-            let mut content = task.content.clone();
-            if mode == RestoreMode::PointLookup && content.status == TaskStatus::Submitted
-                && task.source_commit == CommitSeq(0) && task.snapshot_event_id.is_none()
-            {
-                content.snapshot = Payload::Inline(encode_json(&display)?);
-                let view = TaskView { scope: scope.clone(), sid: task.sid.clone(), tid: tid.clone(),
-                    content, covered_through: None };
-                return Ok(Some(RestoredTask::Live { view, cursor: self.cursor(&task.sid, tid, None, None)? }));
-            }
+        let Some((stored, baseline)) = self.task_with_baseline(scope, tid).await? else {
+            return Ok(None);
+        };
+        let task = stored.value;
+        self.projection
+            .validate_limits(&task.output_limits)
+            .map_err(|_| invalid("task_limits"))?;
+        let mut display = self.display(&task.content.snapshot, &task.output_limits).await?;
+        let mut content = task.content.clone();
+        if mode == RestoreMode::PointLookup && content.status == TaskStatus::Submitted
+            && task.source_commit == CommitSeq(0) && task.snapshot_event_id.is_none()
+        {
+            content.snapshot = Payload::Inline(encode_json(&display)?);
+            let view = TaskView { scope: scope.clone(), sid: task.sid.clone(), tid: tid.clone(),
+                content, covered_through: None };
+            return Ok(Some(RestoredTask::Live { view, cursor: self.cursor(&task.sid, tid, None, None)? }));
+        }
+        let stream_tail = if terminal_status(content.status).is_some() {
+            None
+        } else {
+            self.stream_tail(&task.sid).await?
+        };
+        // Before the first covered event, start after the session rows that
+        // admission saw: they all belong to earlier turns.
+        let floor = baseline.min(stream_tail);
+        let mut covered = task.snapshot_event_id;
+        let mut after = covered.or(floor);
+        if let Some(through) = stream_tail.filter(|end| Some(*end) > after) {
             let stream_key = self.layout.ev(&task.sid)?;
-            let final_snapshot = terminal_status(content.status).is_some();
-            let stream_tail = if final_snapshot { None } else { self.stream_tail(&task.sid).await? };
-            let through = stream_tail.max(task.snapshot_event_id);
-            // Before the first covered event, start after the session rows that
-            // admission saw: they all belong to earlier turns. Only a stale
-            // document can still lack coverage once this task has output, and
-            // that output is newer than the baseline. A baseline beyond the
-            // tail means the stream was emptied; scan what is left.
-            let floor = if task.snapshot_event_id.is_none() { baseline.min(stream_tail) } else { None };
-            if !final_snapshot && self.has_gap(&task, task.snapshot_event_id).await? {
-                continue;
-            }
-            let mut covered = task.snapshot_event_id;
-            let mut after = task.snapshot_event_id.or(floor);
             let started = Instant::now();
-            if let Some(through) = through {
-                let mut finished = after.is_some_and(|position| position >= through);
-                for _ in 0..self.config.scan_pages {
-                    if finished {
-                        break;
-                    }
-                    if started.elapsed() > self.config.scan_duration {
-                        return Err(unavailable("restore_budget"));
-                    }
-                    let events = self
-                        .page(&stream_key, after, through)
-                        .await?;
-                    if events.is_empty() {
-                        // Trim can remove another task's rows up to the observed tail
-                        // without advancing this task's retention marker.
-                        continue 'restore;
-                    }
-                    for event in events {
-                        after = Some(event.id);
-                        if event.tid != *tid || !storage::display_event(&event) {
-                            continue;
-                        }
-                        covered = after;
-                        self.fold(&task, &mut content, &mut display, event).await?;
-                    }
-                    finished = after == Some(through);
+            for _ in 0..self.config.scan_pages {
+                if started.elapsed() > self.config.scan_duration {
+                    return Err(unavailable("restore_budget"));
                 }
-                if !finished {
-                    if self.has_gap(&task, task.snapshot_event_id).await? {
+                let events = self.page(&stream_key, after, through).await?;
+                if events.is_empty() {
+                    return Err(unavailable("restore_cut_changed"));
+                }
+                for event in events {
+                    after = Some(event.id);
+                    if event.tid != *tid || !storage::display_event(&event) {
                         continue;
                     }
-                    return Err(unavailable("restore_page_budget"));
+                    covered = after;
+                    self.fold(&task, &mut content, &mut display, event).await?;
+                }
+                if after == Some(through) {
+                    break;
                 }
             }
-            // A concurrent logical trim invalidates the old snapshot cut even
-            // if native data is still physically present.
-            if !final_snapshot && self.has_gap(&task, task.snapshot_event_id).await? {
-                continue;
+            if after != Some(through) {
+                return Err(unavailable("restore_page_budget"));
             }
-            // Follow must still deliver trailing Thinking for this task. The last
-            // scanned session row can be newer than this task's rendered view.
-            content.snapshot = Payload::Inline(encode_json(&display)?);
-            let view = TaskView {
-                scope: scope.clone(),
-                sid: task.sid.clone(),
-                tid: tid.clone(),
-                content,
-                covered_through: covered,
-            };
-            if let Some(status) = terminal_status(view.content.status) {
-                let reference = view
-                    .content
-                    .result_ref
-                    .as_ref()
-                    .ok_or_else(|| invalid("terminal_result_ref"))?;
-                let record = self.final_record(&task, reference, status).await?;
-                if self.display(&record.snapshot, &task.output_limits).await? != display {
-                    return Err(invalid("terminal_output_incomplete"));
-                }
-                return Ok(Some(RestoredTask::Final(view)));
-            }
-            // Follow resumes after the baseline too; a cursor without a position
-            // would reread every earlier turn of the session.
-            let position = if mode == RestoreMode::AtStreamTail { stream_tail } else { covered.or(floor) };
-            return Ok(Some(RestoredTask::Live {
-                cursor: self.cursor(&task.sid, tid, position, stream_tail)?,
-                view,
-            }));
         }
-        Err(unavailable("restore_cut_changed"))
+        // Follow must still deliver trailing Thinking for this task. The last
+        // scanned session row can be newer than this task's rendered view.
+        content.snapshot = Payload::Inline(encode_json(&display)?);
+        let view = TaskView {
+            scope: scope.clone(),
+            sid: task.sid.clone(),
+            tid: tid.clone(),
+            content,
+            covered_through: covered,
+        };
+        if let Some(status) = terminal_status(view.content.status) {
+            let reference = view.content.result_ref.as_ref().ok_or_else(|| invalid("terminal_result_ref"))?;
+            let record = self.final_record(&task, reference, status).await?;
+            if self.display(&record.snapshot, &task.output_limits).await? != display {
+                return Err(invalid("terminal_output_incomplete"));
+            }
+            return Ok(Some(RestoredTask::Final(view)));
+        }
+        let position = if mode == RestoreMode::AtStreamTail { stream_tail } else { covered.or(floor) };
+        Ok(Some(RestoredTask::Live {
+            cursor: self.cursor(&task.sid, tid, position, stream_tail)?,
+            view,
+        }))
     }
 
     async fn check_resume(
@@ -324,15 +279,12 @@ impl StoreTaskFeed {
         if task.value.sid != cursor.sid {
             return Ok(ResumeCheck::InvalidScope);
         }
-        if self.has_gap(&task.value, after).await? {
-            return Ok(ResumeCheck::Gap);
-        }
         self.validate_stream_position(&cursor.sid, after).await?;
         Ok(ResumeCheck::Valid)
     }
 }
 
-// All reads, reference resolution and cut retries share the same monotonic
+// All reads and reference resolution share the same monotonic
 // deadline. A page-boundary check alone cannot stop a slow final read.
 #[async_trait]
 impl TaskReaderPort for StoreTaskFeed {

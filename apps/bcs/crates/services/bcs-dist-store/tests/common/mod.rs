@@ -381,7 +381,6 @@ impl StreamStorePlugin for Recorder {
         result
     }
     async fn trim(&self, key: &str, policy: TrimPolicy) -> StoreResult<TrimResult> {
-        self.paused("before.stream.trim", key).await;
         run!(self.write("stream.trim", key), self.model.trim(key, policy).await)
     }
     async fn create_group(&self, key: &str, group: &str, start: GroupStart) -> StoreResult<GroupCreateOutcome> {

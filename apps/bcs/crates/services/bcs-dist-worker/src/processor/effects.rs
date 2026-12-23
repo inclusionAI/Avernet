@@ -228,7 +228,7 @@ impl EffectPorts {
             }
             EffectKind::AppendEvents { previous, events } => {
                 let request = AppendCommittedEvents {
-                    source: source.clone(), previous: *previous, events: events.clone(),
+                    source, previous: *previous, events: events.clone(),
                 };
                 let outcome = if matches!(events.as_slice(), [event] if Some(&event.tid) == delta_tid) {
                     self.output.append_delta(request).await?
@@ -238,10 +238,9 @@ impl EffectPorts {
                 match outcome {
                     AppendOutcome::Appended => return Ok(AppliedEffect::Published),
                     AppendOutcome::AlreadyApplied => {}
-                    AppendOutcome::Compacted(proof)
-                        if proof.sid == source.commit.sid
-                            && proof.covered_commit >= source.commit.sequence => {}
-                    _ => return Err(EffectFailure::Blocked("output_append_conflict")),
+                    AppendOutcome::ContentConflict | AppendOutcome::OutOfOrder => {
+                        return Err(EffectFailure::Blocked("output_append_conflict"));
+                    }
                 }
             }
             EffectKind::PublishSnapshot { snapshot } => {

@@ -33,9 +33,6 @@ impl TaskPublisherPort for FaultPublisher {
     async fn publish(&self, r: PublishCommittedSnapshot) -> Result<PublishOutcome, StoreError> {
         self.inner.publish(r).await
     }
-    async fn trim(&self, r: RetentionRequest) -> Result<TrimOutcome, StoreError> {
-        self.inner.trim(r).await
-    }
 }
 
 impl FaultPublisher {

@@ -39,6 +39,20 @@ async fn a_cold_successor_requires_its_predecessor_to_have_finished() {
 }
 
 #[tokio::test]
+async fn a_later_stream_id_and_checkpoint_cannot_prove_a_missing_text_event() {
+    use bcs_service_api::port::repo::distributed::common::StoreError;
+
+    let fixture = Fixture::new().await;
+    let missing = fixture.append_request(1, None, vec![text_events(1).remove(0)]).await;
+    let later = fixture.append_request(3, None, vec![text_events(3).remove(0)]).await;
+    assert_eq!(fixture.feed.append(later).await.unwrap(), AppendOutcome::Appended);
+    fixture.storage.clear();
+    assert!(matches!(fixture.reopen().append(missing).await,
+        Err(StoreError::Invalid { code }) if code == "unproven_effect"));
+    assert!(fixture.storage.calls().iter().all(|call| call.starts_with("document.read ")));
+}
+
+#[tokio::test]
 async fn individual_text_deltas_replay_from_the_stream_without_completion_documents() {
     use bcs_store_api::document::DocumentStorePlugin;
 

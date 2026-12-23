@@ -390,9 +390,6 @@ impl TaskPublisherPort for Publisher {
         }
         self.inner.publish(r).await
     }
-    async fn trim(&self, r: RetentionRequest) -> Result<TrimOutcome, StoreError> {
-        self.inner.trim(r).await
-    }
 }
 pub struct Results {
     pub inner: Arc<DbArchiveStore>,

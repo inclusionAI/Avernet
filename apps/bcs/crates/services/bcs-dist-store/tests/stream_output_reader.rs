@@ -157,7 +157,34 @@ async fn snapshot_hands_off_trailing_thinking_and_foreign_rows_in_the_session_st
 }
 
 #[tokio::test]
-async fn logical_trim_survives_restart_without_head_and_rejects_an_old_cursor() {
+async fn resume_rejects_foreign_scope_session_and_namespace_before_streaming() {
+    use bcs_service_api::port::repo::distributed::common::StoreError;
+
+    let fixture = Fixture::new().await;
+    let feed = &fixture.feed;
+    let Some(RestoredTask::Live { cursor, .. }) = feed.restore(&scope(), &Tid(TID.into())).await.unwrap()
+        else { panic!("expected live task") };
+    let mut foreign = scope();
+    foreign.principal = PrincipalId("other".into());
+    assert!(matches!(feed.validate_resume(&foreign, &cursor).await,
+        Err(StoreError::Invalid { code }) if code == "task_scope"));
+    let mut other_session = cursor.clone();
+    other_session.sid = Sid("s0042.other".into());
+    assert_eq!(feed.validate_resume(&scope(), &other_session).await.unwrap(), ResumeCheck::InvalidScope);
+    let mut other_namespace = cursor.clone();
+    other_namespace.token.generation = LogGeneration("other".into());
+    assert!(matches!(feed.validate_resume(&scope(), &other_namespace).await,
+        Err(StoreError::Invalid { code }) if code == "output_cursor"));
+    for (actor, invalid_cursor) in [(foreign, cursor), (scope(), other_session), (scope(), other_namespace)] {
+        let mut follow = feed.follow(actor, invalid_cursor);
+        let first = tokio::time::timeout(std::time::Duration::from_secs(1), follow.next()).await.unwrap();
+        assert!(matches!(first, Some(Err(StoreError::Invalid { .. }))));
+    }
+    assert!(fixture.storage.output_reads.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn old_cursor_replays_all_events_after_snapshot_and_restart() {
     let f = Fixture::new().await;
     let feed = f.with_config(config());
     let tid = Tid(TID.into());
@@ -194,39 +221,32 @@ async fn logical_trim_survives_restart_without_head_and_rejects_an_old_cursor() 
     })
     .await
     .unwrap();
-    let cut = RetentionRequest {
-        sid: Sid(SID.into()),
-        keep_from: event_id(1, 2),
-    };
-    let pause = f
-        .storage
-        .pause_after("before.stream.trim", &f.layout.ev(&cut.sid).unwrap(), 1);
-    let trimmer = f.with_config(config());
-    let request = cut.clone();
-    let trimming = tokio::spawn(async move { trimmer.trim(request).await });
-    pause.reached().await;
+    assert!(f.storage.calls().iter().all(|call| !call.starts_with("stream.trim ")));
     let reader = f.with_config(config());
+    f.storage.clear();
     assert_eq!(
         reader.validate_resume(&scope(), &cursor).await.unwrap(),
-        ResumeCheck::Gap
+        ResumeCheck::Valid
     );
-    assert_eq!(
-        reader
-            .follow(scope(), cursor)
-            .next()
-            .await
-            .unwrap()
-            .unwrap(),
-        FollowItem::Gap
-    );
-    pause.resume();
-    assert_eq!(trimming.await.unwrap().unwrap(), TrimOutcome::Trimmed);
-    assert_eq!(reader.trim(cut).await.unwrap(), TrimOutcome::AlreadyTrimmed);
+    let task_read = format!("document.read {}", f.layout.task(&tid).unwrap());
+    assert_eq!(f.storage.calls(), std::slice::from_ref(&task_read));
+    let mut position = cursor;
+    for event in text_events(1) {
+        let mut follow = reader.follow(scope(), position);
+        let Some(Ok(FollowItem::Events { items, next, .. })) =
+            tokio::time::timeout(std::time::Duration::from_secs(1), follow.next()).await.unwrap()
+        else { panic!("expected retained event") };
+        assert_eq!(items, [event]);
+        position = next;
+    }
+    f.storage.clear();
     let RestoredTask::Live { view, cursor } =
         reader.restore(&scope(), &tid).await.unwrap().unwrap()
     else {
         panic!("live")
     };
+    assert_eq!(f.storage.calls(), [task_read]);
+    assert_eq!(position, cursor);
     assert_eq!(display(&view).units[0].content, "hello");
     assert_eq!(
         reader.validate_resume(&scope(), &cursor).await.unwrap(),
@@ -241,7 +261,7 @@ async fn logical_trim_survives_restart_without_head_and_rejects_an_old_cursor() 
 }
 
 #[tokio::test]
-async fn restore_retries_when_trim_removes_another_tasks_rows_after_the_tail_read() {
+async fn restore_keeps_its_fixed_tail_and_follow_delivers_concurrent_output() {
     let f = Fixture::new().await;
     let mut queued = task();
     queued.tid = Tid(format!("{SID}.queued"));
@@ -274,29 +294,27 @@ async fn restore_retries_when_trim_removes_another_tasks_rows_after_the_tail_rea
         tid: queued.tid.clone(),
         body: OutputBody::Status { status: TaskStatus::Working, interactions: vec![] },
     };
-    let keep_from = working.id;
-    let request = f.append_request(2, Some(tail), vec![working]).await;
+    let request = f.append_request(2, Some(tail), vec![working.clone()]).await;
     assert_eq!(f.feed.append(request).await.unwrap(), AppendOutcome::Appended);
-    assert_eq!(
-        f.feed.trim(RetentionRequest { sid: queued.sid, keep_from }).await.unwrap(),
-        TrimOutcome::Trimmed
-    );
     pause.resume();
 
     let RestoredTask::Live { view, cursor } = reading.await.unwrap().unwrap().unwrap() else {
         panic!("live")
     };
-    assert_eq!(view.content.status, TaskStatus::Working);
-    assert_eq!(view.covered_through, Some(keep_from));
+    assert_eq!(view.content.status, TaskStatus::Submitted);
+    assert_eq!(view.covered_through, None);
     assert_eq!(f.feed.validate_resume(&scope(), &cursor).await.unwrap(), ResumeCheck::Valid);
 
     let answer = OutputEvent { tid: queued.tid, ..text_events(3).remove(0) };
-    let request = f.append_request(3, Some(keep_from), vec![answer.clone()]).await;
+    let request = f.append_request(3, Some(working.id), vec![answer.clone()]).await;
     f.feed.append(request).await.unwrap();
-    let FollowItem::Events { items, .. } = f.feed.follow(scope(), cursor).next().await.unwrap().unwrap() else {
-        panic!("events")
-    };
-    assert_eq!(items, vec![answer]);
+    let mut follow = f.feed.follow(scope(), cursor);
+    for expected in [working, answer] {
+        let Some(Ok(FollowItem::Events { items, .. })) =
+            tokio::time::timeout(std::time::Duration::from_secs(1), follow.next()).await.unwrap()
+        else { panic!("expected concurrent event") };
+        assert_eq!(items, [expected]);
+    }
 }
 
 #[tokio::test]

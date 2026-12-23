@@ -43,7 +43,7 @@ impl StoreTaskFeed {
             && self.take_first_output_attempt(&request.source);
         let mut stamp_body = local_delta || (verified && self.verify_append(&request, &mut kind).await?);
         if !local_delta && !self.take_first_output_attempt(&request.source)
-            && let Some(outcome) = self.replayed_append(&request, &kind, &completion, last).await?
+            && let Some(outcome) = self.replayed_append(&request, &kind, &completion).await?
         {
             return Ok(outcome);
         }
@@ -54,7 +54,7 @@ impl StoreTaskFeed {
             match self.verify_append(&request, &mut kind).await {
                 Ok(compact) => stamp_body = compact,
                 Err(error) => {
-                    if let Some(outcome) = self.replayed_append(&request, &kind, &completion, last).await? {
+                    if let Some(outcome) = self.replayed_append(&request, &kind, &completion).await? {
                         return Ok(outcome);
                     }
                     return self.classify_rejected_append(&request, &digest, error).await;
@@ -105,9 +105,7 @@ impl StoreTaskFeed {
             encoded.push(bounded_bytes(event, MAX_EVENT_BYTES)?);
         }
         if !self.stream_predecessor(&request.source.commit.sid, request.previous, first).await? {
-            // A concurrent publisher may have completed and trimmed this batch.
-            return Ok(self.replayed_append(&request, &kind, &completion, last).await?
-                .unwrap_or(AppendOutcome::OutOfOrder));
+            return Ok(AppendOutcome::OutOfOrder);
         }
         for (event, bytes) in events.iter().zip(encoded) {
             self.append_stamped(
@@ -128,7 +126,7 @@ impl StoreTaskFeed {
         }
         self.retain_terminal(&request.source, kind, completion, false)
             .await.map_err(|error| after_write(error, "terminal_append_marker"))?;
-        self.remember_stream_output(&request.source.commit.sid, last, body_receipt);
+        self.remember_stream_output(&request.source.commit.sid, last);
         Ok(AppendOutcome::Appended)
     }
 
@@ -152,8 +150,7 @@ impl StoreTaskFeed {
                 return Ok(AppendOutcome::ContentConflict);
             }
             if checked.insert(&event.tid)
-                && (self.terminal_append_completion(effect, &event.tid, None).await?.is_some()
-                    || self.retained_body(&event.tid, effect).await?.is_some())
+                && self.terminal_append_completion(effect, &event.tid, None).await?.is_some()
             {
                 return Ok(AppendOutcome::ContentConflict);
             }
@@ -162,7 +159,7 @@ impl StoreTaskFeed {
     }
 
     async fn replayed_append(
-        &self, request: &AppendCommittedEvents, kind: &EffectKind, completion: &Completion, last: EventId,
+        &self, request: &AppendCommittedEvents, kind: &EffectKind, completion: &Completion,
     ) -> Result<Option<AppendOutcome>, StoreError> {
         if let Some(outcome) = self.replayed_body(request, completion).await? {
             return Ok(Some(outcome));
@@ -180,7 +177,6 @@ impl StoreTaskFeed {
         };
         let Some(found) = found else { return Ok(None) };
         if &found != completion { return Ok(Some(AppendOutcome::ContentConflict)); }
-        let removed = self.stream_removed_through(&request.source.commit.sid).await?;
         if let Some(hops) = batch_hops
             && request.events.iter().any(|event| matches!(event.body, OutputBody::Terminal { .. }))
         {
@@ -198,7 +194,7 @@ impl StoreTaskFeed {
             self.retain_terminal(&request.source, original, completion.clone(), true)
                 .await.map_err(|error| after_write(error, "terminal_append_marker"))?;
         }
-        self.append_replay_outcome(request, last, removed).map(Some)
+        Ok(Some(AppendOutcome::AlreadyApplied))
     }
 
     pub(super) async fn append_one(
@@ -275,27 +271,5 @@ impl StoreTaskFeed {
             }
             _ => Err(unknown(key)),
         }
-    }
-
-    fn append_replay_outcome(
-        &self,
-        request: &AppendCommittedEvents,
-        last: EventId,
-        removed_through: Option<EventId>,
-    ) -> Result<AppendOutcome, StoreError> {
-        Ok(
-            if removed_through.is_some_and(|removed| removed >= last) {
-                AppendOutcome::Compacted(CompletionCertificate {
-                    sid: request.source.commit.sid.clone(),
-                    covered_commit: request.source.commit.sequence,
-                    proof: match self.compact_append_task(&request.events) {
-                        Some(tid) => self.layout.task_terminal_append(tid)?,
-                        None => self.layout.effect_completion(&request.source.effect_id)?,
-                    },
-                })
-            } else {
-                AppendOutcome::AlreadyApplied
-            },
-        )
     }
 }

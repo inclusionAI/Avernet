@@ -126,9 +126,6 @@ impl StoreTaskFeed {
         let (position, replay_through) = self.cursor_position(cursor)?;
         let key = self.layout.ev(&cursor.sid)?;
         loop {
-            if self.has_gap(task, position).await? {
-                return Ok(FollowItem::Gap);
-            }
             let events = self.followers.observe_page(self.follow_page(&key, position)).await?;
             if events.is_empty() {
                 continue;
@@ -153,9 +150,6 @@ impl StoreTaskFeed {
                     items.push(event);
                 }
                 scanned = Some(id);
-            }
-            if self.has_gap(task, position).await? {
-                return Ok(FollowItem::Gap);
             }
             let next = self.cursor(&cursor.sid, &cursor.tid, scanned, replay_through)?;
             *cursor = next.clone();

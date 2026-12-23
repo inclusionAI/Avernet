@@ -1,4 +1,4 @@
-//! Committed TaskFeed with explicit append evidence and logical retention.
+//! Committed TaskFeed with append-only Session history and replay evidence.
 mod append;
 mod final_body;
 use final_body::{FinalBodyReceipt, FinalBodyStamp, StreamSource};
@@ -7,7 +7,6 @@ mod follow_budget;
 pub use follow_budget::{FollowBudget, FollowStats, MAX_FOLLOWERS};
 mod publish;
 mod reader;
-mod retention;
 mod storage;
 mod stream_output;
 mod terminal;
@@ -73,7 +72,7 @@ impl Default for TaskFeedConfig {
     }
 }
 
-struct StreamTip { sid: Sid, event: EventId, body: Option<FinalBodyReceipt> }
+struct StreamTip { sid: Sid, event: EventId }
 
 #[derive(Clone)]
 pub struct StoreTaskFeed {
@@ -194,30 +193,6 @@ struct StoredCompletion {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     terminal_batch_hops: Vec<HopMetadata>,
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct TaskRetention {
-    schema_version: u32,
-    scope: TaskScope,
-    sid: Sid,
-    removed_through: EventId,
-}
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct TrimProgress {
-    schema_version: u32,
-    keep_from: EventId,
-    fixed_head: EventId,
-    after: Option<EventId>,
-    /// The last published cut remains valid while checking the next one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    stream_cut: Option<SessionTrimCut>,
-    complete: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct SessionTrimCut {
-    keep_from: EventId,
-    removed_through: Option<EventId>,
-}
 
 #[async_trait]
 impl TaskPublisherPort for StoreTaskFeed {
@@ -237,9 +212,6 @@ impl TaskPublisherPort for StoreTaskFeed {
         request: PublishCommittedSnapshot,
     ) -> Result<PublishOutcome, StoreError> {
         self.publish_snapshot(request).await
-    }
-    async fn trim(&self, request: RetentionRequest) -> Result<TrimOutcome, StoreError> {
-        self.trim_output(request).await
     }
 }
 

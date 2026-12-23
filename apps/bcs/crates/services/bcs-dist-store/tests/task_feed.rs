@@ -274,7 +274,7 @@ async fn snapshot_waits_for_complete_append_and_cannot_change_frozen_limits() {
 }
 
 #[tokio::test]
-async fn logical_gap_precedes_physical_trim_and_sparse_boundary_preserves_after_last_removed() {
+async fn publishing_a_snapshot_keeps_start_and_intermediate_cursors_valid() {
     let f = Fixture::new().await;
     let RestoredTask::Live { cursor: start, .. } = f
         .feed
@@ -297,21 +297,8 @@ async fn logical_gap_precedes_physical_trim_and_sparse_boundary_preserves_after_
     else {
         panic!("events")
     };
-    let pause = f.storage.pause_after(
-        "before.stream.trim",
-        &f.layout.ev(&Sid(SID.into())).unwrap(),
-        1,
-    );
-    let trimmer = f.reopen();
-    let pending = tokio::spawn(async move {
-        trimmer
-            .trim(RetentionRequest {
-                sid: Sid(SID.into()),
-                keep_from: event_id(1, 2),
-            })
-            .await
-    });
-    pause.reached().await;
+    drop(follow);
+    let reader = f.reopen();
     let native = StreamStorePlugin::range(
         &f.storage.model,
         &f.layout.ev(&Sid(SID.into())).unwrap(),
@@ -324,18 +311,19 @@ async fn logical_gap_precedes_physical_trim_and_sparse_boundary_preserves_after_
     .unwrap();
     assert_eq!(native.entries.len(), 2);
     assert_eq!(
-        f.feed.validate_resume(&scope(), &start).await.unwrap(),
-        ResumeCheck::Gap
+        reader.validate_resume(&scope(), &start).await.unwrap(),
+        ResumeCheck::Valid
     );
     assert_eq!(
-        f.feed
+        reader
             .validate_resume(&scope(), &after_first)
             .await
             .unwrap(),
         ResumeCheck::Valid
     );
-    pause.resume();
-    assert_eq!(pending.await.unwrap().unwrap(), TrimOutcome::Trimmed);
+    let FollowItem::Events { items, .. } = reader.follow(scope(), after_first).next().await.unwrap().unwrap()
+        else { panic!("expected the second event") };
+    assert_eq!(items, append.events[1..]);
     assert_eq!(
         f.feed.append(append).await.unwrap(),
         AppendOutcome::AlreadyApplied
@@ -353,7 +341,7 @@ async fn logical_gap_precedes_physical_trim_and_sparse_boundary_preserves_after_
 }
 
 #[tokio::test]
-async fn follow_rechecks_logical_boundary_after_native_read() {
+async fn follow_delivers_a_buffered_page_while_the_session_advances() {
     let f = Fixture::new().await;
     let RestoredTask::Live { cursor, .. } = f
         .feed
@@ -364,35 +352,32 @@ async fn follow_rechecks_logical_boundary_after_native_read() {
     else {
         panic!("live")
     };
-    append_and_publish(&f).await;
+    let (append, _) = append_and_publish(&f).await;
     let pause = f
         .storage
         .pause_after("stream.read", &f.layout.ev(&Sid(SID.into())).unwrap(), 1);
     let mut follow = f.feed.follow(scope(), cursor);
-    let delivery = tokio::spawn(async move { follow.next().await.unwrap().unwrap() });
+    let delivery = tokio::spawn(async move {
+        let mut received = Vec::new();
+        for _ in 0..4 {
+            let Some(Ok(FollowItem::Events { items, .. })) = follow.next().await else { panic!("missing event") };
+            received.extend(items);
+        }
+        received
+    });
     pause.reached().await;
-    f.feed
-        .trim(RetentionRequest {
-            sid: Sid(SID.into()),
-            keep_from: event_id(1, 2),
-        })
-        .await
-        .unwrap();
+    let later = f.append_request(4, Some(event_id(1, 2)), text_events(4)).await;
+    f.feed.append(later.clone()).await.unwrap();
     pause.resume();
-    assert_eq!(delivery.await.unwrap(), FollowItem::Gap);
+    let actual = tokio::time::timeout(std::time::Duration::from_secs(2), delivery).await.unwrap().unwrap();
+    assert_eq!(actual, [append.events, later.events].concat());
+    assert_eq!(f.storage.output_reads.lock().unwrap().len(), 2);
 }
 
 #[tokio::test]
-async fn new_empty_task_is_restorable_after_other_task_history_is_trimmed() {
+async fn new_empty_task_is_restorable_with_other_task_history() {
     let f = Fixture::new().await;
     append_and_publish(&f).await;
-    f.feed
-        .trim(RetentionRequest {
-            sid: Sid(SID.into()),
-            keep_from: event_id(1, 2),
-        })
-        .await
-        .unwrap();
     let mut next = task();
     next.tid = Tid(format!("{SID}.next"));
     f.storage
@@ -526,9 +511,8 @@ async fn follow_rejects_missing_and_corrupt_blob_before_delivery() {
 }
 
 #[tokio::test]
-async fn publish_and_trim_unknown_writes_recover_from_durable_progress() {
-    // Claim the cut, advance Task retention, commit the cut, then trim the stream.
-    for lost in 1..=4 {
+async fn publish_unknown_writes_recover_from_durable_progress() {
+    for lost in 1..=2 {
         let f = Fixture::new().await;
         let events = text_events(1);
         let snapshot = hello_snapshot(1, event_id(1, 2));
@@ -558,21 +542,11 @@ async fn publish_and_trim_unknown_writes_recover_from_durable_progress() {
             source: sources[1].clone(),
             snapshot,
         };
-        f.storage.lose_write(lost.min(2));
+        f.storage.lose_write(lost);
         let _ = f.feed.publish(publish.clone()).await;
         assert!(matches!(
             f.reopen().publish(publish).await.unwrap(),
             PublishOutcome::Published | PublishOutcome::AlreadyApplied
-        ));
-        f.storage.lose_write(lost);
-        let request = RetentionRequest {
-            sid: Sid(SID.into()),
-            keep_from: event_id(1, 2),
-        };
-        let _ = f.feed.trim(request.clone()).await;
-        assert!(matches!(
-            f.reopen().trim(request).await.unwrap(),
-            TrimOutcome::Trimmed | TrimOutcome::AlreadyTrimmed
         ));
         let RestoredTask::Live { view, .. } = f
             .feed
@@ -733,20 +707,22 @@ async fn checkpoint_evidence_read_obeys_the_configured_io_timeout() {
 async fn cas_episode_bounds_slow_io_before_the_first_write() {
     use std::time::{Duration, Instant};
     let f = Fixture::new().await;
-    append_and_publish(&f).await;
-    let request = RetentionRequest { sid: Sid(SID.into()), keep_from: event_id(1, 2) };
+    let snapshot = hello_snapshot(2, event_id(1, 2));
+    f.feed.append(f.append_request(1, None, text_events(1)).await).await.unwrap();
+    let source = f.commit(2, vec![EffectKind::PublishSnapshot { snapshot: snapshot.clone() }]).await.remove(0);
     let _pause = f.storage.pause_after(
         "document.read",
-        &f.layout.output_trim(&request.sid).unwrap(),
+        &f.layout.task(&snapshot.tid).unwrap(),
         1,
     );
+    let request = PublishCommittedSnapshot { source, snapshot };
     let started = Instant::now();
     assert!(matches!(
-        f.feed.trim(request.clone()).await,
+        f.feed.publish(request.clone()).await,
         Err(bcs_service_api::port::repo::distributed::common::StoreError::OutcomeUnknown { .. })
     ));
     assert!(started.elapsed() < Duration::from_millis(800));
-    assert_eq!(f.reopen().trim(request).await.unwrap(), TrimOutcome::Trimmed);
+    assert_eq!(f.reopen().publish(request).await.unwrap(), PublishOutcome::Published);
 }
 
 #[tokio::test]
@@ -816,28 +792,11 @@ async fn definite_later_write_failures_preserve_the_partial_effect_as_unknown() 
 }
 
 #[tokio::test]
-async fn trim_definite_later_failures_are_unknown_after_durable_progress() {
-    use bcs_service_api::port::repo::distributed::common::StoreError;
-    for failed in 2..=4 {
-        let f = Fixture::new().await;
-        append_and_publish(&f).await;
-        f.storage.fail_write(failed);
-        let request = RetentionRequest {
-            sid: Sid(SID.into()),
-            keep_from: event_id(1, 2),
-        };
-        assert!(
-            matches!(
-                f.feed.trim(request.clone()).await,
-                Err(StoreError::OutcomeUnknown { .. })
-            ),
-            "trim write {failed}"
-        );
-        assert!(matches!(
-            f.reopen().trim(request).await.unwrap(),
-            TrimOutcome::Trimmed | TrimOutcome::AlreadyTrimmed
-        ));
-    }
+async fn missing_predecessor_cannot_authorize_a_new_batch() {
+    let fixture = Fixture::new().await;
+    let request = fixture.append_request(4, Some(event_id(1, 2)), text_events(4)).await;
+    assert_eq!(fixture.reopen().append(request).await.unwrap(), AppendOutcome::OutOfOrder);
+    assert!(fixture.storage.calls().iter().all(|call| !call.starts_with("stream.append ")));
 }
 
 #[tokio::test]
