@@ -624,3 +624,39 @@ def test_trigger_scan_runs_in_daemon_thread_and_releases_lock_on_completion():
         )
         is None
     )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_run_with_scan_lock_renewal_releases_lock_on_external_cancel(monkeypatch):
+    """External cancellation must still cancel renew_task and release the DB lock."""
+    from agentclaw.community.core.bot_dormant import scan_lock as scan_lock_mod
+
+    monkeypatch.setattr(scan_lock_mod, "SCAN_LOCK_RENEW_INTERVAL", 60.0)
+    db, _ = _make_db()
+    locks = BotRestartLockRepository(db)
+    lease_id = scan_lock_mod.acquire_dormant_scan_lock(locks, "dev", "dormant_scan:manual")
+    assert lease_id is not None
+
+    started = asyncio.Event()
+
+    async def _hang() -> None:
+        started.set()
+        await asyncio.sleep(60)
+
+    outer = asyncio.create_task(
+        scan_lock_mod.run_with_scan_lock_renewal(locks, "dev", lease_id, _hang)
+    )
+    await started.wait()
+    outer.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await outer
+
+    assert (
+        locks.get(
+            "dev",
+            scan_lock_mod.SCAN_LOCK_ENTITY_ID,
+            scan_lock_mod.SCAN_LOCK_BOT_ID,
+        )
+        is None
+    )

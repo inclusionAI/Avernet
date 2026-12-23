@@ -200,9 +200,63 @@ def test_get_if_stale_use_modified_respects_heartbeat_and_allows_takeover(repo):
     )
     assert stale is not None
     assert stale.lock_token == first.lock_token
-    assert repo.release("dev", "__system__", "dormant_scan", stale.lock_token) is True
+    assert (
+        repo.release_if_stale(
+            "dev", "__system__", "dormant_scan", stale.lock_token, 1800, use_modified=True
+        )
+        is True
+    )
 
     second = repo.acquire("dev", "__system__", "dormant_scan", "dormant_scan:manual")
     assert second is not None
     assert second.lock_token != first.lock_token
     assert second.holder_user_id == "dormant_scan:manual"
+
+
+def test_release_if_stale_refuses_delete_after_concurrent_renew(repo):
+    """Atomic stale-reap must NOT delete a lock whose heartbeat was concurrently renewed."""
+    from datetime import datetime
+
+    first = repo.acquire("dev", "__system__", "dormant_scan", "dormant_scan:scheduled")
+    assert first is not None
+
+    old_ts = datetime(2020, 1, 1, 0, 0, 0)
+    with repo._db.orm_session() as db:
+        row = db.query(BotRestartLockModel).filter_by(id=first.id).one()
+        row.gmt_create = old_ts
+        row.gmt_modified = old_ts
+
+    # Worker B observes the lock as stale.
+    stale = repo.get_if_stale(
+        "dev", "__system__", "dormant_scan", 1800, use_modified=True
+    )
+    assert stale is not None
+
+    # Before B calls release_if_stale, Worker A renews its heartbeat.
+    assert repo.renew("dev", "__system__", "dormant_scan", first.lock_token) is True
+
+    # Worker B's conditional stale release must return False and preserve A's lock.
+    assert (
+        repo.release_if_stale(
+            "dev", "__system__", "dormant_scan", stale.lock_token, 1800, use_modified=True
+        )
+        is False
+    )
+    still_held = repo.get("dev", "__system__", "dormant_scan")
+    assert still_held is not None
+    assert still_held.lock_token == first.lock_token
+
+
+def test_renew_returns_true_on_same_second_zero_rowcount_when_still_owned(repo):
+    """Simulate MySQL CLIENT_FOUND_ROWS=0 where same-second UPDATE yields rowcount=0."""
+    from unittest.mock import patch
+
+    rec = repo.acquire("dev", "__system__", "dormant_scan", "dormant_scan:scheduled")
+    assert rec is not None
+
+    # Force SQLAlchemy Query.update to return 0 (simulating unchanged same-second timestamp).
+    from sqlalchemy.orm import Query
+
+    with patch.object(Query, "update", return_value=0):
+        assert repo.renew("dev", "__system__", "dormant_scan", rec.lock_token) is True
+        assert repo.renew("dev", "__system__", "dormant_scan", "wrong-token") is False

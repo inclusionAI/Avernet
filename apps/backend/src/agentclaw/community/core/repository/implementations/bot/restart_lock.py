@@ -19,7 +19,7 @@ Behavior:
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional
 
 from injector import inject
@@ -135,10 +135,59 @@ class BotRestartLockRepository(
                 )
             return result > 0
 
+    def release_if_stale(
+        self,
+        env: str,
+        entity_id: str,
+        bot_id: str,
+        lock_token: str,
+        ttl_seconds: int,
+        *,
+        use_modified: bool = False,
+    ) -> bool:
+        """仅当锁仍匹配 lock_token 且在 DB 时钟下已超 ttl_seconds 时原子删除。
+
+        避免 ``get_if_stale`` 与 ``release`` 之间并发 ``renew`` 刷新了心跳
+        却仍被旧的 stale-reaper 按相同 ``lock_token`` 误删（TOCTOU）。
+        """
+        with self._db.orm_session() as db:
+            db_now = db.execute(
+                select(type_coerce(func.now(), DateTime))
+            ).scalar()
+            if db_now is None:
+                return False
+            cutoff = _as_naive(db_now) - timedelta(seconds=ttl_seconds)
+            reference_col = (
+                self._Lock.gmt_modified if use_modified else self._Lock.gmt_create
+            )
+            result = (
+                db.query(self._Lock)
+                .filter(
+                    self._Lock.env == env,
+                    self._Lock.entity_id == entity_id,
+                    self._Lock.bot_id == bot_id,
+                    self._Lock.lock_token == lock_token,
+                    reference_col <= cutoff,
+                )
+                .delete(synchronize_session=False)
+            )
+            if result > 0:
+                logger.info(
+                    "[restart_lock.release_if_stale] reclaimed stale lock, "
+                    "env=%s, entity_id=%s, bot_id=%s, token=%s, ttl=%ss, use_modified=%s",
+                    env, entity_id, bot_id, lock_token, ttl_seconds, use_modified,
+                )
+            return result > 0
+
     def renew(
         self, env: str, entity_id: str, bot_id: str, lock_token: str
     ) -> bool:
-        """续期锁心跳（比对令牌后按数据库时钟原子更新 gmt_modified）。"""
+        """续期锁心跳（比对令牌后按数据库时钟原子更新 gmt_modified）。
+
+        在 MySQL/OceanBase 默认 ``CLIENT_FOUND_ROWS=0`` 驱动配置下，同一秒内
+        重复续期因 ``gmt_modified`` 值未变化可能返回 ``rowcount == 0``；
+        此时在同事务内复查行仍归属 ``lock_token``，避免误判丢锁。
+        """
         with self._db.orm_session() as db:
             result = (
                 db.query(self._Lock)
@@ -153,7 +202,20 @@ class BotRestartLockRepository(
                     synchronize_session=False,
                 )
             )
-            return result > 0
+            if result > 0:
+                return True
+            still_owned = (
+                db.query(self._Lock.id)
+                .filter(
+                    self._Lock.env == env,
+                    self._Lock.entity_id == entity_id,
+                    self._Lock.bot_id == bot_id,
+                    self._Lock.lock_token == lock_token,
+                )
+                .first()
+                is not None
+            )
+            return still_owned
 
     # ========================================================================
     # Query

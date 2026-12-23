@@ -22,6 +22,7 @@ from injector import inject
 from agentclaw.community.kernel.lifecycle import LifecycleBase
 from agentclaw.community.core.bot_dormant.scan_lock import (
     acquire_dormant_scan_lock,
+    release_dormant_scan_lock,
     run_with_scan_lock_renewal,
 )
 from agentclaw.community.core.bot_dormant.scan_policy import DormantScanPolicyService
@@ -96,17 +97,25 @@ class DormantBotLifecycle(LifecycleBase):
             )
             return
 
-        token = acquire_dormant_scan_lock(
+        lease_id = acquire_dormant_scan_lock(
             self._scan_lock_repo, self._env, "dormant_scan:scheduled"
         )
-        if token is None:
+        if lease_id is None:
             logger.info("[dormant] scan lock not acquired, skip")
             return
-        asyncio.run(
-            run_with_scan_lock_renewal(
-                self._scan_lock_repo,
-                self._env,
-                token,
-                lambda: self._service.process_run(dry_run=policy.dry_run),
-            )
-        )
+        entered = False
+        try:
+            async def _runner() -> None:
+                nonlocal entered
+                entered = True
+                await run_with_scan_lock_renewal(
+                    self._scan_lock_repo,
+                    self._env,
+                    lease_id,
+                    lambda: self._service.process_run(dry_run=policy.dry_run),
+                )
+
+            asyncio.run(_runner())
+        finally:
+            if not entered:
+                release_dormant_scan_lock(self._scan_lock_repo, self._env, lease_id)

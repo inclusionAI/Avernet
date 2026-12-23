@@ -137,6 +137,7 @@ def test_scan_reclaims_stale_lock_and_runs():
     fresh_rec = _make_lock_record(holder="dormant_scan:scheduled", token="fresh-tok")
     locks.acquire.side_effect = [None, fresh_rec]
     locks.get_if_stale.return_value = stale_rec
+    locks.release_if_stale.return_value = True
     policy = MagicMock()
     policy.get_policy.return_value.scheduled_scan_enabled = True
     policy.get_policy.return_value.dry_run = False
@@ -146,11 +147,20 @@ def test_scan_reclaims_stale_lock_and_runs():
     lc = _make_lifecycle(service=svc, locks=locks, scan_policy=policy)
     lc._run_scan()
 
+    from agentclaw.community.core.bot_dormant.scan_lock import SCAN_LOCK_TTL
+
     svc.process_run.assert_called_once_with(dry_run=False)
-    assert locks.release.call_args_list == [
-        (("test", SCAN_LOCK_ENTITY_ID, SCAN_LOCK_BOT_ID, "stale-tok"),),
-        (("test", SCAN_LOCK_ENTITY_ID, SCAN_LOCK_BOT_ID, "fresh-tok"),),
-    ]
+    locks.release_if_stale.assert_called_once_with(
+        "test",
+        SCAN_LOCK_ENTITY_ID,
+        SCAN_LOCK_BOT_ID,
+        "stale-tok",
+        SCAN_LOCK_TTL,
+        use_modified=True,
+    )
+    locks.release.assert_called_once_with(
+        "test", SCAN_LOCK_ENTITY_ID, SCAN_LOCK_BOT_ID, "fresh-tok"
+    )
 
 
 @pytest.mark.unit

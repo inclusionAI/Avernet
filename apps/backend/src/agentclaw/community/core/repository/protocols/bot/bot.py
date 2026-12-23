@@ -742,10 +742,29 @@ class BotRestartLockRepositoryProtocol(Protocol):
     def renew(self, env: str, entity_id: str, bot_id: str, lock_token: str) -> bool:
         """Renew the lock heartbeat by updating ``gmt_modified`` on the DB clock.
 
-        Compare-and-update: ``UPDATE ac_bot_restart_lock SET gmt_modified = NOW()
-        WHERE (env, entity_id, bot_id) matches AND lock_token = :lock_token``.
-        Returns ``True`` if the row was matched and updated, or ``False`` if the
-        lock is absent or owned by a different token.
+        Compare-and-update: sets ``gmt_modified`` to DB ``NOW()`` only when
+        ``(env, entity_id, bot_id)`` matches the active ``lock_token``.
+        Returns ``True`` if the row is still owned by ``lock_token`` (including
+        same-second updates where a driver reports 0 changed rows), or ``False``
+        if the lock is absent or owned by a different token.
+        """
+        ...
+
+    @abstractmethod
+    def release_if_stale(
+        self,
+        env: str,
+        entity_id: str,
+        bot_id: str,
+        lock_token: str,
+        ttl_seconds: int,
+        *,
+        use_modified: bool = False,
+    ) -> bool:
+        """Atomically delete the lock only if it still matches ``lock_token`` and is stale.
+
+        Prevents a stale-reaper from deleting a heartbeat-renewed lock that was
+        refreshed concurrently between ``get_if_stale`` and deletion.
         """
         ...
 

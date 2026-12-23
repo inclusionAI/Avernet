@@ -60,21 +60,24 @@ def acquire_dormant_scan_lock(
             use_modified=True,
         )
         if stale is not None:
-            logger.warning(
-                "[dormant] reclaiming stale scan lock env=%s holder=%s token=%s",
-                env,
-                stale.holder_user_id,
-                stale.lock_token,
-            )
-            locks.release(
+            reclaimed = locks.release_if_stale(
                 env,
                 SCAN_LOCK_ENTITY_ID,
                 SCAN_LOCK_BOT_ID,
                 stale.lock_token,
+                SCAN_LOCK_TTL,
+                use_modified=True,
             )
-            record = locks.acquire(
-                env, SCAN_LOCK_ENTITY_ID, SCAN_LOCK_BOT_ID, holder
-            )
+            if reclaimed:
+                logger.warning(
+                    "[dormant] reclaimed stale scan lock env=%s holder=%s token=%s",
+                    env,
+                    stale.holder_user_id,
+                    stale.lock_token,
+                )
+                record = locks.acquire(
+                    env, SCAN_LOCK_ENTITY_ID, SCAN_LOCK_BOT_ID, holder
+                )
     return record.lock_token if record is not None else None
 
 
@@ -185,14 +188,20 @@ async def run_with_scan_lock_renewal(
         scan_done.set()
         _ACTIVE_SCAN_LEASE_LOST.reset(ctx_token)
         try:
-            await renew_task
-        except Exception:
-            logger.warning("[dormant] scan lease renewal task ended with error")
-        try:
-            release_dormant_scan_lock(locks, env, token)
-        except Exception as exc:
-            logger.warning(
-                "[dormant] release_dormant_scan_lock failed env=%s error=%s",
-                env,
-                exc,
-            )
+            if not renew_task.done():
+                renew_task.cancel()
+            try:
+                await renew_task
+            except asyncio.CancelledError:
+                pass
+            except Exception:
+                logger.warning("[dormant] scan lease renewal task ended with error")
+        finally:
+            try:
+                release_dormant_scan_lock(locks, env, token)
+            except Exception as exc:
+                logger.warning(
+                    "[dormant] release_dormant_scan_lock failed env=%s error=%s",
+                    env,
+                    exc,
+                )
