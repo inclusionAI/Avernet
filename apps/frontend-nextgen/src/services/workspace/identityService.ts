@@ -12,6 +12,8 @@ export interface DomainError {
   friendlyMessage: string;
   canRetry: boolean;
   alreadyHandled?: boolean;
+  /** 公开群准入被拒时，后端给出的阻断 Bot 完整 ID（仅 `non_public_participant` 携带）。 */
+  blockingBotIds?: string[];
 }
 export type DomainResult<T> = { ok: true; data: T } | { ok: false; error: DomainError };
 

@@ -76,3 +76,43 @@ describe('groupMemberService', () => {
     expect(!res.ok && res.error.friendlyMessage).toBe('退出协作群失败，请稍后重试。');
   });
 });
+
+describe('public group admission failure', () => {
+  const admission = (blocking: unknown, status = 409) => ({
+    status,
+    data: { data: { error_code: 'non_public_participant', details: { blocking_bot_ids: blocking } } },
+  });
+
+  it('addMember 只保留本次新增 actor 的阻断详情', async () => {
+    gc.addGroupParticipant.mockRejectedValue(admission(['b:1', 'b:2']));
+    const res = await groupMemberService.addMember('g1', 'b:2');
+    expect(res).toMatchObject({
+      ok: false,
+      error: { code: 'NON_PUBLIC_PARTICIPANT', blockingBotIds: ['b:2'] },
+    });
+  });
+
+  it('addMember 新增 actor 不在阻断名单时返回空数组（交给通用文案）', async () => {
+    gc.addGroupParticipant.mockRejectedValue(admission(['b:1']));
+    const res = await groupMemberService.addMember('g1', 'b:2');
+    expect(res).toMatchObject({
+      ok: false,
+      error: { code: 'NON_PUBLIC_PARTICIPANT', blockingBotIds: [] },
+    });
+  });
+
+  it('removeMember 保留后端阻断详情，不再被 409 约定吞掉', async () => {
+    gc.deleteGroupParticipant.mockRejectedValue(admission(['b:1', 'b:1', 7]));
+    const res = await groupMemberService.removeMember('g1', 'b:1');
+    expect(res).toMatchObject({
+      ok: false,
+      error: { code: 'NON_PUBLIC_PARTICIPANT', blockingBotIds: ['b:1'] },
+    });
+  });
+
+  it('leaveGroup 的普通 409 仍映射为 GROUP_CONFLICT', async () => {
+    gc.deleteGroupParticipant.mockRejectedValue({ status: 409, data: { data: { error_code: 'group_version_conflict' } } });
+    const res = await groupMemberService.leaveGroup('g1', 'b:2');
+    expect(!res.ok && res.error.code).toBe('GROUP_CONFLICT');
+  });
+});
