@@ -55,7 +55,7 @@ async fn one_call_from_send_to_end() {
     let (doc, version) = stored(&store).await;
     assert_eq!(version, base + 2);
     assert_eq!(doc["execution"]["phase"], "accepted");
-    assert_eq!(doc["execution"]["remote"], serde_json::json!({"task_id": "rt-77c2", "context_id": "ctx-91"}));
+    assert_eq!(doc["execution"]["remote"], serde_json::json!({"task_id": "rt-77c2", "context_id": "ctx-91", "hitl": false}));
     assert_eq!(held.view().execution.remote, Some(remote()));
     // Same remote again: nothing to write.
     held.record_acceptance(accepted(start_op())).await.unwrap();

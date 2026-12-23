@@ -279,3 +279,62 @@ pub async fn drain_connector(host: &Host) -> anyhow::Result<serde_json::Value> {
         "peer_owns_all": all_owned_by(host, &peer_instance).await?,
     }))
 }
+
+/// Exercise the application boundary used by a protocol-aware host. The
+/// standalone public HTTP listener never negotiates actionable controls.
+pub async fn protocol(host: &mut Host, request: &serde_json::Value) -> anyhow::Result<serde_json::Value> {
+    use bcs_app_dist_gateway::{DirectSessionDirectory, DistGateway, committed_reply};
+    use bcs_service_api::application::dist_gateway::{
+        DistGatewayService, FormattedOutputBody, SubmitInput, SubscribeMode, SubscribeTask, TaskStreamItem,
+    };
+    use futures::StreamExt;
+    use serde_json::json;
+    let caller = caller();
+    let target = SessionTarget::DirectAgent { agent: AgentId(YAML_AGENT.into()) };
+    let directory = Arc::new(DirectSessionDirectory::new(
+        Arc::new(StoryAuthorizer { agents: vec![AgentId(YAML_AGENT.into())] }), caller.tenant.clone(), limits(),
+    ));
+    let gateway = DistGateway::new(Arc::new(host.gateway_core()?), directory, DistGatewayConfig::new(1))?;
+    let task = request["tid"].as_str().map(|id| Tid(id.into()));
+    let subscribe = |tid: &Tid, mode| gateway.subscribe(&caller, SubscribeTask {
+        target: target.clone(), tid: tid.clone(), mode,
+    });
+    if let Some(tid) = &task && request["observations"] == true {
+        let mut stream = subscribe(tid, SubscribeMode::Initial).await?;
+        let mut records = Vec::new();
+        while let Some(item) = stream.next().await {
+            if let TaskStreamItem::Events { events, .. } = item? {
+                for event in events {
+                    if let FormattedOutputBody::Observation { content } = event.body {
+                        let message = &content["message"];
+                        let data = &message["parts"][0]["data"];
+                        records.push(json!([message["extensions"][0], data["phase"], data["toolCallId"], data["thinkingId"]]));
+                    }
+                }
+            }
+        }
+        return Ok(json!(records));
+    }
+    let before = match &task {
+        Some(tid) => Some(subscribe(tid, SubscribeMode::StreamTail).await?),
+        None => None,
+    };
+    let receipt = gateway.submit(&caller, SubmitInput {
+        target, session: request["sid"].as_str().map(|v| Sid(v.into())), task, external_session: None,
+        interaction: None, message_id: RequestId(request["id"].as_str().unwrap().into()),
+        content: Payload::Inline(request["content"].clone()),
+    }).await?;
+    if let Some(before) = before {
+        let accepted = committed_reply(before, receipt.input_id);
+        tokio::pin!(accepted);
+        let mut stream = loop {
+            tokio::select! {
+                result = &mut accepted => break result?,
+                _ = tokio::time::sleep(Duration::from_millis(5)) => { anyhow::ensure!(host.tick(5).await?.is_empty()); }
+            }
+        };
+        let Some(Ok(TaskStreamItem::Snapshot { view, .. })) = stream.next().await else { anyhow::bail!("missing continued task") };
+        anyhow::ensure!(view.tid == receipt.tid && view.content.status == TaskStatus::Working && view.content.detail.waiting.is_none());
+    }
+    Ok(json!({"tid":receipt.tid, "sid":receipt.sid}))
+}

@@ -8,6 +8,8 @@ import urllib.request
 
 DEDUP = 'https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/message-dedup/v1.md'
 TOOLS = 'https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/tools/v1.md'
+THINKING = 'https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/thinking/v1.md'
+HITL = 'https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/hitl/v1.md'
 TOOLS_V2 = 'https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/tools/v2.md'
 
 
@@ -29,6 +31,8 @@ def registry_yaml(url):
           - uri: {DEDUP}
           - uri: {TOOLS}
           - uri: {TOOLS_V2}
+          - uri: {THINKING}
+          - uri: {HITL}
           - uri: https://example.org/optional
       defaultInputModes: [text/plain]
       defaultOutputModes: [text/plain]
@@ -58,7 +62,7 @@ class Agent(BaseHTTPRequestHandler):
     def context_for(self, message, remote):
         # Keep the wire identity separate from the context the agent assigns.
         # A missing field is significant: an empty string or JSON null is invalid.
-        text = message['parts'][0]['text']
+        text = message['parts'][0].get('text', 'resolution')
         supplied = message.get('contextId')
         if 'contextId' in message:
             assert isinstance(supplied, str) and supplied, message
@@ -102,7 +106,11 @@ class Agent(BaseHTTPRequestHandler):
             self.send_error(400, f'Unexpected agent method: {method}')
             return
         msg = request['params']['message']
-        text = msg['parts'][0]['text']
+        text = msg['parts'][0].get('text', 'resolution')
+        if text == 'resolution':
+            assert msg['taskId'] in ('remote-structured', 'remote-recover')
+            assert msg['extensions'] == [HITL]
+            assert msg['parts'] == resolutions()
         remote = msg.get('taskId', 'remote-' + text)
         context = self.context_for(msg, remote)
         task = self.server.tasks.setdefault(remote, {'context': context, 'cancel': threading.Event()})
@@ -115,6 +123,14 @@ class Agent(BaseHTTPRequestHandler):
             self.server.release_reply.wait(30)
             self.send_error(503)
             return
+        if text == 'resolution' and remote == 'remote-recover':
+            task['attempts'] += 1
+            # A rejected HTTP handshake is definitive. A successful handshake
+            # followed by EOF leaves delivery uncertain until a new task read.
+            if task['attempts'] == 1:
+                self.send_error(422)
+                return
+            text = 'empty-stream'
         self.send_response(200)
         self.send_header('Content-Type', 'text/event-stream')
         self.end_headers()
@@ -133,6 +149,24 @@ class Agent(BaseHTTPRequestHandler):
         # The configured agent first reports its context in a status-only frame.
         initial = '' if text == 'configured' else context
         event({'task': {'id': remote, 'contextId': initial, 'status': {'state': 'TASK_STATE_WORKING'}}})
+        if text in ('structured', 'recover'):
+            assert HITL in self.headers['A2A-Extensions'].split(',')
+            wait = {'messageId': 'original-wait', 'role': 'ROLE_AGENT', 'extensions': [HITL], 'parts': [
+                {'data': {'phase': 'requested', 'kind': 'ask_user', 'interactionId': 'ask',
+                          'questions': [{'questionId': 'choice', 'question': 'Choose'}]}},
+                {'data': {'phase': 'requested', 'kind': 'mode_switch', 'interactionId': 'switch',
+                          'options': [{'decision': 'stay', 'label': 'Stay'}]}}, {'text': 'fallback'}]}
+            task.update(wait=wait, attempts=0, uncertain_reads=0)
+            event({'statusUpdate': {'taskId': remote, 'contextId': context,
+                   'status': {'state': 'TASK_STATE_INPUT_REQUIRED', 'message': wait}}})
+            task['cancel'].wait(45)
+            return
+        if text == 'resolution':
+            task['cancel'].set()
+            event({'statusUpdate': {'taskId': remote, 'contextId': context,
+                   'status': {'state': 'TASK_STATE_COMPLETED', 'message': {
+                       'messageId': 'resolved', 'role': 'ROLE_AGENT', 'parts': [{'text': 'Finished'}]}}}})
+            return
         if text == 'configured':
             event({'statusUpdate': {'taskId': remote, 'contextId': context,
                    'status': {'state': 'TASK_STATE_WORKING'}}})
@@ -226,6 +260,10 @@ class Agent(BaseHTTPRequestHandler):
         if method == 'SendStreamingMessage':
             progress = {'messageId': 'progress', 'role': 'ROLE_AGENT', 'parts': [{'text': 'Preparing the reply'}]}
             emit({'statusUpdate': {**identity, 'status': {'state': 'TASK_STATE_WORKING', 'message': progress}}})
+            for phase, fields in [('delta', {'text': 'synthetic'}), ('end', {})]:
+                thought = {'messageId': phase, 'role': 'ROLE_AGENT', 'extensions': [THINKING], 'parts': [
+                    {'data': {'thinkingId': 'think', 'phase': phase, **fields}}]}
+                emit({'statusUpdate': {**identity, 'status': {'state': 'TASK_STATE_WORKING', 'message': thought}}})
             for index, text in enumerate('你好'):
                 emit({'artifactUpdate': {**identity, 'append': index == 1, 'lastChunk': index == 1,
                       'artifact': {'artifactId': 'answer', 'parts': [{'text': text}]}}})
@@ -241,6 +279,14 @@ class Agent(BaseHTTPRequestHandler):
             remote = params['id']
             value = {'id': remote, 'contextId': self.server.tasks[remote]['context'],
                      'status': {'state': 'TASK_STATE_COMPLETED', 'message': tool_message('result')}}
+        elif request['method'] == 'GetTask' and params['id'] == 'remote-recover':
+            task = self.server.tasks[params['id']]
+            if task['attempts'] >= 2:
+                task['uncertain_reads'] += 1
+            message = task['wait'] if task['uncertain_reads'] < 2 else {
+                'messageId': 'next-question', 'role': 'ROLE_AGENT', 'parts': [{'text': 'Next?'}]}
+            value = {'id': params['id'], 'contextId': task['context'],
+                     'status': {'state': 'TASK_STATE_INPUT_REQUIRED', 'message': message}}
         elif request['method'] == 'GetTask' and params['id'] == 'unary-lost-poll':
             self.lost('GetTask', params['id'], request['id'])
             return
@@ -273,6 +319,11 @@ class Agent(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
+def resolutions():
+    return [{'data': {'phase': 'resolve', 'interactionId': 'switch', 'kind': 'mode_switch', 'decision': 'stay'}},
+            {'data': {'phase': 'resolve', 'interactionId': 'ask', 'kind': 'ask_user', 'action': 'cancel'}}]
+
+
 def mixed_parts():
     return [{'url': 'https://example.com/report.pdf', 'mediaType': 'application/pdf',
              'metadata': {'label': 'report'}},
@@ -298,11 +349,16 @@ def reconnect_story(host, url):
     assert [(update['artifact']['parts'][0]['text'], update['append'], update['lastChunk'])
             for update in text] == [('你', False, False), ('好', True, True)], updates
     assert text[0]['artifact']['artifactId'] == text[1]['artifact']['artifactId']
-    tools = [update for update in updates if update['artifact']['metadata']['class'] == 'tool']
-    assert [(update['artifact']['parts'][0]['data']['phase'], update['lastChunk'])
-            for update in tools] == [('start', False), ('result', True)], updates
-    thinking = [update for update in updates if update['artifact']['metadata']['class'] == 'thinking']
-    assert len(thinking) == 1 and thinking[0]['lastChunk'] is True, updates
+    assert {u['artifact']['artifactId'] for u in updates} == {'answer', 'receipt'}
+    messages = [f['statusUpdate']['status']['message'] for f in frames
+                if 'message' in f.get('statusUpdate', {}).get('status', {})]
+    assert [m['messageId'] for m in messages] == ['progress']
+    assert messages[0]['parts'] == [{'text': 'Preparing the reply'}]
+    # The standalone HTTP caller has not requested extensions. Check the
+    # authorized application stream separately for exact observation order.
+    observations = host.call('direct_protocol', tid=frames[0]['task']['id'], observations=True)
+    assert observations == [[TOOLS_V2, 'start', 'call', None], [TOOLS_V2, 'result', 'call', None],
+                            [THINKING, 'delta', None, 'think'], [THINKING, 'end', None, 'think']], observations
     receipts = [update for update in updates if update['artifact']['parts'] == [{'data': {'count': 2}}]]
     assert receipts[0]['lastChunk'] is False and receipts[-1]['lastChunk'] is True, updates
     return frames[0]['task']['id']
@@ -382,25 +438,58 @@ def run(host, checks):
         assert all(context == assigned for _, context, _ in agent.calls[1:]), agent.calls
         checks.append('direct_confirmed_cancel_preserves_context')
         mixed_tid = send('mixed', sid)['result']['task']['id']
-        assert wait(mixed_tid, 'TASK_STATE_COMPLETED')['artifacts'][0]['parts'] == mixed_parts()
+        mixed = wait(mixed_tid, 'TASK_STATE_COMPLETED')
+        assert mixed['artifacts'] == [{'artifactId': 'answer', 'parts': mixed_parts()}]
+        assert mixed['status']['message']['messageId'] == 'done'
         checks.append('direct_mixed_parts_survive_blob_and_final_status')
         configured = base + '/analyst-yaml'
         configured_task = send('configured', target_url=configured)['result']['task']
         assert wait(configured_task['id'], 'TASK_STATE_COMPLETED', configured)
-        assert agent.headers_by_text['configured'] == ('Bearer dummy', f'{DEDUP},{TOOLS},{TOOLS_V2}')
+        assert agent.headers_by_text['configured'] == ('Bearer dummy', f'{DEDUP},{TOOLS},{TOOLS_V2},{THINKING}')
         for text in ('terminal-tool', 'polled-tool'):
             tool_tid = send(text, target_url=configured)['result']['task']['id']
-            artifacts = wait(tool_tid, 'TASK_STATE_COMPLETED', configured)['artifacts']
-            assert len(artifacts) == 1 and artifacts[0]['metadata']['class'] == 'tool', artifacts
-            assert artifacts[0]['parts'] == tool_message('result')['parts'], artifacts
+            finished = wait(tool_tid, 'TASK_STATE_COMPLETED', configured)
+            assert not finished.get('artifacts') and 'message' not in finished['status']
+            observations = host.call('direct_protocol', tid=tool_tid, observations=True)
+            assert observations == [[TOOLS_V2, phase, 'lookup', None] for phase in ('start', 'result')], observations
         checks.append('direct_terminal_tool_result_in_status_and_query')
         replayed_tid = reconnect_story(host, configured)
         assert agent.reconnect_methods == ['SendStreamingMessage', 'GetTask', 'SubscribeToTask'], agent.reconnect_methods
         recovered = wait(replayed_tid, 'TASK_STATE_COMPLETED', configured)
-        assert len(recovered['artifacts']) == 3, recovered
-        assert [unit['parts'] for unit in recovered['artifacts'] if unit['metadata']['class'] == 'output'] == [
-            [{'text': '你好'}], [{'data': {'count': 2}}]]
+        assert recovered['artifacts'] == [{'artifactId': 'answer', 'parts': [{'text': '你好'}]},
+                                          {'artifactId': 'receipt', 'parts': [{'data': {'count': 2}}]}]
+        assert 'message' not in recovered['status']
         checks.append('direct_reconnect_preserves_completed_output_and_tools')
+        batch = host.call('direct_protocol', id='start-batch', content={
+            'role': 'ROLE_USER', 'parts': [{'text': 'structured'}], 'requestHitl': True})
+        waiting = wait(batch['tid'], 'TASK_STATE_INPUT_REQUIRED', configured)
+        assert 'message' not in waiting['status'], 'plain HTTP listener exposed controls'
+        host.call('direct_protocol', **batch, id='partial', error='wrong_hitl_batch', content={
+            'role': 'ROLE_USER', 'extensions': [HITL], 'parts': resolutions()[:1]})
+        host.call('direct_protocol', **batch, id='plain', error='invalid_waiting_mode', content={
+            'role': 'ROLE_USER', 'parts': [{'text': 'plain'}]})
+        assert host.call('direct_protocol', **batch, id='resolve', content={
+            'role': 'ROLE_USER', 'extensions': [HITL], 'parts': resolutions()}) == batch
+        resolved = wait(batch['tid'], 'TASK_STATE_COMPLETED', configured)
+        assert resolved['status']['message']['messageId'] == 'resolved' and not resolved.get('artifacts')
+        assert sum(text == 'resolution' for text, _, _ in agent.calls) == 1
+        checks.append('direct_structured_wait_and_atomic_reply')
+        recovery = host.call('direct_protocol', id='start-recovery', content={
+            'role': 'ROLE_USER', 'parts': [{'text': 'recover'}], 'requestHitl': True})
+        for attempt in ('rejected', 'uncertain'):
+            current = wait(recovery['tid'], 'TASK_STATE_INPUT_REQUIRED', configured)
+            assert 'message' not in current['status']
+            assert host.call('direct_protocol', **recovery, id=attempt, content={
+                'role': 'ROLE_USER', 'extensions': [HITL], 'parts': resolutions()}) == recovery
+        current = wait(recovery['tid'], 'TASK_STATE_INPUT_REQUIRED', configured)
+        assert current['status']['message']['messageId'] == 'next-question'
+        peer = agent.tasks['remote-recover']
+        assert peer['attempts'] == 2 and peer['uncertain_reads'] >= 2
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            canceled = pool.submit(rpc, 'CancelTask', {'id': recovery['tid']}, configured)
+            host.until(canceled.done, 'could not cancel the recovered plain wait')
+            assert canceled.result()['result']['status']['state'] == 'TASK_STATE_CANCELED'
+        checks.append('direct_uncertain_resolution_recovers_plain_wait')
         # Drain the Connector that owns every partition: it hands them all to
         # its peer, and the peer runs the next call.
         drained = host.call('drain_connector')

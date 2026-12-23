@@ -29,6 +29,8 @@ def valid_report():
             'direct_mixed_parts_survive_blob_and_final_status',
             'direct_reconnect_preserves_completed_output_and_tools',
             'direct_terminal_tool_result_in_status_and_query',
+            'direct_structured_wait_and_atomic_reply',
+            'direct_uncertain_resolution_recovers_plain_wait',
             'direct_yaml_registry_and_handoff_headers',
             'direct_connector_drain_hands_partitions_to_peer',
             'direct_expired_sending_does_not_resend',

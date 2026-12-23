@@ -63,13 +63,20 @@ even when the agent advertises message deduplication.
 The [reconnection story](../../../../../scripts/e2e-test/direct_worker_story.py)
 closes the downstream HTTP stream after two text fragments and a tool result,
 before the final task status. The Connector reads the working task and subscribes
-again. The upstream stream must carry the original append and completion flags,
-one tool start and result, and a completed snapshot-only receipt. The replayed
-answer and tool records produce no additional frames. The final task excludes
-the temporary progress message.
-Two further calls carry a tools v2 result in the completed status update and
-in a `GetTask` response after EOF. Each must complete with exactly one tool
-unit containing the result.
+again. The HTTP stream carries the progress message, the original append and
+completion flags and a completed snapshot-only receipt. The application
+subscription sees exactly one tool start/result and one Thinking delta/end.
+The HTTP caller requests no extensions. Only the two answer artifacts survive
+in GetTask. Two more calls deliver a tool result in the completed status update
+and in a downstream `GetTask` after EOF. Both produce committed observations
+without creating tool artifacts.
+
+The companion submits a two-item HITL batch through the same application
+port used by protocol hosts. The process checks incomplete and plain replies,
+then consumes a complete reply with reversed item order. A separate Agent
+refuses one resolution and loses the response to the next one. Polling the
+original task recovers a new plain question without a third delivery. The
+companion does not evaluate any user approval policy.
 
 This process uses the production Direct directory, Gateway, Worker runner, and
 Connector with an explicit test-only authorization stub, test registry, memory

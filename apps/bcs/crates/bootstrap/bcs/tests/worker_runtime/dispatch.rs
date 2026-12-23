@@ -146,6 +146,7 @@ impl Host {
                     held.record_acceptance(AcceptanceEvidence {
                         operation,
                         remote: RemoteTaskRef {
+                            hitl: false,
                             task_id: format!("remote-{}", did.0),
                             context_id: None,
                         },

@@ -458,7 +458,7 @@ async fn the_task_feed_cursor_round_trips_through_sse_and_resumes_after_the_last
     let decoded = cursor::decode(last).unwrap();
     assert_eq!(decoded.sid, sid);
     assert_eq!(decoded.tid.0, tid);
-    assert_eq!(decoded.token.backend.0, "bcs-task-feed-v1");
+    assert_eq!(decoded.token.backend.0, "bcs-task-feed-v2");
     let token: Value = serde_json::from_str(&decoded.token.value).unwrap();
     assert_eq!(token["after"], serde_json::to_value(eid(1, 1)).unwrap());
 

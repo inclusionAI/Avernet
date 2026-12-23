@@ -565,7 +565,7 @@ async fn an_existing_task_of_another_scope_is_a_conflict() {
 
 #[tokio::test]
 async fn documents_of_an_unsupported_version_are_never_written() {
-    for (which, format) in [("spec", 2), ("task", 2)] {
+    for (which, format) in [("spec", 2), ("task", 1), ("task", 3)] {
         let store = Arc::new(Recorder::default());
         let mut request = new_task_request("adm-9c41e7", "hello");
         match which {
