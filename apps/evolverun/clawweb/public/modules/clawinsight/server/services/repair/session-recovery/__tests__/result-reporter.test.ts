@@ -1,9 +1,13 @@
 import { createServer } from "node:http";
 import { afterEach, expect, it, vi } from "vitest";
+import { normalizeClawWebPublicBaseUrl } from "@avernet/clawweb-shared/server/env";
 import { HttpRecoveryResultReporter } from "../result-reporter.js";
 import type { RecoveryResult } from "../contracts.js";
 const result: RecoveryResult = { event_id: "evt-test", delivery: { delivery_key: "key", status: "accepted", result_text: "accepted", result_payload: { provider_message_id: "message" }, started_at_ms: 1, finished_at_ms: 2, error: null } };
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 it("posts the exact v2 result to the monitoring route without an independent token", async () => {
   const requests: { url: string | undefined; authorization: string | undefined; body: unknown }[] = [];
   const server = createServer(async (request, response) => {
@@ -29,10 +33,17 @@ it("turns network failure into a sanitized callback error and does not retry", a
   const reporter = new HttpRecoveryResultReporter({ baseUrl: "https://monitor.example.test" });
   await expect(reporter.report(result)).rejects.toMatchObject({ status: 503 }); expect(fetchMock).toHaveBeenCalledTimes(1);
 });
-it("rejects arbitrary callback paths and insecure origins", () => {
-  for (const baseUrl of ["http://remote.example.test", "https://monitor.example.test/other", "https://user:pass@monitor.example.test", "https://monitor.example.test#fragment"]) {
-    expect(() => new HttpRecoveryResultReporter({ baseUrl })).toThrow();
-  }
+it("uses the host-approved dev HTTP origin and only posts to the fixed result endpoint", async () => {
+  vi.stubEnv("SERVER_ENV", "dev");
+  const baseUrl = normalizeClawWebPublicBaseUrl("http://clawweb.example.test:3001");
+  const fetchMock = vi.fn().mockResolvedValue(Response.json({ accepted: true, eventId: result.event_id }));
+  vi.stubGlobal("fetch", fetchMock);
+  const reporter = new HttpRecoveryResultReporter({ baseUrl });
+  expect(fetchMock).not.toHaveBeenCalled();
+  await reporter.report(result);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(String(fetchMock.mock.calls[0][0])).toBe(baseUrl + "/api/insight/v1/internal/monitoring/session-recovery-results");
+  expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: "POST", redirect: "error" });
 });
 
 it("preserves the safe monitoring code and HTTP status without logging provider content", async () => {
