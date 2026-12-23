@@ -234,43 +234,49 @@ interface ParsedSlide {
   images: SlideImage[];
 }
 
-/** 组装完整 HTML 文档(幻灯片按比例缩放到 targetW,纵向堆叠) */
+/** px 坐标 → 相对幻灯片盒的百分比(两位小数);total<=0 防除零回 0。 */
+function pctOf(value: number, total: number): string {
+  const v = total > 0 ? (value / total) * 100 : 0;
+  return (Math.round(v * 100) / 100).toString();
+}
+
+/**
+ * 组装完整 HTML 文档(幻灯片流式渲染,纵向堆叠)。
+ *
+ * 2026-12-22 验收反馈改版:不再构建期定宽缩放(760 定宽在窄面板下产生 iframe 内
+ * 横向滚动、无法完整展示),改以「幻灯片盒 width:100%/max-width/aspect-ratio + 坐标
+ * 百分比 + 字号 cqw」表达——幻灯片随面板宽度等比缩放,任意宽度完整展示且
+ * `margin:0 auto` 水平居中;cqw 依赖 container queries(2022 年后主流浏览器全绿),
+ * 降级仅字号回退默认,内容仍完整可读。
+ */
 function buildHtmlDoc(
   slideSize: { cx: number; cy: number },
   slides: ParsedSlide[],
   fileName: string,
 ): string {
-  const targetW = 760;
-  const scale = slideSize.cx > targetW ? targetW / slideSize.cx : 1;
-  const W = Math.round(slideSize.cx * scale);
-  const H = Math.round(slideSize.cy * scale);
+  // 上限沿用老版 760 底宽(防超宽面板过度放大);窄于自然尺寸则跟随面板收缩。
+  const capW = Math.min(Math.round(slideSize.cx > 0 ? slideSize.cx : 760), 760) || 760;
 
   const slidesHtml = slides
     .map((s) => {
       const imgs = s.images
         .map((im) => {
-          const left = Math.round(im.x * scale);
-          const top = Math.round(im.y * scale);
-          const w = Math.round(im.cx * scale);
-          const h = Math.round(im.cy * scale);
-          return `<img src="${im.dataUrl}" style="position:absolute;left:${left}px;top:${top}px;width:${w}px;height:${h}px;object-fit:contain;" />`;
+          return `<img src="${im.dataUrl}" style="position:absolute;left:${pctOf(im.x, slideSize.cx)}%;top:${pctOf(im.y, slideSize.cy)}%;width:${pctOf(im.cx, slideSize.cx)}%;height:${pctOf(im.cy, slideSize.cy)}%;object-fit:contain;" />`;
         })
         .join('');
       const shapes = s.shapes
         .map((sh) => {
-          const left = Math.round(sh.x * scale);
-          const top = Math.round(sh.y * scale);
-          const w = Math.round(sh.cx * scale);
-          const h = Math.round(sh.cy * scale);
-          const fs = sh.fontSize
-            ? `font-size:${Math.round(sh.fontSize * scale)}px;`
-            : '';
-          return `<div style="position:absolute;left:${left}px;top:${top}px;width:${w}px;height:${h}px;${fs}overflow:hidden;white-space:pre-wrap;word-break:break-word;color:#1e293b;">${escapeHtml(
+          // 字号换算 cqw(容器宽的百分之一):随幻灯片盒宽等比缩放,替代旧定值 px 缩放。
+          const fs =
+            sh.fontSize && slideSize.cx > 0
+              ? `font-size:${Math.round((sh.fontSize / slideSize.cx) * 10000) / 100}cqw;`
+              : '';
+          return `<div style="position:absolute;left:${pctOf(sh.x, slideSize.cx)}%;top:${pctOf(sh.y, slideSize.cy)}%;width:${pctOf(sh.cx, slideSize.cx)}%;height:${pctOf(sh.cy, slideSize.cy)}%;${fs}overflow:hidden;white-space:pre-wrap;word-break:break-word;color:#1e293b;">${escapeHtml(
             sh.text,
           )}</div>`;
         })
         .join('');
-      return `<div class="slide" style="position:relative;width:${W}px;height:${H}px;background:#fff;margin:0 auto 20px;overflow:hidden;box-shadow:0 1px 3px rgba(15,23,42,0.12);">${imgs}${shapes}</div>`;
+      return `<div class="slide" style="container-type:inline-size;position:relative;width:100%;max-width:${capW}px;aspect-ratio:${Math.round(slideSize.cx)} / ${Math.round(slideSize.cy)};background:#fff;margin:0 auto 20px;overflow:hidden;box-shadow:0 1px 3px rgba(15,23,42,0.12);">${imgs}${shapes}</div>`;
     })
     .join('');
 
