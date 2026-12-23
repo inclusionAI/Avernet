@@ -542,24 +542,25 @@ impl ChannelService for BcsChannelService {
                 .await;
             // Recheck after waiting for stream ordering, including metadata fallback.
             if conv.im_conversation_type == "2" && matches!(binding.target, BindingTarget::Bot { .. }) {
-                if metadata_only {
-                    // A per-message run keeps its original reply path across config changes.
-                    // A later send through a borrowed Session has a different source.
+                let active = self.conversations.route(&conv).await?;
+                if routed {
+                    if active.as_ref() != Some(&conv) { continue; }
+                } else if metadata_only || active.is_some() {
+                    // The original per-message reply stays with its destination even
+                    // when the default has moved or another Session is now selected.
                     let origin = session.meta.as_ref().and_then(|m| m.get("channel"))
                         .and_then(|channel| channel.get("per_message_source"));
                     let original_reply = match origin {
-                        Some(serde_json::Value::String(id)) => msg.source_im_message_id.as_ref()
-                            .is_none_or(|source| source == id),
+                        Some(serde_json::Value::String(id)) => match &msg.source_im_message_id {
+                            Some(source) => source == id,
+                            None => active.is_none(),
+                        },
                         Some(_) => false,
-                        // Sessions predating the origin field only have the legacy hint.
-                        None => binding.config.get(GROUP_CHAT_NEW_SESSION_CONFIG)
+                        // Older Sessions cannot prove their source across a switch.
+                        None => active.is_none() && binding.config.get(GROUP_CHAT_NEW_SESSION_CONFIG)
                             .and_then(|v| v.as_bool()) == Some(true),
                     };
                     if !original_reply { continue; }
-                }
-                let active = self.conversations.route(&conv).await?;
-                if (routed && active.as_ref() != Some(&conv)) || (!routed && active.is_some()) {
-                    continue;
                 }
             }
             let result = match delivery

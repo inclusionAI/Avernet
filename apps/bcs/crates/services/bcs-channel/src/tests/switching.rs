@@ -222,6 +222,15 @@ async fn shared_route_preserves_sender_and_rechecks_live_bot_membership() -> Tes
 
 #[tokio::test]
 async fn per_message_reply_survives_disabling_the_flag_before_completion() -> TestResult {
+    pending_per_message_reply(false).await
+}
+
+#[tokio::test]
+async fn per_message_reply_survives_a_subsequent_switch() -> TestResult {
+    pending_per_message_reply(true).await
+}
+
+async fn pending_per_message_reply(switch: bool) -> TestResult {
     let h = fixture(GroupChatScope::PerSender).await?;
     let mut config = dingtalk_config("robot_1");
     config[GROUP_CHAT_NEW_SESSION_CONFIG] = serde_json::json!(true);
@@ -239,14 +248,23 @@ async fn per_message_reply_survives_disabling_the_flag_before_completion() -> Te
     event.group_id = sends[0].group_id.clone();
     event.run_id = "run-first".into();
     event.source_im_message_id = Some("first".into());
+    let mut latest = outbound(sends[1].session_id.as_deref().unwrap(), ParticipantRole::Driver, false);
+    latest.group_id = event.group_id.clone();
+    latest.run_id = "run-second".into();
+    latest.source_im_message_id = Some("second".into());
     drop(sends);
-
+    h.service.try_outbound(latest).await?;
+    if switch {
+        h.service.handle_inbound(verified_message("conv", "u1", "switch", "/switch target")).await?;
+        assert!(h.conversation_repo.route_for_session("target").await?.is_some());
+    }
+    let before = h.delivery.events.lock().await.len();
     h.service.try_outbound(event.clone()).await?;
     event.source_im_message_id = Some("unrelated".into());
     h.service.try_outbound(event).await?;
     let events = h.delivery.events.lock().await;
-    assert_eq!(events.len(), 1);
-    assert_eq!(events[0].source_im_message_id.as_deref(), Some("first"));
-    assert_eq!(events[0].im_conversation_id, "conv");
+    assert_eq!(events.len(), before + 1);
+    assert_eq!(events[before].source_im_message_id.as_deref(), Some("first"));
+    assert_eq!(events[before].im_conversation_id, "conv");
     Ok(())
 }

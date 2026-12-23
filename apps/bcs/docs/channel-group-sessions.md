@@ -55,6 +55,8 @@ reuse of the current session.
   replies retain their original channel route through session metadata.
   New per-message Sessions record the originating message ID at creation.
   Disabling the option while a reply is pending preserves that reply.
+  After a switch, a late reply can still reach its original destination
+  when its source message ID matches the recorded ID.
   Older Sessions without this field retain the binding-based fallback.
 
 ### Contract and compatibility
