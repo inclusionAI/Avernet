@@ -31,6 +31,16 @@ class PublishNotFoundError(BotPublishServiceError):
     """发布单不存在错误。"""
 
 
+class EvalEnvBindingNotFoundError(BotPublishServiceError):
+    """评测环境绑定不存在错误。
+
+    评测容器为即拉即销（TTL 到期自动销毁），stage=eval 的绑定查询
+    未命中（Quality Task 与 default_tag 绑定两条路径均无结果）属于
+    调用方可判定的确定性状态（需先创建/重建评测环境），不是服务端
+    故障；路由层据此映射 404，避免调用方按 500 瞬态无限重试。
+    """
+
+
 class PublishStatusInvalidError(BotPublishServiceError):
     """发布单状态无效错误。"""
 
