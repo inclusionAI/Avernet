@@ -605,7 +605,36 @@ async def chat_stream_events(
             timeout_ms,
             bool(idempotency_key),
         )
-        response = await self.send_request("chat.send", params)
+        try:
+            response = await self.send_request("chat.send", params)
+        except TimeoutError:
+            # A pre-ACK chat.send timeout almost always means the upstream
+            # gateway socket is a silently-dropped half-open connection
+            # (ping_timeout has not reaped it yet, so `connected` stays True
+            # and the frame was written into a dead socket). Per the
+            # connection-recovery contract (client/README.md) we never resend
+            # an application request; but when the timed-out request id was
+            # the only in-flight RPC we can recycle the dead upstream
+            # connection, so the caller's next attempt (queue rerun, user
+            # retry) does not hit the same dead leg for up to ~180s.
+            if self._pending_requests:
+                raise
+            log.warning(
+                "[chat_stream][pre_ack_connection_recycle] sessionKey=%s expectedRunId=%s; "
+                "recycling upstream connection after pre-ACK timeout",
+                session_key,
+                expected_run_id,
+            )
+            try:
+                await self.disconnect()
+                await self.connect()
+            except Exception:
+                log.warning(
+                    "[chat_stream][pre_ack_connection_recycle] recycle failed; "
+                    "connection left for reconnect-on-demand",
+                    exc_info=True,
+                )
+            raise
         resp_payload = response.payload or {}
         if early_overflow:
             raise BufferError("OpenClaw pre-ACK event buffer exceeded")

@@ -105,8 +105,20 @@ async def test_overflow_during_downstream_ack_write_releases_listeners(monkeypat
 async def test_rpc_failure_releases_listeners(failure):
     client = _make_client()
     client.send_request = AsyncMock(side_effect=failure)
+    client.disconnect = AsyncMock()
+    client.connect = AsyncMock()
     with pytest.raises(type(failure)):
         await anext(client.chat_stream("sk", "hello", on_ack=AsyncMock()))
+    if isinstance(failure, TimeoutError):
+        # A pre-ACK timeout triggers one best-effort connection recycle
+        # (never a resend — contract in client/README.md) before the
+        # original timeout is surfaced.
+        client.disconnect.assert_awaited_once()
+        client.connect.assert_awaited_once()
+    else:
+        # Connection errors are not retried on this path.
+        client.disconnect.assert_not_awaited()
+        client.connect.assert_not_awaited()
     assert not any(client._event_listeners.values())
 
 

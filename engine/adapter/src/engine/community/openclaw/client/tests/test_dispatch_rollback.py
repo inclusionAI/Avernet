@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from unittest.mock import AsyncMock
 
 import pytest
 
+from engine.community.openclaw.client.chat_stream import chat_stream_events
 from engine.community.openclaw.client.tests.test_gateway_client import (
     _fire_event,
     _make_client,
@@ -56,8 +58,33 @@ async def test_failed_request_does_not_block_or_replay_next_request(monkeypatch,
 
     client.send_request = send
     if failure == "rpc_timeout":
-        with pytest.raises(TimeoutError, match="ACK unavailable"):
-            await collect(client, "first", timeout_ms=10)
+        # A pre-ACK timeout now triggers a best-effort upstream connection
+        # recycle (never a replay — contract in client/README.md). Mock the
+        # cycle and drive the flow through the production generator
+        # (chat_stream_events) so this test keeps asserting pure dispatch
+        # semantics: the failed request neither blocks nor replays the next
+        # request, and the recycle is observable.
+        client.disconnect = AsyncMock()
+        client.connect = AsyncMock()
+        records: list[str] = []
+
+        class _RecycleHandler(logging.Handler):
+            def emit(self, record):
+                records.append(record.getMessage())
+
+        handler = _RecycleHandler()
+        logging.getLogger("openclaw-client").addHandler(handler)
+        try:
+            with pytest.raises(TimeoutError, match="ACK unavailable"):
+                await anext(chat_stream_events(
+                    client, "rollback-session", "first",
+                    timeout_ms=10, idempotency_key="first",
+                ))
+        finally:
+            logging.getLogger("openclaw-client").removeHandler(handler)
+        client.disconnect.assert_awaited_once()
+        client.connect.assert_awaited_once()
+        assert any("pre_ack_connection_recycle" in r for r in records)
     else:
         first = await collect(client, "first", timeout_ms=10)
         assert len(first) == 1
