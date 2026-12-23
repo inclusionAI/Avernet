@@ -1,10 +1,10 @@
 # StateMachine 失败与取消后唤醒创建者 Bot
 
-实现与验收记录 · 2026-12-22 · [Avernet #2610](https://github.com/inclusionAI/Avernet/issues/2610) · 目标分支 `oss-camp2026`
+实现与验收记录 · 2026-12-23 · [Avernet #2610](https://github.com/inclusionAI/Avernet/issues/2610) · 目标分支 `oss-camp2026`
 
 **职责与结果**　BCS 在 Run 首次失败或取消时，按事件配置、创建者资格及成功结果的投递状态，将公开事件、私有结果投递意图与终态一起提交。提交后按策略交给 Send 队列或直投。[Singlebox 主持人技能](../../../singlebox/agents/6bots_undercover_game_profile/referee/skills/undercover-game-referee/SKILL.md)核实终态、阶段、结算和预算后，决定重开、继续或忽略。
 
-功能提交 `3899f554e8` 的[真实模型验收](acceptance-3899f554e8.md)中，连续 10 次随机终止已接单玩家，主持人均在 60 秒内自行重开当前阶段，中位数 9.079 秒，最慢 10.337 秒。另见[基线复现](research.md)、[历史对局与补修](phase5.md)、[集成回归](regression.md)和 [AI 使用记录](ai-usage.md)。
+[真实模型验收](acceptance-0744b3ab45.md)中，10 次随机终止已接单玩家后，主持人均在 60 秒内自行重开当前阶段，最慢 14.400 秒。第 9 次重开后又发生一次模型错误，主持人再次重开才完成发言。[交付清单](README.md)汇总基线复现、演示、测试和 AI 使用记录。
 
 ## 1. 缺口与保证
 
@@ -59,7 +59,7 @@
 
 | 关注点 | 复用的语义 | StateMachine 特有处理 |
 | --- | --- | --- |
-| 接收者 | 结果通过 Send 主动唤醒，有效成员、运行中会话、未关闭群 | 只选原始 `run.created_by`，确认仍为 Chat Bot。准入和实际派发前都重查，不改投现任群主 |
+| 接收者 | 结果通过 Send 主动唤醒，有效成员、运行中会话、未关闭群 | 按当前 Run 的 `run.created_by` 选择 Chat Bot。准入和实际派发前都重查，不改投现任群主。[人类重跑后取消](../../../apps/bcs/scripts/e2e-test/run_result_story.py#L310)不会通知原 Run 的创建者 |
 | 生产者身份 | 稳定的消息 ID 与 `client_msg_id`，重复请求核验原记录 | `task-result:{task_id}` 对应 `run-result:{run_id}`。队列自己的 delivery、请求和后续 Bot 激活 ID 独立生成 |
 | 交接 | 由消息存储一次写入消息和投递 | 终态事务属于协作存储，只写检查点。复用 Group/Send 单目标，不产生 Inject，不预写 `bcs_messages` |
 | 晚到结果 | 已关闭的尝试不能重新生效 | 旧 Run 产物不得写历史、引发汇总或推进发言、投票和 PK。非 Chat 不新增 manager Send |
@@ -175,20 +175,20 @@ UUID 只用于关联。服务端没有新增幂等提交保证。响应丢失、
 
 [早期验收](phase5.md)基于 `5c40602d0f` 加当时本地实现，从已接单的节点中抽取玩家，含 PK 发言和 PK 投票，最慢 14.666 秒。后续分三批修复了结算与通知时序、私有正文与玩家派发前离线、受管投递与重启恢复。专项对局另外发现两次需要人工提醒的主持人断线，随后补充了主持人重连等待和通知处理指令。详见[专项对局与人工介入](phase5.md#专项对局与人工介入)。
 
-[真实模型验收](acceptance-3899f554e8.md)针对功能提交 `3899f554e8`，证据提交为 `0e03443f1c`。Singlebox 启动脚本沿用本地改动，未包含在该功能提交中。使用单机 SQLite、真实 WebSocket 和六个运行 `qwen4-max` 的 OpenClaw Bot。Group Send 和 system 均为 `enforce`，全程未暂停派发。开局前从五名玩家中等概率、有放回地预抽 10 次，五局常规发言和投票各 5 次，无 PK。每次等待指定玩家接单且尚无产物，两次核对进程、身份、连接、请求、派发及接收证据后终止进程。全程未换人、跳样或重置计数。
+[真实模型验收](acceptance-0744b3ab45.md)使用 `0744b3ab45` 的 BCS、CLI 和主持人技能，沿用本机 Singlebox 启动配置。单机 SQLite、真实 WebSocket、六个运行 `qwen4-max` 的 OpenClaw Bot。开局前从五名玩家中等概率、有放回地预抽 10 次，常规发言与投票各 5 次。每次等目标接单且尚无产物，核对身份和请求后终止玩家进程。
 
-下表仅汇总[最新 10 次注入](acceptance-3899f554e8.json)的 `samples[].elapsed_ms`。从调用 SIGKILL 前的单调时钟 T0 起算，单位为秒。60 秒门槛考核 T4，即首次观测到同会话、同群、同创建者、同轮、同子阶段且 ID 不同的新 Run。玩家重连和后继 Run 完成单独计时。
+下表汇总[本批数据](acceptance-0744b3ab45.json)的 `injections[].elapsed_ms`，从调用 SIGKILL 前的单调时钟 T0 起算，单位为秒。60 秒时限截至 T4，即首次观测到同会话、同群、同创建者、同轮、同阶段且 ID 不同的新 Run。
 
 | 观察点 | 最快 | 中位数 | 最慢 |
 | --- | ---: | ---: | ---: |
-| T1 原 Run 失败 | 2.031 | 2.055 | 2.065 |
-| T2 队列接管 Send | 2.032 | 2.058 | 2.109 |
-| ACK 下行确认 | 2.057 | 2.113 | 2.160 |
-| T3 观察到主持人调用 `status` 核验 | 4.692 | 5.290 | 6.232 |
-| **T4 首次同阶段重开** | **7.896** | **9.079** | **10.337** |
-| 后继 Run 完成 | 32.413 | 65.036 | 117.760 |
+| T1 原 Run 失败 | 2.034 | 2.066 | 2.174 |
+| T2 私有 Send 入队 | 2.043 | 2.080 | 2.223 |
+| T3 主持人调用 `status` 核验 | 4.989 | 5.903 | 7.736 |
+| **T4 首次同阶段重开** | **10.044** | **11.021** | **14.400** |
 
-10 个旧 Run 各有一个失败事件、一个标为 `delivered` 的检查点和一条只发给主持人的 Send。主持人各核验一次、重开一次、扣一次预算。10 个后继 Run 全部完成，5 局均揭晓并关闭会话。95 条迟到节点事件被忽略，旧 Run 终态后新增产物为 0。卡死、人工干预、重复重开和错阶段重开均为 0。[离线脚本](verify_acceptance.py)可核对脱敏证据中的抽签、计时、Run 映射与计数。存储契约、脚本驱动的 HTTP 和 WebSocket 场景、架构检查及未通过或未执行的项目另见[回归记录](regression.md)。
+首个后继 Run 直接完成 9/10。第 9 次首个后继 Run 失败，批量脚本中止。主持人自动用完本轮第二次重开额度后完成了发言。第 10 次沿用原抽签在第 6 局执行。10 个阶段最终均完成，6 局均揭晓，卡死和人工催办均为 0。11 个不同的失败 Run 各有一个公开事件和一条只发给主持人的私有 Send。10 个注入失败 Run 忽略 94 个迟到事件，终态后新增节点产物为 0。
+
+[演示](demo-0744b3ab45.mp4)回放最慢样本和额外故障。[回归记录](regression.md)单列 `79a40f13c0` 补充测试后的完整 Singlebox 联合覆盖率，该门禁使用模拟模型。此前的[五局实测](acceptance-3899f554e8.md)保留原统计，未合并样本。
 
 ### 6.2 已知限制
 
@@ -197,7 +197,7 @@ UUID 只用于关联。服务端没有新增幂等提交保证。响应丢失、
 - 主持人的 15 秒重连窗口从私有 Send 入队算起，仅覆盖尚未尝试发送的投递。窗口结束后仍离线、发送中换连接或模型收到通知后未完成核验，均可能无法自动重开。入队和下行确认都不能替代后继 Run 证据。
 - 直投在检查点创建 90 秒后停止新尝试。受管路径只恢复待处理的检查点，已失败的历史投递不会自动重建。成功结果可能已发给创建者时，BCS 抑制第二条通知。未决提交无法唯一核实时保留现场，按[主持人命令说明](../../../singlebox/agents/6bots_undercover_game_profile/referee/skills/undercover-game-referee/references/commands.md)诊断。
 - 受管 Send 进入 [`Unknown` 或 `CancelUnknown`](../../../apps/bcs/crates/services/bcs-message-flow/src/managed_delivery.rs) 后继续占用 Bot 执行槽和会话通道。确认下游已停止后，当前能管理目标 Bot 且有对应会话权限的人可按[私有 Run 结果处置说明](../../../apps/bcs/docs/message-delivery-service-api.md#私有-run-结果)查询脱敏状态并提交 `confirmed_stopped`、版本和理由。无法确认时不得另建 Send。未配置 `queue_ttl_ms` 且未获终态回调或人工确认时，占用可长期持续。
-- 最新五局各有一条普通计票稿 `chat` 在会话关闭后才入队，派发前失败。该问题仍存在，单列在[最新证据](acceptance-3899f554e8.json)的 `games[].other_unfinished_sends` 中，未计入私有通知。
+- 本次六局各有一条普通计票稿 `chat` 在会话关闭后才入队，派发前失败。该问题仍存在，单列在[本次证据](acceptance-0744b3ab45.json)的 `games[].other_unfinished_sends` 中，未计入私有通知。
 
 评审回归依据为[主持人状态与 PK](https://github.com/inclusionAI/Avernet/pull/3366#issuecomment-7762795181)和[候选玩家与首次重开计时](https://github.com/inclusionAI/Avernet/pull/3389#issuecomment-7762768189)。
 

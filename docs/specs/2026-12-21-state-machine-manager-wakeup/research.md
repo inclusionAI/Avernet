@@ -13,7 +13,7 @@
 
 ## 复跑
 
-从包含本脚本、尚未实施修复的分支根目录执行。需能在本地绑定回环端口。复现脚本使用 Python 标准库和仓库模块，运行时无需模型密钥。
+在提交 `5c40602d0f` 的独立检出根目录执行。该版本包含复现脚本，BCS 与基线 `e8e220099e` 相同。需能在本地绑定回环端口。复现脚本使用 Python 标准库和仓库模块，运行时无需模型密钥。
 
 ```sh
 cargo build --locked --manifest-path apps/bcs/Cargo.toml -p bcs
@@ -60,4 +60,4 @@ npm --prefix apps/bcs/assets/panel run test:focused
 | 主持人技能 | 51 通过，另有 51 个子测试通过 |
 | 副屏聚焦测试 | 游戏行为、组件生命周期、公开结果和笔记本四组通过 |
 
-尚未执行真实 MySQL、全仓 CI、真实模型下的 10 次随机杀玩家进程及修复后自动重开验收。这些结果需在实现分支单独记录。
+基线复现未使用 MySQL 或真实模型，也未运行全仓 CI。修复后的[真实模型 10 次故障注入](acceptance-0744b3ab45.md)与[回归和完整 Singlebox 联合覆盖率](regression.md)分别记录。

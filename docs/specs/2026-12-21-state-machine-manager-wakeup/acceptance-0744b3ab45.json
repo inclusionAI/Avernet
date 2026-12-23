@@ -1,0 +1,1143 @@
+{
+  "issue": 2610,
+  "commit": "0744b3ab458bde50642294c7be7afad566925378",
+  "model": "qwen4-max",
+  "policy": {
+    "group_send": "enforce",
+    "system": "enforce",
+    "paused": false
+  },
+  "summary": {
+    "injections": 10,
+    "reopened_within_60s": 10,
+    "stalls": 0,
+    "first_successors_completed": 9,
+    "stage_completed": 10,
+    "min_ms": 10044.195,
+    "max_ms": 14399.662,
+    "median_ms": 11021.0845,
+    "ignored_late_events": 94,
+    "injected_failure_notices": 10,
+    "other_failure_notices": 1,
+    "distinct_players": 4,
+    "games_revealed": 6,
+    "other_unfinished_sends": 6
+  },
+  "plan": {
+    "binaries": {
+      "bcs": "b9b15ad5197435782b0ac8ff819149e8bb9f8dec92438db2e95eb49f8cb577d9",
+      "bcs-cli": "2c3509e7306b14d2ec8c9c588d8f9410d6801fb678d173cd79772fc4b778de0b"
+    },
+    "created_ms": 1797958650205,
+    "draws": {
+      "g01-speech": {
+        "player": "P5",
+        "seed": 234794824963683
+      },
+      "g01-vote": {
+        "player": "P5",
+        "seed": 3081662661676743
+      },
+      "g02-speech": {
+        "player": "P1",
+        "seed": 2789554153195052
+      },
+      "g02-vote": {
+        "player": "P1",
+        "seed": 1719509753868909
+      },
+      "g03-speech": {
+        "player": "P5",
+        "seed": 1965406388181450
+      },
+      "g03-vote": {
+        "player": "P5",
+        "seed": 2655136097468383
+      },
+      "g04-speech": {
+        "player": "P3",
+        "seed": 483495556436520
+      },
+      "g04-vote": {
+        "player": "P1",
+        "seed": 3001465438318434
+      },
+      "g05-speech": {
+        "player": "P4",
+        "seed": 4233201372359107
+      },
+      "g05-vote": {
+        "player": "P1",
+        "seed": 1507241056228108
+      }
+    },
+    "harness": {
+      "audit_live.py": "7409a69ff56e2990b0814c99ca2f3177740be40e30b7163881f1186cc7956d8f",
+      "human.py": "69a7f5dbc5e493f1ec3b001f49020d1076c35156184f064a3aaf1e1004ef776e",
+      "human_seat.py": "2f3868a826d847eb056612b5576941cdcf8c87efc372d74abe9e8ead8057c397",
+      "observer.py": "3e24b9278bb817c751efb6e3e04e7d6538e099075c2e287f899bb16d5e993d3e",
+      "queue_setup.py": "0187b6f1940a3477a999959615e587eac4d21ae8e181df1e48892e45c5416089",
+      "readycheck.py": "1a5f32c9a300cea5053b2519400abf28ffe590a73793238d3b5fb8b753471cb3",
+      "reconnect.py": "4ad04c7e78a8c86c7cdf9af8113b6eb2c18086a5a2bc8f5baa3ec3452515e373",
+      "series.py": "53b99601c7d521d799e187fa3765f120a99e9741c66d4add4fcb45530fb97e31"
+    },
+    "head": "0744b3ab458bde50642294c7be7afad566925378",
+    "population": [
+      "P1",
+      "P2",
+      "P3",
+      "P4",
+      "P5"
+    ]
+  },
+  "plan_sha256": "ea8651e57d38e0b6ac11941ddabdacba2eecb201539f9eebddd241b11433f27c",
+  "artifacts_sha256": {
+    "AGENTS.md": "84b36868fa12bf7cd5169495ec7d6ab59e9cdf8f90170be404b993b981c3b664",
+    "SKILL.md": "79dcfa1ac3ba1d9db9887d40543c1088fa68c8b333d62a4162020b3d464e48cc",
+    "bcs": "b9b15ad5197435782b0ac8ff819149e8bb9f8dec92438db2e95eb49f8cb577d9",
+    "bcs-cli": "2c3509e7306b14d2ec8c9c588d8f9410d6801fb678d173cd79772fc4b778de0b",
+    "references/commands.md": "5c7cb09ea5145e719377bbeb9b3bbd0ba0f69b8c0d5d91b62a4fb79c455065b0",
+    "scripts/uc_graph.py": "d3b9b41859979ade6fc91476c994263e40e7f1e156825a4976ac729dea4dbd29",
+    "scripts/uc_rules.py": "675564cdceb4b8ae77b5dca62631ac5d43804ba7ae3aa73665befa2d0fb0aa01",
+    "scripts/uc_runs.py": "0752170c4e32dd9072556b71c38871d597c8d522b433aa534e8624f19c12703d",
+    "scripts/uc_state.py": "96e0e164bf5a561ef556639d0af168909dcabedcc20871238019ac10cf861cdb",
+    "scripts/undercover.py": "2ca60663e9cdb7608bd8860596f10aaeaea01c9597efe8b50d97953e89ab047f",
+    "TOOLS.md": "bb07aee0e99b3718c14a82104cf4f7374d875328a4627f9b5ce064d372b9f922",
+    "RULES.md": "9c2ec0d84cdba70c7ddd235758eb76af57a8336769d6dc7a2c0ef9ea9dc2df07",
+    "KNOWLEDGE.md": "96230795ae649a7d2963a5d14fe9c4b9f8f438245a2138941e1f1b7f02e5b4a6",
+    "skills/undercover-game-referee/references/phase-machine.md": "074ec0f657b63bdef1a32aa38ff80c409fd16cc772aa2a95cbf685bd93a6e860",
+    "skills/undercover-game-referee/references/runs.md": "bc5a8557dc69a5532d31d1c82f266393d2eadc33be3e8af2b585e2ac4037437a"
+  },
+  "games": [
+    {
+      "game": 1,
+      "session": "e075e61da531",
+      "started": "2026-12-22T16:58:49.945Z",
+      "seat_order": [
+        "H",
+        "P3",
+        "P4",
+        "P5",
+        "P2",
+        "P1"
+      ],
+      "chat_status": "completed",
+      "revealed": true,
+      "model_outputs": {
+        "referee": 25,
+        "P1": 3,
+        "P2": 3,
+        "P3": 7,
+        "P4": 5,
+        "P5": 2
+      },
+      "model_errors": {
+        "referee": 0,
+        "P1": 0,
+        "P2": 0,
+        "P3": 0,
+        "P4": 0,
+        "P5": 0
+      },
+      "retries": 2,
+      "notices": [
+        {
+          "reason": "node_failed",
+          "node": "speak_4",
+          "retry": 1,
+          "receipt_count": 1,
+          "verify_count": 1,
+          "send": "completed"
+        },
+        {
+          "reason": "node_failed",
+          "node": "vote_4",
+          "retry": 1,
+          "receipt_count": 1,
+          "verify_count": 1,
+          "send": "completed"
+        }
+      ],
+      "normal_inputs": 3,
+      "other_unfinished_sends": [
+        [
+          "chat",
+          "failed",
+          true,
+          3.107,
+          false
+        ]
+      ],
+      "runs": [
+        {
+          "id": "a27f2855d906",
+          "kind": "speech",
+          "stage": "regular",
+          "status": "failed"
+        },
+        {
+          "id": "be3c1924fbc1",
+          "kind": "speech",
+          "stage": "regular",
+          "status": "completed"
+        },
+        {
+          "id": "c868362e0900",
+          "kind": "vote",
+          "stage": "regular",
+          "status": "failed"
+        },
+        {
+          "id": "1f156f415c4d",
+          "kind": "vote",
+          "stage": "regular",
+          "status": "completed"
+        }
+      ]
+    },
+    {
+      "game": 2,
+      "session": "b8c73cb3f5e4",
+      "started": "2026-12-22T17:04:13.998Z",
+      "seat_order": [
+        "P3",
+        "P4",
+        "H",
+        "P5",
+        "P1",
+        "P2"
+      ],
+      "chat_status": "completed",
+      "revealed": true,
+      "model_outputs": {
+        "referee": 24,
+        "P1": 3,
+        "P2": 4,
+        "P3": 7,
+        "P4": 5,
+        "P5": 4
+      },
+      "model_errors": {
+        "referee": 0,
+        "P1": 0,
+        "P2": 0,
+        "P3": 0,
+        "P4": 0,
+        "P5": 0
+      },
+      "retries": 2,
+      "notices": [
+        {
+          "reason": "node_failed",
+          "node": "speak_5",
+          "retry": 1,
+          "receipt_count": 1,
+          "verify_count": 1,
+          "send": "completed"
+        },
+        {
+          "reason": "node_failed",
+          "node": "vote_5",
+          "retry": 1,
+          "receipt_count": 1,
+          "verify_count": 1,
+          "send": "completed"
+        }
+      ],
+      "normal_inputs": 3,
+      "other_unfinished_sends": [
+        [
+          "chat",
+          "failed",
+          true,
+          4.02,
+          false
+        ]
+      ],
+      "runs": [
+        {
+          "id": "cb97d3c1da82",
+          "kind": "speech",
+          "stage": "regular",
+          "status": "failed"
+        },
+        {
+          "id": "d9dcd7b36171",
+          "kind": "speech",
+          "stage": "regular",
+          "status": "completed"
+        },
+        {
+          "id": "ffc024db9fad",
+          "kind": "vote",
+          "stage": "regular",
+          "status": "failed"
+        },
+        {
+          "id": "029a7ca2fdca",
+          "kind": "vote",
+          "stage": "regular",
+          "status": "completed"
+        }
+      ]
+    },
+    {
+      "game": 3,
+      "session": "2bfa357b0740",
+      "started": "2026-12-22T17:08:25.923Z",
+      "seat_order": [
+        "P3",
+        "H",
+        "P2",
+        "P5",
+        "P1",
+        "P4"
+      ],
+      "chat_status": "completed",
+      "revealed": true,
+      "model_outputs": {
+        "referee": 24,
+        "P1": 3,
+        "P2": 4,
+        "P3": 7,
+        "P4": 3,
+        "P5": 2
+      },
+      "model_errors": {
+        "referee": 0,
+        "P1": 0,
+        "P2": 0,
+        "P3": 0,
+        "P4": 0,
+        "P5": 0
+      },
+      "retries": 2,
+      "notices": [
+        {
+          "reason": "node_failed",
+          "node": "speak_4",
+          "retry": 1,
+          "receipt_count": 1,
+          "verify_count": 1,
+          "send": "completed"
+        },
+        {
+          "reason": "node_failed",
+          "node": "vote_4",
+          "retry": 1,
+          "receipt_count": 1,
+          "verify_count": 1,
+          "send": "completed"
+        }
+      ],
+      "normal_inputs": 3,
+      "other_unfinished_sends": [
+        [
+          "chat",
+          "failed",
+          true,
+          6.959,
+          false
+        ]
+      ],
+      "runs": [
+        {
+          "id": "8ec03b983800",
+          "kind": "speech",
+          "stage": "regular",
+          "status": "failed"
+        },
+        {
+          "id": "979e9974d80c",
+          "kind": "speech",
+          "stage": "regular",
+          "status": "completed"
+        },
+        {
+          "id": "8a7397002a33",
+          "kind": "vote",
+          "stage": "regular",
+          "status": "failed"
+        },
+        {
+          "id": "8a4a96f3413e",
+          "kind": "vote",
+          "stage": "regular",
+          "status": "completed"
+        }
+      ]
+    },
+    {
+      "game": 4,
+      "session": "8ec77f09a66b",
+      "started": "2026-12-22T17:12:06.584Z",
+      "seat_order": [
+        "P5",
+        "H",
+        "P1",
+        "P2",
+        "P3",
+        "P4"
+      ],
+      "chat_status": "completed",
+      "revealed": true,
+      "model_outputs": {
+        "referee": 25,
+        "P1": 3,
+        "P2": 4,
+        "P3": 4,
+        "P4": 4,
+        "P5": 6
+      },
+      "model_errors": {
+        "referee": 0,
+        "P1": 0,
+        "P2": 0,
+        "P3": 0,
+        "P4": 0,
+        "P5": 0
+      },
+      "retries": 2,
+      "notices": [
+        {
+          "reason": "node_failed",
+          "node": "speak_5",
+          "retry": 1,
+          "receipt_count": 1,
+          "verify_count": 1,
+          "send": "completed"
+        },
+        {
+          "reason": "node_failed",
+          "node": "vote_3",
+          "retry": 1,
+          "receipt_count": 1,
+          "verify_count": 1,
+          "send": "completed"
+        }
+      ],
+      "normal_inputs": 3,
+      "other_unfinished_sends": [
+        [
+          "chat",
+          "failed",
+          true,
+          3.386,
+          false
+        ]
+      ],
+      "runs": [
+        {
+          "id": "4432c4a3a4bc",
+          "kind": "speech",
+          "stage": "regular",
+          "status": "failed"
+        },
+        {
+          "id": "d345f402aae6",
+          "kind": "speech",
+          "stage": "regular",
+          "status": "completed"
+        },
+        {
+          "id": "d0e2e0ed359e",
+          "kind": "vote",
+          "stage": "regular",
+          "status": "failed"
+        },
+        {
+          "id": "d70934e3a65e",
+          "kind": "vote",
+          "stage": "regular",
+          "status": "completed"
+        }
+      ]
+    },
+    {
+      "game": 5,
+      "session": "14126d6a4cb9",
+      "started": "2026-12-22T17:15:53.810Z",
+      "seat_order": [
+        "P4",
+        "H",
+        "P1",
+        "P2",
+        "P3",
+        "P5"
+      ],
+      "chat_status": "completed",
+      "revealed": true,
+      "model_outputs": {
+        "referee": 25,
+        "P1": 2,
+        "P2": 2,
+        "P3": 2,
+        "P4": 5,
+        "P5": 3
+      },
+      "model_errors": {
+        "referee": 0,
+        "P1": 1,
+        "P2": 0,
+        "P3": 0,
+        "P4": 0,
+        "P5": 0
+      },
+      "retries": 2,
+      "notices": [
+        {
+          "reason": "node_failed",
+          "node": "speak_1",
+          "retry": 1,
+          "receipt_count": 1,
+          "verify_count": 1,
+          "send": "completed"
+        },
+        {
+          "reason": "node_failed",
+          "node": "speak_3",
+          "retry": 1,
+          "receipt_count": 1,
+          "verify_count": 1,
+          "send": "completed"
+        }
+      ],
+      "normal_inputs": 3,
+      "other_unfinished_sends": [
+        [
+          "chat",
+          "failed",
+          true,
+          3.382,
+          false
+        ]
+      ],
+      "runs": [
+        {
+          "id": "4bc28f6a779d",
+          "kind": "speech",
+          "stage": "regular",
+          "status": "failed"
+        },
+        {
+          "id": "c1839dc73101",
+          "kind": "speech",
+          "stage": "regular",
+          "status": "failed"
+        },
+        {
+          "id": "1eb26e310639",
+          "kind": "speech",
+          "stage": "regular",
+          "status": "completed"
+        },
+        {
+          "id": "02ded27ec619",
+          "kind": "vote",
+          "stage": "regular",
+          "status": "completed"
+        }
+      ]
+    },
+    {
+      "game": 6,
+      "session": "35dfd87fb32a",
+      "started": "2026-12-22T17:20:11.893Z",
+      "seat_order": [
+        "P2",
+        "P1",
+        "P4",
+        "H",
+        "P5",
+        "P3"
+      ],
+      "chat_status": "completed",
+      "revealed": true,
+      "model_outputs": {
+        "referee": 19,
+        "P1": 3,
+        "P2": 5,
+        "P3": 3,
+        "P4": 3,
+        "P5": 4
+      },
+      "model_errors": {
+        "referee": 0,
+        "P1": 0,
+        "P2": 0,
+        "P3": 0,
+        "P4": 0,
+        "P5": 0
+      },
+      "retries": 1,
+      "notices": [
+        {
+          "reason": "node_failed",
+          "node": "vote_2",
+          "retry": 1,
+          "receipt_count": 1,
+          "verify_count": 1,
+          "send": "completed"
+        }
+      ],
+      "normal_inputs": 2,
+      "other_unfinished_sends": [
+        [
+          "chat",
+          "failed",
+          true,
+          2.831,
+          false
+        ]
+      ],
+      "runs": [
+        {
+          "id": "f7750ac92ba3",
+          "kind": "speech",
+          "stage": "regular",
+          "status": "completed"
+        },
+        {
+          "id": "ee6b718734a0",
+          "kind": "vote",
+          "stage": "regular",
+          "status": "failed"
+        },
+        {
+          "id": "2eea945b974b",
+          "kind": "vote",
+          "stage": "regular",
+          "status": "completed"
+        }
+      ]
+    }
+  ],
+  "injections": [
+    {
+      "index": 1,
+      "plan_key": "g01-speech",
+      "game": 1,
+      "stage": "speech",
+      "round": 1,
+      "node": "speak_4",
+      "player": "P5",
+      "original_run": "a27f2855d906",
+      "first_successor": "be3c1924fbc1",
+      "first_successor_status": "completed",
+      "final_run": "be3c1924fbc1",
+      "stage_outcome": "completed",
+      "extra_failure": null,
+      "observer_status": "passed",
+      "observer_reason": null,
+      "receipt_hash": "cd3eaa18cad4628f5fa1d81c8d0b5933b9721263c6c37739c7d7690f473c723c",
+      "signal": "SIGKILL",
+      "identity_checks": 2,
+      "same_player_reconnected": true,
+      "T0_utc": "2026-12-22T17:01:12.507Z",
+      "monotonic_ns": {
+        "T0": 112372924573208,
+        "T1": 112375098204291,
+        "T2": 112375148065083,
+        "T3": 112380661066833,
+        "T4": 112387324235208,
+        "bound": 112387526792291
+      },
+      "elapsed_ms": {
+        "T0": 0.0,
+        "T1": 2173.631,
+        "T2": 2223.492,
+        "T3": 7736.494,
+        "T4": 14399.662,
+        "bound": 14602.219
+      },
+      "terminal_events": 1,
+      "private_sends": 1,
+      "verified_status": 1,
+      "retry_calls": 1,
+      "recipient": "referee",
+      "player_receipts": 0,
+      "word_hits": 0,
+      "artifact_hits": 0,
+      "late_output_commits": 0,
+      "ignored_late_events": 0,
+      "manual_interventions": 0,
+      "raw_record_sha256": "67aa8f83b13114021b374eddcd3dbc1b5f2c2040be0ed7377f4436085bea4078"
+    },
+    {
+      "index": 2,
+      "plan_key": "g01-vote",
+      "game": 1,
+      "stage": "vote",
+      "round": 1,
+      "node": "vote_4",
+      "player": "P5",
+      "original_run": "c868362e0900",
+      "first_successor": "1f156f415c4d",
+      "first_successor_status": "completed",
+      "final_run": "1f156f415c4d",
+      "stage_outcome": "completed",
+      "extra_failure": null,
+      "observer_status": "passed",
+      "observer_reason": null,
+      "receipt_hash": "f14eb642cf4c920b60f37c549ff34fe4e4aea3895e8b5daa9922460856d1f6b6",
+      "signal": "SIGKILL",
+      "identity_checks": 2,
+      "same_player_reconnected": true,
+      "T0_utc": "2026-12-22T17:03:16.143Z",
+      "monotonic_ns": {
+        "T0": 112496558818375,
+        "T1": 112498694059166,
+        "T2": 112498696837666,
+        "T3": 112501735428666,
+        "T4": 112507418621875,
+        "bound": 112507420527416
+      },
+      "elapsed_ms": {
+        "T0": 0.0,
+        "T1": 2135.241,
+        "T2": 2138.019,
+        "T3": 5176.61,
+        "T4": 10859.803,
+        "bound": 10861.709
+      },
+      "terminal_events": 1,
+      "private_sends": 1,
+      "verified_status": 1,
+      "retry_calls": 1,
+      "recipient": "referee",
+      "player_receipts": 0,
+      "word_hits": 0,
+      "artifact_hits": 0,
+      "late_output_commits": 0,
+      "ignored_late_events": 19,
+      "manual_interventions": 0,
+      "raw_record_sha256": "424ab91f9b8b3cac7e5fa08e7ffc4caeeae03bb5d899d095d9f5cd4392651e92"
+    },
+    {
+      "index": 3,
+      "plan_key": "g02-speech",
+      "game": 2,
+      "stage": "speech",
+      "round": 1,
+      "node": "speak_5",
+      "player": "P1",
+      "original_run": "cb97d3c1da82",
+      "first_successor": "d9dcd7b36171",
+      "first_successor_status": "completed",
+      "final_run": "d9dcd7b36171",
+      "stage_outcome": "completed",
+      "extra_failure": null,
+      "observer_status": "passed",
+      "observer_reason": null,
+      "receipt_hash": "9dac6283a9448ae044128116d211a9911aa2b371278f0d35683f6adc24b63353",
+      "signal": "SIGKILL",
+      "identity_checks": 2,
+      "same_player_reconnected": true,
+      "T0_utc": "2026-12-22T17:05:37.421Z",
+      "monotonic_ns": {
+        "T0": 112637835715500,
+        "T1": 112639878340958,
+        "T2": 112639881195125,
+        "T3": 112644190683208,
+        "T4": 112648078313625,
+        "bound": 112648264708541
+      },
+      "elapsed_ms": {
+        "T0": 0.0,
+        "T1": 2042.625,
+        "T2": 2045.48,
+        "T3": 6354.968,
+        "T4": 10242.598,
+        "bound": 10428.993
+      },
+      "terminal_events": 1,
+      "private_sends": 1,
+      "verified_status": 1,
+      "retry_calls": 1,
+      "recipient": "referee",
+      "player_receipts": 0,
+      "word_hits": 0,
+      "artifact_hits": 0,
+      "late_output_commits": 0,
+      "ignored_late_events": 0,
+      "manual_interventions": 0,
+      "raw_record_sha256": "cb2aaa20fc85148d521db2989db5bd00af91fc1dc96aaceedff03f1f985ce052"
+    },
+    {
+      "index": 4,
+      "plan_key": "g02-vote",
+      "game": 2,
+      "stage": "vote",
+      "round": 1,
+      "node": "vote_5",
+      "player": "P1",
+      "original_run": "ffc024db9fad",
+      "first_successor": "029a7ca2fdca",
+      "first_successor_status": "completed",
+      "final_run": "029a7ca2fdca",
+      "stage_outcome": "completed",
+      "extra_failure": null,
+      "observer_status": "passed",
+      "observer_reason": null,
+      "receipt_hash": "9796e1c6d0922a2b633d4236802b48fd4efcdcd79c8b4fd6b4d002480131e8a3",
+      "signal": "SIGKILL",
+      "identity_checks": 2,
+      "same_player_reconnected": true,
+      "T0_utc": "2026-12-22T17:07:23.688Z",
+      "monotonic_ns": {
+        "T0": 112744101994166,
+        "T1": 112746175741666,
+        "T2": 112746177849250,
+        "T3": 112749090874583,
+        "T4": 112754146189666,
+        "bound": 112754338715083
+      },
+      "elapsed_ms": {
+        "T0": 0.0,
+        "T1": 2073.747,
+        "T2": 2075.855,
+        "T3": 4988.88,
+        "T4": 10044.195,
+        "bound": 10236.721
+      },
+      "terminal_events": 1,
+      "private_sends": 1,
+      "verified_status": 1,
+      "retry_calls": 1,
+      "recipient": "referee",
+      "player_receipts": 0,
+      "word_hits": 0,
+      "artifact_hits": 0,
+      "late_output_commits": 0,
+      "ignored_late_events": 17,
+      "manual_interventions": 0,
+      "raw_record_sha256": "06e306b425295d53611bc24264c9a35b8f37ced3de561b7e75442daa1e3ad089"
+    },
+    {
+      "index": 5,
+      "plan_key": "g03-speech",
+      "game": 3,
+      "stage": "speech",
+      "round": 1,
+      "node": "speak_4",
+      "player": "P5",
+      "original_run": "8ec03b983800",
+      "first_successor": "979e9974d80c",
+      "first_successor_status": "completed",
+      "final_run": "979e9974d80c",
+      "stage_outcome": "completed",
+      "extra_failure": null,
+      "observer_status": "passed",
+      "observer_reason": null,
+      "receipt_hash": "31ad2d243b551ecb76fc742a5bed3476b64d982baa93c25d45563bbb5b2d86e8",
+      "signal": "SIGKILL",
+      "identity_checks": 2,
+      "same_player_reconnected": true,
+      "T0_utc": "2026-12-22T17:09:45.645Z",
+      "monotonic_ns": {
+        "T0": 112886058514000,
+        "T1": 112888116214458,
+        "T2": 112888125029750,
+        "T3": 112892737999625,
+        "T4": 112897338593791,
+        "bound": 112897523206958
+      },
+      "elapsed_ms": {
+        "T0": 0.0,
+        "T1": 2057.7,
+        "T2": 2066.516,
+        "T3": 6679.486,
+        "T4": 11280.08,
+        "bound": 11464.693
+      },
+      "terminal_events": 1,
+      "private_sends": 1,
+      "verified_status": 1,
+      "retry_calls": 1,
+      "recipient": "referee",
+      "player_receipts": 0,
+      "word_hits": 0,
+      "artifact_hits": 0,
+      "late_output_commits": 0,
+      "ignored_late_events": 0,
+      "manual_interventions": 0,
+      "raw_record_sha256": "f26d0db2b1e5082b07f0385a03b74b0c5c3228892e25212b50fffa71e128d2c0"
+    },
+    {
+      "index": 6,
+      "plan_key": "g03-vote",
+      "game": 3,
+      "stage": "vote",
+      "round": 1,
+      "node": "vote_4",
+      "player": "P5",
+      "original_run": "8a7397002a33",
+      "first_successor": "8a4a96f3413e",
+      "first_successor_status": "completed",
+      "final_run": "8a4a96f3413e",
+      "stage_outcome": "completed",
+      "extra_failure": null,
+      "observer_status": "passed",
+      "observer_reason": null,
+      "receipt_hash": "693a20f1ec6155fe61e1503e6ee1d9e0e868b1fe18ad50bfca474f685065701b",
+      "signal": "SIGKILL",
+      "identity_checks": 2,
+      "same_player_reconnected": true,
+      "T0_utc": "2026-12-22T17:11:17.795Z",
+      "monotonic_ns": {
+        "T0": 112978207148541,
+        "T1": 112980334813666,
+        "T2": 112980336973000,
+        "T3": 112984232623708,
+        "T4": 112988804848750,
+        "bound": 112988807117166
+      },
+      "elapsed_ms": {
+        "T0": 0.0,
+        "T1": 2127.665,
+        "T2": 2129.824,
+        "T3": 6025.475,
+        "T4": 10597.7,
+        "bound": 10599.969
+      },
+      "terminal_events": 1,
+      "private_sends": 1,
+      "verified_status": 1,
+      "retry_calls": 1,
+      "recipient": "referee",
+      "player_receipts": 0,
+      "word_hits": 0,
+      "artifact_hits": 0,
+      "late_output_commits": 0,
+      "ignored_late_events": 19,
+      "manual_interventions": 0,
+      "raw_record_sha256": "7ba7ae2c100b1ddeef7928ceac45dad2d73adc51ccec1101582178f6bef4fba8"
+    },
+    {
+      "index": 7,
+      "plan_key": "g04-speech",
+      "game": 4,
+      "stage": "speech",
+      "round": 1,
+      "node": "speak_5",
+      "player": "P3",
+      "original_run": "4432c4a3a4bc",
+      "first_successor": "d345f402aae6",
+      "first_successor_status": "completed",
+      "final_run": "d345f402aae6",
+      "stage_outcome": "completed",
+      "extra_failure": null,
+      "observer_status": "passed",
+      "observer_reason": null,
+      "receipt_hash": "ebd5e33a4b2b9313ee4e18016f45aa1d8ab2aaac3f43d158a3dcc7d5f0e3677b",
+      "signal": "SIGKILL",
+      "identity_checks": 2,
+      "same_player_reconnected": true,
+      "T0_utc": "2026-12-22T17:13:27.517Z",
+      "monotonic_ns": {
+        "T0": 113107928535000,
+        "T1": 113109985706541,
+        "T2": 113109990643083,
+        "T3": 113114559490083,
+        "T4": 113119614414416,
+        "bound": 113119805737750
+      },
+      "elapsed_ms": {
+        "T0": 0.0,
+        "T1": 2057.172,
+        "T2": 2062.108,
+        "T3": 6630.955,
+        "T4": 11685.879,
+        "bound": 11877.203
+      },
+      "terminal_events": 1,
+      "private_sends": 1,
+      "verified_status": 1,
+      "retry_calls": 1,
+      "recipient": "referee",
+      "player_receipts": 0,
+      "word_hits": 0,
+      "artifact_hits": 0,
+      "late_output_commits": 0,
+      "ignored_late_events": 0,
+      "manual_interventions": 0,
+      "raw_record_sha256": "3552785c2a5596dfa10d5ca3a932992959684ed13668660a1e02d98d6bb4cd41"
+    },
+    {
+      "index": 8,
+      "plan_key": "g04-vote",
+      "game": 4,
+      "stage": "vote",
+      "round": 1,
+      "node": "vote_3",
+      "player": "P1",
+      "original_run": "d0e2e0ed359e",
+      "first_successor": "d70934e3a65e",
+      "first_successor_status": "completed",
+      "final_run": "d70934e3a65e",
+      "stage_outcome": "completed",
+      "extra_failure": null,
+      "observer_status": "passed",
+      "observer_reason": null,
+      "receipt_hash": "bacf93e7716509d3c28ff72daeec64d1bc03a22defacf61e0246a6d389115cf0",
+      "signal": "SIGKILL",
+      "identity_checks": 2,
+      "same_player_reconnected": true,
+      "T0_utc": "2026-12-22T17:14:58.025Z",
+      "monotonic_ns": {
+        "T0": 113198435748208,
+        "T1": 113200514014041,
+        "T2": 113200520208416,
+        "T3": 113204216542208,
+        "T4": 113210924871583,
+        "bound": 113210926007000
+      },
+      "elapsed_ms": {
+        "T0": 0.0,
+        "T1": 2078.266,
+        "T2": 2084.46,
+        "T3": 5780.794,
+        "T4": 12489.123,
+        "bound": 12490.259
+      },
+      "terminal_events": 1,
+      "private_sends": 1,
+      "verified_status": 1,
+      "retry_calls": 1,
+      "recipient": "referee",
+      "player_receipts": 0,
+      "word_hits": 0,
+      "artifact_hits": 0,
+      "late_output_commits": 0,
+      "ignored_late_events": 19,
+      "manual_interventions": 0,
+      "raw_record_sha256": "055f3508ddb81ce35c57893aa441ab5251cc6e81cacd6cccdcd4421560df4333"
+    },
+    {
+      "index": 9,
+      "plan_key": "g05-speech",
+      "game": 5,
+      "stage": "speech",
+      "round": 1,
+      "node": "speak_1",
+      "player": "P4",
+      "original_run": "4bc28f6a779d",
+      "first_successor": "c1839dc73101",
+      "first_successor_status": "failed",
+      "final_run": "1eb26e310639",
+      "stage_outcome": "completed",
+      "extra_failure": {
+        "signal": "none",
+        "failure": "model_response_terminated",
+        "player": "P1",
+        "node": "speak_3",
+        "failed_run": "c1839dc73101",
+        "replacement": "1eb26e310639",
+        "failure_to_reopen_ms": 8521,
+        "retry_number": 2,
+        "verified_status": 1,
+        "retry_calls": 1,
+        "private_sends": 1
+      },
+      "observer_status": "failed",
+      "observer_reason": "successor_failed",
+      "receipt_hash": "1e8d3b5f96066584b9718f73dd7ec9beaced1b53b73bce08845106afbefb935c",
+      "signal": "SIGKILL",
+      "identity_checks": 2,
+      "same_player_reconnected": true,
+      "T0_utc": "2026-12-22T17:16:33.897Z",
+      "monotonic_ns": {
+        "T0": 113294362078750,
+        "T1": 113296395777333,
+        "T2": 113296463786000,
+        "T3": 113299701599041,
+        "T4": 113304916329750,
+        "bound": 113304917514500
+      },
+      "elapsed_ms": {
+        "T0": 0.0,
+        "T1": 2033.699,
+        "T2": 2101.707,
+        "T3": 5339.52,
+        "T4": 10554.251,
+        "bound": 10555.436
+      },
+      "terminal_events": 1,
+      "private_sends": 1,
+      "verified_status": 1,
+      "retry_calls": 1,
+      "recipient": "referee",
+      "player_receipts": 0,
+      "word_hits": 0,
+      "artifact_hits": 0,
+      "late_output_commits": 0,
+      "ignored_late_events": 0,
+      "manual_interventions": 0,
+      "raw_record_sha256": "ce06d1168d08c49fdba002d9e0366c5adc03652eaaeb444dd7fe25ce028f87d8"
+    },
+    {
+      "index": 10,
+      "plan_key": "g05-vote",
+      "game": 6,
+      "stage": "vote",
+      "round": 1,
+      "node": "vote_2",
+      "player": "P1",
+      "original_run": "ee6b718734a0",
+      "first_successor": "2eea945b974b",
+      "first_successor_status": "completed",
+      "final_run": "2eea945b974b",
+      "stage_outcome": "completed",
+      "extra_failure": null,
+      "observer_status": "passed",
+      "observer_reason": null,
+      "receipt_hash": "11daa67790328963c514ed0e09e825e43fe3c0a1c94698f842979e5c3b9e6d28",
+      "signal": "SIGKILL",
+      "identity_checks": 2,
+      "same_player_reconnected": true,
+      "T0_utc": "2026-12-22T17:22:05.807Z",
+      "monotonic_ns": {
+        "T0": 113604262257083,
+        "T1": 113606296527541,
+        "T2": 113606305034166,
+        "T3": 113609748138708,
+        "T4": 113615444623125,
+        "bound": 113615628504416
+      },
+      "elapsed_ms": {
+        "T0": 0.0,
+        "T1": 2034.27,
+        "T2": 2042.777,
+        "T3": 5485.882,
+        "T4": 11182.366,
+        "bound": 11366.247
+      },
+      "terminal_events": 1,
+      "private_sends": 1,
+      "verified_status": 1,
+      "retry_calls": 1,
+      "recipient": "referee",
+      "player_receipts": 0,
+      "word_hits": 0,
+      "artifact_hits": 0,
+      "late_output_commits": 0,
+      "ignored_late_events": 20,
+      "manual_interventions": 0,
+      "raw_record_sha256": "4aa259195cc6d38aa859911febdde45ffe6cc2870d31a52105d65f75966d03c2"
+    }
+  ],
+  "tests": {
+    "bcs-collaboration-runtime": {
+      "passed": 388,
+      "log_sha256": "d66b31ddda5f0b09cee924af1122feb9901b818f9a3128ecf6cc3646bd933a95"
+    },
+    "bcs-message-flow": {
+      "passed": 693,
+      "log_sha256": "4dff2689fb4675d1f22dd35c8b0722db1ff0715e49d30f52b69ce0684e6fb36b"
+    },
+    "bcs-cli::custom_collaboration_test": {
+      "passed": 13,
+      "log_sha256": "872bd8973742b408a19c0cdec87aa9ceccf222e10eae6c7a69cdd341b41aab88"
+    }
+  }
+}

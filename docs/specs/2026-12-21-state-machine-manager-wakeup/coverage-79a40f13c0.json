@@ -1,0 +1,259 @@
+{
+  "issue": 2610,
+  "merge_base": "e8e220099e956b37ac81c1565b16bbb711894f88",
+  "mode": "real",
+  "model_config_mode": "mock",
+  "modules": [
+    "bot_knowledge",
+    "bot_dormant",
+    "tc_file_upload_integrations",
+    "auth",
+    "devices",
+    "access",
+    "bot_chat",
+    "bot_collaborator",
+    "cron",
+    "expert_chat",
+    "files",
+    "harness"
+  ],
+  "test_change": {
+    "test": "apps/bcs/scripts/e2e-test/run_result_story.py",
+    "test_sha256": "f6b4e8b028b876c8a39c79d8be8b2e643cc7839a7bf3a5c576ccc248f17a2bbd"
+  },
+  "thresholds": {
+    "runtime_line_min_percent": 41,
+    "method_min_percent": 36,
+    "router_api_percent": 100,
+    "cli_command_percent": 100,
+    "changed_lines_strictly_over_percent": 60,
+    "min_lines": 20
+  },
+  "instrumentable_files": 84,
+  "runs": [
+    {
+      "commit": "0744b3ab458bde50642294c7be7afad566925378",
+      "attempt": 1,
+      "status": "failed",
+      "coverage_exit": 1,
+      "verifier_exit": 1,
+      "acceptance": {
+        "passed": 62,
+        "total": 63
+      },
+      "bcs_script": {
+        "passed": 783,
+        "failed": 0,
+        "total": 784
+      },
+      "process_tests_passed": {
+        "RunResultStory": 19,
+        "UndercoverRecovery": 22,
+        "GroupHistoryStory": 2
+      },
+      "bcs": {
+        "runtime_line": {
+          "covered": 68634,
+          "total": 134244,
+          "percent": 51.13
+        },
+        "method": {
+          "covered": 8108,
+          "total": 17779,
+          "percent": 45.6
+        },
+        "router_api": {
+          "covered": 167,
+          "total": 167,
+          "percent": 100.0
+        },
+        "cli_command": {
+          "covered": 66,
+          "total": 66,
+          "percent": 100.0
+        }
+      },
+      "changed": {
+        "covered": 6713,
+        "total": 11305,
+        "percent": 59.38,
+        "status": "failed"
+      },
+      "archive_sha256": {
+        "summary.json": "2ac08df9801ea0a55a4c1c6fc65fa2d83985000db3908d4c91956e7f2ad0edb5",
+        "acceptance-junit.xml": "e72e9df8a0a09c9b30ff764a3b7ffe40e8b85039c5effe3d5b4e846bf004f115",
+        "bcs/changed_line_coverage.json": "b86524cb50163b58d32b4023701506276357e3574b6d3e29c9726785d53ba623",
+        "bcs/cobertura.xml": "5cab2828ca0a8b3906c621b8fb5ce20d652652ddfd7019a1421d5337daf9c5d6",
+        "bcs/e2e.log": "b9d390409fb193e21d127b48605e37a8c8307b33bd277c4409b4b0f2957882b2"
+      }
+    },
+    {
+      "commit": "0744b3ab458bde50642294c7be7afad566925378",
+      "attempt": 2,
+      "status": "failed",
+      "coverage_exit": 1,
+      "verifier_exit": 1,
+      "acceptance": {
+        "passed": 63,
+        "total": 63
+      },
+      "bcs_script": {
+        "passed": 783,
+        "failed": 0,
+        "total": 784
+      },
+      "process_tests_passed": {
+        "RunResultStory": 19,
+        "UndercoverRecovery": 22,
+        "GroupHistoryStory": 2
+      },
+      "bcs": {
+        "runtime_line": {
+          "covered": 68817,
+          "total": 134244,
+          "percent": 51.26
+        },
+        "method": {
+          "covered": 8118,
+          "total": 17779,
+          "percent": 45.66
+        },
+        "router_api": {
+          "covered": 167,
+          "total": 167,
+          "percent": 100.0
+        },
+        "cli_command": {
+          "covered": 66,
+          "total": 66,
+          "percent": 100.0
+        }
+      },
+      "changed": {
+        "covered": 6717,
+        "total": 11305,
+        "percent": 59.42,
+        "status": "failed"
+      },
+      "archive_sha256": {
+        "summary.json": "b05cbeadabc8cef9437dd21fcc57c484d6b9f42d508a698745129a04050cab36",
+        "acceptance-junit.xml": "28b9ee39a494bcf4f6a9829ef9c0b81b36fce60be7c034074a61dcc07881f3bf",
+        "bcs/changed_line_coverage.json": "e9b174f87071f748609e8ed3c46eb728d131b097d7df50f582d74e3aff3b689d",
+        "bcs/cobertura.xml": "cce68c7932f93b51df279a32479e431e1922e80add58a28443f0fda7f18ebe72",
+        "bcs/e2e.log": "a40347a32d56e546ab676713fc330c1f6a9c4d1b45e4fb48ed6625b0327d0bec"
+      }
+    },
+    {
+      "commit": "79a40f13c0dd19f22d8daa328cc058dd43ad22c8",
+      "attempt": 1,
+      "status": "failed",
+      "coverage_exit": 1,
+      "verifier_exit": 1,
+      "acceptance": {
+        "passed": 63,
+        "total": 63
+      },
+      "bcs_script": {
+        "passed": 769,
+        "failed": 7,
+        "total": 777
+      },
+      "process_tests_passed": {
+        "RunResultStory": 20,
+        "UndercoverRecovery": 22,
+        "GroupHistoryStory": 2
+      },
+      "bcs": {
+        "runtime_line": {
+          "covered": 68931,
+          "total": 134244,
+          "percent": 51.35
+        },
+        "method": {
+          "covered": 8108,
+          "total": 17779,
+          "percent": 45.6
+        },
+        "router_api": {
+          "covered": 167,
+          "total": 167,
+          "percent": 100.0
+        },
+        "cli_command": {
+          "covered": 66,
+          "total": 66,
+          "percent": 100.0
+        }
+      },
+      "changed": {
+        "covered": 6978,
+        "total": 11305,
+        "percent": 61.72,
+        "status": "passed"
+      },
+      "archive_sha256": {
+        "summary.json": "447306a3c819f558c6c400f9e6c7a66659e283621ecd6d7f6f229fc099e0a0cf",
+        "acceptance-junit.xml": "afcf7ed9a065079b202e0683f9833f6c6472f0ee7aed5bcc1312bfa422780a27",
+        "bcs/changed_line_coverage.json": "67939349030594f40bfb08315ed2180c9c67a41935fa6d0f1ad1cc95f68b953f",
+        "bcs/cobertura.xml": "6f251fd221c30ac21e8f3d40c6449c3d207d9da52412dc82b9ec0cd5cb095974",
+        "bcs/e2e.log": "fb2149ac60dc9bc9b63c99f07dd8d6d905239e162d5a6e7c6fba4c422bcaad8a"
+      }
+    },
+    {
+      "commit": "79a40f13c0dd19f22d8daa328cc058dd43ad22c8",
+      "attempt": 2,
+      "status": "passed",
+      "coverage_exit": 0,
+      "verifier_exit": 0,
+      "acceptance": {
+        "passed": 63,
+        "total": 63
+      },
+      "bcs_script": {
+        "passed": 783,
+        "failed": 0,
+        "total": 784
+      },
+      "process_tests_passed": {
+        "RunResultStory": 20,
+        "UndercoverRecovery": 22,
+        "GroupHistoryStory": 2
+      },
+      "bcs": {
+        "runtime_line": {
+          "covered": 69125,
+          "total": 134244,
+          "percent": 51.49
+        },
+        "method": {
+          "covered": 8129,
+          "total": 17779,
+          "percent": 45.72
+        },
+        "router_api": {
+          "covered": 167,
+          "total": 167,
+          "percent": 100.0
+        },
+        "cli_command": {
+          "covered": 66,
+          "total": 66,
+          "percent": 100.0
+        }
+      },
+      "changed": {
+        "covered": 6973,
+        "total": 11305,
+        "percent": 61.68,
+        "status": "passed"
+      },
+      "archive_sha256": {
+        "summary.json": "2bd5cf17d8d150fb31597b5b11e996726ad9264d2cd9fae6bcac1d327374466c",
+        "acceptance-junit.xml": "30945d8fc5c9d902d88c37f9e266b93936dd2150110ddb7affe1d60153c29e58",
+        "bcs/changed_line_coverage.json": "36dfc2c311af528a39247e775efca03f499eb40fe893ff7d5eb850de8c0f660e",
+        "bcs/cobertura.xml": "01888aa93d75367f040f9cb6bee058e48d324dc923e9fefcb9da43bd28ea6758",
+        "bcs/e2e.log": "ce1aba3473a88e0a11f4c1f7a4167fd6cbcbdd418c6a3377a3dfb0c8168dca75"
+      }
+    }
+  ]
+}
