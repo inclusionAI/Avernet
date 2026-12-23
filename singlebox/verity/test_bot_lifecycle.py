@@ -268,6 +268,8 @@ class BotLifecycleTests(unittest.TestCase):
         data.mkdir(parents=True)
         db = data / 'old.db'
         db.write_text('original')
+        hidden = data / '.keep'
+        hidden.write_text('preserved')
         data.chmod(0o555)
         try:
             # Root can still unlink from a 0555 directory; inject the same
@@ -279,6 +281,7 @@ class BotLifecycleTests(unittest.TestCase):
             data.chmod(0o755)
         self.invoke('main', 'clean', 'bcsfuse')
         self.assertFalse(db.exists())
+        self.assertEqual(hidden.read_text(), "preserved")
 
     def test_group_clean_preserves_bcs_database(self):
         self.add_bot('keep', RESIDENT)

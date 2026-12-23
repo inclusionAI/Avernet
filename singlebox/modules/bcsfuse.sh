@@ -406,7 +406,7 @@ bcsfuse_remove_contents() (
         log_error "Cannot safely clean bcsfuse directory: ${dir}"
         return 1
     }
-    shopt -s dotglob nullglob
+    shopt -s nullglob
     local entries=("$dir"/*)
     if [ "${#entries[@]}" -gt 0 ]; then
         rm -rf -- "${entries[@]}" || return 1

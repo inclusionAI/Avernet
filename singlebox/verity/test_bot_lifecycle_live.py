@@ -1,6 +1,7 @@
 """Run the unfiltered BCS E2E suite twice on a disposable local Singlebox.
 
-Start the Provider/Judge mock and `singlebox.sh --standalone start bcs_bots`
+Start the Provider/Judge mock, then run `singlebox.sh --standalone setup bots`
+and `singlebox.sh --standalone start bcs_bots`
 in an isolated checkout first. Export the same STANDALONE_OPENCLAW_ROOT,
 STANDALONE_RUNTIME_DIR, BCS_E2E_MOCK_BASE_URL, BCS_BIN and BCS_CLI_BIN.
 Run `python3 singlebox/verity/test_bot_lifecycle_live.py --disposable`.
