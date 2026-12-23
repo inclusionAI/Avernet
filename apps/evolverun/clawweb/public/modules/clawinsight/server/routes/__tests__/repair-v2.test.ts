@@ -240,3 +240,14 @@ it("returns a read-only detail for a non-owner administrator", async () => {
     expect(await (await fetch(detail)).json()).toMatchObject({ canOperate: true });
   } finally { close(); }
 });
+
+it("propagates the legacy retired 410 classification through the route error mapping", async () => {
+  const { tasks, url, close } = await listen();
+  try {
+    const detail = url.replace("/internal/monitoring", "") + "/REPAIR-1a2b3c4d-5e6f-4a1b-8c2d-3e4f5a6b7c8d";
+    tasks.detail.mockRejectedValueOnce(new RuntimeTaskError(410, "repair_legacy_task_gone", "该编号属于2026-12旧修复流程的历史修复任务，其详情视图已下线，不再提供查看"));
+    const replied = await fetch(detail);
+    expect(replied.status).toBe(410);
+    expect(await replied.json()).toMatchObject({ error: "repair_legacy_task_gone" });
+  } finally { close(); }
+});

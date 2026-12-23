@@ -17,6 +17,12 @@ import { transition, conflict, invalid, repairReport, evidence, text } from "./t
 import type { RepairTask } from "./contracts.js";
 import type { RepairNotifier } from "./notification.js";
 
+// Full-repair (pre 2026-12) task ids: `REPAIR-${randomUUID()}` from the retired
+// repair-runtime — canonical UUIDv4 (version nibble 4, variant 8/9/a/b). Seed
+// and test literals like "REPAIR-OWNER" must keep the ordinary not-found path.
+const LEGACY_REPAIR_TASK_ID =
+  /^REPAIR-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 export class RepairAgent extends RuntimeAgent<RepairTask> {
   constructor(
     deps: RuntimeAgentDeps<RepairTask, never, never>,
@@ -132,7 +138,18 @@ export class RepairTaskService {
 
   async detail(id: string, actor: RecoveryActor) {
     const task = /^RR-[a-f0-9]{48}$/.test(id) ? await this.store.find(id) : null;
-    if (!task) throw new RuntimeTaskError(404, "repair_not_found", "修复任务不存在");
+    if (!task) {
+      // The retired full-repair flow minted `REPAIR-<uuid>` task ids. Those rows
+      // still exist in ce_tasks but have no v2 view (their config is the old
+      // full-repair shape), and every circulation-era ticket link points at the
+      // shared /evolve/repair-runs/:id route. Answer with the explicit retired
+      // classification instead of the misleading task-missing 404. Shape-based,
+      // fail-closed: no store lookup, so no existence information is disclosed.
+      if (LEGACY_REPAIR_TASK_ID.test(id)) {
+        throw new RuntimeTaskError(410, "repair_legacy_task_gone", "该编号属于2026-12旧修复流程的历史修复任务，其详情视图已下线，不再提供查看");
+      }
+      throw new RuntimeTaskError(404, "repair_not_found", "修复任务不存在");
+    }
     if (actor.userId !== task.request.target.entity_id && !actor.isAdmin)
       throw new RuntimeTaskError(403, "repair_forbidden", "没有该任务的访问权限");
     return task;
