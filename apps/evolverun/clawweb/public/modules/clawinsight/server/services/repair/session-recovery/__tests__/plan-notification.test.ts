@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SqliteDatabase, runMigrations } from "@avernet/clawweb-shared/server/db";
+import { DistributedLockRepository } from "@avernet/clawweb-shared/server/repositories/distributed-lock-repository";
 import { EvolveRepository } from "@avernet/clawevolve/server/repositories/evolve-repository";
 import { SessionRecoveryTaskRepository } from "../../../../repositories/repair/session-recovery-task-repository.js";
 import type { RecoveryStoredTask } from "../task-contracts.js";
@@ -249,6 +250,58 @@ it.each(["database", "storage", "timeout"])("keeps usable candidates when a late
     return list(...args);
   });
   expect(await observer.candidates(planning(await waiting("next")))).toHaveLength(7);
+});
+
+it.each([1, 3])("skips unreadable candidate %s and fills the page with older summaries", async failed => {
+  const ids: string[] = [];
+  for (let i = 0; i < 9; i++) {
+    const task = await waiting(String(i));
+    await observer.observe(task, independent);
+    ids.unshift((await record(task)).issue_id);
+  }
+  const get = tasks.planObservations.get.bind(tasks.planObservations);
+  let reads = 0;
+  vi.spyOn(tasks.planObservations, "get").mockImplementation(async ref => {
+    if (++reads === failed) throw new Error("unavailable");
+    return get(ref);
+  });
+  ids.splice(failed - 1, 1);
+  expect((await observer.candidates(planning(await waiting("next"))))?.map(row => row.issueId)).toEqual(ids);
+});
+
+it("does not reserve a card when lock acquisition exceeds the wait deadline", async () => {
+  mode = send;
+  const task = await waiting("late");
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+  const claim = DistributedLockRepository.prototype.claim;
+  const lock = vi.spyOn(DistributedLockRepository.prototype, "claim").mockImplementationOnce(async function (
+    this: DistributedLockRepository, options,
+  ) {
+    const lease = await claim.call(this, options);
+    clock.mockReturnValue(now + 16000);
+    return lease;
+  });
+  try {
+    await observer.observe(task, independent);
+    expect(lock).toHaveBeenCalledOnce();
+    expect(sender.sendCard).not.toHaveBeenCalled();
+    expect(await record(task)).toBeUndefined();
+  } finally {
+    lock.mockRestore();
+    clock.mockRestore();
+  }
+});
+
+it("logs an invalid candidate on send when the selected issue closed", async () => {
+  mode = send;
+  const a = await waiting("first");
+  await observer.observe(a, independent);
+  const mergeInto = (await record(a)).issue_id;
+  await db.exec("UPDATE ce_tasks SET status = 'failed' WHERE task_id = ?", [a.taskId]);
+  const b = await waiting("next");
+  await observer.observe(b, { ...independent, mergeInto });
+  expect(logRepairEvent).toHaveBeenCalledWith("session-recovery", "session_recovery_plan_observation", "delivered",
+    expect.objectContaining({ taskId: b.taskId, operation: "append", reason: "invalid_candidate", dispatched: true }));
 });
 
 it("limits candidate reads to the eight latest issues", async () => {

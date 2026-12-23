@@ -67,7 +67,10 @@ export class SessionRecoveryPlanObservations {
     const deadline = Date.now() + 15000;
     do {
       const lease = await this.locks.withLease({ environment: plane!, scene: "session_recovery_plan_card",
-        tenantId: owner, resourceKey: card, leaseMs: 30000, renewEveryMs: 10000 }, lock => run(() => lock.assertHeld()));
+        tenantId: owner, resourceKey: card, leaseMs: 30000, renewEveryMs: 10000 }, lock => {
+        if (Date.now() >= deadline) throw new Error("Plan card is busy");
+        return run(() => lock.assertHeld());
+      });
       if (lease.acquired) return;
       await delay(150);
     } while (Date.now() < deadline);
