@@ -82,7 +82,6 @@ from agentclaw.community.di.config import (
     TaskQueueConfig,
 )
 from agentclaw.community.log import get_logger
-from agentclaw.community.plugin_api.cache import CachePlugin
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.plugin_api.passport import PassportPlugin
 from agentclaw.community.plugin_api.secret_resolver import SecretResolver
@@ -351,7 +350,7 @@ class BotDormantModule(Module):
         common_whitelist_service: CommonWhiteListService,
         config: DormantConfig,
         notify_config: DormantNotifyConfig,
-        cache: CachePlugin,
+        locks: BotRestartLockRepositoryProtocol,
     ) -> DormantBotService:
         """Construct DormantBotService with explicit BotServiceProtocol injection.
 
@@ -365,9 +364,9 @@ class BotDormantModule(Module):
             recycle_service=recycle_service,
             scan_policy=scan_policy,
             common_whitelist_service=common_whitelist_service,
+            scan_lock_repo=locks,
             dry_run=None,
             action_link_pattern=notify_config.action_link_pattern,
-            cache=cache,
         )
 
     @singleton
@@ -439,12 +438,12 @@ class BotDormantModule(Module):
     def _dormant_bot_lifecycle(
         self,
         service: DormantBotService,
-        cache: CachePlugin,
+        locks: BotRestartLockRepositoryProtocol,
         scan_policy: DormantScanPolicyService,
     ) -> DormantBotLifecycle:
         """Construct DormantBotLifecycle — picked up by discover_lifecycle_participants."""
         return DormantBotLifecycle(
             service=service,
-            cache=cache,
+            scan_lock_repo=locks,
             scan_policy=scan_policy,
         )

@@ -10,6 +10,9 @@ from agentclaw.community.core.bot_dormant.scan_policy import (
     resolve_scan_window,
 )
 from agentclaw.community.core.common_config import CommonWhiteListService
+from agentclaw.community.core.repository.protocols.bot import (
+    BotRestartLockRepositoryProtocol,
+)
 from agentclaw.community.core.bot_dormant.service import DormantBotService
 from agentclaw.community.core.bot_dormant.recycle_service import RecycleBotService
 
@@ -164,6 +167,7 @@ def test_dormant_bot_service_reads_dry_run_from_scan_policy():
         recycle_service=RecycleBotService(bot_service, MagicMock()),
         scan_policy=scan_policy,
         common_whitelist_service=MagicMock(spec=CommonWhiteListService),
+        scan_lock_repo=MagicMock(spec=BotRestartLockRepositoryProtocol),
     )
 
     assert service.is_dry_run() is False

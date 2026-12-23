@@ -11,8 +11,10 @@ Behavior:
   INSERT wins, the rest hit ``IntegrityError`` and are treated as "lock held".
 - ``release`` hard-deletes the row (no soft delete).
 - Staleness (``get_if_stale``) is judged on the DB clock only: both the row's
-  ``gmt_create`` and "now" are sourced from the database, so app/DB clock skew
-  cannot mis-judge the TTL.
+  ``gmt_create`` (or ``gmt_modified`` when ``use_modified=True``) and "now" are
+  sourced from the database, so app/DB clock skew cannot mis-judge the TTL.
+- ``renew`` atomically bumps ``gmt_modified`` using ``func.now()`` when
+  ``lock_token`` matches, supporting heartbeat-based leases.
 """
 from __future__ import annotations
 
@@ -133,6 +135,26 @@ class BotRestartLockRepository(
                 )
             return result > 0
 
+    def renew(
+        self, env: str, entity_id: str, bot_id: str, lock_token: str
+    ) -> bool:
+        """续期锁心跳（比对令牌后按数据库时钟原子更新 gmt_modified）。"""
+        with self._db.orm_session() as db:
+            result = (
+                db.query(self._Lock)
+                .filter(
+                    self._Lock.env == env,
+                    self._Lock.entity_id == entity_id,
+                    self._Lock.bot_id == bot_id,
+                    self._Lock.lock_token == lock_token,
+                )
+                .update(
+                    {self._Lock.gmt_modified: func.now()},
+                    synchronize_session=False,
+                )
+            )
+            return result > 0
+
     # ========================================================================
     # Query
     # ========================================================================
@@ -154,12 +176,19 @@ class BotRestartLockRepository(
             return row.to_record() if row else None
 
     def get_if_stale(
-        self, env: str, entity_id: str, bot_id: str, ttl_seconds: int
+        self,
+        env: str,
+        entity_id: str,
+        bot_id: str,
+        ttl_seconds: int,
+        *,
+        use_modified: bool = False,
     ) -> Optional[BotRestartLockRecord]:
         """仅当锁存在且已超过 ttl_seconds 时返回记录，否则返回 None。
 
-        过期判定完全基于数据库时钟：``gmt_create`` 与 "now" 都取自 DB，
-        因此不受应用与数据库之间的时钟漂移影响。
+        过期判定完全基于数据库时钟：默认比对 ``gmt_create``，当
+        ``use_modified=True`` 时比对 ``gmt_modified``（适用于定时心跳续期
+        的长任务锁），与 DB "now" 同源，不受应用与数据库之间的时钟漂移影响。
         """
         with self._db.orm_session() as db:
             row = (
@@ -171,7 +200,11 @@ class BotRestartLockRepository(
                 )
                 .first()
             )
-            if row is None or row.gmt_create is None:
+            if row is None:
+                return None
+
+            reference_ts = row.gmt_modified if use_modified else row.gmt_create
+            if reference_ts is None:
                 return None
 
             # type_coerce ensures both SQLite and MySQL/OceanBase yield a
@@ -187,11 +220,11 @@ class BotRestartLockRepository(
             # while ``func.now()`` coerces tz-naive. Normalize both to naive so
             # the subtraction can't raise "can't subtract offset-naive and
             # offset-aware datetimes" on any driver.
-            elapsed = (_as_naive(db_now) - _as_naive(row.gmt_create)).total_seconds()
+            elapsed = (_as_naive(db_now) - _as_naive(reference_ts)).total_seconds()
             if elapsed >= ttl_seconds:
                 logger.info(
-                    "[restart_lock.get_if_stale] stale lock, env=%s, entity_id=%s, bot_id=%s, elapsed=%.1fs, ttl=%ss",
-                    env, entity_id, bot_id, elapsed, ttl_seconds,
+                    "[restart_lock.get_if_stale] stale lock, env=%s, entity_id=%s, bot_id=%s, elapsed=%.1fs, ttl=%ss, use_modified=%s",
+                    env, entity_id, bot_id, elapsed, ttl_seconds, use_modified,
                 )
                 return row.to_record()
             return None

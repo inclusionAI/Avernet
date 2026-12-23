@@ -331,7 +331,7 @@ from agentclaw.community.utils.avernet_tenant import bind_current_avernet_tenant
 
 def _run_scan_in_thread(
     service: DormantBotService,
-    lock_key: str,
+    env: str,
     lock_token: str,
     dry_run: bool,
     run_id: str,
@@ -349,7 +349,7 @@ def _run_scan_in_thread(
             nonlocal entered
             entered = True
             await service.process_run_with_lock(
-                lock_key=lock_key,
+                env=env,
                 lock_token=lock_token,
                 dry_run=dry_run,
                 run_id=run_id,
@@ -362,7 +362,7 @@ def _run_scan_in_thread(
         )
     finally:
         if not entered:
-            service.release_scan_lock(lock_key, lock_token)
+            service.release_scan_lock(env, lock_token)
 
 
 @internal_router.post("/trigger-scan")
@@ -373,9 +373,9 @@ async def trigger_scan_now(
 ) -> dict:
     """Manually fire one dormant-bot scan (fire-and-forget).
 
-    Returns immediately with the run_id. Shares the distributed scan lock
-    (``bot_dormant_scan_lock:{env}``) with the scheduled cron; returns 409
-    when another scan is already running.
+    Returns immediately with the run_id. Shares the database-backed distributed
+    scan lock (``ac_bot_restart_lock``, ``(__system__, dormant_scan)``) with
+    the scheduled cron; returns 409 when another scan is already running.
 
     Query params:
       - dry_run: override ac_common_config scan_policy.dry_run for this single run only.
@@ -387,13 +387,13 @@ async def trigger_scan_now(
     # never leak the 1800s scan lease.
     effective_dry_run = service.is_dry_run() if dry_run is None else dry_run
 
-    acquired = service.acquire_scan_lock()
+    acquired = service.acquire_scan_lock(holder="dormant_scan:manual")
     if acquired is None:
         raise HTTPException(
             status_code=409,
             detail="Dormant scan is already in progress",
         )
-    lock_key, lock_token = acquired
+    lock_env, lock_token = acquired
     run_id = str(uuid.uuid4())
 
     # Fire-and-forget on a dedicated daemon thread (matching lifecycle.py)
@@ -401,13 +401,13 @@ async def trigger_scan_now(
     try:
         thread = threading.Thread(
             target=bind_current_avernet_tenant(_run_scan_in_thread),
-            args=(service, lock_key, lock_token, effective_dry_run, run_id),
+            args=(service, lock_env, lock_token, effective_dry_run, run_id),
             name=f"dormant-trigger-scan-{run_id[:8]}",
             daemon=True,
         )
         thread.start()
     except Exception:
-        service.release_scan_lock(lock_key, lock_token)
+        service.release_scan_lock(lock_env, lock_token)
         raise
     logger.info(
         "[trigger-scan] dispatched background run_id=%s dry_run=%s",

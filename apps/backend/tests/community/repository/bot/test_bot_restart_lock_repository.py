@@ -129,3 +129,80 @@ def test_get_if_stale_judges_db_side(repo):
     assert repo.get_if_stale("dev", "ent_c", "bot_c3", 0) is not None
     # Absent row → None regardless of TTL.
     assert repo.get_if_stale("dev", "ent_c", "missing", 0) is None
+
+
+# --- renew & use_modified heartbeat staleness -------------------------------
+
+def test_renew_updates_gmt_modified_and_rejects_wrong_token(repo):
+    from datetime import datetime, timedelta
+
+    rec = repo.acquire("dev", "__system__", "dormant_scan", "dormant_scan:scheduled")
+    assert rec is not None
+
+    old_ts = datetime(2020, 1, 1, 0, 0, 0)
+    with repo._db.orm_session() as db:
+        row = db.query(BotRestartLockModel).filter_by(id=rec.id).one()
+        row.gmt_create = old_ts
+        row.gmt_modified = old_ts
+
+    # Wrong token must fail and leave gmt_modified untouched.
+    assert repo.renew("dev", "__system__", "dormant_scan", "wrong-token") is False
+    unchanged = repo.get("dev", "__system__", "dormant_scan")
+    assert unchanged is not None
+    assert unchanged.gmt_modified == old_ts
+
+    # Absent key returns False.
+    assert repo.renew("dev", "__system__", "nonexistent", rec.lock_token) is False
+
+    # Matching token updates gmt_modified to DB clock without changing gmt_create.
+    assert repo.renew("dev", "__system__", "dormant_scan", rec.lock_token) is True
+    renewed = repo.get("dev", "__system__", "dormant_scan")
+    assert renewed is not None
+    assert renewed.gmt_create == old_ts
+    assert renewed.gmt_modified > old_ts + timedelta(days=365)
+
+
+def test_get_if_stale_use_modified_respects_heartbeat_and_allows_takeover(repo):
+    from datetime import datetime
+
+    first = repo.acquire("dev", "__system__", "dormant_scan", "dormant_scan:scheduled")
+    assert first is not None
+
+    old_ts = datetime(2020, 1, 1, 0, 0, 0)
+    with repo._db.orm_session() as db:
+        row = db.query(BotRestartLockModel).filter_by(id=first.id).one()
+        row.gmt_create = old_ts
+        row.gmt_modified = old_ts
+
+    # Before renewal, both gmt_create and gmt_modified exceed TTL.
+    assert repo.get_if_stale("dev", "__system__", "dormant_scan", 1800) is not None
+    assert (
+        repo.get_if_stale("dev", "__system__", "dormant_scan", 1800, use_modified=True)
+        is not None
+    )
+
+    # After heartbeat renewal, gmt_create is still old (default use_modified=False
+    # still reports stale), but use_modified=True sees the fresh heartbeat.
+    assert repo.renew("dev", "__system__", "dormant_scan", first.lock_token) is True
+    assert repo.get_if_stale("dev", "__system__", "dormant_scan", 1800) is not None
+    assert (
+        repo.get_if_stale("dev", "__system__", "dormant_scan", 1800, use_modified=True)
+        is None
+    )
+
+    # Simulate crashed holder: gmt_modified goes stale past TTL -> safe takeover.
+    with repo._db.orm_session() as db:
+        row = db.query(BotRestartLockModel).filter_by(id=first.id).one()
+        row.gmt_modified = old_ts
+
+    stale = repo.get_if_stale(
+        "dev", "__system__", "dormant_scan", 1800, use_modified=True
+    )
+    assert stale is not None
+    assert stale.lock_token == first.lock_token
+    assert repo.release("dev", "__system__", "dormant_scan", stale.lock_token) is True
+
+    second = repo.acquire("dev", "__system__", "dormant_scan", "dormant_scan:manual")
+    assert second is not None
+    assert second.lock_token != first.lock_token
+    assert second.holder_user_id == "dormant_scan:manual"

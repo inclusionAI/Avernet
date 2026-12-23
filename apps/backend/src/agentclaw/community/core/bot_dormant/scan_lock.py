@@ -1,4 +1,4 @@
-"""Shared distributed scan lock + lease renewal for dormant-bot scans."""
+"""Shared database-backed distributed scan lock + lease renewal for dormant-bot scans."""
 from __future__ import annotations
 
 import asyncio
@@ -7,15 +7,18 @@ from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar, copy_context
 from typing import TypeVar
 
+from agentclaw.community.core.repository.protocols.bot import (
+    BotRestartLockRepositoryProtocol,
+)
 from agentclaw.community.log import get_logger
-from agentclaw.community.plugin_api.cache import CachePlugin
 
 
 logger = get_logger()
 
-SCAN_LOCK_KEY_PREFIX = "bot_dormant_scan_lock"
+SCAN_LOCK_ENTITY_ID = "__system__"
+SCAN_LOCK_BOT_ID = "dormant_scan"
 SCAN_LOCK_TTL = 1800  # 30 min — lease TTL renewed periodically during long scans
-SCAN_LOCK_RENEW_INTERVAL = 300  # 5 min — renew lease via CachePlugin.renew_lock_strict
+SCAN_LOCK_RENEW_INTERVAL = 300  # 5 min — renew lease via BotRestartLockRepositoryProtocol.renew
 
 _T = TypeVar("_T")
 
@@ -35,14 +38,60 @@ def assert_scan_lease_held() -> None:
         raise ScanLeaseLostError("Dormant scan lock lease lost; aborting scan")
 
 
-def scan_lock_key(env: str) -> str:
-    """Return the shared distributed scan lock key for an environment."""
-    return f"{SCAN_LOCK_KEY_PREFIX}:{env}"
+def acquire_dormant_scan_lock(
+    locks: BotRestartLockRepositoryProtocol,
+    env: str,
+    holder: str,
+) -> str | None:
+    """Acquire the shared database-backed dormant scan lock for ``env``.
+
+    If an existing lock row is stale (``gmt_modified`` older than ``SCAN_LOCK_TTL``
+    on the database clock), performs a token-fenced release and retries once so a
+    crashed worker's lock can be safely reclaimed. Returns the fencing token on
+    success, or ``None`` if another active scan holds the lock.
+    """
+    record = locks.acquire(env, SCAN_LOCK_ENTITY_ID, SCAN_LOCK_BOT_ID, holder)
+    if record is None:
+        stale = locks.get_if_stale(
+            env,
+            SCAN_LOCK_ENTITY_ID,
+            SCAN_LOCK_BOT_ID,
+            SCAN_LOCK_TTL,
+            use_modified=True,
+        )
+        if stale is not None:
+            logger.warning(
+                "[dormant] reclaiming stale scan lock env=%s holder=%s token=%s",
+                env,
+                stale.holder_user_id,
+                stale.lock_token,
+            )
+            locks.release(
+                env,
+                SCAN_LOCK_ENTITY_ID,
+                SCAN_LOCK_BOT_ID,
+                stale.lock_token,
+            )
+            record = locks.acquire(
+                env, SCAN_LOCK_ENTITY_ID, SCAN_LOCK_BOT_ID, holder
+            )
+    return record.lock_token if record is not None else None
+
+
+def release_dormant_scan_lock(
+    locks: BotRestartLockRepositoryProtocol,
+    env: str,
+    lock_token: str,
+) -> bool:
+    """Release the shared database-backed dormant scan lock using its fencing token."""
+    return locks.release(
+        env, SCAN_LOCK_ENTITY_ID, SCAN_LOCK_BOT_ID, lock_token
+    )
 
 
 async def _renew_scan_lock_loop(
-    cache: CachePlugin,
-    lock_key: str,
+    locks: BotRestartLockRepositoryProtocol,
+    env: str,
     token: str,
     scan_done: asyncio.Event,
     lease_lost: asyncio.Event,
@@ -72,15 +121,16 @@ async def _renew_scan_lock_loop(
                     renewed = await asyncio.get_running_loop().run_in_executor(
                         executor,
                         copy_context().run,
-                        cache.renew_lock_strict,
-                        lock_key,
+                        locks.renew,
+                        env,
+                        SCAN_LOCK_ENTITY_ID,
+                        SCAN_LOCK_BOT_ID,
                         token,
-                        SCAN_LOCK_TTL,
                     )
             except Exception as exc:
                 logger.warning(
-                    "[dormant] scan lease renewal failed lock=%s error=%s — stopping scan",
-                    lock_key,
+                    "[dormant] scan lease renewal failed env=%s error=%s — stopping scan",
+                    env,
                     type(exc).__name__,
                 )
                 lease_lost.set()
@@ -88,7 +138,7 @@ async def _renew_scan_lock_loop(
                 return
             if not renewed:
                 logger.warning(
-                    "[dormant] lost scan lease lock=%s — stopping scan", lock_key
+                    "[dormant] lost scan lease env=%s — stopping scan", env
                 )
                 lease_lost.set()
                 scan_task.cancel()
@@ -98,8 +148,8 @@ async def _renew_scan_lock_loop(
 
 
 async def run_with_scan_lock_renewal(
-    cache: CachePlugin,
-    lock_key: str,
+    locks: BotRestartLockRepositoryProtocol,
+    env: str,
     token: str,
     coro_factory: Callable[[], Awaitable[_T]],
 ) -> _T:
@@ -114,7 +164,7 @@ async def run_with_scan_lock_renewal(
     scan_task: asyncio.Task[_T] = asyncio.create_task(coro_factory())
     renew_task = asyncio.create_task(
         _renew_scan_lock_loop(
-            cache, lock_key, token, scan_done, lease_lost, scan_task
+            locks, env, token, scan_done, lease_lost, scan_task
         )
     )
     try:
@@ -123,12 +173,12 @@ async def run_with_scan_lock_renewal(
         except asyncio.CancelledError:
             if lease_lost.is_set():
                 raise ScanLeaseLostError(
-                    f"Lost dormant scan lock lease for {lock_key}"
+                    f"Lost dormant scan lock lease for env={env}"
                 ) from None
             raise
         if lease_lost.is_set():
             raise ScanLeaseLostError(
-                f"Lost dormant scan lock lease for {lock_key}"
+                f"Lost dormant scan lock lease for env={env}"
             )
         return result
     finally:
@@ -139,10 +189,10 @@ async def run_with_scan_lock_renewal(
         except Exception:
             logger.warning("[dormant] scan lease renewal task ended with error")
         try:
-            cache.release_lock(lock_key, token)
+            release_dormant_scan_lock(locks, env, token)
         except Exception as exc:
             logger.warning(
-                "[dormant] release_lock failed lock=%s error=%s",
-                lock_key,
+                "[dormant] release_dormant_scan_lock failed env=%s error=%s",
+                env,
                 exc,
             )

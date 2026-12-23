@@ -721,13 +721,31 @@ class BotRestartLockRepositoryProtocol(Protocol):
 
     @abstractmethod
     def get_if_stale(
-        self, env: str, entity_id: str, bot_id: str, ttl_seconds: int
+        self,
+        env: str,
+        entity_id: str,
+        bot_id: str,
+        ttl_seconds: int,
+        *,
+        use_modified: bool = False,
     ) -> Optional[BotRestartLockRecord]:
         """Return the lock row only if it is older than ``ttl_seconds``.
 
-        Staleness is evaluated DB-side (comparing ``gmt_create`` against the
-        database clock) to avoid app/DB clock-skew. Returns ``None`` when no
-        row exists or the existing row is still fresh.
+        Staleness is evaluated DB-side (comparing ``gmt_create`` by default, or
+        ``gmt_modified`` when ``use_modified=True`` for heartbeat-renewed locks,
+        against the database clock) to avoid app/DB clock-skew. Returns ``None``
+        when no row exists or the existing row is still fresh.
+        """
+        ...
+
+    @abstractmethod
+    def renew(self, env: str, entity_id: str, bot_id: str, lock_token: str) -> bool:
+        """Renew the lock heartbeat by updating ``gmt_modified`` on the DB clock.
+
+        Compare-and-update: ``UPDATE ac_bot_restart_lock SET gmt_modified = NOW()
+        WHERE (env, entity_id, bot_id) matches AND lock_token = :lock_token``.
+        Returns ``True`` if the row was matched and updated, or ``False`` if the
+        lock is absent or owned by a different token.
         """
         ...
 

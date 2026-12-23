@@ -38,11 +38,11 @@ from agentclaw.community.core.bot_dormant.notify_log import (
 )
 from agentclaw.community.core.bot_dormant.recycle_service import RecycleBotService
 from agentclaw.community.core.bot_dormant.scan_lock import (
-    SCAN_LOCK_TTL,
     ScanLeaseLostError,
+    acquire_dormant_scan_lock,
     assert_scan_lease_held,
+    release_dormant_scan_lock,
     run_with_scan_lock_renewal,
-    scan_lock_key,
 )
 from agentclaw.community.core.bot_dormant.scan_policy import (
     DEFAULT_INACTIVE_THRESHOLD_DAYS,
@@ -56,8 +56,10 @@ from agentclaw.community.core.bot_dormant.sqlite_models import (
     DormantNotifyLog,
 )
 from agentclaw.community.core.common_config import CommonWhiteListService
+from agentclaw.community.core.repository.protocols.bot import (
+    BotRestartLockRepositoryProtocol,
+)
 from agentclaw.community.log import get_logger
-from agentclaw.community.plugin_api.cache import CachePlugin
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.plugin_api.models import BotModel
 from agentclaw.community.utils.env_utils import get_current_env
@@ -131,11 +133,11 @@ class DormantBotService:
         recycle_service: RecycleBotService,
         scan_policy: DormantScanPolicyService,
         common_whitelist_service: CommonWhiteListService,
+        scan_lock_repo: BotRestartLockRepositoryProtocol,
         N: int = DEFAULT_INACTIVE_THRESHOLD_DAYS,
         M: int = DEFAULT_RECYCLE_GRACE_DAYS,
         dry_run: bool | None = None,
         action_link_pattern: str = "",
-        cache: CachePlugin | None = None,
     ) -> None:
         """Construct DormantBotService.
 
@@ -153,8 +155,8 @@ class DormantBotService:
         self._dry_run_override = dry_run
         self._scan_policy = scan_policy
         self._common_whitelist_service = common_whitelist_service
+        self._scan_lock_repo = scan_lock_repo
         self._action_link_pattern = action_link_pattern
-        self._cache = cache
 
     # ------------------------------------------------------------------
     # Environment & distributed lock helpers
@@ -166,48 +168,43 @@ class DormantBotService:
             return self._dry_run_override
         return self._scan_policy.dry_run()
 
-    def acquire_scan_lock(self) -> tuple[str, str] | None:
-        """Acquire the shared scan lock for the current environment.
+    def acquire_scan_lock(
+        self, holder: str = "dormant_scan:manual"
+    ) -> tuple[str, str] | None:
+        """Acquire the shared database-backed scan lock for the current environment.
 
-        Returns ``(lock_key, token)`` on success, or ``None`` if another scan
-        already holds the lock. When no cache is wired (isolated unit tests),
-        returns ``("", "")``.
+        Returns ``(env, lock_token)`` on success, or ``None`` if another scan
+        already holds the lock.
         """
-        if self._cache is None:
-            return ("", "")
-        lock_key = scan_lock_key(get_current_env())
-        token = self._cache.acquire_lock(lock_key, ttl=SCAN_LOCK_TTL)
-        if not token:
+        env = get_current_env()
+        token = acquire_dormant_scan_lock(self._scan_lock_repo, env, holder)
+        if token is None:
             return None
-        return (lock_key, token)
+        return (env, token)
 
-    def release_scan_lock(self, lock_key: str, lock_token: str) -> None:
+    def release_scan_lock(self, env: str, lock_token: str) -> None:
         """Release a previously acquired scan lock."""
-        if self._cache is None or not lock_token:
-            return
         try:
-            self._cache.release_lock(lock_key, lock_token)
+            release_dormant_scan_lock(self._scan_lock_repo, env, lock_token)
         except Exception as exc:
             logger.warning(
-                "[DormantBotService] release_scan_lock failed lock=%s error=%s",
-                lock_key,
+                "[DormantBotService] release_scan_lock failed env=%s error=%s",
+                env,
                 exc,
             )
 
     async def process_run_with_lock(
         self,
         *,
-        lock_key: str,
+        env: str,
         lock_token: str,
         dry_run: bool,
         run_id: str | None = None,
     ) -> RunSummary:
         """Run process_run while renewing and then releasing the scan lock."""
-        if self._cache is None or not lock_token:
-            return await self.process_run(dry_run=dry_run, run_id=run_id)
         return await run_with_scan_lock_renewal(
-            self._cache,
-            lock_key,
+            self._scan_lock_repo,
+            env,
             lock_token,
             lambda: self.process_run(dry_run=dry_run, run_id=run_id),
         )
