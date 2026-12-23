@@ -654,9 +654,13 @@ export const botSessionService = {
     userId: string,
     sessionId: string,
     favorite: boolean,
+    range?: ConversationSessionRequestRange,
   ): Promise<DomainResult<boolean>> {
     try {
-      const params = withConversationSubjectParams(bot, userId, { user_id: resolveUserId(userId) });
+      const params = withConversationSubjectParams(bot, userId, {
+        user_id: resolveUserId(userId),
+        ...(range ? { device_uuid: range.deviceUuid, ...(range.stage ? { stage: range.stage } : {}) } : {}),
+      });
       const resp = favorite
         ? await favoriteBotSession(bot.realBotId, sessionId, params)
         : await unfavoriteBotSession(bot.realBotId, sessionId, params);
