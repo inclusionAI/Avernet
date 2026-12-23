@@ -1,3 +1,4 @@
+import { draftRuntimeState } from '@/services/botWorkshop/draftRuntimeState';
 import BotAvatar from '@/components/BotWorkshop/BotAvatar';
 import { getCapabilities } from '@/capabilities';
 import { generateBotAvatar } from '@/services/botWorkshop/botAvatarGenerator';
@@ -105,6 +106,7 @@ export function DebugChatPanel({
 }) {
   const avatarUrl = bot.avatarUrl || generateBotAvatar(bot.id || bot.name);
   const identityId = authenticatedUserId;
+  const runtimeBlocked = Boolean(draftRuntimeState(bot));
   const [sessions, setSessions] = useState<BotChatSessionView[]>([]);
   const [session, setSession] = useState<BotChatSessionView | null>(null);
   const [loading, setLoading] = useState(true);
@@ -235,7 +237,7 @@ export function DebugChatPanel({
     { subjectScoped: false },
   );
   const loadSessions = useCallback(async () => {
-    if (!identityId) {
+    if (!identityId || runtimeBlocked) {
       setLoading(false);
       return;
     }
@@ -252,12 +254,12 @@ export function DebugChatPanel({
     setSession(
       (current) => result.data.find((item) => item.sessionId === current?.sessionId) ?? result.data[0] ?? null,
     );
-  }, [chatBot, identityId, runtimeToken]);
+  }, [chatBot, identityId, runtimeToken, runtimeBlocked]);
   useEffect(() => {
     void loadSessions();
   }, [loadSessions]);
   const create = async () => {
-    if (!identityId) return;
+    if (!identityId || runtimeBlocked || composerDisabled) return;
     setCreatingSession(true);
     // 与对话页 create_session 同链路（语雀"如果是一个接口可以不用测"）——entry
     // 维度切分后看板可单列调试侧样本，不新增 action 类型。
@@ -310,7 +312,7 @@ export function DebugChatPanel({
                 variant="ghost"
                 size="icon"
                 aria-label="新建会话"
-                disabled={creatingSession || deletingSession}
+                disabled={creatingSession || deletingSession || runtimeBlocked || composerDisabled}
                 leftIcon={
                   creatingSession ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />
                 }
@@ -369,7 +371,7 @@ export function DebugChatPanel({
             setSession(sessions.find((item) => item.sessionId === id) ?? null);
           }}
         >
-          <SelectTrigger className="w-44" aria-label="历史会话" disabled={creatingSession || deletingSession}>
+          <SelectTrigger className="w-44" aria-label="历史会话" disabled={creatingSession || deletingSession || runtimeBlocked}>
             <SelectValue placeholder="历史会话" />
           </SelectTrigger>
           <SelectContent>
@@ -482,7 +484,7 @@ export function DebugChatPanel({
           userId={identityId}
           isRequesting={debug.chat.isRequesting}
           files={files!}
-          composerDisabled={composerDisabled || deletingSession}
+          composerDisabled={composerDisabled || deletingSession || runtimeBlocked}
           composerDisabledPlaceholder={composerDisabledPlaceholder}
           modelSelector={
             <BotModelSelector
