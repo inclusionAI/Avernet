@@ -97,13 +97,17 @@ impl DistOutputAdapterPort for A2aOutputAdapter {
             ArtifactCompletion::InProgress => false,
             ArtifactCompletion::Completed => true,
         };
-        Ok(json!({
+        let mut event = json!({
             "artifact": artifact(&change.source, &change.artifact_id, change.class, format, value)?,
             "append": append,
             "last_chunk": last_chunk,
             "metadata": if format == DisplayContentFormat::Document {
                 value.get("metadata").cloned().unwrap_or_else(|| json!({}))
             } else { json!({ "node": change.source.0, "class": class_name(change.class) }) },
-        }))
+        });
+        if format == DisplayContentFormat::Document && value["snapshot"] == true && !last_chunk {
+            event["snapshot"] = Value::Bool(true);
+        }
+        Ok(event)
     }
 }

@@ -18,11 +18,21 @@ pub(super) fn record(
     let pending = changes.iter().rev().find(|prior| {
         prior.source == change.source && prior.artifact_id == change.artifact_id && prior.class == change.class
     });
-    let previous = pending.map(|prior| prior.completion).or_else(|| {
-        display.units.iter().find(|unit| {
-            unit.source == change.source && unit.artifact_id == change.artifact_id && unit.class == change.class
-        }).map(|unit| unit.completion)
+    let committed = display.units.iter().find(|unit| {
+        unit.source == change.source && unit.artifact_id == change.artifact_id && unit.class == change.class
     });
+    // Reattachment or a wait can repeat the full baseline of an open delta.
+    // A matching snapshot neither reopens the stream nor closes that delta.
+    if pending.is_none() && change.completion == ArtifactCompletion::InProgress
+        && let Some(unit) = committed
+        && unit.completion == ArtifactCompletion::InProgress
+        && unit.content_format == DisplayContentFormat::Document
+        && let ArtifactUpdate::Document { content: Payload::Inline(value), append: false } = &change.update
+        && value["snapshot"] == true && unit.content["artifact"] == value["artifact"]
+    {
+        return Ok(());
+    }
+    let previous = pending.map(|prior| prior.completion).or_else(|| committed.map(|unit| unit.completion));
     match previous {
         Some(ArtifactCompletion::Completed) => {
             let allowed = match confirmation {
