@@ -92,3 +92,16 @@ def event_matches_ack(event: WsFrame, ack: WsFrame | None, session_key: str) -> 
 
 def event_error_code(event: WsFrame) -> str | None:
     return nonblank_error_code(event.get("errorCode"))
+
+
+def event_dict(payload: dict[str, Any], key: str) -> dict[str, Any]:
+    """Return payload[key] as a dict; engines may omit or stringify it.
+
+    Agent/chat frames from sandbox engines can arrive without a `data`
+    sub-object (lifecycle/tool frames) or with a non-dict `message`; a
+    missing or non-dict value behaves like an empty dict so the event
+    handler treats the frame as content-free instead of raising
+    ``'str' object has no attribute 'get'``.
+    """
+    value = payload.get(key)
+    return value if isinstance(value, dict) else {}
