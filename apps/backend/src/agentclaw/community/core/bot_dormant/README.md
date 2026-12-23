@@ -123,6 +123,15 @@ worker cannot trigger duplicate allocations or overwrite a newer claim.
   on stale `gmt_modified` via `get_if_stale(..., use_modified=True)`)
   with the 03:00 cron and returns `409` if a scan is already in progress. When
   `dry_run` is omitted, it reads dynamic `scan_policy.dry_run` from `ac_common_config`.
+- During a scan run, `/alive` probes execute with a bounded sliding window
+  (`alive_probe.probe_candidates_bounded`) controlled by
+  `scan_policy.alive_check_concurrency` (default `8`, valid range `1..32`;
+  invalid values fall back to `8`, values above `32` clamp to `32`). Only
+  `check_alive` network I/O is concurrent; all SQLAlchemy `Session` reads,
+  audits, warn enqueues and recycle submissions execute serially on the
+  event-loop thread with `assert_scan_lease_held()` checks before each dispatch
+  and before each DB write. Lease loss or cancellation immediately cancels and
+  drains all remaining in-flight probes and rolls back the session.
 - Manual and scheduled-scan async success audits and recycle notifications are
   inserted in the completion transaction, only after the release call succeeds.
   `manual_ops` records `days_inactive=None`, while `dormant_bot_service` carries

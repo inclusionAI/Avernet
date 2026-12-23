@@ -5,8 +5,12 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from agentclaw.community.core.bot_dormant.scan_policy import (
+    DEFAULT_ALIVE_CHECK_CONCURRENCY,
+    MAX_ALIVE_CHECK_CONCURRENCY,
     DormantScanPolicyService,
+    parse_alive_check_concurrency,
     positive_int_or_default,
+    resolve_scan_policy,
     resolve_scan_window,
 )
 from agentclaw.community.core.common_config import CommonWhiteListService
@@ -230,3 +234,81 @@ def test_resolve_scan_window_falls_back_on_policy_error():
         default_inactive_threshold_days=10,
         default_recycle_grace_days=6,
     ) == (10, 6)
+
+
+@pytest.mark.unit
+def test_alive_check_concurrency_defaults_valid_and_clamped(caplog):
+    svc_default = _svc({"scheduled_scan_enabled": True, "dry_run": True})
+    with patch(
+        "agentclaw.community.core.bot_dormant.scan_policy.get_current_env",
+        return_value="prod",
+    ):
+        assert svc_default.get_policy().alive_check_concurrency == DEFAULT_ALIVE_CHECK_CONCURRENCY
+
+    svc_valid = _svc({
+        "scheduled_scan_enabled": True,
+        "dry_run": True,
+        "alive_check_concurrency": 4,
+    })
+    with patch(
+        "agentclaw.community.core.bot_dormant.scan_policy.get_current_env",
+        return_value="prod",
+    ):
+        assert svc_valid.get_policy().alive_check_concurrency == 4
+
+    svc_str = _svc({
+        "scheduled_scan_enabled": True,
+        "dry_run": True,
+        "alive_check_concurrency": "12",
+    })
+    with patch(
+        "agentclaw.community.core.bot_dormant.scan_policy.get_current_env",
+        return_value="prod",
+    ):
+        assert svc_str.get_policy().alive_check_concurrency == 12
+
+    caplog.clear()
+    svc_clamped = _svc({
+        "scheduled_scan_enabled": True,
+        "dry_run": True,
+        "alive_check_concurrency": 64,
+    })
+    with patch(
+        "agentclaw.community.core.bot_dormant.scan_policy.get_current_env",
+        return_value="prod",
+    ):
+        assert svc_clamped.get_policy().alive_check_concurrency == MAX_ALIVE_CHECK_CONCURRENCY
+    assert any("clamping to 32" in r.message for r in caplog.records)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "bad_value",
+    [0, -1, "abc", True, False, 3.5, [], {}],
+)
+def test_alive_check_concurrency_invalid_values_fall_back_to_default_with_warning(
+    bad_value, caplog,
+):
+    caplog.clear()
+    parsed = parse_alive_check_concurrency(bad_value, env="prod")
+    assert parsed == DEFAULT_ALIVE_CHECK_CONCURRENCY
+    assert any("alive_check_concurrency" in r.message for r in caplog.records)
+
+
+@pytest.mark.unit
+def test_resolve_scan_policy_preserves_and_bounds_alive_check_concurrency():
+    scan_policy = _svc({
+        "scheduled_scan_enabled": True,
+        "dry_run": False,
+        "alive_check_concurrency": 6,
+    })
+    with patch(
+        "agentclaw.community.core.bot_dormant.scan_policy.get_current_env",
+        return_value="prod",
+    ):
+        policy = resolve_scan_policy(
+            scan_policy,
+            default_inactive_threshold_days=7,
+            default_recycle_grace_days=3,
+        )
+    assert policy.alive_check_concurrency == 6
