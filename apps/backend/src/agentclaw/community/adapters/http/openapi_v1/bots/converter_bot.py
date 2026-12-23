@@ -153,7 +153,7 @@ def _to_bot_metadata(d: dict[str, Any]) -> BotMetadata:
         bot_desc=d.get("bot_desc") or "",
         engine=d.get("active_engine") or "",
         bot_type=d.get("bot_type") or "",
-        call_type=d.get("call_type") or "owner",
+        call_type="caller" if d.get("call_type") == "caller" else "owner",
         status=d.get("status") or "",
         online_available=d.get("online_available"),
         live_version=d.get("live_version"),

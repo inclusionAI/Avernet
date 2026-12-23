@@ -19,7 +19,8 @@ export async function loadRoutineContext(scope: RoutineScope): Promise<RoutineCo
   let canManage = Boolean(owner && owner === scope.userId);
   // Caller 模式以 Bot 记录列为准：详情响应的 call_type 与 /bots 列表、
   // /bots/metadata/queries 同源，不再按 stage 探测 caller-context。
-  const caller = service ? string(bot.call_type).toLowerCase() === 'caller' : false;
+  const rawCallType = string(bot.call_type).toLowerCase();
+  const caller = service ? rawCallType === 'caller' : false;
   const warnings: string[] = [];
   try {
     if (!canManage) {
@@ -31,6 +32,9 @@ export async function loadRoutineContext(scope: RoutineScope): Promise<RoutineCo
     }
   } catch {
     warnings.push('无法确认管理员权限，当前仅可查看');
+  }
+  if (service && !['caller', 'owner'].includes(rawCallType)) {
+    warnings.push('Caller 配置缺失或无法识别，暂按普通模式处理');
   }
   const engine = string(bot.engine).toLowerCase();
   const environments: RoutineEnvironment[] = (['draft', 'verify', 'online'] as const).map((stage) => ({

@@ -30,23 +30,25 @@ export function useConversationSessionCreation(
   const generation = useRef(0);
   const pendingBotIdsRef = useRef<Set<string>>(new Set());
   const pendingControllersRef = useRef<Map<string, AbortController>>(new Map());
+  /** 最近一次会话创建失败的可读原因（按 Bot）；重新创建或切换账号时清空。 */
+  const creationErrorsRef = useRef(new Map<string, string>());
   const [, refreshPending] = useState(0);
 
   useEffect(() => {
     generation.current += 1;
     pendingBotIdsRef.current.clear();
+    creationErrorsRef.current.clear();
     return () => {
       generation.current += 1;
       pendingControllersRef.current.forEach((controller) => controller.abort());
       pendingControllersRef.current.clear();
       pendingBotIdsRef.current.clear();
+      creationErrorsRef.current.clear();
     };
   }, [userId]);
 
   const userIdRef = useRef(userId);
   userIdRef.current = userId;
-  /** 最近一次会话创建失败的可读原因（按 Bot）；重新创建时清空，供首次会话引导显示失败态。 */
-  const creationErrorsRef = useRef(new Map<string, string>());
 
   const effectiveScopeOf = (botId: string): ConversationSessionScope =>
     useConversationStore.getState().effectiveScopeByManagedBotId[botId] ?? 'all';

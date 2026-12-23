@@ -14,6 +14,8 @@ const botDetail = (overrides: Record<string, unknown>) => ({
   bot_name: 'Bot',
   owner_id: 'u1',
   bot_type: 'service',
+  // 目录接口随 Bot 记录下发 call_type；缺省夹具代表当前后端的 owner 模式响应。
+  call_type: 'owner',
   engine: 'openclaw',
   status: 'ACTIVE',
   ...overrides,
@@ -73,13 +75,24 @@ it('Caller 模式只开放正式运行环境，且不读取线上容器清单', 
   expect(context.environments[2].reason).not.toBe('Caller 模式仅支持正式运行环境');
 });
 
-it('call_type 为 owner 或缺省时按 owner 处理并读取线上容器', async () => {
+it('call_type 为 owner 或缺省时按 owner 处理并读取线上容器；缺省时给出告警', async () => {
   mockTransport(botDetail({ call_type: 'owner' }));
-  expect((await load('online')).caller_mode).toBe(false);
-  mockTransport(botDetail({}));
+  const owner = await load('online');
+  expect(owner.caller_mode).toBe(false);
+  expect(owner.warning).toBeUndefined();
+  mockTransport(botDetail({ call_type: undefined }));
+  const missing = await load('online');
+  expect(missing.caller_mode).toBe(false);
+  expect(containerCalled()).toBe(true);
+  expect(missing.warning).toContain('Caller 配置缺失');
+});
+
+it('非法 call_type 归一为 owner 并给出告警，不阻断上下文', async () => {
+  mockTransport(botDetail({ call_type: 'not-a-known-mode' }));
   const context = await load('online');
   expect(context.caller_mode).toBe(false);
-  expect(containerCalled()).toBe(true);
+  expect(context.warning).toContain('Caller 配置缺失');
+  expect(context.supported).toBe(true);
 });
 
 it('非服务 Bot 即使记录列为 caller 也按 owner 处理', async () => {

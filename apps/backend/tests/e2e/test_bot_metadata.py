@@ -87,6 +87,7 @@ def test_avatar_projection(bot_path, api, sim_api, e2e_recorder):
 def test_inventory_identity(bot_path, api, sim_api, e2e_recorder):
     root = "/openapi/v1/bots"
     bot = api("GET", bot_path)
+    listed_call_types: dict[str, set[str]] = {}
     for path in (root, root + "/all"):
         rows = api("GET", path, keyword=bot["bot_name"])["items"]
         e2e_recorder.expect(
@@ -94,6 +95,9 @@ def test_inventory_identity(bot_path, api, sim_api, e2e_recorder):
             [r["bot_id"] for r in rows if r["bot_name"] == bot["bot_name"]],
             [bot["bot_id"]],
         )
+        listed_call_types[path] = {
+            r.get("call_type") for r in rows if r["bot_id"] == bot["bot_id"]
+        }
     check = api("GET", root + "/check-name", name=bot["bot_name"])
     e2e_recorder.expect("name reserved", check["exists"], True)
     identity = {"bot_id": bot["bot_id"], "owner_id": sim_api.staff_id}
@@ -102,6 +106,16 @@ def test_inventory_identity(bot_path, api, sim_api, e2e_recorder):
         "metadata locator", [{k: r[k] for k in identity} for r in rows], [identity]
     )
     e2e_recorder.expect("metadata call type", [r["call_type"] for r in rows], ["owner"])
+    # 目录接口族对同一 Bot 的 Caller 标记必须同源同值：详情、两个列表与 metadata 一致。
+    e2e_recorder.expect(
+        "call type agrees across directory surfaces",
+        {
+            "detail": bot.get("call_type"),
+            **listed_call_types,
+            "metadata": {r.get("call_type") for r in rows},
+        },
+        {"detail": "owner", root: {"owner"}, root + "/all": {"owner"}, "metadata": {"owner"}},
+    )
     classification = api("GET", bot_path + "/classification")
     e2e_recorder.expect(
         "same classification", classification["bot_type"], bot["bot_type"]
