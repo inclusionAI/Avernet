@@ -4,6 +4,8 @@ import { SqliteDatabase, runMigrations } from "@avernet/clawweb-shared/server/db
 import { EvolveRepository } from "@avernet/clawevolve/server/repositories/evolve-repository";
 import { SessionRecoveryTaskRepository } from "../../../../repositories/repair/session-recovery-task-repository.js";
 import type { RecoveryStoredTask } from "../task-contracts.js";
+import { DingTalkCardNotDispatchedError, DingTalkNotificationSender } from "../../../notifications/dingtalk-sender.js";
+import { PLAN_NOTIFICATIONS_KEY } from "../plan-card.js";
 import { PlanNotificationObserver } from "../plan-notification.js";
 import { logRepairEvent } from "../../common/logging.js";
 
@@ -12,11 +14,24 @@ let db: SqliteDatabase, tasks: SessionRecoveryTaskRepository, observer: PlanNoti
 const objects = new Map<string, Buffer>();
 const problem = { basis: "上限耗尽", summary: "修正输出上限", scope: "当前模型" };
 const independent = { mergeInto: null, reason: "different remediation", problem };
-const enabled = vi.fn(async () => true);
+const enabled = vi.fn(async (_task: RecoveryStoredTask) => true);
+const sender = { sendNotification: vi.fn(), sendCard: vi.fn(), updateCard: vi.fn() };
+let mode: { enabled: number; config_json: string } | null;
+const send = { enabled: 1, config_json: JSON.stringify({ pre: { mode: "send" }, prod: { mode: "observe" } }) };
+const config = { findByKey: vi.fn(async (key: string) => key === PLAN_NOTIFICATIONS_KEY ? mode :
+  key === "session_recovery_cards" ? { enabled: 1, config_json: '{"pre":{"template_id":"owner-template"}}' } : null) };
+const history = new Map<string, RecoveryStoredTask>();
+const appendNotification = vi.fn(async (id: string, event: RecoveryStoredTask["timeline"][number]) => {
+  history.get(id)!.timeline.push(event);
+  return true;
+});
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  enabled.mockReset().mockResolvedValue(true);
   objects.clear();
+  history.clear();
+  mode = null;
   now = Date.parse("2026-12-23T15:59:59Z");
   db = new SqliteDatabase(new Database(":memory:"));
   await runMigrations(db, "sqlite");
@@ -25,10 +40,11 @@ beforeEach(async () => {
     getObject: async key => ({ content: objects.get(key)!, etag: null, contentType: "application/json" }),
   });
   observer = new PlanNotificationObserver(tasks.planObservations, {
+    config, sender, tasks: { find: async id => history.get(id) ?? null, appendNotification },
     enabled, environment: "pre", now: () => now, taskPageUrl: "https://service.invalid/tasks?tab=recovery",
   });
 });
-afterEach(async () => { await db.close(); });
+afterEach(async () => { vi.unstubAllGlobals(); await db.close(); });
 
 async function waiting(id: string, bot = "alpha", owner = "owner", taskType = "session_recovery", session = id) {
   const task = { taskId: id, controlPlaneEnvironment: "pre", level: "approval", phase: "apply", status: "waiting_owner",
@@ -38,6 +54,7 @@ async function waiting(id: string, bot = "alpha", owner = "owner", taskType = "s
   } as unknown as RecoveryStoredTask;
   await db.exec(`INSERT INTO ce_tasks(task_id,task_name,task_type,user_id,bot_id,status,config_json,created_by)
     VALUES (?,?,?,?,?,'waiting_owner',?,'test')`, [id, id, taskType, owner, bot, JSON.stringify(task)]);
+  history.set(id, task);
   return task;
 }
 const planning = (task: RecoveryStoredTask): RecoveryStoredTask => ({ ...task, phase: "plan", status: "running", plan: null });
@@ -66,9 +83,6 @@ it("links each issue to its own first task, stores drafts privately and counts d
   for (const task of [c, d]) await observer.observe(task, merge);
   expect(await record(c)).toMatchObject({ operation: "merge", issue_id: merge.mergeInto, first_task_id: "b" });
   expect((await observer.candidates(planning(d)))?.map(issue => issue.affectedSessions)).toEqual([2, 1]);
-  const [event] = await observer.timeline(c, true);
-  expect(event.payload).toEqual({ kind: "plan", simulated: true, operation: "merge", channel: "owner_text", first_task_id: "b" });
-  expect((await observer.timeline(c, false))[0].payload).not.toHaveProperty("first_task_id");
   const contents = [...objects.values()].map(data => JSON.parse(data.toString()));
   expect(contents).toHaveLength(4);
   expect(contents[2]).toMatchObject({ advice: merge, draft: { text: expect.stringContaining("recoveryTaskId=c") } });
@@ -119,7 +133,7 @@ it("contains storage failures and never changes the task", async () => {
   await db.exec("DROP TABLE insight_session_recovery_plan_observation");
   await observer.observe(a, independent);
   expect(await observer.candidates(planning(a))).toBeUndefined();
-  expect(await observer.timeline(a, true)).toEqual([]);
+  expect(a).toEqual(before);
   expect(a).toEqual(before);
   expect(JSON.stringify(vi.mocked(logRepairEvent).mock.calls)).not.toContain("private content");
 });
@@ -222,4 +236,312 @@ it("uses the plan time for a delayed observation without extending its approval 
   expect(await observer.candidates(planning(next))).toEqual([
     expect.objectContaining({ ...problem, scope: "子 Agent 模型" }),
   ]);
+});
+
+it("observes silently for absent, disabled, invalid, unreadable and other-environment settings", async () => {
+  for (const setting of [null, { ...send, enabled: 0 }, { ...send, config_json: "{" },
+    { ...send, config_json: '{"prod":{"mode":"send"}}' }, { ...send, config_json: '{"pre":{"mode":"SEND"}}' },
+    { ...send, config_json: '{"pre":{"mode":"observe"}}' }, { ...send, config_json: '{"pre":{"mode":"send","other":1}}' }]) {
+    mode = setting;
+    const task = await waiting(String(history.size));
+    await observer.observe(task, independent);
+    expect(await record(task)).toBeDefined();
+    expect(task.timeline).toEqual([]);
+  }
+  mode = send;
+  config.findByKey.mockRejectedValueOnce(new Error("unreadable"));
+  await observer.observe(await waiting("error"), independent);
+  expect(sender.sendCard).not.toHaveBeenCalled();
+  expect(sender.updateCard).not.toHaveBeenCalled();
+  expect(sender.sendNotification).not.toHaveBeenCalled();
+  expect(appendNotification).not.toHaveBeenCalled();
+});
+
+it("does not count observations as deliveries; sends one real card and updates it across Bots", async () => {
+  const muted = await waiting("muted");
+  await observer.observe(muted, independent);
+  const a = await waiting("a"), b = await waiting("b"), other = await waiting("c", "beta");
+  mode = send;
+  expect(await observer.candidates(planning(a))).toEqual([]);
+  await observer.observe(a, { ...independent, mergeInto: (await record(muted)).issue_id });
+  const first = await record(a);
+  expect(first.operation).toBe("create");
+  expect(first.card_id).not.toBe((await record(muted)).card_id);
+  await observer.observe(b, { ...independent, mergeInto: first.issue_id });
+  await observer.observe(other, independent);
+  await observer.observe(other, independent);
+  expect(sender.sendCard).toHaveBeenCalledTimes(1);
+  const card = sender.sendCard.mock.calls[0][0];
+  expect(card).toMatchObject({ templateId: "owner-template", recipientUserId: "owner",
+    cardParamMap: { confirm_visible: "false", task_url: expect.stringContaining("recoveryTaskId=a") } });
+  expect(card).not.toHaveProperty("callbackRouteKey");
+  expect(sender.updateCard).toHaveBeenCalledTimes(2);
+  expect(sender.updateCard.mock.calls[1][0]).toMatchObject({ outTrackId: card.outTrackId,
+    cardParamMap: { instructions: expect.stringContaining("alpha · 2 个会话") } });
+  expect(a.timeline[0].payload).toMatchObject({ channel: "plan_card", sent: true, operation: "create", card_content: expect.stringContaining(a.plan!.summary) });
+  expect(b.timeline[0].payload).toMatchObject({ operation: "merge", first_task_id: a.taskId });
+  expect(b.timeline[0].payload).not.toHaveProperty("card_content");
+  expect(other.timeline[0].payload).toMatchObject({ operation: "append" });
+  expect(muted.timeline).toEqual([]);
+  mode = null;
+  await observer.observe(await waiting("back-to-mute"), independent);
+  expect(sender.sendCard).toHaveBeenCalledTimes(1);
+  expect(sender.updateCard).toHaveBeenCalledTimes(2);
+  expect(appendNotification).toHaveBeenCalledTimes(3);
+});
+
+it("never sends when Owner notifications are disabled or reclassified while preparing a card", async () => {
+  mode = send;
+  enabled.mockResolvedValueOnce(false);
+  await observer.observe(await waiting("disabled"), independent);
+  enabled.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+  await observer.observe(await waiting("changed"), independent);
+  expect(sender.sendCard).not.toHaveBeenCalled();
+  expect(appendNotification).not.toHaveBeenCalled();
+});
+
+it("never reports a failed or uncertain delivery as a previous notification", async () => {
+  mode = send;
+  sender.sendCard.mockRejectedValueOnce(new Error("unconfirmed"));
+  const a = await waiting("a"), b = await waiting("b");
+  await observer.observe(a, independent);
+  await observer.observe(b, { ...independent, mergeInto: (await record(a)).issue_id });
+  expect(sender.sendCard).toHaveBeenCalledTimes(1);
+  expect(sender.updateCard).not.toHaveBeenCalled();
+  expect(appendNotification).not.toHaveBeenCalled();
+  expect(a.status).toBe("waiting_owner");
+  expect(b.status).toBe("waiting_owner");
+});
+
+it("serializes concurrent plan submissions without duplicate delivery", async () => {
+  mode = send;
+  const a = await waiting("first"), b = await waiting("second", "beta");
+  await Promise.all([a, b, a].map(task => observer.observe(task, independent)));
+  expect(sender.sendCard).toHaveBeenCalledTimes(1);
+  expect(sender.updateCard).toHaveBeenCalledTimes(1);
+  expect(appendNotification).toHaveBeenCalledTimes(2);
+});
+
+it("does not reserve a real card for a disabled template, muted mode or withdrawn permission", async () => {
+  mode = send;
+  config.findByKey.mockResolvedValueOnce(send).mockResolvedValueOnce(null);
+  const unconfigured = await waiting("unconfigured");
+  await observer.observe(unconfigured, independent);
+  expect(await record(unconfigured)).toBeUndefined();
+  const muted = await waiting("muted");
+  enabled.mockResolvedValueOnce(true).mockImplementationOnce(async () => { mode = null; return true; });
+  await observer.observe(muted, independent);
+  expect(await record(muted)).toBeUndefined();
+  mode = send;
+  const disabled = await waiting("disabled");
+  enabled.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+  await observer.observe(disabled, independent);
+  expect(await record(disabled)).toBeUndefined();
+  await observer.observe(await waiting("active"), independent);
+  expect(sender.sendCard).toHaveBeenCalledTimes(1);
+  expect(sender.updateCard).not.toHaveBeenCalled();
+});
+
+it("checks that the task is still pending immediately before delivery", async () => {
+  mode = send;
+  const task = await waiting("closed");
+  enabled.mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockImplementationOnce(async () => {
+    await db.exec("UPDATE ce_tasks SET status = 'failed' WHERE task_id = ?", [task.taskId]);
+    return true;
+  });
+  await observer.observe(task, independent);
+  expect(sender.sendCard).not.toHaveBeenCalled();
+  expect(appendNotification).not.toHaveBeenCalled();
+});
+
+it.each(["approved", "muted", "not-dispatched"])("frees the daily slot when the first create was never sent (%s)", async reason => {
+  mode = send;
+  const a = await waiting("old"), b = await waiting("next", "beta");
+  if (reason === "not-dispatched") sender.sendCard.mockRejectedValueOnce(new DingTalkCardNotDispatchedError("unavailable"));
+  else enabled.mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockImplementationOnce(async () => {
+    if (reason === "muted") mode = null;
+    else {
+      a.plan!.approvedAt = now;
+      await db.exec("UPDATE ce_tasks SET config_json = ? WHERE task_id = ?", [JSON.stringify(a), a.taskId]);
+    }
+    return true;
+  });
+  await observer.observe(a, independent);
+  expect(a.timeline).toEqual([]);
+  mode = send;
+  await observer.observe(b, independent);
+  expect(b.timeline[0]?.payload).toMatchObject({ operation: "create", sent: true });
+  expect(sender.updateCard).not.toHaveBeenCalled();
+  expect(sender.sendCard.mock.lastCall?.[0].cardParamMap.instructions).not.toContain("alpha");
+});
+
+it("omits a disabled Bot and previously skipped or unconfirmed updates when refreshing a card", async () => {
+  mode = send;
+  const a = await waiting("old", "alpha"), skipped = await waiting("skipped", "gamma");
+  await observer.observe(a, independent);
+  let gammaChecks = 0;
+  enabled.mockImplementation(async task => task.request.target.bot_id !== "gamma" || ++gammaChecks < 3);
+  try { await observer.observe(skipped, independent); }
+  finally { enabled.mockResolvedValue(true); }
+  expect(skipped.timeline).toEqual([]);
+  sender.updateCard.mockRejectedValueOnce(new Error("timeout"));
+  await observer.observe(await waiting("uncertain", "delta"), independent);
+  enabled.mockImplementation(async (task: RecoveryStoredTask) => task.request.target.bot_id !== "alpha");
+  try {
+    await observer.observe(await waiting("current", "beta"), independent);
+    const content = sender.updateCard.mock.lastCall?.[0].cardParamMap.instructions;
+    expect(content).toContain("beta");
+    expect(content).not.toMatch(/alpha|gamma|delta/);
+    expect(content).toContain("待确认问题 1 项");
+  } finally { enabled.mockResolvedValue(true); }
+});
+
+it("links a duplicate to the first confirmed update after an uncertain append, even after that task closes", async () => {
+  mode = send;
+  await observer.observe(await waiting("creator"), independent);
+  const b = await waiting("b"), b2 = await waiting("b2"), b3 = await waiting("b3");
+  sender.updateCard.mockRejectedValueOnce(new Error("unknown"));
+  await observer.observe(b, independent);
+  const merge = { ...independent, mergeInto: (await record(b)).issue_id };
+  await observer.observe(b2, merge);
+  expect(b2.timeline[0]?.payload).toMatchObject({ operation: "append" });
+  await db.exec("UPDATE ce_tasks SET status = 'failed' WHERE task_id = ?", [b2.taskId]);
+  await observer.observe(b3, merge);
+  expect(b3.timeline[0]?.payload).toMatchObject({ operation: "merge", first_task_id: b2.taskId });
+  expect(b.timeline).toEqual([]);
+});
+
+it.each(["plan", "while preparing"])("uses the actual Beijing send day if midnight passes after %s", async phase => {
+  mode = send;
+  const delayed = await waiting("delayed");
+  delayed.timeline.push({ at_ms: now, kind: "plan", event_id: "plan", actor: "agent", summary: "plan", payload: {} });
+  if (phase === "plan") now += 1000;
+  else enabled.mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockImplementationOnce(async () => {
+    now += 1000;
+    return true;
+  });
+  await observer.observe(delayed, independent);
+  const next = await waiting("next", "beta");
+  await observer.observe(next, independent);
+  expect(sender.sendCard).toHaveBeenCalledTimes(1);
+  expect(sender.updateCard).toHaveBeenCalledTimes(1);
+  expect((await record(delayed)).card_id).toBe((await record(next)).card_id);
+  expect(sender.updateCard.mock.calls[0][0].outTrackId).toBe(sender.sendCard.mock.calls[0][0].outTrackId);
+});
+
+function nativeSender(onToken: () => Promise<void>, update: unknown = { success: true, result: true }) {
+  const sent: { method: string; id: string; at: number; instructions: string }[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+    if (url.endsWith("/accessToken")) {
+      await onToken();
+      return Response.json({ accessToken: "fixture", expireIn: 7200 });
+    }
+    const body = JSON.parse(String(init.body));
+    sent.push({ method: init.method!, id: body.outTrackId, at: now, instructions: body.cardData.cardParamMap.instructions });
+    return Response.json(init.method === "PUT" ? update : { success: true, result: { deliverResults: [{ success: true }] } });
+  }));
+  observer = new PlanNotificationObserver(tasks.planObservations, {
+    config, tasks: { find: async id => history.get(id) ?? null, appendNotification },
+    sender: new DingTalkNotificationSender({ appKey: "fixture", appSecret: "fixture", robotCode: "fixture",
+      apiBaseUrl: "https://platform.invalid", publicBaseUrl: "https://service.invalid" }),
+    enabled, environment: "pre", now: () => now, taskPageUrl: "https://service.invalid/tasks?tab=recovery",
+  });
+  return sent;
+}
+
+it.each(["create", "update"])("rechecks the Beijing day after token acquisition for %s", async operation => {
+  mode = send;
+  if (operation === "update") await observer.observe(await waiting("yesterday"), independent);
+  now += 900;
+  const sent = nativeSender(async () => { now += 500; });
+  await observer.observe(await waiting("delayed"), independent);
+  await observer.observe(await waiting("today"), independent);
+  expect(sent.map(item => item.method)).toEqual(["POST", "PUT"]);
+  expect(sent[1].id).toBe(sent[0].id);
+  expect(sent[0].at).toBe(Date.parse("2026-12-23T16:00:00.400Z"));
+});
+
+it.each(["mute", "approve", "disable"])("cancels a card when token acquisition races with %s", async reason => {
+  mode = send;
+  const a = await waiting("old");
+  const sent = nativeSender(async () => {
+    if (reason === "mute") mode = null;
+    if (reason === "disable") enabled.mockResolvedValueOnce(false);
+    if (reason === "approve") await db.exec("UPDATE ce_tasks SET status = 'running' WHERE task_id = ?", [a.taskId]);
+  });
+  await observer.observe(a, independent);
+  expect(sent).toEqual([]);
+  expect(a.timeline).toEqual([]);
+  mode = send;
+  enabled.mockReset().mockResolvedValue(true);
+  await observer.observe(await waiting("new"), independent);
+  expect(sent.map(item => item.method)).toEqual(["POST"]);
+});
+
+it.each([{}, { success: true }, { success: true, result: false }, { success: "true", result: true }])(
+  "requires a confirmed native update before recording or linking it (%j)", async response => {
+    mode = send;
+    const sent = nativeSender(async () => {}, response);
+    await observer.observe(await waiting("creator"), independent);
+    const b = await waiting("unconfirmed");
+    await observer.observe(b, independent);
+    expect(sent.map(item => item.method)).toEqual(["POST", "PUT"]);
+    expect(b.timeline).toEqual([]);
+    nativeSender(async () => {});
+    const c = await waiting("confirmed");
+    await observer.observe(c, { ...independent, mergeInto: (await record(b)).issue_id });
+    expect(c.timeline[0].payload).toMatchObject({ operation: "append", sent: true });
+    expect(c.timeline[0].payload).not.toHaveProperty("first_task_id");
+  });
+
+it("keeps the current Bot but removes a previous Bot muted while a new token is fetched", async () => {
+  mode = send;
+  await observer.observe(await waiting("old", "alpha"), independent);
+  const sent = nativeSender(async () => {
+    enabled.mockImplementation(async task => task.request.target.bot_id !== "alpha");
+  });
+  await observer.observe(await waiting("new", "beta"), independent);
+  expect(sent.map(item => item.method)).toEqual(["PUT"]);
+  expect(sent[0].instructions).toContain("beta");
+  expect(sent[0].instructions).not.toContain("alpha");
+  expect(sent[0].instructions).toContain("待确认问题 1 项");
+});
+
+it("does not dispatch when the lease expires during token acquisition", async () => {
+  mode = send;
+  let lost = false;
+  vi.spyOn(tasks.planObservations, "withCard").mockImplementation(async (_task, _at, run) => {
+    await run(() => { if (lost) throw new Error("lost lease"); });
+  });
+  const sent = nativeSender(async () => { lost = true; });
+  const a = await waiting("lease");
+  await observer.observe(a, independent);
+  expect(sent).toEqual([]);
+  expect(a.timeline).toEqual([]);
+  expect(await record(a)).toBeUndefined();
+});
+
+it.each([false, true])("rebuilds issue counts and links after approval during token acquisition (sibling=%s)", async sibling => {
+  mode = send;
+  const first = await waiting("first", "alpha");
+  await observer.observe(first, independent);
+  if (sibling) await observer.observe(await waiting("latest", "alpha"), {
+    ...independent, mergeInto: (await record(first)).issue_id,
+  });
+  const closed = sibling ? "latest" : "first";
+  const sent = nativeSender(async () => {
+    const task = history.get(closed)!;
+    task.plan!.approvedAt = now;
+    await db.exec("UPDATE ce_tasks SET config_json = ? WHERE task_id = ?", [JSON.stringify(task), closed]);
+  });
+  await observer.observe(await waiting("other", "beta"), independent);
+  expect(sent.map(item => item.method)).toEqual(["PUT"]);
+  const content = sent[0].instructions;
+  expect(content).toContain("beta · 1 个会话");
+  expect(content).not.toContain("recoveryTaskId=" + closed);
+  expect(content).toContain(sibling ? "待确认问题 2 项" : "待确认问题 1 项");
+  if (sibling) {
+    expect(content).toContain("alpha · 1 个会话");
+    expect(content).toContain("recoveryTaskId=first");
+  } else expect(content).not.toContain("alpha");
 });

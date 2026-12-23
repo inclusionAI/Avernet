@@ -1,3 +1,6 @@
+import { setTimeout as delay } from "node:timers/promises";
+import { DistributedLockRepository } from "@avernet/clawweb-shared/server/repositories/distributed-lock-repository";
+import { DistributedLockService } from "@avernet/clawweb-shared/server/services/distributed-lock";
 import { createHash, randomUUID } from "node:crypto";
 import type { IDatabase } from "@avernet/clawweb-shared/server/db";
 import type { RecoveryStoredTask } from "../../services/repair/session-recovery/task-contracts.js";
@@ -6,19 +9,24 @@ import type { ArtifactRef } from "./task-artifact-store.js";
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const table = "insight_session_recovery_plan_observation";
 
-function scope(task: RecoveryStoredTask, at: number) {
-  const day = new Date(at + 8 * 3600000).toISOString().slice(0, 10);
+export type PlanNotificationMode = "observe" | "send";
+
+export const planCardDay = (at: number) => new Date(at + 8 * 3600000).toISOString().slice(0, 10);
+
+function scope(task: RecoveryStoredTask, at: number, mode: PlanNotificationMode) {
+  const day = planCardDay(at);
   const { entity_id: owner, bot_id: bot, env } = task.request.target;
   const plane = task.controlPlaneEnvironment;
-  const card = hash(JSON.stringify([plane, owner, day]));
+  const card = hash(JSON.stringify([plane, owner, day, mode]));
   return { day, card, plane, owner, bot, env };
 }
 
-type RecordRow = {
+export type PlanRecord = {
+  card_id: string;
   task_id: string; first_task_id: string; issue_id: string; observed_at_ms: number;
   operation: "create" | "append" | "merge";
 };
-type PendingRow = Pick<RecordRow, "task_id" | "issue_id"> & {
+type PendingRow = Pick<PlanRecord, "task_id" | "issue_id"> & {
   artifact_ref: string; sessions: number;
 };
 
@@ -31,12 +39,15 @@ function pendingSql(db: IDatabase) {
 
 /** The observation ledger never writes Task, Step or scheduling state. */
 export class SessionRecoveryPlanObservations {
+  private readonly locks: DistributedLockService;
   constructor(private readonly db: IDatabase,
     readonly put: (taskId: string, payload: unknown) => Promise<ArtifactRef>,
-    readonly get: (ref: ArtifactRef) => Promise<unknown>) {}
+    readonly get: (ref: ArtifactRef) => Promise<unknown>) {
+    this.locks = new DistributedLockService(new DistributedLockRepository(db));
+  }
 
-  async candidates(task: RecoveryStoredTask, at: number) {
-    const { card, bot, env } = scope(task, at);
+  async candidates(task: RecoveryStoredTask, at: number, mode: PlanNotificationMode) {
+    const { card, bot, env } = scope(task, at, mode);
     // One pending representative per issue. Closed members still count towards historical impact.
     return this.db.query<PendingRow>(
       `SELECT o.task_id, o.issue_id, o.artifact_ref, issues.sessions
@@ -49,20 +60,55 @@ export class SessionRecoveryPlanObservations {
        ORDER BY o.id DESC LIMIT 8`, [at, card, bot, env]);
   }
 
+  // Serialize delivery across service instances. No DB transaction spans a network call.
+  async withCard(task: RecoveryStoredTask, at: number, run: (assertHeld: () => void) => Promise<void>) {
+    const { plane, owner, card } = scope(task, at, "send");
+    const deadline = Date.now() + 15000;
+    do {
+      const lease = await this.locks.withLease({ environment: plane!, scene: "session_recovery_plan_card",
+        tenantId: owner, resourceKey: card, leaseMs: 30000, renewEveryMs: 10000 }, lock => run(() => lock.assertHeld()));
+      if (lease.acquired) return;
+      await delay(150);
+    } while (Date.now() < deadline);
+    throw new Error("Plan card is busy");
+  }
+
+  async stillPending(taskId: string, now: number, db = this.db, lock: "" | " FOR UPDATE" = "") {
+    const [row] = await db.query<{ task_id: string }>(
+      `SELECT t.task_id FROM ce_tasks t WHERE t.task_id = ? AND t.task_type = 'session_recovery'
+         AND ${pendingSql(db)}${lock}`, [taskId, now]);
+    return !!row;
+  }
+
+  // Include the creator and earlier members of this issue even when no longer actionable.
+  // Their delivery receipts establish whether a card exists and which task was notified first.
+  async cardMembers(record: PlanRecord, now: number) {
+    return this.db.query<{ task_id: string; issue_id: string; session_hash: string;
+      create_slot: number | null; pending: number }>(
+      `SELECT m.task_id, m.issue_id, m.session_hash, m.create_slot,
+              CASE WHEN ${pendingSql(this.db)} THEN 1 ELSE 0 END AS pending
+       FROM ${table} m JOIN ce_tasks t ON t.task_id = m.task_id AND t.task_type = 'session_recovery'
+       WHERE m.card_id = ? AND (m.create_slot = 1 OR m.issue_id = ? OR t.status = 'waiting_owner')
+       ORDER BY m.id`, [now, record.card_id, record.issue_id]);
+  }
+
+  // Only the reservation belonging to this attempt can be withdrawn, before dispatch is possible.
+  async discardUnsent(record: PlanRecord) {
+    await this.db.exec(`DELETE FROM ${table} WHERE task_id = ? AND card_id = ? AND issue_id = ?`,
+      [record.task_id, record.card_id, record.issue_id]);
+  }
+
   async find(taskId: string, db = this.db) {
-    const [row] = await db.query<RecordRow>(
-      `SELECT task_id, operation, first_task_id, issue_id, observed_at_ms FROM ${table} WHERE task_id = ?`, [taskId]);
+    const [row] = await db.query<PlanRecord>(
+      `SELECT task_id, card_id, operation, first_task_id, issue_id, observed_at_ms FROM ${table} WHERE task_id = ?`, [taskId]);
     return row;
   }
 
-  async record(task: RecoveryStoredTask, at: number, mergeInto: string | null, ref: ArtifactRef, now: number) {
-    const { day, card, plane, owner, bot, env } = scope(task, at);
+  async record(task: RecoveryStoredTask, at: number, mergeInto: string | null, ref: ArtifactRef, now: number, mode: PlanNotificationMode) {
+    const { day, card, plane, owner, bot, env } = scope(task, at, mode);
     return this.db.transaction(async tx => {
       const lock = tx.dbType === "sqlite" ? "" : " FOR UPDATE";
-      const [current] = await tx.query<{ task_id: string }>(
-        `SELECT t.task_id FROM ce_tasks t WHERE t.task_id = ? AND t.task_type = 'session_recovery'
-           AND ${pendingSql(tx)}${lock}`, [task.taskId, now]);
-      if (!current || await this.find(task.taskId, tx)) return;
+      if (!await this.stillPending(task.taskId, now, tx, lock) || await this.find(task.taskId, tx)) return;
       // Lock a still-pending member, retaining the original link even after its own approval expires.
       const [source] = mergeInto ? await tx.query<{ first_task_id: string }>(
         `SELECT o.first_task_id FROM ${table} o JOIN ce_tasks t ON t.task_id = o.task_id AND t.task_type = 'session_recovery'
@@ -70,7 +116,7 @@ export class SessionRecoveryPlanObservations {
            AND ${pendingSql(tx)} ORDER BY o.id DESC LIMIT 1${lock}`, [card, bot, env, mergeInto, now]) : [];
       const first = source?.first_task_id;
       const issue = first && mergeInto ? mergeInto : randomUUID();
-      const insert = async (operation: RecordRow["operation"]) => {
+      const insert = async (operation: PlanRecord["operation"]) => {
         // Only creation occupies the unique daily slot. NULL allows any number of later observations.
         const conflict = tx.dbType === "sqlite" ? "ON CONFLICT(card_id, create_slot) DO NOTHING" : "ON DUPLICATE KEY UPDATE id = id";
         await tx.exec(`INSERT INTO ${table} (task_id, owner_id, bot_id, target_env, control_plane_env, day_key,

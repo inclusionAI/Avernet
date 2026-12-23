@@ -64,7 +64,7 @@ export function createSessionRecoveryRuntime(options: {
   const notifier = new SessionRecoveryNotifier(options.notificationSender, options.publicBaseUrl, notificationConfig, controlPlaneEnvironment, botConfigurations, options.resolveSessionUrl);
   const planObserver = new PlanNotificationObserver(store.planObservations, {
     environment: controlPlaneEnvironment, now: Date.now,
-    taskPageUrl,
+    taskPageUrl, config: notificationConfig, sender: options.notificationSender, tasks: store,
     enabled: async task => (await recoveryNotifications(botConfigurations, task.request.target, notificationConfig, task.taskId)).owner,
   });
   const agent = new SessionRecoveryAgentService({ planObserver, controlPlaneEnvironment, tasks: store, repo: options.repo,
