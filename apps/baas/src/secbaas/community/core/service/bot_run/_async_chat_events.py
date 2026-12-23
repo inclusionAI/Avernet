@@ -17,7 +17,7 @@ from secbaas.community.tracer import get_tracer_plugin
 
 from ..bot_interaction import BotInteractionService
 from ._async_chat_client_transport import ChatTransport
-from ._chat_failure import ChatFailure, nonblank_error_code
+from ._chat_failure import ChatFailure
 from ._interaction_protocol import (
     EngineInteractionRequestedEvent,
     EngineInteractionResolvedEvent,
@@ -203,18 +203,38 @@ class AsyncChatEvents:
             state.stream_queue.put_nowait(chunk)
 
     @staticmethod
+    def _terminal_error_from_payload(
+        state: SessionState, session_key: str, payload: dict[str, Any], source: str
+    ) -> None:
+        """Deliver a terminal ``state=error`` event through the validated chain."""
+        AsyncChatEvents._handle_terminal_error(
+            state,
+            session_key,
+            payload.get("errorMessage", ""),
+            source,
+            error_code=payload.get("errorCode", ""),
+            frame=payload if isinstance(payload, WsFrame) else None,
+        )
+
+    @staticmethod
     def _handle_terminal_error(
         state: SessionState,
         session_key: str,
         error_msg: str,
         source: str,
         error_code: str = "",
+        *,
+        frame: WsFrame | None = None,
     ) -> None:
+        """Apply a terminal engine error without fabricating an unverified code.
+
+        COSEC: the pending frame's code is attached by ``resolve_terminal_failure``
+        only after the frame is proven against this session's ACK.
+        """
         failure = ChatFailure.from_error(
             error_msg,
             source=source,
             raw_error_code=error_code,
-            error_code=nonblank_error_code(error_code),
         )
         apply_terminal_failure(
             state,
@@ -222,6 +242,7 @@ class AsyncChatEvents:
             failure,
             AsyncChatEvents._emit_stream_chunk,
             tracer=get_tracer_plugin(),
+            pending_frame=frame,
         )
 
     @staticmethod
@@ -310,13 +331,7 @@ class AsyncChatEvents:
         elif chat_state == "rate_limit":
             self._handle_terminal_rate_limit(state, session_key, payload)
         elif chat_state == "error":
-            self._handle_terminal_error(
-                state,
-                session_key,
-                payload.get("errorMessage", ""),
-                "chat",
-                error_code=payload.get("errorCode", ""),
-            )
+            self._terminal_error_from_payload(state, session_key, payload, "chat")
         elif self.verbose:
             logger.info(f"[chat] ignored: sessionKey={session_key}, state={chat_state}")
 
@@ -346,13 +361,7 @@ class AsyncChatEvents:
         stream = payload.get("stream", "")
         agent_state = payload.get("state", "")
         if agent_state and agent_state == "error":
-            self._handle_terminal_error(
-                state,
-                session_key,
-                payload.get("errorMessage", ""),
-                "agent",
-                error_code=payload.get("errorCode", ""),
-            )
+            self._terminal_error_from_payload(state, session_key, payload, "agent")
             return
 
         if agent_state and agent_state == "final":
@@ -680,13 +689,7 @@ class AsyncChatEvents:
             return
         agent_state = payload.get("state", "")
         if agent_state and agent_state == "error":
-            self._handle_terminal_error(
-                state,
-                session_key,
-                payload.get("errorMessage", ""),
-                "error",
-                error_code=payload.get("errorCode", ""),
-            )
+            self._terminal_error_from_payload(state, session_key, payload, "error")
             return
 
     @_with_session_trace("_log_event")

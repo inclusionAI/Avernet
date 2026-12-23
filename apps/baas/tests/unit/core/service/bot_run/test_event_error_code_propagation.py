@@ -1,15 +1,22 @@
-"""Regression tests: engine terminal error events must propagate their errorCode.
+"""Regression tests: engine terminal error codes propagate only through the
+ACK-validated pending-failure chain.
 
-The chat/agent/error terminal error event branches shared one helper that only
-prefixed the message with the engine ``errorCode`` and dropped it as a verified
-``ChatFailure.error_code``. Failures then persisted ``baas_bot_run.error_code``
-as NULL even though the engine reported a classifiable code (for example
-``CHAT_EXECUTION_FAILED``), leaving online failures unclassifiable.
+The chat/agent/error terminal error branches shared one helper that only
+prefixed the message with the engine ``errorCode`` and dropped it as a
+verified ``ChatFailure.error_code``, so genuine engine failures could persist
+``baas_bot_run.error_code`` as NULL. The restored chain is fail-closed and
+matches the WS provenance contract pinned by the polling suite
+(``tests/unit/adapters/web/open_api/test_message_ws_polling.py``): a
+delivered frame may attach its code only once ``event_matches_ack`` proves
+ownership against this session's ACK, either at delivery (owner route) or at
+``resolve_terminal_failure`` time. An unproven delivery keeps
+``error_code`` NULL — its code stays a raw message prefix only.
 """
 
 import pytest
 
 from secbaas.community.core.service.bot_run._async_chat_events import AsyncChatEvents
+from secbaas.community.core.service.bot_run._ws_failure import WsFrame
 from tests.utils.chat_transport import make_chat_client
 
 from ._async_chat_test_support import (
@@ -20,27 +27,34 @@ from ._async_chat_test_support import (
 )
 
 _ENGINE_ERROR_CODE = "CHAT_EXECUTION_FAILED"
+_ENGINE_RUN_ID = "engine-run-1"
 
 
-def _engine_error_payload(session_key: str, source: str) -> dict:
-    payload = {
-        "sessionKey": session_key,
-        "state": "error",
-        "errorCode": _ENGINE_ERROR_CODE,
-        "errorMessage": "current chat execution failed",
-    }
-    return payload
+def _error_event_frame(session_key: str, *, run_id: str = _ENGINE_RUN_ID) -> WsFrame:
+    """A terminal chat/agent/error frame carrying a classifiable engine code."""
+    return WsFrame(
+        {
+            "sessionKey": session_key,
+            "runId": run_id,
+            "state": "error",
+            "errorCode": _ENGINE_ERROR_CODE,
+            "errorMessage": "current chat execution failed",
+        },
+        object(),  # a live connection epoch shared with the ACK below
+    )
 
 
-def _make_event_firer(client, handler_name: str, payload_factory):
-    async def _fire(*args, **kwargs):
-        sk = kwargs["session_key"]
-        state = client._sessions.get(sk)
-        if state:
-            getattr(client, handler_name)(payload_factory(sk))
-        return {"ok": True}
-
-    return _fire
+def _started_ack_frame(frame: WsFrame, *, run_id: str = _ENGINE_RUN_ID) -> WsFrame:
+    """An OpenClaw-style ``chat.send`` ACK settled on the same connection."""
+    return WsFrame(
+        {
+            "type": "res",
+            "id": "req-1",
+            "ok": True,
+            "payload": {"status": "started", "runId": run_id},
+        },
+        frame.connection,
+    )
 
 
 class _FakeBotRunRepo:
@@ -64,8 +78,32 @@ class _FakeBotRunRepo:
         raise AssertionError("unexpected successful update_result")
 
 
+def _delivery_firer(client, handler_name, *, ack_before=False):
+    """Fire a terminal WsFrame through the real dispatch during chat_send.
+
+    ``ack_before`` settles a proven ACK first (delivery-time proof through the
+    owner route). Otherwise the frame is delivered while no ACK is provable
+    yet (an ``awaiting_ack``-missed fallthrough) and the ACK settles only
+    after delivery, exercising the pending-failure resolution path.
+    """
+
+    async def _fire(*args, **kwargs):
+        sk = kwargs.get("session_key")
+        state = client._sessions.get(sk)
+        if state is not None:
+            frame = _error_event_frame(sk)
+            if ack_before:
+                client._on_ws_send_ack(sk, _started_ack_frame(frame))
+            getattr(client, handler_name)(frame)
+            if not ack_before:
+                client._on_ws_send_ack(sk, _started_ack_frame(frame))
+        return {"ok": True}
+
+    return _fire
+
+
 class TestEventErrorCodePropagation:
-    """engine error terminal events keep their errorCode through ChatFailure."""
+    """Engine error terminal events keep their code through the validated chain."""
 
     def _connected_client(self, mock_bot_ws_instance):
         mock_bot_ws_instance.connect.return_value = {
@@ -79,10 +117,10 @@ class TestEventErrorCodePropagation:
         ("handler_name", "source"),
         [("_on_chat", "chat"), ("_on_agent", "agent"), ("_on_error", "error")],
     )
-    async def test_error_event_failure_carries_engine_error_code(
+    async def test_proven_frame_carries_engine_error_code(
         self, mock_bot_ws, mock_bot_ws_instance, handler_name, source
     ):
-        """chat/agent/error error terminal events must set ChatFailure.error_code."""
+        """A frame proven against the settled ACK propagates its code."""
         client = self._connected_client(mock_bot_ws_instance)
         # Bind to the production mixin handler under fix, not a test stub.
         assert getattr(type(client), handler_name) is getattr(
@@ -90,8 +128,8 @@ class TestEventErrorCodePropagation:
         )
         await client.connect()
 
-        mock_bot_ws_instance.chat_send.side_effect = _make_event_firer(
-            client, handler_name, lambda sk: _engine_error_payload(sk, source)
+        mock_bot_ws_instance.chat_send.side_effect = _delivery_firer(
+            client, handler_name, ack_before=True
         )
 
         result = await client.send_message("Hi", session_key="sk-err")
@@ -104,15 +142,97 @@ class TestEventErrorCodePropagation:
             assert result.failure.message.startswith(f"{_ENGINE_ERROR_CODE} - ")
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("handler_name", "source"),
+        [("_on_chat", "chat"), ("_on_agent", "agent"), ("_on_error", "error")],
+    )
+    async def test_frame_delivered_before_ack_recovers_code_at_resolve(
+        self, mock_bot_ws, mock_bot_ws_instance, handler_name, source
+    ):
+        """An owning frame delivered before its ACK settles recovers the code.
+
+        The engine may emit the terminal error while the request ACK is still
+        in flight and the frame does not reach the owner route. Once the ACK
+        settles and proves ownership, the pending failure frame resolves with
+        the engine code instead of persisting NULL.
+        """
+        client = self._connected_client(mock_bot_ws_instance)
+        await client.connect()
+
+        mock_bot_ws_instance.chat_send.side_effect = _delivery_firer(
+            client, handler_name, ack_before=False
+        )
+
+        result = await client.send_message("Hi", session_key="sk-err")
+        assert result.failure is not None
+        assert result.failure.error_code == _ENGINE_ERROR_CODE
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("handler_name", "source"),
+        [("_on_chat", "chat"), ("_on_agent", "agent"), ("_on_error", "error")],
+    )
+    async def test_unproven_frame_keeps_error_code_none(
+        self, mock_bot_ws, mock_bot_ws_instance, handler_name, source
+    ):
+        """No proven ACK ever: the code must stay NULL (COSEC fail-closed)."""
+
+        async def _fire(*args, **kwargs):
+            sk = kwargs.get("session_key")
+            state = client._sessions.get(sk)
+            if state is not None:
+                getattr(client, handler_name)(_error_event_frame(sk))
+            return {"ok": True}
+
+        client = self._connected_client(mock_bot_ws_instance)
+        await client.connect()
+        mock_bot_ws_instance.chat_send.side_effect = _fire
+
+        result = await client.send_message("Hi", session_key="sk-err")
+        assert result.failure is not None
+        assert result.failure.error_code is None
+        if source == "error":
+            assert result.failure.message == "current chat execution failed"
+        else:
+            assert result.failure.message.startswith(f"{_ENGINE_ERROR_CODE} - ")
+
+    @pytest.mark.asyncio
+    async def test_stale_run_frame_keeps_error_code_none(
+        self, mock_bot_ws, mock_bot_ws_instance
+    ):
+        """A session-matching frame from another run is never proof for the code.
+
+        Mirrors the polling suite's late-old-run guard at the handler chain: the
+        ACK proves this attempt's run, an older run's event does not attach.
+        """
+        client = self._connected_client(mock_bot_ws_instance)
+        await client.connect()
+
+        async def _fire(*args, **kwargs):
+            sk = kwargs.get("session_key")
+            state = client._sessions.get(sk)
+            if state is not None:
+                frame = _error_event_frame(sk, run_id="previous-run")
+                client._on_ws_send_ack(sk, _started_ack_frame(frame))
+                client._on_chat(frame)
+            return {"ok": True}
+
+        mock_bot_ws_instance.chat_send.side_effect = _fire
+        result = await client.send_message("Hi", session_key="sk-err")
+        assert result.failure is not None
+        assert result.failure.error_code is None
+        assert result.failure.message.startswith(f"{_ENGINE_ERROR_CODE} - ")
+
+    @pytest.mark.asyncio
     async def test_chat_error_event_without_error_code_keeps_none(
         self, mock_bot_ws, mock_bot_ws_instance
     ):
         """No errorCode on the event keeps the prior behavior: error_code=None."""
 
         async def _fire(*args, **kwargs):
-            sk = kwargs["session_key"]
+            sk = kwargs.get("session_key")
             state = client._sessions.get(sk)
-            if state:
+            if state is not None:
                 client._on_chat(
                     {
                         "sessionKey": sk,
@@ -127,6 +247,7 @@ class TestEventErrorCodePropagation:
         mock_bot_ws_instance.chat_send.side_effect = _fire
 
         result = await client.send_message("Hi", session_key="sk-err")
+        assert result is not None
         assert result.failure is not None
         assert result.failure.error_code is None
         assert result.failure.message == "boom without a code"
@@ -135,7 +256,7 @@ class TestEventErrorCodePropagation:
     async def test_non_streaming_failure_persists_error_code(
         self, mock_bot_ws, mock_bot_ws_instance
     ):
-        """translate_chat_failure + record_run_failure persist the engine code."""
+        """translate_chat_failure + record_run_failure persist the proven code."""
         from secbaas.community.core.service.bot_run._chat_errors import (
             translate_chat_failure,
         )
@@ -145,12 +266,13 @@ class TestEventErrorCodePropagation:
 
         client = self._connected_client(mock_bot_ws_instance)
         await client.connect()
-        mock_bot_ws_instance.chat_send.side_effect = _make_event_firer(
-            client, "_on_chat", lambda sk: _engine_error_payload(sk, "chat")
+        mock_bot_ws_instance.chat_send.side_effect = _delivery_firer(
+            client, "_on_chat", ack_before=False
         )
 
         result = await client.send_message("Hi", session_key="sk-err")
         assert result.failure is not None
+        assert result.failure.error_code == _ENGINE_ERROR_CODE
         exc = translate_chat_failure(result.failure, session_id="sk-err")
         assert getattr(exc, "chat_error_code", None) == _ENGINE_ERROR_CODE
 
@@ -171,8 +293,8 @@ class TestEventErrorCodePropagation:
 
         client = self._connected_client(mock_bot_ws_instance)
         await client.connect()
-        mock_bot_ws_instance.chat_send.side_effect = _make_event_firer(
-            client, "_on_chat", lambda sk: _engine_error_payload(sk, "chat")
+        mock_bot_ws_instance.chat_send.side_effect = _delivery_firer(
+            client, "_on_chat", ack_before=False
         )
 
         chunks = []
