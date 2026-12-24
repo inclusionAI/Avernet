@@ -91,3 +91,25 @@ async fn companion_shares_session_exclusion_and_history_but_scopes_decisions() {
     assert!(handle.abort.is_cancelled());
     extra.shutdown_engines().await;
 }
+
+#[tokio::test]
+async fn session_abort_never_uses_an_unrelated_local_run_with_the_same_id() {
+    use bcs_protocol::stream::InteractionKind;
+    let (_dir, original) = state();
+    let extra = original.companion_runtime();
+    let (local, _) = original.runs.begin("same", "local".into());
+    original.runs.record_session("same", "worker", "different");
+    original.sessions.try_start_run("worker", "different", "same").await.unwrap();
+    let (other, _) = extra.runs.begin("same", "other".into());
+    extra.runs.record_session("same", "worker", "session");
+    extra.sessions.try_start_run("worker", "session", "same").await.unwrap();
+    let (id, receiver) = original.interactions.register("same", InteractionKind::Exec, "native".into());
+
+    let mut request = abort("untargeted", "same");
+    request.params = None;
+    let reply = dispatch(original.clone(), request).await.unwrap();
+    assert!(matches!(reply, RuntimeReply::Json { body, .. } if body["aborted"] == false));
+    assert!(!local.abort.is_cancelled() && !other.abort.is_cancelled());
+    original.interactions.resolve(&id, "answer", json!({"decision":"allow-once"}));
+    assert_eq!(receiver.await.unwrap()["decision"], "allow-once");
+}
