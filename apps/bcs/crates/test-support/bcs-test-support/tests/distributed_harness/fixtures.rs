@@ -69,7 +69,7 @@ pub fn payload() -> Payload {
 pub fn input() -> InputEnvelope {
     InputEnvelope {
         hop: Default::default(),
-        schema_version: 1,
+        schema_version: INBOX_SCHEMA_VERSION,
         sid: owner().sid,
         tid: Tid("task-a".into()),
         input_id: InputId("input-a".into()),

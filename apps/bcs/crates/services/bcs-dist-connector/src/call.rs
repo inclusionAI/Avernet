@@ -149,7 +149,7 @@ pub(crate) struct Call {
     pub polling: bool,
     /// The task state and snapshot reported last from a query, so an
     /// unchanged read is not reported again on every tick.
-    pub last_polled: Option<(TaskStatus, Payload, Vec<Payload>)>,
+    pub last_polled: Option<(TaskStatus, Payload)>,
     /// Reads of a task whose cancel answered "already finished" that did not
     /// give its terminal state.
     pub finished_reads: u32,

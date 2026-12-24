@@ -140,7 +140,7 @@ async fn a_synchronous_answer_ends_the_call_without_a_remote_task() {
     rig.worker.create().await;
     rig.worker.notify().await;
     rig.agent
-        .on_start(Reply::Completed(Payload::Inline(json!({"state": "completed", "message": {"parts": [{"text": "42"}]}}))));
+        .on_start(Reply::Completed(Payload::Inline(json!({"message": {"parts": [{"text": "42"}]}}))));
     let _running = rig.start();
     until("the call ends", || async { rig.phase().await == "ended" }).await;
     let doc = rig.doc().await;
@@ -167,7 +167,7 @@ async fn a_definite_rejection_is_reported_as_an_error_and_ends_failed() {
 }
 
 #[tokio::test]
-async fn remote_canceled_and_failed_are_errors_with_the_state_in_the_payload() {
+async fn remote_terminal_status_controls_the_dispatch_outcome() {
     for (state, outcome) in [("canceled", "canceled"), ("failed", "failed"), ("rejected", "failed")] {
         let rig = Rig::new().await;
         let events = rig.agent.start_stream();
@@ -175,7 +175,7 @@ async fn remote_canceled_and_failed_are_errors_with_the_state_in_the_payload() {
         rig.worker.notify().await;
         let _running = rig.start();
         until("accepted", || async { rig.phase().await == "accepted" }).await;
-        events.send(event(AgentEventKind::Error, json!({"state": state, "code": "agent"}))).unwrap();
+        events.send(event(AgentEventKind::Terminal { status: serde_json::from_value(json!(state)).unwrap() }, json!({"statusUpdate":{"status":{"state":format!("TASK_STATE_{}", state.to_uppercase())}}}))).unwrap();
         until("the call ends", || async { rig.phase().await == "ended" }).await;
         assert_eq!(rig.doc().await["execution"]["outcome"], outcome, "{state}");
         let reported = rig.inbox_events().await;
@@ -246,7 +246,7 @@ async fn large_payloads_go_to_blob_storage_and_requests_are_loaded_from_it() {
 
     let text = "x".repeat(200);
     events.send(delta(&text)).unwrap();
-    events.send(event(AgentEventKind::Final, json!({"state": "completed", "artifacts": [text]}))).unwrap();
+    events.send(event(AgentEventKind::Terminal { status: TerminalStatus::Completed }, json!({"state": "completed", "artifacts": [text]}))).unwrap();
     until("the call ends", || async { rig.phase().await == "ended" }).await;
     let reported = rig.inbox_events().await;
     for (_, event) in &reported {
@@ -300,21 +300,22 @@ async fn a_conflicting_key_event_is_surfaced_and_does_not_end_the_call() {
     let Report::Key(first) = bcs_dist_connector::rules::DistConnectorRules.report(
         &view,
         &mut cursor,
-        AgentEventKind::Final,
+        AgentEventKind::Terminal { status: TerminalStatus::Failed },
         None,
-        Payload::Inline(json!({"state":"other"})),
+        Payload::Inline(json!({"statusUpdate":{"status":{"state":"TASK_STATE_FAILED"}}})),
     ) else {
-        panic!("expected final")
+        panic!("expected terminal event")
     };
     rig.inbox().admit_connector(first).await.unwrap();
     let _running = rig.start();
     until("accepted", || async { rig.phase().await == "accepted" }).await;
-    events.send(final_event()).unwrap();
+    events.send(event(AgentEventKind::Terminal { status: TerminalStatus::Canceled },
+        json!({"statusUpdate":{"status":{"state":"TASK_STATE_CANCELED"}}}))).unwrap();
     settle().await;
     assert_eq!(rig.phase().await, "accepted", "not ended on a conflict");
     assert_eq!(
         rig.kinds().await,
-        vec!["final"],
+        vec!["error"],
         "only the original event remains"
     );
 }

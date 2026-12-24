@@ -46,10 +46,12 @@ never caps them, regardless of mode. A streamed Delta can require its own evalua
 without advancing a workflow. Task deadlines, output bounds and queue limits still
 apply.
 
-Raw Thinking is temporary output: it advances raw sequence/consumed and
-emits a Thinking event, but does not call Runner, charge durable-output usage or
-modify display/snapshot progress. The default local rate is 32 events/second with
-an equal token burst; excess temporary events are consumed without publication.
+Direct A2A resolves each `Stream` payload and delegates observation recognition
+and tool deduplication to the [Runner](../../../bcs-direct-a2a-runner/CONTEXT.md).
+The committed observation stays out of snapshots and artifact quotas. For other
+modes the Worker recognizes the Thinking extension after Blob resolution and
+bypasses Runner evaluation. The existing 32 events/second token budget applies
+to that temporary output only.
 
 ## Downstream context
 

@@ -58,7 +58,7 @@ impl WorkerProcessor {
             (before.pending_cancel_did.as_ref() == Some(&event.did)).then_some((input, event))
         });
         let confirmed_cancel = pending.and_then(|(_, event)| {
-            matches!(event.kind, AgentEventKind::Final | AgentEventKind::Error).then_some(&event.did)
+            matches!(event.kind, AgentEventKind::Terminal { .. }).then_some(&event.did)
         });
         let pending_binding = pending.and_then(|(input, event)| {
             let AgentEventKind::ContextBound { context_id } = &event.kind else { return None };
@@ -167,7 +167,7 @@ impl WorkerProcessor {
                 .map(|c| Some((c, false)))
                 .map_err(store_error);
         };
-        if input.sid != spec.sid || input.schema_version != 1 {
+        if input.sid != spec.sid || input.schema_version != INBOX_SCHEMA_VERSION {
             return Err(err("processor_input_scope"));
         }
         if let InputBody::User { payload } = &input.body {
@@ -298,13 +298,7 @@ impl WorkerProcessor {
                 }
             }
             InputBody::Agent { event } => {
-                let critical = matches!(
-                    event.kind,
-                    AgentEventKind::InputRequired
-                        | AgentEventKind::AuthRequired
-                        | AgentEventKind::Final
-                        | AgentEventKind::Error
-                );
+                let critical = event.kind.reliable();
                 let Some(sequence) = base.dispatch_seq.get_mut(&event.did) else {
                     return next_checkpoint(&base, slot.completed.as_ref())
                         .map(|c| Some((c, false)))
@@ -329,15 +323,8 @@ impl WorkerProcessor {
                     sequence.holder_epoch = event.holder_epoch;
                     sequence.sequence = event.seq;
                 }
-                if matches!(event.kind, AgentEventKind::Final | AgentEventKind::Error) {
+                if matches!(event.kind, AgentEventKind::Terminal { .. }) {
                     sequence.terminal_seen = true;
-                }
-                if matches!(event.kind, AgentEventKind::Thinking) && spec.mode_envelope.mode != CollaborationMode::DirectA2a {
-                    task.trace_id.clone_from(&input.hop.trace_id);
-                    return self
-                        .thinking(slot, &base, &metadata, event)
-                        .await
-                        .map(|c| Some((c, false)));
                 }
                 let mut event = event.clone();
                 event.payload = Payload::Inline(
@@ -346,6 +333,14 @@ impl WorkerProcessor {
                         .await
                         .map_err(store_error)?,
                 );
+                if spec.mode_envelope.mode != CollaborationMode::DirectA2a && event.kind == AgentEventKind::Stream
+                    && let Payload::Inline(frame) = &event.payload
+                    && let Some(update) = frame.get("statusUpdate")
+                    && update["status"]["message"]["extensions"].as_array().is_some_and(|uris| uris.iter().any(|uri| uri == THINKING_V1))
+                {
+                    task.trace_id.clone_from(&input.hop.trace_id);
+                    return self.thinking(slot, &base, &metadata, &event, update).await.map(|c| Some((c, false)));
+                }
                 RunnerInput::Agent {
                     input_id: input.input_id.clone(),
                     tid: input.tid.clone(),

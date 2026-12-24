@@ -277,17 +277,17 @@ pub fn event(kind: AgentEventKind, payload: Value) -> Result<RemoteEvent, AgentR
 }
 
 pub fn delta(text: &str) -> Result<RemoteEvent, AgentReadError> {
-    event(AgentEventKind::Delta, json!({"artifact": {"artifactId": "a-1", "parts": [{"text": text}]}, "append": true}))
+    event(AgentEventKind::ArtifactDelta, json!({"artifactUpdate":{"artifact": {"artifactId": "a-1", "parts": [{"text": text}]}, "append": true, "lastChunk": false}}))
 }
 
 pub fn final_event() -> Result<RemoteEvent, AgentReadError> {
-    event(AgentEventKind::Final, json!({"state": "completed"}))
+    event(AgentEventKind::Terminal { status: TerminalStatus::Completed }, json!({"statusUpdate":{"status":{"state":"TASK_STATE_COMPLETED"}}}))
 }
 
 pub fn input_required() -> Result<RemoteEvent, AgentReadError> {
     event(
-        AgentEventKind::InputRequired,
-        json!({"state": "input_required", "message": {"parts": [{"text": "A or B?"}]}}),
+        AgentEventKind::Waiting { status: TaskStatus::InputRequired },
+        json!({"statusUpdate":{"status":{"state":"TASK_STATE_INPUT_REQUIRED", "message": {"parts": [{"text": "A or B?"}]}}}}),
     )
 }
 
@@ -295,7 +295,6 @@ pub fn found(status: TaskStatus, payload: Value) -> QueryOutcome {
     QueryOutcome::Found {
         remote: remote(),
         status,
-        tool_observations: Vec::new(),
         snapshot: Payload::Inline(payload),
     }
 }
@@ -550,24 +549,19 @@ impl Rig {
 
 pub fn kind_name(kind: &AgentEventKind) -> &'static str {
     match kind {
-        AgentEventKind::Delta => "delta",
-        AgentEventKind::Progress => "progress",
-        AgentEventKind::Thinking => "thinking",
-        AgentEventKind::Tool => "tool",
-        AgentEventKind::Snapshot => "snapshot",
+        AgentEventKind::ArtifactDelta => "delta",
+        AgentEventKind::Stream => "snapshot",
         AgentEventKind::ContextBound { .. } => "context_bound",
-        AgentEventKind::InputRequired => "input_required",
-        AgentEventKind::AuthRequired => "auth_required",
-        AgentEventKind::Final => "final",
-        AgentEventKind::Error => "error",
+        AgentEventKind::Waiting { status: TaskStatus::InputRequired } => "input_required",
+        AgentEventKind::Waiting { status: TaskStatus::AuthRequired } => "auth_required",
+        AgentEventKind::Terminal { status: TerminalStatus::Completed } => "final",
+        AgentEventKind::Terminal { .. } => "error",
+        AgentEventKind::Waiting { .. } => panic!("invalid wait"),
     }
 }
 
 pub fn state_of(event: &AgentEvent) -> String {
-    match &event.payload {
-        Payload::Inline(value) => value["state"].as_str().unwrap_or("").to_owned(),
-        Payload::Ref(_) => "ref".to_owned(),
-    }
+    event.kind.state_word().to_owned()
 }
 
 pub struct Running {

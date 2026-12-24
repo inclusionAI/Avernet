@@ -11,16 +11,13 @@
 //! - **key event**: context-bound, final, error, input-required, auth-required. Admitted to
 //!   the inbox under a stable identity without holder epoch or seq (B8), so a
 //!   later holder re-reporting it is deduplicated.
-//! - **intermediate event**: delta, thinking, tool, snapshot. Appended with
+//! - **intermediate event**: Stream or ArtifactDelta. Appended with
 //!   `(did, holder_epoch, seq)` (B7, B9); not deduplicated across holders.
 //! - **round**: the question round of the call, `confirmed_input_through +
 //!   1` (1 before any reply was confirmed). It is derived from the document,
 //!   not counted in memory, so every holder computes the same round and the
 //!   same question gets the same identity on every holder.
-//! - **`state` word**: the `state` field of an inline payload, the remote
-//!   A2A task state (`completed`, `failed`, `canceled`, `rejected`,
-//!   `input_required`, `auth_required`). It is part of a key event's business
-//!   digest and decides `Canceled` vs `Failed` (B10).
+//! - Typed terminal and waiting statuses supply the identity digest before Blob offload.
 
 use crate::identity::{self, KeyEvent};
 use bcs_dist_model::*;
@@ -30,9 +27,6 @@ use bcs_service_api::core::dist_connector::{
 use bcs_service_api::port::repo::distributed::inbox::{
     AppendAgentEvent, ConnectorAdmission, ConnectorEventIdentity,
 };
-
-/// Schema version of the inputs the Connector writes.
-const SCHEMA_VERSION: u32 = 1;
 
 /// Stateless rules; one value serves every call.
 #[derive(Debug, Default, Clone, Copy)]
@@ -49,18 +43,6 @@ impl DistConnectorRules {
             .settled_input_through()
             .map_or(0, |seq| seq.0)
             .saturating_add(1)
-    }
-}
-
-/// The `state` word of an inline payload, empty when absent or stored by reference.
-///
-/// Example: `{"state": "canceled", "code": "agent_canceled"}` → `canceled`.
-/// Terminal and question events built from a task query always carry it
-/// (see `with_state` in `send.rs`).
-fn state_of(payload: &Payload) -> &str {
-    match payload {
-        Payload::Inline(value) => value.get("state").and_then(|s| s.as_str()).unwrap_or(""),
-        Payload::Ref(_) => "",
     }
 }
 
@@ -146,20 +128,13 @@ impl DistConnectorCoreService for DistConnectorRules {
         let did = &view.spec.did;
         let key = match &kind {
             AgentEventKind::ContextBound { .. } => Some(KeyEvent::ContextBound),
-            AgentEventKind::Final => Some(KeyEvent::Final),
-            AgentEventKind::Error => Some(KeyEvent::Error),
-            AgentEventKind::InputRequired => Some(KeyEvent::InputRequired(Self::round(view))),
-            AgentEventKind::AuthRequired => Some(KeyEvent::AuthRequired(Self::round(view))),
-            AgentEventKind::Delta
-            | AgentEventKind::Progress
-            | AgentEventKind::Thinking
-            | AgentEventKind::Tool
-            | AgentEventKind::Snapshot => None,
+            AgentEventKind::Terminal { status: TerminalStatus::Completed } => Some(KeyEvent::Final),
+            AgentEventKind::Terminal { .. } => Some(KeyEvent::Error),
+            AgentEventKind::Waiting { status: TaskStatus::AuthRequired } => Some(KeyEvent::AuthRequired(Self::round(view))),
+            AgentEventKind::Waiting { .. } => Some(KeyEvent::InputRequired(Self::round(view))),
+            AgentEventKind::ArtifactDelta | AgentEventKind::Stream => None,
         };
-        let state = match (&kind, &payload) {
-            (AgentEventKind::Final, Payload::Ref(_)) if view.execution.direct_message.is_some() => "completed",
-            _ => state_of(&payload),
-        }.to_owned();
+        let state = kind.state_word().to_owned();
         let waiting_message = key.and_then(KeyEvent::round).and_then(|_| identity::wait_digest(&payload));
         let digest = key.map(|key| {
             let value = match &kind {
@@ -168,7 +143,12 @@ impl DistConnectorCoreService for DistConnectorRules {
             };
             identity::report_digest(did, key, value, waiting_message.as_ref())
         });
+        let retry_refused = matches!(kind, AgentEventKind::Waiting { status: TaskStatus::InputRequired })
+            && view.execution.rejected_input.as_ref().is_some_and(|(seq, prior)| {
+                view.execution.settled_input_through() == Some(*seq) && waiting_message.as_ref() == Some(prior)
+            });
         let event = AgentEvent {
+            retry_refused,
             did: did.clone(),
             holder_epoch: cursor.holder_epoch,
             seq: cursor.last_seq,
@@ -180,7 +160,7 @@ impl DistConnectorCoreService for DistConnectorRules {
             (Some(key), Some(business_digest)) => Report::Key(ConnectorAdmission {
                 input: InputEnvelope {
                     hop,
-                    schema_version: SCHEMA_VERSION,
+                    schema_version: INBOX_SCHEMA_VERSION,
                     sid: view.spec.sid.clone(),
                     tid: view.spec.tid.clone(),
                     input_id: identity::key_input_id(did, key),
@@ -198,15 +178,12 @@ impl DistConnectorCoreService for DistConnectorRules {
         }
     }
 
-    /// Whether an event ends the call, and how: a final event completes it;
-    /// an error with state `canceled` cancels it; any other error fails it.
-    fn end_of(&self, kind: &AgentEventKind, payload: &Payload) -> Option<FinalDispatchOutcome> {
+    /// The dispatch has three outcomes. The task retains all four terminal statuses.
+    fn end_of(&self, kind: &AgentEventKind) -> Option<FinalDispatchOutcome> {
         match kind {
-            AgentEventKind::Final => Some(FinalDispatchOutcome::Completed),
-            AgentEventKind::Error if state_of(payload) == "canceled" => {
-                Some(FinalDispatchOutcome::Canceled)
-            }
-            AgentEventKind::Error => Some(FinalDispatchOutcome::Failed),
+            AgentEventKind::Terminal { status: TerminalStatus::Completed } => Some(FinalDispatchOutcome::Completed),
+            AgentEventKind::Terminal { status: TerminalStatus::Canceled } => Some(FinalDispatchOutcome::Canceled),
+            AgentEventKind::Terminal { .. } => Some(FinalDispatchOutcome::Failed),
             _ => None,
         }
     }

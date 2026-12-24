@@ -200,7 +200,7 @@ pub fn dist_connector_core_service_contract_tests(
     let payload = Payload::Inline(serde_json::json!({"state": "completed"}));
     let mut first = ReportCursor { enqueued_at_ms: 123, holder_epoch: HolderEpoch(1), last_seq: InputSeq(0) };
     let mut later = ReportCursor { enqueued_at_ms: 456, holder_epoch: HolderEpoch(2), last_seq: InputSeq(0) };
-    let delta = rules.report(view, &mut first, AgentEventKind::Delta, None, payload.clone());
+    let delta = rules.report(view, &mut first, AgentEventKind::ArtifactDelta, None, payload.clone());
     match delta {
         Report::Stream(append) => {
             assert_eq!(append.hop.enqueued_at_ms, 123);
@@ -210,8 +210,8 @@ pub fn dist_connector_core_service_contract_tests(
         }
         Report::Key(_) => panic!("a delta is not a key event"),
     }
-    let a = rules.report(view, &mut first, AgentEventKind::Final, Some("e-1".into()), payload.clone());
-    let b = rules.report(view, &mut later, AgentEventKind::Final, None, payload.clone());
+    let a = rules.report(view, &mut first, AgentEventKind::Terminal { status: TerminalStatus::Completed }, Some("e-1".into()), payload.clone());
+    let b = rules.report(view, &mut later, AgentEventKind::Terminal { status: TerminalStatus::Completed }, None, payload);
     match (a, b) {
         (Report::Key(a), Report::Key(b)) => {
             assert_eq!(a.input.hop.enqueued_at_ms, 123);
@@ -227,9 +227,9 @@ pub fn dist_connector_core_service_contract_tests(
     assert_eq!(first.last_seq, InputSeq(2));
     assert_eq!(later.last_seq, InputSeq(1));
     assert_eq!(
-        rules.end_of(&AgentEventKind::Final, &payload),
+        rules.end_of(&AgentEventKind::Terminal { status: TerminalStatus::Completed }),
         Some(FinalDispatchOutcome::Completed)
     );
-    assert_eq!(rules.end_of(&AgentEventKind::Delta, &payload), None);
+    assert_eq!(rules.end_of(&AgentEventKind::ArtifactDelta), None);
     Ok(())
 }

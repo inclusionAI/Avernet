@@ -83,14 +83,14 @@ fn key_identity_ignores_holder_epoch_event_id_and_payload() {
     let (a, event_a) = key(rules.report(
         &view,
         &mut cursor(1),
-        AgentEventKind::Final,
+        AgentEventKind::Terminal { status: TerminalStatus::Completed },
         Some("evt-1".into()),
         Payload::Inline(serde_json::json!({"state": "completed"})),
     ));
     let (b, event_b) = key(rules.report(
         &view,
         &mut cursor(4),
-        AgentEventKind::Final,
+        AgentEventKind::Terminal { status: TerminalStatus::Completed },
         None,
         Payload::Inline(serde_json::json!({"state": "completed", "artifacts": [1]})),
     ));
@@ -98,7 +98,7 @@ fn key_identity_ignores_holder_epoch_event_id_and_payload() {
     assert_eq!(a.business_digest, b.business_digest);
     assert!(a.input_id.0.starts_with("ae:"));
     assert_eq!((a.sid.clone(), a.tid.clone()), (view.spec.sid.clone(), view.spec.tid.clone()));
-    assert_eq!(a.schema_version, 1);
+    assert_eq!(a.schema_version, INBOX_SCHEMA_VERSION);
     // The event itself still carries who reported it.
     assert_eq!(event_a.holder_epoch, HolderEpoch(1));
     assert_eq!(event_b.holder_epoch, HolderEpoch(4));
@@ -109,9 +109,9 @@ fn key_identity_ignores_holder_epoch_event_id_and_payload() {
 fn final_and_error_have_different_identities() {
     let rules = DistConnectorRules;
     let view = in_phase(DispatchPhase::Accepted);
-    let (fin, _) = key(rules.report(&view, &mut cursor(1), AgentEventKind::Final, None, state("completed")));
-    let (err, _) = key(rules.report(&view, &mut cursor(1), AgentEventKind::Error, None, state("failed")));
-    let (canceled, _) = key(rules.report(&view, &mut cursor(1), AgentEventKind::Error, None, state("canceled")));
+    let (fin, _) = key(rules.report(&view, &mut cursor(1), AgentEventKind::Terminal { status: TerminalStatus::Completed }, None, state("completed")));
+    let (err, _) = key(rules.report(&view, &mut cursor(1), AgentEventKind::Terminal { status: TerminalStatus::Failed }, None, state("failed")));
+    let (canceled, _) = key(rules.report(&view, &mut cursor(1), AgentEventKind::Terminal { status: TerminalStatus::Canceled }, None, state("canceled")));
     assert_ne!(fin.input_id, err.input_id);
     assert_eq!(err.input_id, canceled.input_id);
     // The terminal state is part of the digest, the payload is not.
@@ -122,11 +122,11 @@ fn final_and_error_have_different_identities() {
 fn question_round_follows_the_confirmed_watermark() {
     let rules = DistConnectorRules;
     let mut view = in_phase(DispatchPhase::Accepted);
-    let waiting = || AgentEventKind::InputRequired;
+    let waiting = || AgentEventKind::Waiting { status: TaskStatus::InputRequired };
     let (first, event) = key(rules.report(&view, &mut cursor(1), waiting(), None, state("input_required")));
     let (again, _) = key(rules.report(&view, &mut cursor(2), waiting(), None, state("input_required")));
     assert_eq!(first.input_id, again.input_id, "same round, any holder");
-    assert_eq!(event.kind, AgentEventKind::InputRequired);
+    assert_eq!(event.kind, AgentEventKind::Waiting { status: TaskStatus::InputRequired });
     assert_eq!(first.input_id, identity::key_input_id(&view.spec.did, KeyEvent::InputRequired(1)));
 
     view.execution.confirmed_input_through = Some(InputSeq(1));
@@ -134,7 +134,7 @@ fn question_round_follows_the_confirmed_watermark() {
     assert_ne!(first.input_id, second.input_id, "a confirmed reply opens round 2");
     assert_eq!(second.input_id, identity::key_input_id(&view.spec.did, KeyEvent::InputRequired(2)));
 
-    let auth = AgentEventKind::AuthRequired;
+    let auth = AgentEventKind::Waiting { status: TaskStatus::AuthRequired };
     let (auth, _) = key(rules.report(&view, &mut cursor(2), auth, None, state("auth_required")));
     assert_ne!(auth.input_id, second.input_id);
 }
@@ -145,10 +145,8 @@ fn seq_counts_every_reported_event_from_one() {
     let view = in_phase(DispatchPhase::Accepted);
     let mut cursor = cursor(3);
     for (n, kind) in [
-        AgentEventKind::Delta,
-        AgentEventKind::Thinking,
-        AgentEventKind::Tool,
-        AgentEventKind::Snapshot,
+        AgentEventKind::ArtifactDelta,
+        AgentEventKind::Stream,
     ]
     .into_iter()
     .enumerate()
@@ -164,9 +162,9 @@ fn seq_counts_every_reported_event_from_one() {
             Report::Key(_) => panic!("intermediate event admitted"),
         }
     }
-    let (_, event) = key(rules.report(&view, &mut cursor, AgentEventKind::Final, None, state("completed")));
-    assert_eq!(event.seq, InputSeq(5), "key and intermediate events share the counter");
-    assert_eq!(cursor.last_seq, InputSeq(5));
+    let (_, event) = key(rules.report(&view, &mut cursor, AgentEventKind::Terminal { status: TerminalStatus::Completed }, None, state("completed")));
+    assert_eq!(event.seq, InputSeq(3), "key and intermediate events share the counter");
+    assert_eq!(cursor.last_seq, InputSeq(3));
 }
 
 #[test]
@@ -226,15 +224,16 @@ fn sent_policy_follows_declared_capabilities() {
 #[test]
 fn end_of_maps_terminal_events_only() {
     let rules = DistConnectorRules;
-    assert_eq!(rules.end_of(&AgentEventKind::Final, &state("completed")), Some(FinalDispatchOutcome::Completed));
-    assert_eq!(rules.end_of(&AgentEventKind::Error, &state("failed")), Some(FinalDispatchOutcome::Failed));
-    assert_eq!(rules.end_of(&AgentEventKind::Error, &state("rejected")), Some(FinalDispatchOutcome::Failed));
-    assert_eq!(rules.end_of(&AgentEventKind::Error, &state("canceled")), Some(FinalDispatchOutcome::Canceled));
-    let by_ref = Payload::Ref(BlobRef { key: "k".into(), digest: Digest("d".into()) });
-    assert_eq!(rules.end_of(&AgentEventKind::Error, &by_ref), Some(FinalDispatchOutcome::Failed));
-    assert_eq!(rules.end_of(&AgentEventKind::Delta, &state("completed")), None);
-    let waiting = AgentEventKind::InputRequired;
-    assert_eq!(rules.end_of(&waiting, &state("input_required")), None);
+    for (status, outcome) in [
+        (TerminalStatus::Completed, FinalDispatchOutcome::Completed),
+        (TerminalStatus::Failed, FinalDispatchOutcome::Failed),
+        (TerminalStatus::Rejected, FinalDispatchOutcome::Failed),
+        (TerminalStatus::Canceled, FinalDispatchOutcome::Canceled),
+    ] {
+        assert_eq!(rules.end_of(&AgentEventKind::Terminal { status }), Some(outcome));
+    }
+    assert_eq!(rules.end_of(&AgentEventKind::ArtifactDelta), None);
+    assert_eq!(rules.end_of(&AgentEventKind::Waiting { status: TaskStatus::InputRequired }), None);
 }
 
 #[test]
@@ -258,10 +257,14 @@ fn next_input_is_the_one_right_above_the_watermark() {
 fn same_round_compares_the_original_question_across_stream_and_query() {
     let view = in_phase(DispatchPhase::Accepted);
     let admit = |epoch, message: &str| {
-        let mut value = serde_json::json!({"state":"input_required","message":{"messageId":"original","parts":[{"text":message}]}});
-        if epoch > 1 { value["artifacts"] = serde_json::json!([]); }
+        let mut status = serde_json::json!({"state":"TASK_STATE_INPUT_REQUIRED","message":{"messageId":"original","parts":[{"text":message}]}});
+        let value = if epoch > 1 { serde_json::json!({"task":{"status":status,"artifacts":[]}}) }
+            else {
+                status["message"]["taskId"] = serde_json::json!("remote");
+                serde_json::json!({"statusUpdate":{"status":status}})
+            };
         key(DistConnectorRules.report(&view, &mut cursor(epoch),
-            AgentEventKind::InputRequired, None, Payload::Inline(value))).0
+            AgentEventKind::Waiting { status: TaskStatus::InputRequired }, None, Payload::Inline(value))).0
     };
     let original = admit(1, "first");
     let replay = admit(2, "first");

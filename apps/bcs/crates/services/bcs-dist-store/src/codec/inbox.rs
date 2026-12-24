@@ -1,9 +1,14 @@
-use super::{invalid, supported};
+use super::invalid;
+use bcs_dist_model::INBOX_SCHEMA_VERSION;
 use bcs_dist_model::{Digest, InputBody, InputEnvelope, InputId, Sid, Tid};
 use bcs_service_api::port::repo::distributed::common::StoreError;
 use std::collections::BTreeMap;
 
 type Fields = BTreeMap<String, Vec<u8>>;
+
+fn supported(version: u32) -> Result<(), StoreError> {
+    if version == INBOX_SCHEMA_VERSION { Ok(()) } else { Err(StoreError::UnsupportedFormat { format: version }) }
+}
 
 /// Fields of one `inbox` stream entry.
 pub fn encode_inbox_entry(input: &InputEnvelope) -> Result<Fields, StoreError> {

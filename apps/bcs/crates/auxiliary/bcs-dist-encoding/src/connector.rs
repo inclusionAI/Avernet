@@ -1,6 +1,6 @@
 //! Stable identities shared by the Connector and its Inbox validator.
 use super::digest_fields;
-use bcs_dist_model::{Did, Digest, InputId, InputSeq, RequestId};
+use bcs_dist_model::{AgentEventKind, Did, Digest, InputId, InputSeq, RequestId};
 
 /// The key events of one call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,7 +72,46 @@ pub fn key_digest(did: &Did, key: KeyEvent, state: &str) -> Digest {
 /// transport timestamps and whether the body is externalized.
 pub fn wait_digest(payload: &bcs_dist_model::Payload) -> Option<Digest> {
     let bcs_dist_model::Payload::Inline(value) = payload else { return None };
-    value.get("message").map(super::digest_json)
+    status_message(value).map(message_digest)
+}
+
+/// Routing IDs are transport fields, optional on messages read back by GetTask.
+pub fn message_digest(message: &serde_json::Value) -> Digest {
+    let mut body = message.clone();
+    if let Some(fields) = body.as_object_mut() {
+        fields.remove("taskId");
+        fields.remove("contextId");
+    }
+    super::digest_json(&body)
+}
+
+/// A poll and a streamed status carry the same protocol message in different frames.
+pub fn status_message(frame: &serde_json::Value) -> Option<&serde_json::Value> {
+    frame.get("task").or_else(|| frame.get("statusUpdate"))?.get("status")?.get("message")
+}
+
+/// Verify control evidence before admission and again after resolving a Blob.
+/// Only the public protocol frame carries a wire status. Supervisor evidence
+/// and local send failures retain their own outcome and diagnostic codes.
+pub fn matches_frame(kind: &AgentEventKind, frame: &serde_json::Value) -> bool {
+    if let Some(body) = frame.get("task").or_else(|| frame.get("statusUpdate")) {
+        let state = body["status"]["state"].as_str();
+        return match kind {
+            AgentEventKind::Stream => matches!(state, None | Some("TASK_STATE_SUBMITTED" | "TASK_STATE_WORKING" | "TASK_STATE_UNSPECIFIED")),
+            AgentEventKind::Waiting { .. } | AgentEventKind::Terminal { .. } => {
+                let expected = kind.state_word();
+                !expected.is_empty() && state.and_then(|s| s.strip_prefix("TASK_STATE_"))
+                    .is_some_and(|s| s.eq_ignore_ascii_case(expected))
+            }
+            _ => false,
+        };
+    }
+    if frame.get("artifactUpdate").is_some() { return *kind == AgentEventKind::ArtifactDelta; }
+    if frame["message"].is_object() { return kind.state_word() == "completed"; }
+    if let Some(state) = frame.get("state").or_else(|| frame.get("outcome")) {
+        return !kind.state_word().is_empty() && state == kind.state_word();
+    }
+    matches!(kind, AgentEventKind::ContextBound { .. }) && frame.is_null()
 }
 
 pub fn report_digest(did: &Did, key: KeyEvent, state: &str, message: Option<&Digest>) -> Digest {

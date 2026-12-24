@@ -74,10 +74,11 @@ fn delta(sid: &str, seq: u64) -> AppendAgentEvent {
         sid: Sid(sid.into()),
         tid: Tid(format!("{sid}.task")),
         event: AgentEvent {
+            retry_refused: false,
             did: Did(format!("{sid}.task.d")),
             holder_epoch: HolderEpoch(1),
             seq: InputSeq(seq),
-            kind: AgentEventKind::Delta,
+            kind: AgentEventKind::ArtifactDelta,
             remote_event_id: None,
             payload: Payload::Inline(serde_json::json!(seq)),
         },
@@ -86,29 +87,50 @@ fn delta(sid: &str, seq: u64) -> AppendAgentEvent {
 fn terminal(key: KeyEvent) -> ConnectorAdmission {
     let chunk = delta(SID, 3);
     let kind = match key {
-        KeyEvent::Final => AgentEventKind::Final,
-        KeyEvent::Error => AgentEventKind::Error,
+        KeyEvent::Final => AgentEventKind::Terminal { status: TerminalStatus::Completed },
+        KeyEvent::Error => AgentEventKind::Terminal { status: TerminalStatus::Failed },
         _ => unreachable!(),
     };
+    let state = kind.state_word();
     ConnectorAdmission {
         input: InputEnvelope {
             hop: chunk.hop,
-            schema_version: 1,
+            schema_version: INBOX_SCHEMA_VERSION,
             input_id: key_input_id(&chunk.event.did, key),
             sid: chunk.sid,
             tid: chunk.tid,
             business_digest: Digest(String::new()),
             body: InputBody::Agent {
-                event: AgentEvent { kind, ..chunk.event },
+                event: AgentEvent { kind, payload: Payload::Inline(serde_json::json!({"state":state})), ..chunk.event },
             },
         },
         identity: ConnectorEventIdentity {
             waiting_message: None,
             round: None,
-            state: String::new(),
+            state: state.into(),
         },
     }
 }
+#[tokio::test]
+async fn control_status_must_agree_with_the_admitted_frame() {
+    let store = Arc::new(Recorder::default());
+    let p = provider(&store);
+    seed(&store, SID).await;
+    for frame in [
+        serde_json::json!({"task":{"status":{"state":"TASK_STATE_CANCELED"}}}),
+        serde_json::json!({"statusUpdate":{"status":{"state":"TASK_STATE_WORKING"}}}),
+        serde_json::json!({"state":"failed","code":"internal"}),
+        serde_json::json!({"artifactUpdate":{"append":true}}),
+    ] {
+        let mut admission = terminal(KeyEvent::Final);
+        let InputBody::Agent { event } = &mut admission.input.body else { panic!() };
+        event.payload = Payload::Inline(frame);
+        assert!(matches!(p.admit_connector(admission).await,
+            Err(StoreError::Invalid { code }) if code == "connector_event_state"));
+    }
+    p.admit_connector(terminal(KeyEvent::Final)).await.unwrap();
+}
+
 fn count(store: &Recorder, op: &str, key: &str) -> usize {
     store
         .calls()
@@ -719,9 +741,9 @@ async fn overlapping_dispatches_on_one_sid_have_leading_hints_but_share_one_trai
     tick(51).await;
     assert_eq!(wakes(&store).await.len(), 3);
     for (seq, kind) in [
-        (4, AgentEventKind::Snapshot),
-        (5, AgentEventKind::Tool),
-        (6, AgentEventKind::Thinking),
+        (4, AgentEventKind::Stream),
+        (5, AgentEventKind::Stream),
+        (6, AgentEventKind::Stream),
     ] {
         let mut d = delta(SID, seq);
         d.event.kind = kind;

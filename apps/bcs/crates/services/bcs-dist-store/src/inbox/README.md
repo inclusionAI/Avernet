@@ -11,6 +11,11 @@ Intermediate callbacks freeze their own hop before the first append. Repeated
 attempts send the same fields. The Inbox major is a generation and the minor
 can advance on collision. Neither supplies the message creation time.
 
+[Inbox codec](../codec/inbox.rs) requires `INBOX_SCHEMA_VERSION = 2`. The
+reader checks the envelope version on both stream replay and admission repair.
+Drain old tasks and pending questions before changing namespaces. Upgrade
+producers and consumers together. Keep the previous namespace for rollback.
+
 ## Direct A2A session lifetime
 
 The host can set `WorkerTaskAdmission::with_direct_a2a_session_ttl(seconds)`
@@ -272,7 +277,7 @@ This provider retains the physical Inbox log.
 
 ### Streaming Delta and terminal returns
 
-Each successful Delta appends its own Inbox row, invalidates the previous drain
+Each successful `ArtifactDelta` appends its own Inbox row, invalidates the previous drain
 observation, and confirms revision-qualified `active` publication. The producer
 never takes a pending timer or cached spec as evidence that a Session is still
 registered. This matters when a Worker settles idle between chunks: a lost or
@@ -284,7 +289,7 @@ on producer clones. Its deadline starts at the first deferred Delta and does not
 slide; silence still flushes the last batch. The batch closes **before** issuing
 wake IO so an append racing that write starts its own window. Up to 128 detached
 jobs can wait or write; at capacity the caller drives its SID's timer rather
-than spawning more jobs or sending per-chunk wakes. `Final` and `Error` bypass
+than spawning more jobs or sending per-chunk wakes. All `Terminal` outcomes bypass
 the timer; Connector admission attempts a wake after confirming durable coverage,
 including a retry completing interrupted publication. Other intermediate kinds
 retain their immediate wakes. Wake delivery is best effort, not a 50 ms SLA.

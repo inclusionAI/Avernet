@@ -46,12 +46,14 @@ async fn thinking_advances_sequence_without_changing_durable_output_or_blocking_
             sid: session().sid,
             tid: tid.clone(),
             event: AgentEvent {
+                retry_refused: false,
                 did: did.clone(),
                 holder_epoch: HolderEpoch(1),
                 seq: InputSeq(seq),
-                kind: AgentEventKind::Thinking,
+                kind: AgentEventKind::Stream,
                 remote_event_id: None,
-                payload: Payload::Inline(serde_json::json!(text)),
+                payload: Payload::Inline(serde_json::json!({"statusUpdate":{"status":{"state":"TASK_STATE_WORKING",
+                    "message":{"extensions":[THINKING_V1],"parts":[{"data":{"phase":"delta","thinkingId":"id","text":text}}]}}}})),
             },
         };
         f.inbox.append_stream(input.clone()).await.unwrap();
@@ -82,7 +84,7 @@ async fn thinking_advances_sequence_without_changing_durable_output_or_blocking_
         assert!(matches!(&items[0].body, OutputBody::Artifact {
             artifact_id, class: OutputClass::Thinking, completion: ArtifactCompletion::Completed,
             update: ArtifactUpdate::Upsert { content: Payload::Inline(value) }, ..
-        } if value.as_str() == Some(text.as_str()) && identities.insert(artifact_id.clone())));
+        } if value["state"] == "working" && value.pointer("/message/parts/0/data/text").and_then(|v| v.as_str()) == Some(text.as_str()) && identities.insert(artifact_id.clone())));
     }
     let Some(RestoredTask::Live { view, .. }) = f.feed.restore(&scope, &tid).await.unwrap() else {
         panic!("Thinking must leave the task live");

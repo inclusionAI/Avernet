@@ -194,9 +194,7 @@ pub(super) fn validate_decision(
         }
     }
     if let Some(reported) = terminal_report
-        && !matches!((reported, finish.as_ref().map(|(status, _)| *status)),
-            (TaskStatus::Completed, Some(TerminalStatus::Completed)) | (TaskStatus::Failed, Some(TerminalStatus::Failed))
-            | (TaskStatus::Canceled, Some(TerminalStatus::Canceled)) | (TaskStatus::Rejected, Some(TerminalStatus::Rejected)))
+        && finish.as_ref().is_none_or(|(status, _)| TaskStatus::from(*status) != reported)
     {
         return Err(DecisionFailure::Invalid("terminal_report_mismatch"));
     }

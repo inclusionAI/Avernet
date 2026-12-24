@@ -496,14 +496,14 @@ async fn cancellation_releases_the_queue_on_confirmation_or_grace_without_changi
     for (terminal_kind, grace_due, assignment) in [
         (None, true, AtDeadline),
         (None, true, TooLate),
-        (Some(AgentEventKind::Error), false, DuringGrace),
+        (Some(AgentEventKind::Terminal { status: TerminalStatus::Canceled }), false, DuringGrace),
         (None, true, DuringGrace),
-        (Some(AgentEventKind::Error), false, BeforeCancel),
-        (Some(AgentEventKind::Error), true, BeforeCancel),
-        (Some(AgentEventKind::Final), true, BeforeCancel),
+        (Some(AgentEventKind::Terminal { status: TerminalStatus::Canceled }), false, BeforeCancel),
+        (Some(AgentEventKind::Terminal { status: TerminalStatus::Canceled }), true, BeforeCancel),
+        (Some(AgentEventKind::Terminal { status: TerminalStatus::Completed }), true, BeforeCancel),
         (None, true, BeforeCancel),
         (None, true, AfterRelease),
-        (Some(AgentEventKind::Final), false, AfterRelease),
+        (Some(AgentEventKind::Terminal { status: TerminalStatus::Completed }), false, AfterRelease),
     ] {
         let f = Fixture::with_shards(
             Arc::new(RunnerRegistry::new(DirectA2aRunner)),
@@ -554,7 +554,7 @@ async fn cancellation_releases_the_queue_on_confirmation_or_grace_without_changi
         assert!(f.dispatch.get(&next_did).await.unwrap().is_none());
         let timeout = terminal_kind.is_none();
         if let Some(kind) = terminal_kind {
-            let state = if kind == AgentEventKind::Final { "completed" } else { "canceled" };
+            let state = if matches!(kind, AgentEventKind::Terminal { status: TerminalStatus::Completed }) { "completed" } else { "canceled" };
             let Report::Key(terminal) = DistConnectorRules.report(
                 &old.view,
                 &mut ReportCursor { enqueued_at_ms: 3000, holder_epoch: HolderEpoch(1), last_seq: InputSeq(1) },

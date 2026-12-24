@@ -46,7 +46,7 @@ fn show(
 }
 
 impl Artifacts {
-    fn observe_tool(&mut self, key: &ArtifactId, tool: &Value, part: &Value) -> Result<Option<ArtifactCompletion>, RunnerError> {
+    fn observe_tool(&mut self, key: &ArtifactId, tool: &Value, part: &Value) -> Result<bool, RunnerError> {
         let name = digest_json(&tool["name"]);
         let records = self.tools.entry(key.clone()).or_insert_with(|| ToolRecords {
             name: name.clone(), start: None, result: None,
@@ -54,74 +54,69 @@ impl Artifacts {
         if records.name != name {
             return Err(super::invalid("tool_name_changed"));
         }
-        let (record, completion) = match tool["phase"].as_str() {
+        let record = match tool["phase"].as_str() {
             Some("start") if records.result.is_some() && records.start.is_none() => {
                 return Err(super::invalid("tool_start_after_result"));
             }
-            Some("start") => (&mut records.start, ArtifactCompletion::InProgress),
-            Some("result") => (&mut records.result, ArtifactCompletion::Completed),
+            Some("start") => &mut records.start,
+            Some("result") => &mut records.result,
             _ => return Err(super::invalid("tool_phase")),
         };
         let digest = digest_json(part);
         match record {
-            Some(previous) if *previous == digest => Ok(None),
+            Some(previous) if *previous == digest => Ok(false),
             Some(_) => Err(super::invalid("conflicting_tool_record")),
             None => {
                 *record = Some(digest);
-                Ok(Some(completion))
+                Ok(true)
             }
         }
     }
 
-    pub(super) fn update(
-        &mut self,
-        tid: &Tid,
-        event: &AgentEvent,
-        value: &Value,
-        actions: &mut Vec<ActionIntent>,
-    ) -> Result<(), RunnerError> {
-        match &event.kind {
-            AgentEventKind::Delta => {
-                let append = value["append"].as_bool().ok_or_else(|| super::invalid("delta_append"))?;
-                let completion = match value["last_chunk"].as_bool() {
-                    Some(true) => ArtifactCompletion::Completed,
-                    Some(false) => ArtifactCompletion::InProgress,
-                    None => return Err(super::invalid("delta_last_chunk")),
-                };
-                let slot = self.slot(&value["artifact"]).ok_or_else(|| super::invalid("delta_artifact"))?;
-                if let Some(Origin::Completed { holder_epoch, snapshot_seen }) = self.origins.get(&slot) {
-                    let reattached = event.holder_epoch > *holder_epoch || *snapshot_seen;
-                    if !reattached || append || completion != ArtifactCompletion::Completed {
-                        return Err(super::invalid("delta_after_completion"));
-                    }
-                }
-                let origin = match completion {
-                    ArtifactCompletion::InProgress => Origin::OpenDelta,
-                    ArtifactCompletion::Completed => Origin::Completed {
-                        holder_epoch: event.holder_epoch, snapshot_seen: false,
-                    },
-                };
-                self.origins.insert(slot.clone(), origin);
-                actions.push(self.artifact(tid, slot, &value["artifact"], value.get("metadata"), append, completion)
-                    .ok_or_else(|| super::invalid("delta_parts"))?);
+    pub(super) fn delta(&mut self, tid: &Tid, epoch: HolderEpoch, value: &Value, actions: &mut Vec<ActionIntent>) -> Result<(), RunnerError> {
+        let append = value["append"].as_bool().ok_or_else(|| super::invalid("delta_append"))?;
+        let completion = match value["lastChunk"].as_bool() {
+            Some(true) => ArtifactCompletion::Completed,
+            Some(false) => ArtifactCompletion::InProgress,
+            None => return Err(super::invalid("delta_last_chunk")),
+        };
+        let slot = self.slot(&value["artifact"]).ok_or_else(|| super::invalid("delta_artifact"))?;
+        if let Some(Origin::Completed { holder_epoch, snapshot_seen }) = self.origins.get(&slot) {
+            let reattached = epoch > *holder_epoch || *snapshot_seen;
+            if !reattached || append || completion != ArtifactCompletion::Completed {
+                return Err(super::invalid("delta_after_completion"));
             }
-            AgentEventKind::Snapshot => {
-                for origin in self.origins.values_mut() {
-                    if let Origin::Completed { snapshot_seen, .. } = origin {
-                        *snapshot_seen = true;
-                    }
-                }
-                self.artifact_list(tid, &value["task"]["artifacts"], ArtifactCompletion::InProgress, actions);
+        }
+        let origin = match completion {
+            ArtifactCompletion::InProgress => Origin::OpenDelta,
+            ArtifactCompletion::Completed => Origin::Completed {
+                holder_epoch: epoch, snapshot_seen: false,
+            },
+        };
+        self.origins.insert(slot.clone(), origin);
+        actions.push(self.artifact(tid, slot, &value["artifact"], value.get("metadata"), append, completion)
+            .ok_or_else(|| super::invalid("delta_parts"))?);
+        Ok(())
+    }
+
+    pub(super) fn baseline(&mut self, tid: &Tid, artifacts: &Value, actions: &mut Vec<ActionIntent>) {
+        for origin in self.origins.values_mut() {
+            if let Origin::Completed { snapshot_seen, .. } = origin { *snapshot_seen = true; }
+        }
+        self.snapshot(tid, artifacts, actions);
+    }
+
+    pub(super) fn tools(&mut self, tid: &Tid, update: &Value, actions: &mut Vec<ActionIntent>) -> Result<(), RunnerError> {
+        let mut message = update.clone();
+        let parts = message["message"]["parts"].take();
+        for part in parts.as_array().ok_or_else(|| super::invalid("tool_parts"))? {
+            let tool = &part["data"];
+            let id = tool["toolCallId"].as_str().filter(|s| !s.is_empty()).ok_or_else(|| super::invalid("tool_id"))?;
+            let key = ArtifactId(digest_fields(&[b"direct-tool", id.as_bytes()]).0);
+            if self.observe_tool(&key, tool, part)? {
+                message["message"]["parts"] = serde_json::json!([part]);
+                actions.push(ActionIntent::Observe { tid: tid.clone(), content: Payload::Inline(message.clone()) });
             }
-            AgentEventKind::Tool => {
-                let tool = value.pointer("/message/parts/0/data").unwrap_or(&value["tool"]);
-                let id = tool["toolCallId"].as_str().filter(|s| !s.is_empty()).ok_or_else(|| super::invalid("tool_id"))?;
-                let key = ArtifactId(digest_fields(&[b"direct-tool", id.as_bytes()]).0);
-                if self.observe_tool(&key, tool, value.pointer("/message/parts/0").unwrap_or(tool))?.is_some() {
-                    actions.push(ActionIntent::Observe { tid: tid.clone(), content: event.payload.clone() });
-                }
-            }
-            _ => {}
         }
         Ok(())
     }
@@ -136,7 +131,7 @@ impl Artifacts {
         value: &Value,
         actions: &mut Vec<ActionIntent>,
     ) {
-        self.artifact_list(tid, &value["artifacts"], ArtifactCompletion::Completed, actions);
+        self.artifact_list(tid, &value["task"]["artifacts"], ArtifactCompletion::Completed, actions);
         for (artifact_id, origin) in &self.origins {
             if matches!(origin, Origin::Snapshot) {
                 actions.push(ActionIntent::CompleteArtifact {
@@ -147,7 +142,7 @@ impl Artifacts {
                 });
             }
         }
-        if value["directMessage"] == true && self.origins.is_empty() {
+        if value["message"].is_object() && self.origins.is_empty() {
             let mut artifact = serde_json::json!({"artifactId":"answer", "parts":value["message"]["parts"]});
             for field in ["extensions", "metadata"] {
                 if let Some(v) = value["message"].get(field) { artifact[field] = v.clone(); }

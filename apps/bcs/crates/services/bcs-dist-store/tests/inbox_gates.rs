@@ -93,10 +93,11 @@ async fn critical_event_is_stable_across_holders() {
     r.create_task = None;
     r.input.body = InputBody::Agent {
         event: AgentEvent {
+            retry_refused: false,
             did: Did(format!("{TID}.d")),
             holder_epoch: HolderEpoch(1),
             seq: InputSeq(7),
-            kind: AgentEventKind::Final,
+            kind: AgentEventKind::Terminal { status: TerminalStatus::Completed },
             remote_event_id: Some("upstream-stable".into()),
             payload: Payload::Inline(serde_json::json!("result")),
         },

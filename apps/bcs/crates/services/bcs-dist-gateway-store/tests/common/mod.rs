@@ -435,7 +435,7 @@ pub fn envelope(tid: &str, input_id: &str, body: InputBody) -> InputEnvelope {
     let digest = bcs_dist_store::identity::digest_json(&serde_json::to_value(&body).unwrap());
     InputEnvelope {
         hop: Default::default(),
-        schema_version: 1,
+        schema_version: INBOX_SCHEMA_VERSION,
         sid: Sid(SID.into()),
         tid: Tid(tid.into()),
         input_id: InputId(input_id.into()),

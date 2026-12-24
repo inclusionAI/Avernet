@@ -462,13 +462,10 @@ async fn exchange(
         // A direct answer without a task: the call is complete.
         a2a::StreamResponse::Message(answer) => {
             let remote_task_id = answer.task_id.clone().filter(|id| !id.is_empty());
-            let mut result = json!({ "state": "completed", "directMessage": true });
-            if let Some(answer) = events::message_payload(answer) {
-                result["message"] = answer;
-            }
+            let result = events::frame_payload(json!({"message":answer}));
             let outcome = SendOutcome::Completed {
                 context_id: answer.context_id.clone(),
-                result: Payload::Inline(result),
+                result,
             };
             return (outcome, unary_first.unwrap_or(First::Event("message")), remote_task_id);
         }
@@ -563,18 +560,12 @@ fn build_message(
 /// `tools`: whether the tools extension was negotiated. One `Mapper` per
 /// stream, so repeated tool records are recognised within this stream only.
 fn remote_events(responses: Responses, tools: StreamPolicy, context_id: Option<String>) -> RemoteEventStream {
-    let mut mapper = Mapper::new(tools.v1, tools.v2);
+    let mut mapper = Mapper::new(tools.v1, tools.v2, tools.thinking);
     mapper.context_id = context_id;
-    let mut budget = events::ThinkingBudget::new(tools.thinking);
-    responses
-        .flat_map(move |response| {
-            let events: Vec<Result<RemoteEvent, AgentReadError>> = match response {
-                Ok(response) => mapper.map(response).into_iter().filter_map(|event| budget.admit(event)).map(Ok).collect(),
-                Err(error) => vec![Err(read_error(&error))],
-            };
-            futures::stream::iter(events)
-        })
-        .boxed()
+    responses.filter_map(move |response| futures::future::ready(match response {
+        Ok(frame) => mapper.map(frame).map(Ok),
+        Err(error) => Some(Err(read_error(&error))),
+    })).boxed()
 }
 
 /// The end of a call a terminal task state stands for; `None` while running
@@ -634,7 +625,7 @@ impl DistAgentClientPort for A2aDistAgentClient {
     /// Reads a remote task once. `NotFound` only for the typed A2A "task not
     /// found" error (a bare HTTP 404 or gRPC 5 is `Unavailable`): a missing
     /// task must be proven, not guessed. The snapshot is the payload of the
-    /// event the task's state stands for (see `events::task_event`).
+    /// same Task frame as in a live stream.
     async fn query(&self, target: &AgentId, query: RemoteQuery) -> QueryOutcome {
         let remote = match query {
             // A2A has no lookup by message id.
@@ -647,23 +638,18 @@ impl DistAgentClientPort for A2aDistAgentClient {
         };
         let context = self.outbound(target, None, mode, &required);
         match context.scope(self.task(&client, &remote.task_id)).await {
-            Ok(mut task) => {
+            Ok(task) => {
                 // A default state cannot acknowledge an uncertain reply or end a wait.
                 let Some(status) = events::status_of(&task.status.state) else {
                     return QueryOutcome::Unavailable { code: "task_state_unspecified".into() };
                 };
-                let had_message = task.status.message.is_some();
-                let tool_observations = Mapper::new(tools.v1, tools.v2).take_tools(&mut task.status.message);
-                let (kind, mut snapshot) = events::task_event(&task);
-                if had_message && task.status.message.is_none() && kind == AgentEventKind::Snapshot {
-                    snapshot["observationOnly"] = json!(true);
-                }
+                let Some(event) = Mapper::new(tools.v1, tools.v2, tools.thinking).map(a2a::StreamResponse::Task(task)) else {
+                    return QueryOutcome::Unavailable { code: "task_frame_invalid".into() };
+                };
                 QueryOutcome::Found {
-                    remote: RemoteTaskRef { hitl: remote.hitl, ..events::remote_of(&task.id, &task.context_id) },
+                    remote: RemoteTaskRef { hitl: remote.hitl, ..event.remote },
                     status,
-                    tool_observations,
-                    // The payload of the event this state stands for.
-                    snapshot: Payload::Inline(snapshot),
+                    snapshot: event.payload,
                 }
             }
             Err(error) if error.code == a2a::error_code::TASK_NOT_FOUND => QueryOutcome::NotFound,

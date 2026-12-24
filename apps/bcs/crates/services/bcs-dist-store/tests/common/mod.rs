@@ -490,7 +490,7 @@ pub fn user_input(input_id: &str, text: &str) -> InputEnvelope {
     let digest = bcs_dist_store::identity::digest_json(&serde_json::to_value(&body).unwrap());
     InputEnvelope {
         hop: HopMetadata::new(1000, Some("trace-a".into())),
-        schema_version: 1,
+        schema_version: INBOX_SCHEMA_VERSION,
         sid: Sid(SID.into()),
         tid: Tid(TID.into()),
         input_id: InputId(input_id.into()),

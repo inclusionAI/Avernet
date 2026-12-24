@@ -40,7 +40,7 @@ async fn conservative_recovery_does_not_send_claimed_or_sending_without_deduplic
         rig.config = rig.config.with_conservative_recovery("prior execution could not be confirmed");
         let _old = former_holder(&rig, dispatch_spec(&did()), phase).await;
         dead_holders(&mut rig);
-        rig.agent.on_start(Reply::Completed(Payload::Inline(json!({}))));
+        rig.agent.on_start(Reply::Completed(Payload::Inline(json!({"message":{"parts":[{"text":"answer"}]}}))));
         rig.worker.notify().await;
         let _running = rig.start();
         until("terminal failure", || async { rig.phase().await == "ended" }).await;
@@ -63,7 +63,7 @@ async fn conservative_recovery_resends_claimed_only_with_the_original_id_when_id
     let _old = former_holder(&rig, dispatch_spec(&did()), DispatchPhase::Claimed).await;
     dead_holders(&mut rig);
     rig.agent.change_capabilities(|caps| caps.idempotent_start = true);
-    rig.agent.on_start(Reply::Completed(Payload::Inline(json!({}))));
+    rig.agent.on_start(Reply::Completed(Payload::Inline(json!({"message":{"parts":[{"text":"answer"}]}}))));
     rig.worker.notify().await;
     let _running = rig.start();
     until("dispatch finished", || async { rig.phase().await == "ended" }).await;
@@ -78,7 +78,7 @@ async fn expired_start_before_send_reports_failure_without_calling_the_agent() {
     let mut spec = dispatch_spec(&did());
     spec.deadline = TimestampMillis(NOW);
     rig.worker.create_spec(spec).await;
-    rig.agent.on_start(Reply::Completed(Payload::Inline(json!({}))));
+    rig.agent.on_start(Reply::Completed(Payload::Inline(json!({"message":{"parts":[{"text":"answer"}]}}))));
     rig.worker.notify().await;
     let _running = rig.start();
     until("terminal report", || async { rig.phase().await == "ended" }).await;
@@ -96,8 +96,8 @@ async fn expired_start_on_takeover_can_query_but_cannot_resend_even_if_idempoten
     rig.agent.change_capabilities(|c| { c.query_by_request = true; c.idempotent_start = true; });
     let _old = former_holder(&rig, spec, DispatchPhase::Sending).await;
     dead_holders(&mut rig);
-    rig.agent.on_request(found(TaskStatus::Completed, json!({})));
-    rig.agent.on_start(Reply::Completed(Payload::Inline(json!({}))));
+    rig.agent.on_request(found(TaskStatus::Completed, json!({"task":{"status":{"state":"TASK_STATE_COMPLETED"}}})));
+    rig.agent.on_start(Reply::Completed(Payload::Inline(json!({"message":{"parts":[{"text":"answer"}]}}))));
     rig.worker.notify().await;
     let _running = rig.start();
     until("terminal report", || async { rig.phase().await == "ended" }).await;
@@ -163,7 +163,7 @@ async fn a_crash_between_final_and_finish_is_completed_by_the_next_holder() {
     })
     .unwrap();
     let mut cursor = ReportCursor { enqueued_at_ms: 3000, holder_epoch: HolderEpoch(1), last_seq: InputSeq(7) };
-    let Report::Key(first) = rules.report(&view, &mut cursor, AgentEventKind::Final, Some("evt-9".into()), Payload::Inline(json!({"state": "completed"}))) else {
+    let Report::Key(first) = rules.report(&view, &mut cursor, AgentEventKind::Terminal { status: TerminalStatus::Completed }, Some("evt-9".into()), Payload::Inline(json!({"state": "completed"}))) else {
         panic!("final is a key event");
     };
     rig.inbox().admit_connector(first.clone()).await.unwrap();
@@ -651,7 +651,7 @@ async fn a_request_id_lookup_that_already_has_the_result_ends_the_call() {
     });
     let _old = former_holder(&rig, dispatch_spec(&did()), DispatchPhase::Sending).await;
     dead_holders(&mut rig);
-    rig.agent.on_request(found(TaskStatus::Completed, json!({"artifacts": [{"artifactId": "a-1"}]})));
+    rig.agent.on_request(found(TaskStatus::Completed, json!({"task":{"status":{"state":"TASK_STATE_COMPLETED"}, "artifacts": [{"artifactId": "a-1"}]}})));
     rig.worker.notify().await;
     let running = rig.start();
     until("the call ends", || async { rig.phase().await == "ended" }).await;
