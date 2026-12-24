@@ -39,9 +39,10 @@ interface CapabilityPickerModalProps {
   /** MCP 市场搜索是否还有下一页（滚动哨兵驱动）。 */
   mcpHasMore?: boolean;
   onUploadFolder?: (files: File[]) => Promise<BotEditorSkill>;
+  onUploadZip?: (file: File) => Promise<BotEditorSkill | void>;
   onLocalToggle?: (skill: BotEditorSkill) => Promise<void>;
   onLocalDelete?: (id: string) => Promise<void>;
-  onLocalUpload?: (file: File) => Promise<void>;
+  onLocalUpload?: (file: File) => Promise<BotEditorSkill | void>;
   editable?: boolean;
 }
 
@@ -61,6 +62,7 @@ function SkillMcpPicker({
   onSearchMcp,
   mcpHasMore = false,
   onUploadFolder,
+  onUploadZip,
   onLocalToggle,
   onLocalDelete,
   onLocalUpload,
@@ -74,9 +76,10 @@ function SkillMcpPicker({
   const [keyword, setKeyword] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
-  // 「我的 Skill」文件夹上传（useLocalSkillFolderUpload）：上传中状态/错误提示/目录选择收口。
-  const { uploading, uploadError, canPickDirectory, uploadFolder } = useLocalSkillFolderUpload(
+  // 「我的 Skill」目录与 ZIP 上传（useLocalSkillFolderUpload）：预检/状态/错误提示收口。
+  const { uploading, zipUploading, uploadError, submitDirectoryFiles, submitZipFile } = useLocalSkillFolderUpload(
     onUploadFolder,
+    onUploadZip,
     setSelected,
   );
   const [deletingId, setDeletingId] = useState<string>();
@@ -220,18 +223,16 @@ function SkillMcpPicker({
             visible={kind === 'skill' && source === 'mine'}
             skills={myItems as BotEditorSkill[]}
             editable={editable}
-            canPickDirectory={canPickDirectory}
             uploading={uploading}
-            onUploadFolder={onUploadFolder ? uploadFolder : undefined}
+            zipUploading={zipUploading}
+            error={uploadError.message}
+            onUploadFolder={onUploadFolder ? submitDirectoryFiles : undefined}
+            onUploadZip={onUploadZip ? submitZipFile : undefined}
+            onUploadError={uploadError.setMessage}
             onLocalToggle={onLocalToggle}
             onLocalDelete={onLocalDelete}
             onLocalUpload={onLocalUpload}
           />
-          {kind === 'skill' && source === 'mine' && uploadError.message ? (
-            <p role="alert" className="text-sm text-destructive">
-              {uploadError.message}
-            </p>
-          ) : null}
           <div className="relative">
             <Search aria-hidden className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input

@@ -23,9 +23,10 @@ export interface CapabilitySetManagerProps {
   onSkill: (setId: string, skillId: string, active: boolean) => Promise<void>;
   onSkillCenterReferences: (setId: string, skillCodes: string[]) => Promise<void>;
   onUploadSkillFolder: (files: File[]) => Promise<BotEditorSkill>;
+  onUploadSkillZip?: (file: File) => Promise<BotEditorSkill | void>;
   onLocalToggle?: (skill: BotEditorSkill) => Promise<void>;
   onLocalDelete?: (id: string) => Promise<void>;
-  onLocalUpload?: (file: File) => Promise<void>;
+  onLocalUpload?: (file: File) => Promise<BotEditorSkill | void>;
   onMcp: (setId: string, serverCode: string, active: boolean) => Promise<void>;
   onLoadCandidates: (
     kind: 'skill' | 'mcp',

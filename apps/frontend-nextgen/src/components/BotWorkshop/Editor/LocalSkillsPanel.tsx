@@ -16,7 +16,7 @@ export function LocalSkillsPanel({
   editable: boolean;
   onToggle: (skill: BotEditorSkill) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
-  onUpload: (file: File) => Promise<void>;
+  onUpload: (file: File) => Promise<BotEditorSkill | void>;
   embedded?: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -45,7 +45,9 @@ export function LocalSkillsPanel({
           e.target.value = '';
           if (file) {
             uploadError.setMessage('');
-            void run(() => onUpload(file)).catch(uploadError.handleError);
+            void run(async () => {
+              await onUpload(file);
+            }).catch(uploadError.handleError);
           }
         }}
       />

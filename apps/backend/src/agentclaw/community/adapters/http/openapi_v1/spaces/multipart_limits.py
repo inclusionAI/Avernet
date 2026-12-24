@@ -43,8 +43,16 @@ def _assert_starlette_compatibility() -> None:
 _assert_starlette_compatibility()
 
 
-class _SkillUploadTooLarge(MultiPartException):
+class SkillUploadTooLarge(MultiPartException):
     """Internal parser signal translated to the public package error."""
+
+    def __init__(self, message: str, *, reason: str = "too_large") -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
+# Kept for existing sibling importer (`bots/cli_tools.py`).
+_SkillUploadTooLarge = SkillUploadTooLarge
 
 
 class _BoundedSkillMultipartParser(MultiPartParser):
@@ -69,12 +77,24 @@ class _BoundedSkillMultipartParser(MultiPartParser):
             self._current_file_bytes += received
             self._total_file_bytes += received
             if self._current_file_bytes > MAX_FILE_BYTES:
-                raise _SkillUploadTooLarge("Space Skill file exceeds its size limit")
+                raise _SkillUploadTooLarge(
+                    "Skill file exceeds its size limit",
+                    reason="file_too_large",
+                )
             if self._total_file_bytes > MAX_EXPANDED_BYTES:
                 raise _SkillUploadTooLarge(
-                    "Space Skill folder exceeds its aggregate size limit"
+                    "Skill folder exceeds its aggregate size limit",
+                    reason="expanded_too_large",
                 )
-        super().on_part_data(data, start, end)
+        try:
+            super().on_part_data(data, start, end)
+        except MultiPartException as exc:
+            if self._current_part.file is None:
+                raise _SkillUploadTooLarge(
+                    "Skill file_paths field exceeds its size limit",
+                    reason="too_large",
+                ) from exc
+            raise
 
     def on_headers_finished(self) -> None:
         try:
@@ -82,7 +102,8 @@ class _BoundedSkillMultipartParser(MultiPartParser):
         except MultiPartException as exc:
             if self._current_files > self.max_files:
                 raise _SkillUploadTooLarge(
-                    "Space Skill folder exceeds its file-count limit"
+                    "Skill folder exceeds its file-count limit",
+                    reason="too_many_files",
                 ) from exc
             raise
 
@@ -110,9 +131,40 @@ async def _bounded_request_stream(
         received += len(chunk)
         if received > limit:
             raise _SkillUploadTooLarge(
-                "Space Skill multipart body exceeds its size limit"
+                "Skill multipart body exceeds its size limit",
+                reason="expanded_too_large",
             )
         yield chunk
+
+
+def is_multipart_request(request: Request) -> bool:
+    """Return True for ``multipart/form-data`` requests regardless of header casing."""
+    return request.headers.get("content-type", "").lower().startswith(
+        "multipart/form-data"
+    )
+
+
+async def parse_bounded_skill_multipart(request: Request) -> Any:
+    """Parse a Skill folder multipart upload with receive-time bounds."""
+    body_limit = _multipart_body_limit()
+    declared_length = request.headers.get("content-length")
+    if declared_length is not None:
+        try:
+            if int(declared_length) > body_limit:
+                raise _SkillUploadTooLarge(
+                    "Skill multipart body exceeds its size limit",
+                    reason="expanded_too_large",
+                )
+        except ValueError:
+            pass
+    parser = _BoundedSkillMultipartParser(
+        request.headers,
+        _bounded_request_stream(request, limit=body_limit),
+        max_files=MAX_FILES,
+        max_fields=1,
+        max_part_size=_file_paths_field_limit(),
+    )
+    return await parser.parse()
 
 
 class SpaceSkillPublicAPIRoute(PublicAPIRoute):
@@ -156,34 +208,13 @@ class SpaceSkillPublicAPIRoute(PublicAPIRoute):
                 # Preserve FastAPI's generated JSON DTO and validation path by
                 # seeding the Request body cache before its handler decodes it.
                 request._body = b"".join(chunks)
-            if request.headers.get("content-type", "").startswith(
-                "multipart/form-data"
-            ):
-                body_limit = _multipart_body_limit()
-                declared_length = request.headers.get("content-length")
-                if declared_length is not None:
-                    try:
-                        if int(declared_length) > body_limit:
-                            response = mapped_error_response(
-                                SkillPackageTooLargeError(), request
-                            )
-                            assert response is not None
-                            return response
-                    except ValueError:
-                        pass
-                parser = _BoundedSkillMultipartParser(
-                    request.headers,
-                    _bounded_request_stream(request, limit=body_limit),
-                    max_files=MAX_FILES,
-                    max_fields=1,
-                    max_part_size=_file_paths_field_limit(),
-                )
+            if is_multipart_request(request):
                 try:
                     # FastAPI calls Request.form() before dependencies. Seeding
                     # its cache is the only way to preserve generated Form DTOs
                     # while using the bounded Starlette parser.
-                    request._form = await parser.parse()
-                except _SkillUploadTooLarge:
+                    request._form = await parse_bounded_skill_multipart(request)
+                except SkillUploadTooLarge:
                     response = mapped_error_response(
                         SkillPackageTooLargeError(), request
                     )
@@ -196,4 +227,9 @@ class SpaceSkillPublicAPIRoute(PublicAPIRoute):
         return bounded_multipart_handler
 
 
-__all__ = ["SpaceSkillPublicAPIRoute"]
+__all__ = [
+    "SkillUploadTooLarge",
+    "SpaceSkillPublicAPIRoute",
+    "is_multipart_request",
+    "parse_bounded_skill_multipart",
+]

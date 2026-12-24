@@ -155,9 +155,14 @@ export function useBotEditor(
         { silent: true },
       ),
     uploadSkill: async (file: File) => {
-      await editorService.uploadSkill(botId!, file, ownerId);
+      const uploaded = await editorService.uploadSkill(botId!, file, ownerId);
+      if (uploaded) {
+        setSkills((current) => [uploaded, ...current.filter((item) => item.id !== uploaded.id)]);
+      } else {
+        await load({ silent: true });
+      }
       toast.success('Skill 已上传');
-      await load();
+      return uploaded;
     },
     setMcpActive: (mcp: BotEditorMcp, active: boolean) =>
       act(() => editorService.setMcpActive(botId!, mcp, active, ownerId), active ? 'MCP 已添加' : 'MCP 已移除'),
