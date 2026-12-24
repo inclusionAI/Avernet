@@ -357,6 +357,16 @@ impl RunRegistry {
         inner.run_session.get(run_id).map_or(false, |(b, s)| b == bot && s == session)
     }
 
+    /// A shared session slot can point to another ingress. Resolve the
+    /// binding and its live local handle in one registry critical section.
+    pub(crate) fn active_for(&self, id: &str, bot: &str, session: &str) -> Option<RunHandle> {
+        let inner = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        let (owner, bound_session) = inner.run_session.get(id)?;
+        if owner != bot || bound_session != session { return None; }
+        inner.map.get(id).filter(|entry| !entry.handle.is_terminal())
+            .map(|entry| entry.handle.clone())
+    }
+
     /// Find a terminal run for `(bot, session)`, returning its run_id. Used by
     /// `chat.abort` to distinguish "no active run, but a terminal run was
     /// recorded for this session" (return 410 `run_terminated`) from "no record
