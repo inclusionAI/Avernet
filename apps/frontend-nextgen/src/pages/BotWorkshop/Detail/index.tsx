@@ -250,6 +250,9 @@ const BotWorkshopDetailPage: React.FC = () => {
             setDebugFullscreen(false);
           }}
           onToggleFullscreen={() => setDebugFullscreen((current) => !current)}
+          // 调试对话一轮结束即重拉已加载资源目录：teclaw 引擎以运行容器为文件源，
+          // 对话产出的文件没有推送通道，不重拉就只能等退出页面重进才可见。
+          onAssistantTurnSettled={() => void editor.refreshResources()}
         />
       ) : null}
     </main>
