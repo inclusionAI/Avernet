@@ -76,6 +76,9 @@ export function TodoDetailSidebar({ todo, currentSpaceName }: TodoDetailSidebarP
           />
           <TodoDetailItem label="执行方" value={executorName} />
           <TodoDetailItem label="负责人" value={todo.ownerName || todo.ownerId || '—'} />
+          {typeof todo.followerCount === 'number' && todo.followerCount > 0 ? (
+            <TodoDetailItem label="关注者" value={`${todo.followerCount} 人`} />
+          ) : null}
           {participantNames.length > 0 ? (
             <TodoDetailItem label="参与人" value={participantNames.join('、')} />
           ) : null}

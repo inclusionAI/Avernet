@@ -108,28 +108,28 @@ describe('LabTodosPage 负责人默认加载', () => {
     render(<LabTodosPage />);
 
     expect(await screen.findByText('编写实施方案')).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: '负责人' })).toHaveTextContent('测试用户');
+    expect(screen.getByRole('combobox', { name: '相关人' })).toHaveTextContent('测试用户');
     await waitFor(() => expect(mockedService.loadTodos).toHaveBeenCalledWith({
       spaceId: 10,
-      ownerId: 'u-1',
+      relatedUserId: 'u-1',
       page: 1,
       pageSize: 10,
     }));
   });
 
   it('URL 已带负责人时优先恢复 URL 的负责人选择', async () => {
-    mockTodoListSearch = '?owner_id=u-2';
+    mockTodoListSearch = '?related_user_id=u-2';
 
     render(<LabTodosPage />);
 
     await waitFor(() => expect(mockedService.loadTodos).toHaveBeenLastCalledWith({
       spaceId: 10,
-      ownerId: 'u-2',
+      relatedUserId: 'u-2',
       page: 1,
       pageSize: 10,
     }));
     await waitFor(() =>
-      expect(screen.getByRole('combobox', { name: '负责人' })).toHaveTextContent('其他成员'),
+      expect(screen.getByRole('combobox', { name: '相关人' })).toHaveTextContent('其他成员'),
     );
   });
 
@@ -151,13 +151,13 @@ describe('LabTodosPage 负责人默认加载', () => {
     await waitFor(() =>
       expect(mockedService.loadTodos).toHaveBeenLastCalledWith({
         spaceId: 10,
-        ownerId: 'u-1',
+        relatedUserId: 'u-1',
         page: 1,
         pageSize: 10,
       }),
     );
     await waitFor(() =>
-      expect(screen.getByRole('combobox', { name: '负责人' })).toHaveTextContent('测试用户'),
+      expect(screen.getByRole('combobox', { name: '相关人' })).toHaveTextContent('测试用户'),
     );
   });
 });

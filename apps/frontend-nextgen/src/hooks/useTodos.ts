@@ -19,7 +19,7 @@ interface UseTodosInitialState {
   status?: TodoStatus;
   botId?: string;
   templateId?: string;
-  ownerId?: string;
+  relatedUserId?: string;
 }
 
 interface UseTodosOptions {
@@ -35,7 +35,7 @@ export function useTodos({ currentSpaceId, initialized, initialState }: UseTodos
   const [status, setStatusState] = useState<TodoStatus | undefined>(initialState?.status);
   const [botId, setBotIdState] = useState<string | undefined>(initialState?.botId);
   const [templateId, setTemplateIdState] = useState<string | undefined>(initialState?.templateId);
-  const [ownerId, setOwnerIdState] = useState<string | undefined>(initialState?.ownerId);
+  const [relatedUserId, setRelatedUserIdState] = useState<string | undefined>(initialState?.relatedUserId);
   const requestId = useRef(0);
   const listViewSpaceIdRef = useRef<number | null>(null);
   const searchEventPendingRef = useRef(false);
@@ -70,7 +70,7 @@ export function useTodos({ currentSpaceId, initialized, initialState }: UseTodos
         ...(status ? { status } : {}),
         ...(botId ? { botId } : {}),
         ...(templateId ? { templateId } : {}),
-        ...(ownerId ? { ownerId } : {}),
+        ...(relatedUserId ? { relatedUserId } : {}),
         page,
         pageSize,
       });
@@ -103,7 +103,7 @@ export function useTodos({ currentSpaceId, initialized, initialState }: UseTodos
     botId,
     currentSpaceId,
     keyword,
-    ownerId,
+    relatedUserId,
     page,
     pageSize,
     setError,
@@ -162,9 +162,9 @@ export function useTodos({ currentSpaceId, initialized, initialState }: UseTodos
     [markSearchEventPending],
   );
 
-  const setOwnerId = useCallback(
+  const setRelatedUserId = useCallback(
     (value: string | undefined) => {
-      setOwnerIdState(value);
+      setRelatedUserIdState(value);
       markSearchEventPending();
       setPage(DEFAULT_PAGE);
     },
@@ -208,7 +208,7 @@ export function useTodos({ currentSpaceId, initialized, initialState }: UseTodos
     status,
     botId,
     templateId,
-    ownerId,
+    relatedUserId,
     loading,
     mutationLoading,
     error,
@@ -221,7 +221,7 @@ export function useTodos({ currentSpaceId, initialized, initialState }: UseTodos
     setStatus,
     setBotId,
     setTemplateId,
-    setOwnerId,
+    setRelatedUserId,
     refresh,
     create,
   };

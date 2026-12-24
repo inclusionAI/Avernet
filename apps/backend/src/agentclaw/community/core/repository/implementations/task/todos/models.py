@@ -33,6 +33,11 @@ from agentclaw.community.core.task.todos.auto_import_models import (
     TodoAutoImportTriggerStatus,
 )
 from agentclaw.community.core.task.todos.models import TodoMode, TodoRecord, TodoStatus
+from agentclaw.community.core.task.todos.follower_models import (
+    TodoFollowerOrigin,
+    TodoFollowerRecord,
+    TodoFollowerStatus,
+)
 from agentclaw.community.core.task.todos.stage_models import (
     TodoPendingActionKind,
     TodoStageRecord,
@@ -212,6 +217,78 @@ class TodoModel(Base):
                 )
                 return owner_id, owner_name
         return self.created_by, self.created_by
+
+
+class TodoFollowerModel(Base):
+    """One tenant-scoped follow relation between a human and a Todo.
+
+    ``owner`` (participant binding) and ``follower`` are deliberately separate
+    roles: the owner keeps owning even when this relation is canceled. Rows are
+    never deleted so a repeat follow can restore the same identity.
+    """
+
+    __tablename__ = "ac_todo_follower"
+
+    id = Column(
+        AutoIncrementBigInteger,
+        primary_key=True,
+        autoincrement=True,
+        nullable=False,
+    )
+    avernet_tenant = Column(String(64), nullable=False, server_default="teamclaw")
+    env = Column(String(20), nullable=False, default=get_current_env)
+    todo_id = Column(String(64), nullable=False)
+    user_id = Column(String(256), nullable=False)
+    user_name_snapshot = Column(String(256), nullable=True)
+    origin = Column(String(32), nullable=False)
+    status = Column(String(16), nullable=False)
+    created_by = Column(String(256), nullable=False)
+    gmt_create = Column(DateTime, nullable=False, server_default=func.now())
+    gmt_modified = Column(
+        DateTime,
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "avernet_tenant",
+            "env",
+            "todo_id",
+            "user_id",
+            name="uk_todo_follower_tenant_env_todo_user",
+        ),
+        Index(
+            "idx_todo_follower_user",
+            "avernet_tenant",
+            "env",
+            "user_id",
+            "status",
+            "gmt_modified",
+            "id",
+        ),
+        Index(
+            "idx_todo_follower_todo",
+            "avernet_tenant",
+            "env",
+            "todo_id",
+            "status",
+            "id",
+        ),
+    )
+
+    def to_record(self) -> TodoFollowerRecord:
+        return TodoFollowerRecord(
+            todo_id=self.todo_id,
+            user_id=self.user_id,
+            user_name_snapshot=self.user_name_snapshot or self.user_id,
+            origin=TodoFollowerOrigin(self.origin),
+            status=TodoFollowerStatus(self.status),
+            created_by=self.created_by,
+            created_at=self.gmt_create,
+            updated_at=self.gmt_modified,
+        )
 
 
 class TodoStageInstanceModel(Base):

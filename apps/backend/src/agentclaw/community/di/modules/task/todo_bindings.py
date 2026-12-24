@@ -14,6 +14,7 @@ from agentclaw.community.core.repository.implementations.task.todos import (
     TodoArtifactRepository,
     TodoAutoImportRepository,
     TodoBotTeamReviewNotificationRepository,
+    TodoFollowerRepository,
     TodoProgressProjectionRepository,
     TodoRepository,
     TodoTemplateRepository,
@@ -21,6 +22,9 @@ from agentclaw.community.core.repository.implementations.task.todos import (
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.repository.protocols.task.todo_artifacts import (
     TodoArtifactRepositoryProtocol,
+)
+from agentclaw.community.core.repository.protocols.task.todo_followers import (
+    TodoFollowerRepositoryProtocol,
 )
 from agentclaw.community.core.repository.protocols.task.todo_auto_imports import (
     TodoAutoImportRepositoryProtocol,
@@ -131,6 +135,9 @@ from agentclaw.community.core.task.todos.notification_publisher_protocol import 
 from agentclaw.community.core.task.todos.product_creation_protocol import (
     TodoProductCreationServiceProtocol,
 )
+from agentclaw.community.core.task.todos.follower_service_protocol import (
+    TodoFollowerServiceProtocol,
+)
 from agentclaw.community.core.task.todos.user_action_event_protocol import (
     TodoUserActionEventServiceProtocol,
 )
@@ -208,6 +215,9 @@ from agentclaw.community.core.task.todos.services.todo_product_progress_service 
     TodoProductProgressService,
 )
 from agentclaw.community.core.task.todos.services.todo_service import TodoService
+from agentclaw.community.core.task.todos.services.todo_follower_service import (
+    TodoFollowerService,
+)
 from agentclaw.community.core.task.todos.services.todo_source_service import (
     TodoSourceService,
 )
@@ -226,6 +236,9 @@ from agentclaw.community.core.task.todos.services.todo_template_service import (
 from agentclaw.community.di.modules.config_module import _as_bool, _as_int, _block
 from agentclaw.community.di.modules.task.todo_progress_projection_bindings import (
     TaskTodoProgressProjectionBindings,
+)
+from agentclaw.community.di.modules.task.todo_follower_bindings import (
+    TodoFollowerBindings,
 )
 from agentclaw.community.di.modules.task.gate_failure_config import (
     parse_todo_gate_failure_config,
@@ -283,6 +296,7 @@ _GATE_FAILURE_RETRY_KEYS = frozenset(
 class TaskTodoBindings(
     TaskTodoProgressProjectionBindings,
     TaskTodoBotTeamReviewNotifyBindings,
+    TodoFollowerBindings,
     Module,
 ):
     """Compose Todo persistence, services, runtime adapter, and scheduler."""
@@ -297,6 +311,11 @@ class TaskTodoBindings(
         binder.bind(
             TodoUserActionEventRepositoryProtocol,
             to=TodoUserActionEventRepository,
+            scope=singleton,
+        )
+        binder.bind(
+            TodoFollowerRepositoryProtocol,
+            to=TodoFollowerRepository,
             scope=singleton,
         )
         binder.bind(
@@ -325,6 +344,11 @@ class TaskTodoBindings(
             scope=singleton,
         )
         binder.bind(TodoServiceProtocol, to=TodoService, scope=singleton)
+        binder.bind(
+            TodoFollowerServiceProtocol,
+            to=TodoFollowerService,
+            scope=singleton,
+        )
         binder.bind(
             TodoProductCreationServiceProtocol,
             to=TodoProductCreationService,
@@ -747,24 +771,6 @@ class TaskTodoBindings(
         config: TodoProductCancellationSchedulerConfig,
     ) -> TodoProductCancellationScheduler:
         return TodoProductCancellationScheduler(cancellations, cache, config)
-
-    @singleton
-    @provider
-    def todo_product_state_sync_service(
-        self,
-        todos: TodoRepositoryProtocol,
-        product_profiles: ProductProfileServiceProtocol,
-        notifications: TodoNotificationPublisherProtocol,
-        bot_teams: TodoBotTeamServiceProtocol,
-        interactions: TodoProductInteractionServiceProtocol,
-    ) -> TodoProductStateSyncServiceProtocol:
-        return TodoProductStateSyncService(
-            todos=todos,
-            product_profiles=product_profiles,
-            notifications=notifications,
-            bot_teams=bot_teams,
-            interactions=interactions,
-        )
 
     @singleton
     @provider

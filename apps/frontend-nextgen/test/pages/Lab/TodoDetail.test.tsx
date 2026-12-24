@@ -758,13 +758,13 @@ describe('TodoDetailPage', () => {
 
   it('返回列表时恢复进入详情前的筛选条件', async () => {
     (globalThis as { __todoFocusQuery?: string }).__todoFocusQuery =
-      '?status=in_progress&executor=bot_team%3Atodo_tpl_1&owner_id=u-2&page=2&focus=interaction';
+      '?status=in_progress&executor=bot_team%3Atodo_tpl_1&related_user_id=u-2&page=2&focus=interaction';
 
     render(<TodoDetailPage />);
     fireEvent.click(await screen.findByRole('button', { name: '返回待办列表' }));
 
     expect(mockedHistory.push).toHaveBeenCalledWith(
-      '/lab/todos?status=in_progress&executor=bot_team%3Atodo_tpl_1&owner_id=u-2&page=2',
+      '/lab/todos?status=in_progress&executor=bot_team%3Atodo_tpl_1&related_user_id=u-2&page=2',
     );
   });
   it('使用紧凑的阶段进度和验收操作', async () => {

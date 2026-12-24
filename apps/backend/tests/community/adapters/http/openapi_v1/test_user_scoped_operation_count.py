@@ -194,4 +194,6 @@ def test_the_pinned_number_of_operations_take_it():
     # Todo user-action metrics adds one account-level, explicitly user-scoped
     # operation with no Bot addressed on the wire: 387 -> 388.
     # Resource file-name search is Bot-addressed and carries the explicit user_id: 388 -> 389.
-    assert len(taking) == 389
+    # Todo follower follow/unfollow act for the authenticated Human only and
+    # take the explicit user_id like the rest of the Todo surface: 389 -> 391.
+    assert len(taking) == 391

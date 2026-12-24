@@ -9,7 +9,7 @@ from agentclaw.community.core.task.todos.product_creation_models import (
     TodoProductColletStatus,
 )
 
-from .schemas import TodoResponse
+from .schemas import TodoFollowerStateResponse, TodoResponse
 
 
 class TodoDetailResponse(TodoResponse):
@@ -20,6 +20,11 @@ class TodoDetailResponse(TodoResponse):
             "Whether the authenticated Human may cancel this non-terminal Todo."
         )
     )
+    follower_state: TodoFollowerStateResponse = Field(
+        description=(
+            "Caller-relative follow state: following/owner/related and follower count."
+        )
+    )
 
     @classmethod
     def from_record(
@@ -27,6 +32,7 @@ class TodoDetailResponse(TodoResponse):
         record: TodoRecord,
         *,
         can_cancel: bool,
+        follower_state: TodoFollowerStateResponse,
         product_runtime_status: TodoProductColletStatus | None = None,
     ) -> "TodoDetailResponse":
         base = TodoResponse.from_record(
@@ -36,4 +42,5 @@ class TodoDetailResponse(TodoResponse):
         return cls(
             **base.model_dump(),
             can_cancel=can_cancel,
+            follower_state=follower_state,
         )

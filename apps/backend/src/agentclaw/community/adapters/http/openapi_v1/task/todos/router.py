@@ -80,7 +80,8 @@ from .product_interaction_schemas import (
     TodoProductInteractionPageResponse,
     TodoProductInteractionResponseSchema,
 )
-from .detail_schemas import TodoDetailResponse
+from . import router_detail
+from .router_detail import follow_todo, get_todo, unfollow_todo
 from .dima_import_schemas import ImportDimaTodosRequest, ImportDimaTodosResponse
 from .schemas import (
     CancelTodoRequest,
@@ -160,6 +161,13 @@ async def list_todos(
         max_length=MAX_ACTOR_ID_LENGTH,
         description="Only return Todos assigned to this Human owner.",
     ),
+    related_user_id: str | None = Query(
+        default=None,
+        max_length=MAX_ACTOR_ID_LENGTH,
+        description=(
+            "Only return Todos where this Human is the owner OR an active follower."
+        ),
+    ),
     service: TodoServiceProtocol = Injected(TodoServiceProtocol),
 ) -> Envelope[Page[TodoResponse]]:
     """List the caller's Todos in the selected product Space.
@@ -177,6 +185,7 @@ async def list_todos(
         bot_id=bot_id,
         template_id=template_id,
         owner_id=owner_user_id,
+        related_user_id=related_user_id,
         page=page_params.page,
         page_size=page_params.page_size,
     )
@@ -574,28 +583,6 @@ async def create_todo_from_template(
     )
     response.status_code = 201
     return created(TodoResponse.from_record(result), request)
-
-
-@router.get("/{todo_id}", response_model=Envelope[TodoDetailResponse])
-@envelope_errors
-async def get_todo(
-    todo_id: Annotated[str, Path(description="A-owned Todo identifier.")],
-    request: Request,
-    principal: PrincipalDep,
-    user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
-    service: TodoServiceProtocol = Injected(TodoServiceProtocol),
-    stage_service: TodoStageServiceProtocol = Injected(TodoStageServiceProtocol),
-) -> Envelope[TodoDetailResponse]:
-    """Return one Todo visible to the authenticated Human."""
-    actor_id = call_user(user_id=user_id, principal=principal)
-    result = await run_in_threadpool(  # allow-run-in-threadpool
-        service.get_todo, todo_id=todo_id, actor_id=actor_id
-    )
-    can_cancel = await run_in_threadpool(  # allow-run-in-threadpool
-        stage_service.can_cancel, todo_id=todo_id, actor_id=actor_id
-    )
-    detail = TodoDetailResponse.from_record(result, can_cancel=can_cancel)
-    return envelope(detail, request)
 
 
 @router.post("/{todo_id}/run", response_model=Envelope[TodoResponse])
@@ -997,3 +984,9 @@ async def read_todo_artifact_content(
             "Content-Length": str(len(download.payload)),
         },
     )
+
+
+# Detail and caller-relative follower endpoints live in a sibling module so this
+# router stays within the single-responsibility file-size cap. Their routes carry
+# the same prefix, route class, and dependencies, so they are appended verbatim.
+router.routes.extend(router_detail.router.routes)

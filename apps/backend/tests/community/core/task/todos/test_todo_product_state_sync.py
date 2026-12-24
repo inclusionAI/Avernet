@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import replace
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -207,12 +208,19 @@ class _Notifications:
     def __init__(
         self,
         status: TodoNotificationPublishStatus = TodoNotificationPublishStatus.PUBLISHED,
+        *,
+        fail_for: tuple[str, ...] = (),
     ) -> None:
         self.status = status
+        self.fail_for = set(fail_for)
         self.events: list[TodoNotificationEvent] = []
 
     def publish(self, event: TodoNotificationEvent) -> TodoNotificationPublishResult:
         self.events.append(event)
+        if event.recipient_id in self.fail_for:
+            return TodoNotificationPublishResult(
+                TodoNotificationPublishStatus.FAILED, "boom"
+            )
         return TodoNotificationPublishResult(self.status, None)
 
 
@@ -274,6 +282,28 @@ class _Interactions:
         return self.state
 
 
+class _Followers:
+    def __init__(self, user_ids: tuple[str, ...] = ()) -> None:
+        self.user_ids = user_ids
+        self.calls: list[str] = []
+
+    def list_active_followers(self, *, todo_id: str):
+        self.calls.append(todo_id)
+        return tuple(
+            SimpleNamespace(user_id=user_id) for user_id in self.user_ids
+        )
+
+
+class _SpaceAccess:
+    def __init__(self, denied: tuple[str, ...] = ()) -> None:
+        self.denied = set(denied)
+
+    def require_space_member(self, *, space_id: int, user_id: str, env=None):
+        if user_id in self.denied:
+            raise PermissionError("not a space member")
+        return (SimpleNamespace(id=space_id), SimpleNamespace(user_id=user_id))
+
+
 class _Cache:
     def __init__(self, token: str | None = "lease") -> None:
         self.token = token
@@ -297,6 +327,8 @@ def _service(
     bot_teams: _BotTeams | None = None,
     interactions: _Interactions | None = None,
     clarification: ClarificationRecord | None = None,
+    followers: _Followers | None = None,
+    space_access: _SpaceAccess | None = None,
 ) -> tuple[
     TodoProductStateSyncService,
     _ProductProfiles,
@@ -311,6 +343,8 @@ def _service(
             notifications=publisher,
             bot_teams=bot_teams or _BotTeams(),
             interactions=interactions or _Interactions(),
+            followers=followers or _Followers(),
+            space_access=space_access or _SpaceAccess(),
         ),
         products,
         publisher,
@@ -863,3 +897,70 @@ async def test_automated_gate_failure_falls_back_to_human_when_replan_fails() ->
     assert notifications.events[0].notification_type is (
         TodoNotificationType.VERIFICATION_REQUIRED
     )
+
+
+@pytest.mark.asyncio
+async def test_state_sync_fans_out_to_owner_and_active_followers_once() -> None:
+    repository = _Repository(_todo(owner_id="owner_1", created_by="owner_1"))
+    followers = _Followers(("owner_1", "follower_1", "follower_2"))
+    service, _products, notifications = _service(
+        repository,
+        _rollouts(_runtime_stage(StatusEnum.RUN_FINISHED)),
+        followers=followers,
+        space_access=_SpaceAccess(denied=("follower_2",)),
+    )
+
+    summary, failures = await service.execute_once(now=NOW, batch_size=10)
+
+    assert failures == ()
+    assert summary["delivery_attempts"] == 1
+    recipients = [event.recipient_id for event in notifications.events]
+    assert recipients == ["owner_1", "follower_1"]
+    for event in notifications.events:
+        assert event.delivery_key.endswith(f":{event.recipient_id}")
+
+
+@pytest.mark.asyncio
+async def test_state_sync_one_recipient_failure_does_not_block_others() -> None:
+    repository = _Repository(_todo(owner_id="owner_1", created_by="owner_1"))
+    notifications = _Notifications(fail_for=("follower_1",))
+    service, _products, _publisher = _service(
+        repository,
+        _rollouts(_runtime_stage(StatusEnum.RUN_FINISHED)),
+        notifications=notifications,
+        followers=_Followers(("follower_1", "follower_2")),
+    )
+
+    summary, failures = await service.execute_once(now=NOW, batch_size=10)
+
+    assert failures == ("todo_1",)
+    assert summary["delivery_attempts"] == 1
+    assert [event.recipient_id for event in notifications.events] == [
+        "owner_1",
+        "follower_1",
+        "follower_2",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_state_sync_canceled_follower_is_not_notified() -> None:
+    repository = _Repository(_todo(owner_id="owner_1", created_by="owner_1"))
+    followers = _Followers(("follower_1",))
+    notifications = _Notifications()
+    service, _products, _publisher = _service(
+        repository,
+        _rollouts(_runtime_stage(StatusEnum.RUN_FINISHED)),
+        notifications=notifications,
+        followers=followers,
+    )
+
+    await service.execute_once(now=NOW, batch_size=10)
+    assert [event.recipient_id for event in notifications.events] == [
+        "owner_1",
+        "follower_1",
+    ]
+
+    notifications.events.clear()
+    followers.user_ids = ()
+    await service.execute_once(now=NOW, batch_size=10)
+    assert [event.recipient_id for event in notifications.events] == ["owner_1"]

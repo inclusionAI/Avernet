@@ -305,6 +305,7 @@ provides:
   - TaskDiscoveryLockRepositoryProtocol
   - TaskArtifactRepositoryProtocol
   - TodoRepositoryProtocol
+  - TodoFollowerRepositoryProtocol
   - TodoAutoImportRepositoryProtocol
   - TodoBotTeamReviewNotificationRepositoryProtocol
   - TodoTemplateRepositoryProtocol
@@ -416,6 +417,7 @@ provides:
   - TaskDiscoveryLockRepository
   - TaskArtifactRepository
   - TodoRepository
+  - TodoFollowerRepository
   - TodoAutoImportRepository
   - TodoBotTeamReviewNotificationRepository
   - TodoTemplateRepository

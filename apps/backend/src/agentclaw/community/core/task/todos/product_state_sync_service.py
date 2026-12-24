@@ -4,12 +4,17 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
+from agentclaw.community.core.repository.protocols.task.todo_followers import (
+    TodoFollowerRepositoryProtocol,
+)
 from agentclaw.community.core.repository.protocols.task.todos import (
     TodoRepositoryProtocol,
 )
+from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
 from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
     ActorContext,
     actor_context_scope,
@@ -36,7 +41,6 @@ from agentclaw.community.core.task.todos.errors import TodoStateConflictError
 from agentclaw.community.core.task.todos.models import TodoMode, TodoRecord, TodoStatus
 from agentclaw.community.core.task.todos.notification_models import (
     TodoNotificationEvent,
-    TodoNotificationPublishResult,
     TodoNotificationPublishStatus,
     TodoNotificationType,
     build_todo_notification_delivery_key,
@@ -77,12 +81,16 @@ class TodoProductStateSyncService:
         notifications: TodoNotificationPublisherProtocol,
         bot_teams: TodoBotTeamServiceProtocol,
         interactions: TodoProductInteractionServiceProtocol,
+        followers: TodoFollowerRepositoryProtocol,
+        space_access: SpaceAccessServiceProtocol,
     ) -> None:
         self._todos = todos
         self._product_profiles = product_profiles
         self._notifications = notifications
         self._bot_teams = bot_teams
         self._interactions = interactions
+        self._followers = followers
+        self._space_access = space_access
 
     async def execute_once(
         self,
@@ -331,7 +339,7 @@ class TodoProductStateSyncService:
             kind,
             todo.todo_id,
             str(todo.space_id),
-            todo.owner_id or todo.created_by,
+            None,
             todo.title,
             f"平台代理任务状态：{target.value}",
             None,
@@ -340,8 +348,8 @@ class TodoProductStateSyncService:
             action,
             now,
         )
-        result = await asyncio.to_thread(self._notifications.publish, event)
-        return transitioned, result.status
+        status = await self._publish_to_recipients(todo=todo, event=event)
+        return transitioned, status
 
     async def _gate_failure_action(
         self, todo: TodoRecord, stage_code: str
@@ -422,7 +430,7 @@ class TodoProductStateSyncService:
             notification_type=notification_type,
             todo_id=todo.todo_id,
             space_id=str(todo.space_id),
-            recipient_id=todo.owner_id or todo.created_by or None,
+            recipient_id=None,
             title=todo.title,
             summary=(
                 _safe_text(runtime_stage.error_msg)
@@ -434,23 +442,85 @@ class TodoProductStateSyncService:
             action_version=action_version,
             occurred_at=now,
         )
-        try:
-            result = await asyncio.to_thread(self._notifications.publish, event)
-        except Exception:
-            result = TodoNotificationPublishResult(
-                TodoNotificationPublishStatus.FAILED,
-                "work_order_notification_unavailable",
+        return await self._publish_to_recipients(todo=todo, event=event)
+
+    async def _publish_to_recipients(
+        self, *, todo: TodoRecord, event: TodoNotificationEvent
+    ) -> TodoNotificationPublishStatus:
+        """Fan one notification fact out to the owner and active followers.
+
+        The delivery key is split per recipient so inbox grouping, external
+        card identity and retries stay idempotent per receiver. A failure for
+        one receiver never prevents the remaining receivers from being tried.
+        """
+
+        recipients = await asyncio.to_thread(self._notification_recipients, todo)
+        if not recipients:
+            return TodoNotificationPublishStatus.SKIPPED
+        statuses: list[TodoNotificationPublishStatus] = []
+        for recipient in recipients:
+            per_recipient = replace(
+                event,
+                recipient_id=recipient,
+                delivery_key=f"{event.delivery_key}:{recipient}",
             )
-        _LOG.info(
-            "[todo][state-sync] notify todo_id=%s recipient_id=%s "
-            "notification_type=%s status=%s reason=%s",
-            todo.todo_id,
-            event.recipient_id or "missing",
-            notification_type.value,
-            result.status.value,
-            result.reason,
-        )
-        return result.status
+            try:
+                result = await asyncio.to_thread(
+                    self._notifications.publish, per_recipient
+                )
+                status = result.status
+                reason = result.reason
+            except Exception as exc:  # noqa: BLE001 - isolate one recipient
+                status = TodoNotificationPublishStatus.FAILED
+                reason = type(exc).__name__
+            statuses.append(status)
+            _LOG.info(
+                "[todo][state-sync] notify todo_id=%s recipient_id=%s "
+                "notification_type=%s status=%s reason=%s",
+                todo.todo_id,
+                recipient,
+                event.notification_type.value,
+                status.value,
+                reason,
+            )
+        if TodoNotificationPublishStatus.FAILED in statuses:
+            return TodoNotificationPublishStatus.FAILED
+        if TodoNotificationPublishStatus.PUBLISHED in statuses:
+            return TodoNotificationPublishStatus.PUBLISHED
+        if all(
+            status is TodoNotificationPublishStatus.SKIPPED for status in statuses
+        ):
+            return TodoNotificationPublishStatus.SKIPPED
+        return TodoNotificationPublishStatus.ALREADY_PUBLISHED
+
+    def _notification_recipients(self, todo: TodoRecord) -> tuple[str, ...]:
+        """Return owner first, then active followers that still see the Space."""
+
+        recipients: list[str] = []
+        owner_id = (todo.owner_id or todo.created_by or "").strip()
+        if owner_id:
+            recipients.append(owner_id)
+        seen = set(recipients)
+        for follower in self._followers.list_active_followers(todo_id=todo.todo_id):
+            user_id = follower.user_id.strip()
+            if not user_id or user_id in seen:
+                continue
+            if not self._follower_can_receive(todo=todo, user_id=user_id):
+                continue
+            seen.add(user_id)
+            recipients.append(user_id)
+        return tuple(recipients)
+
+    def _follower_can_receive(self, *, todo: TodoRecord, user_id: str) -> bool:
+        """Followers never gain access; out-of-Space followers are not notified."""
+
+        try:
+            self._space_access.require_space_member(
+                space_id=todo.space_id, user_id=user_id
+            )
+        except Exception:  # noqa: BLE001 - any denial means no notification
+            return False
+        return True
 
 
 def _gate_failure_feedback(stage: StageRollout) -> str:
