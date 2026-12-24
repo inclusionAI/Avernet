@@ -275,7 +275,8 @@ async fn late_old_publisher_is_reclaimed_after_restart_without_deleting_new_work
     assert!(matches!(newer.admit(request("second")).await.unwrap(), AdmitOutcome::Accepted(_)));
     newer.enumerate_pending(ShardId(42), PageRequest { after: None, limit: std::num::NonZeroU32::MIN }).await.unwrap();
     pause.resume();
-    assert!(matches!(first.await.unwrap(), Err(StoreError::OutcomeUnknown { .. })));
+    // The newer admission confirmed coverage, so the overtaken one is not unknown.
+    assert!(matches!(first.await.unwrap(), Ok(AdmitOutcome::Accepted(_))));
     assert_eq!(active_members(&store).await.len(), 2, "old write really arrived after cleanup");
     let restarted = provider(store.clone());
     assert!(matches!(restarted.admit(request("first")).await.unwrap(), AdmitOutcome::Duplicate(_)));
