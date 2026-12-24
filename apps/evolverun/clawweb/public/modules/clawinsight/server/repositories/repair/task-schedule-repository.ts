@@ -211,6 +211,20 @@ export abstract class TaskScheduleRepository<T extends Scheduled> {
         confirmed.set(step.step_id, "not_sent");
         continue;
       }
+      // A late AIS job cannot use a revoked ticket. This proves only local invalidation, not remote exit.
+      if (this.type === "session_recovery" && step.status === "failed" &&
+          step.error_code === "AIS_DISPATCH_FAILED" && !step.bot_run_id && metadata.executionId) {
+        const execution = task.execution;
+        const attempt = -Number(step.step_no);
+        const revoked = proof?.kind === "ticket_invalidated" && proof.executionId === metadata.executionId && !proof.jobId;
+        if (attempt < (task.executionNo ?? 0) && revoked) continue;
+        if (attempt === task.executionNo && execution?.state === "ended" && execution.invalidatedAt != null &&
+            execution.dispatchState === "unknown" && !execution.jobId &&
+            execution.executionId === metadata.executionId && task.executionRetry?.executionId === execution.executionId) {
+          if (!revoked) confirmed.set(step.step_id, "ticket_invalidated");
+          continue;
+        }
+      }
       if (step.status === "succeeded") continue;
       // failed can be synthesized by the lease monitor. Verify the provider instead of treating it as exit proof.
       if (!step.bot_run_id || !(await jobEnded(step.bot_run_id))) return false;
