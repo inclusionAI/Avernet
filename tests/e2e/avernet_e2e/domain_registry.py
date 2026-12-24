@@ -20,7 +20,9 @@ TOKEN_DOMAIN = (
 )
 
 COMMUNITY = "apps/backend/src/agentclaw/community/"
-SOURCE_ROOTS = {"clawweb-recovery": "apps/evolverun/clawweb/public/modules/clawinsight/"}
+SOURCE_ROOTS = {
+    "clawweb-recovery": "apps/evolverun/clawweb/public/modules/clawinsight/"
+}
 DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
     "identity": (
         (
@@ -33,6 +35,7 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "backend-workspace-identity",
             "backend-legacy-identity",
             "backend-auth-golden",
+            "backend-auth-admission-golden",
         ),
     ),
     "publication": (
@@ -58,6 +61,8 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "backend-evaluation-discovery",
             "backend-legacy-publication",
             "backend-legacy-evaluation",
+            "backend-release-admission-golden",
+            "backend-release-acceptance-golden",
         ),
     ),
     "forum": (
@@ -104,6 +109,8 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "backend-todo-template-versions",
             "backend-legacy-todos",
             "backend-legacy-teams",
+            "backend-collab-acceptance-golden",
+            "backend-collab-recovery-golden",
         ),
     ),
     "collaboration": (
@@ -125,6 +132,7 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "backend-task-grant-reconciliation",
             "backend-legacy-collaboration",
             "backend-legacy-forum",
+            "backend-collab-acceptance-golden",
         ),
     ),
     "skills": (
@@ -279,6 +287,7 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "backend-space-requests",
             "backend-legacy-spaces",
             "backend-auth-golden",
+            "backend-auth-admission-golden",
         ),
     ),
     "mcp": (
@@ -325,7 +334,7 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "core/bot_genome/",
         ),
         (),
-        ("backend-genome",),
+        ("backend-genome", "backend-apply-acceptance-golden"),
     ),
     "evolution": (
         (
@@ -353,7 +362,12 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "core/apply_engine/",
         ),
         (),
-        ("backend-manifest", "backend-auth-golden", "backend-manifest-golden"),
+        (
+            "backend-manifest",
+            "backend-auth-golden",
+            "backend-manifest-golden",
+            "backend-apply-acceptance-golden",
+        ),
     ),
     "cli_tools": (
         (
@@ -443,7 +457,7 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
     "dormant": (
         ("adapters/http/openapi_v1/local/",),
         (),
-        ("backend-dormant",),
+        ("backend-dormant", "backend-platform-governance-golden"),
     ),
     "access": (
         ("adapters/http/access/", "core/access/"),
@@ -479,7 +493,11 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "core/repository/implementations/harness/",
         ),
         ("/api/harness",),
-        ("backend-harness", "backend-legacy-harness"),
+        (
+            "backend-harness",
+            "backend-legacy-harness",
+            "backend-platform-governance-golden",
+        ),
     ),
     "hosting": (
         ("adapters/http/openapi_v1/dws_hosting/",),
@@ -503,6 +521,8 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "backend-legacy-routines",
             "backend-routines",
             "backend-routine-execution",
+            "backend-collab-acceptance-golden",
+            "backend-collab-recovery-golden",
         ),
     ),
     "approvals": (
