@@ -176,25 +176,39 @@ class TestRunOptionCaps:
         opts.update(overrides)
         return opts
 
-    def test_max_turns_999_accepted(self):
-        dto = SubmitRunDTO(**_body(options=self._options(max_turns=999)))
-        assert dto.options.max_turns == 999
+    def test_max_turns_at_the_cap_accepted(self):
+        dto = SubmitRunDTO(**_body(options=self._options(max_turns=2048)))
+        assert dto.options.max_turns == 2048
 
-    def test_max_turns_over_999_rejected(self):
+    def test_max_turns_over_the_cap_rejected(self):
         with pytest.raises(ValidationError) as exc:
-            SubmitRunDTO(**_body(options=self._options(max_turns=1000)))
+            SubmitRunDTO(**_body(options=self._options(max_turns=2049)))
         assert ("options", "max_turns") in [e["loc"] for e in exc.value.errors()]
 
     def test_max_turns_zero_rejected(self):
         with pytest.raises(ValidationError):
             SubmitRunDTO(**_body(options=self._options(max_turns=0)))
 
-    def test_max_total_agents_at_256_accepted_over_rejected(self):
-        dto = SubmitRunDTO(**_body(options=self._options(max_total_agents=256)))
-        assert dto.options.max_total_agents == 256
+    def test_max_total_agents_at_the_cap_accepted_over_rejected(self):
+        dto = SubmitRunDTO(**_body(options=self._options(max_total_agents=512)))
+        assert dto.options.max_total_agents == 512
         with pytest.raises(ValidationError) as exc:
-            SubmitRunDTO(**_body(options=self._options(max_total_agents=257)))
+            SubmitRunDTO(**_body(options=self._options(max_total_agents=513)))
         assert ("options", "max_total_agents") in [e["loc"] for e in exc.value.errors()]
+
+    def test_max_tokens_at_128k_accepted_over_rejected(self):
+        from agentclaw.community.core.agentswarm.domain.models import (
+            WIRE_MAX_TOKENS_CAP,
+        )
+        dto = SubmitRunDTO(**_body(
+            options=self._options(max_tokens=WIRE_MAX_TOKENS_CAP)))
+        assert dto.options.max_tokens == WIRE_MAX_TOKENS_CAP
+        with pytest.raises(ValidationError) as exc:
+            SubmitRunDTO(**_body(
+                options=self._options(max_tokens=WIRE_MAX_TOKENS_CAP + 1)))
+        assert ("options", "max_tokens") in [e["loc"] for e in exc.value.errors()]
+        with pytest.raises(ValidationError):
+            SubmitRunDTO(**_body(options=self._options(max_tokens=0)))
 
     def test_per_attempt_timeout_at_1800_accepted_over_rejected(self):
         dto = SubmitRunDTO(**_body(
@@ -219,13 +233,15 @@ class TestRunOptionCaps:
         # requests between the two layers).
         from agentclaw.community.core.agentswarm.domain.models import (
             WIRE_MAX_TOTAL_AGENTS_CAP as A, WIRE_MAX_TURNS_CAP as T,
-            WIRE_BOT_CHAT_TIMEOUT_CAP as C,
+            WIRE_BOT_CHAT_TIMEOUT_CAP as C, WIRE_MAX_TOKENS_CAP as K,
         )
         dto = SubmitRunDTO(**_body(options=self._options(
-            max_turns=T, max_total_agents=A, bot_chat_timeout_seconds=C)))
+            max_turns=T, max_total_agents=A, bot_chat_timeout_seconds=C,
+            max_tokens=K)))
         assert dto.options.max_turns == T
         assert dto.options.max_total_agents == A
         assert dto.options.bot_chat_timeout_seconds == C
+        assert dto.options.max_tokens == K
 
     def test_unknown_option_field_rejected(self):
         with pytest.raises(ValidationError) as exc:

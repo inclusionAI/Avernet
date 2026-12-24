@@ -162,8 +162,8 @@ curl -sS -X POST "$BASE/runs" -H 'Content-Type: application/json' -d '{
   （`slice_max_seconds − per_attempt_timeout`）之内直接生效。在人工
   授权窗口停等的时间不计入该预算。
 
-`max_turns` 与 `max_total_agents` 会随运行持久化，但不会覆盖部署方的
-编排预算。
+`max_turns`、`max_total_agents` 与 `max_tokens` 会替换该次运行的部署
+预算，并以表中的 wire cap 为上限。
 
 | 字段 | 范围 | 含义 |
 | --- | --- | --- |
@@ -171,8 +171,9 @@ curl -sS -X POST "$BASE/runs" -H 'Content-Type: application/json' -d '{
 | `slice_max_seconds` | (0, 3600] | 单次运行的切片截止时间（只能收紧） |
 | `per_attempt_timeout_seconds` | (0, 600] | 单次 Agent 尝试上限（只能收紧） |
 | `setup_timeout_seconds` | (0, 900] | Agent 供给预算（可放宽至部署切片余量） |
-| `max_turns` | [1, 50] | 仅持久化 —— 由部署预算管辖 |
-| `max_total_agents` | [1, 64] | 仅持久化 —— 由部署预算管辖 |
+| `max_turns` | [1, 2048] | 编排决策轮次预算 |
+| `max_total_agents` | [1, 512] | Agent 生成总数上限 |
+| `max_tokens` | [1, 131072] | 单次编排 LLM 回复的输出预算；整条决策（分析 + JSON）必须装得下 |
 | `max_width` | [1, 16] | 最大同时在飞的 Agent 数（只能收紧） |
 | `max_attempts` | [1, 3] | 单 Agent 全新上下文重试上限（只能收紧） |
 

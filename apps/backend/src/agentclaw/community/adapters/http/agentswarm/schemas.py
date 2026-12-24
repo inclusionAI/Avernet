@@ -7,7 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from agentclaw.community.core.agentswarm.domain.models import (
     WIRE_BOT_CHAT_TIMEOUT_CAP, WIRE_ANSWER_JUDGE_RETRY_TIMEOUT_CAP,
     WIRE_ANSWER_JUDGE_MAX_RETRIES_CAP, WIRE_MAX_TOTAL_AGENTS_CAP,
-    WIRE_MAX_TURNS_CAP, AgentKind, ProviderKind,
+    WIRE_MAX_TOKENS_CAP, WIRE_MAX_TURNS_CAP, WIRE_MAX_WIDTH_CAP, AgentKind,
+    ProviderKind,
 )
 
 
@@ -124,8 +125,13 @@ class RunOptionsDTO(BaseModel):
     max_total_agents: int | None = Field(
         default=None, ge=1, le=WIRE_MAX_TOTAL_AGENTS_CAP,
         description="Total spawn ceiling for the run.")
+    max_tokens: int | None = Field(
+        default=None, ge=1, le=WIRE_MAX_TOKENS_CAP,
+        description="Output-token budget for one swarm LLM reply. Replaces "
+        "the deployment's llm.max_tokens within this cap; the orchestrator's "
+        "whole decision (analysis + JSON) has to fit in a single reply.")
     max_width: int | None = Field(
-        default=None, ge=1, le=16,
+        default=None, ge=1, le=WIRE_MAX_WIDTH_CAP,
         description="Max concurrently in-flight agents (e.g. 10 tasks "
         "with max_width=3: only 3 run at a time, the rest queue).")
     max_attempts: int | None = Field(
