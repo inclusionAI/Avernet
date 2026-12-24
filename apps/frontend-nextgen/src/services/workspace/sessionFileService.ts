@@ -7,6 +7,7 @@ import {
   completeSessionFile,
   deleteSessionFile,
   getSessionFileContentBlob,
+  getSessionFileContentUrl,
   listSessionFiles,
   prepareSessionFile,
   shareSessionFile,
@@ -52,6 +53,46 @@ function normalizeShareUrl(url: string): string {
   return url.replace(/\/openapi\/v1\//g, '/api/v1/');
 }
 
+/**
+ * 第二段取数：直取预签名外链字节。该请求对页面跨站但处于首跳，浏览器携带真实
+ * Origin（而非跨源 302 的字面量 null），存储 CORS 域名白名单放行后 JS 可读字节。
+ * 预签名 URL 自鉴权，不带会话 cookie。
+ */
+async function fetchExternalContentBlob(url: string): Promise<Blob> {
+  if (new URL(url).protocol !== 'https:') {
+    throw Object.assign(new Error('insecure content url'), { status: 0 });
+  }
+  const resp = await fetch(url, { method: 'GET', credentials: 'omit' });
+  if (!resp.ok) {
+    throw Object.assign(new Error(`download failed: ${resp.status}`), { status: resp.status });
+  }
+  return resp.blob();
+}
+
+/**
+ * 部署态两段式取数。content-url 未上线（404）或响应体异常时返回 null，调用方回退
+ * 现行单跳，行为不劣化；403 在此提前收敛（回退单跳也会得到同款错误，徒增一跳）。
+ */
+async function fetchContentBlobViaContentUrl(
+  sessionId: string,
+  fileId: string,
+): Promise<DomainResult<Blob> | null> {
+  try {
+    const resp = await getSessionFileContentUrl(sessionId, fileId, true);
+    const url = resp.data?.url;
+    if (!url) return null;
+    const blob = await fetchExternalContentBlob(url);
+    return { ok: true, data: blob };
+  } catch (err) {
+    const status = (err as { status?: number })?.status;
+    if (status === 404) return null;
+    if (status === 403) {
+      return { ok: false, error: toDomainError('SESSION_FILE_DOWNLOAD_FORBIDDEN', '无权访问该文件。') };
+    }
+    return { ok: false, error: toDomainError('SESSION_FILE_DOWNLOAD_FAILED', '下载文件失败，请稍后重试。') };
+  }
+}
+
 function mapFile(
   dto: SessionFileDto,
   participants?: ParticipantView[],
@@ -89,8 +130,16 @@ export const sessionFileService = {
     return origin ? `${origin}${path}` : path;
   },
 
-  /** 拉取文件内容字节（经网关鉴权，返回 Blob 供前端下载/预览）。 */
+  /**
+   * 拉取文件内容字节（经网关鉴权，返回 Blob 供前端下载/预览）。
+   * 部署态优先两段式（content-url JSON → 直取外链），规避跨站 302 末跳 Origin=null
+   * 被 CORS 白名单必拒的规范行为；本地同源代理无 302，走下方单跳不受影响。
+   */
   async fetchContentBlob(sessionId: string, fileId: string): Promise<DomainResult<Blob>> {
+    if (resolveGroupGatewayOrigin()) {
+      const twoStage = await fetchContentBlobViaContentUrl(sessionId, fileId);
+      if (twoStage) return twoStage;
+    }
     try {
       const blob = await getSessionFileContentBlob(sessionId, fileId);
       return { ok: true, data: blob };

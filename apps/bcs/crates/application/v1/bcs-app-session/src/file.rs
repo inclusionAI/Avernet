@@ -13,12 +13,13 @@ use bcs_service_api::application::session_files::{
 };
 use bcs_service_api::application::v1::{
     ApplicationError, AuthenticatedCaller, CompleteSessionFile, DeleteResult,
-    DeleteSessionFile, DownloadSessionFile, DownloadSharedSessionFile, GetSessionFile,
+    DeleteSessionFile, DownloadSessionFile, DownloadSessionFileUrl,
+    DownloadSharedSessionFile, GetSessionFile,
     IdentityPolicy, ListSessionFiles, PrepareSessionFile, PrepareSessionFileResult,
     Principal, resolve_authorized_principal, SessionFileActor, SessionFileActorKind,
     SessionFileApplicationService, SessionFileContent,
     SessionFileInternalContentUrlProjector, SessionFilePage, SessionFileStatus,
-    SessionFileView, ShareSessionFile, ShareSessionFileResult,
+    SessionFileUrlView, SessionFileView, ShareSessionFile, ShareSessionFileResult,
     UPLOAD_COMPLETION_SHARE_TTL_SECONDS, UploadSessionFileContent,
     UploadSessionFileResult, select_principal,
 };
@@ -613,6 +614,35 @@ impl SessionFileApplicationService for SessionFileApplicationServiceImpl {
             .await?;
         self.content(&command.session_id, &command.file_id, command.show)
             .await
+    }
+
+    async fn download_url(
+        &self,
+        command: DownloadSessionFileUrl,
+    ) -> Result<SessionFileUrlView, ApplicationError> {
+        // Same member admission as `download`: the address is as sensitive as
+        // the bytes — both are fully authorized content outcomes.
+        self.load_member(&command.caller, &command.session_id)
+            .await?;
+        let (_file, route) = self
+            .files
+            .download_route(&command.session_id, &command.file_id, None, command.show)
+            .await
+            .map_err(map_file_error)?;
+        match route.presign {
+            Some(ticket) => Ok(SessionFileUrlView {
+                url: ticket.download_url,
+                expires_at: ticket.expires_at,
+            }),
+            // Stream-only storages have no external address to hand out. The
+            // fetch-style consumer treats 404 as "endpoint not usable here"
+            // and falls back to the streaming content route, which callers
+            // behind a same-origin proxy read directly.
+            None => Err(ApplicationError::not_found(
+                "session_file_url_unavailable",
+                "This storage backend serves content directly and has no external URL",
+            )),
+        }
     }
 
     async fn share(

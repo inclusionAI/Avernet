@@ -8,7 +8,7 @@
 # bcs-cli leaf-command-coverage gates both reach 100%. Uses the local storage
 # backend wired by singlebox standalone.
 #
-# Endpoint coverage map (11 session-file endpoints):
+# Endpoint coverage map (12 session-file endpoints):
 #   POST /sessions/{sid}/files                         <- session file upload (prepare)
 #   GET  /sessions/{sid}/files                         <- session file list
 #   GET  /sessions/{sid}/files/capabilities            <- session file capabilities
@@ -16,6 +16,7 @@
 #   DELETE /sessions/{sid}/files/{file_id}             <- session file delete
 #   PUT  /sessions/{sid}/files/{file_id}/content       <- session file upload (PUT)
 #   GET  /sessions/{sid}/files/{file_id}/content       <- session file download
+#   GET  /sessions/{sid}/files/{file_id}/content-url   <- curl URL-only download (404 on local)
 #   POST /sessions/{sid}/files/{file_id}/complete      <- session file upload (complete)
 #   POST /sessions/{sid}/files/{file_id}/share         <- session file share
 #   GET  /sessions/shared-file                         <- curl shared meta
@@ -124,6 +125,23 @@ except Exception: print("")')"
         TESTS_FAILED=$((TESTS_FAILED + 1))
     fi
     TESTS_TOTAL=$((TESTS_TOTAL + 1))
+
+    # --- 5b. content-url via HTTP (URL-only download) -----------------------
+    # The local storage backend serves content directly and has no presigned
+    # address, so the URL-only variant must surface 404 with the reserved
+    # error_code — fetch-style consumers use that as the fallback signal to
+    # the streaming content route.
+    local _cu
+    _cu="$(mktemp -t bcs_sf_cu.XXXXXX)"
+    code="$(curl -s -o "$_cu" -w '%{http_code}' \
+        -H "Authorization: Bearer $BCS_CLI_TOKEN" \
+        "${BCS_API_BASE_URL}/sessions/${SID}/files/${FID}/content-url?show=true")" || code="000"
+    body="$(cat "$_cu" 2>/dev/null)"; rm -f "$_cu"
+    assert_eq "GET /sessions/{sid}/files/{file_id}/content-url -> 404 (local storage)" "$code" "404"
+    if [[ "$code" = "404" ]]; then
+        assert_contains "content-url 404 error_code is session_file_url_unavailable" \
+            "$body" "session_file_url_unavailable"
+    fi
 
     # --- 6. share via CLI; extract share_token for the shared-file curls -----
     local TOK=""

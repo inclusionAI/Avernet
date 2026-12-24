@@ -48,6 +48,13 @@ export interface ShareSessionFileData {
   expires_at: number;
 }
 
+/** content-url 返回：预签名内容地址主体（show 语义与 content 一致）。 */
+export interface SessionFileContentUrlData {
+  url: string;
+  /** 可选过期时间（unix 秒）；前端不依赖，仅供诊断。 */
+  expires_at?: number;
+}
+
 const filesPath = (sessionId: string) => `/api/v1/collaboration/sessions/${encodeURIComponent(sessionId)}/files`;
 
 const filePath = (sessionId: string, fileId: string) => `${filesPath(sessionId)}/${encodeURIComponent(fileId)}`;
@@ -114,6 +121,25 @@ export async function shareSessionFile(sessionId: string, fileId: string, body: 
 export function buildSessionFileContentUrl(sessionId: string, fileId: string, show = false): string {
   const query = show ? '?show=true' : '';
   return `${filePath(sessionId, fileId)}/content${query}`;
+}
+
+/**
+ * 查询预签名内容地址（两段式取数的第一段）。
+ *
+ * 背景：content 在部署态可能 302 到跨站存储；跨站网关 302 × 跨站存储的 cors fetch，
+ * 浏览器会把末跳 Origin 置为字面量 null，存储 CORS 域名白名单必拒（JS 亦无法读取该
+ * Location——跨源响应头归目标源所有）。本端点把同一条预签名 URL 从 Location 挪进
+ * JSON 体，前端读体后直取外链（首跳带真实 Origin），从结构上绕开该规范行为。
+ */
+export async function getSessionFileContentUrl(sessionId: string, fileId: string, show = false) {
+  const query = show ? '?show=true' : '';
+  return backendRequest<BackendApiEnvelope<SessionFileContentUrlData>>(
+    `${filePath(sessionId, fileId)}/content-url${query}`,
+    {
+      method: 'GET',
+      injectUserId: false,
+    },
+  );
 }
 
 /**

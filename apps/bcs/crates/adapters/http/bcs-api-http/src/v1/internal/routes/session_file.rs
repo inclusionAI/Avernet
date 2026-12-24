@@ -10,9 +10,9 @@ use axum::routing::{get, post};
 use axum::Router;
 use bcs_service_api::application::v1::{
     ApplicationError, AuthenticatedCaller, CompleteSessionFile, DeleteSessionFile,
-    DownloadSessionFile, DownloadSharedSessionFile, GetSessionFile,
-    ListSessionFiles, PrepareSessionFile, SessionFileApplicationService, SessionFileContent,
-    ShareSessionFile, UploadSessionFileContent,
+    DownloadSessionFile, DownloadSessionFileUrl, DownloadSharedSessionFile,
+    GetSessionFile, ListSessionFiles, PrepareSessionFile, SessionFileApplicationService,
+    SessionFileContent, ShareSessionFile, UploadSessionFileContent,
 };
 use bcs_storage_api::{ByteStream, ByteStreamTrait};
 use bytes::Bytes;
@@ -67,6 +67,10 @@ pub fn protected_router() -> Router<ApiState> {
             get(download_file)
                 .put(upload_content)
                 .layer(DefaultBodyLimit::disable()),
+        )
+        .route(
+            "/sessions/{session_id}/files/{file_id}/content-url",
+            get(download_file_url),
         )
         .route(
             "/sessions/{session_id}/files/{file_id}/complete",
@@ -360,6 +364,40 @@ async fn download_file(
         .await
         .map_err(|e| error(&request_id, e))?;
     Ok(content_response(content))
+}
+
+/// URL-only variant of `download_file`: same identity gate and service
+/// admission, but returns the presigned address in the JSON envelope instead
+/// of a 302 — fetch-style consumers cannot read a cross-origin redirect chain
+/// (the redirected hop carries `Origin: null` and the storage CORS allowlist
+/// rejects it). Stream-only backends surface as 404 so callers can fall back
+/// to the streaming content route.
+async fn download_file_url(
+    State(state): State<ApiState>,
+    Extension(caller): Extension<AuthenticatedCaller>,
+    Extension(request_id): Extension<RequestId>,
+    path: Result<Path<(String, String)>, PathRejection>,
+    query: Result<Query<ProtectedFileContentQuery>, QueryRejection>,
+) -> Result<Response, ErrorResponse> {
+    authorize_identity(&caller).map_err(|e| error(&request_id, e))?;
+    let Path((session_id, file_id)) =
+        path.map_err(|e| invalid_request(&request_id, e.body_text()))?;
+    let Query(query) = query.map_err(|e| invalid_request(&request_id, e.body_text()))?;
+    let result = service(&state)
+        .map_err(|e| error(&request_id, e))?
+        .download_url(DownloadSessionFileUrl {
+            caller,
+            session_id,
+            file_id,
+            show: query.show,
+        })
+        .await
+        .map_err(|e| error(&request_id, e))?;
+    Ok((
+        StatusCode::OK,
+        Json(Envelope::success(20_000, "OK", result, request_id.0)),
+    )
+        .into_response())
 }
 
 async fn download_shared_file(

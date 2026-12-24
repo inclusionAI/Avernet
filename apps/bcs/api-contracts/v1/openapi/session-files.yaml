@@ -209,6 +209,31 @@ ShareSessionFileEnvelope:
     request_id:
       $ref: ../shared.yaml#/RequestId
 
+SessionFileContentUrlEnvelope:
+  type: object
+  additionalProperties: false
+  required: [code, message, data, request_id]
+  properties:
+    code:
+      type: integer
+    message:
+      type: string
+    data:
+      type: object
+      additionalProperties: false
+      required: [url, expires_at]
+      properties:
+        url:
+          type: string
+          format: uri
+        expires_at:
+          type: integer
+          format: int64
+          minimum: 0
+    traceId: {$ref: '../shared.yaml#/TraceId'}
+    request_id:
+      $ref: ../shared.yaml#/RequestId
+
 SessionFileIdPath:
   name: file_id
   in: path
@@ -548,6 +573,42 @@ CompleteSessionFilePath:
       "403": { $ref: "#/ForbiddenResponse" }
       "404": { $ref: "#/NotFoundResponse" }
       "409": { $ref: "#/ConflictResponse" }
+      "422": { $ref: "#/UnprocessableResponse" }
+      "502": { $ref: "#/StorageBackendResponse" }
+      "500": { $ref: ../shared.yaml#/InternalErrorResponse }
+
+SessionFileContentUrlPath:
+  get:
+    operationId: download_session_file_url
+    tags: ["Collaboration / Sessions"]
+    summary: Return the presigned Session file content URL in the envelope body.
+    description: >-
+      URL-only variant of download_session_file for fetch-style consumers.
+      A browser cannot read a cross-origin redirect chain (the cross-origin
+      redirected hop sends `Origin: null`, which storage CORS allowlists
+      reject), so the presigned address is returned as JSON here for the
+      caller to fetch directly. Storages without an external address answer
+      404 and the caller falls back to the streaming content route.
+    x-avernet-security:
+      user: optional
+      app: optional
+      bot: optional
+    x-bcn-identity-policy: human_or_owned_bot
+    parameters:
+      - $ref: ../shared.yaml#/SessionIdPath
+      - $ref: "#/SessionFileIdPath"
+      - $ref: "#/ShowQuery"
+    responses:
+      "200":
+        description: Presigned content address and its expiry.
+        content:
+          application/json:
+            schema:
+              $ref: "#/SessionFileContentUrlEnvelope"
+      "400": { $ref: "#/BadRequestResponse" }
+      "401": { $ref: "#/UnauthenticatedResponse" }
+      "403": { $ref: "#/ForbiddenResponse" }
+      "404": { $ref: "#/NotFoundResponse" }
       "422": { $ref: "#/UnprocessableResponse" }
       "502": { $ref: "#/StorageBackendResponse" }
       "500": { $ref: ../shared.yaml#/InternalErrorResponse }
