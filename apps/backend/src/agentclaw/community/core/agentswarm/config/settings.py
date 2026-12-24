@@ -12,9 +12,8 @@ from agentclaw.community.core.agentswarm.domain.models.enums import (
 #: decision (analysis + JSON), so 4096 truncated it; deployments can override
 #: through the yaml ``llm.max_tokens`` knob, runs through the submit options.
 DEFAULT_LLM_MAX_TOKENS = 32768
-#: Default call timeout for one swarm LLM reply, in seconds. PROD replies run
-#: ~100 tok/s (a 4097-token repair took 35-50 s), so 32K needs 270-410 s;
-#: 600 s keeps the budget, not the clock, the thing that stops a turn.
+#: Default call timeout for one swarm LLM reply, in seconds; 32K at the
+#: measured 55-120 tok/s needs 270-600 s, so the budget stops a turn.
 DEFAULT_LLM_TIMEOUT_SECONDS = 600.0
 #: Default slices one worker executes concurrently, and the worker's fallback.
 DEFAULT_WORKER_CONCURRENCY = 32

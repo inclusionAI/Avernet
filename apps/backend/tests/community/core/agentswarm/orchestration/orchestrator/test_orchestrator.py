@@ -1045,6 +1045,48 @@ class TestOrchestrator:
         assert result["terminate"] == TerminationReason.FINISH
         assert result["finish_answer"] == "after truncation"
 
+    def test_capped_decision_names_the_cap_as_the_terminal_reason(self):
+        class _Capped:
+            async def complete(self, request):
+                return CompletionResponse(
+                    text="deciding what is left: t01-01 through t01-36 ...",
+                    model=ModelId("stub"),
+                    token_usage=TokenUsage(
+                        prompt_tokens=5628, completion_tokens=4097,
+                        total_tokens=9725),
+                    finish_reason=FinishReason.LENGTH,
+                )
+
+        orch = Orchestrator(
+            llm=_Capped(), parser=DecisionParser(), guards=GuardService(),
+            config=AgentSwarmConfig(orchestration=AgentSwarmOrchestrationConfig(
+                repair_max=0)),
+        )
+        run = _mk_run()
+        state = RunState(run=run)
+        state.total_agents_spawned = 36
+        state.routed_result_count = 36
+        result = asyncio.run(orch.decide_turn(run, state, lambda rid: []))
+        assert result["terminate"] == TerminationReason.NO_DECISION
+        assert result["error"].startswith("decision_reply_truncated: ")
+        assert "max_tokens=32768" in result["error"]
+        assert "completion_tokens=4097" in result["error"]
+
+    def test_unparseable_decision_names_the_parse_error(self):
+        stub = StubLLMProvider(script=["not json at all"])
+        orch = Orchestrator(
+            llm=stub, parser=DecisionParser(), guards=GuardService(),
+            config=AgentSwarmConfig(orchestration=AgentSwarmOrchestrationConfig(
+                repair_max=0)),
+        )
+        run = _mk_run()
+        state = RunState(run=run)
+        state.total_agents_spawned = 1
+        state.routed_result_count = 1
+        result = asyncio.run(orch.decide_turn(run, state, lambda rid: []))
+        assert result["terminate"] == TerminationReason.NO_DECISION
+        assert result["error"] == "decision_unparseable: no JSON object found"
+
     def test_run_option_sets_the_reply_budget(self):
         class _Capture:
             def __init__(self):

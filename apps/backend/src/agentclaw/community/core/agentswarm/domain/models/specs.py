@@ -83,6 +83,9 @@ class CompletionChunk:
 class DecisionParse:
     decision: Decision | None
     error: str | None = None
+    # `length` is the output budget cutting the reply, not a malformed reply.
+    finish_reason: str | None = None
+    completion_tokens: int | None = None
 
 
 @dataclass(frozen=True)
