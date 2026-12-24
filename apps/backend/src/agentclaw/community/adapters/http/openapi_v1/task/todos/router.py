@@ -41,9 +41,6 @@ from agentclaw.community.core.task.todos.auto_import_models import (
 from agentclaw.community.api.task.todo_product_creation_service import (
     TodoProductCreationServiceProtocol,
 )
-from agentclaw.community.api.task.todo_follower_service import (
-    TodoFollowerServiceProtocol,
-)
 from agentclaw.community.api.task.todo_service import TodoServiceProtocol
 from agentclaw.community.api.task.todo_product_progress_service import (
     TodoProductProgressServiceProtocol,
@@ -83,7 +80,8 @@ from .product_interaction_schemas import (
     TodoProductInteractionPageResponse,
     TodoProductInteractionResponseSchema,
 )
-from .detail_schemas import TodoDetailResponse
+from . import router_detail
+from .router_detail import follow_todo, get_todo, unfollow_todo
 from .dima_import_schemas import ImportDimaTodosRequest, ImportDimaTodosResponse
 from .schemas import (
     CancelTodoRequest,
@@ -97,7 +95,6 @@ from .schemas import (
     TodoAutoImportRuleResponse,
     TodoEventResponse,
     TodoInteractionResponse,
-    TodoFollowerStateResponse,
     TodoResponse,
     TodoSourceDraftResponse,
     TodoSourceProjectResponse,
@@ -588,83 +585,6 @@ async def create_todo_from_template(
     return created(TodoResponse.from_record(result), request)
 
 
-@router.get("/{todo_id}", response_model=Envelope[TodoDetailResponse])
-@envelope_errors
-async def get_todo(
-    todo_id: Annotated[str, Path(description="A-owned Todo identifier.")],
-    request: Request,
-    principal: PrincipalDep,
-    user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
-    service: TodoServiceProtocol = Injected(TodoServiceProtocol),
-    stage_service: TodoStageServiceProtocol = Injected(TodoStageServiceProtocol),
-    follower_service: TodoFollowerServiceProtocol = Injected(
-        TodoFollowerServiceProtocol
-    ),
-) -> Envelope[TodoDetailResponse]:
-    """Return one Todo visible to the authenticated Human."""
-    actor_id = call_user(user_id=user_id, principal=principal)
-    result = await run_in_threadpool(  # allow-run-in-threadpool
-        service.get_todo, todo_id=todo_id, actor_id=actor_id
-    )
-    can_cancel = await run_in_threadpool(  # allow-run-in-threadpool
-        stage_service.can_cancel, todo_id=todo_id, actor_id=actor_id
-    )
-    follower_state = await run_in_threadpool(  # allow-run-in-threadpool
-        follower_service.get_follower_state,
-        todo_id=todo_id,
-        actor_id=actor_id,
-    )
-    detail = TodoDetailResponse.from_record(
-        result,
-        can_cancel=can_cancel,
-        follower_state=TodoFollowerStateResponse.from_state(follower_state),
-    )
-    return envelope(detail, request)
-
-
-@router.post(
-    "/{todo_id}/follow", response_model=Envelope[TodoFollowerStateResponse]
-)
-@envelope_errors
-async def follow_todo(
-    todo_id: Annotated[str, Path(description="A-owned Todo identifier.")],
-    request: Request,
-    principal: PrincipalDep,
-    user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
-    service: TodoFollowerServiceProtocol = Injected(TodoFollowerServiceProtocol),
-) -> Envelope[TodoFollowerStateResponse]:
-    """Follow one Todo as the authenticated Human only."""
-    actor_id = call_user(user_id=user_id, principal=principal)
-    state = await run_in_threadpool(  # allow-run-in-threadpool
-        service.follow_todo,
-        todo_id=todo_id,
-        actor_id=actor_id,
-        actor_name=caller_user_display_name(principal),
-    )
-    return envelope(TodoFollowerStateResponse.from_state(state), request)
-
-
-@router.delete(
-    "/{todo_id}/follow", response_model=Envelope[TodoFollowerStateResponse]
-)
-@envelope_errors
-async def unfollow_todo(
-    todo_id: Annotated[str, Path(description="A-owned Todo identifier.")],
-    request: Request,
-    principal: PrincipalDep,
-    user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
-    service: TodoFollowerServiceProtocol = Injected(TodoFollowerServiceProtocol),
-) -> Envelope[TodoFollowerStateResponse]:
-    """Cancel the authenticated Human's own follower relation only."""
-    actor_id = call_user(user_id=user_id, principal=principal)
-    state = await run_in_threadpool(  # allow-run-in-threadpool
-        service.unfollow_todo,
-        todo_id=todo_id,
-        actor_id=actor_id,
-    )
-    return envelope(TodoFollowerStateResponse.from_state(state), request)
-
-
 @router.post("/{todo_id}/run", response_model=Envelope[TodoResponse])
 @envelope_errors
 async def run_todo(
@@ -1064,3 +984,9 @@ async def read_todo_artifact_content(
             "Content-Length": str(len(download.payload)),
         },
     )
+
+
+# Detail and caller-relative follower endpoints live in a sibling module so this
+# router stays within the single-responsibility file-size cap. Their routes carry
+# the same prefix, route class, and dependencies, so they are appended verbatim.
+router.routes.extend(router_detail.router.routes)

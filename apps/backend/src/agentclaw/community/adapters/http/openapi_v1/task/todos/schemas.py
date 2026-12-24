@@ -15,9 +15,6 @@ from agentclaw.community.core.task.todos.artifact_models import (
     TodoArtifactKind,
     TodoArtifactRecord,
 )
-from agentclaw.community.core.task.todos.follower_models import (
-    TodoFollowerState,
-)
 from agentclaw.community.core.task.todos.models import (
     MAX_ACCEPTANCE_ID_LENGTH,
     MAX_ACCEPTANCE_TARGETS,
@@ -35,9 +32,6 @@ from agentclaw.community.core.task.todos.models import (
 )
 from agentclaw.community.core.task.todos.product_creation_models import (
     TodoProductColletStatus,
-)
-from agentclaw.community.core.task.todos.product_state_sync_models import (
-    TodoProductStateSyncResult,
 )
 from agentclaw.community.core.task.todos.source_models import (
     MAX_TODO_SOURCE_CONTAINER_ID_LENGTH,
@@ -57,6 +51,12 @@ from .auto_import_schemas import (
     TodoAutoImportProgressResponse as TodoAutoImportProgressResponse,
     TodoAutoImportRuleResponse as TodoAutoImportRuleResponse,
     UpdateTodoAutoImportRuleRequest as UpdateTodoAutoImportRuleRequest,
+)
+
+# Re-exported for callers that historically imported these from ``schemas``.
+from .follower_schemas import TodoFollowerStateResponse as TodoFollowerStateResponse
+from .state_sync_schemas import (
+    TodoProductStateSyncResponse as TodoProductStateSyncResponse,
 )
 
 
@@ -649,39 +649,6 @@ class TodoStageResponse(BaseModel):
         )
 
 
-class TodoProductStateSyncResponse(BaseModel):
-    """Result of synchronizing one Todo with its Product runtime state."""
-
-    todo_id: str = Field(description="A-owned Todo identifier that was synchronized.")
-    synced: bool = Field(
-        description="Whether an active Product runtime fact was found and processed."
-    )
-    transitioned: bool = Field(
-        description="Whether the persisted Todo state changed during this request."
-    )
-    notification_status: (
-        Literal["published", "already_published", "skipped", "failed"] | None
-    ) = Field(
-        default=None,
-        description="Bounded notification result for this runtime fact.",
-    )
-
-    @classmethod
-    def from_record(
-        cls, record: TodoProductStateSyncResult
-    ) -> "TodoProductStateSyncResponse":
-        return cls(
-            todo_id=record.todo_id,
-            synced=record.synced,
-            transitioned=record.transitioned,
-            notification_status=(
-                record.notification_status.value
-                if record.notification_status is not None
-                else None
-            ),
-        )
-
-
 class CreateTodoInteractionRequest(BaseModel):
     """Append one Human interaction event in the B collaboration Context."""
 
@@ -1003,33 +970,3 @@ class TodoResponse(BaseModel):
         )
 
 
-class TodoFollowerStateResponse(BaseModel):
-    """Caller-relative follower facts returned by follow endpoints and detail."""
-
-    todo_id: str = Field(description="Todo whose follower relation was inspected.")
-    user_id: str = Field(description="Authenticated Human the state belongs to.")
-    is_following: bool = Field(
-        description="Whether the caller currently has an active follower relation."
-    )
-    is_owner: bool = Field(
-        description="Whether the caller is the Todo owner via the OWNER binding."
-    )
-    is_related: bool = Field(
-        description="True when the caller is the owner or an active follower."
-    )
-    follower_count: int = Field(
-        ge=0, description="Number of active followers for this Todo."
-    )
-
-    @classmethod
-    def from_state(
-        cls, state: "TodoFollowerState"
-    ) -> "TodoFollowerStateResponse":
-        return cls(
-            todo_id=state.todo_id,
-            user_id=state.user_id,
-            is_following=state.is_following,
-            is_owner=state.is_owner,
-            is_related=state.is_related,
-            follower_count=state.follower_count,
-        )
