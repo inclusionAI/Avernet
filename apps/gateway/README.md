@@ -203,7 +203,9 @@ The default `plugins.auth: "stub"` checks no credential and names every caller
 `Bare User`. It is accepted **only when `SERVER_ENV` is `local`, `dev` or
 `test`**; with any other value, or none, registration answers `503002`. A
 deployment that is not local must configure a real `AuthPlugin` before it can
-register applications through this route.
+register applications through this route. So should a `dev` or `test`
+deployment that untrusted callers can reach: a real `AuthPlugin` is never gated
+by `SERVER_ENV`.
 
 Singlebox (`singlebox/modules/gateway.sh`) and the single-box Docker image
 (`docker/ocb-entrypoint.sh`) already default `SERVER_ENV` to `local`. A gateway
