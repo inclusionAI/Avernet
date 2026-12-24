@@ -191,11 +191,30 @@ def test_no_usable_login_provider_is_503_and_writes_nothing() -> None:
     assert registrar.calls == []
 
 
-def test_login_is_checked_before_the_request_body() -> None:
-    """An anonymous caller learns nothing about the body's validity."""
+def test_login_is_checked_before_the_body_is_validated() -> None:
+    """An anonymous caller is not told which fields of a JSON body are wrong."""
     client, registrar = _client(_Plugin(AuthError("no cookie")))
 
     resp = client.post("/admin/apps", json={"status": "not-a-status"})
 
     assert resp.status_code == 401
+    assert registrar.calls == []
+
+
+def test_a_body_that_is_not_json_is_refused_before_the_login_check() -> None:
+    """The one refusal that precedes login: FastAPI decodes the body before it
+    resolves any dependency, so unparseable JSON is a 422 for every caller. It
+    discloses only that the body did not parse, and writes nothing."""
+    plugin = _Plugin(AuthError("no cookie"))
+    client, registrar = _client(plugin)
+
+    resp = client.post(
+        "/admin/apps",
+        content="{not json",
+        headers={"content-type": "application/json"},
+    )
+
+    assert resp.status_code == 422
+    assert resp.json()["message"] == "Invalid request"
+    assert plugin.seen == []
     assert registrar.calls == []
