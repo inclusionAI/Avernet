@@ -1,4 +1,4 @@
-"""Real source ownership regressions for ready Backend Simulator suites."""
+"""Real source ownership regressions for ready Simulator suites."""
 
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
@@ -286,3 +286,24 @@ def test_bcn_identity_check_runs_in_full_service_api_suite():
     assert "backend-bcn-channel-bindings" in selection["selected_suites"]
     assert "BACKEND-BCN-001" in selection["ready_service_api_cases"]
     assert "BACKEND-BCN-001" not in selection["selected_cases"]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "server/routes/session-recovery.ts",
+        "server/services/repair/session-recovery/task-list.ts",
+        "server/routes/monitoring.ts",
+        "server/services/monitoring/records.ts",
+        "server/repositories/monitoring-records-repository.ts",
+        "web/pages/InsightCenter/monitoring/session-recovery/SessionRecoveryList.tsx",
+    ],
+)
+def test_clawweb_recovery_source_selects_only_ready_cases(source):
+    path = "apps/evolverun/clawweb/public/modules/clawinsight/" + source
+    assert (ROOT / path).is_file()
+    selection = select_cases(ROOT, base_ref="origin/dev", paths=[path])
+    assert selection["simulator_required"]
+    assert not selection["unknown_mapping_paths"]
+    assert selection["selected_suites"] == ["clawweb-recovery"]
+    assert selection["selected_cases"] == ["CLAWWEB-RECOVERY-001", "CLAWWEB-RECOVERY-002"]

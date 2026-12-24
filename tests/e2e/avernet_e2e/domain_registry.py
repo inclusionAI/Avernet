@@ -20,6 +20,7 @@ TOKEN_DOMAIN = (
 )
 
 COMMUNITY = "apps/backend/src/agentclaw/community/"
+SOURCE_ROOTS = {"clawweb-recovery": "apps/evolverun/clawweb/public/modules/clawinsight/"}
 DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
     "identity": (
         (
@@ -548,6 +549,18 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
         ("backend-legacy-user",),
     ),
     "token": TOKEN_DOMAIN,
+    "clawweb-recovery": (
+        (
+            "server/routes/session-recovery.ts",
+            "server/services/repair/session-recovery/task-list.ts",
+            "server/routes/monitoring.ts",
+            "server/services/monitoring/records.ts",
+            "server/repositories/monitoring-records-repository.ts",
+            "web/pages/InsightCenter/monitoring/session-recovery/SessionRecoveryList.tsx",
+        ),
+        (),
+        ("clawweb-recovery",),
+    ),
 }
 
 # Each dimension names a stable, ready Simulator journey, not the first N cases.
@@ -576,7 +589,7 @@ def source_domain(path: str) -> str:
         (len(prefix), domain)
         for domain, (sources, _, _) in DOMAINS.items()
         for prefix in sources
-        if _matches(path, COMMUNITY + prefix)
+        if _matches(path, SOURCE_ROOTS.get(domain, COMMUNITY) + prefix)
     ]
     return max(candidates)[1] if candidates else ""
 
