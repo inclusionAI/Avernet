@@ -186,7 +186,15 @@ impl WorkerProcessor {
             }
             slot.round_started = true;
         }
-        match self.runtime.timed("prepare", &owner.sid, false, self.prepare(slot)).await {
+        let span = self.runtime.measure("prepare", Some(&owner.sid), None, false);
+        let prepared = self.prepare(slot).await;
+        if let Some(span) = span {
+            span.finish(match &prepared {
+                Err(error) if error.code != "processor_preparing" => Err(&error.code),
+                _ => Ok(()),
+            });
+        }
+        match prepared {
             Ok(Some((candidate, finalizing))) => {
                 slot.prepared = Some(Prepared {
                     candidate,

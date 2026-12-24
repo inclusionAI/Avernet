@@ -120,6 +120,43 @@ async fn encoded_byte_policy_externalizes_large_append_and_publishes_before_coun
 }
 
 #[tokio::test(start_paused = true)]
+async fn filling_a_cold_dispatch_cache_yields_without_a_prepare_failure() {
+    use bcs_dist_worker::activity::Activity;
+    let runner = Runner::new(Mode::Stream);
+    let f = Fixture::new(runner.clone()).await;
+    let tid = f.admit_for(session(), "cold").await;
+    f.warm().await;
+    until_status(&f, &f.processor, &tid, TaskStatus::Working).await;
+    append_and_settle(&f, &f.processor, &tid, 1, " before").await;
+    f.model.advance(Duration::from_secs(10));
+    let (replacement, processor) = f.replacement(runner.clone()).await;
+    let (tx, events) = std::sync::mpsc::channel();
+    assert!(replacement.install_activity_observer(move |event| {
+        if let Activity::End { stage, result: Some(outcome), retried, .. } = event {
+            tx.send((stage, outcome.map_err(str::to_owned), retried)).unwrap();
+        }
+    }));
+    for _ in 0..4 {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        replacement.tick().await.unwrap();
+    }
+    assert_eq!(processor.observations().await.unwrap().cached_dispatch_specs, 0);
+    delta(&f, &tid, 2, " after").await;
+    for _ in 0..80 {
+        replacement.tick().await.unwrap();
+        processor.tick().await.unwrap();
+        if f.checkpoint().await.dispatch_seq[&dispatch_id(&tid)].sequence == InputSeq(2) { break; }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(f.checkpoint().await.dispatch_seq[&dispatch_id(&tid)].sequence, InputSeq(2));
+    assert_eq!(processor.observations().await.unwrap().cached_dispatch_specs, 1);
+    let rows: Vec<_> = events.try_iter().collect();
+    let prepare: Vec<_> = rows.iter().filter(|r| r.0 == "prepare").collect();
+    assert!(prepare.len() >= 2 && prepare.iter().all(|r| r.1.is_ok()), "{rows:?}");
+    assert_eq!(rows.iter().filter(|r| r.0 == "runner" && !r.2).count(), 1);
+}
+
+#[tokio::test(start_paused = true)]
 async fn quiet_tail_deadline_and_delta_replay_survive_takeover() {
     use futures::StreamExt;
 

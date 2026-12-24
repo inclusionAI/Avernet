@@ -165,6 +165,7 @@ pub struct WorkerProcessor {
     pub(super) references: References,
     pub(super) effects: EffectPorts,
     pub(super) thinking_budget: std::sync::Mutex<super::thinking::ThinkingBudget>,
+    pub(super) evaluations: std::sync::Mutex<BTreeMap<Sid, (CommitSeq, super::timing::EvaluationKey)>>,
     pub(super) state: Mutex<ProcessorState>,
 }
 impl WorkerProcessor {
@@ -214,6 +215,7 @@ impl WorkerProcessor {
             dispatch: ports.dispatch.clone(),
         };
         Ok(Self {
+            evaluations: Default::default(),
             contexts_bound: AtomicU64::new(0),
             context_conflicts: AtomicU64::new(0),
             cancel_grace_expirations: AtomicU64::new(0),

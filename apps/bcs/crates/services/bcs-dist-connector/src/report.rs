@@ -155,7 +155,12 @@ impl Call {
             let callback = observer::callback_started();
             let admitted = self.ports.inbox.admit_connector(request.clone()).await;
             drop(callback);
-            if matches!(&admitted, Ok(AdmitOutcome::Accepted(_))) {
+            // A conservative takeover can synthesize an error locally without
+            // ever contacting the agent. A failed terminal is not a resume.
+            if matches!(&admitted, Ok(AdmitOutcome::Accepted(_)))
+                && !matches!(&request.input.body, InputBody::Agent { event }
+                    if matches!(event.kind, AgentEventKind::Terminal { status: TerminalStatus::Failed | TerminalStatus::Canceled }))
+            {
                 observer::progress(observer::Activity::Progress);
             }
             observer::callback(started.elapsed());

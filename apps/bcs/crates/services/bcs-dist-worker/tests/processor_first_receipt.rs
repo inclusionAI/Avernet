@@ -153,6 +153,12 @@ async fn a_recoverable_pure_panic_retries_from_the_same_unconsumed_head() {
     }
     let runner = Arc::new(Once(AtomicBool::new(true), Default::default()));
     let f = Fixture::new(runner.clone()).await;
+    let (tx, attempts) = std::sync::mpsc::channel();
+    assert!(f.runtime.install_activity_observer(move |signal| {
+        if let bcs_dist_worker::activity::Activity::End { stage: "runner", retried, result, .. } = signal {
+            tx.send((retried, result.is_some_and(|r| r.is_ok()))).unwrap();
+        }
+    }));
     let tid = f.admit("panic-once").await;
     f.warm().await;
     let mut reported = false;
@@ -170,4 +176,8 @@ async fn a_recoverable_pure_panic_retries_from_the_same_unconsumed_head() {
     tokio::time::advance(std::time::Duration::from_secs(31)).await;
     until_status(&f, &f.processor, &tid, TaskStatus::Completed).await;
     assert_eq!(runner.1.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(attempts.try_iter().collect::<Vec<_>>(), [(false, false), (true, true)]);
+    let next = f.admit("next").await;
+    until_status(&f, &f.processor, &next, TaskStatus::Completed).await;
+    assert_eq!(attempts.try_iter().collect::<Vec<_>>(), [(false, true)]);
 }

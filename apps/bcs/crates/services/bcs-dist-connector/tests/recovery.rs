@@ -42,8 +42,21 @@ async fn conservative_recovery_does_not_send_claimed_or_sending_without_deduplic
         dead_holders(&mut rig);
         rig.agent.on_start(Reply::Completed(Payload::Inline(json!({"message":{"parts":[{"text":"answer"}]}}))));
         rig.worker.notify().await;
-        let _running = rig.start();
-        until("terminal failure", || async { rig.phase().await == "ended" }).await;
+        use bcs_dist_connector::observer::{Activity, ConnectorEvent, DispatchResult};
+        let engine = rig.engine();
+        let (signals, activity) = std::sync::mpsc::channel();
+        let (tx, attempts) = std::sync::mpsc::channel();
+        assert!(engine.install_observers(None, move |event| {
+            if let ConnectorEvent::Dispatch(attempt) = event { tx.send(attempt.result).unwrap(); }
+        }, Some(Arc::new(move |_, _, _, _, event| { signals.send(event).unwrap(); }))));
+        let running = engine.clone();
+        let task = tokio::spawn(async move { running.run().await });
+        until("terminal failure", || async { rig.phase().await == "ended" && engine.capacity().active_calls == 0 }).await;
+        task.abort();
+        assert!(matches!(attempts.try_recv(), Ok(DispatchResult::Unknown)));
+        let observed: Vec<_> = activity.try_iter().collect();
+        assert!(observed.contains(&Activity::Callback));
+        assert!(!observed.contains(&Activity::Progress));
         assert_eq!(rig.agent.count("start"), 0);
         assert_eq!(rig.doc().await["execution"]["outcome"], "failed");
         let reported = rig.inbox_events().await;
