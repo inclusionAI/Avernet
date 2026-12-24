@@ -125,8 +125,8 @@ export interface BotMetadataDto {
   owner_name?: string;
   /** 服务 Bot 是否有可用的 online 发布；非服务 Bot 为 null。 */
   online_available?: boolean | null;
-  /** Caller 模式标记('caller'),遗留目录字段:新版目录接口不再下发,前端不再消费;保留仅为类型兼容。 */
-  call_type?: string;
+  /** Bot 当前执行身份；Backend metadata/queries 固定投影 owner 或 caller。 */
+  call_type?: 'owner' | 'caller';
   status?: string;
 }
 
