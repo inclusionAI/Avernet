@@ -89,6 +89,9 @@ original message, so a repeated key with different options is a conflict.
 `confirmed_input_through` tracks accepted inputs. A separate durable refusal
 records the retired sequence and waiting message digest. Both survive claim
 changes. Re-query the bound task before re-opening a refused HITL wait.
+On takeover, a queryable HITL dispatch with a pending reply checks the
+previous holder's send intent before opening a new subscription. This keeps a
+later question from being admitted under the previous round's key.
 Never replay a resolution whose outcome is uncertain without explicit remote
 idempotency. Repeated reads of the same batch cannot acknowledge a send.
 See [control](src/control.rs) and [runner](../bcs-direct-a2a-runner/CONTEXT.md#waiting-and-continuation).

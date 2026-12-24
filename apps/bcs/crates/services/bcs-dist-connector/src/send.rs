@@ -380,6 +380,13 @@ impl Call {
                     }
                 }
                 let remote = self.held.view().execution.remote.clone().ok_or(crate::call::Stop::Invalid)?;
+                // A takeover can see the next question before begin_send has
+                // checked the previous holder's reply intent. Keep using the
+                // query path until that round settles, including on a failed read.
+                if query_first && remote.hitl && self.ports.rules.next_input(self.held.view()).is_some() {
+                    self.awaiting_input = true;
+                    return Ok(());
+                }
                 crate::observer::calling();
                 match self.ports.agent.subscribe(&target, &remote, None).await {
                     Ok(stream) => self.events = Some(stream),

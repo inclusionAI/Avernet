@@ -720,3 +720,46 @@ async fn uncertain_start_outside_the_dedup_id_limit_queries_without_resending() 
     assert_eq!(rig.agent.count("start"), 1, "a capability outside its ID limit is not proof");
     assert!(rig.agent.calls().iter().any(|c| c.starts_with(&format!("query_request {}:start ", long.0))));
 }
+
+#[tokio::test]
+async fn takeover_settles_an_uncertain_hitl_reply_before_admitting_the_next_batch() {
+    let mut rig = Rig::new().await;
+    rig.worker.create().await;
+    let mut old = acquire(&queue(&rig.store), &instance("conn-01")).await;
+    old.begin_send(start_op()).await.unwrap();
+    let mut accepted = accepted(start_op());
+    accepted.remote.hitl = true;
+    old.record_acceptance(accepted).await.unwrap();
+
+    let wait = |id: &str| json!({"task":{"status":{"state":"TASK_STATE_INPUT_REQUIRED","message":{
+        "messageId":id,"role":"ROLE_AGENT","extensions":[HITL_V1],
+        "parts":[{"data":{"phase":"requested","interactionId":id,"kind":"ask_user"}}]
+    }}}});
+    let first = wait("first");
+    let mut cursor = ReportCursor { enqueued_at_ms: 3000, holder_epoch: HolderEpoch(1), last_seq: InputSeq(0) };
+    let Report::Key(admission) = bcs_dist_connector::rules::DistConnectorRules.report(
+        old.view(), &mut cursor, AgentEventKind::Waiting { status: TaskStatus::InputRequired },
+        None, Payload::Inline(first.clone()),
+    ) else { panic!("waiting requires admission") };
+    rig.inbox().admit_connector(admission).await.unwrap();
+    let mut input = pending(1);
+    input.payload = Payload::Inline(json!({"extensions":[HITL_V1], "waitingMessageId":"first",
+        "waitingDigest":bcs_dist_encoding::digest_json(&first["task"]["status"]["message"]),
+        "parts":[{"data":{"phase":"resolve","interactionId":"first","kind":"ask_user","action":"cancel"}}]}));
+    rig.worker.push(input).await;
+    old.begin_send(input_op(1)).await.unwrap();
+
+    dead_holders(&mut rig);
+    rig.agent.on_task(found(TaskStatus::InputRequired, wait("second")));
+    let events = rig.agent.subscribe_stream();
+    events.send(event(AgentEventKind::Waiting { status: TaskStatus::InputRequired }, wait("second"))).unwrap();
+    rig.worker.notify().await;
+    let _running = rig.start();
+    until("second question", || async { rig.inbox_events().await.len() == 2 }).await;
+    let reports = rig.inbox_events().await;
+    assert_ne!(reports[0].0.input_id, reports[1].0.input_id);
+    assert_eq!(reports[1].1.payload, Payload::Inline(wait("second")));
+    assert_eq!(rig.doc().await["execution"]["confirmed_input_through"], 1);
+    assert_eq!(rig.agent.count("input"), 0);
+    assert_eq!(rig.agent.count("subscribe"), 0);
+}

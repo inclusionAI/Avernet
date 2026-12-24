@@ -57,6 +57,13 @@ pub(super) fn apply_decision(
     let old_status = content.status;
     let mut events = decision.events;
     let mut detail = decision.detail.unwrap_or_default();
+    // A metadata-only decision updates the snapshot without replacing the
+    // last progress message or publishing a duplicate status event.
+    let metadata_changed = decision.status.is_none() && decision.finish.is_none()
+        && detail.task_metadata.is_some() && detail.task_metadata != content.detail.task_metadata;
+    if metadata_changed {
+        content.detail.task_metadata.clone_from(&detail.task_metadata);
+    }
     detail.inherit(&content.detail);
     for event in &mut events {
         if let OutputBody::Status { detail: update, .. } = event { update.inherit(&content.detail); }
@@ -181,7 +188,8 @@ pub(super) fn apply_decision(
         task.publication.flush_deadline = Some(deadline.clone());
         candidate.deadlines.push(deadline);
     }
-    let publish = outputs.iter().any(|e| matches!(e.body, OutputBody::Status { .. }))
+    let publish = metadata_changed
+        || outputs.iter().any(|e| matches!(e.body, OutputBody::Status { .. }))
         || content.status != old_status
         || task.publication.pending_events >= policy.max_pending_events
         || task.publication.pending_bytes >= policy.max_pending_bytes

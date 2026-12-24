@@ -458,3 +458,42 @@ async fn takeover_repeating_an_open_baseline_does_not_publish_a_second_initial_c
     assert!(events().any(|(id, update)| id == "data" && matches!(update,
         ArtifactUpdate::Document { content: Payload::Inline(v), .. } if v["snapshot"] == true)));
 }
+
+#[tokio::test(start_paused = true)]
+async fn tool_snapshots_refresh_task_metadata_without_replacing_progress() {
+    let (f, app, tid) = setup().await;
+    let progress = json!({"messageId":"progress","role":"ROLE_AGENT","parts":[{"text":"Searching"}]});
+    report(&f, &tid, 1, AgentEventKind::Stream,
+        json!({"statusUpdate":{"status":{"state":"TASK_STATE_WORKING","message":progress}}})).await;
+    let tool = tool_message(json!({"toolCallId":"lookup","phase":"start","name":"search"}));
+    for revision in 1..=2 {
+        report(&f, &tid, revision + 1, AgentEventKind::Stream, json!({"task":{
+            "status":{"state":"TASK_STATE_WORKING","message":tool},"metadata":{"revision":revision}
+        }})).await;
+        // The second Task repeats the same tool phase but changes the metadata.
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                f.step().await.unwrap();
+                let view = rpc(&app, "GetTask", json!({"id":tid.0})).await;
+                let task = &view["result"];
+                if task["metadata"]["revision"] == revision {
+                    assert_eq!(task["status"]["message"]["messageId"], "progress");
+                    assert_eq!(task["status"]["message"]["parts"], progress["parts"]);
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        }).await.unwrap();
+    }
+    report(&f, &tid, 4, AgentEventKind::Terminal { status: TerminalStatus::Completed },
+        json!({"statusUpdate":{"status":{"state":"TASK_STATE_COMPLETED"}}})).await;
+    let done = terminal(&f, &app, &tid).await;
+    assert_eq!(done["status"]["state"], "TASK_STATE_COMPLETED");
+    assert_eq!(done["metadata"]["revision"], 2);
+    assert!(done["status"].get("message").is_none());
+    let requests = f.publisher.append_requests.lock().unwrap();
+    let events = || requests.iter().flat_map(|request| &request.events);
+    assert_eq!(events().filter(|event| matches!(event.body, OutputBody::Observation { .. })).count(), 1);
+    assert!(!events().any(|event| matches!(&event.body,
+        OutputBody::Status { detail, .. } if detail.task_metadata.is_some())));
+}

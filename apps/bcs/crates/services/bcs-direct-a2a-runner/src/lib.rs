@@ -185,7 +185,12 @@ impl CollaborationModeRunnerService for DirectA2aRunner {
                             if state.awaiting.is_some() && next != TaskStatus::Working { continue; }
                             // Observations never overwrite progress. A Working Task can
                             // still confirm that an external authorization completed.
-                            if observed && (snapshot.is_none() || state.awaiting.is_none()) { continue; }
+                            if observed && (snapshot.is_none() || state.awaiting.is_none()) {
+                                if let Some(metadata) = detail.task_metadata {
+                                    actions.push(ActionIntent::SetTaskMetadata { tid: tid.clone(), metadata });
+                                }
+                                continue;
+                            }
                             if snapshot.is_some() && state.awaiting.is_none() && !state.has_description
                                 && detail.is_empty() && next == TaskStatus::Working { continue; }
                             state.has_description = detail.update.is_some() || next == TaskStatus::Submitted;

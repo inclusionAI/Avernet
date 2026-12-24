@@ -18,6 +18,9 @@ Each `artifactUpdate` requires boolean `append` and `lastChunk` fields after
 Connector decoding. The Runner maps the second flag to `InProgress` or `Completed`
 independently of the edit operation. A completed ID cannot receive further edits.
 Tool start and result retain the downstream tool call ID.
+When a Task carries both tool data and changed task metadata, the Worker
+publishes the new metadata with the existing progress in the snapshot. No
+extra progress event is emitted, even when a tool phase is a duplicate.
 The Runner checkpoints the tool name and each observed phase as canonical
 digests keyed by the task's tool call ID. Equal records are no-ops across
 subscriptions and holder changes. A changed name or conflicting phase fails

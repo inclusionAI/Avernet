@@ -86,6 +86,14 @@ pub(super) fn validate_decision(
                 payload(&content, limits)?;
                 events.push(OutputBody::Observation { content });
             }
+            ActionIntent::SetTaskMetadata { tid, metadata } => {
+                task_identity(&context, &tid)?;
+                payload(&metadata, limits)?;
+                if detail.is_some() {
+                    return Err(DecisionFailure::Invalid("multiple_status_actions"));
+                }
+                detail = Some(StatusDetail { task_metadata: Some(metadata), ..Default::default() });
+            }
             ActionIntent::ReportStatus { tid, status, detail: update } => {
                 task_identity(&context, &tid)?;
                 if status_change.is_some() || detail.is_some() {

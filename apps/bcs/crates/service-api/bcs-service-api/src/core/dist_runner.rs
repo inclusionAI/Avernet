@@ -43,6 +43,8 @@ pub enum RunnerInput {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum ActionIntent {
     ReportStatus { tid: Tid, status: TaskStatus, detail: StatusDetail },
+    /// Persist task metadata without publishing a new status or changing progress.
+    SetTaskMetadata { tid: Tid, metadata: Payload },
     Observe { tid: Tid, content: Payload },
     Show {
         tid: Tid,
