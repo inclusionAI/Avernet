@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from agentclaw.community.core.evolution_runs.experience_exporter import (
     BotExperienceSnapshotSpec,
 )
+from agentclaw.community.core.evolution_runs.protocols import RunConflict
 from agentclaw.community.core.task_queue.types import Complete, Fail, Retry
 from agentclaw.community.kernel.lifecycle import LifecycleBase
 from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope
@@ -18,6 +19,29 @@ TASK = "rsi.bot_draft.apply"
 
 
 def current_receipt(ctx, rid):
+    return ctx.row(rid)["payload"].get("delivery")
+
+
+def import_legacy(ctx, row):
+    """Import an approved pre-journal receipt once, before any new attempt."""
+    p = row["payload"]
+    if (
+        "delivery" in p
+        or (p.get("review") or {}).get("decision") != "approve"
+        or not (p["spec"].get("bot_experience") or {}).get("draft_only")
+    ):
+        return row
+    try:
+        return ctx.journal.record_delivery(row, _legacy_receipt(ctx, row["id"]))
+    except RunConflict:
+        latest = ctx.journal.get(row["scope"], row["id"])
+        require(
+            latest and "delivery" in latest["payload"], "run_conflict", Failure.CONFLICT
+        )
+        return latest
+
+
+def _legacy_receipt(ctx, rid):
     receipt = ctx.objects.read("deliveries/" + rid, True)
     if receipt:
         if receipt.get("status") == "draft" and not receipt.get("editor_verified"):
@@ -34,7 +58,7 @@ def submit_draft(ctx, row, review, seed):
         ctx.draft_queue is not None, "draft_delivery_unavailable", Failure.UNAVAILABLE
     )
     rid = row["id"]
-    previous = current_receipt(ctx, rid)
+    previous = row["payload"].get("delivery")
     review_digest = digest(encode(review))
     if previous and previous["status"] == "queued":
         # Re-submit an unacknowledged request under exactly the same queue key.
@@ -56,7 +80,7 @@ def submit_draft(ctx, row, review, seed):
             "evaluation_id": review["evaluation_id"],
             "review_digest": review_digest,
         }
-        ctx.objects.write("draft-requests/" + rid, job)
+        ctx.journal.record_delivery(row, job)
     payload = ctx.ownership | {
         "run_id": rid,
         "attempt": attempt,
@@ -153,17 +177,16 @@ class DraftWorker(LifecycleBase):
     def _handle(self, ctx, rid, attempt, payload):
         from .delivery import authorized_evaluation
 
-        job = current_receipt(ctx, rid)
+        row = ctx.row(rid)
+        job = row["payload"].get("delivery")
         if (
             not job
             or job.get("attempt") != attempt
             or job["status"] not in ("queued", "applying")
         ):
             return Complete()
-        key = "draft-results/" + attempt
         resume = job["status"] == "applying"
         try:
-            row = ctx.row(rid)
             evaluation, review = authorized_evaluation(ctx, row)
             require(
                 payload["review_digest"]
@@ -186,15 +209,9 @@ class DraftWorker(LifecycleBase):
             editor = self.editor()
 
             def mark_applying():
-                current = current_receipt(ctx, rid)
-                require(
-                    current
-                    and current["attempt"] == attempt
-                    and current["status"] in ("queued", "applying"),
-                    "request_changed",
-                    Failure.CONFLICT,
-                )
-                ctx.objects.write(key, job | {"status": "applying"})
+                nonlocal row
+                # A stale worker must lose the fence before any editor write.
+                row = ctx.journal.record_delivery(row, job | {"status": "applying"})
 
             async def execute():
                 async with asyncio.timeout(900):
@@ -211,6 +228,8 @@ class DraftWorker(LifecycleBase):
                     )
 
             receipt = asyncio.run(execute())
+        except RunConflict:
+            return Retry(error="draft_request_changed")
         except Rejected as exc:
             if exc.code == "apply_busy":
                 return Retry(error="apply_busy")
@@ -220,13 +239,13 @@ class DraftWorker(LifecycleBase):
             }.get(exc.code, "failed")
             if resume and status == "failed":
                 status = "recovery_required"
-            ctx.objects.write(
-                key, job | {"status": status, "error_code": exc.code, "at": now()}
+            ctx.journal.record_delivery(
+                row, job | {"status": status, "error_code": exc.code, "at": now()}
             )
             return Complete()
         except Exception:
-            ctx.objects.write(
-                key,
+            ctx.journal.record_delivery(
+                row,
                 job
                 | {
                     "status": "recovery_required" if resume else "failed",
@@ -235,29 +254,28 @@ class DraftWorker(LifecycleBase):
                 },
             )
             return Complete()
-        ctx.objects.write(
-            "deliveries/" + rid, job | receipt | {"at": now()}, immutable=True
-        )
+        ctx.journal.record_delivery(row, job | receipt | {"at": now()})
         return Complete()
 
     def on_give_up(self, task):
         try:
             self._expire(task.payload)
-        except Rejected:
-            # A revoked operator must not regain access via task expiry.
+        except (Rejected, RunConflict):
+            # A stale task or revoked operator must not regain access via task expiry.
             return
 
     def _expire(self, payload):
         with self.context(payload) as (ctx, rid, attempt):
-            job = current_receipt(ctx, rid)
+            row = ctx.row(rid)
+            job = row["payload"].get("delivery")
             if (
                 job
                 and job.get("attempt") == attempt
                 and job["status"] in ("queued", "applying")
             ):
                 status = "failed" if job["status"] == "queued" else "recovery_required"
-                ctx.objects.write(
-                    "draft-results/" + attempt,
+                ctx.journal.record_delivery(
+                    row,
                     job
                     | {
                         "status": status,

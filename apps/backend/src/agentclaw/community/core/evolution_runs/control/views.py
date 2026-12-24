@@ -5,6 +5,7 @@ import re
 from datetime import UTC, datetime
 
 from . import bot_profiles, feedback
+from .bot_evidence import case_evidence, strategy_output
 from .objects import digest, page, require, segment
 from .protocols import Failure
 from .repositories import patch_view
@@ -417,6 +418,14 @@ def progress(ctx, row):
     }
     if "feedback" in p:
         result["feedback"] = p["feedback"]
+    if api.get("parent_run_id") and (p["spec"].get("bot_experience") or {}).get(
+        "draft_only"
+    ):
+        original = ctx.row(api["parent_run_id"])["payload"]
+        if (original.get("review") or {}).get("evaluation_id") == row["id"]:
+            result["delivery_status"] = (original.get("delivery") or {}).get(
+                "status", "not_started"
+            )
     if plan:
         result.update(
             benchmark_ref=plan["benchmark_ref"], evaluator_ref=plan["evaluator_ref"]
@@ -539,7 +548,7 @@ def query_run(ctx, op, ids, q, row):
             by_id = {item["case_id"]: item for item in cases}
             found = by_id.get(ids["case_id"])
             require(found, "resource_not_found", Failure.MISSING)
-            return found
+            return case_evidence(ctx, row, found) if p.get("bot_eval_pair") else found
         if op == "cases":
             for field in ("status", "change"):
                 if field in q:
@@ -565,13 +574,7 @@ def query_run(ctx, op, ids, q, row):
             "parent_revision": (spec.get("bot_experience") or {}).get("revision_ref"),
         }
     if op == "strategy_output":
-        receipt = read(ctx, row, "strategy-chat/0.result")
-        return {
-            "final_reply": receipt.get("content"),
-            "error": receipt.get("error"),
-            "summary": p.get("summary"),
-            "candidate_id": candidate_id(row),
-        }
+        return strategy_output(ctx, row) | {"candidate_id": candidate_id(row)}
     if op == "candidates":
         return page([candidate(row)] if candidate_id(row) else [], q)
     if op in ("candidate", "diff"):
@@ -602,9 +605,7 @@ def query_run(ctx, op, ids, q, row):
         require(after >= 0)
         return {"items": events[after:], "next_cursor": len(events)}
     if (spec.get("bot_experience") or {}).get("draft_only"):
-        from .draft_jobs import current_receipt
-
-        receipt = current_receipt(ctx, row["id"])
+        receipt = p.get("delivery")
     else:
         receipt = ctx.objects.read("deliveries/" + row["id"], True)
     if receipt and receipt.get("job_id"):

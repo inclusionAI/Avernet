@@ -200,6 +200,7 @@ class BaasEvalEnvRuntime(EvalTargetRuntimeProtocol):
                 await self._provisioner.renew_environment_ttl(sandbox_id, ttl_minutes)
 
             session_id: str | None = None
+            transcript = ()
             try:
                 for prompt in case.turns:
                     resp = await self._session_api.send_message(
@@ -228,7 +229,7 @@ class BaasEvalEnvRuntime(EvalTargetRuntimeProtocol):
                     case_id=case.case_id,
                     revision_id=revision_id,
                     session_id=session_id or "",
-                    transcript=(),
+                    transcript=transcript,
                     passed=False,
                     score=0.0,
                     error=f"{type(exc).__name__}: {exc}",

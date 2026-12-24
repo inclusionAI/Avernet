@@ -559,6 +559,11 @@ class MountedBotEvaluation(ABC):
             "patch_file": f"{root}/output/candidate/genome_patch.json",
         }
         p = p | await asyncio.to_thread(save_genome, store, root, p, new)
+        from .bot_evidence import store_conversations
+
+        pair["conversation_sha256"] = await store_conversations(
+            store, rid, request.cases, before, after
+        )
         pair_bytes = json.dumps(pair, sort_keys=True).encode()
         pair_path = "evaluation/pair.json"
         data = report.model_dump_json().encode()

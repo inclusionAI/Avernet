@@ -201,6 +201,27 @@ the options used by the request.
 Each keyword case accepts one `prompt` or a list of 1–16 `turns`. Each side has
 a separate session per case. Keywords are checked against the final answer.
 
+## Read Bot evidence
+
+After run authorization, `GET /runs/{rid}/strategy-output` returns `replies`
+in host call order (slot, content and error), `final_reply`, `summary`,
+`candidate_id` and `report_md`. The full Bot report is read from
+`output/artifacts/report.md` using the digest verified at settlement. Legacy
+rows may have only a report preview. A strategy with no host calls has an
+empty replies list. Sandbox agent response files are not host receipts.
+
+`GET /evaluations/{eid}/cases/{case_id}` adds `conversation` to the score
+when archived. Its `prompts`, `baseline` and `candidate` arrays are in turn
+order. Missing replies have no fabricated answer. Older evaluations can
+have scores only. Lists omit conversations. [Evidence storage](bot_evidence.py)
+writes one object per pair at `rsi/runs/{eid}/eval/conversations/{sha256}.json`
+and checks the readback before publishing the comparison. The journal binds
+the digests in the pair. A missing or changed indexed object fails the detail
+read. Treat these objects as restricted, apply run retention, and keep
+credentials, transport metadata and session identifiers out of responses.
+The same principal, operator, tenant, run owner and target checks as the run
+apply. Responses use the existing redaction policy and disable caching.
+
 ## Deliver a reviewed Service Bot draft
 
 Use the original run ID under `/openapi/v1/rsi`. The owner submits
@@ -208,8 +229,17 @@ Use the original run ID under `/openapi/v1/rsi`. The owner submits
 decision and reason. After approval, `POST /runs/{rid}:apply` enqueues
 [delivery](draft_jobs.py). Use an idempotency key for each write. If the
 queue acknowledgement is lost, repeat the same request with the same key.
-Poll `GET /runs/{rid}/delivery` even when a repeated POST returns its cached
-response. The queue carries identifiers and a review digest only.
+Poll `GET /runs/{rid}/delivery`. A replay of the same key reads the current
+receipt for its attempt. A superseded attempt returns a conflict. The queue
+carries identifiers and a review digest only.
+
+Service Bot draft transitions are fenced updates of `ac_evolution_run.payload.delivery`
+on the completed, approved run, independent of the execution deadline. No DDL
+is required. The list, run, result and evaluation views share this receipt.
+An appended evaluation shows the parent delivery only for the reviewed
+evaluation. On first authorized access to an older approved run, import its
+legacy receipt or pending request into SQL. Drain old workers before switching
+writers. An old worker cannot observe the new SQL receipts.
 
 The [service editor](service_draft_editor.py) reuses only a unique upgrade
 draft linked to the evaluated publication. Creating that draft requires a

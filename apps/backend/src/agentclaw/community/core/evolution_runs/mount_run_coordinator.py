@@ -45,6 +45,7 @@ class StrategySettlement:
     candidate: dict[str, Any] | None
     repo_patches: tuple[RepoPatch, ...]
     next_mode: ModeDecision | None
+    report_sha256: str | None = None
 
 
 @dataclass(frozen=True)
@@ -155,6 +156,7 @@ class MountRunCoordinator:
             candidate=verified["candidate"],
             repo_patches=repo_patches,
             next_mode=next_mode,
+            report_sha256=verified["result"]["files"].get("artifacts/report.md"),
         )
 
     def settle_evaluation_output(
