@@ -13,6 +13,25 @@ import practice_join as practice
 
 
 class PracticeJoinTests(unittest.TestCase):
+    def test_bailian_key_resolves_only_a_whole_profile_placeholder_once(self):
+        self.table()
+        path = self.profile / "openclaw.json"
+        provider = {"api": "openai-completions", "baseUrl": "https://table.example/compatible-mode/v1",
+                    "apiKey": "${BAILIAN_API_KEY}"}
+        config = {"agents": {"defaults": {"model": {"primary": "bailian/test"}}},
+                  "models": {"providers": {"bailian": provider}}}
+        path.write_text(json.dumps(config), encoding="utf-8")
+        env = {"OPENAI_API_KEY": "unrelated"}
+        for value in (None, "", "  ", "${OPENAI_API_KEY}"):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "credential"):
+                practice.table_model_settings(path, dict(env, BAILIAN_API_KEY=value) if value is not None else env)
+        env["BAILIAN_API_KEY"] = "fixture"
+        self.assertEqual(practice.table_model_settings(path, env)["OPENAI_API_KEY"], "fixture")
+        provider["apiKey"] = "${BAILIAN_API_KEY}-suffix"
+        path.write_text(json.dumps(config), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "credential"):
+            practice.table_model_settings(path, env)
+
     def test_table_model_uses_the_selected_provider_and_all_of_its_model_id(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "openclaw.json"

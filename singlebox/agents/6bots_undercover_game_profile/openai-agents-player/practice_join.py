@@ -5,6 +5,7 @@ from http.client import HTTPException
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import socket
@@ -129,12 +130,15 @@ def table_model_settings(profile, environment):
             or address.password is not None or address.query or address.fragment):
         raise ValueError("The selected provider needs an explicit API base URL without embedded credentials")
     key = provider.get("apiKey")
+    placeholder = re.fullmatch(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", key) if isinstance(key, str) else None
     if isinstance(key, dict):
         if key.get("source") != "env" or key.get("provider", "default") != "default":
             raise ValueError("This profile needs a custom secret provider. Supply the SDK settings yourself")
         key = environment.get(key["id"])
     if key == "OPENAI_API_KEY":
         key = environment.get("OPENAI_API_KEY")
+    elif placeholder:
+        key = environment.get(placeholder[1])
     if api == "ollama":
         base = base.rstrip("/")
         if not base.endswith("/v1"):
