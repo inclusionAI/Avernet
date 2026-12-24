@@ -19,7 +19,8 @@ vi.mock('../../api/hooks', () => ({
 }))
 vi.mock('@avernet/clawweb-shared/web/api/hooks', () => ({
   useFlowApprovals: () => ({ data: { items: mocks.cards }, isLoading: false, isError: false, refetch: vi.fn() }),
-}))
+
+  useWorkflowAccess: () => ({ data: { workflowId: 'wf-access', canView: true, canEdit: true, canExecute: true, canDeploy: true }, isFetched: true }),}))
 vi.mock('../../components/RunSummaryHeader', () => ({ default: ({ run, recoveryExecutionEnabled }: {
   run: { flow_id: string }; recoveryExecutionEnabled?: boolean
 }) => (
