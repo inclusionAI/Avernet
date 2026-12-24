@@ -16,7 +16,8 @@ import {
 } from '@/pages/Workspace/hooks/useBotSessionFilesFeature';
 import type { TaskComposerContext } from '@/services/tasks/taskMapper';
 import type { BotChatSessionView, ChatBotView } from '@/services/workspace/botSessionService';
-import { resolveUserId, splitBotId } from '@/services/workspace/botSessionService';
+import { splitBotId } from '@/services/workspace/botSessionService';
+import { resolveUserId } from '@/services/workspace/resolveUserId';
 import { useExternalAuthStore } from '@/stores/externalAuthStore';
 import { chatBridge } from '@/services/workspace/chatBridge';
 import type { ConversationTarget } from '@/services/workspace/workspaceModel';

@@ -145,8 +145,6 @@ beforeEach(() => {
     status: 'ready',
     identity: { userId: '900004', displayName: '真实用户', online: true },
   });
-  jest.spyOn(botEditorService, 'loadApproval').mockResolvedValue(false);
-  jest.spyOn(botEditorService, 'saveApproval').mockResolvedValue({ data: { should_approval: false } } as never);
   // 独立 Policy 资源走网络边界默认成功（false），各用例可再覆盖。
   jest.spyOn(botPolicy, 'getBotPolicy').mockResolvedValue(false);
   jest.spyOn(botPolicy, 'patchBotPolicy').mockResolvedValue(false);

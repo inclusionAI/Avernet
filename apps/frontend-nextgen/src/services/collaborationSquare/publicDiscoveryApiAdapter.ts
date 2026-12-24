@@ -302,7 +302,8 @@ export class PublicDiscoveryApiAdapter implements PublicDiscoveryGateway {
       if (response.code !== 20100)
         throw new CollaborationSquareError('protocol_error', '好友申请接口返回了无法识别的业务码');
       const status = response.data?.status?.trim().toLowerCase();
-      if (status === 'pending') return { status: 'applying' };
+      const pendingRequestId = status === 'pending' ? response.data?.request_ids?.[0] : undefined;
+      if (status === 'pending') return { status: 'applying', ...(pendingRequestId ? { pendingRequestId } : {}) };
       if (status === 'approved') return { status: 'friend' };
       if (status === 'public_no_edge') return { status: 'none' };
       throw new CollaborationSquareError('protocol_error', '好友申请接口返回了无法识别的状态');

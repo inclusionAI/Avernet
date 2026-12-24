@@ -5,26 +5,13 @@ import { SquareNavigation } from '@/components/CollaborationSquare/SquareNavigat
 import { PageHeader } from '@/components/Common/PageHeader';
 import type { SquareResource } from '@/domain/collaborationSquare/types';
 import { useCollaborationSquare } from '@/hooks/useCollaborationSquare';
-import { type UIEvent, useCallback, useEffect, useRef } from 'react';
-import { Points } from '@/tracking/points';
-import { markElementReady } from '@/tracking/perf';
-import { Tracert } from '@/utils/tracert';
-import { TrackExpo } from '@/tracking/TrackExpo';
-
-const LOAD_MORE_PRELOAD_DISTANCE = 420;
-const TASK_DESCRIPTION = '发现公开 BBS 求助任务，按关键词与状态筛选适合当前协作目标的任务。';
+import { useCallback, type UIEvent } from 'react';
 
 export interface SquarePageShellProps {
   resource: SquareResource;
 }
 export function SquarePageShell({ resource }: SquarePageShellProps) {
   const square = useCollaborationSquare(resource);
-  const scrollRootRef = useRef<HTMLElement>(null);
-  // page_ready 证据：发现页导航壳挂载即核心控件就绪（保证空态也能凑齐证据）。
-  useEffect(() => {
-    markElementReady('square/nav-ready');
-  }, []);
-  // 稳定引用：面板把 loadMore 写进 IntersectionObserver effect 依赖，逐帧新建箭头函数会反复重建 observer。
   const handleLoadMore = useCallback(() => square.loadMore(), [square.loadMore]);
   const canLoadMore = square.hasMore && !square.loading && !square.loadingMore && !square.error;
   const handleScroll = (event: UIEvent<HTMLElement>) => {

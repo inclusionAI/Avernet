@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import BotStatusCell from '@/components/BotWorkshop/BotCard/BotStatusCell';
-import { mapBotDto } from '@/services/botWorkshop/botMapper';
+import { mapBotDto } from '@/services/bots/botMapper';
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 

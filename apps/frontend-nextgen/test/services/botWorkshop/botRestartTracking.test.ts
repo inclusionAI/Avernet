@@ -1,6 +1,5 @@
 /** @jest-environment jsdom */
 import type { BotDomain } from '@/domain/botWorkshop';
-import { getBot } from '@/services/backendApi/bots/botController';
 import { mapBotDto } from '@/services/bots/botMapper';
 import {
   applyRestartOutcome,

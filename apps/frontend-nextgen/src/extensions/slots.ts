@@ -5,6 +5,9 @@ import type { AppExtensionSlots } from './contract';
 let slots: AppExtensionSlots = {
   groupTasks: null,
   groupServiceBotRouting: null,
+  participantClassifications: {
+    useParticipantClassifications: () => new Map(),
+  },
   taskSessionNavigationObserver: null,
   taskPanelBootstrap: null,
   sessionTaskPanelTab: null,

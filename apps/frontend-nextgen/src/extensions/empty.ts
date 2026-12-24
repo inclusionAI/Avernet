@@ -13,6 +13,7 @@ import { ManagerWorkerTasks } from '@/pages/Workspace/components/GroupChatPane/M
 import { ServiceBotRoutingControl } from '@/pages/Workspace/components/Modals/ServiceBotRoutingControl';
 import { useGroupTaskExecution } from '@/pages/Workspace/hooks/useGroupTaskExecution';
 import { useServiceBotRouting } from '@/pages/Workspace/hooks/useServiceBotRouting';
+import { useParticipantClassifications } from '@/pages/Workspace/hooks/useParticipantClassifications';
 import { registerUmdPanelHandler } from '@/services/bcs/UmdPanel';
 import { TASK_READ_API_BASE } from '@/services/tasks/taskConfig';
 import { buildTaskInstructions } from '@/services/tasks/taskMapper';
@@ -31,6 +32,7 @@ import type {
   GroupServiceBotRoutingExtension,
   GroupTasksExtension,
 } from './contract';
+import type { ParticipantClassificationsHook } from './contracts/participantClassifications';
 
 type SidePanelConfigureFn = (opts: { maxTabLabelLength?: number }) => void;
 
@@ -123,6 +125,7 @@ const openGroupServiceBotRoutingSlots: GroupServiceBotRoutingExtension = {
   useServiceBotRouting,
   ServiceBotRoutingControl,
 };
+const openParticipantClassifications: ParticipantClassificationsHook = useParticipantClassifications;
 // 共享任务 controller 已接管会话导航，不再挂载旧全局观察者；保留 null 槽位兼容装配契约。
 const openTaskSessionNavigationObserver = null;
 const openTaskPanelBootstrap: TaskPanelBootstrapHook = useGroupTaskPanelBootstrap;
@@ -130,6 +133,7 @@ const openSessionTaskPanelTab: SessionTaskPanelTabHook = useSessionTaskPanelTab;
 registerExtensionSlots({
   groupTasks: openGroupTasksSlots,
   groupServiceBotRouting: openGroupServiceBotRoutingSlots,
+  participantClassifications: { useParticipantClassifications: openParticipantClassifications },
   taskSessionNavigationObserver: openTaskSessionNavigationObserver,
   taskPanelBootstrap: openTaskPanelBootstrap,
   sessionTaskPanelTab: openSessionTaskPanelTab,

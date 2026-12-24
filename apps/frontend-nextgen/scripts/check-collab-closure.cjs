@@ -27,6 +27,7 @@ const FORBIDDEN = [
   'src/pages/Welcome/',
   'src/pages/MyTask/',
   'src/pages/ScheduledTasks/',
+  'src/pages/TaskEscort/',
   'src/pages/Demo/',
   'src/pages/ModuleOverview/',
   'src/pages/ComponentExamples/',

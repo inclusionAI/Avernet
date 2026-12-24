@@ -8,7 +8,6 @@
 // taskSidePanelStore、groupCreateRequest、identityService）；本文件零 import 进
 // pages/任务 hooks/TaskPanel 资产/BotWorkshop 组件/backendApi 任务控制器——collab 裁剪掉
 // 这些实现后，契约 + 保留消费方仍可独立 typecheck。
-import type { ComposerCapabilitySetsState } from '@/components/Workspace/CapabilitySetViewer/types';
 import type { GroupView, IdentityView, SessionView } from '@/domain/collaboration';
 import type { CreateGroupInput } from '@/services/workspace/groupCreateRequest';
 import type { DomainResult } from '@/services/workspace/identityService';
@@ -23,6 +22,7 @@ export interface WorkflowListItem {
   workflowId: string;
   title: string;
   packId: string | null;
+  command: string;
   updatedAt: number;
 }
 
@@ -36,8 +36,21 @@ export interface UseTaskExecutionResult {
   lastTaskId: string | null;
   workflows: WorkflowListItem[];
   workflowsLoading: boolean;
+  workflowsError?: string | null;
+  workflowQuery?: string;
+  workflowTotal?: number;
+  workflowHasMore?: boolean;
+  workflowCoversAll?: boolean;
   /** 鼠标进入工作流菜单时按当前 Bot 懒加载工作流列表。 */
   loadWorkflows: () => Promise<void>;
+  searchWorkflows?: (query: string) => void;
+  loadMoreWorkflows?: () => Promise<void>;
+  workflowScope?: {
+    userId: string;
+    botRef: string;
+    sessionKey: string;
+    authEpoch: number;
+  } | null;
   /** 受控选中态（可叠加胶囊）：workflow 按 workflowId 去重、动态任务全场至多一个（驱动输入区 chip 与发送拦截）。 */
   selections: ComposerSelection[];
   selectWorkflow: (w: WorkflowSelection) => void;
@@ -81,13 +94,14 @@ export interface ComposerCapabilitiesMenuProps {
   selections?: ComposerSelection[];
   onWorkflowSelected?: (w: WorkflowSelection) => void;
   onDynamicSelected?: () => void;
+  onEvolution?: () => void;
   /** Agent Compute 入口回调；不传时该行不出现。 */
   onAgentCompute?: () => void;
   /** 清除指定胶囊（key 见 composerSelectionKey：'dynamic' | workflowId）。 */
   onRemoveSelection?: (key: string) => void;
   /** 能力集只读查看装配（useBotCapabilitySets；单聊 我的/团队空间 Bot 传入）。
    * 不传时「通用协作能力」文案区不渲染——好友 Bot 会话与协作群即此形态，＋ 区独立保留。 */
-  capabilitySets?: ComposerCapabilitySetsState | null;
+  capabilitySets?: unknown;
   /** 调试会话仅复用附件与能力集入口，不暴露任务创建菜单。 */
   showTaskEntries?: boolean;
   /** 平台注入的额外菜单行（capability 覆盖式，2026-11-04）：渲染函数收 close——

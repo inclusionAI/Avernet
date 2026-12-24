@@ -1,6 +1,6 @@
 import type { BotDomain } from '@/domain/botWorkshop';
 import { getBot, getBotRestartStatus } from '@/services/backendApi/bots/botController';
-import { mapBotDto } from './botMapper';
+import { mapBotDto } from '@/services/bots/botMapper';
 import { readCodingRestartRecord } from './botRestartTracking';
 import { readRestartObservation } from './restartProgressStorage';
 

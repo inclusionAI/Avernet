@@ -9,6 +9,7 @@ import { useWorkspaceStore } from '@/stores/workspaceStore';
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { baseGroup } from './components/GroupSidebar/GroupSidebar.testUtils';
+import '../../helpers/registerCollabNullSlots';
 
 jest.mock('@/services/workspace/groupService');
 jest.mock('@/pages/Workspace/hooks/useGroupChat', () => ({

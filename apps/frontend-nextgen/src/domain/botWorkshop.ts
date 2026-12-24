@@ -413,8 +413,6 @@ export interface BotActionAvailability {
   dangerous?: boolean;
 }
 
-export type { BotHarnessContext } from './botHealthCheck';
-
 /**
  * 公开设置菜单项可用性（collab-permission-entry-migration AC-02/AC-03）：
  * 仅 Bot Owner 可变更公开设置；他人持编辑锁时同样禁用。

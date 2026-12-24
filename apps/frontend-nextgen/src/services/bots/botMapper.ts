@@ -3,7 +3,6 @@ import type { BotCopyStateSummary, BotCopyStatus, BotDomain, BotRuntimeDomain } 
 import type { BackendApiPage, BackendUnknownRecord } from '@/services/backendApi/types';
 import { getBcnCapability, getServiceBotCapability } from './botCapability';
 import { resolveBotLifecycle } from './botLifecycleResolver';
-import { readCodingRestartRecord, withRestartResponse } from '@/services/botWorkshop/botRestartTracking';
 
 const PUBLIC_ENGINES = new Set(['openclaw', 'hermes', 'teclaw']);
 const INTERNAL_ENGINES = new Set(['claude_code', 'aicoding', 'claudeCode', 'applicationCoding']);
@@ -231,9 +230,6 @@ export function mapBotDto(dto: BackendUnknownRecord, addressedBotId?: string, cu
           botPublishId: mapBotPublishId(dto),
         }
       : undefined,
-    healthScore: asNumber(dto.health_score),
-    healthyInstances: asNumber(dto.healthy_instances),
-    totalInstances: asNumber(dto.total_instances),
     needsEditLock: typeof lockRaw?.need_lock === 'boolean' ? lockRaw.need_lock : undefined,
     hasCollaborators: typeof lockRaw?.has_collaborators === 'boolean' ? lockRaw.has_collaborators : undefined,
     lock:
@@ -264,7 +260,7 @@ export function mapBotDto(dto: BackendUnknownRecord, addressedBotId?: string, cu
           )
         : {},
   };
-  return { item: readCodingRestartRecord(dto)?.status === 'RUNNING' ? withRestartResponse(item, dto) : item, warnings };
+  return { item, warnings };
 }
 
 export function mapBotList(page?: BackendApiPage<BackendUnknownRecord>, currentUserId?: string) {
