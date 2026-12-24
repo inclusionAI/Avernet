@@ -36,11 +36,16 @@ entry:
 - **Contract** — `spi/message_rate_limiter/` defines `MessageRateLimitPolicy`,
   `MessageRateLimitDecision`, `MessageRateLimiterUnavailableError` and the
   `BotMessageRateLimiter` protocol (`try_acquire(bot_id, policy)`); one call is
-  one HTTP request, even for SSE.
-- **Core** — `core/service/message_rate_limit/` resolves a budget per target
-  `bot_id` (default + exact-match overrides), enforces authorization **before**
-  consuming budget, and fails **open** on `MessageRateLimiterUnavailableError`
-  (a storage outage is never reported as quota exhaustion).
+  one HTTP request, even for SSE. `spi/message_rate_limit_policy/` defines the
+  `BotMessageRateLimitPolicyProvider` protocol (`resolve(bot_id)`) that loads
+  the per-bot budget and keeps policy lookup behind a plugin seam.
+- **Core** — `core/service/message_rate_limit/` validates the
+  `message_rate_limit` section, wires the selected policy provider, enforces
+  authorization **before** consuming budget, and fails **open** on
+  `MessageRateLimiterUnavailableError` (a storage outage is never reported as
+  quota exhaustion). When `enabled` is false the service admits directly
+  without resolving a policy; when true a default budget is still required and
+  selecting the `noop` limiter is a `ConfigError`.
 - **Adapters** — `deliver_message` and `deliver_message_stream` declare
   `_: None = Depends(enforce_message_rate_limit)` directly on their handler
   signatures, matching the existing parameter-style injection of
@@ -50,6 +55,15 @@ entry:
   admission service. A confirmed rejection becomes the existing
   429 + `Retry-After` envelope before the handler (and therefore before
   `BotRunner`) runs.
+- **Policy provider** — the community
+  `plugins/message_rate_limit_policy/config_file/` provider is the default
+  (`plugins.message_rate_limit_policy: "config_file"`); it reads
+  `message_rate_limit.default` and `message_rate_limit.overrides` (exact-match
+  per `bot_id`, override wins). Enterprise overlays can register a dynamic
+  policy source through
+  `register_plugin_option("message_rate_limit_policy_plugin", ..., ...)` in
+  OCB's `enterprise/bootstrap/_register.py` without touching core admission
+  logic.
 - **Provider** — the community `plugins/message_rate_limiter/` ships only
   `noop` (default, unlimited). The production `tbase` provider is an
   **enterprise implementation in OCB**
@@ -64,7 +78,8 @@ entry:
   The wire contract (`RATELIMITER <key> <burst> 1 PX <window>`, reply decode)
   is pinned in OCB's `tbase/_protocol.py` and mirrors the OCB gateway provider.
 - **Config** — `message_rate_limit` is disabled by default and carries
-  `namespace`, `default` and per-`bot_id` `overrides`. The TBase connection
+  `namespace`, `default` and per-`bot_id` `overrides`; both YAML trees expose
+  `plugins.message_rate_limit_policy: "config_file"`. The TBase connection
   section (`message_rate_limit_tbase`) is owned by the OCB enterprise overlay
   alongside its provider; community defines no TBase config schema. Enabling the
   feature with `noop`, or without a default budget, is a composition-time
@@ -93,8 +108,10 @@ control plane is future work and must preserve this contract.
 ## Evidence
 
 - community: `src/secbaas/community/spi/message_rate_limiter/`
+- community: `src/secbaas/community/spi/message_rate_limit_policy/`
 - community: `src/secbaas/community/core/service/message_rate_limit/`
 - community: `src/secbaas/community/plugins/message_rate_limiter/noop/`
+- community: `src/secbaas/community/plugins/message_rate_limit_policy/config_file/`
 - OCB: `apps/baas/src/secbaas/enterprise/plugins/message_rate_limiter/tbase/`
 - OCB: `apps/baas/src/secbaas/enterprise/bootstrap/_register.py`
   (`register_plugin_option("message_rate_limiter_plugin", "tbase", ...)`)
@@ -107,6 +124,7 @@ control plane is future work and must preserve this contract.
   (the existing `RATELIMITER` mapping this provider mirrors)
 - community tests: `tests/unit/core/service/message_rate_limit/`,
   `tests/unit/plugins/message_rate_limiter/test_noop.py`,
+  `tests/unit/plugins/message_rate_limit_policy/test_config_file.py`,
   `tests/unit/adapters/web/open_api/test_message_rate_limit_wiring.py`
 - OCB tests: `apps/baas/tests/unit/plugins/message_rate_limiter/`,
   `apps/baas/tests/unit/bootstrap/test_register.py`

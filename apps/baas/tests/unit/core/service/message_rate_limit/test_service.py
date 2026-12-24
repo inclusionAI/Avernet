@@ -1,4 +1,4 @@
-"""Unit tests for bot-message admission: config, resolver, service, fail-open."""
+"""Unit tests for bot-message admission: config, policy provider, service, fail-open."""
 
 from __future__ import annotations
 
@@ -10,12 +10,17 @@ from pydantic import ValidationError
 
 from secbaas.community.api import ConfigError
 from secbaas.community.core.service.message_rate_limit import (
-    BotMessageRateLimitPolicyResolver,
     BotMessageRateLimitService,
     MessageRateLimitSettings,
     build_bot_message_rate_limit_service,
 )
+from secbaas.community.plugins.message_rate_limit_policy import (
+    ConfigFileMessageRateLimitPolicyProvider,
+)
 from secbaas.community.plugins.message_rate_limiter import NoopMessageRateLimiter
+from secbaas.community.spi.message_rate_limit_policy import (
+    BotMessageRateLimitPolicyProvider,
+)
 from secbaas.community.spi.message_rate_limiter import (
     BotMessageRateLimiter,
     MessageRateLimitDecision,
@@ -66,15 +71,22 @@ def test_in_memory_limiter_satisfies_the_spi_contract() -> None:
     assert isinstance(_TokenBucketLimiter(), BotMessageRateLimiter)
 
 
-def _resolver(
+def test_config_file_provider_satisfies_the_spi_contract() -> None:
+    assert isinstance(_policy_provider(), BotMessageRateLimitPolicyProvider)
+
+
+def _policy_provider(
     default_burst: int = 3, **overrides: int
-) -> BotMessageRateLimitPolicyResolver:
-    return BotMessageRateLimitPolicyResolver(
-        default=MessageRateLimitPolicy(rate=1.0, burst=default_burst),
-        overrides={
-            bot_id: MessageRateLimitPolicy(rate=1.0, burst=burst)
-            for bot_id, burst in overrides.items()
-        },
+) -> ConfigFileMessageRateLimitPolicyProvider:
+    return ConfigFileMessageRateLimitPolicyProvider(
+        section={
+            "enabled": True,
+            "default": {"rate": 1.0, "burst": default_burst},
+            "overrides": {
+                bot_id: {"rate": 1.0, "burst": burst}
+                for bot_id, burst in overrides.items()
+            },
+        }
     )
 
 
@@ -115,7 +127,8 @@ def test_builder_disabled_keeps_service_off() -> None:
     service = build_bot_message_rate_limit_service(
         section={"enabled": False},
         limiter=NoopMessageRateLimiter(),
-        provider_name="noop",
+        limiter_provider_name="noop",
+        policy_provider=_policy_provider(),
     )
     assert service.enabled is False
 
@@ -125,7 +138,8 @@ def test_builder_refuses_enabled_with_noop_provider() -> None:
         build_bot_message_rate_limit_service(
             section={"enabled": True, "default": {"rate": 1.0, "burst": 1}},
             limiter=NoopMessageRateLimiter(),
-            provider_name="noop",
+            limiter_provider_name="noop",
+            policy_provider=_policy_provider(),
         )
 
 
@@ -137,7 +151,14 @@ def test_builder_parses_default_and_overrides() -> None:
             "overrides": {"bot-x:1": {"rate": 1.0, "burst": 1}},
         },
         limiter=_TokenBucketLimiter(),
-        provider_name="tbase",
+        limiter_provider_name="tbase",
+        policy_provider=ConfigFileMessageRateLimitPolicyProvider(
+            section={
+                "enabled": True,
+                "default": {"rate": 10.0, "burst": 10},
+                "overrides": {"bot-x:1": {"rate": 1.0, "burst": 1}},
+            }
+        ),
     )
     assert service.enabled is True
 
@@ -148,7 +169,9 @@ def test_builder_parses_default_and_overrides() -> None:
 @pytest.mark.asyncio
 async def test_burst_three_allows_three_then_rejects() -> None:
     limiter = _TokenBucketLimiter()
-    service = BotMessageRateLimitService(limiter=limiter, resolver=_resolver(3))
+    service = BotMessageRateLimitService(
+        limiter=limiter, policy_provider=_policy_provider(3)
+    )
 
     outcomes = [await service.admit(bot_id="bot-a:1") for _ in range(5)]
 
@@ -161,7 +184,7 @@ async def test_burst_three_allows_three_then_rejects() -> None:
 async def test_each_bot_has_an_independent_bucket() -> None:
     service = BotMessageRateLimitService(
         limiter=_TokenBucketLimiter(),
-        resolver=_resolver(default_burst=3, **{"bot-a:1": 1}),
+        policy_provider=_policy_provider(default_burst=3, **{"bot-a:1": 1}),
     )
 
     assert (await service.admit(bot_id="bot-a:1")).allowed is True
@@ -175,7 +198,8 @@ async def test_each_bot_has_an_independent_bucket() -> None:
 async def test_override_budget_wins_over_default() -> None:
     limiter = _TokenBucketLimiter()
     service = BotMessageRateLimitService(
-        limiter=limiter, resolver=_resolver(default_burst=10, **{"bot-x:1": 1})
+        limiter=limiter,
+        policy_provider=_policy_provider(default_burst=10, **{"bot-x:1": 1}),
     )
 
     assert (await service.admit(bot_id="bot-x:1")).allowed is True
@@ -191,7 +215,7 @@ async def test_override_budget_wins_over_default() -> None:
 @pytest.mark.asyncio
 async def test_dependency_failure_fails_open_and_is_logged(caplog) -> None:
     service = BotMessageRateLimitService(
-        limiter=_UnavailableLimiter(), resolver=_resolver(3)
+        limiter=_UnavailableLimiter(), policy_provider=_policy_provider(3)
     )
     with caplog.at_level(logging.WARNING, logger="core-service"):
         outcome = await service.admit(bot_id="bot-a:1")
@@ -205,7 +229,7 @@ async def test_dependency_failure_fails_open_and_is_logged(caplog) -> None:
 @pytest.mark.asyncio
 async def test_allow_and_reject_emit_structured_log_lines(caplog) -> None:
     service = BotMessageRateLimitService(
-        limiter=_TokenBucketLimiter(), resolver=_resolver(1)
+        limiter=_TokenBucketLimiter(), policy_provider=_policy_provider(1)
     )
     with caplog.at_level(logging.INFO, logger="core-service"):
         await service.admit(bot_id="bot-a:1")
@@ -218,8 +242,24 @@ async def test_allow_and_reject_emit_structured_log_lines(caplog) -> None:
 @pytest.mark.asyncio
 async def test_disabled_service_never_calls_backend() -> None:
     limiter = _TokenBucketLimiter()
-    service = BotMessageRateLimitService(limiter=limiter, resolver=None)
+    service = BotMessageRateLimitService(limiter=limiter, policy_provider=None)
 
+    assert (await service.admit(bot_id="bot-a:1")).allowed is True
+    assert limiter.calls == []
+
+
+@pytest.mark.asyncio
+async def test_disabled_service_never_resolves_a_policy() -> None:
+    limiter = _TokenBucketLimiter()
+    provider = _policy_provider()
+    service = build_bot_message_rate_limit_service(
+        section={"enabled": False},
+        limiter=limiter,
+        limiter_provider_name="tbase",
+        policy_provider=provider,
+    )
+
+    assert service.enabled is False
     assert (await service.admit(bot_id="bot-a:1")).allowed is True
     assert limiter.calls == []
 
@@ -227,7 +267,9 @@ async def test_disabled_service_never_calls_backend() -> None:
 @pytest.mark.asyncio
 async def test_empty_bot_id_is_forwarded_without_a_shared_bucket() -> None:
     limiter = _TokenBucketLimiter()
-    service = BotMessageRateLimitService(limiter=limiter, resolver=_resolver(1))
+    service = BotMessageRateLimitService(
+        limiter=limiter, policy_provider=_policy_provider(1)
+    )
 
     assert (await service.admit(bot_id="   ")).allowed is True
     assert limiter.calls == []
@@ -238,7 +280,8 @@ def test_builder_rejects_malformed_section() -> None:
         build_bot_message_rate_limit_service(
             section={"enabled": "not-a-bool"},
             limiter=NoopMessageRateLimiter(),
-            provider_name="tbase",
+            limiter_provider_name="tbase",
+            policy_provider=_policy_provider(),
         )
 
 

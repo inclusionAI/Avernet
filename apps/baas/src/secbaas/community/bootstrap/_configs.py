@@ -224,6 +224,9 @@ class PluginConfig(ConfigSchema):
     )
     database: str = Field(default="sqlite", pattern=r"^(sqlite|mariadb)$")
     message_rate_limiter: str = Field(default="noop", pattern=r"^(noop|tbase)$")
+    message_rate_limit_policy: str = Field(
+        default="config_file", pattern=r"^[a-z][a-z0-9_]*$"
+    )
     sandbox: SandboxPluginConfig = Field(default_factory=SandboxPluginConfig)
     bot: BotPluginConfig = Field(default_factory=BotPluginConfig)
 
@@ -388,9 +391,7 @@ class BotRunnerConfig(ConfigSchema):
 
     config_section = "bot_runner"
     softmax: int = Field(default=1000, ge=0, description="全局最大并发任务数，0=不限")
-    per_key_max: int = Field(
-        default=2, ge=0, description="每个 bot_id 最大并发任务数，0=不限"
-    )
+    per_key_max: int = Field(default=2, ge=0, description="每个 bot_id 最大并发任务数，0=不限")
     queue_max: int = Field(
         default=0,
         ge=0,

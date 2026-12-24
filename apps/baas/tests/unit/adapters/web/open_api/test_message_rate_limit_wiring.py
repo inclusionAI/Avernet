@@ -33,8 +33,10 @@ from secbaas.community.api.message_rate_limit import (
     MessageRateLimitAdmissionOutcome,
 )
 from secbaas.community.core.service.message_rate_limit import (
-    BotMessageRateLimitPolicyResolver,
     BotMessageRateLimitService,
+)
+from secbaas.community.plugins.message_rate_limit_policy import (
+    ConfigFileMessageRateLimitPolicyProvider,
 )
 from secbaas.community.spi.message_rate_limiter import (
     MessageRateLimitDecision,
@@ -240,9 +242,12 @@ async def test_whitelisted_aliases_share_one_bucket_and_hit_canonical_override()
     canonical = "bot-1:entity-1"
     service = BotMessageRateLimitService(
         limiter=limiter,
-        resolver=BotMessageRateLimitPolicyResolver(
-            default=MessageRateLimitPolicy(rate=1.0, burst=100),
-            overrides={canonical: MessageRateLimitPolicy(rate=1.0, burst=2)},
+        policy_provider=ConfigFileMessageRateLimitPolicyProvider(
+            section={
+                "enabled": True,
+                "default": {"rate": 1.0, "burst": 100},
+                "overrides": {canonical: {"rate": 1.0, "burst": 2}},
+            }
         ),
     )
     aliases = ["bot-1:entity-1", "bot-1:entity-2", "bot-1:0002", "bot-1:entity-1 "]

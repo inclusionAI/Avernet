@@ -3,19 +3,20 @@
 The service decides *which* budget applies to a target bot and *how a storage
 failure is handled* (fail open, never a 429). It knows nothing about HTTP or
 about any storage backend; the router maps a confirmed rejection to 429 and the
-plugin is injected.
+plugins are injected.
 """
 
 from __future__ import annotations
 
 from secbaas.community.api.message_rate_limit import MessageRateLimitAdmissionOutcome
 from secbaas.community.logger import get_logger
+from secbaas.community.spi.message_rate_limit_policy import (
+    BotMessageRateLimitPolicyProvider,
+)
 from secbaas.community.spi.message_rate_limiter import (
     BotMessageRateLimiter,
     MessageRateLimiterUnavailableError,
 )
-
-from ._resolver import BotMessageRateLimitPolicyResolver
 
 logger = get_logger("core-service")
 
@@ -28,25 +29,26 @@ class BotMessageRateLimitService:
 
     Args:
         limiter: the semantic rate limiter (TBase-backed in production).
-        resolver: resolves the budget per bot; ``None`` when disabled, in which
-            case every request is admitted without touching the backend.
+        policy_provider: resolves the budget per bot; ``None`` when disabled,
+            in which case every request is admitted without touching the
+            policy provider or the backend.
     """
 
     def __init__(
         self,
         *,
         limiter: BotMessageRateLimiter,
-        resolver: BotMessageRateLimitPolicyResolver | None,
+        policy_provider: BotMessageRateLimitPolicyProvider | None,
     ) -> None:
         self._limiter = limiter
-        self._resolver = resolver
+        self._policy_provider = policy_provider
 
     @property
     def enabled(self) -> bool:
-        return self._resolver is not None
+        return self._policy_provider is not None
 
     async def admit(self, *, bot_id: str) -> MessageRateLimitAdmissionOutcome:
-        if self._resolver is None:
+        if self._policy_provider is None:
             return _ALLOWED
         if not bot_id or not bot_id.strip():
             # Never invent a shared empty-key bucket; such a request keeps its
@@ -56,7 +58,7 @@ class BotMessageRateLimitService:
             )
             return _ALLOWED
 
-        policy = self._resolver.resolve(bot_id)
+        policy = await self._policy_provider.resolve(bot_id=bot_id)
         try:
             decision = await self._limiter.try_acquire(bot_id=bot_id, policy=policy)
         except MessageRateLimiterUnavailableError as exc:

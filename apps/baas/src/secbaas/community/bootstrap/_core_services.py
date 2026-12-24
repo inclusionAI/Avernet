@@ -294,6 +294,7 @@ class CoreServiceContainer(containers.DeclarativeContainer):
     eval_consistency_check = providers.Dependency()
     eval_session_log = providers.Dependency()
     message_rate_limiter_plugin = providers.Dependency()
+    message_rate_limit_policy_plugin = providers.Dependency()
 
     # ── Auth service ──────────────────────────────────────────────────────────
 
@@ -318,7 +319,8 @@ class CoreServiceContainer(containers.DeclarativeContainer):
         build_bot_message_rate_limit_service,
         section=config.message_rate_limit,
         limiter=message_rate_limiter_plugin,
-        provider_name=config.plugins.message_rate_limiter,
+        limiter_provider_name=config.plugins.message_rate_limiter,
+        policy_provider=message_rate_limit_policy_plugin,
     )
 
     chat_client_pool = providers.Singleton(
@@ -928,6 +930,4 @@ class CoreServiceContainer(containers.DeclarativeContainer):
 
     # ── AppScheduler ─────────────────────────────────────────────────────────
 
-    app_scheduler = providers.Singleton(
-        AppScheduler,
-    )
+    app_scheduler = providers.Singleton(AppScheduler)
