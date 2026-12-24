@@ -6,6 +6,7 @@ import runpy
 import shutil
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from evidence.check_result import REFEREE, check_result, player_receipt, referee_rules, vote_source
 
@@ -43,6 +44,16 @@ class PublishedResultTest(unittest.TestCase):
         (self.profile / "openclaw.json").write_text(
             json.dumps({"agents": {"defaults": {"workspace": str(workspace)}}}), encoding="utf-8")
         self.assertTrue(referee_rules(self.profile)["rules_match"])
+        module = skill / "scripts/uc_rules.py"
+        if module.exists():
+            source = module.read_bytes()
+            module.unlink()
+            self.assertFalse(referee_rules(self.profile)["rules_match"])
+            module.write_bytes(source)
+        extra = skill / "scripts/stale.py"
+        extra.write_text("raise RuntimeError()")
+        self.assertFalse(referee_rules(self.profile)["rules_match"])
+        extra.unlink()
         sentinel = self.profile / "executed"
         (skill / "scripts/undercover.py").write_text(
             "from pathlib import Path\nPath(" + repr(str(sentinel)) + ").touch()\n", encoding="utf-8")
@@ -198,7 +209,9 @@ class PlayerReceiptTest(unittest.TestCase):
 
     def cli(self, *args):
         run = args[3]
-        return {"run": self.runs[run]} if args[-1] == "--graph" else {"node": self.nodes[run]}
+        if args[-1] == "--graph":
+            return {"run": self.runs[run], "nodes": [self.nodes[run]] if run in self.nodes else []}
+        return {"node": self.nodes[run]}
 
     def check(self, *, counted_votes=False):
         self.log.write_text("unrelated message\n" + "\n".join(map(json.dumps, self.events)), encoding="utf-8")
@@ -317,6 +330,81 @@ class PlayerReceiptTest(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 self.check()
             obj[field] = previous
+
+    def retry(self, index=1, terminal="aborted"):
+        final = list(self.runs)[index]
+        old = f"sm-10000000-0000-0000-0000-{index:012d}"
+        run, node = self.runs[final], self.nodes[final]
+        name = node["node_id"]
+        run["input"]["submission_id"] = final
+        self.runs[old] = dict(run, run_id=old, status="failed", input=dict(run["input"], submission_id=old))
+        key = f"smnode-{old}-{name}-0"
+        self.nodes[old] = dict(node, run_id=old, delivery_request_id=key, artifact_text="旧内容")
+        self.state.setdefault("processed_runs", {})[old] = final
+        rnd = self.state["rounds"][0]
+        stage = rnd["pk"] if index == 2 else rnd
+        stage.setdefault("renders", {})[name.split("_")[0]] = 2
+        for event in ("accepted", terminal):
+            self.events.append(dict(node=name, run_id=key, session_id=self.sid, event=event))
+        return old, final
+
+    def test_verified_retry_keeps_only_the_new_delivery(self):
+        speech = self.retry(0, "interrupted")
+        vote = self.retry(1, "final")
+        receipt = self.check()
+        self.assertEqual((receipt["speeches"], receipt["valid_votes"]), (1, 2))
+        for index, (old, final) in enumerate((speech, vote)):
+            self.assertEqual(receipt["turns"][index]["retries"], 1)
+            self.assertEqual(receipt["turns"][index]["run"], final)
+            self.assertNotIn(old, json.dumps(receipt))
+        self.retry(2)
+        with self.assertRaisesRegex(ValueError, "across regular and PK"):
+            self.check()
+
+    def test_no_implicit_legacy_fallback_for_missing_proof(self):
+        with patch.dict(self.state, version=7), self.assertRaises(ValueError):
+            self.check()
+        self.state["rounds"][0]["renders"] = {"vote": 2}
+        with self.assertRaises(ValueError):
+            self.check()
+        old, final = self.retry()
+        self.assertEqual(self.check()["turns"][1]["retries"], 1)
+        for run in (old, final):
+            self.runs[run]["input"]["phase"] = "other"
+        with self.assertRaises(ValueError):
+            self.check()
+        for run in (old, final):
+            self.runs[run]["input"]["phase"] = "投票"
+        self.events = self.events[:-2]
+        with self.assertRaisesRegex(ValueError, "Missing SDK log"):
+            self.check()
+
+    def test_two_retries_can_include_a_failure_before_dispatch(self):
+        old, final = self.retry(2, "error")
+        middle = old.replace("10000000", "20000000")
+        self.state["processed_runs"] = {old: middle, middle: final}
+        self.state["rounds"][0]["pk"]["renders"]["vote"] = 3
+        self.runs[middle] = dict(self.runs[old], run_id=middle, input=dict(self.runs[old]["input"], submission_id=middle))
+        self.assertEqual(self.check()["turns"][2]["retries"], 2)
+        self.runs[middle]["status"] = "completed"
+        with self.assertRaises(ValueError):
+            self.check()
+
+    def test_unproven_replacements_and_duplicate_terminals_still_fail(self):
+        old, final = self.retry()
+        run, node = self.runs[old], self.nodes[old]
+        for record, key, bad in (
+                (run, "status", "completed"), (run, "status", "aborted"), (run, "session_id", "other"),
+                (run["input"], "round", 2), (run["input"], "phase", "PK 投票"),
+                (run["input"], "submission_id", final), (node, "assignee_bot_id", "other"),
+                (node, "delivery_request_id", "wrong"), (self.state, "processed_runs", {}),
+                (self.state, "processed_runs", {old: old}), (self.state, "processed_runs", {old: final, final: old})):
+            with self.subTest(key=key, bad=bad), patch.dict(record, {key: bad}):
+                with self.assertRaises(ValueError):
+                    self.check()
+        self.events.append(self.events[-1])
+        with self.assertRaises(ValueError):
+            self.check()
 
     def test_detects_missing_duplicate_or_miscounted_turn(self):
         self.events.append(self.events[-1])

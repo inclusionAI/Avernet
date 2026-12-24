@@ -56,7 +56,7 @@ test -f "$mixed/xiaoman-only/bots.json" &&
 
 - `--group` 创建练习，`--session` 只用指定练习会话。练习不会接同群其他会话的任务。`--play` 允许同一群连续开局。底层提交也检查独占，`--run` 可在换回后只读复核。
 - SDK 从登录文件所指的 BCS 查群，握手前后、重连与每次 60 秒心跳复核。它按名单和会话限制接单，无法锁住服务端成员或判断对局是否已经开始。请勿在接管期间改变群成员。若中途出现共享，外桌请求被拒，复核发现变化后 SDK 退出，启动器尝试恢复原席。正在执行的本桌节点仍可能中断。
-- [本版逐项记录](evidence/handoff.jsonl)来自本机空库、原版 BCS、原插件和真实 SDK，模型按脚本回答。运行版本取此目录的运行时文件（非测试 Python，去掉 verify_archive.py，加上 sh、yaml、txt），相对路径按字典序，逐个拼接路径、空字节、文件原文、空字节后求 SHA-256。运行 ID 取 SHA-256 前 16 位。记录可核对本次观察，无法证明真人体验或自然胜率。
+- [交接记录](evidence/handoff.jsonl)来自本机空库、原版 BCS、原插件和真实 SDK，模型按脚本回答。运行版本取下方冻结提交中的运行时文件（非测试 Python，去掉 verify_archive.py，加上 sh、yaml、txt），相对路径按字典序，逐个拼接路径、空字节、文件原文、空字节后求 SHA-256。运行 ID 取 SHA-256 前 16 位。记录可核对本次观察，无法证明真人体验或自然胜率。
 
 | 场景 | 观察 |
 | --- | --- |
@@ -66,9 +66,9 @@ test -f "$mixed/xiaoman-only/bots.json" &&
 | 发言和投票各断线一次、各终止 SDK 一次 | 四个旧节点均失败，复读无迟到产物。另发四个新任务均完成，断线后 1.23–1.27 秒，终止后 10.73–10.81 秒 |
 | 指定 4 号小满为卧底 | 原裁判生成四个小满节点，逐个取出运行，其余五席脚本配合 3 比 3。常规发言、投票、本人 PK 发言和唯一合法复投均原文入档，零违规，随后小满被淘汰。另一次遗言投递中两稿被拒，主持收到引用公开发言的保底句 |
 
-## 本版连续三局
+## 冻结版连续三局
 
-[本版逐局记录](evidence/final-games.json)与上面受控测试的运行文件相同。原版基线 `86252c1e`、OpenClaw 2026.6.1，原 BCN 插件、BCS 和主持。六个 Bot 都用 Spark-X2.6，本地转发器只处理鉴权。人类输入席由程序回答自己的 HumanInput。一次 `--play` 换席后连续三个会话，每局发一次开始，未指定身份、发言顺序或平票，无额外主持提示或人工解卡。
+[三局记录](evidence/final-games.json)与上面受控测试都对应[冻结提交 d87c5b08](https://github.com/cai-56/Avernet/tree/d87c5b08513fdcdfddb71b736cb5a2628fa62d12/singlebox/agents/6bots_undercover_game_profile/openai-agents-player)。此后 14 个运行文件中仅改了验收工具 `evidence/check_result.py`，未重跑实局。原版基线 `86252c1e`、OpenClaw 2026.6.1，原 BCN 插件、BCS 和主持。六个 Bot 都用 Spark-X2.6，本地转发器只处理鉴权。人类输入席由程序回答自己的 HumanInput。一次 `--play` 换席后连续三个会话，每局发一次开始，未指定身份、发言顺序或平票，无额外主持提示或人工解卡。
 
 | 会话尾号 | 秒 | 小满 | 节点 | 投票顺序 | 违规 / 发言 | 获胜方 |
 | --- | ---: | --- | ---: | --- | ---: | --- |
@@ -112,7 +112,9 @@ python3 -B -S "$player/evidence/verify_archive.py"
 (cd "$player" && python3 -B -S -m unittest test_stock_replay test_check_result test_check_join test_first_use test_recovery)
 ```
 
-在自己的桌上，结算后从本机核对相同会话的 BCS 终态、公开附件和小满交付。若 CLI 不在 PATH，追加 `--cli ./apps/bcs/target/debug/bcs-cli`。
+结算后用下方命令核对 BCS 终态、公开附件和小满交付。若 CLI 不在 PATH，追加 `--cli ./apps/bcs/target/debug/bcs-cli`。可先用 `--rules` 代替 `--session` 和 `--player-log`，比对已安装的裁判脚本与参考文档。
+
+裁判记录了 `processed_runs` 时，工具沿替换记录核对旧运行失败、同轮同阶段和最终交付。回执中的 `retries` 为重开次数。请保留完整日志。旧节点在派单前就失败时，工具只核对 BCS 运行图与公开输入。原版手动重开缺少替换依据、重复完成、裁判已记账但 BCS 运行失败等情况，无法确认唯一有效交付，工具会拒绝出具玩家回执。
 
 ```bash
 player=singlebox/agents/6bots_undercover_game_profile/openai-agents-player

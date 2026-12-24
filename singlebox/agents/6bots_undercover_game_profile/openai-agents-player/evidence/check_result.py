@@ -36,7 +36,8 @@ def manager_cli(program, profile, *, timeout=30, env=None):
 
 def adjudicate_text(rules, state, seat, raw):
     """Apply both checks used by votes-set. Overlength alone does not void a ballot."""
-    limit = rules["VOTE_MAX_CHARS"]
+    # The split referee keeps this setting in uc_state.
+    limit = rules["VOTE_MAX_CHARS"] if "VOTE_MAX_CHARS" in rules else rules["uc_state"].VOTE_MAX_CHARS
     _, violation = rules["check_text"](state, seat, raw, limit)
     target, note = rules["parse_vote"](state, seat, raw)
     if violation and violation != f"超过 {limit} 字":
@@ -52,16 +53,17 @@ def referee_rules(profile):
         raise ValueError("The referee workspace must be an absolute path")
     original = REFEREE.parents[1]
     active = workspace / "skills" / original.name
-    files = [original / "SKILL.md", REFEREE, *sorted((original / "references").glob("*.md"))]
-    checked = []
-    for source in files:
-        name = source.relative_to(original)
-        installed = active / name
-        expected = hashlib.sha256(source.read_bytes()).hexdigest()
-        observed = hashlib.sha256(installed.read_bytes()).hexdigest() if installed.is_file() else None
-        checked.append({"path": name.as_posix(), "expected_sha256": expected, "actual_sha256": observed})
-    return {"rules_match": all(row["actual_sha256"] == row["expected_sha256"] for row in checked),
-            "files": checked}
+
+    def hashes(root):
+        return {file.relative_to(root).as_posix(): hashlib.sha256(file.read_bytes()).hexdigest()
+                for pattern in ("SKILL.md", "scripts/**/*.py", "references/*.md")
+                for file in root.glob(pattern) if file.is_file()}
+
+    expected, installed = hashes(original), hashes(active)
+    files = [{"path": name, "expected_sha256": expected.get(name), "actual_sha256": installed.get(name)}
+             for name in sorted(expected.keys() | installed.keys())]
+    return {"rules_match": expected == installed and {"SKILL.md", "scripts/undercover.py"} <= expected.keys(),
+            "files": files}
 
 
 def workflow_progress(session, referee, run_id, cli):
@@ -98,7 +100,15 @@ def workflow_progress(session, referee, run_id, cli):
 
 def assigned_turns(state, seat):
     expected = {}
+    retries = 0
     for rnd in state["rounds"]:
+        counts = [n for stage in (rnd, rnd.get("pk") or {}) for n in stage.get("renders", {}).values()]
+        if any(type(n) is not int or n < 1 for n in counts):
+            raise ValueError("Invalid referee attempt count")
+        extra = sum(n - 1 for n in counts)
+        if extra > 2:
+            raise ValueError("Invalid number of retries across regular and PK stages")
+        retries += extra
         if seat not in rnd["order"]:
             continue
         for label, stage in (("regular", rnd), ("pk", rnd.get("pk"))):
@@ -110,11 +120,14 @@ def assigned_turns(state, seat):
                 key = (rnd["round"], label, f"{kind}_{seat}")
                 if key in expected or str(seat) not in stage[field]:
                     raise ValueError("Missing or repeated referee entry for an assigned player turn")
-                expected[key] = (rnd["order"], stage["order"], stage[field][str(seat)])
+                expected[key] = (rnd["order"], stage["order"], stage[field][str(seat)],
+                                 stage.get("renders", {}).get(kind, 1))
+    if retries != len(state.get("processed_runs", {})):
+        raise ValueError("The referee did not record one replacement per retry")
     return expected
 
 
-def player_deliveries(log, session, seat, *, speech_run=None, only_run=None):
+def player_deliveries(log, session, seat, *, speech_run=None, only_run=None, replaced=()):
     deliveries = {}
     with log.open(encoding="utf-8") as stream:
         for line in stream:
@@ -137,8 +150,10 @@ def player_deliveries(log, session, seat, *, speech_run=None, only_run=None):
     for (delivery, name), events in deliveries.items():
         match = re.fullmatch(r"smnode-(sm-[a-f0-9-]{36})-" + name + r"-([0-9]+)", delivery)
         names = [event["event"] for event in events]
-        if (not match or names[0] != "accepted" or names[-1] != "final" or len(names) > 3
-                or (len(names) == 3 and names[1] not in DECISIONS)):
+        closed = names == ["accepted", "final"] or (
+            len(names) == 3 and names[0] == "accepted" and names[1] in DECISIONS and names[2] == "final")
+        stopped = names in (["accepted"], ["accepted", "aborted"], ["accepted", "error"])
+        if not match or not (closed or (match[1] in replaced and stopped)):
             raise ValueError("Expected one accepted and one final event per SDK delivery")
         yield match[1], name, delivery, int(match[2]), events[1] if len(events) == 3 else None
 
@@ -190,19 +205,33 @@ def player_seat(state, bot):
     return seats[0]
 
 
-def verified_delivery(state, bot, cli, run_id, name, delivery, attempt):
-    query = ("collaboration", "query", "--run", run_id)
-    graph = cli(*query, "--graph")
+def verified_game(state, cli, run_id, status, *, unlogged=None):
+    graph = cli("collaboration", "query", "--run", run_id, "--graph")
     run = graph["run"]
     game = run["input"]
-    node = cli(*query, "--node", name)["node"]
-    if (not isinstance(game, dict) or type(node.get("attempt")) is not int
+    if (not isinstance(game, dict) or type(game.get("round")) is not int
             or (run["run_id"], run["session_id"], run["created_by"], run["status"], game.get("game")) !=
-            (run_id, state["session_id"], state["referee_uuid"], "completed", "谁是卧底")
-            or (node["run_id"], node["node_id"], node["assignee_bot_id"], node["status"],
+            (run_id, state["session_id"], state["referee_uuid"], status, "谁是卧底")):
+        raise ValueError("BCS game, referee or run status does not match the SDK log")
+    if unlogged is not None:
+        nodes = graph.get("nodes")
+        if not isinstance(nodes, list) or any(
+                n["node_id"] == unlogged and (n.get("delivery_request_id") or n["status"] not in ("pending", "skipped"))
+                for n in nodes):
+            raise ValueError("Missing SDK log for a possibly dispatched predecessor")
+    return game
+
+
+def verified_delivery(state, bot, cli, run_id, name, delivery, attempt, *, replaced=False):
+    game = verified_game(state, cli, run_id, "failed" if replaced else "completed")
+    node = cli("collaboration", "query", "--run", run_id, "--node", name)["node"]
+    if (type(node.get("attempt")) is not int or (not replaced and node["status"] != "completed")
+            or (node["run_id"], node["node_id"], node["assignee_bot_id"],
                 node["delivery_request_id"], node["attempt"]) !=
-            (run_id, name, bot, "completed", delivery, attempt)):
+            (run_id, name, bot, delivery, attempt)):
         raise ValueError("BCS session, referee, player or exact delivery does not match the SDK log")
+    if replaced:
+        return game, None  # A different seat can fail after this node has already finished.
     if not isinstance(node.get("artifact_text"), str) or not node["artifact_text"].strip():
         raise ValueError("No text artifact for this completed player delivery")
     return game, node["artifact_text"].strip()
@@ -232,23 +261,67 @@ def speech_handoff(state, bot, log, cli, run):
             "recorded_violation": bool(saved["violation"])}
 
 
+def check_retries(state, cli, previous, discarded, turn, game, renders):
+    """Walk back from the counted run. Only the opening and submission ID change on retry."""
+    run = turn["run"]
+    # Legacy v6 did not bind submissions. It can only prove a single attempt.
+    if renders == 1 and run not in previous and state.get("version", 6) == 6 and "submission_id" not in game:
+        return
+    seen = {game.get("submission_id")}
+    for _ in range(renders - 1):
+        run = previous.get(run)
+        if not isinstance(run, str) or not re.fullmatch(r"sm-[a-f0-9-]{36}", run):
+            raise ValueError("Missing predecessor for this retry")
+        if run in discarded:
+            name, old = discarded.pop(run)
+            if name != turn["node"]:
+                raise ValueError("Replaced SDK node belongs to another turn")
+        else:
+            # A stage can fail before this seat receives its task.
+            old = verified_game(state, cli, run, "failed", unlogged=turn["node"])
+        if any(old.get(k) != game.get(k) for k in ("round", "phase", "rule", "alive", "history", "voteHistory")):
+            raise ValueError("Retry does not match the original round, stage or public evidence")
+        seen.add(old.get("submission_id"))
+    if run in previous or len(seen) != renders or not all(isinstance(s, str) and s.strip() for s in seen):
+        raise ValueError("Ambiguous retry chain or submission ID")
+    if renders > 1:
+        turn["retries"] = renders - 1
+
+
 def player_receipt(state, bot, log, cli, judge, *, counted_votes=False):
     """Reconcile every assigned speech and vote, including PK, after the public reveal."""
     seat = player_seat(state, bot)
+    replaced = state.get("processed_runs", {})
+    if not isinstance(replaced, dict):
+        raise ValueError("Invalid referee replacement history")
     expected = assigned_turns(state, seat)
     turns = []
-    for run_id, name, delivery, attempt, action in player_deliveries(log, state["session_id"], seat):
-        game, raw = verified_delivery(state, bot, cli, run_id, name, delivery, attempt)
+    previous = {new: old for old, new in replaced.items()}
+    if len(previous) != len(replaced):
+        raise ValueError("A retry cannot replace multiple runs")
+    discarded, completed = {}, []
+    for run_id, name, delivery, attempt, action in player_deliveries(log, state["session_id"], seat, replaced=replaced):
+        game, raw = verified_delivery(state, bot, cli, run_id, name, delivery, attempt, replaced=run_id in replaced)
+        if run_id in replaced:
+            if run_id in discarded:
+                raise ValueError("Repeated delivery in a failed run")
+            discarded[run_id] = name, game
+            continue
+        completed.append((run_id, name, action, game, raw))
+    for run_id, name, action, game, raw in completed:
         voting = name.startswith("vote_")
+        if (voting and game.get("phase") not in ("投票", "PK 投票")) or (not voting and "phase" in game):
+            raise ValueError("BCS phase does not match the assigned node")
         pk = game.get("phase") == "PK 投票" if voting else "本次是 PK" in game["rule"]
         label = "pk" if pk else "regular"
         entry = expected.pop((game["round"], label, name), None)
         if not entry:
             raise ValueError("Unexpected or repeated SDK turn")
-        living, speakers, saved = entry
+        living, speakers, saved, renders = entry
         if raw != saved["raw"] and not (voting and counted_votes):
             raise ValueError("BCS player artifact differs from the referee record")
         turn = {"run": run_id, "round": game["round"], "stage": label, "node": name}
+        check_retries(state, cli, previous, discarded, turn, game, renders)
         if voting:
             at_vote = {**state, "seats": [{**s, "alive": s["seat"] in living} for s in state["seats"]],
                        "rounds": [{"pk": {"order": speakers}} if pk else {}]}
@@ -272,6 +345,8 @@ def player_receipt(state, bot, log, cli, judge, *, counted_votes=False):
             _, violation = judge["check_text"](state, seat, raw, judge["SPEECH_MAX_CHARS"])
             turn.update(chars=len(raw), violation=bool(violation or saved["violation"]))
         turns.append(turn)
+    if discarded:
+        raise ValueError("No verified successor for a replaced SDK delivery")
     if not turns or expected:
         raise ValueError("The SDK log does not cover all assigned speech and vote nodes")
     votes = [t["ballot"] for t in turns if "ballot" in t]
