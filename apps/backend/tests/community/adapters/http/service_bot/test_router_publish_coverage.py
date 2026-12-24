@@ -27,6 +27,7 @@ from agentclaw.community.core.service_bot.services.bot_publish_service import (
     BotPublishServiceError,
     BotTypeNotSupportedError,
     PublishAlreadyExistsError,
+    EvalEnvBindingNotFoundError,
     PublishNotFoundError,
     PublishStatusInvalidError,
 )
@@ -187,6 +188,36 @@ async def test_get_bot_stage_binding_info_paths(caplog):
         "bot", "owner-1", "online", publish_service=service,
     )
     assert_error(resp, 500, "service bad")
+
+    #stage=eval 两条路径均无结果 → 确定性 404 + WARNING（评测容器即拉即销，
+    # 环境缺失属调用方可判定状态，非 500 服务端故障，避免调用方瞬态重试风暴）
+    miss = EvalEnvBindingNotFoundError(
+        "未找到 bot_id=bot 的评测环境绑定信息（task_uuid=eval, 两条路径均无结果）"
+    )
+    caplog.clear()
+    service.get_bot_stage_binding_info.side_effect = miss
+    with caplog.at_level(logging.WARNING, logger="start"):
+        resp = await router_publish.get_bot_stage_binding_info(
+            "bot", "owner-1", "eval", default_tag="eval", publish_service=service,
+        )
+    assert_error(resp, 404, "未找到 bot_id=bot 的评测环境绑定信息（task_uuid=eval, 两条路径均无结果）")
+    assert any(
+        r.levelno == logging.WARNING
+        and "[get_bot_stage_binding_info]" in r.getMessage()
+        and "Eval binding not found" in r.getMessage()
+        for r in caplog.records
+    )
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+    #负向反例：其他 BotPublishServiceError 不被吞为 404，维持 500 语义不变
+    caplog.clear()
+    service.get_bot_stage_binding_info.side_effect = BotPublishServiceError(
+        "未找到 bot_id=bot 的评测环境绑定信息"
+    )
+    resp = await router_publish.get_bot_stage_binding_info(
+        "bot", "owner-1", "eval", default_tag="eval", publish_service=service,
+    )
+    assert resp.error_code == 500
 
     service.get_bot_stage_binding_info.side_effect = RuntimeError("boom")
     resp = await router_publish.get_bot_stage_binding_info(

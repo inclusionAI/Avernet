@@ -7,7 +7,7 @@ mod common;
 use bcs_dist_model::*;
 use bcs_service_api::port::repo::distributed::inbox::AdmitRequest;
 use bcs_test_support::contract::distributed::state::session_spec_admission_contract_tests;
-use bcs_test_support::contract::distributed::task_feed::task_reader_port_contract_tests;
+use bcs_test_support::contract::distributed::task_feed::{ExpectedResume, task_reader_port_contract_tests};
 use common::*;
 
 /// `StoreTaskReader` passes `task_reader_port_contract_tests`: a live cut is
@@ -36,7 +36,7 @@ async fn conformance_store_task_reader() {
             value: "11-1".into(),
         },
     };
-    task_reader_port_contract_tests(&f.reader, &scope(), &expected, expired)
+    task_reader_port_contract_tests(&f.reader, &scope(), &expected, expired, ExpectedResume::Gap)
         .await
         .unwrap();
 }

@@ -21,7 +21,7 @@ pub(super) async fn start(fixture: &Fixture) -> TaskCursor {
 }
 
 #[tokio::test]
-async fn empty_timeout_rechecks_retention_and_multiple_readers_resume_independently() {
+async fn multiple_readers_resume_independently_after_an_empty_timeout() {
     let fixture = Fixture::new().await;
     let cursor = start(&fixture).await;
     let budget = FollowBudget::new(2).unwrap();
@@ -103,43 +103,53 @@ async fn backlog_is_demand_driven_and_can_resume_with_the_default_block() {
 }
 
 #[tokio::test]
-async fn blocking_read_rechecks_original_position_when_trim_races_with_delivery() {
+async fn nonempty_pages_require_one_stream_read_each_after_task_lookup() {
     let fixture = Fixture::new().await;
     let cursor = start(&fixture).await;
     let budget = FollowBudget::new(1).unwrap();
     let mut follow = reader(&fixture, &budget).follow(scope(), cursor);
-    assert!(futures::poll!(follow.next()).is_pending());
-    let pause = fixture.storage.pause_after("stream.read", ":ev:", 1);
-    append_and_publish(&fixture).await;
-    let delivery = tokio::spawn(async move { follow.next().await.unwrap().unwrap() });
-    timeout(Duration::from_secs(2), pause.reached()).await.unwrap();
-    fixture.feed.trim(RetentionRequest {
-        sid: Sid(SID.into()), keep_from: event_id(1, 2),
-    }).await.unwrap();
-    pause.resume();
-    assert_eq!(delivery.await.unwrap(), FollowItem::Gap);
+    let template = text_events(1).remove(0);
+    let events: Vec<_> = (1..=15).map(|index| OutputEvent {
+        id: event_id(1, index), ..template.clone()
+    }).collect();
+    fixture.feed.append(fixture.append_request(1, None, events.clone()).await).await.unwrap();
+    let model = &fixture.storage.model;
+    model.measure_io.store(true, std::sync::atomic::Ordering::Relaxed);
+    fixture.storage.clear();
+    for expected in events {
+        let Some(Ok(FollowItem::Events { items, .. })) = timeout(Duration::from_secs(1), follow.next()).await.unwrap()
+            else { panic!("expected retained event") };
+        assert_eq!(items, [expected]);
+    }
+    drop(follow);
     let stats = budget.take_stats();
-    assert_eq!((stats.active, stats.gaps), (0, 1));
+    assert_eq!((stats.active, stats.pages, stats.entries, stats.gaps), (0, 3, 15, 0));
+    assert_eq!(fixture.storage.calls(), [format!("document.read {}", fixture.layout.task(&Tid(TID.into())).unwrap())]);
+    let operations = model.store_operations.lock().unwrap();
+    assert_eq!(operations.len(), 4, "{operations:?}");
+    assert!(operations[1..].iter().all(|op| op.contains("|stream.read|")), "{operations:?}");
 }
 
 #[tokio::test]
-async fn empty_timeout_checks_the_logical_boundary_before_the_next_read() {
+async fn empty_timeout_reissues_only_the_blocking_read() {
     let fixture = Fixture::new().await;
     let cursor = start(&fixture).await;
     let budget = FollowBudget::new(1).unwrap();
     let mut follow = reader(&fixture, &budget).follow(scope(), cursor);
-    let pause = fixture.storage.pause_after("stream.read", ":ev:", 1);
+    let pause = fixture.storage.pause_after("before.stream.read", ":ev:", 2);
+    fixture.storage.clear();
     let delivery = tokio::spawn(async move { follow.next().await.unwrap().unwrap() });
-    pause.reached().await;
-    append_and_publish(&fixture).await;
-    fixture.feed.trim(RetentionRequest {
-        sid: Sid(SID.into()), keep_from: event_id(1, 2),
-    }).await.unwrap();
+    timeout(Duration::from_secs(2), pause.reached()).await.unwrap();
+    assert_eq!(fixture.storage.calls(), [format!("document.read {}", fixture.layout.task(&Tid(TID.into())).unwrap())]);
+    let (append, _) = append_and_publish(&fixture).await;
+    fixture.storage.clear();
     pause.resume();
-    assert_eq!(delivery.await.unwrap(), FollowItem::Gap);
+    let FollowItem::Events { items, .. } = delivery.await.unwrap() else { panic!("expected events") };
+    assert_eq!(items, append.events[..1]);
+    assert!(fixture.storage.calls().is_empty());
     let stats = budget.take_stats();
-    assert_eq!((stats.empty, stats.pages, stats.gaps), (1, 0, 1));
-    assert_eq!(fixture.storage.output_reads.lock().unwrap().len(), 1);
+    assert_eq!((stats.empty, stats.pages, stats.gaps), (1, 1, 0));
+    assert_eq!(fixture.storage.output_reads.lock().unwrap().len(), 2);
 }
 
 #[tokio::test]

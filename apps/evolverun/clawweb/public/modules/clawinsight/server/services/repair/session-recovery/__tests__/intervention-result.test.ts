@@ -316,8 +316,8 @@ it("does not count environment-plan approval as a confirmed permission-handling 
   expect((await current(task.taskId)).interventionStatus).toBe("none");
 });
 
-it("carries controlled problem descriptions from a top-level suggestion through a muted merge", async () => {
-  const problem = { basis: "配置异常", summary: "写入文件", scope: "工作区文件" };
+it("carries agent-written problem summaries from a top-level suggestion through a muted merge", async () => {
+  const problem = { basis: "工作区缺少项目索引", summary: "重新生成项目索引文件", scope: "当前工作区的搜索索引" };
   let mergeInto: string | null = null;
   for (const event_id of ["first", "repeat"]) {
     const task = await create("approval", { event_id, delivery_key: event_id });
@@ -325,12 +325,18 @@ it("carries controlled problem descriptions from a top-level suggestion through 
     await agent.report(await current(task.taskId), { kind: "assessment", phase: "assess", decision: "environment",
       summary: "需要获批环境动作", evidence_ids: [read.evidenceId] });
     const planning = await current(task.taskId);
-    const context = await agent.bootstrap(planning);
+    const reads = vi.spyOn(tasks.planObservations, "candidates");
+    reads.mockClear();
+    expect(await agent.bootstrap(planning)).not.toHaveProperty("planNotificationCandidates");
+    expect(await agent.bootstrap(planning, true)).not.toHaveProperty("planNotificationCandidates");
+    expect(reads).not.toHaveBeenCalled();
+    const context = await agent.bootstrap(planning, true, true);
+    expect(reads).toHaveBeenCalledTimes(1);
     expect(context.planProtocol).toStrictEqual(planProtocol);
-    expect(context).toMatchObject({ planNotificationProtocol: { problem: { summary: expect.arrayContaining([problem.summary]) } } });
+    expect(context).not.toHaveProperty("planNotificationProtocol");
     expect(context).toMatchObject({ planNotificationCandidates: mergeInto ? [{ ...problem, issueId: mergeInto }] : [] });
-    await agent.report(planning, { kind: "plan", phase: "plan", plan,
-      notification: { mergeInto, reason: "核实相同修改范围", problem } });
+    const notification = { mergeInto, reason: "核实相同修改范围", problem };
+    await agent.report(planning, { kind: "plan", phase: "plan", plan: mergeInto ? { ...plan, notification } : plan, notification });
     await vi.waitFor(async () => expect(await tasks.planObservations.find(task.taskId)).toMatchObject(
       mergeInto ? { operation: "merge", issue_id: mergeInto } : { operation: "create" }));
     const stored = await current(task.taskId);
@@ -348,8 +354,8 @@ it("keeps misplaced notification advice out of the approval digest and only simu
   await agent.report(await current(task.taskId), { kind: "assessment", phase: "assess", decision: "environment",
     summary: "需要获批环境动作", evidence_ids: [read.evidenceId] });
   const planning = await current(task.taskId);
-  expect(await agent.bootstrap(planning)).toMatchObject({ planNotificationCandidates: [] });
-  const notification = { mergeInto: null, reason: "mistaken nesting" };
+  expect(await agent.bootstrap(planning, true, true)).toMatchObject({ planNotificationCandidates: [] });
+  const notification = { mergeInto: {}, reason: "mistaken nesting" };
   await agent.report(planning, { kind: "plan", phase: "plan", plan: { ...plan, notification }, notification });
   await vi.waitFor(async () => expect(await tasks.planObservations.find(task.taskId)).toMatchObject({ operation: "create" }));
   const saved = await current(task.taskId);

@@ -39,9 +39,9 @@ and committed effects can reach a quiescent transfer point; new source rounds
 remain fenced by the runtime. Stopping that processor can leave drain unfinished
 even after the target becomes shard owner. The companion Dispatch story exercises
 HumanReply through a real held dispatch, ambiguous Sending/Cancel supervision,
-late definitive evidence, live follow and snapshot coverage. Trimming the receipt-backed
-Start batch produces a cursor Gap. A text Delta whose stream row still carries
-its only replay proof is retained and remains readable from the preceding cursor.
+late definitive evidence, live follow and snapshot coverage. After snapshot
+publication, the original cursor replays Working, the initial text and both
+Deltas in order. Each intermediate cursor also resumes at its next Delta.
 The retained-obligation probe crosses a durable scan boundary before concluding
 absence; the supervisor may have already consumed the current round prefix.
 It is a bounded functional suite, not a load or capacity benchmark. Test-only

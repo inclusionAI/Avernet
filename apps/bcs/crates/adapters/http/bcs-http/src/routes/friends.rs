@@ -86,15 +86,20 @@ pub async fn create_friend_request(
             }
         };
 
+    let authenticated_as_bot = caller_actor_id.authenticated_as_bot;
     let context = request_log_context(&headers, trace, caller_actor_id.subject);
-    match with_edge_log_context(context, state
-        .services
-        .friend_use_cases
-        .create_friend_request(CreateFriendRequestCommand {
-            caller_actor_id: caller_actor_id.actor_id,
-            to_bot: req.to_bot,
-            request_auth: Some(request_auth_headers(&headers)),
-        }))
+    let command = CreateFriendRequestCommand {
+        caller_actor_id: caller_actor_id.actor_id,
+        to_bot: req.to_bot,
+        request_auth: Some(request_auth_headers(&headers)),
+    };
+    match with_edge_log_context(context, async {
+        if authenticated_as_bot {
+            state.services.friend_use_cases.create_friend_request_as_bot(command).await
+        } else {
+            state.services.friend_use_cases.create_friend_request(command).await
+        }
+    })
         .await
     {
         Ok(request) => friend_request_created_response(request),
@@ -346,6 +351,7 @@ struct ResolvedRequestReceiverCaller {
 struct ResolvedFriendCaller {
     actor_id: String,
     subject: EdgeLogSubject,
+    authenticated_as_bot: bool,
 }
 
 fn request_log_context(headers: &HeaderMap, trace: Option<Extension<HttpServerTraceId>>, subject: EdgeLogSubject) -> EdgeLogContext {
@@ -360,13 +366,16 @@ async fn resolve_caller(
     requested_actor_id: Option<&str>,
 ) -> Result<ResolvedFriendCaller, ResolveCallerError> {
     if let Some(actor_id) = optional_caller_from_token(state, headers).await? {
-        return Ok(ResolvedFriendCaller { subject: EdgeLogSubject::Bot(actor_id.clone()), actor_id });
+        return Ok(ResolvedFriendCaller {
+            subject: EdgeLogSubject::Bot(actor_id.clone()), actor_id, authenticated_as_bot: true,
+        });
     }
 
     if let Some(actor_id) = requested_actor_id.filter(|id| !id.is_empty()) {
         match check_actor_ownership(state, headers, uri, actor_id).await {
             Ok(user_id) => return Ok(ResolvedFriendCaller {
                 actor_id: actor_id.to_string(), subject: EdgeLogSubject::User(user_id),
+                authenticated_as_bot: false,
             }),
             Err(ActorOwnershipError::NoUserIdentity) => {
                 return Err(ResolveCallerError::NoUserIdentity);

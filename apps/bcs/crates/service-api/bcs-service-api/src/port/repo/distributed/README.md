@@ -224,8 +224,9 @@ and same-ID content. Providers must validate ownership and commit proofs against
 facts; public Rust fields are not cryptographic capabilities by themselves.
 
 `AppendEvents` keeps predecessor evidence and applies partially completed batches
-in order. A compacted batch only counts as complete with retained completion
-evidence. Snapshot publication cannot move coverage or source version backward.
+in order. `AlreadyApplied` requires the exact committed row or a matching durable
+receipt. A later stream ID alone proves nothing about an earlier append.
+Snapshot publication cannot move coverage or source version backward.
 `Superseded` is valid only when later, valid coverage proves the older publication
 has been overtaken; it is not a generic response to any higher timestamp.
 
@@ -271,21 +272,21 @@ page that can starve later members.
 
 ## Snapshot, follow and retention
 
-Task snapshot lives in the task record. There is no persisted Reset event.
-Append required events before publishing a snapshot that claims their coverage;
-publish before trimming anything covered by that snapshot. This is a coverage
-rule, not a requirement to update task on every delta.
+Service API 19 requires append-only `ev` history and durable replay evidence
+for the full Session lifetime. Append every required event before publishing
+its coverage in the task record. Snapshot publication leaves all earlier
+events available for reconnect and Worker handoff. Store operators must
+prevent independent truncation, eviction, reset or early expiry.
 
-`restore` returns one fixed cut H: snapshot at S plus events in (S,H]. It retries
-if concurrent trimming invalidates that read. `follow` checks replay validity
-when delivering, so a later trim produces Gap rather than silently omitting
-events. The Gateway then restores a new full view; ordinary event delivery does
-not need to query the task record per event.
+`restore` reconstructs a consistent view from a snapshot at S and the task's
+display events through a fixed tail H. `StoreTaskFeed` can resume a valid
+cursor behind snapshot coverage. It checks the caller, task, session, token
+and future position. Event IDs may be sparse across the shared Session stream.
 
-`trim` accepts a requested boundary, not caller-supplied evidence. The provider
-verifies durable snapshot coverage and earlier task archives and coordinates
-that check with deletion. `NotCovered` means retain the log. Preserve the
-boundary/tombstones and completion evidence required by old effect replay.
+`Gap` remains available to readers that cannot follow a position. Gateway
+restores the task view on a gap. Hosts opting into future-cursor recovery
+retry validation once and restore at the stream tail if still ahead.
+An unavailable read or invalid scope never authorizes replay.
 
 ## Dispatch and uncertain remote effects
 
@@ -322,8 +323,8 @@ conformance. Future fixtures must extend them with at least:
 | Expired/old-incarnation lease renews or drains | Return Lost; never revive it or change the replacement registration |
 | Old owner writes after seal; old effect replays after new owner | Commit rejected; valid historical effects remain idempotent |
 | New input races with settle, including equal due score | New activation survives or settle returns NeedsRecheck |
-| Partial event append, snapshot lag, trim during restore/follow | Ordered recovery, consistent cut or explicit Gap |
-| Snapshot not published or earlier task not archived | Trim returns NotCovered |
+| Partial event append or snapshot lag | Ordered recovery and a consistent view through the observed tail |
+| Resume before published coverage | `StoreTaskFeed` replays the full suffix. Readers that reject this cursor return `Gap` on validation and delivery. |
 | SaveResult succeeds before second checkpoint and process dies | Same result reference recovered before terminal publication |
 | Pending input already dequeued; old outbox retries | Input not sent twice by re-enqueue |
 | Remote accepted request, local response lost | Query/idempotent recovery where supported; otherwise retain Unknown |

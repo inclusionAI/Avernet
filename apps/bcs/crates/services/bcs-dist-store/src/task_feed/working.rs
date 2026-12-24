@@ -140,7 +140,7 @@ impl StoreTaskFeed {
             // tell whether another worker completed the CAS or just advanced it.
             return Err(unknown(&key));
         }
-        self.remember_stream_output(&snapshot.sid, event.id, None);
+        self.remember_stream_output(&snapshot.sid, event.id);
         Ok(())
     }
 

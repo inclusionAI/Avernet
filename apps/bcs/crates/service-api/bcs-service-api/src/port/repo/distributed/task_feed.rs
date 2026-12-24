@@ -22,7 +22,6 @@ pub struct AppendCommittedEvents {
 pub enum AppendOutcome {
     Appended,
     AlreadyApplied,
-    Compacted(CompletionCertificate),
     ContentConflict,
     OutOfOrder,
 }
@@ -41,19 +40,6 @@ pub enum PublishOutcome {
     ContentConflict,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RetentionRequest {
-    pub sid: Sid,
-    pub keep_from: EventId,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TrimOutcome {
-    Trimmed,
-    AlreadyTrimmed,
-    NotCovered,
-}
-
 #[async_trait]
 pub trait TaskPublisherPort: Send + Sync {
     /// Verify effect provenance and the current owner when requested. For initial Working,
@@ -67,8 +53,8 @@ pub trait TaskPublisherPort: Send + Sync {
     /// from the same committed effect.
     async fn publish_working(&self, request: PublishCommittedWorking)
         -> Result<IdempotentWrite, StoreError>;
-    /// Older ID alone is NOT AlreadyApplied. Partial batches resume in order;
-    /// compacted success needs evidence of a previously completed batch.
+    /// Retain events and replay evidence for the Session lifetime. Resume partial
+    /// batches in order and require matching evidence for AlreadyApplied.
     async fn append(&self, request: AppendCommittedEvents) -> Result<AppendOutcome, StoreError>;
     /// Output of the live Delta at the commit's consumed Inbox position.
     /// The provider still verifies the exact committed effect before publishing.
@@ -80,10 +66,6 @@ pub trait TaskPublisherPort: Send + Sync {
         &self,
         request: PublishCommittedSnapshot,
     ) -> Result<PublishOutcome, StoreError>;
-    /// Verify durable snapshot coverage and earlier task archives before deleting.
-    /// Provider owns this race-safe check; caller's requested boundary is not proof.
-    /// Preserve a valid boundary/tombstone and required replay evidence.
-    async fn trim(&self, request: RetentionRequest) -> Result<TrimOutcome, StoreError>;
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -122,7 +104,7 @@ pub enum FollowItem {
 pub trait TaskReaderPort: Send + Sync {
     /// Read the atomic published cut, including immutable identity and frozen
     /// output limits needed when Worker first admits a task to its checkpoint.
-    /// This is not a reconstructed view or permission to publish/trim.
+    /// Loading a snapshot grants no publication authority.
     async fn load_snapshot(
         &self,
         scope: &TaskScope,
@@ -141,8 +123,8 @@ pub trait TaskReaderPort: Send + Sync {
     async fn get_view(&self, scope: &TaskScope, tid: &Tid) -> Result<Option<TaskView>, StoreError> {
         Ok(self.restore(scope, tid).await?.map(RestoredTask::into_view))
     }
-    /// Fold snapshot S and events (S,H] into one consistent view. Retry concurrent
-    /// trimming; handle null initial coverage without silently skipping first events.
+    /// Fold snapshot S and events (S,H] into one consistent view. Preserve the
+    /// first events when the initial snapshot has no coverage.
     async fn restore(
         &self,
         scope: &TaskScope,

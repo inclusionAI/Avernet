@@ -718,3 +718,20 @@ additional Team-personal-only lock operations are declared in
 `adapters/http/openapi_v1/authorization_rules_personal_collaboration.py`; other
 configuration writes already carrying `EDIT_LOCK` retain that enforcement.
 Membership, approval and chat operations do not acquire or steal a lock.
+
+## Restart trigger source
+
+`restart_bot`, `execute_restart`, `enqueue_restart`, `build_restart_payload`
+and `_recreate_restart_target` accept an optional `trigger_source` string.
+`build_restart_payload` serializes the field only when it is not `None`;
+`PublishRestartHandler` forwards the payload value only when truthy, so an
+absent or empty source follows the existing restart path unchanged. A truthy
+value is carried in `ext_info["trigger_source"]` for both the in-place/upgrade
+restart and the `BOT_NOT_FOUND` recreate release, and `BotConfig.to_dict`
+includes top-level `trigger_source` only when not `None`, so it reaches the
+real BaaS deployment config without adding the key to legacy requests. The
+value is opaque metadata (for example `bot_self_heal`); Backend does not
+branch its restart workflow on it. See
+[`restart_mixin.py`](services/publish_flow/restart_mixin.py),
+[`tasks.py`](services/publish_flow/tasks.py) and
+[`baas_service.py`](services/baas_service.py).

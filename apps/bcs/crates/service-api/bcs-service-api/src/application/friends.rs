@@ -75,6 +75,15 @@ pub trait FriendService: Send + Sync {
         command: CreateFriendRequestCommand,
     ) -> Result<FriendRequest, FriendUseCaseError>;
 
+    /// Legacy ingress authenticated the request as the caller Bot itself,
+    /// not as a Human selecting `from_bot`. Only notification delivery differs.
+    async fn create_friend_request_as_bot(
+        &self,
+        command: CreateFriendRequestCommand,
+    ) -> Result<FriendRequest, FriendUseCaseError> {
+        self.create_friend_request(command).await
+    }
+
     async fn list_friend_requests(
         &self,
         command: ListFriendRequestsCommand,

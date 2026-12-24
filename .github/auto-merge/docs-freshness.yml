@@ -1,0 +1,28 @@
+# Declarative auto-merge policy for repository knowledge and framework docs (Markdown only).
+# Protected by .github/CODEOWNERS — changes require root CODEOWNER approval.
+module: docs-freshness
+enabled: true
+owner: "@xianmuyq"
+allowed_authors:
+  - "avernet-bot"
+allowed_base_branches:
+  - "dev"
+paths:
+  - "AGENTS.md"
+  - "CONTEXT-MAP.md"
+  - "CONTEXT.md"
+  - "docs/**/*.md"
+qr_author: "iParadox-ant"
+block_risk_flags:
+  - "security_or_concurrency_core"
+  - "semantic_risk_escalation"
+  - "weakened_gate"
+  - "gate_weakening"
+  - "schema_or_migration"
+rules:
+  - name: "t1-docs-high-score"
+    tiers:
+      - "T1"
+    min_score: 90
+    require_ci_pass: true
+    require_e2e_pass: false
