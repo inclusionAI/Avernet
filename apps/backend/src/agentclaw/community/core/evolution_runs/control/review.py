@@ -1,8 +1,9 @@
 """Require matching, complete paired evidence for review and subsequent delivery."""
 
-from . import submissions, views
+from . import bot_profiles, submissions, views
 from .objects import digest, encode, now, require
 from .protocols import Failure
+from .selection import selected, selection
 
 
 def review_evidence(ctx, row, evaluation):
@@ -11,8 +12,16 @@ def review_evidence(ctx, row, evaluation):
     spec = p["spec"]
     api = spec["api"]
     cid = submissions.candidate_id(row)
+    # A separately requested evaluation still needs its own full evidence.
+    # Automatic loop reviews bind to the original winning run and evaluation.
+    choice = selection(evaluation, lambda rid: ctx.row(rid))
     require(
         row["state"] == evaluation["state"] == "completed"
+        and (
+            selected(choice, evaluation["id"])
+            if choice
+            else not p.get("next_round_run_id")
+        )
         and cid
         and api.get("parent_run_id", evaluation["id"]) == row["id"]
         and api.get("candidate_id", cid) == cid
@@ -22,18 +31,10 @@ def review_evidence(ctx, row, evaluation):
     )
     config = api["request"].get("evaluation") or {}
     if spec.get("bot_experience"):
-        from .bot_catalog import PROFILE, verified_cases
+        from .bot_catalog import verified_cases
 
-        if spec.get("bot_plan"):
-            approved = (
-                config.get("profile_ref") == PROFILE
-                and spec.get("conditions_sha256") in ctx.cfg.bot_review_conditions
-                and bool(verified_cases(spec))
-            )
-        else:
-            approved = config.get("profile_ref") == ctx.cfg.approval_profiles["bot"]
         require(
-            approved,
+            bot_profiles.approved(ctx, spec) and bool(verified_cases(spec)),
             "approval_not_ready",
             Failure.CONFLICT,
         )
@@ -51,6 +52,17 @@ def review_evidence(ctx, row, evaluation):
             Failure.CONFLICT,
         )
         report = views.read(ctx, evaluation, "eval/output/evaluation/comparison.json")
+        if p.get("feedback"):
+            from avernet_evolution.core.evolution_verify.rsi_gate import (
+                ComparisonReport,
+            )
+
+            require(
+                ComparisonReport.model_validate(report).model_dump(mode="json")
+                == p.get("comparison"),
+                "evaluation_changed",
+                Failure.CONFLICT,
+            )
         if api.get("baseline"):
             require(
                 report.get("baseline_id") == api["baseline"]["baseline_id"],

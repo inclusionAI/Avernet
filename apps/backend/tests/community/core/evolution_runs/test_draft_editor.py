@@ -183,10 +183,14 @@ async def build():
         "candidate": {"revision": candidate},
         **vars(release),
     }
+    from agentclaw.community.core.evolution_runs.control.cases import conditions
+
+    cases = [{"prompt": "Test", "keywords": ["ok"]}]
+    sha = conditions(cases)
     report = dict(
         comparison_mode="paired",
         comparable=True,
-        conditions_sha256="test",
+        conditions_sha256=sha,
         scheduled=1,
         scored=1,
         unknown_count=0,
@@ -194,9 +198,9 @@ async def build():
     )
     spec = dict(
         bot_experience=asdict(snapshot),
-        api={"request": {"evaluation": {"profile_ref": "approved"}}},
-        bot_eval_cases=[{}],
-        conditions_sha256="test",
+        api={"request": {"evaluation": {"profile_ref": "bot-keywords@1.0.0"}}},
+        bot_eval_cases=cases,
+        conditions_sha256=sha,
     )
     p = dict(
         spec=spec,
@@ -215,7 +219,14 @@ async def build():
         path = "evaluation/" + name + ".json"
         store[root + "eval/output/" + path] = encode(value)
         p["evidence"][path] = "sha256:" + digest(encode(value))
-    objects = {}
+    objects = {
+        "bot-profiles/bp_" + sha: {
+            "profile_id": "bp_" + sha,
+            "conditions_sha256": sha,
+            "status": "approved",
+            "evaluation": {"profile_ref": "bot-keywords@1.0.0", "cases": cases},
+        }
+    }
 
     def write(key, value, immutable=False):
         assert not immutable or key not in objects
@@ -232,7 +243,7 @@ async def build():
         registry=NS(read=store.get),
         row=lambda rid: row,
         draft_queue=lambda: queue,
-        cfg=NS(approval_profiles={"bot": "approved"}),
+        cfg=NS(),
     )
     p["review"] = dict(
         operator="owner",
@@ -258,6 +269,20 @@ def submit(c, key="key"):
 def run(c, payload):
     assert isinstance(c.worker.handle(payload), Complete)
     return current_receipt(c.ctx, "run")
+
+
+def test_disabled_profile_blocks_queued_draft(case):
+    payload = submit(case)
+    case.objects["bot-profiles/bp_" + case.spec["conditions_sha256"]]["status"] = (
+        "disabled"
+    )
+    result = run(case, payload)
+    assert result["status"] == "failed"
+    assert result["error_code"] == "approval_not_ready"
+    case.registry.move_ref.assert_not_called()
+    case.identity.update_bot_file.assert_not_called()
+    case.skills.upload_local_skill.assert_not_called()
+    case.resources.upload_file.assert_not_called()
 
 
 def test_verified_draft_and_redelivery(case):
@@ -450,13 +475,17 @@ def test_owner_http_review_apply_and_status(api, case):
     service.cfg = replace(
         api.policy,
         operators=frozenset({"owner"}),
-        approval_profiles={"bot": "approved"},
     )
     api.bots.resolve.return_value = case.bot
     api.bots.registry.get.return_value = case.registry
     service.draft_queue = lambda: case.queue
     case.worker.service = lambda: service
     api.storage.update(case.store)
+    from agentclaw.community.core.evolution_runs.control.protocols import Actor
+
+    ctx = service.context(Actor(service.tenant, "owner"))
+    for key, value in case.objects.items():
+        ctx.objects.write(key, value)
     case.spec["api"].update(
         owner="owner", tenant=service.tenant, environment=service.environment
     )

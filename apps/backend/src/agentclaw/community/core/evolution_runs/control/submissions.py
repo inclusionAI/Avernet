@@ -10,14 +10,15 @@ from agentclaw.community.core.evolution_runs.experience_exporter import (
 )
 
 from ..mount_loop import enqueue_mounted
-from . import bot_catalog, scoring, snapshots
+from . import bot_catalog, bot_profiles, datasets, feedback, scoring, snapshots
 from .cases import conditions, parse_cases
 from .catalog import resolve
+from .deployed_runtime import runtime_dir
 from .objects import digest, encode, require
 from .policy import MountedPolicy
 from .protocols import Failure
 from .releases import identity_owner
-from .repositories import resolve_targets
+from .repositories import independent, resolve_independent, resolve_targets
 
 
 def bot_options(target, args):
@@ -105,6 +106,21 @@ def evaluation(config, kind, cfg: MountedPolicy, ctx=None):
     }
 
 
+def _bind_evaluation(ctx, kind, config):
+    require(isinstance(config, dict))
+    if kind != "bot":
+        return config, evaluation(config, kind, ctx.cfg, ctx)
+    resolved = bot_profiles.resolve(ctx, config)
+    ev = evaluation(resolved, kind, ctx.cfg, ctx)
+    if resolved is not config:
+        require(
+            config["profile_ref"] == "bp_" + ev["conditions_sha256"],
+            "evaluation_profile_changed",
+            Failure.CONFLICT,
+        )
+    return resolved, ev
+
+
 def candidate_id(row):
     p = row["payload"]
     if p.get("candidate") or p.get("repo_patches"):
@@ -122,7 +138,7 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
     require(
         set(request)
         <= set(
-            "name strategy_ref release_id execution_mode target inputs params budget evaluation".split()
+            "name strategy_ref release_id execution_mode target inputs dataset feedback params budget evaluation".split()
         )
     )
     target = request["target"]
@@ -149,6 +165,14 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
         "unapproved_release",
         Failure.CONFLICT,
     )
+    dataset = None
+    if "dataset" in request:
+        require(is_repo, "dataset_not_supported")
+        dataset = datasets.bind(ctx, request["dataset"], approved)
+    elif is_repo:
+        require(
+            "dataset.files@1" not in datasets.needs(ctx, approved), "dataset_required"
+        )
     args = request.get("params", {})
     require(isinstance(args, dict) and len(encode(args)) <= 32768)
     if "params_schema" in info:
@@ -162,17 +186,27 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
     )
     budget = request.get("budget", {})
     require(isinstance(budget, dict), "invalid_budget")
+    rounds = budget.get("max_rounds", 1)
     timeout = budget.get("strategy_timeout_s", cfg.strategy_timeout_s)
     require(
         set(budget) <= {"strategy_timeout_s", "max_rounds"}
-        and budget.get("max_rounds", 1) == 1
+        and type(rounds) is int
+        and 1 <= rounds <= 10
         and type(timeout) is int
         and 180 <= timeout <= cfg.max_strategy_timeout_s,
         "invalid_budget",
     )
+    if rounds > 1:
+        needs = datasets.needs(ctx, approved)
+        require(
+            mode == "strategy_and_eval"
+            and feedback.CAPABILITY in needs
+            and (not is_repo or (info["release_id"] and "repos.readonly@1" in needs)),
+            "loop_not_supported",
+        )
     owner = ctx.actor.owner
     identity_owner(cfg.strategy_identity, owner)
-    runtime = ctx.runtime.pin(cfg.runtime_pin)
+    runtime = ctx.runtime.runtime_digest(cfg.runtime_pin)
     require(
         runtime and cfg.mount_id and cfg.temporary_bots,
         "executor_unavailable",
@@ -183,8 +217,20 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
     kwargs = {}
     snapshot_request = None
     if is_repo:
-        source_ref, rules = resolve_targets(cfg, target)
-        pins, snapshot_request = snapshots.resolve_source(ctx, source_ref)
+        if independent(target):
+            require(mode == "strategy_only", "target_strategy_only")
+            needs = datasets.needs(ctx, approved)
+            require(
+                info["release_id"] and "repos.readonly@1" in needs,
+                "target_not_supported",
+            )
+            require("experience.tasks@1" not in needs or dataset, "dataset_required")
+            snapshot_request, rules = resolve_independent(cfg.target_sources, target)
+            pins = []
+            kwargs["independent_targets"] = True
+        else:
+            source_ref, rules = resolve_targets(cfg, target)
+            pins, snapshot_request = snapshots.resolve_source(ctx, source_ref)
         kwargs.update(
             repo_pins=tuple(pins),
             repo_allowlist=tuple(rules),
@@ -254,15 +300,15 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
             ),
         }
     config = request.get("evaluation")
-    ev = (
-        evaluation(config, kind, cfg, ctx)
-        if config is not None
-        else {
-            "evaluator_ref": cfg.profiles[cfg.approval_profiles[kind]]["evaluator_ref"],
+    if config is not None:
+        config, ev = _bind_evaluation(ctx, kind, config)
+        request = request | {"evaluation": config}
+    else:
+        ev = {
+            "evaluator_ref": cfg.default_evaluator_ref(kind),
             "eval_timeout_s": 0,
             "requested_mode": "paired",
         }
-    )
     options = ev.pop("scoring", None)
     baseline = snapshots.bind_baseline(ctx, config, kwargs.get("repo_pins"))
     plan = ev.pop("bot_plan", None)
@@ -278,8 +324,7 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
         plugin_remote_dir=approved.directory,
         plugin_sha256=approved.digest,
         runtime_overlay_sha256=runtime,
-        runtime_overlay_rel_dir="runtime/skill-agent-v1/"
-        + runtime.removeprefix("sha256:"),
+        runtime_overlay_rel_dir=runtime_dir(runtime),
         params=params,
         max_wall_clock_s=timeout,
         **kwargs,
@@ -288,6 +333,7 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
     if plan:
         spec["bot_plan"] = plan
         request = request | {"evaluation": bot_catalog.pinned(config, plan)}
+    spec["max_rounds"] = rounds
     spec["api"] = ctx.ownership | {
         "request": request,
         "inputs": refs,
@@ -298,8 +344,34 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
         "origin": origin,
         "mode": mode,
     }
+    if cfg.strategy_model and "models@1" in datasets.needs(ctx, approved):
+        spec["api"]["strategy_model"] = cfg.strategy_model
     if options:
         spec["api"]["scoring"] = options
+    expected = cfg.profiles.get((config or {}).get("profile_ref"), {}).get(
+        "required_pins"
+    )
+    if expected:
+        if snapshot_request:
+            require(
+                snapshot_request["ref"] == expected[cfg.repository],
+                "evaluation_snapshot_mismatch",
+                Failure.CONFLICT,
+            )
+        else:
+            snapshots.check_evaluation_pins(
+                expected, dict(pin.split("=", 1) for pin in spec["repo_pins"])
+            )
+        spec["api"]["required_pins"] = dict(expected)
+    if config and is_repo:
+        spec["api"]["evaluation_total"] = cfg.profiles[config["profile_ref"]]["total"]
+    if "feedback" in request:
+        require(not is_repo or info["release_id"], "feedback_not_supported")
+        spec["api"]["feedback"] = feedback.bind(
+            ctx, request["feedback"], datasets.needs(ctx, approved), kwargs
+        )
+    if dataset:
+        spec["api"]["dataset"] = dataset
     if snapshot_request:
         spec["api"]["snapshot_request"] = snapshot_request
     if baseline:
@@ -308,6 +380,8 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
 
 
 def enqueue(ctx, spec, seed, fingerprint, extra=None):
+    if spec.get("bot_experience") and spec.get("bot_eval_cases"):
+        bot_profiles.check_submission(ctx, spec)
     rid = enqueue_mounted(
         ctx.journal,
         spec,
@@ -324,6 +398,10 @@ def enqueue(ctx, spec, seed, fingerprint, extra=None):
 
 def append(ctx, source, body, seed, fingerprint):
     p = source["payload"]
+    require(
+        "targets" not in (p["spec"]["api"].get("snapshot_request") or {}),
+        "target_strategy_only",
+    )
     cid = candidate_id(source)
     require(
         cid
@@ -333,15 +411,26 @@ def append(ctx, source, body, seed, fingerprint):
         Failure.CONFLICT,
     )
     spec = deepcopy(p["spec"])
+    spec["max_rounds"] = 1
     api = spec["api"]
     require(not api.get("parent_run_id"))
     config = {k: v for k, v in body.items() if k != "candidate_id"}
-    ev = evaluation(config, api["request"]["target"]["kind"], ctx.cfg, ctx)
+    kind = api["request"]["target"]["kind"]
+    config, ev = _bind_evaluation(ctx, kind, config)
     options = ev.pop("scoring", None)
     spec.pop("bot_plan", None)
     spec.update(ev)
     if "bot_plan" in ev:
         config = bot_catalog.pinned(config, ev["bot_plan"])
+    if api["request"]["target"]["kind"] == "repo":
+        api["evaluation_total"] = ctx.cfg.profiles[config["profile_ref"]]["total"]
+    api.pop("required_pins", None)
+    expected = ctx.cfg.profiles.get(config["profile_ref"], {}).get("required_pins")
+    if expected:
+        snapshots.check_evaluation_pins(
+            expected, {k: v["sha"] for k, v in p["mount_state"]["frozen_repos"].items()}
+        )
+        api["required_pins"] = dict(expected)
     api.pop("baseline", None)
     api.pop("scoring", None)
     if options:

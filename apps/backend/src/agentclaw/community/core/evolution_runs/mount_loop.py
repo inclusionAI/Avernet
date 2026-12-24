@@ -15,6 +15,9 @@ from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
 
+from agentclaw.community.core.evolution_runs.control import bot_feedback, bot_profiles
+from agentclaw.community.core.evolution_runs.control.datasets import archive_inputs
+from agentclaw.community.core.evolution_runs.control.rounds import finish_round, is_loop
 from agentclaw.community.core.evolution_runs.experience_exporter import (
     BotExperienceSnapshotSpec,
 )
@@ -127,6 +130,7 @@ def _spec_from_payload(
         else None
     )
     return MountRunSpec(
+        archive_inputs=archive_inputs((spec_data.get("api") or {}).get("dataset")),
         scope=str(spec_data["scope"]),
         run_id=run_id,
         profile=str(spec_data["profile"]),
@@ -141,6 +145,10 @@ def _spec_from_payload(
         repo_allowlist=tuple(spec_data.get("repo_allowlist") or ()),
         repo_pins=tuple(spec_data.get("repo_pins") or ()),
         pinned_snapshot=bool(spec_data.get("api") and spec_data.get("repo_pins")),
+        repo_sources={
+            row["name"]: hashlib.sha256(row["repository"].encode()).hexdigest()
+            for row in ((spec_data.get("api") or {}).get("snapshot_request") or {}).get("targets", [])
+        },
         baseline=(spec_data.get("api") or {}).get("baseline"),
         params=dict(spec_data.get("params") or {}),
         # Independent scores bypass the comparison planner. Only the API
@@ -346,6 +354,10 @@ class MountRunLoopService:
         if row is None or row["payload"].get("io_mode") != "mount_v1":
             raise KeyError(f"mount_v1 run not found: {scope}/{run_id}")
         payload = row["payload"]
+        if payload.get("spec") and is_loop(payload):
+            raise ValueError(
+                "review an automatic loop through the candidate-bound review API"
+            )
         if (payload.get("spec") or {}).get("bot_eval_cases") and (
             payload.get("phase") != "await_human_approval"
             or (payload.get("gate") or {}).get("verdict") != "PASS"
@@ -396,7 +408,9 @@ class MountRunLoopService:
                 claimed = self._journal.claim(scope)
                 if claimed is None or claimed["payload"].get("io_mode") != "mount_v1":
                     return None
-                if claimed["payload"]["spec"].get("bot_experience"):
+                if claimed["payload"]["spec"].get("api"):
+                    prior_eval = None
+                elif claimed["payload"]["spec"].get("bot_experience"):
                     # Never pass a different target's judgments to the strategy.
                     parent = claimed["payload"].get("parent_run_id")
                     prior_eval = self._latest_evaluation_feedback([r for r in rows if r["id"] == parent])
@@ -523,6 +537,12 @@ class MountRunLoopService:
                     updated["blocked_reason"] = settlement.next_mode.blocked_reason
                 if next_state.phase == "eval_queued":
                     return self._journal.move(row, "running", updated)
+                if is_loop(updated):
+                    updated["loop_status"] = (
+                        "stopped:no_candidate"
+                        if not settlement.repo_patches
+                        else "stopped:no_evaluation"
+                    )
                 return self._journal.move(row, "completed", updated)
 
             if mount_state.phase == "eval_queued":
@@ -542,8 +562,17 @@ class MountRunLoopService:
                     "evaluation_kind": eval_settlement.kind,
                     "mount_state": next_state.to_dict(),
                 }
+                if eval_settlement.feedback:
+                    updated["feedback"] = eval_settlement.feedback
+                    if eval_settlement.final_cases is not None:
+                        updated["final_cases"] = eval_settlement.final_cases
+                        updated["comparison"] = eval_settlement.comparison.model_dump(
+                            mode="json"
+                        )
                 if eval_settlement.scores is not None:
                     updated.update(scores=eval_settlement.scores, phase="completed")
+                    if is_loop(updated):
+                        return finish_round(self._journal, row, updated)
                     return self._journal.move(row, "completed", updated)
                 if eval_settlement.baseline is not None:
                     updated["baseline"] = asdict(eval_settlement.baseline)
@@ -558,6 +587,16 @@ class MountRunLoopService:
                     }
                 if spec.paired_bot_eval:
                     updated.update(_bot_review(spec, payload, eval_settlement, store))
+                    if payload["spec"].get("api"):
+                        updated["feedback"] = bot_feedback.archive(
+                            store, spec, mount_state, updated
+                        )
+                        if is_loop(updated):
+                            if bot_profiles.disabled_at_execution(store, updated["spec"]):
+                                updated.update(phase="completed", recommendation="hold",
+                                               loop_status="stopped:profile_disabled")
+                                return self._journal.move(row, "completed", updated)
+                            return finish_round(self._journal, row, updated)
                     if updated["phase"] == "await_human_approval":
                         return self._journal.move(row, "completed", updated)
                 elif eval_settlement.promotion is not None:
@@ -571,7 +610,13 @@ class MountRunLoopService:
                         is PromotionAction.MANUAL_APPROVAL_REQUIRED
                     ):
                         updated["phase"] = "await_human_pr_approval"
+                        if is_loop(updated):
+                            updated["loop_status"] = "stopped:awaiting_approval"
                         return self._journal.move(row, "completed", updated)
+
+                if is_loop(updated):
+                    updated["phase"] = "completed"
+                    return finish_round(self._journal, row, updated)
 
                 # When evaluation did not PASS, decide whether to auto-enqueue the next
                 # RSI round or stop cleanly at max_rounds / max_no_improve_rounds.

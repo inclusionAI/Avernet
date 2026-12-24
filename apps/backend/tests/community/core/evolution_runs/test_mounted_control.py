@@ -148,6 +148,7 @@ def test_release_and_frozen_candidate_on_filesystem(control, tmp_path):
     )
     runtime.registry = registry
     runtime.pin.side_effect = lambda pin: pin
+    runtime.runtime_digest.side_effect = lambda pin: pin
     registry.create(
         "rsi/shared/repos/latest.json", b'{"demo":{"sha":"' + b"1" * 40 + b'"}}'
     )

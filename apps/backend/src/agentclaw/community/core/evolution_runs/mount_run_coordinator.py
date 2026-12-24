@@ -55,6 +55,9 @@ class EvaluationSettlement:
     promotion: PromotionPlan | None = None
     comparison: ComparisonReport | None = None
     scores: list[dict] | None = None
+    feedback: dict[str, str] | None = None
+    final_cases: list[dict] | None = None
+    receipt: dict[str, Any] | None = None
 
 
 def _sha256_bytes(data: bytes) -> str:

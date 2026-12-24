@@ -1,0 +1,169 @@
+"""Validate the final receiver evidence before exposing a verdict or a feedback snapshot."""
+
+import json
+import time
+from dataclasses import replace
+
+from . import feedback, scoring
+from .objects import digest, require
+from .repositories import verified_patches
+
+
+def validate_request(store, state, spec, payload):
+    raw = store.read_bytes(spec.run_oss_prefix() + "/eval/request.json")
+    require(
+        raw and state.request_sha256 and digest(raw) == state.request_sha256,
+        "evaluation_request_changed",
+    )
+    request = json.loads(raw)
+    require(
+        request["run_id"] == spec.run_id
+        and request["attempt"] == spec.attempt
+        and request["evaluator_ref"] == spec.evaluator_ref
+        and request["conditions_sha256"] == spec.conditions_sha256
+        and request["benchmark_mode"] == state.benchmark_mode
+        and request["frozen_repos"] == state.frozen_repos
+        and request["repo_patches"]
+        == verified_patches(payload["repo_patches"], state.frozen_repos),
+        "evaluation_request_changed",
+    )
+
+
+def validate_report(report, spec, total, rows):
+    require(
+        report.comparison_mode == "paired"
+        and report.conditions_sha256 == spec.conditions_sha256
+        and report.scheduled == total
+        and report.scored + report.unknown_count == total
+        and report.comparison_id in (spec.run_id, "rsi-cmp-" + spec.run_id),
+        "evaluation_identity_mismatch",
+    )
+    if rows is None:
+        return
+    require(isinstance(rows, list) and len(rows) == total, "invalid_evaluation_cases")
+    seen = set()
+    for c in rows:
+        require(
+            isinstance(c, dict)
+            and isinstance(c.get("case_id"), str)
+            and feedback.CASE.fullmatch(c["case_id"])
+            and c["case_id"] not in seen
+            and c.get("status") == "completed"
+            and type(c.get("attempt")) is int
+            and c["attempt"] >= 1
+            and all(
+                k in c and (c[k] is None or type(c[k]) is bool)
+                for k in ("candidate", "baseline")
+            )
+            and (
+                c.get("error_code") is None
+                or (
+                    c["candidate"] is None
+                    and (
+                        c["error_code"] == "unscored" or feedback._code(c["error_code"])
+                    )
+                )
+            ),
+            "invalid_evaluation_cases",
+        )
+        seen.add(c["case_id"])
+    pairs = [
+        c for c in rows if c["candidate"] is not None and c["baseline"] is not None
+    ]
+    require(len(pairs) == report.scored, "evaluation_counts_mismatch")
+    if report.scope_mode == "full":
+        regressions = {
+            c["case_id"] for c in pairs if c["baseline"] and not c["candidate"]
+        }
+        require(
+            report.in_scope_regression_count == len(regressions)
+            and report.in_scope_resolved_delta
+            == sum(int(c["candidate"]) - int(c["baseline"]) for c in pairs),
+            "evaluation_counts_mismatch",
+        )
+        if report.needs_paired_confirmation_ids:
+            require(
+                set(report.needs_paired_confirmation_ids) == regressions,
+                "evaluation_counts_mismatch",
+            )
+        if report.paired_confirmation:
+            confirmation = report.paired_confirmation
+            require(
+                set(confirmation.instance_ids) == regressions
+                and len(confirmation.instance_ids) == len(regressions)
+                and all(
+                    set(scores) == regressions
+                    and all(0 <= v <= confirmation.k for v in scores.values())
+                    for scores in (
+                        confirmation.before_passes,
+                        confirmation.after_passes,
+                    )
+                ),
+                "invalid_confirmation",
+            )
+
+
+def settle(store, spec, state, payload, now, settle_pair):
+    ts = time.time() if now is None else now
+    root = spec.run_oss_prefix() + "/eval/"
+    api = payload["spec"]["api"]
+    if state.benchmark_mode == scoring.MODE:
+        next_state, result = scoring.settle(store, spec, state, ts, api["scoring"])
+        if result is None:
+            return next_state, None
+        validate_request(store, state, spec, payload)
+        source = result.receipt
+        rows = result.scores
+    else:
+        if ts >= state.eval_deadline_ts:
+            return replace(state, phase="failed", error="eval_deadline_exceeded"), None
+        marker = store.read_bytes(root + "output/result.json")
+        if marker is None:
+            return state, None
+        next_state, result = settle_pair()
+        if result is None:
+            return next_state, None
+        validate_request(store, state, spec, payload)
+        total = api["evaluation_total"]
+        validate_report(result.comparison, spec, total, None)
+        # The receiver publishes result.json before the final heartbeat. A running
+        # heartbeat can still describe an earlier attempt, so never freeze it.
+        raw = store.read_bytes(root + "progress.json")
+        if not raw:
+            return state, None
+        source = json.loads(raw)
+        require(
+            source.get("request_sha256") == state.request_sha256,
+            "evaluation_request_changed",
+        )
+        if source.get("status") in (
+            "failed",
+            "cancelled",
+            "expired",
+            "delivery_uncertain",
+        ):
+            return replace(state, phase="failed", error="evaluation_failed"), None
+        if source.get("status") != "completed":
+            return state, None
+        rows = source["cases"]
+        require(isinstance(rows, list), "invalid_evaluation_cases")
+        validate_report(result.comparison, spec, total, rows)
+        result = replace(
+            result,
+            final_cases=[
+                {
+                    k: r.get(k)
+                    for k in (
+                        "case_id",
+                        "baseline",
+                        "candidate",
+                        "status",
+                        "attempt",
+                        "error_code",
+                    )
+                }
+                for r in rows
+            ],
+        )
+    ref = feedback.archive(store, spec, state, payload, rows, source)
+    return next_state, replace(result, feedback=ref, receipt=None)

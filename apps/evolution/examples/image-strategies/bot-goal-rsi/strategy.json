@@ -10,7 +10,8 @@
     "state.kv@1": {},
     "agents.isolated@1": {},
     "experience.sessions@1": {},
-    "experience.feedback@1": {}
+    "experience.feedback@1": {},
+    "evaluation.feedback@1": {}
   },
   "params_schema": {
     "type": "object",

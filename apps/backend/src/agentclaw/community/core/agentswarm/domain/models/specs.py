@@ -53,6 +53,8 @@ class CompletionRequest:
     user_prompt: str = ""
     max_tokens: int | None = None
     temperature: float = 0.0
+    history: tuple[tuple[str, str], ...] = ()
+    require_verified_response: bool = False
 
 
 @dataclass(frozen=True)

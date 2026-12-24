@@ -11,6 +11,8 @@ _IMAGE_NEEDS = {
     "experience.sessions@1",
     "experience.feedback@1",
     "experience.tasks@1",
+    "dataset.files@1",
+    "evaluation.feedback@1",
     "state.kv@1",
     "repos.readonly@1",
     "storage@1",

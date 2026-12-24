@@ -4,7 +4,11 @@ from time import time
 from uuid import uuid4
 
 from agentclaw.community.core.evolution_runs.orm import EvolutionRunModel as Run
-from agentclaw.community.core.evolution_runs.protocols import RunConflict, RunJournal
+from agentclaw.community.core.evolution_runs.protocols import (
+    RunConflict,
+    RunJournal,
+    key,
+)
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from injector import inject
 from sqlalchemy.exc import IntegrityError
@@ -117,20 +121,44 @@ class SqlRunJournal(RunJournal):
                 raise RunConflict
             return saved.payload["review"]
 
-    def move(self, row, state, payload):
-        change = dict(state=state, fence=uuid4().hex, payload=payload)
+    def complete_and_enqueue(self, row, payload, child, seconds):
+        """The parent fence and the unique child submission commit together."""
+        rid, now = uuid4().hex, int(time())
         with self.db.transactional_orm_session() as s:
-            if (
-                s.query(Run)
-                .filter_by(
+            updated = self._move(
+                s, row, "completed", payload | {"next_round_run_id": rid}
+            )
+            s.add(
+                Run(
+                    id=rid,
                     scope=row["scope"],
-                    id=row["id"],
-                    state=row["state"],
-                    fence=row["fence"],
+                    submission=key("rsi-round", row["id"]),
+                    fingerprint=key(child),
+                    created=now,
+                    deadline=now + seconds,
+                    state="queued",
+                    fence=uuid4().hex,
+                    payload=child,
                 )
-                .filter(Run.deadline > int(time()))
-                .update(change, synchronize_session=False)
-                != 1
-            ):
-                raise RunConflict
+            )
+            s.flush()
+            return updated
+
+    def move(self, row, state, payload):
+        with self.db.transactional_orm_session() as s:
+            return self._move(s, row, state, payload)
+
+    @staticmethod
+    def _move(s, row, state, payload):
+        change = dict(state=state, fence=uuid4().hex, payload=payload)
+        if (
+            s.query(Run)
+            .filter_by(
+                scope=row["scope"], id=row["id"], state=row["state"], fence=row["fence"]
+            )
+            .filter(Run.deadline > int(time()))
+            .update(change, synchronize_session=False)
+            != 1
+        ):
+            raise RunConflict
         return row | change

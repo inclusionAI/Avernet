@@ -128,6 +128,7 @@ def api():
     runtime = Mock(spec_set=MountRuntime)
     runtime.registry = registry
     runtime.pin.side_effect = lambda pin: pin
+    runtime.runtime_digest.side_effect = lambda pin: pin
 
     def stage(body, files, protocol, base):
         assert base.protocol == protocol
@@ -146,6 +147,10 @@ def api():
     journal = Journal()
     cache = Mock()
     owner = "user"
+    from agentclaw.community.core.evolution_runs.control.policy import (
+        bot_evaluation_profiles,
+    )
+
     base = policy()
     cfg = replace(
         base,
@@ -154,16 +159,8 @@ def api():
         strategy_identity="source:user",
         bot_targets={"target:user": owner},
         template_pins={ref: "sha256:" + "b" * 64 for ref in base.templates.values()},
-        profiles=base.profiles
-        | {
-            "keywords": {
-                "kind": "bot",
-                "total": None,
-                "timeout_s": 3000,
-                "evaluator_ref": "demo/bot-eval@1.0.0",
-            }
-        },
-        approval_profiles={"repo": "full", "bot": "keywords"},
+        profiles=base.profiles | bot_evaluation_profiles("demo/bot-eval@1.0.0"),
+        approval_profiles={"repo": "full"},
         bot_judge_models=frozenset({"test-model"}),
     )
     bots = Mock()
@@ -359,7 +356,7 @@ def test_bot(api):
         "target": {"kind": "bot", "bot_id": "target"},
         "params": {"goal": "ask for details"},
         "evaluation": {
-            "profile_ref": "keywords",
+            "profile_ref": "bot-keywords@1.0.0",
             "cases": [{"prompt": "help", "keywords": ["details"]}],
         },
     }
@@ -829,6 +826,7 @@ def test_score_only_run_and_fork(api, monkeypatch):
     path = root + "output/result.json"
     for invalid in (
         {"request_sha256": "bad"},
+        {"attempt": 2},
         {"cases": []},
         {"cases": [case | {"candidate": 1}]},
     ):
@@ -837,6 +835,17 @@ def test_score_only_run_and_fork(api, monkeypatch):
             driver.poll_evaluation(state, spec, [])
     api.storage[path] = encode(out | {"status": "failed"})
     assert driver.poll_evaluation(state, spec, [])[0].phase == "failed"
+    out["diagnostics"] = {
+        "case-1": {
+            "attempt": 1,
+            "outcome": False,
+            "reason_code": "FAIL_TEST",
+            "failed_tests": [
+                {"test_id": "test_x", "group": "fail_to_pass", "status": "FAIL"}
+            ],
+        }
+    }
+    out["installation"] = {"case-1": {"demo": {"installed": 1, "skipped": 0}}}
     api.storage[path] = encode(out)
     row = MountRunLoopService(api.journal).step_scope(
         "sample-repo", driver=driver, now=time.time()
@@ -847,6 +856,11 @@ def test_score_only_run_and_fork(api, monkeypatch):
     assert (
         res["raw"] == {"candidate": {"passed": 0, "scored": 1}} and "paired" not in res
     )
+    record = call("GET", url + "/feedback")
+    assert record["summary"]["failed"] == 1
+    assert record["root_causes"]["groups"][0]["status"] == "hypothesis"
+    assert record["cases"][0]["root_cause"] is None
+    assert "installation.json" in record["documents"]
     assert call("GET", url + "/cases")["items"] == [case]
     call("GET", url + "/comparison", 404)
     root = "/runs/" + rid
@@ -884,7 +898,7 @@ def test_bot_assets_and_history(api):
         "target": target,
         "params": params,
         "evaluation": {
-            "profile_ref": "keywords",
+            "profile_ref": "bot-keywords@1.0.0",
             "cases": [{"turns": ["remember", "recall"], "keywords": ["ok"]}],
         },
     }

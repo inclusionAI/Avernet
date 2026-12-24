@@ -101,6 +101,7 @@ class OpenAICompatibleClient:
             "model": model,
             "messages": [
                 *([{"role": "system", "content": request.system_prompt}] if request.system_prompt else []),
+                *({"role": role, "content": content} for role, content in request.history),
                 {"role": "user", "content": request.user_prompt},
             ],
             "max_tokens": request.max_tokens or self._max_tokens,
@@ -114,8 +115,14 @@ class OpenAICompatibleClient:
             try:
                 response = await self._client.post("/chat/completions", json=body)
                 response.raise_for_status()
-                parsed = self._parse_response(response.json(), model)
-                return parsed
+                data = response.json()
+                if request.require_verified_response and (
+                    data.get("model") != model
+                    or not data.get("choices")
+                    or data["choices"][0].get("finish_reason") != "stop"
+                ):
+                    raise ValueError("unverified chat completion")
+                return self._parse_response(data, model)
             except httpx.HTTPStatusError as exc:
                 status = exc.response.status_code
                 if (400 <= status < 500
@@ -170,6 +177,7 @@ class OpenAICompatibleClient:
             "model": model,
             "messages": [
                 *([{"role": "system", "content": request.system_prompt}] if request.system_prompt else []),
+                *({"role": role, "content": content} for role, content in request.history),
                 {"role": "user", "content": request.user_prompt},
             ],
             "max_tokens": request.max_tokens or self._max_tokens,

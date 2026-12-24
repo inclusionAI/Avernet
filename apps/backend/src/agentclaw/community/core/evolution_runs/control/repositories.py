@@ -1,7 +1,93 @@
-"""Bind every writable repository to one linked snapshot and one candidate."""
+"""Bind approved linked or independent repository snapshots to one candidate."""
+
+import fnmatch
+import re
 
 from .objects import digest, require
 from .protocols import Failure
+
+
+def independent(target):
+    repos = target.get("repos")
+    return isinstance(repos, list) and any(
+        isinstance(row, dict) and "repository" in row for row in repos
+    )
+
+
+def valid_target_rule(path):
+    """Exact file, last-component wildcard, or a recursive directory."""
+    if not isinstance(path, str) or not 0 < len(path) <= 512:
+        return False
+    parts = path.split("/")
+    return (
+        all(
+            part.casefold() not in {"", ".", "..", ".git"}
+            and re.fullmatch(r"[\w.+@*-]+", part)
+            for part in parts
+        )
+        and all("*" not in part for part in parts[:-1])
+        and ("**" not in parts[-1] or parts[-1] == "**")
+    )
+
+
+def _covered(path, allowed):
+    return any(
+        rule == path
+        or rule == "**"
+        or (rule.endswith("/**") and path.startswith(rule[:-2]))
+        or (
+            "*" not in path
+            and path.count("/") == rule.count("/")
+            and fnmatch.fnmatchcase(path, rule)
+        )
+        for rule in allowed
+    )
+
+
+def resolve_independent(sources, target):
+    """Compare each user restriction with the ceiling for this exact URL and ref."""
+    repos = target.get("repos")
+    require(
+        set(target) == {"kind", "repos"}
+        and target["kind"] == "repo"
+        and isinstance(repos, list)
+        and 0 < len(repos) <= 32,
+        "invalid_repository_target",
+    )
+    rows, rules = [], []
+    names, origins = set(), set()
+    for repo in repos:
+        require(
+            isinstance(repo, dict)
+            and set(repo) == {"name", "repository", "ref", "allowlist"},
+            "invalid_repository_target",
+        )
+        name, url, ref = repo["name"], repo["repository"], repo["ref"]
+        paths = repo["allowlist"]
+        require(
+            isinstance(name, str)
+            and re.fullmatch("[A-Za-z0-9][A-Za-z0-9_-]{0,79}", name)
+            and name.casefold() not in names
+            and isinstance(url, str)
+            and isinstance(ref, str)
+            and (url, ref) not in origins
+            and isinstance(paths, list)
+            and 0 < len(paths) <= 512 - len(rules)
+            and all(valid_target_rule(path) for path in paths),
+            "invalid_repository_target",
+        )
+        allowed = next(
+            (ruleset for u, r, ruleset in sources if (url, ref) == (u, r)), ()
+        )
+        require(
+            allowed and all(_covered(path, allowed) for path in paths),
+            "target_not_authorized",
+        )
+        names.add(name.casefold())
+        origins.add((url, ref))
+        rows.append({"name": name, "repository": url, "ref": ref})
+        rules.extend(name + ":" + path for path in paths)
+    return {"targets": rows}, rules
 
 
 def resolve_targets(cfg, target):

@@ -67,6 +67,10 @@ _OPERATIONS = {
     "apply": "POST /runs/{rid}:apply",
     "evaluators": "GET /evaluators",
     "profiles": "GET /evaluation-profiles",
+    "bot_profiles_list": "GET /bot/evaluation-profiles",
+    "bot_profiles_create": "POST /bot/evaluation-profiles",
+    "bot_profiles_show": "GET /bot/evaluation-profiles/{profile_id}",
+    "bot_profiles_transition": "POST /bot/evaluation-profiles/{profile_id}:transition",
     "bot_benchmarks_list": "GET /bot/benchmarks",
     "bot_benchmarks_publish": "POST /bot/benchmarks",
     "bot_benchmarks_show": "GET /bot/benchmarks/{name}",
@@ -88,6 +92,8 @@ _OPERATIONS = {
 }
 
 _CATALOG_BODIES = {
+    "bot_profiles_create": {"evaluation_id": "sample"},
+    "bot_profiles_transition": {"status": "active", "reason": "tested"},
     "bot_benchmarks_publish": {
         "name": "sample-name",
         "version": "1",
@@ -102,12 +108,14 @@ _CATALOG_BODIES = {
     "bot_evaluators_activate": {"version": "1"},
 }
 _IF_MATCH = {
+    "bot_profiles_transition",
     "version_create",
     "rollback",
     "bot_benchmarks_activate",
     "bot_evaluators_activate",
 }
 _CREATED = {
+    "bot_profiles_create",
     "upload",
     "publish",
     "version_create",

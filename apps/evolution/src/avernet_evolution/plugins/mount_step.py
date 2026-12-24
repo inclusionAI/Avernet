@@ -30,10 +30,12 @@ from avernet_evolution.core.evolution_strategy import (
     candidate_id_of,
     load_parent_genome,
 )
+from avernet_evolution.core.evolution_strategy.feedback import mounted_feedback
 from avernet_evolution.core.evolution_strategy.image_manifest import StrategyImageManifest
 from avernet_evolution.core.evolution_strategy.params_schema import validate as validate_params
 from avernet_evolution.evaluation_release import EvaluationImageManifest
 
+from .dataset import verify_dataset
 from .entrypoint import image_strategy
 from .mount_llm import open_mount_llm_from_env
 from .plugin_bundle import load_mounted_strategy
@@ -59,6 +61,9 @@ class MountRepoSpec(BaseModel):
 class MountFrozenInputs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    candidate_genome_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    candidate_diffs_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    feedback_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     archive_sha: str | None = None
     archive_rel_path: str = "aicoding"
     repos: dict[str, MountRepoSpec] = Field(default_factory=dict)
@@ -67,6 +72,7 @@ class MountFrozenInputs(BaseModel):
 class MountMutationScope(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    independent: bool = False
     repo_allowlist: list[str] = Field(default_factory=list)
     repo_pins: list[str] = Field(default_factory=list)
 
@@ -177,9 +183,18 @@ async def execute_mounted(
             llm_client = open_mount_llm_from_env()
         resolved_models = models if models is not None else llm_client
         resolved_subagents = subagents if subagents is not None else llm_client
+        model_pin = run_input_dir / "strategy-model.json"
+        if use_host and "models@1" in manifest.needs and models is None and model_pin.is_file():
+            from .mount_models import MountedModels
+
+            if not job.paths.plugin_dir:
+                raise ValueError("host models require a pinned plugin")
+            pin = json.loads(model_pin.read_bytes())
+            resolved_models = MountedModels(output_dir, pin["model"], started + job.max_wall_clock_s - 15)
 
         repo_scope = (
             RepoMutationScope(
+                independent=job.mutation_scope.independent,
                 allowlist=tuple(job.mutation_scope.repo_allowlist),
                 pins=tuple(job.mutation_scope.repo_pins),
             )
@@ -193,7 +208,17 @@ async def execute_mounted(
             output_dir=output_dir / "storage",
             granted="storage@1" in manifest.needs,
         )
-        if use_host:
+        if (
+            use_host
+            and "agents.isolated@1" not in manifest.needs
+            and (
+                set(manifest.needs) & {"dataset.files@1", "evaluation.feedback@1", "models@1"}
+                or job.mutation_scope.independent
+            )
+        ):
+            # The repo profile injects host routing even for file-only plugins.
+            resolved_subagents = None
+        elif use_host:
             from .mount_subagents import MountedSubagents
 
             if not job.paths.plugin_dir or "agents.isolated@1" not in manifest.needs:
@@ -217,6 +242,9 @@ async def execute_mounted(
         if not archive_dir.is_relative_to(shared_dir):
             raise ValueError(f"archive path escapes shared_dir: {job.frozen.archive_rel_path!r}")
 
+        dataset = verify_dataset(archive_dir, job.frozen.archive_rel_path, job.frozen.archive_sha)
+        if "dataset.files@1" in manifest.needs and dataset is None:
+            raise ValueError("dataset_required")
         granted = sorted(set(manifest.needs) | {"candidates@1"})
         state = LocalStateStore(input_dir=run_input_dir / "state", output_dir=output_dir / "state")
         artifacts = LocalArtifacts(output_dir=output_dir / "artifacts")
@@ -224,12 +252,26 @@ async def execute_mounted(
             {"experience.tasks@1", "experience.sessions@1", "experience.feedback@1"} & set(granted)
         )
         experience = (
-            LocalTaskArchive(archive_dir, experience_dir=run_input_dir / "experience")
+            LocalTaskArchive(
+                archive_dir,
+                dataset_files=dataset.root if dataset and dataset.root.name == "files" else None,
+                experience_dir=run_input_dir / "experience",
+            )
             if needs_experience
             else None
         )
+        inherited = mounted_feedback(run_input_dir, job.frozen.candidate_diffs_sha256)
+        if job.frozen.candidate_diffs_sha256 and (
+            not job.frozen.feedback_sha256
+            or not inherited
+            or not isinstance(inherited, dict)
+            or not inherited.keys() <= repo_sources.keys()
+            or "repos.readonly@1" not in granted
+            or not repo_scope
+        ):
+            raise ValueError("invalid inherited candidate")
         repos = (
-            LocalRepoFactory(repo_sources, work_dir / "repos", scope=repo_scope)
+            LocalRepoFactory(repo_sources, work_dir / "repos", scope=repo_scope, inherited=inherited)
             if "repos.readonly@1" in granted
             else None
         )
@@ -238,14 +280,23 @@ async def execute_mounted(
             default_revision=job.revision,
         )
 
+        record = mounted_feedback(run_input_dir, job.frozen.feedback_sha256)
+        workspace = None
+        if sha := job.frozen.candidate_genome_sha256:
+            from .genome_overlay import overlay
+
+            parent_revision, workspace = overlay(run_input_dir, sha, parent_revision, record, job.params)
         ctx = build_context(
             parent=parent_revision,
+            workspace=workspace,
             run_id=job.run_id,
             params=job.params,
             attempt=job.attempt,
             granted=granted,
             budget=Budget(max_usd=job.max_usd, max_wall_clock_s=job.max_wall_clock_s),
             state=state if "state.kv@1" in granted else None,
+            dataset=dataset,
+            evaluation_feedback=record,
             experience=experience,
             repos=repos,
             storage=storage,
@@ -280,6 +331,8 @@ async def execute_mounted(
         candidate_meta: dict[str, Any] | None = None
         if submitted:
             cand = submitted[0]
+            if inherited and not inherited.keys() <= {patch.repo for patch in cand.repo_patches}:
+                raise ValueError("candidate must include all inherited repositories")
             cid = candidate_id_of(cand)
             candidate_kind = (
                 "mixed"

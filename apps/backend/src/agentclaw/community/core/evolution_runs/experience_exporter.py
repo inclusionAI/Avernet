@@ -153,12 +153,14 @@ class DefaultBotExperienceExporter:
         *,
         chat_repo: BotChatDbRepositoryProtocol | None = None,
         genome_registry: GenomeRegistryProtocol | None = None,
+        include_document: Callable[[str], bool] | None = None,
         feedback_loader: Callable[[BotExperienceSnapshotSpec], list[dict[str, Any]]]
         | None = None,
     ) -> None:
         self._chat_repo = chat_repo
         self._genome_registry = genome_registry
         self._feedback_loader = feedback_loader
+        self._include_document = include_document
 
     @log_operation()
     def _export_sessions(
@@ -239,7 +241,14 @@ class DefaultBotExperienceExporter:
             files = genome_text_files(
                 rev.spec, lambda digest: self._genome_registry.read_content(bot, digest)
             )
+            # Keep all hashes for revision verification. Filter before writing any document bytes.
+            written = 0
             for path, data in files.items():
+                if self._include_document is not None and not self._include_document(
+                    path
+                ):
+                    continue
+                written += 1
                 target = files_dir / path
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(data)
@@ -254,7 +263,7 @@ class DefaultBotExperienceExporter:
             (genome_dir / "manifest.json").write_text(
                 json.dumps(manifest, sort_keys=True), encoding="utf-8"
             )
-            return len(files)
+            return written
 
         written = 0
         for persona in getattr(rev.spec, "persona", ()) or ():
@@ -275,7 +284,7 @@ class DefaultBotExperienceExporter:
             ):
                 continue
             blob = self._genome_registry.read_content(bot, skill.digest)
-            for sub_rel, sub_bytes in (decode_tree_bytes(blob) or ()):
+            for sub_rel, sub_bytes in decode_tree_bytes(blob) or ():
                 if len(sub_bytes) > _MAX_GENOME_FILE_BYTES:
                     continue
                 rel = _safe_rel_posix(f"skills/{skill.name}/{sub_rel}")

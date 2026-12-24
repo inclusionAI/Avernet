@@ -1,0 +1,56 @@
+"""Stop conditions and transactional scheduling for verified repository rounds."""
+
+from types import SimpleNamespace
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import sessionmaker
+
+from agentclaw.community.core.evolution_runs.control.rounds import stop_reason
+from agentclaw.community.core.evolution_runs.orm import EvolutionRunModel
+from agentclaw.community.core.evolution_runs.protocols import RunConflict, key
+from agentclaw.community.core.repository.implementations.evolution_runs import (
+    SqlRunJournal,
+)
+
+
+@pytest.mark.parametrize(
+    "verdict,reason",
+    [
+        ("FAIL", None),
+        ("BLOCKED", "gate_blocked"),
+        ("PASS", "gate_pass"),
+        ("NEEDS_PAIRED_CONFIRMATION", "gate_needs_paired_confirmation"),
+    ],
+)
+def test_only_a_settled_failure_can_continue(verdict, reason):
+    payload = dict(
+        round_index=1,
+        spec={"max_rounds": 3},
+        gate={"verdict": verdict},
+        final_cases=[{"candidate": False}],
+    )
+    assert stop_reason(payload) == reason
+
+
+def test_parent_and_child_commit_together():
+    engine = create_engine("sqlite://")
+    EvolutionRunModel.__table__.create(engine)
+    sessions = sessionmaker(bind=engine)
+    journal = SqlRunJournal(
+        SimpleNamespace(orm_session=sessions, transactional_orm_session=sessions.begin)
+    )
+    rid = journal.submit("example", "first", "a", {}, 60)
+    row = journal.claim("example")
+    assert row["id"] == rid
+    # Force a duplicate submission after the parent update and verify rollback.
+    journal.submit("example", key("rsi-round", rid), "b", {}, 60)
+    with pytest.raises(IntegrityError):
+        journal.complete_and_enqueue(row, {"round_index": 1}, {"round_index": 2}, 60)
+    assert journal.get("example", rid) == row
+    journal.move(row, "cancelled", {})
+    with pytest.raises(RunConflict):
+        journal.complete_and_enqueue(row, {}, {}, 60)
+    assert journal.page("example", 1, 20)[0] == 2
+    engine.dispose()

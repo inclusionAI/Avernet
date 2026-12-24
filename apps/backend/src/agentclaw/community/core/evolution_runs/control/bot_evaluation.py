@@ -32,13 +32,9 @@ from ..experience_exporter import (
 )
 from ..protocols import RunConflict
 from .bot_catalog import verified_cases
+from .bot_feedback import save_genome
 from .bot_judge import ConversationJudge
-
-LEGACY_TARGET = "persona/SOUL.md"
-
-
-class EvalParentMismatch(ValueError):
-    """The deployment or Genome differs from the frozen input."""
+from .bot_workspace import LEGACY_TARGET, EvalParentMismatch, asset_paths
 
 
 def _digest(data: bytes) -> str:
@@ -300,6 +296,10 @@ class MountedBotEvaluation(ABC):
     ) -> AbstractAsyncContextManager[BotEvalPair]:
         """Stage disposable bindings, verify the release on exit and reclaim all resources."""
 
+    def include_document(self, gene: str, rules: tuple[str, ...]) -> bool:
+        """The generic snapshot exposes text for context. Layouts may restrict visible documents."""
+        return True
+
     def _feedback(self, spec):
         if self.feedback is None or spec.actor_id != spec.owner_id:
             raise PermissionError(
@@ -354,6 +354,9 @@ class MountedBotEvaluation(ABC):
             if spec.draft_only and spec.include_feedback
             else None,
             genome_registry=registry,
+            include_document=lambda gene: self.include_document(
+                gene, frozen.allowed_genes
+            ),
         ).export_to_input_dir(frozen, input_dir)
         if spec.allowed_genes and not counts["genome_files"]:
             raise ValueError("target Genome has no editable text assets")
@@ -555,6 +558,7 @@ class MountedBotEvaluation(ABC):
             "candidate": child.evidence(after, request.cases),
             "patch_file": f"{root}/output/candidate/genome_patch.json",
         }
+        p = p | await asyncio.to_thread(save_genome, store, root, p, new)
         pair_bytes = json.dumps(pair, sort_keys=True).encode()
         pair_path = "evaluation/pair.json"
         data = report.model_dump_json().encode()
@@ -597,3 +601,19 @@ class MountedBotEvaluation(ABC):
             f"{root}/eval/output/result.json",
             json.dumps(result).encode(),
         )
+
+
+class OpenClawBotEvaluation(MountedBotEvaluation):
+    """Share the exact OpenClaw document policy between export and candidate admission."""
+
+    def validate_target(self, gene: str) -> None:
+        asset_paths(gene)
+
+    def include_document(self, gene: str, rules: tuple[str, ...]) -> bool:
+        if not any(covers(rule, gene) for rule in rules):
+            return False
+        try:
+            self.validate_target(gene)
+        except EvalParentMismatch:
+            return False
+        return True
