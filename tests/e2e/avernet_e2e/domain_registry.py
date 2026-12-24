@@ -593,6 +593,8 @@ REPRESENTATIVES = {
     "publication": "BACKEND-PUBLISH-006",
     "collaboration": "BACKEND-COLLAB-008",
     "baas": "BAAS-RUNTIME-001",
+    "bcsfuse": "BCSFUSE-HEALTH-001",
+    "clawweb": "CLAWWEB-HEALTH-001",
 }
 
 
