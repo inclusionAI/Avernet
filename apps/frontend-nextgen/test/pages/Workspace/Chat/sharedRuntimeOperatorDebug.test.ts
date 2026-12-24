@@ -12,11 +12,16 @@ const base: ChatBotView = {
   callType: 'owner',
 };
 
-test('only a declared owner-mode shared service runtime supports operator debugging', () => {
-  expect(supportsSharedRuntimeOperatorDebug(base)).toBe(true);
-  expect(supportsSharedRuntimeOperatorDebug({ ...base, callType: 'caller' })).toBe(false);
-  expect(supportsSharedRuntimeOperatorDebug({ ...base, callType: undefined })).toBe(false);
-  expect(supportsSharedRuntimeOperatorDebug({ ...base, botType: 'personal' })).toBe(false);
-  expect(supportsSharedRuntimeOperatorDebug({ ...base, isFriendBot: true })).toBe(false);
-  expect(supportsSharedRuntimeOperatorDebug({ ...base, isAgentCodingBot: true })).toBe(false);
+test.each(['service', 'personal'])('only declared owner-mode %s shared runtimes support operator debugging', (botType) => {
+  const bot = { ...base, botType };
+  expect(supportsSharedRuntimeOperatorDebug(bot)).toBe(true);
+  expect(supportsSharedRuntimeOperatorDebug({ ...bot, callType: 'caller' })).toBe(false);
+  expect(supportsSharedRuntimeOperatorDebug({ ...bot, callType: undefined })).toBe(false);
+  expect(supportsSharedRuntimeOperatorDebug({ ...bot, isFriendBot: true })).toBe(false);
+  expect(supportsSharedRuntimeOperatorDebug({ ...bot, isAgentCodingBot: true })).toBe(false);
+});
+
+test('desktop and unknown Bot kinds stay read-only', () => {
+  expect(supportsSharedRuntimeOperatorDebug({ ...base, botType: 'desktop' })).toBe(false);
+  expect(supportsSharedRuntimeOperatorDebug({ ...base, botType: undefined })).toBe(false);
 });
