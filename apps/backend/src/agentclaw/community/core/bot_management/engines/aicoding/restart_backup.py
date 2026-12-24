@@ -27,6 +27,9 @@ from agentclaw.community.utils.env_utils import get_current_env
 
 from .restart_state import BackupPersistenceError, current_backup, backup_deadline, backup_operation_type
 from .restart_arca import BoundArcaRestartExecutor, RestartBackupTargetChanged
+from .restart_backup_transport import (
+    COMMAND_TIMEOUT_SECONDS, RestartBackupDestroyed, RestartBackupError, execute_with_retry, log_restart_destroyed, parse_result,
+)
 from .restart_dependencies import RestartBackupDependencies
 from .fastdisk_probe import (
     FastdiskDetectionError, parse_detection_result, restart_detection_command as detection_command,
@@ -136,14 +139,6 @@ POLL_SECONDS = 2
 DEADLINE_SECONDS = 1500
 # Confirmed fastdisk shares the 25-minute budget; timeout never permits replacement.
 FASTDISK_TIMEOUT = 1500
-
-
-class RestartBackupError(RuntimeError):
-    def __init__(self, reason: str, message: str):
-        super().__init__(message)
-        self.reason = reason
-
-
 class RestartBackupBlocked(RestartBackupError):
     """Only a confirmed fastdisk target produces this terminal, sanitized veto."""
 
@@ -201,23 +196,6 @@ else:
     return 'python3 -c ' + shlex.quote(code)
 
 
-def parse_result(result: Any, operation: str) -> dict[str, Any]:
-    # Never infer success from empty/malformed output or a missing exit code.
-    exit_code = result.get('exit_code') if isinstance(result, dict) else getattr(result, 'exit_code', None)
-    if exit_code != 0:
-        raise RestartBackupError('exec_failed', '重启备份命令执行失败，请检查容器备份日志')
-    try:
-        stdout = result.get('stdout') if isinstance(result, dict) else result.stdout
-        value = json.loads(stdout.strip())
-    except (AttributeError, ValueError, TypeError) as error:
-        raise RestartBackupError('invalid_response', '重启备份结果无效') from error
-    if not isinstance(value, dict) or value.get('version') != 1 or value.get('operation_id') != operation:
-        raise RestartBackupError('operation_mismatch', '重启备份操作不匹配')
-    if value.get('status') not in {'legacy', 'not_mounted', 'running', 'committed', 'partial_success', 'failed'}:
-        raise RestartBackupError('unknown_status', '未知的重启备份状态')
-    return value
-
-
 def prepare_backup(*, execute: Callable[[str], Any], operation_id: str,
                    bot_id: str, target_id: str, require_backup: bool = False,
                    sandbox_id: str | None = None, owner_id: str | None = None,
@@ -244,12 +222,12 @@ def prepare_backup(*, execute: Callable[[str], Any], operation_id: str,
             " action=continue_restart data_loss_risk=true" if partial else "", backup_operation_type(),
         )
 
-    def receipt(value):
+    def receipt(value, expected_operation):
         event = value.get('backup')
         partial = value['status'] == 'partial_success'
         expected_status = 'partial_success' if partial else 'success'
         if (not isinstance(event, dict) or event.get('status') != expected_status
-                or not event.get('generation_id') or event.get('operation_id') != operation_id):
+                or not event.get('generation_id') or event.get('operation_id') != expected_operation):
             raise RestartBackupError('invalid_receipt', '缺少有效的最终备份凭据')
         completeness = event.get('completeness', 'degraded' if partial else 'success')
         if partial and (event.get('error_code') != 'source_files_skipped'
@@ -265,11 +243,19 @@ def prepare_backup(*, execute: Callable[[str], Any], operation_id: str,
         return event['generation_id'], partial or completeness == 'degraded'
 
     log('probe', 'started')
+    expected_backup_operation = operation_id
     try:
         while True:
             if time.monotonic() >= deadline:
                 raise TimeoutError("重启备份超过等待预算")
-            value = parse_result(execute(command(action, operation_id)), operation_id)
+            value = parse_result(execute_with_retry(execute, command(action, operation_id), logger=logger), operation_id)
+            current_backup_operation = value.get('backup_operation_id', operation_id)
+            if (not isinstance(current_backup_operation, str)
+                    or not re.fullmatch(r'(?:[a-f0-9]{32}|p-[a-f0-9]{32})', current_backup_operation)
+                    or (expected_backup_operation != operation_id
+                        and current_backup_operation != expected_backup_operation)):
+                raise RestartBackupError('operation_mismatch', '重启备份操作不匹配')
+            expected_backup_operation = current_backup_operation
             if time.monotonic() >= deadline:
                 raise TimeoutError("重启备份超过等待预算")
             status = value['status']
@@ -287,7 +273,7 @@ def prepare_backup(*, execute: Callable[[str], Any], operation_id: str,
                 boot = current_boot
             if status == 'not_mounted' and action != 'start':
                 raise RestartBackupError('mount_changed', '备份期间挂载状态发生变化')
-            generation, partial = receipt(value) if status in {'committed', 'partial_success'} else ('-', False)
+            generation, partial = receipt(value, expected_backup_operation) if status in {'committed', 'partial_success'} else ('-', False)
             if status in {'legacy', 'not_mounted', 'committed', 'partial_success'}:
                 log('prepared', 'partial_success' if partial else status, generation=generation,
                     reason='partial_receipt_valid' if partial else {
@@ -304,6 +290,14 @@ def prepare_backup(*, execute: Callable[[str], Any], operation_id: str,
                 last_status, last_log = status, now
             time.sleep(POLL_SECONDS)
             action = 'status'
+    except RestartBackupDestroyed:
+        log('prepare', 'failed', level='warning', error_type='RestartBackupDestroyed', reason='arca_destroyed')
+        log_restart_destroyed(logger=logger, bot_id=safe_log_field(bot_id),
+                              target_id=safe_log_field(target_id),
+                              arca_id=arca_identity(target_id, sandbox_id),
+                              operation_id=safe_log_field(operation_id), env=get_current_env(),
+                              owner_id=safe_log_field(owner_id))
+        return lambda: None
     except Exception as error:
         # Do not log raw command, stdout/stderr or exception text (may contain credentials).
         log('prepare', 'failed', level='warning', error_type=type(error).__name__, reason=error_reason(error))
@@ -329,7 +323,7 @@ def _best_effort(callback, *, phase, bot_id, target_id, operation_id, sandbox_id
     """
     try:
         return callback()
-    except (RestartBackupTargetChanged, RestartBackupBlocked, RestartSuperseded, BackupPersistenceError):
+    except (RestartBackupTargetChanged, RestartBackupBlocked, RestartBackupDestroyed, RestartSuperseded, BackupPersistenceError):
         raise
     except Exception as error:
         failure = error
@@ -350,7 +344,7 @@ def _backup_policy(callback, *, required, physical_targets=(), on_degraded=None,
         return _best_effort(callback, on_degraded=on_degraded, event=event, **identity)
     try:
         return callback()
-    except (RestartBackupTargetChanged, RestartBackupBlocked, RestartSuperseded, BackupPersistenceError):
+    except (RestartBackupTargetChanged, RestartBackupBlocked, RestartBackupDestroyed, RestartSuperseded, BackupPersistenceError):
         raise
     except Exception as error:
         if not hasattr(error, "_coding_restart_log_context"):
@@ -400,7 +394,15 @@ def _attempt_backup(*, blocking_enabled: Callable[[], bool] = lambda: False, **k
     # A redelivery must not forget a previous successful detection. Persistence
     # errors must escape even the outer BaaS compatibility catch.
     known = _confirmed_targets()
-    fastdisk = identity['target_id'] in known or _detect_fastdisk(kwargs['execute'], **identity)
+    try:
+        fastdisk = identity['target_id'] in known or _detect_fastdisk(kwargs['execute'], **identity)
+    except RestartBackupDestroyed:
+        log_restart_destroyed(logger=logger, bot_id=safe_log_field(identity['bot_id']),
+                              target_id=safe_log_field(identity['target_id']),
+                              arca_id=arca_identity(identity['target_id'], identity.get('sandbox_id')),
+                              operation_id=safe_log_field(identity['operation_id']), env=get_current_env(),
+                              owner_id=safe_log_field(identity.get('owner_id')))
+        return _PreparedBackup(required=False, verify=lambda: None)
     if not fastdisk:
         return _PreparedBackup(required=False, verify=lambda: None)
     required = blocking_enabled()
@@ -989,4 +991,4 @@ def _execute_physical(runtime, target, cmd):
     """Use the existing public POST API; no shared command/recovery API extension."""
     return runtime.post_bots_api(
         path=f"/api/v1/paas/devices/{quote(target, safe='@')}/commands",
-        payload={'cmd': cmd}, action='aicoding_restart_backup')
+        payload={'cmd': cmd}, action='aicoding_restart_backup', timeout=COMMAND_TIMEOUT_SECONDS)
