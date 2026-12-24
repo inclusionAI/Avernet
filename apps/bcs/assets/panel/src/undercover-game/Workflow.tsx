@@ -1,7 +1,7 @@
 import React from 'react';
 import type { ActorViewModel, StateMachineNode, StateMachineRunGraph, UndercoverGameViewModel } from './types';
 
-const statusText: Record<string, string> = {
+export const statusText: Record<string, string> = {
   pending: '等候', ready: '已就绪', running: '进行中', completed: '已完成',
   failed: '失败', aborted: '已中止', cancelled: '已取消', retry_scheduled: '等待重试', skipped: '已跳过',
 };

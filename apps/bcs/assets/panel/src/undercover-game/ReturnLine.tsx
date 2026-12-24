@@ -78,10 +78,11 @@ export function ReturnLine({ step, model, graph, finished, active, expired, offl
   const moving = live.filter(a => ['running', 'ready'].includes(a.node?.status ?? '')).map(a => a.actor.actorId);
   const meOut = out.includes(p.currentViewerActorId ?? '');
   const verb = voting ? '投票' : '发言';
-  const halted = model.status === 'failed' || model.status === 'aborted';
+  const closed = finished || model.terminal;
+  const halted = !finished && (model.status === 'failed' || model.status === 'aborted');
   const opening = graph?.nodes.some(n => n.node_id === 'vote_start' && n.status === 'running');
   const published = p.publicHistory.some(x => x.round === p.round && (x.stage === 'pk') === pk);
-  const action = checking ? '正在核对当前操作' : offline ? '同步中断' : finished ? '本局结束'
+  const action = finished ? '本局结束' : checking ? '正在核对当前操作' : offline ? '同步中断'
     : halted ? '本阶段中断' : expired ? '操作已过期' : active ? '轮到你' + verb
     : model.terminal ? '本阶段已结束' : !graph ? '正在同步'
     : opening ? '准备开票'
@@ -106,11 +107,11 @@ export function ReturnLine({ step, model, graph, finished, active, expired, offl
     progress.push([pending ? key + '.0' : key, seat(number) + ' ' + (clue || '已' + verb)]);
   }
   if (finished) add('1', '终局', [['0', '主持人已公布结果']]);
-  const summary = halted ? '本阶段中断' : model.terminal ? (voting ? '已结束收票' : '发言结束')
+  const summary = halted ? '本阶段中断' : closed ? (voting ? '已结束收票' : '发言结束')
     : p.attempt > 1 ? change : opening ? '准备开票' : voting ? '并行收票' : '依次发言';
   // A run can stop without another ballot arriving. Its transition is
   // independently observable, even if the seat receipts haven't changed.
-  const stateKey = halted ? '0.1' : model.terminal ? '0.2' : opening && p.attempt === 1 ? '0.3' : '0';
+  const stateKey = halted ? '0.1' : closed ? '0.2' : opening && p.attempt === 1 ? '0.3' : '0';
   add(run, now, [[stateKey, summary], ...progress]);
   add('0', '已出局', p.players.filter(x => out.includes(x.actorId)).map(x => [String(x.seatNumber), seat(x.seatNumber)]));
   entries.sort((a, b) => a.order === b.order ? 0 : b.order - a.order);
@@ -119,9 +120,9 @@ export function ReturnLine({ step, model, graph, finished, active, expired, offl
     <div className="signal">
       <div><strong>{action}</strong>
         {meOut && <b>你已出局 · 旁观</b>}
-        {pk && !model.terminal && <span>{voting ? '平票加赛 · 存活玩家可投' : '平票加赛 · 发言席'}　{seats(p.pkCandidates ?? [])}</span>}
-        {p.attempt > 1 && !model.terminal && <span>{change}</span>}
-        {mark && voting && !model.terminal && !offline &&
+        {pk && !closed && <span>{voting ? '平票加赛 · 存活玩家可投' : '平票加赛 · 发言席'}　{seats(p.pkCandidates ?? [])}</span>}
+        {p.attempt > 1 && !closed && <span>{change}</span>}
+        {mark && voting && !closed && !offline &&
           <span>{published && clues + ' 条新发言 · '}已收 {model.completedTurns} 票</span>}
       </div>
       {/* Keep the retry target in the tab order during a pending read. */}
@@ -136,7 +137,7 @@ export function ReturnLine({ step, model, graph, finished, active, expired, offl
       {players.map(({ actor, state, node }) => {
         if (!('seatNumber' in actor)) return null;
         const self = actor.actorId === p.currentViewerActorId;
-        const status = state === 'eliminated' ? '出局' : node?.status === 'completed' ? '完成'
+        const status = state === 'eliminated' ? '出局' : node?.status === 'completed' ? '完成' : finished ? '结束'
           : node?.status === 'retry_scheduled' ? '重试' : node?.status === 'failed' ? '失败'
           : halted && p.turnOrder.includes(actor.actorId) ? '已中断'
           : self && expired ? '已过期' : moving.includes(actor.actorId) ? (offline ? '待同步' : '当前') : '';

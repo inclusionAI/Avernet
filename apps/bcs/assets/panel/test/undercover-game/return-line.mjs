@@ -288,7 +288,7 @@ export async function testReturnLine({ frame, act, scene, submitForm, assertPriv
     globalThis.ResizeObserver = previousObserver;
   }
 
-  // All three themes can show a receipt from the public graph. Opening a
+  // All themes can show a receipt from the public graph. Opening a
   // seat or returning to an interrupted vote must not read a ballot payload.
   for (const mode of ['vote', 'pk-vote']) {
     const ballots = [];
@@ -299,6 +299,8 @@ export async function testReturnLine({ frame, act, scene, submitForm, assertPriv
     assert.match(find('[role=dialog]').textContent, /已投票/);
     await click('关闭');
     await click('夹页手记');
+    await refresh();
+    await click('裁决台账');
     await refresh();
     await click('回到现场');
     await refresh();
@@ -419,9 +421,9 @@ export async function testReturnLine({ frame, act, scene, submitForm, assertPriv
 
   // Leaving the recap through a theme button must also check the pending
   // node. A completed ballot may still be present in the last local view.
-  {
+  for (const [label, theme] of [['夹页手记', 'notebook'], ['裁决台账', 'ledger']]) {
     const game = await scene('vote', undefined, p => {
-      p.groupId = 'switch-away'; p.autoRefresh = true;
+      p.groupId = 'switch-away-' + theme; p.autoRefresh = true;
     });
     await click('回到现场');
     await check('input[value="chen"]');
@@ -435,7 +437,7 @@ export async function testReturnLine({ frame, act, scene, submitForm, assertPriv
       reads++;
       return pending.promise;
     };
-    await click('夹页手记');
+    await click(label);
     assert.equal(Boolean(find('form')), false, 'switch restored a previously confirmed vote before validation');
     assert.equal(find('.signal button').getAttribute('aria-disabled'), 'true');
     // The controls stay focusable while busy. Repeated activation cannot
@@ -444,7 +446,7 @@ export async function testReturnLine({ frame, act, scene, submitForm, assertPriv
     await click('返回圆桌');
     assert.equal(reads, 1);
     await act(async () => pending.resolve(Response.json({ code: 20000, data: [] })));
-    assert.ok(find('[data-panel-theme=notebook]'));
+    assert.ok(find('[data-panel-theme=' + theme + ']'));
     assert.equal(Boolean(find('form')), false);
     assert.equal(game.submissions.length, 0);
     globalThis.fetch = healthy;
@@ -624,6 +626,15 @@ export async function testReturnLine({ frame, act, scene, submitForm, assertPriv
   assert.ok(find('[data-panel-theme=notebook]'), 'same viewer keeps the active theme');
   assert.equal(find('input:checked'), null, 'never restore a ballot with the theme');
   await click('夹页手记');
+  assert.equal(tab.getItem(key), null);
+  await click('裁决台账');
+  assert.equal(tab.getItem(key), JSON.stringify('ledger'));
+  await scene('speech', undefined, p => { p.groupId = 'other'; });
+  assert.ok(find('[data-panel-theme=room]'));
+  await scene('vote', undefined, scope, 3);
+  assert.ok(find('[data-panel-theme=ledger]'));
+  assert.equal(find('input:checked'), null);
+  await click('裁决台账');
   assert.equal(tab.getItem(key), null);
   tab.setItem(key, '{broken');
   await scene('speech');

@@ -96,7 +96,6 @@ export const lineChrome = css`
     [data-region=game-over-overlay] button { background: #ceff72; }
     [data-region=game-over-overlay] svg { display: none; }
     &[data-layout=narrow] {
-      nav { display: grid !important; grid-template-columns: 1fr 1fr; }
       header[data-game-content] h1 { font-size: 19px; }
       header[data-game-content] span { white-space: nowrap; display: block; }
       header[data-game-content] div { line-height: 1.3; }
@@ -109,7 +108,6 @@ export const lineChrome = css`
       [data-region=dock-body] { padding: 2px 10px 6px; }
       [data-region=dock-body] > div { gap: 4px; }
       [data-region=dock-footer] { padding: 7px 10px; }
-      nav button { min-height: 27px; padding: 2px 6px; font-size: 12px; }
       .signal { padding: 10px 10px 16px; }
       .signal strong { font-size: 16px; }
       .stops small { font-size: 11px; }

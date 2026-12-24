@@ -316,14 +316,53 @@ Across six runs, all 39 displayed node states checked against the server
 matched. The six first-round ballot nodes overlapped in time, and the tally
 started after the last ballot completed.
 
+## 裁决台账 / Tribunal Ledger
+
+In a running Undercover game, open the side panel and select **裁决台账**. The
+six-seat ledger grid displays verified public speeches and round history using
+a slate-and-gold visual theme without modifying data-layer contracts (`api.ts`,
+`viewModel.ts`, `actionContext.ts`, `contracts.ts`, `types.ts`).
+
+- **Memory-only suspicion marks**: Players can navigate seats with keyboard
+  arrow keys / `Tab` / `Escape` and cycle read-only marks (`标注疑点` → `可疑` →
+  `可信` → `标注疑点`). Marks live strictly in React component state — never
+  written to `localStorage`, `URL`, or `console`, and never affect ballot selection.
+- **Phase privacy & PK rules**: Current-round speech reads only completed,
+  attempt-matched player nodes; during voting, only published history is shown.
+  Tie-break headers distinguish `pk_speaking` (tied candidates only) from
+  `pk_voting` (all living players voting, targets restricted to tied candidates).
+- **Workflow display**: Reuses the shared `Workflow` component backed by the
+  live BCS run graph (serial transitive-closure speech, parallel voting fan-out,
+  and sink tally node) with collapsible dependency inspection.
+
+### Try Tribunal Ledger locally
+
+```sh
+cd apps/bcs/assets/panel
+npm ci
+npm exec vite -- --host 127.0.0.1 --port 4178
+```
+
+Open <http://127.0.0.1:4178/test/undercover-game/tribunal-ledger-preview.html>,
+click **裁决台账**, and switch scenes via the top selector (synthetic data).
+Append `?width=320&height=730` to inspect the single-column narrow layout. Run
+`npm run verify` to check the production UMD bundle, privacy guards, PK rules,
+and theme switching.
+
+[Speech](test/undercover-game/screenshots/tribunal-ledger/speech.png) ·
+[Voting](test/undercover-game/screenshots/tribunal-ledger/vote.png) ·
+[Tie-break](test/undercover-game/screenshots/tribunal-ledger/pk.png) ·
+[Elimination](test/undercover-game/screenshots/tribunal-ledger/out.png) ·
+[Final verdict](test/undercover-game/screenshots/tribunal-ledger/finished.png)
+
 ## 回到现场 / Return Line
 
 Choose **回到现场** in the room toolbar. Mark **标记离席** before
 stepping away. The input closes, the clock keeps running and the timeline
 shows newly observed public items. The numbered seats stay in place even
 after elimination. Use **看全部** to check earlier clues and **只看新增**
-to return to the changes. Leave the recap with **回到当前**, **夹页手记**
-or **返回圆桌**. For a live stage or a failed refresh, each of these actions
+to return to the changes. Leave the recap with **回到当前**, **夹页手记**,
+**裁决台账** or **返回圆桌**. For a live stage or a failed refresh, each action
 checks the graph and the pending input before opening the form. This is
 one explicit check even in manual mode. It does not start polling.
 While waiting, pressing the buttons again cannot send a second check.
@@ -420,13 +459,19 @@ referee outputs still use their detail endpoints. On a successful return
 to the same pending ballot, keyboard focus resumes at the checked option,
 including abstention. A new attempt clears the vote and its confirmation.
 
-### Checking both exits from the recap
+### Checking theme changes from the recap
 
+The merged panel checks all four return buttons. The offline tests in
+`npm run verify` cover switching to the ledger while a ballot is withdrawn.
+They also check that a verified public result remains available across
+themes, even if the last graph still reports a running vote.
+
+The following comparison covers two exits before the ledger was added.
 In four independent local BCS sessions, seat 4 confirmed a vote without
 submitting it and marked the timeline. Browser reads were delayed until
 another vote node failed and the observer saw the run stop. Pressing Enter
 on **夹页手记** or **返回圆桌** in `d5a63d83` showed an enabled submit button
-before the new response arrived. Nobody pressed it. The updated panel
+before the new response arrived. Nobody pressed it. Build `94f15cd9`
 kept the mark and hid the form in both cases. Both versions started the
 reopened vote with an empty choice. The room pair ran in reverse order.
 
@@ -465,9 +510,11 @@ From this panel directory, run
 The [offline data](test/undercover-game/recordings/return-line/recheck.json)
 needs only Node. The check validates the film digest, graph timing, submissions,
 failed returns and public node comparisons, including both exits above.
-Add `--check-build` after `npm run verify` to match the UMD served in the
-two new exit tests. The movie retains its own separate build digest. Different
-toolchains can produce different bytes. No human usability timing was collected.
+For byte comparison only, check out `94f15cd9` separately, run `npm ci`
+and `npm run verify` there, then add `--check-build` to the command above.
+That flag matches the two recorded exit checks at that revision. The merged
+four-theme bundle has different bytes. The movie retains its own separate
+build digest. No human usability timing was collected.
 
 Each build played two games. A vote and a speech stage were interrupted
 and reopened in each. Seat 4 had either withheld or submitted its first vote.

@@ -10,6 +10,8 @@ import { useRejectedInput, useReturnPoint, type LineMark } from './returnPoint';
 import { lineChrome } from './returnLineStyle';
 import { NotebookScene } from './NotebookScene';
 import { notebookChrome } from './notebookStyle';
+import { TribunalLedgerScene } from './TribunalLedgerScene';
+import { ledgerChrome } from './tribunalLedgerStyle';
 import { GameOverDialog } from './GameOverDialog';
 import { fetchPublicGameResult, publicGameResultView, type PublicGameResult } from './publicResult';
 import { gameResult } from './gameResult';
@@ -35,6 +37,13 @@ const Container = styled.section`
  &[data-layout="narrow"][data-action-active="true"] [data-room-composition="narrow"]{min-height:58px;[data-room-layer="table"],[data-region="room-caption"]{display:none}}
  ${notebookChrome}
  ${lineChrome}
+ ${ledgerChrome}
+ header[data-game-content] > nav { display:flex;gap:4px;flex-wrap:wrap }
+ &[data-layout=narrow] header[data-game-content] > nav {
+   display:grid;grid-template-columns:1fr 1fr;
+   button { min-height:30px;padding:2px 6px;font-size:12px }
+   button:nth-child(5) { grid-column:1/-1 }
+ }
  /* In very short hosts, let all themes scroll past the action dock. */
  &[data-short][data-layout][data-panel-theme] {
    overflow-y:auto;overscroll-behavior:contain;
@@ -73,7 +82,7 @@ const Detail=styled.dl`display:grid;grid-template-columns:76px 1fr;gap:12px;font
 
 const LABELS=stateLabels;
 // A response body or network exception can echo the private instruction.
-// Classify it before saving the error shared by all three themes.
+// Classify it before saving the error shared by all themes.
 const detailFailure='发言内容加载失败，请重试';
 function errorMessage(e:unknown){
  if(e instanceof ApiRequestError&&e.status){
@@ -240,17 +249,18 @@ function GamePanel({params,customInterval,className,style,onInteraction,onAction
  },[params.runId,params.phase,params.attempt,params.autoRefresh,params.pollingInterval,params.sessionId,params.gameSessionId,params.currentViewerActorId,params.resultFile,params.host.actorId,params.apiBaseUrl]);
  const currentGraph=graph?.run.run_id===params.runId?graph:undefined;
  const model=useMemo(()=>normalizeUndercoverGameViewModel(params,currentGraph,currentGraph?pending:[],[],currentGraph?resolvedEvents:[]),[params,currentGraph,pending,resolvedEvents]); const fallback=snapshotRef.current?.runId===params.runId?snapshotRef.current.model:null; const snapshot=error?(fallback??model):model;
- // A failed run can retain running sibling nodes. Preserve the graph for
- // inspection without offering those seats a turn in the room.
+ const currentResult=publishedResult?.runId===params.runId&&publishedResult.value.gameSessionId===(params.gameSessionId??params.sessionId)&&publishedResult.value.hostActorId===params.host.actorId&&publishedResult.value.round===params.round&&publishedResult.value.attempt===params.attempt?publishedResult.value:undefined;
+ // A published verdict can precede run closure. Keep the graph for
+ // inspection without offering stale turns after a verdict or failure.
  const shown=useMemo<UndercoverGameViewModel>(()=>({...snapshot,actors:snapshot.actors.map(actor=>{
-   if((snapshot.terminal||error)&&['active_speech','action_required','waiting_for_vote','retrying'].includes(actor.state))
+   if((snapshot.terminal||error||currentResult)&&['active_speech','action_required','waiting_for_vote','retrying'].includes(actor.state))
      return {...actor,state:'waiting' as const};
    if(actor.state==='active_speech'&&snapshot.params.phase.includes('vot'))
      return {...actor,state:'waiting_for_vote' as const};
    return actor;
- })}),[snapshot,error]);
+ })}),[snapshot,error,currentResult]);
  const {theme,setTheme:chooseTheme,mark,setMark,step}=useReturnPoint(shown);
- const notebook=theme==='notebook', line=theme==='line';
+ const notebook=theme==='notebook', ledger=theme==='ledger', line=theme==='line';
  const away=line&&Boolean(mark);
  const [returning,setReturning]=useState(false);
  const [short,setShort]=useState(false);
@@ -332,8 +342,9 @@ function GamePanel({params,customInterval,className,style,onInteraction,onAction
    focusedActionRef.current=actionKey;
    (actionKind==='speech'?inputRef.current:voteFocus(rootRef.current))?.focus();
  },[actionKey,actionKind,stale,submitted,action,away,theme]);
- const currentResult=publishedResult?.runId===params.runId&&publishedResult.value.gameSessionId===(params.gameSessionId??params.sessionId)&&publishedResult.value.hostActorId===params.host.actorId&&publishedResult.value.round===params.round&&publishedResult.value.attempt===params.attempt?publishedResult.value:undefined;
- const result=useMemo(()=>line&&shown.status!=='completed'?undefined:currentResult?publicGameResultView(currentResult,params):resultError?.blocking?undefined:gameResult(shown),[line,currentResult,params,resultError,shown]);
+ // The host can publish the verified result before the final run closes.
+ // Only the legacy prose fallback needs a completed run.
+ const result=useMemo(()=>currentResult?publicGameResultView(currentResult,params):resultError?.blocking?undefined:gameResult(shown),[currentResult,params,resultError,shown]);
  const [dismissedGame,setDismissedGame]=useState<string|null>(null);
  const resultKey=params.gameSessionId??params.sessionId;
  const showResult=Boolean(result&&dismissedGame!==resultKey);
@@ -375,7 +386,7 @@ function GamePanel({params,customInterval,className,style,onInteraction,onAction
  const recover=async()=>{if(recoverySendingRef.current)return;if(!onAction){setRecovery('unavailable');return}if(typeof window.confirm==='function'&&!window.confirm('确认告诉主持人“卡住了”？'))return;recoverySendingRef.current=true;setRecovery('sending');try{const actionPayload:PanelAction={type:'send_message',content:'卡住了'};await onAction(actionPayload);setRecovery('accepted');onInteraction?.({type:'recovery',runId:params.runId})}catch{setRecovery('failed')}finally{recoverySendingRef.current=false}};
  if(!theme||loading&&!fallback&&theme==='room')return <Container><Notice>正在加载游戏房间…</Notice></Container>;
  const recoveryControls=<><SecondaryButton type="button" onClick={()=>void recover()} disabled={recovery==='sending'}>{recovery==='sending'?'正在通知…':'告诉主持人卡住了'}</SecondaryButton>{recovery==='accepted'&&<Small role="status">主持人已收到“卡住了”。</Small>}{recovery==='unavailable'&&<Small role="status">当前面板没有可用的主持人消息桥。</Small>}{recovery==='failed'&&<Small role="alert">通知失败，请稍后重试或回到聊天发送“卡住了”。</Small>}</>;
- const voteOpening=params.phase.toLowerCase().includes('vot')&&params.openingAnnouncement&&graph?.run.run_id===params.runId&&shown.status==='running'?(graph.nodes.some(node=>node.node_id==='vote_start'&&node.status==='completed')?params.openingAnnouncement:'主持人正在开启投票，请稍候。'):null;
+ const voteOpening=!result&&params.phase.toLowerCase().includes('vot')&&params.openingAnnouncement&&graph?.run.run_id===params.runId&&shown.status==='running'?(graph.nodes.some(node=>node.node_id==='vote_start'&&node.status==='completed')?params.openingAnnouncement:'主持人正在开启投票，请稍候。'):null;
  const terminalCopy=result?'本局已结束，点击「查看终局」重温主持人的公开复盘。':shown.terminal?transitionText(params,shown.status):null;
  const active=Boolean(!result&&action&&!submitted&&!stale&&!parsed.error);
  const jump=(region:string)=>{
@@ -417,21 +428,22 @@ function GamePanel({params,customInterval,className,style,onInteraction,onAction
  };
  return <Container ref={rootRef} className={className} style={style} data-layout={composition} data-short={short&&!showResult||undefined} data-action-active={!away&&active} data-panel-viewport="true" data-panel-theme={theme}>
   <div aria-live="polite" style={{position:'absolute',width:1,height:1,overflow:'hidden'}}>{active?`轮到你${actionKind==='vote'?'投票':'发言'}`:`${shown.completedTurns}/${shown.totalTurns} 位玩家已完成`}</div>
-  <Header aria-hidden={showResult||undefined} data-game-content="true"><div><Eyebrow>{line?'RETURN LINE':notebook?'谁是卧底 · 玩家手记':'THE UNDERCOVER CLUB'}</Eyebrow><Title>{line?'回到现场':notebook?'夹页手记':'谁是卧底'}</Title><Meta><Phase>第 {shown.round} 轮 · {result?'终局':phaseLabel}</Phase>{shown.completedTurns}/{shown.totalTurns} 已完成</Meta><Progress aria-label="本轮完成进度" value={shown.completedTurns} max={Math.max(1,shown.totalTurns)}/></div><nav aria-label="面板工具" style={{display:'flex',flexDirection:composition==='narrow'?'column':'row',gap:4}}>
+  <Header aria-hidden={showResult||undefined} data-game-content="true"><div><Eyebrow>{line?'RETURN LINE':notebook?'谁是卧底 · 玩家手记':ledger?'谁是卧底 · 证词台账':'THE UNDERCOVER CLUB'}</Eyebrow><Title>{line?'回到现场':notebook?'夹页手记':ledger?'裁决台账':'谁是卧底'}</Title><Meta><Phase>第 {shown.round} 轮 · {result?'终局':phaseLabel}</Phase>{shown.completedTurns}/{shown.totalTurns} 已完成</Meta><Progress aria-label="本轮完成进度" value={shown.completedTurns} max={Math.max(1,shown.totalTurns)}/></div><nav aria-label="面板工具">
    <SecondaryButton type="button" aria-disabled={returning||undefined} aria-pressed={notebook} onClick={()=>setTheme(notebook?'room':'notebook')}>夹页手记</SecondaryButton>
+   <SecondaryButton type="button" aria-disabled={returning||undefined} aria-pressed={ledger} onClick={()=>setTheme(ledger?'room':'ledger')}>裁决台账</SecondaryButton>
    <SecondaryButton type="button" aria-disabled={returning||undefined} onClick={()=>setTheme(line?'room':'line')}>{line?'返回圆桌':'回到现场'}</SecondaryButton>
    {line&&composition==='narrow'&&<SecondaryButton type="button" onClick={()=>jump('workflow')}>看协作 ↓</SecondaryButton>}
    <SecondaryButton type="button" aria-label="刷新游戏状态" onClick={()=>{onInteraction?.({type:'refresh',runId:params.runId});void refresh(false)}} disabled={refreshing}>{refreshing?'同步中':'↻ 刷新'}</SecondaryButton></nav></Header>
   <Scene aria-hidden={showResult||undefined} data-game-content="true" data-region="panel-scene">
   {error&&<ErrorBox role="alert">刷新失败：{line?'请重试':error}。{fallback?'显示上次同步的状态。':''}</ErrorBox>}{resultError&&<ErrorBox role="alert">{line?'终局加载失败':resultError.message}。请刷新重试。</ErrorBox>}{terminalCopy&&(!line||!result)&&<Notice role="status">{terminalCopy}</Notice>}{!line&&voteOpening&&<Notice role="status">{voteOpening}</Notice>}
-  {line?<ReturnLine step={step} key={resultKey} model={shown} graph={currentGraph} finished={Boolean(result)} active={active} expired={!shown.terminal&&(invalid||stale)} offline={Boolean(error)} checking={returning} mark={mark} onMark={onMark} announcement={voteOpening} onTop={composition==='narrow'?()=>jump('return-line'):undefined}/>:notebook?<NotebookScene key={resultKey} model={shown} graph={currentGraph} finished={Boolean(result)}/>:<RoomScene pkCandidates={params.pkCandidates} finished={Boolean(result)} composition={composition} actors={actors} host={host} currentViewerActorId={params.currentViewerActorId} voting={params.phase.toLowerCase().includes('vot')} showHostOutput={params.display?.showHostOutput!==false} onOpen={openDetail}/>}
+  {line?<ReturnLine step={step} key={resultKey} model={shown} graph={currentGraph} finished={Boolean(result)} active={active} expired={!shown.terminal&&(invalid||stale)} offline={Boolean(error)} checking={returning} mark={mark} onMark={onMark} announcement={voteOpening} onTop={composition==='narrow'?()=>jump('return-line'):undefined}/>:notebook?<NotebookScene key={resultKey} model={shown} graph={currentGraph} finished={Boolean(result)}/>:ledger?<TribunalLedgerScene key={resultKey} model={shown} graph={currentGraph} finished={Boolean(result)}/>:<RoomScene pkCandidates={params.pkCandidates} finished={Boolean(result)} composition={composition} actors={actors} host={host} currentViewerActorId={params.currentViewerActorId} voting={params.phase.toLowerCase().includes('vot')} showHostOutput={params.display?.showHostOutput!==false} onOpen={openDetail}/>}
   {!line&&params.voteHistory?.length?<details data-region="vote-history"><summary>查看已公布票面</summary>{params.voteHistory.map(r=><div key={`${r.round}-${r.stage}`}><strong>第 {r.round} 轮 · {r.stage==='pk'?'PK 投票':'常规投票'}</strong><History>{r.votes.map(v=><li key={v.seatNumber}>{v.seatNumber}号 {v.displayName}：{v.text}</li>)}</History><Small>{r.counts.length?r.counts.map(c=>`${c.seatNumber}号 ${c.votes}票`).join(' · '):'零有效票'}</Small></div>)}</details>:null}
   </Scene>
   {(!away||result)&&<Dock aria-hidden={showResult||undefined} data-game-content="true" $expanded={active} aria-label="玩家操作区" data-region="action-dock"><DockHead data-region="dock-header"><div><Eyebrow>{line&&!active?'玩家状态':'YOUR TURN · 玩家操作'}</Eyebrow><DockTitle>{result?'本局落幕，感谢参与':submitted?'✓ 已提交，等待其他玩家':invalid||stale?'操作已过期':error||returning?'等待重新同步':action?(actionKind==='vote'?'谁最可疑？投出你的判断':pk?'轮到你 PK，补充描述或辩解':'轮到你了，描述你的词'):shown.terminal?(shown.status==='failed'||shown.status==='aborted'?'本阶段未正常完成':'本阶段已完成') :line&&eliminated?'你已出局，可继续旁观':'观察发言，寻找破绽'}</DockTitle></div>{!result&&!stale&&action&&deadline&&<Small role="status">{deadlineText(deadline)}</Small>}</DockHead>
    {result?<><DockBody data-region="dock-body"><Small>{result.title} · 第 {shown.round} 轮</Small></DockBody><DockFooter data-region="dock-footer"><Button data-result-trigger="true" type="button" onClick={()=>setDismissedGame(null)}>查看终局</Button></DockFooter></>:parsed.error?<><DockBody data-region="dock-body"><ErrorBox role="alert">{parsed.error}</ErrorBox></DockBody></>:action&&!submitted&&!stale?<DockForm onSubmit={submit}><DockBody data-region="dock-body"><Grid>{actionKind==='speech'?<>{parsed.context?.word&&<Word><strong>你的词：</strong>{showWord?parsed.context.word:'••••'} <SecondaryButton type="button" aria-pressed={showWord} onClick={()=>setShowWord(v=>!v)}>{showWord?'隐藏':'显示'}</SecondaryButton></Word>}<Small>不超过 {parsed.context?.action==='speech'?parsed.context.maxChars:params.rules.speechMaxChars??25} 个字{params.rules.bluntness?` · 本轮钝度 ${params.rules.bluntness}`:''} · 不要说出自己的词</Small>{!line&&upstream.length?<div><strong>本轮此前发言</strong><History>{upstream.map(x=><li key={`${x.nodeId}-${x.actorId}`}>{x.seatNumber}号 {x.displayName}：{x.text}</li>)}</History></div>:null}{!line&&params.publicHistory.length?<details><summary>查看历轮公开发言</summary>{params.publicHistory.map(r=><div key={`${r.round}-${r.stage??'regular'}`}><strong>第 {r.round} 轮{r.stage==='pk'?' · PK 发言':' · 常规发言'}</strong><History>{r.speeches.map(x=><li key={`${r.round}-${x.actorId}`}>{x.seatNumber}号 {x.displayName}：{x.text}</li>)}</History></div>)}</details>:null}<TextArea placeholder="说说它的特点，但别直接说出那个词…" ref={inputRef} value={speech} onChange={e=>{setSpeech(e.target.value);setActionError(null)}} aria-label="你的公开发言" disabled={submitting}/><Small>{unicodeLength(speech)} / {parsed.context?.action==='speech'?parsed.context.maxChars:params.rules.speechMaxChars??25} 字</Small></>:<><Candidates role="radiogroup" aria-label="选择投票对象">{candidates.map(c=><Candidate key={c.actorId} $selected={vote===c.actorId}><input name="vote-choice" type="radio" value={c.actorId} checked={vote===c.actorId} onChange={()=>{setVote(c.actorId);setConfirmed(false)}} disabled={submitting}/><span aria-hidden="true" style={{width:32,height:32,flex:'0 0 auto',backgroundImage:`url(\"${atlasUrls.character}\")`,backgroundSize:'256px 128px',backgroundPosition:`-${botSprite(appearances[c.actorId]??0).x}px -${botSprite(appearances[c.actorId]??0).y}px`,imageRendering:'pixelated'}}/>{c.seatNumber}号 · {c.displayName}</Candidate>)}<>{allowAbstain&&<Candidate $selected={vote==='__abstain__'}><input name="vote-choice" type="radio" value="__abstain__" checked={vote==='__abstain__'} onChange={()=>{setVote('__abstain__');setConfirmed(false)}} disabled={submitting}/>弃权</Candidate>}</></Candidates><Candidate $selected={confirmed}><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} disabled={!vote||submitting}/>确认：{vote==='__abstain__'?'本轮弃权':candidates.find(c=>c.actorId===vote)?`投给 ${candidates.find(c=>c.actorId===vote)?.seatNumber}号 ${candidates.find(c=>c.actorId===vote)?.displayName}`:'尚未选择'}</Candidate></>}{actionError&&<ErrorBox role="alert">{actionError}</ErrorBox>}</Grid></DockBody><DockFooter data-region="dock-footer"><Button type="submit" disabled={submitting||(actionKind==='vote'&&(!vote||!confirmed))}>{submitting?'提交中…':actionKind==='vote'?'确认并投票':'提交发言'}</Button>{recoveryControls}</DockFooter></DockForm>:<><DockBody data-region="dock-body"><Notice>{invalid||stale?'操作已失效，请等待刷新后的新操作。':submitted?'提交成功，等待其他玩家和主持人。':terminalCopy??(line&&eliminated?'等待主持人公布结果。':'游戏仍在进行，操作区会在轮到你时自动切换。')}</Notice></DockBody></>}
    {!result&&(!action||submitted||stale||parsed.error)&&<DockFooter data-region="dock-footer">{recoveryControls}</DockFooter>}
   </Dock>}
-  {result&&showResult&&<GameOverDialog line={line} notebook={notebook} result={result} round={shown.round} onClose={()=>setDismissedGame(resultKey)}/>}
+  {result&&showResult&&<GameOverDialog ledger={ledger} line={line} notebook={notebook} result={result} round={shown.round} onClose={()=>setDismissedGame(resultKey)}/>}
   {!showResult&&selectedActor&&<ModalBackdrop data-region="panel-overlay" onMouseDown={e=>{if(e.target===e.currentTarget)closeDetail()}}><Modal role="dialog" aria-modal="true" aria-label={`${selectedActor.actor.displayName} 详情`}><div style={{display:'flex',justifyContent:'space-between'}}><DockTitle>{selectedActor.actor.displayName}</DockTitle><SecondaryButton ref={closeRef} type="button" onClick={closeDetail}>关闭</SecondaryButton></div><Detail><dt>座位与身份</dt><dd>{selectedActor.kind==='host'?'主持人':`${(selectedActor.actor as PlayerActor).seatNumber}号 · ${(selectedActor.actor as PlayerActor).isHuman?'Human 玩家':'Bot 玩家'}`}</dd><dt>公开状态</dt><dd>{selectedActor.kind==='host'?'主持中':LABELS[selectedActor.state as PlayerState]}</dd><dt>最近发言</dt><dd>{selectedActor.latestOutput?.text??selectedActor.publicHistory[selectedActor.publicHistory.length-1]?.text??'暂无'}</dd></Detail>{selectedActor.publicHistory.length>0&&<><strong>公开历史</strong><History>{selectedActor.publicHistory.map((x,i)=><li key={`${x.actorId}-${i}`}>第 {params.publicHistory.find(r=>r.speeches.includes(x))?.round??'?'} 轮{params.publicHistory.find(r=>r.speeches.includes(x))?.stage==='pk'?' PK':''}：{x.text}</li>)}</History></>}<details><summary>技术详情</summary><Detail><dt>节点</dt><dd>{selectedActor.node?.node_id??'无'}</dd><dt>尝试</dt><dd>{selectedActor.node?.attempt??params.attempt}</dd><dt>状态</dt><dd>{selectedActor.node?.status??'unknown'}</dd><dt>开始时间</dt><dd>{startedAt?new Date(startedAt).toLocaleString():'未提供'}</dd></Detail></details></Modal></ModalBackdrop>}
  </Container>
 }
