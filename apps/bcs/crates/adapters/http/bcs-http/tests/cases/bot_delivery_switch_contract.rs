@@ -7,11 +7,13 @@ use axum::{
     http::{Request, StatusCode},
 };
 use bcs_bot::{Bot, BotCore, ProviderCore, ProviderManagement};
+use bcs_bot_store::provider::MemoryBotProviderStore;
 use bcs_bot_store::{MemoryBotRepo, MemoryProviderStore};
 use bcs_http::{router::build_router, state::HttpAppState};
 use bcs_service_api::{
     BotConnectionControlPort, BotDeliveryCommand, BotDeliveryPort, BotDeliveryResult,
     BotDeliveryTarget, BotRegistryCoreService, KickReason, ProviderBotBindingRepoPort,
+    ProviderBotConnectionMode, ProviderBotCoreService, RegisterProviderBotParams,
     ProviderCoreService, ProviderCredentialRepoPort, ProviderRepoPort,
 };
 use bcs_test_support::NoopRelationCoreService;
@@ -81,18 +83,19 @@ impl Fixture {
         let provider_credentials: Arc<dyn ProviderCredentialRepoPort> = provider_store.clone();
         let provider_bindings: Arc<dyn ProviderBotBindingRepoPort> = provider_store.clone();
         let bot_repo = Arc::new(MemoryBotRepo::with_base_dir(temp_dir.path().to_path_buf()));
+        let metadata = Arc::new(MemoryBotProviderStore::new(bot_repo.clone(), provider_store));
         let bot_core = Arc::new(BotCore::with_provider_repos(
             bot_repo,
             provider_repo.clone(),
             provider_credentials.clone(),
             provider_bindings.clone(),
-        ));
+        ).with_bot_provider_repo(metadata.clone()));
         let provider = ProviderCore::new(
             provider_repo.clone(),
             provider_credentials,
             provider_bindings.clone(),
             bot_core.clone(),
-        );
+        ).with_bot_provider_repo(metadata);
 
         let registry_service: Arc<dyn BotRegistryCoreService> = bot_core.clone();
         let relation = Arc::new(NoopRelationCoreService);
@@ -403,6 +406,30 @@ async fn test_409_when_binding_exists_and_disagrees() {
     let (status, json) = post_switch(&app, &provider_id, &admin_token, "bot-1", "ref-2:alice").await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert!(json["error"].as_str().unwrap().contains("already bound"));
+}
+
+#[tokio::test]
+async fn test_409_when_switch_conflicts_with_provider_membership() {
+    let fixture = Fixture::new();
+    let (id, token) = fixture.register_provider("alice").await;
+    let (bot, _) = fixture.provider.register_provider_bot_with_bot_uuid(
+        &id, &token, RegisterProviderBotParams {
+            bot_name: "Plugin".into(),
+            owners: vec!["alice".into()],
+            provider_bot_ref: "plugin:alice".into(),
+            connection_mode: ProviderBotConnectionMode::Plugin,
+            ..Default::default()
+        },
+    ).await.unwrap();
+    let app = fixture.build_app(vec![id.clone()]);
+
+    for (bot_id, bot_ref) in [
+        (bot.bot_uuid.as_str(), "other:alice"),
+        ("other:alice", "plugin:alice"),
+    ] {
+        let (status, body) = post_switch(&app, &id, &token, bot_id, bot_ref).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    }
 }
 
 #[tokio::test]

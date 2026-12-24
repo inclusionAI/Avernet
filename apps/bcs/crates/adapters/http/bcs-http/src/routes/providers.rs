@@ -941,6 +941,7 @@ fn switch_delivery_error(error: BotUseCaseError) -> ProviderRouteError {
                 bot_id, existing_provider_id, existing_provider_bot_ref
             ),
         },
+        BotUseCaseError::Service(err @ ServiceError::Conflict(_)) => provider_error(err),
         BotUseCaseError::Service(ServiceError::BotNotFound(id)) => ProviderRouteError {
             status: StatusCode::NOT_FOUND,
             message: format!("Bot '{}' not found", id),
