@@ -41,6 +41,7 @@ export function useBotEditor(
   // act()/绕行直调/子 hook 的写路径统一收口;读方法不受影响。
   editable = true,
   resourceStage?: BotRuntimeStage,
+  resourcesActive = true,
 ) {
   const editableRef = useRef(editable);
   editableRef.current = editable;
@@ -67,7 +68,7 @@ export function useBotEditor(
   const [mcps, setMcps] = useState<BotEditorMcp[]>([]);
   const [capabilityLoadError, setCapabilityLoadError] = useState<string>();
   const candidates = useBotEditorCandidates(botId, spaceId, ownerId, editorService);
-  const { resources, resourceLoadingPaths, resourceErrors, resourceLoadedPaths, startResourceRequest, finishResourceRequest } = useResourceListState(botId, ownerId, resourceScope?.stage);
+  const { resources, resourceLoadingPaths, resourceErrors, resourceLoadedPaths, startResourceRequest, finishResourceRequest } = useResourceListState(botId, ownerId, `${resourceScope?.stage ?? ''}:${resourcesActive}`);
   const [screens, setScreens] = useState<BotRenderScreen[]>([]);
   const [routines, setRoutines] = useState<BotEditorRoutine[]>([]);
   const routineActivation = useRoutineActivation(botId, ownerId, setRoutines, editorService);
@@ -77,15 +78,22 @@ export function useBotEditor(
   const [callerContextEditable, setCallerContextEditable] = useState(false);
   const [updatingCallType, setUpdatingCallType] = useState<string>();
   const [loading, setLoading] = useState(Boolean(botId));
+  const refreshResources = useCallback(async () => {
+    if (!botId || !enabled || !resourcesActive) return;
+    const resourceTicket = startResourceRequest('');
+    try {
+      const items = await editorService.listResources(botId, '', ownerId, true, ...resourceScopeArgs);
+      finishResourceRequest(resourceTicket, items);
+    } catch (error) {
+      finishResourceRequest(resourceTicket, undefined, error);
+    }
+  }, [botId, enabled, ownerId, resourceScopeArgs, resourcesActive]);
+  // Load on entry, re-entry and runtime changes; capability loading stays independent.
+  useEffect(() => { void refreshResources(); }, [refreshResources]);
   // silent 模式跳过 setLoading(true/false)：后台数据照刷，但编辑区不闪 Spin、不卸载弹窗（用于删除等就地操作）。
   const load = useCallback(async (options?: { silent?: boolean }) => {
     if (!botId || !enabled) return;
     if (!options?.silent) setLoading(true);
-    const resourceTicket = startResourceRequest('');
-    void editorService.listResources(botId, '', ownerId, true, ...resourceScopeArgs).then(
-      (items) => finishResourceRequest(resourceTicket, items),
-      (error) => finishResourceRequest(resourceTicket, undefined, error),
-    );
     try {
       const data = await editorService.load(botId, ownerId, deployment, engine, true);
       setSkills(data.skills);
@@ -109,7 +117,7 @@ export function useBotEditor(
     } finally {
       if (!options?.silent) setLoading(false);
     }
-  }, [botId, enabled, serviceBot, spaceId, ownerId, deployment, engine, resourceScopeArgs]);
+  }, [botId, enabled, serviceBot, spaceId, ownerId, deployment, engine]);
   useEffect(() => {
     void load();
   }, [botId, load]);
@@ -119,6 +127,7 @@ export function useBotEditor(
         await work();
         toast.success(message);
         await load(options);
+        await refreshResources();
       } catch (error) {
         // 协议层已默认提示(alreadyHandled)的错误经 safeReportError 跳过,避免双重 toast;
         // 纯前端错误仍在此提示一次。失败仍须 throw:调用方(如 RenderScreenPanel.save)
@@ -127,7 +136,7 @@ export function useBotEditor(
         throw error;
       }
     },
-    [load],
+    [load, refreshResources],
   );
   return {
     skills,
@@ -148,7 +157,9 @@ export function useBotEditor(
     engineConfigLoading: engineConfig.loading,
     loadEngineConfig: engineConfig.load,
     loading,
-    reload: load,
+    reload: async (options?: { silent?: boolean }) => {
+      await Promise.all([load(options), refreshResources()]);
+    },
     toggleSkill: (skill: BotEditorSkill) =>
       act(async () => {
         await editorService.toggleSkill(botId!, skill, ownerId);

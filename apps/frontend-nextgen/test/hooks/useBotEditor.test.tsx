@@ -233,3 +233,25 @@ it('切换阶段后清空目录，旧阶段的迟到响应不能覆盖新目录'
   await act(async () => { old.resolve([item('draft.txt')]); await old.promise; });
   expect(result.current.resources).toEqual([item('online.txt')]);
 });
+
+
+it('资源按需加载，每次切入刷新且不重载能力集，离开后丢弃迟到结果', async () => {
+  mockedLoad.mockResolvedValue(emptyLoad());
+  const old = deferred<ReturnType<typeof item>[]>();
+  jest.mocked(botEditorService.listResources).mockReturnValueOnce(old.promise).mockResolvedValueOnce([item('latest.txt')]);
+  const { result, rerender } = renderHook(({ active }) =>
+    useBotEditor('bot-1', true, undefined, true, 'owner', true, 'cloud', 'openclaw', false, 'online', active),
+    { initialProps: { active: false } },
+  );
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(botEditorService.listResources).not.toHaveBeenCalled();
+  rerender({ active: true });
+  await waitFor(() => expect(botEditorService.listResources).toHaveBeenCalledTimes(1));
+  rerender({ active: false });
+  await act(async () => { old.resolve([item('old.txt')]); await old.promise; });
+  expect(result.current.resources).toEqual([]);
+  rerender({ active: true });
+  await waitFor(() => expect(result.current.resources).toEqual([item('latest.txt')]));
+  expect(botEditorService.listResources).toHaveBeenCalledTimes(2);
+  expect(mockedLoad).toHaveBeenCalledTimes(1);
+});

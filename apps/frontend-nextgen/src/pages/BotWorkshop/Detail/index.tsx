@@ -50,6 +50,17 @@ const BotWorkshopDetailPage: React.FC = () => {
     : runtimeStage ?? (detail.bot ? resolveBotRuntimeStage(detail.bot.lifecycle) : undefined);
   const addressedOwnerId = ownerId ?? detail.bot?.ownerId;
   const isOwner = isSameHumanIdentity(addressedOwnerId, requestIdentity.userId);
+  const { panels, additionalTabs } = useBotEditorPanels();
+  const { tab, setTab, more, setMore, hostingAllowed, visibleMainTabs } = useHostingTabs(
+    id,
+    requestIdentity.userId,
+    detail.bot,
+    isOwner,
+    false,
+    additionalTabs,
+    JSON.stringify([addressedOwnerId, runtimeStage, currentSpaceId]),
+    requestedTab,
+  );
   const editor = useBotEditor(
     id,
     detail.bot?.serviceMode === 'service',
@@ -62,19 +73,9 @@ const BotWorkshopDetailPage: React.FC = () => {
     // 试运行验证/查看均只读:写路径由 editorReadonlyGate 单点拒绝,面板仅剩 disabled 表达。
     editable,
     debugRuntimeStage,
+    tab === 'resource' && !more,
   );
   const desktopPolicy = desktopCapabilityPolicy(detail.bot?.deployment ?? '', detail.bot?.runtime.engine ?? '');
-  const { panels, additionalTabs } = useBotEditorPanels();
-  const { tab, setTab, more, setMore, hostingAllowed, visibleMainTabs } = useHostingTabs(
-    id,
-    requestIdentity.userId,
-    detail.bot,
-    isOwner,
-    false,
-    additionalTabs,
-    JSON.stringify([addressedOwnerId, runtimeStage, currentSpaceId]),
-    requestedTab,
-  );
   const advanced = useBotAdvancedConfig(
     id,
     requestIdentity.ready && !!detail.bot,

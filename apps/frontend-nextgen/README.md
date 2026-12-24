@@ -1039,3 +1039,9 @@ Writes retain the existing edit permission gate and draft behavior; capability
 set configuration is unchanged. The Backend must support resource stage
 addressing. See [resource hook tests](test/hooks/useBotEditor.test.tsx) and
 [detail stage tests](test/pages/BotWorkshop/DebugChatStage.test.tsx).
+
+The detail page loads the resource directory only while its Resource module is
+selected, including direct links. Each re-entry refreshes the root and resets
+lazy children; hidden-module responses are discarded. Resource refresh does not
+reload capability configuration. Resource mutations retain their post-write
+refresh, and no background polling is added.
