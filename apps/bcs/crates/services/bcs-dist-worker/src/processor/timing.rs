@@ -28,6 +28,10 @@ struct TaskTiming {
 }
 
 impl Slot {
+    pub(super) fn confirm_publication(&mut self, tid: &Tid) {
+        self.timing.tasks.entry(tid.clone()).or_default().published = true;
+    }
+
     pub(super) fn progress(&self, tid: &Tid) -> (Option<Duration>, bool) {
         self.timing.tasks.get(tid).map_or((None, false), |timing| {
             (timing.last_progress.map(|at| at.elapsed()), timing.published)
@@ -244,7 +248,6 @@ impl WorkerProcessor {
             _ => return,
         };
         let timing = slot.timing.tasks.entry(snapshot.tid.clone()).or_default();
-        timing.published = true;
         let checkpoint = &slot.acquired.envelope.checkpoint;
         let Some(task) = checkpoint.tasks.iter().find(|task| task.tid == snapshot.tid && task.phase == TaskPhase::Done)
         else { return };

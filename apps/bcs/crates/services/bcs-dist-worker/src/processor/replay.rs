@@ -3,7 +3,7 @@ use super::{commit::verify_checkpoint, effects::*, engine::*};
 use crate::runtime::{err, store_error};
 use bcs_dist_model::{AgentEventKind, InputBody};
 use bcs_service_api::{
-    port::repo::distributed::{common::*, session::CommittedBatch},
+    port::repo::distributed::{common::*, session::{CommittedBatch, EffectKind}},
     types::dist_runtime::RuntimeError,
 };
 impl WorkerProcessor {
@@ -27,7 +27,7 @@ impl WorkerProcessor {
         });
         let next = slot.replay.as_ref().map_or(0, |progress| progress.next);
         let archive = match batch.effects.get(next).map(|effect| &effect.kind) {
-            Some(bcs_service_api::port::repo::distributed::session::EffectKind::SaveResult { record }) =>
+            Some(EffectKind::SaveResult { record }) =>
                 self.runtime.measure("archive", Some(&owner.sid), Some(&record.tid), slot.recovering),
             _ => None,
         };
@@ -50,10 +50,21 @@ impl WorkerProcessor {
         }
         match result {
             Ok((completed, publication)) => {
-                if let Some(bcs_service_api::port::repo::distributed::session::EffectKind::CreateDispatch { spec }) =
+                if let Some(EffectKind::CreateDispatch { spec }) =
                     batch.effects.get(next).map(|effect| &effect.kind)
                 {
                     self.runtime.signal(crate::activity::Activity::Dispatch { sid: &spec.sid, tid: &spec.tid, did: &spec.did });
+                }
+                // Success for a terminal snapshot proves Published or AlreadyApplied.
+                // A later effect may retry even when the host has no step observer.
+                if let Some(EffectKind::PublishSnapshot { snapshot }) = batch.effects.get(next).map(|e| &e.kind)
+                    && snapshot.content.result_ref.is_some()
+                {
+                    slot.confirm_publication(&snapshot.tid);
+                    self.runtime.signal(crate::activity::Activity::Task {
+                        sid: &owner.sid, tid: &snapshot.tid, phase: "terminal_published",
+                        created_at_ms: Some(snapshot.created_at.0),
+                    });
                 }
                 if self.runtime.observer.get().is_some()
                     && let Some(publication) = publication
