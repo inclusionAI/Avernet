@@ -551,6 +551,19 @@ discovered targets were skipped and none updated, the public result is
 missing-binding error. See the
 [Passport lifecycle tests](../../../../../tests/community/services/test_passport_lifecycle.py).
 
+A preview `verify` binding also skips a batch whose every failed device is a
+confirmed dead-device connection loss. Classification is fail-closed:
+`is_dead_device_connection_failure` requires an `httpx.HTTPStatusError` with
+status 502 and safe BaaS error code `DEVICE_CONNECTION_FAILED` in the cause
+chain, and `batch_all_dead_device_connection_failures` accepts only a batch
+updater verdict attached to that chain when every failure matched (wrappers
+preserve the verdict). Only `binding_key == "verify"` converts this verdict to
+a WARNING `dead-device batch skipped` log and increments `skipped_targets`;
+online, caller and draft targets and all other verify failures stay fatal.
+Lower layers keep their ERROR logs. Preview sandboxes can be reclaimed while
+their device entry still reports `ACTIVE`. See
+[`devices/errors.py`](../devices/errors.py).
+
 ## BCN A2A capability advertisement
 
 `bcn_engine_capabilities.resolve_bcn_a2a_supported(active_engine)` is the only

@@ -2053,19 +2053,43 @@ the delivery record and retains the grant. A failed package keeps its desired
 state and delivery error while subsequent packages proceed. Draft reads keep
 showing persisted desired state and delivery when the container is unreachable.
 
-### 🟩 lucas-xzp · P1 — resources (7 endpoints) · `openapi_v1/resources/router.py`
-The bot's workspace files and folders; storage location never exposed. Every
-operation is addressed by a workspace-relative `path` query parameter; the bot
-is on the path and `user_id` is required on all seven.
+### 🟩 lucas-xzp · P1 — resources (9 endpoints) · `openapi_v1/resources/router.py`
+The bot's workspace files and folders. Every operation is addressed by its
+workspace-relative `path` query parameter (`download-dir` may omit it for the
+workspace root); the bot is on the path and `user_id` is required on all nine.
+`FileEntry.path` is that operation address; nullable `absolute_path` is an
+engine-view value for display and copy actions only and is never an operation
+address. `modified_at` and `readonly` are not part of `FileEntry`.
 | Method | Path | Purpose | Success |
 |---|---|---|---|
 | GET | `/openapi/v1/bots/{bot_id}/resources` | List a directory (`path`, `type`, paged) | `Envelope[Page[FileEntry]]` |
+| GET | `/openapi/v1/bots/{bot_id}/resources/search` | Recursive file-name search (`keyword`, optional `path`) | `Envelope[ResourceSearchResult]` |
 | GET | `/openapi/v1/bots/{bot_id}/resources/stat` | One entry's metadata (`path`) | `Envelope[FileEntry]` |
 | POST | `/openapi/v1/bots/{bot_id}/resources/upload` | Upload raw bytes (`application/octet-stream`, `overwrite`) | `201 Envelope[FileEntry]` |
 | GET | `/openapi/v1/bots/{bot_id}/resources/download` | Download bytes (**raw, not enveloped**) | `application/octet-stream` |
+| GET | `/openapi/v1/bots/{bot_id}/resources/download-dir` | Download a directory or workspace as a zip (`path` optional; **raw, not enveloped**) | `application/zip` |
 | GET | `/openapi/v1/bots/{bot_id}/resources/preview` | Preview as text (1 MB cap → 413) | `Envelope[Preview]` |
 | POST | `/openapi/v1/bots/{bot_id}/resources/mkdir` | Create a directory | `201 Envelope[FileEntry]` |
 | DELETE | `/openapi/v1/bots/{bot_id}/resources` | Delete a file or directory | `Envelope[Deleted]` |
+
+`GET /resources/search` requires `keyword` of 1–200 characters, matched as a
+case-insensitive substring of regular file names, with optional `path` limiting
+the subtree. It returns `{items, truncated}`: results are sorted by name within
+each directory, dot-prefixed entries are skipped, and protected system root
+directories are not entered except `skills/skills-local` and
+`skills-pool/skills-local`. The 500-entry match/scan budget sets
+`truncated=true` when reached.
+
+`GET /resources/download-dir` omits `path` to archive the workspace root and
+otherwise archives the named directory; a missing directory returns 404
+`Resource not found`. The response is a raw `application/zip` attachment whose
+top-level folder is the selected root name (`workspace` for the root).
+Directory downloads prune `__pycache__` directories at any depth, skip dotfiles,
+and apply system-name filtering only for a workspace-root archive; interactive
+listings still show those entries. Directory download caps are 5000 files,
+100 MB per file and 500 MB total (413 `Directory too large to download`), and
+the archive is built on disk before streaming so a walk failure does not leave
+a partial 200 response.
 
 _Note: upload is finalized as a raw `application/octet-stream` body (not
 multipart). This diverges from PR #363's multipart summary — implementation
