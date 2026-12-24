@@ -33,7 +33,7 @@ impl DistAgentResolver for RegisteredAgentResolver {
             .filter(|uri| {
                 uri == bcs_a2a_binding_api::delivery::DEDUP_EXTENSION
                     || uri == bcs_dist_model::HITL_V1
-                    || (streaming && (bcs_a2a_binding_api::tools::is_extension(uri) || uri == bcs_dist_model::THINKING_V1))
+                    || (streaming && (uri == bcs_dist_model::TOOLS_V2 || uri == bcs_dist_model::THINKING_V1))
             })
             .collect();
         let bearer = bearer.expose_secret();

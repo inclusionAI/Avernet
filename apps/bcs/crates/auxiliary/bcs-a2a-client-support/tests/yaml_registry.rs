@@ -7,7 +7,7 @@ use bcs_dist_model::*;
 use bcs_route_security::OutboundUrlGuard;
 use bcs_service_api::types::a2a_bot::{A2aBinding, A2aUpdateMode};
 
-const TOOLS: &str = "https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/tools/v1.md";
+const LEGACY_TOOLS: &str = bcs_a2a_binding_api::tools::EXTENSION;
 
 fn guard() -> OutboundUrlGuard {
     OutboundUrlGuard::new(false, true)
@@ -40,7 +40,7 @@ fn entry(id: &str, binding: &str, url: &str, extra: &str) -> String {
       capabilities:
         streaming: true
         extensions:
-          - uri: {TOOLS}
+          - uri: {TOOLS_V2}
             required: false
           - uri: https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/source-agent/v2.md
             required: false
@@ -68,7 +68,18 @@ async fn a_registered_agent_resolves_to_its_selected_interface() {
     assert_eq!(agent.interface.url, "https://agents.example.com/order/a2a");
     assert_eq!(agent.interface.update_mode, A2aUpdateMode::Stream);
     assert_eq!(agent.bearer, None, "an anonymous card gets no token");
-    assert_eq!(agent.extensions, vec![TOOLS.to_owned()], "only extensions this client implements");
+    assert_eq!(agent.extensions, vec![TOOLS_V2.to_owned()], "only extensions this client implements");
+}
+
+#[tokio::test]
+async fn tools_v1_is_ignored_when_optional_and_rejected_when_required() {
+    let yaml = file(&[entry("legacy", "JSONRPC", "https://agents.example.com/a", "")])
+        .replace(TOOLS_V2, LEGACY_TOOLS);
+    let registry = YamlAgentResolver::from_yaml(&yaml, &guard(), no_env).unwrap();
+    assert!(registry.resolve(&binding("legacy")).await.unwrap().extensions.is_empty());
+    let required = yaml.replacen("required: false", "required: true", 1);
+    let error = YamlAgentResolver::from_yaml(&required, &guard(), no_env).unwrap_err();
+    assert!(error.contains("requires an extension"), "{error}");
 }
 
 #[tokio::test]

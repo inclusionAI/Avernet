@@ -34,7 +34,7 @@
 //! - No secret is stored in the file: `bearer_env` names an environment
 //!   variable, read once at load. A card that requires a Bearer scheme needs
 //!   it; an anonymous card should omit it.
-//! - The client negotiates declared deduplication and, for streaming agents, tools extensions.
+//! - The client negotiates declared deduplication and, for streaming agents, Tools v2.
 //! - URLs still pass the outbound guard on every call (`A2aDistAgentClient`).
 
 use bcs_a2a_binding_api::dist::{DistAgentResolver, ResolvedAgent};
@@ -48,7 +48,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 /// Extensions this client can take part in; a card may declare more.
-const SUPPORTED_EXTENSIONS: &[&str] = &[bcs_a2a_binding_api::delivery::DEDUP_EXTENSION, crate::tools::EXTENSION, crate::tools::EXTENSION_V2, bcs_dist_model::THINKING_V1, bcs_dist_model::HITL_V1];
+const SUPPORTED_EXTENSIONS: &[&str] = &[bcs_a2a_binding_api::delivery::DEDUP_EXTENSION, bcs_dist_model::TOOLS_V2, bcs_dist_model::THINKING_V1, bcs_dist_model::HITL_V1];
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -194,7 +194,7 @@ fn resolved(
         .flatten()
         .filter_map(|extension| extension.get("uri").and_then(Value::as_str))
         .filter(|uri| *uri == bcs_a2a_binding_api::delivery::DEDUP_EXTENSION || *uri == bcs_dist_model::HITL_V1
-            || (streaming && (crate::tools::is_extension(uri) || *uri == bcs_dist_model::THINKING_V1)))
+            || (streaming && (*uri == bcs_dist_model::TOOLS_V2 || *uri == bcs_dist_model::THINKING_V1)))
         .map(str::to_owned)
         .collect();
     Ok(ResolvedAgent {

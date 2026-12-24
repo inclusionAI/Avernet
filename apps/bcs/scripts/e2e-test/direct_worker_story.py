@@ -7,7 +7,6 @@ import urllib.request
 
 
 DEDUP = 'https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/message-dedup/v1.md'
-TOOLS = 'https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/tools/v1.md'
 THINKING = 'https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/thinking/v1.md'
 HITL = 'https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/hitl/v1.md'
 TOOLS_V2 = 'https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/tools/v2.md'
@@ -29,7 +28,6 @@ def registry_yaml(url):
         streaming: true
         extensions:
           - uri: {DEDUP}
-          - uri: {TOOLS}
           - uri: {TOOLS_V2}
           - uri: {THINKING}
           - uri: {HITL}
@@ -254,7 +252,7 @@ class Agent(BaseHTTPRequestHandler):
         emit({'task': snapshot})
         for phase, fields in [('start', {'args': {}}), ('result', {'isError': False, 'result': {'content': []}})]:
             tool = {'toolCallId': 'call', 'name': 'lookup', 'phase': phase, **fields}
-            message = {'messageId': phase, 'role': 'ROLE_AGENT', 'metadata': {TOOLS: {'version': '1'}},
+            message = {'messageId': phase, 'role': 'ROLE_AGENT', 'extensions': [TOOLS_V2],
                        'parts': [{'data': tool}]}
             emit({'statusUpdate': {**identity, 'status': {'state': 'TASK_STATE_WORKING', 'message': message}}})
         if method == 'SendStreamingMessage':
@@ -445,7 +443,7 @@ def run(host, checks):
         configured = base + '/analyst-yaml'
         configured_task = send('configured', target_url=configured)['result']['task']
         assert wait(configured_task['id'], 'TASK_STATE_COMPLETED', configured)
-        assert agent.headers_by_text['configured'] == ('Bearer dummy', f'{DEDUP},{TOOLS},{TOOLS_V2},{THINKING}')
+        assert agent.headers_by_text['configured'] == ('Bearer dummy', f'{DEDUP},{TOOLS_V2},{THINKING}')
         for text in ('terminal-tool', 'polled-tool'):
             tool_tid = send(text, target_url=configured)['result']['task']['id']
             finished = wait(tool_tid, 'TASK_STATE_COMPLETED', configured)
