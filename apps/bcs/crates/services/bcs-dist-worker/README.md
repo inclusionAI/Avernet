@@ -119,6 +119,13 @@ auxiliary tasks.
 
 ## Optional observations
 
+A [cold dispatch cache miss](tests/processor_snapshots.rs) can yield the
+prepare stage for another visit without an error. The runner retry flag
+matches one input identity and uncommitted head per session in the same
+processor, including local reacquisition. Confirming a checkpoint clears the
+marker. The cache is bounded by the session limit, so eviction and process
+replacement can lose retry history. See the [panic recovery test](tests/processor_first_receipt.rs).
+
 [Execution and task signals](src/activity.rs) are opt-in per runtime, independent
 of the existing committed-step observer. Begin/end pairs include failed and
 cancelled visits. The phases nest, so their durations cannot be added. Supply

@@ -32,6 +32,10 @@ does not read more hints to estimate demand. Renewal events separate uncertain
 failures from confirmed membership loss. Ownership events cover partition
 claims, takeovers and incoming handoff decisions.
 
+Failed and canceled terminal callbacks do not emit a progress signal.
+In particular, a [conservative recovery](tests/recovery.rs) can report a
+local failure without establishing that downstream execution resumed.
+
 For live concurrency, `install_observers` adds an optional actor-scoped
 activity callback. A transport can keep the guard from `outbound_started`
 through stream closure. Dropping the guard closes that sample even after the

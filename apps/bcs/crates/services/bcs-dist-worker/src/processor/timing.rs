@@ -1,6 +1,7 @@
 use super::{effects::Publication, engine::{Slot, WorkerProcessor}};
 use crate::observer::{CommittedStep, DeliveryKind, Direction, PublishedTask, WorkerEvent};
 use bcs_dist_model::*;
+use bcs_service_api::core::dist_runner::RunnerInput;
 use bcs_service_api::port::repo::distributed::{
     inbox::SessionBatch,
     session::{Checkpoint, EffectKind, TaskPhase},
@@ -16,6 +17,39 @@ pub(super) struct SlotTiming {
     pub attempts: u32,
     tasks: BTreeMap<Tid, TaskTiming>,
     recovery_seen: bool,
+}
+
+// Track one logical evaluation per uncommitted head. Never retain a payload.
+#[derive(PartialEq, Eq)]
+pub(super) enum EvaluationKey {
+    Start(Tid),
+    Input(Tid, InputId),
+    Cancel(Tid),
+    Timeout(DeadlineId),
+}
+
+impl WorkerProcessor {
+    // An isolated slot can be rebuilt before the same unconsumed head is retried.
+    pub(super) fn runner_retry(&self, slot: &Slot, inputs: &[RunnerInput]) -> bool {
+        let current = match inputs {
+            [RunnerInput::Start { tid, .. }] => EvaluationKey::Start(tid.clone()),
+            [RunnerInput::HumanReply { tid, input_id, .. } | RunnerInput::Agent { tid, input_id, .. }] =>
+                EvaluationKey::Input(tid.clone(), input_id.clone()),
+            [RunnerInput::Cancel { tid }] => EvaluationKey::Cancel(tid.clone()),
+            [RunnerInput::Timeout(deadline)] => EvaluationKey::Timeout(deadline.id.clone()),
+            _ => return false,
+        };
+        let mut attempts = self.evaluations.lock().unwrap_or_else(|e| e.into_inner());
+        let sid = &slot.spec.sid;
+        let head = slot.acquired.envelope.checkpoint.commit_seq;
+        if attempts.len() >= self.config.max_sessions && !attempts.contains_key(sid) {
+            attempts.pop_first();
+        }
+        let prior = attempts.remove(sid);
+        let retried = prior.as_ref().is_some_and(|(seq, key)| *seq == head && key == &current);
+        attempts.insert(sid.clone(), (head, current));
+        retried
+    }
 }
 
 #[derive(Default)]
@@ -155,6 +189,9 @@ impl WorkerProcessor {
     }
 
     pub(super) fn observe_commit(&self, slot: &mut Slot, checkpoint: &Checkpoint) {
+        if self.runtime.activity.get().is_some() {
+            self.evaluations.lock().unwrap_or_else(|e| e.into_inner()).remove(&slot.spec.sid);
+        }
         if !slot.timing.tasks.is_empty() {
             slot.timing.tasks.retain(|tid, _| checkpoint.tasks.iter().any(|task| &task.tid == tid));
         }
