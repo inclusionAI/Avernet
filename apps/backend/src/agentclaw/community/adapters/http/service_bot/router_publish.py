@@ -69,7 +69,10 @@ from agentclaw.community.core.service_bot.services.bot_publish_service import (
     PublishNotFoundError,
     PublishStatusInvalidError,
 )
-from agentclaw.community.core.service_bot.services.publish_exceptions import UpgradeDraftRestartError
+from agentclaw.community.core.service_bot.services.publish_exceptions import (
+    EvalEnvBindingNotFoundError,
+    UpgradeDraftRestartError,
+)
 from agentclaw.community.core.service_bot.services.publish_flow_service import (
     PublishFlowServiceError,
 )
@@ -338,6 +341,14 @@ async def get_bot_stage_binding_info(
             logger.warning(f"[get_bot_stage_binding_info] Publish not found: {e}")
         else:
             logger.error(f"[get_bot_stage_binding_info] Publish not found for stage={stage}: {e}")
+        return ApiResponse(success=False, message=str(e), error_code=404, data=None)
+
+    except EvalEnvBindingNotFoundError as e:
+        # 评测容器即拉即销（TTL 到期自动销毁）：stage=eval 两条查询路径均无
+        # 结果是调用方可判定的确定性状态（需先创建/重建评测环境），非服务端
+        # 故障——映射 404 并降级为 WARNING，调用方可据此终止/重建，禁按 500
+        # 瞬态语义无限重试（此前 500 语义引发调用方重试风暴级报错量）。
+        logger.warning(f"[get_bot_stage_binding_info] Eval binding not found: {e}")
         return ApiResponse(success=False, message=str(e), error_code=404, data=None)
 
     except BotPublishServiceError as e:
