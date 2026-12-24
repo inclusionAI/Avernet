@@ -32,7 +32,7 @@ does not read more hints to estimate demand. Renewal events separate uncertain
 failures from confirmed membership loss. Ownership events cover partition
 claims, takeovers and incoming handoff decisions.
 
-Failed and canceled terminal callbacks do not emit a progress signal.
+Failed, canceled, and rejected terminal callbacks do not emit a progress signal.
 In particular, a [conservative recovery](tests/recovery.rs) can report a
 local failure without establishing that downstream execution resumed.
 
