@@ -59,6 +59,9 @@ pub struct TurnRequest {
     pub model: Option<String>,
     pub permission_mode: Option<String>,
     pub interactions: InteractionRegistry,
+    /// Detached services must only receive explicitly shareable summaries.
+    /// Engines must withhold private or unclassified reasoning at the source.
+    pub summary_only: bool,
     pub trace: Option<trace::TraceContext>,
     /// Sliding idle window for the engine's stdout stream: every received
     /// line pushes the turn's "still making progress" deadline this far out.
@@ -86,6 +89,7 @@ impl TurnRequest {
             model: None,
             permission_mode: None,
             interactions: InteractionRegistry::new(),
+            summary_only: false,
             trace: None,
             idle_timeout: None,
             env: Vec::new(),

@@ -300,6 +300,12 @@ impl Engine for ClaudeCode {
                             engine_session_id = Some(s);
                         }
                         CcMap::Events(evs) => for ev in evs {
+                            // Native thinking_delta has no distinct public summary marker.
+                            if req.summary_only && let StreamEvent::Agent(agent) = &ev
+                                && matches!(agent.data, bcs_protocol::stream::AgentData::Thinking(_))
+                            {
+                                continue;
+                            }
                             if events.send(ev).await.is_err() {
                                 cli.kill().await;
                                 return Err(TurnError::Aborted);
