@@ -9,6 +9,8 @@ import '@testing-library/jest-dom';
 
 let mockSearch = '';
 let mockLifecycle: BotLifecycle = 'running';
+let mockTab = 'capability';
+let mockMore: string | undefined;
 jest.mock('@umijs/max', () => ({ useLocation: () => ({ search: mockSearch }) }));
 jest.mock('@/hooks/useBotWorkshopEditorIdentity', () => ({
   useBotWorkshopEditorIdentity: () => ({ ready: true, userId: 'viewer' }),
@@ -24,7 +26,7 @@ jest.mock('@/hooks/useSpaceContext', () => ({ useSpaceContext: () => undefined }
 jest.mock('@/pages/BotWorkshop/Detail/useBotEditorPanels', () => ({
   useBotEditorPanels: () => ({ panels: [], additionalTabs: [] }),
 }));
-jest.mock('@/pages/BotWorkshop/Detail/useHostingTabs', () => ({ useHostingTabs: () => ({ visibleMainTabs: [] }) }));
+jest.mock('@/pages/BotWorkshop/Detail/useHostingTabs', () => ({ useHostingTabs: () => ({ tab: mockTab, more: mockMore, visibleMainTabs: [] }) }));
 jest.mock('@/pages/BotWorkshop/Detail/DetailHeader', () => ({ DetailHeader: () => null }));
 jest.mock('@/pages/BotWorkshop/Detail/DetailNavigation', () => ({ DetailNavigation: () => null }));
 jest.mock('@/pages/BotWorkshop/Detail/DetailPanelContent', () => ({ DetailPanelContent: () => null }));
@@ -47,6 +49,8 @@ jest.mock('@/components/BotWorkshop/Editor/DebugChatComposer', () => ({
   },
 }));
 beforeEach(() => {
+  mockTab = 'capability';
+  mockMore = undefined;
   jest.clearAllMocks();
   jest.mocked(botSessionService.listSessions).mockResolvedValue({ ok: true, data: [{
     sessionId: 'debug-session', botId: 'bot', title: 'Debug', messageCount: 0, gmtCreate: '', gmtModified: '',
@@ -72,6 +76,9 @@ it.each<[string, BotLifecycle, BotRuntimeStage | undefined, BotRuntimeStage]>([
     expect.objectContaining({ runtimeStage: expected, ownerId: 'owner' }), 'viewer', false,
   ));
   expect(await screen.findByTestId('composer')).toBeInTheDocument();
+  const editor = jest.requireMock('@/hooks/useBotEditor').useBotEditor as jest.Mock;
+  expect(editor.mock.calls[editor.mock.calls.length - 1][9]).toBe(expected);
+  expect(editor.mock.calls[editor.mock.calls.length - 1][10]).toBe(false);
   expect(useBotChat).toHaveBeenLastCalledWith(expect.objectContaining({ runtimeStage: expected }),
     expect.objectContaining({ sessionId: 'debug-session' }), undefined, expect.any(Function), 'viewer',
     { subjectScoped: false });
@@ -128,7 +135,8 @@ it('试运行验证入口(prestable + edit)显示横幅且不整页禁用,editab
   expect(fieldset?.className).not.toContain('opacity-50');
   const useBotEditor = jest.requireMock('@/hooks/useBotEditor').useBotEditor as jest.Mock;
   const editorArgs = useBotEditor.mock.calls[useBotEditor.mock.calls.length - 1];
-  expect(editorArgs[editorArgs.length - 1]).toBe(false);
+  expect(editorArgs[8]).toBe(false);
+  expect(editorArgs[9]).toBe('verify');
   const useBotAdvancedConfig = jest.requireMock('@/hooks/useBotAdvancedConfig').useBotAdvancedConfig as jest.Mock;
   const advancedArgs = useBotAdvancedConfig.mock.calls[useBotAdvancedConfig.mock.calls.length - 1];
   expect(advancedArgs[advancedArgs.length - 1]).toBe(false);
@@ -141,4 +149,17 @@ it('试运行验证入口的调试文件通道不经编辑服务,按 verify 阶�
   await waitFor(() => expect(botSessionService.listSessions).toHaveBeenCalledWith(
     expect.objectContaining({ runtimeStage: 'verify', ownerId: 'owner' }), 'viewer', false,
   ));
+});
+
+
+it('仅资源模块可见时启用目录加载，切到其他设置时停用', async () => {
+  mockLifecycle = 'running';
+  mockSearch = '?id=bot&type=view&runtime_stage=online&tab=resource';
+  mockTab = 'resource';
+  const { rerender } = render(<Page />);
+  const editor = jest.requireMock('@/hooks/useBotEditor').useBotEditor as jest.Mock;
+  await waitFor(() => expect(editor.mock.calls.at(-1)[10]).toBe(true));
+  mockMore = 'channel';
+  rerender(<Page />);
+  expect(editor.mock.calls.at(-1)[10]).toBe(false);
 });
