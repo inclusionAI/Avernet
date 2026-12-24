@@ -62,51 +62,32 @@ async fn targeted_abort_rejects_another_session_and_ignores_unknown_run() {
 }
 
 #[tokio::test]
-async fn isolated_runtime_shares_engines_but_not_capabilities_or_sessions() {
+async fn companion_shares_session_exclusion_and_history_but_scopes_decisions() {
     use bcs_protocol::stream::InteractionKind;
     use bcs_bridge_core::interaction::ResolveOutcome;
 
-    let (dir, original) = state();
-    let path = dir.path().join("extra.sqlite3");
-    let extra = Arc::new(original.isolated_runtime(&path).unwrap());
-    assert!(original.isolated_runtime(&path).is_err());
-    assert!(original.isolated_runtime(&original.config.state_path).is_err());
-    #[cfg(unix)]
-    {
-        let alias = dir.path().join("alias");
-        // Changing the link count on a live WAL database can invalidate the
-        // open vnode on macOS. Exercise the pre-open guard on a closed file.
-        let candidate = dir.path().join("candidate.sqlite3");
-        std::fs::File::create(&candidate).unwrap();
-        std::fs::hard_link(&candidate, &alias).unwrap();
-        let Err(error) = original.isolated_runtime(&alias) else { panic!("accepted a hard link") };
-        assert!(error.to_string().contains("shared session database inode"));
-        assert_eq!(candidate.metadata().unwrap().len(), 0);
-    }
+    let (_dir, original) = state();
+    let extra = Arc::new(original.companion_runtime());
     assert!(Arc::ptr_eq(&extra.engine("worker").unwrap(), &original.engine("worker").unwrap()));
     assert!(extra.trace.is_none());
-    let mut handles = Vec::new();
-    for state in [&original, &extra] {
-        let (handle, fresh) = state.runs.begin("same", "same".into());
-        assert!(fresh);
-        handles.push(handle);
-        state.runs.record_session("same", "worker", "session");
-        state.sessions.try_start_run("worker", "session", "same").await.unwrap();
-        assert!(state.sessions.try_start_run("worker", "session", "other").await.is_err());
-    }
+    assert_eq!(extra.config.state_path, original.config.state_path);
+    original.sessions.try_start_run("worker", "session", "primary").await.unwrap();
+    assert!(extra.sessions.try_start_run("worker", "session", "other").await.is_err());
     original.sessions.set_engine_session_id("worker", "session", "original").await.unwrap();
-    assert!(extra.sessions.mapping("worker", "session").await.unwrap().engine_session_id.is_none());
-    extra.sessions.set_engine_session_id("worker", "session", "separate").await.unwrap();
-    assert_eq!(original.sessions.mapping("worker", "session").await.unwrap().engine_session_id.as_deref(), Some("original"));
+    original.sessions.finish_run("worker", "session", "primary").await;
+    assert_eq!(extra.sessions.mapping("worker", "session").await.unwrap().engine_session_id.as_deref(), Some("original"));
+    extra.sessions.try_start_run("worker", "session", "extra").await.unwrap();
+    assert!(original.sessions.try_start_run("worker", "session", "primary").await.is_err());
 
-    let (id, rx) = extra.interactions.register("same", InteractionKind::Exec, "native".into());
+    let (handle, _) = extra.runs.begin("extra", "fp".into());
+    extra.runs.record_session("extra", "worker", "session");
+    let (id, rx) = extra.interactions.register("extra", InteractionKind::Exec, "native".into());
     assert_eq!(original.interactions.resolve(&id, "a", json!(1)), ResolveOutcome::Unknown);
     assert_eq!(extra.interactions.resolve(&id, "a", json!(2)), ResolveOutcome::Delivered);
     assert_eq!(rx.await.unwrap(), json!(2));
-    dispatch(extra.clone(), abort("cancel", "same")).await.unwrap();
-    assert!(handles[1].abort.is_cancelled());
-    assert!(!handles[0].abort.is_cancelled());
+    dispatch(original.clone(), abort("cancel", "extra")).await.unwrap();
+    assert!(!handle.abort.is_cancelled());
+    dispatch(extra.clone(), abort("cancel", "extra")).await.unwrap();
+    assert!(handle.abort.is_cancelled());
     extra.shutdown_engines().await;
-    dispatch(original, abort("cancel", "same")).await.unwrap();
-    assert!(handles[0].abort.is_cancelled());
 }

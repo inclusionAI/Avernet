@@ -405,12 +405,13 @@ budget remains 32 MiB. Gateway still applies these limits to cumulative history.
 
 ### Additional services
 
-An extra service can call `AppState::isolated_runtime` with a separate private
-SQLite path per provider. This reuses configured engines and isolates session
-mappings, injection queues, run IDs and interaction registries. Only the
-original state shuts down the engines. The isolated state starts with tracing
-disabled. The service must check paths for aliases across all providers and
-keep its own concurrency limits because engine capacity remains shared.
+An extra service can call `AppState::companion_runtime` to share the existing
+engines and session store. For a given provider, bot and session, a second
+run is rejected while the first is active, including during human input.
+A later turn reuses the same engine mapping and injection queue. No session
+files or schema changes are required. Each ingress holds its own delivery
+handles, idempotency ledger and interaction registry. Only the original state
+shuts down the engines. The companion starts with tracing disabled.
 
 For a detached run, validate each offered decision against the pending
 operation and the original run. After authorizing the whole set, use
