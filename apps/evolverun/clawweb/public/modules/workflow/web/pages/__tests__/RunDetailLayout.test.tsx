@@ -69,7 +69,7 @@ describe('run detail layout keeps existing business content', () => {
     expect(precedes(intervention, approval)).toBe(true)
     expect(precedes(approval, evolution)).toBe(true)
     const nav = screen.getByRole('navigation', { name: '运行详情视图' })
-    expect(within(nav).getAllByRole('button').map(button => button.textContent)).toEqual(['节点', '钉钉通知', '运行档案'])
+    expect(within(nav).getAllByRole('button').map(button => button.textContent)).toEqual(['节点', '钉钉通知', '运行档案', '上下文压缩'])
     expect(screen.getByText('未归属子运行入口')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '返回任务护航' })).toHaveAttribute('href', '/workflows/workspace?workflowId=layout-workflow')
   })
