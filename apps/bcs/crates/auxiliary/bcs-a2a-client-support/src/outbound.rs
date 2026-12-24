@@ -7,6 +7,9 @@ use std::future::Future;
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 use std::time::Instant;
 
+/// Optional guard held until the wire call (including its stream) closes.
+pub type OutboundStart = fn(bool) -> Option<Box<dyn Send + Sync>>;
+
 pub type OutboundObserver = Arc<dyn Fn(Instant, Instant, Option<u64>, Option<u64>) + Send + Sync>;
 
 pub fn diagnostic_id(value: &str) -> Option<&str> {
@@ -27,6 +30,7 @@ pub struct OutboundContext {
     pub trace_id: Option<String>,
     pub dispatch: Option<bcs_observability::DispatchContext>,
     pub observer: Option<OutboundObserver>,
+    pub on_start: Option<OutboundStart>,
     first_event_timeout: AtomicBool,
 }
 
@@ -40,6 +44,7 @@ impl OutboundContext {
             trace_id: bcs_observability::current_trace_id(),
             dispatch: bcs_observability::DispatchContext::current(),
             observer: None,
+            on_start: None,
             first_event_timeout: AtomicBool::new(false),
         }
     }

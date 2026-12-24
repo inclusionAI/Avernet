@@ -15,15 +15,24 @@ pub(super) struct SlotTiming {
     pub runner: Option<Duration>,
     pub attempts: u32,
     tasks: BTreeMap<Tid, TaskTiming>,
+    recovery_seen: bool,
 }
 
 #[derive(Default)]
 struct TaskTiming {
+    last_progress: Option<Instant>,
+    recovering: bool,
+    published: bool,
     working_at: Option<TimestampMillis>,
     archive_write: Option<Duration>,
 }
 
 impl Slot {
+    pub(super) fn progress(&self, tid: &Tid) -> (Option<Duration>, bool) {
+        self.timing.tasks.get(tid).map_or((None, false), |timing| {
+            (timing.last_progress.map(|at| at.elapsed()), timing.published)
+        })
+    }
     pub(super) fn trace_id(&self) -> Option<String> {
         let head = &self.acquired.envelope.checkpoint;
         let (checkpoint, next) = if let Some(candidate) = self.pending.as_ref().map(|request| &request.candidate)
@@ -56,7 +65,66 @@ impl Slot {
     }
 }
 
+fn phase_of(head: &Checkpoint, task: &bcs_service_api::port::repo::distributed::session::TaskProgress) -> &'static str {
+    match task.phase {
+        TaskPhase::Queued => "queued",
+        TaskPhase::Running => match head.view_drafts.get(&task.tid).map(|v| v.status) {
+            Some(TaskStatus::InputRequired) => "waiting_input",
+            Some(TaskStatus::AuthRequired) => "waiting_auth",
+            _ => "running",
+        },
+        TaskPhase::AwaitingResult { .. } => "awaiting_result",
+        TaskPhase::Done => "terminal_committed",
+    }
+}
+
+pub(super) fn task_state(head: &Checkpoint, task: &bcs_service_api::port::repo::distributed::session::TaskProgress,
+    spec: &SessionSpec) -> (&'static str, Option<i64>, Option<i64>) {
+    let deadline = head.deadlines.iter().find(|d| matches!(&d.kind, DeadlineKind::Task { tid } if tid == &task.tid)
+        && d.id == super::lifecycle::task_timeout_id(&task.tid)).map(|d| d.at.0);
+    let created = deadline.and_then(|at| at.checked_sub(i64::try_from(spec.limits.task_timeout_millis).ok()?));
+    (phase_of(head, task), created, deadline)
+}
+
 impl WorkerProcessor {
+    pub(super) fn observe_recovery(&self, slot: &mut Slot) {
+        if slot.timing.recovery_seen { return; }
+        slot.timing.recovery_seen = true;
+        for task in &slot.acquired.envelope.checkpoint.tasks {
+            if task.phase == TaskPhase::Done { continue; }
+            slot.timing.tasks.entry(task.tid.clone()).or_default().recovering = true;
+            self.runtime.signal(crate::activity::Activity::Recovery {
+                sid: &slot.spec.sid, tid: &task.tid, stage: "acquired",
+            });
+        }
+    }
+
+    pub(super) fn observe_transitions(&self, slot: &mut Slot, next: &Checkpoint) {
+        let before = &slot.acquired.envelope.checkpoint;
+        for task in &next.tasks {
+            let prior = before.tasks.iter().find(|old| old.tid == task.tid);
+            let phase = phase_of(next, task);
+            let changed = prior.is_none_or(|old| phase_of(before, old) != phase);
+            // Ignore metadata-only commits, repeated callbacks and poll/settlement activity.
+            if !changed && prior.is_some_and(|old| old.steps == task.steps && old.publication == task.publication) {
+                continue;
+            }
+            let timing = slot.timing.tasks.entry(task.tid.clone()).or_default();
+            timing.last_progress = Some(Instant::now());
+            if changed {
+                self.runtime.signal(crate::activity::Activity::Task {
+                    sid: &slot.spec.sid, tid: &task.tid, phase,
+                    created_at_ms: task_state(next, task, &slot.spec).1,
+                });
+            }
+            if std::mem::take(&mut timing.recovering) {
+                self.runtime.signal(crate::activity::Activity::Recovery {
+                    sid: &slot.spec.sid, tid: &task.tid, stage: "resumed",
+                });
+            }
+        }
+    }
+
     pub(super) fn observe_read(&self, slot: &mut Slot, batch: &SessionBatch, started: Instant) {
         if self.runtime.observer.get().is_some()
             && let [input] = batch.entries.as_slice()
@@ -160,7 +228,8 @@ impl WorkerProcessor {
             (EffectKind::PublishSnapshot { snapshot }, Publication::Output) if snapshot.content.result_ref.is_some() => snapshot,
             _ => return,
         };
-        let timing = slot.timing.tasks.remove(&snapshot.tid).unwrap_or_default();
+        let timing = slot.timing.tasks.entry(snapshot.tid.clone()).or_default();
+        timing.published = true;
         let checkpoint = &slot.acquired.envelope.checkpoint;
         let Some(task) = checkpoint.tasks.iter().find(|task| task.tid == snapshot.tid && task.phase == TaskPhase::Done)
         else { return };

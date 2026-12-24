@@ -152,7 +152,12 @@ impl Call {
         let mut backoff = self.backoff();
         loop {
             let started = std::time::Instant::now();
+            let callback = observer::callback_started();
             let admitted = self.ports.inbox.admit_connector(request.clone()).await;
+            drop(callback);
+            if matches!(&admitted, Ok(AdmitOutcome::Accepted(_))) {
+                observer::progress(observer::Activity::Progress);
+            }
             observer::callback(started.elapsed());
             match admitted {
                 Ok(AdmitOutcome::ContentConflict) => {
@@ -199,12 +204,15 @@ impl Call {
             // Same (did, holder_epoch, seq) on every attempt: the Worker drops repeats.
             let is_delta = request.event.kind == AgentEventKind::ArtifactDelta;
             let started = std::time::Instant::now();
+            let callback = observer::callback_started();
             let appended = if is_delta && self.reported_delta {
                 self.ports.inbox.append_followup_delta(request.clone()).await
             } else {
                 self.ports.inbox.append_stream(request.clone()).await
             };
+            drop(callback);
             observer::callback(started.elapsed());
+            if appended.is_ok() { observer::progress(observer::Activity::Progress); }
             match appended {
                 Ok(_) => {
                     self.reported_delta |= is_delta;

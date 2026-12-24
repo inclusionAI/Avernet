@@ -18,6 +18,16 @@ use std::sync::atomic::Ordering;
 async fn matching_interaction_on_another_queued_task_is_consumed_without_reducing() {
     let runner = Runner::new(Mode::Interaction);
     let f = Fixture::new(runner.clone()).await;
+    let (tx, events) = std::sync::mpsc::channel();
+    assert!(f.runtime.install_activity_observer(move |event| {
+        use bcs_dist_worker::activity::Activity;
+        match event {
+            Activity::Begin { id, stage } => tx.send((stage, Some((id, true)))).unwrap(),
+            Activity::End { id, stage, .. } => tx.send((stage, Some((id, false)))).unwrap(),
+            Activity::Task { phase, .. } => tx.send((phase, None)).unwrap(),
+            _ => {}
+        }
+    }));
     let running = f.admit_for(session(), "running").await;
     let queued = f.admit_for(session(), "queued").await;
     f.warm().await;
@@ -29,6 +39,18 @@ async fn matching_interaction_on_another_queued_task_is_consumed_without_reducin
         }
     }
     assert_eq!(f.checkpoint().await.tasks.len(), 2);
+    let tasks = f.processor.observations().await.unwrap().tasks;
+    assert!(tasks.iter().any(|t| t.phase == "queued" && t.age_ms.is_some()));
+    assert!(tasks.iter().any(|t| t.phase == "waiting_input"));
+    let events: Vec<_> = events.try_iter().collect();
+    for expected in ["visit", "runner", "commit", "queued", "waiting_input"] {
+        assert!(events.iter().any(|(name, _)| *name == expected), "{expected}");
+    }
+    for (name, activity) in &events {
+        if let Some((id, true)) = activity {
+            assert!(events.contains(&(*name, Some((*id, false)))));
+        }
+    }
     let consumed = f.checkpoint().await.consumed;
     send(
         &f,

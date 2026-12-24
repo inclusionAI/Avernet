@@ -497,6 +497,7 @@ impl WorkerProcessor {
         // Only catch the pure plugin call. No external effect or checkpoint write
         // can have occurred, so a recoverable panic may retry from the same head.
         let started = tokio::time::Instant::now();
+        let measure = self.runtime.measure("runner", Some(&spec.sid), Some(&metadata.tid), false);
         let result = AssertUnwindSafe(async {
             let state = if initialize {
                 self.ports.runner.init(&context).await?
@@ -507,7 +508,15 @@ impl WorkerProcessor {
                     })?
             };
             self.ports.runner.reduce(&context, &state, &inputs).await
-        }).catch_unwind().await.map_err(|_| err("runner_panicked"))?;
+        }).catch_unwind().await;
+        if let Some(span) = measure.into_iter().next() {
+            span.finish(match &result {
+                Ok(Ok(_)) => Ok(()),
+                Ok(Err(_)) => Err("runner_error"),
+                Err(_) => Err("runner_panicked"),
+            });
+        }
+        let result = result.map_err(|_| err("runner_panicked"))?;
         if slot.input.as_ref().is_some_and(|batch| Some(&batch.read_through) == base.consumed.as_ref()) {
             slot.timing.runner = Some(started.elapsed());
         }

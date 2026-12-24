@@ -6,6 +6,15 @@ use bcs_service_api::{
     types::dist_runtime::RuntimeError,
 };
 use std::sync::atomic::Ordering;
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResidentTask {
+    pub tid: bcs_dist_model::Tid,
+    pub phase: &'static str,
+    pub age_ms: Option<u64>,
+    pub idle_ms: Option<u64>,
+    pub over_deadline: bool,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ProcessorObservations {
     /// First assignments confirmed by this processor since startup.
@@ -15,6 +24,7 @@ pub struct ProcessorObservations {
     /// Queues released by a confirmed timeout without a terminal event.
     pub cancel_grace_expirations: u64,
     pub resident_sessions: usize,
+    pub tasks: Vec<ResidentTask>,
     pub pending_acquisitions: usize,
     pub unknown_commits: usize,
     pub oldest_unknown_millis: Option<u64>,
@@ -87,7 +97,18 @@ impl WorkerProcessor {
                     result.outboxes_without_timestamp += 1;
                 }
             }
-            for task in &slot.acquired.envelope.checkpoint.tasks {
+            let head = &slot.acquired.envelope.checkpoint;
+            for task in &head.tasks {
+                let (idle, published) = slot.progress(&task.tid);
+                if !published && (task.phase != TaskPhase::Done || slot.effects_pending || slot.recovering) {
+                    let (phase, created, deadline) = super::timing::task_state(head, task, &slot.spec);
+                    result.tasks.push(ResidentTask {
+                        tid: task.tid.clone(), phase,
+                        age_ms: created.filter(|at| *at <= now.0).map(|at| age(now, TimestampMillis(at))),
+                        idle_ms: idle.map(|v| v.as_millis() as u64),
+                        over_deadline: deadline.is_some_and(|at| at < now.0),
+                    });
+                }
                 if matches!(task.phase, TaskPhase::AwaitingResult { .. }) {
                     result.awaiting_results += 1;
                     if let Some(frozen) = &task.finalization {

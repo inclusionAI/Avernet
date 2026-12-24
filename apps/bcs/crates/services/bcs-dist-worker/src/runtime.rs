@@ -121,6 +121,7 @@ pub type CheckpointInitializer =
 type SharedFeed = Arc<AsyncMutex<Option<Box<dyn ShardFeedPort>>>>;
 
 pub struct WorkerRuntime {
+    pub(crate) activity: std::sync::OnceLock<crate::activity::Listener>,
     pub(crate) observer: std::sync::OnceLock<Box<dyn Fn(crate::observer::WorkerEvent) + Send + Sync>>,
     pub(crate) instance: Instance,
     pub(crate) lease: MembershipLease,
@@ -316,6 +317,7 @@ impl WorkerRuntime {
             cold_slots: Arc::new(tokio::sync::Semaphore::new(crate::recovery::COLD_WAKE_CONCURRENCY)),
             visits_finished: Default::default(),
             observer: Default::default(),
+            activity: Default::default(),
             recovery_clock: Default::default(),
             tick_guard: AsyncMutex::new(()),
             quiesced: tokio::sync::Notify::new(),

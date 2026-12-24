@@ -1,6 +1,8 @@
 //! Revisioned routing, per-Cell runtime supervision and Gateway Cell dispatch.
 
 mod dispatch;
+mod activity;
+pub use activity::{CellActivity, CellObserver};
 mod peer_dispatch;
 mod policy;
 mod source;

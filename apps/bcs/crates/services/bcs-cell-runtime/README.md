@@ -25,6 +25,14 @@ keeps its current grant and can hand off to a peer in the same Cell and site.
 
 ## Gateway Cell dispatch
 
+`CellDispatcher::spawn_observed` accepts an optional [observer](src/activity.rs)
+for waits and shared drain-lock holds. Holds include service construction.
+The stopped signal requires the exclusive lock and the same draining revision.
+Abandoning a wait or a lease closes the sample even on cancellation. A
+long-lived read stream can continue after releasing its hold. Observing one
+replica does not establish that all writers have stopped.
+
+
 `CellDispatcher` is the protocol-neutral half of a Cell Gateway. A deployment
 creates one per process from its routing snapshot and a factory that builds the
 `DistGatewayService` of a `(cell, CellGrant)`, then shares it with every inbound

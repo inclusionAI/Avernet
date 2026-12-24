@@ -389,7 +389,10 @@ impl Call {
                 }
                 crate::observer::calling();
                 match self.ports.agent.subscribe(&target, &remote, None).await {
-                    Ok(stream) => self.events = Some(stream),
+                    Ok(stream) => {
+                        crate::observer::progress(crate::observer::Activity::Reattached);
+                        self.events = Some(stream);
+                    }
                     // The agent's own "no such task": trying again cannot help.
                     Err(error) if error.is_task_not_found() => self.end_remote_task_gone().await?,
                     // Anything else proves nothing about the task.

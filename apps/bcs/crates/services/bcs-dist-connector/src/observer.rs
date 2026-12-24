@@ -99,6 +99,7 @@ pub struct ConnectorCapacity {
 
 #[derive(Clone)]
 pub(crate) struct Observer {
+    pub(crate) activity: Option<ActivityObserver>,
     pub(crate) cell: Option<Arc<str>>,
     pub(crate) callback: Arc<dyn Fn(ConnectorEvent) + Send + Sync>,
 }
@@ -291,7 +292,13 @@ pub(crate) struct Attempt {
 
 impl Attempt {
     pub(crate) async fn run(self, future: impl Future<Output = ()>) {
-        self.context.scope(future).await;
+        let Some(callback) = &self.context.observer.activity else {
+            return self.context.scope(future).await;
+        };
+        let active = Arc::new(Active { callback: callback.clone(), did: self.did.clone(),
+            tid: self.tid.clone(), sid: self.sid.clone(), recovery: self.delivery == DeliveryKind::Recovery });
+        let _guard = active.begin(Activity::Claimed, Activity::Ended);
+        ACTIVE.scope(active, self.context.scope(future)).await;
     }
 }
 
@@ -322,13 +329,68 @@ impl Drop for Attempt {
     }
 }
 
+/// Nonblocking per-attempt events. Actor identity and callbacks are captured
+/// by each guard so cancellation also closes an in-flight span outside its task.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Activity {
+    Claimed, Ended, Callback, CallbackEnded, Progress, Reattached,
+    Outbound(bool), OutboundEnded(bool),
+}
+
+pub type ActivityObserver = Arc<dyn Fn(&Sid, &Tid, &Did, bool, Activity) + Send + Sync>;
+
+struct Active {
+    callback: ActivityObserver,
+    sid: Sid,
+    tid: Tid,
+    did: Did,
+    recovery: bool,
+}
+
+tokio::task_local! {
+    static ACTIVE: Arc<Active>;
+}
+
+impl Active {
+    fn emit(&self, event: Activity) {
+        let _ = std::panic::catch_unwind(AssertUnwindSafe(|| {
+            (self.callback)(&self.sid, &self.tid, &self.did, self.recovery, event)
+        }));
+    }
+
+    fn begin(self: &Arc<Self>, start: Activity, end: Activity) -> Span {
+        self.emit(start);
+        Span(self.clone(), end)
+    }
+}
+
+pub(crate) struct Span(Arc<Active>, Activity);
+
+impl Drop for Span {
+    fn drop(&mut self) { self.0.emit(self.1); }
+}
+
+pub(crate) fn callback_started() -> Option<Span> {
+    ACTIVE.try_with(|a| a.begin(Activity::Callback, Activity::CallbackEnded)).ok()
+}
+
+pub(crate) fn progress(event: Activity) {
+    let _ = ACTIVE.try_with(|a| a.emit(event));
+}
+
+pub fn outbound_started(streaming: bool) -> Option<Box<dyn Send + Sync>> {
+    ACTIVE.try_with(|a| {
+        Box::new(a.begin(Activity::Outbound(streaming), Activity::OutboundEnded(streaming))) as Box<dyn Send + Sync>
+    }).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[tokio::test]
     async fn resolution_and_outbound_signals_are_local_to_the_claim_and_actor() {
-        let observer = Observer { cell: Some("cell-a".into()), callback: Arc::new(|_| {}) };
+        let observer = Observer { activity: None, cell: Some("cell-a".into()), callback: Arc::new(|_| {}) };
         let claim = Claim::start(&observer, &Did("dispatch-a".into()));
         let other = Claim::start(&observer, &Did("dispatch-b".into()));
         claim.scope(async {
