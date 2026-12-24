@@ -1,6 +1,7 @@
 //! Atomic A2A admission under the Provider's own management principal.
 use std::sync::Arc;
 use async_trait::async_trait;
+use bcs_service_api::core::prepared_agent_save::PreparedAgentSave;
 use bcs_service_api::{BotCapabilities, ProviderBotBinding, ProviderCoreService,
     ProviderBotConnectionMode, RegisterProviderBotParams, ServiceError, ServiceResult};
 use bcs_service_api::bot_provider::BotProviderRecord;
@@ -79,6 +80,11 @@ fn resolve_agent_code(
 impl A2aProviderRegistrationCoreService for A2aProviderRegistrationCore {
     async fn register(&self, provider_id: &str, admin_token: &str, params: RegisterProviderBotParams,
         card: A2aRegistrationCard) -> ServiceResult<A2aProviderRegistrationResult> {
+        self.prepare_registration(provider_id, admin_token, params, card).await?.commit().await
+    }
+
+    async fn prepare_registration(&self, provider_id: &str, admin_token: &str, params: RegisterProviderBotParams,
+        card: A2aRegistrationCard) -> ServiceResult<PreparedAgentSave<'_, A2aProviderRegistrationResult>> {
         // Repeat credential/enabled checks after the outbound Card fetch.
         let provider = self.providers.get_provider(provider_id, admin_token).await?;
         if provider.disabled { return Err(ServiceError::Forbidden("provider_disabled".into())); }
@@ -106,7 +112,6 @@ impl A2aProviderRegistrationCoreService for A2aProviderRegistrationCore {
         let bot_uuid = if downlink.auth_mode == bcs_service_api::ProviderAuthMode::AgentPassSubbots {
             new_bot_uuid()
         } else { params.bot_uuid.unwrap_or_else(new_bot_uuid) };
-        let owner = owner.as_str();
         let agent_code = resolve_agent_code(&identity, &card.agent_id)?;
         let capabilities = BotCapabilities { name: Some(params.bot_name), summary: params.summary,
             domains: params.domains, skills: params.skills, scopes: params.scopes,
@@ -116,7 +121,7 @@ impl A2aProviderRegistrationCoreService for A2aProviderRegistrationCore {
             webhook_url: None, is_deleted: false };
         let token = new_session_token();
         let initialization = OwnershipInitialization { initial_manager_user_ids: initial_managers,
-                owner_user_id: owner.into(), mutation: AuthorityMutation {
+                owner_user_id: owner.clone(), mutation: AuthorityMutation {
             mutation_id: uuid::Uuid::new_v4().to_string(), actor: AuthorityActor::Provider {provider_id:provider_id.into()},
         }};
         let agent_card = self.bcs_interfaces.normalize(&bot_uuid, &card.agent_card)?;
@@ -124,16 +129,19 @@ impl A2aProviderRegistrationCoreService for A2aProviderRegistrationCore {
             provider_bot_ref: reference.clone(), agent_card_url: card.agent_card_url, agent_card,
             visibility: card.visibility, status: bcs_service_api::ActorStatus::Online,
             user_visibility: Default::default(), agent_id: agent_code, revision:1 };
-        // No network calls or locks span this transaction. The existing composite
-        // fences concurrent duplicates and includes the real Provider audit actor.
-        self.bots.create_provider_admin_a2a_bot_with_ownership(bot, capabilities.clone(), owner, &token, initialization, snapshot).await?;
-        if let Some(port) = &self.catalog_changes {
-            log_catalog_change("register", &bot_uuid, provider_id, reference, 1);
-            port.agent_changed(&bot_uuid);
-        }
         let now = u64::try_from(card.registered_at_ms).map_err(|_|invalid("invalid registration time"))?;
-        Ok(A2aProviderRegistrationResult { binding: ProviderBotBinding {bot_uuid, provider_id:provider_id.into(),
-            provider_bot_ref:reference.clone(), webhook_url:None, disabled:false, created_at:now, updated_at:now},
-            bot_runtime_token:token, capabilities, identity, auth_mode:downlink.auth_mode })
+        let provider_id = provider_id.to_owned();
+        Ok(PreparedAgentSave::new(snapshot, move |snapshot| async move {
+            self.bots.create_provider_admin_a2a_bot_with_ownership(
+                bot, capabilities.clone(), &owner, &token, initialization, snapshot,
+            ).await?;
+            if let Some(port) = &self.catalog_changes {
+                log_catalog_change("register", &bot_uuid, &provider_id, &identity.provider_bot_ref, 1);
+                port.agent_changed(&bot_uuid);
+            }
+            Ok(A2aProviderRegistrationResult { binding: ProviderBotBinding {bot_uuid, provider_id,
+                provider_bot_ref:identity.provider_bot_ref.clone(), webhook_url:None, disabled:false, created_at:now, updated_at:now},
+                bot_runtime_token:token, capabilities, identity, auth_mode:downlink.auth_mode })
+        }))
     }
 }

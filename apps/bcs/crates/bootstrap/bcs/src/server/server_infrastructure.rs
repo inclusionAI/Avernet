@@ -184,12 +184,15 @@ impl BcsServer {
                 Some(organization_repo.clone()),
                 card_changes.clone().map(|queue| queue as Arc<dyn bcs_service_api::port::CatalogChangePort>),
             )?;
+        let before_save = super::agent_save_wiring::install(
+            extensions.agent_before_save_hook.as_ref(), &db_plugin, &leader_election, &lifecycle,
+        ).await;
         let (a2a_bot_management, a2a_card_queries, _a2a_cards) = super::a2a_wiring::build_card_management(
             db_plugin.clone(), db_flavor, provider_repos.bot_providers.clone(),
             provider_core.clone(), bot_registry.clone(), bot_repo.clone(), config.catalog_label_policy.clone(), outbound_url_guard.clone(),
             card_changes.clone().map(|queue| queue as Arc<dyn bcs_service_api::port::CatalogChangePort>),
             &config.a2a_card_bcs_interfaces,
-            config.agent_card_template.clone(),
+            config.agent_card_template.clone(), before_save,
         )?;
         // Catalog delivery reads only committed Card/labels, not management APIs.
         let catalog_cards: Arc<dyn bcs_service_api::port::repo::a2a_bot::A2aCatalogRepoPort> =

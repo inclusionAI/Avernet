@@ -2,6 +2,7 @@ pub mod catalog_change;
 pub use catalog_change::CatalogChangePort;
 pub mod coordination_intent;
 pub mod a2a_card;
+pub mod agent_before_save_hook;
 pub use coordination_intent::*;
 pub mod bot_authority;
 pub mod bot_catalog_cleanup;

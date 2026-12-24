@@ -171,6 +171,7 @@ impl A2aBotManagement {
                 command.visibility,
                 command.agent_id,
                 labels,
+                self.submission(),
             )
             .await?;
         let record = self
@@ -220,6 +221,7 @@ impl A2aBotManagement {
         // Retry only local CAS races, never the outbound fetch. Each attempt
         // rechecks the original identity and binding, so renames cannot retarget.
         let mut provider_name_pinned = false;
+        let submission = self.submission();
         for _ in 0..3 {
             self.authorize(&provider, token).await?;
             let current = self
@@ -258,7 +260,7 @@ impl A2aBotManagement {
                 revision,
                 ..current
             };
-            match self.core.commit_card_with_metadata(next, revision - 1, visibility).await {
+            match self.save_update(submission.as_ref(), next, revision - 1, CardWrite::Metadata(visibility)).await {
                 Ok(record) => return view(&label, record),
                 Err(ServiceError::Conflict(_)) => continue,
                 Err(ServiceError::Forbidden(_)) => {
@@ -283,6 +285,7 @@ impl A2aBotManagement {
             return Err(failure(Code::InvalidRequest, "", "METADATA_UPDATE_REQUIRED"));
         }
         let labels=command.catalog_labels.map(|input|self.policy.normalize(input)).transpose()?;
+        let submission = self.submission();
         for _ in 0..3 {
             self.authorize(&provider, &command.provider_admin_token).await?;
             let current=self.public_record_by_id(&provider, &command.bot_id).await?;
@@ -294,7 +297,7 @@ impl A2aBotManagement {
             if let Some(visibility)=command.visibility { next.visibility=visibility.clone(); }
             if let Some(status)=command.status { next.status=status; }
             if let Some(user_visibility)=command.user_visibility { next.user_visibility=user_visibility; }
-            match self.core.commit_card_with_metadata(next, revision-1, command.visibility).await {
+            match self.save_update(submission.as_ref(), next, revision-1, CardWrite::Metadata(command.visibility)).await {
                 Ok(record) => {
                     self.providers.pin_a2a_provider_name(&provider, &label).await?;
                     return view(&label, record);
@@ -333,8 +336,7 @@ impl A2aBotManagement {
             ..old
         };
         let record =
-            self.core
-                .commit_card(next, revision - 1)
+            self.save_update(self.submission().as_ref(), next, revision - 1, CardWrite::Refresh)
                 .await
                 .map_err(|error| match error {
                     ServiceError::Conflict(_) => {

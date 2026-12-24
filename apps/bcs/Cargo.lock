@@ -617,6 +617,7 @@ dependencies = [
  "bcs-observability",
  "bcs-service-api",
  "bcs-test-support",
+ "futures",
  "serde_json",
  "tempfile",
  "tokio",
@@ -2634,7 +2635,7 @@ dependencies = [
 
 [[package]]
 name = "bcs-service-api"
-version = "20.0.0"
+version = "20.1.0"
 dependencies = [
  "async-trait",
  "bcs-config-api",
