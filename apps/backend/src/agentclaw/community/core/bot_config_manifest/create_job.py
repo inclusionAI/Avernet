@@ -120,8 +120,11 @@ AUTHORIZATION_WINDOW_ELAPSED = "the authorization window elapsed"
 #: allocation failure, so the poll sees no bot beside a terminal job — a
 #: decline's shape — and only this prefix tells it the user did authorize.
 BOT_COULD_NOT_BE_PROVISIONED = "the bot could not be provisioned"
-
-
+#: What follows that prefix when the bot was deleted while this job was still
+#: creating it. Carried under the prefix on purpose: the poll sees no bot beside
+#: a terminal job either way, and a reason outside the prefix would read as a
+#: declined authorization.
+BOT_DELETED_DURING_CREATION = "it was deleted while it was being created"
 
 
 #: How often the job looks again. Matches the existing publish poller's cadence.
@@ -373,8 +376,17 @@ class BotCreateWithManifestHandler:
                 )
         except ValueError as exc:
             return Fail(f"{BOT_COULD_NOT_BE_PROVISIONED}: {exc}")
-        bot = self._bots_provider().get_by_id_and_entity(bot_id, entity_id)
+        bots = self._bots_provider()
+        bot = bots.get_by_id_and_entity(bot_id, entity_id)
         if bot is None:
+            # The live lookup filters soft-deleted rows, so "not created yet"
+            # and "created, then deleted" both read as ``None`` — and only the
+            # first may go on to create. A deleted row still holds the bot
+            # table's unique key, so creating again can never succeed: every
+            # attempt would raise a duplicate entry and be retried until the
+            # queue's deadline.
+            if bots.is_soft_deleted(bot_id, entity_id):
+                return self._after_the_bot_was_deleted(payload)
             # An inheriting Bot applied for no passport, so the authorization
             # wait is skipped -- and only that: the pre-container phase must
             # still land before creation.
@@ -399,6 +411,34 @@ class BotCreateWithManifestHandler:
         if frozen:
             return CreationSequence(str(frozen))
         return self._creation_sequence(payload["spec"].get("engine_type"))
+
+    # ── the bot was deleted mid-creation ────────────────────────────────────
+
+    def _after_the_bot_was_deleted(self, payload: dict) -> TaskOutcome:
+        """The bot this job created is gone; finish instead of creating it again.
+
+        Deletion does not know about this job, so the job has to notice:
+        whoever deleted the bot — its owner, or a caller that gave up on the
+        creation — decided it should not exist, and that outranks a creation
+        still on its way to ``READY``. The same shape covers a creation whose
+        failed provisioning soft-deleted the record and was then re-claimed
+        before its ``Fail`` landed.
+
+        Deletion removes what belongs to a bot record; the rows written under
+        this ``bot_id`` before there was one are this job's to remove, exactly
+        as when a creation gives up earlier. A discard that did not land is
+        retried: the deleted row is still there on the next invocation, so
+        the retry comes back here and cannot create anything.
+        """
+        bot_id = str(payload["bot_id"])
+        logger.info(
+            "[manifest_create] bot_id=%s was deleted while it was being "
+            "created; ending the creation without creating it again",
+            bot_id,
+        )
+        if not self._discard(payload):
+            return self._cleanup_did_not_land(bot_id)
+        return Fail(f"{BOT_COULD_NOT_BE_PROVISIONED}: {BOT_DELETED_DURING_CREATION}")
 
     # ── before there is a bot ───────────────────────────────────────────────
 
@@ -541,10 +581,10 @@ class BotCreateWithManifestHandler:
                     "[manifest_create] bot_id=%s could not be provisioned", bot_id
                 )
                 if not self._discard(payload):
-                    # Terminal regardless. A reschedule here would find the
-                    # soft-deleted record absent, read the authorization as
-                    # ISSUED and create the bot again under the same id; the
-                    # rows fall to the sweeper instead.
+                    # Terminal regardless: the failure to report is this one,
+                    # and a reschedule would replace it with the generic
+                    # answer for a deleted record. The rows fall to the
+                    # sweeper instead.
                     logger.error(
                         "[manifest_create] bot_id=%s: provisioning failed and the "
                         "discard did not land; leaving the rows to the sweeper",
@@ -897,6 +937,8 @@ class CreateJobLifecycle(LifecycleBase):
 
 __all__ = [
     "AUTHORIZATION_WINDOW_ELAPSED",
+    "BOT_COULD_NOT_BE_PROVISIONED",
+    "BOT_DELETED_DURING_CREATION",
     "CREATE_JOB_TASK_TYPE",
     "CREATE_QUEUE_DEADLINE_MARGIN_SECONDS",
     "DEFAULT_CREATE_DEADLINE_SECONDS",
