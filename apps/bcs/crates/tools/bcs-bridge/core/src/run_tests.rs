@@ -353,3 +353,22 @@ async fn detached_replay_survives_subscriber_drop_and_keeps_buffering() {
     }
     assert_eq!(events.len(), 2);
 }
+
+#[test]
+fn detached_observation_burst_leaves_room_for_required_contiguous_events() {
+    let registry = RunRegistry::new();
+    let (handle, _) = registry.begin_with_mode("run", "fp".into(), RetentionMode::DetachedReplay);
+    let mut seq = 0;
+    let thought = sse::agent_thinking("run", Some("x".into()), None);
+    for _ in 0..=MAX_RETAINED_EVENTS {
+        assert!(matches!(push_frame(&handle, &mut seq, "run", &thought, None), PushOutcome::Ok));
+    }
+    assert!(handle.retention_stats().suppressed_observations > 0);
+    let cut = seq;
+    for ev in [sse::chat_delta("run", "answer"), sse::chat_final("run", "answer".into())] {
+        assert!(matches!(push_frame(&handle, &mut seq, "run", &ev, None), PushOutcome::Ok));
+    }
+    assert_eq!(handle.next_after(cut).unwrap().unwrap().seq, cut+1);
+    assert_eq!(handle.next_after(cut+1).unwrap().unwrap().seq, cut+2);
+    assert!(!handle.abort.is_cancelled());
+}

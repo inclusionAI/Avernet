@@ -30,6 +30,31 @@ pub struct PendingInteraction {
     pub idempotency_key: Option<String>,
     /// Sender the driver awaits; `None` once delivered or invalidated.
     resolver: Option<oneshot::Sender<Value>>,
+    operation_name: Option<String>,
+}
+
+/// A driver-specific answer that has already passed the caller's policy checks.
+pub struct Resolution {
+    pub interaction_id: String,
+    pub kind: InteractionKind,
+    pub value: Value,
+}
+
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum BatchError {
+    #[error("interaction is not pending for this run")]
+    Invalid,
+    #[error("driver disconnected after claiming the batch")]
+    DeliveryUnknown,
+}
+
+impl RegistryInner {
+    fn pending(&self, run: &str, id: &str, kind: InteractionKind) -> Result<&PendingInteraction, BatchError> {
+        self.map.get(id).filter(|entry| {
+            entry.run_id == run && entry.kind == kind
+                && entry.resolver.as_ref().is_some_and(|tx| !tx.is_closed())
+        }).ok_or(BatchError::Invalid)
+    }
 }
 
 /// Outcome of [`InteractionRegistry::resolve`].
@@ -70,6 +95,18 @@ impl InteractionRegistry {
         kind: InteractionKind,
         engine_request_id: String,
     ) -> (String, oneshot::Receiver<Value>) {
+        self.register_operation(run_id, kind, engine_request_id, None)
+    }
+
+    /// Preserve the native operation independently of the display title and
+    /// the private engine request ID. Existing wire events are unchanged.
+    pub(crate) fn register_operation(
+        &self,
+        run_id: &str,
+        kind: InteractionKind,
+        engine_request_id: String,
+        operation_name: Option<String>,
+    ) -> (String, oneshot::Receiver<Value>) {
         let interaction_id = mint_interaction_id();
         let (tx, rx) = oneshot::channel::<Value>();
         let entry = PendingInteraction {
@@ -78,10 +115,53 @@ impl InteractionRegistry {
             engine_request_id,
             idempotency_key: None,
             resolver: Some(tx),
+            operation_name,
         };
         let mut inner = self.inner.lock().unwrap_or_else(|p| p.into_inner());
         inner.map.insert(interaction_id.clone(), entry);
         (interaction_id, rx)
+    }
+
+    /// Validate ownership, kind and liveness before offering a decision.
+    pub fn pending_operation(
+        &self, run_id: &str, id: &str, kind: InteractionKind,
+    ) -> Result<Option<String>, BatchError> {
+        let inner = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        Ok(inner.pending(run_id, id, kind)?.operation_name.clone())
+    }
+
+    /// Claim all live senders under one lock. No sender is taken on validation
+    /// failure. Once claimed, delivery can fail and must never be retried.
+    pub fn resolve_batch(
+        &self, run_id: &str, key: &str, replies: Vec<Resolution>,
+    ) -> Result<(), BatchError> {
+        if replies.is_empty() || key.trim().is_empty() { return Err(BatchError::Invalid); }
+        let claimed = {
+            let mut inner = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+            let mut seen = std::collections::HashSet::new();
+            for reply in &replies {
+                if !seen.insert(&reply.interaction_id) { return Err(BatchError::Invalid); }
+                inner.pending(run_id, &reply.interaction_id, reply.kind)?;
+            }
+            let mut claimed = Vec::with_capacity(replies.len());
+            for reply in replies {
+                // Both the entry and sender were checked under this lock.
+                let entry = inner.map.get_mut(&reply.interaction_id).ok_or(BatchError::Invalid)?;
+                let tx = entry.resolver.take().ok_or(BatchError::Invalid)?;
+                entry.idempotency_key = Some(key.to_owned());
+                claimed.push((tx, reply.value));
+            }
+            claimed
+        };
+        for (tx, value) in claimed {
+            tx.send(value).map_err(|_| BatchError::DeliveryUnknown)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn forget_run(&self, run_id: &str) {
+        let mut inner = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        inner.map.retain(|_, entry| entry.run_id != run_id);
     }
 
     /// Deliver `resolution` to the parked driver for `interaction_id`. The
@@ -198,5 +278,53 @@ mod tests {
         // simple() form is 32 lowercase hex chars, no hyphens.
         assert_eq!(a.len(), "int-".len() + 32);
         assert!(!a["int-".len()..].contains('-'));
+    }
+}
+
+#[cfg(test)]
+mod batch_tests {
+    use super::*;
+    use InteractionKind::{AskUser, Exec};
+    use serde_json::json;
+
+    fn item(id: &str, kind: InteractionKind) -> Resolution {
+        Resolution { interaction_id: id.to_owned(), kind, value: json!({"id":id}) }
+    }
+
+    #[tokio::test]
+    async fn batch_is_scoped_validated_and_claimed_exactly_once() {
+        let reg = InteractionRegistry::new();
+        let (a, mut rx) = reg.register_operation("run", Exec, "private".into(), Some("Edit".into()));
+        let (b, ry) = reg.register("run", AskUser, "b".into());
+        let (other, _rz) = reg.register("other", Exec, "c".into());
+        assert_eq!(reg.pending_operation("run", &a, Exec).unwrap().as_deref(), Some("Edit"));
+        assert_eq!(reg.pending_operation("run", &b, AskUser), Ok(None));
+        assert_eq!(reg.pending_operation("run", &other, Exec), Err(BatchError::Invalid));
+        for second in [item(&a, Exec), item(&b, Exec), item(&other, Exec), item("unknown", Exec)] {
+            assert_eq!(reg.resolve_batch("run", "key", vec![item(&a, Exec), second]), Err(BatchError::Invalid));
+            assert!(matches!(rx.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
+        }
+        reg.resolve_batch("run", "key", vec![item(&b, AskUser), item(&a, Exec)]).unwrap();
+        assert_eq!(rx.await.unwrap()["id"], a);
+        assert_eq!(ry.await.unwrap()["id"], b);
+        assert_eq!(reg.resolve_batch("run", "again", vec![item(&a, Exec)]), Err(BatchError::Invalid));
+        assert_eq!(reg.resolve(&a, "again", Value::Null), ResolveOutcome::Duplicate);
+        reg.forget_run("run");
+        assert_eq!(reg.resolve(&a, "again", Value::Null), ResolveOutcome::Unknown);
+        assert!(reg.pending_operation("other", &other, Exec).is_ok());
+    }
+
+    #[test]
+    fn closed_or_revoked_driver_invalidates_the_entire_claim() {
+        let reg = InteractionRegistry::new();
+        let (a, mut rx) = reg.register("run", Exec, "a".into());
+        let (b, ry) = reg.register("run", AskUser, "b".into());
+        drop(ry);
+        assert_eq!(reg.resolve_batch("run", "key", vec![]), Err(BatchError::Invalid));
+        assert_eq!(reg.resolve_batch("run", "", vec![item(&a, Exec)]), Err(BatchError::Invalid));
+        assert_eq!(reg.resolve_batch("run", "key", vec![item(&a, Exec), item(&b, AskUser)]), Err(BatchError::Invalid));
+        reg.invalidate_run("run", json!("deny"));
+        assert_eq!(rx.try_recv().unwrap(), "deny");
+        assert_eq!(reg.resolve_batch("run", "key", vec![item(&a, Exec)]), Err(BatchError::Invalid));
     }
 }
