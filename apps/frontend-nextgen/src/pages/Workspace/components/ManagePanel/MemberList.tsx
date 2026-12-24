@@ -16,7 +16,7 @@ import { type BadgeTone } from '@/components/ui';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import type { GroupView, IdentityView, ParticipantView } from '@/domain/collaboration';
 import { resolveAuthenticatedDisplayName } from '@/domain/userIdentity';
-import type { BotMemberClassification } from '@/services/workspace/botClassificationService';
+import type { ParticipantClassification as BotMemberClassification } from '@/extensions/contracts/participantClassifications';
 import { imageAvatarSource } from '@/utils/avatarSource';
 import { MoreHorizontal, Plus, UserX } from 'lucide-react';
 import { useState } from 'react';

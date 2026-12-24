@@ -11,7 +11,7 @@ jest.mock('@/stores/conversationStore', () => ({
   useConversationStore: { getState: () => ({ invalidateBotSessionList: jest.fn() }) },
 }));
 // 只替换 service 单例，保留真实 CollaborationSquareError 类（catch 分支的 instanceof 判定依赖它）。
-jest.mock('@/services/collaborationSquare', () => {
+jest.mock('@/services/collaborationSquare/publicDiscoveryRuntime', () => {
   const { CollaborationSquareError } = jest.requireActual('@/services/collaborationSquare/collaborationSquareError');
   return {
     CollaborationSquareError,

@@ -2,7 +2,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { usePersonalBotEditLock } from '@/hooks/usePersonalBotEditLock';
 import { botEditLockService } from '@/services/botWorkshop/botEditLockService';
-import { mapBotDto } from '@/services/botWorkshop/botMapper';
+import { mapBotDto } from '@/services/bots/botMapper';
 
 jest.mock('@/services/botWorkshop/botEditLockService', () => ({
   botEditLockService: { read: jest.fn(), claim: jest.fn(), release: jest.fn() },

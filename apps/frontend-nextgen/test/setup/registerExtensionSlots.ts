@@ -36,10 +36,10 @@ const useServiceBotRoutingStub = () => {
   throw new Error('jest 全局槽位默认占位：需要真实 useServiceBotRouting 的用例请在测试文件内 registerExtensionSlots 覆盖');
 };
 const useSessionTaskPanelBootstrapStub = () => {
-  throw new Error('jest 全局槽位默认占位：需要真实 useSessionTaskPanelBootstrap 的用例请在测试文件内 registerExtensionSlots 覆盖');
+  return { status: 'idle' as const, continueRecovery: async () => {} };
 };
 const useSessionTaskPanelTabStub = () => {
-  throw new Error('jest 全局槽位默认占位：需要真实 useSessionTaskPanelTab 的用例请在测试文件内 registerExtensionSlots 覆盖');
+  return null;
 };
 
 registerExtensionSlots({

@@ -20,6 +20,7 @@ import type {
   ServiceBotRoutingControlComponent,
   ServiceBotRoutingHook,
 } from './contracts/groupRouting';
+import type { ParticipantClassificationsHook } from './contracts/participantClassifications';
 import type { SessionTaskPanelTabHook, TaskPanelBootstrapHook } from './contracts/taskPanelBootstrap';
 
 /** 群任务栈槽位（collab 形态 null：不渲染任务 UI、不发任务引擎请求、相关代码不进产物）。 */
@@ -48,6 +49,10 @@ export interface GroupServiceBotRoutingExtension {
 export interface AppExtensionSlots {
   groupTasks: GroupTasksExtension | null;
   groupServiceBotRouting: GroupServiceBotRoutingExtension | null;
+  /** Open resolves live service-Bot classifications; collab uses the tag-only fallback. */
+  participantClassifications?: {
+    useParticipantClassifications: ParticipantClassificationsHook;
+  };
   /** app.tsx 根容器任务会话联动观察者；null = 不挂载。 */
   taskSessionNavigationObserver: ComponentType | null;
   /** 任务副屏会话 bootstrap（群/单聊头部 hook 消费；collab 形态 null：不重放任务面板页签、不拉取任务栈，见 Task 8）。 */

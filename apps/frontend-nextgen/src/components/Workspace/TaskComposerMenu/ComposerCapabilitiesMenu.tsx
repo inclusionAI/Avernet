@@ -276,7 +276,7 @@ export function ComposerCapabilitiesMenu({
               workflowHasMore={execution?.workflowHasMore ?? false}
               onWorkflowOpen={execution ? () => void execution.loadWorkflows() : () => {}}
               onWorkflowSearch={execution?.searchWorkflows ?? (() => {})}
-              onWorkflowLoadMore={execution ? () => void execution.loadMoreWorkflows() : () => {}}
+              onWorkflowLoadMore={execution?.loadMoreWorkflows ? () => void execution.loadMoreWorkflows?.() : () => {}}
               showTaskEntries={showTaskEntries}
               extraMenuRows={extraMenuRows?.(close)}
             />

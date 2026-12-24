@@ -5,7 +5,7 @@ import { listTodoBotInventory, listTodoSpaceMembers, TODO_ENDPOINTS } from '@/se
 import { reportTodoUserActionEvent } from '@/services/backendApi/todos/todoService';
 import type { BackendApiEnvelope } from '@/services/backendApi/types';
 import { isEnvelopeSuccess } from '@/services/backendApi/types';
-import { mapBotList } from '@/services/botWorkshop/botMapper';
+import { mapBotList } from '@/services/bots/botMapper';
 
 /**
  * Todo domain service facade.

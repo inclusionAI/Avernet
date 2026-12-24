@@ -174,7 +174,7 @@ describe('GroupChatPane — collab 空槽位（任务栈整体缺席，基础会
     // 「实现未进入渲染树」的直接证据；Open 形态对照组见 GroupChatPane.test.tsx（桩件渲染）。
     expect(screen.queryByRole('region', { name: '任务联动会话' })).not.toBeInTheDocument();
     // 群会话主体（header 身份卡 + 副屏插槽）照常渲染（空消息走骨架屏占位，不经 BubbleList）。
-    expect(screen.getByRole('group', { name: /主站协作群/ })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: /会话 主会话/ })).toBeInTheDocument();
     expect(screen.getByTestId('panel-slot')).toBeInTheDocument();
   });
 

@@ -2,7 +2,7 @@ import type { WorkflowCreationBotOption } from '@/domain/taskEscortParity/workfl
 import { normalizeOpenApiUserId } from '@/domain/userIdentity';
 import { listBotInventory } from '@/services/backendApi/bots/botController';
 import { isEnvelopeSuccess, type BackendUnknownRecord } from '@/services/backendApi/types';
-import { mapBotList } from '@/services/botWorkshop/botMapper';
+import { mapBotList } from '@/services/bots/botMapper';
 
 const PAGE_SIZE = 100;
 const invalidKey = /[\p{Cc}\p{Cf}\u2028\u2029*?]/u;
