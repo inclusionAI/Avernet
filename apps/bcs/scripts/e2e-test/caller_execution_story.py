@@ -579,6 +579,10 @@ def main():
         from history.session_history import check_history
         check_history(binary)
 
+        # Provider administration restarts an isolated server with an explicit allowlist.
+        from providers.lifecycle import check_lifecycle
+        check_lifecycle(binary)
+
 
 if __name__ == '__main__':
     main()
