@@ -46,6 +46,15 @@ A2A. `off` must work without importing either A2A module.
   the raw engine response. The facade maps `ok=False` to `ChatRequestError` for
   send/inject. Transport run ownership is cleared on an explicit send rejection
   (`ok=False` or `ChatRequestError`), never on uncertain ACK timeout/cancellation.
+- Each `AsyncChatClient` admits one in-flight `send`/stream per session key and
+  raises `ConcurrentSessionError` immediately for a second one instead of
+  queueing; `inject` remains allowed during an active send. The pool still
+  accepts `max_concurrent_per_conn` and `session_key_timeout` for
+  constructor/config compatibility, but both are deprecated no-ops.
+- Engine `message` and `data` sub-objects are read through `event_dict`:
+  missing or non-dict values behave like empty dicts, so lifecycle/tool frames
+  are ignored and final completion applies with empty content instead of
+  raising `'str' object has no attribute 'get'`.
 - `resolve_interaction` receives the session key and resolution. The transport
   chooses the wire connection and supplies only that protocol's arguments; it
   returns the existing `EngineInteractionResolveExchange` for facade persistence.
