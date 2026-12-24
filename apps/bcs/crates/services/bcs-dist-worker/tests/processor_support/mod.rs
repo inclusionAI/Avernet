@@ -565,7 +565,6 @@ pub fn metadata() -> TaskSnapshot {
         content: TaskContent {
             detail: Default::default(),
             status: TaskStatus::Submitted,
-            interactions: vec![],
             snapshot: Payload::Inline(serde_json::json!({"format_version":1,"units":[]})),
             result_ref: None,
         },

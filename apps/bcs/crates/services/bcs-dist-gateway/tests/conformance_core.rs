@@ -36,7 +36,7 @@ fn reply(input_id: &str, interaction: &str) -> AdmitTaskCommand {
             input_id,
             InputBody::HumanReply {
                 responder: scope().principal,
-                interaction: InteractionId(interaction.into()),
+                waiting_input_id: InputId(interaction.into()),
                 payload: Payload::Inline(serde_json::json!({ "approve": true })),
             },
         ),
@@ -56,7 +56,7 @@ fn cancel(input_id: &str) -> AdmitTaskCommand {
 
 async fn waiting_for_input(p: &Ports) {
     let mut task = snapshot(TID, TaskStatus::InputRequired, Some(eid(7, 1)), NOW);
-    task.content.interactions = vec![question("i-3")];
+    task.content.detail = question("i-3");
     p.worker.publish(&task).await;
 }
 

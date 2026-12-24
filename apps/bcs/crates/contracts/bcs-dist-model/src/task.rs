@@ -24,37 +24,11 @@ pub enum TerminalStatus {
     Rejected,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum InteractionKind {
-    HumanInput,
-    Authorization,
-}
-
-/// Maximum serialized interaction list shared by the status event and snapshot.
-/// Both copies must fit alongside dispatch effects in an ordinary Worker commit.
-pub const MAX_INTERACTION_METADATA_BYTES: usize = 40 * 1024;
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum InteractionOrigin {
-    Dispatch { did: Did },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Interaction {
-    pub id: InteractionId,
-    pub origin: InteractionOrigin,
-    pub prompt: Option<String>,
-    pub kind: InteractionKind,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TaskContent {
     #[serde(skip_serializing_if = "StatusDetail::is_empty", default)]
     pub detail: StatusDetail,
     pub status: TaskStatus,
-    pub interactions: Vec<Interaction>,
     /// Full display state (or immutable reference); excludes ephemeral thinking.
     pub snapshot: Payload,
     pub result_ref: Option<BlobRef>,
@@ -106,12 +80,8 @@ pub enum OutputClass {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum OutputBody {
     /// Durable status and ephemeral observations are deliberately separate.
-    Update { status: TaskStatus, detail: StatusDetail },
+    Status { status: TaskStatus, detail: StatusDetail },
     Observation { content: Payload },
-    Status {
-        status: TaskStatus,
-        interactions: Vec<Interaction>,
-    },
     Artifact {
         source: CorrelationKey,
         artifact_id: ArtifactId,

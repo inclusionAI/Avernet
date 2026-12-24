@@ -41,20 +41,9 @@ impl StoreTaskFeed {
                 }
             }
             OutputBody::Observation { content } => { self.payload(content).await?; }
-            OutputBody::Update { status, detail } => {
+            OutputBody::Status { status, detail } => {
                 if terminal_status(*status).is_some() { return Err(invalid("terminal_requires_archive")); }
                 for value in detail.update.iter().chain(&detail.task_metadata) { self.payload(value).await?; }
-            }
-            OutputBody::Status {
-                status,
-                interactions,
-            } => {
-                if terminal_status(*status).is_some() {
-                    return Err(invalid("terminal_requires_archive"));
-                }
-                if interactions.len() > 64 || bounded_bytes(interactions, MAX_INTERACTION_METADATA_BYTES).is_err() {
-                    return Err(invalid("interaction_bound"));
-                }
             }
             OutputBody::Terminal { status, result_ref, detail } => {
                 if self.final_record(task, result_ref, *status).await?.detail != *detail {
@@ -105,10 +94,6 @@ impl StoreTaskFeed {
             return Err(invalid("snapshot_source"));
         }
         bounded_bytes(snapshot, 256 * 1024)?;
-        if snapshot.content.interactions.len() > 64 {
-            return Err(invalid("snapshot_interactions"));
-        }
-        bounded_bytes(&snapshot.content.interactions, 64 * 1024)?;
         let kind = EffectKind::PublishSnapshot {
             snapshot: snapshot.clone(),
         };
@@ -162,7 +147,7 @@ impl StoreTaskFeed {
             let archived = self
                 .display(&record.snapshot, &snapshot.output_limits)
                 .await?;
-            if record.detail != snapshot.content.detail || archived != resolved || !snapshot.content.interactions.is_empty() {
+            if record.detail != snapshot.content.detail || archived != resolved || snapshot.content.detail.waiting.is_some() {
                 return Err(invalid("terminal_snapshot_content"));
             }
         } else if snapshot.content.result_ref.is_some() {

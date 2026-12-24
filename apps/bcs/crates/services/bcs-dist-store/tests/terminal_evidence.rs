@@ -248,7 +248,7 @@ async fn terminal_receipts_share_the_marker_and_task_after_restart_and_another_t
     // The original singleton terminal receipt is stored by task. A retry can
     // change the shape, including adding a row for a second task first.
     let mut changed = append;
-    changed.events[0].body = OutputBody::Status { status: TaskStatus::Working, interactions: vec![] };
+    changed.events[0].body = OutputBody::Status { status: TaskStatus::Working, detail: Default::default() };
     assert_eq!(cold.append(changed.clone()).await.unwrap(), AppendOutcome::ContentConflict);
     let mut first = changed.events[0].clone();
     first.tid = Tid(format!("{SID}.next"));
@@ -315,7 +315,7 @@ async fn replay_repairs_a_multi_event_terminal_marker_after_the_batch_receipt_is
         hop: Default::default(),
         tid: tid.clone(),
         id: event_id(2, 1),
-        body: OutputBody::Status { status: TaskStatus::Working, interactions: vec![] },
+        body: OutputBody::Status { status: TaskStatus::Working, detail: Default::default() },
     }, terminal];
     let sources = f.commit(2, vec![
         EffectKind::AppendEvents { previous: None, events: append.events.clone() },
@@ -399,7 +399,7 @@ async fn final_body_replays_from_its_stream_row_without_a_copy_in_the_terminal_m
     assert_eq!(f.reopen().append(answer).await.unwrap(), AppendOutcome::AlreadyApplied);
     assert!(f.storage.calls().is_empty(), "replay must use the exact stream row alone");
     let mut changed_shape = changed.clone();
-    changed_shape.events[0].body = OutputBody::Status { status: TaskStatus::Working, interactions: vec![] };
+    changed_shape.events[0].body = OutputBody::Status { status: TaskStatus::Working, detail: Default::default() };
     assert_eq!(f.reopen().append(changed_shape).await.unwrap(), AppendOutcome::ContentConflict);
     assert_eq!(f.reopen().append(changed).await.unwrap(), AppendOutcome::ContentConflict);
     assert!(f.storage.read_document(&generic).await.unwrap().is_none());

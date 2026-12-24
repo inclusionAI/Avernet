@@ -97,7 +97,7 @@ impl Session {
             hop: HopMetadata::new(1100, Some("trace-a".into())),
             tid: tid.clone(),
             id: event_id(self.commit, 1),
-            body: OutputBody::Status { status: TaskStatus::Working, interactions: vec![] },
+            body: OutputBody::Status { status: TaskStatus::Working, detail: Default::default() },
         };
         snapshot.snapshot_event_id = Some(event.id);
         let previous = self.tail;

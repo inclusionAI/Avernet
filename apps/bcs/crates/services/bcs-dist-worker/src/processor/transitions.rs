@@ -55,24 +55,24 @@ pub(super) fn apply_decision(
         .cloned()
         .unwrap_or_else(|| metadata.content.clone());
     let old_status = content.status;
-    let old_interactions = content.interactions.clone();
     let mut events = decision.events;
     let mut detail = decision.detail.unwrap_or_default();
     detail.inherit(&content.detail);
     for event in &mut events {
-        if let OutputBody::Update { detail: update, .. } = event { update.inherit(&content.detail); }
+        if let OutputBody::Status { detail: update, .. } = event { update.inherit(&content.detail); }
     }
-    if let Some((status, interactions)) = decision.status {
+    if let Some(status) = decision.status {
         content.detail = detail.clone();
         content.status = status;
-        content.interactions = interactions;
     } else if content.status == TaskStatus::Submitted {
         content.status = TaskStatus::Working;
+        content.detail = StatusDetail::default();
+        content.detail.inherit(&detail);
         events.insert(
             0,
             OutputBody::Status {
                 status: content.status,
-                interactions: vec![],
+                detail: content.detail.clone(),
             },
         );
     }
@@ -181,9 +181,8 @@ pub(super) fn apply_decision(
         task.publication.flush_deadline = Some(deadline.clone());
         candidate.deadlines.push(deadline);
     }
-    let publish = outputs.iter().any(|e| matches!(e.body, OutputBody::Update { .. }))
+    let publish = outputs.iter().any(|e| matches!(e.body, OutputBody::Status { .. }))
         || content.status != old_status
-        || content.interactions != old_interactions
         || task.publication.pending_events >= policy.max_pending_events
         || task.publication.pending_bytes >= policy.max_pending_bytes
         || task
@@ -344,7 +343,6 @@ pub(super) fn archive_confirmed(
     let content = TaskContent {
         detail: finalization.record.detail.clone(),
         status: terminal_status(status),
-        interactions: vec![],
         snapshot: finalization.record.snapshot.clone(),
         result_ref: Some(reference.clone()),
     };

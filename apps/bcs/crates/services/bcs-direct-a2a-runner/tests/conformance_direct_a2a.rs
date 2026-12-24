@@ -44,7 +44,12 @@ fn spec() -> SessionSpec {
 }
 
 fn event(kind: AgentEventKind, value: Value) -> RunnerInput {
+    keyed_event(InputId("event".into()), kind, value)
+}
+
+fn keyed_event(input_id: InputId, kind: AgentEventKind, value: Value) -> RunnerInput {
     RunnerInput::Agent {
+        input_id,
         tid: tid(),
         event: AgentEvent {
             did: Did("task.agent.1".into()),
@@ -297,14 +302,14 @@ async fn questions_preserve_prompts_and_forward_only_the_matching_reply() {
     let mut task = Task::new().await;
     task.start().await;
     for seq in 1..=2 {
-        let id = InteractionId(format!("question-{seq}"));
+        let id = InputId(format!("question-{seq}"));
         let (kind, status) = if seq == 1 {
-            (AgentEventKind::InputRequired { interaction: InputId(id.0.clone()) }, TaskStatus::InputRequired)
+            (AgentEventKind::InputRequired, TaskStatus::InputRequired)
         } else {
-            (AgentEventKind::AuthRequired { interaction: InputId(id.0.clone()) }, TaskStatus::AuthRequired)
+            (AgentEventKind::AuthRequired, TaskStatus::AuthRequired)
         };
         let d = task
-            .reduce(event(kind, json!({"message":{"parts":[{"text":"Please confirm"}]}})))
+            .reduce(keyed_event(id.clone(), kind, json!({"message":{"parts":[{"text":"Please confirm"}]}})))
             .await;
         let [ActionIntent::ReportStatus { status: waiting, detail, .. }] = d.actions.as_slice() else { panic!() };
         assert_eq!(waiting, &status);
@@ -312,7 +317,7 @@ async fn questions_preserve_prompts_and_forward_only_the_matching_reply() {
         assert!(matches!(&detail.update, Some(Payload::Inline(v)) if v["message"]["parts"][0]["text"] == "Please confirm"));
         let reply = RunnerInput::HumanReply { input_id: InputId("reply".into()),
             tid: tid(),
-            interaction: id,
+            waiting_input_id: id,
             responder: PrincipalId("bot:caller".into()),
             payload: Payload::Inline(json!({"parts":[{"text":"yes"}]})),
         };
@@ -489,10 +494,10 @@ async fn a_working_snapshot_closes_an_out_of_band_question() {
     for (auth, tool) in [(false, false), (true, false), (false, true), (true, true)] {
         let mut task = Task::new().await;
         task.start().await;
-        let id = InteractionId("question".into());
-        let kind = if auth { AgentEventKind::AuthRequired { interaction: InputId(id.0.clone()) } }
-            else { AgentEventKind::InputRequired { interaction: InputId(id.0.clone()) } };
-        task.reduce(event(kind, json!({"message":{"parts":[{"text":"Confirm"}]}}))).await;
+        let id = InputId("question".into());
+        let kind = if auth { AgentEventKind::AuthRequired }
+            else { AgentEventKind::InputRequired };
+        task.reduce(keyed_event(id.clone(), kind, json!({"message":{"parts":[{"text":"Confirm"}]}}))).await;
         for snapshot in [json!({"task":{"artifacts":[]}}),
             json!({"task":{"status":{"state":"TASK_STATE_UNSPECIFIED"}}})] {
             assert!(task.reduce(event(AgentEventKind::Snapshot, snapshot)).await.actions.is_empty());
@@ -504,7 +509,7 @@ async fn a_working_snapshot_closes_an_out_of_band_question() {
             [ActionIntent::ReportStatus { status: TaskStatus::Working, detail, .. }] if detail.waiting.is_none()));
         assert!(serde_json::to_value(&task.state).unwrap()["awaiting"].is_null());
         assert!(task.reduce(event(AgentEventKind::Snapshot, working)).await.actions.is_empty());
-        let stale = RunnerInput::HumanReply { input_id: InputId("reply".into()), tid: tid(), interaction: id,
+        let stale = RunnerInput::HumanReply { input_id: InputId("reply".into()), tid: tid(), waiting_input_id: id,
             responder: PrincipalId("caller".into()), payload: Payload::Inline(json!("late")) };
         assert!(task.reduce(stale).await.actions.is_empty());
     }
@@ -565,13 +570,13 @@ async fn hitl_batch_is_immutable_and_consumed_as_one_reply() {
             {"data":{"phase":"requested","kind":"exec","interactionId":"approval"}},
             {"text":"fallback"}
         ]}});
-    let wait = |key: &str, value| event(AgentEventKind::InputRequired { interaction: InputId(key.into()) }, value);
+    let wait = |key: &str, value| keyed_event(InputId(key.into()), AgentEventKind::InputRequired, value);
     let decision = task.reduce(wait("key", question.clone())).await;
     let [ActionIntent::ReportStatus { detail, .. }] = decision.actions.as_slice() else { panic!() };
     assert_eq!(detail.waiting.as_ref().unwrap().expires_at_ms, Some(900));
     assert!(matches!(&detail.update, Some(Payload::Inline(v)) if v["message"] == question["message"]));
     let reply = |parts| RunnerInput::HumanReply { tid: tid(), input_id: InputId("reply".into()),
-        responder: PrincipalId("caller".into()), interaction: InteractionId("key".into()),
+        responder: PrincipalId("caller".into()), waiting_input_id: InputId("key".into()),
         payload: Payload::Inline(json!({"extensions":[HITL_V1],"parts":parts})) };
     let approval = json!({"data":{"phase":"resolve","interactionId":"approval","kind":"exec","decision":"allow_once"}});
     let answer = json!({"data":{"phase":"resolve","interactionId":"question","kind":"ask_user","action":"cancel"}});

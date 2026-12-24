@@ -84,7 +84,6 @@ fn candidate_with_text(length: usize) -> Checkpoint {
     let content = TaskContent {
         detail: Default::default(),
         status: TaskStatus::Working,
-        interactions: vec![],
         snapshot: Payload::Inline(serde_json::to_value(&display).unwrap()),
         result_ref: None,
     };

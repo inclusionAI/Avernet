@@ -286,7 +286,7 @@ pub fn final_event() -> Result<RemoteEvent, AgentReadError> {
 
 pub fn input_required() -> Result<RemoteEvent, AgentReadError> {
     event(
-        AgentEventKind::InputRequired { interaction: InputId("from-adapter".into()) },
+        AgentEventKind::InputRequired,
         json!({"state": "input_required", "message": {"parts": [{"text": "A or B?"}]}}),
     )
 }
@@ -556,8 +556,8 @@ pub fn kind_name(kind: &AgentEventKind) -> &'static str {
         AgentEventKind::Tool => "tool",
         AgentEventKind::Snapshot => "snapshot",
         AgentEventKind::ContextBound { .. } => "context_bound",
-        AgentEventKind::InputRequired { .. } => "input_required",
-        AgentEventKind::AuthRequired { .. } => "auth_required",
+        AgentEventKind::InputRequired => "input_required",
+        AgentEventKind::AuthRequired => "auth_required",
         AgentEventKind::Final => "final",
         AgentEventKind::Error => "error",
     }

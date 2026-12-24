@@ -189,8 +189,9 @@ Worker and TaskFeed inject the shared
 does not charge cumulative diagnostic usage again. The pure implementation documents exact
 encoding, limits and recovery in
 [bcs-dist-projection](../../../../../../services/bcs-dist-projection/README.md).
-Whole-Decision validation must reject terminal SetStatus before any effects;
-Completed/Failed/Canceled/Rejected require the two-commit archive protocol.
+One `ReportStatus` supplies a decision's status detail. A terminal report
+requires a matching `FinishTask` in the same decision and produces no separate
+status event. The two-commit archive protocol publishes the final status.
 
 1. Claim the shard, enumerate **all** pending sessions (including future due
    times), acquire/seal each session and activate its input reader.

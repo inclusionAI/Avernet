@@ -292,7 +292,7 @@ async fn restore_keeps_its_fixed_tail_and_follow_delivers_concurrent_output() {
         hop: Default::default(),
         id: event_id(2, 1),
         tid: queued.tid.clone(),
-        body: OutputBody::Status { status: TaskStatus::Working, interactions: vec![] },
+        body: OutputBody::Status { status: TaskStatus::Working, detail: Default::default() },
     };
     let request = f.append_request(2, Some(tail), vec![working.clone()]).await;
     assert_eq!(f.feed.append(request).await.unwrap(), AppendOutcome::Appended);

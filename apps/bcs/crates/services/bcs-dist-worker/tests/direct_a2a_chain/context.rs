@@ -216,7 +216,6 @@ async fn direct_message_context_is_reused_and_caller_provided_context_is_passed_
                 message_id: RequestId(text.into()),
                 session: session.clone(),
                 task: None,
-                interaction: None,
                 content: Payload::Inline(json!(text)),
             }).await.unwrap();
             let sid = session.get_or_insert(receipt.sid.clone());

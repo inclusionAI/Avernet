@@ -92,7 +92,6 @@ impl WorkerTaskAdmission {
             content: TaskContent {
                 detail: Default::default(),
                 status: TaskStatus::Submitted,
-                interactions: vec![],
                 snapshot: Payload::Inline(
                     serde_json::json!({"format_version":DISPLAY_FORMAT_VERSION,"units":[]}),
                 ),

@@ -148,24 +148,13 @@ impl DistConnectorCoreService for DistConnectorRules {
             AgentEventKind::ContextBound { .. } => Some(KeyEvent::ContextBound),
             AgentEventKind::Final => Some(KeyEvent::Final),
             AgentEventKind::Error => Some(KeyEvent::Error),
-            AgentEventKind::InputRequired { .. } => Some(KeyEvent::InputRequired(Self::round(view))),
-            AgentEventKind::AuthRequired { .. } => Some(KeyEvent::AuthRequired(Self::round(view))),
+            AgentEventKind::InputRequired => Some(KeyEvent::InputRequired(Self::round(view))),
+            AgentEventKind::AuthRequired => Some(KeyEvent::AuthRequired(Self::round(view))),
             AgentEventKind::Delta
             | AgentEventKind::Progress
             | AgentEventKind::Thinking
             | AgentEventKind::Tool
             | AgentEventKind::Snapshot => None,
-        };
-        // Generic reply routing uses the existing Inbox key. Protocol IDs live
-        // inside the unmodified message, including multi-item batches.
-        let kind = match (kind, key) {
-            (AgentEventKind::InputRequired { .. }, Some(key)) => AgentEventKind::InputRequired {
-                interaction: identity::key_input_id(did, key),
-            },
-            (AgentEventKind::AuthRequired { .. }, Some(key)) => AgentEventKind::AuthRequired {
-                interaction: identity::key_input_id(did, key),
-            },
-            (kind, _) => kind,
         };
         let state = match (&kind, &payload) {
             (AgentEventKind::Final, Payload::Ref(_)) if view.execution.direct_message.is_some() => "completed",

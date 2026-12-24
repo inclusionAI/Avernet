@@ -40,9 +40,8 @@ pub struct FormattedOutputEvent {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum FormattedOutputBody {
-    Update { status: TaskStatus, detail: StatusDetail },
+    Status { status: TaskStatus, detail: StatusDetail },
     Observation { content: Value },
-    Status { status: TaskStatus, interactions: Vec<Interaction> },
     Artifact { content: Value },
     Terminal { status: TerminalStatus, result_ref: BlobRef, detail: StatusDetail },
 }

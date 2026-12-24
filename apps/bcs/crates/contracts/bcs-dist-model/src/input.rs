@@ -11,8 +11,8 @@ pub enum AgentEventKind {
     Snapshot,
     /// Reliable control input, admitted after the dispatch has durable context evidence.
     ContextBound { context_id: String },
-    InputRequired { interaction: InputId },
-    AuthRequired { interaction: InputId },
+    InputRequired,
+    AuthRequired,
     Final,
     Error,
 }
@@ -35,7 +35,7 @@ pub enum InputBody {
         payload: Payload,
     },
     HumanReply {
-        interaction: InteractionId,
+        waiting_input_id: InputId,
         responder: PrincipalId,
         payload: Payload,
     },

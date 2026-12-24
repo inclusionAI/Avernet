@@ -47,7 +47,7 @@ async fn conformance_publish_and_restore() {
     let mut changed = append.clone();
     changed.events[0].body = OutputBody::Status {
         status: TaskStatus::Failed,
-        interactions: vec![],
+        detail: Default::default(),
     };
     changed.source.content_digest = kind_digest(&EffectKind::AppendEvents {
         previous: None,

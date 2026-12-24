@@ -139,7 +139,7 @@ impl References {
                         for event in events {
                             match &mut event.body {
                                 OutputBody::Observation { content } => { one!(content); }
-                                OutputBody::Update { detail, .. } => {
+                                OutputBody::Status { detail, .. } => {
                                     for value in detail.payloads_mut() { one!(value); }
                                 }
                                 _ => {}
@@ -153,7 +153,14 @@ impl References {
                             }
                         }
                     }
-                    EffectKind::PublishSnapshot { snapshot } | EffectKind::PublishWorking { snapshot, .. } => {
+                    EffectKind::PublishWorking { event, snapshot, .. } => {
+                        if let OutputBody::Status { detail, .. } = &mut event.body {
+                            for value in detail.payloads_mut() { one!(value); }
+                        }
+                        for value in snapshot.content.detail.payloads_mut() { one!(value); }
+                        one!(&mut snapshot.content.snapshot)
+                    }
+                    EffectKind::PublishSnapshot { snapshot } => {
                         for value in snapshot.content.detail.payloads_mut() { one!(value); }
                         one!(&mut snapshot.content.snapshot)
                     }

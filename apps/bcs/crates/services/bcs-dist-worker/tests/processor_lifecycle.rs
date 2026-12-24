@@ -36,7 +36,7 @@ async fn matching_interaction_on_another_queued_task_is_consumed_without_reducin
         "wrong-task-reply",
         InputBody::HumanReply {
             responder: PrincipalId("p".into()),
-            interaction: InteractionId("confirm".into()),
+            waiting_input_id: InputId("confirm".into()),
             payload: Payload::Inline(serde_json::json!("wrong task")),
         },
     )
@@ -72,8 +72,8 @@ async fn human_reply_requires_current_interaction_and_replays_once_through_dispa
     f.warm().await;
     until_status(&f, &f.processor, &tid, TaskStatus::InputRequired).await;
     assert_eq!(
-        f.snapshot(&tid).await.content.interactions[0].id,
-        InteractionId("confirm".into())
+        f.snapshot(&tid).await.content.detail.waiting.unwrap().input_id,
+        InputId("confirm".into())
     );
     let consumed = f.checkpoint().await.consumed;
     send(
@@ -82,7 +82,7 @@ async fn human_reply_requires_current_interaction_and_replays_once_through_dispa
         "wrong",
         InputBody::HumanReply {
             responder: PrincipalId("p".into()),
-            interaction: InteractionId("stale".into()),
+            waiting_input_id: InputId("stale".into()),
             payload: Payload::Inline(serde_json::json!("ignored")),
         },
     )
@@ -98,7 +98,7 @@ async fn human_reply_requires_current_interaction_and_replays_once_through_dispa
         "reply",
         InputBody::HumanReply {
             responder: PrincipalId("p".into()),
-            interaction: InteractionId("confirm".into()),
+            waiting_input_id: InputId("confirm".into()),
             payload: Payload::Inline(serde_json::json!("approved")),
         },
     );
@@ -113,7 +113,7 @@ async fn human_reply_requires_current_interaction_and_replays_once_through_dispa
     let mut conflict = request;
     conflict.input.body = InputBody::HumanReply {
         responder: PrincipalId("p".into()),
-            interaction: InteractionId("confirm".into()),
+            waiting_input_id: InputId("confirm".into()),
         payload: Payload::Inline(serde_json::json!("changed")),
     };
     assert_eq!(
@@ -134,7 +134,7 @@ async fn human_reply_requires_current_interaction_and_replays_once_through_dispa
         Payload::Inline(serde_json::json!("approved"))
     );
     assert_eq!(runner.calls(), 2);
-    assert!(f.snapshot(&tid).await.content.interactions.is_empty());
+    assert!(f.snapshot(&tid).await.content.detail.waiting.is_none());
     let consumed = f.checkpoint().await.consumed;
     send(
         &f,
@@ -142,7 +142,7 @@ async fn human_reply_requires_current_interaction_and_replays_once_through_dispa
         "late",
         InputBody::HumanReply {
             responder: PrincipalId("p".into()),
-            interaction: InteractionId("confirm".into()),
+            waiting_input_id: InputId("confirm".into()),
             payload: Payload::Inline(serde_json::json!("late")),
         },
     )
@@ -196,7 +196,7 @@ async fn cancel_before_finish_is_independent_and_retires_only_after_dispatch_can
         "reply-after-cancel",
         InputBody::HumanReply {
             responder: PrincipalId("p".into()),
-            interaction: InteractionId("confirm".into()),
+            waiting_input_id: InputId("confirm".into()),
             payload: Payload::Inline(serde_json::json!("too late")),
         },
     )
@@ -231,7 +231,7 @@ async fn state_machine_completes_beyond_the_legacy_step_limit() {
         "reply-past-step-limit",
         InputBody::HumanReply {
             responder: PrincipalId("p".into()),
-            interaction: InteractionId("confirm".into()),
+            waiting_input_id: InputId("confirm".into()),
             payload: Payload::Inline(serde_json::json!("approved")),
         },
     )

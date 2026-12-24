@@ -27,10 +27,9 @@ async fn a_reply_continues_the_same_call_on_the_same_remote_task() {
     drop(events); // the agent's stream ends at the question
     until("the question is reported", || async { rig.kinds().await == vec!["input_required"] }).await;
     let (envelope, question) = rig.inbox_events().await.remove(0);
-    let AgentEventKind::InputRequired { interaction } = &question.kind else {
-        panic!("kind");
-    };
-    assert_eq!(interaction.0, envelope.input_id.0);
+    assert_eq!(question.kind, AgentEventKind::InputRequired);
+    assert_eq!(envelope.input_id, bcs_dist_encoding::connector::key_input_id(
+        &question.did, bcs_dist_encoding::connector::KeyEvent::InputRequired(1)));
     settle().await;
     assert_eq!(rig.agent.count("subscribe"), 0, "no re-attach while a question is open");
 
@@ -374,7 +373,7 @@ async fn a_waiting_call_notices_when_the_agent_moves_on_without_a_reply() {
     rig.agent.on_task(found(TaskStatus::AuthRequired, json!({"state": "auth_required"})));
     events
         .send(event(
-            AgentEventKind::AuthRequired { interaction: InputId("x".into()) },
+            AgentEventKind::AuthRequired,
             json!({"state": "auth_required"}),
         ))
         .unwrap();
@@ -563,7 +562,7 @@ async fn explicit_refusal_reopens_the_same_wait_without_accepting_or_replaying_t
         "parts":[{"data":{"phase":"requested","interactionId":"approval","kind":"exec"}}]});
     let wait = json!({"state":"input_required","message":message});
     rig.agent.on_task(found(TaskStatus::InputRequired, wait.clone()));
-    events.send(event(AgentEventKind::InputRequired { interaction: InputId(String::new()) }, wait)).unwrap();
+    events.send(event(AgentEventKind::InputRequired, wait)).unwrap();
     drop(events);
     until("waiting", || async { rig.kinds().await.len() == 1 }).await;
     let mut input = pending(1);

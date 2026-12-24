@@ -319,7 +319,6 @@ fn task_frozen_limits_are_checked_independently_of_current_host_configuration() 
         content: TaskContent {
             detail: Default::default(),
             status: TaskStatus::Submitted,
-            interactions: vec![],
             snapshot: Payload::Inline(json!(empty())),
             result_ref: None,
         },

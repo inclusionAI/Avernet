@@ -70,7 +70,7 @@ pub fn decode_ev_entry(entry: &StreamEntry) -> Result<OutputEvent, StoreError> {
 fn kind_of(body: &OutputBody) -> &'static str {
     match body {
         OutputBody::Observation { .. } => "observation",
-        OutputBody::Update { .. } | OutputBody::Status { .. } => "status",
+        OutputBody::Status { .. } => "status",
         OutputBody::Artifact { .. } => "artifact",
         OutputBody::Terminal { .. } => "terminal",
     }

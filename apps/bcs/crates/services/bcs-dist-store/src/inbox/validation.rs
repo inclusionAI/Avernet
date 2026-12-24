@@ -122,8 +122,8 @@ impl StoreInboxProducer {
                 return Err(invalid("task_identity_mismatch"));
             }
             if t.content.status != TaskStatus::Submitted
+                || !t.content.detail.is_empty()
                 || t.source_commit != CommitSeq(0)
-                || !t.content.interactions.is_empty()
                 || t.content.result_ref.is_some()
                 || t.output_usage != OutputUsage::default()
                 || t.snapshot_event_id.is_some()
@@ -170,9 +170,9 @@ impl StoreInboxProducer {
 pub(super) fn critical(kind: &AgentEventKind) -> bool {
     matches!(
         kind,
-        AgentEventKind::InputRequired { .. }
+        AgentEventKind::InputRequired
             | AgentEventKind::ContextBound { .. }
-            | AgentEventKind::AuthRequired { .. }
+            | AgentEventKind::AuthRequired
             | AgentEventKind::Final
             | AgentEventKind::Error
     )
@@ -200,18 +200,8 @@ pub(super) fn request_digest(
             }
             (AgentEventKind::Final, None) => KeyEvent::Final,
             (AgentEventKind::Error, None) => KeyEvent::Error,
-            (AgentEventKind::InputRequired { interaction }, Some(n))
-                if n > 0
-                    && interaction.0 == connector::key_input_id(&event.did, KeyEvent::InputRequired(n)).0 =>
-            {
-                KeyEvent::InputRequired(n)
-            }
-            (AgentEventKind::AuthRequired { interaction }, Some(n))
-                if n > 0
-                    && interaction.0 == connector::key_input_id(&event.did, KeyEvent::AuthRequired(n)).0 =>
-            {
-                KeyEvent::AuthRequired(n)
-            }
+            (AgentEventKind::InputRequired, Some(n)) if n > 0 => KeyEvent::InputRequired(n),
+            (AgentEventKind::AuthRequired, Some(n)) if n > 0 => KeyEvent::AuthRequired(n),
             _ => return Err(invalid("connector_event_identity")),
         };
         if r.input.input_id != connector::key_input_id(&event.did, key) || id.state.len() > 256 {

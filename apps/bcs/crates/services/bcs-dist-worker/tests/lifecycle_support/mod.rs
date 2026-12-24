@@ -105,15 +105,15 @@ impl DistRunnerCoreService for Runner {
                     actions.push(ActionIntent::StartDispatch(second));
                 }
                 match self.mode {
-                    Mode::Interaction => actions.push(ActionIntent::SetStatus {
+                    Mode::Interaction => actions.push(ActionIntent::ReportStatus {
                         tid: tid.clone(),
                         status: TaskStatus::InputRequired,
-                        interactions: vec![Interaction {
-                            id: InteractionId("confirm".into()),
-                            origin: InteractionOrigin::Dispatch { did: dispatch_id(tid) },
-                            prompt: None,
-                            kind: InteractionKind::HumanInput,
-                        }],
+                        detail: StatusDetail {
+                            waiting: Some(WaitingState {
+                                input_id: InputId("confirm".into()), mode: WaitingMode::PlainText, expires_at_ms: None,
+                            }),
+                            ..Default::default()
+                        },
                     }),
                     Mode::Stream | Mode::StreamWithSuffix => {
                         actions.push(show(tid, Payload::Inline(serde_json::json!("seed")), ArtifactCompletion::InProgress))
@@ -137,7 +137,7 @@ impl DistRunnerCoreService for Runner {
                 actions.push(show(tid, payload.clone(), ArtifactCompletion::Completed));
                 actions.push(finish(tid));
             }
-            RunnerInput::Agent { tid, event } if matches!(self.mode, Mode::Stream | Mode::StreamWithSuffix) => {
+            RunnerInput::Agent { tid, event, .. } if matches!(self.mode, Mode::Stream | Mode::StreamWithSuffix) => {
                 actions.push(show(tid, event.payload.clone(), ArtifactCompletion::InProgress));
                 if matches!(self.mode, Mode::StreamWithSuffix) {
                     actions.push(show(tid, Payload::Inline(serde_json::json!("!")), ArtifactCompletion::InProgress));

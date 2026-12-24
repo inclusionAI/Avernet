@@ -1,7 +1,7 @@
 //! Map task lifecycle controls independently from the original message. Remote
 //! binding IDs are held separately. Never classify ordinary progress as thinking.
 use a2a::{StreamResponse, Task, TaskState, TaskStatus as RemoteStatus};
-use bcs_dist_model::{AgentEventKind, InputId, Payload, RemoteTaskRef, TaskStatus};
+use bcs_dist_model::{AgentEventKind, Payload, RemoteTaskRef, TaskStatus};
 use bcs_service_api::port::dist_agent::RemoteEvent;
 use serde_json::{Value, json};
 
@@ -13,11 +13,6 @@ pub(super) struct Mapper {
     /// stream, so a repeated record is recognised.
     tools: (bool, bool),
     last_tool: Option<sha2::digest::Output<sha2::Sha256>>,
-}
-
-/// Filled by Connector when assigning the Inbox key.
-fn question() -> InputId {
-    InputId(String::new())
 }
 
 /// The status message as JSON, if any.
@@ -47,8 +42,8 @@ fn state_event(state: &TaskState, message: Option<Value>, artifacts: Option<Valu
         TaskState::Failed => (AgentEventKind::Error, "failed", Some("agent_failed")),
         TaskState::Canceled => (AgentEventKind::Error, "canceled", Some("agent_canceled")),
         TaskState::Rejected => (AgentEventKind::Error, "rejected", Some("agent_rejected")),
-        TaskState::InputRequired => (AgentEventKind::InputRequired { interaction: question() }, "input_required", None),
-        TaskState::AuthRequired => (AgentEventKind::AuthRequired { interaction: question() }, "auth_required", None),
+        TaskState::InputRequired => (AgentEventKind::InputRequired, "input_required", None),
+        TaskState::AuthRequired => (AgentEventKind::AuthRequired, "auth_required", None),
         TaskState::Submitted | TaskState::Working | TaskState::Unspecified => return None,
     };
     payload["state"] = json!(word);

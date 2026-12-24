@@ -171,8 +171,7 @@ fn new_task(
     }
 }
 
-/// A message to an existing task: the answer to its open question. Without an
-/// interaction in the request, the task's single open interaction is answered.
+/// Bind the reply to the committed wait before racing concurrent submissions.
 async fn reply(
     gateway: &DistGateway,
     scope: &TaskScope,
@@ -186,32 +185,17 @@ async fn reply(
         return Err(invalid("task_not_in_session"));
     }
     let cut = gateway.core.restore_task(scope, tid).await.map_err(core_error)?;
-    let interaction = if let Some(wait) = &cut.view.content.detail.waiting {
-        if request.interaction.as_ref().is_some_and(|i| i.0 != wait.input_id.0) {
-            return Err(GatewayError::Conflict);
+    let wait = cut.view.content.detail.waiting.as_ref().ok_or_else(|| invalid("interaction_not_open"))?;
+    validate_reply(wait, &request.content, (gateway.now)().0)?;
+    if wait.mode == WaitingMode::StructuredHitl {
+        let (Some(Payload::Inline(update)), Payload::Inline(reply)) = (&cut.view.content.detail.update, &request.content) else {
+            return Err(invalid("missing_hitl_batch"));
+        };
+        let expected = hitl_batch(&update["message"], "requested").ok_or_else(|| invalid("invalid_hitl_batch"))?;
+        if request.session.is_none() || hitl_batch(reply, "resolve").as_ref() != Some(&expected) {
+            return Err(invalid("wrong_hitl_batch"));
         }
-        validate_reply(wait, &request.content, (gateway.now)().0)?;
-        if wait.mode == WaitingMode::StructuredHitl {
-            let (Some(Payload::Inline(update)), Payload::Inline(reply)) = (&cut.view.content.detail.update, &request.content) else {
-                return Err(invalid("missing_hitl_batch"));
-            };
-            let expected = hitl_batch(&update["message"], "requested").ok_or_else(|| invalid("invalid_hitl_batch"))?;
-            if request.session.is_none() || hitl_batch(reply, "resolve").as_ref() != Some(&expected) {
-                return Err(invalid("wrong_hitl_batch"));
-            }
-        }
-        // The generic reply port carries the Inbox key directly for Direct A2A.
-        InteractionId(wait.input_id.0.clone())
-    } else if let Some(interaction) = &request.interaction {
-        interaction.clone()
-    } else {
-        let mut open = cut.view.content.interactions.into_iter();
-        match (open.next(), open.next()) {
-            (Some(only), None) => only.id,
-            (None, _) => return Err(invalid("interaction_not_open")),
-            (Some(_), Some(_)) => return Err(invalid("interaction_ambiguous")),
-        }
-    };
+    }
     Ok(AdmitTaskCommand {
         received_at: None,
         input: InputEnvelope {
@@ -221,13 +205,13 @@ async fn reply(
             business_digest: content_digest(&json!({
                 "kind": "human_reply",
                 "tid": tid.0,
-                "interaction": interaction.0,
+                "waiting_input_id": wait.input_id,
                 "content": request.content,
             })),
             sid,
             tid: tid.clone(),
             body: InputBody::HumanReply {
-                interaction,
+                waiting_input_id: wait.input_id.clone(),
                 responder,
                 payload: request.content.clone(),
             },

@@ -217,7 +217,6 @@ fn archived_view(record: FinalTaskRecord) -> TaskView {
         content: TaskContent {
             detail: record.detail,
             status,
-            interactions: Vec::new(),
             snapshot: record.snapshot,
             result_ref,
         },

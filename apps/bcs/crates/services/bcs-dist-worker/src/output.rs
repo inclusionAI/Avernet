@@ -77,14 +77,13 @@ async fn format_event(
     read_at_ms: Option<i64>,
 ) -> Result<FormattedOutputEvent, StoreError> {
     let body = match event.body {
-        OutputBody::Status { status, interactions } => FormattedOutputBody::Status { status, interactions },
         OutputBody::Terminal { status, result_ref, mut detail } => {
             resolve_detail(blobs, &mut detail).await?;
             FormattedOutputBody::Terminal { status, result_ref, detail }
         }
-        OutputBody::Update { status, mut detail } => {
+        OutputBody::Status { status, mut detail } => {
             resolve_detail(blobs, &mut detail).await?;
-            FormattedOutputBody::Update { status, detail }
+            FormattedOutputBody::Status { status, detail }
         }
         OutputBody::Observation { content } => FormattedOutputBody::Observation { content: inline(blobs, content).await? },
         OutputBody::Artifact { source, artifact_id, class, completion, update } => {

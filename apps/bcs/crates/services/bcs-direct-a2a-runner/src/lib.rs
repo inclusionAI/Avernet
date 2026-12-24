@@ -126,8 +126,8 @@ impl CollaborationModeRunnerService for DirectA2aRunner {
                         deadline,
                     }));
                 }
-                RunnerInput::HumanReply { tid: task, interaction, payload, input_id, .. } if task == tid => {
-                    if state.awaiting.as_ref().is_none_or(|wait| wait.input_id.0 != interaction.0) {
+                RunnerInput::HumanReply { tid: task, waiting_input_id, payload, input_id, .. } if task == tid => {
+                    if state.awaiting.as_ref().is_none_or(|wait| &wait.input_id != waiting_input_id) {
                         continue;
                     }
                     let message = content(payload)?;
@@ -160,7 +160,7 @@ impl CollaborationModeRunnerService for DirectA2aRunner {
                         reply: Some(input_id.clone()), ..Default::default()
                     });
                 }
-                RunnerInput::Agent { tid: task, event } if task == tid && event.did == did => {
+                RunnerInput::Agent { tid: task, event, input_id } if task == tid && event.did == did => {
                     let value = content(&event.payload)?;
                     match &event.kind {
                         AgentEventKind::Delta | AgentEventKind::Tool => {
@@ -194,10 +194,10 @@ impl CollaborationModeRunnerService for DirectA2aRunner {
                             tid: tid.clone(), content: event.payload.clone(),
                         }),
                         AgentEventKind::ContextBound { .. } => {}
-                        AgentEventKind::InputRequired { interaction } | AgentEventKind::AuthRequired { interaction } => {
-                            let auth = matches!(event.kind, AgentEventKind::AuthRequired { .. });
+                        AgentEventKind::InputRequired | AgentEventKind::AuthRequired => {
+                            let auth = matches!(event.kind, AgentEventKind::AuthRequired);
                             let mut detail = detail_of(value);
-                            let waiting = state.suspend(value, interaction, auth)?;
+                            let waiting = state.suspend(value, input_id, auth)?;
                             detail.waiting = Some(waiting);
                             if value["artifacts"].is_array() {
                                 state.artifacts.snapshot(tid, &value["artifacts"], &mut actions);

@@ -94,8 +94,8 @@ async fn terminal(f: &Fixture, app: &Router, tid: &Tid) -> Value {
 async fn working_snapshot_clears_waiting_state_in_get_task_and_follow() {
     for auth in [false, true] {
         let (f, app, tid) = setup().await;
-        let kind = if auth { AgentEventKind::AuthRequired { interaction: InputId("q".into()) } }
-            else { AgentEventKind::InputRequired { interaction: InputId("q".into()) } };
+        let kind = if auth { AgentEventKind::AuthRequired }
+            else { AgentEventKind::InputRequired };
         report(&f, &tid, 1, kind, json!({"state":if auth {"auth_required"} else {"input_required"},
             "message":{"parts":[{"text":"Confirm"}]}})).await;
         let waiting = if auth { "TASK_STATE_AUTH_REQUIRED" } else { "TASK_STATE_INPUT_REQUIRED" };
@@ -109,14 +109,14 @@ async fn working_snapshot_clears_waiting_state_in_get_task_and_follow() {
         let working = wait_for(&app, &f, &tid.0, "TASK_STATE_WORKING").await;
         assert!(working["status"].get("message").is_none());
         let Some(RestoredTask::Live { view, .. }) = reader.restore(&scope, &tid).await.unwrap() else { panic!() };
-        assert!(view.content.interactions.is_empty());
+        assert!(view.content.detail.waiting.is_none());
         let mut follow = reader.follow(scope, cursor);
         tokio::time::timeout(Duration::from_secs(5), async {
             loop {
                 let item = follow.next().await.unwrap().unwrap();
                 let FormattedFollowItem::Events { events, .. } = item else { panic!("unexpected gap") };
                 if events.iter().any(|event| matches!(&event.body,
-                    FormattedOutputBody::Update { status: TaskStatus::Working, detail } if detail.waiting.is_none())) { break; }
+                    FormattedOutputBody::Status { status: TaskStatus::Working, detail } if detail.waiting.is_none())) { break; }
             }
         }).await.unwrap();
         let stale = send(&app, "late reply", Some(sid), Some(&tid.0)).await;
@@ -374,7 +374,7 @@ async fn large_hitl_wait_survives_blob_restore_and_competing_replies_consume_it_
     let ask = |id: &str| json!({"data":{"phase":"requested","interactionId":id,"kind":"ask_user",
         "questions":[{"questionId":"one","question":"q".repeat(40000)}]}});
     let message = json!({"messageId":"wait", "role":"ROLE_AGENT", "extensions":[HITL_V1], "parts":[ask("a"),ask("b")]});
-    report(&f, &tid, 1, AgentEventKind::InputRequired { interaction: InputId(String::new()) },
+    report(&f, &tid, 1, AgentEventKind::InputRequired,
         json!({"state":"input_required", "message":message})).await;
     wait_for(&app, &f, &tid.0, "TASK_STATE_INPUT_REQUIRED").await;
     let view = gw.get_task(&caller, &target, &tid).await.unwrap();
@@ -384,7 +384,7 @@ async fn large_hitl_wait_survives_blob_restore_and_competing_replies_consume_it_
     let second = subscribe().await.unwrap();
     let answer = |id: &str| json!({"data":{"interactionId":id,"phase":"resolve","kind":"ask_user","action":"cancel"}});
     let reply = |id: &str, parts| SubmitInput { external_session: None, target: target.clone(), message_id: RequestId(id.into()),
-        session: Some(view.sid.clone()), task: Some(tid.clone()), interaction: None,
+        session: Some(view.sid.clone()), task: Some(tid.clone()),
         content: Payload::Inline(json!({"extensions":[HITL_V1],"parts":parts})) };
     assert!(gw.submit(&caller, reply("partial", json!([answer("a")]))).await.is_err());
     let parts = json!([answer("b"),answer("a")]);
