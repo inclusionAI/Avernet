@@ -28,6 +28,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from caller_identity_story import WorkbenchSocket, segment
+from collaboration.definition_validation import check_definitions
 from groups.create_validation import check_group_create_contracts
 from group_session_ws_probe import _gateway_principal_token
 from local_principal_env import isolated_principal_env  # noqa: E402
@@ -152,6 +153,7 @@ class Story:
         self.request('POST', '/me/ensure-human')
         if self.environment == 'local' and self.credential_type == 'iam-token':
             check_group_create_contracts(self.request)
+            check_definitions(self.request)
         trace_query = urlencode({
             'trace_secret': TRACE_QUERY_MARKER,
         })
@@ -572,6 +574,10 @@ def main():
         # A deployment-owned label must survive admission/cache/queue/HTTP,
         # without teaching public BCS any provider-specific credential names.
         run_story(binary, 'local', 'test-proof')
+
+        # History needs its own cutoff without changing the other Caller stories.
+        from history.session_history import check_history
+        check_history(binary)
 
 
 if __name__ == '__main__':
