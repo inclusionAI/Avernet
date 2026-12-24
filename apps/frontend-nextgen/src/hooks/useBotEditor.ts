@@ -1,3 +1,4 @@
+import type { BotRuntimeStage, ResourceRuntimeScope } from '@/domain/botWorkshop';
 import type {
   BotCapabilitySet,
   BotEditorEngineStatus,
@@ -39,6 +40,7 @@ export function useBotEditor(
   // 只读不变式(bot-detail-readonly-invariant):false 时经 gate 拒绝一切配置写方法,
   // act()/绕行直调/子 hook 的写路径统一收口;读方法不受影响。
   editable = true,
+  resourceStage?: BotRuntimeStage,
 ) {
   const editableRef = useRef(editable);
   editableRef.current = editable;
@@ -48,6 +50,15 @@ export function useBotEditor(
     () => createEditorGate(botEditorService, editorServiceClassifications.botEditor, () => editableRef.current),
     [],
   );
+  const resourceScope = useMemo<ResourceRuntimeScope | undefined>(
+    () => serviceBot && resourceStage ? { stage: resourceStage } : undefined,
+    [serviceBot, resourceStage],
+  );
+  // Preserve the existing personal/legacy request shape when no scope is supplied.
+  const resourceScopeArgs = useMemo<[] | [ResourceRuntimeScope]>(
+    () => resourceScope ? [resourceScope] : [],
+    [resourceScope],
+  );
   const copyResourcePath = useResourcePathClipboard();
   const [skills, setSkills] = useState<BotEditorSkill[]>([]);
   const uploadSkillFolder = useBotLocalSkillUpload(botId, setSkills, ownerId, editorService);
@@ -56,7 +67,7 @@ export function useBotEditor(
   const [mcps, setMcps] = useState<BotEditorMcp[]>([]);
   const [capabilityLoadError, setCapabilityLoadError] = useState<string>();
   const candidates = useBotEditorCandidates(botId, spaceId, ownerId, editorService);
-  const { resources, resourceLoadingPaths, resourceErrors, resourceLoadedPaths, startResourceRequest, finishResourceRequest } = useResourceListState(botId, ownerId);
+  const { resources, resourceLoadingPaths, resourceErrors, resourceLoadedPaths, startResourceRequest, finishResourceRequest } = useResourceListState(botId, ownerId, resourceScope?.stage);
   const [screens, setScreens] = useState<BotRenderScreen[]>([]);
   const [routines, setRoutines] = useState<BotEditorRoutine[]>([]);
   const routineActivation = useRoutineActivation(botId, ownerId, setRoutines, editorService);
@@ -71,7 +82,7 @@ export function useBotEditor(
     if (!botId || !enabled) return;
     if (!options?.silent) setLoading(true);
     const resourceTicket = startResourceRequest('');
-    void editorService.listResources(botId, '', ownerId, true).then(
+    void editorService.listResources(botId, '', ownerId, true, ...resourceScopeArgs).then(
       (items) => finishResourceRequest(resourceTicket, items),
       (error) => finishResourceRequest(resourceTicket, undefined, error),
     );
@@ -98,7 +109,7 @@ export function useBotEditor(
     } finally {
       if (!options?.silent) setLoading(false);
     }
-  }, [botId, enabled, serviceBot, spaceId, ownerId, deployment, engine]);
+  }, [botId, enabled, serviceBot, spaceId, ownerId, deployment, engine, resourceScopeArgs]);
   useEffect(() => {
     void load();
   }, [botId, load]);
@@ -170,24 +181,24 @@ export function useBotEditor(
     browseResources: async (directory = '') => {
       const ticket = startResourceRequest(directory);
       try {
-        const items = await editorService.listResources(botId!, directory, ownerId, true);
+        const items = await editorService.listResources(botId!, directory, ownerId, true, ...resourceScopeArgs);
         finishResourceRequest(ticket, items);
       } catch (error) {
         finishResourceRequest(ticket, undefined, error);
       }
     },
-    searchResources: (keyword: string) => editorService.searchResources(botId!, keyword, ownerId),
+    searchResources: (keyword: string) => editorService.searchResources(botId!, keyword, ownerId, ...resourceScopeArgs),
     deleteResource: (path: string) => act(() => editorService.deleteResource(botId!, path, ownerId), '资源已删除'),
     uploadResource: (path: string, file: File, overwrite = false) =>
       act(() => editorService.uploadResource(botId!, path, file, overwrite, ownerId), '资源已上传'),
-    previewResource: (path: string) => editorService.previewResource(botId!, path, ownerId),
+    previewResource: (path: string) => editorService.previewResource(botId!, path, ownerId, ...resourceScopeArgs),
     copyResourcePath,
     downloadResource: async (path: string, type: BotEditorResource['type']) => {
       try {
         const blob =
           type === 'folder'
-            ? await editorService.downloadResourceDirectory(botId!, path, ownerId)
-            : await editorService.downloadResource(botId!, path, ownerId);
+            ? await editorService.downloadResourceDirectory(botId!, path, ownerId, ...resourceScopeArgs)
+            : await editorService.downloadResource(botId!, path, ownerId, ...resourceScopeArgs);
         const url = URL.createObjectURL(blob);
         const anchor = document.createElement('a');
         anchor.href = url;
@@ -259,7 +270,7 @@ export function useBotEditor(
     loadResourceDirectory: async (directory: string) => {
       const ticket = startResourceRequest(directory);
       try {
-        const children = await editorService.listResources(botId!, directory, ownerId, true);
+        const children = await editorService.listResources(botId!, directory, ownerId, true, ...resourceScopeArgs);
         if (!finishResourceRequest(ticket, children)) throw new Error('stale resource request');
       } catch (error) {
         finishResourceRequest(ticket, undefined, error);

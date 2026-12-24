@@ -1027,3 +1027,15 @@ space access. Personal and team spaces retain existing navigation when accessibl
 This is a frontend preflight; Backend permissions remain authoritative.
 See [preflight tests](test/services/workspace/botManagementPreflight.test.ts) and
 [navigation tests](test/pages/Workspace/Chat/hooks/useBotManagementNavigation.test.tsx).
+
+## Bot management resource stages
+
+Service Bot detail resource reads use the same resolved runtime stage as debug:
+editing a published Bot reads draft, verification reads verify, and online views
+read online. Directory browsing, search, preview, file and directory downloads
+carry that stage. Switching stages resets the directory cache and rejects late
+responses from the previous tree. Personal Bots keep their default routing.
+Writes retain the existing edit permission gate and draft behavior; capability
+set configuration is unchanged. The Backend must support resource stage
+addressing. See [resource hook tests](test/hooks/useBotEditor.test.tsx) and
+[detail stage tests](test/pages/BotWorkshop/DebugChatStage.test.tsx).

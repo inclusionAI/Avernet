@@ -72,6 +72,8 @@ it.each<[string, BotLifecycle, BotRuntimeStage | undefined, BotRuntimeStage]>([
     expect.objectContaining({ runtimeStage: expected, ownerId: 'owner' }), 'viewer', false,
   ));
   expect(await screen.findByTestId('composer')).toBeInTheDocument();
+  const editor = jest.requireMock('@/hooks/useBotEditor').useBotEditor as jest.Mock;
+  expect(editor.mock.calls[editor.mock.calls.length - 1][9]).toBe(expected);
   expect(useBotChat).toHaveBeenLastCalledWith(expect.objectContaining({ runtimeStage: expected }),
     expect.objectContaining({ sessionId: 'debug-session' }), undefined, expect.any(Function), 'viewer',
     { subjectScoped: false });
@@ -128,7 +130,8 @@ it('试运行验证入口(prestable + edit)显示横幅且不整页禁用,editab
   expect(fieldset?.className).not.toContain('opacity-50');
   const useBotEditor = jest.requireMock('@/hooks/useBotEditor').useBotEditor as jest.Mock;
   const editorArgs = useBotEditor.mock.calls[useBotEditor.mock.calls.length - 1];
-  expect(editorArgs[editorArgs.length - 1]).toBe(false);
+  expect(editorArgs[8]).toBe(false);
+  expect(editorArgs[9]).toBe('verify');
   const useBotAdvancedConfig = jest.requireMock('@/hooks/useBotAdvancedConfig').useBotAdvancedConfig as jest.Mock;
   const advancedArgs = useBotAdvancedConfig.mock.calls[useBotAdvancedConfig.mock.calls.length - 1];
   expect(advancedArgs[advancedArgs.length - 1]).toBe(false);

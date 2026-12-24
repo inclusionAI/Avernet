@@ -6,7 +6,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { toast } from 'sonner';
 
 jest.mock('@/services/botWorkshop/botEditorService', () => ({
-  botEditorService: { load: jest.fn(), loadCapabilityCandidates: jest.fn(), setSkillSetActive: jest.fn(), setSkillSetMcp: jest.fn(), listResources: jest.fn() },
+  botEditorService: { load: jest.fn(), loadCapabilityCandidates: jest.fn(), setSkillSetActive: jest.fn(), setSkillSetMcp: jest.fn(), listResources: jest.fn(), searchResources: jest.fn(), previewResource: jest.fn(), downloadResource: jest.fn(), downloadResourceDirectory: jest.fn(), getCallerContext: jest.fn().mockResolvedValue({}) },
 }));
 jest.mock('sonner', () => ({
   toast: { error: jest.fn(), success: jest.fn(), warning: jest.fn() },
@@ -190,4 +190,46 @@ it.each([
   const expectedCall = [expect.stringContaining(message), expect.anything()];
   expect(jest.mocked(toast.error).mock.calls).toEqual(cancelled ? [expectedCall] : []);
   expect(Boolean(queue.drain().find((item) => item.toastKey === 'mcp')?.cancelled)).toBe(cancelled);
+});
+
+
+it.each(['draft', 'verify', 'online'] as const)('服务 Bot 资源读取使用 %s 阶段', async (stage) => {
+  mockedLoad.mockResolvedValue(emptyLoad());
+  const { result } = renderHook(() => useBotEditor('bot-1', true, undefined, true, 'owner', true, 'cloud', 'openclaw', false, stage));
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(botEditorService.listResources).toHaveBeenCalledWith('bot-1', '', 'owner', true, { stage });
+  await act(async () => { await result.current.browseResources('skills'); });
+  await act(async () => { await result.current.loadResourceDirectory('docs'); });
+  expect(botEditorService.listResources).toHaveBeenCalledWith('bot-1', 'skills', 'owner', true, { stage });
+  expect(botEditorService.listResources).toHaveBeenCalledWith('bot-1', 'docs', 'owner', true, { stage });
+  await result.current.searchResources('hello');
+  await result.current.previewResource('hello.txt');
+  expect(botEditorService.searchResources).toHaveBeenCalledWith('bot-1', 'hello', 'owner', { stage });
+  expect(botEditorService.previewResource).toHaveBeenCalledWith('bot-1', 'hello.txt', 'owner', { stage });
+  // Download routing is asserted before the browser's unavailable Blob URL API.
+  await result.current.downloadResource('hello.txt', 'file');
+  await result.current.downloadResource('docs', 'folder');
+  expect(botEditorService.downloadResource).toHaveBeenCalledWith('bot-1', 'hello.txt', 'owner', { stage });
+  expect(botEditorService.downloadResourceDirectory).toHaveBeenCalledWith('bot-1', 'docs', 'owner', { stage });
+});
+
+it('个人 Bot 保留原有资源请求参数', async () => {
+  mockedLoad.mockResolvedValue(emptyLoad());
+  const { result } = renderHook(() => useBotEditor('bot-1', false, undefined, true, 'owner', true, 'cloud', 'openclaw', true, 'draft'));
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(botEditorService.listResources).toHaveBeenCalledWith('bot-1', '', 'owner', true);
+});
+
+it('切换阶段后清空目录，旧阶段的迟到响应不能覆盖新目录', async () => {
+  mockedLoad.mockResolvedValue(emptyLoad());
+  const old = deferred<ReturnType<typeof item>[]>();
+  jest.mocked(botEditorService.listResources).mockReturnValueOnce(old.promise).mockResolvedValueOnce([item('online.txt')]);
+  const { result, rerender } = renderHook(({ stage }: { stage: 'draft' | 'online' }) =>
+    useBotEditor('bot-1', true, undefined, true, 'owner', true, 'cloud', 'openclaw', false, stage),
+    { initialProps: { stage: 'draft' } },
+  );
+  rerender({ stage: 'online' });
+  await waitFor(() => expect(result.current.resources).toEqual([item('online.txt')]));
+  await act(async () => { old.resolve([item('draft.txt')]); await old.promise; });
+  expect(result.current.resources).toEqual([item('online.txt')]);
 });

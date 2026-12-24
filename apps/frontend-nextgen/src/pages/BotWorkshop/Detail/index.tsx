@@ -61,6 +61,7 @@ const BotWorkshopDetailPage: React.FC = () => {
     detail.bot?.runtime.engine,
     // 试运行验证/查看均只读:写路径由 editorReadonlyGate 单点拒绝,面板仅剩 disabled 表达。
     editable,
+    debugRuntimeStage,
   );
   const desktopPolicy = desktopCapabilityPolicy(detail.bot?.deployment ?? '', detail.bot?.runtime.engine ?? '');
   const { panels, additionalTabs } = useBotEditorPanels();
