@@ -191,3 +191,17 @@ install the MCP.
 `Authorization` Header. Bot and inherited user Header rules apply to the new
 URL. Center-bound legacy API keys, platform default Headers and managed
 credentials are excluded by the existing custom URL rules. See [ADR 0016](../../../../../../../docs/adr/0016-mcp-url-and-explicit-headers-are-independent.md).
+
+## Legacy marketplace adapter errors
+
+When the marketplace dependency raises `McpMarketUnavailableError`, the legacy
+HTTP adapter returns HTTP 502 with the fixed detail `MCP Center unavailable`
+and never copies upstream message text into the response:
+`GET /api/mcp/market/list` (forwarding filter parameters to
+`list_marketplace_servers`), `GET /api/mcp/tenants` (forwarding `tenant_code`
+and `arch_domain_code` to `list_marketplace_tenants`) and
+`POST /api/mcp/config-groups`. `GET /api/mcp/market/detail` and
+`GET /api/mcp/config-groups` retain their existing exception behavior rather
+than mapping this error. The adapter lives in
+[`adapters/http/mcp/router.py`](../../adapters/http/mcp/router.py); the
+exceptions originate in `config_flow` and the marketplace service boundary.

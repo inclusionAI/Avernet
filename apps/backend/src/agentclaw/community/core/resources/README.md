@@ -65,3 +65,49 @@ Passport synchronization: failures propagate, including persistence failures.
 Legacy sync_yuque_permissions callers retain the default best-effort behavior.
 A failed external synchronization may follow a persisted resource write; callers
 should reload the resource before retrying. Batch operations are not atomic.
+
+### OpenAPI workspace operations
+
+The nine routes in
+[`openapi_v1/resources/router.py`](../../adapters/http/openapi_v1/resources/router.py)
+address the workspace filesystem directly: list, `/search`, `/stat`, `/upload`,
+`/download`, `/download-dir`, `/preview`, `/mkdir` and DELETE. `FileEntry.path`
+is the required workspace-relative operation address; nullable
+`absolute_path` is the engine-view display/copy value and never an operation
+address. `modified_at` and `readonly` are deliberately absent from `FileEntry`.
+Listings are non-recursive, with `Page` applied over the whole directory; an
+empty path lists the workspace root, and a path confirmed to be a file returns
+400 `"path must refer to a directory"`. Download and `/download-dir` return raw
+bytes (not an envelope); preview is capped at 1 MB (413).
+
+`GET /search` takes `keyword` (1–200 characters, case-insensitive file-name
+substring) and optional `path` subtree. `ResourceFileService.search_files`
+returns `ResourceSearchResult{items, truncated}` for regular files only,
+sorting each directory by name and skipping entries whose name starts with a
+dot. Recursion uses [`search_policy.py`](search_policy.py): it never enters
+dot-prefixed segments and skips protected system root directories except the
+`skills/skills-local` and `skills-pool/skills-local` subtrees. The default
+limit and scan budget are 500 entries; reaching either returns `truncated=true`.
+The legacy `/files/search` route uses the same traversal policy and a 500-result
+cap.
+
+`GET /download-dir` accepts optional `path` (omitted downloads the whole
+workspace) and returns an `application/zip` attachment named after the selected
+root directory (`workspace.zip` for the root). The archive is built on disk
+under a temporary file before the response starts; failures remove the partial
+archive and successful responses delete it after streaming, with the root folder
+prefixed to each archive member. OpenAPI limits are 5000 files, 100 MB per file
+and 500 MB total, enforced from listing sizes before reads and again over
+streamed bytes; exceeding them returns 413 `"Directory too large to download"`.
+A provider 404 for a missing directory becomes HTTP 404 `"Resource not found"`,
+while other provider failures map to 502.
+
+`ResourceFileService.iter_directory_files` walks the device filesystem
+level-by-level and applies the directory-download filter: dotfiles are skipped
+at every level, hidden system names only when archiving the workspace root, and
+`__pycache__` directories at any depth (because the device refuses to serve
+`*.pyc` bytes). A plain file named `__pycache__` is not pruned; system-named
+directories still descend; interactive listings are unaffected. Vanished
+entries mid-walk are skipped, while an entry error aborts the download. The
+legacy zip route has its own older size caps and consumes the same shared
+search policy rather than these OpenAPI caps.
