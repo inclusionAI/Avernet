@@ -64,7 +64,7 @@ mod send_log;
 use crate::binding_client::BindingClient;
 use a2a::A2AError;
 use async_trait::async_trait;
-use bcs_a2a_client_support::outbound::{OutboundContext, OutboundObserver};
+use bcs_a2a_client_support::outbound::{OutboundContext, OutboundObserver, OutboundStart};
 use bcs_a2a_binding_api::{
     delivery::{A2aCallContext, HttpCallTarget, HttpDeliveryPeer, ADDRESS_REJECTED, NOT_CONNECTED},
     dist::DistAgentResolver,
@@ -92,6 +92,7 @@ const FIRST_EVENT_TIMEOUT: Duration = Duration::from_secs(120);
 pub struct A2aDistAgentClient {
     resolver: Arc<dyn DistAgentResolver>,
     observer: Option<OutboundObserver>,
+    on_start: Option<OutboundStart>,
     forward_message_tags: bool,
     disabled: Vec<&'static str>,
     thinking_budget: usize,
@@ -203,7 +204,7 @@ impl A2aDistAgentClient {
         resolver: Arc<dyn DistAgentResolver>,
         http: Arc<dyn HttpDeliveryPeer>,
     ) -> Self {
-        Self { resolver, observer: None, forward_message_tags: false, thinking_budget: 4 << 20, disabled: Vec::new(), custom: Default::default(), http }
+        Self { resolver, observer: None, on_start: None, forward_message_tags: false, thinking_budget: 4 << 20, disabled: Vec::new(), custom: Default::default(), http }
     }
 
     /// Bound temporary content before writing Inbox and TaskFeed. The server
@@ -220,6 +221,11 @@ impl A2aDistAgentClient {
         self
     }
 
+    pub fn with_outbound_start(mut self, start: OutboundStart) -> Self {
+        self.on_start = Some(start);
+        self
+    }
+
     pub fn with_outbound_observer(
         mut self,
         observer: impl Fn(Instant, Instant, Option<u64>, Option<u64>) + Send + Sync + 'static,
@@ -232,6 +238,7 @@ impl A2aDistAgentClient {
         let mut context = OutboundContext::new(&target.0, request_id, mode);
         context.required_extensions = required.to_vec();
         context.observer = self.observer.clone();
+        context.on_start = self.on_start;
         context
     }
 

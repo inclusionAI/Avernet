@@ -336,6 +336,7 @@ impl WorkerProcessor {
     }
     pub(super) async fn visit(&self, sid: Sid, slot: &mut Slot) -> Result<(), RuntimeError> {
         let started = tokio::time::Instant::now();
+        let visit = self.runtime.measure("visit", Some(&sid), None, slot.pending.is_some() || slot.parking_replay);
         let head_before = slot.acquired.envelope.checkpoint.commit_seq.0;
         let pending_commit = slot.pending.is_some();
         let prepared = slot.prepared.is_some();
@@ -343,11 +344,18 @@ impl WorkerProcessor {
         let effects_pending = slot.effects_pending;
         let ack_pending = slot.ack_pending;
         let settlement = slot.settlement.is_some();
+        let recovery = if recovering && self.runtime.activity.get().is_some() {
+            self.observe_recovery(slot);
+            self.runtime.measure("recovery", Some(&sid), None, false)
+        } else { None };
         let mut result = if self.runtime.observer.get().is_some() {
             bcs_observability::with_trace_id(slot.trace_id(), self.step(slot)).await
         } else {
             self.step(slot).await
         };
+        for span in [visit, recovery].into_iter().flatten() {
+            span.finish(result.as_ref().map(|_| ()).map_err(|e| e.code.as_str()));
+        }
         if let Err(error) = &result
             && super::diagnostics::requires_block(&error.code)
         {
@@ -390,10 +398,12 @@ impl WorkerProcessor {
             max_bytes: NonZeroU32::new(128 * 1024).ok_or_else(|| err("processor_input_budget"))?,
         };
         let started = tokio::time::Instant::now();
-        let batch = match self
-            .runtime
-            .read_inputs(shard, limits, Duration::ZERO)
-            .await
+        let measure = self.runtime.measure("inbox_read", None, None, false);
+        let result = self.runtime.read_inputs(shard, limits, Duration::ZERO).await;
+        if let Some(span) = measure {
+            span.finish(result.as_ref().map(|_| ()).map_err(|e| e.code.as_str()));
+        }
+        let batch = match result
         {
             Ok(batch) => batch,
             Err(error) => {

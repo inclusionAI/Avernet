@@ -24,6 +24,54 @@ pub struct KeyLayout {
 }
 
 impl KeyLayout {
+    /// Classify an encoded key without exposing caller-controlled segments to metrics.
+    /// Delimiters in opaque identifiers after the kind do not affect the label.
+    pub fn key_family(key: &[u8]) -> &'static str {
+        let Ok(text) = std::str::from_utf8(key) else { return "other" };
+        let Some(parts) = text.strip_prefix("bcn:v1:") else { return "other" };
+        let mut fields = parts.split(':');
+        let (Some(cluster), Some(namespace), Some(kind)) = (fields.next(), fields.next(), fields.next())
+            else { return "other" };
+        if cluster.is_empty() || namespace.is_empty() { return "other"; }
+        let next = fields.next();
+        let numbered = |s: &str, prefix| s.strip_prefix(prefix).is_some_and(|v|
+            !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()));
+        if cluster == "cmd" && next.is_some() && fields.clone().next().is_some_and(|p| numbered(p, 'p'))
+            && fields.clone().nth(1).is_none() { return "cmd"; }
+        if numbered(kind, 's') {
+            return match next {
+                Some("owner") => "shard-owner",
+                Some("wake") => "wake",
+                Some("active") => "active",
+                Some("sched") => "sched",
+                Some("dispatch-scan") => "dispatch-scan",
+                Some("task-terminal-append") => "task-terminal-append",
+                Some("effect-completion") => "effect-completion",
+                Some("spec") => "spec",
+                Some("schedule") => "schedule",
+                Some("ckpt") => "ckpt",
+                Some("inbox") => "inbox",
+                Some("task") => "task",
+                Some("disp") => "disp",
+                Some("ev") => "ev",
+                _ => "other",
+            };
+        }
+        match kind {
+            "member" => "member",
+            "members" => "members",
+            "cell-gen" => "cell-gen",
+            "external-session" => "external-session",
+            "admission" => "admission",
+            _ if next.is_some_and(|v| numbered(v, 'p')) => match fields.next() {
+                Some("owner") => "partition-owner",
+                Some("held") => "held",
+                _ => "other",
+            },
+            _ => "other",
+        }
+    }
+
     /// `cluster` and `namespace` come from configuration, e.g. `c01` and `main`.
     pub fn new(cluster: &str, namespace: &str) -> Result<Self, StoreError> {
         segment(cluster)?;

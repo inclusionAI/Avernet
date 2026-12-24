@@ -26,6 +26,11 @@ impl WorkerProcessor {
             }
         });
         let next = slot.replay.as_ref().map_or(0, |progress| progress.next);
+        let archive = match batch.effects.get(next).map(|effect| &effect.kind) {
+            Some(bcs_service_api::port::repo::distributed::session::EffectKind::SaveResult { record }) =>
+                self.runtime.measure("archive", Some(&owner.sid), Some(&record.tid), slot.recovering),
+            _ => None,
+        };
         let result = self
             .effects
             .replay(
@@ -40,8 +45,16 @@ impl WorkerProcessor {
                 || self.runtime.may_continue_round(&owner).unwrap_or(false),
             )
             .await;
+        if let Some(span) = archive {
+            span.finish(result.as_ref().map(|_| ()).map_err(|_| "archive_error"));
+        }
         match result {
             Ok((completed, publication)) => {
+                if let Some(bcs_service_api::port::repo::distributed::session::EffectKind::CreateDispatch { spec }) =
+                    batch.effects.get(next).map(|effect| &effect.kind)
+                {
+                    self.runtime.signal(crate::activity::Activity::Dispatch { sid: &spec.sid, tid: &spec.tid, did: &spec.did });
+                }
                 if self.runtime.observer.get().is_some()
                     && let Some(publication) = publication
                     && let Some(effect) = batch.effects.get(next)

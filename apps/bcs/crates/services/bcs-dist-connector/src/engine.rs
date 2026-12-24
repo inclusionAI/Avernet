@@ -239,7 +239,18 @@ impl ConnectorEngine {
         cell: Option<&str>,
         observer: impl Fn(ConnectorEvent) + Send + Sync + 'static,
     ) -> bool {
-        self.inner.observer.set(Observer { cell: cell.map(Arc::from), callback: Arc::new(observer) }).is_ok()
+        self.install_observers(cell, observer, None)
+    }
+
+    pub fn install_observers(&self, cell: Option<&str>,
+        observer: impl Fn(ConnectorEvent) + Send + Sync + 'static,
+        activity: Option<observer::ActivityObserver>) -> bool {
+        self.inner.observer.set(Observer { cell: cell.map(Arc::from), callback: Arc::new(observer), activity }).is_ok()
+    }
+
+    /// Local diagnostic only. The control snapshot includes orphans in pending_effects.
+    pub fn orphan_count(&self) -> usize {
+        lock(&self.inner.orphans).len()
     }
 
     fn observe(&self, event: ConnectorEvent) {

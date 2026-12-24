@@ -20,7 +20,10 @@ use futures::StreamExt;
 use futures::stream::BoxStream;
 use std::sync::Arc;
 
+type AdmissionObserver = Arc<dyn Fn(&AdmissionReceipt) + Send + Sync>;
+
 pub struct DistGatewayCore {
+    admitted: Option<AdmissionObserver>,
     inbox: Arc<dyn TaskAdmissionCoreService>,
     tasks: Arc<dyn DistTaskOutputReaderPort>,
     sessions: Arc<dyn SessionStorePort>,
@@ -33,10 +36,17 @@ impl DistGatewayCore {
         sessions: Arc<dyn SessionStorePort>,
     ) -> Self {
         Self {
+            admitted: None,
             inbox,
             tasks,
             sessions,
         }
+    }
+
+    /// Fires only for a confirmed first user admission, never for duplicate receipts.
+    pub fn with_admission_observer(mut self, observer: impl Fn(&AdmissionReceipt) + Send + Sync + 'static) -> Self {
+        self.admitted = Some(Arc::new(observer));
+        self
     }
 }
 

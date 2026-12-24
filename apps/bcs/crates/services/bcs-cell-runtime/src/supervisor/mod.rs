@@ -41,6 +41,10 @@ impl CellProcess {
         &self.grant
     }
 
+    pub fn routing_revision(&self) -> Option<u64> {
+        self.route.borrow().revision()
+    }
+
     pub fn writable(&self) -> bool {
         *self.mode.borrow() == Exit::Run
             && self.route.has_changed().is_ok()

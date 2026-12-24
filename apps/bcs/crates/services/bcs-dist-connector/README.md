@@ -32,6 +32,12 @@ does not read more hints to estimate demand. Renewal events separate uncertain
 failures from confirmed membership loss. Ownership events cover partition
 claims, takeovers and incoming handoff decisions.
 
+For live concurrency, `install_observers` adds an optional actor-scoped
+activity callback. A transport can keep the guard from `outbound_started`
+through stream closure. Dropping the guard closes that sample even after the
+calling future has ended. No active actor means no guard. The control
+snapshot includes orphans in pending work. Do not count them twice.
+
 See [attempt tests](tests/observer.rs), [membership scheduling tests](tests/membership_latency.rs)
 and [Worker observations](../bcs-dist-worker/README.md#optional-observations).
 

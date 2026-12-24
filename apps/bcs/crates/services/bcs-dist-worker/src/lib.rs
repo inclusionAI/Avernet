@@ -11,12 +11,13 @@ mod wake;
 mod runtime;
 mod ownership_scan;
 pub mod observer;
+pub mod activity;
 pub use config::{HrwIdentity, MAX_EXECUTION_SHARDS, WorkerConfig, rank_candidates};
 pub use runtime::{CheckpointInitializer, WorkerRuntime};
 
 mod drain;
 
-pub use processor::{ProcessorConfig, ProcessorObservations, ProcessorPorts, WorkerProcessor};
+pub use processor::{ProcessorConfig, ProcessorObservations, ProcessorPorts, ResidentTask, WorkerProcessor};
 
 mod processor_runtime;
 

@@ -30,4 +30,4 @@ mod prepare;
 mod replay;
 mod thinking;
 pub use engine::{ProcessorConfig, ProcessorPorts, WorkerProcessor};
-pub use observations::ProcessorObservations;
+pub use observations::{ProcessorObservations, ResidentTask};

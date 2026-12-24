@@ -16,6 +16,10 @@ reader checks the envelope version on both stream replay and admission repair.
 Drain old tasks and pending questions before changing namespaces. Upgrade
 producers and consumers together. Keep the previous namespace for rollback.
 
+For bounded metric labels use `KeyLayout::key_family` on encoded keys.
+It returns a static family or `other` and never returns user input. This
+classification has no role in validating keys or choosing a storage route.
+
 ## Direct A2A session lifetime
 
 The host can set `WorkerTaskAdmission::with_direct_a2a_session_ttl(seconds)`

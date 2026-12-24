@@ -26,7 +26,12 @@ pub(crate) async fn admit(
     let kind = input_kind(&command.input.body);
     let new_session = command.create_session.is_some();
     match core.inbox.admit(scope, command).await {
-        Ok(AdmitOutcome::Accepted(receipt)) => Ok(admitted(receipt, kind, "accepted", new_session)),
+        Ok(AdmitOutcome::Accepted(receipt)) => {
+            if kind == "user" && let Some(callback) = &core.admitted {
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| callback(&receipt)));
+            }
+            Ok(admitted(receipt, kind, "accepted", new_session))
+        }
         Ok(AdmitOutcome::Duplicate(receipt)) => Ok(admitted(receipt, kind, "duplicate", new_session)),
         Ok(AdmitOutcome::ContentConflict) => Err(DistGatewayCoreError::ContentConflict),
         Err(error) => Err(admit_error(error, &input_id)),

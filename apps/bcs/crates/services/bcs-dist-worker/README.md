@@ -119,6 +119,20 @@ auxiliary tasks.
 
 ## Optional observations
 
+[Execution and task signals](src/activity.rs) are opt-in per runtime, independent
+of the existing committed-step observer. Begin/end pairs include failed and
+cancelled visits. The phases nest, so their durations cannot be added. Supply
+a synchronous nonblocking listener and aggregate outside the processor.
+`local_load()` uses the local lease view without a membership read.
+
+The [resident task snapshot](src/processor/observations.rs) covers loaded slots
+only. An active-index entry, a retained stream row and a queued task have
+different lifetimes. Age comes from the frozen task deadline and session
+timeout when available. Local progress is unknown after takeover until a
+confirmed change. Terminal commit can precede publication. Do not treat
+missing samples as zero or use observations to authorize writes.
+
+
 Before running a generation, a host can call `WorkerRuntime::install_observer`
 once with a synchronous callback for [WorkerEvent](src/observer.rs). The first
 installation wins. Hosts should keep callbacks nonblocking. The runtime
