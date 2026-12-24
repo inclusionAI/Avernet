@@ -203,6 +203,41 @@ async fn a_crash_between_final_and_finish_is_completed_by_the_next_holder() {
 }
 
 #[tokio::test]
+async fn only_successful_terminal_queries_signal_progress_on_takeover() {
+    use bcs_dist_connector::observer::Activity;
+    for (status, outcome, progress) in [
+        (TerminalStatus::Rejected, "failed", 0),
+        (TerminalStatus::Failed, "failed", 0),
+        (TerminalStatus::Canceled, "canceled", 0),
+        (TerminalStatus::Completed, "completed", 1),
+    ] {
+        let mut rig = Rig::new().await;
+        let _old = former_holder(&rig, dispatch_spec(&did()), DispatchPhase::Accepted).await;
+        dead_holders(&mut rig);
+        rig.agent.on_task(found(status.into(), json!({"state": status})));
+        let engine = rig.engine();
+        let (send, received) = std::sync::mpsc::channel();
+        assert!(engine.install_observers(None, |_| {}, Some(Arc::new(move |_, _, _, _, signal| {
+            send.send(signal).unwrap();
+        }))));
+        rig.worker.notify().await;
+        let running = engine.clone();
+        let task = tokio::spawn(async move { running.run().await });
+        until("terminal query", || async { rig.phase().await == "ended" && engine.capacity().active_calls == 0 }).await;
+        task.abort();
+        assert_eq!(rig.agent.count("query_task"), 1);
+        assert_eq!(rig.agent.count("start"), 0);
+        assert_eq!(rig.doc().await["execution"]["outcome"], outcome);
+        let inbox = rig.inbox_events().await;
+        assert_eq!(inbox.len(), 1);
+        assert_eq!(inbox[0].1.kind, AgentEventKind::Terminal { status });
+        let events: Vec<_> = received.try_iter().collect();
+        assert!(events.contains(&Activity::Callback));
+        assert_eq!(events.iter().filter(|e| **e == Activity::Progress).count(), progress, "{status:?}");
+    }
+}
+
+#[tokio::test]
 async fn a_takeover_of_an_accepted_call_reattaches_and_restarts_seq_at_one() {
     let mut rig = Rig::new().await;
     let _old = former_holder(&rig, dispatch_spec(&did()), DispatchPhase::Accepted).await;
