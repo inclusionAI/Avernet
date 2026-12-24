@@ -30,6 +30,13 @@ _OWNER = "mounted-owner"
 _KEY = uuid4().hex + uuid4().hex
 _PREFIX = "/openapi/v1/rsi"
 _OPERATIONS = {
+    "datasets": "GET /datasets",
+    "dataset_create": "POST /datasets",
+    "dataset": "GET /datasets/{dataset_id}",
+    "dataset_refresh": "POST /datasets/{dataset_id}/versions",
+    "dataset_versions": "GET /datasets/{dataset_id}/versions",
+    "dataset_version": "GET /datasets/{dataset_id}/versions/{version_id}",
+    "feedback": "GET /evaluations/{eid}/feedback",
     "inputs": "GET /inputs",
     "upload": "POST /inputs",
     "input": "GET /inputs/{input_id}",
@@ -92,6 +99,11 @@ _OPERATIONS = {
 }
 
 _CATALOG_BODIES = {
+    "dataset_create": {
+        "name": "history",
+        "source": {"kind": "git", "repository": "archive", "ref": "main", "path": "tasks"},
+    },
+    "dataset_refresh": {},
     "bot_profiles_create": {"evaluation_id": "sample"},
     "bot_profiles_transition": {"status": "active", "reason": "tested"},
     "bot_benchmarks_publish": {
@@ -123,6 +135,8 @@ _CREATED = {
     "bot_evaluators_publish",
 }
 _ACCEPTED = {
+    "dataset_create",
+    "dataset_refresh",
     "run_create",
     "append",
     "retry",

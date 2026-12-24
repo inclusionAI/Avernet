@@ -9,6 +9,13 @@ from avernet_e2e.marker import e2e_case
     layer="service-api",
     state="ready",
     covers=[
+        "GET /openapi/v1/rsi/datasets",
+        "POST /openapi/v1/rsi/datasets",
+        "GET /openapi/v1/rsi/datasets/{dataset_id}",
+        "POST /openapi/v1/rsi/datasets/{dataset_id}/versions",
+        "GET /openapi/v1/rsi/datasets/{dataset_id}/versions",
+        "GET /openapi/v1/rsi/datasets/{dataset_id}/versions/{version_id}",
+        "GET /openapi/v1/rsi/evaluations/{eid}/feedback",
         "GET /openapi/v1/rsi/inputs",
         "POST /openapi/v1/rsi/inputs",
         "GET /openapi/v1/rsi/inputs/{input_id}",
@@ -74,6 +81,13 @@ from avernet_e2e.marker import e2e_case
 def test_unconfigured_mount_is_closed(signed_api, e2e_recorder, resource_registry):
     call, _ = signed_api
     operations = [
+        "GET /openapi/v1/rsi/datasets",
+        "POST /openapi/v1/rsi/datasets",
+        "GET /openapi/v1/rsi/datasets/sample",
+        "POST /openapi/v1/rsi/datasets/sample/versions",
+        "GET /openapi/v1/rsi/datasets/sample/versions",
+        "GET /openapi/v1/rsi/datasets/sample/versions/sample",
+        "GET /openapi/v1/rsi/evaluations/sample/feedback",
         "GET /openapi/v1/rsi/inputs",
         "POST /openapi/v1/rsi/inputs",
         "GET /openapi/v1/rsi/inputs/sample",
