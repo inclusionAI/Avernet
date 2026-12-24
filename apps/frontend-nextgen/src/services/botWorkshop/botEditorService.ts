@@ -318,8 +318,12 @@ export const botEditorService = {
     botEditorController.setSkillActive(botId, skill.id, !skill.active, ownerId),
   deleteSkill: (botId: string, skillId: string, ownerId?: string) =>
     botEditorController.deleteSkill(botId, skillId, ownerId),
-  uploadSkill: (botId: string, file: File, ownerId?: string) =>
-    file.arrayBuffer().then((body) => botEditorController.uploadSkill(botId, body, ownerId)),
+  async uploadSkill(botId: string, file: File, ownerId?: string): Promise<BotEditorSkill | undefined> {
+    const body = await file.arrayBuffer();
+    const response = await botEditorController.uploadSkill(botId, body, ownerId);
+    const skill = response?.data?.skill;
+    return skill?.skill_id ? { ...mapSkill(skill), source: 'local' as const } : undefined;
+  },
   async uploadSkillFolder(botId: string, files: File[], ownerId?: string) {
     const response = await botEditorController.uploadSkillFolder(botId, files, ownerId);
     const skill = response.data?.skill;
