@@ -38,7 +38,7 @@ impl StoreInboxProducer {
             // durable terminal decision. Re-hint that SID, never re-activate it.
             publish_hint |= c.decision.is_none() || (c.connector.is_some() && matches!(
                 &c.request.input.body, InputBody::Agent { event }
-                    if matches!(event.kind, AgentEventKind::Final | AgentEventKind::Error)
+                    if matches!(event.kind, AgentEventKind::Terminal { .. })
             ));
             // A durable decision ends the admission-transition episode.
             // Publication and slot release each have their own finite EQ budget;

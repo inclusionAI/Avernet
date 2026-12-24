@@ -108,7 +108,7 @@ impl StoreInboxProducer {
 
     pub(super) async fn notify_intermediate(&self, input: &InputEnvelope, known_followup: bool) {
         if let InputBody::Agent { event } = &input.body
-            && event.kind == AgentEventKind::Delta
+            && event.kind == AgentEventKind::ArtifactDelta
         {
             match self.register_delta(&input.sid, event, known_followup) {
                 DeltaWake::Covered => return,

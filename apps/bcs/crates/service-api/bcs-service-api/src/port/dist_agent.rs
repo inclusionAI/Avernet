@@ -20,6 +20,7 @@ pub struct RemoteEvent {
     pub event_id: Option<String>,
     pub cursor: Option<ReplayToken>,
     pub kind: AgentEventKind,
+    /// Direct A2A carries a single public frame with routing kept on `remote`.
     pub payload: Payload,
 }
 
@@ -81,7 +82,7 @@ pub enum QueryOutcome {
     Found {
         remote: RemoteTaskRef,
         status: TaskStatus,
-        tool_observations: Vec<Payload>,
+        /// Same Task frame as streaming, including any negotiated tool message.
         snapshot: Payload,
     },
     NotFound,

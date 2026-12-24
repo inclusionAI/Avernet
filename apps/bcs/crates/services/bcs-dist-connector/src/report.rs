@@ -10,7 +10,7 @@
 //!   epoch and no seq (B8). A later holder that re-reports the same event gets
 //!   the same id, and the inbox answers with the same success (B11): this is
 //!   what makes "admit, then crash before finish" safe (B5).
-//! - **Intermediate event** (delta, thinking, tool, snapshot): appended with
+//! - **Intermediate event** (Stream or ArtifactDelta): appended with
 //!   `append_stream`, identified by `(did, holder_epoch, seq)` (B7, B9).
 //!   Retrying the same append repeats the same triple, and the Worker drops
 //!   the repeat. The Inbox producer coalesces only Delta wake hints; this
@@ -49,8 +49,7 @@ pub(crate) enum Admitted {
     /// Landed (or was there already). The
     /// caller may go on, e.g. finish the call after a terminal event.
     Yes,
-    /// Another content was admitted under the same identity. Cannot happen
-    /// with the payload-free digest; treated as a bug, the call is not ended.
+    /// Conflicting evidence for an admitted identity cannot finish the call.
     Conflict,
 }
 
@@ -66,11 +65,8 @@ impl Call {
         payload: Payload,
     ) -> Flow {
         observer::chunk();
-        let end = self.ports.rules.end_of(&kind, &payload);
-        let question = matches!(
-            kind,
-            AgentEventKind::InputRequired | AgentEventKind::AuthRequired
-        );
+        let end = self.ports.rules.end_of(&kind);
+        let question = matches!(kind, AgentEventKind::Waiting { .. });
         let admitted = self.report(kind, remote_event_id, payload).await?;
         if question {
             self.awaiting_input = true;
@@ -201,7 +197,7 @@ impl Call {
         let mut backoff = self.backoff();
         loop {
             // Same (did, holder_epoch, seq) on every attempt: the Worker drops repeats.
-            let is_delta = request.event.kind == AgentEventKind::Delta;
+            let is_delta = request.event.kind == AgentEventKind::ArtifactDelta;
             let started = std::time::Instant::now();
             let appended = if is_delta && self.reported_delta {
                 self.ports.inbox.append_followup_delta(request.clone()).await
@@ -323,18 +319,12 @@ impl Call {
         }
     }
 
-    /// A call that ends without the agent's own terminal event: report an
-    /// error event `{"state": <state>, "code": <code>}` and finish once it is
-    /// admitted. The `state` word decides the outcome the rules see.
-    pub async fn end_with_error(
-        &mut self,
-        state: &str,
-        code: &str,
-        outcome: FinalDispatchOutcome,
-        evidence: &str,
-    ) -> Flow {
-        let payload = Payload::Inline(serde_json::json!({ "state": state, "code": code }));
-        if self.report(AgentEventKind::Error, None, payload).await? == Admitted::Yes {
+    /// Local failure evidence stays distinct from the agent's protocol frames.
+    pub async fn end_with_error(&mut self, status: TerminalStatus, code: &str, evidence: &str) -> Flow {
+        let kind = AgentEventKind::Terminal { status };
+        let outcome = self.ports.rules.end_of(&kind).ok_or(Stop::Invalid)?;
+        let payload = Payload::Inline(serde_json::json!({ "state": status, "code": code }));
+        if self.report(kind, None, payload).await? == Admitted::Yes {
             self.finish(outcome, evidence).await?;
         }
         Ok(())
@@ -342,12 +332,7 @@ impl Call {
 
     /// A cancel arrived before anything was sent: nothing to tell the agent.
     pub async fn end_canceled_unsent(&mut self) -> Flow {
-        self.end_with_error(
-            "canceled",
-            "canceled_before_send",
-            FinalDispatchOutcome::Canceled,
-            "canceled_before_send",
-        )
+        self.end_with_error(TerminalStatus::Canceled, "canceled_before_send", "canceled_before_send")
         .await
     }
 }

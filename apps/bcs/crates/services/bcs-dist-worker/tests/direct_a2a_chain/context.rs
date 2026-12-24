@@ -95,7 +95,7 @@ async fn takeover_restores_the_assignment_after_a_lost_checkpoint_response() {
     assert!(bound.outbox.unwrap().effects.is_empty());
     assert_eq!(bound.dispatch_seq[&did].holder_epoch, HolderEpoch(1));
     output_cases::report_from(&f, &tid, HolderEpoch(2), 2,
-        AgentEventKind::Final, json!({"state":"completed"})).await;
+        AgentEventKind::Terminal { status: TerminalStatus::Completed }, json!({"statusUpdate":{"status":{"state":"TASK_STATE_COMPLETED"}}})).await;
     let next = f.admit_for(direct(), "next").await;
     let next_did = Did(format!("{}.agent.1", next.0));
     let old = f.coordination.load(&direct().sid).await.unwrap().unwrap().owner;
@@ -125,7 +125,7 @@ async fn stale_or_contradictory_reports_do_not_bind_or_advance_the_dispatch() {
         accept(&f, &did, ASSIGNED).await;
         let start = f.checkpoint().await;
         output_cases::report_from(&f, &tid, HolderEpoch(1), 2,
-            AgentEventKind::Snapshot, json!({"task":{"artifacts":[]}})).await;
+            AgentEventKind::Stream, json!({"task":{"artifacts":[]}})).await;
         lifecycle_support::until_consumed_changes(&f, &f.processor, start.consumed).await;
         let before = f.checkpoint().await;
         assert_eq!(before.dispatch_seq[&did].sequence, InputSeq(2));

@@ -9,8 +9,6 @@ use bcs_service_api::core::dist_gateway::{AdmitTaskCommand, CoreAdmission, DistG
 use bcs_service_api::port::dist_agent::{DirectoryError, FrozenSessionProposal};
 use serde_json::json;
 
-const SCHEMA_VERSION: u32 = 1;
-
 pub(crate) async fn submit(
     gateway: &DistGateway,
     caller: &GatewayCaller,
@@ -91,7 +89,7 @@ pub(crate) async fn cancel(
         received_at: None,
         input: InputEnvelope {
             hop: HopMetadata::new((gateway.now)().0, bcs_observability::current_trace_id()),
-            schema_version: SCHEMA_VERSION,
+            schema_version: INBOX_SCHEMA_VERSION,
             input_id: cancel_input_id(&scope, &request.tid, &sid, &request.request_id),
             business_digest: content_digest(&json!({
                 "kind": "cancel",
@@ -153,7 +151,7 @@ fn new_task(
         received_at: Some(received_at),
         input: InputEnvelope {
             hop: HopMetadata::new(received_at.0, bcs_observability::current_trace_id()),
-            schema_version: SCHEMA_VERSION,
+            schema_version: INBOX_SCHEMA_VERSION,
             input_id: user_input_id(scope, &request.target, &sid, &request.message_id),
             business_digest: content_digest(&json!({
                 "kind": "user",
@@ -200,7 +198,7 @@ async fn reply(
         received_at: None,
         input: InputEnvelope {
             hop: HopMetadata::new((gateway.now)().0, bcs_observability::current_trace_id()),
-            schema_version: SCHEMA_VERSION,
+            schema_version: INBOX_SCHEMA_VERSION,
             input_id: reply_input_id(scope, tid, &sid, &request.message_id),
             business_digest: content_digest(&json!({
                 "kind": "human_reply",

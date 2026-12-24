@@ -72,13 +72,13 @@ stream recovery, cancellation and negotiated tool events.
 
 An unspecified update does not establish progress. A task read without a
 state is inconclusive, so the Connector keeps any existing wait or pending
-reply for a later read. The [event mapper](src/dist_agent/events.rs) extracts negotiated tool
-observations from status messages before forwarding the actual task state.
-This applies to streamed updates, whole Tasks and `GetTask` recovery. Queries
-return the observations separately in `QueryOutcome::Found` so the Connector
-can report each `Tool` before admitting the terminal event. A marked tool
-message never supplies answer text or a second output artifact. Ordinary
-status messages and authoritative task artifacts retain their existing roles.
+reply for a later read. The [event mapper](src/dist_agent/events.rs) serializes one public A2A frame
+per event. `Task`, `StatusUpdate`, `ArtifactUpdate` and standalone `Message`
+retain their distinct protocol keys. Route IDs are detached from message bodies.
+Task history stays outside the event. Polls and recovery return the same Task
+frame as streaming, including negotiated tool records in `status.message`.
+The Connector applies the existing per-stream Thinking byte budget before
+admission. A truncated segment gets an end only if a delta was forwarded.
 
 The [Direct A2A runner](../../services/bcs-direct-a2a-runner/CONTEXT.md#protocol-projection)
 receives the original parts, status metadata and artifact identity. A frozen

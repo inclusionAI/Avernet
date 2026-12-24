@@ -162,71 +162,58 @@ impl CollaborationModeRunnerService for DirectA2aRunner {
                 }
                 RunnerInput::Agent { tid: task, event, input_id } if task == tid && event.did == did => {
                     let value = content(&event.payload)?;
+                    if matches!(event.kind, AgentEventKind::ContextBound { .. }) { continue; }
+                    if !bcs_dist_encoding::connector::matches_frame(&event.kind, value) {
+                        return Err(invalid("direct_frame_kind"));
+                    }
+                    if event.kind == AgentEventKind::ArtifactDelta {
+                        state.artifacts.delta(tid, event.holder_epoch, &value["artifactUpdate"], &mut actions)?;
+                        continue;
+                    }
+                    let snapshot = value.get("task");
+                    let status = snapshot.or_else(|| value.get("statusUpdate")).map(|u| &u["status"]);
+                    let mut detail = detail_of(value, status);
+                    let observed = state.observation(tid, &mut detail, &mut actions)?;
                     match &event.kind {
-                        AgentEventKind::Delta | AgentEventKind::Tool => {
-                            state.artifacts.update(tid, event, value, &mut actions)?;
-                        }
-                        AgentEventKind::Snapshot | AgentEventKind::Progress => {
-                            let snapshot = event.kind == AgentEventKind::Snapshot;
-                            if snapshot { state.artifacts.update(tid, event, value, &mut actions)?; }
-                            let status = if snapshot { &value["task"]["status"] } else { value };
-                            let next = match status["state"].as_str() {
-                                Some("submitted" | "TASK_STATE_SUBMITTED") => TaskStatus::Submitted,
-                                Some("working" | "TASK_STATE_WORKING") => TaskStatus::Working,
+                        AgentEventKind::Stream => {
+                            if let Some(task) = snapshot { state.artifacts.baseline(tid, &task["artifacts"], &mut actions); }
+                            let next = match status.and_then(|s| s["state"].as_str()) {
+                                Some("TASK_STATE_SUBMITTED") => TaskStatus::Submitted,
+                                Some("TASK_STATE_WORKING") => TaskStatus::Working,
                                 _ => continue,
                             };
                             if state.awaiting.is_some() && next != TaskStatus::Working { continue; }
-                            // A tool record leaves ordinary progress intact. A Working
-                            // snapshot still closes a prior input or authorization wait.
-                            if snapshot && value["observationOnly"] == true && state.awaiting.is_none() { continue; }
-                            let mut detail = detail_of(status);
-                            if snapshot {
-                                detail.task_metadata = value["task"].get("metadata").cloned().map(Payload::Inline);
-                                if state.awaiting.is_none() && !state.has_description && detail.is_empty()
-                                    && next == TaskStatus::Working { continue; }
-                            }
+                            // Observations never overwrite progress. A Working Task can
+                            // still confirm that an external authorization completed.
+                            if observed && (snapshot.is_none() || state.awaiting.is_none()) { continue; }
+                            if snapshot.is_some() && state.awaiting.is_none() && !state.has_description
+                                && detail.is_empty() && next == TaskStatus::Working { continue; }
                             state.has_description = detail.update.is_some() || next == TaskStatus::Submitted;
                             state.awaiting = None;
                             state.batch = None;
                             report(&mut actions, tid, next, detail);
                         }
-                        AgentEventKind::Thinking => actions.push(ActionIntent::Observe {
-                            tid: tid.clone(), content: event.payload.clone(),
-                        }),
-                        AgentEventKind::ContextBound { .. } => {}
-                        AgentEventKind::InputRequired | AgentEventKind::AuthRequired => {
-                            let auth = matches!(event.kind, AgentEventKind::AuthRequired);
-                            let mut detail = detail_of(value);
-                            let waiting = state.suspend(value, input_id, auth)?;
-                            detail.waiting = Some(waiting);
-                            if value["artifacts"].is_array() {
-                                state.artifacts.snapshot(tid, &value["artifacts"], &mut actions);
-                            }
-                            let status = if auth { TaskStatus::AuthRequired } else { TaskStatus::InputRequired };
-                            report(&mut actions, tid, status, detail);
+                        AgentEventKind::Waiting { status: waiting } => {
+                            let auth = *waiting == TaskStatus::AuthRequired;
+                            let status = status.ok_or_else(|| invalid("missing_wait_status"))?;
+                            detail.waiting = Some(state.suspend(status, input_id, auth, event.retry_refused)?);
+                            if let Some(task) = snapshot { state.artifacts.snapshot(tid, &task["artifacts"], &mut actions); }
+                            report(&mut actions, tid, *waiting, detail);
                         }
-                        AgentEventKind::Final | AgentEventKind::Error => {
-                            let (terminal, status) = match (event.kind == AgentEventKind::Final, value["state"].as_str()) {
-                                (true, _) => (TerminalStatus::Completed, TaskStatus::Completed),
-                                (_, Some("canceled")) => (TerminalStatus::Canceled, TaskStatus::Canceled),
-                                (_, Some("rejected")) => (TerminalStatus::Rejected, TaskStatus::Rejected),
-                                _ => (TerminalStatus::Failed, TaskStatus::Failed),
-                            };
-                            if terminal == TerminalStatus::Completed {
+                        AgentEventKind::Terminal { status: terminal } => {
+                            if *terminal == TerminalStatus::Completed {
                                 state.artifacts.final_output(tid, value, &mut actions);
-                            } else if value["artifacts"].is_array() {
-                                state.artifacts.snapshot(tid, &value["artifacts"], &mut actions);
+                            } else if let Some(task) = snapshot {
+                                state.artifacts.snapshot(tid, &task["artifacts"], &mut actions);
                             }
-                            if value["directMessage"] != true {
-                                let detail = detail_of(value);
-                                if !detail.is_empty() { report(&mut actions, tid, status, detail); }
-                            }
+                            if !detail.is_empty() { report(&mut actions, tid, (*terminal).into(), detail); }
                             actions.push(ActionIntent::FinishTask {
-                                tid: tid.clone(), status: terminal, result: event.payload.clone(),
+                                tid: tid.clone(), status: *terminal, result: event.payload.clone(),
                             });
                             state.deadline = None;
                             break;
                         }
+                        AgentEventKind::ArtifactDelta | AgentEventKind::ContextBound { .. } => {}
                     }
                 }
                 RunnerInput::Timeout(Deadline {
@@ -270,23 +257,43 @@ fn report(actions: &mut Vec<ActionIntent>, tid: &Tid, status: TaskStatus, detail
     actions.push(ActionIntent::ReportStatus { tid: tid.clone(), status, detail });
 }
 
-fn detail_of(value: &Value) -> StatusDetail {
+fn detail_of(frame: &Value, status: Option<&Value>) -> StatusDetail {
     let mut update = json!({});
-    if value["state"] == "rejected" && value["code"] == "EXTENSION_SUPPORT_REQUIRED" {
+    if frame["state"] == "rejected" && frame["code"] == "EXTENSION_SUPPORT_REQUIRED" {
         update["extensionRequired"] = json!(true);
     }
-    for key in ["message", "timestamp", "metadata"] {
-        if let Some(v) = value.get(key).filter(|v| !v.is_null()) { update[key] = v.clone(); }
+    if let Some(status) = status {
+        for key in ["message", "timestamp"] {
+            if let Some(v) = status.get(key).filter(|v| !v.is_null()) { update[key] = v.clone(); }
+        }
+        if let Some(metadata) = frame.pointer("/statusUpdate/metadata") { update["metadata"] = metadata.clone(); }
     }
     StatusDetail {
         update: (update != json!({})).then_some(Payload::Inline(update)),
-        task_metadata: value.get("taskMetadata").cloned().map(Payload::Inline),
+        task_metadata: frame.pointer("/task/metadata").cloned().map(Payload::Inline),
         ..Default::default()
     }
 }
 
 impl DirectA2aState {
-    fn suspend(&mut self, value: &Value, key: &InputId, auth: bool) -> Result<WaitingState, RunnerError> {
+    fn observation(&mut self, tid: &Tid, detail: &mut StatusDetail, actions: &mut Vec<ActionIntent>) -> Result<bool, RunnerError> {
+        let Some(Payload::Inline(update)) = &detail.update else { return Ok(false) };
+        let Some(uris) = update["message"]["extensions"].as_array() else { return Ok(false) };
+        if uris.iter().any(|uri| uri == THINKING_V1) {
+            actions.push(ActionIntent::Observe { tid: tid.clone(), content: Payload::Inline(update.clone()) });
+        } else if uris.iter().any(|uri| uri == TOOLS_V2) {
+            self.artifacts.tools(tid, update, actions)?;
+        } else { return Ok(false); }
+        // The remaining status can independently carry a wait, a terminal
+        // timestamp or an external transition. Never store the observation in it.
+        if let Some(Payload::Inline(Value::Object(fields))) = &mut detail.update {
+            fields.remove("message");
+            if fields.is_empty() { detail.update = None; }
+        }
+        Ok(true)
+    }
+
+    fn suspend(&mut self, value: &Value, key: &InputId, auth: bool, retry_refused: bool) -> Result<WaitingState, RunnerError> {
         let msg = &value["message"];
         let mut wait = WaitingState {
             input_id: key.clone(),
@@ -297,8 +304,8 @@ impl DirectA2aState {
             if auth { return Err(invalid("hitl_auth")); }
             if msg["messageId"].as_str().is_none_or(|id| id.trim().is_empty()) { return Err(invalid("hitl_message_id")); }
             self.waiting_message_id = msg["messageId"].as_str().map(str::to_owned);
-            let fingerprint = digest_json(msg);
-            let reopened = value["retryRefused"] == true && self.waiting_message.as_ref() == Some(&fingerprint);
+            let fingerprint = bcs_dist_encoding::connector::message_digest(msg);
+            let reopened = retry_refused && self.waiting_message.as_ref() == Some(&fingerprint);
             self.waiting_message = Some(fingerprint);
             self.batch = batch_digest(msg, "requested")?;
             wait.mode = WaitingMode::StructuredHitl;

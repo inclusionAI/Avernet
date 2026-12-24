@@ -48,6 +48,14 @@ async fn setup() -> (Fixture, Router, Tid) {
     (f, app, tid)
 }
 
+fn tool_message(record: Value) -> Value {
+    json!({"extensions":[TOOLS_V2],"parts":[{"data":record}]})
+}
+
+fn tool_frame(record: Value) -> Value {
+    json!({"statusUpdate":{"status":{"state":"TASK_STATE_WORKING","message":tool_message(record)}}})
+}
+
 async fn report(f: &Fixture, tid: &Tid, seq: u64, kind: AgentEventKind, value: Value) {
     report_from(f, tid, HolderEpoch(1), seq, kind, value).await;
 }
@@ -94,17 +102,18 @@ async fn terminal(f: &Fixture, app: &Router, tid: &Tid) -> Value {
 async fn working_snapshot_clears_waiting_state_in_get_task_and_follow() {
     for auth in [false, true] {
         let (f, app, tid) = setup().await;
-        let kind = if auth { AgentEventKind::AuthRequired }
-            else { AgentEventKind::InputRequired };
-        report(&f, &tid, 1, kind, json!({"state":if auth {"auth_required"} else {"input_required"},
-            "message":{"parts":[{"text":"Confirm"}]}})).await;
+        let kind = if auth { AgentEventKind::Waiting { status: TaskStatus::AuthRequired } }
+            else { AgentEventKind::Waiting { status: TaskStatus::InputRequired } };
+        report(&f, &tid, 1, kind, json!({"statusUpdate":{"status":{
+            "state":if auth {"TASK_STATE_AUTH_REQUIRED"} else {"TASK_STATE_INPUT_REQUIRED"},
+            "message":{"parts":[{"text":"Confirm"}]}}}})).await;
         let waiting = if auth { "TASK_STATE_AUTH_REQUIRED" } else { "TASK_STATE_INPUT_REQUIRED" };
         let task = wait_for(&app, &f, &tid.0, waiting).await;
         let sid = task["contextId"].as_str().unwrap();
         let scope = TaskScope { tenant: TenantId("t".into()), principal: PrincipalId("bot:caller".into()) };
         let reader = WorkerOutputReader::new(f.feed.clone(), f.archive.clone(), Arc::new(bcs_dist_a2a_output::A2aOutputAdapter));
         let Some(RestoredTask::Live { cursor, .. }) = reader.restore(&scope, &tid).await.unwrap() else { panic!() };
-        report(&f, &tid, 2, AgentEventKind::Snapshot,
+        report(&f, &tid, 2, AgentEventKind::Stream,
             json!({"task":{"status":{"state":"TASK_STATE_WORKING"},"artifacts":[]}})).await;
         let working = wait_for(&app, &f, &tid.0, "TASK_STATE_WORKING").await;
         assert!(working["status"].get("message").is_none());
@@ -131,13 +140,13 @@ async fn snapshot_only_output_closes_but_a_snapshot_cannot_hide_a_missing_last_c
         let artifact = json!({"artifactId":"answer","parts":[{"text":"你好"}]});
         let mut seq = 1;
         if explicit_delta {
-            report(&fixture, &tid, seq, AgentEventKind::Delta,
-                json!({"artifact":artifact, "append":false, "last_chunk":false})).await;
+            report(&fixture, &tid, seq, AgentEventKind::ArtifactDelta,
+                json!({"artifactUpdate":{"artifact":artifact, "append":false, "lastChunk":false}})).await;
             seq += 1;
         }
-        report(&fixture, &tid, seq, AgentEventKind::Snapshot,
+        report(&fixture, &tid, seq, AgentEventKind::Stream,
             json!({"task":{"artifacts":[artifact]}})).await;
-        report(&fixture, &tid, seq + 1, AgentEventKind::Final, json!({"state":"completed"})).await;
+        report(&fixture, &tid, seq + 1, AgentEventKind::Terminal { status: TerminalStatus::Completed }, json!({"statusUpdate":{"status":{"state":"TASK_STATE_COMPLETED"}}})).await;
         let task = terminal(&fixture, &app, &tid).await;
         let expected = if explicit_delta { "TASK_STATE_FAILED" } else { "TASK_STATE_COMPLETED" };
         assert_eq!(task["status"]["state"], expected);
@@ -156,19 +165,19 @@ async fn reattachment_confirms_a_completed_artifact_without_republishing_it() {
         let (fixture, app, tid) = setup().await;
         let artifact = json!({"artifactId":"answer","parts":[{"text":"你好"}]});
         for (index, text) in ["你", "好"].iter().enumerate() {
-            report(&fixture, &tid, index as u64 + 1, AgentEventKind::Delta, json!({
+            report(&fixture, &tid, index as u64 + 1, AgentEventKind::ArtifactDelta, json!({"artifactUpdate":{
                 "artifact":{"artifactId":"answer","parts":[{"text":text}]},
-                "append":index == 1,"last_chunk":index == 1
-            })).await;
+                "append":index == 1,"lastChunk":index == 1
+            }})).await;
         }
         if snapshot {
-            report_from(&fixture, &tid, epoch, seq, AgentEventKind::Snapshot,
+            report_from(&fixture, &tid, epoch, seq, AgentEventKind::Stream,
                 json!({"task":{"status":{"state":"TASK_STATE_WORKING"},"artifacts":[artifact]}})).await;
         }
         let replay = seq + u64::from(snapshot);
-        report_from(&fixture, &tid, epoch, replay, AgentEventKind::Delta,
-            json!({"artifact":artifact,"append":false,"last_chunk":true})).await;
-        report_from(&fixture, &tid, epoch, replay + 1, AgentEventKind::Final, json!({"state":"completed"})).await;
+        report_from(&fixture, &tid, epoch, replay, AgentEventKind::ArtifactDelta,
+            json!({"artifactUpdate":{"artifact":artifact,"append":false,"lastChunk":true}})).await;
+        report_from(&fixture, &tid, epoch, replay + 1, AgentEventKind::Terminal { status: TerminalStatus::Completed }, json!({"statusUpdate":{"status":{"state":"TASK_STATE_COMPLETED"}}})).await;
         let task = terminal(&fixture, &app, &tid).await;
         assert_eq!(task["status"]["state"], "TASK_STATE_COMPLETED", "{task}");
         assert_eq!(task["artifacts"][0]["parts"], artifact["parts"]);
@@ -183,13 +192,13 @@ async fn reattachment_confirms_a_completed_artifact_without_republishing_it() {
 async fn reattachment_cannot_change_a_completed_artifact() {
     for parts in [json!([{"text":"changed"}]), json!([{"text":"hello","metadata":{"lang":"en"}}])] {
         let (fixture, app, tid) = setup().await;
-        report(&fixture, &tid, 1, AgentEventKind::Delta, json!({
-            "artifact":{"artifactId":"a","parts":[{"text":"hello"}]},"append":false,"last_chunk":true
-        })).await;
-        report_from(&fixture, &tid, HolderEpoch(2), 1, AgentEventKind::Delta, json!({
-            "artifact":{"artifactId":"a","parts":parts},"append":false,"last_chunk":true
-        })).await;
-        report_from(&fixture, &tid, HolderEpoch(2), 2, AgentEventKind::Final, json!({"state":"completed"})).await;
+        report(&fixture, &tid, 1, AgentEventKind::ArtifactDelta, json!({"artifactUpdate":{
+            "artifact":{"artifactId":"a","parts":[{"text":"hello"}]},"append":false,"lastChunk":true
+        }})).await;
+        report_from(&fixture, &tid, HolderEpoch(2), 1, AgentEventKind::ArtifactDelta, json!({"artifactUpdate":{
+            "artifact":{"artifactId":"a","parts":parts},"append":false,"lastChunk":true
+        }})).await;
+        report_from(&fixture, &tid, HolderEpoch(2), 2, AgentEventKind::Terminal { status: TerminalStatus::Completed }, json!({"statusUpdate":{"status":{"state":"TASK_STATE_COMPLETED"}}})).await;
         let task = terminal(&fixture, &app, &tid).await;
         assert_eq!(task["status"]["state"], "TASK_STATE_FAILED");
         assert_eq!(task["artifacts"][0]["parts"], json!([{"text":"hello"}]));
@@ -204,13 +213,13 @@ async fn independent_artifacts_normalize_first_append_and_keep_final_confirmatio
         ("file", json!({"data":{"value":42}}), true, true),
         ("text", json!({"text":"好"}), true, true),
     ].into_iter().enumerate() {
-        report(&fixture, &tid, index as u64 + 1, AgentEventKind::Delta,
-            json!({"artifact":{"artifactId":id,"parts":[part]},"append":append,"last_chunk":last})).await;
+        report(&fixture, &tid, index as u64 + 1, AgentEventKind::ArtifactDelta,
+            json!({"artifactUpdate":{"artifact":{"artifactId":id,"parts":[part]},"append":append,"lastChunk":last}})).await;
     }
     let artifacts = json!([{"artifactId":"text","parts":[{"text":"你好"}]},
         {"artifactId":"file","parts":[{"data":{"value":42}}]}]);
-    report(&fixture, &tid, 4, AgentEventKind::Snapshot, json!({"task":{"artifacts":artifacts}})).await;
-    report(&fixture, &tid, 5, AgentEventKind::Final, json!({"state":"completed","artifacts":artifacts})).await;
+    report(&fixture, &tid, 4, AgentEventKind::Stream, json!({"task":{"artifacts":artifacts}})).await;
+    report(&fixture, &tid, 5, AgentEventKind::Terminal { status: TerminalStatus::Completed }, json!({"task":{"status":{"state":"TASK_STATE_COMPLETED"},"artifacts":artifacts}})).await;
     let task = terminal(&fixture, &app, &tid).await;
     assert_eq!(task["status"]["state"], "TASK_STATE_COMPLETED");
     assert_eq!(task["artifacts"][0]["parts"], artifacts[0]["parts"]);
@@ -237,10 +246,10 @@ async fn mixed_output_survives_blob_storage_follow_and_final_restore() {
         json!({"url":"https://example.com/report.pdf", "mediaType":"application/pdf", "metadata":{"label":"report"}}),
         json!({"text":"after"})];
     for (index, part) in parts.iter().enumerate() {
-        report(&f, &tid, index as u64 + 1, AgentEventKind::Delta,
-            json!({"artifact":{"artifactId":"answer", "parts":[part]},"append":index != 0,"last_chunk":index + 1 == parts.len()})).await;
+        report(&f, &tid, index as u64 + 1, AgentEventKind::ArtifactDelta,
+            json!({"artifactUpdate":{"artifact":{"artifactId":"answer", "parts":[part]},"append":index != 0,"lastChunk":index + 1 == parts.len()}})).await;
     }
-    report(&f, &tid, 5, AgentEventKind::Final, json!({"state":"completed","message":{"parts":[{"text":"Done"}]}})).await;
+    report(&f, &tid, 5, AgentEventKind::Terminal { status: TerminalStatus::Completed }, json!({"statusUpdate":{"status":{"state":"TASK_STATE_COMPLETED","message":{"parts":[{"text":"Done"}]}}}})).await;
     let final_task = terminal(&f, &app, &tid).await;
     assert_eq!(final_task["status"]["state"], "TASK_STATE_COMPLETED");
     assert_eq!(final_task["artifacts"][0]["parts"], json!(parts));
@@ -273,15 +282,15 @@ async fn direct_a2a_stream_completes_at_and_above_the_legacy_step_limit() {
         let response = app.clone().oneshot(request).await.unwrap();
         assert_eq!(response.headers()["content-type"], "text/event-stream");
 
-        report(&f, &tid, 1, AgentEventKind::Snapshot,
+        report(&f, &tid, 1, AgentEventKind::Stream,
             json!({"task":{"status":{"state":"TASK_STATE_WORKING"},"artifacts":[]}})).await;
         let expected: Vec<_> = (0..count).map(|index| format!("delta-{index:010}")).collect();
         for (index, text) in expected.iter().enumerate() {
-            report(&f, &tid, index as u64 + 2, AgentEventKind::Delta,
-                json!({"artifact":{"artifactId":"answer","parts":[{"text":text}]},"append":index != 0,"last_chunk":index+1==count})).await;
+            report(&f, &tid, index as u64 + 2, AgentEventKind::ArtifactDelta,
+                json!({"artifactUpdate":{"artifact":{"artifactId":"answer","parts":[{"text":text}]},"append":index != 0,"lastChunk":index+1==count}})).await;
         }
         // No final artifact replacement: a missed Delta cannot be hidden by Final.
-        report(&f, &tid, count as u64 + 2, AgentEventKind::Final, json!({"state":"completed"})).await;
+        report(&f, &tid, count as u64 + 2, AgentEventKind::Terminal { status: TerminalStatus::Completed }, json!({"statusUpdate":{"status":{"state":"TASK_STATE_COMPLETED"}}})).await;
 
         let (task, body) = tokio::join!(
             terminal(&f, &app, &tid),
@@ -314,7 +323,7 @@ async fn final_artifact_action_limit_counts_the_finish_action() {
     for (count, expected) in [(31, "TASK_STATE_COMPLETED"), (32, "TASK_STATE_FAILED")] {
         let (f, app, tid) = setup().await;
         let artifacts: Vec<_> = (0..count).map(|i| json!({"artifactId":i.to_string(),"parts":[{"text":"result"}]})).collect();
-        report(&f, &tid, 1, AgentEventKind::Final, json!({"state":"completed", "artifacts":artifacts})).await;
+        report(&f, &tid, 1, AgentEventKind::Terminal { status: TerminalStatus::Completed }, json!({"task":{"status":{"state":"TASK_STATE_COMPLETED"},"artifacts":artifacts}})).await;
         let result = terminal(&f, &app, &tid).await;
         assert_eq!(result["status"]["state"], expected);
         assert!(f.dispatch.get(&Did(format!("{}.agent.1", tid.0))).await.unwrap().unwrap().view.control.cancel.is_none(),
@@ -327,17 +336,17 @@ async fn final_artifact_action_limit_counts_the_finish_action() {
 async fn reattached_tool_records_do_not_reopen_or_republish_the_call() {
     for observed_start in [false, true] {
         let (fixture, app, tid) = setup().await;
-        let start = json!({"tool":{"toolCallId":"lookup","name":"search","phase":"start","args":{"key":"x"}}});
-        let result = json!({"tool":{"toolCallId":"lookup","name":"search","phase":"result",
-            "isError":false,"result":{"content":[{"type":"text","text":"found"}]}}});
+        let start = tool_frame(json!({"toolCallId":"lookup","name":"search","phase":"start","args":{"key":"x"}}));
+        let result = tool_frame(json!({"toolCallId":"lookup","name":"search","phase":"result",
+            "isError":false,"result":{"content":[{"type":"text","text":"found"}]}}));
         for epoch in [HolderEpoch(1), HolderEpoch(2)] {
             if observed_start {
-                report_from(&fixture, &tid, epoch, 1, AgentEventKind::Tool, start.clone()).await;
+                report_from(&fixture, &tid, epoch, 1, AgentEventKind::Stream, start.clone()).await;
             }
-            report_from(&fixture, &tid, epoch, 1 + u64::from(observed_start), AgentEventKind::Tool, result.clone()).await;
+            report_from(&fixture, &tid, epoch, 1 + u64::from(observed_start), AgentEventKind::Stream, result.clone()).await;
         }
         report_from(&fixture, &tid, HolderEpoch(2), 2 + u64::from(observed_start),
-            AgentEventKind::Final, json!({"state":"completed"})).await;
+            AgentEventKind::Terminal { status: TerminalStatus::Completed }, json!({"statusUpdate":{"status":{"state":"TASK_STATE_COMPLETED"}}})).await;
         let task = terminal(&fixture, &app, &tid).await;
         assert_eq!(task["status"]["state"], "TASK_STATE_COMPLETED", "{task}");
         assert_eq!(task["artifacts"], json!([]));
@@ -353,10 +362,10 @@ async fn reattached_tool_records_do_not_reopen_or_republish_the_call() {
 async fn only_answer_survives_final_restore() {
     let (f, app, tid) = setup().await;
     let tool = json!({"toolCallId":"search", "phase":"result"});
-    report(&f, &tid, 1, AgentEventKind::Delta, json!({"artifact":{"artifactId":"answer","parts":[{"text":"keep"}]},"append":false,"last_chunk":true})).await;
-    report(&f, &tid, 2, AgentEventKind::Tool, json!({"tool":{"toolCallId":"search", "phase":"start"}})).await;
-    report(&f, &tid, 3, AgentEventKind::Tool, json!({"tool":tool})).await;
-    report(&f, &tid, 4, AgentEventKind::Final, json!({"state":"completed"})).await;
+    report(&f, &tid, 1, AgentEventKind::ArtifactDelta, json!({"artifactUpdate":{"artifact":{"artifactId":"answer","parts":[{"text":"keep"}]},"append":false,"lastChunk":true}})).await;
+    report(&f, &tid, 2, AgentEventKind::Stream, tool_frame(json!({"toolCallId":"search", "phase":"start"}))).await;
+    report(&f, &tid, 3, AgentEventKind::Stream, tool_frame(tool)).await;
+    report(&f, &tid, 4, AgentEventKind::Terminal { status: TerminalStatus::Completed }, json!({"statusUpdate":{"status":{"state":"TASK_STATE_COMPLETED"}}})).await;
     let result = terminal(&f, &app, &tid).await;
     assert_eq!(result["status"]["state"], "TASK_STATE_COMPLETED");
     assert_eq!(result["artifacts"].as_array().unwrap().len(), 1);
@@ -374,8 +383,8 @@ async fn large_hitl_wait_survives_blob_restore_and_competing_replies_consume_it_
     let ask = |id: &str| json!({"data":{"phase":"requested","interactionId":id,"kind":"ask_user",
         "questions":[{"questionId":"one","question":"q".repeat(40000)}]}});
     let message = json!({"messageId":"wait", "role":"ROLE_AGENT", "extensions":[HITL_V1], "parts":[ask("a"),ask("b")]});
-    report(&f, &tid, 1, AgentEventKind::InputRequired,
-        json!({"state":"input_required", "message":message})).await;
+    report(&f, &tid, 1, AgentEventKind::Waiting { status: TaskStatus::InputRequired },
+        json!({"statusUpdate":{"status":{"state":"TASK_STATE_INPUT_REQUIRED", "message":message}}})).await;
     wait_for(&app, &f, &tid.0, "TASK_STATE_INPUT_REQUIRED").await;
     let view = gw.get_task(&caller, &target, &tid).await.unwrap();
     assert!(matches!(&view.content.detail.update, Some(Payload::Inline(v)) if v["message"] == message));
@@ -409,12 +418,12 @@ async fn final_chunk_artifact_fields_survive_confirmation_and_terminal_archive()
     let (f, app, tid) = setup().await;
     let first = json!({"artifactId":"report","name":"draft","parts":[{"text":"hello"}],"extensions":["urn:report"]});
     let mut last = json!({"artifactId":"report","name":"final","description":"ready","parts":[{"text":"!"}],"metadata":{"checksum":"abc"}});
-    report(&f, &tid, 1, AgentEventKind::Delta, json!({"artifact":first,"append":false,"last_chunk":false})).await;
-    report(&f, &tid, 2, AgentEventKind::Delta, json!({"artifact":last,"append":true,"last_chunk":true,"metadata":{"chunk":2}})).await;
+    report(&f, &tid, 1, AgentEventKind::ArtifactDelta, json!({"artifactUpdate":{"artifact":first,"append":false,"lastChunk":false}})).await;
+    report(&f, &tid, 2, AgentEventKind::ArtifactDelta, json!({"artifactUpdate":{"artifact":last,"append":true,"lastChunk":true,"metadata":{"chunk":2}}})).await;
     last["parts"] = json!([{"text":"hello!"}]);
     last["extensions"] = first["extensions"].clone();
     let message = json!({"role":"ROLE_AGENT","messageId":"done","parts":[{"text":"complete"}]});
-    report(&f, &tid, 3, AgentEventKind::Final, json!({"state":"completed","artifacts":[last],"message":message})).await;
+    report(&f, &tid, 3, AgentEventKind::Terminal { status: TerminalStatus::Completed }, json!({"task":{"status":{"state":"TASK_STATE_COMPLETED","message":message},"artifacts":[last]}})).await;
     let task = terminal(&f, &app, &tid).await;
     assert_eq!(task["status"]["state"], "TASK_STATE_COMPLETED");
     assert_eq!(task["status"]["message"]["messageId"], "done");
@@ -425,17 +434,17 @@ async fn final_chunk_artifact_fields_survive_confirmation_and_terminal_archive()
 async fn takeover_repeating_an_open_baseline_does_not_publish_a_second_initial_chunk() {
     let (f, app, tid) = setup().await;
     for (seq, text) in [(1, "one"), (2, "two")] {
-        report(&f, &tid, seq, AgentEventKind::Delta, json!({
-            "artifact":{"artifactId":"a","parts":[{"text":text}]}, "append":seq>1, "last_chunk":false
-        })).await;
+        report(&f, &tid, seq, AgentEventKind::ArtifactDelta, json!({"artifactUpdate":{
+            "artifact":{"artifactId":"a","parts":[{"text":text}]}, "append":seq>1, "lastChunk":false
+        }})).await;
     }
-    report_from(&f, &tid, HolderEpoch(2), 1, AgentEventKind::Snapshot, json!({"task":{"artifacts":[
+    report_from(&f, &tid, HolderEpoch(2), 1, AgentEventKind::Stream, json!({"task":{"artifacts":[
         {"artifactId":"a","parts":[{"text":"onetwo"}]}, {"artifactId":"data","parts":[{"data":{"n":1}}]}
     ]}})).await;
-    report_from(&f, &tid, HolderEpoch(2), 2, AgentEventKind::Delta, json!({
-        "artifact":{"artifactId":"a","parts":[{"text":"three"}]}, "append":true, "last_chunk":true
-    })).await;
-    report_from(&f, &tid, HolderEpoch(2), 3, AgentEventKind::Final, json!({"state":"completed"})).await;
+    report_from(&f, &tid, HolderEpoch(2), 2, AgentEventKind::ArtifactDelta, json!({"artifactUpdate":{
+        "artifact":{"artifactId":"a","parts":[{"text":"three"}]}, "append":true, "lastChunk":true
+    }})).await;
+    report_from(&f, &tid, HolderEpoch(2), 3, AgentEventKind::Terminal { status: TerminalStatus::Completed }, json!({"statusUpdate":{"status":{"state":"TASK_STATE_COMPLETED"}}})).await;
     let task = terminal(&f, &app, &tid).await;
     assert_eq!(task["status"]["state"], "TASK_STATE_COMPLETED");
     assert_eq!(task["artifacts"][0]["parts"][0]["text"], "onetwothree");

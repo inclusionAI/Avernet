@@ -476,7 +476,7 @@ impl Fixture {
                 scope: definition.scope.clone(),
                 input: InputEnvelope {
                     hop: Default::default(),
-                    schema_version: 1,
+                    schema_version: INBOX_SCHEMA_VERSION,
                     sid: definition.sid.clone(),
                     tid: tid.clone(),
                     input_id: InputId(name.into()),

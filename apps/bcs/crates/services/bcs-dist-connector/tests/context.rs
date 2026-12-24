@@ -23,13 +23,13 @@ fn no_context() -> RemoteTaskRef {
 }
 
 fn answer() -> Payload {
-    Payload::Inline(json!({"state":"completed","message":{"parts":[{"data":{"value":null}}]}}))
+    Payload::Inline(json!({"message":{"parts":[{"data":{"value":null}}]}}))
 }
 
 fn binding(view: &DispatchView, context: &str, epoch: u64) -> ConnectorAdmission {
     let mut cursor = ReportCursor { enqueued_at_ms: 10, holder_epoch: HolderEpoch(epoch), last_seq: InputSeq(0) };
     let kind = AgentEventKind::ContextBound { context_id: context.into() };
-    assert_eq!(DistConnectorRules.end_of(&kind, &answer()), None);
+    assert_eq!(DistConnectorRules.end_of(&kind), None);
     let Report::Key(request) = DistConnectorRules.report(view, &mut cursor, kind, None, Payload::Inline(Value::Null))
     else { panic!("binding must be reliable") };
     request
@@ -97,7 +97,7 @@ async fn a_direct_message_is_durable_with_or_without_a_context() {
 async fn a_large_inline_direct_reply_never_uses_blob_storage() {
     let rig = Rig::new().await;
     rig.worker.create_spec(initial()).await;
-    let mut body = json!({"state":"completed","message":{"parts":[{"text":""}]}});
+    let mut body = json!({"message":{"parts":[{"text":""}]}});
     // Leave room in the Inbox input's 64 KiB limit for the full envelope.
     let remaining = 60 * 1024 - serde_json::to_vec(&body).unwrap().len();
     body["message"]["parts"][0]["text"] = json!("x".repeat(remaining));
@@ -192,7 +192,7 @@ async fn oversized_direct_message_replays_by_reference_with_the_completed_digest
     let mut rig = Rig::new().await;
     rig.config.max_inline_bytes = 4096;
     rig.worker.create_spec(initial()).await;
-    let body = json!({"state":"completed","message":{"parts":[{"text":"x".repeat(5000)}]}});
+    let body = json!({"message":{"parts":[{"text":"x".repeat(5000)}]}});
     rig.agent.on_start(Reply::Message("ctx-91".into(), Payload::Inline(body.clone())));
     rig.worker.notify().await;
     let _running = rig.start();
@@ -244,7 +244,7 @@ async fn takeover_reports_the_persisted_context_before_querying_the_task() {
     rig.membership = Arc::new(FixedLiveness(Liveness::Dead));
     // No fresh context in the query. Recovery must use the durable reference.
     rig.agent.on_task(bcs_service_api::port::dist_agent::QueryOutcome::Found {
-        remote: no_context(), status: TaskStatus::Completed, tool_observations: vec![], snapshot: answer(),
+        remote: no_context(), status: TaskStatus::Completed, snapshot: answer(),
     });
     rig.worker.notify().await;
     let _running = rig.start();
@@ -343,7 +343,6 @@ async fn query_rejects_a_different_context_before_reporting_tools_or_the_result(
     rig.agent.on_task(bcs_service_api::port::dist_agent::QueryOutcome::Found {
         remote: RemoteTaskRef { context_id: Some("different".into()), ..remote() },
         status: TaskStatus::Completed,
-        tool_observations: vec![answer()],
         snapshot: answer(),
     });
     rig.worker.notify().await;

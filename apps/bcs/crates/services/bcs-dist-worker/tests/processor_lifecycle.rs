@@ -327,8 +327,9 @@ async fn callback_skew_and_cancel_classification_follow_the_consumed_envelope() 
         tid: tid.clone(),
         hop: HopMetadata::new(1_012, Some("callback:trace".into())),
         event: AgentEvent {
+            retry_refused: false,
             did: dispatch_id(&tid), holder_epoch: HolderEpoch(2), seq: InputSeq(1),
-            kind: AgentEventKind::Delta, remote_event_id: None, payload: Payload::Inline(serde_json::json!("data")),
+            kind: AgentEventKind::ArtifactDelta, remote_event_id: None, payload: Payload::Inline(serde_json::json!("data")),
         },
     }).await.unwrap();
     until_consumed_changes(&fixture, &fixture.processor, before).await;

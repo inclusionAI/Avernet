@@ -21,7 +21,7 @@ impl WorkerProcessor {
             }
             match input.entries.as_slice() {
                 [entry] if matches!(&entry.body, InputBody::Agent { event }
-                    if event.kind == AgentEventKind::Delta) => Some(&entry.tid),
+                    if event.kind == AgentEventKind::ArtifactDelta) => Some(&entry.tid),
                 _ => None,
             }
         });

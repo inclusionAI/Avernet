@@ -177,6 +177,7 @@ impl StoreInboxProducer {
     pub(super) fn validate_admission(&self, record: &AdmissionRecord) -> Result<(), StoreError> {
         encoded_size(&record.request, self.inner.config.max_input_bytes)?;
         if record.schema_version != 1
+            || record.request.input.schema_version != bcs_dist_model::INBOX_SCHEMA_VERSION
             || record.request.input.business_digest
                 != super::validation::request_digest(&record.request,record.connector.as_ref())?
         {

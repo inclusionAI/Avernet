@@ -195,7 +195,7 @@ impl Call {
             // holder that observed it died before reporting. Finish its work.
             CancelObservation::ConfirmedCanceled => {
                 return self
-                    .end_with_error("canceled", "agent_canceled", FinalDispatchOutcome::Canceled, "cancel_confirmed")
+                    .end_with_error(TerminalStatus::Canceled, "agent_canceled", "cancel_confirmed")
                     .await;
             }
             CancelObservation::AlreadyFinished { outcome } => return self.end_already_finished(*outcome).await,
@@ -251,7 +251,7 @@ impl Call {
         }
         match observed {
             CancelObservation::ConfirmedCanceled => {
-                self.end_with_error("canceled", "agent_canceled", FinalDispatchOutcome::Canceled, "cancel_confirmed")
+                self.end_with_error(TerminalStatus::Canceled, "agent_canceled", "cancel_confirmed")
                     .await
             }
             CancelObservation::AlreadyFinished { outcome } => self.end_already_finished(outcome).await,
@@ -306,16 +306,16 @@ impl Call {
         match finished {
             FinalDispatchOutcome::Completed => {
                 let payload = Payload::Inline(serde_json::json!({ "state": "completed" }));
-                if self.report(AgentEventKind::Final, None, payload).await? == Admitted::Yes {
+                if self.report(AgentEventKind::Terminal { status: TerminalStatus::Completed }, None, payload).await? == Admitted::Yes {
                     self.finish(finished, "already_finished").await?;
                 }
                 Ok(())
             }
             FinalDispatchOutcome::Failed => {
-                self.end_with_error("failed", "agent_failed", finished, "already_finished").await
+                self.end_with_error(TerminalStatus::Failed, "agent_failed", "already_finished").await
             }
             FinalDispatchOutcome::Canceled => {
-                self.end_with_error("canceled", "agent_canceled", finished, "already_finished").await
+                self.end_with_error(TerminalStatus::Canceled, "agent_canceled", "already_finished").await
             }
         }
     }
@@ -331,7 +331,7 @@ impl Call {
         let Some(previous) = hitl_batch(&reply, "resolve") else { return Ok(true) };
         if status == TaskStatus::InputRequired {
             let Payload::Inline(v) = snapshot else { return Ok(false) };
-            let message = &v["message"];
+            let message = crate::identity::status_message(v).unwrap_or(&serde_json::Value::Null);
             if let Some(next) = hitl_batch(message, "requested") {
                 if next.keys().any(|id| previous.contains_key(id)) {
                     if crate::identity::wait_digest(snapshot).as_ref().map(|d| d.0.as_str()) != reply["waitingDigest"].as_str() {

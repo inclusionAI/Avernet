@@ -36,7 +36,7 @@ impl Call {
         tracing::warn!(did = %self.did().0, trace_id = self.spec().hop.trace_id.as_deref(),
             holder_epoch = self.held.holder().epoch.0, code, "Connector rejected downstream identity");
         self.events = None;
-        self.end_with_error("failed", code, FinalDispatchOutcome::Failed, code).await
+        self.end_with_error(TerminalStatus::Failed, code, code).await
     }
 
     /// No dedup state crosses a claim. Inbox retains the first admission under
@@ -104,7 +104,7 @@ impl Call {
 
     pub(super) async fn replay_direct_message(&mut self) -> Flow {
         let message = self.held.view().execution.direct_message.as_ref().ok_or(Stop::Invalid)?;
-        if self.report(AgentEventKind::Final, None, message.result.clone()).await? == Admitted::Yes {
+        if self.report(AgentEventKind::Terminal { status: TerminalStatus::Completed }, None, message.result.clone()).await? == Admitted::Yes {
             self.finish(FinalDispatchOutcome::Completed, "sync_result").await?;
         }
         Ok(())

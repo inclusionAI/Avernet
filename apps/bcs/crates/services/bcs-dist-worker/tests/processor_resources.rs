@@ -403,7 +403,7 @@ async fn invalid_session_or_output_limits_never_create_a_task() {
                 scope: definition.scope.clone(),
                 input: InputEnvelope {
                     hop: Default::default(),
-                    schema_version: 1,
+                    schema_version: INBOX_SCHEMA_VERSION,
                     sid: definition.sid.clone(),
                     tid: initial.tid.clone(),
                     input_id: InputId(case.into()),
@@ -474,7 +474,7 @@ async fn output_inline_threshold_does_not_change_the_input_capacity() {
             scope: spec().scope,
             input: InputEnvelope {
                 hop: Default::default(),
-                schema_version: 1,
+                schema_version: INBOX_SCHEMA_VERSION,
                 sid: spec().sid,
                 tid: tid.clone(),
                 input_id: InputId("small-output".into()),

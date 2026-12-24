@@ -400,10 +400,11 @@ async fn oversized_input_is_rejected_before_provider_io() {
 async fn an_intermediate_agent_event_is_appended_and_activates_the_session() {
     let store = Arc::new(Recorder::default());
     let event = AgentEvent {
+        retry_refused: false,
         did: Did("s0042.7f3a9c.b21e.n2.a1".into()),
         holder_epoch: HolderEpoch(1),
         seq: InputSeq(42),
-        kind: AgentEventKind::Delta,
+        kind: AgentEventKind::ArtifactDelta,
         remote_event_id: None,
         payload: Payload::Inline(serde_json::json!({"text": "partial"})),
     };

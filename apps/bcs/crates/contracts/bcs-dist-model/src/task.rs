@@ -24,6 +24,17 @@ pub enum TerminalStatus {
     Rejected,
 }
 
+impl From<TerminalStatus> for TaskStatus {
+    fn from(status: TerminalStatus) -> Self {
+        match status {
+            TerminalStatus::Completed => Self::Completed,
+            TerminalStatus::Failed => Self::Failed,
+            TerminalStatus::Canceled => Self::Canceled,
+            TerminalStatus::Rejected => Self::Rejected,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TaskContent {
     #[serde(skip_serializing_if = "StatusDetail::is_empty", default)]

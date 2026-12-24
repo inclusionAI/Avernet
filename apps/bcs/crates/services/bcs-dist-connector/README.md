@@ -71,6 +71,17 @@ content only.
 See [recovery and validation tests](tests/context.rs) and the
 [held dispatch tests](../bcs-dist-connector-store/tests/conformance_dispatch_board.rs).
 
+## Frame admission
+
+[Classification](../../contracts/bcs-dist-model/src/input.rs) is shared by
+streaming, polling and recovery. `Stream` carries progress, observations or a
+live Task. `ArtifactDelta` carries a chunk. The reliable path uses `Waiting`
+with the input or authorization status, `Terminal` with one of four task
+outcomes, and `ContextBound` for the validated downstream context. The
+[Runner](../bcs-direct-a2a-runner/CONTEXT.md#protocol-projection) projects the
+public frame after resolving its payload. Local failures keep their code.
+A refused reply is recorded as control evidence outside the protocol message.
+
 ## Reply recovery
 
 The existing Inbox key identifies a wait. Its business digest includes the

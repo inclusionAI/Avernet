@@ -46,6 +46,7 @@ impl WorkerProcessor {
         base: &Checkpoint,
         metadata: &TaskSnapshot,
         event: &AgentEvent,
+        update: &serde_json::Value,
     ) -> Result<Checkpoint, RuntimeError> {
         let mut candidate = next_checkpoint(base, slot.completed.as_ref()).map_err(store_error)?;
         if !self
@@ -63,11 +64,13 @@ impl WorkerProcessor {
         if dispatch.view.spec.sid != metadata.sid || dispatch.view.spec.tid != metadata.tid {
             return Err(err("dispatch_task_identity"));
         }
-        let content = self
-            .references
-            .resolve_output(&event.payload)
-            .await
-            .map_err(store_error)?;
+        // Existing non-Direct consumers expect the original temporary output shape.
+        let mut content = update["status"].clone();
+        content["state"] = match content["state"].as_str() {
+            Some("TASK_STATE_SUBMITTED") => "submitted",
+            _ => "working",
+        }.into();
+        if let Some(metadata) = update.get("metadata") { content["metadata"] = metadata.clone(); }
         let artifact_id = ArtifactId(format!(
             "thinking-{}",
             hex_of(&digest_fields(&[

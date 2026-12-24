@@ -27,7 +27,7 @@ async fn a_reply_continues_the_same_call_on_the_same_remote_task() {
     drop(events); // the agent's stream ends at the question
     until("the question is reported", || async { rig.kinds().await == vec!["input_required"] }).await;
     let (envelope, question) = rig.inbox_events().await.remove(0);
-    assert_eq!(question.kind, AgentEventKind::InputRequired);
+    assert_eq!(question.kind, AgentEventKind::Waiting { status: TaskStatus::InputRequired });
     assert_eq!(envelope.input_id, bcs_dist_encoding::connector::key_input_id(
         &question.did, bcs_dist_encoding::connector::KeyEvent::InputRequired(1)));
     settle().await;
@@ -136,7 +136,8 @@ async fn a_new_holder_does_not_resend_an_input_the_former_holder_may_have_sent()
     old.begin_send(input_op(1)).await.unwrap(); // intent recorded, then it died
 
     rig.membership = Arc::new(FixedLiveness(Liveness::Dead));
-    rig.agent.on_task(found(TaskStatus::InputRequired, json!({"state": "input_required"})));
+    rig.agent.on_task(found(TaskStatus::InputRequired, json!({"task":{"status":{"state":"TASK_STATE_INPUT_REQUIRED",
+        "message":{"parts":[{"text":"A or B?"}]}}}})));
     rig.worker.notify().await;
     let running = rig.start();
     until("blocked", || async { running.pending_effects().await == 1 }).await;
@@ -179,7 +180,7 @@ async fn an_accepted_cancel_is_not_a_canceled_call() {
     assert_eq!(rig.agent.count("cancel"), 1, "not sent again");
     assert_eq!(running.pending_effects().await, 0);
     // The agent ends the task itself.
-    events.send(event(AgentEventKind::Error, json!({"state": "canceled", "code": "agent_canceled"}))).unwrap();
+    events.send(event(AgentEventKind::Terminal { status: TerminalStatus::Canceled }, json!({"state": "canceled", "code": "agent_canceled"}))).unwrap();
     until("the call ends", || async { rig.phase().await == "ended" }).await;
     assert_eq!(rig.doc().await["execution"]["outcome"], "canceled");
 }
@@ -229,7 +230,7 @@ async fn a_cancel_of_a_finished_task_reports_the_agents_own_result() {
     // The first read of the finished task fails; the call must wait for its
     // real result, not end on an empty one.
     rig.agent.on_task(bcs_service_api::port::dist_agent::QueryOutcome::Unavailable { code: "http_503".into() });
-    rig.agent.on_task(found(TaskStatus::Completed, json!({"artifacts": [{"artifactId": "a-1"}]})));
+    rig.agent.on_task(found(TaskStatus::Completed, json!({"task":{"status":{"state":"TASK_STATE_COMPLETED"}, "artifacts": [{"artifactId": "a-1"}]}})));
     rig.worker.cancel().await;
     until("the call ends", || async { rig.phase().await == "ended" }).await;
     let doc = rig.doc().await;
@@ -239,7 +240,7 @@ async fn a_cancel_of_a_finished_task_reports_the_agents_own_result() {
     let reported = rig.inbox_events().await;
     assert_eq!(
         reported[0].1.payload,
-        Payload::Inline(json!({"state": "completed", "artifacts": [{"artifactId": "a-1"}]})),
+        Payload::Inline(json!({"task":{"status":{"state":"TASK_STATE_COMPLETED"}, "artifacts": [{"artifactId": "a-1"}]}})),
         "the agent's own result, read on a later tick"
     );
     assert_eq!(rig.agent.count("cancel"), 1, "the cancel is not sent again while the result is read");
@@ -277,19 +278,18 @@ async fn a_finished_task_whose_read_lags_is_read_a_bounded_number_of_times() {
 }
 
 #[tokio::test]
-async fn a_terminal_query_reports_its_tool_result_before_final() {
+async fn a_terminal_query_preserves_its_tool_result_in_one_frame() {
     let rig = Rig::new().await;
     let (_running, events) = accepted_call(&rig).await;
-    let tool = Payload::Inline(json!({"tool":{"phase":"result","toolCallId":"lookup","name":"search"}}));
+    let tool = Payload::Inline(json!({"task":{"status":{"state":"TASK_STATE_COMPLETED","message":{
+        "extensions":[TOOLS_V2],"parts":[{"data":{"phase":"result","toolCallId":"lookup","name":"search"}}]
+    }}}}));
     rig.agent.on_task(bcs_service_api::port::dist_agent::QueryOutcome::Found {
-        remote: remote(),
-        status: TaskStatus::Completed,
-        tool_observations: vec![tool.clone()],
-        snapshot: Payload::Inline(json!({"state":"completed"})),
+        remote: remote(), status: TaskStatus::Completed, snapshot: tool.clone(),
     });
     drop(events);
     until("the recovered call ends", || async { rig.phase().await == "ended" }).await;
-    assert_eq!(rig.kinds().await, ["tool", "final"]);
+    assert_eq!(rig.kinds().await, ["final"]);
     assert_eq!(rig.inbox_events().await[0].1.payload, tool);
 }
 
@@ -302,19 +302,15 @@ async fn a_canceled_task_read_with_a_stored_snapshot_ends_as_canceled() {
     rig.agent.on_task(bcs_service_api::port::dist_agent::QueryOutcome::Found {
         remote: remote(),
         status: TaskStatus::Canceled,
-        tool_observations: Vec::new(),
         snapshot: Payload::Ref(BlobRef { key: "bcn/snapshot/rt-77c2".into(), digest: Digest("sha256:00".into()) }),
     });
     rig.worker.cancel().await;
     until("the call ends", || async { rig.phase().await == "ended" }).await;
     assert_eq!(rig.doc().await["execution"]["outcome"], "canceled", "the status decides, not the payload shape");
     assert_eq!(rig.kinds().await, vec!["error"]);
-    // The event itself says so: the Worker reads the end from the payload.
-    let Payload::Inline(payload) = rig.inbox_events().await[0].1.payload.clone() else {
-        panic!("the state word must be inline");
-    };
-    assert_eq!(payload["state"], "canceled");
-    assert_eq!(payload["task_ref"]["key"], "bcn/snapshot/rt-77c2");
+    let event = &rig.inbox_events().await[0].1;
+    assert_eq!(event.kind, AgentEventKind::Terminal { status: TerminalStatus::Canceled });
+    assert!(matches!(&event.payload, Payload::Ref(r) if r.key == "bcn/snapshot/rt-77c2"));
 }
 
 #[tokio::test]
@@ -373,7 +369,7 @@ async fn a_waiting_call_notices_when_the_agent_moves_on_without_a_reply() {
     rig.agent.on_task(found(TaskStatus::AuthRequired, json!({"state": "auth_required"})));
     events
         .send(event(
-            AgentEventKind::AuthRequired,
+            AgentEventKind::Waiting { status: TaskStatus::AuthRequired },
             json!({"state": "auth_required"}),
         ))
         .unwrap();
@@ -384,7 +380,7 @@ async fn a_waiting_call_notices_when_the_agent_moves_on_without_a_reply() {
     assert!(rig.agent.count("query_task") >= 2, "the waiting call keeps looking at the task");
 
     rig.agent.tasks.lock().unwrap().clear();
-    rig.agent.on_task(found(TaskStatus::Completed, json!({"artifacts": []})));
+    rig.agent.on_task(found(TaskStatus::Completed, json!({"task":{"status":{"state":"TASK_STATE_COMPLETED"}, "artifacts": []}})));
     until("the call ends", || async { rig.phase().await == "ended" }).await;
     assert_eq!(rig.kinds().await, vec!["auth_required", "final"]);
     assert_eq!(rig.doc().await["execution"]["outcome"], "completed");
@@ -396,7 +392,8 @@ async fn a_waiting_call_notices_when_the_agent_moves_on_without_a_reply() {
 async fn a_cancel_accepted_while_a_question_is_open_is_followed_to_the_end() {
     let rig = Rig::new().await;
     let (_running, events) = accepted_call(&rig).await;
-    rig.agent.on_task(found(TaskStatus::InputRequired, json!({"state": "input_required"})));
+    rig.agent.on_task(found(TaskStatus::InputRequired, json!({"task":{"status":{"state":"TASK_STATE_INPUT_REQUIRED",
+        "message":{"parts":[{"text":"A or B?"}]}}}})));
     events.send(input_required()).unwrap();
     drop(events);
     until("the question is reported", || async { rig.kinds().await.len() == 1 }).await;
@@ -409,7 +406,7 @@ async fn a_cancel_accepted_while_a_question_is_open_is_followed_to_the_end() {
     assert_eq!(rig.phase().await, "accepted");
     // The agent cancels the task a little later; there is no stream to say so.
     rig.agent.tasks.lock().unwrap().clear();
-    rig.agent.on_task(found(TaskStatus::Canceled, json!({"code": "agent_canceled"})));
+    rig.agent.on_task(found(TaskStatus::Canceled, json!({"task":{"status":{"state":"TASK_STATE_CANCELED"}}})));
     until("the call ends", || async { rig.phase().await == "ended" }).await;
     assert_eq!(rig.doc().await["execution"]["outcome"], "canceled");
 }
@@ -475,7 +472,7 @@ async fn a_stale_read_of_the_answered_question_is_not_a_new_question() {
     let rig = Rig::new().await;
     rig.worker.create_spec(polled_call(&rig)).await;
     rig.worker.notify().await;
-    rig.agent.on_task(found(TaskStatus::InputRequired, json!({"message": {"messageId": "m-1", "parts": [{"text": "A or B?"}]}})));
+    rig.agent.on_task(found(TaskStatus::InputRequired, json!({"task":{"status":{"state":"TASK_STATE_INPUT_REQUIRED","message": {"messageId": "m-1", "parts": [{"text": "A or B?"}]}}}})));
     let _running = rig.start();
     until("the question", || async { rig.kinds().await == vec!["input_required"] }).await;
     rig.worker.push(pending(1)).await;
@@ -490,7 +487,7 @@ async fn a_question_asked_again_after_a_reply_is_a_new_interaction() {
     let rig = Rig::new().await;
     rig.worker.create_spec(polled_call(&rig)).await;
     rig.worker.notify().await;
-    let question = |id: &str| found(TaskStatus::InputRequired, json!({"message": {"messageId": id, "parts": [{"text": "A or B?"}]}}));
+    let question = |id: &str| found(TaskStatus::InputRequired, json!({"task":{"status":{"state":"TASK_STATE_INPUT_REQUIRED","message": {"messageId": id, "parts": [{"text": "A or B?"}]}}}}));
     rig.agent.on_task(question("m-1"));
     let _running = rig.start();
     until("the first question", || async { rig.kinds().await == vec!["input_required"] }).await;
@@ -560,9 +557,9 @@ async fn explicit_refusal_reopens_the_same_wait_without_accepting_or_replaying_t
     let (_running, events) = accepted_call(&rig).await;
     let message = json!({"messageId":"request", "role":"ROLE_AGENT", "extensions":[HITL_V1],
         "parts":[{"data":{"phase":"requested","interactionId":"approval","kind":"exec"}}]});
-    let wait = json!({"state":"input_required","message":message});
+    let wait = json!({"task":{"status":{"state":"TASK_STATE_INPUT_REQUIRED","message":message}}});
     rig.agent.on_task(found(TaskStatus::InputRequired, wait.clone()));
-    events.send(event(AgentEventKind::InputRequired, wait)).unwrap();
+    events.send(event(AgentEventKind::Waiting { status: TaskStatus::InputRequired }, wait)).unwrap();
     drop(events);
     until("waiting", || async { rig.kinds().await.len() == 1 }).await;
     let mut input = pending(1);
@@ -574,8 +571,8 @@ async fn explicit_refusal_reopens_the_same_wait_without_accepting_or_replaying_t
     let reports = rig.inbox_events().await;
     assert_ne!(reports[0].0.input_id, reports[1].0.input_id);
     let Payload::Inline(restored) = &reports[1].1.payload else { panic!() };
-    assert_eq!(restored["message"], message);
-    assert_eq!(restored["retryRefused"], true);
+    assert_eq!(restored["task"]["status"]["message"], message);
+    assert!(reports[1].1.retry_refused);
     assert!(rig.doc().await["execution"]["confirmed_input_through"].is_null());
     assert_eq!(rig.agent.count("input"), 1);
     rig.agent.on_input(Reply::Accepted);
@@ -591,7 +588,7 @@ async fn uncertain_hitl_delivery_advances_to_a_distinct_plain_question_without_r
     rig.agent.on_start(Reply::WithTask(RemoteTaskRef { hitl: true, ..remote() }));
     let message = json!({"messageId":"structured", "role":"ROLE_AGENT", "extensions":[HITL_V1],
         "parts":[{"data":{"phase":"requested","interactionId":"q","kind":"ask_user"}}]});
-    let waiting = |msg| found(TaskStatus::InputRequired, json!({"state":"input_required","message":msg}));
+    let waiting = |msg| found(TaskStatus::InputRequired, json!({"task":{"status":{"state":"TASK_STATE_INPUT_REQUIRED","message":msg}}}));
     rig.agent.on_task(waiting(message.clone()));
     rig.worker.create().await;
     rig.worker.notify().await;
@@ -612,7 +609,7 @@ async fn uncertain_hitl_delivery_advances_to_a_distinct_plain_question_without_r
     let reports = rig.inbox_events().await;
     assert_ne!(reports[0].0.input_id, reports[1].0.input_id);
     let Payload::Inline(restored) = &reports[1].1.payload else { panic!() };
-    assert_eq!(restored["message"], plain("new"));
+    assert_eq!(restored["task"]["status"]["message"], plain("new"));
     assert_eq!(rig.doc().await["execution"]["confirmed_input_through"], 1);
     assert_eq!(rig.agent.count("input"), 1);
     rig.agent.on_input(Reply::WithTask(RemoteTaskRef { hitl: true, ..remote() }));

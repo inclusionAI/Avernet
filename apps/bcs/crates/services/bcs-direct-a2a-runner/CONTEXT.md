@@ -12,8 +12,10 @@ checkpoint persistence and delivery of committed events.
 
 The Runner projects text chunks, authoritative replacements, tool records and
 snapshots from [A2A client events](../../application/bcs-app-a2a-delivery/src/dist_agent/events.rs).
-Each Delta requires boolean `append` and `last_chunk` fields after Connector
-decoding. The Runner maps the second flag to `InProgress` or `Completed`
+The [Inbox contract](../../contracts/bcs-dist-model/src/input.rs) identifies
+`ArtifactDelta` for ordered delivery and leading-chunk wake coalescing.
+Each `artifactUpdate` requires boolean `append` and `lastChunk` fields after
+Connector decoding. The Runner maps the second flag to `InProgress` or `Completed`
 independently of the edit operation. A completed ID cannot receive further edits.
 Tool start and result retain the downstream tool call ID.
 The Runner checkpoints the tool name and each observed phase as canonical
@@ -50,8 +52,11 @@ Working snapshots without an open question emit no redundant status change.
 ## Protocol projection
 
 The [delivery mapper](../../application/bcs-app-a2a-delivery/src/dist_agent/events.rs)
-identifies a standalone Message explicitly. Only that form supplies an `answer`
-artifact. Progress, waiting and all four terminal states preserve the original
+preserves the original frame key. A root `message` supplies the `answer`
+artifact. A nested `status.message` keeps its role on Task and StatusUpdate.
+The Runner recognizes Thinking and Tools by `message.extensions`. A single
+Task can deliver a Tool observation and advance the lifecycle in the same
+reduction, including recovery from a wait or completion with artifacts. Progress, waiting and all four terminal states preserve the original
 status message, timestamp and event metadata. An empty update clears the
 previous description. Task metadata follows the lifetime of the task.
 

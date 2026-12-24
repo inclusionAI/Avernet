@@ -88,6 +88,13 @@ No existing records are migrated and no old wire API is replaced. This initial
 format is not yet frozen for deployment. Subsequent persisted changes require an
 explicit version/reader/migration decision before a provider writes them.
 
+[Inbox envelopes](src/input.rs) have a separate version 2. They carry the
+original waiting `InputId` on replies and one of five control kinds on agent
+callbacks. `Stream` and `ArtifactDelta` use ordered append. `Waiting`, `Terminal`
+and `ContextBound` use reliable admission. The typed status stays available
+when the body moves to an immutable Blob. Task and TaskFeed remain at version 2.
+See [Inbox recovery](../../services/bcs-dist-store/src/inbox/README.md).
+
 SessionSpec and DispatchSpec use schema version 1. Each session freezes its
 target, authorized agents, mode configuration, limits and context policy.
 `DownstreamAssigned` exposes the routing SID to the caller. The dispatch omits

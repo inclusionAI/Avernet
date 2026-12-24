@@ -32,7 +32,7 @@ impl Host {
                         scope: scope(),
                         input: InputEnvelope {
                             hop: Default::default(),
-                            schema_version: 1,
+                            schema_version: INBOX_SCHEMA_VERSION,
                             sid: Sid(field(request, "sid")?.into()),
                             tid: Tid(field(request, "tid")?.into()),
                             input_id: InputId(field(request, "id")?.into()),
@@ -60,6 +60,7 @@ impl Host {
                     .await?
                     .ok_or_else(|| anyhow::anyhow!("dispatch missing"))?;
                 let event = AgentEvent {
+                    retry_refused: false,
                     did,
                     holder_epoch: current
                         .view
@@ -71,7 +72,7 @@ impl Host {
                             .as_u64()
                             .ok_or_else(|| anyhow::anyhow!("missing seq"))?,
                     ),
-                    kind: AgentEventKind::Delta,
+                    kind: AgentEventKind::ArtifactDelta,
                     remote_event_id: None,
                     payload: Payload::Inline(request["payload"].clone()),
                 };

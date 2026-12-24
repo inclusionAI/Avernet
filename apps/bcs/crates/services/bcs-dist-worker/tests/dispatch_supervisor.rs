@@ -49,7 +49,7 @@ async fn terminal_return_replays_the_same_identity_after_unknown_admission() {
     let InputBody::Agent { event } = &requests[0].input.body else {
         panic!("agent")
     };
-    assert_eq!(event.kind, AgentEventKind::Final);
+    assert_eq!(event.kind, AgentEventKind::Terminal { status: TerminalStatus::Canceled });
     assert_eq!(
         requests[0].input.input_id,
         bcs_dist_encoding::critical_agent_input_id(&h.did, event.remote_event_id.as_ref().unwrap())

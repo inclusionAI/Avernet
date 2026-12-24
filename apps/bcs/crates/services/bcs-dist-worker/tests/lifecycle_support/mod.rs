@@ -186,7 +186,7 @@ pub async fn admit(f: &Fixture, s: SessionSpec, name: &str, policy: SnapshotPoli
                 scope: s.scope.clone(),
                 input: InputEnvelope {
                     hop: Default::default(),
-                    schema_version: 1,
+                    schema_version: INBOX_SCHEMA_VERSION,
                     sid: s.sid.clone(),
                     tid: tid.clone(),
                     input_id: InputId(name.into()),
@@ -209,7 +209,7 @@ pub fn control(tid: &Tid, id: &str, body: InputBody) -> AdmitRequest {
         scope: session().scope,
         input: InputEnvelope {
             hop: Default::default(),
-            schema_version: 1,
+            schema_version: INBOX_SCHEMA_VERSION,
             sid: session().sid,
             tid: tid.clone(),
             input_id: InputId(id.into()),
@@ -233,10 +233,11 @@ pub async fn delta(f: &Fixture, tid: &Tid, seq: u64, text: &str) {
             sid: session().sid,
             tid: tid.clone(),
             event: AgentEvent {
+                retry_refused: false,
                 did: dispatch_id(tid),
                 holder_epoch: HolderEpoch(1),
                 seq: InputSeq(seq),
-                kind: AgentEventKind::Delta,
+                kind: AgentEventKind::ArtifactDelta,
                 remote_event_id: None,
                 payload: Payload::Inline(serde_json::json!(text)),
             },
