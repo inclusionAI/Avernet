@@ -419,6 +419,12 @@ receiver disappears after the claim, stop the run and do not retry. Detached
 runs discard their registry entries after engine teardown. The existing
 single-item resolve path retains its replay behavior for Plugin clients.
 
+Detached drivers receive `TurnRequest::summary_only`. They must withhold
+private or unclassified reasoning before emitting observations. Codex can
+emit explicit summaries. Claude Code thinking deltas lack this distinction
+and are withheld for detached consumers. Plugin and Gateway behavior stays
+unchanged.
+
 `DetachedReplay` reserves room for answers and interactions. Thinking stops
 entering the buffer at half of either retention limit. Tools and phase
 observations stop at three quarters. Suppression is counted before sequence

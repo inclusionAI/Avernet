@@ -121,6 +121,9 @@ for raw in sys.stdin:
                 "delta": "先处理工具结果，再回答。",
             },
         })
+        if text == "SUMMARY_TEST":
+            send({"jsonrpc": "2.0", "method": "item/reasoning/summaryTextDelta",
+                  "params": {"threadId": "t-1", "turnId": turn_id, "delta": "public summary"}})
         bulk_final = text.startswith("BULK_FINAL:")
         if bulk_final:
             # No streaming agentMessage deltas at all; the answer arrives only

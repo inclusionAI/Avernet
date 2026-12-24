@@ -59,3 +59,26 @@ fn frames(text: &str) -> Vec<Value> {
     text.lines().filter_map(|line| line.strip_prefix("data: "))
         .filter_map(|line| serde_json::from_str(line).ok()).collect()
 }
+
+#[tokio::test]
+async fn detached_codex_observations_only_include_explicit_summaries() {
+    use bcs_bridge_core::{run::RetentionMode, runtime::{dispatch_with_retention, RunDelivery, RuntimeReply}};
+    use bcs_protocol::stream::{AgentData, StreamEvent};
+    let (_, state) = support::spawn_app_with_mock_and_state("mock_codex_app_server.py", "codex").await;
+    let request = serde_json::from_value(json!({
+        "id":"summary-run","method":"chat.send","session_id":"session",
+        "to_bot":{"provider_id":"bridge-1","provider_bot_ref":"worker-1"},
+        "message":{"role":"user","content":[{"type":"text","text":"SUMMARY_TEST"}]}
+    })).unwrap();
+    let reply = dispatch_with_retention(state, request, Some(RetentionMode::DetachedReplay)).await.unwrap();
+    let RuntimeReply::Run { delivery: RunDelivery::Gateway { mut stream }, .. } = reply else {
+        panic!("expected a detached run");
+    };
+    let mut summaries = Vec::new();
+    while let Some(event) = stream.next().await {
+        if let StreamEvent::Agent(agent) = event.event && let AgentData::Thinking(data) = agent.data {
+            summaries.push(data.delta.unwrap());
+        }
+    }
+    assert_eq!(summaries, ["public summary"]);
+}
