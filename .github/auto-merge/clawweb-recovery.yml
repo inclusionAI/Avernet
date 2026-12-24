@@ -1,0 +1,114 @@
+# Protected paths must also match the enabled clawweb policy. The resolver
+# sees both modules even for a one-file PR and stops before scoring it.
+# Keep this overlap when changing clawweb.yml. This is not a standalone deny rule.
+module: clawweb-recovery
+enabled: true
+owner: "@XIEAN99"
+allow_cross_module: false
+allowed_authors:
+  - "avernet-bot"
+allowed_base_branches:
+  - "dev"
+qr_author: "iParadox-ant"
+paths:
+  # Keep the read-only task-list.ts and its tests on the general policy.
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/agent-*"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/assessment-*"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/bootstrap-*"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/bot-*"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/configuration-*"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/contracts.*"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/creation-*"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/effect-*"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/errors.*"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/handbook.*"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/index.*"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/legacy-*"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/no-recovery-*"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/notification*"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/owner-*"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/plan-*"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/quota.*"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/result*"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/schedule.*"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/simulation.*"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-contracts.*"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-identity.*"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-maintenance.*"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-mutation.*"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-ports.*"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-service.*"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-state.*"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/validation.*"
+  # Execution adapters, storage, entry points and callbacks.
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/index.ts"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/index.ts"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/**"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/**"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/routes/agent-execution.ts"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/routes/request-cancellation.ts"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/routes/session-recovery.ts"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/routes/monitoring.ts"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/notifications/dingtalk*.ts"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/antlogs-collector.ts"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/bot-diagnosis-recovery-config-repository.ts"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/monitoring-recovery-results.ts"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/monitoring-repository.ts"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/monitoring-schema-check.ts"
+  # Diagnosis eligibility, target resolution, configuration and dispatch.
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/action-policy.ts"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/bot-config-*"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/contracts.ts"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/diagnosis-*"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/directory-contracts.ts"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/monitoring-runtime.ts"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/monitoring-service.ts"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/monitoring-browser-service.ts"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/recovery-result-validation.ts"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/schema.ts"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/session-recovery-*"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/target*.ts"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/validation.ts"
+  # Mixed read/write clients, configuration and owner actions.
+  - "apps/evolverun/clawweb/public/modules/clawinsight/web/api/session-recovery.ts"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/web/api/monitoring.ts"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/web/types/session-recovery.ts"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/web/types/monitoring.ts"
+  # Leave read-only list and display components on the general policy.
+  - "apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/MonitoringSettings.tsx"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/session-recovery/OwnerCooperation.tsx"
+  - "apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/session-recovery/SessionRecoveryDetail.tsx"
+  # Host wiring and shared dependencies used to run real recovery tasks.
+  - "apps/evolverun/clawweb/public/app/clawweb/server/public-bootstrap.ts"
+  - "apps/evolverun/clawweb/public/modules/clawevolve/server/contracts/ais-executor.ts"
+  - "apps/evolverun/clawweb/public/modules/clawevolve/server/repositories/app-config-repository.ts"
+  - "apps/evolverun/clawweb/public/modules/clawevolve/server/repositories/evolve-repository.ts"
+  - "apps/evolverun/clawweb/public/modules/clawevolve/server/services/ais/ais-artifact-contract.ts"
+  - "apps/evolverun/clawweb/public/modules/clawevolve/server/services/ais/ais-task-runner.ts"
+  - "apps/evolverun/clawweb/public/modules/clawevolve/server/services/ais/status-handler.ts"
+  - "apps/evolverun/clawweb/public/shared/server/db.ts"
+  - "apps/evolverun/clawweb/public/shared/server/db/migrations-registry.ts"
+  - "apps/evolverun/clawweb/public/shared/server/env.ts"
+  - "apps/evolverun/clawweb/public/shared/server/repositories/distributed-lock-repository.ts"
+  - "apps/evolverun/clawweb/public/shared/server/services/bot-runtime/**"
+  - "apps/evolverun/clawweb/public/shared/server/services/distributed-lock.ts"
+  - "apps/evolverun/clawweb/public/shared/server/services/redaction.ts"
+  - "apps/evolverun/clawweb/public/shared/server/schema.ts"
+  - "apps/evolverun/clawweb/public/shared/server/schema-bot-diagnosis-recovery.ts"
+  - "apps/evolverun/clawweb/public/shared/server/schema-distributed-lock.ts"
+  - "apps/evolverun/clawweb/public/shared/server/schema-session-recovery*"
+  # Packaging, maintenance and migrations.
+  - "apps/evolverun/clawweb/scripts/repair-pack-layout.mjs"
+  - "apps/evolverun/clawweb/scripts/recovery-effect-recheck/**"
+  - "apps/evolverun/clawweb/scripts/sql/distributed-locks-v158.mysql.sql"
+  - "apps/evolverun/clawweb/scripts/sql/session-recovery-*"
+  - "apps/evolverun/clawweb/scripts/sql/runtime-repair-schedule-*"
+# A nonempty rule list is required by the policy schema. With the overlap
+# above, no protected change reaches rule evaluation.
+rules:
+  - name: "recovery-requires-review"
+    tiers:
+      - "T1"
+    min_score: 90
+    require_ci_pass: true
+    require_e2e_pass: true
