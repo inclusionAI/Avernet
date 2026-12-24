@@ -184,19 +184,6 @@ user_config:
     enabled: false
     namespace: "default"
 
-  # plugins.message_rate_limiter = tbase 时的 TBaseProxy 连接参数
-  message_rate_limit_tbase:
-    mode: "exclusive"
-    tenant: ""
-    username: ""
-    host: ""
-    port: 6379
-    secret_name: ""
-    socket_timeout: 0.25
-    socket_connect_timeout: 0.25
-    max_connections: 32
-    key_prefix: "ratelimit"
-
   # BCN 下行协议配置
   bcn:
     api_key:

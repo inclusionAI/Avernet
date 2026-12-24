@@ -393,3 +393,20 @@ class TestDeployEnvConfig:
         assert "file_transfer_oss_aliyun" in _CONFIG_SCHEMAS
         assert "session_file_url_proxy" in _CONFIG_SCHEMAS
         assert "env" in _CONFIG_SCHEMAS
+
+
+class TestMessageRateLimitConfigSchema:
+    """Community owns only the admission config, not the TBase connection schema."""
+
+    def test_schema_registered_without_tbase_section(self):
+        from secbaas.community.bootstrap._configs import (
+            _CONFIG_SCHEMAS,
+            _schema_defaults,
+        )
+
+        assert "message_rate_limit" in _CONFIG_SCHEMAS
+        assert "message_rate_limit_tbase" not in _CONFIG_SCHEMAS
+        defaults = _schema_defaults()
+        assert defaults["message_rate_limit"]["enabled"] is False
+        assert defaults["message_rate_limit"]["namespace"] == "default"
+        assert "message_rate_limit_tbase" not in defaults

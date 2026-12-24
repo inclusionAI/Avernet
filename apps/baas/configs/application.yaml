@@ -114,20 +114,6 @@ user_config:
     #     rate: 1.0
     #     burst: 3
 
-  # plugins.message_rate_limiter = tbase 时的 TBaseProxy 连接参数。
-  # host / secret_name 由部署注入；开源默认保持为空，不内置任何内部地址与凭据。
-  message_rate_limit_tbase:
-    mode: "exclusive"          # exclusive | shared
-    tenant: ""
-    username: ""
-    host: ""
-    port: 6379
-    secret_name: ""
-    socket_timeout: 0.25
-    socket_connect_timeout: 0.25
-    max_connections: 32
-    key_prefix: "ratelimit"
-
   teamclaw:
     base_url: "https://teamclaw.example.com"
     timeout: 30

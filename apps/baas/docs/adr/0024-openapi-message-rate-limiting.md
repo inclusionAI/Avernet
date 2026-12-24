@@ -64,10 +64,11 @@ entry:
   The wire contract (`RATELIMITER <key> <burst> 1 PX <window>`, reply decode)
   is pinned in OCB's `tbase/_protocol.py` and mirrors the OCB gateway provider.
 - **Config** — `message_rate_limit` is disabled by default and carries
-  `namespace`, `default` and per-`bot_id` `overrides`; `message_rate_limit_tbase`
-  carries connection parameters. Enabling the feature with `noop`, or without a
-  default budget, is a composition-time `ConfigError` — never a silent
-  unlimited fallback.
+  `namespace`, `default` and per-`bot_id` `overrides`. The TBase connection
+  section (`message_rate_limit_tbase`) is owned by the OCB enterprise overlay
+  alongside its provider; community defines no TBase config schema. Enabling the
+  feature with `noop`, or without a default budget, is a composition-time
+  `ConfigError` — never a silent unlimited fallback.
 
 `bot_qpm` is untouched and keeps its queue-concurrency semantics; the two
 mechanisms intentionally share neither keys nor budgets.
