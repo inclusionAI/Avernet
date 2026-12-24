@@ -1012,3 +1012,14 @@ Without an instance range, requests retain the existing default routing. Coding
 Bot favorites continue through the host action bridge. Regression coverage is in
 [the favorite hook tests](test/pages/Workspace/Chat/hooks/useConversationFavorites.test.tsx)
 and [session service tests](test/services/workspace/botSessionService.test.ts).
+
+## Conversation Bot management preflight
+
+The chat sidebar checks the latest paginated `scope=accessible` space list
+before switching space and opening Bot management. Missing space assignments
+and inaccessible spaces show an explanatory dialog; failed checks offer retry
+without changing the current space or route. Collaboration alone does not grant
+space access. Personal and team spaces retain existing navigation when accessible.
+This is a frontend preflight; Backend permissions remain authoritative.
+See [preflight tests](test/services/workspace/botManagementPreflight.test.ts) and
+[navigation tests](test/pages/Workspace/Chat/hooks/useBotManagementNavigation.test.tsx).

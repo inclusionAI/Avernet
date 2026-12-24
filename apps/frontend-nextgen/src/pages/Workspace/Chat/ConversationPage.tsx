@@ -10,7 +10,6 @@ import { isManagedConversationSection } from '@/domain/conversation/types';
 import { sortSpacesBySidebarOrder } from '@/domain/spaceContext';
 import { useHumanIdentity } from '@/hooks/useHumanIdentity';
 import { useSpaceContext } from '@/hooks/useSpaceContext';
-import type { ChatBotView } from '@/services/workspace/botSessionService';
 import { workspaceService } from '@/services/workspace/workspaceService';
 import { useSpaceContextStore } from '@/stores/spaceContextStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
@@ -35,6 +34,7 @@ import { useConversationUrlSync } from './hooks/useConversationUrlSync';
 import { useExpandedCodingBotStatusPolling } from './hooks/useExpandedCodingBotStatusPolling';
 import { useLegacyShareLinkGuard } from './hooks/useLegacyShareLinkGuard';
 import { useLegacyFriendOthers } from './hooks/useLegacyFriendOthers';
+import { useBotManagementNavigation } from './hooks/useBotManagementNavigation';
 import { supportsSharedRuntimeOperatorDebug } from './sharedRuntimeOperatorDebug';
 
 export default function ConversationPage(): JSX.Element {
@@ -188,13 +188,7 @@ export default function ConversationPage(): JSX.Element {
   // #2990 新增「Bot 管理」入口保留：带该 Bot 所属空间上下文跳转 Bot 管理页；Coding Bot
   // 本期不再跳 coding-chat 专用页，而是进入普通会话列表并挂载 embedded Stage。
   // ?keyword=Bot 名称(2026-11-05 前置直达微调):落地按名称过滤定位到该 Bot(接口 keyword 按名称包含匹配)。
-  const openBotManagement = useCallback((bot: ChatBotView) => {
-    const spaceId = bot.spaceId ? Number(bot.spaceId) : undefined;
-    if (spaceId !== undefined && Number.isFinite(spaceId)) {
-      useSpaceContextStore.getState().setCurrentSpaceId(spaceId);
-    }
-    history.push(`/bot-workshop?keyword=${encodeURIComponent(bot.displayName)}`);
-  }, []);
+  const { openBotManagement, managementNotice } = useBotManagementNavigation(userId);
   // 好友 Bot 快捷入口(2026-11-05 标题行常驻)与空态「公开 Bot」链接共用回调:跳发现页前把
   // 协作身份切为用户身份——好友 Bot 分组仅承接用户身份申请的好友,身份不一致时申请的 Bot
   // 不会进入对话单聊分组;用户身份未加载出时不强切,仍直接跳转。
@@ -247,6 +241,7 @@ export default function ConversationPage(): JSX.Element {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
+      {managementNotice}
       <div className="flex min-h-0 flex-1">
         <ConversationSidebar {...sidebarProps} />
         {/* <lg 二级会话列表抽屉:与桌面端共用同一 Content,选中即收起。 */}
