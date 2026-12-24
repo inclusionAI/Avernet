@@ -13,6 +13,7 @@ import { SqliteDatabase, runMigrations } from "@avernet/clawweb-shared/server/db
 import { EvolveRepository } from "@avernet/clawevolve/server/repositories/evolve-repository";
 import type { BotRuntime, ResolvedBotTarget } from "@avernet/clawweb-shared/server/services/bot-runtime";
 import { SessionRecoveryTaskRepository } from "../../../../repositories/repair/session-recovery-task-repository.js";
+import { RECOVERY_SCHEDULE_KEY } from "../../../../repositories/repair/session-recovery-schedule-migration.js";
 import { recoveryToolRequest } from "../../common/tool-request.js";
 import { AgentToolCallRepository } from "../../../../repositories/repair/agent-tool-call-repository.js";
 import { SessionRecoveryTaskService } from "../task-service.js";
@@ -369,6 +370,42 @@ it("retries dispatch failures with revoked tickets instead of failing the accept
   await flush(); expect(callbacks).toEqual([]);
   now += 20000; await service.maintenance(); task = await current(ack.task_id);
   expect(task.execution!.jobId).toBeTruthy(); expect(ais.execute).toHaveBeenCalledTimes(2);
+});
+it.each([false, true])("retries missing AIS receipts through scheduled maintenance and releases capacity (exhausted=%s)", async exhausted => {
+  await db.exec("INSERT INTO ce_app_config (config_key, config_json, enabled, version) VALUES (?, ?, 1, 1)",
+    [RECOVERY_SCHEDULE_KEY, JSON.stringify({ all: true, bots: [] })]);
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+  try {
+    const failure = new Error("dispatch connection reset");
+    ais.execute.mockRejectedValueOnce(failure).mockRejectedValueOnce(failure);
+    if (exhausted) ais.execute.mockRejectedValueOnce(failure);
+    const { task_id: id } = await service.create(request, actor);
+    await flush();
+    for (const [attempt, delay] of [[1, 20000], [2, 60000]] as const) {
+      const task = await current(id);
+      expect(task.execution).toMatchObject({ state: "ended", dispatchState: "unknown", jobId: null, invalidatedAt: expect.any(Number) });
+      expect(task.executionRetry).toMatchObject({ failures: attempt, retryAt: now + delay });
+      expect(await tasks.schedule.row(id)).toMatchObject({ capacity_state: "held" });
+      now += delay - 1;
+      await service.maintenance();
+      expect(ais.execute).toHaveBeenCalledTimes(attempt);
+      now++;
+      await service.maintenance();
+      expect(ais.execute).toHaveBeenCalledTimes(attempt + 1);
+    }
+    const last = await current(id);
+    if (exhausted) {
+      expect(last).toMatchObject({ status: "failed", executionRetry: { failures: 3, retryAt: 0 } });
+    } else {
+      expect(last.execution).toMatchObject({ jobId: "job-1", dispatchState: "submitted" });
+      ais.getJobStatusDetail.mockResolvedValue({ status: "stopped", rawStatus: "stopped" });
+      await service.terminate(id, actor);
+    }
+    now += 60000;
+    await service.maintenance();
+    expect(await tasks.schedule.row(id)).toBeUndefined();
+    expect(ais.execute).toHaveBeenCalledTimes(3);
+  } finally { clock.mockRestore(); }
 });
 it("uses the original execution owner when an administrator stops recovery", async () => {
   const task = await create();
