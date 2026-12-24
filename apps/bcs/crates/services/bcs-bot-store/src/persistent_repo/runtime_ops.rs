@@ -81,6 +81,11 @@ impl PersistentBotRepo {
             }
             // pre-registered plugin bot, not yet attached → promote MOCK → real
             (true, true, _) => {
+                // Serialize the snapshot and cache insertion with metadata
+                // writers, including updates while the Bot is still DB-only.
+                let publication_guard = self
+                    .begin_privacy_publication(&resolve_env(), &bot_id)
+                    .await;
                 // A newly created registration (or a restarted process) may
                 // have no runtime entry. Load its durable metadata before
                 // rotating the token so a failed read leaves it retryable.
@@ -145,6 +150,7 @@ impl PersistentBotRepo {
                     token_to_bot.remove(&prev);
                 }
                 token_to_bot.insert(session_token.clone(), bot_id.clone());
+                publication_guard.complete();
                 info!(
                     bot_id = %bot_id,
                     branch = "promote_mock",

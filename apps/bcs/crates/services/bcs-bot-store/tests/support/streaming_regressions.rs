@@ -257,3 +257,82 @@ async fn persistent_mock_promotion_rejects_missing_durable_registration() {
     assert!(!repo.is_connected("missing").await);
     assert_eq!(repo.load_token("missing").await.as_deref(), Some(original.as_str()));
 }
+
+struct PausedPromotionReadDb {
+    inner: Arc<dyn DbPlugin>,
+    armed: std::sync::atomic::AtomicBool,
+    read_completed: tokio::sync::Notify,
+    release_read: tokio::sync::Notify,
+}
+
+#[async_trait::async_trait]
+impl DbPlugin for PausedPromotionReadDb {
+    async fn query(&self, statement: DbStatement) -> bcs_db_api::DbResult<Vec<DbRow>> {
+        let pause = statement.sql().starts_with("SELECT name, bot_info, visibility, status, actor_kind, env, created_by, agent_code FROM bcs_bots")
+            && self.armed.swap(false, std::sync::atomic::Ordering::SeqCst);
+        let rows = self.inner.query(statement).await?;
+        if pause {
+            self.read_completed.notify_one();
+            self.release_read.notified().await;
+        }
+        Ok(rows)
+    }
+
+    async fn execute(&self, statement: DbStatement) -> bcs_db_api::DbResult<DbExecuteResult> {
+        self.inner.execute(statement).await
+    }
+
+    async fn transaction(&self, steps: Vec<DbTransactionStep>) -> bcs_db_api::DbResult<Vec<DbTransactionStepResult>> {
+        self.inner.transaction(steps).await
+    }
+
+    async fn health_check(&self) -> bcs_db_api::DbResult<DbHealth> {
+        self.inner.health_check().await
+    }
+}
+
+#[tokio::test]
+async fn persistent_mock_promotion_serializes_concurrent_metadata_update() {
+    use std::time::Duration;
+    use tokio::time::timeout;
+
+    let db = Arc::new(PausedPromotionReadDb {
+        inner: sqlite_db().await,
+        armed: std::sync::atomic::AtomicBool::new(false),
+        read_completed: tokio::sync::Notify::new(),
+        release_read: tokio::sync::Notify::new(),
+    });
+    let repo = Arc::new(PersistentBotRepo::with_sql_flavor(db.clone(), bcs_db_api::DbSqlFlavor::Sqlite));
+    repo.create_registration_if_absent("racing".into(), BotCapabilities {
+        visibility: "public".into(), ..Default::default()
+    }, "owner", &mock_token()).await.unwrap();
+    db.armed.store(true, std::sync::atomic::Ordering::SeqCst);
+    let promotion_repo = repo.clone();
+    let promotion = tokio::spawn(async move {
+        promotion_repo.connect_or_promote_streaming("racing".into()).await
+    });
+    timeout(Duration::from_secs(5), db.read_completed.notified()).await.unwrap();
+
+    // Poll the writer while promotion holds an old DB snapshot. Without the
+    // publication guard it finishes against a cold cache; with it, it waits
+    // and updates the newly published runtime entry after promotion completes.
+    let update = repo.update_capabilities("racing", BotCapabilities {
+        visibility: "private".into(), ..Default::default()
+    });
+    tokio::pin!(update);
+    let early_update = timeout(Duration::from_millis(250), &mut update).await;
+    db.release_read.notify_one();
+    timeout(Duration::from_secs(5), promotion).await.unwrap().unwrap().unwrap();
+    match early_update {
+        Ok(result) => result.unwrap(),
+        Err(_) => timeout(Duration::from_secs(5), update).await.unwrap().unwrap(),
+    }
+    let cached = repo.try_get("racing").await.unwrap().unwrap();
+    let durable = PersistentBotRepo::new(db).try_get("racing").await.unwrap().unwrap();
+    assert_eq!(durable.capabilities.visibility, "private");
+    assert_eq!(cached.capabilities.visibility, durable.capabilities.visibility);
+    assert_eq!(cached.created_by.as_deref(), Some("owner"));
+    assert!(repo.is_connected("racing").await);
+    let batch = repo.try_get_many(&["racing".into()]).await.unwrap();
+    assert_eq!(batch[0].capabilities.visibility, "private");
+}
