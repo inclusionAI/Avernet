@@ -656,12 +656,12 @@ describe('ConversationBotItem 「Bot 管理」前置直达（#2990 还原,2026-1
     expect(screen.getByRole('button', { name: '跳转至 Bot 管理' })).toBeInTheDocument();
   });
 
-  it('未传回调或缺 spaceId 不渲染入口(有落点才显示,#2990 收紧口径)', () => {
+  it('未传回调隐藏入口，缺空间保留入口以显示预检查说明', () => {
     const { unmount } = renderBotItem({ bot: { spaceId: '101' } });
     expect(screen.queryByRole('button', { name: '跳转至 Bot 管理' })).not.toBeInTheDocument();
     unmount();
     renderBotItem({ onOpenBotManagement: noop });
-    expect(screen.queryByRole('button', { name: '跳转至 Bot 管理' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '跳转至 Bot 管理' })).toBeInTheDocument();
   });
 
   it('点击「跳转至 Bot 管理」直接触发 onOpenBotManagement(bot)(前置直达,无菜单两层)', async () => {

@@ -123,7 +123,7 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
     hasSessionControls,
     supportsArchives,
     searchMarked,
-    hasManagement: Boolean(onOpenBotManagement && bot.spaceId),
+    hasManagement: Boolean(onOpenBotManagement),
     canRemoveFriend: !isManaged && Boolean(onRemoveFriend),
   });
   const showArchiveEntry = supportsArchives && scope === 'all';
