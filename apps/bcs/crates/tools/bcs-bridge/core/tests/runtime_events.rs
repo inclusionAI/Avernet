@@ -74,8 +74,14 @@ async fn isolated_runtime_shares_engines_but_not_capabilities_or_sessions() {
     #[cfg(unix)]
     {
         let alias = dir.path().join("alias");
-        std::fs::hard_link(&original.config.state_path, &alias).unwrap();
-        assert!(original.isolated_runtime(&alias).is_err());
+        // Changing the link count on a live WAL database can invalidate the
+        // open vnode on macOS. Exercise the pre-open guard on a closed file.
+        let candidate = dir.path().join("candidate.sqlite3");
+        std::fs::File::create(&candidate).unwrap();
+        std::fs::hard_link(&candidate, &alias).unwrap();
+        let Err(error) = original.isolated_runtime(&alias) else { panic!("accepted a hard link") };
+        assert!(error.to_string().contains("shared session database inode"));
+        assert_eq!(candidate.metadata().unwrap().len(), 0);
     }
     assert!(Arc::ptr_eq(&extra.engine("worker").unwrap(), &original.engine("worker").unwrap()));
     assert!(extra.trace.is_none());
