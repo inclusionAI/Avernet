@@ -37,7 +37,7 @@ user_config:
       teclaw: stub # real or stub
 
     # OpenAPI 消息入口（/openapi/v1/messages）按 bot_id 的源头限流 provider。
-    # noop = 不接入（默认）；tbase = TBaseProxy 原生 RATELIMITER 命令。
+    # noop = 不接入（默认）；tbase = TBaseProxy 原生 RATELIMITER 命令；zcache = ZCache Lua 令牌桶。
     # enabled=true 时必须选择真实 provider，否则启动期报配置错误，不会静默放开。
     message_rate_limiter: "noop"
     # OpenAPI 消息入口按 bot_id 的限流策略 provider（默认 config_file；其他实现由企业 overlay 注册）
