@@ -62,6 +62,8 @@
 | 002 | 查询诊断自愈记录时，任务状态 completed 与恢复效果 recovered 可以组合，未登录时进入鉴权。调换两者或请求第 0 页应返回参数错误。 | 混淆任务完成和实际恢复，或放过非法页码。 | 两轮业务和清理均通过，ready |
 | 003 | 登录后浏览本人已完成任务，比较不同页大小下第二条记录的 ID，分别改变 Bot、环境和状态并确认原任务被排除，再核对详情中的任务、会话和恢复效果。 | 翻页重复、筛选失效、跨 Owner 返回或列表与详情不一致。 | 网关返回 502，未取得业务结果，draft |
 
+Avernet 的 [选例注册表](../../../../tests/e2e/avernet_e2e/domain_registry.py) 将自愈任务路由、任务查询、列表页、监控路由、诊断记录服务和记录仓储映射到 `clawweb-recovery`。单改其中任一源码时，`select-cases` 只选中 ready 的 001 和 002。选例不代表分页、筛选、详情或页面交互已经实测通过。
+
 按[仓库 E2E 规范](../../../../docs/verify/e2e-standard.md)设置环境和 `E2E_ARTIFACT_DIR`，运行 `python -m pytest apps/evolverun/tests/e2e/test_clawweb_recovery.py`。缺少目标环境时记录 NOT_RUN。用例 003 仍需网关转发到 ClawWeb、可用的自愈查询服务和测试数据。当前镜像直接查询返回 503（`recovery_not_ready`），隔离库内该用户的已完成任务数为 0。保留现有开关，待前置条件具备并实机通过后才能将 003 标为 ready。
 
 ## 4. 策略核验和上线
