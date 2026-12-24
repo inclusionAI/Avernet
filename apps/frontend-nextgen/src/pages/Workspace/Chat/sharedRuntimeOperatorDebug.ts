@@ -5,9 +5,10 @@ import type { ChatBotView } from '@/services/workspace/botSessionService';
  * or incomplete directory record must not accidentally make Caller interactive.
  */
 export function supportsSharedRuntimeOperatorDebug(bot: ChatBotView | null): boolean {
+  const botType = bot?.botType?.toLowerCase();
   return Boolean(
     bot &&
-      bot.botType?.toLowerCase() === 'service' &&
+      (botType === 'service' || botType === 'personal') &&
       bot.callType?.toLowerCase() === 'owner' &&
       !bot.isFriendBot &&
       !bot.isAgentCodingBot,
