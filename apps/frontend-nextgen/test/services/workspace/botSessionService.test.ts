@@ -1,5 +1,6 @@
 /** @jest-environment jsdom */
 import type { IdentityView } from '@/domain/collaboration';
+import { supportsSharedRuntimeOperatorDebug } from '@/pages/Workspace/Chat/sharedRuntimeOperatorDebug';
 import * as botCtrl from '@/services/backendApi/bots/botController';
 import * as ctrl from '@/services/backendApi/bots/privateBotSessionController';
 import {
@@ -744,6 +745,22 @@ it('listSessionsPage 与收藏分页复用统一标题映射并透传分页参�
 });
 
 describe('owned directory engine context stays deferred', () => {
+  it.each(['owner', 'caller', null, undefined] as const)(
+    'uses the owned directory call_type %s for operator debug',
+    async (callType) => {
+      ownedMocked.listBots.mockResolvedValue({ data: { total: 1, items: [{
+        bot_id: 'shared', bot_name: 'Bot', owner_entity_id: 'owner',
+        bot_type: 'service', status: 'ACTIVE', engine: 'openclaw',
+        ...(callType !== undefined ? { call_type: callType } : {}),
+      }] } });
+
+      const result = await botSessionService.listOwnedBots('owner');
+      expect(result.ok).toBe(true);
+      expect(result.ok && result.data[0].callType).toBe(callType ?? undefined);
+      expect(result.ok && supportsSharedRuntimeOperatorDebug(result.data[0])).toBe(callType === 'owner');
+    },
+  );
+
   it.each(['personal', 'service'])('does not scan inventory for %s directory rows', async (bot_type) => {
     ownedMocked.listBots.mockResolvedValue({ data: { items: [{ bot_id: 'deferred', bot_name: 'Bot', owner_entity_id: 'owner', bot_type, status: 'ACTIVE', engine: 'openclaw' }] } });
     ownedMocked.listBotInventory.mockClear();
