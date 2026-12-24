@@ -1,7 +1,7 @@
 //! Serialize public A2A frames once. Only admission, binding and transport policy
 //! are decided here. The Runner interprets the committed protocol content.
 use a2a::{StreamResponse, TaskState};
-use bcs_dist_model::{AgentEventKind, Payload, RemoteTaskRef, TaskStatus, THINKING_V1};
+use bcs_dist_model::{AgentEventKind, Payload, RemoteTaskRef, TaskStatus, THINKING_V1, TOOLS_V2};
 use bcs_service_api::port::dist_agent::RemoteEvent;
 use serde_json::{Value, json};
 
@@ -23,7 +23,7 @@ pub(super) fn frame_payload(mut frame: Value) -> Payload {
 
 pub(super) struct Mapper {
     pub(super) context_id: Option<String>,
-    tools: (bool, bool),
+    tools: bool,
     last_tool: Option<sha2::digest::Output<sha2::Sha256>>,
     budget: ThinkingBudget,
 }
@@ -52,35 +52,35 @@ pub(super) fn remote_of(task_id: &str, context_id: &str) -> RemoteTaskRef {
     }
 }
 
+// A legacy record must never become ordinary progress or an answer.
+pub(super) fn unsupported_tool(message: &a2a::Message) -> bool {
+    message.metadata.as_ref().is_some_and(|m| m.contains_key(crate::tools::EXTENSION))
+        || marked(message, crate::tools::EXTENSION)
+}
+
 impl Mapper {
-    pub fn new(v1: bool, v2: bool, bytes: usize) -> Self {
-        Self { context_id: None, tools: (v1, v2), last_tool: None, budget: ThinkingBudget::new(bytes) }
+    pub(super) fn new(policy: super::StreamPolicy) -> Self {
+        Self {
+            context_id: None,
+            tools: policy.tools,
+            last_tool: None,
+            budget: ThinkingBudget::new(policy.thinking_budget_bytes),
+        }
     }
 
-    /// Validate each record before forwarding. Preserve v2 part metadata and
-    /// ordering, including the original index after repeated records. Only the
-    /// legacy negotiated v1 form needs normalization to v2.
+    /// Validate each Tools v2 part independently. Forward the original part,
+    /// including its metadata, and leave cross-stream deduplication to the Runner.
     fn tools(&mut self, msg: &mut a2a::Message, deduplicate: bool) -> bool {
-        let v1 = msg.metadata.as_ref().is_some_and(|m| m.contains_key(crate::tools::EXTENSION));
-        if !v1 && !marked(msg, crate::tools::EXTENSION_V2) { return true; }
+        if unsupported_tool(msg) { return false; }
+        if !marked(msg, TOOLS_V2) { return true; }
+        if !self.tools { return false; }
         let parts = std::mem::take(&mut msg.parts);
         let mut single = msg.clone();
-        if v1 {
-            if let Some(meta) = &mut msg.metadata { meta.remove(crate::tools::EXTENSION); }
-            msg.extensions.get_or_insert_default().push(crate::tools::EXTENSION_V2.into());
-        }
         for part in parts {
             use sha2::Digest;
             single.parts = vec![part];
-            let mut decoder = crate::tools::Tools::with_versions(self.tools.0, self.tools.1);
-            let Some(record) = decoder.decode(&single).ok().and_then(|mut parts| parts.pop()) else { continue };
-            let Some(mut part) = single.parts.pop() else { continue };
-            if v1 {
-                let mut wire = json!(part);
-                wire["data"] = record["data"].clone();
-                let Ok(normalized) = serde_json::from_value(wire) else { continue };
-                part = normalized;
-            }
+            if crate::tools::Tools::with_versions(false, true).decode(&single).is_err() { continue; }
+            let Some(part) = single.parts.pop() else { continue };
             if deduplicate {
                 let digest = sha2::Sha256::digest(json!(part).to_string().as_bytes());
                 if self.last_tool.replace(digest).as_ref() == Some(&digest) { continue; }
@@ -117,6 +117,7 @@ impl Mapper {
                 }
                 (remote_of(&u.task_id, &u.context_id), classify(&u.status.state))
             }
+            StreamResponse::Message(m) if unsupported_tool(m) => return None,
             StreamResponse::Message(m) => (
                 RemoteTaskRef { hitl: false, task_id: m.task_id.clone().unwrap_or_default(), context_id: m.context_id.clone() },
                 AgentEventKind::from_status(TaskStatus::Completed),

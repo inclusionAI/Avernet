@@ -77,6 +77,13 @@ per event. `Task`, `StatusUpdate`, `ArtifactUpdate` and standalone `Message`
 retain their distinct protocol keys. Route IDs are detached from message bodies.
 Task history stays outside the event. Polls and recovery return the same Task
 frame as streaming, including negotiated tool records in `status.message`.
+
+Distributed Direct A2A supports [Tools v2](../../../../../docs/specs/a2a/extensions/tools/v2.md)
+only. Optional v1 declarations are ignored. A required v1 declaration fails
+YAML validation or prevents dispatch through a dynamic resolver. An unsolicited
+v1 tool record cannot supply progress or an answer. A terminal Task still
+delivers its state and artifacts. See [negotiation tests](tests/support/dist_tools.rs).
+
 The Connector applies the existing per-stream Thinking byte budget before
 admission. A truncated segment gets an end only if a delta was forwarded.
 
