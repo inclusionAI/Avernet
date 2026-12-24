@@ -28,6 +28,7 @@ pub struct LocalLoad {
     pub recovering: usize,
     pub releasing: usize,
     pub pending_commits: usize,
+    pub pending_outboxes: usize,
     pub cold_queue: usize,
     pub retry_sessions: usize,
     pub max_sessions: usize,
@@ -106,6 +107,7 @@ impl WorkerRuntime {
             ..Default::default()
         };
         for session in state.sessions.values() {
+            load.pending_outboxes += usize::from(session.pending_effects != 0);
             match session.phase {
                 Phase::Running => load.running += 1,
                 Phase::Recovering => load.recovering += 1,

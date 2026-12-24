@@ -18,6 +18,8 @@ fn key_families_are_bounded_even_with_opaque_suffixes() {
         ("bcn:v1:c:main:default:p0001:held", "held"),
         ("bcn:v1:c:main:s0001:private", "other"),
         ("bcn:v1:c:main:private", "other"),
+        ("bcn:v1:c:main:member:p0001:held", "held"),
+        ("bcn:v1:c:main:s0042:p0001:owner", "partition-owner"),
         ("untrusted", "other"),
     ] {
         assert_eq!(KeyLayout::key_family(key.as_bytes()), expected);
