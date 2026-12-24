@@ -36,6 +36,12 @@ def test_recovery_guard_overlaps_only_protected_paths():
     assert core - {read_only} <= protected
     for path in (
         "server/routes/session-recovery.ts",
+        "server/repositories/monitoring-bot-directory.ts",
+        "server/repositories/monitoring-page-recovery-summaries.ts",
+        "server/repositories/monitoring-records-repository.ts",
+        "server/services/monitoring/browser-validation.ts",
+        "server/services/monitoring/records.ts",
+        "server/services/monitoring/tc-catalog.ts",
         "server/services/repair/common/runtime-agent.ts",
         "server/services/monitoring/session-recovery-trigger.ts",
         "server/repositories/repair/session-recovery-task-repository.ts",
