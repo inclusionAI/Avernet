@@ -335,7 +335,6 @@
     "core/service/paas/_local_paas_service.py::LocalPaasService.execute_command": 65,
     "core/service/paas/_local_paas_service.py::LocalPaasService.fetch_start_progress": 70,
     "core/service/paas/_local_paas_service.py::LocalPaasService.get_device_info": 61,
-    "core/service/paas/_local_paas_service.py::LocalPaasService.get_machine_info": 52,
     "core/service/paas/_local_paas_service.py::LocalPaasService.get_machine_res_dirs": 61,
     "core/service/paas/_local_paas_service.py::LocalPaasService.handle_heartbeat_containers": 129,
     "core/service/paas/_local_paas_service.py::LocalPaasService.handle_mng_disconnect": 62,
