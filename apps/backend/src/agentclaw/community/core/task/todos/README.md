@@ -224,9 +224,11 @@ notification-send API: inactive or unbound Todos return a no-op result.
 `TodoNotificationPublisherProtocol` is the Todo-owned notification boundary. Its
 adapter first maps bounded Todo events to the existing WorkOrder/Inbox infrastructure,
 which is the authoritative notification record, and uses `delivery_key` (hashed as
-the inbox group ID) for idempotency. The recipient is the Todo owner, with the
-creator retained as the fallback for rows that predate owner bindings; a missing
-recipient is recorded as skipped. Inbox content and the external card render the
+the inbox group ID) for idempotency. Recipients are the Todo owner plus active
+followers who can still access the Space. The owner uses the historical key so
+existing notification records remain idempotent; each follower receives a
+recipient-suffixed key. A missing recipient is recorded as skipped. Inbox content
+and the external card render the
 bounded event facts: Todo title, notification type, current stage, state message,
 requested action, Todo ID, Space ID, rollout revision, and stage rollout ID. After
 the Inbox record succeeds, the adapter makes one best-effort external attempt for a
@@ -243,9 +245,11 @@ compare-and-set semantics, and then publishes the bounded notification facts.
 The configured batch size is only a repository page size: each tick pages through
 every active Product Todo with tick-local exclusions, so a larger active count
 cannot strand newer Todos behind the oldest page.
-Stable delivery keys make repeated Inbox notification retries idempotent. A failed
-Inbox write does not roll back the persisted Todo fact and the next synchronization
-tick retries the same delivery key.
+Stable delivery keys make repeated Inbox notification retries idempotent. The owner
+key is intentionally unchanged when follower delivery is enabled, while each follower
+key adds the recipient suffix only for that receiver. A failed Inbox write does not
+roll back a persisted Todo fact and the next synchronization tick retries the same
+delivery key.
 
 A template Todo is pinned to an immutable published template version. Its
 ordered stage instances are the product workflow:
