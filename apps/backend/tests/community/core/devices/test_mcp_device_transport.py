@@ -514,6 +514,54 @@ class TestPushSingleRequestError:
                 mcp_transport.push_single_mcp(FakeTransport(None), {"server_code": "x"})
 
 
+class TestBaasServiceErrorClassification:
+    """BaaS API 拒绝（get_http_info/invoke_http 抛 BaasServiceError）须归一为
+    有界 BAAS_API_ERROR reason，而不是落入 catch-all 只记类名。"""
+
+    def _baas_error(self):
+        from agentclaw.community.core.service_bot.baas_service_errors import (
+            BaasServiceError,
+        )
+        return BaasServiceError("BaaS API error: bot is not active")
+
+    def test_baas_api_error_classified_with_reason_and_server_code(self, caplog):
+        t = FakeTransport(self._baas_error())
+        with patch.object(mcp_transport, "convert_to_device_format", return_value=_make_config()):
+            with caplog.at_level(logging.ERROR):
+                with pytest.raises(mcp_transport.McpDeliveryReasonError) as excinfo:
+                    mcp_transport.push_single_mcp(t, {"server_code": "mcp.test.server"})
+        assert excinfo.value.safe_reason == "BAAS_API_ERROR"
+        assert len(t.calls) == 1
+        errors = [r for r in caplog.records if r.levelno == logging.ERROR]
+        assert errors, "failure must reach the ERROR channel with a typed reason"
+        joined = " ".join(r.getMessage() for r in errors)
+        assert "BAAS_API_ERROR" in joined
+        assert "mcp.test.server" in joined
+        # 凭据安全反例：原始 BaaS message 不允许进日志（沿 #5433 digest 设计）。
+        assert "bot is not active" not in joined
+
+    def test_baas_api_error_not_retried(self):
+        """负例：BaaS API 错误是 bot 级失败，不得进瞬时重试环（0 重试）。"""
+        t = FakeTransport(self._baas_error())
+        with patch.object(mcp_transport, "convert_to_device_format", return_value=_make_config()), \
+                patch.object(mcp_transport, "time") as time_mock:
+            with pytest.raises(mcp_transport.McpDeliveryReasonError):
+                mcp_transport.push_single_mcp(t, {"server_code": "mcp.test.server"})
+        assert len(t.calls) == 1
+        time_mock.sleep.assert_not_called()
+
+    def test_unrelated_error_not_wrapped(self, caplog):
+        """负例：无关异常保持既有 catch-all 语义（digest 仅类名，原样上抛）。"""
+        t = FakeTransport(ValueError("boom"))
+        with patch.object(mcp_transport, "convert_to_device_format", return_value=_make_config()):
+            with caplog.at_level(logging.ERROR):
+                with pytest.raises(ValueError, match="boom"):
+                    mcp_transport.push_single_mcp(t, {"server_code": "mcp.test.server"})
+        joined = " ".join(r.getMessage() for r in caplog.records if r.levelno == logging.ERROR)
+        assert "ValueError" in joined
+        assert "BAAS_API_ERROR" not in joined
+
+
 class TestRemoveMcp:
     def test_success(self):
         with patch.object(mcp_transport, "_delete_mcp") as d:
