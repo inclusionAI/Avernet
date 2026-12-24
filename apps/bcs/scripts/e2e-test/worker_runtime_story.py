@@ -259,6 +259,11 @@ def run(h, checks):
     h.call('admit', sid=sid, tid=tid, id=sid + '.start', payload={'mode': 'hold'})
     h.status(tid, 'working')
     prior = h.call('checkpoint', sid=sid)
+    activity = h.call('task_activity', tid=tid)
+    assert activity['started'] == activity['finished'] > 0, activity
+    assert activity['resident'] == activity['latest'] == 'running', activity
+    assert activity['age_ms'] is not None, activity
+    assert {'ckpt', 'inbox', 'task', 'ev'} <= set(activity['key_families']), activity
     h.call('stop_worker', index=0)
     h.call('advance_store_clock', millis=2000)
     h.call('trace_worker_session', sid=sid, start=True)
@@ -270,6 +275,10 @@ def run(h, checks):
     before_cancel = recovered[:recovered.index('inbox.read')]
     assert 'checkpoint.read' in before_cancel and 'checkpoint.write' not in before_cancel, recovered
     assert h.call('checkpoint', sid=sid)['owner'] != prior['owner']
+    successor = h.call('task_activity', tid=tid)
+    assert successor['recovery'] == ['discovered', 'acquired', 'resumed'], successor
+    assert successor['resident'] is None and successor['latest'] == 'terminal_published', successor
+    assert successor['started'] == successor['finished'] > 0, successor
     checks.append('memory_store_worker_takeover')
     sid, tid = 's0001.handoff', 's0001.handoff.task'
     h.call('trace_worker_session', sid=sid, start=True)

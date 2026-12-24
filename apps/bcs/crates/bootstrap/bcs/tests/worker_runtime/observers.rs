@@ -12,7 +12,7 @@ use bcs_dist_worker::observer::WorkerEvent;
 
 /// Feed Connector dispatch/ownership events into `tracing`.
 pub fn connector(engine: &bcs_dist_connector::ConnectorEngine) {
-    engine.install_observer(|event| {
+    engine.install_observers(None, |event| {
         match &event {
             ConnectorEvent::Dispatch(attempt) => tracing::debug!(
                 target: "bcs_connector",
@@ -33,11 +33,34 @@ pub fn connector(engine: &bcs_dist_connector::ConnectorEngine) {
                 target: "bcs_connector", action = ?action, outcome = ?outcome, partition,
                 epoch, elapsed_ms = elapsed.as_millis() as u64, "partition ownership"),
         }
-    });
+    }, Some(std::sync::Arc::new(|_, tid, did, recovery, signal| {
+        tracing::debug!(target: "bcs_connector", tid = %tid.0, did = %did.0, recovery, ?signal, "dispatch activity");
+    })));
+}
+
+#[derive(Default)]
+pub struct ActivityLog {
+    pub started: usize,
+    pub finished: usize,
+    pub recovery: std::collections::BTreeMap<String, Vec<&'static str>>,
+    pub latest: std::collections::BTreeMap<String, &'static str>,
 }
 
 /// Feed Worker step/event timings into `tracing`.
-pub fn worker(runtime: &bcs_dist_worker::WorkerRuntime) {
+pub fn worker(runtime: &bcs_dist_worker::WorkerRuntime) -> std::sync::Arc<std::sync::Mutex<ActivityLog>> {
+    use bcs_dist_worker::activity::Activity;
+    let observations = std::sync::Arc::new(std::sync::Mutex::new(ActivityLog::default()));
+    let listener = observations.clone();
+    assert!(runtime.install_activity_observer(move |event| {
+        let mut log = listener.lock().unwrap();
+        match event {
+            Activity::Begin { stage: "visit", .. } => log.started += 1,
+            Activity::End { stage: "visit", .. } => log.finished += 1,
+            Activity::Recovery { tid, stage, .. } => log.recovery.entry(tid.0.clone()).or_default().push(stage),
+            Activity::Task { tid, phase, .. } => { log.latest.insert(tid.0.clone(), phase); }
+            _ => {}
+        }
+    }));
     runtime.install_observer(|event| {
         match &event {
             WorkerEvent::Step(step) => tracing::debug!(
@@ -69,6 +92,7 @@ pub fn worker(runtime: &bcs_dist_worker::WorkerRuntime) {
                 elapsed_ms = elapsed.as_millis() as u64, "shard ownership"),
         }
     });
+    observations
 }
 
 /// The Gateway router observer: emitted as an axum `Extension`, so every
