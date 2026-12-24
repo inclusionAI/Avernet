@@ -197,3 +197,63 @@ async fn coverage_persistent_mock_promotion_write_failure_keeps_the_original_ide
     }).await;
     assert!(rows.iter().any(|row| row["fields"]["message"].as_str().is_some_and(|message| message.contains("promote_mock DB persist failed"))));
 }
+
+#[tokio::test]
+async fn persistent_mock_promotion_preserves_cold_registration_metadata() {
+    for restart in [false, true] {
+        let db = sqlite_db().await;
+        let repo = PersistentBotRepo::with_sql_flavor(db.clone(), bcs_db_api::DbSqlFlavor::Sqlite);
+        let original = mock_token();
+        let caps = BotCapabilities {
+            name: Some("Persisted name".into()),
+            visibility: "protected".into(),
+            ..Default::default()
+        };
+        assert!(repo.create_registration_if_absent("cold".into(), caps, "owner", &original).await.unwrap());
+        let repo = if restart { PersistentBotRepo::new(db.clone()) } else { repo };
+        assert!(!repo.is_connected("cold").await);
+        let before = repo.try_get("cold").await.unwrap().unwrap();
+        let promoted = repo.connect_or_promote_streaming("cold".into()).await.unwrap();
+        assert!(repo.is_connected("cold").await);
+        assert!(!bcs_service_api::is_mock_token(&promoted));
+        let after = repo.try_get("cold").await.unwrap().unwrap();
+        assert_eq!(after.created_by, before.created_by);
+        assert_eq!(after.created_by.as_deref(), Some("owner"));
+        assert_eq!(after.capabilities.name, before.capabilities.name);
+        assert_eq!(after.capabilities.visibility, before.capabilities.visibility);
+        assert_eq!(after.env, before.env);
+        assert_eq!(after.actor_kind, before.actor_kind);
+        assert_eq!(after.status, before.status);
+        let batch = repo.try_get_many(&["cold".into()]).await.unwrap();
+        assert_eq!(batch.len(), 1);
+        assert_eq!(batch[0].created_by.as_deref(), Some("owner"));
+        let reloaded = PersistentBotRepo::new(db);
+        assert_eq!(reloaded.load_token("cold").await.as_deref(), Some(promoted.as_str()));
+        assert_eq!(reloaded.try_get("cold").await.unwrap().unwrap().created_by, after.created_by);
+    }
+}
+
+#[tokio::test]
+async fn persistent_mock_promotion_metadata_read_failure_keeps_mock_token() {
+    let db = sqlite_db().await;
+    let repo = PersistentBotRepo::with_sql_flavor(db.clone(), bcs_db_api::DbSqlFlavor::Sqlite);
+    let original = mock_token();
+    assert!(repo.create_registration_if_absent("cold".into(), BotCapabilities::default(), "owner", &original).await.unwrap());
+    // Break only the metadata projection; token reads/writes still work.
+    db.execute(DbStatement::new("ALTER TABLE bcs_bots RENAME COLUMN created_by TO unavailable_creator")).await.unwrap();
+    assert!(matches!(repo.connect_or_promote_streaming("cold".into()).await, Err(ConnectStreamError::InternalError(_))));
+    assert!(!repo.is_connected("cold").await);
+    assert_eq!(repo.load_token("cold").await.as_deref(), Some(original.as_str()));
+}
+
+#[tokio::test]
+async fn persistent_mock_promotion_rejects_missing_durable_registration() {
+    let db = sqlite_db().await;
+    let repo = PersistentBotRepo::new(db.clone());
+    let original = mock_token();
+    repo.register_with_owner_and_token("missing".into(), BotCapabilities::default(), "owner", &original).await.unwrap();
+    db.execute(DbStatement::new("DELETE FROM bcs_bots WHERE bot_uuid = 'missing'")).await.unwrap();
+    assert!(matches!(repo.connect_or_promote_streaming("missing".into()).await, Err(ConnectStreamError::InternalError(_))));
+    assert!(!repo.is_connected("missing").await);
+    assert_eq!(repo.load_token("missing").await.as_deref(), Some(original.as_str()));
+}
