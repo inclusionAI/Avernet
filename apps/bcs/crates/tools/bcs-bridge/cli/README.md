@@ -403,6 +403,28 @@ history before following live events. Gateway history is not reclaimed using the
 Plugin cursor. Both modes share the increased 16,384-record budget; the byte
 budget remains 32 MiB. Gateway still applies these limits to cumulative history.
 
+### Additional services
+
+An extra service can call `AppState::isolated_runtime` with a separate private
+SQLite path per provider. This reuses configured engines and isolates session
+mappings, injection queues, run IDs and interaction registries. Only the
+original state shuts down the engines. The isolated state starts with tracing
+disabled. The service must check paths for aliases across all providers and
+keep its own concurrency limits because engine capacity remains shared.
+
+For a detached run, validate each offered decision against the pending
+operation and the original run. After authorizing the whole set, use
+`InteractionRegistry::resolve_batch` to claim the senders together. If a
+receiver disappears after the claim, stop the run and do not retry. Detached
+runs discard their registry entries after engine teardown. The existing
+single-item resolve path retains its replay behavior for Plugin clients.
+
+`DetachedReplay` reserves room for answers and interactions. Thinking stops
+entering the buffer at half of either retention limit. Tools and phase
+observations stop at three quarters. Suppression is counted before sequence
+assignment, so remaining events stay contiguous. Required events still use
+the normal overflow handling.
+
 ## Development
 
 ```bash

@@ -60,3 +60,47 @@ async fn targeted_abort_rejects_another_session_and_ignores_unknown_run() {
         _ => panic!("abort must return an ordinary reply"),
     }
 }
+
+#[tokio::test]
+async fn isolated_runtime_shares_engines_but_not_capabilities_or_sessions() {
+    use bcs_protocol::stream::InteractionKind;
+    use bcs_bridge_core::interaction::ResolveOutcome;
+
+    let (dir, original) = state();
+    let path = dir.path().join("extra.sqlite3");
+    let extra = Arc::new(original.isolated_runtime(&path).unwrap());
+    assert!(original.isolated_runtime(&path).is_err());
+    assert!(original.isolated_runtime(&original.config.state_path).is_err());
+    #[cfg(unix)]
+    {
+        let alias = dir.path().join("alias");
+        std::fs::hard_link(&original.config.state_path, &alias).unwrap();
+        assert!(original.isolated_runtime(&alias).is_err());
+    }
+    assert!(Arc::ptr_eq(&extra.engine("worker").unwrap(), &original.engine("worker").unwrap()));
+    assert!(extra.trace.is_none());
+    let mut handles = Vec::new();
+    for state in [&original, &extra] {
+        let (handle, fresh) = state.runs.begin("same", "same".into());
+        assert!(fresh);
+        handles.push(handle);
+        state.runs.record_session("same", "worker", "session");
+        state.sessions.try_start_run("worker", "session", "same").await.unwrap();
+        assert!(state.sessions.try_start_run("worker", "session", "other").await.is_err());
+    }
+    original.sessions.set_engine_session_id("worker", "session", "original").await.unwrap();
+    assert!(extra.sessions.mapping("worker", "session").await.unwrap().engine_session_id.is_none());
+    extra.sessions.set_engine_session_id("worker", "session", "separate").await.unwrap();
+    assert_eq!(original.sessions.mapping("worker", "session").await.unwrap().engine_session_id.as_deref(), Some("original"));
+
+    let (id, rx) = extra.interactions.register("same", InteractionKind::Exec, "native".into());
+    assert_eq!(original.interactions.resolve(&id, "a", json!(1)), ResolveOutcome::Unknown);
+    assert_eq!(extra.interactions.resolve(&id, "a", json!(2)), ResolveOutcome::Delivered);
+    assert_eq!(rx.await.unwrap(), json!(2));
+    dispatch(extra.clone(), abort("cancel", "same")).await.unwrap();
+    assert!(handles[1].abort.is_cancelled());
+    assert!(!handles[0].abort.is_cancelled());
+    extra.shutdown_engines().await;
+    dispatch(original, abort("cancel", "same")).await.unwrap();
+    assert!(handles[0].abort.is_cancelled());
+}

@@ -318,7 +318,7 @@ impl RunRegistry {
             tracing::debug!(run = %run_id, retention_mode = entry.handle.retention_mode.label(),
                 last_emitted_seq = stats.last_emitted_seq, delivery_cursor = stats.delivery_cursor,
                 retained_events = stats.retained_events, retained_bytes = stats.retained_bytes,
-                peak_retained_events = stats.peak_retained_events, peak_retained_bytes = stats.peak_retained_bytes,
+                peak_retained_events = stats.peak_retained_events, peak_retained_bytes = stats.peak_retained_bytes, suppressed = stats.suppressed_observations,
                 "run cleanup complete; pending delivery may continue");
         }
     }
@@ -667,6 +667,11 @@ async fn run_driver(
     if let Some(h) = engine_handle.take() {
         let _ = h.await;
     }
+    // Detached consumers persist their own receipts. Do not keep capability
+    // records after the driver exits. Plugin replay still needs its tombstones.
+    if handle.retention_mode() == RetentionMode::DetachedReplay {
+        state.interactions.forget_run(&run_id);
+    }
     if !injects_completed {
         if let Err(error) = state.sessions.release_injects(&bot.provider_bot_ref, &session_id, &run_id).await {
             // This run already failed or disconnected. Preserve the original
@@ -695,9 +700,28 @@ pub(crate) fn push_frame(
     // A failed retention attempt reserves exactly one terminal record, even if a
     // caller accidentally tries to push again while engine cancellation propagates.
     if buffer.failure_retained() { return PushOutcome::Terminate; }
+    let stats = buffer.stats();
+    // Reserve capacity for answers, interaction requests and terminal events.
+    // Suppress optional observations before allocating a sequence number.
+    if handle.retention_mode() == RetentionMode::DetachedReplay
+        && let StreamEvent::Agent(agent) = ev
+    {
+        use bcs_protocol::stream::AgentData;
+        let quarters = match agent.data {
+            AgentData::Thinking(_) => 2,
+            AgentData::Tool(_) | AgentData::Phase(_) => 3,
+            _ => 4,
+        };
+        if quarters < 4 && (stats.retained_events >= MAX_RETAINED_EVENTS / 4 * quarters
+            || stats.retained_bytes.saturating_add(size.as_ref().copied().unwrap_or(usize::MAX))
+                > MAX_RETAINED_BYTES / 4 * quarters)
+        {
+            buffer.suppress_observation();
+            return PushOutcome::Ok;
+        }
+    }
     *seq += 1;
     let ts = now_ms();
-    let stats = buffer.stats();
     let mut accounted_bytes = 0;
     let failure: Option<(String, &'static str)> = match size {
         Ok(size) => match buffer.limit_reason(size) {

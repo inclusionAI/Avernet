@@ -30,6 +30,7 @@ pub struct AppState {
     pub trace: Option<Arc<crate::engine::trace::TraceStore>>,
     /// Engines built at startup, keyed by `provider_bot_ref`.
     engines: HashMap<String, Arc<dyn crate::engine::Engine>>,
+    owns_engines: bool,
 }
 impl AppState {
     /// Build state for `config`, creating every bot's engine from `engines`.
@@ -63,11 +64,38 @@ impl AppState {
             interactions: crate::interaction::InteractionRegistry::new(),
             trace,
             engines: built,
+            owns_engines: true,
+        })
+    }
+
+    /// Give an additional ingress its own sessions, live runs and resolution
+    /// capabilities. The owner still controls the lifetime of every engine.
+    /// The caller must supply a private path disjoint from all other stores.
+    pub fn isolated_runtime(&self, path: &std::path::Path) -> anyhow::Result<Self> {
+        #[cfg(unix)]
+        if path.try_exists()? {
+            use std::os::unix::fs::MetadataExt;
+            anyhow::ensure!(path.metadata()?.nlink() == 1, "shared session database inode");
+        }
+        let mut config = self.config.clone();
+        config.state_path = path.to_owned();
+        config.trace_dir = None;
+        let sessions = crate::session::SessionStore::open(path, &config.provider_id, &config.bots)?;
+        Ok(Self {
+            config,
+            sessions,
+            idem: crate::idempotency::IdempotencyLedger::new(),
+            runs: RunRegistry::new(),
+            interactions: crate::interaction::InteractionRegistry::new(),
+            trace: None,
+            engines: self.engines.clone(),
+            owns_engines: false,
         })
     }
 
     /// Reap owned persistent processes before the service returns.
     pub async fn shutdown_engines(&self) {
+        if !self.owns_engines { return; }
         futures::future::join_all(self.engines.values().map(|engine| engine.shutdown())).await;
     }
 
