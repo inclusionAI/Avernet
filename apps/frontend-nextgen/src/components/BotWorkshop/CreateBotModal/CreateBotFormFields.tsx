@@ -55,6 +55,7 @@ export function CreateBotFormFields({
 }: CreateBotFormFieldsProps) {
   const [avatarStatus, setAvatarStatus] = useState<AvatarProcessingStatus>('idle');
   const configuredEngines = useBotEngineOptions();
+  // 本地 Bot 仅开放 openclaw/hermes；云端专属引擎（如 deepseek_harness）不进入该白名单。
   const engineOptions =
     values.scenario === 'local'
       ? configuredEngines.filter((option) => ['openclaw', 'hermes'].includes(option.value))

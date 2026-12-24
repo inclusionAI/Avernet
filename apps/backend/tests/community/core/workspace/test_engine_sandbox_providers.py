@@ -382,11 +382,30 @@ class TestDeepSeekHarnessProvider:
 
         assert isinstance(provider, DeepSeekHarnessSandboxProvider)
 
-    def test_service_build_plan_is_explicitly_unsupported(self):
+    def test_personal_cloud_build_plan_uses_dsh_home_layout(self):
         provider = DeepSeekHarnessSandboxProvider(workspace=_workspace())
 
-        with pytest.raises(ValueError, match="service bot builds"):
-            provider.get_build_plan(["custom"], bot={"bot_id": "b1"})
+        plan = provider.get_build_plan(["custom"], bot={"bot_id": "b1"})
+
+        assert plan.engine_type == "deepseek_harness"
+        assert plan.source_root_name == ".dsh"
+        assert plan.migration_subpath == "deepseek_harness"
+        assert plan.workspace_subdir == "workspace"
+        assert plan.mcp_config_relpath == "workspace/config/mcporter.json"
+        assert plan.skill_source_relpath == "skills"
+        assert plan.skill_target_relpath == "skills"
+        # Bot-level excludes are appended to the system baseline, not
+        # substituted for it.
+        assert "sessions/" in plan.rsync_excludes
+        assert "custom" in plan.rsync_excludes
+
+    def test_build_plan_does_not_mutate_module_defaults(self):
+        provider = DeepSeekHarnessSandboxProvider(workspace=_workspace())
+
+        provider.get_build_plan(["custom"], bot={"bot_id": "b1"})
+        plan = provider.get_build_plan(bot={"bot_id": "b1"})
+
+        assert "custom" not in plan.rsync_excludes
 
     @pytest.mark.parametrize("sub_path", ("../escape", "/etc/passwd", "bad\x00path"))
     def test_invalid_sub_path_is_rejected(self, sub_path):

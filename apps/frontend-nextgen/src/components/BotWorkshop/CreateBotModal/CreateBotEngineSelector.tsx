@@ -65,14 +65,29 @@ export function CreateBotEngineSelector({
                 </span>
               ) : null}
               <span className="min-w-0 flex-1 space-y-0.5">
-                <span
-                  id={titleId}
-                  className={cn(
-                    'block truncate text-[13px] font-semibold',
-                    selected ? 'text-primary' : 'text-foreground',
-                  )}
-                >
-                  {title}
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span
+                    id={titleId}
+                    className={cn(
+                      'block truncate text-[13px] font-semibold',
+                      selected ? 'text-primary' : 'text-foreground',
+                    )}
+                  >
+                    {title}
+                  </span>
+                  {option.tag ? (
+                    <span
+                      aria-hidden
+                      className={cn(
+                        'shrink-0 rounded px-1 py-px text-[10px] font-medium leading-4',
+                        selected
+                          ? 'bg-primary/10 text-primary'
+                          : 'bg-muted text-muted-foreground',
+                      )}
+                    >
+                      {option.tag === 'beta' ? 'Beta' : 'Pro'}
+                    </span>
+                  ) : null}
                 </span>
                 {option.description ? (
                   <span id={descriptionId} className="block text-xs font-normal leading-5 text-muted-foreground">
