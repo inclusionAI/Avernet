@@ -26,11 +26,14 @@ beforeEach(() => {
   inventory.mockResolvedValue({ code: 200000, data: { items: [], total: 0 } });
 });
 
-test.each(['owner', 'caller', null, undefined] as const)(
-  'uses the collaborating directory call_type %s for operator debug',
-  async (callType) => {
+test.each([
+  ['service', 'owner'], ['service', 'caller'], ['service', null], ['service', undefined],
+  ['personal', 'owner'], ['personal', 'caller'], ['personal', null], ['personal', undefined],
+] as const)(
+  'uses the collaborating %s directory call_type %s for operator debug',
+  async (botType, callType) => {
     const item = dto({
-      bot_type: 'service',
+      bot_type: botType,
       engine: 'openclaw',
       ...(callType !== undefined ? { call_type: callType } : {}),
     });

@@ -747,15 +747,26 @@ describe('ConversationPage(Task 8 组合页)', () => {
     }
   });
 
-  it.each(['managed', 'team'] as const)('%s origin=others 选中好友会话:只读、零写接口和实时连接', async (section) => {
+  it.each([
+    ['managed', 'service'],
+    ['team', 'service'],
+    ['managed', 'personal'],
+    ['team', 'personal'],
+  ] as const)('%s %s origin=others 默认只读，确认后开放调试', async (section, botType) => {
+    const bot = { ...managedBot, botType };
     if (section === 'team') {
       require('@/services/workspace/conversationService').conversationService.listDirectory.mockResolvedValueOnce({
         ok: true,
         data: { managedBots: [], friendBots: [] },
       });
       require('@/services/workspace/teamBotConversationService').teamBotConversationService.listBots.mockResolvedValueOnce(
-        { ok: true, data: [managedBot] },
+        { ok: true, data: [bot] },
       );
+    } else {
+      require('@/services/workspace/conversationService').conversationService.listDirectory.mockResolvedValueOnce({
+        ok: true,
+        data: { managedBots: [bot], friendBots: [] },
+      });
     }
     useConversationStore.setState({
       ...conversationInitialState,
@@ -835,7 +846,7 @@ describe('ConversationPage(Task 8 组合页)', () => {
     expect(await screen.findByTestId('interactive-stage')).toBeInTheDocument();
     expect(screen.getByText(/正在以运维身份调试此共享会话/)).toBeInTheDocument();
     expect(mockUseBotChat).toHaveBeenLastCalledWith(
-      expect.objectContaining({ botId: 'bot-a:1' }),
+      expect.objectContaining({ botId: 'bot-a:1', botType }),
       expect.objectContaining({ sessionId: 's-o' }),
       expect.anything(),
       undefined,
