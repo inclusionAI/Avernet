@@ -457,7 +457,10 @@ generations reject stale responses.
 Others are read-only by default: history uses the current operator, not
 `f_user_id` or an impersonated Owner. A managed or collaborating service Bot
 whose directory metadata explicitly reports `call_type=owner` may enter a
-confirmed shared-runtime operator debug mode. That mode omits `f_user_id` and
+confirmed shared-runtime operator debug mode. The owned (`GET /openapi/v1/bots`)
+and collaborating (`GET /openapi/v1/bots/collaborations`) directories carry
+this field in the existing list response. An older Backend that omits it
+leaves the session read-only. Debug mode omits `f_user_id` and
 only exposes message sending; session, model, file, task and resource mutations
 remain unavailable. Caller-mode, missing-call-type, friend and AgentCoding Bots
 stay read-only. Favorites and friend Bots retain their separate existing flows;

@@ -94,7 +94,7 @@ function toTeamBot(dto: CollaboratingBotDto): ChatBotView {
     templateType: runtime.templateType,
     templateName: runtime.templateName,
     // Caller 模式标记透传(openspec add-iam-caller-runtime-target);缺失保持 undefined。
-    callType: dto.call_type,
+    callType: dto.call_type ?? undefined,
     spaceId: dto.space?.space_id,
     spaceName: dto.space?.name,
   };
