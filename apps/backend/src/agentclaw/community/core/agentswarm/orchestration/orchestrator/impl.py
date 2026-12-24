@@ -161,6 +161,8 @@ class Orchestrator:
         )
         if parse.decision is None:
             result["terminate"] = TerminationReason.NO_DECISION
+            # Durable diagnosis: the run row records which way the reply failed.
+            result["error"] = self._no_decision_message(run, parse)
             self._rejection_notes.pop(run.run_id, None)
             return result
 
@@ -331,7 +333,12 @@ class Orchestrator:
                             "completion_tokens": response.token_usage.completion_tokens,
                         },
                     )
-                last_parse = parse
+                last_parse = DecisionParse(
+                    decision=None,
+                    error=parse.error,
+                    finish_reason=str(response.finish_reason),
+                    completion_tokens=response.token_usage.completion_tokens,
+                )
                 prompt = self._repair_prompt(
                     run, state, result_getter, parse.error, truncated=truncated,
                 )
@@ -516,6 +523,18 @@ class Orchestrator:
             f'{{"kind":"handoff","target":"agent_role"}} or\n'
             f'{{"kind":"finish","answer":"..."}}'
         )
+
+    def _no_decision_message(self, run: Run, parse: DecisionParse) -> str:
+        """Terminal reason: the reply was cut, or it just did not parse."""
+        if parse.finish_reason == FinishReason.LENGTH:
+            return (
+                "decision_reply_truncated: the reply hit max_tokens="
+                f"{self._reply_budget(run)} "
+                f"(completion_tokens={parse.completion_tokens}) before the "
+                "JSON object; raise agentswarm.llm.max_tokens"
+            )
+        return ("decision_unparseable: "
+                f"{parse.error or 'no parseable decision'}")
 
     def _reply_budget(self, run: Run) -> int:
         """Effective reply budget: the run's option replaces the deployment's
