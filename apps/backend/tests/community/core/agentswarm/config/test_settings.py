@@ -434,8 +434,7 @@ class TestPoolSizing:
         )
 
         cfg = AgentSwarmConfig()
-        # One run holds one slice, so a per-caller cap under the pod's slice
-        # count makes the raised worker_concurrency unreachable from one owner.
+        # One run = one slice; a lower cap makes worker_concurrency unreachable.
         assert (cfg.tenant_limits.max_concurrent_runs_per_user
                 >= cfg.orchestration.worker_concurrency)
 
