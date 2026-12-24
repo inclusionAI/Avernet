@@ -213,7 +213,7 @@ async fn publish(p: &Ports, tid: &str, status: TaskStatus, covered: Option<Event
         tenant: TenantId("t-ant".into()),
         principal: PrincipalId("bot:pa-001".into()),
     };
-    task.content.interactions = questions.iter().map(|id| question(id)).collect();
+    if let [id] = questions { task.content.detail = question(id); }
     p.worker.publish(&task).await;
 }
 

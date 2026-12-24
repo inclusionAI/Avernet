@@ -60,15 +60,15 @@ impl DistRunnerCoreService for Runner {
                     "interaction" | "stream" | "dispatch" => {
                         actions.push(ActionIntent::StartDispatch(dispatch_request(context, tid)));
                         if mode == "interaction" {
-                            actions.push(ActionIntent::SetStatus {
+                            actions.push(ActionIntent::ReportStatus {
                                 tid: tid.clone(),
                                 status: TaskStatus::InputRequired,
-                                interactions: vec![Interaction {
-                                    id: InteractionId("confirm".into()),
-                                    origin: InteractionOrigin::Dispatch { did: dispatch_id(tid) },
-                                    prompt: None,
-                                    kind: InteractionKind::HumanInput,
-                                }],
+                                detail: StatusDetail {
+                                    waiting: Some(WaitingState {
+                                        input_id: InputId("confirm".into()), mode: WaitingMode::PlainText, expires_at_ms: None,
+                                    }),
+                                    ..Default::default()
+                                },
                             });
                         } else if mode == "stream" {
                             actions.push(show(tid, Payload::Inline(serde_json::json!("seed"))));
@@ -85,10 +85,10 @@ impl DistRunnerCoreService for Runner {
                         result: Payload::Inline(value["result"].clone()),
                     }),
                     "unsupported-format" => return Err(RunnerError::UnsupportedFormat { format: 99 }),
-                    "hold" => actions.push(ActionIntent::SetStatus {
+                    "hold" => actions.push(ActionIntent::ReportStatus {
                         tid: tid.clone(),
                         status: TaskStatus::Working,
-                        interactions: vec![],
+                        detail: Default::default(),
                     }),
                     _ => {
                         let size = value["bytes"].as_u64().unwrap_or(12).min(1_048_576) as usize;
@@ -123,12 +123,12 @@ impl DistRunnerCoreService for Runner {
                     },
                 });
                 actions.push(show(tid, payload.clone()));
-                actions.push(ActionIntent::SetStatus {
+                actions.push(ActionIntent::ReportStatus {
                     tid: tid.clone(),
                     status: TaskStatus::Working,
-                    interactions: vec![],
+                    detail: Default::default(),
                 });
-            } else if let RunnerInput::Agent { tid, event } = input
+            } else if let RunnerInput::Agent { tid, event, .. } = input
                 && next_state.value["mode"] == "stream"
             {
                 actions.push(show(tid, event.payload.clone()));
@@ -233,7 +233,6 @@ pub fn metadata(spec: &SessionSpec, tid: Tid) -> TaskSnapshot {
         content: TaskContent {
             detail: Default::default(),
             status: TaskStatus::Submitted,
-            interactions: vec![],
             snapshot: Payload::Inline(serde_json::json!({"format_version":1,"units":[]})),
             result_ref: None,
         },

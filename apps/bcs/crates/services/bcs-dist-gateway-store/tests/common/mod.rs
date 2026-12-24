@@ -62,7 +62,6 @@ pub fn snapshot(tid: &str, status: TaskStatus, covered: Option<EventId>, created
         content: TaskContent {
             detail: Default::default(),
             status,
-            interactions: vec![],
             snapshot: Payload::Inline(serde_json::json!({ "format_version": 1, "units": [] })),
             result_ref: None,
         },
@@ -82,7 +81,7 @@ pub fn status_event(tid: &str, id: EventId, status: TaskStatus) -> OutputEvent {
         tid: Tid(tid.into()),
         body: OutputBody::Status {
             status,
-            interactions: vec![],
+            detail: Default::default(),
         },
     }
 }
@@ -451,11 +450,9 @@ pub fn user_body(text: &str) -> InputBody {
     }
 }
 
-pub fn question(id: &str) -> Interaction {
-    Interaction {
-        id: InteractionId(id.into()),
-        origin: InteractionOrigin::Dispatch { did: Did(format!("{TID}.n2.a1")) },
-        prompt: None,
-        kind: InteractionKind::HumanInput,
+pub fn question(id: &str) -> StatusDetail {
+    StatusDetail {
+        waiting: Some(WaitingState { input_id: InputId(id.into()), mode: WaitingMode::PlainText, expires_at_ms: None }),
+        ..Default::default()
     }
 }

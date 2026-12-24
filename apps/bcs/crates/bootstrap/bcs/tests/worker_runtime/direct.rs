@@ -142,7 +142,6 @@ pub async fn submit_external(
         session: Some(binding.sid.clone()),
         external_session: Some(binding),
         task: None,
-        interaction: None,
         message_id: RequestId(text.into()),
         content: Payload::Inline(json!({"role": "ROLE_USER", "parts": [{"text": text}]})),
     }).await?;
@@ -321,7 +320,7 @@ pub async fn protocol(host: &mut Host, request: &serde_json::Value) -> anyhow::R
     };
     let receipt = gateway.submit(&caller, SubmitInput {
         target, session: request["sid"].as_str().map(|v| Sid(v.into())), task, external_session: None,
-        interaction: None, message_id: RequestId(request["id"].as_str().unwrap().into()),
+        message_id: RequestId(request["id"].as_str().unwrap().into()),
         content: Payload::Inline(request["content"].clone()),
     }).await?;
     if let Some(before) = before {

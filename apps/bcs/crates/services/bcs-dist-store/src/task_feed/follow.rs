@@ -175,11 +175,10 @@ impl StoreTaskFeed {
             OutputBody::Observation { content } => {
                 *content = Payload::Inline(self.payload(content).await?);
             }
-            OutputBody::Update { .. } => {}
+            OutputBody::Status { .. } => {}
             OutputBody::Terminal { status, result_ref, .. } => {
                 self.final_record(task, result_ref, *status).await?;
             }
-            OutputBody::Status { .. } => {}
         }
         Ok(())
     }

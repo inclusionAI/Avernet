@@ -11,6 +11,9 @@ StreamRecovery or infer deletion evidence from a basic Stream read.
 The checkpoint CAS checks the output predecessor and assigns a single chain of
 committed event IDs. Writers append each event once to the session stream. An exact ID-and-content read resolves a lost append reply.
 The first Working snapshot and its replay receipt share a versioned task write.
+The first `Status` event must carry the same status detail as its snapshot.
+Later `Status` events replace the current message and waiting batch. Empty
+updates clear prior text. `Observation` advances the cursor without changing the view.
 A Worker with the exact locally confirmed Working effect can finish it after
 handoff, including on retry. Either Worker can complete the same event. The
 event ID prevents duplicate publication, and a stale task version fails the CAS.

@@ -245,7 +245,6 @@ impl Call<'_> {
             message_id: RequestId(message.message_id.clone()),
             session: message.context_id.clone().map(Sid),
             task: message.task_id.clone().map(Tid),
-            interaction: None,
             content: content_of(message)?,
         })
     }
@@ -417,7 +416,6 @@ mod tests {
                 content: TaskContent {
                     detail: Default::default(),
                     status,
-                    interactions: Vec::new(),
                     snapshot: Payload::Inline(Value::Null),
                     result_ref: None,
                 },

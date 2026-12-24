@@ -67,8 +67,7 @@ pub(crate) fn task(view: &TaskView, context_id: &str, shape: TaskShape) -> Task 
         context_id: context_id.to_owned(),
         status: a2a::TaskStatus {
             state: state(view.content.status),
-            message: update.status.message.or_else(|| interaction_prompt(context_id, &view.tid, &view.content.interactions))
-                .or(display.status_message),
+            message: update.status.message.or(display.status_message),
             timestamp: update.status.timestamp,
         },
         artifacts: display.artifacts,
@@ -78,15 +77,6 @@ pub(crate) fn task(view: &TaskView, context_id: &str, shape: TaskShape) -> Task 
             _ => None,
         },
     }
-}
-
-fn interaction_prompt(context_id: &str, tid: &Tid, interactions: &[Interaction]) -> Option<a2a::Message> {
-    let question = interactions.iter().find(|i| i.prompt.is_some())?;
-    let mut message = a2a::Message::new(a2a::Role::Agent, vec![a2a::Part::text(question.prompt.as_deref()?)]);
-    message.message_id = question.id.0.clone();
-    message.context_id = Some(context_id.to_owned());
-    message.task_id = Some(tid.0.clone());
-    Some(message)
 }
 
 fn status_detail(ctx: &str, tid: &Tid, state: TaskState, detail: &StatusDetail) -> TaskStatusUpdateEvent {
@@ -109,23 +99,9 @@ fn status_detail(ctx: &str, tid: &Tid, state: TaskState, detail: &StatusDetail) 
     TaskStatusUpdateEvent { task_id: tid.0.clone(), context_id: ctx.to_owned(), status, metadata }
 }
 
-fn status_update(context_id: &str, tid: &Tid, state: TaskState, interactions: &[Interaction]) -> StreamResponse {
-    StreamResponse::StatusUpdate(TaskStatusUpdateEvent {
-        task_id: tid.0.clone(),
-        context_id: context_id.to_owned(),
-        status: a2a::TaskStatus {
-            state,
-            message: interaction_prompt(context_id, tid, interactions),
-            timestamp: None,
-        },
-        metadata: None,
-    })
-}
-
 pub(crate) fn event(context_id: &str, event: &FormattedOutputEvent) -> Result<StreamResponse, GatewayError> {
     match &event.body {
-        FormattedOutputBody::Status { status, interactions } => Ok(status_update(context_id, &event.tid, state(*status), interactions)),
-        FormattedOutputBody::Update { status, detail } => Ok(StreamResponse::StatusUpdate(status_detail(context_id, &event.tid, state(*status), detail))),
+        FormattedOutputBody::Status { status, detail } => Ok(StreamResponse::StatusUpdate(status_detail(context_id, &event.tid, state(*status), detail))),
         FormattedOutputBody::Terminal { status, detail, .. } => Ok(StreamResponse::StatusUpdate(status_detail(context_id, &event.tid, terminal(*status), detail))),
         FormattedOutputBody::Observation { .. } => Err(GatewayError::AccessDenied),
         FormattedOutputBody::Artifact { content } => {

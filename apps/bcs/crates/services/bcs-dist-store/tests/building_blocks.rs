@@ -226,7 +226,7 @@ fn status_event() -> OutputEvent {
         tid: Tid(common::TID.into()),
         body: OutputBody::Status {
             status: TaskStatus::Working,
-            interactions: vec![],
+            detail: Default::default(),
         },
     }
 }
@@ -242,7 +242,7 @@ fn ev_entry_round_trips_and_pins_its_fields() {
     assert_eq!(fields["kind"], b"status");
     assert_eq!(
         String::from_utf8(fields["body"].clone()).unwrap(),
-        r#"{"kind":"status","status":"working","interactions":[]}"#
+        r#"{"kind":"status","status":"working","detail":{"update":null,"task_metadata":null,"waiting":null,"reply":null}}"#
     );
     let entry = StreamEntry { id, fields };
     assert_eq!(ev_entry_tid(&entry), Some(Tid(common::TID.into())));

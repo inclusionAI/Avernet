@@ -20,7 +20,6 @@ pub struct SubmitInput {
     pub message_id: RequestId,
     pub session: Option<Sid>,
     pub task: Option<Tid>,
-    pub interaction: Option<InteractionId>,
     pub content: Payload,
 }
 

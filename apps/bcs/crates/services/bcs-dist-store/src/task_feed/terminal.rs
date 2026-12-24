@@ -254,7 +254,7 @@ impl StoreTaskFeed {
         };
         if *event_status != status || detail != &task.content.detail
             || task.content.result_ref.as_ref() != Some(result_ref)
-            || !task.content.interactions.is_empty()
+            || task.content.detail.waiting.is_some()
         {
             return Err(invalid("terminal_event_content"));
         }

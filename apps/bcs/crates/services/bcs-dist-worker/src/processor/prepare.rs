@@ -269,7 +269,7 @@ impl WorkerProcessor {
         }
         let runner_input = match &input.body {
             InputBody::HumanReply {
-                interaction,
+                waiting_input_id,
                 responder,
                 payload,
             } => {
@@ -278,8 +278,8 @@ impl WorkerProcessor {
                     .get(&input.tid)
                     .unwrap_or(&metadata.content);
                 let open = content.detail.waiting.as_ref().is_some_and(|w|
-                    w.input_id.0 == interaction.0 && w.expires_at_ms.is_none_or(|at| now.0 < at));
-                if !open && !content.interactions.iter().any(|i| i.id == *interaction) {
+                    &w.input_id == waiting_input_id && w.expires_at_ms.is_none_or(|at| now.0 < at));
+                if !open {
                     return next_checkpoint(&base, slot.completed.as_ref())
                         .map(|c| Some((c, false)))
                         .map_err(store_error);
@@ -287,7 +287,7 @@ impl WorkerProcessor {
                 RunnerInput::HumanReply {
                     input_id: input.input_id.clone(),
                     tid: input.tid.clone(),
-                    interaction: interaction.clone(),
+                    waiting_input_id: waiting_input_id.clone(),
                     responder: responder.clone(),
                     payload: Payload::Inline(
                         self.references
@@ -300,8 +300,8 @@ impl WorkerProcessor {
             InputBody::Agent { event } => {
                 let critical = matches!(
                     event.kind,
-                    AgentEventKind::InputRequired { .. }
-                        | AgentEventKind::AuthRequired { .. }
+                    AgentEventKind::InputRequired
+                        | AgentEventKind::AuthRequired
                         | AgentEventKind::Final
                         | AgentEventKind::Error
                 );
@@ -347,6 +347,7 @@ impl WorkerProcessor {
                         .map_err(store_error)?,
                 );
                 RunnerInput::Agent {
+                    input_id: input.input_id.clone(),
                     tid: input.tid.clone(),
                     event,
                 }

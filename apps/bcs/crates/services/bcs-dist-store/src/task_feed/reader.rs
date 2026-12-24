@@ -158,28 +158,16 @@ impl StoreTaskFeed {
                     .map_err(|_| invalid("output_projection"))?;
             }
             OutputBody::Observation { .. } => {}
-            OutputBody::Update { status, mut detail } => {
+            OutputBody::Status { status, mut detail } => {
                 if terminal_status(status).is_some() { return Err(invalid("unarchived_terminal_event")); }
                 detail.inherit(&content.detail);
                 content.detail = detail;
                 content.status = status;
-                content.interactions.clear();
-            }
-            OutputBody::Status {
-                status,
-                interactions,
-            } => {
-                if terminal_status(status).is_some() {
-                    return Err(invalid("unarchived_terminal_event"));
-                }
-                content.status = status;
-                content.interactions = interactions;
             }
             OutputBody::Terminal { status, result_ref, detail } => {
                 content.detail = detail;
                 content.status = task_status(status);
                 content.result_ref = Some(result_ref);
-                content.interactions.clear();
             }
         }
         Ok(())
@@ -216,7 +204,7 @@ impl StoreTaskFeed {
             // A fast producer may have published even its terminal before the
             // sender acquired this cursor. Follow from admission in that case too.
             let content = TaskContent {
-                status: TaskStatus::Submitted, interactions: vec![], detail: Default::default(), result_ref: None,
+                status: TaskStatus::Submitted, detail: Default::default(), result_ref: None,
                 snapshot: Payload::Inline(encode_json(&DisplaySnapshot { format_version: DISPLAY_FORMAT_VERSION, units: vec![] })?),
             };
             let view = TaskView { scope: scope.clone(), sid: task.sid.clone(), tid: tid.clone(), content, covered_through: None };

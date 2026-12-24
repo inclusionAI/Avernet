@@ -127,7 +127,6 @@ fn message(id: &str, text: &str) -> SubmitInput {
         message_id: RequestId(id.into()),
         session: None,
         task: None,
-        interaction: None,
         content: Payload::Inline(serde_json::json!({ "parts": [{ "text": text }] })),
     }
 }
@@ -140,7 +139,7 @@ async fn publish(worker: &FakeWorker, tid: &Tid, status: TaskStatus, covered: Op
         tenant: TenantId("t-ant".into()),
         principal: PrincipalId("bot:pa-001".into()),
     };
-    task.content.interactions = questions.iter().map(|id| question(id)).collect();
+    if let [id] = questions { task.content.detail = question(id); }
     worker.publish(&task).await;
 }
 
@@ -566,7 +565,7 @@ async fn a_reply_is_admitted_and_its_wait_ignores_the_question_it_answers() {
     assert_eq!(view.content.status, TaskStatus::InputRequired);
     let before = view.covered_through;
 
-    // The reply names no interaction: the single open one is answered.
+    // Admission binds this reply to the committed waiting input.
     let mut answer = message("msg-2", "B");
     answer.task = Some(tid.clone());
     let receipt = bcs_observability::with_trace_id(Some("answer".into()), g.submit(&me(), answer.clone())).await.unwrap();
@@ -602,7 +601,7 @@ async fn a_reply_is_admitted_and_its_wait_ignores_the_question_it_answers() {
 }
 
 #[tokio::test]
-async fn a_reply_needs_exactly_one_open_question_unless_it_names_one() {
+async fn a_reply_requires_an_open_wait_matching_the_mode_and_session() {
     let p = ports();
     let g = gateway(&p);
     let tid = g.submit(&me(), message("msg-1", "hello")).await.unwrap().tid;
@@ -612,19 +611,12 @@ async fn a_reply_needs_exactly_one_open_question_unless_it_names_one() {
         g.submit(&me(), answer.clone()).await,
         Err(GatewayError::Invalid { code: "interaction_not_open".into() })
     );
-    publish(&p.worker, &tid, TaskStatus::InputRequired, Some(eid(7, 1)), &["i-1", "i-2"]).await;
-    assert_eq!(
-        g.submit(&me(), answer.clone()).await,
-        Err(GatewayError::Invalid { code: "interaction_ambiguous".into() })
-    );
-    answer.interaction = Some(InteractionId("i-2".into()));
+    publish(&p.worker, &tid, TaskStatus::InputRequired, Some(eid(7, 1)), &["i-1"]).await;
+    let mut wrong_mode = answer.clone();
+    wrong_mode.content = Payload::Inline(serde_json::json!({"extensions":[HITL_V1]}));
+    assert_eq!(g.submit(&me(), wrong_mode).await,
+        Err(GatewayError::Invalid { code: "invalid_waiting_mode_or_expired".into() }));
     assert!(g.submit(&me(), answer.clone()).await.is_ok());
-    answer.message_id = RequestId("msg-3".into());
-    answer.interaction = Some(InteractionId("i-closed".into()));
-    assert_eq!(
-        g.submit(&me(), answer.clone()).await,
-        Err(GatewayError::Invalid { code: "invalid_task_state".into() })
-    );
     answer.session = Some(Sid("s0001.other".into()));
     assert_eq!(
         g.submit(&me(), answer).await,

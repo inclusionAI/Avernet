@@ -100,13 +100,13 @@ fn whole_decision_rejects_terminal_status_after_an_otherwise_valid_show() {
     assert!(matches!(
         check(decision(vec![
             show("hello".into()),
-            ActionIntent::SetStatus {
+            ActionIntent::ReportStatus {
                 tid: task().tid,
                 status: TaskStatus::Completed,
-                interactions: vec![],
+                detail: Default::default(),
             }
         ])),
-        Err(DecisionFailure::Invalid("terminal_set_status"))
+        Err(DecisionFailure::Invalid("terminal_report_mismatch"))
     ));
 }
 
@@ -269,7 +269,6 @@ fn metadata(status: TaskStatus) -> TaskSnapshot {
         content: TaskContent {
             detail: Default::default(),
             status,
-            interactions: vec![],
             snapshot: Payload::Inline(serde_json::json!({"format_version":1,"units":[]})),
             result_ref: None,
         },
@@ -625,72 +624,28 @@ fn quiet_snapshot_flush_preserves_custom_task_deadlines_and_private_state() {
 
 #[test]
 fn repeated_status_actions_are_rejected_before_building_unbounded_status_events() {
-    let status = ActionIntent::SetStatus {
+    let status = ActionIntent::ReportStatus {
         tid: task().tid,
         status: TaskStatus::Working,
-        interactions: vec![],
+        detail: Default::default(),
     };
     assert!(matches!(check(decision(vec![status.clone(), status])),
         Err(DecisionFailure::Invalid("multiple_status_actions"))));
 }
 
 #[test]
-fn encoded_interaction_metadata_at_the_limit_fits_and_one_more_byte_fails_the_task() {
-    let did = Did(format!("{}.agent.1", task().tid.0));
-    let mut interactions = vec![Interaction {
-        id: InteractionId("question".into()),
-        origin: InteractionOrigin::Dispatch { did: did.clone() },
-        kind: InteractionKind::HumanInput,
-        prompt: Some(String::new()),
-    }];
-    let budget = MAX_INTERACTION_METADATA_BYTES - serde_json::to_vec(&interactions).unwrap().len();
-    interactions[0].prompt = Some("a".repeat(budget));
-    let dispatches = BTreeMap::from([(
-        did.clone(),
-        DispatchSpec {
-            hop: Default::default(),
-            schema_version: DISPATCH_SCHEMA_VERSION,
-            did,
-            sid: spec().sid,
-            tid: task().tid,
-            source: CorrelationKey("agent".into()),
-            agent: AgentId("bot".into()),
-            pool: PoolId("pool".into()),
-            attempt: 1,
-            downstream_context: None,
-            request: Payload::Inline(serde_json::Value::Null),
-            deadline: TimestampMillis(1000),
+fn waiting_status_requires_matching_mode_and_bounded_key() {
+    let ask = |id: String, mode| check(decision(vec![ActionIntent::ReportStatus {
+        tid: task().tid,
+        status: TaskStatus::InputRequired,
+        detail: StatusDetail {
+            waiting: Some(WaitingState { input_id: InputId(id), mode, expires_at_ms: None }),
+            ..Default::default()
         },
-    )]);
-    let ask = |interactions| {
-        validate_decision(
-            DecisionContext {
-                enqueued_at_ms: 10,
-                spec: &spec(),
-                task: &task(),
-                display: &DisplaySnapshot {
-                    format_version: 1,
-                    units: vec![],
-                },
-                dispatches: &dispatches,
-                registered_deadlines: &[],
-                deadline_history: &BTreeMap::new(),
-                dispatch_pool: &PoolId("pool".into()),
-            },
-            decision(vec![ActionIntent::SetStatus {
-                tid: task().tid,
-                status: TaskStatus::InputRequired,
-                interactions,
-            }]),
-            &OutputProjectionService,
-        )
-    };
-    assert!(ask(interactions.clone()).is_ok());
-    interactions[0].prompt.as_mut().unwrap().push('b');
-    assert!(matches!(
-        ask(interactions),
-        Err(DecisionFailure::OutputQuota)
-    ));
+    }]));
+    assert!(ask("a".repeat(254), WaitingMode::PlainText).is_ok());
+    assert!(matches!(ask("a".repeat(255), WaitingMode::PlainText), Err(DecisionFailure::Invalid("action_identity"))));
+    assert!(matches!(ask("id".into(), WaitingMode::Authorization), Err(DecisionFailure::Invalid("invalid_waiting_state"))));
 }
 
 fn start_request(agent: &str) -> ActionIntent {

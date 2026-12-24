@@ -69,7 +69,7 @@ impl Call {
         let end = self.ports.rules.end_of(&kind, &payload);
         let question = matches!(
             kind,
-            AgentEventKind::InputRequired { .. } | AgentEventKind::AuthRequired { .. }
+            AgentEventKind::InputRequired | AgentEventKind::AuthRequired
         );
         let admitted = self.report(kind, remote_event_id, payload).await?;
         if question {

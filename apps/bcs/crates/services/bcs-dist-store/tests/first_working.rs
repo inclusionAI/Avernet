@@ -22,7 +22,7 @@ async fn working_after(f: &Fixture, previous: Option<EventId>) -> PublishCommitt
         id: event_id(3, 1),
         body: OutputBody::Status {
             status: TaskStatus::Working,
-            interactions: vec![],
+            detail: Default::default(),
         },
     };
     snapshot.snapshot_event_id = Some(event.id);
@@ -90,7 +90,7 @@ async fn working_after_a_committed_predecessor_recovers_every_interrupted_write(
             hop: Default::default(),
             tid: task().tid,
             id: event_id(2, 1),
-            body: OutputBody::Status { status: TaskStatus::Submitted, interactions: vec![] },
+            body: OutputBody::Status { status: TaskStatus::Submitted, detail: Default::default() },
         };
         let source = f.commit(2, vec![EffectKind::AppendEvents {
             previous: None,

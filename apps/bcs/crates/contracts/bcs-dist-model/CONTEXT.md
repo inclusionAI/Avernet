@@ -16,7 +16,7 @@ Deploy together in a fresh namespace after draining all pending tasks.
 | [session](src/session.rs) | Frozen session specification, participant bindings, declared downstream capabilities and limits |
 | [input](src/input.rs) | Logical input envelope, Agent events, admission receipt |
 | [hop](src/hop.rs) | Frozen enqueue time, optional trace ID and signed clock difference split into queue time and negative skew |
-| [task](src/task.rs) | Task state, interactions, persisted snapshot, reconstructed view, output events and final archive |
+| [task](src/task.rs) | Task state, waiting batch, persisted snapshot, reconstructed view, output events and final archive |
 | [output](src/output.rs) | Stable display identity/operations, versioned resolved snapshots, frozen output safety profile and publication progress |
 | [dispatch](src/dispatch.rs) | Immutable dispatch specification, separately owned control and execution state |
 | [runner](src/runner.rs) | Serializable reducer state and deadlines shared with checkpoint persistence |
@@ -29,7 +29,10 @@ at the Service API boundary; this crate stores its immutable reference and diges
 
 ## Identity and serialization rules
 
-- `InputId` identifies a logical submission. The same scoped identity with
+- `InputId` identifies a logical submission. A `HumanReply` has its own
+  submission key and a separate `waiting_input_id` naming the admitted wait.
+  The status message carries the original interaction IDs. Never derive them
+  from either key. The same scoped identity with
   changed business content is a conflict. Backend offsets are not input IDs.
 - `InputEnvelope`, `DispatchSpec` and `OutputEvent` carry `HopMetadata`.
   Producers freeze UTC epoch milliseconds and the optional trace ID when

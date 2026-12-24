@@ -130,7 +130,7 @@ async fn stream_namespace_rejects_a_fork_and_an_unpublished_output_position() {
         hop: Default::default(),
         id: first,
         tid: Tid("s0042.session.task".into()),
-        body: OutputBody::Status { status: TaskStatus::Working, interactions: vec![] },
+        body: OutputBody::Status { status: TaskStatus::Working, detail: Default::default() },
     };
     let mut fork = Effect {
         id: EffectId { sid: sid(), commit: CommitSeq(1), index: first.index },

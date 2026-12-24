@@ -465,7 +465,6 @@ pub fn task() -> TaskSnapshot {
         content: TaskContent {
             detail: Default::default(),
             status: TaskStatus::Submitted,
-            interactions: vec![],
             snapshot: Payload::Inline(
                 serde_json::to_value(DisplaySnapshot {
                     format_version: 1,

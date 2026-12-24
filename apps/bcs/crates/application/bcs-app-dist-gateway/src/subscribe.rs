@@ -137,7 +137,7 @@ async fn snapshot(
 pub(crate) fn ends_stream(event: &FormattedOutputEvent) -> bool {
     match &event.body {
         FormattedOutputBody::Terminal { .. } => true,
-        FormattedOutputBody::Status { status, .. } | FormattedOutputBody::Update { status, .. } => !matches!(status, TaskStatus::Submitted | TaskStatus::Working),
+        FormattedOutputBody::Status { status, .. } => !matches!(status, TaskStatus::Submitted | TaskStatus::Working),
         FormattedOutputBody::Observation { .. } | FormattedOutputBody::Artifact { .. } => false,
     }
 }
@@ -198,13 +198,12 @@ pub async fn committed_reply(mut items: TaskSubscription, input_id: InputId) -> 
         return Err(GatewayError::Conflict);
     };
     let Some(first) = events.first() else { return Err(GatewayError::Conflict) };
-    let FormattedOutputBody::Update { status: TaskStatus::Working, detail } = &first.body else {
+    let FormattedOutputBody::Status { status: TaskStatus::Working, detail } = &first.body else {
         return Err(GatewayError::Conflict);
     };
     if detail.reply.as_ref() != Some(&input_id) { return Err(GatewayError::Conflict); }
     view.content.status = TaskStatus::Working;
     view.content.detail = detail.clone();
-    view.content.interactions.clear();
     view.covered_through = Some(first.id);
     events.remove(0);
     let mut head = vec![Ok(TaskStreamItem::Snapshot { view, cursor: Some(cursor.clone()) })];

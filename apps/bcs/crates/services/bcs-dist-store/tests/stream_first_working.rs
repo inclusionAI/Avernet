@@ -19,7 +19,7 @@ async fn working(f: &Fixture) -> PublishCommittedWorking {
         id: event_id(3, 1),
         body: OutputBody::Status {
             status: TaskStatus::Working,
-            interactions: vec![],
+            detail: Default::default(),
         },
     };
     snapshot.snapshot_event_id = Some(event.id);

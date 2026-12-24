@@ -168,7 +168,7 @@ async fn completed_effect_replay_survives_advanced_outbox_and_rejects_changed_bo
     assert_eq!(f.reopen().append(changed.clone()).await.unwrap(), AppendOutcome::AlreadyApplied);
     changed.events[0].body = OutputBody::Status {
         status: TaskStatus::Failed,
-        interactions: vec![],
+        detail: Default::default(),
     };
     changed.source.content_digest = kind_digest(&EffectKind::AppendEvents {
         previous: changed.previous,

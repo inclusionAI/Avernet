@@ -12,7 +12,7 @@ async fn publisher_checks_event_identity_content_and_snapshot_replay() -> Contra
             tid: input().tid,
             body: OutputBody::Status {
                 status: TaskStatus::Working,
-                interactions: vec![],
+                detail: Default::default(),
             },
         }],
     };
@@ -20,7 +20,7 @@ async fn publisher_checks_event_identity_content_and_snapshot_replay() -> Contra
     changed.source.content_digest = Digest("different-event-digest".into());
     changed.events[0].body = OutputBody::Status {
         status: TaskStatus::Failed,
-        interactions: vec![],
+        detail: Default::default(),
     };
     let snapshot = PublishCommittedSnapshot {
         source: source(),

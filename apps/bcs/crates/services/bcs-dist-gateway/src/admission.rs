@@ -95,13 +95,12 @@ async fn existing_task(
     }
     match &input.body {
         InputBody::Cancel { .. } => Ok(()),
-        InputBody::HumanReply { interaction, .. } => {
+        InputBody::HumanReply { waiting_input_id, .. } => {
             let waiting = matches!(
                 view.content.status,
                 TaskStatus::InputRequired | TaskStatus::AuthRequired
             );
-            let open = view.content.detail.waiting.as_ref().is_some_and(|w| w.input_id.0 == interaction.0)
-                || view.content.interactions.iter().any(|i| &i.id == interaction);
+            let open = view.content.detail.waiting.as_ref().is_some_and(|w| &w.input_id == waiting_input_id);
             if waiting && open {
                 Ok(())
             } else {

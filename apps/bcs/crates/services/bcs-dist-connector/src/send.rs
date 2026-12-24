@@ -426,16 +426,10 @@ impl Call {
         for payload in tools {
             self.report(AgentEventKind::Tool, None, payload).await?;
         }
-        // The rules bind these placeholders to the Inbox input key.
-        let placeholder = || InputId(String::new());
         let kind = match status {
             TaskStatus::Submitted | TaskStatus::Working => AgentEventKind::Snapshot,
-            TaskStatus::InputRequired => AgentEventKind::InputRequired {
-                interaction: placeholder(),
-            },
-            TaskStatus::AuthRequired => AgentEventKind::AuthRequired {
-                interaction: placeholder(),
-            },
+            TaskStatus::InputRequired => AgentEventKind::InputRequired,
+            TaskStatus::AuthRequired => AgentEventKind::AuthRequired,
             TaskStatus::Completed => AgentEventKind::Final,
             TaskStatus::Failed | TaskStatus::Canceled | TaskStatus::Rejected => AgentEventKind::Error,
         };

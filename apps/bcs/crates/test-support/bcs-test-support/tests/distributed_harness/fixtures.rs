@@ -101,7 +101,6 @@ pub fn content() -> TaskContent {
     TaskContent {
         detail: Default::default(),
         status: TaskStatus::Working,
-        interactions: vec![],
         snapshot: payload(),
         result_ref: None,
     }

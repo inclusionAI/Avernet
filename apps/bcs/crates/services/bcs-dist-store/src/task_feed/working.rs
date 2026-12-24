@@ -59,8 +59,8 @@ impl StoreTaskFeed {
             if !verified {
                 self.io(self.verifier.verified_checkpoint(source, &mut kind)).await?;
             }
-            if !matches!(&event.body, OutputBody::Status { status: TaskStatus::Working, interactions }
-                if interactions == &snapshot.content.interactions)
+            if !matches!(&event.body, OutputBody::Status { status: TaskStatus::Working, detail }
+                if detail == &snapshot.content.detail)
                 || snapshot.content.status != TaskStatus::Working || snapshot.content.result_ref.is_some()
                 || event.id.commit != source.commit.sequence || event.id.index != NonZeroU32::MIN
                 || previous.is_some_and(|id| id >= event.id)
