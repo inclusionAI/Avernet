@@ -7,6 +7,9 @@
 | `CLAWWEB-RECOVERY-001` | Reject task browsing and direct detail reads without a verified gateway user | `GET /api/teamclaw/clawinsight/monitoring/session-recoveries/tasks`<br>`GET /api/teamclaw/clawinsight/monitoring/session-recoveries/{taskId}` | `simulator` | `ready` | `apps/evolverun/tests/e2e/test_clawweb_recovery.py::test_task_reads_require_gateway_user` |
 | `CLAWWEB-RECOVERY-002` | Keep recovery effect distinct from task status and reject invalid pagination | `GET /api/insight/v1/monitoring/records` | `simulator` | `ready` | `apps/evolverun/tests/e2e/test_clawweb_recovery.py::test_recovery_record_filters` |
 | `CLAWWEB-RECOVERY-003` | Page and filter the signed-in owner's completed tasks and reconcile the task detail | `GET /openapi/v1/clawinsight/monitoring/session-recoveries/tasks`<br>`GET /openapi/v1/clawinsight/monitoring/session-recoveries/{taskId}` | `simulator` | `draft` | `apps/evolverun/tests/e2e/test_clawweb_recovery.py::test_completed_task_readback` |
+| `CLAWWEB-HEALTH-001` | Verify ClawWeb live health, database backend readiness, and SPA root response | `GET /health` | `simulator` | `ready` | `apps/evolverun/tests/e2e/test_clawweb_simulator.py::test_clawweb_health_and_spa` |
+| `CLAWWEB-VALIDATE-001` | Verify ClawWeb workflow spec validation for valid DAG, invalid spec, and malformed body | `POST /api/workflows/validate` | `simulator` | `ready` | `apps/evolverun/tests/e2e/test_clawweb_simulator.py::test_clawweb_validate_contract` |
+| `CLAWWEB-WORKFLOW-001` | Verify ClawWeb workflow save, readback, version history, and delete persistence lifecycle | `POST /api/workflows/save`<br>`GET /api/workflows/{workflowId}`<br>`GET /api/workflows/{workflowId}/history/{version}`<br>`DELETE /api/workflows/{workflowId}` | `simulator` | `ready` | `apps/evolverun/tests/e2e/test_clawweb_simulator.py::test_clawweb_workflow_lifecycle` |
 
 ## Draft Backlog
 

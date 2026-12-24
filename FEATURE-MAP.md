@@ -8,6 +8,7 @@
 |---|---|---|
 | **baas** | `apps/baas/**` | [baas Feature Map](apps/baas/tests/e2e/FEATURE-MAP.md) |
 | **backend** | `apps/backend/**` | [backend Feature Map](apps/backend/tests/e2e/FEATURE-MAP.md) |
+| **bcsfuse** | `apps/bcsfuse/**` | [bcsfuse Feature Map](apps/bcsfuse/tests/e2e/FEATURE-MAP.md) |
 | **evolverun** | `apps/evolverun/**` | [evolverun Feature Map](apps/evolverun/tests/e2e/FEATURE-MAP.md) |
 
 ## Existing E2E Suites (Pending Code-First Indexing)
@@ -16,7 +17,6 @@
 |---|---|---|---|
 | Gateway / Proxy (`service-api`) | `apps/gateway/**, apps/proxy/**` | `apps/gateway/tests/e2e/`, `apps/proxy/tests/e2e/` | Existing ASGI/live tests, pending indexing |
 | BCS (`service-api` / `simulator`) | `apps/bcs/**` | `apps/bcs/scripts/e2e-test`, `apps/bcs/scripts/test_provider_e2e.sh` | Existing scripts, pending Code-First migration |
-| BCSFuse (`service-api`) | `apps/bcsfuse/**` | `apps/bcsfuse/tests/e2e/` | Existing CLI/FUSE E2E, pending indexing |
 
 ## Commands
 
