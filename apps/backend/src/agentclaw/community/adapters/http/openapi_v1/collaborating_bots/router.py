@@ -51,6 +51,7 @@ def _to_item(
     space: dict[str, str] | None,
 ) -> CollaboratingBot:
     engine = bot.get("active_engine") or ""
+    call_type = bot.get("call_type")
     return CollaboratingBot(
         bcn_bot_id=bcn_bot_reference(bot),
         avatar_url=bot_avatar_url(bot),
@@ -62,6 +63,7 @@ def _to_item(
         engine=engine,
         cluster_name=cluster_for_engine(engine),
         bot_type=bot.get("bot_type") or "",
+        call_type=call_type if call_type in ("owner", "caller") else None,
         status=bot.get("status") or "",
         template_type=bot.get("template_type") or None,
         template_config=template_config,

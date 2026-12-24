@@ -427,6 +427,18 @@ def test_list_bots(client):
     assert data["items"][0]["bot_id"] == "b1"
 
 
+@pytest.mark.parametrize("call_type", ["owner", "caller", None])
+def test_online_owned_directory_projects_call_type(client, bot_repo, call_type):
+    bot_repo.list_by_conditions.side_effect = None
+    bot_repo.list_by_conditions.return_value = (
+        1, [{**BOT, "bot_type": "service", "call_type": call_type}],
+    )
+
+    data = _ok(client.get("/openapi/v1/bots", params={"stage": "online"}))
+
+    assert data["items"][0]["call_type"] == call_type
+
+
 def test_list_bots_carries_template_snapshot_and_space(client):
     data = _ok(client.get("/openapi/v1/bots"))
     item = data["items"][0]

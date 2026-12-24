@@ -43,6 +43,10 @@ class CollaboratingBot(BaseModel):
     )
     bot_type: str = Field(description="Product type of the Bot.")
     status: str = Field(description="Current lifecycle status of the Bot.")
+    call_type: Literal["owner", "caller"] | None = Field(
+        default=None,
+        description="Configured Bot execution identity; null when unavailable.",
+    )
     template_type: str | None = Field(
         default=None,
         description="Template type of the Bot, when configured.",

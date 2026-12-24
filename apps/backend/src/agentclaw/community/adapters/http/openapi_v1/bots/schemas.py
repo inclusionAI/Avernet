@@ -129,6 +129,10 @@ class Bot(ExtensibleResponse):
         "lifecycle is not managed through this API."
     )
     status: str = Field(description=_BOT_STATUS_DESC)
+    call_type: Literal["owner", "caller"] | None = Field(
+        default=None,
+        description="Configured Bot execution identity; null when unavailable.",
+    )
     expert_name: str | None = Field(
         default=None,
         description="Read-only source expert name for a bot created from the expert market; null for ordinary bots.",
