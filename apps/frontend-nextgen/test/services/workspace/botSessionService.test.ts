@@ -745,12 +745,15 @@ it('listSessionsPage 与收藏分页复用统一标题映射并透传分页参�
 });
 
 describe('owned directory engine context stays deferred', () => {
-  it.each(['owner', 'caller', null, undefined] as const)(
-    'uses the owned directory call_type %s for operator debug',
-    async (callType) => {
+  it.each([
+    ['service', 'owner'], ['service', 'caller'], ['service', null], ['service', undefined],
+    ['personal', 'owner'], ['personal', 'caller'], ['personal', null], ['personal', undefined],
+  ] as const)(
+    'uses the owned %s directory call_type %s for operator debug',
+    async (botType, callType) => {
       ownedMocked.listBots.mockResolvedValue({ data: { total: 1, items: [{
         bot_id: 'shared', bot_name: 'Bot', owner_entity_id: 'owner',
-        bot_type: 'service', status: 'ACTIVE', engine: 'openclaw',
+        bot_type: botType, status: 'ACTIVE', engine: 'openclaw',
         ...(callType !== undefined ? { call_type: callType } : {}),
       }] } });
 
