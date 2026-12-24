@@ -218,16 +218,19 @@ async fn source_retires_then_cancels_if_its_retirement_grant_ends() -> Result<()
     ));
     let (shutdown, stop) = watch::channel(false);
     let (events, mut read) = tokio::sync::mpsc::unbounded_channel();
+    let draining_revision = draining.revision;
     let worker = tokio::spawn(supervise("site-a", route, stop, move |process| {
         let events = events.clone();
         async move {
             events.send("started")?;
             let retired = events.clone();
+            let source = &process;
             let result = process
                 .run(
                     pending(),
                     async { panic!("cross-zone removal must never roll to a peer") },
                     async move {
+                        assert_eq!(source.routing_revision(), Some(draining_revision));
                         retired.send("retiring").unwrap();
                         pending().await
                     },

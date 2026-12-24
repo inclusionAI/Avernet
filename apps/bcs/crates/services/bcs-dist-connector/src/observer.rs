@@ -389,6 +389,22 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn outbound_guard_follows_stream_lifetime_outside_actor_scope() {
+        assert!(outbound_started(false).is_none());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let actor = Arc::new(Active {
+            callback: Arc::new(move |_, _, _, _, event| { let _ = tx.send(event); }),
+            sid: Sid("session".into()), tid: Tid("task".into()), did: Did("dispatch".into()), recovery: false,
+        });
+        let stream = ACTIVE.scope(actor, async { outbound_started(true) }).await;
+        assert_eq!(rx.try_recv(), Ok(Activity::Outbound(true)));
+        assert!(rx.try_recv().is_err());
+        drop(stream);
+        assert_eq!(rx.try_recv(), Ok(Activity::OutboundEnded(true)));
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[tokio::test]
     async fn resolution_and_outbound_signals_are_local_to_the_claim_and_actor() {
         let observer = Observer { activity: None, cell: Some("cell-a".into()), callback: Arc::new(|_| {}) };
         let claim = Claim::start(&observer, &Did("dispatch-a".into()));
