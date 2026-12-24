@@ -3,15 +3,16 @@ use std::sync::{Arc, atomic::{AtomicU64, Ordering::Relaxed}};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 #[test]
-fn sampling_active_preserves_window_counters() {
-    let budget = FollowBudget::new(1).unwrap();
-    let permit = budget.acquire().unwrap();
+fn sampling_active_preserves_window_counters() -> Result<(), StoreError> {
+    let budget = FollowBudget::new(1)?;
+    let permit = budget.acquire()?;
     assert!(budget.acquire().is_err());
     assert_eq!(budget.active(), 1);
     drop(permit);
     assert_eq!(budget.active(), 0);
     assert_eq!(budget.take_stats().rejected, 1);
     assert_eq!(budget.take_stats().rejected, 0);
+    Ok(())
 }
 
 pub const MAX_FOLLOWERS: usize = 8192;

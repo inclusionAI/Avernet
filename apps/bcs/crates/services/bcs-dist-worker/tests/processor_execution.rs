@@ -281,10 +281,20 @@ async fn takeover_after_archive(definition: SessionSpec) {
         .owner;
     f.model.advance(Duration::from_secs(10));
     let (replacement, processor) = f.replacement(runner.clone()).await;
+    let (observed, events) = std::sync::mpsc::channel();
+    assert!(replacement.install_activity_observer(move |event| {
+        if let bcs_dist_worker::activity::Activity::Recovery { tid, stage, .. } = event {
+            observed.send((tid.clone(), stage)).unwrap();
+        }
+    }));
     for _ in 0..4 {
         tokio::time::sleep(Duration::from_secs(1)).await;
         replacement.tick().await.unwrap();
     }
+    let load = replacement.local_load().unwrap();
+    assert_eq!(load.recovering, 1);
+    assert!(load.ready);
+    assert_eq!(load.pending_outboxes, 1);
     assert_ne!(
         f.coordination
             .load(&spec().sid)
@@ -303,6 +313,9 @@ async fn takeover_after_archive(definition: SessionSpec) {
     }
     assert_eq!(runner.calls.load(Ordering::SeqCst), 1);
     assert_eq!(f.snapshot(&tid).await.content.status, TaskStatus::Completed);
+    let stages = events.try_iter().filter(|(task, _)| task == &tid).map(|(_, stage)| stage).collect::<Vec<_>>();
+    assert_eq!(stages, ["discovered", "acquired", "resumed"]);
+    assert_eq!(replacement.local_load().unwrap().recovering, 0);
     if deadline.0 != 0 {
         let deadlines = f.model.key_deadlines();
         for kind in ["ckpt", "task", "task-terminal-append", "ev", "schedule"] {
