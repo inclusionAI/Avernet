@@ -41,11 +41,15 @@ entry:
   `bot_id` (default + exact-match overrides), enforces authorization **before**
   consuming budget, and fails **open** on `MessageRateLimiterUnavailableError`
   (a storage outage is never reported as quota exhaustion).
-- **Adapters** — the OpenAPI router attaches one request-level dependency to
-  `POST /messages` and `POST /messages/stream`; it parses the body's `bot_id`,
-  authorizes it through `validate_policy`, then asks the admission service. A
-  confirmed rejection becomes the existing 429 + `Retry-After` envelope before
-  the handler (and therefore before `BotRunner`) runs.
+- **Adapters** — `deliver_message` and `deliver_message_stream` declare
+  `_: None = Depends(enforce_message_rate_limit)` directly on their handler
+  signatures, matching the existing parameter-style injection of
+  `validate_api_key` and `get_bot_chat_context`; route-level
+  `dependencies=[...]` is intentionally not used. The dependency parses the
+  body's `bot_id`, authorizes it through `validate_policy`, then asks the
+  admission service. A confirmed rejection becomes the existing
+  429 + `Retry-After` envelope before the handler (and therefore before
+  `BotRunner`) runs.
 - **Provider** — the community `plugins/message_rate_limiter/` ships only
   `noop` (default, unlimited). The production `tbase` provider is an
   **enterprise implementation in OCB**
@@ -73,7 +77,8 @@ mechanisms intentionally share neither keys nor budgets.
 **Positive:** source-level 429 with one TBase round trip per message request;
 per-Bot budgets are isolated by `namespace + bot_id`; other OpenAPI routes and
 the application-level limiter are unchanged; production enables it purely by
-configuration.
+configuration. The parameter-style declaration keeps the admission seam visible
+in the handler signature and in FastAPI's dependency tree.
 
 **Negative:** TBase's `RATELIMITER` is a fixed-window counter, so `Retry-After`
 is window-granular and a window boundary can admit up to ~`2 * burst`; it is not

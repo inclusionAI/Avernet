@@ -83,12 +83,12 @@ router = APIRouter(prefix="/openapi/v1", tags=["messages"])
         409: {"description": "Bot unavailable"},
         500: {"description": "Internal server error"},
     },
-    dependencies=[Depends(enforce_message_rate_limit)],
 )
 @inject
 async def deliver_message(
     request: MessageRequest,
     api_key_record: APIKeyRecord = Depends(validate_api_key),
+    _: None = Depends(enforce_message_rate_limit),
     context: BotChatContext = Depends(get_bot_chat_context),
     bot_runner: BotRunner = Depends(Provide[ApplicationContainer.services.bot_runner]),
     eval_session_log: EvalSessionLog = Depends(
@@ -221,12 +221,12 @@ async def deliver_message(
         409: {"description": "Bot unavailable"},
         500: {"description": "Internal server error"},
     },
-    dependencies=[Depends(enforce_message_rate_limit)],
 )
 @inject
 async def deliver_message_stream(
     request: StreamMessageRequest,
     api_key_record: APIKeyRecord = Depends(validate_api_key),
+    _: None = Depends(enforce_message_rate_limit),
     context: BotChatContext = Depends(get_bot_chat_context),
     bot_runner: BotRunner = Depends(Provide[ApplicationContainer.services.bot_runner]),
     converter_factory: SseConverterFactory = Depends(

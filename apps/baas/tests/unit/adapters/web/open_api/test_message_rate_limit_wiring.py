@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 from dataclasses import replace
 from datetime import datetime
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 import pytest
 from fastapi import FastAPI, HTTPException
+from fastapi import params as fastapi_params
 from fastapi.testclient import TestClient
 from starlette.requests import Request
 
@@ -284,13 +286,58 @@ async def test_non_message_paths_are_not_limited() -> None:
     assert admission.calls == []
 
 
+def _signature_dependency_calls(handler) -> set:
+    """Collect callables declared as ``Depends(...)`` on a handler signature."""
+    return {
+        parameter.default.dependency
+        for parameter in inspect.signature(handler).parameters.values()
+        if isinstance(parameter.default, fastapi_params.Depends)
+        and parameter.default.dependency is not None
+    }
+
+
+def _dependency_tree_calls(dependant) -> set:
+    """Collect every dependency callable reachable from one route's tree."""
+    calls = set()
+    stack = [dependant]
+    while stack:
+        node = stack.pop()
+        if node.call is not None:
+            calls.add(node.call)
+        stack.extend(node.dependencies)
+    return calls
+
+
 def test_route_table_guards_only_message_delivery_handlers() -> None:
-    guarded = set()
-    for route in message_router.router.routes:
-        calls = {dep.call for dep in route.dependant.dependencies}
-        if enforce_message_rate_limit in calls:
-            guarded.add(route.path)
-    assert guarded == {"/openapi/v1/messages", "/openapi/v1/messages/stream"}
+    message_handlers = {
+        "/openapi/v1/messages": deliver_message,
+        "/openapi/v1/messages/stream": deliver_message_stream,
+    }
+    routes = {route.path: route for route in message_router.router.routes}
+
+    for path, handler in message_handlers.items():
+        # Primary assertion: the dependency is declared on the handler
+        # signature, matching validate_api_key/get_bot_chat_context style.
+        assert enforce_message_rate_limit in _signature_dependency_calls(handler)
+        # The assembled FastAPI dependency tree still resolves it.
+        assert enforce_message_rate_limit in _dependency_tree_calls(
+            routes[path].dependant
+        )
+        # Migration guard: the old route-level declaration is gone.
+        assert all(
+            getattr(dependency, "dependency", None) is not enforce_message_rate_limit
+            for dependency in routes[path].dependencies
+        )
+
+    for path, route in routes.items():
+        if path in message_handlers:
+            continue
+        assert enforce_message_rate_limit not in _dependency_tree_calls(route.dependant)
+        endpoint = getattr(route, "endpoint", None)
+        if endpoint is not None:
+            assert enforce_message_rate_limit not in _signature_dependency_calls(
+                endpoint
+            )
 
 
 def test_ungated_handlers_do_not_import_the_admission_service() -> None:
