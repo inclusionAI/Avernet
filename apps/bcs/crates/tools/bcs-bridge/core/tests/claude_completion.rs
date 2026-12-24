@@ -23,12 +23,13 @@ async fn run_case_with_init(case: &str, mode: Option<&str>, trace: Option<bcs_br
     let mut options = toml::Table::new();
     if let Some(mode) = mode { options.insert("completion_mode".into(), mode.into()); }
     let engine = factory.build("python3".into(), &options)?;
-    run_engine_case(case, engine, trace).await
+    run_engine_case(case, engine, trace, Vec::new()).await
 }
-async fn run_engine_case(case: &str, engine: Arc<dyn Engine>, trace: Option<bcs_bridge_core::engine::trace::TraceContext>) -> Result<bcs_bridge_core::engine::TurnOutcome, String> {
+async fn run_engine_case(case: &str, engine: Arc<dyn Engine>, trace: Option<bcs_bridge_core::engine::trace::TraceContext>, env: Vec<(String, String)>) -> Result<bcs_bridge_core::engine::TurnOutcome, String> {
     let cwd = tempfile::tempdir().unwrap();
     let mut req = TurnRequest::new("run-completion", "test", cwd.path(), Arc::new(Observer));
     req.trace = trace;
+    req.env = env;
     req.idle_timeout = Some(std::time::Duration::from_secs(2));
     let (tx, mut rx) = tokio::sync::mpsc::channel(32);
     let drain = tokio::spawn(async move { while rx.recv().await.is_some() {} });
@@ -73,7 +74,7 @@ async fn older_or_invalid_native_versions_are_rejected() {
     for init in inputs {
         for mode in [None, Some("hook_idle")] {
             let error = run_case_with_init("basic", mode, None, Some(init.clone())).await.expect_err("must reject native version");
-            assert_eq!(error, "engine protocol error: completion_capability_unavailable", "{init} {mode:?}");
+            assert_eq!(error, "engine protocol error: version_too_low", "{init} {mode:?}");
         }
     }
 }
@@ -105,6 +106,47 @@ async fn newer_native_versions_do_not_bypass_evidence_checks() {
 }
 
 #[tokio::test]
+async fn init_failures_are_classified_by_cause() {
+    // A launcher with a missing engine build writes installer progress: not
+    // JSON at all, and no reason to wait for the handshake deadline.
+    let error = run_case("init_non_json", "hook_idle").await.expect_err("non-JSON stdout");
+    assert!(error.starts_with("engine protocol error: non_json_stdout: "), "{error}");
+    // The offending first line is carried, bounded, for diagnosis.
+    assert!(error.contains("Downloading engine build 2.1.199"), "{error}");
+    assert!(error.len() < 1024, "diagnostic excerpt is unbounded: {error}");
+    // A peer that answers with an error response is a rejection, not a timeout.
+    let error = run_case("observe_init_failure", "hook_idle").await.expect_err("init rejected");
+    assert!(error.starts_with("engine protocol error: init_rejected: "), "{error}");
+    // An older native build is its own class: the peer speaks the protocol.
+    let error = run_case_with_init("basic", Some("hook_idle"), None,
+        Some(serde_json::json!({"claude_code_version": "2.1.198"}))).await.expect_err("old version");
+    assert_eq!(error, "engine protocol error: version_too_low", "{error}");
+    // And a peer that never answers times out under its own code.
+    let error = run_case("observe_init_timeout", "hook_idle").await.expect_err("init timeout");
+    assert!(error.starts_with("engine protocol error: timeout: "), "{error}");
+}
+
+#[tokio::test]
+async fn long_stdout_excerpts_are_cut_visibly() {
+    // A banner longer than the diagnostic bound is cut on a char boundary, and
+    // the error says how much was dropped.
+    let error = run_case("init_non_json_long", "hook_idle").await.expect_err("long banner");
+    assert!(error.starts_with("engine protocol error: non_json_stdout: "), "{error}");
+    assert!(error.contains("…(+"), "the excerpt must report what it cut: {error}");
+    assert!(error.len() < 1024, "diagnostic excerpt is unbounded: {error}");
+}
+
+#[tokio::test]
+async fn stdout_excerpts_never_carry_tokens() {
+    // A banner that echoes an env credential must not reach the error text.
+    let error = run_case_with_init("init_non_json_token", Some("hook_idle"), None, None)
+        .await.expect_err("token banner");
+    assert!(error.starts_with("engine protocol error: non_json_stdout: "), "{error}");
+    assert!(!error.contains("sk-ant-secret-value-that-must-not-leak"), "credential leaked: {error}");
+    assert!(error.contains("<redacted>"), "token was not masked: {error}");
+}
+
+#[tokio::test]
 async fn default_mode_native_auth_failure_does_not_wait_for_completion_hooks() {
     let error = run_case_traced("authentication_error", None, None).await
         .expect_err("native authentication failure must terminate without Stop/idle");
@@ -116,15 +158,15 @@ async fn default_mode_native_auth_failure_does_not_wait_for_completion_hooks() {
 async fn direct_constructor_uses_hook_idle() {
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/mock_cc_hook_idle.py");
     let engine = Arc::new(ClaudeCode::new("python3".into(), vec![script.into(), "alive".into()]));
-    let result = run_engine_case("alive", engine, None).await.unwrap();
+    let result = run_engine_case("alive", engine, None, Vec::new()).await.unwrap();
     assert_eq!(result.final_text.as_deref(), Some("DONE"));
 }
 
 #[tokio::test]
 async fn default_mode_never_falls_back_to_legacy() {
     for (case, expected) in [("missing_hook", "completion_evidence_unavailable"),
-        ("unknown_version", "completion_capability_unavailable"),
-        ("observe_init_failure", "completion_capability_unavailable")] {
+        ("unknown_version", "version_too_low"),
+        ("observe_init_failure", "init_rejected")] {
         let error = run_case_traced(case, None, None).await.expect_err(case);
         assert!(error.contains(expected), "{case}: {error}");
     }
@@ -163,7 +205,12 @@ async fn blocked_stop_requires_a_new_snapshot_after_continuation() {
 async fn unavailable_or_conflicting_evidence_never_returns_success() {
     for case in ["missing_hook", "missing_tasks", "wrong_session", "wrong_callback", "late_task", "unknown_version", "duplicate_hook", "no_idle", "null_tasks", "unknown_task", "scheduled", "too_many_tasks", "old_idle", "late_hook", "duplicate_result", "unbounded_line", "replayed_idle"] {
         let error = run_case(case, "hook_idle").await.expect_err(case);
-        assert!((error.contains("completion_evidence_") || error.contains("completion_capability_")), "{case}: {error}");
+        assert!(error.contains("completion_evidence_")
+            || error.contains("completion_capability_")
+            || error.contains("init_rejected")
+            || error.contains("non_json_stdout")
+            || error.contains("version_too_low")
+            || error.contains("timeout"), "{case}: {error}");
         assert!(!error.contains("PRIVATE"), "untrusted hook content leaked: {error}");
     }
 }
@@ -223,6 +270,120 @@ async fn observe_failures_do_not_change_legacy_output_acceptance() {
     for case in ["observe_large", "observe_init_failure", "observe_init_timeout"] {
         assert_eq!(run_case(case, "observe").await.expect(case).final_text.as_deref(), Some("DONE"));
     }
+}
+
+#[tokio::test]
+async fn init_eof_and_frames_before_the_response_are_classified() {
+    // A peer that exits before writing any frame must not wait for the deadline.
+    let error = run_case("init_stdout_closed", "hook_idle").await.expect_err("closed stdout");
+    assert!(error.starts_with("engine protocol error: non_json_stdout: "), "{error}");
+    assert!(error.contains("closed before the init response"), "{error}");
+    // A non-init frame before the response is not a rejection by itself: the
+    // handshake keeps reading and fails on the response that follows.
+    let error = run_case("init_frame_before_reject", "hook_idle").await.expect_err("rejected after a frame");
+    assert!(error.starts_with("engine protocol error: init_rejected: "), "{error}");
+    assert!(error.contains("init response rejected"), "{error}");
+}
+
+/// A launcher named `cfuse…` (the only binaries the availability probe
+/// inspects) that answers the version query and otherwise runs the protocol
+/// fixture. `calls` records every invocation so a test can prove the turn was
+/// stopped before spawn.
+///
+/// The script is renamed into place and executed once before the test uses it:
+/// a file that was just written can fail `exec` with `ETXTBSY` while a
+/// concurrently forked test child still holds an inherited descriptor, and the
+/// probe would read that as "the launcher cannot report its versions". The
+/// warm-up is killed at once, and its record is dropped so the caller counts
+/// only the turn's own invocations.
+#[cfg(unix)]
+fn launcher_fixture(dir: &std::path::Path, builtin: &str, case: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+    let stub = dir.join("cfuse-stub");
+    let staging = dir.join("cfuse-stub.tmp");
+    let calls = dir.join("calls");
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/mock_cc_hook_idle.py");
+    std::fs::write(&staging, format!(
+        "#!/bin/sh\necho \"$@\" >> {calls}\nif [ \"$1\" = \"builtin-engine-versions\" ]; then echo '{{\"cc\":\"{builtin}\"}}'; exit 0; fi\nexec python3 {script} {case}\n",
+        calls = calls.display(),
+    )).unwrap();
+    std::fs::set_permissions(&staging, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::rename(&staging, &stub).unwrap();
+    for _ in 0..1000 {
+        let warm_up = std::process::Command::new(&stub)
+            .arg("builtin-engine-versions")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+        match warm_up {
+            Ok(mut child) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                panic!("launcher fixture is missing: {error}")
+            }
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(2)),
+        }
+    }
+    let _ = std::fs::remove_file(&calls);
+    (stub, calls)
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn launcher_probe_selects_the_build_before_the_turn_spawns() {
+    let dir = tempfile::tempdir().unwrap();
+    let (stub, calls) = launcher_fixture(dir.path(), "2.1.199", "basic");
+    let bin = stub.to_str().unwrap().to_owned();
+    let engine = ClaudeCodeFactory::custom("fixture", bin.clone(), Vec::new())
+        .build(bin.into(), &toml::Table::new()).unwrap();
+    // An explicit build above the gate is used as the launcher honors it itself.
+    let result = run_engine_case("basic", engine, None,
+        vec![("CFUSE_CC_VERSION".into(), "2.1.293".into())]).await.expect("healthy turn");
+    assert_eq!(result.final_text.as_deref(), Some("DONE"));
+    let invocations = std::fs::read_to_string(&calls).unwrap();
+    assert!(invocations.contains("builtin-engine-versions --json"), "{invocations}");
+    assert_eq!(invocations.lines().count(), 2, "probe then exactly one spawn: {invocations}");
+    assert!(!invocations.contains("--engine-version"), "an explicit build needs no argv pin: {invocations}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn launcher_probe_pins_the_selected_build_on_the_argv() {
+    let dir = tempfile::tempdir().unwrap();
+    let (stub, calls) = launcher_fixture(dir.path(), "2.1.199", "basic");
+    // The launcher's own build is not installed under the turn's home, a newer
+    // one is: the turn must ask for that build explicitly.
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(home.join(".codefuse/fuse/engine/bin/claude/2.1.293")).unwrap();
+    let bin = stub.to_str().unwrap().to_owned();
+    let engine = ClaudeCodeFactory::custom("fixture", bin.clone(), Vec::new())
+        .build(bin.into(), &toml::Table::new()).unwrap();
+    let result = run_engine_case("basic", engine, None,
+        vec![("HOME".into(), home.display().to_string())]).await.expect("pinned turn");
+    assert_eq!(result.final_text.as_deref(), Some("DONE"));
+    let invocations = std::fs::read_to_string(&calls).unwrap();
+    assert!(invocations.contains("--engine-version 2.1.293"), "{invocations}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_launcher_below_the_protocol_gate_fails_before_spawn() {
+    let dir = tempfile::tempdir().unwrap();
+    let (stub, calls) = launcher_fixture(dir.path(), "2.1.199", "basic");
+    let bin = stub.to_str().unwrap().to_owned();
+    let engine = ClaudeCodeFactory::custom("fixture", bin.clone(), Vec::new())
+        .build(bin.into(), &toml::Table::new()).unwrap();
+    let error = run_engine_case("basic", engine, None,
+        vec![("CFUSE_CC_VERSION".into(), "2.1.100".into())]).await.expect_err("unusable build");
+    assert!(error.contains("engine_unavailable: missing Claude Code 2.1.199"), "{error}");
+    assert!(error.contains("CFUSE_CC_VERSION=2.1.100 is below the protocol gate"), "{error}");
+    // The turn must fail on the probe, never on the handshake deadline.
+    let invocations = std::fs::read_to_string(&calls).unwrap();
+    assert_eq!(invocations.lines().count(), 1, "no spawn after a failed probe: {invocations}");
 }
 
 #[tokio::test]
