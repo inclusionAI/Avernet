@@ -14,7 +14,11 @@ from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.
 from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.policy import (
     creation_window,
     due_action,
+    history_due,
+    history_probe_action,
     intervention_id,
+    latest_message_at,
+    stale_message_due,
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     StatusEnum as S,
@@ -73,6 +77,74 @@ def test_missing_work_never_targets_nonrunning_execution(status):
             history_check=True,
         )
         is None
+    )
+
+
+@pytest.mark.parametrize(
+    ("status", "seconds", "expected"),
+    [
+        (S.RUNNING, 600, None),
+        (S.RUNNING, 601, K.MISSING_WORK_INTERVENTION),
+        (S.RUNNING, 3600, K.MISSING_WORK_INTERVENTION),
+        (S.RUNNING, 3601, K.STALE_WORK_INTERVENTION),
+        (S.CREATE, 7201, None),
+        (S.REVIEWING, 7201, None),
+        (S.RUN_FINISHED, 7201, None),
+    ],
+)
+def test_history_probe_selects_the_longest_applicable_rule(status, seconds, expected):
+    assert (
+        history_probe_action(
+            status,
+            now=NOW,
+            state_entered_at=NOW - timedelta(seconds=seconds),
+        )
+        is expected
+    )
+
+
+@pytest.mark.parametrize("seconds", [599, 600, 601, 3601])
+def test_missing_work_rule_stays_due_after_one_hour(seconds):
+    assert history_due(
+        S.RUNNING,
+        now=NOW,
+        state_entered_at=NOW - timedelta(seconds=seconds),
+        kind=K.MISSING_WORK_INTERVENTION,
+    ) is (K.MISSING_WORK_INTERVENTION if seconds > 600 else None)
+
+
+@pytest.mark.parametrize("seconds", [3599, 3600, 3601])
+def test_stale_work_rule_requires_strictly_over_one_hour(seconds):
+    assert history_due(
+        S.RUNNING,
+        now=NOW,
+        state_entered_at=NOW - timedelta(seconds=seconds),
+        kind=K.STALE_WORK_INTERVENTION,
+    ) is (K.STALE_WORK_INTERVENTION if seconds > 3600 else None)
+
+
+@pytest.mark.parametrize("seconds", [1799, 1800, 1801])
+def test_stale_message_age_is_strictly_over_thirty_minutes(seconds):
+    assert stale_message_due(
+        now=NOW, latest_message_at=NOW - timedelta(seconds=seconds)
+    ) is (seconds > 1800)
+
+
+def test_latest_message_time_uses_newest_parseable_record_regardless_of_order():
+    newest = NOW - timedelta(minutes=5)
+    assert latest_message_at(
+        [
+            {"created_at": (NOW - timedelta(minutes=40)).isoformat()},
+            {"timestamp": int(newest.timestamp() * 1000)},
+            {"created_at": "not-a-time"},
+        ]
+    ) == newest
+    assert latest_message_at([{"role": "user"}, None, "ignored"]) is None
+
+
+def test_latest_message_time_accepts_naive_iso_as_utc():
+    assert latest_message_at([{"gmt_create": "2026-12-04T05:30:00"}]) == (
+        NOW - timedelta(minutes=30)
     )
 
 

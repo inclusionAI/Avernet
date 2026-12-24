@@ -22,11 +22,13 @@ from .contracts import (
     HarnessAction,
     HarnessActionKind,
 )
+from .policy import latest_message_at, stale_message_due
 
 logger = get_logger()
 
 _HISTORY_QUERY_RETRIES = 3
 _HISTORY_RETRY_DELAY = 1.0
+_HISTORY_PAGE_LIMIT = 50
 
 
 class ColletHarness:
@@ -112,18 +114,44 @@ class ColletHarness:
                 return result
 
     async def _next_action(self, collet_id: int) -> HarnessAction | None:
+        now = self._clock()
         candidate = await asyncio.to_thread(
-            self._repository.history_candidate, collet_id, self._clock()
+            self._repository.history_candidate, collet_id, now
         )
-        if candidate is not None and not await self._has_work_messages(candidate):
-            # Remote reads hold no SQL lock. Reserve only if the exact execution
-            # and human-activity epoch still match after all query attempts.
-            return await asyncio.to_thread(
-                self._repository.claim, collet_id, self._clock(), expected=candidate
-            )
+        if candidate is not None:
+            kind = await self._history_recovery_kind(candidate, now)
+            if kind is not None:
+                expected = candidate
+                if expected.kind is not kind:
+                    # >1h with empty history: the legacy missing-work message
+                    # still applies, so re-read the candidate under that kind.
+                    expected = await asyncio.to_thread(
+                        self._repository.history_candidate,
+                        collet_id,
+                        now,
+                        kind=kind,
+                    )
+                if expected is not None:
+                    # Remote reads hold no SQL lock. Reserve only if the exact
+                    # execution and human-activity epoch still match.
+                    return await asyncio.to_thread(
+                        self._repository.claim,
+                        collet_id,
+                        self._clock(),
+                        expected=expected,
+                    )
         return await asyncio.to_thread(self._repository.claim, collet_id, self._clock())
 
-    async def _has_work_messages(self, action: HarnessAction) -> bool:
+    async def _history_recovery_kind(
+        self, action: HarnessAction, now: datetime
+    ) -> HarnessActionKind | None:
+        """Classify one bounded history page into a recoverable rule.
+
+        Empty history keeps the legacy missing-work RE_DO. Nonempty history only
+        qualifies for the new stale-message rule when the Stage has already been
+        RUNNING for more than one hour (the probe kind encodes that) and its
+        newest message is strictly more than thirty minutes old.
+        """
         route = action.route
         if self._delivery is None or route is None or route.provider != "openapi_bot":
             raise RuntimeError("harness history delivery is unavailable")
@@ -132,7 +160,7 @@ class ColletHarness:
             try:
                 messages = await self._delivery.get_session_messages(
                     route.session_id,
-                    limit=1,
+                    limit=_HISTORY_PAGE_LIMIT,
                     bot_id=f"{route.bot_id}:{route.owner_id}",
                     lifecycle_stage=route.lifecycle_stage,
                 )
@@ -153,16 +181,40 @@ class ColletHarness:
             else:
                 logger.info(
                     "CONTEXT_COLLAB harness.history_checked collet_id=%d "
-                    "rollout_id=%d stage_id=%d has_messages=%s attempts=%d",
+                    "rollout_id=%d stage_id=%d has_messages=%s "
+                    "latest_message_at=%s attempts=%d",
                     action.collet_id,
                     action.rollout_id,
                     action.stage_id,
                     bool(messages),
+                    latest_message_at(messages),
                     attempt,
                 )
-                return bool(messages)
+                return self._classify_history(action, messages, now)
         # This is a configured recovery heuristic, not proof of engine failure.
-        return False
+        return HarnessActionKind.MISSING_WORK_INTERVENTION
+
+    @staticmethod
+    def _classify_history(
+        action: HarnessAction, messages: list, now: datetime
+    ) -> HarnessActionKind | None:
+        if not messages:
+            return HarnessActionKind.MISSING_WORK_INTERVENTION
+        if action.kind is not HarnessActionKind.STALE_WORK_INTERVENTION:
+            return None
+        latest = latest_message_at(messages)
+        if latest is None:
+            logger.warning(
+                "CONTEXT_COLLAB_ERROR, harness.message_time_unavailable "
+                "collet_id=%d rollout_id=%d stage_id=%d",
+                action.collet_id,
+                action.rollout_id,
+                action.stage_id,
+            )
+            return None
+        if stale_message_due(now=now, latest_message_at=latest):
+            return HarnessActionKind.STALE_WORK_INTERVENTION
+        return None
 
     async def _send(self, action: HarnessAction) -> None:
         try:

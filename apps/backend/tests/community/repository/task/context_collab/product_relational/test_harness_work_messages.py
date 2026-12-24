@@ -141,7 +141,7 @@ async def test_history_uses_persisted_stage_route_not_future_stage_or_current_ow
     assert (await h.harness.run_once())["sent"] == 1
     h.bot.get_session_messages.assert_awaited_once_with(
         h.rollout.stages[0].session_id,
-        limit=1,
+        limit=50,
         bot_id="worker:actual-worker-owner",
         lifecycle_stage="online",
     )
