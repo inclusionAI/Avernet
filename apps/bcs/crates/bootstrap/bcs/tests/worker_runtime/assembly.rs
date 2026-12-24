@@ -91,6 +91,7 @@ impl DistWorkerPeerPort for Peers {
     }
 }
 pub struct Worker {
+    pub activity: Arc<Mutex<super::observers::ActivityLog>>,
     pub runtime: Arc<WorkerRuntime>,
     pub processor: Arc<WorkerProcessor>,
     pub stopped: bool,
@@ -255,7 +256,8 @@ impl Host {
                 PoolId("direct-pool".into()),
                 move |_| Ok(peers), host.budget.clone(), host.dispatch.clone(),
             ).await.unwrap();
-            host.workers.push(Worker { runtime, processor: Arc::new(processor), stopped: false });
+            let activity = super::observers::worker(&runtime);
+            host.workers.push(Worker { activity, runtime, processor: Arc::new(processor), stopped: false });
             host.supervisor = supervisor;
         } else {
             host.add_worker("worker-a").await;
@@ -309,7 +311,7 @@ impl Host {
         .unwrap();
         // The companion wires the default observer the same way the overlay
         // runtimes do, so the public runtime exercises its own event paths.
-        super::observers::worker(&runtime);
+        let activity = super::observers::worker(&runtime);
         self.peers.0.lock().unwrap().insert(
             runtime.instance().incarnation.clone(),
             Arc::downgrade(&runtime),
@@ -332,7 +334,7 @@ impl Host {
         )
         .unwrap();
         self.workers.push(Worker {
-            runtime,
+            activity, runtime,
             processor: Arc::new(processor),
             stopped: false,
         });

@@ -117,6 +117,23 @@ impl Host {
                     .await?;
                 Ok(json!(format!("{result:?}")))
             }
+            "task_activity" => {
+                let tid = field(&request, "tid")?;
+                let worker = self.workers.last().ok_or_else(|| anyhow::anyhow!("missing Worker"))?;
+                let load = worker.runtime.local_load().ok_or_else(|| anyhow::anyhow!("missing local load"))?;
+                let data = worker.processor.observations().await?;
+                let task = data.tasks.iter().find(|t| t.tid.0 == tid);
+                let families = self.model.key_deadlines().keys()
+                    .map(|key| bcs_dist_store::layout::KeyLayout::key_family(key.as_bytes()))
+                    .collect::<std::collections::BTreeSet<_>>();
+                let activity = worker.activity.lock().unwrap();
+                Ok(json!({
+                    "started":activity.started, "finished":activity.finished,
+                    "latest":activity.latest.get(tid), "recovery":activity.recovery.get(tid),
+                    "resident":task.map(|t| t.phase), "age_ms":task.and_then(|t| t.age_ms),
+                    "recovering_sessions":load.recovering, "key_families":families
+                }))
+            }
             "tick" => {
                 let errors = self.tick(request["count"].as_u64().unwrap_or(1)).await?;
                 Ok(
