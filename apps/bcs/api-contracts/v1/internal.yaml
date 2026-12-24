@@ -48,6 +48,8 @@ paths:
     $ref: ./openapi/session-files.yaml#/SessionFilePath
   /api/v1/collaboration/sessions/{session_id}/files/{file_id}/content:
     $ref: ./openapi/session-files.yaml#/SessionFileContentPath
+  /api/v1/collaboration/sessions/{session_id}/files/{file_id}/content-url:
+    $ref: ./openapi/session-files.yaml#/SessionFileContentUrlPath
   /api/v1/collaboration/sessions/{session_id}/files/{file_id}/complete:
     $ref: ./openapi/session-files.yaml#/CompleteSessionFilePath
   /api/v1/collaboration/sessions/{session_id}/files/{file_id}/share:

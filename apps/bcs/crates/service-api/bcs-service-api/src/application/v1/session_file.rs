@@ -159,6 +159,27 @@ pub struct DownloadSharedSessionFile {
     pub show: bool,
 }
 
+/// URL-only download request: resolves the presigned content address without
+/// opening a byte stream. Serves fetch-style consumers whose browser cannot
+/// read a cross-origin redirect chain (a cross-origin redirect away from an
+/// already cross-origin hop serializes `Origin: null`, which storage CORS
+/// allowlists reject) — the JSON body is not subject to that limitation.
+#[derive(Debug, Clone)]
+pub struct DownloadSessionFileUrl {
+    pub caller: AuthenticatedCaller,
+    pub session_id: String,
+    pub file_id: String,
+    pub show: bool,
+}
+
+/// Presigned content address. `expires_at` is the storage ticket's expiry
+/// (unix seconds); consumers should fetch the bytes themselves, no cookies.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionFileUrlView {
+    pub url: String,
+    pub expires_at: u64,
+}
+
 /// Fully authorized content outcome. Streaming is returned directly so the
 /// HTTP adapter never needs an authorization-bypassing second lookup.
 pub enum SessionFileContent {
@@ -200,6 +221,14 @@ pub trait SessionFileApplicationService: Send + Sync {
         &self,
         command: DownloadSessionFile,
     ) -> Result<SessionFileContent, ApplicationError>;
+
+    /// Same admission as `download`, but hands back the presigned address as
+    /// JSON instead of a 302/byte stream. Returns `NotFound` when the storage
+    /// backend streams directly and has no external address to hand out.
+    async fn download_url(
+        &self,
+        command: DownloadSessionFileUrl,
+    ) -> Result<SessionFileUrlView, ApplicationError>;
 
     async fn share(
         &self,

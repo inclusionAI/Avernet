@@ -2,7 +2,7 @@ import * as botController from '@/services/backendApi/collaboration/collaboratio
 import * as controller from '@/services/backendApi/collaboration/sessionFileController';
 import { resolveGroupGatewayOrigin } from '@/services/workspace/groupChatProviderHelpers';
 import { sessionFileService } from '@/services/workspace/sessionFileService';
-import { beforeEach, expect, it, jest } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 jest.mock('@/services/backendApi/collaboration/sessionFileController');
 jest.mock('@/services/backendApi/collaboration/collaborationBotController');
@@ -146,5 +146,87 @@ it('shareFile normalizes shared-file URLs from /openapi/v1 to /api/v1', async ()
   expect(res).toEqual({
     ok: true,
     data: '/api/v1/collaboration/sessions/shared-file/content?token=tk',
+  });
+});
+
+describe('fetchContentBlob 两段式（部署态 content-url → 预签名外链）', () => {
+  const externalBlob = new Blob(['pptx-bytes']);
+  // 模块加载时先留存原始 fetch（beforeEach 替换前），afterEach 精确还原。
+  const originalFetch = globalThis.fetch.bind(globalThis);
+  let fetchSpy: jest.Mock<any>;
+
+  beforeEach(() => {
+    fetchSpy = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      blob: async () => externalBlob,
+    }) as unknown as jest.Mock<any>;
+    globalThis.fetch = fetchSpy as unknown as typeof fetch;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch as unknown as typeof fetch;
+  });
+
+  it('部署态走两段式：content-url 拿地址后直取外链（credentials omit），不走单跳', async () => {
+    gatewayOrigin.mockReturnValue('https://gateway-pre.example.com');
+    c.getSessionFileContentUrl.mockResolvedValue({ data: { url: 'https://storage.example/file.pptx' } });
+
+    const res = await sessionFileService.fetchContentBlob('s1', 'f1');
+
+    expect(c.getSessionFileContentUrl).toHaveBeenCalledWith('s1', 'f1', true);
+    expect(fetchSpy).toHaveBeenCalledWith('https://storage.example/file.pptx', {
+      method: 'GET',
+      credentials: 'omit',
+    });
+    expect(c.getSessionFileContentBlob).not.toHaveBeenCalled();
+    expect(res.ok).toBe(true);
+    expect(res.ok && res.data).toBe(externalBlob);
+  });
+
+  it('content-url 未上线（404）回退现行单跳，行为不劣化', async () => {
+    gatewayOrigin.mockReturnValue('https://gateway-pre.example.com');
+    c.getSessionFileContentUrl.mockRejectedValue(Object.assign(new Error('not found'), { status: 404 }));
+    c.getSessionFileContentBlob.mockResolvedValue(new Blob(['legacy-bytes']));
+
+    const res = await sessionFileService.fetchContentBlob('s1', 'f1');
+
+    expect(c.getSessionFileContentBlob).toHaveBeenCalledWith('s1', 'f1');
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(res.ok).toBe(true);
+  });
+
+  it('content-url 403 直接收敛无权错误，不再回退单跳', async () => {
+    gatewayOrigin.mockReturnValue('https://gateway-pre.example.com');
+    c.getSessionFileContentUrl.mockRejectedValue(Object.assign(new Error('forbidden'), { status: 403 }));
+
+    const res = await sessionFileService.fetchContentBlob('s1', 'f1');
+
+    expect(c.getSessionFileContentBlob).not.toHaveBeenCalled();
+    expect(res).toEqual({ ok: false, error: expect.objectContaining({ code: 'SESSION_FILE_DOWNLOAD_FORBIDDEN' }) });
+  });
+
+  it('本地/未部署网关直接走单跳，不发 content-url', async () => {
+    gatewayOrigin.mockReturnValue(undefined);
+    c.getSessionFileContentBlob.mockResolvedValue(new Blob(['same-origin-bytes']));
+
+    const res = await sessionFileService.fetchContentBlob('s1', 'f1');
+
+    expect(c.getSessionFileContentUrl).not.toHaveBeenCalled();
+    expect(c.getSessionFileContentBlob).toHaveBeenCalledWith('s1', 'f1');
+    expect(res.ok).toBe(true);
+  });
+
+  it('外链非 https 拒绝（不盲签盲取）', async () => {
+    gatewayOrigin.mockReturnValue('https://gateway-pre.example.com');
+    c.getSessionFileContentUrl.mockResolvedValue({ data: { url: 'http://storage.example/file.pptx' } });
+
+    const res = await sessionFileService.fetchContentBlob('s1', 'f1');
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(res).toEqual({
+      ok: false,
+      error: expect.objectContaining({ code: 'SESSION_FILE_DOWNLOAD_FAILED' }),
+    });
   });
 });

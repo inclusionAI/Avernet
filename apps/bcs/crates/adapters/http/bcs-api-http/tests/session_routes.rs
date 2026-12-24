@@ -136,6 +136,16 @@ impl bcs_service_api::application::v1::SessionFileApplicationService for FakeSes
         )
     }
 
+    async fn download_url(
+        &self,
+        _command: bcs_service_api::application::v1::DownloadSessionFileUrl,
+    ) -> Result<bcs_service_api::application::v1::SessionFileUrlView, ApplicationError> {
+        Ok(bcs_service_api::application::v1::SessionFileUrlView {
+            url: "https://storage.example.com/file-1".into(),
+            expires_at: 3600,
+        })
+    }
+
     async fn share(
         &self,
         _command: bcs_service_api::application::v1::ShareSessionFile,

@@ -114,6 +114,7 @@ async fn protected_session_file_mutations_and_download_follow_v1_statuses() {
     );
 
     let download = app
+        .clone()
         .oneshot(authenticated_request(
             "GET",
             "/api/v1/collaboration/sessions/session-1/files/file-1/content",
@@ -126,6 +127,22 @@ async fn protected_session_file_mutations_and_download_follow_v1_statuses() {
         download.headers()["location"],
         "https://storage.example.com/file-1"
     );
+
+    // URL-only variant: the presigned address arrives in the JSON envelope —
+    // not a 302 Location — so fetch-style consumers can read it.
+    let content_url = app
+        .clone()
+        .oneshot(authenticated_request(
+            "GET",
+            "/api/v1/collaboration/sessions/session-1/files/file-1/content-url?show=true",
+            json!(null),
+        ))
+        .await
+        .expect("content-url response");
+    assert_eq!(content_url.status(), StatusCode::OK);
+    let body = response_json(content_url).await;
+    assert_eq!(body["data"]["url"], "https://storage.example.com/file-1");
+    assert_eq!(body["data"]["expires_at"], 3600);
 }
 #[tokio::test]
 async fn shared_file_content_is_public_and_token_failures_are_uniform_not_found() {
