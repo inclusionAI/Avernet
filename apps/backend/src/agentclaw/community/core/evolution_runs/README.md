@@ -16,7 +16,7 @@ new run prefix to another run's evidence.
 
 The [mounted control plane](control/README.md) owns strategy execution,
 profile approval, evaluation feedback, round scheduling and service draft
-delivery. It uses the publication facade to request upgrade drafts and
+delivery. It uses the injected publication upgrade port to request drafts and
 the shared AgentSwarm provider to score conversations.
 
 ## Mounted Bot evaluation
@@ -98,7 +98,6 @@ consumes:
 consumed_by:
   - "Bot-facing RSI handler and Backend lifecycle dispatcher"
 internal_dependencies:
-  - agentclaw.community.api.service_publication_facade
   - agentclaw.community.core.agentswarm.domain.models
   - agentclaw.community.core.service_bot.errors
   - agentclaw.community.core.service_bot.repository.models

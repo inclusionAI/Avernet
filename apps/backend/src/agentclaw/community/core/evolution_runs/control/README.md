@@ -30,7 +30,7 @@ provides:
   - StrategyBotRuntime
   - ServiceDraftEditor
 consumes:
-  - ServicePublicationFacadeProtocol
+  - PublicationUpgrade
   - BotPublishRepositoryProtocol
   - RunJournal
   - LLMProvider
@@ -38,7 +38,6 @@ consumes:
   - ObjectStoragePlugin
   - GenomePromotionServiceProtocol
 internal_dependencies:
-  - agentclaw.community.api.service_publication_facade
   - agentclaw.community.core.service_bot.errors
   - agentclaw.community.core.service_bot.repository.models
   - agentclaw.community.core.agentswarm.domain.models

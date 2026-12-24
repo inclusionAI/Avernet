@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from agentclaw.community.api.service_publication_facade import (
-    ServicePublicationFacadeProtocol,
-)
+from typing import Any, Protocol
+
 from agentclaw.community.core.repository.protocols.publishing import (
     BotPublishRepositoryProtocol,
 )
@@ -19,13 +18,26 @@ from .objects import require
 from .protocols import Failure, Rejected
 
 
+class PublicationUpgrade(Protocol):
+    """Request an owner-authorized draft from the evaluated publication."""
+
+    def upgrade_publication(
+        self,
+        bot_id: str,
+        publication_id: int,
+        *,
+        actor_id: str,
+        owner_id: str,
+    ) -> dict[str, Any]: ...
+
+
 class ServiceDraftEditor(DraftEditor):
     """One editor per worker attempt. Keep the public editor's lock, CAS and compensation."""
 
     def __init__(
         self,
         *,
-        publications: ServicePublicationFacadeProtocol,
+        publications: PublicationUpgrade,
         records: BotPublishRepositoryProtocol,
         environment: str,
         **ports,
