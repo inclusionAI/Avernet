@@ -8,6 +8,17 @@ from agentclaw.community.core.agentswarm.domain.models.enums import (
     normalize_agent_failure_policy,
 )
 
+#: Default output budget for one swarm LLM reply. The reply is the whole
+#: decision (analysis + JSON), so 4096 truncated it; deployments can override
+#: through the yaml ``llm.max_tokens`` knob, runs through the submit options.
+DEFAULT_LLM_MAX_TOKENS = 32768
+#: Default call timeout for one swarm LLM reply, in seconds. PROD replies run
+#: ~100 tok/s (a 4097-token repair took 35-50 s), so 32K needs 270-410 s;
+#: 600 s keeps the budget, not the clock, the thing that stops a turn.
+DEFAULT_LLM_TIMEOUT_SECONDS = 600.0
+#: Default slices one worker executes concurrently, and the worker's fallback.
+DEFAULT_WORKER_CONCURRENCY = 32
+
 
 # ── yaml-block parsing (the `agentswarm` user_config block) ─────────────
 #
@@ -85,8 +96,8 @@ class LlmConfig:
     api_key: str = ""
     default_model: str = ""
     orchestrator_model: str | None = None
-    timeout_seconds: float = 60.0
-    max_tokens: int = 4096
+    timeout_seconds: float = DEFAULT_LLM_TIMEOUT_SECONDS
+    max_tokens: int = DEFAULT_LLM_MAX_TOKENS
     max_retries: int = 3
 
 
@@ -118,9 +129,9 @@ class LlmConfig:
 
 @dataclass(frozen=True)
 class AgentSwarmOrchestrationConfig:
-    max_turns: int = 999
-    max_total_agents: int = 256
-    max_width: int = 8
+    max_turns: int = 2048
+    max_total_agents: int = 512
+    max_width: int = 16
     max_depth: int = 5
     repair_max: int = 2
     agent_max_attempts: int = 3
@@ -138,10 +149,9 @@ class AgentSwarmOrchestrationConfig:
     # Dispatches this worker runs CONCURRENTLY. Each run now gets its own
     # runtime, so overlapping runs share no execution state; the bound just
     # stops one poll tick from opening unbounded work on a single pod. Each
-    # concurrent run can fan out to ``max_width`` agents, and that fan-out is
-    # what the platform thread pools must carry — so this multiplies into
-    # ``worker_concurrency * max_width`` platform calls in flight.
-    worker_concurrency: int = 8
+    # concurrent run can fan out to ``max_width`` agents; the platform pools
+    # size for one wave and let a deeper burst queue for seconds.
+    worker_concurrency: int = DEFAULT_WORKER_CONCURRENCY
     wall_clock_seconds: float = 86400.0
     no_progress_threshold: int = 3
     # A turn whose repair budget is spent is a transient orchestrator
@@ -227,15 +237,18 @@ class AgentSwarmTenantLimits:
 
     Raised from 8 to 256 because 8 was below the size of a single realistic
     roster deployment: one team's agent fleet saturates it, and the tenant
-    then starves itself. Per-caller fairness is the user cap below.
+    then starves itself. Per-caller fairness is the user cap below. Above the
+    global cap on purpose: that one is the fleet ceiling, this one bounds a
+    single tenant once the fleet grows.
     """
 
-    max_concurrent_runs_per_user: int = 16
+    max_concurrent_runs_per_user: int = 32
     """Concurrent runs allowed for one caller (``owner_id``) within the tenant.
 
     The tenant cap alone let one caller take every slot, leaving colleague
     submits queued behind an individual's fan-out. This bound is scoped to
     the authenticated submitter, which the tenant cap does not distinguish.
+    One ``worker_concurrency`` (32) lets a caller fill a single pod's slices.
     """
 
     @classmethod
@@ -252,7 +265,9 @@ class AgentSwarmTenantLimits:
 
 @dataclass(frozen=True)
 class AgentSwarmAdmissionConfig:
-    max_global_concurrent_runs: int = 64
+    """Fleet-wide admission: 128 runs is four pods of 32 slices."""
+
+    max_global_concurrent_runs: int = 128
     max_pending_dispatches: int = 500
 
     @classmethod
@@ -343,8 +358,9 @@ class AgentSwarmExecutorConfig:
     # This is a POD-wide ceiling, not a per-run one: every run on the pod draws
     # from the same pool, and each leg holds its thread for the whole round trip
     # — seconds for status, minutes for create, up to bot_chat_timeout for a
-    # chat. Sizing it to one run therefore undercounts as soon as two runs
-    # overlap. 128 covers four concurrent runs at max_width 32.
+    # chat. 512 covers every slice at the default max_width 16 (the full
+    # ``worker_concurrency`` fan-out); a deeper overlap queues instead of
+    # failing.
     #
     # Overshooting costs stack, not correctness: a thread parked on a socket
     # uses little CPU, and the pool only creates threads on demand up to this
@@ -352,17 +368,16 @@ class AgentSwarmExecutorConfig:
     # execution pool waits out an open upstream breaker instead of shedding the
     # attempt (see runtime/pool). Deployments with tight memory may lower this;
     # the failure mode is queueing, not data loss.
-    max_platform_workers: int = 128
+    max_platform_workers: int = 512
     # Threads for the SHORT platform legs (create / status / delete). These hold
     # a thread for seconds rather than minutes, so they get their own pool: a
     # saturated chat bridge must not starve bot creation.
     #
-    # Sized against the spawn burst, not the steady state: every agent of every
-    # concurrently-executing run may call create at once, so the worst case is
-    # ``worker_concurrency * max_width`` (8 * 8 = 64 by default). A pool smaller
-    # than that queues creations behind each other and they time out in
-    # setup_timeout — the stall this pool exists to avoid. Raise it whenever
-    # either of those two limits is raised.
+    # Sized for whole waves, not the pod-wide product: 64 carries four runs at
+    # max_width 16 at once. A deeper burst (``worker_concurrency * max_width``
+    # = 512 at defaults) queues a few waves of creations for seconds each,
+    # which setup_timeout (900s) absorbs; the stall this pool exists to avoid
+    # is creations stuck behind minute-long chat legs.
     max_platform_leg_workers: int = 64
     # The bot persona chat leg's own deadline (host adapter): one engine
     # chat round trip may occupy the whole per-attempt task budget on

@@ -8,10 +8,14 @@ from typing import Any
 
 from agentclaw.community.core.agentswarm.domain.models import (
     CompletionRequest, Decision, DecisionParse,
-    FinishDecision, GuardEvent, HandoffDecision, INVALID_DECISION_KIND,
+    FinishDecision, FinishReason, GuardEvent, HandoffDecision,
+    INVALID_DECISION_KIND,
     LlmCallKind, Run,
     SpawnDecision, TerminationReason, WaitDecision, EpochMillis, EventId, GuardKind,
     ModelId, WaitMode,
+)
+from agentclaw.community.core.agentswarm.config.settings import (
+    DEFAULT_LLM_MAX_TOKENS,
 )
 from agentclaw.community.plugin_api.agentswarm.llm import LLMProvider
 from agentclaw.community.core.agentswarm.orchestration.decision_parser import DecisionParser
@@ -297,14 +301,20 @@ class Orchestrator:
                 system_prompt=self._system_prompt(run, state),
                 user_prompt=prompt,
                 model=ModelId(run.run_options.model_name) if getattr(run, 'run_options', None) and run.run_options.model_name else None,
+                max_tokens=self._reply_budget(run),
             )
             response = await self._llm.complete(request)
             parse = self._parser.parse(response.text)
 
             if parse.decision is None:
+                # A reply cut off by the output budget needs a different repair
+                # than an unparseable one: re-asking it verbatim truncates again.
+                truncated = response.finish_reason == FinishReason.LENGTH
                 logger.warning(
-                    "[agentswarm][orchestrator] decision parse failed attempt=%d error=%s",
-                    attempt + 1, parse.error,
+                    "[agentswarm][orchestrator] decision parse failed attempt=%d "
+                    "error=%s finish_reason=%s completion_tokens=%d",
+                    attempt + 1, parse.error, response.finish_reason,
+                    response.token_usage.completion_tokens,
                 )
                 if on_llm_exchange is not None:
                     # Persist the failure too: a NO_DECISION run is
@@ -317,10 +327,14 @@ class Orchestrator:
                         {
                             "kind": INVALID_DECISION_KIND,
                             "error": parse.error or "unparseable decision",
+                            "finish_reason": str(response.finish_reason),
+                            "completion_tokens": response.token_usage.completion_tokens,
                         },
                     )
                 last_parse = parse
-                prompt = self._repair_prompt(run, state, result_getter, parse.error)
+                prompt = self._repair_prompt(
+                    run, state, result_getter, parse.error, truncated=truncated,
+                )
                 continue
 
             handoff_failed = None
@@ -503,11 +517,28 @@ class Orchestrator:
             f'{{"kind":"finish","answer":"..."}}'
         )
 
+    def _reply_budget(self, run: Run) -> int:
+        """Effective reply budget: the run's option replaces the deployment's
+        llm.max_tokens, clamped."""
+        llm = getattr(self._config, "llm", None)
+        configured = int(getattr(llm, "max_tokens", DEFAULT_LLM_MAX_TOKENS))
+        options = getattr(run, "run_options", None)
+        if options is None:
+            return configured
+        return options.resolved_max_tokens(configured)
+
     def _repair_prompt(self, run: Run, state: RunState, result_getter: Any,
-                       error: str | None) -> str:
+                       error: str | None, truncated: bool = False) -> str:
         base = self._build_prompt(run, state, result_getter)
+        head = "Your previous response failed to parse.\n"
+        if truncated:
+            head = (
+                "Your previous response was cut off by the output limit before "
+                "the JSON object was complete. Do not analyse in this reply: "
+                "emit exactly one JSON object and nothing else.\n"
+            )
         return (
-            f"Your previous response failed to parse.\n"
+            f"{head}"
             f"Error: {error}\n\n"
             f"Please respond with exactly one JSON object matching one of:\n"
             f'{{"kind":"spawn_agent","agents":[{{"name":"...","objective":"..."}}]}}\n'

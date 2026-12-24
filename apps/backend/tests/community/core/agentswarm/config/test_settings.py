@@ -87,6 +87,12 @@ class TestLlmFailClear:
         assert llm.max_tokens == 8192
         assert llm.max_retries == 5
 
+    def test_default_output_budget_fits_a_full_decision(self):
+        # The reply is the whole decision, so the default must not regress to 4K.
+        assert LlmConfig().max_tokens >= 32768
+        # The timeout must outlast a full 32K reply, or it cuts the turn first.
+        assert LlmConfig().timeout_seconds == 600.0
+
     def test_non_string_llm_fields_downgrade(self):
         llm = LlmConfig.from_block(
             {"base_url": "https://api", "model": "gpt",
@@ -374,39 +380,70 @@ class TestTerminationKnobs:
 
 
 class TestPoolSizing:
-    """The platform pools must cover the worst-case spawn burst.
+    """The pools and admission caps must carry the pod's slices.
 
-    Every agent of every concurrently-executing run may call create at once, so
-    the burst is ``worker_concurrency * max_width``. A pool smaller than that
-    queues creations behind each other and they time out in setup_timeout —
-    which is exactly the stall the separate platform pool exists to avoid.
+    A run fans out to ``max_width`` agents in a single wave, so a pool below
+    that serialises the wave's own creations. The chat pool carries the whole
+    fan-out (``worker_concurrency * max_width``) because a chat leg holds its
+    thread for up to 1800 s; the leg pool carries four waves, since those legs
+    cost seconds and queue into setup_timeout (900s) instead of failing.
     """
 
-    def test_platform_pool_covers_the_spawn_burst(self):
+    def test_width_defaults_to_the_wire_cap(self):
+        # max_width is tighten-only, so a default below the cap silently
+        # narrows a run that asked for the full width.
+        from agentclaw.community.core.agentswarm.config.settings import (
+            AgentSwarmOrchestrationConfig,
+        )
+        from agentclaw.community.core.agentswarm.domain.models import (
+            WIRE_MAX_WIDTH_CAP,
+        )
+
+        assert AgentSwarmOrchestrationConfig().max_width == WIRE_MAX_WIDTH_CAP
+
+    def test_platform_pool_fits_a_whole_wave(self):
         from agentclaw.community.core.agentswarm.config.settings import (
             AgentSwarmConfig,
         )
 
         cfg = AgentSwarmConfig()
-        burst = (cfg.orchestration.worker_concurrency
-                 * cfg.orchestration.max_width)
-        assert cfg.executor.max_platform_leg_workers >= burst, (
+        wave = cfg.orchestration.max_width
+        assert cfg.executor.max_platform_leg_workers >= wave, (
             f"max_platform_leg_workers "
-            f"({cfg.executor.max_platform_leg_workers}) is below the spawn "
-            f"burst worker_concurrency({cfg.orchestration.worker_concurrency}) "
-            f"* max_width({cfg.orchestration.max_width}) = {burst}: queued "
-            f"creations would time out in setup_timeout"
+            f"({cfg.executor.max_platform_leg_workers}) is below one run's "
+            f"wave (max_width {wave}): that run's own creations would queue "
+            f"behind each other"
         )
 
-    def test_chat_pool_covers_the_agent_burst(self):
+    def test_chat_pool_fits_a_whole_wave(self):
         from agentclaw.community.core.agentswarm.config.settings import (
             AgentSwarmConfig,
         )
 
         cfg = AgentSwarmConfig()
-        burst = (cfg.orchestration.worker_concurrency
-                 * cfg.orchestration.max_width)
-        assert cfg.executor.max_platform_workers >= burst, (
+        wave = cfg.orchestration.max_width
+        assert cfg.executor.max_platform_workers >= wave, (
             f"max_platform_workers ({cfg.executor.max_platform_workers}) is "
-            f"below the agent burst {burst}: chats would queue behind each other"
+            f"below one run's wave (max_width {wave}): that run's chats would "
+            f"queue behind each other"
         )
+
+    def test_a_caller_may_fill_one_pod(self):
+        from agentclaw.community.core.agentswarm.config.settings import (
+            AgentSwarmConfig,
+        )
+
+        cfg = AgentSwarmConfig()
+        # One run holds one slice, so a per-caller cap under the pod's slice
+        # count makes the raised worker_concurrency unreachable from one owner.
+        assert (cfg.tenant_limits.max_concurrent_runs_per_user
+                >= cfg.orchestration.worker_concurrency)
+
+    def test_global_admission_leaves_room_above_one_caller(self):
+        from agentclaw.community.core.agentswarm.config.settings import (
+            AgentSwarmConfig,
+        )
+
+        cfg = AgentSwarmConfig()
+        assert (cfg.admission.max_global_concurrent_runs
+                > cfg.tenant_limits.max_concurrent_runs_per_user)

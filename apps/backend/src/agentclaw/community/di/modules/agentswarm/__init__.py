@@ -443,6 +443,8 @@ class AgentSwarmModule(Module):
             space_context=injector.get(BusinessSpaceContextProtocol),
             baas_service=injector.get(BaasService),
             max_platform_workers=config.executor.max_platform_workers,
+            max_platform_leg_workers=(
+                config.executor.max_platform_leg_workers),
             chat_timeout_seconds=config.executor.bot_chat_timeout_seconds,
             # ``None`` leaves this platform as its own engine transport — the
             # pre-seam code path, and the default for an unconfigured pod.
