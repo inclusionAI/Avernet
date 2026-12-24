@@ -35,6 +35,7 @@ import { useConversationUrlSync } from './hooks/useConversationUrlSync';
 import { useExpandedCodingBotStatusPolling } from './hooks/useExpandedCodingBotStatusPolling';
 import { useLegacyShareLinkGuard } from './hooks/useLegacyShareLinkGuard';
 import { useLegacyFriendOthers } from './hooks/useLegacyFriendOthers';
+import { supportsSharedRuntimeOperatorDebug } from './sharedRuntimeOperatorDebug';
 
 export default function ConversationPage(): JSX.Element {
   const { identity: human } = useHumanIdentity();
@@ -152,6 +153,23 @@ export default function ConversationPage(): JSX.Element {
     friendUserId: selectionIsReadonly ? store.selectedFriendUserId : null,
     sessionId: selectionIsReadonly ? store.selectedSessionId : null,
   });
+  const readonlySelectionKey = JSON.stringify([
+    userId,
+    store.selectedSection,
+    readonly.bot?.botId,
+    store.selectedFriendUserId,
+    readonly.session?.sessionId,
+  ]);
+  const [operatorDebugSelectionKey, setOperatorDebugSelectionKey] = useState<string | null>(null);
+  const operatorDebugActive =
+    selectionIsReadonly &&
+    operatorDebugSelectionKey === readonlySelectionKey &&
+    Boolean(readonly.session) &&
+    supportsSharedRuntimeOperatorDebug(readonly.bot);
+  // 身份或选择变化后旧调试授权不跨会话继承；显式重新进入才挂载写通道。
+  useEffect(() => {
+    setOperatorDebugSelectionKey(null);
+  }, [readonlySelectionKey]);
 
   // <lg 二级会话列表抽屉开关(桌面收起,对齐旧页行为)。
   const { open: mobileListOpen, setOpen: setMobileListOpen } = useConversationMobileSidebar();
@@ -204,7 +222,8 @@ export default function ConversationPage(): JSX.Element {
   const handleStandardChatRequestingChange = useCallback((isRequesting: boolean) => {
     setStandardChatRequesting(isRequesting);
   }, []);
-  const replyingSessionId = standardChatRequesting ? selectedSession?.sessionId ?? null : null;
+  const activeStandardSession = operatorDebugActive ? readonly.session : selectedSession;
+  const replyingSessionId = standardChatRequesting ? activeStandardSession?.sessionId ?? null : null;
   const sidebarProps: ConversationSidebarProps = {
     managedBots: directory.managedBots,
     teamBots: directory.teamBots,
@@ -247,7 +266,20 @@ export default function ConversationPage(): JSX.Element {
               session={selectedSession} human={human} placeholder={placeholder}
               onOpenSessionList={() => setMobileListOpen(true)} />
           )}
-          {selectionIsReadonly ? (
+          {operatorDebugActive ? (
+            <StandardConversationStageContainer
+              bot={readonly.bot}
+              session={readonly.session}
+              human={human}
+              section={store.selectedSection ?? 'managed'}
+              chatBots={chatBots}
+              sessions={sessions}
+              onOpenSessionList={() => setMobileListOpen(true)}
+              onChatRequestingChange={handleStandardChatRequestingChange}
+              operatorDebug
+              onExitOperatorDebug={() => setOperatorDebugSelectionKey(null)}
+            />
+          ) : selectionIsReadonly ? (
             <ReadOnlyConversationPanel
               bot={readonly.bot}
               friend={readonly.friend}
@@ -261,6 +293,11 @@ export default function ConversationPage(): JSX.Element {
               onRetry={readonlyHistory.retry}
               onLoadMore={() => void readonlyHistory.loadMore()}
               onOpenSessionList={() => setMobileListOpen(true)}
+              onEnterOperatorDebug={
+                readonly.session && supportsSharedRuntimeOperatorDebug(readonly.bot)
+                  ? () => setOperatorDebugSelectionKey(readonlySelectionKey)
+                  : undefined
+              }
             />
           ) : selectedCodingBot ? null : placeholder ? (
             // 其他加载/失败/筛选空态继续由宿主占位，不启动消息 Runtime。

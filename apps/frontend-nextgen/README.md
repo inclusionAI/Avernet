@@ -454,11 +454,16 @@ with `has_more=true` exposes “继续加载” rather than a false empty state;
 automatic unbounded scan runs in the browser. Filter revisions and user
 generations reject stale responses.
 
-Others remain read-only: history uses the current operator, not `f_user_id` or an
-impersonated Owner. Favorites and friend Bots retain their separate existing
-flows; old `friend=` deep links retain the legacy friend view. AgentCoding's
-visibility policy is applied before its raw sessions are classified. For other
-engines, deploy Backend source-window support before this frontend:
+Others are read-only by default: history uses the current operator, not
+`f_user_id` or an impersonated Owner. A managed or collaborating service Bot
+whose directory metadata explicitly reports `call_type=owner` may enter a
+confirmed shared-runtime operator debug mode. That mode omits `f_user_id` and
+only exposes message sending; session, model, file, task and resource mutations
+remain unavailable. Caller-mode, missing-call-type, friend and AgentCoding Bots
+stay read-only. Favorites and friend Bots retain their separate existing flows;
+old `friend=` deep links retain the legacy friend view. AgentCoding's visibility
+policy is applied before its raw sessions are classified. For other engines,
+deploy Backend source-window support before this frontend:
 missing/mismatched source metadata produces an explicit unsupported error
 instead of presenting an unfiltered list as “mine”. See the
 [Backend contract](../backend/docs/openapi-v1/engine-surface.md).
