@@ -289,7 +289,7 @@ export const botEditorController = {
   deleteSkill: (botId: string, skillId: string, ownerId?: string) =>
     request(path(botId, `skills/${skillId}`), 'DELETE', { owner_id: ownerId }),
   uploadSkill: (botId: string, packageBody: ArrayBuffer, ownerId?: string) =>
-    backendRequest<BackendApiEnvelope<BackendUnknownRecord>>(path(botId, 'skills'), {
+    backendRequest<BackendApiEnvelope<{ skill: SkillDto; operation: string }>>(path(botId, 'skills'), {
       method: 'POST',
       params: userScopedParams({ owner_id: ownerId }),
       rawBody: packageBody,
