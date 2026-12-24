@@ -1,8 +1,13 @@
 import type { BotCapabilitySet, BotEditorCli, BotEditorCliState } from '@/domain/botEditor';
-import { botWorkshopCliService as service } from '@/services/botWorkshop/botWorkshopCliService';
+import {
+  botWorkshopCliService as service,
+  isCliEngineOutdatedError,
+} from '@/services/botWorkshop/botWorkshopCliService';
 import { useEffect, useRef, useState } from 'react';
 
 const POLL_DELAY = 2_000;
+
+export type BotWorkshopCliStateError = 'engine_outdated' | 'load_failed';
 
 export function useBotWorkshopClis(
   botId: string | undefined,
@@ -13,7 +18,7 @@ export function useBotWorkshopClis(
   const [members, setMembers] = useState<Record<string, BotEditorCli[]>>({});
   const [states, setStates] = useState<BotEditorCliState[]>([]);
   const [memberError, setMemberError] = useState(false);
-  const [stateError, setStateError] = useState(false);
+  const [stateError, setStateError] = useState<BotWorkshopCliStateError | null>(null);
   const [memberRevision, setMemberRevision] = useState(0);
   const [stateRevision, setStateRevision] = useState(0);
   const [pendingCliCodes, setPendingCliCodes] = useState<ReadonlySet<string>>(() => new Set());
@@ -21,7 +26,12 @@ export function useBotWorkshopClis(
   const writing = useRef(false);
 
   useEffect(() => {
-    if (!botId) return;
+    if (!botId) {
+      setMembers({});
+      setMemberError(false);
+      setPendingCliCodes(new Set());
+      return;
+    }
     let cancelled = false;
     void Promise.allSettled(
       sets.map(async (set) => ({
@@ -44,7 +54,11 @@ export function useBotWorkshopClis(
   }, [botId, ownerId, sets, memberRevision]);
 
   useEffect(() => {
-    if (!botId) return;
+    if (!botId) {
+      setStates([]);
+      setStateError(null);
+      return;
+    }
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
     const load = async () => {
@@ -52,12 +66,14 @@ export function useBotWorkshopClis(
         const next = await service.listStates(botId, serviceBot, ownerId);
         if (cancelled) return;
         setStates(next);
-        setStateError(false);
+        setStateError(null);
         if (next.some((item) => item.status === 'pending' || item.status === 'running')) {
           timer = setTimeout(() => void load(), POLL_DELAY);
         }
-      } catch {
-        if (!cancelled) setStateError(true);
+      } catch (error) {
+        if (!cancelled) {
+          setStateError(isCliEngineOutdatedError(error) ? 'engine_outdated' : 'load_failed');
+        }
       }
     };
     void load();

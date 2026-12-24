@@ -121,7 +121,7 @@ export function DetailPanelContent({
   ) : tab === 'capability' ? (
     <CapabilityPanel
       key={JSON.stringify([bot.id, ownerId ?? bot.ownerId, authenticatedUserId])}
-      cliOptions={{ serviceBot: bot.serviceMode === 'service' }}
+      cliOptions={bot.deployment === 'local' ? undefined : { serviceBot: bot.serviceMode === 'service' }}
       authenticatedUserId={authenticatedUserId}
       compact={compact}
       desktop={bot.deployment === 'local'}
