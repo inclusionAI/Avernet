@@ -4,18 +4,20 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from agentclaw.community.core.agentswarm.domain.models import TaskEnvelope
 
 from agentclaw.community.core.agentswarm.config.settings import (
-    AgentSwarmConfig, AgentSwarmOrchestrationConfig,
+    AgentSwarmConfig, AgentSwarmOrchestrationConfig, LlmConfig,
 )
 from agentclaw.community.core.agentswarm.domain.models import (
-    AgentSpec, EpochMillis, FinishDecision,
-    HandoffDecision, ProviderKind, RequestMetadata, Run, RunId, RunOptions,
-    RunStatus, SpawnDecision, TenantId, TerminationReason, WaitDecision,
+    AgentSpec, CompletionResponse, EpochMillis, FinishDecision, FinishReason,
+    HandoffDecision, ModelId, ProviderKind, RequestMetadata, Run, RunId,
+    RunOptions, RunStatus, SpawnDecision, TenantId, TerminationReason,
+    TokenUsage, WaitDecision, WIRE_MAX_TURNS_CAP,
 )
 from agentclaw.community.core.agentswarm.orchestration.orchestrator import (
     Orchestrator,
@@ -333,12 +335,12 @@ class TestPerRunBudgetOverrides:
 
     def test_stale_metadata_max_turns_clamped_to_wire_cap(self):
         # A metadata row written before/outside the submit schema can
-        # carry an unbounded value; resolve still clamps to 999.
+        # carry an unbounded value; resolve still clamps to the wire cap.
+        stale = RunOptions(max_turns=WIRE_MAX_TURNS_CAP * 100)
         tv = TerminationEvaluator(max_turns=50, no_progress_threshold=99)
-        assert tv.evaluate(self._state(RunOptions(max_turns=99999),
-                                       turn=998)) is None
-        assert (tv.evaluate(self._state(RunOptions(max_turns=99999),
-                                         turn=999))
+        assert tv.evaluate(
+            self._state(stale, turn=WIRE_MAX_TURNS_CAP - 1)) is None
+        assert (tv.evaluate(self._state(stale, turn=WIRE_MAX_TURNS_CAP))
                 == TerminationReason.TURN_BUDGET)
 
     def test_request_max_total_agents_overrides(self):
@@ -997,6 +999,91 @@ class TestOrchestrator:
         assert result["terminate"] == TerminationReason.FINISH
         assert result["finish_answer"] == "after repair"
 
+    def test_truncated_reply_tells_the_repair_to_drop_the_analysis(self):
+        """A LENGTH reply gets a repair that says what to drop, not a verbatim re-ask."""
+        replies = [
+            ("deciding what is left: t01-01 through t01-21 ...", FinishReason.LENGTH),
+            (json.dumps({"kind": "finish", "answer": "after truncation"}), FinishReason.STOP),
+        ]
+
+        class _Provider:
+            def __init__(self):
+                self.prompts: list[str] = []
+
+            async def complete(self, request):
+                text, finish = replies[len(self.prompts)]
+                self.prompts.append(request.user_prompt)
+                return CompletionResponse(
+                    text=text, model=ModelId("stub"),
+                    token_usage=TokenUsage(
+                        prompt_tokens=4636, completion_tokens=4097, total_tokens=8733,
+                    ),
+                    finish_reason=finish,
+                )
+
+        provider = _Provider()
+        exchanges: list[tuple] = []
+        orch = Orchestrator(
+            llm=provider, parser=DecisionParser(), guards=GuardService(),
+            config=AgentSwarmConfig(
+                orchestration=AgentSwarmOrchestrationConfig(repair_max=2),
+            ),
+        )
+        run = _mk_run()
+        state = RunState(run=run)
+        state.total_agents_spawned = 1
+        state.routed_result_count = 1
+        result = asyncio.run(orch.decide_turn(
+            run, state, lambda rid: [],
+            on_llm_exchange=lambda *a: exchanges.append(a),
+        ))
+        repair_prompt = provider.prompts[1]
+        assert "cut off by the output limit" in repair_prompt
+        assert "emit exactly one JSON object" in repair_prompt
+        assert exchanges[0][4]["finish_reason"] == "length"
+        assert exchanges[0][4]["completion_tokens"] == 4097
+        assert result["terminate"] == TerminationReason.FINISH
+        assert result["finish_answer"] == "after truncation"
+
+    def test_run_option_sets_the_reply_budget(self):
+        class _Capture:
+            def __init__(self):
+                self.max_tokens: list[int | None] = []
+
+            async def complete(self, request):
+                self.max_tokens.append(request.max_tokens)
+                return CompletionResponse(
+                    text=json.dumps({"kind": "finish", "answer": "ok"}),
+                    model=ModelId("stub"),
+                    token_usage=TokenUsage(
+                        prompt_tokens=1, completion_tokens=1, total_tokens=2),
+                    finish_reason=FinishReason.STOP,
+                )
+
+        provider = _Capture()
+        orch = Orchestrator(
+            llm=provider, parser=DecisionParser(), guards=GuardService(),
+            config=AgentSwarmConfig(),
+        )
+        run = replace(_mk_run(), run_options=RunOptions(max_tokens=65536))
+        state = RunState(run=run)
+        state.total_agents_spawned = 1
+        state.routed_result_count = 1
+        asyncio.run(orch.decide_turn(run, state, lambda rid: []))
+        assert provider.max_tokens == [65536]
+
+        # No option on the run: the deployment's llm.max_tokens is the budget.
+        orch = Orchestrator(
+            llm=provider, parser=DecisionParser(), guards=GuardService(),
+            config=AgentSwarmConfig(llm=LlmConfig(max_tokens=8192)),
+        )
+        run = _mk_run()
+        state = RunState(run=run)
+        state.total_agents_spawned = 1
+        state.routed_result_count = 1
+        asyncio.run(orch.decide_turn(run, state, lambda rid: []))
+        assert provider.max_tokens[-1] == 8192
+
     def test_private_per_turn_increments(self):
         orch = self._mk_orchestrator([])
         run = _mk_run()
@@ -1056,12 +1143,10 @@ class TestOrchestrator:
         ).evaluate(state) is None
 
     def test_width_bounds_batch_concurrency_not_depth(self):
-        # P0-7 follow-up: with guards at their defaults (max_width=8,
-        # max_depth=5) an oversized single batch is truncated by WIDTH
-        # alone — the full 8-wide cohort is admitted, so documented
-        # max_width=8 is reachable (the old depth-as-cohort-position bug
-        # capped effective concurrency at max_depth=5) — and depth never
-        # fires because every flat-swarm spawn is lineage depth 1.
+        # P0-7 follow-up: an oversized single batch is truncated by WIDTH
+        # alone — the full 8-wide cohort is admitted (the old
+        # depth-as-cohort-position bug capped it at max_depth=5) — and depth
+        # never fires because every flat-swarm spawn is lineage depth 1.
         script = json.dumps({
             "kind": "spawn_agent",
             "agents": [
