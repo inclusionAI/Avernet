@@ -8,6 +8,7 @@
 |---|---|---|
 | **baas** | `apps/baas/**` | [baas Feature Map](apps/baas/tests/e2e/FEATURE-MAP.md) |
 | **backend** | `apps/backend/**` | [backend Feature Map](apps/backend/tests/e2e/FEATURE-MAP.md) |
+| **evolverun** | `apps/evolverun/**` | [evolverun Feature Map](apps/evolverun/tests/e2e/FEATURE-MAP.md) |
 
 ## Existing E2E Suites (Pending Code-First Indexing)
 
