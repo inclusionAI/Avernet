@@ -64,8 +64,10 @@ def structured_error_code(error: Exception) -> str | None:
 
 def execute_with_retry(
     execute: Callable[[str], Any], shell_command: str, *, logger=logger,
+    sleep: Callable[[float], None] | None = None,
 ) -> Any:
     """Retry only an uncertain transport/availability failure."""
+    sleep = time.sleep if sleep is None else sleep
     for attempt in range(len(RETRY_BACKOFF_SECONDS) + 1):
         try:
             return execute(shell_command)
@@ -82,7 +84,7 @@ def execute_with_retry(
                 'attempt=%s backoff_seconds=%s error_code=%s error_type=%s',
                 attempt + 1, RETRY_BACKOFF_SECONDS[attempt], code or '-', type(error).__name__,
             )
-            time.sleep(RETRY_BACKOFF_SECONDS[attempt])
+            sleep(RETRY_BACKOFF_SECONDS[attempt])
 
 
 def log_restart_destroyed(*, logger, bot_id, target_id, arca_id, operation_id, env, owner_id):

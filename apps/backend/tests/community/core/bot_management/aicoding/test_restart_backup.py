@@ -10,6 +10,7 @@ import pytest
 from agentclaw.community.core.bot_management.engines.aicoding.restart_dependencies import RestartBackupDependencies
 
 from agentclaw.community.core.bot_management.engines.aicoding import restart_backup as backup
+from agentclaw.community.core.bot_management.engines.aicoding import restart_backup_transport as transport
 from agentclaw.community.core.bot_management.engines.aicoding.strategy import AicodingProvisioningStrategy
 from agentclaw.community.core.bot_management.engines.default import DefaultProvisioningStrategy
 from agentclaw.community.core.bot_management.engines.provisioning import BotProvisioningContext
@@ -33,7 +34,7 @@ def partial_response(*, operation_id=OPERATION, **backup_fields):
 
 
 def prepare(execute):
-    with patch.object(backup.time, 'sleep'):
+    with patch.object(backup.time, 'sleep'), patch.object(transport.time, 'sleep'):
         return backup.prepare_backup(execute=execute, operation_id=OPERATION,
                                      bot_id='bot-1', target_id='container-1')
 
@@ -104,8 +105,9 @@ def test_transport_failures_retry_with_five_and_ten_second_backoff():
     committed = response('committed', backup={
         'status': 'success', 'generation_id': 'g1', 'operation_id': OPERATION})
     execute = Mock(side_effect=[ConnectionError('temporary'), TimeoutError('temporary'), committed])
-    with patch.object(backup.time, 'sleep') as sleep:
-        prepare(execute)()
+    with patch.object(backup.time, 'sleep'), patch.object(transport.time, 'sleep') as sleep:
+        backup.prepare_backup(execute=execute, operation_id=OPERATION,
+                              bot_id='bot-1', target_id='container-1')
     assert execute.call_count == 3
     assert [call.args[0] for call in sleep.call_args_list] == [5, 10]
 
@@ -821,7 +823,8 @@ def test_non_baas_provider_retains_backup_attempt_and_binding_guard(engine, stat
         operation_id=OPERATION,
     )
     verify()  # Backup failures must not block restart.
-    expected_calls = 0 if status in {'FAILED', 'STOPPED'} else 1
+    expected_calls = (0 if status in {'FAILED', 'STOPPED'} else
+                      3 if failure == 'prepare' else 1)
     assert device.exec_shell_new.call_count == expected_calls
     if expected_calls:
         assert all(call.kwargs['device_id'] == 'container-1'

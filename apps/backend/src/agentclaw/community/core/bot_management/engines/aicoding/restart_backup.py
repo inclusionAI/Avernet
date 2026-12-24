@@ -248,7 +248,10 @@ def prepare_backup(*, execute: Callable[[str], Any], operation_id: str,
         while True:
             if time.monotonic() >= deadline:
                 raise TimeoutError("重启备份超过等待预算")
-            value = parse_result(execute_with_retry(execute, command(action, operation_id), logger=logger), operation_id)
+            value = parse_result(
+                execute_with_retry(execute, command(action, operation_id), logger=logger, sleep=time.sleep),
+                operation_id,
+            )
             current_backup_operation = value.get('backup_operation_id', operation_id)
             if (not isinstance(current_backup_operation, str)
                     or not re.fullmatch(r'(?:[a-f0-9]{32}|p-[a-f0-9]{32})', current_backup_operation)
