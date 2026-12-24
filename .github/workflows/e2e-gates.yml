@@ -64,6 +64,87 @@ jobs:
       - name: Run BaaS service-api E2E suite
         run: uv run --project apps/baas python -m pytest apps/baas/tests/e2e/contracts/ -v
 
+      - name: Detect Evolverun and BCSFuse E2E suites
+        id: e2e_suites
+        run: |
+          python3 - <<'PY'
+          import os
+          import sys
+          from pathlib import Path
+
+          repo_root = Path.cwd()
+          sys.path.insert(0, str(repo_root / "tests" / "e2e"))
+          from avernet_e2e.discovery import scan_cases
+
+          evolverun_dir = repo_root / "apps" / "evolverun" / "tests" / "e2e"
+          bcsfuse_sim_dir = repo_root / "apps" / "bcsfuse" / "tests" / "e2e" / "simulator"
+
+          has_evolverun_tests = evolverun_dir.is_dir() and any(evolverun_dir.rglob("test_*.py"))
+          has_bcsfuse_sim_tests = bcsfuse_sim_dir.is_dir() and any(bcsfuse_sim_dir.rglob("test_*.py"))
+          needs_clawweb_build = False
+          if has_evolverun_tests:
+              cases = scan_cases(repo_root)
+              needs_clawweb_build = any(
+                  case.app == "evolverun"
+                  and case.layer == "service-api"
+                  and case.state == "ready"
+                  for case in cases
+              )
+
+          outputs = {
+              "has_evolverun_tests": str(has_evolverun_tests).lower(),
+              "needs_clawweb_build": str(needs_clawweb_build).lower(),
+              "has_bcsfuse_sim_tests": str(has_bcsfuse_sim_tests).lower(),
+          }
+          with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as fh:
+              for key, value in outputs.items():
+                  fh.write(f"{key}={value}\n")
+                  print(f"{key}={value}")
+          PY
+
+      - name: Set up Node for ClawWeb E2E
+        if: steps.e2e_suites.outputs.needs_clawweb_build == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20.19.0"
+          cache: npm
+          cache-dependency-path: apps/evolverun/clawweb/package-lock.json
+
+      - name: Build ClawWeb for Evolverun service-api E2E
+        if: steps.e2e_suites.outputs.needs_clawweb_build == 'true'
+        working-directory: apps/evolverun/clawweb
+        run: |
+          npm ci --no-audit --no-fund
+          npm run ci:build
+
+      - name: Run Evolverun E2E suite
+        if: steps.e2e_suites.outputs.has_evolverun_tests == 'true'
+        shell: bash
+        run: |
+          set +e
+          uv run --project apps/backend python -m pytest apps/evolverun/tests/e2e -v
+          status=$?
+          set -e
+          if [ "$status" -eq 5 ]; then
+            echo "No pytest items collected in apps/evolverun/tests/e2e; skipping."
+          elif [ "$status" -ne 0 ]; then
+            exit "$status"
+          fi
+
+      - name: Run BCSFuse simulator E2E suite
+        if: steps.e2e_suites.outputs.has_bcsfuse_sim_tests == 'true'
+        shell: bash
+        run: |
+          set +e
+          uv run --project apps/backend python -m pytest --confcutdir=apps/bcsfuse/tests/e2e/simulator apps/bcsfuse/tests/e2e/simulator -v
+          status=$?
+          set -e
+          if [ "$status" -eq 5 ]; then
+            echo "No pytest items collected in apps/bcsfuse/tests/e2e/simulator; skipping."
+          elif [ "$status" -ne 0 ]; then
+            exit "$status"
+          fi
+
       - name: Dump head E2E contract schemas
         run: |
           DEPLOY_PROFILE=test uv run --project apps/backend python apps/backend/scripts/dump_openapi.py /tmp/head_backend_openapi.json --contract-prefixes
