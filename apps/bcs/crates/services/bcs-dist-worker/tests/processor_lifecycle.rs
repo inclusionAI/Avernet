@@ -272,6 +272,23 @@ async fn state_machine_completes_beyond_the_legacy_step_limit() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn terminal_publication_is_observed_without_a_step_observer() {
+    let f = Fixture::new(Runner::new(Mode::Finish)).await;
+    let (sender, events) = std::sync::mpsc::channel();
+    assert!(f.runtime.install_activity_observer(move |event| {
+        if let bcs_dist_worker::activity::Activity::Task { tid, phase, .. } = event {
+            sender.send((tid.clone(), phase)).unwrap();
+        }
+    }));
+    let first = f.admit_for(session(), "first").await;
+    f.warm().await;
+    until_status(&f, &f.processor, &first, TaskStatus::Completed).await;
+    let phases: Vec<_> = events.try_iter().filter(|(tid, _)| tid == &first).map(|(_, phase)| phase).collect();
+    assert!(phases.ends_with(&["terminal_committed", "terminal_published"]), "{phases:?}");
+    assert!(f.processor.observations().await.unwrap().tasks.iter().all(|t| t.tid != first));
+}
+
+#[tokio::test(start_paused = true)]
 async fn task_timeout_finalizes_without_isolation_and_allows_next_task() {
     use bcs_dist_worker::observer::{Direction, WorkerEvent};
     let runner = Runner::new(Mode::Wait);
