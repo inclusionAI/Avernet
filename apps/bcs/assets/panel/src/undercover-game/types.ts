@@ -3,6 +3,8 @@ import type { CSSProperties } from 'react';
 export type JsonPrimitive = string | number | boolean | null;
 export type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue };
 export type UndercoverPhase = 'lobby' | 'speaking' | 'voting' | 'reveal' | 'complete' | string;
+/** The viewer's own session membership view (#2609): Participant hides unpublished ballots, Full keeps the original panel behaviour. */
+export type ViewerScope = 'full' | 'participant';
 export type RunStatus = 'pending' | 'running' | 'completed' | 'failed' | 'aborted' | string;
 export type NodeStatus = 'pending' | 'ready' | 'running' | 'completed' | 'failed' | 'retry_scheduled' | 'skipped' | string;
 export type NodeSubStatus = 'awaiting_response' | 'judging' | string;
@@ -29,6 +31,10 @@ export interface UndercoverGamePanelParams {
   publicHistory: PublicHistoryRound[]; pkCandidates?: string[]; voteHistory?: PublicVoteRound[]; rules: PublicRules; voteCandidates?: VoteCandidate[]; apiBaseUrl?: string; currentViewerActorId?: string;
   currentAction?: CurrentAction; display?: PublicDisplayFlags; pollingInterval?: number; autoRefresh?: boolean; maxResponseBytes?: number;
   resultFile?: string;
+  /** Voting phases: the node whose completion publishes this round's ballots. */
+  voteTallyNodeId?: string;
+  /** Multi-Human games: where each Human's private word entry lives (#2609). */
+  privateWord?: { contextKey: string; scopeLevel: 'session' };
 }
 export interface PanelAction { type: 'send_message'; content: string }
 export interface UndercoverGamePanelProps extends Partial<UndercoverGamePanelParams> {
