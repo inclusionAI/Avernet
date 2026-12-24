@@ -58,6 +58,8 @@ export interface UseConversationInteractiveChatOptions {
   sessions: ConversationInteractiveSessionOperations;
   /** 当前会话展示能力；好友 Coding Bot 兼容模式用它裁剪普通 CC 扩展能力。 */
   presentation: ConversationPresentation;
+  /** 他人会话调试只发送消息，不重命名或修改会话配置。 */
+  allowSessionMutations?: boolean;
   /** 副屏面板非填充动作的发送出口;缺省按旧页行为(单聊不处理)。 */
   onPanelSend?: (content: string) => void;
 }
@@ -101,6 +103,7 @@ export function useConversationInteractiveChat(
   options: UseConversationInteractiveChatOptions,
 ): ConversationInteractiveChatModel {
   const { target, viewer, selectedSession, botChat, panelRef, inputRef, sessions, presentation } = options;
+  const allowSessionMutations = options.allowSessionMutations !== false;
 
   const [draft, setDraft] = useState('');
   // 切换目标即清空草稿(对齐旧 Workspace 页 activeTargetId 清空逻辑)。
@@ -170,7 +173,7 @@ export function useConversationInteractiveChat(
 
   const handleSend = useComposerSend(taskExecution, {
     beforeSend: async (content) => {
-      if (!selectedChatBot || !selectedSession) return;
+      if (!allowSessionMutations || !selectedChatBot || !selectedSession) return;
       await sessions.renameSessionOnFirstMessage(selectedChatBot, selectedSession, content);
     },
     sendMessage: (content, context) => {
@@ -192,11 +195,11 @@ export function useConversationInteractiveChat(
   });
 
   const handleClearContext = useCallback(async () => {
-    if (selectedChatBot && selectedSession) {
+    if (allowSessionMutations && selectedChatBot && selectedSession) {
       await sessions.clearContext(selectedChatBot, selectedSession.sessionId);
       botChat.reloadHistory();
     }
-  }, [selectedChatBot, selectedSession, sessions, botChat]);
+  }, [allowSessionMutations, selectedChatBot, selectedSession, sessions, botChat]);
 
   const fileFeature = useBotSessionFilesFeature(
     presentation.fileFeatures ? selectedChatBot : null,
@@ -236,7 +239,7 @@ export function useConversationInteractiveChat(
     taskComposerDisabledReason: !taskComposerContext ? '请先选择一个 Bot 会话' : null,
     chatBots: options.chatBots,
     requesterIdentityId: options.requesterIdentityId,
-    onSessionModelChange: sessions.updateSessionModel,
+    onSessionModelChange: allowSessionMutations ? sessions.updateSessionModel : () => {},
     fileFeature,
     desktopFileFeaturesHidden,
     presentation,
