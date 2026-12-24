@@ -39,12 +39,14 @@ def run(h, checks):
     did = tid + '.dispatch'
     h.call('admit', sid=sid, tid=tid, id=sid + '.start', payload={'mode': 'interaction'})
     h.status(tid, 'input_required')
+    waiting = h.call('snapshot', tid=tid)['content']['detail']['waiting']
+    assert waiting['mode'] == 'plain_text' and waiting['input_id']
     start = current(did)
     assert start['view']['execution']['phase'] == 'created'
     view = call('claim_send', did=did, accepted=True)
     assert view['execution']['phase'] == 'accepted'
     original_epoch = view['execution']['holder']['epoch']
-    reply = dict(sid=sid, tid=tid, id=sid + '.reply', payload='approved')
+    reply = dict(sid=sid, tid=tid, id=sid + '.reply', waiting_input_id=waiting['input_id'], payload='approved')
     assert call('reply', **reply).startswith('Accepted')
     assert call('reply', **reply).startswith('Duplicate')
     h.status(tid, 'working')
@@ -52,7 +54,7 @@ def run(h, checks):
             'HumanReply was not forwarded to Dispatch')
     pending = current(did)['view']['control']['pending_input']
     assert pending[0]['payload'] == {'kind': 'inline', 'value': 'approved'}
-    assert h.call('snapshot', tid=tid)['content']['interactions'] == []
+    assert h.call('snapshot', tid=tid)['content'].get('detail', {}).get('waiting') is None
     calls = h.call('tick')['runner_calls']
     assert call('reply', **reply).startswith('Duplicate')
     h.call('tick', count=10)

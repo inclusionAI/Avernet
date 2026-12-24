@@ -39,9 +39,7 @@ impl Host {
                             business_digest: Digest(String::new()),
                             body: InputBody::HumanReply {
                                 responder: scope().principal,
-                                waiting_input_id: InputId(
-                                    request["interaction"].as_str().unwrap_or("confirm").into(),
-                                ),
+                                waiting_input_id: InputId(field(request, "waiting_input_id")?.into()),
                                 payload: Payload::Inline(request["payload"].clone()),
                             },
                         },
