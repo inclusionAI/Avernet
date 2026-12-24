@@ -110,6 +110,14 @@ pub(crate) fn failure(error: ServiceError) -> ApplicationError {
             "PROVIDER_BOT_REF_CONFLICT",
             "provider_bot_ref is already registered; find the existing Agent before updating it",
         ),
+        ServiceError::InvalidOperation { message, request_id: Some(id) }
+            if message == bcs_service_api::port::agent_before_save_hook::AGENT_REGISTRATION_RISK
+                && uuid::Uuid::parse_str(&id).is_ok() =>
+        {
+            ApplicationError::unprocessable(message, format!(
+                "Agent registration or update rejected. Review the submitted Agent details and retry (request_id={id})."
+            ))
+        }
         ServiceError::InvalidOperation { .. } => {
             ApplicationError::invalid("INVALID_REQUEST", "Invalid AgentCard management request; check required fields and input formats")
         }

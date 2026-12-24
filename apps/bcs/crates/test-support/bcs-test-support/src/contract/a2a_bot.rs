@@ -128,3 +128,23 @@ pub async fn a2a_provider_registration_core_service_contract_tests(
         Err(bcs_service_api::ServiceError::Conflict(_))));
     created
 }
+
+/// Each hook must yield a bounded decision. Only the stable public rejection
+/// code and the current request identifier can be sent back to the provider.
+pub async fn agent_before_save_port_contract_tests(
+    hook: &dyn bcs_service_api::port::agent_before_save_hook::AgentBeforeSaveHook,
+    ctx: &bcs_service_api::port::agent_before_save_hook::AgentSaveContext<'_>,
+    expected: bcs_service_api::port::agent_before_save_hook::HookDecision,
+) {
+    use bcs_service_api::port::agent_before_save_hook::{AGENT_REGISTRATION_RISK, HookDecision};
+    let timeout = hook.timeout();
+    assert!(!timeout.is_zero());
+    let Ok(result) = tokio::time::timeout(timeout, hook.before_save(ctx)).await else {
+        panic!("admission exceeded the configured time limit");
+    };
+    if let HookDecision::Reject { public_code, request_id } = &result {
+        assert_eq!(public_code, AGENT_REGISTRATION_RISK);
+        assert_eq!(request_id, ctx.request_id);
+    }
+    assert_eq!(result, expected);
+}

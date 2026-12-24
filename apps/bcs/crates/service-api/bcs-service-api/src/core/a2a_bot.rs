@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use super::prepared_agent_save::{CardWrite, PreparedAgentSave};
 use crate::ServiceResult;
 use crate::bot_provider::BotProviderRecord;
 use crate::port::repo::a2a_bot::A2aBotRecord;
@@ -15,6 +16,13 @@ pub struct A2aProviderRegistrationResult {
 
 #[async_trait]
 pub trait A2aProviderRegistrationCoreService: Send + Sync {
+    /// Split registration at the final validation boundary for optional admission.
+    async fn prepare_registration(
+        &self, _provider_id: &str, _admin_token: &str, _params: crate::RegisterProviderBotParams,
+        _card: crate::types::a2a_bot::A2aRegistrationCard,
+    ) -> ServiceResult<PreparedAgentSave<'_, A2aProviderRegistrationResult>> {
+        Err(crate::ServiceError::InternalError("registration preparation unavailable".into()))
+    }
     async fn register(
         &self, provider_id: &str, admin_token: &str, params: crate::RegisterProviderBotParams,
         card: crate::types::a2a_bot::A2aRegistrationCard,
@@ -41,6 +49,12 @@ pub trait A2aBotCoreService: Send + Sync {
     async fn replace_card(&self, record: A2aBotRecord) -> ServiceResult<A2aBotRecord>;
     /// Reprojects an unchanged Card during refresh without incrementing revision.
     async fn synchronize_card_projection(&self, record: &A2aBotRecord) -> ServiceResult<()>;
+    /// Normalize and recheck the binding, leaving the original CAS fence to commit.
+    async fn prepare_card_write(
+        &self, _record: A2aBotRecord, _expected: u64, _write: CardWrite,
+    ) -> ServiceResult<PreparedAgentSave<'_, A2aBotRecord>> {
+        Err(crate::ServiceError::InternalError("card preparation unavailable".into()))
+    }
     /// Validates immutable affiliation and atomically commits the Card and management metadata.
     /// Concrete implementations may update the visibility projection when requested;
     /// this default fallback rejects explicit visibility changes.

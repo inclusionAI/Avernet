@@ -25,12 +25,13 @@ impl A2aBotManagement {
         }
         let (agent_card_url,fetched)=self.load_card(&command.provider_id,source).await?;
         self.register_loaded_with_visibility(command,agent_card_url,fetched,now_ms,
-            bcs_service_api::types::a2a_bot::A2aRegistrationVisibility::Protected,A2aAgentIdentity::Omitted,labels).await
+            bcs_service_api::types::a2a_bot::A2aRegistrationVisibility::Protected,A2aAgentIdentity::Omitted,labels,None).await
     }
     pub(super) async fn register_loaded_with_visibility(&self,mut command:RegisterProviderBotCommand,
         agent_card_url:Option<String>,fetched:bcs_service_api::port::a2a_card::ValidatedA2aCard,now_ms:i64,
         visibility:bcs_service_api::types::a2a_bot::A2aRegistrationVisibility,
-        agent_id:A2aAgentIdentity, catalog_labels:bcs_service_api::types::catalog_labels::CatalogLabels)
+        agent_id:A2aAgentIdentity, catalog_labels:bcs_service_api::types::catalog_labels::CatalogLabels,
+        submission:Option<before_save::Submission<'_>>)
         ->ServiceResult<RegisterProviderBotOutcome> {
         let registration = self.registration.as_ref().ok_or_else(|| invalid("A2A Provider registration is not configured"))?;
         command.name=bcs_service_api::types::a2a_bot::card_bot_name(&fetched.raw).map_err(invalid)?.into();
@@ -39,7 +40,16 @@ impl A2aBotManagement {
         let params = RegisterProviderBotParams {webhook_url:None,bot_name:command.name,summary:command.summary,
             owners:command.owners,provider_bot_ref:command.provider_bot_ref,domains:command.domains,
             skills:command.skills,scopes:command.scopes,bot_uuid:command.bot_uuid,connection_mode:command.connection_mode,initial_caller:None};
-        let result = registration.core.register(&command.provider_id,&command.provider_admin_token,params,card).await?;
+        let result = if let Some(submission) = submission {
+            let pending = registration.core.prepare_registration(
+                &command.provider_id, &command.provider_admin_token, params, card,
+            ).await?;
+            submission.check(bcs_service_api::port::agent_before_save_hook::AgentSaveTrigger::Register,
+                0, pending.candidate()).await?;
+            pending.commit().await?
+        } else {
+            registration.core.register(&command.provider_id,&command.provider_admin_token,params,card).await?
+        };
         // Ownership and Card have committed. Match ordinary Provider registration:
         // explicit avatar failures are errors, without rollback or retry of admission.
         if !matches!(command.avatar, AvatarChange::Keep) {

@@ -2,6 +2,8 @@ use super::*;
 
 #[path = "public_management_by_id.rs"]
 mod by_id;
+#[path = "agent_before_save.rs"]
+mod agent_before_save;
 use bcs_service_api::application::a2a_bot::RegisterAgentCommand;
 use bcs_service_api::types::a2a_bot::{
     A2aCardSource,
