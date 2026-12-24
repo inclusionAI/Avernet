@@ -303,6 +303,45 @@ the production bundle, the five states, and phase privacy.
 [Elimination](test/undercover-game/screenshots/seat-notebook/out.png) ·
 [Final verdict](test/undercover-game/screenshots/seat-notebook/finished.png)
 
+## 裁决台账 / Tribunal Ledger
+
+In a running Undercover game, open the side panel and select **裁决台账**. The
+six-seat ledger grid displays verified public speeches and round history using
+a slate-and-gold visual theme without modifying data-layer contracts (`api.ts`,
+`viewModel.ts`, `actionContext.ts`, `contracts.ts`, `types.ts`).
+
+- **Memory-only suspicion marks**: Players can navigate seats with keyboard
+  arrow keys / `Tab` / `Escape` and cycle read-only marks (`标注疑点` → `可疑` →
+  `可信` → `标注疑点`). Marks live strictly in React component state — never
+  written to `localStorage`, `URL`, or `console`, and never affect ballot selection.
+- **Phase privacy & PK rules**: Current-round speech reads only completed,
+  attempt-matched player nodes; during voting, only published history is shown.
+  Tie-break headers distinguish `pk_speaking` (tied candidates only) from
+  `pk_voting` (all living players voting, targets restricted to tied candidates).
+- **Workflow display**: Reuses the shared `Workflow` component backed by the
+  live BCS run graph (serial transitive-closure speech, parallel voting fan-out,
+  and sink tally node) with collapsible dependency inspection.
+
+### Try Tribunal Ledger locally
+
+```sh
+cd apps/bcs/assets/panel
+npm ci
+npm exec vite -- --host 127.0.0.1 --port 4178
+```
+
+Open <http://127.0.0.1:4178/test/undercover-game/tribunal-ledger-preview.html>,
+click **裁决台账**, and switch scenes via the top selector (synthetic data).
+Append `?width=320&height=730` to inspect the single-column narrow layout. Run
+`npm run verify` to check the production UMD bundle, privacy guards, PK rules,
+and theme switching.
+
+[Speech](test/undercover-game/screenshots/tribunal-ledger/speech.png) ·
+[Voting](test/undercover-game/screenshots/tribunal-ledger/vote.png) ·
+[Tie-break](test/undercover-game/screenshots/tribunal-ledger/pk.png) ·
+[Elimination](test/undercover-game/screenshots/tribunal-ledger/out.png) ·
+[Final verdict](test/undercover-game/screenshots/tribunal-ledger/finished.png)
+
 ### Recorded game
 
 The [44-second game recording](test/undercover-game/recordings/seat-notebook.mp4)

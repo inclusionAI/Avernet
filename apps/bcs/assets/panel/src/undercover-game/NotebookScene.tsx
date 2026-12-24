@@ -2,14 +2,14 @@ import React, { useState } from 'react';
 import { NotebookPaper } from './notebookStyle';
 import type { ActorViewModel, PlayerActor, StateMachineNode, StateMachineRunGraph, UndercoverGameViewModel } from './types';
 
-const statusText: Record<string, string> = {
+export const statusText: Record<string, string> = {
   pending: '等候', ready: '已就绪', running: '进行中', completed: '已完成',
   failed: '失败', aborted: '已中止', cancelled: '已取消', retry_scheduled: '等待重试', skipped: '已跳过',
 };
 
 // A column contains nodes that can execute together after every predecessor has finished.
 // If topology is missing or cyclic, list the reported nodes without implying a sequence.
-function workflowSteps(graph: StateMachineRunGraph): StateMachineNode[][] | undefined {
+export function workflowSteps(graph: StateMachineRunGraph): StateMachineNode[][] | undefined {
   if (!graph.edges?.length) return undefined;
   const remaining = new Map(graph.nodes.map(node => [node.node_id, node]));
   const predecessors = new Map(graph.nodes.map(node => [node.node_id, new Set<string>()]));
@@ -28,7 +28,7 @@ function workflowSteps(graph: StateMachineRunGraph): StateMachineNode[][] | unde
   return steps;
 }
 
-function Workflow({ model, graph }: { model: UndercoverGameViewModel; graph?: StateMachineRunGraph }) {
+export function Workflow({ model, graph }: { model: UndercoverGameViewModel; graph?: StateMachineRunGraph }) {
   const steps = graph && workflowSteps(graph);
   const { params } = model;
   const nodeLabel = (node: StateMachineNode) => {
