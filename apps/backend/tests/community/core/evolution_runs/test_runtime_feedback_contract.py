@@ -1,0 +1,254 @@
+"""Verify deployment selection and the immutable boundary between rounds."""
+
+import json
+from dataclasses import asdict, dataclass
+from types import SimpleNamespace as NS
+
+import pytest
+from agentclaw.community.core.evolution_runs.control import (
+    bot_feedback,
+    feedback,
+    receipts,
+)
+from agentclaw.community.core.evolution_runs.control.deployed_runtime import (
+    RuntimeDeployment,
+    runtime_dir,
+)
+from agentclaw.community.core.evolution_runs.control.objects import digest, encode
+from agentclaw.community.core.evolution_runs.control.protocols import Rejected
+
+
+class Registry(dict):
+    root = "rsi/registry/test/"
+    read_bytes = read = dict.get
+    write_bytes = dict.__setitem__
+
+    def create(self, key, data):
+        assert key not in self
+        self[key] = data
+
+
+def test_installed_bundle_is_shared_but_namespace_and_strategy_are_verified():
+    deployment = RuntimeDeployment(
+        "test", {"bot": ("goal", "goal@1"), "repo": ("review", "review@1")}
+    )
+    registry = Registry()
+    sha = deployment.publish(registry)
+    assert list(registry)[-1].endswith(".ready")
+    assert (
+        "rsi/shared/" + runtime_dir(sha) + "/avernet_evolution/workspace.py" in registry
+    )
+    assert deployment.publish(registry) == sha
+    for strategy in [
+        {"scope": "bot", "strategy_ref": "goal@1"},
+        {"scope": "repo", "release_protocol": "review"},
+    ]:
+        spec = strategy | {
+            "runtime_overlay_rel_dir": runtime_dir(sha),
+            "runtime_overlay_sha256": sha,
+            "api": {"environment": "test"},
+        }
+        deployment.bind(registry, spec)
+        assert spec["runtime_source"] == "deployment"
+        assert deployment.approved_runtime(spec, True) == sha
+        for patch in [
+            {"scope": "unknown"},
+            {"release_protocol": "other"},
+            {"runtime_overlay_sha256": "changed"},
+            {"runtime_overlay_rel_dir": "other"},
+            {"api": {"environment": "other"}},
+        ]:
+            with pytest.raises(ValueError):
+                deployment.approved_runtime(spec | patch, True)
+        with pytest.raises(ValueError):
+            deployment.approved_runtime(spec, False)
+    registry.root = "rsi/registry/other/"
+    with pytest.raises(ValueError, match="namespace"):
+        deployment.publish(registry)
+
+
+@dataclass(frozen=True)
+class Target:
+    bot_id: str = "bot"
+    revision_ref: str = "active-revision"
+
+
+def snapshot(bot):
+    store = Registry()
+    spec = NS(
+        run_id="first",
+        conditions_sha256="conditions",
+        evaluator_ref="judge@1",
+        strategy_ref="goal@1",
+        repo_pins=[] if bot else ["repo=commit"],
+        bot_experience=Target() if bot else None,
+        run_oss_prefix=lambda: "rsi/runs/second",
+        scope="scope",
+    )
+    state = NS(
+        request_sha256="a" * 64, frozen_repos={} if bot else {"repo": {"sha": "commit"}}
+    )
+    api = {
+        "mode": "strategy_and_eval",
+        "owner": "owner",
+        "tenant": "tenant",
+        "release_id": "release",
+        "environment": "test",
+        "request": {"evaluation": {"profile_ref": "review@1"}},
+    }
+    target = {
+        "api": api,
+        "max_rounds": 3,
+        "conditions_sha256": spec.conditions_sha256,
+        "repo_allowlist": ["repo:docs/**"],
+        "repo_pins": spec.repo_pins,
+    }
+    if bot:
+        target["bot_experience"] = asdict(spec.bot_experience)
+    payload = {
+        "spec": target,
+        "candidate": {"id": "candidate"},
+        "candidate_revision": "candidate-revision",
+        "parent_revision": "active-revision",
+    }
+    rows = [{"case_id": "q1", "attempt": 1, "candidate": False, "baseline": True}]
+    ref = feedback.archive(store, spec, state, payload, rows, {})
+    payload["feedback"] = ref
+    row = {"id": "first", "state": "completed", "payload": payload}
+    return NS(
+        store=store,
+        spec=spec,
+        ref=ref,
+        ctx=NS(registry=store, row=lambda _: row),
+        row=row,
+        target=target,
+    )
+
+
+def bind(h, target):
+    return feedback.bind(
+        h.ctx, {"evaluation_id": "first"}, [feedback.CAPABILITY], target
+    )
+
+
+def test_bot_next_round_uses_only_pinned_genome_and_feedback():
+    h = snapshot(True)
+    assert bind(h, h.target) == h.ref
+    with pytest.raises(Rejected):
+        bind(h, h.target | {"bot_experience": {"bot_id": "other"}})
+    summary = feedback.stage(h.store, h.spec, h.ref)
+    previous = h.row["payload"]
+    previous.update(
+        bot_feedback.save_genome(
+            h.store, "rsi/runs/first", previous, {"skills/demo/SKILL.md": b"edit"}
+        )
+    )
+    child = {"spec": h.target | {"api": h.target["api"] | {"feedback": h.ref}}}
+    journal = NS(get=lambda *_: h.row)
+
+    def transfer():
+        return feedback.stage_candidate(h.store, journal, h.spec, child, summary)
+
+    sha = transfer()
+    staged = h.store["rsi/runs/second/input/evaluation/" + sha + ".json"]
+    assert json.loads(staged)["files"] == {"skills/demo/SKILL.md": "edit"}
+    assert b"SKILL.md" not in h.store[feedback.path("first", h.ref["sha256"])]
+    previous["candidate_revision"] = "changed"
+    with pytest.raises(Rejected):
+        transfer()
+    previous["candidate_revision"] = "candidate-revision"
+    h.store["rsi/runs/first/eval/genome/" + sha + ".json"] = b"changed"
+    with pytest.raises(Rejected):
+        transfer()
+
+
+@pytest.mark.parametrize(
+    "fault", ["none", "wrong_attempt", "wrong_digest", "wrong_run", "invalid_json"]
+)
+def test_late_analysis_is_verified_and_does_not_replace_the_original_input(fault):
+    h = snapshot(False)
+    assert bind(h, h.target) == h.ref
+    prefix = "rsi/runs/first/eval/analysis/root-causes"
+    md = b"private raw report"
+    result = {
+        "version": 1,
+        "evaluation_id": "other" if fault == "wrong_run" else "first",
+        "request_sha256": "a" * 64,
+        "markdown_sha256": "changed" if fault == "wrong_digest" else digest(md),
+        "groups": [
+            {
+                "category": "MISSING_CHECK",
+                "finding": "Skipped validation",
+                "evidence": "One test failed",
+                "next_check": "Run the missing check",
+                "cases": [
+                    {"case_id": "q1", "attempt": 2 if fault == "wrong_attempt" else 1}
+                ],
+            }
+        ],
+    }
+    h.store[prefix + ".json"] = b"{" if fault == "invalid_json" else encode(result)
+    h.store[prefix + ".md"] = md
+    ref = bind(h, h.target)
+    raw = feedback.read(h.store.read, ref)
+    assert md not in raw
+    assert (b"Skipped validation" in raw) == (fault == "none")
+    assert (ref != h.ref) == (fault == "none")
+    assert b"Skipped validation" not in feedback.read(h.store.read, h.ref)
+    assert feedback.stage(h.store, h.spec, ref)["repo_pins"] == {"repo": "commit"}
+    with pytest.raises(Rejected):
+        bind(h, h.target | {"repo_pins": ["repo=other"]})
+    h.store[feedback.path("first", ref["sha256"])] = b"changed"
+    with pytest.raises(Rejected):
+        feedback.stage(h.store, h.spec, ref)
+
+
+@pytest.mark.parametrize(
+    "fault",
+    ["valid", "duplicate", "count", "confirmation", "score", "identity", "attempt"],
+)
+def test_reconcile_final_receipt_with_per_case_counts(fault):
+    spec = NS(run_id="first", conditions_sha256="conditions")
+    rows = [
+        {
+            "case_id": key,
+            "attempt": 1,
+            "candidate": passed,
+            "baseline": not passed,
+            "status": "completed",
+        }
+        for key, passed in [("a", True), ("b", False)]
+    ]
+    confirmation = NS(
+        instance_ids=["b"], before_passes={"b": 2}, after_passes={"b": 0}, k=2
+    )
+    report = NS(
+        comparison_mode="paired",
+        comparison_id="first",
+        conditions_sha256="conditions",
+        scheduled=2,
+        scored=2,
+        unknown_count=0,
+        scope_mode="full",
+        in_scope_regression_count=1,
+        in_scope_resolved_delta=0,
+        needs_paired_confirmation_ids=["b"],
+        paired_confirmation=confirmation,
+    )
+    if fault == "valid":
+        receipts.validate_report(report, spec, 2, rows)
+        return
+    if fault == "duplicate":
+        rows[1]["case_id"] = "a"
+    if fault == "count":
+        report.in_scope_resolved_delta = 1
+    if fault == "confirmation":
+        confirmation.before_passes["b"] = 3
+    if fault == "score":
+        rows[1]["candidate"] = 1
+    if fault == "identity":
+        report.comparison_id = "other"
+    if fault == "attempt":
+        rows[1]["attempt"] = False
+    with pytest.raises(Rejected):
+        receipts.validate_report(report, spec, 2, rows)
