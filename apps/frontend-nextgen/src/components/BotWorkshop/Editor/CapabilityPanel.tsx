@@ -72,6 +72,8 @@ export function CapabilityPanel({
           开放统一弹窗的 ZIP 上传能力；LocalSkillsPanel 管理区(toggle+upload)仍仅桌面端 */}
       <CapabilitySetManager
         {...actions}
+        cliOptions={desktop ? undefined : actions.cliOptions}
+        hideCli={desktop}
         onLocalToggle={desktop ? onLocalToggle : undefined}
         onLocalDelete={onLocalDelete}
         onLocalUpload={desktop ? onLocalUpload : undefined}
