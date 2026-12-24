@@ -32,6 +32,7 @@ function setup(
     defaults?: SetCliDto[];
     states?: BotCliStateDto[];
     conflict?: number;
+    stateResponses?: Array<Response | (() => Response)>;
     deliveryReads?: Array<BotCliStateDto[] | Promise<BotCliStateDto[]>>;
     memberReads?: Array<SetCliDto[] | Promise<SetCliDto[]>>;
     props?: Partial<CapabilitySetManagerProps>;
@@ -41,6 +42,7 @@ function setup(
   let defaults = options.defaults ?? [];
   let states = options.states ?? [];
   const deliveryReads = [...(options.deliveryReads ?? [])];
+  const stateResponses = [...(options.stateResponses ?? [])];
   const memberReads = [...(options.memberReads ?? [])];
   const requests: Array<{ url: URL; method: string; body?: BodyInit | null }> = [];
   globalThis.fetch = jest.fn(async (input, init) => {
@@ -57,6 +59,8 @@ function setup(
     }
     if (url.pathname === defaultPath && method === 'GET') return response(defaults);
     if (url.pathname === statusPath && method === 'GET') {
+      const nextResponse = stateResponses.shift();
+      if (nextResponse) return typeof nextResponse === 'function' ? nextResponse() : nextResponse;
       states = (await deliveryReads.shift()) ?? states;
       return response(states);
     }
@@ -382,4 +386,45 @@ test('移除 CLI 必须经过二次确认弹框，未确认前不发 DELETE', as
     expect(requests.some(({ method, url }) => method === 'DELETE' && url.pathname === `${memberPath}/${member.cli_code}`)).toBe(true),
   );
   await waitFor(() => expect(screen.queryByText('Example CLI')).not.toBeInTheDocument());
+});
+
+test('未传 cliOptions 或 hideCli 时不请求 GET /clis，也不渲染 CLI 区域和错误横幅', () => {
+  const requests = setup({
+    props: {
+      cliOptions: undefined,
+      hideCli: true,
+    },
+  });
+  expect(requests).toHaveLength(0);
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.queryByText('CLIs')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '添加 CLI' })).not.toBeInTheDocument();
+  expect(screen.getAllByText('0 Skill · 0 MCP')).toHaveLength(2);
+});
+
+test('云端 Bot 收到 409000 + engine_outdated 时提示引擎版本过旧，并支持重新加载恢复', async () => {
+  const requests = setup({
+    members: [member],
+    stateResponses: [
+      response({ code: 'engine_outdated', reason: 'old build' }, 409, 409000),
+      response([managedState({ delivery_status: 'succeeded' })], 200, 200000),
+    ],
+  });
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    '当前 Bot 引擎版本过旧，暂不支持 CLI 管理，请重启或升级引擎后重试。',
+  );
+  expect(screen.queryByText('CLI 装机状态加载失败。')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '重新加载 CLI' }));
+  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  expect(await screen.findByText('已安装')).toBeInTheDocument();
+  expect(requests.filter(({ url }) => url.pathname === statusPath)).toHaveLength(2);
+});
+
+test('云端 Bot 收到普通错误时仍展示「CLI 装机状态加载失败。」', async () => {
+  setup({
+    members: [member],
+    stateResponses: [response(null, 500, 500000)],
+  });
+  expect(await screen.findByRole('alert')).toHaveTextContent('CLI 装机状态加载失败。');
+  expect(screen.getByRole('button', { name: '重新加载 CLI' })).toBeInTheDocument();
 });

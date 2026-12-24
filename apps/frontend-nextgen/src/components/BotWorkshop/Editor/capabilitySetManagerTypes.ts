@@ -7,6 +7,8 @@ export interface CapabilitySetManagerProps {
   authenticatedUserId?: string;
   ownerId?: string;
   cliOptions?: { serviceBot: boolean };
+  /** 桌面端 Bot 隐藏云端 CLI 管理与摘要计数，且不发起 CLI 状态查询。 */
+  hideCli?: boolean;
   sets: BotCapabilitySet[];
   mySkills: BotEditorSkill[];
   marketSkills: BotEditorSkill[];
