@@ -30,6 +30,7 @@ This catalog routes existing repository knowledge into the app framework without
 
 - [FUSE_API_LOGIC.md](../../FUSE_API_LOGIC.md)
 - [configs/taxonomy/README.md](../../configs/taxonomy/README.md)
+- [E2E Feature Map](../../tests/e2e/FEATURE-MAP.md)
 
 ## Historical or proposed design and implementation notes
 
