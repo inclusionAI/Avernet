@@ -83,6 +83,12 @@ pub(super) fn task_state(head: &Checkpoint, task: &bcs_service_api::port::repo::
     let deadline = head.deadlines.iter().find(|d| matches!(&d.kind, DeadlineKind::Task { tid } if tid == &task.tid)
         && d.id == super::lifecycle::task_timeout_id(&task.tid)).map(|d| d.at.0);
     let created = deadline.and_then(|at| at.checked_sub(i64::try_from(spec.limits.task_timeout_millis).ok()?));
+    // Finalization can remove the deadline. Reuse an existing snapshot if present.
+    let created = created.or_else(|| head.outbox.iter().flat_map(|b| &b.effects).find_map(|e| match &e.kind {
+        EffectKind::PublishSnapshot { snapshot } | EffectKind::PublishWorking { snapshot, .. }
+            if snapshot.tid == task.tid => Some(snapshot.created_at.0),
+        _ => None,
+    }));
     (phase_of(head, task), created, deadline)
 }
 
@@ -96,6 +102,15 @@ impl WorkerProcessor {
             self.runtime.signal(crate::activity::Activity::Recovery {
                 sid: &slot.spec.sid, tid: &task.tid, stage: "acquired",
             });
+        }
+    }
+
+    pub(super) fn observe_recovery_error(&self, slot: &Slot, code: &str) {
+        let stage = if super::diagnostics::requires_block(code) { "failed" } else { "deferred" };
+        for (tid, timing) in &slot.timing.tasks {
+            if timing.recovering {
+                self.runtime.signal(crate::activity::Activity::Recovery { sid: &slot.spec.sid, tid, stage });
+            }
         }
     }
 

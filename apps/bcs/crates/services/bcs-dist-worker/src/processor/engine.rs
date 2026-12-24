@@ -356,6 +356,9 @@ impl WorkerProcessor {
         for span in [visit, recovery].into_iter().flatten() {
             span.finish(result.as_ref().map(|_| ()).map_err(|e| e.code.as_str()));
         }
+        if recovering && self.runtime.activity.get().is_some() && let Err(error) = &result {
+            self.observe_recovery_error(slot, &error.code);
+        }
         if let Err(error) = &result
             && super::diagnostics::requires_block(&error.code)
         {

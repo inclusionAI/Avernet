@@ -241,6 +241,9 @@ impl WorkerRuntime {
                     .outbox
                     .as_ref()
                     .map_or(0, |batch| batch.effects.len() as u64);
+                let discovered = self.activity.get().map(|_| acquired.envelope.checkpoint.tasks.iter()
+                    .filter(|t| t.phase != TaskPhase::Done)
+                    .map(|t| t.tid.clone()).collect::<Vec<_>>());
                 state.sessions.insert(
                     sid.clone(),
                     Session {
@@ -255,6 +258,9 @@ impl WorkerRuntime {
                 );
                 state.made_progress();
                 drop(state);
+                for tid in discovered.into_iter().flatten() {
+                    self.signal(crate::activity::Activity::Recovery { sid, tid: &tid, stage: "discovered" });
+                }
                 self.processor_notify.notify_one();
                 tracing::debug!(
                     acquire_ms = started.elapsed().as_millis() as u64,

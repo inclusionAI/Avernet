@@ -38,6 +38,14 @@ impl KeyLayout {
             !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()));
         if cluster == "cmd" && next.is_some() && fields.clone().next().is_some_and(|p| numbered(p, 'p'))
             && fields.clone().nth(1).is_none() { return "cmd"; }
+        // A configured pool name may look like a shard or a reserved family.
+        if next.is_some_and(|v| numbered(v, 'p')) {
+            match fields.next() {
+                Some("owner") => return "partition-owner",
+                Some("held") => return "held",
+                _ => {}
+            }
+        }
         if numbered(kind, 's') {
             return match next {
                 Some("owner") => "shard-owner",
@@ -63,11 +71,6 @@ impl KeyLayout {
             "cell-gen" => "cell-gen",
             "external-session" => "external-session",
             "admission" => "admission",
-            _ if next.is_some_and(|v| numbered(v, 'p')) => match fields.next() {
-                Some("owner") => "partition-owner",
-                Some("held") => "held",
-                _ => "other",
-            },
             _ => "other",
         }
     }

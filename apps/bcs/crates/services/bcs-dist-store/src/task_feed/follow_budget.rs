@@ -2,6 +2,18 @@ use super::{StoreError, invalid, unavailable};
 use std::sync::{Arc, atomic::{AtomicU64, Ordering::Relaxed}};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
+#[test]
+fn sampling_active_preserves_window_counters() {
+    let budget = FollowBudget::new(1).unwrap();
+    let permit = budget.acquire().unwrap();
+    assert!(budget.acquire().is_err());
+    assert_eq!(budget.active(), 1);
+    drop(permit);
+    assert_eq!(budget.active(), 0);
+    assert_eq!(budget.take_stats().rejected, 1);
+    assert_eq!(budget.take_stats().rejected, 0);
+}
+
 pub const MAX_FOLLOWERS: usize = 8192;
 
 #[derive(Clone, Debug)]
@@ -46,9 +58,14 @@ impl FollowBudget {
         self.limit
     }
 
+    /// Sample the live gauge without rotating page and rejection counters.
+    pub fn active(&self) -> usize {
+        self.limit - self.permits.available_permits()
+    }
+
     pub fn take_stats(&self) -> FollowStats {
         FollowStats {
-            active: self.limit - self.permits.available_permits(),
+            active: self.active(),
             rejected: self.counts.rejected.swap(0, Relaxed),
             pages: self.counts.pages.swap(0, Relaxed),
             entries: self.counts.entries.swap(0, Relaxed),
