@@ -13,6 +13,7 @@ import { MetricTrendModal } from './components/MetricTrendModal'
 import { GuardianMetricDrawer, type GuardianMetricKind } from './components/GuardianMetricDrawer'
 import { WidgetRangeSelector } from './components/WidgetRangeSelector'
 import { resolveWidgetRange, type WidgetRange } from './components/widget-range'
+import { CompressionObservabilityCard } from '../../components/CompressionPanel'
 import type { TimeRangeKey, MetricKey, TrendGranularity } from '../../types/dashboard'
 
 type TabKey = 'efficiency' | 'guardian'
@@ -244,6 +245,8 @@ export default function DashboardPage({ embedded = false }: { embedded?: boolean
           {/* ───── ② 管理员任务护航 ───── */}
           {tab === 'guardian' && (
             <>
+              <CompressionObservabilityCard from={from} to={to} />
+
               <div className="mb-6 grid gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]">
                 <section className="rounded-2xl border border-slate-200 bg-slate-50/40 p-5" aria-labelledby="global-health-heading">
                   <div className="mb-4 flex items-end justify-between gap-4">
