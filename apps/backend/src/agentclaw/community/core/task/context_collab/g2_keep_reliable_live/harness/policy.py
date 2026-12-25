@@ -84,6 +84,41 @@ def due_action(
     return None
 
 
+def probe_deferral(
+    latest_message_at: datetime | None,
+    stage_dispatched_at: datetime,
+    *,
+    has_messages: bool = True,
+) -> datetime | None:
+    """Earliest instant a remote session-history probe can change the decision.
+
+    A nonempty RUNNING session can only produce a history intervention once the
+    stale-work gates pass, so re-reading that history before then is
+    deterministic waste. The returned instant is exactly the first moment those
+    gates can admit an action::
+
+        max(latest_message_at + STALE_WORK_MESSAGE_AGE,
+            stage_dispatched_at + STALE_WORK_RUN_AGE)
+
+    ``has_messages=False`` covers an empty session or an exhausted read; those
+    keep the existing immediate claim path and therefore defer nothing. A
+    nonempty session without a parseable timestamp is dated conservatively at
+    the Stage-runtime gate because it can never prove staleness.
+    """
+    if stage_dispatched_at.tzinfo is None:
+        raise Invalid("probe deferral requires a timezone-aware dispatch instant")
+    if not has_messages:
+        return None
+    if latest_message_at is None:
+        return stage_dispatched_at + STALE_WORK_RUN_AGE
+    if latest_message_at.tzinfo is None:
+        raise Invalid("probe deferral requires a timezone-aware message instant")
+    return max(
+        latest_message_at + STALE_WORK_MESSAGE_AGE,
+        stage_dispatched_at + STALE_WORK_RUN_AGE,
+    )
+
+
 def intervention_id(
     *,
     scope: Mapping[str, str],
