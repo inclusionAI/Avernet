@@ -141,7 +141,15 @@ history reads cannot starve deferred-mode recovery or the pump.
 | --- | --- | --- |
 | Read-only history observation | `observe_timeout_seconds` per attempt (four bounded attempts with the existing backoff) | Cancelled and retried within the bound. The final result is explicitly `timeout`/`failed`, **never** "queried successfully with no messages"; it cannot authorize a history-derived intervention. Ordinary idle rules still apply. |
 | SQL claim / `is_current` / `finish` | `claim_timeout_seconds` | The wait is cancelled but the worker thread may still commit. No send follows a claim the worker could not observe; a committed claim remains the durable fence and is never re-claimed. |
-| External send | `send_timeout_seconds` | The action keeps its persisted identity, `product_runtime.harness.result` records `unknown`, and the harness never automatically resends. A task cancellation (`CancelledError`) writes no outcome, leaving the claim as the unknown-delivery fence. |
+| External send | `send_timeout_seconds` (provider call only) | The action keeps its persisted identity, `product_runtime.harness.result` records `unknown`, and the harness never automatically resends. A task cancellation (`CancelledError`) writes no outcome, leaving the claim as the unknown-delivery fence. |
+
+The `sent`/`unknown` result write is a short SQL statement bounded by
+`claim_timeout_seconds`, not by the send timeout. A provider call that returns
+successfully is therefore always recorded as `sent` even when the ledger write
+outlives `send_timeout_seconds`; it is never reclassified as
+`unknown`/`send_timeout`. `harness.send.*` latency covers only the external
+call, and both the local deadline and a provider-raised `TimeoutError` increment
+`harness.send.timeouts`.
 
 ### Metrics
 

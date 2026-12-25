@@ -68,10 +68,11 @@ def action(collet_id: int, kind: K = K.ASK_PROGRESS, *, route: bool = False):
 class FakeRepo:
     """In-memory repository recording scope, claims and outcomes."""
 
-    def __init__(self, actions=None, probes=None, ids=None):
+    def __init__(self, actions=None, probes=None, ids=None, *, finish_delay=0.0):
         self.actions = actions or {}
         self.probes = probes or {}
         self.ids = ids or {}
+        self.finish_delay = finish_delay
         self.scan_after: list[int] = []
         self.claims: list[tuple[int, str, object]] = []
         self.claim_expected: list[object] = []
@@ -109,6 +110,8 @@ class FakeRepo:
         return True
 
     def finish(self, action, outcome, detail) -> None:
+        if self.finish_delay:
+            time.sleep(self.finish_delay)
         self.finished.append((action.action_id, outcome, detail))
 
 
@@ -362,6 +365,75 @@ async def test_send_timeout_persists_unknown_and_never_resends():
     assert len(repo.finished) == 1
 
 
+@pytest.mark.asyncio
+async def test_successful_send_records_send_latency_metrics():
+    repo = FakeRepo(actions={1: action(1, K.LONG_RUN_INTERVENTION)}, ids={"teamclaw": [1]})
+    products = FakeProducts(delay=0.002)
+    harness = ColletHarness(
+        repo, products, None, clock=lambda: NOW,
+        settings=settings(workers=1, send_timeout_seconds=1.0),
+    )
+    assert (await harness.run_once())["sent"] == 1
+    metrics = harness.metrics_snapshot()
+    assert metrics["harness.send.count"] == 1
+    assert metrics["harness.send.ms"] >= 0
+    assert metrics["harness.send.max_ms"] >= 0
+    assert metrics.get("harness.send.timeouts", 0) == 0
+
+
+@pytest.mark.asyncio
+async def test_provider_timeout_counts_as_send_timeout():
+    class TimingOutProducts(FakeProducts):
+        async def interactive(self, rollout_id, action_id, message):
+            self.calls += 1
+            raise TimeoutError("private provider timeout")
+
+    repo = FakeRepo(actions={1: action(1, K.LONG_RUN_INTERVENTION)}, ids={"teamclaw": [1]})
+    products = TimingOutProducts()
+    harness = ColletHarness(
+        repo, products, None, clock=lambda: NOW,
+        settings=settings(workers=1, send_timeout_seconds=1.0),
+    )
+    result = await harness.run_once()
+    assert result["errors"] == 1
+    metrics = harness.metrics_snapshot()
+    assert metrics["harness.send.timeouts"] == 1
+    assert metrics["harness.unknown_delivery"] == 1
+    assert metrics["harness.send.count"] == 1
+    assert repo.finished == [
+        (action(1, K.LONG_RUN_INTERVENTION).action_id, "unknown", "send_timeout")
+    ]
+
+
+@pytest.mark.asyncio
+async def test_slow_result_write_after_successful_send_is_not_unknown():
+    # The external send returns immediately; the ledger write outlives the
+    # send timeout but stays inside the claim timeout. It must be recorded as
+    # "sent", never rewritten as unknown/send_timeout.
+    repo = FakeRepo(
+        actions={1: action(1, K.LONG_RUN_INTERVENTION)},
+        ids={"teamclaw": [1]},
+        finish_delay=0.05,
+    )
+    products = FakeProducts()
+    harness = ColletHarness(
+        repo, products, None, clock=lambda: NOW,
+        settings=settings(
+            workers=1,
+            send_timeout_seconds=0.01,
+            claim_timeout_seconds=1.0,
+        ),
+    )
+    assert (await harness.run_once())["sent"] == 1
+    assert repo.finished == [
+        (action(1, K.LONG_RUN_INTERVENTION).action_id, "sent", "DO_NOTHING")
+    ]
+    metrics = harness.metrics_snapshot()
+    assert metrics["harness.send.count"] == 1
+    assert metrics.get("harness.send.timeouts", 0) == 0
+    assert metrics.get("harness.unknown_delivery", 0) == 0
+
+
 # -- worker reuse never leaks tenant/actor ---------------------------------
 
 
@@ -466,16 +538,32 @@ async def test_capacity_bounds_hold_and_metrics_are_collected_under_load():
         settings=settings(workers=4, queue_capacity=8, send_timeout_seconds=5.0),
     )
     started = time.monotonic()
+    scan_latencies: list[float] = []
     try:
         while products.calls < total:
             assert time.monotonic() - started < 5.0
+            tick_started = time.perf_counter()
             await harness.scan_once(limit=50)
+            scan_latencies.append((time.perf_counter() - tick_started) * 1000)
             await wait_for(lambda: not harness._scheduled_keys, timeout=3.0)
     finally:
         await harness.shutdown()
     elapsed = time.monotonic() - started
 
     metrics = harness.metrics_snapshot()
+    print(
+        "CAPACITY_EVIDENCE "
+        f"jobs={total} workers=4 queue_capacity=8 "
+        f"elapsed_s={elapsed:.3f} throughput_jobs_per_s={total / elapsed:.1f} "
+        f"scan_ticks={len(scan_latencies)} "
+        f"scan_max_ms={max(scan_latencies):.2f} "
+        f"scan_total_ms={sum(scan_latencies):.2f} "
+        f"queue_depth_max={metrics['harness.queue.depth_max']:.0f} "
+        f"queue_wait_max_ms={metrics['harness.queue.wait.max_ms']:.2f} "
+        f"send_max_ms={metrics.get('harness.send.max_ms', 0):.2f} "
+        f"send_timeouts={metrics.get('harness.send.timeouts', 0):.0f} "
+        f"unknown_delivery={metrics.get('harness.unknown_delivery', 0):.0f}"
+    )
     assert products.calls == total
     assert metrics["harness.job.sent"] == total
     assert metrics["harness.queue.depth_max"] <= 8
@@ -483,6 +571,9 @@ async def test_capacity_bounds_hold_and_metrics_are_collected_under_load():
     assert metrics["harness.queue.enqueued"] == total
     assert metrics.get("harness.claim.timeouts", 0) == 0
     assert metrics.get("harness.unknown_delivery", 0) == 0
+    # The scan tick itself stays far below the worker processing time even when
+    # the queue is saturated: the scanner never awaits provider IO.
+    assert max(scan_latencies) < 100
     # A bounded pool completes this page far inside its budget; the exact value
     # is environment dependent, so only guard against an unbounded stall.
     assert elapsed < 5.0

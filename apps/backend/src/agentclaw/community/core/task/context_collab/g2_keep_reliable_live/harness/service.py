@@ -705,67 +705,49 @@ class ColletHarness:
         )
 
     async def _send_with_timeout(self, action: HarnessAction) -> None:
-        try:
-            await asyncio.wait_for(
-                self._send(action),
-                timeout=self._settings.send_timeout_seconds,
-            )
-        except TimeoutError as exc:
-            if not getattr(exc, "_harness_outcome_persisted", False):
-                self._metrics.inc("harness.send.timeouts")
-                self._metrics.inc("harness.unknown_delivery")
-                logger.warning(
-                    "CONTEXT_COLLAB_ERROR, harness.send_timeout collet_id=%d "
-                    "rollout_id=%d stage_id=%d kind=%s",
-                    action.collet_id,
-                    action.rollout_id,
-                    action.stage_id,
-                    action.kind.value,
-                )
-                await self._finish(action, "unknown", "send_timeout")
-            raise
+        """Bound only the external send; persist its outcome separately.
 
-    async def _send(self, action: HarnessAction) -> None:
+        ``send_timeout_seconds`` covers the provider call itself. The
+        ``finish`` ledger write is a short SQL statement and is bounded by
+        ``claim_timeout_seconds`` inside ``_finish``. Keeping them apart means a
+        slow result write can never turn an already-delivered message into an
+        ``unknown``/``send_timeout`` outcome.
+        """
+        started = time.perf_counter()
         try:
-            if action.kind is HarnessActionKind.ASK_PROGRESS:
-                route = action.route
-                if (
-                    self._delivery is None
-                    or route is None
-                    or route.provider != "openapi_bot"
-                ):
-                    raise RuntimeError("harness progress delivery is unavailable")
-                with runtime_span(
-                    "harness.dispatch.api",
-                    collet_id=action.collet_id,
-                    rollout_id=action.rollout_id,
-                    stage_id=action.stage_id,
-                    route=route,
-                    message_id=action.action_id,
-                ):
-                    sent = await self._delivery.send_message(
-                        bot_id=f"{route.bot_id}:{route.owner_id}",
-                        message=MESSAGES[action.kind],
-                        message_id=action.action_id,
-                        metadata={
-                            "session_id": route.session_id,
-                            "sender_options": {"from": route.owner_id},
-                            "lifecycle_stage": route.lifecycle_stage,
-                            "product_capability": "context-collab-harness@1",
-                        },
-                    )
-                if not sent.run_id or sent.session_id != route.session_id:
-                    raise RuntimeError(
-                        "harness delivery returned a different session or no run"
-                    )
-                detail = sent.run_id
-            else:
-                response = await self._products.interactive(
-                    action.rollout_id,
-                    action.action_id,
-                    MESSAGES[action.kind].format(stage_name=action.stage_name),
+            try:
+                detail = await asyncio.wait_for(
+                    self._deliver(action),
+                    timeout=self._settings.send_timeout_seconds,
                 )
-                detail = response.type.value
+            finally:
+                # Success, failure and timeout all contribute the external-call
+                # latency; the subsequent SQL result write is excluded.
+                self._metrics.observe_ms(
+                    "harness.send", (time.perf_counter() - started) * 1000
+                )
+        except TimeoutError:
+            # Covers both the wait_for deadline and a provider-raised
+            # TimeoutError: either way the provider outcome is unknown.
+            self._metrics.inc("harness.send.timeouts")
+            self._metrics.inc("harness.unknown_delivery")
+            logger.warning(
+                "CONTEXT_COLLAB_ERROR, harness.send_timeout collet_id=%d "
+                "rollout_id=%d stage_id=%d kind=%s",
+                action.collet_id,
+                action.rollout_id,
+                action.stage_id,
+                action.kind.value,
+            )
+            try:
+                await self._finish(action, "unknown", "send_timeout")
+            except Exception:  # noqa: BLE001 - the send timeout is primary
+                logger.warning(
+                    "CONTEXT_COLLAB_ERROR, harness.unknown_finish_failed "
+                    "collet_id=%d error_type=send_timeout",
+                    action.collet_id,
+                )
+            raise
         except asyncio.CancelledError:
             # Do not write an outcome: the claim is the unknown-delivery fence.
             raise
@@ -781,7 +763,6 @@ class ColletHarness:
                     action.collet_id,
                     type(exc).__name__,
                 )
-            exc._harness_outcome_persisted = True
             raise
         await self._finish(action, "sent", detail)
         logger.info(
@@ -791,6 +772,47 @@ class ColletHarness:
             action.stage_id,
             action.kind.value,
         )
+
+    async def _deliver(self, action: HarnessAction) -> str:
+        """Perform exactly one external send and return its audit detail."""
+        if action.kind is HarnessActionKind.ASK_PROGRESS:
+            route = action.route
+            if (
+                self._delivery is None
+                or route is None
+                or route.provider != "openapi_bot"
+            ):
+                raise RuntimeError("harness progress delivery is unavailable")
+            with runtime_span(
+                "harness.dispatch.api",
+                collet_id=action.collet_id,
+                rollout_id=action.rollout_id,
+                stage_id=action.stage_id,
+                route=route,
+                message_id=action.action_id,
+            ):
+                sent = await self._delivery.send_message(
+                    bot_id=f"{route.bot_id}:{route.owner_id}",
+                    message=MESSAGES[action.kind],
+                    message_id=action.action_id,
+                    metadata={
+                        "session_id": route.session_id,
+                        "sender_options": {"from": route.owner_id},
+                        "lifecycle_stage": route.lifecycle_stage,
+                        "product_capability": "context-collab-harness@1",
+                    },
+                )
+            if not sent.run_id or sent.session_id != route.session_id:
+                raise RuntimeError(
+                    "harness delivery returned a different session or no run"
+                )
+            return sent.run_id
+        response = await self._products.interactive(
+            action.rollout_id,
+            action.action_id,
+            MESSAGES[action.kind].format(stage_name=action.stage_name),
+        )
+        return response.type.value
 
     async def _bounded_drain(self) -> None:
         deadline = time.monotonic() + self._settings.drain_timeout_seconds
