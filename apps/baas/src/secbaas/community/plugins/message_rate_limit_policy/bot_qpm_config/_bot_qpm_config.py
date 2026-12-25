@@ -36,18 +36,13 @@ class BotQpmConfigMessageRateLimitPolicyProvider:
 
     async def resolve(self, *, bot_id: str) -> MessageRateLimitPolicy:
         record = self._load_record(bot_id)
-        ingress_qpm = (
-            getattr(record, "ingress_qpm", None) if record is not None else None
-        )
-        if (
-            isinstance(ingress_qpm, int)
-            and not isinstance(ingress_qpm, bool)
-            and ingress_qpm > 0
-        ):
-            return MessageRateLimitPolicy(
-                rate=ingress_qpm / 60.0,
-                burst=ingress_qpm,
-            )
+        if record is not None and record.ingress_qpm is not None:
+            ingress_qpm = record.ingress_qpm
+            if ingress_qpm > 0:
+                return MessageRateLimitPolicy(
+                    rate=ingress_qpm / 60.0,
+                    burst=ingress_qpm,
+                )
         return await self._fallback.resolve(bot_id=bot_id)
 
     def _load_record(self, bot_id: str) -> BotQpmRecord | None:
