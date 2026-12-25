@@ -1,0 +1,156 @@
+[
+  {"run": 1, "round": 1, "phase": "speaking",
+    "nodes": [
+      {"node_id": "speak_1", "status": "completed", "attempt": 0, "started_at": 0, "completed_at": 4016},
+      {"node_id": "speak_2", "status": "completed", "attempt": 0, "started_at": 4038, "completed_at": 8031},
+      {"node_id": "speak_3", "status": "completed", "attempt": 0, "started_at": 8057, "completed_at": 12125},
+      {"node_id": "speak_4", "status": "completed", "attempt": 0, "started_at": 12144, "completed_at": 17492},
+      {"node_id": "speak_5", "status": "completed", "attempt": 0, "started_at": 17514, "completed_at": 21476},
+      {"node_id": "speak_6", "status": "completed", "attempt": 0, "started_at": 21501, "completed_at": 25550},
+      {"node_id": "collect", "status": "completed", "attempt": 0, "started_at": 25593, "completed_at": 30679}
+    ],
+    "edges": [
+      {"source": "speak_1", "target": "speak_2"},
+      {"source": "speak_1", "target": "speak_3"},
+      {"source": "speak_1", "target": "speak_4"},
+      {"source": "speak_1", "target": "speak_5"},
+      {"source": "speak_1", "target": "speak_6"},
+      {"source": "speak_1", "target": "collect"},
+      {"source": "speak_2", "target": "speak_3"},
+      {"source": "speak_2", "target": "speak_4"},
+      {"source": "speak_2", "target": "speak_5"},
+      {"source": "speak_2", "target": "speak_6"},
+      {"source": "speak_2", "target": "collect"},
+      {"source": "speak_3", "target": "speak_4"},
+      {"source": "speak_3", "target": "speak_5"},
+      {"source": "speak_3", "target": "speak_6"},
+      {"source": "speak_3", "target": "collect"},
+      {"source": "speak_4", "target": "speak_5"},
+      {"source": "speak_4", "target": "speak_6"},
+      {"source": "speak_4", "target": "collect"},
+      {"source": "speak_5", "target": "speak_6"},
+      {"source": "speak_5", "target": "collect"},
+      {"source": "speak_6", "target": "collect"}
+    ],
+    "clientReads": [889, 3917, 4962, 6031, 7059, 8089, 9121, 10187, 11211, 12235, 13258, 14326, 15240, 15345, 16366, 17392, 17979, 18413, 24369, 25427, 26447, 27535, 28561, 29581, 30601, 31632]
+  },
+  {"run": 2, "round": 1, "phase": "voting",
+    "nodes": [
+      {"node_id": "vote_start", "status": "completed", "attempt": 0, "started_at": 35843, "completed_at": 40097},
+      {"node_id": "vote_1", "status": "completed", "attempt": 0, "started_at": 40116, "completed_at": 46844},
+      {"node_id": "vote_2", "status": "completed", "attempt": 0, "started_at": 40187, "completed_at": 47857},
+      {"node_id": "vote_3", "status": "completed", "attempt": 0, "started_at": 40283, "completed_at": 49532},
+      {"node_id": "vote_4", "status": "completed", "attempt": 0, "started_at": 40428, "completed_at": 46558},
+      {"node_id": "vote_5", "status": "completed", "attempt": 0, "started_at": 40509, "completed_at": 51465},
+      {"node_id": "vote_6", "status": "completed", "attempt": 0, "started_at": 40578, "completed_at": 52463},
+      {"node_id": "tally", "status": "completed", "attempt": 0, "started_at": 52501, "completed_at": 57814}
+    ],
+    "edges": [
+      {"source": "vote_1", "target": "tally"},
+      {"source": "vote_2", "target": "tally"},
+      {"source": "vote_3", "target": "tally"},
+      {"source": "vote_4", "target": "tally"},
+      {"source": "vote_5", "target": "tally"},
+      {"source": "vote_6", "target": "tally"},
+      {"source": "vote_start", "target": "vote_1"},
+      {"source": "vote_start", "target": "vote_2"},
+      {"source": "vote_start", "target": "vote_3"},
+      {"source": "vote_start", "target": "vote_4"},
+      {"source": "vote_start", "target": "vote_5"},
+      {"source": "vote_start", "target": "vote_6"}
+    ],
+    "clientReads": [36644, 37678, 38705, 39725, 40759, 41779, 42826, 43845, 44549, 44877, 45924, 46951, 47584, 47972, 49058, 50130, 51194, 52221, 53295, 54369, 55389, 56406, 57452, 58483, 59582, 62633]
+  },
+  {"run": 3, "round": 1, "phase": "pk_speaking",
+    "nodes": [
+      {"node_id": "speak_2", "status": "completed", "attempt": 0, "started_at": 63239, "completed_at": 67342},
+      {"node_id": "speak_4", "status": "completed", "attempt": 0, "started_at": 67376, "completed_at": 71547},
+      {"node_id": "collect", "status": "completed", "attempt": 0, "started_at": 71698, "completed_at": 76933}
+    ],
+    "edges": [
+      {"source": "speak_2", "target": "speak_4"},
+      {"source": "speak_2", "target": "collect"},
+      {"source": "speak_4", "target": "collect"}
+    ],
+    "clientReads": [64006, 65027, 66036, 67056, 68076, 69093, 70157, 71184, 72212, 72842, 73235, 74258, 75271, 76294, 77317, 78334]
+  },
+  {"run": 4, "round": 1, "phase": "pk_voting",
+    "nodes": [
+      {"node_id": "vote_start", "status": "completed", "attempt": 0, "started_at": 82971, "completed_at": 87300},
+      {"node_id": "vote_1", "status": "completed", "attempt": 0, "started_at": 87323, "completed_at": 94075},
+      {"node_id": "vote_2", "status": "completed", "attempt": 0, "started_at": 87399, "completed_at": 95046},
+      {"node_id": "vote_3", "status": "completed", "attempt": 0, "started_at": 87472, "completed_at": 96027},
+      {"node_id": "vote_4", "status": "completed", "attempt": 0, "started_at": 87544, "completed_at": 92910},
+      {"node_id": "vote_5", "status": "completed", "attempt": 0, "started_at": 87597, "completed_at": 97960},
+      {"node_id": "vote_6", "status": "completed", "attempt": 0, "started_at": 87661, "completed_at": 98929},
+      {"node_id": "tally", "status": "completed", "attempt": 0, "started_at": 98951, "completed_at": 104061}
+    ],
+    "edges": [
+      {"source": "vote_1", "target": "tally"},
+      {"source": "vote_2", "target": "tally"},
+      {"source": "vote_3", "target": "tally"},
+      {"source": "vote_4", "target": "tally"},
+      {"source": "vote_5", "target": "tally"},
+      {"source": "vote_6", "target": "tally"},
+      {"source": "vote_start", "target": "vote_1"},
+      {"source": "vote_start", "target": "vote_2"},
+      {"source": "vote_start", "target": "vote_3"},
+      {"source": "vote_start", "target": "vote_4"},
+      {"source": "vote_start", "target": "vote_5"},
+      {"source": "vote_start", "target": "vote_6"}
+    ],
+    "clientReads": [83392, 84433, 85460, 86488, 87542, 88562, 89616, 90642, 91668, 92708, 93390, 93731, 94749, 95827, 96889, 97963, 98983, 100037, 101101, 102120, 103151, 104192, 105218, 108297]
+  },
+  {"run": 5, "round": 2, "phase": "speaking",
+    "nodes": [
+      {"node_id": "speak_1", "status": "completed", "attempt": 0, "started_at": 109391, "completed_at": 113522},
+      {"node_id": "speak_2", "status": "completed", "attempt": 0, "started_at": 113553, "completed_at": 118305},
+      {"node_id": "speak_3", "status": "completed", "attempt": 0, "started_at": 118337, "completed_at": 122364},
+      {"node_id": "speak_5", "status": "completed", "attempt": 0, "started_at": 122399, "completed_at": 126436},
+      {"node_id": "speak_6", "status": "completed", "attempt": 0, "started_at": 126470, "completed_at": 130485},
+      {"node_id": "collect", "status": "completed", "attempt": 0, "started_at": 130692, "completed_at": 135938}
+    ],
+    "edges": [
+      {"source": "speak_1", "target": "speak_2"},
+      {"source": "speak_1", "target": "speak_3"},
+      {"source": "speak_1", "target": "speak_5"},
+      {"source": "speak_1", "target": "speak_6"},
+      {"source": "speak_1", "target": "collect"},
+      {"source": "speak_2", "target": "speak_3"},
+      {"source": "speak_2", "target": "speak_5"},
+      {"source": "speak_2", "target": "speak_6"},
+      {"source": "speak_2", "target": "collect"},
+      {"source": "speak_3", "target": "speak_5"},
+      {"source": "speak_3", "target": "speak_6"},
+      {"source": "speak_3", "target": "collect"},
+      {"source": "speak_5", "target": "speak_6"},
+      {"source": "speak_5", "target": "collect"},
+      {"source": "speak_6", "target": "collect"}
+    ],
+    "clientReads": [110474, 111492, 112513, 113531, 114582, 115598, 116666, 117684, 118705, 119759, 120795, 121816, 122840, 123885, 124914, 125938, 126966, 127989, 129039, 130068, 131083, 132115, 133180, 134199, 135215, 136246, 137271]
+  },
+  {"run": 6, "round": 2, "phase": "voting",
+    "nodes": [
+      {"node_id": "vote_start", "status": "completed", "attempt": 0, "started_at": 141247, "completed_at": 145605},
+      {"node_id": "vote_1", "status": "completed", "attempt": 0, "started_at": 145651, "completed_at": 153346},
+      {"node_id": "vote_2", "status": "completed", "attempt": 0, "started_at": 145771, "completed_at": 154353},
+      {"node_id": "vote_3", "status": "completed", "attempt": 0, "started_at": 145887, "completed_at": 155537},
+      {"node_id": "vote_5", "status": "completed", "attempt": 0, "started_at": 145982, "completed_at": 157282},
+      {"node_id": "vote_6", "status": "completed", "attempt": 0, "started_at": 146105, "completed_at": 158289},
+      {"node_id": "tally", "status": "completed", "attempt": 0, "started_at": 158321, "completed_at": 164385}
+    ],
+    "edges": [
+      {"source": "vote_1", "target": "tally"},
+      {"source": "vote_2", "target": "tally"},
+      {"source": "vote_3", "target": "tally"},
+      {"source": "vote_5", "target": "tally"},
+      {"source": "vote_6", "target": "tally"},
+      {"source": "vote_start", "target": "vote_1"},
+      {"source": "vote_start", "target": "vote_2"},
+      {"source": "vote_start", "target": "vote_3"},
+      {"source": "vote_start", "target": "vote_5"},
+      {"source": "vote_start", "target": "vote_6"}
+    ],
+    "clientReads": [142419, 143465, 144483, 145499, 146538, 147551, 148598, 149618, 150641, 151675, 152696, 153718, 154772, 155846, 156868, 157922, 158989, 160052, 161067, 162081, 163118, 164135, 165198, 166273]
+  }
+]
