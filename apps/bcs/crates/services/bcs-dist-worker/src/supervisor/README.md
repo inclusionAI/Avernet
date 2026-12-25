@@ -66,6 +66,11 @@ has a configurable timeout, at most two seconds. Retry delays use Tokio monotoni
 time, grow exponentially, and cap at five seconds. Notification failure cannot
 withdraw the already durable Dispatch and is followed by a later recheck.
 
+A single failed phase is a retry observation, not evidence that a Dispatch is ended.
+`SupervisorReport.failure_reasons` records the phase and machine-safe error
+discriminator for each failed call. Hosts should log it and keep the pending
+obligation; a story only rejects this supervisor by the same convergence rules.
+
 The queue defaults to 64 jobs and reserves 24 KiB per job (1.5 MiB total). It stores
 compact facts and bounded requests, not full DispatchViews or SessionSpecs. At
 most one temporary phase copy per concurrent job adds 192 KiB at the default

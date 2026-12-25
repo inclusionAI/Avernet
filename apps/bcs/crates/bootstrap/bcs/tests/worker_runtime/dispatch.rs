@@ -218,7 +218,13 @@ impl Host {
                 let mut notified = 0;
                 for _ in 0..request["ticks"].as_u64().unwrap_or(20).min(100) {
                     let report = self.supervisor.tick().await;
-                    anyhow::ensure!(report.failures == 0, "supervisor failed: {report:?}");
+                    if !report.failure_reasons.is_empty() {
+                        tracing::warn!(
+                            failures = report.failures,
+                            reasons = ?report.failure_reasons,
+                            "supervisor phase failed; the durable job remains pending for retry"
+                        );
+                    }
                     returned += report.returned;
                     settled += report.settled;
                     notified += report.notified;

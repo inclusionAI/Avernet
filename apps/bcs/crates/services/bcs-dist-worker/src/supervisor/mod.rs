@@ -64,6 +64,48 @@ pub struct SupervisorReport {
     pub settled: usize,
     pub deferred: usize,
     pub failures: usize,
+    pub failure_reasons: Vec<SupervisorFailure>,
+}
+
+/// Machine-safe phase and code retained in a report, never raw provider bodies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SupervisorPhase {
+    Scan,
+    Budget,
+    Load,
+    Holder,
+    Notify,
+    GetSpec,
+    Admit,
+    Reschedule,
+}
+
+impl SupervisorPhase {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Scan => "scan",
+            Self::Budget => "budget",
+            Self::Load => "load",
+            Self::Holder => "holder",
+            Self::Notify => "notify",
+            Self::GetSpec => "get_spec",
+            Self::Admit => "admit",
+            Self::Reschedule => "reschedule",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SupervisorFailure {
+    pub phase: SupervisorPhase,
+    pub code: String,
+}
+
+impl SupervisorReport {
+    fn record_failure(&mut self, phase: SupervisorPhase, code: String) {
+        self.failures += 1;
+        self.failure_reasons.push(SupervisorFailure { phase, code });
+    }
 }
 #[derive(Clone)]
 struct Facts {
@@ -232,9 +274,14 @@ impl DispatchSupervisor {
         .await;
         let page = match result {
             Ok(Ok(page)) => page,
-            _ => {
+            Ok(Err(error)) => {
                 self.next_shard = (index + 1) % shard_count;
-                report.failures = 1;
+                report.record_failure(SupervisorPhase::Scan, error_code(&error));
+                return report;
+            }
+            Err(_) => {
+                self.next_shard = (index + 1) % shard_count;
+                report.record_failure(SupervisorPhase::Scan, "io_timeout".into());
                 return report;
             }
         };
@@ -243,7 +290,7 @@ impl DispatchSupervisor {
             || page.items.iter().any(|d| !identifier(&d.0))
         {
             self.next_shard = (index + 1) % shard_count;
-            report.failures = 1;
+            report.record_failure(SupervisorPhase::Scan, "invalid_page".into());
             return report;
         }
         // Finish retained native IO promptly. An indexed page with a saved
@@ -291,6 +338,7 @@ impl DispatchSupervisor {
             total.settled += r.settled;
             total.deferred += r.deferred;
             total.failures += r.failures;
+            total.failure_reasons.extend(r.failure_reasons);
         }
         drop(results);
         self.pending.retain(|job| {
@@ -317,4 +365,13 @@ fn next_at(now: TimestampMillis, interval: Duration) -> TimestampMillis {
         now.0
             .saturating_add(interval.as_millis().min(i64::MAX as u128) as i64),
     )
+}
+
+fn error_code(error: &StoreError) -> String {
+    match error {
+        StoreError::NotApplied { code } => code.clone(),
+        StoreError::OutcomeUnknown { operation_id } => operation_id.clone(),
+        StoreError::Invalid { code } => code.clone(),
+        StoreError::UnsupportedFormat { format } => format!("unsupported_format:{format}"),
+    }
 }

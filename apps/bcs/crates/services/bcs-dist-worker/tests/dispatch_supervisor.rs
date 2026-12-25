@@ -11,6 +11,7 @@ mod processor_support;
 mod supervisor_support;
 mod support;
 use bcs_dist_model::*;
+use bcs_dist_worker::supervisor::{DispatchSupervisor, SupervisorConfig, SupervisorFailure, SupervisorPhase, SupervisorPorts};
 use bcs_service_api::port::repo::distributed::{common::*, dispatch::*};
 use std::sync::atomic::Ordering;
 use supervisor_support::*;
@@ -36,6 +37,55 @@ async fn creation_is_notified_and_retains_the_remote_obligation() {
         DispatchPhase::Created
     );
 }
+#[tokio::test(start_paused = true)]
+async fn a_transient_phase_failure_reports_the_failure_and_keeps_supervision() {
+    let h = Harness::new().await;
+    h.board.notify_error.store(true, Ordering::SeqCst);
+    let mut s = h.supervisor();
+    let mut reason = None;
+    for _ in 0..12 {
+        let report = s.tick().await;
+        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        if report.failures == 1 {
+            reason = Some(report.failure_reasons.clone());
+            assert_eq!(report.notified, 0, "{report:?}");
+            break;
+        }
+    }
+    let Some(reason) = reason else {
+        panic!("injected notify failure was never visited");
+    };
+    assert_eq!(
+        reason,
+        vec![SupervisorFailure {
+            phase: SupervisorPhase::Notify,
+            code: "notify_error".into(),
+        }]
+    );
+    drop(s);
+    let replacement_now = std::sync::Arc::new(|| TimestampMillis(3000));
+    let mut replacement = DispatchSupervisor::new(
+        SupervisorPorts {
+            dispatch: h.board.clone(),
+            sessions: h.f.coordination.clone(),
+            inbox: h.inbox.clone(),
+            membership: h.members.clone(),
+            scan_budget: h.budget.clone(),
+            now: replacement_now,
+        },
+        SupervisorConfig {
+            shards: vec![ShardId(1)],
+            retry_backoff: std::time::Duration::from_millis(1),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    h.drive(&mut replacement, 16).await;
+    let calls = h.board.notify_calls.lock().unwrap().clone();
+    assert_eq!(calls, vec![h.did.clone(), h.did.clone()]);
+    assert!(h.inbox.requests.lock().unwrap().is_empty());
+}
+
 #[tokio::test(start_paused = true)]
 async fn terminal_return_replays_the_same_identity_after_unknown_admission() {
     let h = Harness::new().await;
