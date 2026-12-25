@@ -41,6 +41,7 @@ vi.mock('@avernet/clawweb-shared/web/hooks/useClientUser', async (importOriginal
   useClientUser: vi.fn(() => ({ user: queryHooks.user(), authState: 'ready' })),
 }))
 vi.mock('../../components/workflow-workspace/OverviewTab', () => ({ default: () => <div>运行概览内容</div> }))
+vi.mock('../../components/workflow-workspace/WorkflowCompressionView', () => ({ default: () => <div>工作流压缩大盘内容</div> }))
 vi.mock('../../components/workflow-workspace/EditorTab', () => ({ default: () => <div>编辑器内容</div> }))
 vi.mock('../../components/workflow-workspace/ManagementTab', () => ({ default: () => <div>管理内容</div> }))
 vi.mock('../../components/workflow-workspace/EvolutionTab', () => ({ default: () => <div>护航内容</div> }))
@@ -83,6 +84,13 @@ describe('unified task escort navigation', () => {
     expect(screen.getByText('运行概览内容')).toBeInTheDocument()
     expect(queryHooks.diagnoses).not.toHaveBeenCalled()
     expect(queryHooks.lessons).not.toHaveBeenCalled()
+  })
+
+  it('opens the workflow-level compression dashboard as an independent workspace view', async () => {
+    renderWorkspace('/workflows/workspace?workflowId=wf-1&tab=compression')
+
+    expect(screen.getByRole('button', { name: '上下文压缩' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByText('工作流压缩大盘内容')).toBeInTheDocument()
   })
 
   it('does not preload full evolution lists for sidebar counts', () => {

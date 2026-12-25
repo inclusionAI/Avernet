@@ -13,14 +13,15 @@ import { MetricTrendModal } from './components/MetricTrendModal'
 import { GuardianMetricDrawer, type GuardianMetricKind } from './components/GuardianMetricDrawer'
 import { WidgetRangeSelector } from './components/WidgetRangeSelector'
 import { resolveWidgetRange, type WidgetRange } from './components/widget-range'
-import { CompressionObservabilityCard } from '../../components/CompressionPanel'
+import { CompressionAlgorithmComparison } from '../../components/CompressionPanel'
 import type { TimeRangeKey, MetricKey, TrendGranularity } from '../../types/dashboard'
 
-type TabKey = 'efficiency' | 'guardian'
+type TabKey = 'guardian' | 'efficiency' | 'compression'
 
 const DEMO_TABS: Array<{ key: TabKey; label: string; desc: string }> = [
   { key: 'guardian', label: '任务护航', desc: '全局运行健康与处置进展' },
   { key: 'efficiency', label: '研发效能', desc: '工作流交付与发布质量' },
+  { key: 'compression', label: '上下文压缩', desc: '不同算法的压测效果对比' },
 ]
 
 // demo 模式在本次会话内固定(URL/env 触发整页重载),故取常量即可
@@ -158,7 +159,7 @@ export default function DashboardPage({ embedded = false }: { embedded?: boolean
         <TimeRangeSelector value={timeRange} onChange={setTimeRange} />
       </div>
 
-      {/* ── 两模块大盘(真实模式默认;?demo=1 走 mock 预览)── */}
+      {/* ── 三模块大盘(真实模式默认;?demo=1 走 mock 预览)── */}
       <>
           {/* 模块切换 */}
           <div className="mb-6 inline-flex rounded-lg border border-slate-200 bg-slate-100/70 p-1">
@@ -242,11 +243,14 @@ export default function DashboardPage({ embedded = false }: { embedded?: boolean
             </>
           )}
 
-          {/* ───── ② 管理员任务护航 ───── */}
+          {/* ───── ② 上下文压缩算法压测 ───── */}
+          {tab === 'compression' && (
+            <CompressionAlgorithmComparison from={from} to={to} />
+          )}
+
+          {/* ───── ③ 管理员任务护航 ───── */}
           {tab === 'guardian' && (
             <>
-              <CompressionObservabilityCard from={from} to={to} />
-
               <div className="mb-6 grid gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]">
                 <section className="rounded-2xl border border-slate-200 bg-slate-50/40 p-5" aria-labelledby="global-health-heading">
                   <div className="mb-4 flex items-end justify-between gap-4">

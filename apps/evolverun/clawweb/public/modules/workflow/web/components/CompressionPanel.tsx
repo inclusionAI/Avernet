@@ -17,6 +17,11 @@ function formatRatio(value: number | null | undefined): string {
   return value == null ? '—' : `${(value * 100).toFixed(1)}%`
 }
 
+function formatRate(count: number | null | undefined, total: number | null | undefined): string {
+  if (count == null || total == null || total <= 0) return '—'
+  return formatRatio(count / total)
+}
+
 function formatTimestamp(value: string | number | null | undefined): string {
   if (value == null) return '时间未知'
   const numeric = typeof value === 'number' ? value : Number(value)
@@ -128,6 +133,8 @@ function AlgorithmComparison({ algorithms }: { algorithms: CompressionAlgorithmS
               <th className="px-3 py-2 font-medium">节省 token</th>
               <th className="px-3 py-2 font-medium">平均压缩比</th>
               <th className="px-3 py-2 font-medium">平均耗时</th>
+              <th className="px-3 py-2 font-medium">生效率</th>
+              <th className="px-3 py-2 font-medium">fallback率</th>
               <th className="px-3 py-2 font-medium">压缩 / 生效 / fallback</th>
             </tr>
           </thead>
@@ -142,6 +149,8 @@ function AlgorithmComparison({ algorithms }: { algorithms: CompressionAlgorithmS
                 <td className="px-3 py-2 tabular-nums">{formatNumber(algorithm.savedTokens)}</td>
                 <td className="px-3 py-2 tabular-nums">{formatRatio(algorithm.averageRatio)}</td>
                 <td className="px-3 py-2 tabular-nums">{formatNumber(algorithm.averageDurationMs)} ms</td>
+                <td className="px-3 py-2 tabular-nums">{formatRate(algorithm.effectiveCount, algorithm.count)}</td>
+                <td className="px-3 py-2 tabular-nums">{formatRate(algorithm.fallbackCount, algorithm.count)}</td>
                 <td className="px-3 py-2 tabular-nums">
                   {formatNumber(algorithm.compressedCount)} / {formatNumber(algorithm.effectiveCount)} / {formatNumber(algorithm.fallbackCount)}
                 </td>
@@ -365,6 +374,19 @@ export function CompressionObservabilityCard({ from, to }: { from: number; to: n
       badge="TraceComp"
       description="当前大盘周期 · 跨工作流聚合"
       ariaLabel="上下文压缩观测"
+    />
+  )
+}
+
+export function CompressionAlgorithmComparison({ from, to }: { from: number; to: number }) {
+  return (
+    <CompressionDashboardCard
+      from={from}
+      to={to}
+      title="上下文压缩算法压测效果对比"
+      badge="全局算法对比"
+      description="跨工作流聚合不同算法的 token 节省、压缩比、延迟与可靠性"
+      ariaLabel="上下文压缩算法压测对比"
     />
   )
 }

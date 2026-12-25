@@ -8,6 +8,7 @@ import ApprovalWorkbench from '../components/workflow-workspace/ApprovalWorkbenc
 import ApprovalTodoAdmin from '../components/workflow-workspace/ApprovalTodoAdmin'
 import Sidebar, { type WorkspaceView } from '../components/workflow-workspace/Sidebar'
 import OverviewTab from '../components/workflow-workspace/OverviewTab'
+import WorkflowCompressionView from '../components/workflow-workspace/WorkflowCompressionView'
 import EditorTab from '../components/workflow-workspace/EditorTab'
 import ManagementTab from '../components/workflow-workspace/ManagementTab'
 import EvolutionTab from '../components/workflow-workspace/EvolutionTab'
@@ -25,6 +26,7 @@ import type { ClientUser, WorkflowSpec } from '@avernet/clawweb-shared/web/types
 
 const VIEW_META: Record<Exclude<WorkspaceView, 'dashboard' | 'workbench' | 'todo-admin'>, { title: string; description: string }> = {
   overview: { title: '运行概览', description: '查看当前工作流的运行状态与近期表现' },
+  compression: { title: '上下文压缩', description: '查看当前工作流全部运行实例的压缩观测与算法效果' },
   diagnosis: { title: '问题与优化', description: '从异常证据到建议、应用与效果验证' },
   remedies: { title: '可复用经验', description: '查看经过边界审核、可复用的知识与修法' },
   editor: { title: '编辑器', description: '编辑工作流结构、节点与执行配置' },
@@ -34,7 +36,7 @@ const VIEW_META: Record<Exclude<WorkspaceView, 'dashboard' | 'workbench' | 'todo
 function viewFromSearch(params: URLSearchParams): WorkspaceView {
   const tab = params.get('tab')
   if (tab === 'dashboard' || tab === 'todo-admin') return tab
-  if (tab === 'overview' || tab === 'editor' || tab === 'management' || tab === 'workbench') return tab
+  if (tab === 'overview' || tab === 'compression' || tab === 'editor' || tab === 'management' || tab === 'workbench') return tab
   if (tab === 'evolution') {
     const section = params.get('evoTab')
     if (section === 'remedies') return section
@@ -485,6 +487,7 @@ function WorkspaceForUser({ user }: { user: ClientUser | null }) {
           </header>
           {activeView === 'editor' ? <div className="min-h-0 flex-1 overflow-hidden"><EditorTab workflowId={workflowId} /></div> : <div className="min-h-0 flex-1 overflow-y-auto p-6">
             {activeView === 'overview' && <OverviewTab workflow={selectedWorkflow} />}
+            {activeView === 'compression' && <WorkflowCompressionView workflowId={workflowId} />}
             {activeView === 'management' && <ManagementTab workflowId={workflowId} workflowTitle={selectedWorkflow.workflow_title} onDeleted={handleDeleted} />}
             {(activeView === 'diagnosis' || activeView === 'remedies') && <EvolutionTab
               workflowId={workflowId}

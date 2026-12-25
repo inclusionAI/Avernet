@@ -6,7 +6,6 @@ import { useAnalyzeRun, useAnalysisProgress, useFlowRuns, useWorkflowHealth } fr
 import { useDeleteFlowRun, useFlowApprovals } from '@avernet/clawweb-shared/web/api/hooks'
 import AnalyzeRunBotModal from '../AnalyzeRunBotModal'
 import AutoHealPanel from '../AutoHealPanel'
-import { WorkflowCompressionDashboard } from '../CompressionPanel'
 import ApprovalSlidePanel from '../ApprovalSlidePanel'
 import { SuccessTrendCard } from '../SuccessTrendCard'
 import { RunCountTrendCard } from '../RunCountTrendCard'
@@ -27,7 +26,6 @@ const overviewSubTabs = [
   ['runs', '运行列表'],
   ['nodes', '节点分析'],
   ['abnormal', '异常流程'],
-  ['compression', '上下文压缩'],
 ] as const
 
 function TrendTabs({
@@ -622,10 +620,6 @@ function OverviewContent({ workflow }: OverviewTabProps) {
 
         {activeSubTab === 'abnormal' ? (
           <AbnormalRunsPanel workflowId={workflowId} />
-        ) : activeSubTab === 'compression' && workflowId ? (
-          <div className="p-4">
-            <WorkflowCompressionDashboard workflowId={workflowId} from={windowStart} to={windowEnd} />
-          </div>
         ) : activeSubTab === 'nodes' && workflowId ? (
           <div className="p-4">
             <NodeAnalysisPanel workflowId={workflowId} highlightNodeId={highlightNodeId} />
