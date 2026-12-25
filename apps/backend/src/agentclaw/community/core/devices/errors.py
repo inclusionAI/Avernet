@@ -41,6 +41,54 @@ def safe_baas_error_code(failure: BaseException) -> str:
 #: Single shared literal for every consumer that classifies this error.
 DEAD_DEVICE_ERROR_CODE = "DEVICE_CONNECTION_FAILED"
 
+#: The BaaS typed signal that the physical provider confirmed the target
+#: device no longer exists (reclaimed sandbox; the device entry still
+#: reports ACTIVE). Same shared-literal contract as the 502 signal above.
+DEAD_DEVICE_NOT_FOUND_ERROR_CODE = "DEVICE_NOT_FOUND"
+
+#: The provider's typed dead-device signals on the update seam:
+#: positive ``(HTTP status, detail.error_code)`` pairs. Anything else —
+#: other status codes, missing codes, malformed bodies, transport errors —
+#: stays fatal (fail-closed).
+_DEAD_DEVICE_SIGNALS = frozenset(
+    {
+        (502, DEAD_DEVICE_ERROR_CODE),
+        (404, DEAD_DEVICE_NOT_FOUND_ERROR_CODE),
+    }
+)
+
+
+def _first_http_status_error(failure: BaseException) -> "httpx.HTTPStatusError | None":
+    """Return the first ``httpx.HTTPStatusError`` in the ``__cause__`` chain."""
+    node: BaseException | None = failure
+    for _ in range(10):
+        if isinstance(node, httpx.HTTPStatusError):
+            return node
+        node = getattr(node, "__cause__", None)
+        if node is None:
+            return None
+    return None
+
+
+def is_dead_device_failure(failure: BaseException) -> bool:
+    """Confirmed BaaS dead-device failure on one physical target (broad).
+
+    Positive-match only (fail-closed): the chain must contain an
+    ``httpx.HTTPStatusError`` carrying one of the provider's typed
+    dead-device signals — HTTP 502 ``DEVICE_CONNECTION_FAILED`` (target
+    could not be connected) or HTTP 404 ``DEVICE_NOT_FOUND`` (target no
+    longer exists). Other status codes, cross-paired codes, missing codes,
+    non-JSON bodies and transport errors all return False so callers keep
+    treating the failure as fatal.
+    """
+    status_error = _first_http_status_error(failure)
+    if status_error is None:
+        return False
+    return (
+        status_error.response.status_code,
+        safe_baas_error_code(failure),
+    ) in _DEAD_DEVICE_SIGNALS
+
 
 def is_dead_device_connection_failure(failure: BaseException) -> bool:
     """Confirmed BaaS dead-device connection loss on one physical target.
@@ -51,16 +99,12 @@ def is_dead_device_connection_failure(failure: BaseException) -> bool:
     other status codes, transport errors, or unknown/empty error codes all
     return False so callers keep treating the failure as fatal.
     """
-    cause: BaseException | None = failure
-    saw_502 = False
-    for _ in range(10):
-        if isinstance(cause, httpx.HTTPStatusError):
-            saw_502 = cause.response.status_code == 502
-            break
-        cause = getattr(cause, "__cause__", None)
-        if cause is None:
-            break
-    return saw_502 and safe_baas_error_code(failure) == DEAD_DEVICE_ERROR_CODE
+    status_error = _first_http_status_error(failure)
+    return (
+        status_error is not None
+        and status_error.response.status_code == 502
+        and safe_baas_error_code(failure) == DEAD_DEVICE_ERROR_CODE
+    )
 
 
 def batch_all_dead_device_connection_failures(failure: BaseException) -> bool:
@@ -77,6 +121,29 @@ def batch_all_dead_device_connection_failures(failure: BaseException) -> bool:
     node: BaseException | None = failure
     for _ in range(10):
         if bool(getattr(node, "all_dead_device_connection_failures", False)):
+            return True
+        node = getattr(node, "__cause__", None)
+        if node is None:
+            break
+    return False
+
+
+def batch_all_dead_device_failures(failure: BaseException) -> bool:
+    """Typed batch verdict (broad): every device in the failed batch was a
+    confirmed dead-device failure.
+
+    Walks the ``__cause__`` chain like
+    :func:`batch_all_dead_device_connection_failures`, but reads the broad
+    ``all_dead_device_failures`` verdict the batch updater attaches to its
+    summary exception — every failed device is either a confirmed 502
+    ``DEVICE_CONNECTION_FAILED`` or a confirmed 404 ``DEVICE_NOT_FOUND``.
+    Transport wrappers that re-raise a new exception type still expose the
+    verdict through the preserved cause chain; anything without the verdict
+    stays False (fail-closed).
+    """
+    node: BaseException | None = failure
+    for _ in range(10):
+        if bool(getattr(node, "all_dead_device_failures", False)):
             return True
         node = getattr(node, "__cause__", None)
         if node is None:

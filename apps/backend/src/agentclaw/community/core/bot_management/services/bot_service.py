@@ -153,7 +153,8 @@ from agentclaw.community.core.devices.errors import (
     ResourceInsufficientError,
     DeviceAllocateError,
     DeviceServiceError,
-    batch_all_dead_device_connection_failures,
+    batch_all_dead_device_failures,
+    safe_baas_error_code,
 )
 from agentclaw.community.core.bot_management.expert_origin import reject_expert_origin_update
 from agentclaw.community.core.devices.models import AllocatedDevice, DeviceAllocationMode, DeviceBindingStatus, OperatorContext, SynlinkMappingInfo
@@ -6945,25 +6946,23 @@ class BotService(BotServiceProtocol):
                 )
                 skipped_targets += 1
             except Exception as e:
-                if (
-                    binding_key == "verify"
-                    and batch_all_dead_device_connection_failures(e)
-                ):
+                if binding_key == "verify" and batch_all_dead_device_failures(e):
                     # Preview (VALIDATING) sandboxes are routinely stopped or
                     # physically reclaimed while their device entry still
                     # reports ACTIVE, so every passport refresh used to fail
                     # the whole callback with a retryable 500 even though the
                     # live targets rolled out successfully. Mirror the
                     # BaasBotNotFoundError contract one layer down: a batch
-                    # whose every failed device is a confirmed dead-device
-                    # 502 DEVICE_CONNECTION_FAILED is a skip, not a failure.
-                    # Scope is fail-closed: online/caller/draft targets and
-                    # any other verify error keep the fatal semantics, and
-                    # the lower layers still log their ERROR lines.
+                    # whose every failed device is a provider-confirmed dead
+                    # device (typed 502 DEVICE_CONNECTION_FAILED or 404
+                    # DEVICE_NOT_FOUND) is a skip, not a failure. Scope is
+                    # fail-closed: online/draft targets and any other verify
+                    # error keep the fatal semantics, and the lower layers
+                    # still log their ERROR lines.
                     logger.warning(
                         f"[_hot_update_service_bot_passport_token] {binding_key} binding "
                         f"dead-device batch skipped: bot_id={bot_id}, user_id={user_id}, "
-                        f"binding_id={binding_id}, error_code=DEVICE_CONNECTION_FAILED"
+                        f"binding_id={binding_id}, error_code={safe_baas_error_code(e)}"
                     )
                     skipped_targets += 1
                 else:
@@ -7039,14 +7038,37 @@ class BotService(BotServiceProtocol):
                             )
                             skipped_targets += 1
                         except Exception as e:
-                            logger.warning(
-                                f"[_hot_update_service_bot_passport_token] Caller binding update failed: "
-                                f"bot_id={bot_id}, user_id={user_id}, binding_id={binding.id}, "
-                                f"device_id={binding.device_id}, error={e}"
-                            )
-                            errors.append(
-                                f"caller(binding_id={binding.id}): {e}"
-                            )
+                            if batch_all_dead_device_failures(e):
+                                # Caller instances routinely outlive their
+                                # sandboxes: a whole failed batch of
+                                # provider-confirmed dead devices (typed 502
+                                # DEVICE_CONNECTION_FAILED or 404
+                                # DEVICE_NOT_FOUND) can never accept the
+                                # update until the sandbox is re-provisioned,
+                                # so failing the whole retryable callback on
+                                # every token wave only produced per-wave
+                                # ERROR noise (the reclaimed-sandbox reopen
+                                # burst). Mirror the verify skip contract on
+                                # the caller fan-out: skip the dead batch,
+                                # keep every other caller failure fatal, and
+                                # keep the lower layers' ERROR lines intact.
+                                logger.warning(
+                                    f"[_hot_update_service_bot_passport_token] Caller binding "
+                                    f"dead-device batch skipped: bot_id={bot_id}, "
+                                    f"user_id={user_id}, binding_id={binding.id}, "
+                                    f"device_id={binding.device_id}, "
+                                    f"error_code={safe_baas_error_code(e)}"
+                                )
+                                skipped_targets += 1
+                            else:
+                                logger.warning(
+                                    f"[_hot_update_service_bot_passport_token] Caller binding update failed: "
+                                    f"bot_id={bot_id}, user_id={user_id}, binding_id={binding.id}, "
+                                    f"device_id={binding.device_id}, error={e}"
+                                )
+                                errors.append(
+                                    f"caller(binding_id={binding.id}): {e}"
+                                )
             except Exception as e:
                 logger.warning(
                     f"[_hot_update_service_bot_passport_token] Caller fan-out failed: "
