@@ -190,7 +190,7 @@ from agentclaw.community.core.devices.services.device_context import (
     DeviceOfflineError,
     UnknownProviderError,
 )
-from agentclaw.community.core.devices.services.device_filesystem import DevicePathIsNotDirectoryError
+from agentclaw.community.core.devices.services.device_filesystem import DevicePathForbiddenError, DevicePathIsNotDirectoryError
 from agentclaw.community.core.cron.errors import (
     CronApiTimeoutError,
     CronRelayError,
@@ -899,6 +899,7 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     ContextCollabValidationError: (422, "Invalid context collab request"),
     ContextCollabParentEventError: (422, "Parent event not found"),
     DevicePathIsNotDirectoryError: (400, "Path is not a directory"),
+    DevicePathForbiddenError: (403, "Path is not accessible"),
     # Raw ``httpx`` escapes: upstream HTTP calls no service translated. An
     # ``HTTPStatusError`` answered a non-2xx status; a ``RequestError`` (timeout,
     # dropped connection) never got an answer at all. Either way the caller is

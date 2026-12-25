@@ -3,6 +3,9 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from agentclaw.community.core.devices.services.device_filesystem import (
+    DevicePathForbiddenError,
+)
 from agentclaw.community.core.resources.search_policy import SEARCH_MAX_ENTRIES
 from agentclaw.community.core.services.resource_file_service import ResourceFileService
 
@@ -85,3 +88,76 @@ async def test_search_stops_at_legacy_scan_budget_and_marks_truncated():
     assert len(items) == SEARCH_MAX_ENTRIES
     assert truncated is True
     device_fs.list_dir.assert_awaited_once_with("workspace")
+
+
+@pytest.mark.asyncio
+async def test_search_skips_incidental_unlistable_dirs_and_keeps_the_rest():
+    """One engine-denied directory must not kill the whole filename search.
+
+    The walk merely *discovers* some directories (an OS-unreadable config
+    directory, say); the search surface is a curated view of the workspace, so
+    an incidental directory whose listing the engine refuses (HTTP 403 →
+    ``DevicePathForbiddenError``) is skipped with a WARNING and the search
+    keeps answering for every other directory. This exact shape — root listing
+    200, one subdirectory 403, whole endpoint 502 — used to be an
+    online error-monitoring sample.
+    """
+    device_fs = MagicMock()
+    tree = {
+        "workspace": [
+            {"name": "bot-backup", "is_dir": True},
+            {"name": "config", "is_dir": True},
+            {"name": "visible", "is_dir": True},
+        ],
+        "workspace/bot-backup": [
+            {"name": "target.md", "is_dir": False},
+        ],
+        "workspace/visible": [
+            {"name": "target.txt", "is_dir": False},
+        ],
+    }
+
+    async def _list_dir(logical):
+        if logical == "workspace/config":
+            raise DevicePathForbiddenError("Listing denied by the engine: workspace/config")
+        return tree.get(logical, [])
+
+    device_fs.list_dir = AsyncMock(side_effect=_list_dir)
+
+    items, truncated = await _service(device_fs).search_files(
+        **_COORDS, keyword="target"
+    )
+
+    assert {item["path"] for item in items} == {
+        "bot-backup/target.md",
+        "visible/target.txt",
+    }
+    assert truncated is False
+    assert "workspace/config" in {
+        call.args[0] for call in device_fs.list_dir.await_args_list
+    }
+
+
+@pytest.mark.asyncio
+async def test_search_addressed_path_keeps_its_forbidden_verdict():
+    """The caller-supplied search root is addressed, not incidental.
+
+    A search scoped *into* a directory the engine refuses to list must keep the
+    403 verdict (fail-closed) instead of silently answering "no matches":
+    returning an empty result set would claim the subtree was searched.
+    """
+    device_fs = MagicMock()
+
+    async def _list_dir(logical):
+        if logical == "workspace/config":
+            raise DevicePathForbiddenError("Listing denied by the engine: workspace/config")
+        return [{"name": "target.txt", "is_dir": False}]
+
+    device_fs.list_dir = AsyncMock(side_effect=_list_dir)
+
+    with pytest.raises(DevicePathForbiddenError):
+        await _service(device_fs).search_files(
+            **_COORDS, keyword="target", path="config"
+        )
+
+    device_fs.list_dir.assert_awaited_once_with("workspace/config")
