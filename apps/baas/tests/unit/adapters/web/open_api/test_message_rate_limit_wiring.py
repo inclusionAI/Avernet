@@ -118,6 +118,7 @@ class _ScriptedLimiter:
         return self._decisions.pop(0)
 
     async def close(self) -> None:
+        """No-op close for this test double."""
         return None
 
 
@@ -231,6 +232,7 @@ class _TokenBucketLimiter:
         return MessageRateLimitDecision.allow(remaining_tokens=policy.burst - used - 1)
 
     async def close(self) -> None:
+        """No-op close for this test double."""
         return None
 
 
