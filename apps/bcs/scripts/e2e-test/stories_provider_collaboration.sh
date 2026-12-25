@@ -67,6 +67,7 @@ print(json.dumps({
     group_id=$(json_path "$RESPONSE" "id")
     assert_not_empty "structured group has an id" "$group_id"
     [[ -n "$group_id" ]] || return
+    group_fixture_track "$group_id" "$BOT_CEO_UUID" || return
 
     api_get "/groups/${group_id}"
     require_status "user reads the structured collaboration group" "200" || return
@@ -253,6 +254,7 @@ print(json.dumps({
     assert_not_empty "Event Webhook Group has an id" "$group_id"
     assert_not_empty "inline Event Subscription is returned" "$subscription_id"
     [[ -n "$group_id" && -n "$subscription_id" ]] || return
+    group_fixture_track "$group_id" "$BOT_PM_UUID" || return
 
     local webhook_request
     if webhook_request=$(wait_for_event_webhook_type "group.created" "$group_id"); then
@@ -530,6 +532,7 @@ print(json.dumps({
     group_id=$(json_path "$RESPONSE" "id")
     assert_not_empty "judged Provider group receives an id" "$group_id"
     [[ -n "$group_id" ]] || return
+    group_fixture_track "$group_id" "$BOT_CEO_UUID" || return
 
     curl --noproxy '*' -fsS -X POST \
         "$(mock_view_base_url)/control/provider/clear" >/dev/null || return

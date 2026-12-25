@@ -151,7 +151,7 @@ _bot_ensure() {
     api_request_headers POST "/admin/bots/$uuid/ensure" \
         "{\"staff_no\":\"$owner\",\"visibility\":\"$visibility\"}" "X-BCS-Service-Key: e2e-test-key" || HTTP_STATUS=000
     assert_status "ensure temporary Bot uuid=$uuid" 200
-    [[ $HTTP_STATUS == 2[0-9][0-9] ]] || return 1
+    [[ $HTTP_STATUS == 200 ]] || return 1
     # A pre-existing Bot is never ours. Require a JSON boolean, not "true".
     printf '%s' "$RESPONSE" | python3 -c '
 import json, sys
@@ -164,7 +164,6 @@ except (ValueError, AttributeError):
     assert_ok "temporary Bot was newly created uuid=$uuid" test "$created_rc" = 0
     [[ $created_rc == 0 ]] || return 1
     _bot_track_created "$uuid" "$owner" || return 1
-    [[ $HTTP_STATUS == 200 ]]
 }
 
 # Only the permission story's fresh, caller-generated IDs may use ensure.
@@ -247,14 +246,18 @@ bot_fixture_session_dir() {
 }
 
 bot_fixture_cleanup_sessions() {
-    local i entry dir rc=0
+    local i entry first second dir rc=0
     [[ $BASH_SUBSHELL == 0 ]] || return 1
     for i in "${!_bot_session_dirs[@]}"; do
         entry=${_bot_session_dirs[$i]}
-        _bot_is_pending "${entry%%:*}" && continue
+        first=${entry%%:*}
         entry=${entry#*:}
-        _bot_is_pending "${entry%%:*}" && continue
+        second=${entry%%:*}
         dir=${entry#*:}
+        if _bot_is_pending "$first" || _bot_is_pending "$second"; then
+            warn "Retaining CLI session directory $dir until fixture deletion is confirmed"
+            continue
+        fi
         if rm -rf -- "$dir"; then
             unset '_bot_session_dirs[i]'
         else
@@ -274,7 +277,7 @@ group_fixture_track() {
 }
 
 group_fixture_cleanup() {
-    local i id driver status rc=0
+    local i id driver status rc=0 _API_TIMEOUT=20
     for i in "${!_group_pending[@]}"; do
         id=${_group_pending[$i]%%:*}
         driver=${_group_pending[$i]#*:}

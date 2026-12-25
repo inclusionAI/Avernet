@@ -1,6 +1,20 @@
 # shellcheck shell=bash
 # Sourced by ../start_bcs_bots.sh: bot config/runtime matching and bot port assignment.
 
+# Only a missing session is a first start. Never silently overwrite a corrupt
+# or mismatched existing session and register a duplicate identity in BCS.
+check_existing_bot_session() {
+    local profile="$1" session_file
+    session_file="$(bcs_session_file_for "$profile")"
+    if [ -e "$session_file" ] || [ -L "$session_file" ]; then
+        if [ ! -f "$session_file" ] || ! _session_has_local_token "$session_file"; then
+            fail "Cannot resume profile $profile: unusable session at $session_file. Refusing to overwrite it."
+            fail "Inspect $session_file or run $(singlebox_cmd clean bcs_bots) to reset the local stack."
+            return 1
+        fi
+    fi
+}
+
 config_has_bcs_core_tools() {
     local config_file="$1"
     [ -f "$config_file" ] || return 1

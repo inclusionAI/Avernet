@@ -27,8 +27,9 @@ bcs_bots_restart() {
 }
 
 bcs_bots_clean() {
-    # Stop and clean bots before removing the local BCS database.
-    bots_clean || return $?
+    # Coordinated reset: stop and reset local bot profiles/sessions first,
+    # then remove the local BCS database so DB and sessions stay consistent.
+    bots_reset_local_state || return $?
     bcs_clean
 }
 

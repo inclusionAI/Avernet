@@ -1,8 +1,34 @@
 # shellcheck shell=bash
 # Sourced by ../start_bcs_bots.sh: profile cleanup and BCN plugin build/link.
 
+_bcs_bot_path_has_symlink() {
+    local target="$1" stop="${2:-}"
+    [ -n "$target" ] && [ "$target" != / ] || return 0
+    local cur="${target%/}"
+    stop="${stop%/}"
+    [ -n "$cur" ] || return 0
+    while [ -n "$cur" ] && [ "$cur" != / ]; do
+        [ -L "$cur" ] && return 0
+        [ -n "$stop" ] && [ "$cur" = "$stop" ] && break
+        local parent="${cur%/*}"
+        [ "$parent" != "$cur" ] || break
+        cur="$parent"
+    done
+    return 1
+}
+
 clean_profiles() {
     info "Cleaning profile directories..."
+    local profile_root="${OPENCLAW_PROFILE_ROOT:-$HOME}"
+    local workspace_root="${OPENCLAW_WORKSPACE_ROOT:-$BOTS_BASE_DIR}"
+    if [ -L "$profile_root" ]; then
+        fail "Refusing to clean symlinked bot profile root: ${profile_root}"
+        return 1
+    fi
+    if [ -L "$workspace_root" ]; then
+        fail "Refusing to clean symlinked bot workspace root: ${workspace_root}"
+        return 1
+    fi
     local bot_specs=(
         "$BOT1_ID:$BOT1_PROFILE:$BOT1_PROFILE_SOURCE"
         "$BOT2_ID:$BOT2_PROFILE:$BOT2_PROFILE_SOURCE"
@@ -18,11 +44,11 @@ clean_profiles() {
         profile_source="${rest#*:}"
         profile_dir="$(profile_dir_for "$profile")"
         workspace_dir="$(workspace_dir_for "$bot_id" "$profile" "$profile_source")"
-        if [ -z "$profile_dir" ] || [ "$profile_dir" = / ] || [ -L "$profile_dir" ]; then
+        if _bcs_bot_path_has_symlink "$profile_dir" "$profile_root"; then
             fail "Refusing to clean unsafe bot profile directory: ${profile_dir}"
             return 1
         fi
-        if [ -z "$workspace_dir" ] || [ "$workspace_dir" = / ] || [ -L "$workspace_dir" ]; then
+        if _bcs_bot_path_has_symlink "$workspace_dir" "$workspace_root"; then
             fail "Refusing to clean unsafe bot workspace directory: ${workspace_dir}"
             return 1
         fi

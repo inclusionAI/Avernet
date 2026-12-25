@@ -151,15 +151,36 @@ esac''')
                 self.assertEqual(len(probes.read_text().splitlines()), 5 if command.endswith("-bots") else 6)
                 self.assertEqual((self.logs / "bcs.log").read_text(), "bcs log")
 
-    def test_clean_and_clean_bots_remove_profiles_workspaces_and_logs_without_delete(self):
-        for command in ("clean-bots", "clean"):
+    def test_clean_bots_preserves_identities_and_reset_removes_profiles(self):
+        # Start first to generate valid openclaw.json, then run clean-bots + start-bots
+        # twice to prove identities & workspaces survive without calling /register.
+        self.launch("start", check_bot_files=False)
+        (self.logs / "bcs.log").write_text("bcs log")
+        probes = self.root / "probes"
+        for _ in range(2):
+            for bot_name in BOTS.values():
+                (self.logs / (bot_name + ".log")).write_text(bot_name + " log")
+            probes.write_text("")
+            self.launch("clean-bots", check_bot_files=False)
+            self.assertEqual(len(probes.read_text().splitlines()), 10)
+            for profile, bot_name in BOTS.items():
+                self.assertTrue((self.root / (".openclaw-" + profile) / ".bcs/session.json").is_file(), profile)
+                self.assertTrue((self.root / "workspace" / profile / "workspace/MEMORY.md").is_file(), profile)
+                self.assertFalse((self.logs / (bot_name + ".log")).exists(), bot_name)
+            self.assertTrue((self.logs / "bcs.log").exists())
+
+            self.launch("start-bots", check_bot_files=False)
+            for profile in BOTS:
+                config = json.loads((self.root / (".openclaw-" + profile) / "openclaw.json").read_text())
+                self.assertEqual(config["channels"]["bcs"]["botId"], "saved-" + profile)
+
+        # reset-bots and clean explicitly remove profiles, workspaces, and logs.
+        for command in ("reset-bots", "clean"):
             with self.subTest(command=command):
                 self.seed_bot_files(with_openclaw_json=True)
                 (self.logs / "bcs.log").write_text("bcs log")
-                probes = self.root / "probes"
                 probes.write_text("")
                 self.launch(command, check_bot_files=False)
-                # stop_port_if_owned + post-stop port_is_occupied check each probe all target ports.
                 self.assertEqual(len(probes.read_text().splitlines()), 10 if command.endswith("-bots") else 12)
                 for profile, bot_name in BOTS.items():
                     self.assertFalse((self.root / (".openclaw-" + profile)).exists(), profile)
@@ -169,9 +190,10 @@ esac''')
 
     def test_clean_propagates_deletion_failures(self):
         cases = [
-            ("clean-bots", ".openclaw-ceo"),
-            ("clean-bots", "workspace/ceo/workspace"),
             ("clean-bots", "CEO.log"),
+            ("reset-bots", ".openclaw-ceo"),
+            ("reset-bots", "workspace/ceo/workspace"),
+            ("reset-bots", "CEO.log"),
             ("clean", "bcs.log"),
         ]
         for command, fail_match in cases:
@@ -190,7 +212,7 @@ case "$*" in
     *:30001*) echo "999999"; exit 0 ;;
     *) exit 1 ;;
 esac''')
-        for command in ("clean-bots", "clean"):
+        for command in ("clean-bots", "reset-bots", "clean"):
             with self.subTest(command=command):
                 self.seed_bot_files(with_openclaw_json=True)
                 (self.logs / "bcs.log").write_text("bcs log")
@@ -198,7 +220,7 @@ esac''')
                 self.assertIn("still occupied", output)
                 self.assertEqual((self.logs / "bcs.log").read_text(), "bcs log")
 
-    def test_clean_refuses_symlinked_profile_or_workspace(self):
+    def test_reset_refuses_symlinked_profile_or_parent_root(self):
         real_target = self.root / "real_target"
         real_target.mkdir()
         (real_target / "keep.txt").write_text("do not delete")
@@ -206,11 +228,20 @@ esac''')
         ceo_profile = self.root / ".openclaw-ceo"
         shutil.rmtree(ceo_profile)
         ceo_profile.symlink_to(real_target)
-        output = self.launch("clean-bots", expected=1, check_bot_files=False)
+        output = self.launch("reset-bots", expected=1, check_bot_files=False)
         self.assertIn("unsafe bot profile directory", output)
         self.assertEqual((real_target / "keep.txt").read_text(), "do not delete")
         # Non-symlinked sibling bots must remain untouched because preflight runs before deletion.
         self.assertTrue((self.root / ".openclaw-product-manager/.bcs/session.json").is_file())
+
+        # Symlinked workspace root must also be rejected before deleting anything.
+        ceo_profile.unlink()
+        self.seed_bot_files(with_openclaw_json=True)
+        ws_link = self.root / "ws_root_link"
+        ws_link.symlink_to(real_target)
+        output = self.launch("reset-bots", expected=1, check_bot_files=False, OPENCLAW_WORKSPACE_ROOT=str(ws_link))
+        self.assertIn("symlinked bot workspace root", output)
+        self.assertEqual((real_target / "keep.txt").read_text(), "do not delete")
 
     def test_start_preserves_workspace_files_and_allows_missing_session(self):
         # Preserve existing workspace files across start even when session is present.
@@ -253,12 +284,18 @@ esac''')
             session = self.root / (".openclaw-" + profile) / ".bcs/session.json"
             self.assertEqual(session.read_text(), self.bot_files[session])
 
-    def test_malformed_session_does_not_hide_status(self):
-        self.protect(self.bot_files, self.root / ".openclaw-ceo/.bcs/session.json", '{"token":"dummy-session"')
+    def test_malformed_session_blocks_start_and_does_not_hide_status(self):
+        corrupt = self.root / ".openclaw-ceo/.bcs/session.json"
+        self.protect(self.bot_files, corrupt, '{"token":"dummy-session"')
         output = self.launch("status")
         self.assertNotIn("lifecycle=resident", output)
         self.assertIn("bot_uuid unreadable", output)
         self.assertNotIn("purge bots", output)
+
+        # Start must refuse to overwrite an existing corrupt session.
+        start_output = self.launch("start", expected=1, check_bot_files=True)
+        self.assertIn("unusable session", start_output)
+        self.assertEqual(corrupt.read_text(), '{"token":"dummy-session"')
 
     def test_status_and_help_without_installed_plugin(self):
         for command in ("status", "help", "--help", "-h"):
@@ -272,6 +309,7 @@ esac''')
                 else:
                     self.assertIn("force-stop-bots", output)
                     self.assertIn("clean-bots", output)
+                    self.assertIn("reset-bots", output)
                     self.assertIn("preserves profiles, sessions, and workspaces", output)
                     self.assertIn("remove local bot profiles, workspaces", output)
 

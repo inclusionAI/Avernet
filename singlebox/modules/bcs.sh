@@ -833,12 +833,14 @@ bcs_clean_config() {
     log_info "Cleaning BCS generated runtime config..."
 
     local dir="${BCS_RUNTIME_CONFIG_DIR:-}"
-    if [ -z "$dir" ] || [ "$dir" = / ] || [ -L "$dir" ]; then
-        log_error "Refusing to clean unsafe BCS runtime config directory"
+    if ! path_is_safe_cleanup_target "$dir" "${STANDALONE_RUNTIME_DIR:-${DEP_DIR:-}}"; then
+        log_error "Refusing to clean unsafe BCS runtime config directory: ${dir}"
         return 1
     fi
 
     bcs_stop || return $?
+    check_command lsof || { log_error "Cannot verify BCS shutdown on port ${BCS_PORT} without lsof"; return 1; }
+    require_port_available_after_owned_stop "${BCS_PORT}" "BCS" "use --bcs-port <port>" || return 1
 
     rm -f -- "$dir/bcs-config.toml" "$dir/bcs-config-local.toml" "$dir/catalog-labels.toml" || return $?
     log_info "BCS generated config cleaned; database preserved"
@@ -852,18 +854,21 @@ bcs_clean() {
         return 1
     fi
     local bcs_data="${BCS_DATA_DIR:-${DEP_DIR}/bcs_data}"
-    if [ -z "$bcs_data" ] || [ "$bcs_data" = / ] || [ -L "$bcs_data" ] || { [ -z "${BCS_DATA_DIR:-}" ] && [ "${DEP_DIR:-}" = / ]; }; then
+    if { [ -z "${BCS_DATA_DIR:-}" ] && [ "${DEP_DIR:-}" = / ]; } || \
+       ! path_is_safe_cleanup_target "$bcs_data" "${STANDALONE_RUNTIME_DIR:-${DEP_DIR:-}}"; then
         log_error "Refusing to clean unsafe BCS data directory: ${bcs_data}"
         return 1
     fi
 
     local dir="${BCS_RUNTIME_CONFIG_DIR:-}"
-    if [ -z "$dir" ] || [ "$dir" = / ] || [ -L "$dir" ]; then
-        log_error "Refusing to clean unsafe BCS runtime config directory"
+    if ! path_is_safe_cleanup_target "$dir" "${STANDALONE_RUNTIME_DIR:-${DEP_DIR:-}}"; then
+        log_error "Refusing to clean unsafe BCS runtime config directory: ${dir}"
         return 1
     fi
 
     bcs_stop || return $?
+    check_command lsof || { log_error "Cannot verify BCS shutdown on port ${BCS_PORT} without lsof"; return 1; }
+    require_port_available_after_owned_stop "${BCS_PORT}" "BCS" "use --bcs-port <port>" || return 1
 
     rm -f -- "${bcs_data}/bcs.db" "${bcs_data}/bcs.db-shm" "${bcs_data}/bcs.db-wal" || return $?
     rm -f -- "$dir/bcs-config.toml" "$dir/bcs-config-local.toml" "$dir/catalog-labels.toml" || return $?
