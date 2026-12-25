@@ -112,7 +112,7 @@ it('loads only on open, suppresses normal run history, and shows read-only scan 
   request.mockImplementationOnce(() => new Promise(resolve => { complete = resolve }))
   mount()
   const tabs = within(screen.getByRole('group', { name: '概览视图' })).getAllByRole('button')
-  expect(tabs.map((tab) => tab.textContent)).toEqual(['运行列表', '节点分析', '异常流程', '上下文压缩'])
+  expect(tabs.map((tab) => tab.textContent)).toEqual(['运行列表', '节点分析', '异常流程'])
   expect(screen.getByText('ordinary-run')).toBeVisible()
   expect(request).not.toHaveBeenCalled()
 

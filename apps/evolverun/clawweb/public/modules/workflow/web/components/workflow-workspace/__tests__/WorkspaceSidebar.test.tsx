@@ -56,7 +56,7 @@ describe('task escort workspace sidebar', () => {
   it('uses one consistent SVG icon system for workspace modules', () => {
     renderSidebar(true)
 
-    for (const name of ['数据大盘', '运行概览', '问题与优化 7', '可复用经验 1', '编辑器', '管理设置']) {
+    for (const name of ['数据大盘', '运行概览', '上下文压缩', '问题与优化 7', '可复用经验 1', '编辑器', '管理设置']) {
       const icon = screen.getByRole('button', { name }).querySelector('svg')
       expect(icon).toBeInTheDocument()
       expect(icon).toHaveAttribute('aria-hidden', 'true')

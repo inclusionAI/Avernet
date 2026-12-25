@@ -9,7 +9,7 @@ vi.mock('../../api/hooks', () => ({
 }))
 
 import { useCompressionDashboard, useRunCompression } from '../../api/hooks'
-import CompressionPanel, { CompressionObservabilityCard, WorkflowCompressionDashboard } from '../CompressionPanel'
+import CompressionPanel, { CompressionAlgorithmComparison, CompressionObservabilityCard, WorkflowCompressionDashboard } from '../CompressionPanel'
 
 const runCompressionMock = vi.mocked(useRunCompression)
 const compressionDashboardMock = vi.mocked(useCompressionDashboard)
@@ -207,6 +207,37 @@ describe('CompressionPanel', () => {
     expect(within(effectiveArticle as HTMLElement).queryByText('fallback')).not.toBeInTheDocument()
     expect(screen.getByText('压缩结果未采用')).toBeInTheDocument()
     expect(screen.getAllByText('已进入 prompt')).toHaveLength(2)
+  })
+})
+
+describe('CompressionAlgorithmComparison', () => {
+  it('exposes the global algorithm benchmark comparison as a dedicated dashboard', () => {
+    compressionDashboardMock.mockReturnValue(dashboardQuery({
+      data: {
+        available: true,
+        summary: {
+          eventCount: 2,
+          compressedEventCount: 2,
+          effectiveEventCount: 1,
+          fallbackCount: 1,
+          inputTokens: 1_000,
+          outputTokens: 500,
+          savedTokens: 500,
+          averageRatio: 0.5,
+          averageDurationMs: 80,
+          p50DurationMs: 60,
+          p95DurationMs: 120,
+          algorithms: [{ algorithmId: 'summary-v2', count: 2, effectiveCount: 1, fallbackCount: 1 }],
+        },
+      },
+    }))
+
+    render(<CompressionAlgorithmComparison from={1} to={2} />)
+    const card = screen.getByRole('region', { name: '上下文压缩算法压测对比' })
+    expect(within(card).getByText('上下文压缩算法压测效果对比')).toBeInTheDocument()
+    expect(within(card).getByText('全局算法对比')).toBeInTheDocument()
+    expect(within(card).getByText('summary-v2 · 2')).toBeInTheDocument()
+    expect(within(card).getAllByText('50.0%').length).toBeGreaterThanOrEqual(2)
   })
 })
 
