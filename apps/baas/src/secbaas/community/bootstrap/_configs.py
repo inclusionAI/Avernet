@@ -223,9 +223,7 @@ class PluginConfig(ConfigSchema):
         default="stub", pattern=r"^(stub|aliyun_ack)$"
     )
     database: str = Field(default="sqlite", pattern=r"^(sqlite|mariadb)$")
-    message_rate_limiter: str = Field(
-        default="noop", pattern=r"^(noop|tbase|zcache)$"
-    )
+    message_rate_limiter: str = Field("noop", pattern=r"^(noop|tbase|zcache)$")
     message_rate_limit_policy: str = Field(
         default="config_file", pattern=r"^[a-z][a-z0-9_]*$"
     )

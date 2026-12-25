@@ -1,19 +1,11 @@
 # ADR-0024: OpenAPI message admission by target bot
-
 ## Status
-
 accepted
-
 ## Date
-
 2026-12-19
-
 ## Applies to
-
 community
-
 ## Context
-
 `POST /openapi/v1/messages` (and its streaming twin) is the external entry for
 delivering a message to a Bot. The existing `bot_qpm` mechanism limits how many
 runs a Bot may have active **inside the run queue**; a request that reaches the
@@ -29,7 +21,6 @@ storage semantics without importing the gateway, and must keep the community
 build free of internal endpoints and credentials.
 
 ## Decision
-
 Add a second, independent admission seam to BaaS scoped to the OpenAPI message
 entry:
 
@@ -89,7 +80,6 @@ entry:
 mechanisms intentionally share neither keys nor budgets.
 
 ## Consequences
-
 **Positive:** source-level 429 with one TBase round trip per message request;
 per-Bot budgets are isolated by `namespace + bot_id`; other OpenAPI routes and
 the application-level limiter are unchanged; production enables it purely by
@@ -106,7 +96,6 @@ log line rather than on 429s. Budgets are static configuration; a dynamic
 control plane is future work and must preserve this contract.
 
 ## Evidence
-
 - community: `src/secbaas/community/spi/message_rate_limiter/`
 - community: `src/secbaas/community/spi/message_rate_limit_policy/`
 - community: `src/secbaas/community/core/service/message_rate_limit/`
