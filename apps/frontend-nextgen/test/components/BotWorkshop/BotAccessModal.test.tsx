@@ -63,7 +63,7 @@ test('变更归属空间支持创建新团队', () => {
   fireEvent.change(screen.getByPlaceholderText('新团队名称'), { target: { value: '研发团队' } });
   fireEvent.click(screen.getByRole('button', { name: '确认' }));
 
-  expect(baseProps.onCreateTeamAndChangeSpace).toHaveBeenCalledWith('研发团队');
+  expect(baseProps.onCreateTeamAndChangeSpace).toHaveBeenCalledWith('研发团队', [{ userId: '1001', name: '成员甲' }]);
 });
 
 test('申请编辑权限时说明自动通过分支并防止重复提交', () => {
@@ -72,4 +72,22 @@ test('申请编辑权限时说明自动通过分支并防止重复提交', () =>
   expect(screen.getByText(/Owner 已开启自动通过/)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: '处理中…' })).toBeDisabled();
   expect(screen.getByRole('button', { name: '取消' })).toBeDisabled();
+});
+
+
+test('待迁移 Bot 默认创建新团队，历史协作者可从待添加列表移除', () => {
+  render(<BotAccessModal {...baseProps} mode="space" bot={{ ...bot, spaceKind: 'personal', needsSpaceMigration: true }} />);
+
+  expect(screen.getByPlaceholderText('新团队名称')).toHaveValue('团队空间 Bot协作团队');
+  expect(screen.getByText('成员甲（1001）')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '移除待添加成员 成员甲' }));
+  expect(screen.queryByText('成员甲（1001）')).not.toBeInTheDocument();
+  const input = screen.getByRole('textbox', { name: '用户 ID' });
+  fireEvent.change(input, { target: { value: 'new-member' } });
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(screen.getByText('new-member（new-member）')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '确认' }));
+  expect(baseProps.onCreateTeamAndChangeSpace).toHaveBeenLastCalledWith('团队空间 Bot协作团队', [
+    { userId: 'new-member', name: 'new-member' },
+  ]);
 });

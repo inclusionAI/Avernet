@@ -85,6 +85,7 @@ class BotInventoryService(BotInventoryServiceProtocol):
         service_rows_by_pair: dict[tuple[str, str], Mapping[str, Any]] = {}
         service_levels_by_pair: dict[tuple[str, str], PermissionLevel] = {}
         service_draft_pairs: set[tuple[str, str]] = set()
+        migration_only_pairs: set[tuple[str, str]] = set()
         if deploy_mode in (None, DeployMode.CLOUD):
             cloud_rows = self._list_cloud_rows(
                 owner_id=owner_id,
@@ -145,6 +146,15 @@ class BotInventoryService(BotInventoryServiceProtocol):
                     service_rows_by_pair[pair] = row
                     service_levels_by_pair[pair] = levels.get(int(row.get("id") or 0), PermissionLevel.NONE)
                     service_draft_pairs.add(pair)
+                elif (
+                    row_space is not None and row_space.kind == "personal"
+                    and row.get("bot_type") in (None, "", "personal")
+                    and str(row.get("owner_id") or "") == owner_id
+                ):
+                    pair = (str(row["bot_id"]), owner_id)
+                    service_rows_by_pair[pair] = row
+                    service_levels_by_pair[pair] = PermissionLevel.OWNER
+                    migration_only_pairs.add(pair)
             service_cards = self._lifecycle.service_cards(bots=service_rows)
             for row in service_rows:
                 bot_id = str(row.get("bot_id") or "")
@@ -193,6 +203,7 @@ class BotInventoryService(BotInventoryServiceProtocol):
             service_rows_by_pair=service_rows_by_pair,
             service_levels_by_pair=service_levels_by_pair,
             service_draft_pairs=service_draft_pairs,
+            migration_only_pairs=migration_only_pairs,
         )
         page_cards = self._attach_page_templates(page_cards)
         return page_cards, total
@@ -237,6 +248,7 @@ class BotInventoryService(BotInventoryServiceProtocol):
         service_rows_by_pair: Mapping[tuple[str, str], Mapping[str, Any]],
         service_levels_by_pair: Mapping[tuple[str, str], PermissionLevel],
         service_draft_pairs: set[tuple[str, str]],
+        migration_only_pairs: set[tuple[str, str]],
     ) -> list[BotInventoryItem]:
         pairs = sorted(
             {
@@ -251,9 +263,14 @@ class BotInventoryService(BotInventoryServiceProtocol):
         if not pairs:
             return cards
         try:
-            states = self._edit_locks.states_for_bots(
-                bots=[service_rows_by_pair[pair] for pair in pairs]
-            )
+            page_rows = [service_rows_by_pair[pair] for pair in pairs]
+            page_migration_only = frozenset(migration_only_pairs.intersection(pairs))
+            if page_migration_only:
+                states = self._edit_locks.states_for_bots(
+                    bots=page_rows, migration_only_pairs=page_migration_only
+                )
+            else:
+                states = self._edit_locks.states_for_bots(bots=page_rows)
         except Exception:
             # Lock information enriches the inventory but must not make the
             # whole Bot list unavailable if its optional read path is degraded.
@@ -268,6 +285,11 @@ class BotInventoryService(BotInventoryServiceProtocol):
             pair = (card.bot_id, card.owner_entity_id)
             state = states.get(pair)
             if state is not None:
+                if card.space is not None and card.space.kind == "personal":
+                    card = replace(card, needs_space_migration=state.has_collaborators)
+                if pair in migration_only_pairs:
+                    enriched.append(card)
+                    continue
                 state = replace(
                     state,
                     need_lock=(state.has_collaborators and pair in service_draft_pairs),

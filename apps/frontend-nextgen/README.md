@@ -1045,3 +1045,15 @@ selected, including direct links. Each re-entry refreshes the root and resets
 lazy children; hidden-module responses are discarded. Resource refresh does not
 reload capability configuration. Resource mutations retain their post-write
 refresh, and no background polling is added.
+
+
+## Bot management: personal Space migration
+
+The Bot list uses the inventory's `needs_space_migration` field to identify
+personal-Space Bots with historical collaborators. The migration dialog loads
+the editor roster on demand and preselects it when creating a team Space.
+Selected users join as ordinary Space members before the Bot moves; Bot
+collaboration grants retain their stored roles. Members omitted from the
+selection do not gain Space access. If member addition fails after Space
+creation, the dialog retains the created Space and retries outstanding members
+before changing the Bot's assignment.

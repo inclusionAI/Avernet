@@ -89,6 +89,14 @@ const BotInfoCell: React.FC<BotInfoCellProps> = ({
               </Tooltip>
             ) : null}
           </div>
+          {bot.spaceKind === 'personal' && bot.needsSpaceMigration && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className="self-start"><Badge tone="warning">待迁移</Badge></span>
+              </TooltipTrigger>
+              <TooltipContent>存在历史协作者，请通过「变更归属空间」迁移至团队空间，恢复协作访问。</TooltipContent>
+            </Tooltip>
+          )}
           {bot.expertOriginName && (
             <span className="truncate text-xs text-muted-foreground">来自专家市场 · {bot.expertOriginName}</span>
           )}

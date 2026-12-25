@@ -71,4 +71,5 @@ def to_inventory_item(item: CoreItem) -> BotInventoryItem:
         actions=[a.value for a in item.actions],
         disabled_actions=dict(item.disabled_actions) if item.disabled_actions else None,
         edit_lock=edit_lock,
+        needs_space_migration=item.needs_space_migration,
     )

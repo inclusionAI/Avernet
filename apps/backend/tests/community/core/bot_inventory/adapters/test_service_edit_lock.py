@@ -95,3 +95,25 @@ def test_states_for_bots_ignores_stale_lock_without_collaborators() -> None:
     assert state.has_collaborators is False
     assert state.locked is False
     assert state.holder_user_id is None
+
+
+@pytest.mark.unit
+def test_migration_only_uses_stable_bot_pk_without_reading_lock() -> None:
+    collaborator_repo = MagicMock()
+    collaborator_repo.list_by_bot_owner_pairs.return_value = [
+        CollaboratorRecord(
+            bot_pk=5, bot_id="bot", owner_id="old-owner",
+            user_id="editor", operator_id="old-owner",
+        ),
+    ]
+    lock_repo = MagicMock()
+    view = ServiceEditLockView(collaborator_repo, lock_repo)
+
+    states = view.states_for_bots(
+        bots=[{"id": 5, "bot_id": "bot", "owner_id": "new-owner"}],
+        migration_only_pairs=frozenset({("bot", "new-owner")}),
+    )
+
+    assert states[("bot", "new-owner")].has_collaborators is True
+    collaborator_repo.list_by_bot_owner_pairs.assert_called_once()
+    lock_repo.list_by_keys.assert_not_called()

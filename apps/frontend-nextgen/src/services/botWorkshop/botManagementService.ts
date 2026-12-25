@@ -1,5 +1,5 @@
 import type { BotDomain } from '@/domain/botWorkshop';
-import { createSpace, listSpaceMembers, listSpaces } from '@/services/backendApi/admin/spaceController';
+import { addSpaceMember, createSpace, listSpaceMembers, listSpaces } from '@/services/backendApi/admin/spaceController';
 import { botCollaborationController } from '@/services/backendApi/bots/botCollaborationController';
 import { changeBotSpace } from '@/services/backendApi/bots/botController';
 import { isEnvelopeFailure } from '@/services/backendApi/types';
@@ -41,12 +41,14 @@ export const botManagementService = {
     });
   },
   async changeSpace(bot: BotDomain, spaceId: number, userId: string) {
-    await changeBotSpace(bot.id, spaceId, userId);
+    const response = await changeBotSpace(bot.id, spaceId, userId);
+    if (isEnvelopeFailure(response)) throw new Error(response.message || '变更空间失败');
   },
   async createTeamSpace(name: string, userId: string): Promise<BotSpaceOption> {
     const spaceName = name.trim();
     if (!spaceName) throw new Error('请输入新团队名称');
     const response = await createSpace({ space_name: spaceName }, { user_id: userId });
+    if (isEnvelopeFailure(response)) throw new Error(response.message || '创建团队失败');
     const raw = response.data;
     const id = Number(raw?.space_id ?? raw?.id);
     if (!raw || !Number.isFinite(id)) throw new Error('创建团队接口未返回有效空间');
@@ -54,12 +56,22 @@ export const botManagementService = {
   },
   async listCollaborators(botId: string) {
     const response = await botCollaborationController.list(botId);
+    if (isEnvelopeFailure(response)) throw new Error(response.message || '加载协作者失败');
     return (response.data?.items ?? []).map(mapCollaborator);
   },
-  async listSpaceMembers(spaceId: string, userId: string): Promise<BotSpaceMember[]> {
+  async addMigrationMember(spaceId: number, member: BotSpaceMember, userId: string) {
+    memberCache.delete(`${userId}:${spaceId}`);
+    const response = await addSpaceMember(spaceId, {
+      member_user_id: member.userId,
+      member_user_name: member.name,
+      role: 'MEMBER',
+    }, { user_id: userId });
+    if (isEnvelopeFailure(response)) throw new Error(response.message || '添加空间成员失败');
+  },
+  async listSpaceMembers(spaceId: string, userId: string, refresh = false): Promise<BotSpaceMember[]> {
     const key = `${userId}:${spaceId}`;
     const cached = memberCache.get(key);
-    if (cached && cached.expires > Date.now()) return cached.members;
+    if (!refresh && cached && cached.expires > Date.now()) return cached.members;
     const members: BotSpaceMember[] = [];
     for (let page = 1; ; page += 1) {
       const response = await listSpaceMembers(spaceId, { user_id: userId, page_no: page, page_size: 100 });

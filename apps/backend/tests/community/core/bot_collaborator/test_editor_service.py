@@ -491,3 +491,14 @@ def test_editor_mutation_accepts_historical_owner_snapshot(dependencies):
     collaborator_repo.get_by_id.return_value = _record(owner_id="previous-owner")
     service.update_editor("bot-1", OWNER, 7, OWNER, CollaboratorRole.ADMIN, env="dev")
     collaborator_repo.update.assert_called_once()
+
+
+def test_owner_can_read_historical_personal_roster_without_member_management_capability(dependencies):
+    service, collaborator_repo, bot_repo, _ = dependencies
+    bot_repo.get_by_id_and_owner.return_value = _bot(bot_type="personal")
+    collaborator_repo.list_by_bot.return_value = [_record()]
+
+    assert service.list_editors("bot-1", OWNER, OWNER, env="dev") == [_record()]
+    collaborator_repo.list_by_bot.assert_called_once_with(
+        bot_id="bot-1", owner_id=OWNER, env="dev", role=None
+    )
