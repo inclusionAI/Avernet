@@ -37,7 +37,7 @@ user_config:
     bot:
       teclaw: stub # real or stub
 
-    # OpenAPI 消息入口按 bot_id 的源头限流 provider（noop | tbase | zcache）
+    # OpenAPI 消息入口按 bot_id 的源头限流 provider（默认 noop；zcache 由企业 overlay 注册）
     message_rate_limiter: "noop"
     # OpenAPI 消息入口按 bot_id 的限流策略 provider（默认 config_file；其他实现由企业 overlay 注册）
     message_rate_limit_policy: "config_file"

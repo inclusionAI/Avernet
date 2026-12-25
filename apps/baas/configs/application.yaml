@@ -37,7 +37,7 @@ user_config:
       teclaw: stub # real or stub
 
     # OpenAPI 消息入口（/openapi/v1/messages）按 bot_id 的源头限流 provider。
-    # noop = 不接入（默认）；tbase = TBaseProxy 原生 RATELIMITER 命令；zcache = ZCache Lua 令牌桶。
+    # noop = 不接入（默认）；zcache = ZCache Lua 令牌桶（企业 overlay 注册）。
     # enabled=true 时必须选择真实 provider，否则启动期报配置错误，不会静默放开。
     message_rate_limiter: "noop"
     # OpenAPI 消息入口按 bot_id 的限流策略 provider（默认 config_file；其他实现由企业 overlay 注册）
@@ -104,10 +104,10 @@ user_config:
 
   # OpenAPI 消息入口的按 bot_id 源头限流（与 bot_qpm 独立，二者并存）。
   # 在 /openapi/v1/messages 与 /openapi/v1/messages/stream 创建 run 之前拒绝，
-  # 命中直接返回 429 + Retry-After；TBase 故障时 fail-open 放行。
+  # 命中直接返回 429 + Retry-After；限流存储故障时 fail-open 放行。
   message_rate_limit:
     enabled: false
-    namespace: "default"       # 参与 TBase key，隔离不同部署
+    namespace: "default"       # 参与限流 key，隔离不同部署
     # default:                 # enabled=true 时必填；未来配置的 bot 都走它
     #   rate: 50.0             # 持续 QPS
     #   burst: 100             # 桶容量（>=1）
