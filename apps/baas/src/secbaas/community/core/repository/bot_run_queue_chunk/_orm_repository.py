@@ -2,9 +2,6 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 
 from secbaas.community.core.repository import OrmConnectionMixin, with_orm_session
-from secbaas.community.core.repository.connector_write_guard import (
-    neutralize_mysql_script_delimiter_trigger,
-)
 from secbaas.community.logger import get_logger
 
 from ._orm_model import BotRunQueueChunkModel
@@ -29,15 +26,12 @@ class OrmBotRunQueueChunkRepository(OrmConnectionMixin):
         content: str | None = None,
         metadata: str | None = None,
     ) -> bool:
-        # 内容/元数据携带引擎流式自由文本；mysql-connector 预处理器对含
-        # ``delimiter``+空白的语句文本有崩溃/静默改写缺陷（见
-        # connector_write_guard 模块说明），入库前统一阻断，正常内容逐字节不变。
         row = BotRunQueueChunkModel(
             run_id=run_id,
             seq=seq,
             chunk_type=chunk_type,
-            content=neutralize_mysql_script_delimiter_trigger(content),
-            metadata_=neutralize_mysql_script_delimiter_trigger(metadata),
+            content=content,
+            metadata_=metadata,
         )
         self._session.add(row)
         try:
