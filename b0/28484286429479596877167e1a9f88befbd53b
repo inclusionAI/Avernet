@@ -1,0 +1,42 @@
+apps/backend/specs/2026-12-21-dormant-auto-governance/spec.md
+  h_9d7cfd405752f5 27,35,40
+apps/backend/src/agentclaw/community/adapters/http/bot_dormant/router.py
+  h_9d7cfd405752f5 326,329,331-332,339-346,348-358,363-365,386-389,399-400,402-406,408
+apps/backend/src/agentclaw/community/core/bot_dormant/README.md
+  h_9d7cfd405752f5 74-78
+apps/backend/src/agentclaw/community/core/bot_dormant/activate_service.py
+  h_9d7cfd405752f5 25-27,59,88,90-92,130,135,148-154,170,186,222,224-231,234-239
+apps/backend/src/agentclaw/community/core/bot_dormant/notify_log.py
+  h_9d7cfd405752f5 4,112,125,128
+apps/backend/src/agentclaw/community/core/bot_dormant/ops_service.py
+  h_9d7cfd405752f5 8,96-101,126-132
+apps/backend/src/agentclaw/community/core/bot_dormant/service.py
+  h_9d7cfd405752f5 19,21,60,213-324,433,782-783,837-861
+apps/backend/src/agentclaw/community/core/repository/implementations/bot/recycle.py
+  h_9d7cfd405752f5 6,294-298,304,307,317-322,324,327-331,333,336,339-342,346-352
+apps/backend/src/agentclaw/community/core/repository/protocols/bot/recycle.py
+  h_9d7cfd405752f5 25,27,29-32
+apps/backend/tests/community/core/bot_dormant/test_auto_governance_gate_and_outbox.py
+  h_9d7cfd405752f5 1-553
+apps/backend/tests/community/core/bot_dormant/test_auto_governance_policy_and_lock.py
+  h_9d7cfd405752f5 1-412
+apps/backend/tests/community/core/bot_dormant/test_auto_governance_recycle.py
+  h_9d7cfd405752f5 1,7,18,65-75,113,122,130,258-321,373-374,376,378-379,381-382,384-386,388-390,393-397,401,406-407,434-435,446,452-458,461-464,468-470
+apps/backend/tests/community/core/bot_dormant/test_ops_service.py
+  h_9d7cfd405752f5 69-70,82-87
+apps/backend/tests/community/core/bot_dormant/test_reactivating_recovery.py
+  h_9d7cfd405752f5 90-92,97,104,126-129,134,137,156,219-221,223,231-270
+apps/backend/tests/community/core/bot_management/aicoding/test_recycle_task.py
+  h_9d7cfd405752f5 360-362,411,430,452-453,718-720
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "b028484286429479596877167e1a9f88befbd53b",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

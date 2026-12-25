@@ -1,0 +1,14 @@
+apps/backend/tests/community/endpoints/test_todo_user_action_event_endpoints.py
+  h_7d0b9a8bece088 1-159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "55ec794f89611ab6f664a1437785f94667c371ec",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

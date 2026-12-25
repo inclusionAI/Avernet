@@ -1,0 +1,71 @@
+apps/frontend-nextgen/src/components/Workspace/ChatPanel/ChatMessageList.tsx
+  s_3bdecea1894f33::t_eca0b1d49d6f21 22
+  s_3bdecea1894f33::t_ff08dbaa748fac 223-230
+apps/frontend-nextgen/src/pages/Workspace/components/GroupChatPane/GroupChatMessageList.tsx
+  s_3bdecea1894f33::t_0537f5b7b949ef 8
+  s_3bdecea1894f33::t_2b8a9cd3fa5a6e 151-158
+apps/frontend-nextgen/test/components/Workspace/MessageQuoteExplainActions.test.tsx
+  s_3bdecea1894f33::t_c96f1214bd36a1 13
+  s_3bdecea1894f33::t_31e6a8cbe55175 1-4,6-12,14-74,101-154
+  s_3bdecea1894f33::t_3002f90658f045 75-100
+  s_3bdecea1894f33::t_399c1a0c79770e 5
+apps/frontend-nextgen/src/pages/Workspace/hooks/useMessageInteractions.ts
+  s_3bdecea1894f33::t_01324a150a8aba 3
+  s_3bdecea1894f33::t_03b95c679fa9ca 18-32
+apps/frontend-nextgen/src/pages/Workspace/components/GroupChatPane/GroupChatBubble.tsx
+  s_3bdecea1894f33::t_ee0c8a3a68094f 55-56
+  s_3bdecea1894f33::t_7c646020601bc9 121,128-129
+  s_3bdecea1894f33::t_1a702b187fb80c 36-37
+apps/frontend-nextgen/src/components/Workspace/MessageInteractionToolbar.tsx
+  s_3bdecea1894f33::t_d1eedd48c70efd 110-111
+  s_3bdecea1894f33::t_83a9c47ca0cd89 82-85,90-91
+  s_3bdecea1894f33::t_14d742f02a1897 185-202
+  s_5b441d04e9e627::t_13565083202bad 92
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "a8ac59253f25ceaa202ca743fcf3863c121e2b5c",
+  "prompts": {},
+  "sessions": {
+    "s_3bdecea1894f33": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "99a942a4-e161-4157-b111-3e0fa0a813f4",
+        "model": "codefuse_official_channel/GLM-5.4-SPOT:glink_domestic"
+      },
+      "human_author": "fengtai <fengtai.xmy@antgroup.com>"
+    },
+    "s_5b441d04e9e627": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "582bfc2e-595a-4da5-8d0d-30fe97f789df",
+        "model": "codefuse_official_channel/GLM-5.3"
+      },
+      "human_author": "fengtai <fengtai.xmy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_01324a150a8aba": 63,
+    "t_03b95c679fa9ca": 63,
+    "t_0537f5b7b949ef": 63,
+    "t_14d742f02a1897": 63,
+    "t_18e7840253e565": 64,
+    "t_1a702b187fb80c": 63,
+    "t_2b8a9cd3fa5a6e": 63,
+    "t_3002f90658f045": 63,
+    "t_31e6a8cbe55175": 63,
+    "t_399c1a0c79770e": 63,
+    "t_7c646020601bc9": 63,
+    "t_83a9c47ca0cd89": 63,
+    "t_c96f1214bd36a1": 63,
+    "t_d1eedd48c70efd": 63,
+    "t_e6f5e09acc4cb9": 64,
+    "t_eca0b1d49d6f21": 63,
+    "t_ed5b2e387cd72f": 65,
+    "t_ee0c8a3a68094f": 63,
+    "t_f111ea086bc150": 65,
+    "t_fb608f09c2724c": 65,
+    "t_ff08dbaa748fac": 63
+  }
+}

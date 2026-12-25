@@ -1,0 +1,22 @@
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/action-scope.ts
+  h_b601d8706f5d44 6
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/agent-service.ts
+  h_b601d8706f5d44 33
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/bootstrap-context.ts
+  h_b601d8706f5d44 51
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/bot-configuration.ts
+  h_b601d8706f5d44 241
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-state.ts
+  h_b601d8706f5d44 4,51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "bfd6a0c4f091e85e388a26bb5d7601ab06463264",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

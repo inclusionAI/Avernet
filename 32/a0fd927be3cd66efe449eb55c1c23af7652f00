@@ -1,0 +1,70 @@
+apps/baas/src/secbaas/community/plugins/bot_service/real/_binding_errors.py
+  h_7d0b9a8bece088 1-99
+apps/baas/src/secbaas/community/plugins/bot_service/real/_plugin.py
+  h_7d0b9a8bece088 57,191
+apps/baas/tests/unit/core/service/bot_run/test_eval_binding_resolution.py
+  h_7d0b9a8bece088 1-59
+apps/baas/tests/unit/plugins/bot_service/test_eval_binding_errors.py
+  h_7d0b9a8bece088 1-216
+apps/backend/src/agentclaw/community/core/devices/services/mcp_device_transport.py
+  h_7d0b9a8bece088 114-125,168-178
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/feedback_shutdown.py
+  h_7d0b9a8bece088 23-33
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/hosted_rollout_capabilities.py
+  h_7d0b9a8bece088 20,273-287,293,300
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/replanning_conversation.py
+  h_7d0b9a8bece088 47-56,73
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/stage_replanning.py
+  h_7d0b9a8bece088 58-64,70
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md
+  h_7d0b9a8bece088 344-351
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/service.py
+  h_7d0b9a8bece088 44-46,892-895
+apps/backend/src/agentclaw/community/core/task/todos/product_cancellation_service.py
+  h_7d0b9a8bece088 24-26,45-48
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_product_interaction_service.py
+  h_7d0b9a8bece088 31-33,113-116
+apps/backend/tests/community/core/devices/test_mcp_device_transport.py
+  h_7d0b9a8bece088 12-13,266-306
+apps/backend/tests/community/core/task/context_collab/product_profile_service/test_service.py
+  h_7d0b9a8bece088 21-23,290,347-407
+apps/backend/tests/community/core/task/context_collab/test_feedback_shutdown.py
+  h_7d0b9a8bece088 6,67-76
+apps/backend/tests/community/core/task/context_collab/test_replanning_conversation.py
+  h_7d0b9a8bece088 53-72
+apps/backend/tests/community/core/task/context_collab/test_stage_replanning.py
+  h_7d0b9a8bece088 14-16,499-500,967-1098
+apps/backend/tests/community/core/task/todos/test_todo_product_cancellation_service.py
+  h_7d0b9a8bece088 17-19,120,255-277
+apps/backend/tests/community/core/task/todos/test_todo_product_interaction_service.py
+  h_7d0b9a8bece088 1533-1588
+apps/backend/tests/community/core/task/todos/test_todo_stage_review.py
+  h_7d0b9a8bece088 19-21,281
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_hosted_runtime_di.py
+  h_7d0b9a8bece088 28-30,829
+apps/backend/tests/community/repository/task/todos/test_todo_product_interaction_repository.py
+  h_7d0b9a8bece088 28-30,116,125,165,173,195,504
+apps/backend/tests/e2e/FEATURE-MAP.md
+  h_7d0b9a8bece088 256,258
+apps/backend/tests/e2e/test_todo_execution.py
+  h_7d0b9a8bece088 1-2,5-9,217-352,355-433
+apps/bcs/crates/application/v1/bcs-app-group/src/update.rs
+  h_7d0b9a8bece088 71-79
+apps/bcs/crates/application/v1/bcs-app-group/tests/v1_group_service/visibility.rs
+  h_7d0b9a8bece088 599-715
+apps/bcs/crates/services/bcs-group/src/application/management/guards.rs
+  h_7d0b9a8bece088 244-250,262-264,269-272
+apps/bcs/crates/services/bcs-group/tests/management/visibility.rs
+  h_7d0b9a8bece088 212-342
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "32a0fd927be3cd66efe449eb55c1c23af7652f00",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

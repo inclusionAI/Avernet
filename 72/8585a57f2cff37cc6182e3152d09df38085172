@@ -1,0 +1,22 @@
+apps/bcs-internal/crates/bootstrap/bcs-internal/tests/chat_gateway_runtime.rs
+  s_41314b6a236331::t_4cd00abc53b529 331-335,366
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "728585a57f2cff37cc6182e3152d09df38085172",
+  "prompts": {},
+  "sessions": {
+    "s_41314b6a236331": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a287d1-36e6-7dc2-aace-f5b8f1713a31",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4cd00abc53b529": 12
+  }
+}

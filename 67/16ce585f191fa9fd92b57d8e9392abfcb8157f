@@ -1,0 +1,71 @@
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/bootstrap-context.ts
+  s_707b5f5c1e0414::t_c128e2cbb642a2 45-46
+apps/evolverun/clawweb/public/shared/server/schema.ts
+  s_707b5f5c1e0414::t_c128e2cbb642a2 36,127
+apps/frontend-nextgen/test/services/workspace/conversationFavoriteService.test.ts
+  s_707b5f5c1e0414::t_c128e2cbb642a2 121-127
+apps/evolverun/clawweb/public/modules/clawinsight/docs/session-recovery-api.md
+  s_707b5f5c1e0414::t_c128e2cbb642a2 386-398
+apps/baas/docs/adr/README.md
+  s_707b5f5c1e0414::t_c128e2cbb642a2 56-59
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/plan-card.ts
+  s_707b5f5c1e0414::t_c128e2cbb642a2 1-170
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/agent-service.ts
+  s_707b5f5c1e0414::t_c128e2cbb642a2 1,28,114-116,161-165,167
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/notifications/dingtalk-sender.ts
+  s_707b5f5c1e0414::t_c128e2cbb642a2 9-10,87,96,101-102,104-106,109-110,115-120,122-126
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationFavorites.ts
+  s_707b5f5c1e0414::t_c128e2cbb642a2 9,97-107,139,141
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/plan-notification.ts
+  s_707b5f5c1e0414::t_c128e2cbb642a2 1-161
+apps/frontend-nextgen/test/services/workspace/botSessionService.test.ts
+  s_707b5f5c1e0414::t_c128e2cbb642a2 908-928
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/contracts.ts
+  s_707b5f5c1e0414::t_c128e2cbb642a2 57
+apps/evolverun/clawweb/public/shared/server/schema-session-recovery.ts
+  s_707b5f5c1e0414::t_c128e2cbb642a2 5-35
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-task-repository.ts
+  s_707b5f5c1e0414::t_c128e2cbb642a2 1,32,37
+apps/evolverun/clawweb/public/shared/server/__tests__/schema-aistudio-train.test.ts
+  s_707b5f5c1e0414::t_c128e2cbb642a2 1,62,106
+apps/frontend-nextgen/src/services/workspace/botSessionService.ts
+  s_707b5f5c1e0414::t_c128e2cbb642a2 657,660-663
+apps/frontend-nextgen/src/services/workspace/conversationFavoriteService.ts
+  s_707b5f5c1e0414::t_c128e2cbb642a2 37,46-47
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/plan-notification.test.ts
+  s_707b5f5c1e0414::t_c128e2cbb642a2 1-570
+apps/frontend-nextgen/test/pages/Workspace/Chat/hooks/useConversationFavorites.test.tsx
+  s_707b5f5c1e0414::t_c128e2cbb642a2 298-358
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/index.ts
+  s_707b5f5c1e0414::t_c128e2cbb642a2 7,11,58,61,65-70,77
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-service.ts
+  s_707b5f5c1e0414::t_c128e2cbb642a2 46,287,291-294,483
+apps/frontend-nextgen/README.md
+  s_707b5f5c1e0414::t_c128e2cbb642a2 1000-1009
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-plan-observation.ts
+  s_707b5f5c1e0414::t_c128e2cbb642a2 1-133
+apps/evolverun/clawweb/scripts/sql/session-recovery-plan-observation-v176.mysql.sql
+  s_707b5f5c1e0414::t_c128e2cbb642a2 1-23
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/intervention-result.test.ts
+  s_707b5f5c1e0414::t_c128e2cbb642a2 15-16,32-33,64-70,72,318-391
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "6716ce585f191fa9fd92b57d8e9392abfcb8157f",
+  "prompts": {},
+  "sessions": {
+    "s_707b5f5c1e0414": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a1a5-7cf8-71c1-bec6-f5f52cae4e3e",
+        "model": "GLM-5.3"
+      },
+      "human_author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3af80d001f4f39": 11,
+    "t_c128e2cbb642a2": 11
+  }
+}

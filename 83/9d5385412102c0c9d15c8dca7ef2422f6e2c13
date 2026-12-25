@@ -1,0 +1,44 @@
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/stage_replanning.py
+  s_af71df8cfcde13::t_04f8c91c8e8322 90-95
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_hosted_runtime_di.py
+  s_af71df8cfcde13::t_96a4ca586ae714 165-173
+apps/backend/tests/community/core/task/context_collab/test_stage_replanning.py
+  s_af71df8cfcde13::t_a711fa7692da3f 468-470
+  s_af71df8cfcde13::t_d9965dea56e194 1330-1382,1392,1394-1417
+  s_af71df8cfcde13::t_4b9b350788dd85 466-467,471-475
+  s_af71df8cfcde13::t_c3c347d0934052 293-309,311-314,316-319,323-326
+  s_af71df8cfcde13::t_4bc123baa889b6 315,320-322,476-478,581-582,590-592
+  s_af71df8cfcde13::t_8e742411d629f3 577,580,583,585-586,588-589,593,602-603,608,613,622-631,633-634
+  s_af71df8cfcde13::t_96e3aa2773c964 578-579,584,587,594-596,600,618,632
+  s_af71df8cfcde13::t_e9212725e65ae2 1383-1391,1393
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "839d5385412102c0c9d15c8dca7ef2422f6e2c13",
+  "prompts": {},
+  "sessions": {
+    "s_af71df8cfcde13": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "98864e45-8ee8-4194-b48a-c5905a697fee",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1cb8288e9fd65f": 24,
+    "t_4b9b350788dd85": 24,
+    "t_4bc123baa889b6": 24,
+    "t_65fb87145a17ed": 24,
+    "t_8e742411d629f3": 24,
+    "t_96a4ca586ae714": 24,
+    "t_96e3aa2773c964": 24,
+    "t_a711fa7692da3f": 24,
+    "t_c3c347d0934052": 24,
+    "t_d9965dea56e194": 24,
+    "t_e9212725e65ae2": 24,
+    "t_efd87ae6822f90": 24
+  }
+}

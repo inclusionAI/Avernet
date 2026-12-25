@@ -1,0 +1,24 @@
+apps/backend/src/agentclaw/community/adapters/http/task/todos/artifact_routes.py
+  h_7d0b9a8bece088 38-46,48,219-248,263-269,273-276,278-279,281-310,325-328,334-336,357-366,388-391,397-399,420-429
+apps/backend/src/agentclaw/community/adapters/http/task/todos/bot_viewer.py
+  h_7d0b9a8bece088 1-62
+apps/backend/src/agentclaw/community/adapters/http/task/todos/internal_router.py
+  h_7d0b9a8bece088 71-73,176,180,254
+apps/backend/src/agentclaw/community/core/task/todos/artifact_query_protocol.py
+  h_7d0b9a8bece088 41-51
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_artifact_query_service.py
+  h_7d0b9a8bece088 268-294
+apps/backend/tests/community/adapters/http/task/todos/test_artifact_routes.py
+  h_7d0b9a8bece088 30-33,125-128,131,135-145,157-212,218-224,259-387
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "8e593342f5d3c75af5716ab69b75550b62fbf472",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

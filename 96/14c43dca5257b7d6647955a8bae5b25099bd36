@@ -1,0 +1,19 @@
+apps/backend/tests/e2e/legacy/test_bot_lifecycle_golden.py
+  s_d7234e4f79686a::t_7ec2469f930055 397-398,400-401,410-412,434,451-460,485,494,519-529,543-577,581-583,591-592,595-602,607,609,615-616
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "9614c43dca5257b7d6647955a8bae5b25099bd36",
+  "prompts": {},
+  "sessions": {
+    "s_d7234e4f79686a": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "c86decd5-7fd4-4bb7-bea9-20979978d037",
+        "model": "gemini-4-neon-medium"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,32 @@
+apps/evolverun/clawweb/public/modules/clawinsight/server/routes/agent-execution.ts
+  h_b601d8706f5d44 14
+apps/evolverun/clawweb/public/modules/clawinsight/server/routes/session-recovery.ts
+  h_b601d8706f5d44 130
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/__tests__/teclaw-output-limit.test.ts
+  h_b601d8706f5d44 16,44,51-60
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/runtime-agent.ts
+  h_b601d8706f5d44 438,480-482,548
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/teclaw-output-limit.ts
+  h_b601d8706f5d44 42,47,56-63
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/agent-service.test.ts
+  h_b601d8706f5d44 407,413-414,417-433,438,441-442,454-455,460-461
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/agent-service.ts
+  h_b601d8706f5d44 111-112
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/bootstrap-context.ts
+  h_b601d8706f5d44 2,34,39-41,51-52,58-59
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/bot-configuration.ts
+  h_b601d8706f5d44 241
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/contracts.ts
+  h_b601d8706f5d44 73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "94adf242e1ad36146e17ca1f477754ae47121695",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

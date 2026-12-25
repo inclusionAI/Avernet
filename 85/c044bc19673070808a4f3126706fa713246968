@@ -1,0 +1,19 @@
+apps/baas/docs/adr/README.md
+  s_a99fff13d75687::t_7187372376f03d 56-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "85c044bc19673070808a4f3126706fa713246968",
+  "prompts": {},
+  "sessions": {
+    "s_a99fff13d75687": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27d88-3e81-7a31-97e3-b251ff39d6f8",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

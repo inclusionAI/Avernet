@@ -1,0 +1,41 @@
+apps/bcs/crates/auxiliary/bcs-a2a-client-support/tests/yaml_registry.rs
+  s_220aa523dbc4cd::t_a21697bd192089 10,43,71-82
+apps/bcs/crates/auxiliary/bcs-a2a-client-support/CONTEXT.md
+  s_220aa523dbc4cd::t_a21697bd192089 6-7
+apps/bcs/crates/application/bcs-app-a2a-delivery/src/dist_agent/mod.rs
+  s_220aa523dbc4cd::t_a21697bd192089 104-105,218,244,257-259,263-265,318,335,361,406,465-467,488,563-565,637,648,672,679
+apps/bcs/scripts/e2e-test/direct_worker_story.py
+  s_220aa523dbc4cd::t_a21697bd192089 255,446
+apps/bcs/crates/application/bcs-app-a2a-delivery/CONTEXT.md
+  s_220aa523dbc4cd::t_a21697bd192089 80-86
+apps/bcs/crates/bootstrap/bcs/src/dist_agent_registry.rs
+  s_220aa523dbc4cd::t_a21697bd192089 36
+apps/bcs/crates/application/bcs-app-a2a-delivery/tests/support/dist_tools.rs
+  s_220aa523dbc4cd::t_4b19927f4af0ae 1-74
+apps/bcs/crates/application/bcs-app-a2a-delivery/tests/dist_agent.rs
+  s_220aa523dbc4cd::t_a21697bd192089 23-24
+apps/bcs/crates/application/bcs-app-a2a-delivery/src/dist_agent/events.rs
+  s_220aa523dbc4cd::t_a21697bd192089 4,26,55-60,62-68,71-72,74-76,82-83,120
+apps/bcs/crates/auxiliary/bcs-a2a-client-support/src/yaml_registry.rs
+  s_220aa523dbc4cd::t_a21697bd192089 37,51,197
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "6bafc7bcaa3280e5845beaf8f479c7abb92bf80c",
+  "prompts": {},
+  "sessions": {
+    "s_220aa523dbc4cd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a5df-6e56-7c41-b668-1aed71c3ada4",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4b19927f4af0ae": 18,
+    "t_a21697bd192089": 17
+  }
+}

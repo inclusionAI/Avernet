@@ -1,0 +1,82 @@
+apps/baas/docs/flows/message-result-polling.md
+  h_a129abc57ede46 42-61
+apps/baas/src/secbaas/community/api/bot_runtime/__init__.py
+  h_a129abc57ede46 3,61
+apps/baas/src/secbaas/community/api/bot_runtime/_exceptions.py
+  h_a129abc57ede46 149-169
+apps/baas/src/secbaas/community/core/service/bot_run/__init__.py
+  h_a129abc57ede46 39-41,54,73,75-76,90
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_client.py
+  h_a129abc57ede46 40-41,78-79,260,280,349,357-362,471-472,474-476,543,548-549,551,711
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_client_pool.py
+  h_a129abc57ede46 62
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_events.py
+  h_a129abc57ede46 20,25,152-159,162-164,212-215,218,227,230,299,302
+apps/baas/src/secbaas/community/core/service/bot_run/_baas_service.py
+  h_a129abc57ede46 346,412,441-450,580,626-630
+apps/baas/src/secbaas/community/core/service/bot_run/_chat_errors.py
+  h_a129abc57ede46 1-3,8-14,17-24,29-48,85-88,103,106-107,112-114,120-121,124-126,130-133,143-152,155,176-177,181,188-295,310,315-323,326-337
+apps/baas/src/secbaas/community/core/service/bot_run/_chat_failure.py
+  h_a129abc57ede46 1-192
+apps/baas/src/secbaas/community/core/service/bot_run/_chat_result.py
+  h_a129abc57ede46 1-26
+apps/baas/src/secbaas/community/core/service/bot_run/_claw_service.py
+  h_a129abc57ede46 37,250,260-261,264-266,389
+apps/baas/src/secbaas/community/core/service/bot_run/_executor.py
+  h_a129abc57ede46 42,436,613,672,674-679
+apps/baas/src/secbaas/community/core/service/bot_run/_run_outcome.py
+  h_a129abc57ede46 1,14-18,21,26,29,35,51-52,54,56-58,60,66-88,91,94,96-98,100-105,107-111,117-174,181-194,199,203,206,208-211,221-226,228-233
+apps/baas/src/secbaas/community/core/service/bot_run/_session_state.py
+  h_a129abc57ede46 12-13,34-35,37-38,47,49
+apps/baas/src/secbaas/community/core/service/bot_run/_ws_failure.py
+  h_a129abc57ede46 1,7,31-47,51-59,69,71-72,75-83,85-88,90,93-94
+apps/baas/tests/community/service/bot_run/test_bot_a2a_client.py
+  h_a129abc57ede46 1778-1779,2167-2169
+apps/baas/tests/community/service/bot_run/test_bot_a2a_lifecycle.py
+  h_a129abc57ede46 139-141
+apps/baas/tests/community/service/bot_run/test_bot_a2a_terminal.py
+  h_a129abc57ede46 121-122
+apps/baas/tests/unit/adapters/web/open_api/test_message_ws_polling.py
+  h_a129abc57ede46 24,109,115-123,126-131,133-135,140,143-144,174,176-182,189,191-193,226-228,278-282,333-336,397-401,421,471-476,480
+apps/baas/tests/unit/core/service/bot_run/test_async_chat_a2a_fallback.py
+  h_a129abc57ede46 193-195,262-263,297-298,327-328
+apps/baas/tests/unit/core/service/bot_run/test_async_chat_a2a_ownership.py
+  h_a129abc57ede46 164-167,427-429
+apps/baas/tests/unit/core/service/bot_run/test_async_chat_client.py
+  h_a129abc57ede46 166-169,184-187,332-335
+apps/baas/tests/unit/core/service/bot_run/test_async_chat_client_coverage.py
+  h_a129abc57ede46 265,275-279,287-288
+apps/baas/tests/unit/core/service/bot_run/test_async_chat_concurrency.py
+  h_a129abc57ede46 141-142
+apps/baas/tests/unit/core/service/bot_run/test_async_chat_errors.py
+  h_a129abc57ede46 235-236,239,242-243,258-260,266-270,276,304-307,334-336,339,342,364-368
+apps/baas/tests/unit/core/service/bot_run/test_async_chat_events.py
+  h_a129abc57ede46 347-349,383-388
+apps/baas/tests/unit/core/service/bot_run/test_async_chat_facade_contract.py
+  h_a129abc57ede46 58-60,133-135
+apps/baas/tests/unit/core/service/bot_run/test_async_chat_stream_coverage.py
+  h_a129abc57ede46 60-61,413-415
+apps/baas/tests/unit/core/service/bot_run/test_baas_service.py
+  h_a129abc57ede46 32-37,634-636,723,751,1772,1871,1905,1939,2040,2629,2738,2741-2742,2745,2748-2749,2755-2761,2773-2775,2782,2962-2964,3085,3142-3144,3174,3214
+apps/baas/tests/unit/core/service/bot_run/test_bot_run_executor.py
+  h_a129abc57ede46 20,33-35,1965-1970,1974-2042
+apps/baas/tests/unit/core/service/bot_run/test_claw_service.py
+  h_a129abc57ede46 28,325,358,397,730,890
+apps/baas/tests/unit/core/service/bot_run/test_exact_run_abort.py
+  h_a129abc57ede46 8,13-16,20,150-156,238,246-254
+apps/baas/tests/unit/core/service/bot_run/test_task_message_dispatcher.py
+  h_a129abc57ede46 14,17-19,32-37
+apps/baas/tests/unit/core/service/bot_run/test_teclaw_rate_limit.py
+  h_a129abc57ede46 39-40,44-47,53,336-344,493-506,508,512-534,628-632,731-732,748-752,754-758,761,768,771-782,787,791,795-801,804-830,833,839-864,870
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "916ea90c7dc82214c75eea38dac20ea05cdd308f",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

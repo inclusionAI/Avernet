@@ -1,0 +1,29 @@
+apps/frontend-nextgen/src/services/workspace/botSessionMessageMapper.ts
+  s_3bdecea1894f33::t_43cb239eb8880a 174-176,188-196
+  s_3bdecea1894f33::t_a59330f88853b8 230
+  s_3bdecea1894f33::t_ac87b4f89fda96 197
+apps/frontend-nextgen/test/services/workspace/botSessionMessageMapper.test.ts
+  s_3bdecea1894f33::t_b408077029fd5e 61,70-117
+  s_3bdecea1894f33::t_4d1b46a65e9f2d 118-119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "e9ff43609284b5d1e7230756cf9ead8eed009c54",
+  "prompts": {},
+  "sessions": {
+    "s_3bdecea1894f33": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "99a942a4-e161-4157-b111-3e0fa0a813f4",
+        "model": "codefuse_official_channel/GLM-5.4-SPOT:glink_domestic"
+      },
+      "human_author": "fengtai <fengtai.xmy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_43cb239eb8880a": 71,
+    "t_a59330f88853b8": 71,
+    "t_b408077029fd5e": 71
+  }
+}

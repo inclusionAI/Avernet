@@ -1,0 +1,26 @@
+apps/evolverun/clawweb/public/modules/workflow/docs/internal-version-contract.md
+  h_bb3ca6fb13c5df 353-357
+apps/evolverun/clawweb/public/modules/workflow/docs/workflow-access.md
+  h_bb3ca6fb13c5df 239-277
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/__tests__/bot-workflow-permissions.test.ts
+  h_bb3ca6fb13c5df 86,89,95,246-446
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/bot-workflow-permissions.ts
+  h_bb3ca6fb13c5df 18,23,34-39,43
+apps/evolverun/clawweb/public/modules/workflow/server/services/__tests__/workflow-launch.test.ts
+  h_bb3ca6fb13c5df 7,392-413,542-567
+apps/evolverun/clawweb/public/shared/server/repositories/bot-workflow-execute-permission.ts
+  h_bb3ca6fb13c5df 5-6,16-21,24-97,102,106-107,112,118-120,131,144
+apps/evolverun/clawweb/public/shared/server/repositories/bot-workflow-permission-repository.ts
+  h_bb3ca6fb13c5df 486-487
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "3ac5040581802c7ae08d0f2d29d76ebe19a48061",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

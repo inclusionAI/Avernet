@@ -1,0 +1,25 @@
+apps/bcs/crates/application/bcs-app-a2a-delivery/CONTEXT.md
+  s_dda8ad094e213d::t_d32ceec9787a82 73-75
+apps/bcs/crates/application/bcs-app-a2a-delivery/src/dist_agent/events.rs
+  s_dda8ad094e213d::t_267dcc7d586c0f 38-39,92-93,95-96,103,184-186
+apps/bcs/crates/application/bcs-app-a2a-delivery/src/dist_agent/mod.rs
+  s_dda8ad094e213d::t_7c7b5b76a67f7a 651-654,663
+apps/bcs/crates/application/bcs-app-a2a-delivery/tests/dist_agent.rs
+  s_dda8ad094e213d::t_5b2b18b68fda6a 697-712
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "0139acbb6f6e93cd0b0901c55f0440bcf4306fec",
+  "prompts": {},
+  "sessions": {
+    "s_dda8ad094e213d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a188-931c-7d90-a64a-ec5ff2750766",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

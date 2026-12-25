@@ -1,0 +1,49 @@
+apps/backend/src/agentclaw/community/core/evolution_runs/baas_eval_env_runtime.py
+  s_e2034cbcb7bb41::t_2f1fc608df67bb 203,232
+apps/backend/src/agentclaw/community/core/evolution_runs/control/README.md
+  s_e2034cbcb7bb41::t_a3e1dd41ada556 100-120,128-138
+apps/backend/src/agentclaw/community/core/evolution_runs/control/bot_evaluation.py
+  s_e2034cbcb7bb41::t_d4a917337da834 558-562
+apps/backend/src/agentclaw/community/core/evolution_runs/control/bot_evidence.py
+  s_e2034cbcb7bb41::t_fd0bed3b4c736a 1-107
+apps/backend/src/agentclaw/community/core/evolution_runs/control/delivery.py
+  s_e2034cbcb7bb41::t_376c1e89549f5f 88-96
+apps/backend/src/agentclaw/community/core/evolution_runs/control/draft_jobs.py
+  s_e2034cbcb7bb41::t_d476a3e82bb0d5 10,22-44,61,83,180-181,212-214,231-232,242-243,247-248,257,263-264,269-270,277-278
+apps/backend/src/agentclaw/community/core/evolution_runs/control/service.py
+  s_e2034cbcb7bb41::t_b407020c75cb3b 109-112,239-250,287-290
+apps/backend/src/agentclaw/community/core/evolution_runs/control/views.py
+  s_e2034cbcb7bb41::t_cf9399f3f974e1 7,340-347,463,487,518
+apps/backend/src/agentclaw/community/core/evolution_runs/mount_loop.py
+  s_e2034cbcb7bb41::t_6a7f79c857ed4c 517-521
+apps/backend/src/agentclaw/community/core/evolution_runs/mount_run_coordinator.py
+  s_e2034cbcb7bb41::t_ff6de190535dad 48,156
+apps/backend/src/agentclaw/community/core/evolution_runs/protocols.py
+  s_e2034cbcb7bb41::t_934ae84066a6ac 46-48
+apps/backend/src/agentclaw/community/core/repository/implementations/evolution_runs.py
+  s_e2034cbcb7bb41::t_621e2a55f2539a 108-111,114,124-144
+apps/backend/tests/community/core/evolution_runs/test_bot_evaluation.py
+  s_e2034cbcb7bb41::t_5e70337bee5251 360-367
+apps/backend/tests/community/core/evolution_runs/test_delivery_evidence.py
+  s_e2034cbcb7bb41::t_4ba865e4448921 1-208
+apps/backend/tests/community/core/evolution_runs/test_draft_editor.py
+  s_e2034cbcb7bb41::t_d6e06a27c30869 224-227,238,387-388,390,392,395,403,415-418,472
+apps/backend/tests/community/core/evolution_runs/test_snapshot_evaluation.py
+  s_e2034cbcb7bb41::t_7fc0b84d6850e2 252-256,288
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "3e9b43f192f48b15138e877ff25bbfac81424fec",
+  "prompts": {},
+  "sessions": {
+    "s_e2034cbcb7bb41": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a2c9-ff06-74d2-bbcd-7df6f33824a6",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

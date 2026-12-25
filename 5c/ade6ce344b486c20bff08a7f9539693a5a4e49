@@ -1,0 +1,31 @@
+singlebox/modules/bbs_demo.sh
+  s_105e07515b7be4::t_46bbeff64a0106 106,110,115
+singlebox/modules/bcs_baas_provider.sh
+  s_105e07515b7be4::t_6d709496640059 87,95,232,348-350,357
+singlebox/modules/bcsfuse.sh
+  s_105e07515b7be4::t_e8a3c8b7ab8379 356-360,362-364,366-368,376,383-397,407-408,416-423,426,428,433,435,441,447
+singlebox/modules/claude_bots.sh
+  s_105e07515b7be4::t_450c03456a01c6 222-223,236
+singlebox/modules/claude_relays.sh
+  s_105e07515b7be4::t_27764a4e447382 246,248
+singlebox/modules/hybrid.sh
+  s_105e07515b7be4::t_9f5044e0f881da 558
+singlebox/verity/test_hybrid.sh
+  s_105e07515b7be4::t_ad11bacec5ed21 477-508
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "5cade6ce344b486c20bff08a7f9539693a5a4e49",
+  "prompts": {},
+  "sessions": {
+    "s_105e07515b7be4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2fa7e278-c25b-4e5a-b07f-9b33967adfb5",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  }
+}

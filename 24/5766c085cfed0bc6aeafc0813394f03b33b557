@@ -1,0 +1,46 @@
+apps/backend/src/agentclaw/community/core/bot_management/services/bot_service.py
+  s_64bfbd719d5c86::t_65210327893fc6 2988-2990,3003
+  s_64bfbd719d5c86::t_b0d8c3be5f7207 2936-2945,2961,2964-2987,2991-3002
+  s_64bfbd719d5c86::t_eaf9fbbc6c4a0b 3004
+apps/backend/src/agentclaw/community/core/repository/implementations/bot/bot.py
+  s_64bfbd719d5c86::t_cb5e632c53e6f9 572-576
+  s_64bfbd719d5c86::t_a964ffba5585ef 560-562,564-567,580-581,585,589-590,602,605-610,612-613,621-622,625
+  s_64bfbd719d5c86::t_083ebfebbde0ed 548-559,563,568-571,577-579,582-584,586-588,591-601,603-604,614-620,623-624,626-640
+  s_64bfbd719d5c86::t_3823d09a937f87 611
+apps/backend/src/agentclaw/community/core/repository/protocols/bot/bot.py
+  s_64bfbd719d5c86::t_5287276b2b2867 366-382
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/classification.py
+  s_64bfbd719d5c86::t_01fe8bd5fd3bf4 5,9,26-28,31-39,49-108,135,140-145,151-186
+apps/backend/tests/community/endpoints/test_openapi_bot_classification.py
+  s_64bfbd719d5c86::t_6dbd180f40c259 86-92,136-188
+apps/frontend-nextgen/src/pages/Workspace/components/ManagePanel/SessionManagePanel.tsx
+  s_64bfbd719d5c86::t_082f68b774d4f5 4,54-55,140
+apps/frontend-nextgen/test/pages/Workspace/hooks/useMessageFeedback.test.ts
+  s_d6345880307bbd::t_baf76df771e05c 1-130
+apps/frontend-nextgen/test/services/workspace/groupService.test.ts
+  s_64bfbd719d5c86::t_93c617183e1868 917-949
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "245766c085cfed0bc6aeafc0813394f03b33b557",
+  "prompts": {},
+  "sessions": {
+    "s_64bfbd719d5c86": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "b794b6c1-7977-45d7-a23f-a546bbf04b48",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": null
+    },
+    "s_d6345880307bbd": {
+      "agent_id": {
+        "tool": "antwork",
+        "id": "dfedfbe4-2db1-4ed7-a94a-c529f57cfe2d",
+        "model": "enterprise-byok-479a8a39-2656-4aac-9bc9-5a35b81ebf23"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}

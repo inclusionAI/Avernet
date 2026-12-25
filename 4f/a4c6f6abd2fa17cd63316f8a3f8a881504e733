@@ -1,0 +1,29 @@
+apps/backend/tests/e2e/legacy/test_bot_lifecycle_golden.py
+  s_ce1cdfa46d5bee::t_b0b702ffe6c9a3 151-156
+apps/backend/tests/e2e/legacy/test_chat_and_space_golden.py
+  s_04eaad8fdb7bee::t_5147329843dc37 58-59,70-71,73-76,94
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "4fa4c6f6abd2fa17cd63316f8a3f8a881504e733",
+  "prompts": {},
+  "sessions": {
+    "s_04eaad8fdb7bee": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "3b984801-e8cb-4277-bb73-6bbccfe67a9e",
+        "model": "gemini-helium-high"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_ce1cdfa46d5bee": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "341c17f7-05a7-4e27-bf0c-ee674d31a226",
+        "model": "gemini-helium-high"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+apps/backend/src/agentclaw/community/api/README.md
+  s_d34b23cd0a0458::t_0f4ee62bb23520 204
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "9a7d691152d9f122ece7e8f1e0050c575797713b",
+  "prompts": {},
+  "sessions": {
+    "s_d34b23cd0a0458": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a293df-e4b3-7382-a381-d22d089a7c37",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  }
+}

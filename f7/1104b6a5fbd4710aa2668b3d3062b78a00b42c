@@ -1,0 +1,21 @@
+apps/backend/src/agentclaw/community/core/evolution_runs/control/strategy_wakeup.py
+  s_8b3ca3c9fb8d43::t_fadd92719a13e9 5,12,26-45,59-61,78-79,82-83,86,126-135
+apps/backend/tests/community/core/evolution_runs/test_strategy_wakeup.py
+  s_8b3ca3c9fb8d43::t_293d78a91f5e42 104-109,123-171
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "f71104b6a5fbd4710aa2668b3d3062b78a00b42c",
+  "prompts": {},
+  "sessions": {
+    "s_8b3ca3c9fb8d43": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a632-9c45-7cf3-a64a-7cb175bae95e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

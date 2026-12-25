@@ -1,0 +1,21 @@
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/test_unified_review.py
+  s_5e8412dd16d49c::t_f36b3ccd6f5fdc 15-29
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/unified_review.py
+  s_5e8412dd16d49c::t_bd55c3542972c9 73,77-78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "5c308052f4eda65abd3334bb62ba05b9663a9731",
+  "prompts": {},
+  "sessions": {
+    "s_5e8412dd16d49c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2883f-b5da-7070-a98d-77615dcf2628",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

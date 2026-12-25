@@ -1,0 +1,16 @@
+.github/workflows/e2e-gates.yml
+  h_9d7cfd405752f5 67-147
+tests/e2e/test_e2e_gates_workflow.py
+  h_9d7cfd405752f5 1-159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "edc925b26fd60b81d48a63e1981c40ace4d13a18",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

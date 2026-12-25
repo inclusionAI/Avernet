@@ -1,0 +1,22 @@
+engine/adapter/src/engine/community/api/tests/test_publish_ignore.py
+  s_d34b23cd0a0458::t_2b22f603f30616 354-424
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "8bb66d3e99be1e3cd3534ee1e397ed709b8a1422",
+  "prompts": {},
+  "sessions": {
+    "s_d34b23cd0a0458": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a293df-e4b3-7382-a381-d22d089a7c37",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2b22f603f30616": 3
+  }
+}

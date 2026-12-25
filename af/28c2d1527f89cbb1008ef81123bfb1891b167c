@@ -1,0 +1,22 @@
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-plan-observation.ts
+  h_b601d8706f5d44 30,49,53,60-61
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/intervention-result.test.ts
+  h_b601d8706f5d44 332-333
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/plan-notification.test.ts
+  h_b601d8706f5d44 212-253
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/agent-service.ts
+  h_b601d8706f5d44 166
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/plan-notification.ts
+  h_b601d8706f5d44 15,25,53,56,63,67,72-75,77-89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "af28c2d1527f89cbb1008ef81123bfb1891b167c",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+apps/bcs/scripts/caller_e2e_coverage.sh
+  s_a99fff13d75687::t_fd33b3c1d3635d 34-37
+apps/bcs/scripts/e2e-test/providers/judge.py
+  s_a99fff13d75687::t_1bac2f841006d3 1-261
+singlebox/ci/tests/test_singlebox_companion_coverage.py
+  s_a99fff13d75687::t_0daab672008826 161,172
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "88dd5da46ac4a6d40b65c61ce6c18767d927e6fd",
+  "prompts": {},
+  "sessions": {
+    "s_a99fff13d75687": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27d88-3e81-7a31-97e3-b251ff39d6f8",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,86 @@
+apps/frontend-nextgen/src/pages/Workspace/Chat/StandardConversationStageContainer.tsx
+  s_abdb1570177d4b::t_5a4fb802946cfc 80-81,203-213
+  s_abdb1570177d4b::t_09eddde993e724 19,40-42,60-61,66-69,74,82,106,167,188,193-196,198,200-202,214,217
+  s_abdb1570177d4b::t_6fb30afcdf93cf 3,197,199
+apps/frontend-nextgen/src/services/workspace/botSessionService.ts
+  s_abdb1570177d4b::t_b1afeedb3f3675 77
+  s_abdb1570177d4b::t_ad96c81023e22e 436
+apps/frontend-nextgen/src/pages/Workspace/Chat/sharedRuntimeOperatorDebug.ts
+  s_abdb1570177d4b::t_09eddde993e724 1-12,14-15
+  s_abdb1570177d4b::t_5a4fb802946cfc 13
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationInteractiveChat.ts
+  s_abdb1570177d4b::t_09eddde993e724 61-62,106,176,198,202,242
+apps/frontend-nextgen/test/pages/Workspace/Chat/ConversationPage.test.tsx
+  s_abdb1570177d4b::t_b1afeedb3f3675 14,28-29,830-847
+apps/frontend-nextgen/test/pages/Workspace/Chat/ConversationInteractiveStage.test.tsx
+  s_abdb1570177d4b::t_8e9b8991e73721 36
+  s_abdb1570177d4b::t_6256b4dde25d0e 11-14,421-440
+  s_abdb1570177d4b::t_2bcb6dfcddada4 441-442
+apps/frontend-nextgen/src/services/backendApi/bots/botController.ts
+  s_abdb1570177d4b::t_b1afeedb3f3675 128-129
+  s_abdb1570177d4b::t_ad96c81023e22e 95-96
+apps/frontend-nextgen/specs/2026-12-24-shared-runtime-operator-debug/spec.md
+  s_abdb1570177d4b::t_09eddde993e724 1-37
+apps/frontend-nextgen/test/pages/Workspace/Chat/sharedRuntimeOperatorDebug.test.ts
+  s_abdb1570177d4b::t_b1afeedb3f3675 1-22
+apps/frontend-nextgen/src/pages/Workspace/Chat/conversationPresentation.ts
+  s_abdb1570177d4b::t_09eddde993e724 9-13,59-62
+  s_abdb1570177d4b::t_d2e012cca32d6e 63-65
+apps/frontend-nextgen/src/pages/Workspace/Chat/ConversationPage.tsx
+  s_abdb1570177d4b::t_d3f315de6537de 38,156-172,219-220,264-277,291-295
+apps/frontend-nextgen/src/pages/Workspace/components/ReadOnlyConversationPanel.tsx
+  s_abdb1570177d4b::t_09eddde993e724 32,48
+  s_abdb1570177d4b::t_5a4fb802946cfc 6,123-136
+apps/frontend-nextgen/README.md
+  s_abdb1570177d4b::t_e49c0db1095b70 457-459,464-469
+  s_abdb1570177d4b::t_94e1b58d4ae83d 460-463
+apps/frontend-nextgen/src/pages/Workspace/Chat/ConversationInteractiveStage.tsx
+  s_abdb1570177d4b::t_09eddde993e724 64
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/converter_bot.py
+  s_abdb1570177d4b::t_ad96c81023e22e 79,91
+apps/frontend-nextgen/src/services/workspace/teamBotConversationService.ts
+  s_abdb1570177d4b::t_ad96c81023e22e 97
+apps/frontend-nextgen/test/services/workspace/teamBotConversationService.test.ts
+  s_abdb1570177d4b::t_616c26926aa56b 2,29-44
+  s_abdb1570177d4b::t_45dbafdca131ac 45
+apps/frontend-nextgen/test/services/workspace/botSessionService.test.ts
+  s_abdb1570177d4b::t_616c26926aa56b 3,748-763
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/schemas.py
+  s_abdb1570177d4b::t_ad96c81023e22e 132-135
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/collaborating_bots/schemas.py
+  s_abdb1570177d4b::t_ad96c81023e22e 46-49
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/collaborating_bots/router.py
+  s_abdb1570177d4b::t_ad96c81023e22e 54,66
+apps/backend/tests/community/adapters/http/openapi_v1/test_bots_endpoints.py
+  s_abdb1570177d4b::t_94e1b58d4ae83d 430-441
+apps/backend/tests/community/adapters/http/openapi_v1/test_collaborating_bots.py
+  s_abdb1570177d4b::t_94e1b58d4ae83d 8,98-99,113,161
+apps/frontend-nextgen/src/services/backendApi/bots/collaboratingBotController.ts
+  s_abdb1570177d4b::t_ad96c81023e22e 24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "7340e0024542bc63b904d1035d324aee6acae1e3",
+  "prompts": {},
+  "sessions": {
+    "s_abdb1570177d4b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a0b282-ff28-7120-9bb4-93105473a49e",
+        "model": "gpt-5.6-sol"
+      },
+      "human_author": "liaoxianhao <xianhao.lxh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_09eddde993e724": 5,
+    "t_5a4fb802946cfc": 5,
+    "t_6256b4dde25d0e": 5,
+    "t_6fb30afcdf93cf": 5,
+    "t_8e9b8991e73721": 5,
+    "t_b1afeedb3f3675": 5,
+    "t_d3f315de6537de": 5,
+    "t_e49c0db1095b70": 5
+  }
+}

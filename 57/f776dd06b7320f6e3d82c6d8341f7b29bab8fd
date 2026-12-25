@@ -1,0 +1,43 @@
+apps/frontend-nextgen/src/pages/Workspace/Chat/components/ConversationSidebarItems.tsx
+  s_75358ad5383bce::t_d40e69b0fe7f4f 115
+  s_75358ad5383bce::t_81aee37652dbc1 193
+apps/frontend-nextgen/src/pages/Workspace/Chat/components/ConversationBotItem.tsx
+  s_75358ad5383bce::t_f25e635bdb8c74 32
+  s_75358ad5383bce::t_2f40e7197005c4 95-96
+  s_75358ad5383bce::t_26d04cae4f1861 97-101
+  s_75358ad5383bce::t_6b1387dda6b0b7 219-220
+apps/frontend-nextgen/src/pages/Workspace/Chat/components/ConversationBotItemActions.tsx
+  s_75358ad5383bce::t_2a18b4d1a3ef9a 13-14
+  s_75358ad5383bce::t_87d16d77abc04c 34-35
+apps/frontend-nextgen/src/pages/Workspace/Chat/components/ConversationBotItemLayout.ts
+  s_75358ad5383bce::t_9888042360e982 5-8
+apps/frontend-nextgen/src/pages/Workspace/Chat/components/ConversationBotItem.types.ts
+  s_75358ad5383bce::t_8acccd6ba51981 26-28
+apps/frontend-nextgen/test/pages/Workspace/Chat/components/ConversationBotItem.test.tsx
+  s_75358ad5383bce::t_76acf42438ec63 172,181-183
+  s_75358ad5383bce::t_0b1e9f447a1a3f 214,233-245,268-275,284,287,294,296
+  s_75358ad5383bce::t_24425fb1a2025c 24,40
+  s_75358ad5383bce::t_54489277a08faf 800,805-806
+  s_75358ad5383bce::t_572ed4b2e18001 149,154,156-157,161-165
+  s_75358ad5383bce::t_2c27ff0141ecc8 246-267,276
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "57f776dd06b7320f6e3d82c6d8341f7b29bab8fd",
+  "prompts": {},
+  "sessions": {
+    "s_75358ad5383bce": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "6f972dd0-3e97-4a36-8e0b-6ad82c9a90e0",
+        "model": "codefuse_official_channel/GLM-5.3"
+      },
+      "human_author": "XduXmy <fengtai.xmy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_69e077b02318d0": 15,
+    "t_9bfa8063d0fc75": 15
+  }
+}

@@ -1,0 +1,26 @@
+apps/baas/src/secbaas/community/core/service/publish_manage/_publish_service.py
+  s_47f6c095984dae::t_d2c7726f3b7e19 1482,1484-1489
+  s_47f6c095984dae::t_20c7fc46d36f34 1480-1481,1483,1490
+apps/baas/tests/unit/core/service/publish_manage/test_changeflow_hooks.py
+  s_47f6c095984dae::t_2a2125276a98e8 1240-1265
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "15aade4bbeb6f74bebab471eb092b517dec80f86",
+  "prompts": {},
+  "sessions": {
+    "s_47f6c095984dae": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29654-6cfc-7530-bd84-492b2a412078",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "qixia.lq <qixia.lq@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2a2125276a98e8": 8,
+    "t_d2c7726f3b7e19": 8
+  }
+}

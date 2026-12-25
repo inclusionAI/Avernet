@@ -1,0 +1,741 @@
+apps/baas/docs/diagnostics/publish-failures.md
+  s_707b5f5c1e0414::t_1716656df85d59 12-13,19
+apps/bcs/crates/services/bcs-bot-store/tests/common/authority_lifecycle_reactivation.rs
+  s_707b5f5c1e0414::t_1716656df85d59 4-7,43-59,126-139,146-386
+  s_707b5f5c1e0414::t_e41a15679a4d9f 387-388
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/README.md
+  s_707b5f5c1e0414::t_1716656df85d59 454-457,521-522,641-642
+apps/bcs/crates/adapters/http/bcs-api-http/tests/group_routes/existing.rs
+  s_707b5f5c1e0414::t_1716656df85d59 929-1013
+apps/backend/src/agentclaw/community/core/mcp/README.md
+  s_707b5f5c1e0414::t_1716656df85d59 133-158
+apps/backend/tests/community/core/bot_dormant/test_scan_policy.py
+  s_707b5f5c1e0414::t_1716656df85d59 13-15,170
+apps/bcs/crates/adapters/http/bcs-api-http/tests/group_routes.rs
+  s_707b5f5c1e0414::t_1716656df85d59 78-79,176-178,197-204
+apps/bcs/crates/services/bcs-bot-store/tests/memory_authority_fixture.rs
+  s_707b5f5c1e0414::t_1716656df85d59 439-440,642-646
+apps/gateway/tests/integration/test_forward_route.py
+  s_707b5f5c1e0414::t_1716656df85d59 12,14,35-36,157,163,228-230,240-241,250-251,260-396
+  s_707b5f5c1e0414::t_ed6120954302bb 397-398
+apps/backend/src/agentclaw/community/core/agentswarm/README.md
+  s_707b5f5c1e0414::t_1716656df85d59 132-135,141-142,190-223,283,298-301,304-309,315-316,318,328-342,394-397
+apps/frontend-nextgen/test/services/collaborationPrivacy/botPolicy.test.ts
+  s_707b5f5c1e0414::t_1716656df85d59 1-114
+apps/bcs/crates/services/bcs-group/tests/authority_cutover.rs
+  s_707b5f5c1e0414::t_1716656df85d59 20-21,26,28-30,41-91,98,109,128,146
+apps/bcs/crates/services/bcs-group-store/src/lib.rs
+  s_707b5f5c1e0414::t_1716656df85d59 42-43,110-118,122,344-345,363-374,379,393
+apps/bcs/crates/services/bcs-edge-permission-store/src/tests/mod.rs
+  s_707b5f5c1e0414::t_1716656df85d59 90
+apps/bcs/crates/services/bcs-edge-permission-store/tests/conformance_permission_profile.rs
+  s_707b5f5c1e0414::t_1716656df85d59 13-15,25-41,60
+apps/bcs/crates/services/bcs-edge-permission-store/src/bot_policy_sql.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-293
+apps/bcs/crates/adapters/http/bcs-http/src/routes/providers.rs
+  s_707b5f5c1e0414::t_1716656df85d59 598-601
+apps/backend/src/agentclaw/community/adapters/http/bot_dormant/router.py
+  s_707b5f5c1e0414::t_1716656df85d59 334,352,365,376-378,390,396,404,410
+apps/bcs/crates/bootstrap/bcs/tests/helpers/mod.rs
+  s_707b5f5c1e0414::t_1716656df85d59 357-385
+  s_707b5f5c1e0414::t_7347b3c40c594d 354-356
+apps/bcs/crates/application/v1/bcs-app-group/tests/v1_group_service/visibility.rs
+  s_707b5f5c1e0414::t_1716656df85d59 711,713-715,717
+apps/bcs/crates/services/bcs-group/tests/management/support/fixture.rs
+  s_707b5f5c1e0414::t_1716656df85d59 4,6-73,82-83,111,160,191,203-205,214-218,223,241
+apps/backend/src/agentclaw/community/core/devices/errors.py
+  s_707b5f5c1e0414::t_1716656df85d59 38-85
+apps/bcs/crates/service-api/bcs-service-api/tests/bot_policy.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-21
+apps/bcs/scripts/e2e-test/session_management_edges_story.py
+  s_707b5f5c1e0414::t_1716656df85d59 77-78,225-229
+apps/bcs/crates/services/bcs-group-store/tests/memory_bot_policy.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-512
+apps/frontend-nextgen/src/pages/Workspace/hooks/useBotResourceDirectoryPreview.ts
+  s_707b5f5c1e0414::t_1716656df85d59 28,65,67,78
+apps/frontend-nextgen/src/services/workspace/groupService.ts
+  s_707b5f5c1e0414::t_1716656df85d59 27,293-294,329-330,350-351
+apps/backend/tests/community/core/bot_dormant/test_token_resolver.py
+  s_707b5f5c1e0414::t_1716656df85d59 23-25,115-116,126,130
+apps/bcs/crates/application/v1/bcs-app-group/src/lib.rs
+  s_707b5f5c1e0414::t_1716656df85d59 28,94-96,451,455-460,750-806,826-828,831
+apps/bcs/crates/services/bcs-db-migrations/src/migrations/tests.rs
+  s_707b5f5c1e0414::t_1716656df85d59 281,292,758
+apps/bcs/api-contracts/v1/shared.yaml
+  s_707b5f5c1e0414::t_1716656df85d59 23-28
+apps/bcs/crates/bootstrap/bcs/tests/integration_friend_cutover.rs
+  s_707b5f5c1e0414::t_1716656df85d59 5-6
+apps/bcs/crates/services/bcs-bot-store/tests/authority_lifecycle.rs
+  s_707b5f5c1e0414::t_1716656df85d59 38-46,71-75
+  s_707b5f5c1e0414::t_f8b7629582a3a5 76
+apps/bcs/crates/services/bcs-edge-permission-store/src/lib.rs
+  s_707b5f5c1e0414::t_1716656df85d59 10-13,78-85
+apps/bcs/crates/bootstrap/bcs/tests/integration_friend_cutover/bot_policy.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-951
+apps/bcs/crates/tools/bcs-admin/src/bot_policy_mysql.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-557
+apps/bcs/scripts/e2e-test/group.sh
+  s_707b5f5c1e0414::t_1716656df85d59 177-186,192,196-198,200,202,208-248,255
+  s_707b5f5c1e0414::t_db7910dac93ade 189-191,193-195,199,201,203-207
+apps/frontend-nextgen/src/hooks/useCollaborationPrivacy.ts
+  s_707b5f5c1e0414::t_1716656df85d59 8-9,47-51,77,127-135
+apps/frontend-nextgen/test/services/workspace/groupService.test.ts
+  s_707b5f5c1e0414::t_1716656df85d59 827-896
+docs/bcn-a2a-api-reference.zh-CN.md
+  s_707b5f5c1e0414::t_1716656df85d59 908
+apps/bcs/crates/tools/bcs-admin/src/migrate_human_input_index_tests.rs
+  s_707b5f5c1e0414::t_1716656df85d59 40
+apps/bcs/crates/bootstrap/bcs/tests/integration_friend_cutover/bot_policy/session_flows.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-197
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/openapi/dto/bot_policy.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-12
+apps/frontend-nextgen/src/services/collaborationPrivacy/botPolicy.ts
+  s_707b5f5c1e0414::t_1716656df85d59 1-23
+apps/bcs/specs/README.md
+  s_707b5f5c1e0414::t_1716656df85d59 69
+apps/bcs/crates/services/bcs-bot-store/tests/memory_profile_concurrency.rs
+  s_707b5f5c1e0414::t_1716656df85d59 121-152
+apps/bcs/specs/2026-12-16-public-group-bot-usage/spec.md
+  s_707b5f5c1e0414::t_1716656df85d59 1-197
+apps/backend/src/agentclaw/community/core/service_bot/README.md
+  s_707b5f5c1e0414::t_1716656df85d59 182-230
+apps/frontend-nextgen/src/components/CollaborationPrivacy/settingsSections.tsx
+  s_707b5f5c1e0414::t_1716656df85d59 13,38-42,51,84-86
+apps/bcs/crates/services/bcs-group-store/tests/bot_policy_commit.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-830
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/openapi/mod.rs
+  s_707b5f5c1e0414::t_1716656df85d59 19
+apps/baas/docs/flows/message-result-polling.md
+  s_707b5f5c1e0414::t_1716656df85d59 22-23,26-29
+apps/frontend-nextgen/src/services/workspace/identityService.ts
+  s_707b5f5c1e0414::t_1716656df85d59 15-16
+apps/bcs/crates/services/bcs-group/CONTEXT.md
+  s_707b5f5c1e0414::t_1716656df85d59 44-51
+apps/backend/tests/community/adapters/http/bot_management/test_refresh_token_callback.py
+  s_707b5f5c1e0414::t_1716656df85d59 205-240
+apps/bcs/crates/services/bcs-bot-store/tests/memory_retirement_atomicity.rs
+  s_707b5f5c1e0414::t_1716656df85d59 12,285-419,433-503
+apps/bcs/crates/services/bcs-bot-store/src/persistent_repo/retirement.rs
+  s_707b5f5c1e0414::t_1716656df85d59 247-257
+apps/bcs/crates/services/bcs-edge-permission-store/src/memory.rs
+  s_707b5f5c1e0414::t_1716656df85d59 106,119-131,181-187,195-206,317-338,367-389,391-408,467-472,555-602,634,671-673,733-735
+apps/backend/src/agentclaw/community/core/repository/implementations/task/forum/post_read_repository.py
+  s_707b5f5c1e0414::t_1716656df85d59 1-273
+apps/bcs/crates/services/bcs-group-store/src/public_group_admission.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-556
+apps/frontend-nextgen/src/services/botWorkshop/draftRuntimeState.ts
+  s_707b5f5c1e0414::t_1716656df85d59 1-10
+apps/frontend-nextgen/src/services/workspace/filePreview.ts
+  s_707b5f5c1e0414::t_1716656df85d59 2,333-335
+apps/bcs/crates/tools/bcs-admin/src/migrate/bot_policy.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-234
+apps/backend/tests/community/core/bot_dormant/test_auto_governance_gate_and_outbox.py
+  s_707b5f5c1e0414::t_1716656df85d59 28-30,140
+apps/frontend-nextgen/README.md
+  s_707b5f5c1e0414::t_1716656df85d59 970-999
+apps/frontend-nextgen/test/components/CollaborationPrivacy/BotGeneralConfigDialog.test.tsx
+  s_707b5f5c1e0414::t_1716656df85d59 16,113-114,140,148-150,725-735,795-997
+  s_707b5f5c1e0414::t_3d07cd98623372 998
+apps/baas/docs/flows/bot-run-callback.md
+  s_707b5f5c1e0414::t_1716656df85d59 21-23
+apps/backend/src/agentclaw/community/core/devices/services/README.md
+  s_707b5f5c1e0414::t_1716656df85d59 76-84,92-104
+  s_707b5f5c1e0414::t_edcef00b84c41b 105
+apps/backend/src/agentclaw/community/core/evolution_runs/README.md
+  s_707b5f5c1e0414::t_1716656df85d59 148-181
+apps/frontend-nextgen/test/hooks/useBotPolicy.test.tsx
+  s_707b5f5c1e0414::t_1716656df85d59 1-206
+apps/frontend-nextgen/test/services/workspace/groupMemberService.test.ts
+  s_707b5f5c1e0414::t_1716656df85d59 79-118
+apps/bcs/crates/service-api/bcs-service-api/src/port/repo/bot_policy.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-31
+apps/bcs/crates/services/bcs-bot-store/CONTEXT.md
+  s_707b5f5c1e0414::t_1716656df85d59 563-626
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/BotStatusPublicationMenu.tsx
+  s_707b5f5c1e0414::t_1716656df85d59 1,219-221
+apps/bcs/crates/services/bcs-bot/tests/bot_info_kv.rs
+  s_707b5f5c1e0414::t_1716656df85d59 33-52
+apps/bcs/crates/services/bcs-edge-permission-store/src/authority/lifecycle.rs
+  s_707b5f5c1e0414::t_1716656df85d59 222,328-389,549-562
+  s_707b5f5c1e0414::t_288ee026fb2d43 563
+apps/bcs/crates/service-api/bcs-service-api/src/core/mod.rs
+  s_707b5f5c1e0414::t_1716656df85d59 7,27
+apps/bcs/crates/services/bcs-bot-store/tests/common/authority_lifecycle_registration.rs
+  s_707b5f5c1e0414::t_1716656df85d59 839-1323
+apps/frontend-nextgen/test/services/workspace/sessionFilePreviewKind.test.ts
+  s_707b5f5c1e0414::t_1716656df85d59 30-38
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/common/state.rs
+  s_707b5f5c1e0414::t_1716656df85d59 9,63-66,113,260-267
+  s_707b5f5c1e0414::t_870c054ca12ab1 268-270
+apps/backend/tests/community/core/bot_dormant/test_auto_governance_policy_and_lock.py
+  s_707b5f5c1e0414::t_1716656df85d59 17,32-37,60-64,156,284-285,287-289,293-303,314,317,319-323,331-340,343-382,391,403-404,475,480,487-491,497-521,552,569,574-576,581-591,601,619-662
+apps/bcs/crates/service-api/bcs-service-api/src/types/mod.rs
+  s_707b5f5c1e0414::t_1716656df85d59 12
+apps/bcs/crates/services/bcs-bot-store/src/memory_runtime_ops.rs
+  s_707b5f5c1e0414::t_1716656df85d59 107-113,119,194-200,206,276-281,287
+apps/bcs/scripts/e2e-test/provider_scope_story.py
+  s_707b5f5c1e0414::t_1716656df85d59 16,52-56,134-138,150
+apps/frontend-nextgen/src/pages/Workspace/hooks/useGroupManagement.ts
+  s_707b5f5c1e0414::t_1716656df85d59 6,29-50,62-63,90,97,105,111,119,126,134,146,162,165,181,188,197,204,212,218
+apps/bcs/crates/services/bcs-edge-permission-store/src/connect_write.rs
+  s_707b5f5c1e0414::t_1716656df85d59 157-158
+apps/bcs/crates/services/bcs-group-store/src/memory.rs
+  s_707b5f5c1e0414::t_1716656df85d59 35-37,55-91,215-223,240-268,338-345,347-375,386-393,408-429,491,500,728-746
+apps/backend/src/agentclaw/community/core/devices/services/device_service_router.py
+  s_707b5f5c1e0414::t_1716656df85d59 698-705
+apps/baas/docs/flows/README.md
+  s_707b5f5c1e0414::t_1716656df85d59 6,10
+apps/bcs/README.md
+  s_707b5f5c1e0414::t_1716656df85d59 26
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/a2a/transport.rs
+  s_707b5f5c1e0414::t_1716656df85d59 96-105
+apps/bcs/crates/application/v1/bcs-app-group/tests/v1_group_service/catalog_labels.rs
+  s_707b5f5c1e0414::t_1716656df85d59 14-18
+apps/bcs/crates/services/bcs-edge-permission-store/tests/friend_read_cost.rs
+  s_707b5f5c1e0414::t_1716656df85d59 97
+apps/bcs/crates/services/bcs-group/tests/management/reachability_policy.rs
+  s_707b5f5c1e0414::t_1716656df85d59 122-123
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/DebugChatPanel.tsx
+  s_707b5f5c1e0414::t_1716656df85d59 1,109,240,257,262,315,374,487
+apps/bcs/crates/bootstrap/bcs/src/server/server_infrastructure.rs
+  s_707b5f5c1e0414::t_1716656df85d59 66-81,124,126,595,783
+apps/bcs/api-contracts/v1/openapi/bot-policy.yaml
+  s_707b5f5c1e0414::t_1716656df85d59 1-218
+apps/frontend-nextgen/test/pages/Workspace/hooks/useGroupManagement.test.tsx
+  s_707b5f5c1e0414::t_1716656df85d59 2,8,10,16,104-180
+apps/bcs/crates/services/bcs-bot-store/src/persistent_repo/registration_ownership.rs
+  s_707b5f5c1e0414::t_1716656df85d59 174-186
+apps/backend/src/agentclaw/community/core/repository/protocols/bot/bot.py
+  s_707b5f5c1e0414::t_1716656df85d59 724-730,734-767
+apps/bcs/crates/test-support/bcs-test-support/src/contract/application/bot_policy.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-51
+scripts/check_agent_docs.py
+  s_707b5f5c1e0414::t_1716656df85d59 381,392-393
+apps/bcs/crates/services/bcs-bot-store/tests/bot_info_kv.rs
+  s_707b5f5c1e0414::t_1716656df85d59 32-53
+apps/frontend-nextgen/test/components/CollaborationPrivacy/ExternalBotGeneralConfigDialog.test.tsx
+  s_707b5f5c1e0414::t_1716656df85d59 9,27,33-35,152-241
+  s_707b5f5c1e0414::t_7b162910943f50 242
+apps/bcs/scripts/e2e-test/fuse_cards_story.py
+  s_707b5f5c1e0414::t_1716656df85d59 30,136,138,258-259,261-263,338
+apps/backend/src/agentclaw/community/core/cron/README.md
+  s_707b5f5c1e0414::t_1716656df85d59 70-94
+apps/bcs/crates/services/bcs-edge-permission/src/tests/admission.rs
+  s_707b5f5c1e0414::t_1716656df85d59 221-251
+apps/bcs/crates/services/bcs-group/src/application/management/mod.rs
+  s_707b5f5c1e0414::t_1716656df85d59 9,111-115,269,273-276
+  s_707b5f5c1e0414::t_0a383116bae5cb 277-278
+apps/frontend-nextgen/test/pages/Workspace/components/GroupChatPane/SessionFilesPreviewPane.test.tsx
+  s_707b5f5c1e0414::t_1716656df85d59 16,92,113,138,152-203
+  s_707b5f5c1e0414::t_a38e240c93c90e 204
+apps/bcs/crates/application/v1/bcs-app-bot/tests/layering_contract.rs
+  s_707b5f5c1e0414::t_1716656df85d59 30
+apps/bcs/crates/services/bcs-edge-permission-store/tests/conformance_edge_grant.rs
+  s_707b5f5c1e0414::t_1716656df85d59 64
+apps/bcs/crates/test-support/bcs-test-support/src/contract/core/bot_policy.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-18
+apps/bcs/crates/tools/bcs-admin/src/main.rs
+  s_707b5f5c1e0414::t_1716656df85d59 2,63-69,133-140
+  s_707b5f5c1e0414::t_9acb5b653bae3f 141
+apps/bcs/crates/services/bcs-bot-store/tests/diagnostic_logging.rs
+  s_707b5f5c1e0414::t_1716656df85d59 47-55,92-102,133,135
+apps/bcs/crates/tools/bcs-admin/src/migrate_mysql_chain_tests.rs
+  s_707b5f5c1e0414::t_1716656df85d59 15-18,79,81,85,96-97,228,230,257-262,365-368,370
+apps/bcs/crates/test-support/bcs-test-support/src/contract/application/mod.rs
+  s_707b5f5c1e0414::t_1716656df85d59 4
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/common/error.rs
+  s_707b5f5c1e0414::t_1716656df85d59 6,14,30,45,59,75,88,134-146,167,324-356
+  s_707b5f5c1e0414::t_d81457a29301b1 357
+apps/bcs/crates/services/bcs-edge-permission/src/lib.rs
+  s_707b5f5c1e0414::t_1716656df85d59 44-46
+apps/bcs/crates/application/v1/bcs-app-bot/CONTEXT.md
+  s_707b5f5c1e0414::t_1716656df85d59 5-9
+apps/baas/AGENTS.md
+  s_707b5f5c1e0414::t_1716656df85d59 12,32-33
+apps/frontend-nextgen/src/services/botWorkshop/botRestartTracking.ts
+  s_707b5f5c1e0414::t_1716656df85d59 1,107
+apps/bcs/crates/service-api/bcs-service-api/Cargo.toml
+  s_707b5f5c1e0414::t_1716656df85d59 4
+apps/bcs/crates/services/bcs-bot-store/tests/conformance_bot_repo.rs
+  s_707b5f5c1e0414::t_1716656df85d59 748-768
+apps/bcs/crates/test-support/bcs-test-support/src/contract/bot_registration_chain.rs
+  s_707b5f5c1e0414::t_1716656df85d59 116
+apps/bcs/crates/services/bcs-bot-store/tests/unit/reconnect_takeover.rs
+  s_707b5f5c1e0414::t_1716656df85d59 21
+scripts/check_adr_docs.py
+  s_707b5f5c1e0414::t_1716656df85d59 5-8,15,26-37,40-41,43,49-53,55-74,86-89,96-384,456,463-480,487-491
+apps/bcs/scripts/e2e-test/group_card_story.py
+  s_707b5f5c1e0414::t_1716656df85d59 19-20,124,132-133,201-202
+apps/bcs/crates/services/bcs-db-migrations/CONTEXT.md
+  s_707b5f5c1e0414::t_1716656df85d59 9,13-14
+apps/backend/tests/community/repository/bot/test_bot_restart_lock_repository.py
+  s_707b5f5c1e0414::t_1716656df85d59 132-262
+apps/frontend-nextgen/src/hooks/useBotPublicationMenu.ts
+  s_707b5f5c1e0414::t_1716656df85d59 1-3,72-75,85,107-116,120,143-146
+apps/frontend-nextgen/src/domain/collaborationPrivacy/loadScope.ts
+  s_707b5f5c1e0414::t_1716656df85d59 12,14,32-56,70-73
+apps/bcs/crates/services/bcs-group/src/application/management/operations.rs
+  s_707b5f5c1e0414::t_1716656df85d59 106-116,120-125,157,439,445-453
+apps/baas/docs/adr/0005-gated-publish-pipeline.md
+  s_707b5f5c1e0414::t_1716656df85d59 54-66,96-97
+apps/bcs/crates/application/v1/bcs-app-group/tests/v1_group_service.rs
+  s_707b5f5c1e0414::t_1716656df85d59 27,79-81,129-133,156-157,169-170,180,189-193,217-218,231,242,259-285,288-300,312-327,334,339-341,354,368-372,395-396,408-409,422,432-433,448-449,469-470,480-500,1008-1009
+  s_707b5f5c1e0414::t_07408c718dae67 1010
+apps/frontend-nextgen/src/hooks/useBotWorkshopDetail.ts
+  s_707b5f5c1e0414::t_1716656df85d59 1-2,7,21-22,24-25,28-29,31,33,39,41,81
+apps/backend/src/agentclaw/community/core/repository/implementations/bot/restart_lock.py
+  s_707b5f5c1e0414::t_1716656df85d59 14-17,22,138-219,241-247,251-253,265-269,285,288-289
+apps/bcs/crates/application/v1/bcs-app-bot/src/lib.rs
+  s_707b5f5c1e0414::t_1716656df85d59 5,11
+apps/bcs/crates/services/bcs-bot-store/src/persistent_repo/bot_repo_port.rs
+  s_707b5f5c1e0414::t_1716656df85d59 644-653,655
+apps/bcs/crates/bootstrap/bcs/src/server/resource_builders.rs
+  s_707b5f5c1e0414::t_1716656df85d59 494-497,563-564,670-678,690
+apps/bcs/crates/services/bcs-bot-store/src/memory_edge_grants.rs
+  s_707b5f5c1e0414::t_1716656df85d59 51-59
+apps/baas/docs/flows/rate-limit.md
+  s_707b5f5c1e0414::t_1716656df85d59 1-79
+apps/bcs/crates/services/bcs-bot-store/tests/memory_agent_restart.rs
+  s_707b5f5c1e0414::t_1716656df85d59 108-228
+apps/bcs/crates/services/bcs-bot-store/tests/registration_create.rs
+  s_707b5f5c1e0414::t_1716656df85d59 43-63,415-457,516-520,523-527
+apps/bcs/crates/services/bcs-edge-permission-store/tests/authority_runtime_isolation.rs
+  s_707b5f5c1e0414::t_1716656df85d59 81,255-313
+  s_707b5f5c1e0414::t_0991d8259ef2c7 314
+apps/backend/src/agentclaw/community/core/repository/implementations/task/forum/forum_repository.py
+  s_707b5f5c1e0414::t_1716656df85d59 54-56,171
+apps/frontend-nextgen/src/components/CollaborationPrivacy/BotGeneralConfigDialog/index.tsx
+  s_707b5f5c1e0414::t_1716656df85d59 2-4,7,19-20,23
+apps/bcs/crates/bootstrap/bcs/tests/directed_friend_interop.rs
+  s_707b5f5c1e0414::t_1716656df85d59 45,224-246
+  s_707b5f5c1e0414::t_4b996d2fdf184d 247-248
+apps/backend/src/agentclaw/community/core/bot_management/services/bot_service.py
+  s_707b5f5c1e0414::t_1716656df85d59 156,6948-6974
+apps/frontend-nextgen/src/pages/Workspace/components/workspaceSidebarSizing.ts
+  s_707b5f5c1e0414::t_1716656df85d59 2-4,8
+apps/frontend-nextgen/test/components/BotWorkshop/BotDraftInstanceHint.test.tsx
+  s_707b5f5c1e0414::t_1716656df85d59 8,29,32,35
+apps/frontend-nextgen/test/hooks/useBotWorkshopDetail.runtime.test.tsx
+  s_707b5f5c1e0414::t_1716656df85d59 1-26
+apps/backend/docs/agents/existing-knowledge.md
+  s_707b5f5c1e0414::t_1716656df85d59 90,99,122-123,126
+apps/frontend-nextgen/test/pages/Workspace/hooks/useSessionFilePreview.test.tsx
+  s_707b5f5c1e0414::t_1716656df85d59 4-6,10-12,40,55,102-176
+  s_707b5f5c1e0414::t_9a78e02ea47b91 177
+apps/bcs/crates/adapters/http/bcs-http/src/routes/sessions.rs
+  s_707b5f5c1e0414::t_1716656df85d59 191-195
+apps/bcs/migrations/mysql/055_profile_audit_user_ids.sql
+  s_707b5f5c1e0414::t_1716656df85d59 1-5
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-base/tool-replay.example.json
+  s_707b5f5c1e0414::t_1716656df85d59 1-28
+apps/frontend-nextgen/src/components/CollaborationPrivacy/PublicGroupUsageRow.tsx
+  s_707b5f5c1e0414::t_1716656df85d59 1-65
+apps/backend/specs/2026-12-21-dormant-auto-governance/spec.md
+  s_707b5f5c1e0414::t_1716656df85d59 35
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/openapi/routes/mod.rs
+  s_707b5f5c1e0414::t_1716656df85d59 3
+apps/frontend-nextgen/test/pages/Workspace/components/BotSessionFiles/BotSessionFilesPanel.test.tsx
+  s_707b5f5c1e0414::t_1716656df85d59 93,115-124,136-138
+  s_707b5f5c1e0414::t_01fc6e2e7704bb 139
+apps/bcs/crates/services/bcs-bot-store/src/memory_bot_repo_port.rs
+  s_707b5f5c1e0414::t_1716656df85d59 460-461,466-472,478
+apps/bcs/api-contracts/README.md
+  s_707b5f5c1e0414::t_1716656df85d59 103,121-125,134-149
+  s_707b5f5c1e0414::t_1146f8eb1edd03 150
+apps/bcs/crates/services/bcs-edge-permission-store/src/requests.rs
+  s_707b5f5c1e0414::t_1716656df85d59 168-196
+apps/frontend-nextgen/src/pages/Workspace/hooks/useBotSessionFilePreview.ts
+  s_707b5f5c1e0414::t_1716656df85d59 5,24-25,35,106,117-167
+apps/bcs/crates/services/bcs-group-store/tests/conformance_eventful_mutations.rs
+  s_707b5f5c1e0414::t_1716656df85d59 14,29,874-983
+apps/bcs/crates/tools/bcs-admin/src/bot_policy_tests.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-214
+apps/bcs/crates/application/v1/bcs-app-group/tests/v1_group_service/bot_policy.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-259
+apps/bcs/scripts/e2e-test/oauth/README.md
+  s_707b5f5c1e0414::t_1716656df85d59 35-41
+apps/bcs/crates/test-support/bcs-test-support/src/contract/core/mod.rs
+  s_707b5f5c1e0414::t_1716656df85d59 4,7
+  s_707b5f5c1e0414::t_8f5d656e1c6674 8
+apps/frontend-nextgen/test/components/CollaborationPrivacy/BotFriendRoster.test.tsx
+  s_707b5f5c1e0414::t_1716656df85d59 24,133-134,197-199
+apps/bcs/crates/services/bcs-edge-permission-store/tests/directed_support/mod.rs
+  s_707b5f5c1e0414::t_1716656df85d59 13
+apps/backend/tests/community/core/devices/services/test_device_service_router.py
+  s_707b5f5c1e0414::t_1716656df85d59 363-540
+apps/frontend-nextgen/src/utils/pptxPreview.ts
+  s_707b5f5c1e0414::t_1716656df85d59 1-326
+apps/bcs/crates/services/bcs-bot-store/src/ownership.rs
+  s_707b5f5c1e0414::t_1716656df85d59 328
+apps/backend/src/agentclaw/community/core/desktop_bot/README.md
+  s_707b5f5c1e0414::t_1716656df85d59 54-67
+apps/backend/tests/community/core/bot_dormant/test_decide.py
+  s_707b5f5c1e0414::t_1716656df85d59 46-48,259
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/common/envelope.rs
+  s_707b5f5c1e0414::t_1716656df85d59 56-65,69-70
+apps/bcs/crates/application/v1/bcs-app-bot/tests/conformance_bot_policy_service.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-928
+apps/bcs/crates/application/v1/bcs-app-group/src/update.rs
+  s_707b5f5c1e0414::t_1716656df85d59 52-53,67-100,137
+apps/bcs/crates/bootstrap/bcs/src/server/server_run.rs
+  s_707b5f5c1e0414::t_1716656df85d59 575-584,601,625
+apps/frontend-nextgen/test/pages/Workspace/hooks/useBotSessionFilePreview.test.tsx
+  s_707b5f5c1e0414::t_1716656df85d59 1-131
+apps/bcs/crates/tools/bcs-admin/src/migrate.rs
+  s_707b5f5c1e0414::t_1716656df85d59 18,373-394
+apps/backend/tests/community/core/bot_dormant/test_auto_governance_recycle.py
+  s_707b5f5c1e0414::t_1716656df85d59 36-38,218,314,366,389
+apps/bcs/crates/services/bcs-bot-store/src/memory_profile.rs
+  s_707b5f5c1e0414::t_1716656df85d59 23,28,53-59,64-116,148-150,170-171,173,238-248,303,305,385-386,389,450,455,530-576
+  s_707b5f5c1e0414::t_4c69f5b72b8268 577
+apps/backend/src/agentclaw/community/core/bot_dormant/README.md
+  s_707b5f5c1e0414::t_1716656df85d59 25,120-123
+apps/bcs/crates/services/bcs-db-migrations/src/migrations/tests/bot_provider_storage.rs
+  s_707b5f5c1e0414::t_1716656df85d59 9,48,75-76,105
+apps/bcs/crates/services/bcs-edge-permission-store/tests/bot_policy_sql.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-237
+apps/bcs/crates/application/bcs-app-a2a-bot/tests/conformance_provider_a2a_registration.rs
+  s_707b5f5c1e0414::t_1716656df85d59 318-325,327
+apps/bcs/crates/services/bcs-bot/tests/bot_search_contract.rs
+  s_707b5f5c1e0414::t_1716656df85d59 57-76
+apps/bcs/crates/services/bcs-group/tests/management/visibility.rs
+  s_707b5f5c1e0414::t_1716656df85d59 111-113,119-174,244-250
+apps/bcs/crates/services/bcs-db-migrations/src/migrations/bot_policy_tests.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-184
+apps/bcs/crates/bootstrap/bcs/tests/integration_friend_cutover/bot_policy/lifecycle.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-463
+apps/frontend-nextgen/package.json
+  s_707b5f5c1e0414::t_1716656df85d59 54
+apps/backend/tests/community/core/bot_dormant/test_lifecycle.py
+  s_707b5f5c1e0414::t_1716656df85d59 4-6,15-25,33-45,48,55-56,65,76,80-82,89,93-96,106,110-111,118,121-123,125-163,171,179,183,192,195,211,214
+apps/bcs/crates/service-api/bcs-service-api/src/port/repo/mod.rs
+  s_707b5f5c1e0414::t_1716656df85d59 17,57
+apps/bcs/crates/adapters/http/bcs-api-http/tests/bot_routes.rs
+  s_707b5f5c1e0414::t_1716656df85d59 19-20
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/BotStatusCell.tsx
+  s_707b5f5c1e0414::t_1716656df85d59 1,105
+apps/bcs/crates/services/bcs-group-store/src/memory_admission.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-157
+apps/bcs/crates/bootstrap/bcs/tests/bootstrap_auth_boundaries.rs
+  s_707b5f5c1e0414::t_1716656df85d59 5
+apps/bcs/crates/adapters/http/bcs-http/src/routes/groups/translation.rs
+  s_707b5f5c1e0414::t_1716656df85d59 47-53
+apps/bcs/crates/services/bcs-bot-store/src/memory.rs
+  s_707b5f5c1e0414::t_1716656df85d59 66-69,152-154,372,401-402,404-406
+apps/bcs/crates/services/bcs-bot-store/tests/common/bot_provider.rs
+  s_707b5f5c1e0414::t_1716656df85d59 11-12
+apps/bcs/crates/services/bcs-group/src/application/management/guards.rs
+  s_707b5f5c1e0414::t_1716656df85d59 243-249,251,253-266,269-278,281
+apps/bcs/crates/services/bcs-bot-store/src/memory_registration_create.rs
+  s_707b5f5c1e0414::t_1716656df85d59 11-13,59-64,82-92,97,121,126-129,147,181,194
+apps/bcs/migrations/mysql/054_bot_policy_profile.sql
+  s_707b5f5c1e0414::t_1716656df85d59 1-11
+apps/bcs/scripts/e2e-test/oauth/story.py
+  s_707b5f5c1e0414::t_1716656df85d59 18,47-50,57-58
+apps/bcs/crates/services/bcs-group-store/Cargo.toml
+  s_707b5f5c1e0414::t_1716656df85d59 15
+apps/bcs/tests/openapi/test_bot_v1_contract.py
+  s_707b5f5c1e0414::t_1716656df85d59 17-18,495-508
+apps/baas/docs/flows/bot-binding-lookup.md
+  s_707b5f5c1e0414::t_1716656df85d59 1-92
+apps/bcs/crates/services/bcs-group-store/tests/provider_scope.rs
+  s_707b5f5c1e0414::t_1716656df85d59 124-134
+  s_707b5f5c1e0414::t_9ff740bc89e183 123
+apps/baas/docs/adr/README.md
+  s_707b5f5c1e0414::t_1716656df85d59 56-77
+apps/bcs/crates/services/bcs-bot-store/tests/authority_mysql.rs
+  s_707b5f5c1e0414::t_1716656df85d59 99-104
+apps/bcs/crates/services/bcs-edge-permission-store/src/bot_policy_backfill.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-374
+apps/bcs/scripts/e2e-test/oauth/public_group_policy.py
+  s_707b5f5c1e0414::t_1716656df85d59 1-173
+apps/frontend-nextgen/src/pages/Workspace/GroupWorkspaceArea.tsx
+  s_707b5f5c1e0414::t_1716656df85d59 89
+apps/bcs/crates/application/v1/bcs-app-group/src/service.rs
+  s_707b5f5c1e0414::t_1716656df85d59 654-657,668
+apps/bcs/crates/test-support/bcs-test-support/src/contract/repo/mod.rs
+  s_707b5f5c1e0414::t_1716656df85d59 7,14
+apps/frontend-nextgen/src/services/botWorkshop/botLifecycleResolver.ts
+  s_707b5f5c1e0414::t_1716656df85d59 75-77,79
+apps/frontend-nextgen/test/hooks/useCollaborationPrivacy.test.tsx
+  s_707b5f5c1e0414::t_1716656df85d59 355,382-453
+  s_707b5f5c1e0414::t_aabdf863c95078 454-455
+apps/gateway/tests/unit/scripts/test_gate_and_publish.py
+  s_707b5f5c1e0414::t_1716656df85d59 95,97
+docs/specs/a2a/todo.zh-CN.md
+  s_707b5f5c1e0414::t_1716656df85d59 60
+apps/bcs/crates/services/bcs-edge-permission-store/src/directed/mod.rs
+  s_707b5f5c1e0414::t_1716656df85d59 78,87
+apps/bcs/crates/services/bcs-edge-permission-store/src/tests/request_profile_config.rs
+  s_707b5f5c1e0414::t_1716656df85d59 21,178-199,673-719
+  s_707b5f5c1e0414::t_d9256a31d546ef 720
+apps/bcs/crates/tools/bcs-admin/src/bot_authority.rs
+  s_707b5f5c1e0414::t_1716656df85d59 131,138,355
+apps/frontend-nextgen/test/services/collaborationPrivacy/collaborationPrivacyRuntimeAdapter.test.ts
+  s_707b5f5c1e0414::t_1716656df85d59 632-765
+apps/bcs/crates/services/bcs-db-migrations/src/migrations/auth_session_version_migration_tests.rs
+  s_707b5f5c1e0414::t_1716656df85d59 96
+apps/bcs/crates/services/bcs-edge-permission/CONTEXT.md
+  s_707b5f5c1e0414::t_1716656df85d59 13-27
+apps/bcs/crates/services/bcs-edge-permission-store/src/edge_grants.rs
+  s_707b5f5c1e0414::t_1716656df85d59 83-114,119,226-267,347,418
+apps/bcs/crates/services/bcs-bot-store/tests/memory_authority.rs
+  s_707b5f5c1e0414::t_1716656df85d59 277-336
+apps/bcs/crates/test-support/bcs-test-support/src/contract/repo/permission_profile.rs
+  s_707b5f5c1e0414::t_1716656df85d59 41-57
+apps/frontend-nextgen/src/pages/Lab/Todos/components/useTodoFilePreview.ts
+  s_707b5f5c1e0414::t_1716656df85d59 3,31,74-91,103
+apps/bcs/crates/services/bcs-group-store/src/store_eventful.rs
+  s_707b5f5c1e0414::t_1716656df85d59 126-135,170-180,499-517,566-571
+apps/bcs/crates/tools/bcs-admin/src/migrate_retire_chain_contract.rs
+  s_707b5f5c1e0414::t_1716656df85d59 171,178,331
+apps/bcs/crates/service-api/bcs-service-api/src/application/v1/mod.rs
+  s_707b5f5c1e0414::t_1716656df85d59 12,41
+apps/backend/src/agentclaw/community/core/bot_dormant/lifecycle.py
+  s_707b5f5c1e0414::t_1716656df85d59 24-25,30-32,48,52,56,100-103,106-121
+scripts/test_check_adr_docs.py
+  s_707b5f5c1e0414::t_1716656df85d59 45-55,72-91,103,189-190,212,221,253,259-263,270,275-743
+  s_707b5f5c1e0414::t_3bfb511d717923 744
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-base/tool-replay.md
+  s_707b5f5c1e0414::t_1716656df85d59 1-43
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/openapi/routes/bot_policy.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-95
+apps/backend/tests/community/repository/task/forum/test_forum_read_repository.py
+  s_707b5f5c1e0414::t_1716656df85d59 797-909
+apps/bcs/crates/bootstrap/bcs/src/server/use_case_wiring.rs
+  s_707b5f5c1e0414::t_1716656df85d59 68-71,155-156
+apps/bcs/crates/service-api/bcs-service-api/src/core/bot_policy.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-32
+apps/bcs/crates/service-api/bcs-service-api/src/types/bot_policy.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-140
+apps/bcs/crates/bootstrap/bcs/src/server.rs
+  s_707b5f5c1e0414::t_1716656df85d59 45-47,114
+apps/bcs/crates/services/bcs-bot-store/src/memory_registration_ownership.rs
+  s_707b5f5c1e0414::t_1716656df85d59 37,172-182,270-272
+apps/bcs/crates/services/bcs-bot-store/src/persistent_repo/registration_create.rs
+  s_707b5f5c1e0414::t_1716656df85d59 4-8,59-87,92
+apps/bcs/crates/services/bcs-edge-permission/src/bot_policy.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-71
+apps/bcs/crates/services/bcs-bot-store/src/memory_bot_policy.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-433
+apps/bcs/scripts/e2e-test/bot_policy_fixture.py
+  s_707b5f5c1e0414::t_1716656df85d59 1-133
+apps/backend/tests/community/di/test_bot_dormant_module_wiring.py
+  s_707b5f5c1e0414::t_1716656df85d59 63-76
+apps/frontend-nextgen/src/components/CollaborationPrivacy/BotGeneralConfigDialog/BotGeneralConfigDialogBody.tsx
+  s_707b5f5c1e0414::t_1716656df85d59 23,71-73,75,91-97,213
+apps/frontend-nextgen/test/pages/Workspace/components/ResizableWorkspaceSidebar.test.tsx
+  s_707b5f5c1e0414::t_1716656df85d59 189,195-197,222
+apps/bcs/crates/services/bcs-db-migrations/src/lib.rs
+  s_707b5f5c1e0414::t_1716656df85d59 179-182,652-670,789-791,845-848
+apps/bcs/migrations/sqlite/051_bot_policy_profile.sql
+  s_707b5f5c1e0414::t_1716656df85d59 1-6
+apps/bcs/crates/services/bcs-edge-permission-store/src/memory_tests.rs
+  s_707b5f5c1e0414::t_1716656df85d59 495-688
+apps/bcs/crates/services/bcs-edge-permission-store/tests/conformance_bot_policy.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-839
+apps/frontend-nextgen/test/components/BotWorkshop/DebugChatPanel.header.test.tsx
+  s_707b5f5c1e0414::t_1716656df85d59 244-254
+apps/frontend-nextgen/test/services/botWorkshop/servicePublicationLifecycle.test.ts
+  s_707b5f5c1e0414::t_1716656df85d59 72
+apps/backend/tests/community/core/devices/services/test_baas_device_header_updater.py
+  s_707b5f5c1e0414::t_1716656df85d59 557-746
+apps/bcs/crates/application/v1/bcs-app-bot/tests/support/candidate_friend_harness.rs
+  s_707b5f5c1e0414::t_1716656df85d59 732
+apps/bcs/crates/tools/bcs-admin/Cargo.toml
+  s_707b5f5c1e0414::t_1716656df85d59 20
+apps/bcs/crates/test-support/bcs-test-support/src/contract/repo/bot_policy.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-21
+apps/bcs/crates/service-api/bcs-service-api/src/types/error.rs
+  s_707b5f5c1e0414::t_1716656df85d59 296-305,376-381,459
+apps/bcs/crates/services/bcs-bot-store/tests/unit/heartbeat.rs
+  s_707b5f5c1e0414::t_1716656df85d59 16-32
+apps/bcs/crates/services/bcs-bot-store/src/memory_provider_registration_tests.rs
+  s_707b5f5c1e0414::t_1716656df85d59 6-84
+apps/backend/src/agentclaw/community/di/modules/bot_dormant_module.py
+  s_707b5f5c1e0414::t_1716656df85d59 353,367,441,447
+apps/backend/src/agentclaw/community/core/devices/services/baas_device_header_updater.py
+  s_707b5f5c1e0414::t_1716656df85d59 10,39-55,201-209,266,290-295,311-315,326
+apps/bcs/crates/services/bcs-edge-permission/Cargo.toml
+  s_707b5f5c1e0414::t_1716656df85d59 28
+apps/bcs/crates/tools/bcs-admin/src/bot_policy.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-125
+apps/bcs/crates/services/bcs-bot-store/src/memory_agent_bots.rs
+  s_707b5f5c1e0414::t_1716656df85d59 131,133,135-142,145
+apps/bcs/specs/2026-12-16-public-group-bot-usage/verification.md
+  s_707b5f5c1e0414::t_1716656df85d59 1-273
+apps/bcs/tests/openapi/test_contract.py
+  s_707b5f5c1e0414::t_1716656df85d59 48-49
+apps/backend/src/agentclaw/community/core/service_bot/services/baas_service.py
+  s_707b5f5c1e0414::t_1716656df85d59 71-74,1535
+apps/baas/docs/diagnostics/README.md
+  s_707b5f5c1e0414::t_1716656df85d59 14-15
+apps/backend/tests/community/core/bot_dormant/test_internal_endpoints.py
+  s_707b5f5c1e0414::t_1716656df85d59 59,199,224,245
+apps/bcs/crates/services/bcs-edge-permission/tests/conformance_bot_policy.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-323
+apps/bcs/crates/adapters/http/bcs-http/src/routes/group_context.rs
+  s_707b5f5c1e0414::t_1716656df85d59 492-496
+apps/backend/src/agentclaw/community/core/bot_dormant/scan_lock.py
+  s_707b5f5c1e0414::t_1716656df85d59 1,10-12,18-19,21,41-92,96-97,127-130,135-136,144,154-155,170,179,184,191-207
+apps/bcs/crates/services/bcs-edge-permission-store/Cargo.toml
+  s_707b5f5c1e0414::t_1716656df85d59 26
+apps/bcs/tests/openapi/test_dump_openapi.py
+  s_707b5f5c1e0414::t_1716656df85d59 70-72
+scripts/test_check_agent_docs.py
+  s_707b5f5c1e0414::t_1716656df85d59 195-236
+apps/bcs/crates/adapters/http/bcs-http/src/routes/register/scoped.rs
+  s_707b5f5c1e0414::t_1716656df85d59 111-114
+apps/bcs/api-contracts/v1/openapi/groups.yaml
+  s_707b5f5c1e0414::t_1716656df85d59 208-213,223-242,449-454,463-482,726-731,876-881,890-909
+apps/bcs/crates/services/bcs-bot-store/src/memory_control_plane.rs
+  s_707b5f5c1e0414::t_1716656df85d59 541-543,545
+apps/bcs/api-contracts/v1/openapi.yaml
+  s_707b5f5c1e0414::t_1716656df85d59 52-53
+apps/backend/tests/community/services/test_bot_passport.py
+  s_707b5f5c1e0414::t_1716656df85d59 1257-1374
+apps/bcs/crates/application/v1/bcs-app-bot/src/bot_policy.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-169
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/common/mod.rs
+  s_707b5f5c1e0414::t_1716656df85d59 21
+apps/bcs/crates/services/bcs-bot-store/src/memory_retirement.rs
+  s_707b5f5c1e0414::t_1716656df85d59 98-99,110-114,284-285
+apps/bcs/crates/services/bcs-edge-permission-store/src/friend_queries.rs
+  s_707b5f5c1e0414::t_1716656df85d59 68-69
+apps/bcs/crates/services/bcs-edge-permission-store/src/profiles.rs
+  s_707b5f5c1e0414::t_1716656df85d59 3-27,104,173-178,180-228
+apps/bcs/crates/adapters/http/bcs-api-http/tests/bot_routes/policy.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-420
+apps/frontend-nextgen/src/components/Workspace/workspacePanelLayout.ts
+  s_707b5f5c1e0414::t_1716656df85d59 4-7
+apps/baas/docs/flows/publish-lifecycle.md
+  s_707b5f5c1e0414::t_1716656df85d59 13,50,53,77-78,81
+apps/backend/src/agentclaw/community/core/bot_dormant/service.py
+  s_707b5f5c1e0414::t_1716656df85d59 42,44,59-61,136,158,171-174,176-177,179-181,183,185,188,191-192,199,206-207
+apps/bcs/crates/service-api/bcs-service-api/src/port/repo/permission_profile.rs
+  s_707b5f5c1e0414::t_1716656df85d59 2-3,7,19-29
+apps/frontend-nextgen/test/pages/Workspace/components/GroupChatPane/SessionFilesPanel.test.tsx
+  s_707b5f5c1e0414::t_1716656df85d59 124-131,133,148-150
+  s_707b5f5c1e0414::t_2e7edce1308e27 151
+apps/bcs/crates/services/bcs-group-store/src/store_writes.rs
+  s_707b5f5c1e0414::t_1716656df85d59 37-41
+apps/bcs/migrations/README.md
+  s_707b5f5c1e0414::t_1716656df85d59 380-492
+apps/frontend-nextgen/src/pages/Workspace/components/ResizableWorkspaceSidebar.tsx
+  s_707b5f5c1e0414::t_1716656df85d59 101
+apps/frontend-nextgen/src/pages/BotWorkshop/Detail/DetailHeader.tsx
+  s_707b5f5c1e0414::t_1716656df85d59 1,55-58,61-63
+apps/frontend-nextgen/src/services/backendApi/collaboration/botPolicyController.ts
+  s_707b5f5c1e0414::t_1716656df85d59 1-18
+apps/frontend-nextgen/src/pages/Workspace/components/GroupChatPane/SessionFilesPreviewPane.tsx
+  s_707b5f5c1e0414::t_1716656df85d59 22,146-156
+  s_707b5f5c1e0414::t_fea31ae7f05b9d 157-160
+apps/bcs/crates/services/bcs-bot-store/src/persistent_repo/registry_storage.rs
+  s_707b5f5c1e0414::t_1716656df85d59 10-14,209-212,214-236,238-244,246-258
+apps/frontend-nextgen/src/services/workspace/groupMemberService.ts
+  s_707b5f5c1e0414::t_1716656df85d59 9,27-28,32-33,38,50,54-55,60,72,76-77,79
+apps/frontend-nextgen/src/services/workspace/publicGroupError.ts
+  s_707b5f5c1e0414::t_1716656df85d59 1-52
+apps/bcs/crates/services/bcs-bot-store/src/memory_permission_profile.rs
+  s_707b5f5c1e0414::t_1716656df85d59 4-5,18,23-24,45-51,60-61,67-153,155-158,174-407,558,566-572,579-594
+apps/backend/src/agentclaw/community/core/task/context_collab/README.md
+  s_707b5f5c1e0414::t_1716656df85d59 363,384-385,891-892
+apps/bcs/crates/services/bcs-bot-store/src/memory_identity_ops.rs
+  s_707b5f5c1e0414::t_1716656df85d59 23-26,37-41,43-60,110,138-141,148,150-156,158-194,216,240,246,250-251,335-343,364-365,379,445-497
+  s_707b5f5c1e0414::t_390144ba40982e 498
+apps/bcs/crates/services/bcs-bot-store/src/memory_provider_reactivation.rs
+  s_707b5f5c1e0414::t_1716656df85d59 4,94-104,159
+apps/bcs/crates/services/bcs-bot-store/tests/conformance_bot_control_plane_repo.rs
+  s_707b5f5c1e0414::t_1716656df85d59 176-180,182-186,191-195
+apps/frontend-nextgen/test/utils/pptxPreview.test.ts
+  s_707b5f5c1e0414::t_1716656df85d59 1-75
+apps/bcs/crates/service-api/bcs-service-api/src/application/v1/bot_policy.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-43
+apps/bcs/crates/bootstrap/bcs/src/server/server_construct.rs
+  s_707b5f5c1e0414::t_1716656df85d59 150-154,156-158,441,593
+apps/bcs/crates/services/bcs-bot-store/tests/common/authority_lifecycle.rs
+  s_707b5f5c1e0414::t_1716656df85d59 54-56,127
+apps/bcs/crates/services/bcs-edge-permission-store/src/directed/transaction.rs
+  s_707b5f5c1e0414::t_1716656df85d59 38,47,52,80
+apps/bcs/crates/services/bcs-group/src/application/management/create.rs
+  s_707b5f5c1e0414::t_1716656df85d59 274-282
+apps/frontend-nextgen/src/hooks/useBotPolicy.ts
+  s_707b5f5c1e0414::t_1716656df85d59 1-104
+apps/bcs/crates/application/v1/bcs-app-bot/tests/authority_cutover.rs
+  s_707b5f5c1e0414::t_1716656df85d59 18,20-23,516-557
+  s_707b5f5c1e0414::t_a5c47621de1f7a 558-559
+apps/frontend-nextgen/test/hooks/useBotPublicationMenu.resetToDraft.test.tsx
+  s_707b5f5c1e0414::t_1716656df85d59 2,7,156-193
+apps/frontend-nextgen/src/pages/Workspace/hooks/useSessionFilePreview.ts
+  s_707b5f5c1e0414::t_1716656df85d59 4,16-17,27,31,50-92
+apps/gateway/configs/schemas/bcn.openapi.json
+  s_707b5f5c1e0414::t_1716656df85d59 1
+apps/frontend-nextgen/src/services/collaborationPrivacy/collaborationPrivacyRuntimeAdapter.ts
+  s_707b5f5c1e0414::t_1716656df85d59 3,30-34,340-384,460-471,477-479,481-487
+apps/bcs/crates/services/bcs-bot-store/src/bot_provider_reactivation.rs
+  s_707b5f5c1e0414::t_1716656df85d59 5,8-35,38-158,217-222,272-296
+  s_707b5f5c1e0414::t_506f072046ce9a 297-298
+apps/bcs/crates/adapters/http/bcs-http/src/routes/session_files.rs
+  s_707b5f5c1e0414::t_1716656df85d59 259-266,279-280,285
+apps/bcs/crates/service-api/bcs-service-api/CONTEXT.md
+  s_707b5f5c1e0414::t_1716656df85d59 3-33
+apps/bcs/crates/services/bcs-edge-permission-store/tests/support/directed_management_cases.rs
+  s_707b5f5c1e0414::t_1716656df85d59 61,120
+apps/bcs/specs/2026-12-16-public-group-bot-usage/plan.md
+  s_707b5f5c1e0414::t_1716656df85d59 1-960
+apps/bcs/crates/services/bcs-bot-store/src/persistent_repo/mod.rs
+  s_707b5f5c1e0414::t_1716656df85d59 17-18,259-260,596-603,605-627
+apps/baas/docs/flows/session-reads.md
+  s_707b5f5c1e0414::t_1716656df85d59 20-22
+apps/bcs/crates/services/bcs-edge-permission-store/CONTEXT.md
+  s_707b5f5c1e0414::t_1716656df85d59 33-100
+apps/bcs/crates/services/bcs-group-store/src/provider_scope_guard.rs
+  s_707b5f5c1e0414::t_1716656df85d59 121-124
+apps/bcs/crates/services/bcs-bot-store/tests/conformance_bot_policy.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-255
+apps/bcs/crates/services/bcs-edge-permission-store/src/bot_policy.rs
+  s_707b5f5c1e0414::t_1716656df85d59 1-684
+apps/bcs/crates/application/v1/bcs-app-group/Cargo.toml
+  s_707b5f5c1e0414::t_1716656df85d59 29
+apps/bcs/crates/bootstrap/bcs/tests/bot_authority_migration.rs
+  s_707b5f5c1e0414::t_1716656df85d59 286-287
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-base/README.md
+  s_707b5f5c1e0414::t_1716656df85d59 24-26
+apps/backend/src/agentclaw/community/core/bot_management/README.md
+  s_707b5f5c1e0414::t_1716656df85d59 542-575
+apps/baas/docs/flows/a2a-gateway.md
+  s_707b5f5c1e0414::t_1716656df85d59 44-49,70-75,84-87
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/openapi/dto/mod.rs
+  s_707b5f5c1e0414::t_1716656df85d59 2
+apps/bcs/crates/services/bcs-bot-store/src/bot_provider_storage.rs
+  s_707b5f5c1e0414::t_1716656df85d59 8,176-185,363-372,653-662,785-789
+apps/gateway/tests/unit/core/forwarding/test_bot_policy_route.py
+  s_707b5f5c1e0414::t_1716656df85d59 1-56
+apps/bcs/crates/services/bcs-bot-store/Cargo.toml
+  s_707b5f5c1e0414::t_1716656df85d59 19-21
+apps/bcs/Cargo.lock
+  s_707b5f5c1e0414::t_316406029b2cf3 790,1886,1911,2067,2637
+apps/frontend-nextgen/package-lock.json
+  s_707b5f5c1e0414::t_cd166213570139 41,13987-13992
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "185ec75e71c6716ead127bab0473053c8bf91378",
+  "prompts": {},
+  "sessions": {
+    "s_707b5f5c1e0414": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a1a5-7cf8-71c1-bec6-f5f52cae4e3e",
+        "model": "GLM-5.3"
+      },
+      "human_author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1716656df85d59": 1,
+    "t_7248b8cb298902": 1,
+    "t_db7910dac93ade": 1
+  }
+}

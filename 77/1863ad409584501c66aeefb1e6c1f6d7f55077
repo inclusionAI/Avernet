@@ -1,0 +1,64 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/genome.py
+  s_22bbffe00c44d2::t_cc8716365bec4d 104-105
+apps/backend/src/agentclaw/community/core/evolution_runs/service.py
+  s_22bbffe00c44d2::t_cc8716365bec4d 49-56,161,178-179,263-265
+apps/backend/src/agentclaw/community/core/bot_genome/capture/bot_state.py
+  s_22bbffe00c44d2::t_cc8716365bec4d 137,176
+  s_22bbffe00c44d2::t_add56c3f495148 109,116,124,205
+apps/backend/src/agentclaw/community/core/bot_genome/registry.py
+  s_22bbffe00c44d2::t_cc8716365bec4d 189
+apps/backend/tests/community/core/bot_genome/test_promotion_service.py
+  s_22bbffe00c44d2::t_cc8716365bec4d 7,243-244,246
+apps/backend/src/agentclaw/community/core/bot_genome/promotion/direct_applier.py
+  s_22bbffe00c44d2::t_cc8716365bec4d 48
+apps/backend/src/agentclaw/community/core/bot_genome/README.md
+  s_22bbffe00c44d2::t_cc8716365bec4d 56-61
+apps/backend/tests/community/core/bot_genome/test_registry_service.py
+  s_22bbffe00c44d2::t_d047f35900909a 81
+  s_22bbffe00c44d2::t_cc8716365bec4d 9,75-80
+  s_22bbffe00c44d2::t_1869375d52a649 82-83
+apps/backend/src/agentclaw/community/core/bot_genome/compile.py
+  s_22bbffe00c44d2::t_cc8716365bec4d 170,192
+apps/backend/src/agentclaw/community/core/bot_genome/promotion/service.py
+  s_22bbffe00c44d2::t_cc8716365bec4d 173
+apps/backend/tests/community/adapters/http/openapi_v1/test_genome_routes.py
+  s_22bbffe00c44d2::t_cc8716365bec4d 591,594
+packages/genome-contracts/src/avernet_genome/models.py
+  s_22bbffe00c44d2::t_cc8716365bec4d 3,10-12,17,21-26
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/config_manifest.py
+  s_22bbffe00c44d2::t_324ff9e9b2473b 186,219
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/config_manifest_apply.py
+  s_22bbffe00c44d2::t_142ba3c67fb148 170,188
+apps/backend/src/agentclaw/community/core/apply_engine/materialisers/identity.py
+  s_22bbffe00c44d2::t_2c23007b9a229f 201-202,206,210,214
+apps/backend/tests/community/adapters/http/openapi_v1/test_manifest_transfer.py
+  s_22bbffe00c44d2::t_8b025eee088405 1-35
+apps/backend/tests/community/contracts/test_evolution_offline_run.py
+  s_22bbffe00c44d2::t_a59aef703b8c3b 280-281
+apps/backend/tests/community/core/bot_genome/test_bot_state.py
+  s_22bbffe00c44d2::t_3119205ff0ba72 5,8,237-241,272-273,277
+apps/backend/tests/community/core/bot_genome/test_direct_applier.py
+  s_22bbffe00c44d2::t_459c0d378069bf 1-57
+apps/backend/tests/community/repository/skill_center/test_default_skill_allowlist.py
+  s_22bbffe00c44d2::t_3146ab318db305 908,910
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "771863ad409584501c66aeefb1e6c1f6d7f55077",
+  "prompts": {},
+  "sessions": {
+    "s_22bbffe00c44d2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a279dc-ccf7-7b30-a2e5-1ca626b5f1e5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_cc8716365bec4d": 1,
+    "t_d047f35900909a": 1
+  }
+}

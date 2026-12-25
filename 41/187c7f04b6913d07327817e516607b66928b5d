@@ -1,0 +1,14 @@
+apps/backend/tests/e2e/legacy/test_bot_lifecycle_golden.py
+  h_9d7cfd405752f5 1-545
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "41187c7f04b6913d07327817e516607b66928b5d",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

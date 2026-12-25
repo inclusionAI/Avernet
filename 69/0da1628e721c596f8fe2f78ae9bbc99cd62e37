@@ -1,0 +1,38 @@
+apps/frontend-nextgen/test/pages/Workspace/Chat/hooks/useBotManagementNavigation.test.tsx
+  s_882ce23f4fc602::t_f521e30d5c67d3 1-17,19-46
+  s_882ce23f4fc602::t_96bae27f0fadc0 18
+apps/frontend-nextgen/src/services/workspace/botManagementPreflight.ts
+  s_882ce23f4fc602::t_bb3e4ee8f8608b 1-31
+apps/frontend-nextgen/test/services/workspace/botManagementPreflight.test.ts
+  s_882ce23f4fc602::t_f521e30d5c67d3 1-32
+apps/frontend-nextgen/test/pages/Workspace/Chat/components/ConversationBotItem.test.tsx
+  s_882ce23f4fc602::t_bb3e4ee8f8608b 659,664
+apps/frontend-nextgen/src/pages/Workspace/Chat/components/ConversationBotItem.tsx
+  s_882ce23f4fc602::t_bb3e4ee8f8608b 126
+apps/frontend-nextgen/src/pages/Workspace/Chat/ConversationPage.tsx
+  s_882ce23f4fc602::t_bb3e4ee8f8608b 37,191,244
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useBotManagementNavigation.tsx
+  s_882ce23f4fc602::t_bb3e4ee8f8608b 1-50
+apps/frontend-nextgen/README.md
+  s_882ce23f4fc602::t_fc705fbefab8fa 1015-1025
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "690da1628e721c596f8fe2f78ae9bbc99cd62e37",
+  "prompts": {},
+  "sessions": {
+    "s_882ce23f4fc602": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27341-abc3-7b40-8932-e922039c848b",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "liaoxianhao <xianhao.lxh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_bb3e4ee8f8608b": 12,
+    "t_f521e30d5c67d3": 12
+  }
+}

@@ -1,0 +1,44 @@
+apps/backend/src/agentclaw/community/core/repository/README.md
+  h_7d0b9a8bece088 309,420
+apps/backend/src/agentclaw/community/core/repository/implementations/task/todos/__init__.py
+  h_7d0b9a8bece088 3-5,30
+apps/backend/src/agentclaw/community/core/repository/implementations/task/todos/bot_team_review_notification_models.py
+  h_7d0b9a8bece088 1-105
+apps/backend/src/agentclaw/community/core/repository/implementations/task/todos/bot_team_review_notification_repository.py
+  h_7d0b9a8bece088 1-132
+apps/backend/src/agentclaw/community/core/repository/protocols/task/todo_bot_team_review_notifications.py
+  h_7d0b9a8bece088 1-43
+apps/backend/src/agentclaw/community/core/schema.py
+  h_7d0b9a8bece088 75
+apps/backend/src/agentclaw/community/core/task/todos/README.md
+  h_7d0b9a8bece088 93-100
+apps/backend/src/agentclaw/community/core/task/todos/bot_team_review_notification_models.py
+  h_7d0b9a8bece088 1-70
+apps/backend/src/agentclaw/community/core/task/todos/bot_team_review_notify_service.py
+  h_7d0b9a8bece088 15-17,46-48,76,113,122,246-249,251-257,259-284,286-291,293-297
+apps/backend/src/agentclaw/community/core/task/todos/sql/2026_12_21_todo_bot_team_review_notification.sql
+  h_7d0b9a8bece088 1-24
+apps/backend/src/agentclaw/community/di/modules/task/bot_team_review_notify_bindings.py
+  h_7d0b9a8bece088 10-12,69,91
+apps/backend/src/agentclaw/community/di/modules/task/todo_bindings.py
+  h_7d0b9a8bece088 16,28-30,307-311
+apps/backend/tests/community/core/task/todos/test_bot_team_review_notify_service.py
+  h_7d0b9a8bece088 32-35,46,205-268,289,299,336-363,410-420,422-423,425-428
+apps/backend/tests/community/di/test_task_todo_bindings.py
+  h_7d0b9a8bece088 16-19,57-60,498-527
+apps/backend/tests/community/repository/task/todos/test_bot_team_review_notification_repository.py
+  h_7d0b9a8bece088 1-68
+docs/specs/2026-12-21-bot-team-review-notifications/README.md
+  h_7d0b9a8bece088 14,18,30-31,40-41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "c4b1137b10c542d064ee40b5a3e0e8c674d2f444",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

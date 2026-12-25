@@ -1,0 +1,46 @@
+apps/bcs/scripts/bcs_bots/config_checks.sh
+  h_63fb2d0a97db37 4-20,34-35
+apps/bcs/scripts/bcs_bots/plugin.sh
+  h_63fb2d0a97db37 2
+apps/bcs/scripts/bcs_bots/profiles.sh
+  h_63fb2d0a97db37 69-70,74,87-95,128
+apps/bcs/scripts/bcs_bots/runtime.sh
+  h_63fb2d0a97db37 237-243,270,272,274,277,350
+apps/bcs/scripts/ci/tests/test_legacy_bot_cleanup.py
+  h_63fb2d0a97db37 1-183
+apps/bcs/scripts/start_bcs_bots.sh
+  h_63fb2d0a97db37 5,236-239,428,486-489,550,557,737-738,913,916-919,922,925,928,933,967-969,973-974,976,978-980,987
+singlebox/agents/README.md
+  h_63fb2d0a97db37 28-44
+singlebox/modules/all.sh
+  h_63fb2d0a97db37 204,206-209,211,216
+singlebox/modules/bcs.sh
+  h_63fb2d0a97db37 480,798,800,834,836-844
+singlebox/modules/bcs_bots.sh
+  h_63fb2d0a97db37 24,30-32
+singlebox/modules/bots.sh
+  h_63fb2d0a97db37 17,84,91-93,188,201,209,213-217,219-222,237,329,395,400,409-410,412-413,416-418,575,588,607,762,800,809,812,818,824,830,845-847
+singlebox/modules/bots_cli.sh
+  h_63fb2d0a97db37 1-75
+singlebox/modules/bots_lifecycle.sh
+  h_63fb2d0a97db37 1-65
+singlebox/modules/bots_openclaw.sh
+  h_63fb2d0a97db37 169
+singlebox/modules/bots_purge.py
+  h_63fb2d0a97db37 1-126
+singlebox/singlebox.sh
+  h_63fb2d0a97db37 14,190,446-450,506-508,586-597,950
+singlebox/verity/test_bot_lifecycle.py
+  h_63fb2d0a97db37 1-283
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "1e99c11bd511b0eab36f31a5203fd9e7ee9a5171",
+  "prompts": {},
+  "humans": {
+    "h_63fb2d0a97db37": {
+      "author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  }
+}

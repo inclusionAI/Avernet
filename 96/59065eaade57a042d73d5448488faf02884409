@@ -1,0 +1,21 @@
+apps/backend/src/agentclaw/community/utils/io_executor.py
+  s_556a7387f0d073::t_2509edd7b28794 22-23,32-33,57-59
+apps/backend/tests/community/utils/test_io_executor.py
+  s_556a7387f0d073::t_dcaf306fc7a33b 137-160
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "9659065eaade57a042d73d5448488faf02884409",
+  "prompts": {},
+  "sessions": {
+    "s_556a7387f0d073": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29703-1a73-7200-ae9c-51aedaf9b40f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  }
+}

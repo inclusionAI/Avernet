@@ -1,0 +1,21 @@
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/README.md
+  s_e6422878b7a80b::t_9afdbbc8acc957 117
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/contracts.py
+  s_e6422878b7a80b::t_802b246f961b96 29-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "01956df47e096f787fcf751b03f7c9815d83094c",
+  "prompts": {},
+  "sessions": {
+    "s_e6422878b7a80b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2acc4-102c-7280-ae60-b0ed0004e620",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  }
+}

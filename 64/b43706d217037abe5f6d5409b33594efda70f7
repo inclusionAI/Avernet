@@ -1,0 +1,24 @@
+singlebox/modules/bcs_baas_provider.sh
+  h_63fb2d0a97db37 87,95,232,348-350,357
+singlebox/modules/bots.sh
+  h_63fb2d0a97db37 349,800-801
+singlebox/modules/claude_bots.sh
+  h_63fb2d0a97db37 222-223,236
+singlebox/modules/claude_relays.sh
+  h_63fb2d0a97db37 246,248
+singlebox/modules/hybrid.sh
+  h_63fb2d0a97db37 558
+singlebox/verity/test_hybrid.sh
+  h_63fb2d0a97db37 477-508
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "64b43706d217037abe5f6d5409b33594efda70f7",
+  "prompts": {},
+  "humans": {
+    "h_63fb2d0a97db37": {
+      "author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  }
+}

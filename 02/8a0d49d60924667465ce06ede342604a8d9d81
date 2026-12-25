@@ -1,0 +1,24 @@
+apps/bcs-internal/crates/plugins/bcs-tracing-sofa/tests/rpc_bridge.rs
+  s_bed99a4e4b426f::t_13960cc5197c14 85-111,117-120
+  s_bed99a4e4b426f::t_e4d21c56ffa96d 84
+apps/bcs-internal/crates/external-clients/bcs-sofa-rpc/src/observability.rs
+  s_bed99a4e4b426f::t_648f18fc49468d 9-13
+submodules/avernet
+  s_bed99a4e4b426f::t_da0c4926314db8 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "028a0d49d60924667465ce06ede342604a8d9d81",
+  "prompts": {},
+  "sessions": {
+    "s_bed99a4e4b426f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1ede8-fb41-7790-a287-34ebacad9b76",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Zimin Zhang <zhangzimin.zzm@antgroup.com>"
+    }
+  }
+}

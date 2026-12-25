@@ -1,0 +1,22 @@
+apps/bcs-internal/scripts/ci_test.sh
+  s_a538b6d37eeb9e::t_ece7c7e19fb131 121-132
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "f6cd4e1165c95fadaeb7f68d338c2a28fd9fe586",
+  "prompts": {},
+  "sessions": {
+    "s_a538b6d37eeb9e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a49-18ff-79a1-bee3-515d1d85a7ff",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_ece7c7e19fb131": 1
+  }
+}

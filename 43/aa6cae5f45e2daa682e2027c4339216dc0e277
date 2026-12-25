@@ -1,0 +1,110 @@
+apps/backend/tests/e2e/FEATURE-MAP.md
+  h_9d7cfd405752f5 182-183
+apps/backend/tests/community/adapters/http/openapi_v1/engine_runtime/test_routing.py
+  s_63c669a8fbe13d::t_7102e2362887ae 173,181-185
+  s_63c669a8fbe13d::t_1e3a0b852233e3 160,163-164,169-172,174-175,186-188
+engine/adapter/src/engine/community/core/acli/runner.py
+  h_9d7cfd405752f5 32,72-82,418-419
+CONTEXT.md
+  s_2866d930b7952e::t_0c9b5544cc1a46 366-368,370-379
+  s_0e5f0c81b31be8::t_c11ea2c8fdefe9 369
+docs/specs/2026-12-06-teamclaw-cli-phase1/spec.md
+  s_0e5f0c81b31be8::t_c11ea2c8fdefe9 4,35-36,39,47,76,99,106,110,138,144-147,148-154,160,349
+  s_2866d930b7952e::t_dad1a784942949 83
+  s_2866d930b7952e::t_b22fe63eff6eb2 2,6-19,25-26,28-34,37-38,40-42,44-46,49-56,58,60,62-64,65-74,77-82,84-86,90-93,95-98,100-102,107-109,111-112,114-115,117,119,124,126,128,130-132,134,136,139-141,143,155-159
+  s_0e5f0c81b31be8::t_2cf299c7faaaa2 351
+docs/adr/0027-cli-capability-orthogonal-to-passport-grant.md
+  s_2866d930b7952e::t_0c9b5544cc1a46 1-21
+  s_2866d930b7952e::t_f2c79cbe021e7b 22
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/apply_skill_set_commands.py
+  h_9d7cfd405752f5 54,86,120
+apps/baas/src/secbaas/community/api/device_manage/_device_public_view.py
+  s_e2bdbdaac94f51::t_3314a042f5a7e7 28
+apps/baas/tests/unit/adapters/web/test_device_router.py
+  s_e2bdbdaac94f51::t_e9c52c2053cb6d 210,212,242
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "43aa6cae5f45e2daa682e2027c4339216dc0e277",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "sessions": {
+    "s_0e5f0c81b31be8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24b7f-2eb1-71a0-850e-04f9710e2004",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_2866d930b7952e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24b70-66f5-7270-8fbb-655fad713a59",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_358a1c1304983b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a273a6-b12b-72d3-b981-b0537ab48368",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": null
+    },
+    "s_3ba3dd6bcd4d87": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a273b9-6495-73a1-8c85-35bfe3770a49",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_63c669a8fbe13d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24c60-b0bb-7783-a89a-416e9a6e6fd3",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_74232a33e3e566": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2737d-727a-7d80-bd69-65a18be75ba9",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": null
+    },
+    "s_bf9053e9837d6b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a250b7-d1d1-7df3-b39a-3a3f3162f69b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_cbbdfc674f4367": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27381-c25b-7091-a37f-9bfcb3c0af5d",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": null
+    },
+    "s_e2bdbdaac94f51": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25374-b6bd-7891-b873-cb4a0554f319",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,29 @@
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/CapabilityPanel.tsx
+  s_ce1cdfa46d5bee::t_4f88963dbf2f4f 75-76
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/CapabilitySetManager.tsx
+  s_ce1cdfa46d5bee::t_5519e3067955e6 24-25,91,105,109-113,127,152,228,265
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/CapabilitySetPicker.tsx
+  s_ce1cdfa46d5bee::t_168dc96942d168 49
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/capabilitySetManagerTypes.ts
+  s_ce1cdfa46d5bee::t_0b64d60ce27920 10-11
+apps/frontend-nextgen/src/pages/BotWorkshop/Detail/DetailPanelContent.tsx
+  s_ce1cdfa46d5bee::t_45a49cb237abbe 124
+apps/frontend-nextgen/src/services/botWorkshop/botWorkshopCliService.ts
+  s_ce1cdfa46d5bee::t_a74ce9605a8d6d 36-50,79-81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "ce5f3ab913609dda17160c9c0cea77c543f9dac0",
+  "prompts": {},
+  "sessions": {
+    "s_ce1cdfa46d5bee": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "341c17f7-05a7-4e27-bf0c-ee674d31a226",
+        "model": "gemini-4-carbon-medium"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

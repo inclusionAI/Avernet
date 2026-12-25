@@ -1,0 +1,18 @@
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/__tests__/OverviewTabAbnormalRuns.test.tsx
+  h_bb3ca6fb13c5df 115
+apps/evolverun/clawweb/public/modules/workflow/web/pages/__tests__/RunDetailLayout.test.tsx
+  h_bb3ca6fb13c5df 72
+apps/evolverun/clawweb/public/modules/workflow/web/pages/__tests__/RunDetailSubworkflow.test.tsx
+  h_bb3ca6fb13c5df 55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "3b345949ac2db8afe454f9186c0e9417707b0504",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

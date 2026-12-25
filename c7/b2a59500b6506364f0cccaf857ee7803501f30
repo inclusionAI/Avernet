@@ -1,0 +1,32 @@
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-task-repository.ts
+  h_b601d8706f5d44 39-45
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/__tests__/teclaw-model.test.ts
+  h_b601d8706f5d44 1-67
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/action-scope.ts
+  h_b601d8706f5d44 1,7,14,51-54
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/agent-tools/teclaw-model.ts
+  h_b601d8706f5d44 1-107
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/report-validation.ts
+  h_b601d8706f5d44 4,154-155
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/runtime-agent.ts
+  h_b601d8706f5d44 1,36,473-476,528-538
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/agent-service.test.ts
+  h_b601d8706f5d44 1,408-454
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/bootstrap-context.ts
+  h_b601d8706f5d44 1,52-56
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/index.ts
+  h_b601d8706f5d44 13,63
+apps/evolverun/clawweb/public/shared/server/services/bot-runtime/contracts.ts
+  h_b601d8706f5d44 31-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "c7b2a59500b6506364f0cccaf857ee7803501f30",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

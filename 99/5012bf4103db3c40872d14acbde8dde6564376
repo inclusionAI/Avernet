@@ -1,0 +1,70 @@
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/settings.py
+  s_63bbc0234dcca8::t_b933f2236e6c09 57-59
+  s_63bbc0234dcca8::t_39591d6a2fc169 1-56,60-129
+apps/backend/tests/community/di/test_collaboration_host.py
+  s_63bbc0234dcca8::t_2a334f2c194340 84-104,106-107,113
+apps/backend/src/agentclaw/community/di/modules/task/collet_harness.py
+  s_63bbc0234dcca8::t_57cb933a5d8b03 16-19,26-28,82-93,100-101,115-116
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/service.py
+  s_63bbc0234dcca8::t_54860251d6d3fa 170,307,314-316,320,476-477
+  s_63bbc0234dcca8::t_ec264dd3e74fa6 445-458
+  s_63bbc0234dcca8::t_727761653ce3d5 1-12,16,18-19,22-25,42-52,60-94,148-150,159,161-162,165-168,171-202,209-258,260,262-299,303-306,308-313,322-326,328-444,459-475,478-491,495-507,509-521,526-571,573,576,578-585,587-590,596,598-616,643-657,660,701-708,711-731,733,735,737-743
+  s_63bbc0234dcca8::t_7b6df605c334c5 169,317-319,321,327
+  s_63bbc0234dcca8::t_06d4de508cd2f9 203-208
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/metrics.py
+  s_63bbc0234dcca8::t_39591d6a2fc169 1-85
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_harness_work_messages.py
+  s_63bbc0234dcca8::t_7da0f5b3d8acfe 89-90,269-271,316,318-319,322
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_collet_harness.py
+  s_63bbc0234dcca8::t_15318dd298c1ae 672-674,689,693-722,728,734-736
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_harness_worker_pool.py
+  s_63bbc0234dcca8::t_27d825b6a8021c 493-513,515-520,522-527
+  s_63bbc0234dcca8::t_cb7ccdce5360de 514,521
+  s_63bbc0234dcca8::t_83a11d0cc59549 148-149
+  s_63bbc0234dcca8::t_c87cc26427bb3a 260-261,263,269,271
+  s_63bbc0234dcca8::t_43d16b24033d8a 89,111,488-492,528-539
+  s_63bbc0234dcca8::t_2ea7733d8f3a0c 1-88,90-110,112-147,150-259,262,264-268,270,272-487,540-541
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/README.md
+  s_63bbc0234dcca8::t_c5e64fe72a82b8 203-211,215-220
+  s_63bbc0234dcca8::t_2348e005c110f3 92-147
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/scheduler.py
+  s_63bbc0234dcca8::t_06d4de508cd2f9 1-7,20,26-27,31,36,42-46,51-53,58-59,65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "995012bf4103db3c40872d14acbde8dde6564376",
+  "prompts": {},
+  "sessions": {
+    "s_63bbc0234dcca8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2acf3-05a5-7c91-b9b9-127d7045752a",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_06d4de508cd2f9": 1,
+    "t_15318dd298c1ae": 1,
+    "t_2348e005c110f3": 1,
+    "t_27d825b6a8021c": 1,
+    "t_2a334f2c194340": 1,
+    "t_2ea7733d8f3a0c": 1,
+    "t_39591d6a2fc169": 1,
+    "t_43d16b24033d8a": 1,
+    "t_54860251d6d3fa": 1,
+    "t_57cb933a5d8b03": 1,
+    "t_727761653ce3d5": 1,
+    "t_7b6df605c334c5": 1,
+    "t_7da0f5b3d8acfe": 1,
+    "t_83a11d0cc59549": 1,
+    "t_8825c76cc3a083": 1,
+    "t_b933f2236e6c09": 1,
+    "t_c5e64fe72a82b8": 1,
+    "t_c87cc26427bb3a": 1,
+    "t_cb7ccdce5360de": 1,
+    "t_ec264dd3e74fa6": 1
+  }
+}

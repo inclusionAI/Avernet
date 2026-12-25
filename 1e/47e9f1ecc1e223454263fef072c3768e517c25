@@ -1,0 +1,32 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/evolution.py
+  h_7a798d84ef6599 301
+apps/backend/src/agentclaw/community/core/evolution_bindings/README.md
+  h_7a798d84ef6599 5
+apps/backend/src/agentclaw/community/core/evolution_bindings/delegation.py
+  h_7a798d84ef6599 27-31,34,53,63,80
+apps/backend/src/agentclaw/community/di/evolution_dispatch.py
+  h_7a798d84ef6599 102
+apps/backend/tests/community/contracts/test_evolution_clawevolve.py
+  h_7a798d84ef6599 61,67,122-130,134,151-152,213
+apps/backend/tests/community/factories/evolution_control.py
+  h_7a798d84ef6599 79
+apps/evolution/src/avernet_evolution/plugins/offline_step.py
+  h_7a798d84ef6599 33
+apps/frontend-nextgen/src/components/rsi/RsiPanel.tsx
+  h_7a798d84ef6599 33,47-48,279,284,326
+apps/frontend-nextgen/src/components/rsi/RsiRunDetails.tsx
+  h_7a798d84ef6599 35,57-58
+apps/frontend-nextgen/test/components/rsi/RsiPanel.test.tsx
+  h_7a798d84ef6599 167
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "1e47e9f1ecc1e223454263fef072c3768e517c25",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

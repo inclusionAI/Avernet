@@ -1,0 +1,46 @@
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_rollback_mixin.py
+  s_5432f1117dde85::t_cafdf92067d079 47-48,91-96,98,100-101,104-105,139-144,186-201,222-225,229-231
+  s_5432f1117dde85::t_3a4e0ecccc963f 232
+apps/backend/tests/community/core/service_bot/services/test_bot_publish_service.py
+  s_5432f1117dde85::t_cafdf92067d079 2601-2607,2614,2618-2648,2660,3050-3107,3112
+  s_5432f1117dde85::t_010575b93cc3d7 3108-3111,3113
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/service_publications/router.py
+  s_5432f1117dde85::t_a84f143aa90840 266-267,270-276
+apps/backend/src/agentclaw/community/api/service_publication_facade.py
+  s_5432f1117dde85::t_2b7e931431bd2f 78-87
+apps/backend/src/agentclaw/community/core/service_bot/services/service_publication_facade_rollback_mixin.py
+  s_5432f1117dde85::t_8e8efda52da477 111-114
+apps/frontend-nextgen/src/components/BotWorkshop/PublishProgressModal.tsx
+  s_5432f1117dde85::t_9f18233013c4ae 244-247
+apps/backend/src/agentclaw/community/adapters/http/service_bot/router_publish.py
+  s_5432f1117dde85::t_67488085c39c47 1819,1823-1826
+  s_5432f1117dde85::t_10b4e7a347dde9 1914-1916
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "98ac7368f79a5fec0c5b165c6adb0727d36c066f",
+  "prompts": {},
+  "sessions": {
+    "s_5432f1117dde85": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5558470d-0378-451c-ae17-f3b5b96d1a5e",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "rudyLi <fengdian.lf@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_10b4e7a347dde9": 6,
+    "t_1ec6a65c1aafa7": 6,
+    "t_2b7e931431bd2f": 6,
+    "t_46e3a7bcc66dfa": 7,
+    "t_67488085c39c47": 6,
+    "t_8e8efda52da477": 6,
+    "t_9f18233013c4ae": 6,
+    "t_a64bcece04b72d": 7,
+    "t_a84f143aa90840": 6,
+    "t_cafdf92067d079": 6
+  }
+}

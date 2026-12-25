@@ -1,0 +1,24 @@
+singlebox/modules/bots_cli.sh
+  h_63fb2d0a97db37 43-50
+singlebox/modules/bots_lifecycle.sh
+  h_63fb2d0a97db37 4-24,40,46,62,85
+singlebox/modules/bots_manifest.sh
+  h_63fb2d0a97db37 31-32,34-36,40-42,47,125,331-332,335
+singlebox/modules/bots_purge.py
+  h_63fb2d0a97db37 10,20,28-39,50,54,60-63,79,84,87,94,99-105,109,116,126,128,130-131,142
+singlebox/singlebox.sh
+  h_63fb2d0a97db37 450
+singlebox/verity/test_bot_lifecycle.py
+  h_63fb2d0a97db37 7,13,74,116-118,130,154-237
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "de5e943076b3d6ec300dc296eebdf719aea3dbc5",
+  "prompts": {},
+  "humans": {
+    "h_63fb2d0a97db37": {
+      "author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  }
+}

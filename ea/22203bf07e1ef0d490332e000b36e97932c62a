@@ -1,0 +1,33 @@
+apps/baas/docs/adr/README.md
+  s_a99fff13d75687::t_6b9524ddd46b49 56-59
+apps/frontend-nextgen/README.md
+  s_a99fff13d75687::t_01d1b3ba059f34 1000-1009
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationFavorites.ts
+  s_a99fff13d75687::t_32a47021b66eef 9,97-107,139,141
+apps/frontend-nextgen/src/services/workspace/botSessionService.ts
+  s_a99fff13d75687::t_01c0c6a59fcf02 657,660-663
+apps/frontend-nextgen/src/services/workspace/conversationFavoriteService.ts
+  s_a99fff13d75687::t_0e808a15fa7cdc 37,46-47
+apps/frontend-nextgen/test/pages/Workspace/Chat/hooks/useConversationFavorites.test.tsx
+  s_a99fff13d75687::t_9aa09548e8320f 298-358
+apps/frontend-nextgen/test/services/workspace/botSessionService.test.ts
+  s_a99fff13d75687::t_83ce57f66e6b8f 908-928
+apps/frontend-nextgen/test/services/workspace/conversationFavoriteService.test.ts
+  s_a99fff13d75687::t_5622d0e044f6d0 121-127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "ea22203bf07e1ef0d490332e000b36e97932c62a",
+  "prompts": {},
+  "sessions": {
+    "s_a99fff13d75687": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27d88-3e81-7a31-97e3-b251ff39d6f8",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

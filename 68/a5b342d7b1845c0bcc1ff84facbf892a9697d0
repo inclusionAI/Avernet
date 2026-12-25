@@ -1,0 +1,28 @@
+apps/bcs/scripts/e2e-test/caller_execution_story.py
+  s_a99fff13d75687::t_7dcf572f9e359f 31
+  s_a99fff13d75687::t_a8e2f75b36ea4f 153-154
+apps/bcs/scripts/e2e-test/groups/create_validation.py
+  s_a99fff13d75687::t_01557b65bde687 1-90
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "68a5b342d7b1845c0bcc1ff84facbf892a9697d0",
+  "prompts": {},
+  "sessions": {
+    "s_a99fff13d75687": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27d88-3e81-7a31-97e3-b251ff39d6f8",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_6d24e4e930a379": 15,
+    "t_7dcf572f9e359f": 16,
+    "t_a8e2f75b36ea4f": 15,
+    "t_f8aa7e121dc10f": 15
+  }
+}

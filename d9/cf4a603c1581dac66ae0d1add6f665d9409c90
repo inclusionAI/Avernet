@@ -1,0 +1,24 @@
+apps/backend/src/agentclaw/community/core/bot_management/services/bot_service.py
+  h_9d7cfd405752f5 25-27,6602-6623,6807-6815,6884-6891,6952-6963
+apps/backend/src/agentclaw/community/core/devices/services/baas_device_header_updater.py
+  h_9d7cfd405752f5 9-11,156-164
+apps/backend/src/agentclaw/community/core/service_bot/services/baas_service.py
+  h_9d7cfd405752f5 3352-3367
+apps/backend/tests/community/core/devices/services/test_baas_device_header_updater.py
+  h_9d7cfd405752f5 1-129
+apps/backend/tests/community/core/service_bot/services/test_baas_service_list_devices.py
+  h_9d7cfd405752f5 1-150
+apps/backend/tests/community/services/test_bot_passport.py
+  h_9d7cfd405752f5 18-21,315-500
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "d9cf4a603c1581dac66ae0d1add6f665d9409c90",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

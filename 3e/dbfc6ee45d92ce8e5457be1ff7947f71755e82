@@ -1,0 +1,60 @@
+singlebox/modules/bbs_demo.sh
+  s_707b5f5c1e0414::t_a47f18aee12d68 108-111
+singlebox/modules/bcs.sh
+  s_707b5f5c1e0414::t_a47f18aee12d68 833-842
+singlebox/verity/test_bot_lifecycle.py
+  s_707b5f5c1e0414::t_c6b7bd02157f22 353
+  s_707b5f5c1e0414::t_e5008939cdb024 311
+  s_707b5f5c1e0414::t_c4916c06a870dd 357
+  s_707b5f5c1e0414::t_b762079af4f113 349,351-352
+  s_707b5f5c1e0414::t_373674ed3ede9f 330
+  s_707b5f5c1e0414::t_527cd6e4729ad9 325-329
+  s_707b5f5c1e0414::t_e3d0f33397f867 316-324,331-345
+singlebox/modules/bcs_frontend.sh
+  s_707b5f5c1e0414::t_18898aa177c5c4 88-90
+  s_707b5f5c1e0414::t_a47f18aee12d68 91
+singlebox/modules/bots_bootstrap.sh
+  s_707b5f5c1e0414::t_5e27ef26e89bf7 127-139,144-147
+  s_707b5f5c1e0414::t_d82acf64f06924 148
+  s_707b5f5c1e0414::t_b616b675e2a89d 45-61
+singlebox/modules/bcs_reset.py
+  s_707b5f5c1e0414::t_a112800283b0c6 34-47,77,85-87
+singlebox/modules/bcs_reset.sh
+  s_707b5f5c1e0414::t_7d0a4d1146d6ac 7-19,51-52
+singlebox/modules/bots_lifecycle.sh
+  s_707b5f5c1e0414::t_b616b675e2a89d 88,90-92,94-96
+  s_707b5f5c1e0414::t_b762079af4f113 93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "3edbfc6ee45d92ce8e5457be1ff7947f71755e82",
+  "prompts": {},
+  "sessions": {
+    "s_707b5f5c1e0414": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a1a5-7cf8-71c1-bec6-f5f52cae4e3e",
+        "model": "GLM-5.3"
+      },
+      "human_author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_18898aa177c5c4": 12,
+    "t_373674ed3ede9f": 12,
+    "t_527cd6e4729ad9": 12,
+    "t_5e27ef26e89bf7": 12,
+    "t_7d0a4d1146d6ac": 12,
+    "t_8471b20730f019": 12,
+    "t_a112800283b0c6": 12,
+    "t_a47f18aee12d68": 12,
+    "t_b616b675e2a89d": 12,
+    "t_b762079af4f113": 12,
+    "t_c4916c06a870dd": 12,
+    "t_c6b7bd02157f22": 12,
+    "t_d82acf64f06924": 12,
+    "t_e3d0f33397f867": 12,
+    "t_e5008939cdb024": 12
+  }
+}

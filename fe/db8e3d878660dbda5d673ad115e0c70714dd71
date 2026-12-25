@@ -1,0 +1,40 @@
+apps/bcs/crates/services/bcs-dist-worker/src/processor/transitions.rs
+  s_220aa523dbc4cd::t_8d1356f257e504 60-66,191-192
+apps/bcs/crates/services/bcs-dist-worker/tests/direct_a2a_chain/output.rs
+  s_220aa523dbc4cd::t_d51ad87704ad01 494-498
+  s_220aa523dbc4cd::t_8d1356f257e504 461-493,499
+apps/bcs/crates/services/bcs-dist-connector/README.md
+  s_220aa523dbc4cd::t_8d1356f257e504 92-94
+apps/bcs/crates/services/bcs-direct-a2a-runner/CONTEXT.md
+  s_220aa523dbc4cd::t_8d1356f257e504 21-23
+apps/bcs/crates/service-api/bcs-service-api/src/core/dist_runner.rs
+  s_220aa523dbc4cd::t_8d1356f257e504 46-47
+apps/bcs/crates/services/bcs-dist-connector/src/send.rs
+  s_220aa523dbc4cd::t_8d1356f257e504 383-389
+apps/bcs/crates/services/bcs-dist-connector/tests/recovery.rs
+  s_220aa523dbc4cd::t_8d1356f257e504 723-765
+apps/bcs/crates/services/bcs-dist-worker/src/processor/decision.rs
+  s_220aa523dbc4cd::t_8d1356f257e504 89-96
+apps/bcs/crates/services/bcs-direct-a2a-runner/src/lib.rs
+  s_220aa523dbc4cd::t_8d1356f257e504 188-193
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "fedb8e3d878660dbda5d673ad115e0c70714dd71",
+  "prompts": {},
+  "sessions": {
+    "s_220aa523dbc4cd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a5df-6e56-7c41-b668-1aed71c3ada4",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_8d1356f257e504": 19,
+    "t_d51ad87704ad01": 19
+  }
+}

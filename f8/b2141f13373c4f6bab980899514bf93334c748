@@ -1,0 +1,14 @@
+apps/backend/tests/e2e/legacy/test_chat_and_space_golden.py
+  h_9d7cfd405752f5 1-449
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "f8b2141f13373c4f6bab980899514bf93334c748",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

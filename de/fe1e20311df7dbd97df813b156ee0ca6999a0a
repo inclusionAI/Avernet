@@ -1,0 +1,20 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/admission_task_routes.py
+  h_7d0b9a8bece088 235-238
+apps/backend/src/agentclaw/community/core/repository/implementations/task/todos/user_action_event_models.py
+  h_7d0b9a8bece088 53-58
+apps/backend/src/agentclaw/community/core/task/todos/sql/2026_12_21_todo_user_action_event.sql
+  h_7d0b9a8bece088 14
+apps/backend/tests/community/repository/task/todos/test_todo_user_action_event_repository.py
+  h_7d0b9a8bece088 47,50,55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "defe1e20311df7dbd97df813b156ee0ca6999a0a",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

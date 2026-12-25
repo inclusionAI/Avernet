@@ -1,0 +1,62 @@
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/README.md
+  s_9e2d0488baf96a::t_376fd6de0da99c 249-253
+  s_9e2d0488baf96a::t_26c4e344f0834a 256
+  s_9e2d0488baf96a::t_c8e2480280d490 22,221-248
+  s_9e2d0488baf96a::t_49a3e564d01c10 341,352-354
+  s_9e2d0488baf96a::t_592eaa249698c0 254-255
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/collet_harness.py
+  s_9e2d0488baf96a::t_48131d144342f9 11,242-249,345-350,391-396,447
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/contracts.py
+  s_9e2d0488baf96a::t_b6d6fb0e5ebf1a 3,66-77
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_harness_work_messages.py
+  s_9e2d0488baf96a::t_e9d4501c9d4a61 113,116-128,130-132,134
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/service.py
+  s_9e2d0488baf96a::t_6661e03c8b06b9 32-35,125,131,140,178-179,186,188,193-207,219,224,256-270,277,279-287
+  s_9e2d0488baf96a::t_d40158cc1c48ab 293
+  s_9e2d0488baf96a::t_5746c0d167de0d 230,232-233,275-276,278,288
+  s_9e2d0488baf96a::t_75a3308909765d 26,101-103,126,129,133-139,149,177,180,183-185,191-192,212,225-229,231,271-274,289-292
+  s_9e2d0488baf96a::t_b3d1c3f065687f 220-223,234-241
+apps/backend/tests/community/core/task/context_collab/test_harness_policy.py
+  s_9e2d0488baf96a::t_2920d89ba8b381 209-210
+  s_9e2d0488baf96a::t_3c273daa40c689 18,151-208
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/policy.py
+  s_9e2d0488baf96a::t_ef7245d0e12007 87-122
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_harness_probe_cooldown.py
+  s_9e2d0488baf96a::t_d09e025b944b98 1-26,29-54,59-60,62-75,77-121,154-156,158,160,165-166,169-175,179-221
+  s_9e2d0488baf96a::t_34efd3c08734bb 76
+  s_9e2d0488baf96a::t_2919e3d818e2ee 27-28,55-58,61,122-153,157,161-164,167-168,176-178
+  s_9e2d0488baf96a::t_d90746106da05a 159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7302182e30cd8e41df467c7bce1fee8f05a91375",
+  "prompts": {},
+  "sessions": {
+    "s_9e2d0488baf96a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ad0d-fe36-7783-99c8-59d91adb2e3f",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_2919e3d818e2ee": 2,
+    "t_34efd3c08734bb": 1,
+    "t_3c273daa40c689": 1,
+    "t_48131d144342f9": 1,
+    "t_49a3e564d01c10": 1,
+    "t_5746c0d167de0d": 1,
+    "t_6661e03c8b06b9": 1,
+    "t_75a3308909765d": 2,
+    "t_b3d1c3f065687f": 1,
+    "t_b6d6fb0e5ebf1a": 1,
+    "t_c8e2480280d490": 1,
+    "t_d09e025b944b98": 1,
+    "t_d90746106da05a": 1,
+    "t_e9d4501c9d4a61": 2,
+    "t_ef7245d0e12007": 1
+  }
+}

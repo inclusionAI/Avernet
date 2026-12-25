@@ -1,0 +1,19 @@
+apps/bcs/crates/tools/bcs-bridge/core/tests/runtime_events.rs
+  s_220aa523dbc4cd::t_da36c547100dbf 77-84
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "995f1cec4daab4329dae15348dcde84b6dec6a79",
+  "prompts": {},
+  "sessions": {
+    "s_220aa523dbc4cd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a5df-6e56-7c41-b668-1aed71c3ada4",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

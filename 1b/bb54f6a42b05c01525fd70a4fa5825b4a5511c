@@ -1,0 +1,21 @@
+apps/backend/src/agentclaw/community/core/task/context_collab/README.md
+  s_f71933c4437620::t_525cab504df941 43-44
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md
+  s_f71933c4437620::t_d8be725b7dd979 91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1bbb54f6a42b05c01525fd70a4fa5825b4a5511c",
+  "prompts": {},
+  "sessions": {
+    "s_f71933c4437620": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ac5b-650a-7d91-889e-8ceb84608d8c",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "pub_teamclaw_credential <pub_teamclaw_credential@antgroup.com>"
+    }
+  }
+}

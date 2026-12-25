@@ -1,0 +1,22 @@
+apps/backend/src/agentclaw/community/adapters/http/rsi.py
+  h_d4c664c87f7cc5 155
+apps/backend/src/agentclaw/community/core/evolution_runs/control/protocols.py
+  h_d4c664c87f7cc5 62
+apps/backend/src/agentclaw/community/core/evolution_runs/control/service.py
+  h_d4c664c87f7cc5 139-141,167-169
+apps/backend/tests/community/core/evolution_runs/test_mounted_control.py
+  h_d4c664c87f7cc5 87,101,157
+apps/backend/tests/community/endpoints/test_openapi_mounted_rsi.py
+  h_d4c664c87f7cc5 100-102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "96ce3a781fcbc6a56464cb71c3e1c39fc7da86f7",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

@@ -1,0 +1,34 @@
+apps/bcs/crates/tools/bcs-bridge/core/src/run.rs
+  s_220aa523dbc4cd::t_4a00d84695d7c4 516
+apps/bcs/crates/tools/bcs-bridge/cli/README.md
+  s_220aa523dbc4cd::t_4a00d84695d7c4 422-427
+apps/bcs/crates/tools/bcs-bridge/core/src/engine/claude_code.rs
+  s_220aa523dbc4cd::t_4a00d84695d7c4 303-308
+apps/bcs/crates/tools/bcs-bridge/core/src/engine/codex_app_server.rs
+  s_220aa523dbc4cd::t_4a00d84695d7c4 549
+apps/bcs/crates/tools/bcs-bridge/core/src/engine/mod.rs
+  s_220aa523dbc4cd::t_4a00d84695d7c4 62-64,92
+apps/bcs/crates/tools/bcs-bridge/core/tests/codex_questions.rs
+  s_220aa523dbc4cd::t_a540d8d2d1de1c 62-84
+apps/bcs/crates/tools/bcs-bridge/core/tests/fixtures/mock_codex_app_server.py
+  s_220aa523dbc4cd::t_2f09f9440058bf 124-126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "e010e3893e8e26e00ceffe8d7936ceb7474ed984",
+  "prompts": {},
+  "sessions": {
+    "s_220aa523dbc4cd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a5df-6e56-7c41-b668-1aed71c3ada4",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4a00d84695d7c4": 36
+  }
+}

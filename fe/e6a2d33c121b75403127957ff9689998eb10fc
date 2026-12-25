@@ -1,0 +1,26 @@
+apps/bcs/crates/tools/bcs-bridge/core/tests/runtime_events.rs
+  s_220aa523dbc4cd::t_38fa70d9a12220 65,69-70,73-75,77-80,82-84,88-91
+apps/bcs/crates/tools/bcs-bridge/cli/README.md
+  s_220aa523dbc4cd::t_38fa70d9a12220 408-414
+apps/bcs/crates/tools/bcs-bridge/core/src/runtime.rs
+  s_220aa523dbc4cd::t_38fa70d9a12220 71-77,84
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "fee6a2d33c121b75403127957ff9689998eb10fc",
+  "prompts": {},
+  "sessions": {
+    "s_220aa523dbc4cd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a5df-6e56-7c41-b668-1aed71c3ada4",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_38fa70d9a12220": 40
+  }
+}

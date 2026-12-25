@@ -1,0 +1,16 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/todos/__init__.py
+  h_7d0b9a8bece088 10
+apps/backend/src/agentclaw/community/adapters/http/task/todos/internal_router.py
+  h_7d0b9a8bece088 397
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "c5d4d22acbd2c83a1f28b324a18f5d4abaa72786",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

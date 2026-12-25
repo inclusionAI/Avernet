@@ -1,0 +1,74 @@
+apps/backend/README.md
+  h_d4c664c87f7cc5 131
+apps/backend/docs/arch/generated/dependents.md
+  h_d4c664c87f7cc5 128,434,488
+apps/backend/src/agentclaw/community/adapters/http/app.py
+  h_d4c664c87f7cc5 992-993
+apps/backend/src/agentclaw/community/adapters/http/rsi.py
+  h_d4c664c87f7cc5 1-268
+apps/backend/src/agentclaw/community/api/README.md
+  h_d4c664c87f7cc5 165
+apps/backend/src/agentclaw/community/api/rsi_control_service.py
+  h_d4c664c87f7cc5 1-10
+apps/backend/src/agentclaw/community/core/evolution_runs/README.md
+  h_d4c664c87f7cc5 35-42,94-98
+apps/backend/src/agentclaw/community/core/evolution_runs/control/README.md
+  h_d4c664c87f7cc5 1-52
+apps/backend/src/agentclaw/community/core/evolution_runs/control/cases.py
+  h_d4c664c87f7cc5 1-29
+apps/backend/src/agentclaw/community/core/evolution_runs/control/catalog.py
+  h_d4c664c87f7cc5 1-149
+apps/backend/src/agentclaw/community/core/evolution_runs/control/delivery.py
+  h_d4c664c87f7cc5 1-107
+apps/backend/src/agentclaw/community/core/evolution_runs/control/driver.py
+  h_d4c664c87f7cc5 1-224
+apps/backend/src/agentclaw/community/core/evolution_runs/control/objects.py
+  h_d4c664c87f7cc5 1-240
+apps/backend/src/agentclaw/community/core/evolution_runs/control/policy.py
+  h_d4c664c87f7cc5 1-28
+apps/backend/src/agentclaw/community/core/evolution_runs/control/protocols.py
+  h_d4c664c87f7cc5 1-74
+apps/backend/src/agentclaw/community/core/evolution_runs/control/registry.py
+  h_d4c664c87f7cc5 1-98
+apps/backend/src/agentclaw/community/core/evolution_runs/control/releases.py
+  h_d4c664c87f7cc5 1-50
+apps/backend/src/agentclaw/community/core/evolution_runs/control/review.py
+  h_d4c664c87f7cc5 1-106
+apps/backend/src/agentclaw/community/core/evolution_runs/control/service.py
+  h_d4c664c87f7cc5 1-481
+apps/backend/src/agentclaw/community/core/evolution_runs/control/strategy_bots.py
+  h_d4c664c87f7cc5 1-206
+apps/backend/src/agentclaw/community/core/evolution_runs/control/submissions.py
+  h_d4c664c87f7cc5 1-270
+apps/backend/src/agentclaw/community/core/evolution_runs/control/views.py
+  h_d4c664c87f7cc5 1-482
+apps/backend/src/agentclaw/community/core/evolution_runs/mount_loop.py
+  h_d4c664c87f7cc5 274-301,317
+apps/backend/src/agentclaw/community/di/modules/evolution_catalog_module.py
+  h_d4c664c87f7cc5 1-2,9,15,49
+apps/backend/tests/community/core/evolution_runs/test_mounted_control.py
+  h_d4c664c87f7cc5 1-271
+apps/backend/tests/e2e/FEATURE-MAP.md
+  h_d4c664c87f7cc5 200
+apps/backend/tests/e2e/test_mounted_rsi.py
+  h_d4c664c87f7cc5 1-132
+apps/gateway/README.md
+  h_d4c664c87f7cc5 233-240
+apps/gateway/configs/application.yaml
+  h_d4c664c87f7cc5 280-281,517-522
+apps/gateway/configs/schemas/bots.openapi.json
+  h_d4c664c87f7cc5 128925-130546
+apps/gateway/tests/unit/config/test_rsi_routes.py
+  h_d4c664c87f7cc5 1-43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "7dbefa917e393355f20732c921807555bf25fe7d",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

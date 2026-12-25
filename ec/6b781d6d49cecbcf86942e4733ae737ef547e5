@@ -1,0 +1,27 @@
+apps/frontend-nextgen/src/components/BotWorkshop/PublishProgressModal.tsx
+  s_497271397236a2::t_110c927c432cc2 12
+  s_497271397236a2::t_9136449fc59616 425-446
+apps/frontend-nextgen/src/components/BotWorkshop/PublishProgressActionsRow.tsx
+  s_497271397236a2::t_570ff0c793fe48 1-134
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "ec6b781d6d49cecbcf86942e4733ae737ef547e5",
+  "prompts": {},
+  "sessions": {
+    "s_497271397236a2": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "362c23bc-a57e-4f53-8c21-d6d51906587f",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_110c927c432cc2": 2,
+    "t_570ff0c793fe48": 2,
+    "t_9136449fc59616": 2
+  }
+}

@@ -1,0 +1,23 @@
+apps/backend/tests/community/endpoints/test_publish_ignore.py
+  s_d34b23cd0a0458::t_06ba5c77b7b145 8-9,100-129
+apps/backend/tests/community/factories/publish_ignore.py
+  s_d34b23cd0a0458::t_15e137ff896916 23,70,116-142
+apps/backend/tests/community/framework/fixtures.py
+  s_d34b23cd0a0458::t_b7799f9040a294 70-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "2927b46effbdbd3d0055e0b8da6a290c20afb26a",
+  "prompts": {},
+  "sessions": {
+    "s_d34b23cd0a0458": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a293df-e4b3-7382-a381-d22d089a7c37",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  }
+}

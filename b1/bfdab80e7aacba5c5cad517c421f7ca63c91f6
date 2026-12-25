@@ -1,0 +1,36 @@
+apps/baas/tests/unit/plugins/a2a/test_sdk_plugin.py
+  s_76792f64d7cfa3::t_b4ec5ba96873b3 72
+  s_76792f64d7cfa3::t_3eec63254f6cc0 252-253
+  s_76792f64d7cfa3::t_3b9ec1689711a4 32-40
+  s_76792f64d7cfa3::t_82f3dde6bb576c 29
+apps/baas/src/secbaas/enterprise/plugins/a2a/sdk_server.py
+  s_76792f64d7cfa3::t_a7f9c42867e980 150-154,162-166,175-182,186-190,196-202,223-228,238-243
+  s_76792f64d7cfa3::t_b596b2f242ba2d 247-252
+  s_76792f64d7cfa3::t_36914ced0d6b5b 271
+  s_76792f64d7cfa3::t_ea02b102974032 7-13
+  s_76792f64d7cfa3::t_084209968af336 60-64,70-77,82-88,94-102,112-118,127-131,136,139-144
+  s_76792f64d7cfa3::t_a3d3ac8888b2ea 32
+  s_76792f64d7cfa3::t_15ded4e3c87b71 33
+apps/baas/src/secbaas/enterprise/plugins/a2a/remote_client.py
+  s_76792f64d7cfa3::t_3961e8b5f17651 157-160
+  s_76792f64d7cfa3::t_ea02b102974032 7-15
+  s_76792f64d7cfa3::t_906aa3f2ccafac 3,29
+  s_76792f64d7cfa3::t_9acb41157b6c9b 77-96,98-105,107-115,127-153
+  s_76792f64d7cfa3::t_5352c9795c0f75 30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "b1bfdab80e7aacba5c5cad517c421f7ca63c91f6",
+  "prompts": {},
+  "sessions": {
+    "s_76792f64d7cfa3": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "47a9da4a-7710-411b-86a6-ca2d0b6e41b3",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,54 @@
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryHistory.tsx
+  s_0d2d7f5762ab21::t_5069945ce480a3 77
+  s_0d2d7f5762ab21::t_bbf91da7031405 113-127,129-131
+  s_0d2d7f5762ab21::t_fb9faa53b5c405 4,80-82
+  s_0d2d7f5762ab21::t_4353dc3a722e0b 83
+apps/frontend-nextgen/test/domain/recovery/journey.test.ts
+  s_0d2d7f5762ab21::t_13835b3f090544 166-167,175-176,178-189,201-203
+  s_0d2d7f5762ab21::t_7b900896e39d45 204-205,221-228,239,244-245
+  s_0d2d7f5762ab21::t_4f52ffe2d86301 206-220,229-238,240-243
+  s_0d2d7f5762ab21::t_bbf91da7031405 168-174,177,190-200
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryDetail.tsx
+  s_0d2d7f5762ab21::t_5829ecdc2c2d79 22-38
+  s_0d2d7f5762ab21::t_c886d806d8a64b 224-231
+  s_0d2d7f5762ab21::t_64123cee93bb2a 3,15
+apps/frontend-nextgen/test/domain/recovery/presentation.test.ts
+  s_0d2d7f5762ab21::t_bbf91da7031405 14-15
+  s_0d2d7f5762ab21::t_3b4a037e4ea6d0 1-13,16-21
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryListItems.tsx
+  s_0d2d7f5762ab21::t_c886d806d8a64b 11
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryDetailSections.tsx
+  s_0d2d7f5762ab21::t_c886d806d8a64b 2,111-115,124,135,139
+  s_0d2d7f5762ab21::t_bbf91da7031405 103-107,119-123,129-130,136-138
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryPlan.tsx
+  s_0d2d7f5762ab21::t_c886d806d8a64b 3-4,222-223,229-244
+  s_0d2d7f5762ab21::t_bbf91da7031405 224-228
+apps/frontend-nextgen/test/evolution/recovery.test.tsx
+  s_0d2d7f5762ab21::t_fb9faa53b5c405 669-671
+  s_0d2d7f5762ab21::t_3b4a037e4ea6d0 609,614-668,672
+apps/frontend-nextgen/src/pages/EvolutionFactory/OutputPrimitives.tsx
+  s_0d2d7f5762ab21::t_d26ff33850843a 19
+apps/frontend-nextgen/src/domain/recovery/presentation.ts
+  s_0d2d7f5762ab21::t_c886d806d8a64b 33,42,74-81,85-90,96
+apps/frontend-nextgen/src/domain/recovery/journey.ts
+  s_0d2d7f5762ab21::t_fb9faa53b5c405 24,266
+  s_0d2d7f5762ab21::t_7b900896e39d45 33-34,109
+  s_0d2d7f5762ab21::t_bbf91da7031405 1,161-164,202-206,208-210,212-213,216-222,225-232,255-265,267-268,293-298
+  s_0d2d7f5762ab21::t_4353dc3a722e0b 40,158,165,207,211,214-215,223-224,233,272,292
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "23110cae2857ee41211dca0e3690e5aa11531985",
+  "prompts": {},
+  "sessions": {
+    "s_0d2d7f5762ab21": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23aad-12ef-7c50-9383-8b1478552a17",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": null
+    }
+  }
+}

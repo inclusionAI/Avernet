@@ -1,0 +1,77 @@
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_ignore_service.py
+  s_d34b23cd0a0458::t_767aa386df3ba0 4-6,32-33,48,50,90,114,187-271
+apps/backend/tests/community/adapters/http/openapi_v1/engine_runtime/test_stage_addressing.py
+  s_d34b23cd0a0458::t_767aa386df3ba0 122
+apps/backend/tests/community/endpoints/test_publish_ignore.py
+  s_d34b23cd0a0458::t_767aa386df3ba0 8-9,100-129
+apps/backend/tests/community/factories/publish_ignore.py
+  s_d34b23cd0a0458::t_767aa386df3ba0 23,70,116-142
+apps/backend/src/agentclaw/community/plugin_api/publish_ignore_runtime.py
+  s_d34b23cd0a0458::t_767aa386df3ba0 13-17
+apps/backend/src/agentclaw/community/adapters/http/service_bot/router_publish.py
+  s_d34b23cd0a0458::t_767aa386df3ba0 120-146
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/admission_routes.py
+  s_d34b23cd0a0458::t_767aa386df3ba0 137
+apps/backend/src/agentclaw/community/plugins/community/publish_ignore_runtime.py
+  s_d34b23cd0a0458::t_767aa386df3ba0 204-245
+apps/backend/tests/community/core/service_bot/test_publish_ignore_engine_contract.py
+  s_d34b23cd0a0458::t_767aa386df3ba0 60-61,63,160-291
+engine/adapter/src/engine/community/api/bot/router.py
+  s_d34b23cd0a0458::t_767aa386df3ba0 15,133-149
+engine/adapter/src/engine/community/api/tests/test_publish_ignore.py
+  s_d34b23cd0a0458::t_767aa386df3ba0 354-424
+apps/backend/src/agentclaw/community/di/modules/service_bot_module.py
+  s_d34b23cd0a0458::t_767aa386df3ba0 256
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_precheck.py
+  s_d34b23cd0a0458::t_767aa386df3ba0 1-138
+engine/adapter/src/engine/community/core/publish_ignore/protocol.py
+  s_d34b23cd0a0458::t_767aa386df3ba0 3,13-14
+apps/backend/tests/community/endpoints/test_openapi_file_count.py
+  s_d34b23cd0a0458::t_767aa386df3ba0 85-113
+apps/backend/tests/community/adapters/http/openapi_v1/test_user_scoped_operation_count.py
+  s_d34b23cd0a0458::t_767aa386df3ba0 193-194
+apps/backend/tests/community/framework/fixtures.py
+  s_d34b23cd0a0458::t_767aa386df3ba0 70-73
+apps/backend/tests/community/adapters/http/openapi_v1/test_explicit_user_id.py
+  s_d34b23cd0a0458::t_767aa386df3ba0 480-481
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_d34b23cd0a0458::t_767aa386df3ba0 54,145
+apps/backend/tests/e2e/legacy/test_publication.py
+  s_d34b23cd0a0458::t_767aa386df3ba0 487-505
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/authorization_rules.py
+  s_d34b23cd0a0458::t_767aa386df3ba0 575
+engine/adapter/src/engine/community/core/publish_ignore/models.py
+  s_d34b23cd0a0458::t_767aa386df3ba0 32-37
+engine/adapter/src/engine/community/plugins/publish_ignore.py
+  s_d34b23cd0a0458::t_767aa386df3ba0 18,20,175-224
+apps/backend/src/agentclaw/community/api/publish_ignore_service.py
+  s_d34b23cd0a0458::t_767aa386df3ba0 14-18
+apps/backend/tests/community/adapters/http/openapi_v1/test_file_count.py
+  s_d34b23cd0a0458::t_767aa386df3ba0 5-7,56,68,79,236-268
+apps/backend/tests/e2e/test_file_count.py
+  s_d34b23cd0a0458::t_767aa386df3ba0 29-49
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/router_runtime.py
+  s_d34b23cd0a0458::t_767aa386df3ba0 47,75,349-378
+  s_d34b23cd0a0458::t_f6ef979b57b5f6 379-380
+apps/backend/tests/community/adapters/http/openapi_v1/test_publish_precheck.py
+  s_d34b23cd0a0458::t_767aa386df3ba0 1-153
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "9c0145985956414a9dab46b89c08fd703ec598a9",
+  "prompts": {},
+  "sessions": {
+    "s_d34b23cd0a0458": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a293df-e4b3-7382-a381-d22d089a7c37",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_767aa386df3ba0": 20
+  }
+}

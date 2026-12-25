@@ -1,0 +1,22 @@
+apps/baas/docs/adr/README.md
+  s_707b5f5c1e0414::t_e969d7b8a60384 56-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "af022b0945daf03827be6b0be811f75377e61dd9",
+  "prompts": {},
+  "sessions": {
+    "s_707b5f5c1e0414": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a1a5-7cf8-71c1-bec6-f5f52cae4e3e",
+        "model": "GLM-5.3"
+      },
+      "human_author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_e969d7b8a60384": 2
+  }
+}

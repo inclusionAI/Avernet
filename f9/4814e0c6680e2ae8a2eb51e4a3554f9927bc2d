@@ -1,0 +1,52 @@
+apps/evolverun/clawweb/public/shared/server/__tests__/approval-consumption-migration.test.ts
+  s_e4ed4d5228b23c::t_1739371f1909dc 1,39
+apps/evolverun/clawweb/public/shared/server/__tests__/schema-aistudio-train.test.ts
+  s_e4ed4d5228b23c::t_1739371f1909dc 6,16,49,59,91,101
+apps/evolverun/clawweb/public/shared/server/__tests__/flow-run-link.test.ts
+  s_e4ed4d5228b23c::t_1739371f1909dc 2,28,58,127
+apps/evolverun/clawweb/public/shared/server/__tests__/workflow-notifications-schema.test.ts
+  s_e4ed4d5228b23c::t_16355e37d335d8 9,24,31,48-49
+apps/evolverun/clawweb/public/shared/server/__tests__/evolve-merge-migrations.test.ts
+  s_e4ed4d5228b23c::t_1739371f1909dc 1,52
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/pack-operation-migration.test.ts
+  s_e4ed4d5228b23c::t_8e107b1485086a 85-89
+apps/evolverun/clawweb/public/shared/server/__tests__/legacy-bot-workflow-permissions-fixture.ts
+  s_e4ed4d5228b23c::t_71ab0aa5f14c3a 1-15
+apps/evolverun/clawweb/public/shared/server/__tests__/ordinary-run-request-migration.test.ts
+  s_e4ed4d5228b23c::t_8d6a039c636496 2,25,40,80,285,311,405,454,501,541,577,595,626,747
+apps/evolverun/clawweb/public/shared/server/__tests__/ordinary-concurrent-defer.test.ts
+  s_e4ed4d5228b23c::t_8d6a039c636496 2,26
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/ordinary-run-request-migration.integration.test.ts
+  s_e4ed4d5228b23c::t_8e107b1485086a 12
+apps/evolverun/clawweb/public/shared/server/__tests__/flow-run-lineage-migration.test.ts
+  s_e4ed4d5228b23c::t_1739371f1909dc 2,34
+apps/evolverun/clawweb/public/shared/server/__tests__/workflow-snapshot.test.ts
+  s_e4ed4d5228b23c::t_1739371f1909dc 1,106,128
+apps/evolverun/clawweb/public/shared/server/__tests__/sqlite-incompatible-init.test.ts
+  s_e4ed4d5228b23c::t_8d6a039c636496 2,20
+apps/evolverun/clawweb/public/shared/server/__tests__/sqlite-trigger-lock.test.ts
+  s_e4ed4d5228b23c::t_8d6a039c636496 2,23,59,75,116,159,175,192,208
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f94814e0c6680e2ae8a2eb51e4a3554f9927bc2d",
+  "prompts": {},
+  "sessions": {
+    "s_e4ed4d5228b23c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a262fc-70d4-79d1-836e-42b1d845510f",
+        "model": "GPT-6.2-SOL"
+      },
+      "human_author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_16355e37d335d8": 87,
+    "t_1739371f1909dc": 1,
+    "t_71ab0aa5f14c3a": 87,
+    "t_8d6a039c636496": 1,
+    "t_8e107b1485086a": 86
+  }
+}

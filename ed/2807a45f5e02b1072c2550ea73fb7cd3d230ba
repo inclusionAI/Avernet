@@ -1,0 +1,23 @@
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/engine-launch-reconciliation.ts
+  s_143f78f1a3edb3::t_d9b3fe12a085fa 1-55
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/flow-run-repository.ts
+  s_143f78f1a3edb3::t_c12edaaaab218f 1-2,527,531
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/__tests__/ordinary-request-unavailable.test.ts
+  s_143f78f1a3edb3::t_c17b199afefe20 15-17,116-132
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "ed2807a45f5e02b1072c2550ea73fb7cd3d230ba",
+  "prompts": {},
+  "sessions": {
+    "s_143f78f1a3edb3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28d2b-8977-74f2-90a9-f1737eea1510",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

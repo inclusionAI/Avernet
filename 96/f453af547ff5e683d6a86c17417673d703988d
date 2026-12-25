@@ -1,0 +1,14 @@
+spec/pipeline/prepub-singlebox-bot-lifecycle/001-spec-output.md
+  h_63fb2d0a97db37 1-344
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "96f453af547ff5e683d6a86c17417673d703988d",
+  "prompts": {},
+  "humans": {
+    "h_63fb2d0a97db37": {
+      "author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  }
+}

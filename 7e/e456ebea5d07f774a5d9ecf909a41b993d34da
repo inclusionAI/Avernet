@@ -1,0 +1,53 @@
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_hosted_runtime_di.py
+  s_af71df8cfcde13::t_8ba2796c8a22a3 158
+  s_af71df8cfcde13::t_ca48084c7e2635 434
+apps/backend/tests/community/core/task/context_collab/l1_interoperate_deliver/test_openapi_bot_delivery.py
+  s_af71df8cfcde13::t_bb20744b253e5c 347
+  s_af71df8cfcde13::t_e846715cd7eaf8 330-333
+apps/backend/tests/community/core/task/context_collab/test_replanning_render.py
+  s_af71df8cfcde13::t_2d2680b84f6cc7 1-111
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_replanning_sessions.py
+  s_af71df8cfcde13::t_9aae7081eae376 284-287,289
+  s_af71df8cfcde13::t_5098d69ef4a28d 412-416
+  s_af71df8cfcde13::t_04bf3d77a70c06 229-230,232
+  s_af71df8cfcde13::t_e812757700531a 184-188
+  s_af71df8cfcde13::t_c9fdcebdc45d7e 219-222,225-228,231,233-235
+apps/backend/tests/community/core/task/context_collab/product_profile_service/test_session_continuation.py
+  s_af71df8cfcde13::t_7f4b4e5f54bb59 42
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/replanning_context.py
+  s_af71df8cfcde13::t_1f8bdca60d71da 14-21
+  s_af71df8cfcde13::t_d003ef8286ecca 43-48,50,67-69,74-82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "7ee456ebea5d07f774a5d9ecf909a41b993d34da",
+  "prompts": {},
+  "sessions": {
+    "s_af71df8cfcde13": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "98864e45-8ee8-4194-b48a-c5905a697fee",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_04bf3d77a70c06": 24,
+    "t_1f8bdca60d71da": 24,
+    "t_2d2680b84f6cc7": 24,
+    "t_5098d69ef4a28d": 24,
+    "t_7f4b4e5f54bb59": 24,
+    "t_8ba2796c8a22a3": 24,
+    "t_917822ab334783": 24,
+    "t_9aae7081eae376": 24,
+    "t_bb20744b253e5c": 24,
+    "t_c9fdcebdc45d7e": 24,
+    "t_ca48084c7e2635": 24,
+    "t_d003ef8286ecca": 24,
+    "t_e812757700531a": 24,
+    "t_e846715cd7eaf8": 24,
+    "t_fc5c31a969e6a5": 24
+  }
+}

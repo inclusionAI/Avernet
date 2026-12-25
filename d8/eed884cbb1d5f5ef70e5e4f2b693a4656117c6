@@ -1,0 +1,38 @@
+apps/backend/src/agentclaw/community/core/cron/services/cron_relay.py
+  s_556a7387f0d073::t_1f0a3050202cf6 44-45,535,590,634-635,695
+apps/backend/tests/community/core/cron/services/test_cron_list_routing.py
+  s_556a7387f0d073::t_65929a120157ad 10,34-36
+  s_556a7387f0d073::t_4fef35ff73b7f6 46-47
+  s_556a7387f0d073::t_677abcbccd7f6c 1-9,11-33,37-45,48-90
+apps/backend/tests/community/plugins/local/test_device_adapter_transport_fallback.py
+  s_556a7387f0d073::t_4fef35ff73b7f6 573
+  s_556a7387f0d073::t_65929a120157ad 14-15
+  s_556a7387f0d073::t_2e56abb7a46503 542-572,574-588
+apps/backend/src/agentclaw/community/core/cron/services/cron_list_pipeline.py
+  s_556a7387f0d073::t_23a78966142552 10,21,41-68,77,116,132-136,142,240,252-255,262-271,314,318-320,345,354,409,417,437,456,466,475,481,495-496,501
+apps/backend/src/agentclaw/community/plugins/local/device_adapter_transport.py
+  s_556a7387f0d073::t_e60fd74416e029 31,42-43,263-270,292,355-365,376-377
+apps/backend/tests/community/core/cron/services/test_cron_owner_handoff.py
+  s_556a7387f0d073::t_b455176fd9760f 67-74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "d8eed884cbb1d5f5ef70e5e4f2b693a4656117c6",
+  "prompts": {},
+  "sessions": {
+    "s_556a7387f0d073": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29703-1a73-7200-ae9c-51aedaf9b40f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1f0a3050202cf6": 4,
+    "t_4fef35ff73b7f6": 4,
+    "t_65929a120157ad": 4
+  }
+}

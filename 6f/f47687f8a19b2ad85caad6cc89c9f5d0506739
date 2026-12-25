@@ -1,0 +1,49 @@
+apps/frontend-nextgen/README.md
+  s_abdb1570177d4b::t_94e1b58d4ae83d 460-463
+apps/frontend-nextgen/src/services/backendApi/bots/botController.ts
+  s_abdb1570177d4b::t_ad96c81023e22e 95-96
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/converter_bot.py
+  s_abdb1570177d4b::t_ad96c81023e22e 79,91
+apps/frontend-nextgen/src/services/workspace/teamBotConversationService.ts
+  s_abdb1570177d4b::t_ad96c81023e22e 97
+apps/frontend-nextgen/test/services/workspace/teamBotConversationService.test.ts
+  s_abdb1570177d4b::t_616c26926aa56b 2,29-44
+  s_abdb1570177d4b::t_45dbafdca131ac 45
+apps/frontend-nextgen/test/services/workspace/botSessionService.test.ts
+  s_abdb1570177d4b::t_616c26926aa56b 3,748-763
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/schemas.py
+  s_abdb1570177d4b::t_ad96c81023e22e 132-135
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/collaborating_bots/schemas.py
+  s_abdb1570177d4b::t_ad96c81023e22e 46-49
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/collaborating_bots/router.py
+  s_abdb1570177d4b::t_ad96c81023e22e 54,66
+apps/backend/tests/community/adapters/http/openapi_v1/test_bots_endpoints.py
+  s_abdb1570177d4b::t_94e1b58d4ae83d 430-441
+apps/frontend-nextgen/src/services/workspace/botSessionService.ts
+  s_abdb1570177d4b::t_ad96c81023e22e 436
+apps/backend/tests/community/adapters/http/openapi_v1/test_collaborating_bots.py
+  s_abdb1570177d4b::t_94e1b58d4ae83d 8,98-99,113,161
+apps/frontend-nextgen/src/services/backendApi/bots/collaboratingBotController.ts
+  s_abdb1570177d4b::t_ad96c81023e22e 24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "6ff47687f8a19b2ad85caad6cc89c9f5d0506739",
+  "prompts": {},
+  "sessions": {
+    "s_abdb1570177d4b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a0b282-ff28-7120-9bb4-93105473a49e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "liaoxianhao <xianhao.lxh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_616c26926aa56b": 8,
+    "t_94e1b58d4ae83d": 8,
+    "t_ad96c81023e22e": 8
+  }
+}

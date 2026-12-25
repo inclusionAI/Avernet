@@ -1,0 +1,14 @@
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/compression-repository.ts
+  h_bb3ca6fb13c5df 331-332,342,466,470-475,506-509
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "37b560ef72a9877dde207f0929a48bde737a4577",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

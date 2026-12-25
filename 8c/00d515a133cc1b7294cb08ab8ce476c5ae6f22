@@ -1,0 +1,18 @@
+apps/backend/src/agentclaw/community/core/task/todos/README.md
+  h_7d0b9a8bece088 93-96
+apps/backend/src/agentclaw/community/core/task/todos/bot_team_review_notify_service.py
+  h_7d0b9a8bece088 266-269
+apps/backend/tests/community/core/task/todos/test_bot_team_review_notify_service.py
+  h_7d0b9a8bece088 333-334
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "8c00d515a133cc1b7294cb08ab8ce476c5ae6f22",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

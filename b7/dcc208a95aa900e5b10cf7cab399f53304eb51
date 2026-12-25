@@ -1,0 +1,31 @@
+apps/frontend-nextgen/test/services/workspace/botChatProvider.a2a.integration.test.ts
+  s_86e085494b2fcf::t_2f9a6c5e77d5b5 24,26-31,33
+  s_86e085494b2fcf::t_8c81fcdfd6b3e7 32,773-783
+  s_86e085494b2fcf::t_2a4dd35a3476c2 767-772,784-826
+apps/frontend-nextgen/src/adapters/a2a/bcn/README.md
+  s_86e085494b2fcf::t_84cd8fb7633373 1-19,21-31,33-55
+  s_86e085494b2fcf::t_55caab742fc0d3 20
+  s_86e085494b2fcf::t_3d32a286a42ee0 32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "b7dcc208a95aa900e5b10cf7cab399f53304eb51",
+  "prompts": {},
+  "sessions": {
+    "s_86e085494b2fcf": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "02fa1060-12ec-42b2-a356-841936e4e6c8",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2a4dd35a3476c2": 53,
+    "t_2f9a6c5e77d5b5": 53,
+    "t_84cd8fb7633373": 53,
+    "t_8c81fcdfd6b3e7": 53
+  }
+}

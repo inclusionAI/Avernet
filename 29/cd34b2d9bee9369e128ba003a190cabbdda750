@@ -1,0 +1,47 @@
+apps/backend/src/agentclaw/community/core/cron/README.md
+  s_02651a7a87883e::t_d81259367dc03e 92-93
+  s_02651a7a87883e::t_d28284df25f762 70-91,94
+apps/backend/src/agentclaw/community/core/desktop_bot/README.md
+  s_02651a7a87883e::t_938c36391ed5f2 66-67
+  s_02651a7a87883e::t_3d83f0960904d9 54-65
+apps/backend/src/agentclaw/community/core/mcp/README.md
+  s_02651a7a87883e::t_2afa9478af2a1e 133-154,158
+  s_02651a7a87883e::t_b94b332f456c28 155-157
+apps/backend/src/agentclaw/community/core/bot_management/README.md
+  s_02651a7a87883e::t_89b4640775f9e1 543-553
+apps/backend/src/agentclaw/community/core/devices/services/README.md
+  s_02651a7a87883e::t_f24778c315302e 76-80,82-84
+  s_02651a7a87883e::t_57bc2125d5e6f7 92-105
+  s_02651a7a87883e::t_41051e562fb005 81
+apps/backend/src/agentclaw/community/core/service_bot/README.md
+  s_02651a7a87883e::t_5c84ed317e9e50 182-230
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "29cd34b2d9bee9369e128ba003a190cabbdda750",
+  "prompts": {},
+  "sessions": {
+    "s_02651a7a87883e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1e43a756-2a0d-400e-ad01-06c6e0bfbaa2",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "Weijia Sun <29280241+FreddieSun@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2afa9478af2a1e": 10,
+    "t_3d83f0960904d9": 10,
+    "t_41051e562fb005": 10,
+    "t_57bc2125d5e6f7": 10,
+    "t_5c84ed317e9e50": 10,
+    "t_89b4640775f9e1": 10,
+    "t_938c36391ed5f2": 10,
+    "t_b94b332f456c28": 10,
+    "t_d28284df25f762": 10,
+    "t_d81259367dc03e": 10,
+    "t_f24778c315302e": 10
+  }
+}

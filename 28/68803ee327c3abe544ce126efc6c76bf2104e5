@@ -1,0 +1,137 @@
+apps/baas/AGENTS.md
+  s_d23d2dd74fff18::t_1af42994e2028e 13,34
+apps/baas/docs/adr/0022-queued-destroy-behind-in-flight-publish.md
+  s_d23d2dd74fff18::t_15201c0cd2cef9 1-116
+apps/baas/docs/adr/README.md
+  s_d23d2dd74fff18::t_2594690d5b2f6b 44
+apps/baas/docs/diagnostics/publish-failures.md
+  s_d23d2dd74fff18::t_a50de1074d41b6 18
+apps/baas/docs/flows/publish-lifecycle.md
+  s_d23d2dd74fff18::t_a2abe733b1c9ff 14-42,62,75,79
+apps/baas/src/secbaas/community/api/bot_manage/_models.py
+  s_d23d2dd74fff18::t_ec05a360afc519 65-70
+apps/baas/src/secbaas/community/api/publish_manage/_models.py
+  s_d23d2dd74fff18::t_d42723447f54e8 139,170-176
+apps/baas/src/secbaas/community/api/publish_manage/_protocols.py
+  s_d23d2dd74fff18::t_a9a62541a0692d 250-271
+apps/baas/src/secbaas/community/core/repository/publish/_orm_repository.py
+  s_d23d2dd74fff18::t_d873c06daf57a0 248-279
+apps/baas/src/secbaas/community/core/repository/publish/_protocol.py
+  s_d23d2dd74fff18::t_e3ef6c268a8873 3,41-49,101-118
+apps/baas/src/secbaas/community/core/service/bot_manage/_bot_management_service.py
+  s_d23d2dd74fff18::t_4ff2f3a0f8fa2b 50,67,289-293,416-456,519-520,1101-1106
+apps/baas/src/secbaas/community/core/service/bot_manage/_publish_config.py
+  s_d23d2dd74fff18::t_fb76e3cba8be58 1-55
+apps/baas/src/secbaas/community/core/service/publish_manage/_changeflow_registration.py
+  s_d23d2dd74fff18::t_19e3eab96489a5 1-65
+apps/baas/src/secbaas/community/core/service/publish_manage/_publish_service.py
+  s_d23d2dd74fff18::t_0a07177a603504 79,200-215,270-664,1395-1399,1490-1491,1495,1498-1502,1715-1717,1871-1879,2787-2792,2976-2977,3046-3047,3776-3779,4071-4072,4264-4298,4356-4364,6070-6073,6465-6502,6688-6691,6711-6714,6740-6742,6776-6777
+apps/baas/src/secbaas/community/core/service/scheduler/_tasks/_publish_retry_sweep_task.py
+  s_d23d2dd74fff18::t_6bfefe0cef39c1 6-11,67-94,125-144,146-160
+apps/baas/tests/architecture/architecture-baseline.json
+  s_d23d2dd74fff18::t_3e26ad7781f49e 65,92,367,373,385,388,391,395,408
+apps/baas/tests/e2e/asgi/baseline/test_publish_queue_destroy.py
+  s_d23d2dd74fff18::t_32db0aa6a1e1a4 1-228
+apps/baas/tests/unit/core/repository/publish/test_orm_publish_repository.py
+  s_d23d2dd74fff18::t_668573cb32f16e 669-725
+apps/baas/tests/unit/core/service/bot_manage/test_bot_management_service.py
+  s_d23d2dd74fff18::t_b3cf3cf19cf362 23,68-69,131,139-142,1884-1954,3635,3972,4149,4231,4684,4762,4840,4862-4863,4869,4928,4942,5001,5079,5424,5511,5597
+apps/baas/tests/unit/core/service/publish_manage/test_changeflow_hooks.py
+  s_d23d2dd74fff18::t_2ae519f7cd96d8 1239-1278
+apps/baas/tests/unit/core/service/publish_manage/test_publish_service_queue.py
+  s_d23d2dd74fff18::t_f1347deadfd7c7 1-496
+apps/baas/tests/unit/core/service/scheduler/test_publish_retry_sweep_task.py
+  s_d23d2dd74fff18::t_919988cb38291f 172-196
+apps/backend/docs/agent-swarm-user-guide/user-guide.md
+  s_d23d2dd74fff18::t_3ca8bc5c74c405 237,239,252-295,331-352,528-533
+apps/backend/docs/agent-swarm-user-guide/user-guide.zh-CN.md
+  s_d23d2dd74fff18::t_56384e4c5d3377 259
+apps/backend/src/agentclaw/community/adapters/http/agentswarm/run_projections.py
+  s_d23d2dd74fff18::t_de58489a1feb36 19-20,273-282
+apps/backend/src/agentclaw/community/adapters/http/agentswarm/schemas.py
+  s_d23d2dd74fff18::t_5204b26503b638 3,66-71,136-142,558-574,583-590
+apps/backend/src/agentclaw/community/core/agentswarm/README.md
+  s_d23d2dd74fff18::t_afc6c3f311b78b 140-142,149-172,274
+apps/backend/src/agentclaw/community/core/agentswarm/config/settings.py
+  s_d23d2dd74fff18::t_4a52e5a18115b9 5-10,65-76,385-399,422-423
+apps/backend/src/agentclaw/community/core/agentswarm/domain/models/__init__.py
+  s_d23d2dd74fff18::t_0062742b01f93c 27-28
+apps/backend/src/agentclaw/community/core/agentswarm/domain/models/enums.py
+  s_d23d2dd74fff18::t_5b75ac942953b3 179-217,257,277,310-314,331,434-451
+apps/backend/src/agentclaw/community/core/agentswarm/orchestration/decision_parser.py
+  s_d23d2dd74fff18::t_1067c27a95ccfc 97-105
+apps/backend/src/agentclaw/community/core/agentswarm/orchestration/guards/impl.py
+  s_d23d2dd74fff18::t_5b755105be2803 11-13,47-56
+apps/backend/src/agentclaw/community/core/agentswarm/orchestration/orchestrator/impl.py
+  s_d23d2dd74fff18::t_10e09e6f0b49a8 36-54,465-485,492,501,514,535-542
+apps/backend/src/agentclaw/community/core/agentswarm/orchestration/state/__init__.py
+  s_d23d2dd74fff18::t_428910dbb402a9 1-3
+apps/backend/src/agentclaw/community/core/agentswarm/orchestration/state/impl.py
+  s_d23d2dd74fff18::t_2b99cd632a4ef9 9-19,33-43
+apps/backend/src/agentclaw/community/core/agentswarm/repository/agent/impl.py
+  s_d23d2dd74fff18::t_ca5f9bd1652e99 6,97,100,102-114,125-126
+apps/backend/src/agentclaw/community/core/agentswarm/repository/agent/protocol.py
+  s_d23d2dd74fff18::t_65ea22893c70d5 16,19
+apps/backend/src/agentclaw/community/core/agentswarm/runtime/handler/impl.py
+  s_d23d2dd74fff18::t_42e9b2c6decc8d 12,16-18,83-85,305-306,313-315,321-328,391-406,408,475-490,667-669,671-674,698-702,771-782
+apps/backend/src/agentclaw/community/core/agentswarm/runtime/store/impl.py
+  s_d23d2dd74fff18::t_7e08066cf60bb6 15-17,46-54,170-184,311-314,317,371-379,382-385,394,520-536,572-576,581-592,596-597,635-642,647-650,714-724
+apps/backend/src/agentclaw/community/core/agentswarm/service/impl.py
+  s_d23d2dd74fff18::t_e95ba3f21f3d58 40,58-63,629-639,682
+apps/backend/src/agentclaw/community/core/agentswarm/service/protocols.py
+  s_d23d2dd74fff18::t_623d146bcabdce 342-352,403-416
+apps/backend/src/agentclaw/community/core/service_bot/services/baas_service.py
+  s_d23d2dd74fff18::t_df2a4b6b00e341 439,450-451,940
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_flow/restart_mixin.py
+  s_d23d2dd74fff18::t_6e154df51cd587 178,225,354,522,541-544,613,732,773-776
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_flow/tasks.py
+  s_d23d2dd74fff18::t_a6976ad7054d0c 199-200,205-206,213,217,451,456,473
+apps/backend/src/agentclaw/community/plugins/community/agentswarm/bot_subagent.py
+  s_d23d2dd74fff18::t_e74aeb1094506d 120-131,400,415-421,533-547,591-606
+apps/backend/src/agentclaw/community/plugins/community/agentswarm/host.py
+  s_d23d2dd74fff18::t_55d31255fbfc63 384-387
+apps/backend/tests/community/adapters/http/agentswarm/test_http_adapter.py
+  s_d23d2dd74fff18::t_e740f9b00cd7f5 421-447,955-988
+apps/backend/tests/community/core/agentswarm/config/test_settings.py
+  s_d23d2dd74fff18::t_70cca8d29a7f3b 230-249
+apps/backend/tests/community/core/agentswarm/domain/models/test_eval_retry_options.py
+  s_d23d2dd74fff18::t_0481fa15dd5316 88-142
+apps/backend/tests/community/core/agentswarm/orchestration/orchestrator/test_orchestrator.py
+  s_d23d2dd74fff18::t_70b6730b94feb9 151-157,160-173,175
+apps/backend/tests/community/core/agentswarm/orchestration/test_decision_parser.py
+  s_d23d2dd74fff18::t_6ddc38192f0622 56-87
+apps/backend/tests/community/core/agentswarm/runtime/handler/test_failed_ref_failfast.py
+  s_d23d2dd74fff18::t_3d5ffa7582bc72 34-36,57-88,100-101,104-105,107-109,111-114,116-120,135,212,438,478-730
+apps/backend/tests/community/core/agentswarm/runtime/handler/test_swarm_slice.py
+  s_d23d2dd74fff18::t_a7877e887a3d96 231-241,470-526,653,686
+apps/backend/tests/community/core/agentswarm/runtime/store/test_slice_store.py
+  s_d23d2dd74fff18::t_e3d3acd130322d 192-195,237-239,262-311
+apps/backend/tests/community/core/agentswarm/service/test_service.py
+  s_d23d2dd74fff18::t_b71dabcad4bda3 713-820
+apps/backend/tests/community/core/service_bot/services/test_in_place_restart_deploy.py
+  s_d23d2dd74fff18::t_ef4964d01be2b3 17-18,37-38,40-43
+apps/backend/tests/community/core/service_bot/services/test_publish_tasks.py
+  s_d23d2dd74fff18::t_7454955ecffd07 19-20,346,349,415-429
+apps/backend/tests/community/plugins/community/agentswarm/test_bot_subagent.py
+  s_d23d2dd74fff18::t_4f82d23c137be7 600-705,1030-1055
+apps/frontend-nextgen/src/pages/AgentCompute/Run.tsx
+  s_d23d2dd74fff18::t_aa5d7f068769cc 5,7,19-20,118-142,150-170
+apps/frontend-nextgen/test/pages/AgentComputePage.test.tsx
+  s_d23d2dd74fff18::t_07615f9552533b 552-587
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "2868803ee327c3abe544ce126efc6c76bf2104e5",
+  "prompts": {},
+  "sessions": {
+    "s_d23d2dd74fff18": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a13a79-4a70-7a40-84da-33a34fa4f69f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}

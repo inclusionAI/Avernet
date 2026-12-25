@@ -1,0 +1,21 @@
+apps/backend/src/agentclaw/community/core/service_bot/services/baas_service.py
+  s_beef723794b1b1::t_28bbf7cf545f47 1792-1793,1796,1799,1804-1831,1834,1856-1870,1873-1894,1899-1902
+apps/backend/tests/community/core/service_bot/services/test_baas_service_scale_bot.py
+  s_beef723794b1b1::t_7d831fbfc0960a 183-185,192-225,240-242,247-254,261-262,264-265,269,278-288,298,327,330-368,372-373,378,384-416,420-421,429,435-451
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "758c10ce6895be23bb6e5259ee46c02a95cca4ef",
+  "prompts": {},
+  "sessions": {
+    "s_beef723794b1b1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24f49-335d-7e53-9d3e-9f13732a7dc0",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  }
+}

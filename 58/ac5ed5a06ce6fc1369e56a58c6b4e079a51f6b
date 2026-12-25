@@ -1,0 +1,23 @@
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-plan-observation.ts
+  s_d9c7942f490e86::t_6dc4f001c9038a 1-87
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/plan-notification.test.ts
+  s_d9c7942f490e86::t_ea47ca7e00b2f9 1-202
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/plan-notification.ts
+  s_d9c7942f490e86::t_e853ab175ffe32 1-123
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "58ac5ed5a06ce6fc1369e56a58c6b4e079a51f6b",
+  "prompts": {},
+  "sessions": {
+    "s_d9c7942f490e86": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29be8-bd21-7f52-a74f-d79a56df0ae5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

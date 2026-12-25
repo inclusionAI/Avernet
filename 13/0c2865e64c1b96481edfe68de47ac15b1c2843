@@ -1,0 +1,72 @@
+apps/frontend-nextgen/src/internal/market/hooks/referenceResultToast.ts
+  s_dba8d60578801d::t_448ce3e3811159 1-16
+apps/frontend/src/utils/__tests__/runtimeProjectionToast.test.tsx
+  s_dba8d60578801d::t_45c261c6ecd345 1-22
+simulator/modules/storage/manifest/schema-init-job.yaml
+  s_dba8d60578801d::t_e1a7602612801a 128-130
+apps/frontend-nextgen/test/internal/market/hooks/useAddToCapabilitySet.test.tsx
+  s_dba8d60578801d::t_45c261c6ecd345 11,36-47
+  s_75f6c098b60728::t_1561e8e0010217 48
+apps/frontend-nextgen/src/internal/market/components/SkillCenterReferenceCard.tsx
+  s_dba8d60578801d::t_7eb1d4deae2ec4 19,44-45,109,114,120
+  s_75f6c098b60728::t_9062a77ffb61cb 121
+apps/frontend-nextgen/src/internal/market/components/MarketPage.tsx
+  s_dba8d60578801d::t_760349b3c7d9d3 10,135,203
+apps/frontend-nextgen/test/internal/market/components/AddToCapabilitySetModal.test.tsx
+  s_dba8d60578801d::t_0d3a1692cfc909 473-494
+apps/frontend-nextgen/src/internal/market/service.ts
+  s_dba8d60578801d::t_7eb1d4deae2ec4 50,336,340-343
+apps/frontend-nextgen/src/internal/market/policy.ts
+  s_dba8d60578801d::t_67d81293de3d40 1-8
+apps/frontend-nextgen/src/internal/market/hooks/useSkillCenterReferences.ts
+  s_dba8d60578801d::t_7eb1d4deae2ec4 15,24
+apps/frontend-nextgen/src/internal/market/components/AddToCapabilitySetModal.tsx
+  s_dba8d60578801d::t_cee61ea3e38e91 244-247,251-252,255
+  s_dba8d60578801d::t_448ce3e3811159 23
+apps/frontend-nextgen/test/internal/market/components/SkillCenterReferenceCard.test.tsx
+  s_dba8d60578801d::t_45c261c6ecd345 70-80
+apps/gateway/configs/schemas/bots.openapi.json
+  s_dba8d60578801d::t_4df3b3ce084994 35345-35355
+apps/frontend/src/services/backend-api/typings.d.ts
+  s_dba8d60578801d::t_bea5d8eaf9807b 558
+apps/frontend-nextgen/src/internal/market/types.ts
+  s_dba8d60578801d::t_67d81293de3d40 135-139,286
+docs/runbooks/simulator-feature-verification.md
+  s_dba8d60578801d::t_223bb1fa1092e8 401,412
+  s_dba8d60578801d::t_c8ad3651f23b94 402
+  s_dba8d60578801d::t_615a32ea7fd3e4 403-411
+apps/frontend-nextgen/src/internal/market/hooks/useAddToCapabilitySet.ts
+  s_dba8d60578801d::t_67d81293de3d40 6,160-163
+apps/frontend-nextgen/src/internal/market/hooks/referenceFlow.ts
+  s_dba8d60578801d::t_67d81293de3d40 21,76,137-145,149,151-154,160
+apps/frontend/src/utils/runtimeProjectionToast.tsx
+  s_dba8d60578801d::t_aa97c8ebe7d776 27,30
+  s_dba8d60578801d::t_bea5d8eaf9807b 4,6,20,24,32-35,37-43
+  s_dba8d60578801d::t_cee61ea3e38e91 36
+apps/frontend-nextgen/src/internal/market/components/SkillDetailPage.tsx
+  s_dba8d60578801d::t_760349b3c7d9d3 22,107,155
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "130c2865e64c1b96481edfe68de47ac15b1c2843",
+  "prompts": {},
+  "sessions": {
+    "s_75f6c098b60728": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232c6-daf7-73f1-8a40-95fbb7546b64",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    },
+    "s_dba8d60578801d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232b4-5651-7a21-91d8-8c6500caf5b7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": null
+    }
+  }
+}

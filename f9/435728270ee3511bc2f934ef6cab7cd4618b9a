@@ -1,0 +1,19 @@
+apps/backend/src/agentclaw/community/configs/application.yaml
+  s_0102b8cf7e2db9::t_d4d108e83a8dba 52-56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "f9435728270ee3511bc2f934ef6cab7cd4618b9a",
+  "prompts": {},
+  "sessions": {
+    "s_0102b8cf7e2db9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a286d6-f7ae-7353-8809-275d2bc24578",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

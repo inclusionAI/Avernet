@@ -1,0 +1,44 @@
+docs/quick-start.md
+  h_63fb2d0a97db37 239-259
+docs/quick-start.zh-CN.md
+  h_63fb2d0a97db37 194,196-201,203
+singlebox/MODULES.md
+  h_63fb2d0a97db37 233,238-239
+singlebox/agents/README.md
+  h_63fb2d0a97db37 30-32
+singlebox/modules/all.sh
+  h_63fb2d0a97db37 204,206-211,213
+singlebox/modules/bbs_demo.sh
+  h_63fb2d0a97db37 110
+singlebox/modules/bcs.sh
+  h_63fb2d0a97db37 480,831,833-834
+singlebox/modules/bcs_bots.sh
+  h_63fb2d0a97db37 30
+singlebox/modules/bcs_reset.py
+  h_63fb2d0a97db37 1-97
+singlebox/modules/bcs_reset.sh
+  h_63fb2d0a97db37 1-55
+singlebox/modules/bcsfuse.sh
+  h_63fb2d0a97db37 356-359,361-363,365-367,374,407-410,428
+singlebox/modules/bots_lifecycle.sh
+  h_63fb2d0a97db37 8,17,26-29,45
+singlebox/modules/bots_manifest.sh
+  h_63fb2d0a97db37 121,244-248,251,264-269
+singlebox/singlebox.sh
+  h_63fb2d0a97db37 13,446,507-508,833-836,846-848
+singlebox/standalone.sh
+  h_63fb2d0a97db37 34
+singlebox/verity/test_bot_lifecycle.py
+  h_63fb2d0a97db37 31-33,52,287-317,319-394
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "ec931cabb50c31e42a35b986d851c870bda4a1ea",
+  "prompts": {},
+  "humans": {
+    "h_63fb2d0a97db37": {
+      "author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+apps/backend/src/agentclaw/community/core/bot_dormant/scan_lock.py
+  h_9d7cfd405752f5 7,22-36,48-49,51-56,82,86-87,90-94,106-110,112-114,116-118,121-133,136
+apps/backend/src/agentclaw/community/core/bot_dormant/service.py
+  h_9d7cfd405752f5 42-43,620,633-641,796,841
+apps/backend/tests/community/core/bot_dormant/test_auto_governance_policy_and_lock.py
+  h_9d7cfd405752f5 315-421
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "a16cf30919b165e2f404d7b028c28fe7f5291144",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

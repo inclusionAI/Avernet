@@ -1,0 +1,60 @@
+apps/bcs/scripts/e2e-test/session_files.sh
+  s_3529865101d6d6::t_b7470b501ed5c3 11
+  s_3529865101d6d6::t_ccdb25945a476e 19
+  s_3529865101d6d6::t_bf71d5ed2a4c97 129-145
+apps/bcs/api-contracts/v1/internal.yaml
+  s_3529865101d6d6::t_3a9e8a60af3275 51-52
+apps/bcs/crates/application/v1/bcs-app-session/src/file.rs
+  s_3529865101d6d6::t_fd1f5855994198 16-17,22
+  s_3529865101d6d6::t_05a78ef055b424 619-647
+apps/bcs/crates/adapters/http/bcs-api-http/tests/session_routes/files.rs
+  s_3529865101d6d6::t_d0c144b30f8991 130-133,135-145
+  s_3529865101d6d6::t_4bf5cc3232b5a9 117
+  s_3529865101d6d6::t_efe7d93d145d34 134
+apps/bcs/crates/service-api/bcs-service-api/src/application/v1/session_file.rs
+  s_3529865101d6d6::t_c039bea5fd8d5a 225-232
+  s_3529865101d6d6::t_749903fe79cfcd 162-182
+apps/frontend-nextgen/src/services/backendApi/collaboration/sessionFileController.ts
+  s_3529865101d6d6::t_7c617858a95731 127-144
+  s_3529865101d6d6::t_870a90071d7832 51-57
+  s_3529865101d6d6::t_b82f8f45f2b214 126
+apps/bcs/crates/adapters/http/bcs-api-http/tests/session_routes.rs
+  s_3529865101d6d6::t_4822c71f7d07e9 139-148
+apps/frontend-nextgen/src/services/workspace/sessionFileService.ts
+  s_3529865101d6d6::t_950ee41e73c2ea 10
+  s_3529865101d6d6::t_486c9282422ec5 56-95
+  s_3529865101d6d6::t_7d5ec8d6b5dceb 133-137,139-142
+apps/frontend-nextgen/test/services/workspace/sessionFileService.test.ts
+  s_3529865101d6d6::t_06faab830d8da1 151-153,156-167,169-232
+  s_3529865101d6d6::t_562b97bfd8b58b 154-155,168
+  s_3529865101d6d6::t_69b39259946e07 5
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/internal/routes/session_file.rs
+  s_3529865101d6d6::t_a7e306e9a9a271 72-74
+  s_3529865101d6d6::t_4334c05ba6edf4 369-402
+  s_3529865101d6d6::t_0dd95fec3d7ce6 13-15
+  s_3529865101d6d6::t_5a55fd483a4be9 71
+apps/bcs/api-contracts/v1/openapi/session-files.yaml
+  s_3529865101d6d6::t_f13276d4963c1f 212-236
+  s_3529865101d6d6::t_8e7c47d3440556 580-615
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "3c0560a23fbd3e6233f8a773f31ddab568d9f250",
+  "prompts": {},
+  "sessions": {
+    "s_3529865101d6d6": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "7ea1f331-c736-46ff-a664-b1c930e939e7",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_b7470b501ed5c3": 31,
+    "t_bf71d5ed2a4c97": 31,
+    "t_ccdb25945a476e": 31
+  }
+}

@@ -1,0 +1,44 @@
+apps/baas/src/secbaas/community/adapters/web/routers/bot_service/http_router.py
+  h_9d7cfd405752f5 32-37,59-163,212-216,296-298,300
+apps/baas/src/secbaas/community/core/service/paas/_local_paas_service.py
+  h_9d7cfd405752f5 664-676,1282-1283,1320-1321,1391-1393,1463-1465,1543-1545,1726-1728
+apps/baas/tests/architecture/architecture-baseline.json
+  h_9d7cfd405752f5 87
+apps/baas/tests/unit/adapters/web/test_bot_http_router.py
+  h_9d7cfd405752f5 335-450
+apps/baas/tests/unit/core/service/paas/test_local_paas_service.py
+  h_9d7cfd405752f5 3851-3882
+apps/backend/src/agentclaw/community/core/devices/services/device_context_resolver.py
+  h_9d7cfd405752f5 173-190
+apps/backend/src/agentclaw/community/core/devices/services/mcp_device_transport.py
+  h_9d7cfd405752f5 17-19,63-84,99-103,123-126,219-220,230-240,282-290,320-327,380-385
+apps/backend/src/agentclaw/community/core/mcp/services/detail_delivery.py
+  h_9d7cfd405752f5 11,31-45,48-55,62-84
+apps/backend/src/agentclaw/community/core/mcp/services/detail_fanout.py
+  h_9d7cfd405752f5 15-17,69-73,76,87-94,99-107,130-134
+apps/backend/src/agentclaw/community/core/mcp/services/sync_service.py
+  h_9d7cfd405752f5 28-30,180-182,258-260,266-276,353-355,667,751-752
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_set_projection.py
+  h_9d7cfd405752f5 353
+apps/backend/tests/community/core/devices/test_mcp_device_transport.py
+  h_9d7cfd405752f5 222-314,360-362,386,391-410
+apps/backend/tests/community/core/mcp/services/test_detail_delivery_offline.py
+  h_9d7cfd405752f5 1-103
+apps/backend/tests/community/core/mcp/services/test_detail_fanout.py
+  h_9d7cfd405752f5 9,120-218
+apps/backend/tests/community/core/mcp/services/test_sync_addressing_contract.py
+  h_9d7cfd405752f5 68-71,84,86-90,182-222
+apps/backend/tests/community/core/mcp/services/test_sync_service_uses_resolver.py
+  h_9d7cfd405752f5 435-508
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "7889346e27c45c9a0900e832fb9ca2b769ad83da",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

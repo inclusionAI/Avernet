@@ -1,0 +1,22 @@
+apps/bcs/crates/bootstrap/bcs/tests/worker_runtime/assembly.rs
+  h_7d0b9a8bece088 357
+apps/bcs/crates/bootstrap/bcs/tests/worker_runtime/dispatch.rs
+  h_7d0b9a8bece088 221
+apps/bcs/crates/services/bcs-dist-worker/src/supervisor/mod.rs
+  h_7d0b9a8bece088 235,237,246
+apps/bcs/crates/services/bcs-dist-worker/src/supervisor/visit.rs
+  h_7d0b9a8bece088 30,32,74,142-143
+apps/bcs/crates/services/bcs-dist-worker/tests/dispatch_supervisor.rs
+  h_7d0b9a8bece088 14,41,45,51,55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "88f755d5a37e8a43ff66a3110d094eeb91ba915c",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+apps/backend/src/agentclaw/community/adapters/http/task/goal_entry.py
+  s_d23d2dd74fff18::t_fb9868da36ef36 69
+apps/backend/src/agentclaw/community/adapters/http/task/router.py
+  s_d23d2dd74fff18::t_8547430694f35a 139-141
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "ddf7981b65111c451b7f561d93805b1c5ae07b7d",
+  "prompts": {},
+  "sessions": {
+    "s_d23d2dd74fff18": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a13a79-4a70-7a40-84da-33a34fa4f69f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}

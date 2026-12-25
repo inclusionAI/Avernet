@@ -1,0 +1,113 @@
+apps/frontend-nextgen/package.json
+  s_0e575fd0b9e0e4::t_aa86fdbab44776 54
+apps/frontend-nextgen/test/pages/Workspace/components/GroupChatPane/SessionFilesPanel.test.tsx
+  s_0e575fd0b9e0e4::t_fb986f5e0ccc5c 148-151
+  s_0e575fd0b9e0e4::t_481f9916e06e7b 124-131,133
+apps/frontend-nextgen/test/services/workspace/sessionFilePreviewKind.test.ts
+  s_0e575fd0b9e0e4::t_9f1794f941e2e0 30-38
+apps/frontend-nextgen/src/pages/Workspace/hooks/useSessionFilePreview.ts
+  s_0e575fd0b9e0e4::t_32d4e0c75b1415 4,31,50-92
+  s_0e575fd0b9e0e4::t_f49c9ae18e22d6 16-17,27
+apps/frontend-nextgen/test/pages/Workspace/hooks/useSessionFilePreview.test.tsx
+  s_0e575fd0b9e0e4::t_50959d8c19406d 10,12
+  s_0e575fd0b9e0e4::t_52ec26c6e2e408 155,157,159
+  s_0e575fd0b9e0e4::t_97aa5786d9b0b5 171
+  s_0e575fd0b9e0e4::t_17880aac4b9317 4-6,11,40,55,102-154,156,158,160-170,172-176
+  s_0e575fd0b9e0e4::t_b66c8e41b07d70 177
+apps/frontend-nextgen/test/utils/pptxPreview.test.ts
+  s_0e575fd0b9e0e4::t_ac5f3e64258bcc 1-3,5-6,12,14-75
+  s_0e575fd0b9e0e4::t_548fb44d6ede7e 4,7-11,13
+apps/frontend-nextgen/test/pages/Workspace/hooks/useBotSessionFilePreview.test.tsx
+  s_0e575fd0b9e0e4::t_7a75ca1dff5c03 1-97,108-114,116-131
+  s_0e575fd0b9e0e4::t_842eeb9718128b 98-107,115
+apps/frontend-nextgen/src/pages/Workspace/hooks/useBotResourceDirectoryPreview.ts
+  s_0e575fd0b9e0e4::t_98fb952b4e0250 78
+  s_0e575fd0b9e0e4::t_30f0256509bc48 28
+  s_0e575fd0b9e0e4::t_12fcf594ee98ec 65,67
+apps/frontend-nextgen/test/pages/Workspace/components/GroupChatPane/SessionFilesPreviewPane.test.tsx
+  s_0e575fd0b9e0e4::t_6eacf38f040d5d 16,92,113,138
+  s_0e575fd0b9e0e4::t_300062db54e164 152-204
+apps/frontend-nextgen/test/pages/Workspace/components/BotSessionFiles/BotSessionFilesPanel.test.tsx
+  s_0e575fd0b9e0e4::t_b52c42aa0dbb14 93,115-124
+  s_0e575fd0b9e0e4::t_8cca1812134afb 136-139
+apps/frontend-nextgen/src/pages/Workspace/hooks/useBotSessionFilePreview.ts
+  s_0e575fd0b9e0e4::t_a4c4fdc1eefd4f 24-25,35
+  s_0e575fd0b9e0e4::t_dbea256917df9d 106,117-157,159-165,167
+  s_0e575fd0b9e0e4::t_5c1f6d6153e8c9 5
+  s_0e575fd0b9e0e4::t_616efa18014ca7 158,166
+apps/frontend-nextgen/src/utils/pptxPreview.ts
+  s_0e575fd0b9e0e4::t_0a8563a2020696 1-320
+apps/frontend-nextgen/src/services/workspace/filePreview.ts
+  s_0e575fd0b9e0e4::t_38a10be16e8391 2
+  s_0e575fd0b9e0e4::t_0c1b8c1ff4daea 333-335
+apps/frontend-nextgen/src/pages/Workspace/components/GroupChatPane/SessionFilesPreviewPane.tsx
+  s_0e575fd0b9e0e4::t_59dc50bd55f500 22
+  s_0e575fd0b9e0e4::t_90c0078a3eb824 146-160
+apps/frontend-nextgen/src/pages/Lab/Todos/components/useTodoFilePreview.ts
+  s_0e575fd0b9e0e4::t_bf3d9e6cc5d06b 3
+  s_0e575fd0b9e0e4::t_03a4884c3055ea 74-91,103
+  s_0e575fd0b9e0e4::t_f2ab8fd77d3b6b 31
+apps/frontend-nextgen/package-lock.json
+  s_0e575fd0b9e0e4::t_b964f84282e160 41,13987-13992
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "e0392dbc8f94e53e53645d5cdf277314ed0b810a",
+  "prompts": {},
+  "sessions": {
+    "s_0e575fd0b9e0e4": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "13dfa96b-3d76-4b4e-b604-2ff6f5551361",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_03a4884c3055ea": 4,
+    "t_0a8563a2020696": 4,
+    "t_0c1b8c1ff4daea": 4,
+    "t_12fcf594ee98ec": 4,
+    "t_140516cfebfc5e": 3,
+    "t_17880aac4b9317": 4,
+    "t_19910126a0cc8d": 4,
+    "t_237f36d5fba0ae": 4,
+    "t_27f81919ac241c": 4,
+    "t_2f802f530a705b": 4,
+    "t_300062db54e164": 4,
+    "t_30f0256509bc48": 4,
+    "t_32d4e0c75b1415": 4,
+    "t_38a10be16e8391": 4,
+    "t_481f9916e06e7b": 4,
+    "t_50959d8c19406d": 4,
+    "t_52ec26c6e2e408": 4,
+    "t_548fb44d6ede7e": 4,
+    "t_59dc50bd55f500": 4,
+    "t_5c1f6d6153e8c9": 4,
+    "t_616efa18014ca7": 4,
+    "t_66938c51f1f21b": 3,
+    "t_6eacf38f040d5d": 4,
+    "t_7a75ca1dff5c03": 4,
+    "t_842eeb9718128b": 4,
+    "t_8cca1812134afb": 4,
+    "t_90c0078a3eb824": 4,
+    "t_97aa5786d9b0b5": 4,
+    "t_98fb952b4e0250": 4,
+    "t_9f1794f941e2e0": 4,
+    "t_a0ebd941b20def": 3,
+    "t_a4c4fdc1eefd4f": 4,
+    "t_aa86fdbab44776": 4,
+    "t_ac5f3e64258bcc": 4,
+    "t_b52c42aa0dbb14": 4,
+    "t_bf3d9e6cc5d06b": 4,
+    "t_d3a1476f2fe0e1": 3,
+    "t_dbea256917df9d": 4,
+    "t_e52d812a7286c0": 4,
+    "t_eb832f1c7098c5": 3,
+    "t_f2ab8fd77d3b6b": 4,
+    "t_f49c9ae18e22d6": 4,
+    "t_fb986f5e0ccc5c": 4
+  }
+}

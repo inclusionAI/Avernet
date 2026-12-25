@@ -1,0 +1,38 @@
+apps/evolution/src/avernet_evolution/plugins/platform_http.py
+  s_0705537f96b990::t_9de66e70acbb43 47-55,102-105,164-173
+apps/evolution/src/avernet_evolution/plugins/credentials.py
+  s_0705537f96b990::t_9de66e70acbb43 1-84
+apps/evolution/tests/unit/plugins/test_credentials.py
+  s_0705537f96b990::t_0f529e42bc2745 49
+  s_0705537f96b990::t_0bc9956bae7be7 1-14,16-32,34-48,50-86
+  s_0705537f96b990::t_9792a0e4ac2e79 15,33
+apps/evolution/tests/unit/evolution_run/test_error_envelope.py
+  s_0705537f96b990::t_077c9841f734df 1-34
+apps/evolution/src/avernet_evolution/core/evolution_run/errors.py
+  s_0705537f96b990::t_04382c2bf04704 16,63-75
+  s_0705537f96b990::t_1292dcc4613a26 76-77
+apps/frontend-nextgen/src/services/backendApi/types.ts
+  s_0705537f96b990::t_1dea1365759f4d 7-8
+apps/frontend-nextgen/src/services/rsi/errors.ts
+  s_0705537f96b990::t_1dea1365759f4d 12-15
+apps/evolution/src/avernet_evolution/core/evolution_run/api.py
+  s_0705537f96b990::t_04382c2bf04704 44
+apps/evolution/src/avernet_evolution/adapters/control.py
+  s_0705537f96b990::t_04382c2bf04704 19,21-25,59-60,72
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "a8fba67860aabfef046e484027beaa18b688c8eb",
+  "prompts": {},
+  "sessions": {
+    "s_0705537f96b990": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e42f-4ec8-7b32-ac55-18065c374bb6",
+        "model": "Kimi-K3:glink_domestic"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

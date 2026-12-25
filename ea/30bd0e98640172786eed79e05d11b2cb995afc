@@ -1,0 +1,280 @@
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/database.py
+  h_bb3ca6fb13c5df 9,13,17-19,25-29,50-65
+apps/backend/src/agentclaw/corp/plugins/prod/chat_log_database.py
+  h_bb3ca6fb13c5df 1-42
+apps/backend/tests/corp/plugins/prod/test_chat_log_database.py
+  h_bb3ca6fb13c5df 1-86
+apps/bcs-internal/Cargo.lock
+  h_bb3ca6fb13c5df 752,776,806,1011,1071,1129,1227,1284,1294,1296,1301,1308,1311,1316,1416,1469,1518,1585,1670,1682,1692,1695-1696,1698,1700,1702-1705,1707,1796,1822,1919,1958,1981,2095,2162,2327,2348,2535,2637,2672,2846,2927,2988,3005,3127,3165,3268,3334,3361,3420,3452,3483,3541
+apps/bcs-internal/Cargo.toml
+  h_bb3ca6fb13c5df 61
+apps/bcs-internal/README.md
+  h_bb3ca6fb13c5df 36-40,75-77
+apps/bcs-internal/configs/bcs-config-prod.toml
+  h_bb3ca6fb13c5df 21
+apps/bcs-internal/crates/bootstrap/bcs-internal/tests/chat_gateway_runtime.rs
+  h_bb3ca6fb13c5df 67,309-315,339,343,367,401-403
+apps/bcs-internal/crates/external-clients/bcs-a2a-sdk/README.md
+  h_bb3ca6fb13c5df 7-9
+apps/bcs-internal/crates/external-clients/bcs-a2a-sdk/tests/delivery_contract.rs
+  h_bb3ca6fb13c5df 385-386,388,390,404-407,412,432-433,451-453
+apps/bcs-internal/crates/tools/bcs-bridge/Cargo.toml
+  h_bb3ca6fb13c5df 14-16,34-37,42
+apps/bcs-internal/crates/tools/bcs-bridge/README.md
+  h_bb3ca6fb13c5df 11,153,345-359,361-386,414,424-450
+apps/bcs-internal/crates/tools/bcs-bridge/onboarding/VERSION
+  h_bb3ca6fb13c5df 1
+apps/bcs-internal/crates/tools/bcs-bridge/scripts/bridge-onboard.sh
+  h_bb3ca6fb13c5df 25,27,31,36,39,49-57,108-110,275-279,281
+apps/bcs-internal/crates/tools/bcs-bridge/scripts/test_bridge_onboard.py
+  h_bb3ca6fb13c5df 39,178-199
+apps/bcs-internal/crates/tools/bcs-bridge/src/agentpass_ipc.rs
+  h_bb3ca6fb13c5df 1-394
+apps/bcs-internal/crates/tools/bcs-bridge/src/agentpass_local.rs
+  h_bb3ca6fb13c5df 2,14-35,39,42,45-50,56,89,101,110,128-135,148-160,173,186-191,195-198,327-330
+apps/bcs-internal/crates/tools/bcs-bridge/src/agentpass_registration_tests.rs
+  h_bb3ca6fb13c5df 1-148
+apps/bcs-internal/crates/tools/bcs-bridge/src/codex_binding.rs
+  h_bb3ca6fb13c5df 1-247
+apps/bcs-internal/crates/tools/bcs-bridge/src/main.rs
+  h_bb3ca6fb13c5df 6-7,9,42-45,47-48,58,63-64
+apps/bcs-internal/crates/tools/bcs-bridge/src/profile.rs
+  h_bb3ca6fb13c5df 16-41,45-46
+apps/bcs-internal/crates/tools/bcs-cli-internal/Cargo.toml
+  h_bb3ca6fb13c5df 39-41
+apps/bcs-internal/crates/tools/bcs-cli-internal/src/main.rs
+  h_bb3ca6fb13c5df 25,31-45
+apps/bcs-internal/crates/tools/bcs-cli-internal/tests/argv_target_validation.rs
+  h_bb3ca6fb13c5df 1-290
+apps/bcs-internal/crates/tools/bcs-cli-oauth-ant/Cargo.toml
+  h_bb3ca6fb13c5df 11-15,20-21,25-28
+apps/bcs-internal/crates/tools/bcs-cli-oauth-ant/src/lib.rs
+  h_bb3ca6fb13c5df 1,10-13,26-30,124-131
+apps/bcs-internal/crates/tools/bcs-cli-oauth-ant/src/local_license.rs
+  h_bb3ca6fb13c5df 1-310
+apps/bcs-internal/crates/tools/bcs-cli-oauth-ant/src/registration.rs
+  h_bb3ca6fb13c5df 1-196
+apps/bcs-internal/docs/agents/existing-knowledge.md
+  h_bb3ca6fb13c5df 49
+apps/bcs-internal/docs/flows/README.md
+  h_bb3ca6fb13c5df 3-4
+apps/bcs-internal/docs/plans/2026-12-15-bcs-cli-local-agent-license.md
+  h_bb3ca6fb13c5df 1-85
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-recovery-handbook/SKILL.md
+  h_bb3ca6fb13c5df 14,25
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-recovery-handbook/common/model/handbook.md
+  h_bb3ca6fb13c5df 1-33
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/SKILL.md
+  h_bb3ca6fb13c5df 20-21,296
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/mcp_server.py
+  h_bb3ca6fb13c5df 4,60-68
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/prompts.py
+  h_bb3ca6fb13c5df 170-171,177-178
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/tests/test_trajectory_polling.py
+  h_bb3ca6fb13c5df 58-90
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/scripts/repair_runtime/tool_bridge.py
+  h_bb3ca6fb13c5df 198-203
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/scripts/repair_runtime/tool_schemas.py
+  h_bb3ca6fb13c5df 5,50
+apps/evolverun/clawweb-skills/clawevolve-skills/repair-common/scripts/repair_runtime/tool_validation.py
+  h_bb3ca6fb13c5df 102
+apps/evolverun/clawweb/README.md
+  h_bb3ca6fb13c5df 109-128
+apps/evolverun/clawweb/internal/adapters/server/__tests__/bot-directory.test.ts
+  h_bb3ca6fb13c5df 243-260
+apps/evolverun/clawweb/internal/adapters/server/index.ts
+  h_bb3ca6fb13c5df 12
+apps/evolverun/clawweb/internal/adapters/server/log-read.ts
+  h_bb3ca6fb13c5df 1-31
+apps/evolverun/clawweb/internal/adapters/server/repositories/bot-directory.ts
+  h_bb3ca6fb13c5df 375-383
+apps/evolverun/clawweb/internal/bootstrap/clawweb/package.json
+  h_bb3ca6fb13c5df 20-21
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/log-read.test.ts
+  h_bb3ca6fb13c5df 1-112
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/session-recovery-runtime.test.ts
+  h_bb3ca6fb13c5df 19,78-87
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  h_bb3ca6fb13c5df 15,202,365-371,560,921
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/log-read.ts
+  h_bb3ca6fb13c5df 1-80
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/repair-v2.ts
+  h_bb3ca6fb13c5df 1,12,14
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/session-recovery-runtime.ts
+  h_bb3ca6fb13c5df 74,103
+apps/evolverun/clawweb/internal/modules/archive/package.json
+  h_bb3ca6fb13c5df 28
+apps/evolverun/clawweb/internal/modules/archive/server/routes/langfuse.ts
+  h_bb3ca6fb13c5df 1,130-131,152
+apps/evolverun/clawweb/internal/modules/archive/server/routes/run-archives.ts
+  h_bb3ca6fb13c5df 1,90,107,385,392
+apps/evolverun/clawweb/internal/modules/archive/server/services/auto-heal-service.ts
+  h_bb3ca6fb13c5df 1,409-410,417
+apps/evolverun/clawweb/internal/modules/tclog/server/routes/openapi.ts
+  h_bb3ca6fb13c5df 1,271,284,286
+apps/evolverun/clawweb/internal/modules/tclog/server/routes/tclog.ts
+  h_bb3ca6fb13c5df 1,407,427,570,611,654,782,807,845,860,874,1037,1144,1154,1222,1270,1406,1423,1434
+apps/evolverun/clawweb/internal/modules/tclog/server/services/__tests__/session-trajectory-reader.test.ts
+  h_bb3ca6fb13c5df 540-576
+apps/evolverun/clawweb/internal/modules/tclog/server/services/aivision-session-trajectory.ts
+  h_bb3ca6fb13c5df 24-39,46,320
+apps/evolverun/clawweb/internal/modules/tclog/server/services/session-trajectory-reader.ts
+  h_bb3ca6fb13c5df 1,7,15-16,18,21,34,37,86-89,332-338
+apps/evolverun/clawweb/package-lock.json
+  h_bb3ca6fb13c5df 394,414,481,596-748,1282-1289,1986-1990,2057-2061,3627-3634,4258-4269,4323-4335,4578-4582,4598-4613,4706-4713,4930-4955,5168-5172,5179-5186,5250-5315,5334-5344,6076-6091,6240-6287,7616-7649,7651-7653,7763-7770,7971-7975,8281-8299,8527-8547,9215-9219,9261-9273,10859-10891,11096-11103,11203-11224,11393-11400,11896-11914,12389-12409,12713-12720,12728-12732,13133-13155,13441-13451,13649-13656,14612-14619,15075-15082
+apps/frontend-nextgen/README.md
+  h_bb3ca6fb13c5df 35-48
+apps/frontend-nextgen/config/config.local.ts
+  h_bb3ca6fb13c5df 18,261-262
+apps/frontend-nextgen/config/internal/servers.ts
+  h_bb3ca6fb13c5df 20
+apps/frontend-nextgen/jest.config.cjs
+  h_bb3ca6fb13c5df 10-12
+apps/frontend-nextgen/scripts/public-tests.list
+  h_bb3ca6fb13c5df 72,581-584
+apps/frontend-nextgen/src/internal/botRegistration/CodexRegistrationPanel.tsx
+  h_bb3ca6fb13c5df 2,8,17-22,28-46
+apps/frontend-nextgen/src/internal/botRegistration/bridgeOnboardingScript.ts
+  h_bb3ca6fb13c5df 6-18,27,53-58,63
+apps/frontend-nextgen/src/internal/botRegistration/codexRegistrationCommand.ts
+  h_bb3ca6fb13c5df 1,5
+apps/frontend-nextgen/src/internal/brand/TeamClawLogo.tsx
+  h_bb3ca6fb13c5df 1,4-6,11-12,22,28,36
+apps/frontend-nextgen/test/internal/CodexRegistrationPanel.test.tsx
+  h_bb3ca6fb13c5df 29,94-136
+apps/frontend-nextgen/test/internal/brand/TeamClawLogo.test.tsx
+  h_bb3ca6fb13c5df 9
+apps/frontend-nextgen/test/internal/codexRegistrationCommand.test.ts
+  h_bb3ca6fb13c5df 70-96
+autocoding/scripts/installer/manifest.json
+  h_bb3ca6fb13c5df 32
+autocoding/skills/teamclaw-bcs-e2e/SKILL.md
+  h_bb3ca6fb13c5df 1-20
+offline/agent-synthesis/README.md
+  h_bb3ca6fb13c5df 16-34
+offline/agent-synthesis/agent_synthesis/bot_nas_fixture.py
+  h_bb3ca6fb13c5df 19-20,55-56,65-77,147-160
+offline/agent-synthesis/agent_synthesis/openclaw_session.py
+  h_bb3ca6fb13c5df 1-141
+offline/agent-synthesis/agent_synthesis/tests/test_openclaw_session.py
+  h_bb3ca6fb13c5df 1-172
+offline/clawinsight/README.md
+  h_bb3ca6fb13c5df 102-154
+offline/clawinsight/llm_as_judge/application/pipeline.py
+  h_bb3ca6fb13c5df 683-701,764,766,768-770,851,860-862
+offline/clawinsight/llm_as_judge/infrastructure/gating/xgb_wide_gate.py
+  h_bb3ca6fb13c5df 147-152,315-319,321-322,413-415
+offline/clawinsight/llm_as_judge/main/main_bot_judge.py
+  h_bb3ca6fb13c5df 252-253,258-260
+offline/clawinsight/llm_as_judge/main/main_multi_engine.py
+  h_bb3ca6fb13c5df 1-148
+offline/clawinsight/llm_as_judge/main/tests/test_multi_engine.py
+  h_bb3ca6fb13c5df 1-245
+offline/clawinsight/llm_as_judge/main/tests/test_xgb_wide_gate.py
+  h_bb3ca6fb13c5df 110-148
+offline/clawinsight/llm_as_judge/multi_engine/__init__.py
+  h_bb3ca6fb13c5df 1-16
+offline/clawinsight/llm_as_judge/multi_engine/claude.py
+  h_bb3ca6fb13c5df 1-70
+offline/clawinsight/llm_as_judge/multi_engine/cron.py
+  h_bb3ca6fb13c5df 1-70
+offline/clawinsight/llm_as_judge/multi_engine/replay.py
+  h_bb3ca6fb13c5df 1-27
+offline/clawinsight/llm_as_judge/multi_engine/run.py
+  h_bb3ca6fb13c5df 1-41
+offline/clawinsight/llm_as_judge/parsers/conversation_parser.py
+  h_bb3ca6fb13c5df 129-137,239-247,253-256
+offline/clawinsight/odps_scripts/multi_engine/00_dev.sql
+  h_bb3ca6fb13c5df 1-12
+offline/clawinsight/odps_scripts/multi_engine/10_merge_dev.sql
+  h_bb3ca6fb13c5df 1-58
+offline/clawinsight/odps_scripts/multi_engine/20_rates.sql
+  h_bb3ca6fb13c5df 1-32
+offline/clawinsight/odps_scripts/multi_engine/30_shadow_check.sql
+  h_bb3ca6fb13c5df 1-23
+offline/clawinsight/odps_scripts/multi_engine/40_check_openclaw.sql
+  h_bb3ca6fb13c5df 1-23
+offline/clawinsight/tests/check_multi_engine_sql.py
+  h_bb3ca6fb13c5df 1-74
+offline/verification-agent/README.md
+  h_bb3ca6fb13c5df 1-27
+offline/verification-agent/RELEASE_MANIFEST.json
+  h_bb3ca6fb13c5df 1-136
+offline/verification-agent/agent.py
+  h_bb3ca6fb13c5df 1-349
+offline/verification-agent/bootstrap_nas.py
+  h_bb3ca6fb13c5df 1-56
+offline/verification-agent/config.json
+  h_bb3ca6fb13c5df 1-23
+offline/verification-agent/daily_shadow.py
+  h_bb3ca6fb13c5df 1-238
+offline/verification-agent/main.py
+  h_bb3ca6fb13c5df 1-58
+offline/verification-agent/native_agent.py
+  h_bb3ca6fb13c5df 1-133
+offline/verification-agent/native_audit.py
+  h_bb3ca6fb13c5df 1-93
+offline/verification-agent/native_output.py
+  h_bb3ca6fb13c5df 1-64
+offline/verification-agent/native_policy.py
+  h_bb3ca6fb13c5df 1-77
+offline/verification-agent/native_runtime.py
+  h_bb3ca6fb13c5df 1-87
+offline/verification-agent/native_workspace.py
+  h_bb3ca6fb13c5df 1-63
+offline/verification-agent/prompt.md
+  h_bb3ca6fb13c5df 1-4
+offline/verification-agent/session_index.py
+  h_bb3ca6fb13c5df 1-103
+offline/verification-agent/state_mount.py
+  h_bb3ca6fb13c5df 1-50
+offline/verification-agent/tests/test_daily_shadow.py
+  h_bb3ca6fb13c5df 1-419
+offline/verification-agent/tests/test_main.py
+  h_bb3ca6fb13c5df 1-15
+offline/verification-agent/tests/test_main_entrypoint.py
+  h_bb3ca6fb13c5df 1-47
+offline/verification-agent/tests/test_native_agent.py
+  h_bb3ca6fb13c5df 1-106
+offline/verification-agent/tests/test_native_audit.py
+  h_bb3ca6fb13c5df 1-59
+offline/verification-agent/tests/test_native_output.py
+  h_bb3ca6fb13c5df 1-27
+offline/verification-agent/tests/test_native_policy.py
+  h_bb3ca6fb13c5df 1-64
+offline/verification-agent/tests/test_native_runtime.py
+  h_bb3ca6fb13c5df 1-113
+offline/verification-agent/tests/test_native_workspace.py
+  h_bb3ca6fb13c5df 1-46
+offline/verification-agent/tests/test_session_index.py
+  h_bb3ca6fb13c5df 1-91
+offline/verification-agent/tests/test_state_mount.py
+  h_bb3ca6fb13c5df 1-35
+simulator/docs/bcs-e2e.md
+  h_bb3ca6fb13c5df 12-33,56,78,88,108-112,284-286,308-322
+simulator/scripts/bcs-e2e/bcs-e2e-companions.sh
+  h_bb3ca6fb13c5df 27-32
+simulator/scripts/bcs-e2e/bcs-e2e-run.sh
+  h_bb3ca6fb13c5df 7-8,456-459,778-805,811,818,827-833,842,861-864
+simulator/scripts/bcs-e2e/bcs_e2e_coverage.py
+  h_bb3ca6fb13c5df 135-138
+simulator/scripts/bcs-e2e/bcs_e2e_merge.py
+  h_bb3ca6fb13c5df 1-116
+simulator/scripts/tests/test_bcs_e2e_merge.py
+  h_bb3ca6fb13c5df 1-70
+simulator/scripts/tests/test_bcs_e2e_oneclick.py
+  h_bb3ca6fb13c5df 188-189,224,230,233-251
+submodules/avernet
+  h_bb3ca6fb13c5df 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "ea30bd0e98640172786eed79e05d11b2cb995afc",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

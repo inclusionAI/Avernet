@@ -1,0 +1,49 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/admission_routes.py
+  s_d34b23cd0a0458::t_f65aac6dce3d5e 137
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_ignore_service.py
+  s_d34b23cd0a0458::t_f65aac6dce3d5e 211-212,214,219
+  s_d34b23cd0a0458::t_bf2798592f3211 189,191-194,213,215-218,220
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/router_runtime.py
+  s_d34b23cd0a0458::t_f65aac6dce3d5e 47,75,349-356,358-378
+  s_d34b23cd0a0458::t_356b14300b3bc8 357,379-380
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/authorization_rules.py
+  s_d34b23cd0a0458::t_f65aac6dce3d5e 575
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/precheck.py
+  s_d34b23cd0a0458::t_f65aac6dce3d5e 1-13,15-17,19-21,25-89,92-94,97-106,108,114-120,122-137
+  s_d34b23cd0a0458::t_3f53d4ce38b030 14,18,22-24,90-91,95-96,107,109-113,121,138
+apps/backend/src/agentclaw/community/api/publish_ignore_service.py
+  s_d34b23cd0a0458::t_bfe1192678bd4f 16
+apps/backend/tests/community/adapters/http/openapi_v1/engine_runtime/test_stage_addressing.py
+  s_d34b23cd0a0458::t_e724d5423fa755 122
+apps/backend/tests/community/adapters/http/openapi_v1/test_explicit_user_id.py
+  s_d34b23cd0a0458::t_a529e65cafbe13 480-481
+apps/backend/tests/community/adapters/http/openapi_v1/test_file_count.py
+  s_d34b23cd0a0458::t_0b931594db042a 5-7,56,68,79,236-268
+apps/backend/tests/community/adapters/http/openapi_v1/test_publish_precheck.py
+  s_d34b23cd0a0458::t_b3166b499673d3 1-153
+apps/backend/tests/community/endpoints/test_openapi_file_count.py
+  s_d34b23cd0a0458::t_3c0ef4fd0102d1 85-113
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_d34b23cd0a0458::t_7a07aea7228449 54
+apps/backend/tests/e2e/test_file_count.py
+  s_d34b23cd0a0458::t_540aea237edb0f 29-49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "4ce13bbc2fd1d8a561e33ffaf499bdf61eddcacd",
+  "prompts": {},
+  "sessions": {
+    "s_d34b23cd0a0458": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a293df-e4b3-7382-a381-d22d089a7c37",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_f65aac6dce3d5e": 20
+  }
+}

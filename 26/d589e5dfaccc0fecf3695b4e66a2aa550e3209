@@ -1,0 +1,87 @@
+apps/frontend-nextgen/src/services/botWorkshop/botMapper.ts
+  s_dff91eb9328eec::t_ed83cf8dad96cd 235
+apps/frontend-nextgen/test/hooks/useBotWorkshopAccess.test.tsx
+  s_dff91eb9328eec::t_b5307baa04ca19 133
+  s_dff91eb9328eec::t_033873838be195 12-15,106-132,134-138
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/schemas_inventory.py
+  s_dff91eb9328eec::t_3bf5ca3f1dbc5c 174
+apps/backend/src/agentclaw/community/core/bot_inventory/services/bot_inventory_service.py
+  s_dff91eb9328eec::t_3bf5ca3f1dbc5c 88,149-157,206,251,266-273,288-292
+apps/backend/tests/community/core/bot_inventory/services/test_team_personal_lock_projection.py
+  s_dff91eb9328eec::t_0f730b3c38d7f3 51-82
+apps/backend/src/agentclaw/community/core/bot_inventory/protocols.py
+  s_dff91eb9328eec::t_ad2fb00f60de0f 191-193
+  s_dff91eb9328eec::t_dfce7ada4b0f65 194
+apps/frontend-nextgen/src/services/botWorkshop/botManagementService.ts
+  s_dff91eb9328eec::t_7956aa7adcc0a7 44-45
+  s_dff91eb9328eec::t_8f76d87006a6d8 71,74
+  s_dff91eb9328eec::t_28b081d887a497 2,51,59,62-70
+apps/frontend-nextgen/test/components/BotWorkshop/BotAccessModal.test.tsx
+  s_dff91eb9328eec::t_7956aa7adcc0a7 76-84,89,93
+  s_dff91eb9328eec::t_643d6b15343d8c 85-88,90-92
+  s_dff91eb9328eec::t_21c3cb019e3f27 66
+apps/frontend-nextgen/README.md
+  s_dff91eb9328eec::t_ad2fb00f60de0f 1048-1059
+apps/frontend-nextgen/src/pages/BotWorkshop/index.tsx
+  s_dff91eb9328eec::t_0f730b3c38d7f3 252
+  s_dff91eb9328eec::t_4d2749e237f84d 250-251
+apps/backend/src/agentclaw/community/core/bot_inventory/README.md
+  s_dff91eb9328eec::t_ad2fb00f60de0f 101-112
+apps/backend/tests/community/core/bot_collaborator/test_editor_service.py
+  s_dff91eb9328eec::t_0f730b3c38d7f3 494-504
+apps/backend/src/agentclaw/community/core/bot_collaborator/services/collaborator_service.py
+  s_dff91eb9328eec::t_ad2fb00f60de0f 499
+  s_dff91eb9328eec::t_3bf5ca3f1dbc5c 500-504
+apps/backend/src/agentclaw/community/core/bot_inventory/types.py
+  s_dff91eb9328eec::t_3bf5ca3f1dbc5c 134
+apps/frontend-nextgen/src/components/BotWorkshop/BotAccessModal/index.tsx
+  s_dff91eb9328eec::t_ad2fb00f60de0f 62-63,65-72,82,296
+  s_dff91eb9328eec::t_0f730b3c38d7f3 25,134-156
+  s_dff91eb9328eec::t_baab0ee1bcc97a 1,23-24,28,55,96,105,127,132-133,157,305,311
+apps/frontend-nextgen/src/hooks/useBotWorkshopAccess.ts
+  s_dff91eb9328eec::t_7956aa7adcc0a7 43
+  s_dff91eb9328eec::t_0f730b3c38d7f3 23,138-145
+  s_dff91eb9328eec::t_8f76d87006a6d8 134-137
+  s_dff91eb9328eec::t_643d6b15343d8c 39-42,122-123
+  s_dff91eb9328eec::t_a77c231aebf6fa 9,21-22,29,33-34,38,44-53,117,124-125,128-133,146,148
+apps/backend/src/agentclaw/community/core/bot_inventory/adapters/service_edit_lock.py
+  s_dff91eb9328eec::t_ad2fb00f60de0f 19,34-37,50-54,59-61,64-72
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/converter_inventory.py
+  s_dff91eb9328eec::t_3bf5ca3f1dbc5c 74
+apps/backend/tests/community/core/bot_inventory/adapters/test_service_edit_lock.py
+  s_dff91eb9328eec::t_94ac8d43cb53df 98-119
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/BotInfoCell.tsx
+  s_dff91eb9328eec::t_d10be290180d85 92-99
+apps/frontend-nextgen/src/domain/botWorkshop.ts
+  s_dff91eb9328eec::t_e883c5b9a6508a 101
+apps/frontend-nextgen/test/components/BotWorkshop/BotInfoCell.test.tsx
+  s_dff91eb9328eec::t_b3b03d2ba2638e 96-107
+apps/frontend-nextgen/test/services/botWorkshop/botManagementService.test.ts
+  s_dff91eb9328eec::t_b342b88fd38bba 42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "26d589e5dfaccc0fecf3695b4e66a2aa550e3209",
+  "prompts": {},
+  "sessions": {
+    "s_dff91eb9328eec": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a08131-6f5d-7ec0-98ef-57f54596a8fd",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "liaoxianhao <xianhao.lxh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0f730b3c38d7f3": 20,
+    "t_3bf5ca3f1dbc5c": 20,
+    "t_643d6b15343d8c": 20,
+    "t_7956aa7adcc0a7": 20,
+    "t_8f76d87006a6d8": 20,
+    "t_ad2fb00f60de0f": 20,
+    "t_b5307baa04ca19": 20,
+    "t_ed83cf8dad96cd": 20
+  }
+}

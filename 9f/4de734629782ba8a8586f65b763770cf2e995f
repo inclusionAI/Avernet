@@ -1,0 +1,94 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/authorization_rules_task.py
+  h_7d0b9a8bece088 281-283
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/todos/__init__.py
+  h_7d0b9a8bece088 3-10
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/todos/user_action_event_router.py
+  h_7d0b9a8bece088 1-66
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/todos/user_action_event_schemas.py
+  h_7d0b9a8bece088 1-51
+apps/backend/src/agentclaw/community/api/README.md
+  h_7d0b9a8bece088 155,186
+apps/backend/src/agentclaw/community/api/task/todo_user_action_event_service.py
+  h_7d0b9a8bece088 1-7
+apps/backend/src/agentclaw/community/core/repository/README.md
+  h_7d0b9a8bece088 312,421
+apps/backend/src/agentclaw/community/core/repository/implementations/task/todos/__init__.py
+  h_7d0b9a8bece088 21-23,32
+apps/backend/src/agentclaw/community/core/repository/implementations/task/todos/todo_user_action_event_repository.py
+  h_7d0b9a8bece088 1-76
+apps/backend/src/agentclaw/community/core/repository/implementations/task/todos/user_action_event_models.py
+  h_7d0b9a8bece088 1-99
+apps/backend/src/agentclaw/community/core/repository/protocols/task/todo_user_action_events.py
+  h_7d0b9a8bece088 1-26
+apps/backend/src/agentclaw/community/core/schema.py
+  h_7d0b9a8bece088 76
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_user_action_event_service.py
+  h_7d0b9a8bece088 1-170
+apps/backend/src/agentclaw/community/core/task/todos/sql/2026_12_21_todo_user_action_event.sql
+  h_7d0b9a8bece088 1-19
+apps/backend/src/agentclaw/community/core/task/todos/user_action_event_models.py
+  h_7d0b9a8bece088 1-49
+apps/backend/src/agentclaw/community/core/task/todos/user_action_event_protocol.py
+  h_7d0b9a8bece088 1-30
+apps/backend/src/agentclaw/community/di/modules/task/todo_bindings.py
+  h_7d0b9a8bece088 13,27-29,130-132,197-199,285-289,336-340
+apps/backend/tests/community/adapters/http/openapi_v1/task/todos/test_todo_user_action_event_endpoint.py
+  h_7d0b9a8bece088 1-89
+apps/backend/tests/community/core/task/todos/test_todo_user_action_event_service.py
+  h_7d0b9a8bece088 1-155
+apps/backend/tests/community/repository/task/todos/conftest.py
+  h_7d0b9a8bece088 15
+apps/backend/tests/community/repository/task/todos/test_todo_user_action_event_repository.py
+  h_7d0b9a8bece088 1-60
+apps/backend/tests/e2e/FEATURE-MAP.md
+  h_7d0b9a8bece088 257
+apps/backend/tests/e2e/test_todo_execution.py
+  h_7d0b9a8bece088 208-252
+apps/frontend-nextgen/src/domain/todos/userActionEvents.ts
+  h_7d0b9a8bece088 1-35
+apps/frontend-nextgen/src/hooks/useTodoDetail.ts
+  h_7d0b9a8bece088 2-6,40,68-75
+apps/frontend-nextgen/src/hooks/useTodos.ts
+  h_7d0b9a8bece088 3-7,40-41,53-56,77-93,121,129-136,138-145,147-154,156-163,165-172,183-187
+apps/frontend-nextgen/src/pages/Lab/Todos/components/TodoDimaImportModal.tsx
+  h_7d0b9a8bece088 15,257-260
+apps/frontend-nextgen/src/services/backendApi/todos/todoController.ts
+  h_7d0b9a8bece088 14,158-174,330,421-440
+apps/frontend-nextgen/src/services/backendApi/todos/todoService.ts
+  h_7d0b9a8bece088 28-32,44,220-240,322
+apps/frontend-nextgen/src/services/todos/todoService.ts
+  h_7d0b9a8bece088 2,5,25,99-110
+apps/frontend-nextgen/test/domain/todos/userActionEvents.test.ts
+  h_7d0b9a8bece088 1-24
+apps/frontend-nextgen/test/hooks/useTodos.userActionEvents.test.tsx
+  h_7d0b9a8bece088 1-107
+apps/frontend-nextgen/test/pages/Lab/TodoDetail.test.tsx
+  h_7d0b9a8bece088 57
+apps/frontend-nextgen/test/pages/Lab/TodoDetailCancel.test.tsx
+  h_7d0b9a8bece088 58
+apps/frontend-nextgen/test/pages/Lab/TodoProductInteraction.test.tsx
+  h_7d0b9a8bece088 61
+apps/frontend-nextgen/test/pages/Lab/Todos.test.tsx
+  h_7d0b9a8bece088 54
+apps/frontend-nextgen/test/pages/Lab/Todos/TodoOwnerDefault.test.tsx
+  h_7d0b9a8bece088 29
+apps/frontend-nextgen/test/pages/Lab/Todos/components/BotTeamPage.test.tsx
+  h_7d0b9a8bece088 18
+apps/frontend-nextgen/test/pages/Lab/Todos/components/TodoDimaImportModal.metrics.test.tsx
+  h_7d0b9a8bece088 1-124
+apps/frontend-nextgen/test/services/backendApi/todos/userActionEventController.test.ts
+  h_7d0b9a8bece088 1-63
+apps/frontend-nextgen/test/services/todos/userActionEvents.test.ts
+  h_7d0b9a8bece088 1-43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "9f4de734629782ba8a8586f65b763770cf2e995f",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

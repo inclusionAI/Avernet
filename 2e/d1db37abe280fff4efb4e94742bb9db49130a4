@@ -1,0 +1,30 @@
+apps/bcs/crates/tools/bcs-rule-bot/src/config.rs
+  h_63fb2d0a97db37 23,35-89,416-460,539,547,573-574
+singlebox/agents/5bots_profile/bots.json
+  h_63fb2d0a97db37 9,18,27,36,45
+singlebox/agents/README.md
+  h_63fb2d0a97db37 26
+singlebox/modules/bots.sh
+  h_63fb2d0a97db37 15-16,45-46,84,86,140,142,187-188,206,208,296,298,335,385,390,405,407,426-427,433,435,438,441,443,446,527-528,878,880,883
+singlebox/modules/bots_manifest.sh
+  h_63fb2d0a97db37 1-466
+singlebox/modules/bots_openclaw.sh
+  h_63fb2d0a97db37 1-542
+singlebox/verity/test_bcn_plugin_source.sh
+  h_63fb2d0a97db37 415
+singlebox/verity/test_hybrid.sh
+  h_63fb2d0a97db37 46,52-53,196-200
+singlebox/verity/test_singlebox_rule_bots.sh
+  h_63fb2d0a97db37 61,68-69,78-82,86-87,125,131-135,137,141-142,144-219,226-228
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "2ed1db37abe280fff4efb4e94742bb9db49130a4",
+  "prompts": {},
+  "humans": {
+    "h_63fb2d0a97db37": {
+      "author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  }
+}

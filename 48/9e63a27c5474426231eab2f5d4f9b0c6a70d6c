@@ -1,0 +1,47 @@
+apps/bcs/crates/tools/bcs-rule-bot/src/config.rs
+  s_105e07515b7be4::t_6b28a12647e168 23,25,33,35,474
+apps/bcs/scripts/bcs_bots/plugin.sh
+  s_105e07515b7be4::t_fdf30aeb3a3f6c 2-23
+apps/bcs/scripts/bcs_bots/runtime.sh
+  s_105e07515b7be4::t_6dcb03a3cee3dd 272,274,349
+apps/bcs/scripts/ci/tests/test_legacy_bot_cleanup.py
+  s_105e07515b7be4::t_e5d7afc343973f 35,39-47,53-56,58-63,65,91,93-102,105,109-115,123-124,127,129,136,138-140,143-144,146-147,152-166,169-184,189-196,198-206,208-212,214-221,224,226,228,234-235,242-243
+apps/bcs/scripts/start_bcs_bots.sh
+  s_105e07515b7be4::t_3d364b83f3d095 732,910-912,919-922,965-966,972,974,976-977,984
+singlebox/modules/all.sh
+  s_105e07515b7be4::t_4cee657ad3475d 206
+singlebox/modules/bcs.sh
+  s_105e07515b7be4::t_e526cc5bbde03c 480-481,825,837-846,852-853,855-856
+singlebox/modules/bots.sh
+  s_105e07515b7be4::t_6ed315ec089058 45-46,85,87,140,142,186-187,205,207,209-210,212,223,228,294,296,333,381,383,388,400,402-420,425,432-433,439,441,444,447,449,452,533-534,843-845,851-852,857-858,874,876,879
+singlebox/modules/bots_manifest.sh
+  s_105e07515b7be4::t_41ddf398a7215e 306,348,371,408-409
+singlebox/modules/bots_openclaw.sh
+  s_105e07515b7be4::t_2da140b010612e 69-70,159-160,179-180
+singlebox/singlebox.sh
+  s_105e07515b7be4::t_8ef823549bdd4c 442-444,500-501
+singlebox/verity/test_bcn_plugin_source.sh
+  s_105e07515b7be4::t_fa68b06335feea 415
+singlebox/verity/test_bot_lifecycle_live.py
+  s_105e07515b7be4::t_914f0dff8e4211 3-4,29,36-37,40,43-44,50,64,126,149-177
+singlebox/verity/test_singlebox_cleanup.py
+  s_105e07515b7be4::t_497ffa204782d2 1,13-15,17-26,32-444,446-449
+singlebox/verity/test_singlebox_rule_bots.sh
+  s_105e07515b7be4::t_fba464530b56b9 80,122,132,138,145
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "489e63a27c5474426231eab2f5d4f9b0c6a70d6c",
+  "prompts": {},
+  "sessions": {
+    "s_105e07515b7be4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2fa7e278-c25b-4e5a-b07f-9b33967adfb5",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  }
+}

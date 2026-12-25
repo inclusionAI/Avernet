@@ -1,0 +1,25 @@
+apps/backend/src/agentclaw/community/core/task/context_collab/runtime_logging.py
+  s_b9280bbbcfeae0::t_ed88dbb829a80b 54-55
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/worker.py
+  s_b9280bbbcfeae0::t_f37ff96419e4b6 62-70,107-115,398
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "54c5e8e9a297db0931b3ce5677feb5d9e2a8e8e8",
+  "prompts": {},
+  "sessions": {
+    "s_b9280bbbcfeae0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a286b6-635e-71b3-b79d-1e61b2f5765e",
+        "model": "GLM-5.4-SPOT:glink_domestic"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_ed88dbb829a80b": 1,
+    "t_f37ff96419e4b6": 1
+  }
+}

@@ -1,0 +1,18 @@
+apps/backend/src/agentclaw/community/adapters/http/task/todos/artifact_routes.py
+  h_7d0b9a8bece088 277,294,298,310-314
+apps/backend/src/agentclaw/community/core/task/todos/README.md
+  h_7d0b9a8bece088 349-355
+apps/backend/tests/community/adapters/http/task/todos/test_artifact_routes.py
+  h_7d0b9a8bece088 442-455
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "b80e3f2e01e35c9283835cb48bd023b6674a6576",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

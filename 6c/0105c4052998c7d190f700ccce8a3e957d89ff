@@ -1,0 +1,68 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/todos/bot_team_schemas.py
+  h_7d0b9a8bece088 62-70,112,125
+apps/backend/src/agentclaw/community/core/task/todos/README.md
+  h_7d0b9a8bece088 82-97
+apps/backend/src/agentclaw/community/core/task/todos/bot_team_models.py
+  h_7d0b9a8bece088 74-75
+apps/backend/src/agentclaw/community/core/task/todos/bot_team_review_notify_protocol.py
+  h_7d0b9a8bece088 1-21
+apps/backend/src/agentclaw/community/core/task/todos/bot_team_review_notify_scheduler.py
+  h_7d0b9a8bece088 1-103
+apps/backend/src/agentclaw/community/core/task/todos/bot_team_review_notify_service.py
+  h_7d0b9a8bece088 1-346
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_bot_team_service.py
+  h_7d0b9a8bece088 492-497,545-549,643-660,772
+apps/backend/src/agentclaw/community/core/task/todos/template_codec.py
+  h_7d0b9a8bece088 159-163,242,301-304
+apps/backend/src/agentclaw/community/core/task/todos/template_models.py
+  h_7d0b9a8bece088 132
+apps/backend/src/agentclaw/community/core/task/todos/template_validation.py
+  h_7d0b9a8bece088 133-147
+apps/backend/src/agentclaw/community/di/container.py
+  h_7d0b9a8bece088 175,383
+apps/backend/src/agentclaw/community/di/modules/task/bot_team_review_notify_bindings.py
+  h_7d0b9a8bece088 1-100
+apps/backend/src/agentclaw/community/di/modules/task/bot_team_review_notify_config.py
+  h_7d0b9a8bece088 1-77
+apps/backend/src/agentclaw/community/di/modules/task/todo_bindings.py
+  h_7d0b9a8bece088 232-234,259,279-283
+apps/backend/src/agentclaw/community/di/todo_config.py
+  h_7d0b9a8bece088 81-91,111
+apps/backend/tests/community/core/task/todos/test_bot_team_review_notify_scheduler.py
+  h_7d0b9a8bece088 1-104
+apps/backend/tests/community/core/task/todos/test_bot_team_review_notify_service.py
+  h_7d0b9a8bece088 1-334
+apps/backend/tests/community/core/task/todos/test_todo_bot_team_service.py
+  h_7d0b9a8bece088 630-704
+apps/backend/tests/community/di/test_task_todo_bindings.py
+  h_7d0b9a8bece088 26-31,97,110,466-489,658-698
+apps/frontend-nextgen/src/domain/todos/models.ts
+  h_7d0b9a8bece088 48-49
+apps/frontend-nextgen/src/pages/Lab/Todos/components/bot-team/BotTeamNodeEditor.tsx
+  h_7d0b9a8bece088 73-120,177-182,187-194
+apps/frontend-nextgen/src/pages/Lab/Todos/components/bot-team/botTeamEditorModel.ts
+  h_7d0b9a8bece088 35
+apps/frontend-nextgen/src/services/backendApi/todos/todoController.ts
+  h_7d0b9a8bece088 51,734
+apps/frontend-nextgen/src/services/backendApi/todos/todoMapper.ts
+  h_7d0b9a8bece088 163
+apps/frontend-nextgen/test/pages/Lab/Todos/components/BotTeamEditor.test.tsx
+  h_7d0b9a8bece088 92-131
+apps/frontend-nextgen/test/services/backendApi/todos/todoController.test.ts
+  h_7d0b9a8bece088 344,365
+apps/frontend-nextgen/test/services/backendApi/todos/todoMapper.test.ts
+  h_7d0b9a8bece088 171-191
+docs/specs/2026-12-21-bot-team-review-notifications/README.md
+  h_7d0b9a8bece088 1-47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "6c0105c4052998c7d190f700ccce8a3e957d89ff",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

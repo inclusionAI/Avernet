@@ -1,0 +1,39 @@
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/stage_replanning.py
+  s_af71df8cfcde13::t_5a4957005e4d11 3,8,11,17
+  s_af71df8cfcde13::t_f67eba278cb391 150-176,178-180,182,185-192,194-232
+  s_af71df8cfcde13::t_582622bcae44d5 177,181,193
+  s_af71df8cfcde13::t_69f36f0e7abfce 183-184
+  s_af71df8cfcde13::t_be051b7664d804 18
+apps/backend/tests/community/core/task/context_collab/test_stage_replanning.py
+  s_af71df8cfcde13::t_ce4e6c912d41f9 1251
+  s_af71df8cfcde13::t_d563991d2548c7 1009-1012,1042,1147,1204,1217,1231-1232,1259-1260,1264
+  s_af71df8cfcde13::t_badb06755dffe5 1102-1146,1148-1203,1205-1216,1218-1230,1233-1250,1252-1258,1261-1263
+  s_af71df8cfcde13::t_79471390075310 53-55,61,64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "1587c0218ddf02508e65f02fae81ac228d85939a",
+  "prompts": {},
+  "sessions": {
+    "s_af71df8cfcde13": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "98864e45-8ee8-4194-b48a-c5905a697fee",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_582622bcae44d5": 24,
+    "t_5a4957005e4d11": 24,
+    "t_617cb6e10ec0d0": 24,
+    "t_69f36f0e7abfce": 24,
+    "t_79471390075310": 24,
+    "t_badb06755dffe5": 24,
+    "t_ce4e6c912d41f9": 24,
+    "t_d563991d2548c7": 24,
+    "t_f67eba278cb391": 24
+  }
+}

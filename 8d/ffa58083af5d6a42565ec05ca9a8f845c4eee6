@@ -1,0 +1,31 @@
+apps/baas/docs/diagnostics/README.md
+  s_adef2b03ca27d2::t_4aca00e4f78bab 17-21
+apps/baas/docs/adr/README.md
+  s_adef2b03ca27d2::t_9e62edca21c6ae 59
+apps/baas/docs/async-chat-transports.md
+  s_adef2b03ca27d2::t_5e437830d9aac9 49-57
+apps/baas/docs/diagnostics/publish-failures.md
+  s_adef2b03ca27d2::t_d89b38af1f88e9 21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "8dffa58083af5d6a42565ec05ca9a8f845c4eee6",
+  "prompts": {},
+  "sessions": {
+    "s_adef2b03ca27d2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2ad3bccf-51a7-4813-b375-41d01bbf5c34",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "Weijia Sun <29280241+FreddieSun@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4aca00e4f78bab": 1,
+    "t_5e437830d9aac9": 1,
+    "t_9e62edca21c6ae": 1,
+    "t_d89b38af1f88e9": 1
+  }
+}

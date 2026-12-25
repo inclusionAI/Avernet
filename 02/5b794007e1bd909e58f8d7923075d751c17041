@@ -1,0 +1,38 @@
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/README.md
+  h_7d0b9a8bece088 7-9,24-26,33-34,185-233
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/contracts.py
+  h_7d0b9a8bece088 6,12-14,100-203
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/recovery.py
+  h_7d0b9a8bece088 1-107
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/recovery_analysis.py
+  h_7d0b9a8bece088 1-159
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/recovery_service.py
+  h_7d0b9a8bece088 1-197
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/service.py
+  h_7d0b9a8bece088 26-27,42,52,62-69
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/collet_harness.py
+  h_7d0b9a8bece088 28,140-141
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/collet_recovery.py
+  h_7d0b9a8bece088 1-919
+apps/backend/src/agentclaw/community/di/modules/task/collet_harness.py
+  h_7d0b9a8bece088 11,14-19,32-34,47,65-71,77,87-94,100
+apps/backend/tests/community/architecture/test_context_collab_harness_boundaries.py
+  h_7d0b9a8bece088 47
+apps/backend/tests/community/core/task/context_collab/test_harness_recovery_policy.py
+  h_7d0b9a8bece088 1-46
+apps/backend/tests/community/core/task/context_collab/test_harness_recovery_runtime.py
+  h_7d0b9a8bece088 1-210
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_collet_recovery.py
+  h_7d0b9a8bece088 1-506
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "025b794007e1bd909e58f8d7923075d751c17041",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

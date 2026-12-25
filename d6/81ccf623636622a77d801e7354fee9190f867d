@@ -1,0 +1,14 @@
+apps/backend/tests/e2e/test_release_acceptance_golden.py
+  h_9d7cfd405752f5 1-348
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "d681ccf623636622a77d801e7354fee9190f867d",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

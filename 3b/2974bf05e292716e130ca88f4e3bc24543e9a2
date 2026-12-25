@@ -1,0 +1,26 @@
+apps/backend/src/agentclaw/community/core/devices/services/mcp_device_payload.py
+  h_9d7cfd405752f5 15-66,187-190,206-209,219-220,222
+apps/backend/src/agentclaw/community/core/devices/services/mcp_device_transport.py
+  h_9d7cfd405752f5 19,21-22,82-89,106-109,213-214,217-220,223,227,259-262,275-278
+apps/backend/src/agentclaw/community/core/mcp/services/detail_fanout.py
+  h_9d7cfd405752f5 15-17,83-85,88,114
+apps/backend/src/agentclaw/community/core/mcp/services/sync_service.py
+  h_9d7cfd405752f5 46-48,353,746
+apps/backend/tests/community/core/devices/test_mcp_device_transport.py
+  h_9d7cfd405752f5 271-272,274-276,279-280,282,284,286-287,289-307,310,312-314,316,318,320-350
+apps/backend/tests/community/core/mcp/services/test_detail_fanout.py
+  h_9d7cfd405752f5 141,143-145,149-153,155-158,168,171-194,197,203-205,213,216-222
+apps/backend/tests/community/core/mcp/services/test_sync_service.py
+  h_9d7cfd405752f5 1741,1743-1745,1749,1755-1757,1767,1770-1775,1779-1783,1785-1788,1806,1808-1809,1811-1841
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "3b2974bf05e292716e130ca88f4e3bc24543e9a2",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

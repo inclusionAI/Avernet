@@ -1,0 +1,1072 @@
+.github/CODEOWNERS
+  h_5b2ec9c12c4d18 188-191
+.github/auto-merge/baas.yml
+  h_5b2ec9c12c4d18 1-32
+.github/auto-merge/backend.yml
+  h_5b2ec9c12c4d18 1-32
+apps/baas/AGENTS.md
+  h_5b2ec9c12c4d18 13,34
+apps/baas/docs/adr/0022-queued-destroy-behind-in-flight-publish.md
+  h_5b2ec9c12c4d18 1-116
+apps/baas/docs/adr/0023-reconnect-proxypass-remint.md
+  h_5b2ec9c12c4d18 1-92
+apps/baas/docs/adr/README.md
+  h_5b2ec9c12c4d18 44-45,56
+apps/baas/docs/async-chat-transports.md
+  h_5b2ec9c12c4d18 15,18,101-107
+apps/baas/docs/diagnostics/publish-failures.md
+  h_5b2ec9c12c4d18 18
+apps/baas/docs/flows/message-result-polling.md
+  h_5b2ec9c12c4d18 42-61
+apps/baas/docs/flows/publish-lifecycle.md
+  h_5b2ec9c12c4d18 14-42,62,75,79
+apps/baas/src/secbaas/community/adapters/web/routers/bot_service/http_router.py
+  h_5b2ec9c12c4d18 32-37,59-163,212-216,296-298,300
+apps/baas/src/secbaas/community/adapters/web/routers/paas_service/paas_facade_router.py
+  h_5b2ec9c12c4d18 397,421-437
+apps/baas/src/secbaas/community/api/bot_manage/_models.py
+  h_5b2ec9c12c4d18 65-70
+apps/baas/src/secbaas/community/api/bot_runtime/__init__.py
+  h_5b2ec9c12c4d18 3,61
+apps/baas/src/secbaas/community/api/bot_runtime/_exceptions.py
+  h_5b2ec9c12c4d18 149-169
+apps/baas/src/secbaas/community/api/publish_manage/_models.py
+  h_5b2ec9c12c4d18 139,170-176
+apps/baas/src/secbaas/community/api/publish_manage/_protocols.py
+  h_5b2ec9c12c4d18 250-271
+apps/baas/src/secbaas/community/bootstrap/_chat_transport.py
+  h_5b2ec9c12c4d18 28-31,33-37
+apps/baas/src/secbaas/community/core/repository/bot_run/_orm_repository.py
+  h_5b2ec9c12c4d18 5-7,52-55,60-64,124,135-141,175-177,207-208,253-254,297-298,332-333
+apps/baas/src/secbaas/community/core/repository/bot_run_interaction/_orm_repository.py
+  h_5b2ec9c12c4d18 11-13,26-30
+apps/baas/src/secbaas/community/core/repository/bot_run_queue_chunk/_orm_repository.py
+  h_5b2ec9c12c4d18 5-7,32-34,39-40
+apps/baas/src/secbaas/community/core/repository/connector_write_guard.py
+  h_5b2ec9c12c4d18 1-63
+apps/baas/src/secbaas/community/core/repository/publish/_orm_repository.py
+  h_5b2ec9c12c4d18 248-279
+apps/baas/src/secbaas/community/core/repository/publish/_protocol.py
+  h_5b2ec9c12c4d18 3,41-49,101-118
+apps/baas/src/secbaas/community/core/service/bot_manage/_bot_management_service.py
+  h_5b2ec9c12c4d18 50,67,289-293,416-456,519-520,1101-1106
+apps/baas/src/secbaas/community/core/service/bot_manage/_publish_config.py
+  h_5b2ec9c12c4d18 1-55
+apps/baas/src/secbaas/community/core/service/bot_run/__init__.py
+  h_5b2ec9c12c4d18 39-41,54,73,75-76,90
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_client.py
+  h_5b2ec9c12c4d18 9,39-40,49,51-52,63-65,75-76,114,171,194,236,239-240,253,256,267-275,278,280-292,294-295,297-301,303-307,310-312,356-359,361-366,368,370-383,385-391,393-395,397-398,428-446,448-449,451-452,488-489,603
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_client_a2a.py
+  h_5b2ec9c12c4d18 77-81,87-89
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_client_pool.py
+  h_5b2ec9c12c4d18 61,86-87
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_events.py
+  h_5b2ec9c12c4d18 20,25,30,153-160,163-165,213-216,219,228,231,255,300,303,362,390,404
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_transport_base.py
+  h_5b2ec9c12c4d18 9,16,22-27,37,43-45,116-142,144-146
+apps/baas/src/secbaas/community/core/service/bot_run/_baas_service.py
+  h_5b2ec9c12c4d18 346,412,441-450,580,626-630
+apps/baas/src/secbaas/community/core/service/bot_run/_chat_errors.py
+  h_5b2ec9c12c4d18 1-3,8-14,17-24,29-48,85-88,103,106-107,112-114,120-121,124-126,130-133,143-152,155,176-177,181,188-295,310,315-323,326-337
+apps/baas/src/secbaas/community/core/service/bot_run/_chat_failure.py
+  h_5b2ec9c12c4d18 1-192
+apps/baas/src/secbaas/community/core/service/bot_run/_chat_result.py
+  h_5b2ec9c12c4d18 1-26
+apps/baas/src/secbaas/community/core/service/bot_run/_claw_service.py
+  h_5b2ec9c12c4d18 37,250,260-261,264-266,389
+apps/baas/src/secbaas/community/core/service/bot_run/_executor.py
+  h_5b2ec9c12c4d18 42,436,613,672,674-679
+apps/baas/src/secbaas/community/core/service/bot_run/_run_outcome.py
+  h_5b2ec9c12c4d18 1,14-18,21,26,29,35,51-52,54,56-58,60,66-88,91,94,96-98,100-105,107-111,117-174,181-194,199,203,209,212-215,226-231,233-238
+apps/baas/src/secbaas/community/core/service/bot_run/_session_state.py
+  h_5b2ec9c12c4d18 12-13,34-35,37-38,47,49
+apps/baas/src/secbaas/community/core/service/bot_run/_ws_failure.py
+  h_5b2ec9c12c4d18 1,7,31-47,51-59,69,71-72,75-83,85-88,90,93-94,97-98,100-107
+apps/baas/src/secbaas/community/core/service/paas/_local_paas_service.py
+  h_5b2ec9c12c4d18 664-676,1282-1283,1320-1321,1391-1393,1463-1465,1543-1545,1726-1728
+apps/baas/src/secbaas/community/core/service/publish_manage/_changeflow_registration.py
+  h_5b2ec9c12c4d18 1-65
+apps/baas/src/secbaas/community/core/service/publish_manage/_publish_service.py
+  h_5b2ec9c12c4d18 79,200-215,270-664,1395-1399,1490-1491,1495,1498-1502,1715-1717,1871-1879,2787-2792,2976-2977,3046-3047,3776-3779,4071-4072,4264-4298,4356-4364,6070-6073,6465-6502,6688-6691,6711-6714,6740-6742,6776-6777
+apps/baas/src/secbaas/community/core/service/scheduler/_tasks/_publish_retry_sweep_task.py
+  h_5b2ec9c12c4d18 6-11,67-94,125-144,146-160
+apps/baas/tests/architecture/architecture-baseline.json
+  h_5b2ec9c12c4d18 53,65,87,92,142,365,371,383,386,389,393,406
+apps/baas/tests/community/service/bot_run/test_bot_a2a_client.py
+  h_5b2ec9c12c4d18 1778-1779,2167-2169
+apps/baas/tests/community/service/bot_run/test_bot_a2a_lifecycle.py
+  h_5b2ec9c12c4d18 139-141
+apps/baas/tests/community/service/bot_run/test_bot_a2a_terminal.py
+  h_5b2ec9c12c4d18 121-122
+apps/baas/tests/e2e/asgi/baseline/test_publish_queue_destroy.py
+  h_5b2ec9c12c4d18 1-228
+apps/baas/tests/unit/adapters/web/open_api/test_message_ws_polling.py
+  h_5b2ec9c12c4d18 24,109,115-123,126-131,133-135,140,143-144,174,176-182,189,191-193,226-228,278-282,333-336,397-401,421,471-476,480
+apps/baas/tests/unit/adapters/web/test_bot_http_router.py
+  h_5b2ec9c12c4d18 335-450
+apps/baas/tests/unit/adapters/web/test_paas_facade_router.py
+  h_5b2ec9c12c4d18 467-492
+apps/baas/tests/unit/core/repository/bot_run/test_connector_delimiter_guard.py
+  h_5b2ec9c12c4d18 1-138
+apps/baas/tests/unit/core/repository/bot_run_queue_chunk/test_connector_delimiter_guard.py
+  h_5b2ec9c12c4d18 1-68
+apps/baas/tests/unit/core/repository/publish/test_orm_publish_repository.py
+  h_5b2ec9c12c4d18 669-725
+apps/baas/tests/unit/core/repository/test_connector_write_guard.py
+  h_5b2ec9c12c4d18 1-138
+apps/baas/tests/unit/core/service/bot_manage/test_bot_management_service.py
+  h_5b2ec9c12c4d18 23,68-69,131,139-142,1884-1954,3635,3972,4149,4231,4684,4762,4840,4862-4863,4869,4928,4942,5001,5079,5424,5511,5597
+apps/baas/tests/unit/core/service/bot_run/test_async_chat_a2a_fallback.py
+  h_5b2ec9c12c4d18 193-195,262-263,297-298,327-328
+apps/baas/tests/unit/core/service/bot_run/test_async_chat_a2a_ownership.py
+  h_5b2ec9c12c4d18 164-167,358,361-368,374-375,381,384-386,388,390-391,430-432
+apps/baas/tests/unit/core/service/bot_run/test_async_chat_client.py
+  h_5b2ec9c12c4d18 62-63,166-169,184-187,306-308,319,322-323,326-334,340-349,371
+apps/baas/tests/unit/core/service/bot_run/test_async_chat_client_coverage.py
+  h_5b2ec9c12c4d18 65-66,68,72-73,75-76,269,279-283,291-292
+apps/baas/tests/unit/core/service/bot_run/test_async_chat_concurrency.py
+  h_5b2ec9c12c4d18 7-11,22,24-27,33,35,38-43,47,51,53-76,79-81,87,89,92-100,103,105-121,123-127,130,133,139,141,144,146-149,151,155,157-161,164-167,173,175,178-179,181-191,193,195-202,205-208,214,219-221,223-225,228,230-231,252,268,287,299-300,305-310,312,323-324,330,335-337,340-342,367,369-370,376,378,381,383-385,388,390-395,398,401,407,409,412-413,415-420,423,425-432
+apps/baas/tests/unit/core/service/bot_run/test_async_chat_errors.py
+  h_5b2ec9c12c4d18 178,180-191,197,201-202,234-235,238,241-242,257-259,265-269,275,303-306,333-335,338,341,363-367,414,416-427,433,437-438
+apps/baas/tests/unit/core/service/bot_run/test_async_chat_events.py
+  h_5b2ec9c12c4d18 7,316-444,477-479,513-518,556,568,584-587
+apps/baas/tests/unit/core/service/bot_run/test_async_chat_facade_contract.py
+  h_5b2ec9c12c4d18 58-60,133-135
+apps/baas/tests/unit/core/service/bot_run/test_async_chat_stream_coverage.py
+  h_5b2ec9c12c4d18 60-61,210,213,329,331,333
+apps/baas/tests/unit/core/service/bot_run/test_async_chat_transport_contract.py
+  h_5b2ec9c12c4d18 4,9-11,208-362
+apps/baas/tests/unit/core/service/bot_run/test_baas_service.py
+  h_5b2ec9c12c4d18 32-37,634-636,723,751,1772,1871,1905,1939,2040,2629,2738,2741-2742,2745,2748-2749,2755-2761,2773-2775,2782,2962-2964,3085,3142-3144,3174,3214
+apps/baas/tests/unit/core/service/bot_run/test_bot_run_executor.py
+  h_5b2ec9c12c4d18 20,33-35,1965-1970,1974-2042
+apps/baas/tests/unit/core/service/bot_run/test_claw_service.py
+  h_5b2ec9c12c4d18 28,325,358,397,730,890
+apps/baas/tests/unit/core/service/bot_run/test_exact_run_abort.py
+  h_5b2ec9c12c4d18 8,13-16,20,150-156,238,246-254
+apps/baas/tests/unit/core/service/bot_run/test_stream_disconnect.py
+  h_5b2ec9c12c4d18 192-197,200,302
+apps/baas/tests/unit/core/service/bot_run/test_task_message_dispatcher.py
+  h_5b2ec9c12c4d18 14,17-19,32-37
+apps/baas/tests/unit/core/service/bot_run/test_teclaw_rate_limit.py
+  h_5b2ec9c12c4d18 39-40,44-47,53,336-344,493-506,508,512-534,628-632,731-732,748-752,754-758,761,768,771-782,787,791,795-801,804-830,833,839-864,870
+apps/baas/tests/unit/core/service/paas/test_local_paas_service.py
+  h_5b2ec9c12c4d18 3851-3882
+apps/baas/tests/unit/core/service/publish_manage/test_changeflow_hooks.py
+  h_5b2ec9c12c4d18 1239-1278
+apps/baas/tests/unit/core/service/publish_manage/test_publish_service_queue.py
+  h_5b2ec9c12c4d18 1-496
+apps/baas/tests/unit/core/service/scheduler/test_publish_retry_sweep_task.py
+  h_5b2ec9c12c4d18 172-196
+apps/backend/docs/agent-swarm-user-guide/user-guide.md
+  h_5b2ec9c12c4d18 237,239,252-295,331-352,528-533
+apps/backend/docs/agent-swarm-user-guide/user-guide.zh-CN.md
+  h_5b2ec9c12c4d18 259
+apps/backend/docs/arch/generated/dependents.md
+  h_5b2ec9c12c4d18 73
+apps/backend/docs/diagnostics/httpx-send-hook-wrapper.md
+  h_5b2ec9c12c4d18 34,66-71
+apps/backend/docs/openapi-v1/README.md
+  h_5b2ec9c12c4d18 671-697,1279,1290,1293
+apps/backend/src/agentclaw/community/adapters/http/agentswarm/run_projections.py
+  h_5b2ec9c12c4d18 19-20,273-282
+apps/backend/src/agentclaw/community/adapters/http/agentswarm/schemas.py
+  h_5b2ec9c12c4d18 3,66-71,136-142,558-574,583-590
+apps/backend/src/agentclaw/community/adapters/http/app.py
+  h_5b2ec9c12c4d18 394-407,827-855
+apps/backend/src/agentclaw/community/adapters/http/bot_chat/otel_router.py
+  h_5b2ec9c12c4d18 9-10,13,23,350-400,406-413,421-423,434-450,459-462,464-484,489,493,495-517
+apps/backend/src/agentclaw/community/adapters/http/bot_chat/relation_router.py
+  h_5b2ec9c12c4d18 5,8,13
+apps/backend/src/agentclaw/community/adapters/http/bot_chat/router.py
+  h_5b2ec9c12c4d18 5,18
+apps/backend/src/agentclaw/community/adapters/http/cron/router.py
+  h_5b2ec9c12c4d18 45-47,504-513
+apps/backend/src/agentclaw/community/adapters/http/mcp/router.py
+  h_5b2ec9c12c4d18 33-34,124-146,255-263
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/admission_routes.py
+  h_5b2ec9c12c4d18 48-50,140,364-367
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/authorization_rules.py
+  h_5b2ec9c12c4d18 42-44,371,579
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bot_logs/router.py
+  h_5b2ec9c12c4d18 9,39
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/classification.py
+  h_5b2ec9c12c4d18 5,9,26-28,31-39,49-108,135,140-145,151-186
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/router_listings.py
+  h_5b2ec9c12c4d18 160-165,390-395
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/router_runtime.py
+  h_5b2ec9c12c4d18 47,75,349-384
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/deprecated/resources.py
+  h_5b2ec9c12c4d18 59-61,63
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/errors_db_unavailability.py
+  h_5b2ec9c12c4d18 1-65
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/evolution.py
+  h_5b2ec9c12c4d18 301
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/local/router.py
+  h_5b2ec9c12c4d18 5,289-295
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/resources/router.py
+  h_5b2ec9c12c4d18 5-6,80,100,191-192,197,230-236,377-405
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/resources/schemas.py
+  h_5b2ec9c12c4d18 34-35,42,59-63,84-90
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/responses.py
+  h_5b2ec9c12c4d18 193,903
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/routines/relay.py
+  h_5b2ec9c12c4d18 54-68,76
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/routines/router.py
+  h_5b2ec9c12c4d18 289-293,296
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/todos/__init__.py
+  h_5b2ec9c12c4d18 10
+apps/backend/src/agentclaw/community/adapters/http/public_error_mapping.py
+  h_5b2ec9c12c4d18 1-68
+apps/backend/src/agentclaw/community/adapters/http/resources/file_search_download_router.py
+  h_5b2ec9c12c4d18 52,57-64,132-134,136-146,408-409,591-592
+apps/backend/src/agentclaw/community/adapters/http/resources/legacy_storage.py
+  h_5b2ec9c12c4d18 74,77-78
+apps/backend/src/agentclaw/community/adapters/http/service_bot/router_publish.py
+  h_5b2ec9c12c4d18 120-146,333-342
+apps/backend/src/agentclaw/community/adapters/http/task/todos/internal_router.py
+  h_5b2ec9c12c4d18 397
+apps/backend/src/agentclaw/community/api/README.md
+  h_5b2ec9c12c4d18 206
+apps/backend/src/agentclaw/community/api/publish_ignore_service.py
+  h_5b2ec9c12c4d18 3,15-24
+apps/backend/src/agentclaw/community/configs/application.yaml
+  h_5b2ec9c12c4d18 52-56
+apps/backend/src/agentclaw/community/core/agentswarm/README.md
+  h_5b2ec9c12c4d18 140-142,149-172,263,274,304-315,442-451
+apps/backend/src/agentclaw/community/core/agentswarm/config/settings.py
+  h_5b2ec9c12c4d18 5-10,65-76,385-399,422-423
+apps/backend/src/agentclaw/community/core/agentswarm/domain/models/__init__.py
+  h_5b2ec9c12c4d18 21,27-28,56
+apps/backend/src/agentclaw/community/core/agentswarm/domain/models/enums.py
+  h_5b2ec9c12c4d18 92-98,186-224,264,284,317-321,338,441-458
+apps/backend/src/agentclaw/community/core/agentswarm/orchestration/decision_parser.py
+  h_5b2ec9c12c4d18 97-105
+apps/backend/src/agentclaw/community/core/agentswarm/orchestration/guards/impl.py
+  h_5b2ec9c12c4d18 11-13,47-56
+apps/backend/src/agentclaw/community/core/agentswarm/orchestration/orchestrator/impl.py
+  h_5b2ec9c12c4d18 36-54,465-485,492,501,514,535-542
+apps/backend/src/agentclaw/community/core/agentswarm/orchestration/state/__init__.py
+  h_5b2ec9c12c4d18 1-3
+apps/backend/src/agentclaw/community/core/agentswarm/orchestration/state/impl.py
+  h_5b2ec9c12c4d18 9-19,33-43
+apps/backend/src/agentclaw/community/core/agentswarm/repository/agent/impl.py
+  h_5b2ec9c12c4d18 6,97,100,102-114,125-126
+apps/backend/src/agentclaw/community/core/agentswarm/repository/agent/protocol.py
+  h_5b2ec9c12c4d18 16,19
+apps/backend/src/agentclaw/community/core/agentswarm/repository/agent_attempt/impl.py
+  h_5b2ec9c12c4d18 14,258,260-264,274-278,381-431
+apps/backend/src/agentclaw/community/core/agentswarm/repository/agent_attempt/protocol.py
+  h_5b2ec9c12c4d18 28-30
+apps/backend/src/agentclaw/community/core/agentswarm/runtime/handler/impl.py
+  h_5b2ec9c12c4d18 12,16-18,83-85,139-163,330-331,338-340,346-353,416-431,433,500-515,692-694,696-699,723-727,796-807
+apps/backend/src/agentclaw/community/core/agentswarm/runtime/pool/impl.py
+  h_5b2ec9c12c4d18 11,75-84,302-315,374-389,607,627-648
+apps/backend/src/agentclaw/community/core/agentswarm/runtime/store/impl.py
+  h_5b2ec9c12c4d18 15-17,46-54,170-184,227-247,332-335,338,392-400,403-406,415,541-557,593-597,602-613,617-618,656-663,668-671,735-745
+apps/backend/src/agentclaw/community/core/agentswarm/runtime/worker/impl.py
+  h_5b2ec9c12c4d18 719,754-789
+apps/backend/src/agentclaw/community/core/agentswarm/service/impl.py
+  h_5b2ec9c12c4d18 40,58-63,629-639,682
+apps/backend/src/agentclaw/community/core/agentswarm/service/protocols.py
+  h_5b2ec9c12c4d18 342-352,403-416
+apps/backend/src/agentclaw/community/core/bot_chat/log_database.py
+  h_5b2ec9c12c4d18 1-58
+apps/backend/src/agentclaw/community/core/bot_chat/query_support.py
+  h_5b2ec9c12c4d18 351,354
+apps/backend/src/agentclaw/community/core/bot_management/bot_service_protocol.py
+  h_5b2ec9c12c4d18 37-38
+apps/backend/src/agentclaw/community/core/bot_management/services/bot_service.py
+  h_5b2ec9c12c4d18 25-27,2939-2948,2964,2967-3007,6654-6675,6778,6782,6861-6869,6938-6945,7006-7017,7141-7145
+apps/backend/src/agentclaw/community/core/cron/services/cron_runtime_operations.py
+  h_5b2ec9c12c4d18 17-20,25-62,428-496,512-538,542-570
+apps/backend/src/agentclaw/community/core/desktop_bot/lifecycle.py
+  h_5b2ec9c12c4d18 10,39-43,184-204,586-604,613,620-621,624-625,656-658
+apps/backend/src/agentclaw/community/core/desktop_bot/sql/2026_12_18_lifecycle_scan_index.sql
+  h_5b2ec9c12c4d18 1-18
+apps/backend/src/agentclaw/community/core/devices/errors.py
+  h_5b2ec9c12c4d18 6-37
+apps/backend/src/agentclaw/community/core/devices/services/baas_device_filesystem.py
+  h_5b2ec9c12c4d18 23,344-358,384-392
+apps/backend/src/agentclaw/community/core/devices/services/baas_device_header_updater.py
+  h_5b2ec9c12c4d18 7-11,13-15,37-40,164-170,172-183,241-242,252-268,280-293
+apps/backend/src/agentclaw/community/core/devices/services/baas_device_sync.py
+  h_5b2ec9c12c4d18 14-16,94-103,123-124
+apps/backend/src/agentclaw/community/core/devices/services/device_context.py
+  h_5b2ec9c12c4d18 73-111
+apps/backend/src/agentclaw/community/core/devices/services/device_context_resolver.py
+  h_5b2ec9c12c4d18 173-190
+apps/backend/src/agentclaw/community/core/devices/services/device_filesystem.py
+  h_5b2ec9c12c4d18 27-39,150-154
+apps/backend/src/agentclaw/community/core/devices/services/mcp_device_payload.py
+  h_5b2ec9c12c4d18 15-66,187-190,206-209,219-220,222
+apps/backend/src/agentclaw/community/core/devices/services/mcp_device_transport.py
+  h_5b2ec9c12c4d18 17-21,24,26-27,79-83,92-99,103-106,120-123,182,187-188,198-208,250-258,260-268,270,272-275,288-295,314-317,330-333,348-353
+apps/backend/src/agentclaw/community/core/devices/services/teclaw_device_filesystem.py
+  h_5b2ec9c12c4d18 58-96,152-157,159-163,168-174,177-254
+apps/backend/src/agentclaw/community/core/evolution_bindings/README.md
+  h_5b2ec9c12c4d18 5
+apps/backend/src/agentclaw/community/core/evolution_bindings/delegation.py
+  h_5b2ec9c12c4d18 27-31,34,53,63,80
+apps/backend/src/agentclaw/community/core/evolution_runs/README.md
+  h_5b2ec9c12c4d18 94
+apps/backend/src/agentclaw/community/core/evolution_runs/control/README.md
+  h_5b2ec9c12c4d18 41-43,54-123
+apps/backend/src/agentclaw/community/core/evolution_runs/control/delivery.py
+  h_5b2ec9c12c4d18 19,85-89,99
+apps/backend/src/agentclaw/community/core/evolution_runs/control/driver.py
+  h_5b2ec9c12c4d18 3,13,16-17,39-61,81-90,92-93,96,98,116,122,125,129-132,139,166-167,171-187,202-234
+apps/backend/src/agentclaw/community/core/evolution_runs/control/policy.py
+  h_5b2ec9c12c4d18 29-32
+apps/backend/src/agentclaw/community/core/evolution_runs/control/repositories.py
+  h_5b2ec9c12c4d18 1-76
+apps/backend/src/agentclaw/community/core/evolution_runs/control/review.py
+  h_5b2ec9c12c4d18 44-49,75
+apps/backend/src/agentclaw/community/core/evolution_runs/control/scoring.py
+  h_5b2ec9c12c4d18 1-74
+apps/backend/src/agentclaw/community/core/evolution_runs/control/service.py
+  h_5b2ec9c12c4d18 319-320,323-329
+apps/backend/src/agentclaw/community/core/evolution_runs/control/snapshots.py
+  h_5b2ec9c12c4d18 1-163
+apps/backend/src/agentclaw/community/core/evolution_runs/control/submissions.py
+  h_5b2ec9c12c4d18 12,19,24,28-37,40,42,46,49,51,116-117,122,136,138-139,141,197-198,228-233,239-247,266-281
+apps/backend/src/agentclaw/community/core/evolution_runs/control/views.py
+  h_5b2ec9c12c4d18 9,46-62,78-81,86,108,228-232,242-244,320,322-329,414-419,446,464
+apps/backend/src/agentclaw/community/core/evolution_runs/experience_exporter.py
+  h_5b2ec9c12c4d18 20,107
+apps/backend/src/agentclaw/community/core/evolution_runs/mount_driver.py
+  h_5b2ec9c12c4d18 21-29,33-34,88,102-103,187,425-427,477-478,533-550
+apps/backend/src/agentclaw/community/core/evolution_runs/mount_loop.py
+  h_5b2ec9c12c4d18 35-40,143-144,146-150,381-388,470-476,478,545-547
+apps/backend/src/agentclaw/community/core/evolution_runs/mount_outputs.py
+  h_5b2ec9c12c4d18 128,131-133,144-146,154
+apps/backend/src/agentclaw/community/core/evolution_runs/mount_run_coordinator.py
+  h_5b2ec9c12c4d18 52,57,113,137-141
+apps/backend/src/agentclaw/community/core/mcp/config_flow.py
+  h_5b2ec9c12c4d18 342-347,349-352
+apps/backend/src/agentclaw/community/core/mcp/services/detail_delivery.py
+  h_5b2ec9c12c4d18 11,31-45,48-55,62-84
+apps/backend/src/agentclaw/community/core/mcp/services/detail_fanout.py
+  h_5b2ec9c12c4d18 15-20,69-73,76,87-94,99-107,109-111,114,130-134,145
+apps/backend/src/agentclaw/community/core/mcp/services/sync_service.py
+  h_5b2ec9c12c4d18 28-30,48-50,180-182,258-260,266-276,353-355,367,667,751-752,754-757
+apps/backend/src/agentclaw/community/core/repository/implementations/bot/bot.py
+  h_5b2ec9c12c4d18 66-68,111,552-567
+apps/backend/src/agentclaw/community/core/repository/implementations/bot/classification_lookup.py
+  h_5b2ec9c12c4d18 1-105
+apps/backend/src/agentclaw/community/core/repository/implementations/bot/health_scan.py
+  h_5b2ec9c12c4d18 1-73
+apps/backend/src/agentclaw/community/core/repository/implementations/bot/stage_catalog.py
+  h_5b2ec9c12c4d18 3,130-231
+apps/backend/src/agentclaw/community/core/repository/implementations/chat/db.py
+  h_5b2ec9c12c4d18 43,112-113,468,470,487,521,534,551-552,556,578,635,671-672,699,737,765-766,800,807,813,816,822,832
+apps/backend/src/agentclaw/community/core/repository/implementations/chat/db_writes.py
+  h_5b2ec9c12c4d18 80,160,204
+apps/backend/src/agentclaw/community/core/repository/implementations/chat/open.py
+  h_5b2ec9c12c4d18 37,101-102,159,183,200,222,257,274,288,297-298,323,331,355,370-371,373,443,464,481,503,514,520,527
+apps/backend/src/agentclaw/community/core/repository/protocols/bot/bot.py
+  h_5b2ec9c12c4d18 366-384,634-669
+apps/backend/src/agentclaw/community/core/resources/search_policy.py
+  h_5b2ec9c12c4d18 1-27
+apps/backend/src/agentclaw/community/core/service_bot/file_count_service_protocol.py
+  h_5b2ec9c12c4d18 3,8-9,11
+apps/backend/src/agentclaw/community/core/service_bot/services/baas_service.py
+  h_5b2ec9c12c4d18 71,111-138,468,479-480,969,1149-1151,1328-1330,1445,1448-1450,1654,1657-1659,1733,1736-1738,2128-2129,2132-2134,2218,2221-2223,2279-2280,2283-2285,2435,2444-2446,2644-2646,2649,2651,2657,2741,2744-2746,2791-2792,2795-2797,2955,2958-2960,3346,3349-3351,3405-3420,3422,3425-3427,3502,3505-3507,3647,3718-3723,3727,3729,3734-3736,4451,4454-4456,4648,4651-4653
+apps/backend/src/agentclaw/community/core/service_bot/services/bot_publish_service.py
+  h_5b2ec9c12c4d18 627-633,637-641,695
+apps/backend/src/agentclaw/community/core/service_bot/services/file_count_service.py
+  h_5b2ec9c12c4d18 10,29,38-39,67,83-90,111,113-117,124-128
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_flow/restart_mixin.py
+  h_5b2ec9c12c4d18 178,225,354,522,541-544,613,732,773-776
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_flow/tasks.py
+  h_5b2ec9c12c4d18 199-200,205-206,213,217,451,456,473
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_ignore_service.py
+  h_5b2ec9c12c4d18 4-7,32-35,50-51,53-54,94,118,191-307
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_precheck.py
+  h_5b2ec9c12c4d18 1-163
+apps/backend/src/agentclaw/community/core/services/resource_file_service.py
+  h_5b2ec9c12c4d18 37,41-42,44,46,49,51-52,54,60,63,66-67,435-492,550-557,602-607
+apps/backend/src/agentclaw/community/core/skill_center/services/runtime_projections/skill_runtime_delivery.py
+  h_5b2ec9c12c4d18 472-480
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_set_projection.py
+  h_5b2ec9c12c4d18 245,353
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/value_codec.py
+  h_5b2ec9c12c4d18 20-24,78,82-85,87
+apps/backend/src/agentclaw/community/core/task/task_runner/client/open_api_bot_adapter.py
+  h_5b2ec9c12c4d18 47-65,322-333
+apps/backend/src/agentclaw/community/core/task/todos/README.md
+  h_5b2ec9c12c4d18 93-96
+apps/backend/src/agentclaw/community/core/task/todos/auto_import_scheduler.py
+  h_5b2ec9c12c4d18 28-63,153
+apps/backend/src/agentclaw/community/core/task/todos/bot_team_review_notify_service.py
+  h_5b2ec9c12c4d18 6,218,267-270,312-330
+apps/backend/src/agentclaw/community/di/evolution_dispatch.py
+  h_5b2ec9c12c4d18 102
+apps/backend/src/agentclaw/community/di/modules/service_bot_module.py
+  h_5b2ec9c12c4d18 256
+apps/backend/src/agentclaw/community/kernel/file_count.py
+  h_5b2ec9c12c4d18 23-25
+apps/backend/src/agentclaw/community/plugin_api/models.py
+  h_5b2ec9c12c4d18 141-157
+apps/backend/src/agentclaw/community/plugin_api/publish_ignore_runtime.py
+  h_5b2ec9c12c4d18 3,14-23
+apps/backend/src/agentclaw/community/plugins/community/agentswarm/bot_subagent.py
+  h_5b2ec9c12c4d18 120-131,400,415-421,533-547,591-606
+apps/backend/src/agentclaw/community/plugins/community/agentswarm/host.py
+  h_5b2ec9c12c4d18 384-387
+apps/backend/src/agentclaw/community/plugins/community/publish_ignore_runtime.py
+  h_5b2ec9c12c4d18 204-269
+apps/backend/src/agentclaw/community/plugins/local/agentswarm/factory.py
+  h_5b2ec9c12c4d18 9-10,37-49,140-167,172-176,179-186
+apps/backend/tests/community/acceptance/_fixtures/live_personal_bot.py
+  h_5b2ec9c12c4d18 37-44
+apps/backend/tests/community/acceptance/files/test_openapi_directory_download.py
+  h_5b2ec9c12c4d18 129,132-148
+apps/backend/tests/community/adapters/http/agentswarm/test_http_adapter.py
+  h_5b2ec9c12c4d18 421-447,955-988
+apps/backend/tests/community/adapters/http/bot_chat/test_otel_router.py
+  h_5b2ec9c12c4d18 361-614
+apps/backend/tests/community/adapters/http/bot_management/test_refresh_token_callback.py
+  h_5b2ec9c12c4d18 61,84,124,135-204
+apps/backend/tests/community/adapters/http/openapi_v1/engine_runtime/test_stage_addressing.py
+  h_5b2ec9c12c4d18 64,70,82,123,352,580-581
+apps/backend/tests/community/adapters/http/openapi_v1/resources/test_list_workspace_path.py
+  h_5b2ec9c12c4d18 95-136
+apps/backend/tests/community/adapters/http/openapi_v1/resources/test_resources_handlers.py
+  h_5b2ec9c12c4d18 38,328,373-395,449-450,461-462,800,803
+apps/backend/tests/community/adapters/http/openapi_v1/routines/test_routine_delete_errors.py
+  h_5b2ec9c12c4d18 1-203
+apps/backend/tests/community/adapters/http/openapi_v1/routines/test_routine_detail_errors.py
+  h_5b2ec9c12c4d18 26-34
+apps/backend/tests/community/adapters/http/openapi_v1/routines/test_routine_update_noop_rework_contract.py
+  h_5b2ec9c12c4d18 1-243
+apps/backend/tests/community/adapters/http/openapi_v1/test_app_only_listings.py
+  h_5b2ec9c12c4d18 272,279-282,364-406
+apps/backend/tests/community/adapters/http/openapi_v1/test_bot_classification.py
+  h_5b2ec9c12c4d18 58-63,67-75,127-195
+apps/backend/tests/community/adapters/http/openapi_v1/test_db_unavailability.py
+  h_5b2ec9c12c4d18 1-208
+apps/backend/tests/community/adapters/http/openapi_v1/test_explicit_user_id.py
+  h_5b2ec9c12c4d18 32-33,35,482,484-487
+apps/backend/tests/community/adapters/http/openapi_v1/test_file_count.py
+  h_5b2ec9c12c4d18 5-7,46-50,60,72,83,240-272
+apps/backend/tests/community/adapters/http/openapi_v1/test_path_convention.py
+  h_5b2ec9c12c4d18 109-111
+apps/backend/tests/community/adapters/http/openapi_v1/test_publish_precheck.py
+  h_5b2ec9c12c4d18 1-191
+apps/backend/tests/community/adapters/http/openapi_v1/test_upstream_http_status_mapping.py
+  h_5b2ec9c12c4d18 157-206
+apps/backend/tests/community/adapters/http/openapi_v1/test_user_scoped_operation_count.py
+  h_5b2ec9c12c4d18 193,195-197
+apps/backend/tests/community/adapters/http/resources/test_file_search_download_helpers.py
+  h_5b2ec9c12c4d18 22,31-33,716-849
+apps/backend/tests/community/adapters/http/service_bot/test_router_publish_coverage.py
+  h_5b2ec9c12c4d18 4,134,154-184
+apps/backend/tests/community/api/mcp/routers/test_mcp.py
+  h_5b2ec9c12c4d18 122-183
+apps/backend/tests/community/architecture/test_http_adapter_layer_is_http_only.py
+  h_5b2ec9c12c4d18 304-307,391-395,606-657
+apps/backend/tests/community/contracts/gateway/schema_snapshots/api_response/service_backed_rule01_GET_api_bots_id_classification.json
+  h_5b2ec9c12c4d18 12-14,19-20
+apps/backend/tests/community/contracts/gateway/test_service_backed_api_contracts.py
+  h_5b2ec9c12c4d18 354
+apps/backend/tests/community/contracts/test_evolution_clawevolve.py
+  h_5b2ec9c12c4d18 61,67,122-130,134,151-152,213
+apps/backend/tests/community/core/agentswarm/config/test_settings.py
+  h_5b2ec9c12c4d18 230-249
+apps/backend/tests/community/core/agentswarm/domain/models/test_eval_retry_options.py
+  h_5b2ec9c12c4d18 88-142
+apps/backend/tests/community/core/agentswarm/orchestration/orchestrator/test_orchestrator.py
+  h_5b2ec9c12c4d18 151-157,160-173,175
+apps/backend/tests/community/core/agentswarm/orchestration/test_decision_parser.py
+  h_5b2ec9c12c4d18 56-87
+apps/backend/tests/community/core/agentswarm/repository/test_agent_attempt_repository.py
+  h_5b2ec9c12c4d18 630-758
+apps/backend/tests/community/core/agentswarm/runtime/handler/test_failed_ref_failfast.py
+  h_5b2ec9c12c4d18 34-36,57-88,100-101,104-105,107-109,111-114,116-120,135,212,438,478-730
+apps/backend/tests/community/core/agentswarm/runtime/handler/test_swarm_slice.py
+  h_5b2ec9c12c4d18 231-241,314-315,334-343,351,482-538,665,698,824-924
+apps/backend/tests/community/core/agentswarm/runtime/pool/test_lifetime_attempt_budget.py
+  h_5b2ec9c12c4d18 1-201
+apps/backend/tests/community/core/agentswarm/runtime/store/test_slice_store.py
+  h_5b2ec9c12c4d18 192-195,237-239,262-311,919-1007
+apps/backend/tests/community/core/agentswarm/runtime/worker/test_orphan_reaper.py
+  h_5b2ec9c12c4d18 522-650
+apps/backend/tests/community/core/agentswarm/service/test_service.py
+  h_5b2ec9c12c4d18 713-820
+apps/backend/tests/community/core/bot_chat/test_log_database.py
+  h_5b2ec9c12c4d18 1-174
+apps/backend/tests/community/core/bot_management/services/test_bot_service_misc.py
+  h_5b2ec9c12c4d18 207,212,216-229,241-242,249
+apps/backend/tests/community/core/cron/services/test_cron_relay_uses_resolver.py
+  h_5b2ec9c12c4d18 30,40-42,3100-3396
+apps/backend/tests/community/core/cron/services/test_cron_targeted_operations.py
+  h_5b2ec9c12c4d18 10,21-23,1024-1089
+apps/backend/tests/community/core/desktop_bot/test_lifecycle_periodic.py
+  h_5b2ec9c12c4d18 66-68,70,81-89,93-98,104,112,116-180,183-185,187-195,206-211,226,245,262,279,292,294,308,310,321-341,370,372,389,412,436,457,474,493,498,510,519,535,550,578,597,601,613,617,627,631,651,674,693,715,735,888,908,945,963-965,974,986,1048,1053,1066-1068,1087,1108-1110
+apps/backend/tests/community/core/devices/services/test_baas_device_header_updater.py
+  h_5b2ec9c12c4d18 1-556
+apps/backend/tests/community/core/devices/services/test_baas_device_service.py
+  h_5b2ec9c12c4d18 30,362-381
+apps/backend/tests/community/core/devices/test_baas_device_sync.py
+  h_5b2ec9c12c4d18 11,15,337-393
+apps/backend/tests/community/core/devices/test_mcp_device_transport.py
+  h_5b2ec9c12c4d18 222-314,360-362,386,391-410,426-508
+apps/backend/tests/community/core/evolution_runs/test_mounted_control.py
+  h_5b2ec9c12c4d18 123-135,285-310
+apps/backend/tests/community/core/evolution_runs/test_mounted_http.py
+  h_5b2ec9c12c4d18 199,469-495,733-856
+apps/backend/tests/community/core/evolution_runs/test_snapshot_evaluation.py
+  h_5b2ec9c12c4d18 1-384
+apps/backend/tests/community/core/mcp/services/test_detail_delivery_offline.py
+  h_5b2ec9c12c4d18 1-103
+apps/backend/tests/community/core/mcp/services/test_detail_fanout.py
+  h_5b2ec9c12c4d18 9,120-218,238-322
+apps/backend/tests/community/core/mcp/services/test_sync_addressing_contract.py
+  h_5b2ec9c12c4d18 68-71,84,86-90,182-222
+apps/backend/tests/community/core/mcp/services/test_sync_service.py
+  h_5b2ec9c12c4d18 1738-1841
+apps/backend/tests/community/core/mcp/services/test_sync_service_uses_resolver.py
+  h_5b2ec9c12c4d18 435-508
+apps/backend/tests/community/core/resources/test_resource_file_search.py
+  h_5b2ec9c12c4d18 1-87
+apps/backend/tests/community/core/resources/test_resource_file_service.py
+  h_5b2ec9c12c4d18 83-105,887-1012
+apps/backend/tests/community/core/service_bot/services/test_baas_service_html_sanitize.py
+  h_5b2ec9c12c4d18 1-83
+apps/backend/tests/community/core/service_bot/services/test_baas_service_http_methods.py
+  h_5b2ec9c12c4d18 260-427
+apps/backend/tests/community/core/service_bot/services/test_baas_service_list_devices.py
+  h_5b2ec9c12c4d18 1-150
+apps/backend/tests/community/core/service_bot/services/test_baas_service_ws_info_logging.py
+  h_5b2ec9c12c4d18 224-281
+apps/backend/tests/community/core/service_bot/services/test_bot_publish_service.py
+  h_5b2ec9c12c4d18 3382,3387-3413,3416-3446,3510-3514,3566,3568-3571,3852,3854-3856,3882,3884,4629-4710
+apps/backend/tests/community/core/service_bot/services/test_in_place_restart_deploy.py
+  h_5b2ec9c12c4d18 17-18,37-38,40-43
+apps/backend/tests/community/core/service_bot/services/test_publish_tasks.py
+  h_5b2ec9c12c4d18 19-20,346,349,415-429
+apps/backend/tests/community/core/service_bot/test_publish_ignore_engine_contract.py
+  h_5b2ec9c12c4d18 60-61,63,160-382
+apps/backend/tests/community/core/skill_center/services/runtime_projections/test_skill_runtime_delivery.py
+  h_5b2ec9c12c4d18 604-696
+apps/backend/tests/community/core/skill_center/test_per_domain_mcp_offline_projection.py
+  h_5b2ec9c12c4d18 1-108
+apps/backend/tests/community/core/task/context_collab/test_value_codec.py
+  h_5b2ec9c12c4d18 1-44
+apps/backend/tests/community/core/task/task_runner/integration/test_open_api_bot_adapter.py
+  h_5b2ec9c12c4d18 186-234
+apps/backend/tests/community/core/task/todos/test_bot_team_review_notify_service.py
+  h_5b2ec9c12c4d18 41,87-88,137-141,144-151,158-160,344,350-351
+apps/backend/tests/community/core/task/todos/test_todo_auto_import_scheduler.py
+  h_5b2ec9c12c4d18 3,7,10-12,283-379
+apps/backend/tests/community/endpoints/test_bot_chat_otel_ingest.py
+  h_5b2ec9c12c4d18 97,99-100,125-280
+apps/backend/tests/community/endpoints/test_bot_management_router.py
+  h_5b2ec9c12c4d18 223-225,253
+apps/backend/tests/community/endpoints/test_cron_router_update_noop_boundary.py
+  h_5b2ec9c12c4d18 1-176
+apps/backend/tests/community/endpoints/test_openapi_bot_classification.py
+  h_5b2ec9c12c4d18 86-92,136-188
+apps/backend/tests/community/endpoints/test_openapi_file_count.py
+  h_5b2ec9c12c4d18 22,29,85-116
+apps/backend/tests/community/endpoints/test_openapi_resources.py
+  h_5b2ec9c12c4d18 146-149,179,308-350
+apps/backend/tests/community/endpoints/test_publish_ignore.py
+  h_5b2ec9c12c4d18 8-9,100-129
+apps/backend/tests/community/endpoints/test_service_bot_publish_binding.py
+  h_5b2ec9c12c4d18 4-7,141-337
+apps/backend/tests/community/factories/evolution_control.py
+  h_5b2ec9c12c4d18 79
+apps/backend/tests/community/factories/file_count.py
+  h_5b2ec9c12c4d18 29,40
+apps/backend/tests/community/factories/publish_ignore.py
+  h_5b2ec9c12c4d18 23,70,116-142
+apps/backend/tests/community/framework/fixtures.py
+  h_5b2ec9c12c4d18 70-73
+apps/backend/tests/community/plugins/community/agentswarm/test_bot_subagent.py
+  h_5b2ec9c12c4d18 600-705,1030-1055
+apps/backend/tests/community/plugins/local/agentswarm/test_factory.py
+  h_5b2ec9c12c4d18 703-821
+apps/backend/tests/community/plugins/prod/test_baas_device_filesystem.py
+  h_5b2ec9c12c4d18 266-300,432-434,447
+apps/backend/tests/community/plugins/prod/test_teclaw_device_filesystem.py
+  h_5b2ec9c12c4d18 26,74-75,78,82-97,158,166-222,249-293,295-308,312
+apps/backend/tests/community/repository/bot/test_bot_repository_health_scan.py
+  h_5b2ec9c12c4d18 1-321
+apps/backend/tests/community/repository/bot/test_classification_stages.py
+  h_5b2ec9c12c4d18 1-197
+apps/backend/tests/community/services/test_bot_passport.py
+  h_5b2ec9c12c4d18 18-21,315-592
+apps/backend/tests/e2e/FEATURE-MAP.md
+  h_5b2ec9c12c4d18 54-55,146
+apps/backend/tests/e2e/legacy/test_publication.py
+  h_5b2ec9c12c4d18 487-505
+apps/backend/tests/e2e/test_file_count.py
+  h_5b2ec9c12c4d18 29-52
+apps/backend/tests/e2e/test_files.py
+  h_5b2ec9c12c4d18 17,45-55
+apps/bcs/crates/adapters/http/bcs-provider-http/src/caller_send.rs
+  h_5b2ec9c12c4d18 88-89,103,109-114
+apps/bcs/crates/adapters/http/bcs-provider-http/src/wire.rs
+  h_5b2ec9c12c4d18 139-150
+apps/bcs/crates/adapters/http/bcs-provider-http/tests/caller_execution_send_contract.rs
+  h_5b2ec9c12c4d18 105,180-214
+apps/bcs/crates/adapters/http/bcs-provider-http/tests/caller_wire_journey_contract.rs
+  h_5b2ec9c12c4d18 175
+apps/bcs/crates/adapters/http/bcs-provider-http/tests/provider_headers_contract.rs
+  h_5b2ec9c12c4d18 152
+apps/bcs/crates/application/bcs-app-a2a-delivery/CONTEXT.md
+  h_5b2ec9c12c4d18 13-15
+apps/bcs/crates/application/bcs-app-a2a-delivery/src/delivery.rs
+  h_5b2ec9c12c4d18 284
+apps/bcs/crates/application/bcs-app-a2a-delivery/tests/support/chat_gateway.rs
+  h_5b2ec9c12c4d18 242,333,345
+apps/bcs/crates/external-clients/bcs-fuse-client/src/lib.rs
+  h_5b2ec9c12c4d18 55-94
+apps/bcs/crates/service-api/bcs-service-api/CONTEXT.md
+  h_5b2ec9c12c4d18 8-12
+apps/bcs/crates/service-api/bcs-service-api/src/application/message_delivery.rs
+  h_5b2ec9c12c4d18 552-553
+apps/bcs/crates/service-api/bcs-service-api/src/application/message_flow.rs
+  h_5b2ec9c12c4d18 19
+apps/bcs/crates/service-api/bcs-service-api/src/port/caller_send.rs
+  h_5b2ec9c12c4d18 103-104
+apps/bcs/crates/service-api/bcs-service-api/src/port/repo/distributed/README.md
+  h_5b2ec9c12c4d18 28,35-37
+apps/bcs/crates/services/bcs-fusion/src/core/card_sync.rs
+  h_5b2ec9c12c4d18 180-197,202,205,212,219-222,228-233,235-242,246-251,273-289
+apps/bcs/crates/services/bcs-fusion/src/core/fuse_backed_sync.rs
+  h_5b2ec9c12c4d18 126-136
+apps/bcs/crates/services/bcs-fusion/tests/permanent_rejection_classification.rs
+  h_5b2ec9c12c4d18 1-108
+apps/bcs/crates/services/bcs-fusion/tests/support/card_sync_worker.rs
+  h_5b2ec9c12c4d18 60-168,205-418
+apps/bcs/crates/services/bcs-message-flow/CONTEXT.md
+  h_5b2ec9c12c4d18 102-107
+apps/bcs/crates/services/bcs-message-flow/src/caller_dispatch_pipeline.rs
+  h_5b2ec9c12c4d18 151,762
+apps/bcs/crates/services/bcs-message-flow/src/caller_dispatch_pipeline/delegate.rs
+  h_5b2ec9c12c4d18 488
+apps/bcs/crates/services/bcs-message-flow/src/caller_dispatch_pipeline/orchestration.rs
+  h_5b2ec9c12c4d18 319
+apps/bcs/crates/services/bcs-message-flow/src/delivery_runtime/caller_dispatch.rs
+  h_5b2ec9c12c4d18 291
+apps/bcs/crates/services/bcs-message-flow/src/queued_group.rs
+  h_5b2ec9c12c4d18 312-327,334
+apps/bcs/crates/services/bcs-message-flow/tests/caller_p2c_e2e_contract.rs
+  h_5b2ec9c12c4d18 107
+apps/bcs/crates/services/bcs-message-flow/tests/cases/caller_dispatch_pipeline_contract.rs
+  h_5b2ec9c12c4d18 177
+apps/bcs/crates/services/bcs-message-flow/tests/cases/caller_dispatch_stage_timeout_contract.rs
+  h_5b2ec9c12c4d18 84
+apps/bcs/crates/services/bcs-message-flow/tests/cases/caller_dm_web_send_contract.rs
+  h_5b2ec9c12c4d18 239-243,262-267,293-298
+apps/bcs/crates/services/bcs-message-flow/tests/cases/caller_observe_fanout_wiring_contract.rs
+  h_5b2ec9c12c4d18 217
+apps/bcs/crates/services/bcs-message-flow/tests/cases/caller_protected_dispatch_runtime_contract.rs
+  h_5b2ec9c12c4d18 107-112,269-272
+apps/bcs/crates/services/bcs-message-flow/tests/support/protected_dispatch_io.rs
+  h_5b2ec9c12c4d18 72
+apps/bcs/crates/services/bcs-message-store/src/delivery.rs
+  h_5b2ec9c12c4d18 4-5,174-187,407,429-431,434-482,499,503,525,541,558,560-562,617-618,620-621,623-638,642-645
+apps/bcs/crates/services/bcs-message-store/tests/delivery_sequence_race.rs
+  h_5b2ec9c12c4d18 1-188
+apps/bcs/crates/tools/bcs-cli/src/cli/tests/environment.rs
+  h_5b2ec9c12c4d18 187-285
+apps/bcs/crates/tools/bcs-cli/src/main.rs
+  h_5b2ec9c12c4d18 304-309
+apps/bcs/crates/tools/bcs-cli/src/oauth.rs
+  h_5b2ec9c12c4d18 19,42-71,208-216
+apps/bcs/crates/tools/bcs-rule-bot/src/config.rs
+  h_5b2ec9c12c4d18 23,35-89,416-460,539,547,573-574
+apps/bcs/docs/bot-provider-integration.md
+  h_5b2ec9c12c4d18 317-319
+apps/bcs/docs/provider-downlink-protocol.md
+  h_5b2ec9c12c4d18 257-261
+apps/bcs/scripts/bcs_bots/config_checks.sh
+  h_5b2ec9c12c4d18 4-20,34-35
+apps/bcs/scripts/bcs_bots/plugin.sh
+  h_5b2ec9c12c4d18 2
+apps/bcs/scripts/bcs_bots/profiles.sh
+  h_5b2ec9c12c4d18 69-70,74,87-95,128
+apps/bcs/scripts/bcs_bots/runtime.sh
+  h_5b2ec9c12c4d18 237-243,270,272,274,277,350
+apps/bcs/scripts/ci/tests/test_bot_fixture.sh
+  h_5b2ec9c12c4d18 1-286
+apps/bcs/scripts/ci/tests/test_e2e_deployment.py
+  h_5b2ec9c12c4d18 11,77,84-222
+apps/bcs/scripts/ci/tests/test_legacy_bot_cleanup.py
+  h_5b2ec9c12c4d18 1-183
+apps/bcs/scripts/e2e-test/README.md
+  h_5b2ec9c12c4d18 8-28,58
+apps/bcs/scripts/e2e-test/authority.sh
+  h_5b2ec9c12c4d18 61,92-96,212-213,266-268,301-303
+apps/bcs/scripts/e2e-test/bot_fixture.sh
+  h_5b2ec9c12c4d18 1-202
+apps/bcs/scripts/e2e-test/cli-stories.sh
+  h_5b2ec9c12c4d18 79-82,84-87,89-94,97-104,119,124-135
+apps/bcs/scripts/e2e-test/cli_error_paths_story.sh
+  h_5b2ec9c12c4d18 114-119,700,705-737,739-740,750,756,761,782-783,787,791-792,798,800-801,807-808,812-813,818
+apps/bcs/scripts/e2e-test/common.sh
+  h_5b2ec9c12c4d18 24-30,259-279,292,296,315,351,397-398
+apps/bcs/scripts/e2e-test/e2e.sh
+  h_5b2ec9c12c4d18 22,29-32,38-39,77,194,205-208,223-226,271,275-280,296,309-310
+apps/bcs/scripts/e2e-test/edge_permission.sh
+  h_5b2ec9c12c4d18 245,248,250,257-259
+apps/bcs/scripts/e2e-test/register.sh
+  h_5b2ec9c12c4d18 29,32,35-37,40-41,43,45-47
+apps/bcs/scripts/e2e-test/stories.sh
+  h_5b2ec9c12c4d18 329-340,342-344,348-359,364-366,369-371
+apps/bcs/scripts/e2e-test/task_handle_story.py
+  h_5b2ec9c12c4d18 1-28
+apps/bcs/scripts/e2e-test/task_handle_story.sh
+  h_5b2ec9c12c4d18 2,8-11
+apps/bcs/scripts/start_bcs_bots.sh
+  h_5b2ec9c12c4d18 5,236-239,428,486-489,550,557,737-738,913,916-919,922,925,928,933,967-969,973-974,976,978-980,987
+apps/bcs/scripts/test_local_auth_launchers.py
+  h_5b2ec9c12c4d18 58,201-211
+apps/evolution/README.md
+  h_5b2ec9c12c4d18 45-67
+apps/evolution/src/avernet_evolution/core/evolution_strategy/local.py
+  h_5b2ec9c12c4d18 395-398
+apps/evolution/src/avernet_evolution/core/evolution_strategy/local_v2.py
+  h_5b2ec9c12c4d18 384-390
+apps/evolution/src/avernet_evolution/core/evolution_strategy/protocols.py
+  h_5b2ec9c12c4d18 71-72,127
+apps/evolution/src/avernet_evolution/plugins/mount_step.py
+  h_5b2ec9c12c4d18 203
+apps/evolution/src/avernet_evolution/plugins/mount_subagents.py
+  h_5b2ec9c12c4d18 15,42,52,57-60,86,88,100-124
+apps/evolution/src/avernet_evolution/plugins/offline_step.py
+  h_5b2ec9c12c4d18 33
+apps/evolution/src/avernet_evolution/workspace.py
+  h_5b2ec9c12c4d18 1-119
+apps/evolution/tests/contracts/test_mounted_capabilities.py
+  h_5b2ec9c12c4d18 201-275
+apps/evolution/tests/unit/evolution_strategy/test_ctx_v2.py
+  h_5b2ec9c12c4d18 215-231
+apps/evolverun/clawweb/public/app/clawweb/server/__tests__/public-internal-engine.test.ts
+  h_5b2ec9c12c4d18 519-566
+apps/evolverun/clawweb/public/app/clawweb/server/public-bootstrap.ts
+  h_5b2ec9c12c4d18 22,131-133,382,384-385,397-398
+apps/evolverun/clawweb/public/modules/clawevolve/server/create-module.ts
+  h_5b2ec9c12c4d18 50-51,188
+apps/evolverun/clawweb/public/modules/clawevolve/server/routes/__tests__/host-capabilities.test.ts
+  h_5b2ec9c12c4d18 31-73
+apps/evolverun/clawweb/public/modules/clawevolve/server/routes/internal/evolve.ts
+  h_5b2ec9c12c4d18 88,455,459,472,476,563-571,573
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-task-repository.ts
+  h_5b2ec9c12c4d18 39-46
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/__tests__/teclaw-model.test.ts
+  h_5b2ec9c12c4d18 1-106
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/action-scope.ts
+  h_5b2ec9c12c4d18 1,7,14,51-54
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/agent-tools/teclaw-model.ts
+  h_5b2ec9c12c4d18 1-134
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/report-validation.ts
+  h_5b2ec9c12c4d18 4,154-155
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/runtime-agent.ts
+  h_5b2ec9c12c4d18 1,36,473-476,528-538
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/agent-service.test.ts
+  h_5b2ec9c12c4d18 1,408-454
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/card-configuration.test.ts
+  h_5b2ec9c12c4d18 122
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/closed-loop.test.ts
+  h_5b2ec9c12c4d18 773
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/notification-persistence-cases.ts
+  h_5b2ec9c12c4d18 29
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/notification.test.ts
+  h_5b2ec9c12c4d18 26,65
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/bootstrap-context.ts
+  h_5b2ec9c12c4d18 1,52-56
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/index.ts
+  h_5b2ec9c12c4d18 13,34,58-59,65
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/notification.ts
+  h_5b2ec9c12c4d18 184,260-261,274,314
+apps/evolverun/clawweb/public/modules/workflow/docs/internal-version-contract.md
+  h_5b2ec9c12c4d18 295,297,353-357,363-517
+apps/evolverun/clawweb/public/modules/workflow/docs/workflow-access.md
+  h_5b2ec9c12c4d18 239-280,355-368,407-413
+apps/evolverun/clawweb/public/modules/workflow/server/contracts/workflow-launch.ts
+  h_5b2ec9c12c4d18 1,32-42,51-54
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/audited-retry-closeout.ts
+  h_5b2ec9c12c4d18 5,220
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/fanout-state-repository.ts
+  h_5b2ec9c12c4d18 14,294
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/flow-run-repository.ts
+  h_5b2ec9c12c4d18 20-21,221-226,310,312,337,339,799-810
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/flow-run-retry-checkpoint.ts
+  h_5b2ec9c12c4d18 3,63
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/workflow-launch.ts
+  h_5b2ec9c12c4d18 2,61-89
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/run-session-scope.test.ts
+  h_5b2ec9c12c4d18 32
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/__tests__/bot-workflow-permissions.test.ts
+  h_5b2ec9c12c4d18 18-19,38-39,76-91,103,106,112,263-463
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/__tests__/bound-run-registration.test.ts
+  h_5b2ec9c12c4d18 1-351
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/bot-workflow-permissions.ts
+  h_5b2ec9c12c4d18 7,14-15,20,25,36-41,44-47,49
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/runs.ts
+  h_5b2ec9c12c4d18 1-3,15,62-67,78,122-125,217-219,282-297,333-337,355-362
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/workflow-launch.ts
+  h_5b2ec9c12c4d18 8,10,15,24,34,39,43
+apps/evolverun/clawweb/public/modules/workflow/server/routes/workflow-bot-permission-version-config.ts
+  h_5b2ec9c12c4d18 43
+apps/evolverun/clawweb/public/modules/workflow/server/services/__tests__/workflow-binding-rollout.test.ts
+  h_5b2ec9c12c4d18 1-103
+apps/evolverun/clawweb/public/modules/workflow/server/services/__tests__/workflow-launch.test.ts
+  h_5b2ec9c12c4d18 7,392-413,542-567
+apps/evolverun/clawweb/public/modules/workflow/server/services/bound-run-registration.ts
+  h_5b2ec9c12c4d18 1-127
+apps/evolverun/clawweb/public/modules/workflow/server/services/parent-related-run-registration.ts
+  h_5b2ec9c12c4d18 240-242,245-284
+apps/evolverun/clawweb/public/modules/workflow/server/services/workflow-binding-rollout.ts
+  h_5b2ec9c12c4d18 1-122
+apps/evolverun/clawweb/public/modules/workflow/server/services/workflow-launch.ts
+  h_5b2ec9c12c4d18 21,35-36,40-46,56-57,76,79-80,92-108,114,122,139,171,208,221-236
+apps/evolverun/clawweb/public/modules/workflow/server/services/workflow-rollout-lifecycle.ts
+  h_5b2ec9c12c4d18 3,5,8,41,61-69
+apps/evolverun/clawweb/public/modules/workflow/web/components/binding-management/BindingEditor.tsx
+  h_5b2ec9c12c4d18 24,35,68-69,159,192-195
+apps/evolverun/clawweb/public/modules/workflow/web/components/binding-management/BindingManagementPanel.tsx
+  h_5b2ec9c12c4d18 148-151
+apps/evolverun/clawweb/public/shared/server/repositories/__tests__/bot-workflow-permission-repository.test.ts
+  h_5b2ec9c12c4d18 7,84-117
+apps/evolverun/clawweb/public/shared/server/repositories/bot-workflow-execute-permission.ts
+  h_5b2ec9c12c4d18 5-6,16-21,24-97,102,106-107,112,118-120,131,144
+apps/evolverun/clawweb/public/shared/server/repositories/bot-workflow-permission-repository.ts
+  h_5b2ec9c12c4d18 40-41,62-66,72-76,221-228,313-321,334,344-370,372-377,536-537
+apps/evolverun/clawweb/public/shared/server/services/bot-runtime/contracts.ts
+  h_5b2ec9c12c4d18 31-35,44-45
+apps/evolverun/clawweb/public/shared/server/services/bot-runtime/providers/baas.ts
+  h_5b2ec9c12c4d18 4,71-74
+apps/evolverun/clawweb/public/shared/web/types/binding-management.ts
+  h_5b2ec9c12c4d18 12-13
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/ResourcePanel.tsx
+  h_5b2ec9c12c4d18 7,13-14,27,45,59-62,96-118,191-214,216-246,294-295
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/ResourcePanelRow.tsx
+  h_5b2ec9c12c4d18 226,258
+apps/frontend-nextgen/src/components/Workspace/ChatPanel/ChatMessageList.tsx
+  h_5b2ec9c12c4d18 6,11,13-14,25,36-38,43-44,70,173-193,227,230,249,251-258
+apps/frontend-nextgen/src/components/Workspace/ChatPanel/chatPanelContracts.ts
+  h_5b2ec9c12c4d18 12-21,24-28
+apps/frontend-nextgen/src/components/Workspace/ChatPanel/index.tsx
+  h_5b2ec9c12c4d18 33,230
+apps/frontend-nextgen/src/components/Workspace/CodeBlock/CodeBlock.tsx
+  h_5b2ec9c12c4d18 13-14
+apps/frontend-nextgen/src/components/Workspace/CodeBlock/index.ts
+  h_5b2ec9c12c4d18 1
+apps/frontend-nextgen/src/components/Workspace/MessageInteractionToolbar.tsx
+  h_5b2ec9c12c4d18 1,5-7,26-188,241-246,253-256,261-263,279,282-283,326,358-375
+apps/frontend-nextgen/src/components/Workspace/ToolSteps/ThinkingRow.tsx
+  h_5b2ec9c12c4d18 1-75
+apps/frontend-nextgen/src/components/Workspace/ToolSteps/ToolStepsView.tsx
+  h_5b2ec9c12c4d18 1-231
+apps/frontend-nextgen/src/components/Workspace/ToolSteps/index.ts
+  h_5b2ec9c12c4d18 1-3
+apps/frontend-nextgen/src/components/Workspace/ToolSteps/toolStepsPlugin.ts
+  h_5b2ec9c12c4d18 1-13
+apps/frontend-nextgen/src/components/Workspace/ToolSteps/toolStepsPresentation.ts
+  h_5b2ec9c12c4d18 1-226
+apps/frontend-nextgen/src/components/rsi/RsiPanel.tsx
+  h_5b2ec9c12c4d18 33,47-48,279,284,326
+apps/frontend-nextgen/src/components/rsi/RsiRunDetails.tsx
+  h_5b2ec9c12c4d18 35,57-58
+apps/frontend-nextgen/src/domain/botEditor.ts
+  h_5b2ec9c12c4d18 222-223
+apps/frontend-nextgen/src/domain/collaboration/types.ts
+  h_5b2ec9c12c4d18 44-48
+apps/frontend-nextgen/src/domain/conversation/botAvailability.ts
+  h_5b2ec9c12c4d18 14-17,23-24,27,35-39
+apps/frontend-nextgen/src/hooks/useBotEditor.ts
+  h_5b2ec9c12c4d18 174
+apps/frontend-nextgen/src/hooks/useWorkspacePanelDismiss.ts
+  h_5b2ec9c12c4d18 12-16
+apps/frontend-nextgen/src/pages/AgentCompute/Run.tsx
+  h_5b2ec9c12c4d18 5,7,19-20,118-142,150-170
+apps/frontend-nextgen/src/pages/BotWorkshop/Detail/DetailPanelContent.tsx
+  h_5b2ec9c12c4d18 176
+apps/frontend-nextgen/src/pages/Workspace/Chat/ConversationInteractiveStage.tsx
+  h_5b2ec9c12c4d18 59-70,119
+apps/frontend-nextgen/src/pages/Workspace/Chat/components/ConversationBotItem.tsx
+  h_5b2ec9c12c4d18 32,95-101,111,159-160,188-191,219-221,232
+apps/frontend-nextgen/src/pages/Workspace/Chat/components/ConversationBotItem.types.ts
+  h_5b2ec9c12c4d18 26-28
+apps/frontend-nextgen/src/pages/Workspace/Chat/components/ConversationBotItemActions.tsx
+  h_5b2ec9c12c4d18 13-14,34-36,81,107-113
+apps/frontend-nextgen/src/pages/Workspace/Chat/components/ConversationBotItemLayout.ts
+  h_5b2ec9c12c4d18 4-8,46-47,101-104,120
+apps/frontend-nextgen/src/pages/Workspace/Chat/components/ConversationSidebarItems.tsx
+  h_5b2ec9c12c4d18 115,193
+apps/frontend-nextgen/src/pages/Workspace/components/BotSessionSidebar/BotItem.tsx
+  h_5b2ec9c12c4d18 5,74-81,83,114,137
+apps/frontend-nextgen/src/pages/Workspace/components/GroupChatPane/GroupChatBubble.tsx
+  h_5b2ec9c12c4d18 3,36-37,55-56,115-116,121,128-129
+apps/frontend-nextgen/src/pages/Workspace/components/GroupChatPane/GroupChatMessageList.tsx
+  h_5b2ec9c12c4d18 8,151-158
+apps/frontend-nextgen/src/pages/Workspace/components/ManagePanel/GroupManagePanel.tsx
+  h_5b2ec9c12c4d18 4,70-71,193
+apps/frontend-nextgen/src/pages/Workspace/components/ManagePanel/MemberList.tsx
+  h_5b2ec9c12c4d18 15,19,25-44,61-62,132,188-193,241-245,268-270
+apps/frontend-nextgen/src/pages/Workspace/components/ManagePanel/SessionManagePanel.tsx
+  h_5b2ec9c12c4d18 4,54-55,140
+apps/frontend-nextgen/src/pages/Workspace/hooks/useFriendBots.ts
+  h_5b2ec9c12c4d18 27-28,38-40,47-48
+apps/frontend-nextgen/src/pages/Workspace/hooks/useMessageFeedback.ts
+  h_5b2ec9c12c4d18 1-95
+apps/frontend-nextgen/src/pages/Workspace/hooks/useMessageInteractions.ts
+  h_5b2ec9c12c4d18 3,18-32
+apps/frontend-nextgen/src/pages/Workspace/hooks/useParticipantClassifications.ts
+  h_5b2ec9c12c4d18 1-56
+apps/frontend-nextgen/src/services/backendApi/bots/botClassificationController.ts
+  h_5b2ec9c12c4d18 4-7,10-23,33-45
+apps/frontend-nextgen/src/services/backendApi/bots/botEditorController.ts
+  h_5b2ec9c12c4d18 58,63-66,414-419
+apps/frontend-nextgen/src/services/backendApi/chat/messageFeedbackController.ts
+  h_5b2ec9c12c4d18 1-150
+apps/frontend-nextgen/src/services/backendApi/collaboration/collaborationGroupController.ts
+  h_5b2ec9c12c4d18 24-25
+apps/frontend-nextgen/src/services/backendApi/collaboration/sessionController.ts
+  h_5b2ec9c12c4d18 20-21
+apps/frontend-nextgen/src/services/backendApi/index.ts
+  h_5b2ec9c12c4d18 16
+apps/frontend-nextgen/src/services/botWorkshop/botEditorMappers.ts
+  h_5b2ec9c12c4d18 25-26,28-34
+apps/frontend-nextgen/src/services/botWorkshop/botEditorService.ts
+  h_5b2ec9c12c4d18 394-397
+apps/frontend-nextgen/src/services/botWorkshop/editorReadonlyGate.ts
+  h_5b2ec9c12c4d18 83
+apps/frontend-nextgen/src/services/workspace/botClassificationService.ts
+  h_5b2ec9c12c4d18 1-6,10-14,19-123,135
+apps/frontend-nextgen/src/services/workspace/botSessionMessageMapper.ts
+  h_5b2ec9c12c4d18 174-176,188-197,230
+apps/frontend-nextgen/src/services/workspace/botSessionService.ts
+  h_5b2ec9c12c4d18 59-61
+apps/frontend-nextgen/src/services/workspace/conversationService.ts
+  h_5b2ec9c12c4d18 53
+apps/frontend-nextgen/src/services/workspace/groupService.ts
+  h_5b2ec9c12c4d18 327-341
+apps/frontend-nextgen/src/services/workspace/mappers.ts
+  h_5b2ec9c12c4d18 138-139,151
+apps/frontend-nextgen/src/services/workspace/messageFeedbackService.ts
+  h_5b2ec9c12c4d18 1-28
+apps/frontend-nextgen/src/utils/messageFeedbackContent.ts
+  h_5b2ec9c12c4d18 1-94
+apps/frontend-nextgen/test/components/BotWorkshop/ResourcePanelRowClick.test.tsx
+  h_5b2ec9c12c4d18 65-95
+apps/frontend-nextgen/test/components/Workspace/CodeBlock/chatCodeBlockWiring.test.tsx
+  h_5b2ec9c12c4d18 58,71
+apps/frontend-nextgen/test/components/Workspace/MessageQuoteExplainActions.test.tsx
+  h_5b2ec9c12c4d18 1-154
+apps/frontend-nextgen/test/components/Workspace/ToolSteps/ToolStepsView.test.tsx
+  h_5b2ec9c12c4d18 1-259
+apps/frontend-nextgen/test/components/Workspace/WorkflowRunCard/ChatMessageList.workflowRun.test.tsx
+  h_5b2ec9c12c4d18 139-140,142
+apps/frontend-nextgen/test/components/rsi/RsiPanel.test.tsx
+  h_5b2ec9c12c4d18 167
+apps/frontend-nextgen/test/domain/conversation/botAvailability.test.ts
+  h_5b2ec9c12c4d18 1-66
+apps/frontend-nextgen/test/hooks/useWorkspacePanelDismiss.test.tsx
+  h_5b2ec9c12c4d18 1-75
+apps/frontend-nextgen/test/pages/AgentComputePage.test.tsx
+  h_5b2ec9c12c4d18 552-587
+apps/frontend-nextgen/test/pages/Workspace/Chat/components/ConversationBotItem.test.tsx
+  h_5b2ec9c12c4d18 24,40,149,154,156-157,161-165,172,181-183,214-300,800,805-806,919-955
+apps/frontend-nextgen/test/pages/Workspace/GroupChatPane.test.tsx
+  h_5b2ec9c12c4d18 557
+apps/frontend-nextgen/test/pages/Workspace/components/BotSessionSidebar/BotSessionSidebar.test.tsx
+  h_5b2ec9c12c4d18 923-1055
+apps/frontend-nextgen/test/pages/Workspace/components/ManagePanel/MemberList.test.tsx
+  h_5b2ec9c12c4d18 5,19-22,29,41,376-453
+apps/frontend-nextgen/test/pages/Workspace/components/MessageFeedbackActions.test.tsx
+  h_5b2ec9c12c4d18 1-147
+apps/frontend-nextgen/test/pages/Workspace/hooks/useFriendBots.test.tsx
+  h_5b2ec9c12c4d18 59-87
+apps/frontend-nextgen/test/pages/Workspace/hooks/useMessageFeedback.test.ts
+  h_5b2ec9c12c4d18 1-130
+apps/frontend-nextgen/test/pages/Workspace/hooks/useParticipantClassifications.test.tsx
+  h_5b2ec9c12c4d18 1-105
+apps/frontend-nextgen/test/services/backendApi/chat/messageFeedbackController.test.ts
+  h_5b2ec9c12c4d18 1-118
+apps/frontend-nextgen/test/services/botWorkshop/botEditorService.test.ts
+  h_5b2ec9c12c4d18 18,57,65-89
+apps/frontend-nextgen/test/services/workspace/botClassificationService.test.ts
+  h_5b2ec9c12c4d18 2,56-126
+apps/frontend-nextgen/test/services/workspace/botSessionMessageMapper.test.ts
+  h_5b2ec9c12c4d18 1,23-30,70,79-128
+apps/frontend-nextgen/test/services/workspace/groupService.test.ts
+  h_5b2ec9c12c4d18 917-949
+docs/specs/2026-12-22-classification-stage-and-batch/spec.md
+  h_5b2ec9c12c4d18 1-118
+docs/specs/a2a/extensions/hitl/v1.md
+  h_5b2ec9c12c4d18 1-562
+docs/specs/a2a/extensions/thinking/v1.md
+  h_5b2ec9c12c4d18 1-283
+docs/verify/e2e-openapi-exempt.json
+  h_5b2ec9c12c4d18 7-11
+engine/adapter/src/engine/community/api/bot/router.py
+  h_5b2ec9c12c4d18 15,133-166
+engine/adapter/src/engine/community/api/tests/test_publish_ignore.py
+  h_5b2ec9c12c4d18 354-467
+engine/adapter/src/engine/community/core/publish_ignore/models.py
+  h_5b2ec9c12c4d18 3,32-51
+engine/adapter/src/engine/community/core/publish_ignore/protocol.py
+  h_5b2ec9c12c4d18 3,13-16
+engine/adapter/src/engine/community/plugins/publish_ignore.py
+  h_5b2ec9c12c4d18 8,19,21,176-331
+singlebox/agents/5bots_profile/bots.json
+  h_5b2ec9c12c4d18 9,18,27,36,45
+singlebox/agents/README.md
+  h_5b2ec9c12c4d18 26-43
+singlebox/modules/all.sh
+  h_5b2ec9c12c4d18 204,206-209,211,216
+singlebox/modules/bcs.sh
+  h_5b2ec9c12c4d18 480,798,800,834,836-844
+singlebox/modules/bcs_bots.sh
+  h_5b2ec9c12c4d18 24,30-32
+singlebox/modules/bcsfuse.sh
+  h_5b2ec9c12c4d18 16,24-27,182-183
+singlebox/modules/bots.sh
+  h_5b2ec9c12c4d18 15-17,46-47,84,86,88,91-93,144,146,188,190-191,201,209,211,213-217,219-222,237,303,305,329,342,392,395,397,400,409-413,416-418,425-426,432,434,437,440,442,445,526-527,575,588,607,762,800,809,812,818,824,830,845-847,863,865,868
+singlebox/modules/bots_cli.sh
+  h_5b2ec9c12c4d18 1-75
+singlebox/modules/bots_lifecycle.sh
+  h_5b2ec9c12c4d18 1-65
+singlebox/modules/bots_manifest.sh
+  h_5b2ec9c12c4d18 1-466
+singlebox/modules/bots_openclaw.sh
+  h_5b2ec9c12c4d18 1-542
+singlebox/modules/bots_purge.py
+  h_5b2ec9c12c4d18 1-126
+singlebox/modules/model_config.sh
+  h_5b2ec9c12c4d18 20-24
+singlebox/singlebox.sh
+  h_5b2ec9c12c4d18 14,190,446-450,506-508,586-597,950
+singlebox/verity/test_bcn_plugin_source.sh
+  h_5b2ec9c12c4d18 415
+singlebox/verity/test_bot_lifecycle.py
+  h_5b2ec9c12c4d18 1-285
+singlebox/verity/test_bot_lifecycle_live.py
+  h_5b2ec9c12c4d18 1-165
+singlebox/verity/test_hybrid.sh
+  h_5b2ec9c12c4d18 46,52-53,196-200
+singlebox/verity/test_singlebox_model_config.sh
+  h_5b2ec9c12c4d18 20-21,677-687
+singlebox/verity/test_singlebox_rule_bots.sh
+  h_5b2ec9c12c4d18 61,68-69,78-82,86-87,125,131-135,137,141-142,144-219,226-228
+singlebox/verity/test_singlebox_service_guards.sh
+  h_5b2ec9c12c4d18 33-51,925
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "9e1ebf3033e81eaa76062ddd00cf82d7a09a0e07",
+  "prompts": {},
+  "humans": {
+    "h_5b2ec9c12c4d18": {
+      "author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}

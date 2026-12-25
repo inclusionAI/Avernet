@@ -1,0 +1,22 @@
+docs/verify/e2e-openapi-exempt.json
+  s_fc1bf2eef84cae::t_e3398b62c46a60 7-11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "e3209c04f58d53a248c5e451fe99a5015bb08951",
+  "prompts": {},
+  "sessions": {
+    "s_fc1bf2eef84cae": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "85db7059-591d-4ab8-b614-d4fa25a3288b",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_e3398b62c46a60": 10
+  }
+}

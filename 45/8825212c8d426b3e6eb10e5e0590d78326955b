@@ -1,0 +1,69 @@
+apps/backend/src/agentclaw/community/core/bot_copy/status_derive.py
+  s_eba06e64bf7894::t_3a036eb6a1c8f1 32-33
+  s_eba06e64bf7894::t_2c924320559c41 147-155,160-162,172-173,175-184
+  s_eba06e64bf7894::t_1b0a43dddfa309 18
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/copy.py
+  s_eba06e64bf7894::t_722523fa3e87c0 589-596
+apps/backend/src/agentclaw/community/core/bot_copy/repository/sqlalchemy_impl.py
+  s_eba06e64bf7894::t_15503538529b64 129-145
+apps/backend/tests/community/bot_copy/test_repository.py
+  s_eba06e64bf7894::t_a8f9dcab21014f 131,133-136,138-143,145,149-154
+  s_eba06e64bf7894::t_4ba0da9046d981 127-130,132,137,144,146-148
+apps/backend/tests/community/http/test_copy_retry.py
+  s_eba06e64bf7894::t_08ad10ffbf6082 133-152
+apps/backend/tests/community/bot_copy/test_copy_state_field.py
+  s_eba06e64bf7894::t_baf57f480281af 37-38,49-58
+  s_eba06e64bf7894::t_beb5e060a8a4d3 191-192
+  s_eba06e64bf7894::t_eb38e7619fa0b3 171
+  s_eba06e64bf7894::t_1620e5a7f8ec8f 98,124,135,172,193
+  s_eba06e64bf7894::t_2cdea77b75e645 83-84,88-97,99-123,125-134
+apps/backend/src/agentclaw/community/core/bot_copy/repository/protocol.py
+  s_eba06e64bf7894::t_dfbc4528299d38 67-68,70-72
+  s_eba06e64bf7894::t_48123af4db60bf 69,73-75
+  s_eba06e64bf7894::t_f9cb9171f7a931 7-8,13,15-19
+  s_eba06e64bf7894::t_ee65d556e5d9c1 11-12,14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "458825212c8d426b3e6eb10e5e0590d78326955b",
+  "prompts": {},
+  "sessions": {
+    "s_eba06e64bf7894": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "14b5a3ef-7c5d-4c29-af4e-e4f34962817e",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "rudyLi <fengdian.lf@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_08ad10ffbf6082": 7,
+    "t_0c25412169e046": 6,
+    "t_10e8671b4d6c75": 6,
+    "t_15503538529b64": 7,
+    "t_1620e5a7f8ec8f": 7,
+    "t_16a5ac1d783a38": 6,
+    "t_1b0a43dddfa309": 7,
+    "t_24471d44d9974a": 6,
+    "t_2c924320559c41": 7,
+    "t_2cdea77b75e645": 7,
+    "t_3a036eb6a1c8f1": 7,
+    "t_4357c220c378f1": 6,
+    "t_48123af4db60bf": 7,
+    "t_4ba0da9046d981": 7,
+    "t_699aa239735ded": 6,
+    "t_722523fa3e87c0": 7,
+    "t_a8f9dcab21014f": 7,
+    "t_abd2c88d78e4c7": 6,
+    "t_baf57f480281af": 7,
+    "t_bcd5b4c30c80e0": 6,
+    "t_beb5e060a8a4d3": 7,
+    "t_dfbc4528299d38": 7,
+    "t_eb38e7619fa0b3": 7,
+    "t_ee65d556e5d9c1": 7,
+    "t_f86a9ab8f079b9": 7,
+    "t_f9cb9171f7a931": 7
+  }
+}

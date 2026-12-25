@@ -1,0 +1,65 @@
+tests/ci/test_check_agent_docs.py
+  s_7e3fe1bb58f358::t_7ca949b383a444 117-120,122-147,171,220-231
+  s_7e3fe1bb58f358::t_a1ad943aff4650 175,179-188
+  s_7e3fe1bb58f358::t_9a45ee5955d2aa 200-219
+  s_7e3fe1bb58f358::t_ff82dfbd159493 116,121
+  s_7e3fe1bb58f358::t_1c0fc908d8d58e 148-149
+  s_7e3fe1bb58f358::t_58ade6979d1f3e 150-169
+  s_7e3fe1bb58f358::t_f6c7a432a65ac6 170,173-174,176-178,189-199
+  s_7e3fe1bb58f358::t_5cab0b997e963b 172
+scripts/check_agent_docs.py
+  s_7e3fe1bb58f358::t_88e985e4e8d105 240
+  s_7e3fe1bb58f358::t_71fcd45dfa8c02 204-205,209-212,232
+  s_7e3fe1bb58f358::t_975a242001bda5 276-277
+  s_7e3fe1bb58f358::t_395ce1fa7a4596 206,234-236,238,244-246,250-251
+  s_7e3fe1bb58f358::t_66d1affbe9b4f4 197-201,228,230,233,237,239,241-243,253-255,270-271
+  s_7e3fe1bb58f358::t_8624063e15d514 231
+  s_7e3fe1bb58f358::t_6bd008ef79db3e 15,18
+  s_7e3fe1bb58f358::t_c16bb87ba53825 16
+  s_7e3fe1bb58f358::t_ec2bb15adae211 17,19-20
+  s_7e3fe1bb58f358::t_7e48033dcbd759 202,215-219,229
+  s_7e3fe1bb58f358::t_b6d8dc4deb6aa3 220-227
+  s_7e3fe1bb58f358::t_2a6e9ca3e54f22 203,207-208,213-214,247-249,252
+apps/baas/AGENTS.md
+  s_7e3fe1bb58f358::t_eaeb93077c0110 40
+  s_7e3fe1bb58f358::t_9f8b0929cf9b50 12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d2b5d3f58cea11c20c3002aa00f48349292d08d2",
+  "prompts": {},
+  "sessions": {
+    "s_7e3fe1bb58f358": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "896c1fe2-ef81-487a-8f34-48872ced41e8",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_1c0fc908d8d58e": 1,
+    "t_2a6e9ca3e54f22": 1,
+    "t_395ce1fa7a4596": 1,
+    "t_58ade6979d1f3e": 1,
+    "t_66d1affbe9b4f4": 1,
+    "t_6bd008ef79db3e": 1,
+    "t_71fcd45dfa8c02": 1,
+    "t_7ca949b383a444": 1,
+    "t_7e48033dcbd759": 1,
+    "t_8624063e15d514": 1,
+    "t_88e985e4e8d105": 1,
+    "t_975a242001bda5": 1,
+    "t_9a45ee5955d2aa": 1,
+    "t_9f8b0929cf9b50": 1,
+    "t_a1ad943aff4650": 1,
+    "t_b6d8dc4deb6aa3": 1,
+    "t_c16bb87ba53825": 1,
+    "t_eaeb93077c0110": 1,
+    "t_ec2bb15adae211": 1,
+    "t_f6c7a432a65ac6": 1,
+    "t_ff82dfbd159493": 1
+  }
+}

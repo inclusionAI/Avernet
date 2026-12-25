@@ -1,0 +1,20 @@
+FEATURE-MAP.md
+  h_b601d8706f5d44 11
+apps/evolverun/tests/e2e/FEATURE-MAP.md
+  h_b601d8706f5d44 1-15
+apps/evolverun/tests/e2e/conftest.py
+  h_b601d8706f5d44 1-31
+apps/evolverun/tests/e2e/test_clawweb_recovery.py
+  h_b601d8706f5d44 1-64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "8767d235a4ac5aa2f28367a821ff0812a04c7b4a",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

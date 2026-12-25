@@ -1,0 +1,47 @@
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/runtime_provider_routes.py
+  s_af71df8cfcde13::t_a49e9dac010911 40-46
+  s_af71df8cfcde13::t_cad12ef5333e58 113
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_hosted_runtime_di.py
+  s_af71df8cfcde13::t_baf51938a057e3 273-281
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/RELATIONAL-STORAGE.md
+  s_af71df8cfcde13::t_3cd5d58959bb66 133-139
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/product_successor_writer.py
+  s_af71df8cfcde13::t_737a90fc8fa6bc 67
+  s_af71df8cfcde13::t_d2a1282bd79502 93
+  s_af71df8cfcde13::t_4019e70774141e 3-4,12
+  s_af71df8cfcde13::t_42f2230b40ae5b 6
+  s_af71df8cfcde13::t_1e38d5ceba07ca 118-144
+  s_af71df8cfcde13::t_10d64b8f672d25 52-63,66,69-92,94-111,157
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_replanning_sessions.py
+  s_af71df8cfcde13::t_59973915be2f1b 595-597
+  s_af71df8cfcde13::t_d303d39379b939 553,565,568,608,611
+  s_af71df8cfcde13::t_9bf164743af537 161-256
+  s_af71df8cfcde13::t_46202eb962a304 522-546,548-550,552,554-564,566-567,569-581,585-594,598,602-607,609-610,612-613
+  s_af71df8cfcde13::t_87e3411c4f97e0 551
+  s_af71df8cfcde13::t_4409af8f4f5d12 31-37
+  s_af71df8cfcde13::t_62eddd77553c15 614
+  s_af71df8cfcde13::t_ccfc8a8ef3c79a 123,519,547,582-584,599-601
+  s_af71df8cfcde13::t_8d65fc1a35030a 60-62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "5bafbef2da5e990e9be9892e5e8eccdfbfe62dd8",
+  "prompts": {},
+  "sessions": {
+    "s_af71df8cfcde13": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "98864e45-8ee8-4194-b48a-c5905a697fee",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3cd5d58959bb66": 24,
+    "t_65320c041aed4f": 24,
+    "t_baf51938a057e3": 24,
+    "t_ccfc8a8ef3c79a": 24
+  }
+}

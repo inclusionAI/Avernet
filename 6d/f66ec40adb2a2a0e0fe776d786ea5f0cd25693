@@ -1,0 +1,47 @@
+apps/backend/tests/community/core/service_bot/test_publish_ignore_engine_contract.py
+  s_d34b23cd0a0458::t_d1f1938cfeb818 60-61,63
+  s_d34b23cd0a0458::t_8d8a4ad73702b7 160-258,262,273-275,277,281,283,288,290
+  s_d34b23cd0a0458::t_8eb1a3cc1bea6d 259-261,263-272,276,278-280,282,284-287,289,291
+apps/backend/src/agentclaw/community/adapters/http/service_bot/router_publish.py
+  s_d34b23cd0a0458::t_d1f1938cfeb818 120-146
+apps/backend/src/agentclaw/community/api/publish_ignore_service.py
+  s_d34b23cd0a0458::t_d1f1938cfeb818 14-17
+apps/backend/src/agentclaw/community/plugin_api/publish_ignore_runtime.py
+  s_d34b23cd0a0458::t_d1f1938cfeb818 13-14,16-17
+  s_d34b23cd0a0458::t_b3fa74e910c0e2 15
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_ignore_service.py
+  s_d34b23cd0a0458::t_d1f1938cfeb818 4-6,32-33,48,50,90,114,187-205,207,209-216,218-260
+  s_d34b23cd0a0458::t_0acfc3855bfec1 206,208,217,261
+apps/backend/src/agentclaw/community/di/modules/service_bot_module.py
+  s_d34b23cd0a0458::t_d1f1938cfeb818 256
+apps/backend/src/agentclaw/community/plugins/community/publish_ignore_runtime.py
+  s_d34b23cd0a0458::t_fab14318610d64 204-245
+engine/adapter/src/engine/community/api/bot/router.py
+  s_d34b23cd0a0458::t_84707363a26cb6 15,133-149
+engine/adapter/src/engine/community/core/publish_ignore/models.py
+  s_d34b23cd0a0458::t_5d85ac68644021 32-37
+engine/adapter/src/engine/community/core/publish_ignore/protocol.py
+  s_d34b23cd0a0458::t_d7c505266cc223 3,13-14
+engine/adapter/src/engine/community/plugins/publish_ignore.py
+  s_d34b23cd0a0458::t_19997d0a55a0ef 18,20,175-224
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "6df66ec40adb2a2a0e0fe776d786ea5f0cd25693",
+  "prompts": {},
+  "sessions": {
+    "s_d34b23cd0a0458": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a293df-e4b3-7382-a381-d22d089a7c37",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_8d8a4ad73702b7": 3,
+    "t_d1f1938cfeb818": 3
+  }
+}

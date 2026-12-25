@@ -1,0 +1,55 @@
+apps/backend/tests/community/adapters/http/openapi_v1/test_path_convention.py
+  s_64bfbd719d5c86::t_82700904bac12c 109-111
+docs/specs/2026-12-22-classification-stage-and-batch/spec.md
+  s_64bfbd719d5c86::t_c992481e850684 85-96
+apps/backend/src/agentclaw/community/core/repository/implementations/bot/classification_lookup.py
+  s_64bfbd719d5c86::t_84ed5b4efe4716 1-105
+apps/backend/src/agentclaw/community/core/repository/implementations/bot/bot.py
+  s_64bfbd719d5c86::t_7669b2424e93a2 555-556,558,566-567
+  s_64bfbd719d5c86::t_2d1ad467d9981d 561,563,572,574
+  s_64bfbd719d5c86::t_96d541373aad4d 565
+apps/backend/tests/community/adapters/http/openapi_v1/test_explicit_user_id.py
+  s_64bfbd719d5c86::t_ddd5e5edef804e 32-33,35
+  s_64bfbd719d5c86::t_e2ad3739193bd1 482
+  s_fc1bf2eef84cae::t_0dfca0a3f6244c 483-484
+apps/backend/docs/openapi-v1/README.md
+  s_64bfbd719d5c86::t_82700904bac12c 1279
+  s_64bfbd719d5c86::t_e04d29798413c8 1290,1293
+apps/backend/src/agentclaw/community/core/repository/protocols/bot/bot.py
+  s_64bfbd719d5c86::t_331c5eea244524 366,380
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "46e0597326e805dcd9a324a43d6560c45e939edd",
+  "prompts": {},
+  "sessions": {
+    "s_64bfbd719d5c86": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "b794b6c1-7977-45d7-a23f-a546bbf04b48",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    },
+    "s_fc1bf2eef84cae": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "85db7059-591d-4ab8-b614-d4fa25a3288b",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0dfca0a3f6244c": 6,
+    "t_2d1ad467d9981d": 22,
+    "t_7669b2424e93a2": 22,
+    "t_82700904bac12c": 19,
+    "t_84ed5b4efe4716": 22,
+    "t_c992481e850684": 19,
+    "t_ddd5e5edef804e": 19,
+    "t_e04d29798413c8": 19,
+    "t_e2ad3739193bd1": 19
+  }
+}

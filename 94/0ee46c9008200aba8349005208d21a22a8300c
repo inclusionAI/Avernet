@@ -1,0 +1,21 @@
+apps/bcs/specs/2026-12-21-cross-provider-directed-authorization/spec.md
+  s_447b7b53283788::t_529a9c53c90ab9 1-288
+apps/bcs/specs/README.md
+  s_447b7b53283788::t_8cf9f4889d8b55 11-12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "940ee46c9008200aba8349005208d21a22a8300c",
+  "prompts": {},
+  "sessions": {
+    "s_447b7b53283788": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a258d8-3995-7ec1-8b99-c92c6ea12bcf",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,41 @@
+apps/frontend-nextgen/test/components/Workspace/TaskComposerMenu/ComposerCapabilitiesMenu.test.tsx
+  s_f110ccc7691f95::t_98f6a7b8d9aa0e 6,11-14
+  s_f110ccc7691f95::t_648dcdc5d94815 8
+  s_f110ccc7691f95::t_859317be65c1a2 306-329,335-336
+  s_f110ccc7691f95::t_582df48e16ffdf 150-170
+  s_f110ccc7691f95::t_3e489a0e1d91ab 330-334
+  s_f110ccc7691f95::t_ec679906b018d0 15
+apps/frontend-nextgen/src/components/Workspace/TaskComposerMenu/ComposerCapabilitiesMenu.tsx
+  s_f110ccc7691f95::t_bc1350baaab657 112-119
+  s_f110ccc7691f95::t_579cefe842a3d6 176
+  s_f110ccc7691f95::t_ea59e683e629e8 74-77,91-99,101
+  s_f110ccc7691f95::t_8ca7247d8df815 145,154
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "adf72a4fce967eef2b0d268de3e3dbf920ed5441",
+  "prompts": {},
+  "sessions": {
+    "s_f110ccc7691f95": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "d3c3db52-6597-4014-ac59-d353ff714091",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3e489a0e1d91ab": 2,
+    "t_579cefe842a3d6": 2,
+    "t_582df48e16ffdf": 2,
+    "t_648dcdc5d94815": 2,
+    "t_859317be65c1a2": 2,
+    "t_8ca7247d8df815": 2,
+    "t_9131674070aa2c": 2,
+    "t_98f6a7b8d9aa0e": 2,
+    "t_bc1350baaab657": 2,
+    "t_ea59e683e629e8": 2
+  }
+}

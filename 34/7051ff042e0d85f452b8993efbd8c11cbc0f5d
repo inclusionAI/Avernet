@@ -1,0 +1,24 @@
+apps/bcs/scripts/ci/tests/test_bot_fixture.sh
+  h_63fb2d0a97db37 37-47,68,76,90-92,99-167,332,344-354,367-375
+apps/bcs/scripts/e2e-test/bot_fixture.sh
+  h_63fb2d0a97db37 6-7,83-109,111,122,132,134,147-182,231-265,274
+apps/bcs/scripts/e2e-test/cli_error_paths_story.sh
+  h_63fb2d0a97db37 720-722,727-730
+apps/bcs/scripts/e2e-test/common.sh
+  h_63fb2d0a97db37 314
+apps/bcs/scripts/e2e-test/edge_permission.sh
+  h_63fb2d0a97db37 254-255,263-265
+singlebox/verity/test_bot_lifecycle_live.py
+  h_63fb2d0a97db37 28,35-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "347051ff042e0d85f452b8993efbd8c11cbc0f5d",
+  "prompts": {},
+  "humans": {
+    "h_63fb2d0a97db37": {
+      "author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+apps/bcs/crates/services/bcs-message-store/src/delivery.rs
+  s_3412f764dbe03b::t_b56ae446b35745 651-662
+apps/bcs/crates/services/bcs-message-store/tests/conformance_delivery_repo.rs
+  s_3412f764dbe03b::t_cb5e3eddc1dd02 142-171
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "5d0995b3503dfcf0221f62ed87a62df4e181da0f",
+  "prompts": {},
+  "sessions": {
+    "s_3412f764dbe03b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278fc-b081-7bb1-9b1c-a6d523b51c3e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

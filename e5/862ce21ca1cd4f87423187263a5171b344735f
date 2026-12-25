@@ -1,0 +1,40 @@
+apps/frontend-nextgen/src/pages/Workspace/components/workspaceSidebarSizing.ts
+  s_0e575fd0b9e0e4::t_da67986089f4b0 8
+  s_0e575fd0b9e0e4::t_2c107262ffcc56 2-4
+apps/frontend-nextgen/src/utils/pptxPreview.ts
+  s_0e575fd0b9e0e4::t_409b6c5d214739 237-245,247-251,257-258,264,269-274,279
+  s_0e575fd0b9e0e4::t_5a6bc2b2ca8807 246
+apps/frontend-nextgen/src/components/Workspace/workspacePanelLayout.ts
+  s_0e575fd0b9e0e4::t_6ab19fa8cd3cf0 4-7
+apps/frontend-nextgen/test/pages/Workspace/components/ResizableWorkspaceSidebar.test.tsx
+  s_0e575fd0b9e0e4::t_c057a824c3bd51 222
+  s_0e575fd0b9e0e4::t_7965653a033a37 189,195-197
+apps/frontend-nextgen/src/pages/Workspace/components/ResizableWorkspaceSidebar.tsx
+  s_0e575fd0b9e0e4::t_16f680d9a9e7af 101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "e5862ce21ca1cd4f87423187263a5171b344735f",
+  "prompts": {},
+  "sessions": {
+    "s_0e575fd0b9e0e4": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "13dfa96b-3d76-4b4e-b604-2ff6f5551361",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_16f680d9a9e7af": 6,
+    "t_2c107262ffcc56": 6,
+    "t_409b6c5d214739": 6,
+    "t_5a6bc2b2ca8807": 6,
+    "t_6ab19fa8cd3cf0": 6,
+    "t_7965653a033a37": 6,
+    "t_c057a824c3bd51": 6,
+    "t_da67986089f4b0": 6
+  }
+}

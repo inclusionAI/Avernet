@@ -1,0 +1,31 @@
+apps/backend/specs/README.md
+  s_af71df8cfcde13::t_29b689d6d96664 15
+apps/backend/specs/2026-12-21-todo-cascade-replan/spec.md
+  s_af71df8cfcde13::t_2950bbad0b7645 96-103
+  s_af71df8cfcde13::t_98f8fef32ea640 5-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "7439900bef26adc8c97c44cba400bf7c8f084739",
+  "prompts": {},
+  "sessions": {
+    "s_af71df8cfcde13": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "98864e45-8ee8-4194-b48a-c5905a697fee",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0fff02c376a8fc": 24,
+    "t_113305dc50aec3": 24,
+    "t_2950bbad0b7645": 24,
+    "t_29b689d6d96664": 24,
+    "t_67338c3f75d9e9": 24,
+    "t_6fd0b26fbe9205": 24,
+    "t_98f8fef32ea640": 24
+  }
+}

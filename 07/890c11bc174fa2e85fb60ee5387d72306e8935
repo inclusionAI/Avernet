@@ -1,0 +1,22 @@
+src/ecb/ecb/configs/application.yaml
+  s_0ce64e2c707902::t_c2f304331a96a4 28
+  s_0ce64e2c707902::t_300f6cf84dea83 27
+src/ecb/tests/infrastructure/test_zdas_config.py
+  s_0ce64e2c707902::t_cf08418a0dc26a 1-18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "07890c11bc174fa2e85fb60ee5387d72306e8935",
+  "prompts": {},
+  "sessions": {
+    "s_0ce64e2c707902": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b0a-eb30-75f0-a344-160ffeeb589c",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}

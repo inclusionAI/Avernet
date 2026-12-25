@@ -1,0 +1,46 @@
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_collet_harness.py
+  s_af71df8cfcde13::t_76eb16f531a5bf 5,32-34,38-46,51-52,54
+  s_af71df8cfcde13::t_a703a39ff7fdcb 581-642
+  s_af71df8cfcde13::t_13b2821eb4f19d 580
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_replanning_sessions.py
+  s_af71df8cfcde13::t_c12e0a43861b3f 561-562
+  s_af71df8cfcde13::t_a0a0740858cb36 614-620
+  s_af71df8cfcde13::t_b74c1bb1f239ce 593-613,621-646
+  s_af71df8cfcde13::t_292ffa64f50358 592
+apps/backend/tests/community/core/task/context_collab/test_replanning_render.py
+  s_af71df8cfcde13::t_dbbbd0bbc0bb97 84-104
+  s_af71df8cfcde13::t_13130edf70abc3 83
+apps/backend/specs/2026-12-21-todo-cascade-replan/spec.md
+  s_af71df8cfcde13::t_b76235ee8f95a1 104
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/collet_harness.py
+  s_af71df8cfcde13::t_f6690d6a756596 155-165
+  s_af71df8cfcde13::t_d473031fa1741f 233-255
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "2cbe01a71984db3ed9c09395a841e52b8931449a",
+  "prompts": {},
+  "sessions": {
+    "s_af71df8cfcde13": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "98864e45-8ee8-4194-b48a-c5905a697fee",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_28ba4444d1d4f3": 24,
+    "t_76eb16f531a5bf": 24,
+    "t_8561d1802ccdda": 24,
+    "t_a0a0740858cb36": 24,
+    "t_a703a39ff7fdcb": 24,
+    "t_b74c1bb1f239ce": 24,
+    "t_b76235ee8f95a1": 24,
+    "t_c0dd1765b39a24": 24,
+    "t_c12e0a43861b3f": 24,
+    "t_dbbbd0bbc0bb97": 24
+  }
+}

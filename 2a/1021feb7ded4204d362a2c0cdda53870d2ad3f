@@ -1,0 +1,16 @@
+apps/backend/specs/2026-12-21-dormant-auto-governance/spec.md
+  h_9d7cfd405752f5 1-50
+apps/backend/src/agentclaw/community/core/bot_dormant/README.md
+  h_9d7cfd405752f5 55-61,64-76,99-121,123
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "2a1021feb7ded4204d362a2c0cdda53870d2ad3f",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

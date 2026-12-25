@@ -1,0 +1,31 @@
+apps/bcs-internal/docs/sofa-tracer.md
+  s_4f769a9d7c1ae5::t_b3a8c304b7451e 132-136
+apps/bcs-internal/crates/bootstrap/bcs-internal/tests/v1_cookie_http.rs
+  s_4f769a9d7c1ae5::t_4d15e654204b98 783-786,806-808,826-831,837-838,844-847
+apps/bcs-internal/crates/plugins/bcs-tracing-sofa/tests/trace_chain.rs
+  s_4f769a9d7c1ae5::t_f404c42b8df992 160-196
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "3702f2c9a93ed3911d32ee7ffc2f7ed3af5ed65b",
+  "prompts": {},
+  "sessions": {
+    "s_4f769a9d7c1ae5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22a64-1aae-77e2-82ff-26ded4ee111f",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Zimin Zhang <zhangzimin.zzm@antgroup.com>"
+    },
+    "s_701d80c7ae6107": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22a49-db76-7981-862c-ce1e800beaa5",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Zimin Zhang <zhangzimin.zzm@antgroup.com>"
+    }
+  }
+}

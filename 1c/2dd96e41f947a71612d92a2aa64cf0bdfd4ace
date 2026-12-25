@@ -1,0 +1,158 @@
+apps/backend/src/agentclaw/community/adapters/http/task/goal_entry.py
+  s_e479ea65138784::t_7d2ae42ddb78d9 12-26,76,163-164
+  s_e479ea65138784::t_7e0320ac426c0d 27-34,50,62,72,77,84,101,103-162
+  s_e479ea65138784::t_26eea99a67da01 1-11,35-49,51-61,63-71,73-75,78-83,85-100,102,165-177
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/storage.py
+  s_e479ea65138784::t_1a71dedf71b33b 40,64,667
+apps/backend/src/agentclaw/community/core/task/sql/2026_12_21_task_collet_binding.sql
+  s_e479ea65138784::t_a9d24585d7a3e6 1
+  s_e479ea65138784::t_1ff70913e0b693 3-16,24
+  s_e479ea65138784::t_2a96aff26cf165 2,19-23
+  s_e479ea65138784::t_913581b25c5f9c 17-18
+apps/backend/src/agentclaw/community/adapters/http/task/router.py
+  s_a18ba4c1bb0bed::t_c24f5f1420b2c8 19-20,138-140,481-488,511,519,522-535
+  s_e479ea65138784::t_7d2ae42ddb78d9 520-521
+apps/backend/src/agentclaw/community/core/task/task_context/task_graph_service.py
+  s_e479ea65138784::t_1a71dedf71b33b 420,423,425-426
+  s_e479ea65138784::t_2cddd35797d16a 416,419
+  s_e479ea65138784::t_4cae407bbe3dca 417-418,421-422,424
+apps/backend/src/agentclaw/community/core/task/repository/collet_binding.py
+  s_e479ea65138784::t_1ff70913e0b693 13-16,18,20-22,24-38,40,42-49,51-63,65-66,68-72,93
+  s_e479ea65138784::t_dfff5c54365908 2,12,19,41,74-92
+  s_e479ea65138784::t_1a71dedf71b33b 1,4-11,73,94-97
+  s_e479ea65138784::t_76664a6fe0438d 3,17,23,39,50,64,67
+apps/backend/src/agentclaw/community/core/task/task_center/task_service_control.py
+  s_e479ea65138784::t_dfff5c54365908 40-41
+  s_e479ea65138784::t_2218a37c363a3f 8-9,42-45,158-162
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/router.py
+  s_a18ba4c1bb0bed::t_c24f5f1420b2c8 150-151
+apps/backend/src/agentclaw/community/core/task/task_center/collab_sync.py
+  s_e479ea65138784::t_4cae407bbe3dca 349,384
+  s_e479ea65138784::t_c9fda04ee8ad64 28,41,235-247,253-254
+  s_e479ea65138784::t_2cddd35797d16a 31
+  s_e479ea65138784::t_ed39e052e50788 300
+  s_e479ea65138784::t_c93bd25659d509 421,424
+  s_e479ea65138784::t_7d2ae42ddb78d9 255,265-268,293-294,319,350
+  s_e479ea65138784::t_5951412ceeeb57 67-68,70-71,366-367,382-383,457,467
+  s_e479ea65138784::t_53c33491813b07 1,3-10,15-20,32-36,48,50-52,56-60,62,65,69,72-73,75,77-83,87-89,108-118,125-126,133,135-137,139-142,148-151,153-154,165-168,175-179,184-189,203-207,216-220,225,233,269-270,275
+  s_a18ba4c1bb0bed::t_cca4eba046891a 29-30,40,156-164
+  s_e479ea65138784::t_dfff5c54365908 2,11-14,21-27,42-47,61,66,74,76,90-107,119-123,134,138,143-147,152,155,169-174,180-183,190-194,196-202,208-215,230,248-252,256-264,271-274,276,279-290,298-299,301-318,320-348,354-365,368-373,376-381,385-416,425-437,439-456,458-459
+  s_e479ea65138784::t_7e0320ac426c0d 37-39,351-353,374-375
+  s_e479ea65138784::t_c8ddf7d773ecb1 277-278,291-292,295-297,417-420,422-423,438,460-466
+  s_e479ea65138784::t_33b7c866b5d55a 49,53-55,63-64,84-86,124,127-132,195,221-224,226-229,231-232,234
+apps/backend/src/agentclaw/community/core/task/task_center/task_service.py
+  s_e479ea65138784::t_1a71dedf71b33b 454-457
+  s_a18ba4c1bb0bed::t_c24f5f1420b2c8 458-459
+  s_a18ba4c1bb0bed::t_bdc428cc81626d 142
+apps/backend/src/agentclaw/community/core/task/task_context/collab_projection.py
+  s_e479ea65138784::t_ed39e052e50788 293
+  s_e479ea65138784::t_c8ddf7d773ecb1 215
+  s_e479ea65138784::t_dfff5c54365908 2,15-25,28-29,32-40,45,50,64-65,74-81,83-88,90-92,95,103,107-110,112,115,117,119-126,128-129,142-151,153-154,156-169,173-187,195-197,199,201,208-209,211,216-217,219-224,231-238,240-242,245,247-258,261,266-271,278,280-286
+  s_e479ea65138784::t_5951412ceeeb57 46-49,59,66-73,97-99,130,132-136,138
+  s_e479ea65138784::t_7d2ae42ddb78d9 139-141,262-265
+  s_e479ea65138784::t_4cae407bbe3dca 7,10-13,96,288-292,294-308
+  s_e479ea65138784::t_2a96aff26cf165 1,3-6,8-9,14,26-27,30-31,41-44,51-58,60-63,82,89,93-94,100-102,104-105,111,113-114,116,118,127,137,152,155,170-172,188-194,198,200,202-207,210,212-214,218,225,243-244,246,259-260,272-277,279,287
+  s_e479ea65138784::t_bdacce7ea1050b 106,131,226-230,239
+apps/backend/src/agentclaw/community/core/task/task_center/task_service_queries.py
+  s_e479ea65138784::t_1a71dedf71b33b 169-171,173-174,187
+apps/backend/src/agentclaw/community/core/task/task_center/collab_entry.py
+  s_e479ea65138784::t_7e0320ac426c0d 379
+  s_e479ea65138784::t_2cddd35797d16a 16-17,31-34
+  s_e479ea65138784::t_5951412ceeeb57 29,67,69-70,86
+  s_e479ea65138784::t_4cae407bbe3dca 6
+  s_e479ea65138784::t_a9d24585d7a3e6 10,93,95-96,100,108,110-119,124-128,134-135,137-138,146-148,155-161,168,175-191,193,221,229-244,252-263,283,285,305-308,311,314-315,365-366,370-372,383
+  s_e479ea65138784::t_2298c644ab3392 24,28,105-107,109,251,284,316-330,340-342,350-354,358-359,363-364
+  s_e479ea65138784::t_ed39e052e50788 120-122,129-133,139-142,145,149-154,162-167,169-174,194-197,199-219,222-225,228,264-268,286-304
+  s_e479ea65138784::t_7d2ae42ddb78d9 44,198,373-378,380-382
+  s_e479ea65138784::t_dfff5c54365908 2,13,19-21,35-37,54-56,61-66,68,71-73,75-76,81-85,87-90,104,123,269
+  s_e479ea65138784::t_53c33491813b07 1,3-5,7-9,14-15,18,22-23,25-27,30,46,51-53,57-60,77-80,91-92,94,97,99,101-103,192,220,309-310,312-313
+  s_e479ea65138784::t_c8ddf7d773ecb1 74,136,245-250,270-282,331-339,343-349,355-357,360-362,367-369
+  s_e479ea65138784::t_6604ef1f3d41e0 11-12,38-43,45,47-50,98,143-144,226-227
+apps/backend/src/agentclaw/community/adapters/http/task/schemas_relay_dispatch.py
+  s_e479ea65138784::t_c9fda04ee8ad64 7
+apps/backend/src/agentclaw/community/di/modules/task/collet_harness.py
+  s_a18ba4c1bb0bed::t_cca4eba046891a 52-54
+  s_e479ea65138784::t_dfff5c54365908 38-41,45-49,51,55
+  s_e479ea65138784::t_c9fda04ee8ad64 37,50
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/observation.py
+  s_e479ea65138784::t_dfff5c54365908 6,12,29
+  s_e479ea65138784::t_5951412ceeeb57 10,30-39
+  s_e479ea65138784::t_1a71dedf71b33b 1-5,7-9,11,13-28
+apps/backend/src/agentclaw/community/adapters/http/task/product_profiles.py
+  s_a18ba4c1bb0bed::t_c24f5f1420b2c8 57,522,539-541,549-552
+  s_a18ba4c1bb0bed::t_12bc8cea6e6515 553
+apps/backend/src/agentclaw/community/core/task/task_context/collab_artifacts.py
+  s_a18ba4c1bb0bed::t_cca4eba046891a 1,3-28,33-39,49-51,65
+  s_e479ea65138784::t_7e0320ac426c0d 2,29-32,40-48,52-64
+apps/backend/src/agentclaw/community/core/repository/implementations/task/task_graph_repository.py
+  s_e479ea65138784::t_1a71dedf71b33b 11-12,283,286-309,861-862
+apps/backend/src/agentclaw/community/core/task/task_context/session_link.py
+  s_e479ea65138784::t_c9fda04ee8ad64 1-95
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_goal_projection.py
+  s_e479ea65138784::t_4cae407bbe3dca 484-528
+  s_e479ea65138784::t_2298c644ab3392 25,30,128,130,134,139,400,440-445
+  s_e479ea65138784::t_7e0320ac426c0d 627,633,646-655,708,711-719,749,756-761,776-778,797,827-829,831,837-917
+  s_e479ea65138784::t_7d2ae42ddb78d9 682,695,702-703,737,820
+  s_e479ea65138784::t_2cddd35797d16a 222
+  s_e479ea65138784::t_829dd169648f82 618-624,628-630,634-645,656,659-661,663-676,678-681,683-694,698-701,704-707,722-736,738-740,742-748,750-753,762-765,767-771,779-785,787-789,791,793-796,799-819,821-822
+  s_a18ba4c1bb0bed::t_cca4eba046891a 45,89,657-658,677,709-710,720-721,754,772-775
+  s_e479ea65138784::t_80e4883ccf79a4 823-826,830,832-836
+  s_e479ea65138784::t_c8ddf7d773ecb1 26-29,131-133,135-137,529-617
+  s_e479ea65138784::t_b8aa6e6454dbbf 2-22,31-44,46-88,90-127,129,138,140-221,223-399,401-439,446-483
+  s_e479ea65138784::t_adef09b8e7b115 1,23-24,625-626,631-632,662,696-697,741,755,766,786,790,792,798
+apps/backend/src/agentclaw/community/core/task/task_runner/execution_adapters.py
+  s_e479ea65138784::t_1a71dedf71b33b 371,476-477
+apps/backend/src/agentclaw/community/core/task/README.md
+  s_e479ea65138784::t_c8ddf7d773ecb1 28-33
+  s_e479ea65138784::t_62ad2f890438db 34-59
+  s_e479ea65138784::t_a3b97208ec27ea 26-27,60-62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "1c2dd96e41f947a71612d92a2aa64cf0bdfd4ace",
+  "prompts": {},
+  "sessions": {
+    "s_a18ba4c1bb0bed": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28d1f-4a67-7d41-97cb-62337607757b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    },
+    "s_e479ea65138784": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a281da-c828-79b1-9a29-702a22fc0374",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1a71dedf71b33b": 16,
+    "t_1ff70913e0b693": 22,
+    "t_2298c644ab3392": 19,
+    "t_2a96aff26cf165": 16,
+    "t_2cddd35797d16a": 16,
+    "t_4cae407bbe3dca": 16,
+    "t_53c33491813b07": 16,
+    "t_5951412ceeeb57": 16,
+    "t_62ad2f890438db": 21,
+    "t_7d2ae42ddb78d9": 21,
+    "t_7e0320ac426c0d": 21,
+    "t_80e4883ccf79a4": 21,
+    "t_829dd169648f82": 21,
+    "t_a9d24585d7a3e6": 19,
+    "t_b8aa6e6454dbbf": 16,
+    "t_c24f5f1420b2c8": 27,
+    "t_c8ddf7d773ecb1": 19,
+    "t_c93bd25659d509": 19,
+    "t_c9fda04ee8ad64": 21,
+    "t_cca4eba046891a": 3,
+    "t_dfff5c54365908": 16,
+    "t_ed39e052e50788": 19,
+    "t_ff638e013fceff": 16
+  }
+}

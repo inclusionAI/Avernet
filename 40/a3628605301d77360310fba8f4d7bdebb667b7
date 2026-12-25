@@ -1,0 +1,24 @@
+apps/backend/src/agentclaw/community/core/devices/services/baas_device_sync.py
+  h_9d7cfd405752f5 14-16,94-103,123-124
+apps/backend/src/agentclaw/community/core/devices/services/device_context.py
+  h_9d7cfd405752f5 73-111
+apps/backend/src/agentclaw/community/core/devices/services/mcp_device_transport.py
+  h_9d7cfd405752f5 19-20,103,182
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_set_projection.py
+  h_9d7cfd405752f5 245
+apps/backend/tests/community/core/devices/test_baas_device_sync.py
+  h_9d7cfd405752f5 11,15,337-393
+apps/backend/tests/community/core/skill_center/test_per_domain_mcp_offline_projection.py
+  h_9d7cfd405752f5 1-108
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "40a3628605301d77360310fba8f4d7bdebb667b7",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

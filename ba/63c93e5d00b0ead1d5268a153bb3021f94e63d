@@ -1,0 +1,18 @@
+singlebox/modules/bcsfuse.sh
+  h_63fb2d0a97db37 409
+singlebox/verity/test_bot_lifecycle.py
+  h_63fb2d0a97db37 271-272,284
+singlebox/verity/test_bot_lifecycle_live.py
+  h_63fb2d0a97db37 3-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "ba63c93e5d00b0ead1d5268a153bb3021f94e63d",
+  "prompts": {},
+  "humans": {
+    "h_63fb2d0a97db37": {
+      "author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  }
+}

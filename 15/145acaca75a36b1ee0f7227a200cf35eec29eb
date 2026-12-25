@@ -1,0 +1,38 @@
+apps/backend/src/agentclaw/community/adapters/http/bot_dormant/schemas.py
+  h_9d7cfd405752f5 49
+apps/backend/src/agentclaw/community/core/bot_dormant/audit_service.py
+  h_9d7cfd405752f5 9,43
+apps/backend/src/agentclaw/community/core/bot_dormant/baas_client.py
+  h_9d7cfd405752f5 144-149,155,167,172-178
+apps/backend/src/agentclaw/community/core/bot_dormant/candidates.py
+  h_9d7cfd405752f5 12,15,70,102
+apps/backend/src/agentclaw/community/core/bot_dormant/datetime_utils.py
+  h_9d7cfd405752f5 9,17-25,27-35,37-43,51
+apps/backend/src/agentclaw/community/core/bot_dormant/internal_service.py
+  h_9d7cfd405752f5 5-10,24,29,31-34,42-43,54,58,69-73,75-80,82-85,87-114,122-125
+apps/backend/src/agentclaw/community/core/bot_dormant/lifecycle.py
+  h_9d7cfd405752f5 23-28,57,105-110,112
+apps/backend/src/agentclaw/community/core/bot_dormant/notify_log.py
+  h_9d7cfd405752f5 4,8,12-23,29-32,34-36,38-39,55-57,70-72,74-75,77-81,91-92,94-96,100-108,113-127
+apps/backend/src/agentclaw/community/core/bot_dormant/scan_lock.py
+  h_9d7cfd405752f5 1-98
+apps/backend/src/agentclaw/community/core/bot_dormant/scan_policy.py
+  h_9d7cfd405752f5 11,16,28-32,51,59-61,91-93,97-109,112,115,118-189,225-227,245-254,266-277,293,298-300,308,313-344,347-361
+apps/backend/tests/community/core/bot_dormant/test_filter.py
+  h_9d7cfd405752f5 154,157,338
+apps/backend/tests/community/core/bot_dormant/test_internal_service.py
+  h_9d7cfd405752f5 12,14-17,22-54,89,97,121,135,150,166,178,214,237,251,260,272,285,291
+apps/backend/tests/community/core/bot_dormant/test_scan_policy.py
+  h_9d7cfd405752f5 136
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "15145acaca75a36b1ee0f7227a200cf35eec29eb",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

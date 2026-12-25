@@ -1,0 +1,26 @@
+apps/backend/src/agentclaw/community/core/knowledge_management/automation/executor.py
+  s_980f88dc417414::t_4be5cdc3d764a0 92-107
+apps/backend/tests/community/knowledge_management/test_auto_authorization.py
+  s_980f88dc417414::t_1934ab600d5a15 46,49-50,292-301
+  s_980f88dc417414::t_7cd382cc7ad0a9 302-303
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "496169fb4f54baca2ac2d8a7475f752389d28c09",
+  "prompts": {},
+  "sessions": {
+    "s_980f88dc417414": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2967e-7078-7e30-90f8-9c830a6ee48c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "理帆 <qyf437240@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1934ab600d5a15": 19,
+    "t_4be5cdc3d764a0": 19
+  }
+}

@@ -1,0 +1,29 @@
+apps/backend/src/agentclaw/community/core/evolution_runs/control/README.md
+  s_0c2c33cfe0f596::t_98a07bd2ea1f20 55-74
+apps/backend/src/agentclaw/community/core/evolution_runs/control/policy.py
+  s_0c2c33cfe0f596::t_11d655147395dc 31-32
+apps/backend/src/agentclaw/community/core/evolution_runs/control/submissions.py
+  s_0c2c33cfe0f596::t_0ccc3ae17b25be 40,42,116-117,122
+apps/backend/src/agentclaw/community/core/evolution_runs/control/views.py
+  s_0c2c33cfe0f596::t_3db4561164525b 78-81
+apps/backend/tests/community/core/evolution_runs/test_mounted_control.py
+  s_0c2c33cfe0f596::t_8c1cf36623a37d 123-135
+apps/backend/tests/community/core/evolution_runs/test_mounted_http.py
+  s_0c2c33cfe0f596::t_c0a71496ae8e47 469-495
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "5af091e6b3a29a32f20ccd0434cb847a3f5abbef",
+  "prompts": {},
+  "sessions": {
+    "s_0c2c33cfe0f596": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28886-39ee-7ab3-b3a3-338a6263cf8c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

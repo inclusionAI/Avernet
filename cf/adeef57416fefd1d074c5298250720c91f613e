@@ -1,0 +1,18 @@
+apps/backend/src/agentclaw/community/core/repository/implementations/task/todos/user_action_event_models.py
+  h_7d0b9a8bece088 48
+apps/backend/src/agentclaw/community/core/task/todos/sql/2026_12_21_todo_user_action_event.sql
+  h_7d0b9a8bece088 12-13
+apps/backend/tests/community/repository/task/todos/test_todo_user_action_event_repository.py
+  h_7d0b9a8bece088 46,48-53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "cfadeef57416fefd1d074c5298250720c91f613e",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

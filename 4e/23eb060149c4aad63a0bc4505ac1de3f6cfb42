@@ -1,0 +1,25 @@
+apps/bcs/crates/services/bcs-bot-store/tests/support/streaming_regressions.rs
+  s_3c97c2f93bc105::t_17b2e6b2f67d1c 260-338
+apps/bcs/crates/services/bcs-bot-store/src/persistent_repo/runtime_ops.rs
+  s_3c97c2f93bc105::t_d75e3dbc168a0a 84-88,153
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "4e23eb060149c4aad63a0bc4505ac1de3f6cfb42",
+  "prompts": {},
+  "sessions": {
+    "s_3c97c2f93bc105": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a61a-b6e3-7d00-b511-9a3bfaf55f43",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_17b2e6b2f67d1c": 13,
+    "t_d75e3dbc168a0a": 13
+  }
+}

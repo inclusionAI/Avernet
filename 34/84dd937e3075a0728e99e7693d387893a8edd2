@@ -1,0 +1,47 @@
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_collet_harness.py
+  s_3814f115d6ed26::t_111d55433afa4c 198,200
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/README.md
+  s_3814f115d6ed26::t_82a3a441be2614 173-184,230-231,311-318
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/contracts.py
+  s_3814f115d6ed26::t_5ce60f5d40a548 27-43,85-107,122-123,125-128,132,137-148
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/collet_harness.py
+  s_3814f115d6ed26::t_944ae3077d96df 3,12-15,37-49
+  s_3814f115d6ed26::t_4163d12e821cb7 155,258-263
+  s_3814f115d6ed26::t_8a84a9dcdb1a22 317-318,326-327,329-364,369-372,379-406,408-410,415,417,422,431,436-437,439-440,443-445,448-449,485
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_harness_work_messages.py
+  s_3814f115d6ed26::t_9ccb36ea172fab 18-19,244-246,297-299,303-311,313-314,322,353,368,380-381,392
+  s_3814f115d6ed26::t_24df86bfa493a8 319-321,323-352,354-367,369-379,382-391,393-465
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/service.py
+  s_3814f115d6ed26::t_f32f00aadb1604 170,172,181
+  s_3814f115d6ed26::t_4f02eb9a3f6c2e 24,166-169,171,174-180,182-198
+  s_3814f115d6ed26::t_859f12a631e76a 199-201
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_harness_stale_work.py
+  s_3814f115d6ed26::t_a54c07e4822649 194-196,202,204-206
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3484dd937e3075a0728e99e7693d387893a8edd2",
+  "prompts": {},
+  "sessions": {
+    "s_3814f115d6ed26": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ac5d-eb3e-7c53-95fa-e68e637aaf86",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "avernet-bot <369490871+avernet-bot@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_111d55433afa4c": 1,
+    "t_4163d12e821cb7": 1,
+    "t_4f02eb9a3f6c2e": 1,
+    "t_5ce60f5d40a548": 1,
+    "t_82a3a441be2614": 1,
+    "t_8a84a9dcdb1a22": 1,
+    "t_944ae3077d96df": 1,
+    "t_9ccb36ea172fab": 1,
+    "t_f32f00aadb1604": 1
+  }
+}

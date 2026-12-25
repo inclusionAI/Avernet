@@ -1,0 +1,159 @@
+apps/backend/src/agentclaw/community/adapters/http/rsi.py
+  s_8b3ca3c9fb8d43::t_cb4a96900d3d50 43-48,86-89,96,100-101,117-118,201-208,258-266,269-300,313-397
+apps/backend/src/agentclaw/community/core/agentswarm/domain/models/specs.py
+  s_8b3ca3c9fb8d43::t_f7a1e05d3f61a4 56-57
+apps/backend/src/agentclaw/community/core/evolution_runs/README.md
+  s_8b3ca3c9fb8d43::t_95340f6900d210 17-21,101-106
+apps/backend/src/agentclaw/community/core/evolution_runs/control/README.md
+  s_8b3ca3c9fb8d43::t_a2a7642a3cb6bb 23-25,28-31,33-34,36,41-44,55,60-67,72-73,84,87-94,102-151,157-194,215-220,281-297,364,376-541
+apps/backend/src/agentclaw/community/core/evolution_runs/control/agent_relay.py
+  s_8b3ca3c9fb8d43::t_faecc7054ff3fe 1-316
+apps/backend/src/agentclaw/community/core/evolution_runs/control/bot_catalog.py
+  s_8b3ca3c9fb8d43::t_ed17d39eb7505f 187
+apps/backend/src/agentclaw/community/core/evolution_runs/control/bot_evaluation.py
+  s_8b3ca3c9fb8d43::t_c2506a20ca4c85 35,37,299-302,357-359,561,604-619
+apps/backend/src/agentclaw/community/core/evolution_runs/control/bot_feedback.py
+  s_8b3ca3c9fb8d43::t_7f1fff967f138b 1-146
+apps/backend/src/agentclaw/community/core/evolution_runs/control/bot_judge.py
+  s_8b3ca3c9fb8d43::t_d33fc81174af01 5,9-26,39-48,77-103
+apps/backend/src/agentclaw/community/core/evolution_runs/control/bot_profiles.py
+  s_8b3ca3c9fb8d43::t_de101cfaf29342 1-176
+apps/backend/src/agentclaw/community/core/evolution_runs/control/bot_workspace.py
+  s_8b3ca3c9fb8d43::t_8a08000955837f 1-227
+apps/backend/src/agentclaw/community/core/evolution_runs/control/datasets.py
+  s_8b3ca3c9fb8d43::t_4151337872eaad 1-201
+apps/backend/src/agentclaw/community/core/evolution_runs/control/deployed_runtime.py
+  s_8b3ca3c9fb8d43::t_f5797a800a0490 1-99
+apps/backend/src/agentclaw/community/core/evolution_runs/control/driver.py
+  s_8b3ca3c9fb8d43::t_92e286b10369ae 13,17,37-42,56,59-62,70-73,93-121,188,210-212,247,276-291
+apps/backend/src/agentclaw/community/core/evolution_runs/control/feedback.py
+  s_8b3ca3c9fb8d43::t_8d5bf6a593211b 1-553
+apps/backend/src/agentclaw/community/core/evolution_runs/control/model_provider.py
+  s_8b3ca3c9fb8d43::t_510ffa226cfd8b 1-97
+apps/backend/src/agentclaw/community/core/evolution_runs/control/model_relay.py
+  s_8b3ca3c9fb8d43::t_a015e52c95142f 1-126
+apps/backend/src/agentclaw/community/core/evolution_runs/control/policy.py
+  s_8b3ca3c9fb8d43::t_a6d355a015ab7b 7-20,43-44,49,51-56
+apps/backend/src/agentclaw/community/core/evolution_runs/control/protocols.py
+  s_8b3ca3c9fb8d43::t_3e409dbff7b90b 51-53
+apps/backend/src/agentclaw/community/core/evolution_runs/control/receipts.py
+  s_8b3ca3c9fb8d43::t_273bcad5b576e1 1-169
+apps/backend/src/agentclaw/community/core/evolution_runs/control/repositories.py
+  s_8b3ca3c9fb8d43::t_c059d072765541 1-4,10-92
+apps/backend/src/agentclaw/community/core/evolution_runs/control/review.py
+  s_8b3ca3c9fb8d43::t_e5a8c9284aab3b 3,6,15-17,20-24,34,37,55-65
+apps/backend/src/agentclaw/community/core/evolution_runs/control/root_causes.py
+  s_8b3ca3c9fb8d43::t_c2d343e9c3a306 1-160
+apps/backend/src/agentclaw/community/core/evolution_runs/control/rounds.py
+  s_8b3ca3c9fb8d43::t_2f33bc17805efb 1-77
+apps/backend/src/agentclaw/community/core/evolution_runs/control/scoring.py
+  s_8b3ca3c9fb8d43::t_4ea29100c9d38e 42-43,75
+apps/backend/src/agentclaw/community/core/evolution_runs/control/selection.py
+  s_8b3ca3c9fb8d43::t_cac905f02f2845 1-164
+apps/backend/src/agentclaw/community/core/evolution_runs/control/service.py
+  s_8b3ca3c9fb8d43::t_6e9719952f85f3 16,22,25-48,200,301-302,305-306,380,382-383,442-449,451-452,480-481
+apps/backend/src/agentclaw/community/core/evolution_runs/control/service_draft_editor.py
+  s_8b3ca3c9fb8d43::t_359f9a903584ae 1-137
+apps/backend/src/agentclaw/community/core/evolution_runs/control/snapshots.py
+  s_8b3ca3c9fb8d43::t_e1f72280bb80e3 25-28,160-165
+apps/backend/src/agentclaw/community/core/evolution_runs/control/strategy_bots.py
+  s_8b3ca3c9fb8d43::t_af49cb2d4a1ab6 11,40-53
+apps/backend/src/agentclaw/community/core/evolution_runs/control/strategy_resume.py
+  s_8b3ca3c9fb8d43::t_a804f1206282e6 19-20,35,60,69-89,96-175,184,194-195
+apps/backend/src/agentclaw/community/core/evolution_runs/control/strategy_runtime.py
+  s_8b3ca3c9fb8d43::t_2bc895af4dfca5 1-209
+apps/backend/src/agentclaw/community/core/evolution_runs/control/submissions.py
+  s_8b3ca3c9fb8d43::t_c93bbf0ad54236 13,16,21,109-123,141,168-175,189,193-194,199-206,209,220-233,303-308,327,336,347-348,351-374,383-384,401-404,414,418-419,425-433
+apps/backend/src/agentclaw/community/core/evolution_runs/control/views.py
+  s_8b3ca3c9fb8d43::t_e767972e813872 7,11,52-68,70-71,84-120,127,134-149,176-177,301-306,315,328-330,403,418-419,517,521-527,562-563,624
+apps/backend/src/agentclaw/community/core/evolution_runs/experience_exporter.py
+  s_8b3ca3c9fb8d43::t_2fca76595189c6 156,163,244-245,247-251,266,287
+apps/backend/src/agentclaw/community/core/evolution_runs/mount_driver.py
+  s_8b3ca3c9fb8d43::t_01c7241a31814c 104-110,131,144,163,215-217,237-246,303,305,432,552,559-566
+apps/backend/src/agentclaw/community/core/evolution_runs/mount_loop.py
+  s_8b3ca3c9fb8d43::t_6eb0155dd1c2ab 18-20,133,148-151,357-360,411-413,540-545,565-571,574-575,590-599,613-614,617-620
+apps/backend/src/agentclaw/community/core/evolution_runs/mount_outputs.py
+  s_8b3ca3c9fb8d43::t_9aa0dd1a31b445 12,67-120,159,172-180,207,220-223
+apps/backend/src/agentclaw/community/core/evolution_runs/mount_run_coordinator.py
+  s_8b3ca3c9fb8d43::t_52605575b340e2 58-60
+apps/backend/src/agentclaw/community/core/evolution_runs/protocols.py
+  s_8b3ca3c9fb8d43::t_66f2661f084b3b 46-48
+apps/backend/src/agentclaw/community/core/repository/implementations/evolution_runs.py
+  s_8b3ca3c9fb8d43::t_e4811cc57a3cd7 7-11,124-126,128-133,135-141,143-163
+apps/backend/src/agentclaw/community/plugins/local/agentswarm/llm_openai.py
+  s_8b3ca3c9fb8d43::t_7db016e849f0ef 104,118-125,180
+apps/backend/tests/community/core/evolution_runs/test_bot_catalog_http.py
+  s_8b3ca3c9fb8d43::t_9b89592a0b8ae2 135-138,140-169,171-182,185-195,197,260-283
+apps/backend/tests/community/core/evolution_runs/test_bot_feedback.py
+  s_8b3ca3c9fb8d43::t_c8a51d1fa9fe6f 1-109
+apps/backend/tests/community/core/evolution_runs/test_bot_workspace.py
+  s_8b3ca3c9fb8d43::t_5e97f818623398 1-260
+apps/backend/tests/community/core/evolution_runs/test_datasets.py
+  s_8b3ca3c9fb8d43::t_e7cdbb112baef3 1-248
+apps/backend/tests/community/core/evolution_runs/test_draft_editor.py
+  s_8b3ca3c9fb8d43::t_5951c47bd27126 186-189,193,201-203,222-229,246,274-287,484-488
+apps/backend/tests/community/core/evolution_runs/test_feedback.py
+  s_8b3ca3c9fb8d43::t_5fe1bfbda805fe 1-93
+apps/backend/tests/community/core/evolution_runs/test_independent_targets.py
+  s_8b3ca3c9fb8d43::t_07dd4d4bb0d23c 1-158
+apps/backend/tests/community/core/evolution_runs/test_loop_selection.py
+  s_8b3ca3c9fb8d43::t_03c298237e8f26 1-133
+apps/backend/tests/community/core/evolution_runs/test_model_provider.py
+  s_8b3ca3c9fb8d43::t_f9fba397be1c56 1-264
+apps/backend/tests/community/core/evolution_runs/test_mounted_control.py
+  s_8b3ca3c9fb8d43::t_747f1764197e33 151
+apps/backend/tests/community/core/evolution_runs/test_mounted_http.py
+  s_8b3ca3c9fb8d43::t_25a79f35d346d5 131,150-153,162-163,359,829,838-848,859-863,901
+apps/backend/tests/community/core/evolution_runs/test_repository_rounds.py
+  s_8b3ca3c9fb8d43::t_b58511bf6ccdaf 1-56
+apps/backend/tests/community/core/evolution_runs/test_service_draft_editor.py
+  s_8b3ca3c9fb8d43::t_38f0ef3a86c115 1-204
+apps/backend/tests/community/core/evolution_runs/test_strategy_resume.py
+  s_8b3ca3c9fb8d43::t_0bc5b1d0a3507e 181-267
+apps/backend/tests/community/endpoints/test_openapi_mounted_rsi.py
+  s_8b3ca3c9fb8d43::t_2db621bad8f59b 70-73,95-96,111,118
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_8b3ca3c9fb8d43::t_ac63315b37b481 224
+apps/backend/tests/e2e/test_mounted_rsi.py
+  s_8b3ca3c9fb8d43::t_4727bb25ffec07 47-50,112-115
+apps/evolution/README.md
+  s_8b3ca3c9fb8d43::t_6fb3982f6ce8f0 32-46
+apps/evolution/examples/image-strategies/bot-goal-rsi/skills/goal-analysis/SKILL.md
+  s_8b3ca3c9fb8d43::t_31f5c1171a925e 8
+apps/evolution/examples/image-strategies/bot-goal-rsi/strategy.json
+  s_8b3ca3c9fb8d43::t_03ad8737530110 13-14
+apps/evolution/src/avernet_evolution/core/evolution_strategy/README.md
+  s_8b3ca3c9fb8d43::t_b6f8087ad39ad2 10,31-114
+apps/evolution/src/avernet_evolution/core/evolution_strategy/catalog.py
+  s_8b3ca3c9fb8d43::t_731fe5a54f35fd 50,158-165,171-175,219-236
+apps/evolution/src/avernet_evolution/core/evolution_strategy/image_manifest.py
+  s_8b3ca3c9fb8d43::t_cac5911202f2b6 14-15
+apps/evolution/src/avernet_evolution/core/evolution_strategy/models.py
+  s_8b3ca3c9fb8d43::t_b7670975caee2c 139,156-169,286-289
+apps/evolution/src/avernet_evolution/core/evolution_strategy/protocols.py
+  s_8b3ca3c9fb8d43::t_d200e801ea484e 66-72,159-173,215,218,223-225
+apps/evolution/src/avernet_evolution/plugins/dataset.py
+  s_8b3ca3c9fb8d43::t_964226807f2306 1-53
+apps/evolution/src/avernet_evolution/plugins/mount_models.py
+  s_8b3ca3c9fb8d43::t_b68e3b002c6211 1-73
+apps/evolution/src/avernet_evolution/workspace.py
+  s_8b3ca3c9fb8d43::t_f3e0d3106979d8 112-114,118-127
+apps/gateway/configs/schemas/bots.openapi.json
+  s_8b3ca3c9fb8d43::t_2b08975b3340cf 128926-129155,129300-129336,129605-129681,130318-130394,131344-131534
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "86d6d15a979837e6455e1769006b24700d4e6c30",
+  "prompts": {},
+  "sessions": {
+    "s_8b3ca3c9fb8d43": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a632-9c45-7cf3-a64a-7cb175bae95e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

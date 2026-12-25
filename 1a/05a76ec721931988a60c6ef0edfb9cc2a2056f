@@ -1,0 +1,14 @@
+apps/backend/tests/community/adapters/http/task/todos/test_internal_router.py
+  h_7d0b9a8bece088 34-36,80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "1a05a76ec721931988a60c6ef0edfb9cc2a2056f",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

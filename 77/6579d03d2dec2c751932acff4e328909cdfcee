@@ -1,0 +1,24 @@
+apps/backend/specs/2026-12-21-dormant-auto-governance/spec.md
+  h_9d7cfd405752f5 40
+apps/backend/src/agentclaw/community/core/bot_dormant/README.md
+  h_9d7cfd405752f5 75-82
+apps/backend/src/agentclaw/community/core/bot_dormant/activate_service.py
+  h_9d7cfd405752f5 148-175,184-191,206-212,249-255
+apps/backend/src/agentclaw/community/core/repository/implementations/bot/recycle.py
+  h_9d7cfd405752f5 294,297-299,311-314,325,335,340-377
+apps/backend/src/agentclaw/community/core/repository/protocols/bot/recycle.py
+  h_9d7cfd405752f5 31-38
+apps/backend/tests/community/core/bot_dormant/test_reactivating_recovery.py
+  h_9d7cfd405752f5 271-387
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "776579d03d2dec2c751932acff4e328909cdfcee",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

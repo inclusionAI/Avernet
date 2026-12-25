@@ -1,0 +1,49 @@
+apps/baas/src/secbaas/community/core/service/publish_manage/_changeflow_registration.py
+  s_47f6c095984dae::t_f9c058a9271939 1-65
+apps/baas/tests/unit/core/service/publish_manage/test_changeflow_hooks.py
+  s_47f6c095984dae::t_7f786976a5eb0d 1240-1246,1253-1254,1256,1259,1264,1268,1272-1277,1279
+  s_47f6c095984dae::t_ba656c9133859a 1255
+apps/backend/tests/community/core/service_bot/services/test_publish_tasks.py
+  s_47f6c095984dae::t_7f786976a5eb0d 19-20,346,349,415-427
+  s_47f6c095984dae::t_013b7d5bcc2a6c 428-429
+apps/baas/docs/diagnostics/publish-failures.md
+  s_47f6c095984dae::t_29f9a292bcaf99 18
+apps/baas/src/secbaas/community/core/service/publish_manage/_publish_service.py
+  s_47f6c095984dae::t_f9c058a9271939 79,1473-1481
+apps/backend/tests/community/core/service_bot/services/test_in_place_restart_deploy.py
+  s_47f6c095984dae::t_7f786976a5eb0d 17-18,37-38,40-43
+apps/baas/src/secbaas/community/core/service/bot_manage/_publish_config.py
+  s_47f6c095984dae::t_f9c058a9271939 1-3,5,8-55
+  s_47f6c095984dae::t_666d791e59ca96 4
+  s_47f6c095984dae::t_ac290636fc078a 6-7
+apps/baas/tests/unit/core/service/bot_manage/test_bot_management_service.py
+  s_47f6c095984dae::t_7f786976a5eb0d 67-68,130,138-141,3563,3900,4077,4159,4612,4690,4768,4790-4791,4797,4856,4870,4929,5007,5352,5439,5525
+apps/baas/docs/flows/publish-lifecycle.md
+  s_47f6c095984dae::t_29f9a292bcaf99 33
+apps/baas/src/secbaas/community/api/bot_manage/_models.py
+  s_47f6c095984dae::t_f9c058a9271939 68
+apps/baas/src/secbaas/community/core/service/bot_manage/_bot_management_service.py
+  s_47f6c095984dae::t_f9c058a9271939 66,288-292,1068-1072
+  s_47f6c095984dae::t_fef171930a9975 1073
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "e96e6405dfdfbac8a04b01ed4cc116b68ba8bf3f",
+  "prompts": {},
+  "sessions": {
+    "s_47f6c095984dae": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29654-6cfc-7530-bd84-492b2a412078",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "qixia.lq <qixia.lq@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_29f9a292bcaf99": 18,
+    "t_7f786976a5eb0d": 18,
+    "t_f9c058a9271939": 18
+  }
+}

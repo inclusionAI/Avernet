@@ -1,0 +1,21 @@
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_d34b23cd0a0458::t_0c71d1868c1792 144
+apps/backend/tests/e2e/legacy/test_publication.py
+  s_d34b23cd0a0458::t_b9d17a6f41cdb1 487-505
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "e0c788d13516b964954045e894446a96e3c3da66",
+  "prompts": {},
+  "sessions": {
+    "s_d34b23cd0a0458": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a293df-e4b3-7382-a381-d22d089a7c37",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  }
+}

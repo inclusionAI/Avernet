@@ -1,0 +1,27 @@
+apps/bcs/scripts/caller_e2e_coverage.sh
+  s_a99fff13d75687::t_fd33b3c1d3635d 34-37
+apps/bcs/scripts/e2e-test/providers/judge.py
+  s_a99fff13d75687::t_1bac2f841006d3 1-3,4,5-7,8-13,15,16-61,63-186,189,199-221
+  s_a99fff13d75687::t_fcbe898175449c 62
+  s_a99fff13d75687::t_12cbeabbad43aa 14,187-188,190-198
+singlebox/ci/tests/test_singlebox_companion_coverage.py
+  s_a99fff13d75687::t_0daab672008826 161,172
+apps/baas/docs/adr/README.md
+  s_a99fff13d75687::t_7187372376f03d 56-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "28f00c3f42bbeb17e55ffce4c4a4ba205071cfef",
+  "prompts": {},
+  "sessions": {
+    "s_a99fff13d75687": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27d88-3e81-7a31-97e3-b251ff39d6f8",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

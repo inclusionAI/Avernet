@@ -1,0 +1,46 @@
+apps/frontend-nextgen/test/components/BotWorkshop/DebugChatPanel.header.test.tsx
+  s_dff91eb9328eec::t_8af83bde61813e 53,85,133
+  s_dff91eb9328eec::t_2dd6c21cbdca28 51-52,129,139-151
+  s_dff91eb9328eec::t_f8cf8098443eed 12,49-50
+  s_dff91eb9328eec::t_9baa84b4561df8 42-45
+  s_dff91eb9328eec::t_2e5a73d6f9fc60 5,13-23,38,86,97,112-128,130-132,134-138,152-159
+  s_dff91eb9328eec::t_5d6351715cbfae 160
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/DebugChatPanel.tsx
+  s_dff91eb9328eec::t_77c1013469a320 28-31,52-73,288,326,475,494,496-497,509-514
+  s_dff91eb9328eec::t_40953ba83afabf 35-40
+  s_dff91eb9328eec::t_21bbab8ffee2b0 43,327-340
+  s_dff91eb9328eec::t_2dd6c21cbdca28 123,127
+  s_dff91eb9328eec::t_3d782f650fa728 124
+  s_dff91eb9328eec::t_c2836b1527c0ce 74-75
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/DebugChatInput.tsx
+  s_dff91eb9328eec::t_21bbab8ffee2b0 2,12
+  s_dff91eb9328eec::t_d0d02205bb960b 9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "9b80bcfadb2fc87b79660382b2867b7e3667a5fa",
+  "prompts": {},
+  "sessions": {
+    "s_dff91eb9328eec": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a08131-6f5d-7ec0-98ef-57f54596a8fd",
+        "model": "gpt-5.6-sol"
+      },
+      "human_author": "liaoxianhao <xianhao.lxh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_21bbab8ffee2b0": 3,
+    "t_2dd6c21cbdca28": 3,
+    "t_2e5a73d6f9fc60": 3,
+    "t_3d782f650fa728": 3,
+    "t_40953ba83afabf": 3,
+    "t_77c1013469a320": 3,
+    "t_8af83bde61813e": 3,
+    "t_9baa84b4561df8": 3,
+    "t_d0d02205bb960b": 3,
+    "t_f8cf8098443eed": 3
+  }
+}

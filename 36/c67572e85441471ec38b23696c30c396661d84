@@ -1,0 +1,27 @@
+apps/backend/tests/e2e/test_collab_acceptance_golden.py
+  s_ce1cdfa46d5bee::t_29f2391c4e6161 373,383,404-407
+apps/backend/tests/e2e/test_collab_recovery_golden.py
+  s_ce1cdfa46d5bee::t_b785bcec9eba71 346-353
+apps/backend/tests/e2e/test_platform_governance_golden.py
+  s_ce1cdfa46d5bee::t_2f70e358bdd88a 355-356
+apps/backend/tests/e2e/test_release_acceptance_golden.py
+  s_ce1cdfa46d5bee::t_1c812211d197f0 8,45,47,63,126-128,152,197,295,342-360,364,367-372
+apps/backend/tests/e2e/test_release_admission_golden.py
+  s_ce1cdfa46d5bee::t_728c2e3cc31927 13,33-34,106,108,117,202,273,314
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "36c67572e85441471ec38b23696c30c396661d84",
+  "prompts": {},
+  "sessions": {
+    "s_ce1cdfa46d5bee": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "341c17f7-05a7-4e27-bf0c-ee674d31a226",
+        "model": "gemini-helium-high"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

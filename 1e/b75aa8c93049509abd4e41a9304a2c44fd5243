@@ -1,0 +1,63 @@
+singlebox/modules/bots.sh
+  s_d3dc627c07aa4f::t_8a4ca480147f9b 403-404,407,412-415,417,421-428
+singlebox/singlebox.sh
+  s_d3dc627c07aa4f::t_8e21bbe733e637 13,444,810-813
+apps/bcs/scripts/start_bcs_bots.sh
+  s_d3dc627c07aa4f::t_3f4cfe66db574f 910-915,926-931
+singlebox/modules/bbs_demo.sh
+  s_d3dc627c07aa4f::t_c01526a5ffbee2 108-111
+singlebox/modules/bcsfuse.sh
+  s_d3dc627c07aa4f::t_f2e47d00d45fd0 431-432,434
+apps/bcs/scripts/ci/tests/test_legacy_bot_cleanup.py
+  s_d3dc627c07aa4f::t_c9b325c9c797d2 162-163,183-214,234
+singlebox/verity/test_singlebox_cleanup.py
+  s_d3dc627c07aa4f::t_cc7301b0d31842 328
+  s_d3dc627c07aa4f::t_dd7dace7373785 6,169,171,176,181,185-217,281-327,329-366,410,437-440,520-557,562,566,576
+apps/bcs/scripts/bcs_bots/plugin.sh
+  s_d3dc627c07aa4f::t_18be1cf0139813 13-29
+singlebox/modules/bcs_bots.sh
+  s_d3dc627c07aa4f::t_3445a91e7f68e1 30
+singlebox/modules/bcs_frontend.sh
+  s_d3dc627c07aa4f::t_14475e18c0533c 88
+singlebox/modules/bots_manifest.sh
+  s_d3dc627c07aa4f::t_7e81292cbd148f 31-32,34-40,44-46,51,264-268,270
+singlebox/modules/bcs.sh
+  s_d3dc627c07aa4f::t_3b99625402bb20 832-839,843-849,866
+  s_d3dc627c07aa4f::t_02f164924cf0c4 867
+singlebox/modules/all.sh
+  s_d3dc627c07aa4f::t_9388b85706ed6c 206-209,216-219
+  s_d3dc627c07aa4f::t_60a2c7e1bbd6e8 204,212-215
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "1eb75aa8c93049509abd4e41a9304a2c44fd5243",
+  "prompts": {},
+  "sessions": {
+    "s_d3dc627c07aa4f": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "37225116-d210-41d3-bb67-6335e549518c",
+        "model": "gemini-4-neon-high"
+      },
+      "human_author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_14475e18c0533c": 5,
+    "t_18be1cf0139813": 5,
+    "t_3445a91e7f68e1": 5,
+    "t_3b99625402bb20": 5,
+    "t_3f4cfe66db574f": 5,
+    "t_60a2c7e1bbd6e8": 5,
+    "t_7e81292cbd148f": 5,
+    "t_8a4ca480147f9b": 5,
+    "t_8e21bbe733e637": 5,
+    "t_9388b85706ed6c": 5,
+    "t_c01526a5ffbee2": 5,
+    "t_c9b325c9c797d2": 5,
+    "t_cc7301b0d31842": 5,
+    "t_dd7dace7373785": 5,
+    "t_f2e47d00d45fd0": 5
+  }
+}

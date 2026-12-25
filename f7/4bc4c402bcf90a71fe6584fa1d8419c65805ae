@@ -1,0 +1,93 @@
+apps/bcsfuse/internal/zbcsfuse_internal/providers/bcn_relations.py
+  s_6eae490813494e::t_5cc97d19272337 1-26,28,40-49,51-59
+  s_6eae490813494e::t_6a2b7d5811fd23 27,29-39,50
+apps/bcsfuse/internal/zbcsfuse_internal/adapters/search_context.py
+  s_6eae490813494e::t_4d3fe75c6ed8ad 1,3,10-12
+apps/bcsfuse/tests/alipay/test_tr_discover.py
+  s_6eae490813494e::t_56066a9c94b2c1 736,738,758,768-770,798
+  s_6eae490813494e::t_ea990eed9dccb8 153-154,495-496
+apps/bcsfuse/internal/bcsfuse_internal/bootstrap/alipay.py
+  s_6eae490813494e::t_bcea46536c7417 8
+  s_6eae490813494e::t_4d3fe75c6ed8ad 3-4,11,14
+apps/bcsfuse/internal/zbcsfuse_internal/adapters/tr_discover.py
+  s_6eae490813494e::t_bcea46536c7417 34-38
+  s_6eae490813494e::t_4d3fe75c6ed8ad 156-161,167,172
+apps/bcsfuse/internal/bcsfuse_internal/bootstrap/zbcsfuse.py
+  s_6eae490813494e::t_bcea46536c7417 20
+  s_6eae490813494e::t_deb4a1aa63d085 247-250
+  h_d4a0e6dd5fd9c5 223-228
+apps/bcsfuse/tests/alipay/test_v2_visibility_labels.py
+  s_6eae490813494e::t_56066a9c94b2c1 12-13,40,58,60,139-140,225,290,327,330,334-335,350,353
+apps/bcsfuse/tests/alipay/test_bcn_relations.py
+  s_6eae490813494e::t_31481101c98ba2 1-4,6-102,106-107
+  s_6eae490813494e::t_8cb3f3b9f5fd4c 103-105
+  s_6eae490813494e::t_faa68f6ea03b88 5,108-117
+apps/bcsfuse/internal/zbcsfuse_internal/application/operated_retrieval.py
+  s_6eae490813494e::t_4d3fe75c6ed8ad 38,40,106,109
+apps/bcsfuse/docs/architecture/alipay-discover-tr.md
+  s_6eae490813494e::t_bcea46536c7417 34,40-50,58
+  s_daf638e773a322::t_d03b5925ffed86 38
+apps/bcsfuse/tests/alipay/test_discovery_peer_matrix.py
+  s_6eae490813494e::t_56066a9c94b2c1 1,3-4,6-8,10-14,18-33,35-37,46-48,56-57,63,77-85,100,105-107,122-127,137-140,143,149-150
+  s_6eae490813494e::t_7eec558454c89e 15-17
+  s_6eae490813494e::t_bcea46536c7417 2,38-45,49-55,58-62,64-76,86-99,101-104,108-121,128-136
+  s_daf638e773a322::t_d03b5925ffed86 5,9,34,141-142,144-148
+apps/bcsfuse/internal/zbcsfuse_internal/adapters/search_request.py
+  s_6eae490813494e::t_bcea46536c7417 12-15
+  s_6eae490813494e::t_4d3fe75c6ed8ad 21,25,56-60,66,68
+apps/bcsfuse/internal/bcsfuse_internal/bootstrap/alipay_catalog.py
+  s_6eae490813494e::t_4d3fe75c6ed8ad 54,122
+apps/bcsfuse/internal/zbcsfuse_internal/application/discovery_scope.py
+  s_6eae490813494e::t_56066a9c94b2c1 21
+  s_6eae490813494e::t_bcea46536c7417 2,8-11,45-49,52-54,57-59,61-63,65-67,74-78
+  s_6eae490813494e::t_4d3fe75c6ed8ad 1,3-7,12-20,22-34,36,38-44,50-51,56,60,64,68,73,79
+  s_6eae490813494e::t_07b2da76f019e3 55
+  s_6eae490813494e::t_8ece7c296c0d97 35,37,69-72
+apps/bcsfuse/tests/alipay/test_discovery_input_cards.py
+  s_6eae490813494e::t_badbca89fa649f 42,48-55
+apps/bcsfuse/tests/alipay/test_filtered_empty_result.py
+  s_6eae490813494e::t_facac1ba9d54f2 61-62,65,79-81
+  s_6eae490813494e::t_b469227dbee865 82-83
+apps/bcsfuse/tests/deployment/test_zbcsfuse_runtime.py
+  s_6eae490813494e::t_71ddb9154e5861 137,142,148
+  h_d4a0e6dd5fd9c5 302,356-359,396-406,412-415
+apps/bcsfuse/docs/deployment/zbcsfuse-platform-setup.md
+  h_d4a0e6dd5fd9c5 273-274
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f74bc4c402bcf90a71fe6584fa1d8419c65805ae",
+  "prompts": {},
+  "humans": {
+    "h_d4a0e6dd5fd9c5": {
+      "author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  },
+  "sessions": {
+    "s_6eae490813494e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20c99-20e3-7d50-9a76-d160a636004d",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    },
+    "s_daf638e773a322": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2181a-8afc-7cf1-b1aa-4a41ae1828ab",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_07b2da76f019e3": 25,
+    "t_4d3fe75c6ed8ad": 25,
+    "t_56066a9c94b2c1": 25,
+    "t_7eec558454c89e": 25,
+    "t_bcea46536c7417": 25,
+    "t_d03b5925ffed86": 83
+  }
+}

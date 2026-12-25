@@ -1,0 +1,44 @@
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/README.md
+  h_059e888e5e4e82 124-129
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/REPLANNING.md
+  h_059e888e5e4e82 262-271,301-311,314-321,324-325,342-348,357-358
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/stage_replanning.py
+  h_059e888e5e4e82 89-90,210-212
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/RELATIONAL-STORAGE.md
+  h_059e888e5e4e82 121-124,136-146,308-310,317-319
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/product_business_repository_adapter.py
+  h_059e888e5e4e82 138,243-251
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/product_relational_repository.py
+  h_059e888e5e4e82 421,428,487-493,499,728-729,738-740,745-748
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/product_successor_writer.py
+  h_059e888e5e4e82 64-66,81,91-95,112,124-125,139-141
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/runtime_provider_routes.py
+  h_059e888e5e4e82 27-29,45,53,55-66,78,82-86,114-116,149
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/runtime_relational_codec.py
+  h_059e888e5e4e82 86,104-105,110-111,113
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md
+  h_059e888e5e4e82 537-543
+apps/backend/tests/community/core/task/context_collab/conftest.py
+  h_059e888e5e4e82 86-94
+apps/backend/tests/community/core/task/context_collab/stage_replanning_support.py
+  h_059e888e5e4e82 1-201
+apps/backend/tests/community/core/task/context_collab/test_stage_replanning.py
+  h_059e888e5e4e82 32-36,137,406
+apps/backend/tests/community/core/task/context_collab/test_stage_replanning_cascade.py
+  h_059e888e5e4e82 1-315
+apps/backend/tests/community/repository/task/context_collab/legacy_product_route_reader.py
+  h_059e888e5e4e82 1-139
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_replanning_sessions.py
+  h_059e888e5e4e82 563-570,677-849
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "8fe651e8b7dc4c5eb9b126f14a5dd3ff9c4671e2",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

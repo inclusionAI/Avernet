@@ -1,0 +1,16 @@
+.github/workflows/clawweb-ci.yml
+  h_5f06d4d8b4bdd5 18-19
+apps/evolverun/clawweb/scripts/ci/README.md
+  h_5f06d4d8b4bdd5 36-41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bc3458335d53193f9f6ab025f98b81b782656afd",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

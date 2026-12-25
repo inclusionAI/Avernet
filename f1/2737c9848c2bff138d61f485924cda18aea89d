@@ -1,0 +1,16 @@
+.github/CODEOWNERS
+  h_9d7cfd405752f5 194
+.github/auto-merge/docs-freshness.yml
+  h_9d7cfd405752f5 1-28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "f12737c9848c2bff138d61f485924cda18aea89d",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,27 @@
+apps/frontend-nextgen/README.md
+  s_882ce23f4fc602::t_26e13c76800691 1030-1041
+apps/frontend-nextgen/src/hooks/useBotEditor.ts
+  s_882ce23f4fc602::t_3dcfcc8f23dfbe 1,43,53-61,70,85,112,184,190,194,200-201,273
+apps/frontend-nextgen/src/pages/BotWorkshop/Detail/index.tsx
+  s_882ce23f4fc602::t_1acee6b78fe1e6 64
+apps/frontend-nextgen/test/hooks/useBotEditor.test.tsx
+  s_882ce23f4fc602::t_98a4f276e20c8e 9,194-235
+apps/frontend-nextgen/test/pages/BotWorkshop/DebugChatStage.test.tsx
+  s_882ce23f4fc602::t_bce00c47485a20 75-76,133-134
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "6287938743dbd8cea187546be7fb2962c9333e8c",
+  "prompts": {},
+  "sessions": {
+    "s_882ce23f4fc602": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27341-abc3-7b40-8932-e922039c848b",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "liaoxianhao <xianhao.lxh@antgroup.com>"
+    }
+  }
+}

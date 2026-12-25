@@ -1,0 +1,14 @@
+apps/backend/tests/community/endpoints/test_evolution_external.py
+  h_7a798d84ef6599 1-83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "787517e8e6c40bf0048b09e78cc986f06ed5e722",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

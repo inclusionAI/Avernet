@@ -1,0 +1,23 @@
+engine/adapter/README.md
+  s_9701dfa1050136::t_05edc9a4e12ff9 122-134
+engine/adapter/src/engine/community/plugins/openclaw/_mcp.py
+  s_9701dfa1050136::t_eb395ca483cec0 6-7,18-40,49-50,52-54,57-66,75-77,80-91
+engine/adapter/src/engine/community/plugins/openclaw/tests/test_mcp_port.py
+  s_9701dfa1050136::t_bdc32a47e7644d 14,16,21-23,479-560
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "0aa6d856bafb3020509bc50c94ae85c3b35ddd7a",
+  "prompts": {},
+  "sessions": {
+    "s_9701dfa1050136": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28e8a-e62b-7a30-b8cc-8d22010e2b8e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,25 @@
+apps/backend/src/agentclaw/community/core/task_queue/README.md
+  s_bb98e2f10840b6::t_bd1134c8fd4177 25-31
+apps/backend/tests/community/core/task_queue/test_task_worker.py
+  s_bb98e2f10840b6::t_976ead65794374 140-168,175
+apps/backend/src/agentclaw/community/core/task_queue/services/worker.py
+  s_bb98e2f10840b6::t_bd1134c8fd4177 326-329
+apps/backend/specs/task-worker-log-rel20261201/001-spec-output.md
+  s_bb98e2f10840b6::t_976ead65794374 1-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "6890e176923ea703f1c136de1b381c1336c76ef8",
+  "prompts": {},
+  "sessions": {
+    "s_bb98e2f10840b6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a162ee-dd64-7f52-9208-9fd1326f32e5",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+apps/backend/tests/e2e/legacy/test_skills_golden.py
+  h_9d7cfd405752f5 1-320
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "7e546b62f3367e702159d240f9f14e59db6ef14f",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

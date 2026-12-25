@@ -1,0 +1,24 @@
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-task-repository.ts
+  h_b601d8706f5d44 39,41,43
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/__tests__/teclaw-model.test.ts
+  h_b601d8706f5d44 2,18,37,41,60,64-78,89-106
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/agent-tools/teclaw-model.ts
+  h_b601d8706f5d44 29-42,50,67,69-73,87-92,95-96,109,112
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/agent-service.test.ts
+  h_b601d8706f5d44 425,439,441,450
+apps/evolverun/clawweb/public/shared/server/services/bot-runtime/contracts.ts
+  h_b601d8706f5d44 44-45
+apps/evolverun/clawweb/public/shared/server/services/bot-runtime/providers/baas.ts
+  h_b601d8706f5d44 4,71-74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "1ce85a972d2d385cbfef0467ea2bf929b8170a0c",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

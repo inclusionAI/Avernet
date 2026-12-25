@@ -1,0 +1,21 @@
+apps/backend/src/agentclaw/community/core/agentswarm/README.md
+  s_0c2c33cfe0f596::t_5258fec09ab749 95,125-142
+apps/backend/tests/community/plugins/community/agentswarm/chat/test_engine_resume.py
+  s_0c2c33cfe0f596::t_d6edf361734fb7 1-226
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "5cad97c0397e614615c54075cc15be0dc79942ae",
+  "prompts": {},
+  "sessions": {
+    "s_0c2c33cfe0f596": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28886-39ee-7ab3-b3a3-338a6263cf8c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

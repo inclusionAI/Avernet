@@ -1,0 +1,30 @@
+apps/backend/tests/e2e/FEATURE-MAP.md
+  h_9d7cfd405752f5 9-12,32-33,35-36,214-215,228-230
+apps/backend/tests/e2e/test_apply_acceptance_golden.py
+  h_9d7cfd405752f5 1-474
+apps/backend/tests/e2e/test_auth_admission_golden.py
+  h_9d7cfd405752f5 1-694
+apps/backend/tests/e2e/test_collab_acceptance_golden.py
+  h_9d7cfd405752f5 1-429
+apps/backend/tests/e2e/test_collab_recovery_golden.py
+  h_9d7cfd405752f5 1-373
+apps/backend/tests/e2e/test_platform_governance_golden.py
+  h_9d7cfd405752f5 1-472
+apps/backend/tests/e2e/test_release_acceptance_golden.py
+  h_9d7cfd405752f5 1-373
+apps/backend/tests/e2e/test_release_admission_golden.py
+  h_9d7cfd405752f5 1-350
+tests/e2e/avernet_e2e/domain_registry.py
+  h_9d7cfd405752f5 23-25,38,64-65,112-113,135,290,337,365-370,460,496-500,524-525
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "2903a8a1ef2317f8c02f633175bdca09bbf0bc56",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}
