@@ -44,7 +44,7 @@ the primary runtime paths, including helper writes during recovery.
 | `task`, `ev`, `task-terminal-append`, `effect-completion` | Gateway creates initial tasks and reads output. Admission reads the `ev` tail once per new task and stores it as the task's [output baseline](../task_feed/README.md). Worker publishes and replays. Connector validates callback tasks. | Session |
 | `disp` | Worker creates and supervises dispatches. Connector claims and updates execution. | Session |
 | `cell-gen`, shard and partition `owner`, `dispatch-scan` | Cell writers, Worker and Connector coordinate ownership and scan progress. | Persistent |
-| `member` per instance, `members` per role | Worker and Connector maintain membership. | 30-day lease retention per instance, persistent index with member cleanup |
+| `member` per instance, `members` per role | Worker and Connector maintain membership. | 30 days by default, at least 29 days after an opted-in short renewal, persistent index with member cleanup |
 | `active`, `sched`, `held` | Inbox writers publish discovery. Worker scans discovery and supervision. Connector maintains held calls. | Persistent indexes, expire individual members during scans |
 | `wake`, `cmd` | Inbox writers notify Workers. Worker notifies Connectors. | Existing length limits |
 

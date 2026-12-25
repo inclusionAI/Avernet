@@ -39,7 +39,7 @@ factory registry or business wrapper is required.
 | --- | --- | --- |
 | DocumentCas | `DocumentStorePlugin`: read_document, read_document_paths, create_document, replace_document, patch_document | Persistent whole-document version; atomic create and exact-version replacement/ordered patch; consistent projections |
 | FixedExpiry | `FixedExpiryStorePlugin` via `StorePlugin::fixed_expiry()` | Fixed deadline for explicitly enrolled JSON keys and streams |
-| RetainedLease | `LeaseStorePlugin`: register_lease, read_lease, update_lease, retire_lease | CAS-confirmed termination and 30-day retention; synchronized client time allowed |
+| RetainedLease | `LeaseStorePlugin`: register_lease, read_lease, update_lease, retire_lease | CAS-confirmed termination, 30-day retention by default and optional daily refresh for short heartbeats |
 | Kv | `KvStorePlugin`: get, mget, set, put_if_absent, delete, expire, ttl | Byte values; atomic single-key writes/NX; explicit expiry |
 | VersionedKv | `VersionedKvStorePlugin`: create_versioned, get_versioned, delete, ttl | Atomic creation, consistent value/version read, unconditional deletion and TTL query; Persistent expiry is always supported |
 | ConditionalKv | Same trait: compare_and_set | Exact-version update of a live value; never recreate a missing/expired key |
@@ -378,11 +378,21 @@ Missing is Unknown, including after garbage collection. Return with a new
 incarnation and acquire fresh ownership after losing registration.
 
 Registration retries preserve the original identity and deadline even after
-payload edits. Successful mutations refresh retention; ordinary reads and
-idempotent retries do not. GC TTL may be written separately: partial success is
+payload edits. Successful mutations refresh retention by default. Ordinary reads
+and idempotent retries do not restart it. GC TTL may be written separately. Partial success is
 `OutcomeUnknown`, and subsequent observation repairs a missing TTL. An orphan
 left by a crash between creation and TTL assignment can remain until observed.
 The finite recovery window deliberately excludes arbitrarily old requests.
+
+An explicitly configured membership domain can accept a 29-day minimum
+recovery window after a short heartbeat. Daily refresh can reuse a confirmed
+30-day expiry until its first day elapses. First updates, changes without
+renewal, longer leases and termination still prepare a full window. Include
+elapsed time, write latency and clock error before deferring a refresh.
+Providers may omit a redundant retention check only when they can prove the
+TTL is intact. Uncertain writes and failover that can lose TTL require the
+strict path. See the [retention rules](src/lease.rs) and
+[clock-driven examples](../../test-support/bcs-test-support/tests/coordination_primitives.rs).
 
 Providers may sample synchronized client wall time, without server TIME or an
 atomic time predicate. Deployments must budget clock skew/steps, heartbeat delay

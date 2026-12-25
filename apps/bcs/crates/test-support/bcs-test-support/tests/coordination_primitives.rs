@@ -256,6 +256,67 @@ async fn membership_retention_is_thirty_days_and_heartbeats_refresh_it() {
 }
 
 #[tokio::test]
+async fn daily_retention_keeps_the_original_deadline_until_the_one_day_boundary() {
+    let hour = Duration::from_secs(3600);
+    for (daily, elapsed, ttl, expected) in [
+        (false, 23, Some(hour), LeaseState::Terminated),
+        (true, 23, Some(hour), LeaseState::Absent),
+        (true, 24, Some(hour), LeaseState::Terminated),
+        (true, 23, None, LeaseState::Terminated),
+    ] {
+        let p = if daily { Model::default().with_daily_lease_refresh() } else { Model::default() };
+        p.register_lease("key", b"member", hour).await.unwrap();
+        p.advance(hour);
+        let renew = |version, ttl| p.update_lease("key", Version(version), b"member", ttl);
+        assert!(matches!(renew(1, Some(hour)).await.unwrap(), LeaseWrite::Applied(_)));
+        p.advance(hour * 12);
+        assert!(matches!(renew(2, Some(hour)).await.unwrap(), LeaseWrite::Applied(_)));
+        p.advance(hour * (elapsed - 12));
+        assert!(matches!(renew(3, ttl).await.unwrap(), LeaseWrite::Applied(_)));
+        // Inspect only at the first renewal's GC deadline. An earlier observer
+        // could commit termination and start a new retention window.
+        p.advance(LEASE_RETENTION - hour * elapsed);
+        assert_eq!(p.read_lease("key").await.unwrap(), expected);
+    }
+}
+
+#[tokio::test]
+async fn daily_policy_still_prepares_thirty_days_on_first_update() {
+    let p = Model::default().with_daily_lease_refresh();
+    let hour = Duration::from_secs(3600);
+    p.register_lease("first", b"x", hour * 3).await.unwrap();
+    p.advance(hour);
+    let renewed = p.update_lease("first", Version(1), b"x", Some(hour)).await.unwrap();
+    assert!(matches!(renewed, LeaseWrite::Applied(_)));
+    p.advance(LEASE_RETENTION - hour);
+    assert_eq!(p.read_lease("first").await.unwrap(), LeaseState::Terminated);
+}
+
+#[tokio::test]
+async fn daily_retention_never_truncates_long_renewals_or_terminal_evidence() {
+    let p = Model::default().with_daily_lease_refresh();
+    let hour = Duration::from_secs(3600);
+    for key in ["long", "retired", "expired"] {
+        p.register_lease(key, b"x", hour).await.unwrap();
+        p.update_lease(key, Version(1), b"x", Some(hour)).await.unwrap();
+    }
+    p.advance(hour * 23);
+    p.update_lease("long", Version(2), b"x", Some(LEASE_RETENTION)).await.unwrap();
+    p.retire_lease("retired").await.unwrap();
+    assert_eq!(p.read_lease("expired").await.unwrap(), LeaseState::Terminated);
+    p.advance(LEASE_RETENTION - hour);
+    assert!(matches!(p.read_lease("long").await.unwrap(), LeaseState::Alive(_)));
+    for key in ["retired", "expired"] {
+        assert_eq!(p.register_lease(key, b"x", hour).await.unwrap(), LeaseRegistration::Terminated);
+        p.retire_lease(key).await.unwrap();
+    }
+    p.advance(hour);
+    for key in ["retired", "expired", "long"] {
+        assert_eq!(p.read_lease(key).await.unwrap(), LeaseState::Absent);
+    }
+}
+
+#[tokio::test]
 async fn lost_timeout_decision_reply_remains_unknown_until_read_back() {
     let p = Model::default();
     p.register_lease("lost-terminal", b"worker", Duration::from_secs(1)).await.unwrap();

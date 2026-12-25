@@ -28,6 +28,7 @@ pub struct Model {
     pub store_operations: Mutex<Vec<String>>,
     pub probe_output_events: Mutex<Vec<Value>>,
     state: Mutex<State>,
+    daily_lease_refresh: bool,
     now: AtomicU64,
     lose_response: AtomicBool,
     pub broken_cas: bool,
