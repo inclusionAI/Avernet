@@ -26,8 +26,14 @@ class HarnessActionKind(StrEnum):
 
 MESSAGES = {
     HarnessActionKind.START_INTERVENTION: "任务一直没有开始运行，请重试",
-    HarnessActionKind.ASK_PROGRESS: "任务已运行较长时间，请汇报当前任务进度、已完成内容、阻塞问题以及预计完成时间。",
-    HarnessActionKind.LONG_RUN_INTERVENTION: "任务为什么运行这么久还不结束",
+    HarnessActionKind.ASK_PROGRESS: (
+        "任务已运行较长时间，请汇报当前任务进度、已完成内容、阻塞问题以及预计完成时间。"
+        "请尽快推进并完成任务；如果当前遇到异常导致无法继续执行，请整体重新执行。"
+    ),
+    HarnessActionKind.LONG_RUN_INTERVENTION: (
+        "任务为什么运行这么久还不结束？"
+        "请尽快完成任务；如果当前遇到异常导致任务无法推进，请整体重新执行。"
+    ),
     HarnessActionKind.MISSING_WORK_INTERVENTION: (
         "经检测，当前任务的stage：{stage_name}长时间处于RUNNING状态，"
         "但是检测不到实际工作消息，判定为任务异常，总体需要重试，请RE_DO"
