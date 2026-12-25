@@ -328,6 +328,64 @@ class OrmDeviceRepository(OrmConnectionMixin, DeviceRepository):
         return record
 
     @with_orm_session
+    def try_mark_released_if_active_by_provider_device_id(
+        self,
+        *,
+        provider_device_id: str,
+        modifier: str,
+        err_msg: str,
+    ) -> int:
+        """Compare-and-set ACTIVE -> RELEASED for a provider-attested destroyed ARCA device.
+
+        Single-statement update scoped to the matching not-deleted ARCA row
+        still marked ACTIVE (ADR-0004: RELEASED == PaaS DESTROYED). Any other
+        status (or a non-ARCA / missing row) is left untouched (fail-closed:
+        the status whitelist is a positive ACTIVE check, so unknown statuses
+        are never flipped). Returns the number of affected rows (0 or 1).
+        """
+        log.info(
+            "try_mark_released_if_active_by_provider_device_id: provider_device_id=%s",
+            provider_device_id,
+        )
+        from sqlalchemy import func as sa_func
+
+        formatted_prefix = self._build_err_msg_prefix(err_msg)
+        separator = "\n\n"
+        # 3-arg substr(pos, len) is portable: MySQL SUBSTR keeps LEFT()
+        # semantics while SQLite's 2-arg substr(X, N) would read "from
+        # position N onward" and wipe the message on the sqlite backend.
+        values: dict[str, Any] = {
+            "gmt_modified": sa_func.now(),
+            "modifier": modifier,
+            "status": DeviceStatus.RELEASED.value,
+            "err_msg": sa_func.substr(
+                sa_func.concat(
+                    formatted_prefix + separator,
+                    sa_func.coalesce(DeviceModel.err_msg, ""),
+                ),
+                1,
+                self._MAX_ERR_MSG_TOTAL_BYTES,
+            ),
+        }
+        result = (
+            self._session.query(DeviceModel)
+            .filter(
+                DeviceModel.provider_device_id == provider_device_id,
+                DeviceModel.provider_type == "ARCA",
+                DeviceModel.status == DeviceStatus.ACTIVE.value,
+                DeviceModel.is_deleted == 0,
+            )
+            .update(values, synchronize_session=False)
+        )
+        result = int(result)
+        log.info(
+            "[device:try_mark_released_if_active] provider_device_id=%s result: %s rows",
+            provider_device_id,
+            result,
+        )
+        return result
+
+    @with_orm_session
     def update_device(
         self,
         *,

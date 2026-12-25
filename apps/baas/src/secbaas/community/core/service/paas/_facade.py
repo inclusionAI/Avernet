@@ -1330,6 +1330,8 @@ class PaasServiceFacade(PaasServiceFacadeProtocol):
             self._logger.error(
                 f"update_outbound_operation_rule failed for {paas_device_id}: {e.code} - {e.message}"
             )
+            if e.code == ErrorCode.DEVICE_NOT_FOUND:
+                await self._reconcile_provider_destroyed_device(raw_paas_device_id)
             # Infer platform type from service class name if available
             platform_type = await self._get_platform_type(service)
             raise DeviceFacadeException(
@@ -1341,6 +1343,62 @@ class PaasServiceFacade(PaasServiceFacadeProtocol):
             ) from e
         finally:
             await self._close_paas_service(service)
+
+    async def _reconcile_provider_destroyed_device(
+        self, raw_paas_device_id: str
+    ) -> None:
+        """Reconcile a stale ``ACTIVE`` row when the provider attests the sandbox is gone.
+
+        On the Arca path ``DEVICE_NOT_FOUND`` is only raised after the provider
+        confirms (read-only GET, ``status == DESTROYED``) that the sandbox is
+        destroyed, so a matching device row still marked ``ACTIVE`` violates the
+        ADR-0004 lifecycle (``RELEASED`` == PaaS ``DESTROYED``;
+        ``_ARCA_STATUS_MAP`` in device service per CONTEXT.md). Flip it with a
+        single compare-and-set so listing/routing cycles stop addressing the
+        destroyed sandbox instead of failing against it on every request.
+
+        Fail-closed by construction: the repository update only touches a
+        not-deleted ``ARCA`` row still marked ``ACTIVE``. Reconciliation is
+        best-effort here — the caller is already on an error path, so any
+        reconciliation failure is logged and swallowed to never mask the
+        original operation error, which still propagates unchanged.
+        """
+        try:
+            marked = await asyncio.to_thread(
+                self.device_repository.try_mark_released_if_active_by_provider_device_id,
+                provider_device_id=raw_paas_device_id,
+                modifier="system",
+                err_msg=(
+                    "provider confirmed sandbox destroyed; status reconciled "
+                    "ACTIVE -> RELEASED after DEVICE_NOT_FOUND on outbound "
+                    "operation rule update"
+                ),
+            )
+        except Exception:
+            self._logger.warning(
+                "Stale-ACTIVE device reconciliation failed for %s "
+                "(original operation error still propagates)",
+                raw_paas_device_id,
+                exc_info=True,
+            )
+            return
+        if marked:
+            if marked > 1:
+                self._logger.warning(
+                    "Reconciled %d provider-destroyed device rows for %s "
+                    "(duplicate provider_device_id legacy rows)",
+                    marked,
+                    raw_paas_device_id,
+                )
+            self._logger.warning(
+                "Reconciled provider-destroyed device %s: status ACTIVE -> RELEASED",
+                raw_paas_device_id,
+            )
+        else:
+            self._logger.info(
+                "No stale ACTIVE row to reconcile for device %s",
+                raw_paas_device_id,
+            )
 
     async def update_device_ttl(self, paas_device_id: str) -> TTLInfo:
         """Extend device TTL - each platform decides its own extension strategy.

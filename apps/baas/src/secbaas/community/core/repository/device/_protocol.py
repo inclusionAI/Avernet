@@ -118,6 +118,22 @@ class DeviceRepository(Protocol):
         """
         ...
 
+    def try_mark_released_if_active_by_provider_device_id(
+        self,
+        *,
+        provider_device_id: str,
+        modifier: str,
+        err_msg: str,
+    ) -> int:
+        """Compare-and-set ACTIVE -> RELEASED for a provider-attested destroyed ARCA device.
+
+        Single-statement update scoped to the matching not-deleted ARCA row
+        still marked ACTIVE (ADR-0004: RELEASED == PaaS DESTROYED). Any other
+        status (or a non-ARCA / missing row) is left untouched (fail-closed).
+        Returns the number of affected rows (0 or 1).
+        """
+        ...
+
     def update_device(
         self,
         *,

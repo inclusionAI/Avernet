@@ -1395,6 +1395,81 @@ class TestUpdateOutboundOperationRule:
         assert exc_info.value.original_error.code == ErrorCode.TEMPLATE_NOT_FOUND
 
     @pytest.mark.asyncio
+    async def test_update_outbound_rule_device_not_found_reconciles_stale_active(
+        self, facade, mock_service
+    ):
+        """DEVICE_NOT_FOUND triggers the ACTIVE->RELEASED stale-row reconcile.
+
+        The raw device id (without @template suffix) is reconciled while the
+        original operation error still surfaces as DeviceFacadeException.
+        """
+        facade._device_template_service.get_by_template_id.return_value = (
+            make_mock_template()
+        )
+        facade._factory.create.return_value = mock_service
+        mock_service.__class__.__name__ = "ArcaPaasService"
+        mock_service.update_outbound_operation_rule = AsyncMock(
+            side_effect=PaasError(
+                ErrorCode.DEVICE_NOT_FOUND, "Device sandbox-gone not found"
+            )
+        )
+        facade.device_repository.try_mark_released_if_active_by_provider_device_id.return_value = 1
+
+        with pytest.raises(DeviceFacadeException) as exc_info:
+            await facade.update_outbound_operation_rule("sandbox-gone@42", MagicMock())
+
+        facade.device_repository.try_mark_released_if_active_by_provider_device_id.assert_called_once_with(
+            provider_device_id="sandbox-gone",
+            modifier="system",
+            err_msg="provider confirmed sandbox destroyed; status reconciled ACTIVE -> RELEASED after DEVICE_NOT_FOUND on outbound operation rule update",
+        )
+        assert exc_info.value.original_error.code == ErrorCode.DEVICE_NOT_FOUND
+
+    @pytest.mark.asyncio
+    async def test_update_outbound_rule_other_paas_error_skips_reconcile(
+        self, facade, mock_service
+    ):
+        """Non DEVICE_NOT_FOUND failures must not touch device status."""
+        facade._device_template_service.get_by_template_id.return_value = (
+            make_mock_template()
+        )
+        facade._factory.create.return_value = mock_service
+        mock_service.__class__.__name__ = "ArcaPaasService"
+        mock_service.update_outbound_operation_rule = AsyncMock(
+            side_effect=PaasError(
+                ErrorCode.DEVICE_CONNECTION_FAILED, "Physical provider connection lost"
+            )
+        )
+
+        with pytest.raises(DeviceFacadeException):
+            await facade.update_outbound_operation_rule("sandbox-brief@42", MagicMock())
+
+        facade.device_repository.try_mark_released_if_active_by_provider_device_id.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_update_outbound_rule_reconcile_failure_does_not_mask_error(
+        self, facade, mock_service
+    ):
+        """A broken repository must never hide the original operation error."""
+        facade._device_template_service.get_by_template_id.return_value = (
+            make_mock_template()
+        )
+        facade._factory.create.return_value = mock_service
+        mock_service.__class__.__name__ = "ArcaPaasService"
+        paas_error = PaasError(
+            ErrorCode.DEVICE_NOT_FOUND, "Device sandbox-gone not found"
+        )
+        mock_service.update_outbound_operation_rule = AsyncMock(side_effect=paas_error)
+        facade.device_repository.try_mark_released_if_active_by_provider_device_id.side_effect = RuntimeError(
+            "db down"
+        )
+
+        with pytest.raises(DeviceFacadeException) as exc_info:
+            await facade.update_outbound_operation_rule("sandbox-gone@42", MagicMock())
+
+        assert exc_info.value.original_error is paas_error
+
+    @pytest.mark.asyncio
     async def test_update_outbound_rule_wraps_paas_error(self, facade, mock_service):
         """update_outbound_operation_rule wraps PaasError."""
         with patch(
