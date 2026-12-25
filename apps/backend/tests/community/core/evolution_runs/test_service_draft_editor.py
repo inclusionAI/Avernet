@@ -81,7 +81,7 @@ def test_create_restart_recheck_and_deliver_once(case):
     payload = submit(case)
     assert isinstance(case.worker.handle(payload), Retry)
     case.upgrade.assert_called_once_with("bot", 12, actor_id="owner", owner_id="owner")
-    assert current_receipt(case.ctx, "run")["status"] == "applying"
+    assert current_receipt(case.ctx, "run")["status"] == "upgrading"
     assert isinstance(case.worker.handle(payload), Retry)
     case.identity.update_bot_file.assert_not_awaited()
     case.registry.move_ref.assert_not_called()
@@ -202,3 +202,64 @@ def test_replaced_publication_before_write_is_rejected(case):
     assert run(case, submit(case))["status"] == "failed"
     case.identity.update_bot_file.assert_not_awaited()
     case.registry.move_ref.assert_not_called()
+
+
+@pytest.mark.parametrize("failure", ["read", "lock", "expiry"])
+def test_restart_failure_before_first_edit_allows_a_fresh_attempt(case, failure):
+    payload = submit(case)
+    assert isinstance(case.worker.handle(payload), Retry)
+    case.source["status"] = "ACTIVE"
+    held = case.locks.get.return_value
+    if failure == "expiry":
+        case.worker._expire(payload)
+        receipt = current_receipt(case.ctx, "run")
+    else:
+        if failure == "read":
+            case.records.list_by_source_bot.side_effect = OSError("transient")
+        else:
+            case.locks.get.return_value = None
+        receipt = run(case, payload)
+    assert receipt["status"] == "failed"
+    case.registry.move_ref.assert_not_called()
+    case.identity.update_bot_file.assert_not_awaited()
+    case.resources.upload_file.assert_not_awaited()
+    case.skills.upload_local_skill.assert_not_awaited()
+    case.records.list_by_source_bot.side_effect = None
+    case.locks.get.return_value = held
+    retry = submit(case, "retry")
+    assert retry["attempt"] != payload["attempt"]
+    assert run(case, payload)["status"] == "queued"
+    assert run(case, retry)["editor_verified"]
+    case.upgrade.assert_called_once()
+    case.registry.move_ref.assert_called_once()
+
+
+def test_restart_wait_never_claims_a_manual_edit_as_its_own(case):
+    payload = submit(case)
+    assert isinstance(case.worker.handle(payload), Retry)
+    case.source["status"] = "ACTIVE"
+    case.data.update({"SOUL.md": b"new\n", "notes.md": b"new note\n"})
+    case.skill["guide.md"] = b"new\n"
+    case.skill["SKILL.md"] = case.skill["SKILL.md"].replace(b"old", b"new")
+    receipt = run(case, payload)
+    assert receipt["status"] == "recovery_required"
+    case.identity.update_bot_file.assert_not_awaited()
+    case.registry.move_ref.assert_not_called()
+
+
+def test_concurrent_draft_during_upgrade_fence_is_rechecked(case, monkeypatch):
+    payload = submit(case)
+    record = case.ctx.journal.record_delivery
+
+    def concurrent(row, receipt):
+        result = record(row, receipt)
+        if receipt["status"] == "upgrading":
+            case.rows.append(case.draft)
+        return result
+
+    monkeypatch.setattr(case.ctx.journal, "record_delivery", concurrent)
+    assert isinstance(case.worker.handle(payload), Retry)
+    case.upgrade.assert_not_called()
+    case.identity.update_bot_file.assert_not_awaited()
+    assert run(case, payload)["editor_verified"]
+    case.upgrade.assert_not_called()

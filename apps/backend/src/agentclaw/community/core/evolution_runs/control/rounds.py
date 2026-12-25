@@ -38,7 +38,7 @@ def stop_reason(payload):
     return None
 
 
-def finish_round(journal, row, payload):
+def finish_round(journal, row, payload, *, store=None):
     ref = payload.get("feedback")
     require(
         ref and ref["evaluation_id"] == row["id"] and ref["sha256"],
@@ -75,6 +75,14 @@ def finish_round(journal, row, payload):
         "parent_run_id": row["id"],
         "prior_evaluation_run_id": row["id"],
     }
+    # A cancel can arrive while the receiver is being verified, after the
+    # worker's initial scan. Recheck immediately before committing a successor.
+    if store is not None and store.read_bytes(f"rsi/runs/{row['id']}/cancel.json"):
+        return journal.move(
+            row,
+            "cancelled",
+            payload | {"phase": "cancelled", "loop_status": "stopped:cancelled"},
+        )
     return journal.complete_and_enqueue(
         row,
         payload | {"loop_status": "continued_next_round"},

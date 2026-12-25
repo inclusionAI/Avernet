@@ -595,7 +595,7 @@ class MountRunLoopService:
                 if eval_settlement.scores is not None:
                     updated.update(scores=eval_settlement.scores, phase="completed")
                     if is_loop(updated):
-                        return finish_round(self._journal, row, updated)
+                        return finish_round(self._journal, row, updated, store=store)
                     return self._journal.move(row, "completed", updated)
                 if eval_settlement.baseline is not None:
                     updated["baseline"] = asdict(eval_settlement.baseline)
@@ -619,7 +619,7 @@ class MountRunLoopService:
                                 updated.update(phase="completed", recommendation="hold",
                                                loop_status="stopped:profile_disabled")
                                 return self._journal.move(row, "completed", updated)
-                            return finish_round(self._journal, row, updated)
+                            return finish_round(self._journal, row, updated, store=store)
                     if updated["phase"] == "await_human_approval":
                         return self._journal.move(row, "completed", updated)
                 elif eval_settlement.promotion is not None:
@@ -639,7 +639,7 @@ class MountRunLoopService:
 
                 if is_loop(updated):
                     updated["phase"] = "completed"
-                    return finish_round(self._journal, row, updated)
+                    return finish_round(self._journal, row, updated, store=store)
 
                 # When evaluation did not PASS, decide whether to auto-enqueue the next
                 # RSI round or stop cleanly at max_rounds / max_no_improve_rounds.

@@ -128,10 +128,15 @@ class ServiceDraftEditor(DraftEditor):
         def prepare():
             # Called under the manifest lock only after evidence, refs and editor
             # contents match. Fence the attempt before making any lifecycle change.
-            mark_applying()
             self.guard(bot, pair)
             if self._target is None:
+                mark_applying(upgrading=True)
+                self.guard(bot, pair)
+                if self._target is not None:
+                    # Another editor created the draft while we fenced this attempt.
+                    raise Rejected(Failure.CONFLICT, "apply_busy")
                 self._upgrade(bot, pair)
+            mark_applying()
 
         receipt = await super().apply(
             ctx,

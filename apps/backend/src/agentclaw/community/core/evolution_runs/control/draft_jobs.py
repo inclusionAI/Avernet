@@ -191,7 +191,7 @@ class DraftWorker(LifecycleBase):
         if (
             not job
             or job.get("attempt") != attempt
-            or job["status"] not in ("queued", "applying")
+            or job["status"] not in ("queued", "upgrading", "applying")
         ):
             return Complete()
         if not isinstance(ctx.journal, DraftJournal):
@@ -219,10 +219,18 @@ class DraftWorker(LifecycleBase):
             raw, pair = evidence(ctx, row, evaluation)
             editor = self.editor()
 
-            def mark_applying():
+            def mark_applying(*, upgrading=False):
                 nonlocal row
-                # A stale worker must lose the fence before any editor write.
-                row = ctx.journal.record_delivery(row, job | {"status": "applying"})
+                # The upgrade may restart the editor but cannot write candidate files.
+                # Fence each side effect separately. Never repeat a lost upgrade.
+                if upgrading:
+                    require(
+                        job["status"] == "queued",
+                        "draft_publication_conflict",
+                        Failure.CONFLICT,
+                    )
+                status = "upgrading" if upgrading else "applying"
+                row = ctx.journal.record_delivery(row, job | {"status": status})
 
             async def execute():
                 async with asyncio.timeout(900):
@@ -248,7 +256,14 @@ class DraftWorker(LifecycleBase):
                 "draft_rolled_back": "rolled_back",
                 "draft_recovery_required": "recovery_required",
             }.get(exc.code, "failed")
-            if resume and status == "failed":
+            # A known publication or content conflict still needs inspection.
+            # A transient pre-write failure can safely start a fresh attempt.
+            drift = job["status"] == "upgrading" and exc.code in (
+                "target_changed",
+                "draft_publication_conflict",
+                "draft_not_ready",
+            )
+            if (resume or drift) and status == "failed":
                 status = "recovery_required"
             ctx.journal.record_delivery(
                 row, job | {"status": status, "error_code": exc.code, "at": now()}
@@ -283,9 +298,11 @@ class DraftWorker(LifecycleBase):
                 job
                 and isinstance(ctx.journal, DraftJournal)
                 and job.get("attempt") == attempt
-                and job["status"] in ("queued", "applying")
+                and job["status"] in ("queued", "upgrading", "applying")
             ):
-                status = "failed" if job["status"] == "queued" else "recovery_required"
+                status = (
+                    "recovery_required" if job["status"] == "applying" else "failed"
+                )
                 ctx.journal.record_delivery(
                     row,
                     job

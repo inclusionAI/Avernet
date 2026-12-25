@@ -274,16 +274,19 @@ is replaced as a validated package, preserving its other files. A fresh
 capture must match the evaluated revision before moving the Genome draft
 ref by compare-and-swap. The active ref and publication are left alone.
 
-- `queued` and `applying` are in progress. Accept only `draft` with
+- `queued`, `upgrading` and `applying` are in progress. Accept only `draft` with
   `editor_verified: true` as evidence of delivery. Open the editor to try
   the draft. The owner publishes separately.
 - `failed` or `rolled_back` allows a new attempt with a fresh key after
   checking the error and correcting the cause. Re-evaluate changed inputs.
-- Upgrading a publication can restart the editor. The queue retries while
-  the editor is starting. Once an attempt is marked `applying`, a failed
-  recheck can also mean that an earlier worker wrote files before losing
-  its acknowledgement. For `recovery_required`, compare the current draft,
-  its parent publication and the candidate before any manual retry.
+- `upgrading` means the worker is preparing a publication draft or waiting
+  for the editor to restart. No candidate files have been written. A transient
+  read failure, an expired lock or queue expiry at this stage is retryable
+  with a fresh key. A retry rechecks the draft and its parent before reuse.
+  A changed publication or conflicting editor content needs inspection.
+- `applying` starts immediately before the first editor write. An interrupted
+  worker may already have written files. Older `applying` receipts retain
+  this conservative interpretation during an upgrade.
 - Editor writes span multiple services. On failure only changes still
   matching the attempted writes can be restored. Inspect `recovery_required`
   manually against the evaluated diff before continuing. A legacy
@@ -506,7 +509,10 @@ the selected `attempt` and candidate `outcome` (boolean or null).
 Optional fields include reason_code, reason, root_cause, failure_stage,
 failed_test_count, up to 20 failed_tests, diagnosis and signals. The
 projection uses an allowlist and discards unsafe strings. Missing evidence
-stays unknown. The control plane makes no model calls.
+stays unknown. If optional repository diagnostics fail validation, the
+archive drops that block and marks `summary.diagnostics_omitted`. Request,
+score, case and installation checks still apply. The control plane makes
+no model calls.
 
 A receiver can publish `eval/analysis/root-causes.md` followed by
 `eval/analysis/root-causes.json` under the evaluation prefix. Each file

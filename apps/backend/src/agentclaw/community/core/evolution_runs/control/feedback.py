@@ -11,7 +11,7 @@ from avernet_evolution.core.evolution_strategy.feedback import (
 )
 
 from .objects import digest, encode, require, segment
-from .protocols import Failure
+from .protocols import Failure, Rejected
 from .root_causes import analyze
 
 CASE = re.compile(r"[A-Za-z0-9_.-]{1,256}")
@@ -482,7 +482,24 @@ def archive(store, spec, state, payload, rows, source, *, findings=None):
         )
         doc = documents(summary, rows, source, findings=findings)
     else:
-        doc = enrich(store.read_bytes, documents(summary, rows, source), archiving=True)
+        try:
+            doc = documents(summary, rows, source)
+        except Rejected as exc:
+            # Only the optional diagnostics can be discarded. Rebuild from
+            # the same verified rows, keeping installation checks in force.
+            if "diagnostics" not in source or exc.code not in (
+                "invalid_diagnosis",
+                "diagnosis_case_mismatch",
+                "diagnosis_outcome_mismatch",
+                "unexpected_failure_diagnosis",
+            ):
+                raise
+            doc = documents(
+                summary | {"diagnostics_omitted": True},
+                rows,
+                source | {"diagnostics": {}},
+            )
+        doc = enrich(store.read_bytes, doc, archiving=True)
     raw = _archive_bytes(doc)
     sha = digest(raw)
     key = path(spec.run_id, sha)

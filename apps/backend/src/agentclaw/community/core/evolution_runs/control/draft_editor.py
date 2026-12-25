@@ -266,7 +266,11 @@ class DraftEditor:
 
         def guard():
             held = self.locks.get(**axes)
-            unchanged(held is not None and held.lock_token == lock.lock_token)
+            require(
+                held is not None and held.lock_token == lock.lock_token,
+                "draft_lock_expired",
+                Failure.CONFLICT,
+            )
             unchanged(
                 ctx.resolve_bot(snapshot) == bot and bot.owner_id == ctx.actor.owner
             )
@@ -291,11 +295,13 @@ class DraftEditor:
                 unchanged(
                     previous == snapshot.draft_base and current == parent.revision.id
                 )
-                mark_applying()
                 for edit in edits:
                     check()
                     unchanged(await self.read(bot, edit) == edit.before)
                     check()
+                    if not written:
+                        mark_applying()
+                        check()
                     written.append(edit)
                     await self.write(bot, edit, edit.after)
                     unchanged(await self.read(bot, edit) == edit.after)

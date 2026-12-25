@@ -328,3 +328,23 @@ def test_queued_runtime_survives_deployment_but_cannot_be_bound_again(monkeypatc
     del registry[receipt]
     with pytest.raises(ValueError):
         deployment.approved_runtime(spec, True, registry=registry)
+
+
+@pytest.mark.parametrize(
+    "bad", [[], {"wrong": {}}, {"q1": {"attempt": 2, "outcome": False}}]
+)
+def test_optional_invalid_diagnostics_cannot_discard_verified_scores(bad):
+    h = snapshot(False)
+    rows = [{"case_id": "q1", "attempt": 1, "candidate": False, "baseline": True}]
+    ref = feedback.archive(
+        h.store,
+        h.spec,
+        NS(request_sha256="a" * 64, frozen_repos={"repo": {"sha": "commit"}}),
+        h.row["payload"],
+        rows,
+        {"diagnostics": bad},
+    )
+    doc = json.loads(feedback.read(h.store.read, ref))
+    assert doc["summary"]["failed"] == 1 and doc["summary"]["scored"] == 1
+    assert doc["summary"]["diagnostics_omitted"]
+    assert doc["cases"][0]["root_cause"] is None
