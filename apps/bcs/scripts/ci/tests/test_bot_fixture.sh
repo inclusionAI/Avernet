@@ -34,6 +34,17 @@ if [[ ${1:-} == --child ]]; then
             local expected=$_AU_STAFF_B
             if [[ $2 == "/bots/$first" ]]; then expected=$current_owner; fi
             [[ $BCS_MOCK_USER_ID == "$expected" ]] || die "wrong cleanup caller for $1 $2"
+        elif [[ $scenario == ensure_* ]]; then
+            case $2 in
+                "/bots/$requester_id") local expected=85021 trace=$first ;;
+                "/bots/$private_id") local expected=85022 trace=$middle ;;
+                *) die 'unexpected ensure cleanup ID' ;;
+            esac
+            [[ $BCS_MOCK_USER_ID == "$expected" ]] || die "wrong ensure caller for $1 $2"
+            printf '%s' "$1" >> "$TMPDIR/$trace"
+            return
+        elif [[ $scenario == cli_* ]]; then
+            [[ -f $session_dir/.bcs/session.json ]] || die 'session removed before both GET confirmations'
         fi
         case "$2" in
             "/bots/$first"|"/bots/$middle"|"/bots/$last") printf '%s' "$1" >> "$TMPDIR/${2#/bots/}" ;;
@@ -54,6 +65,7 @@ if [[ ${1:-} == --child ]]; then
         else
             record G "$1"
             HTTP_STATUS=$mock_get_status
+            if [[ $scenario == cli_visible && $1 == "/bots/$first" ]]; then HTTP_STATUS=200; fi
             RESPONSE='{}'
         fi
     }
@@ -61,6 +73,7 @@ if [[ ${1:-} == --child ]]; then
         [[ $1 == /register\?* ]] || die 'unexpected POST'
         local encoded='dummy-t%2B%2F%3D'
         [[ $1 == *"token=${encoded}"'&bot-name='* ]] || die 'bad query encoding'
+        if [[ $scenario == cli_* && $1 == *-b ]]; then mock_uuid=$middle; fi
         HTTP_STATUS=200
         if [[ $scenario == created ]]; then HTTP_STATUS=201; fi
         if [[ $scenario == during_post ]]; then kill -s TERM "$$"; fi
@@ -74,12 +87,84 @@ if [[ ${1:-} == --child ]]; then
         record D "$1"
         HTTP_STATUS=$mock_delete_status
         if [[ $scenario == retry && $1 != "/bots/$middle" ]]; then HTTP_STATUS=200; fi
+        if [[ $scenario == cli_retry* && $1 == "/bots/$middle" && $(<"$TMPDIR/$middle") == D ]]; then
+            HTTP_STATUS=500
+        fi
         RESPONSE='{}'
     }
 
     bot_fixture_install_traps
     bot_fixture_begin "case_$scenario"
     case $scenario in
+        ensure_*)
+            source "$SCRIPT_DIR/edge_permission.sh"
+            requester_id='' private_id=''
+            _ep_principal() { printf 'dummy-principal'; }
+            api_request_headers() {
+                local id=${2#/admin/bots/}
+                id=${id%/ensure}
+                HTTP_STATUS=200
+                RESPONSE="{\"bot_uuid\":\"$id\",\"created\":true}"
+                case "$1 $2" in
+                    'POST /admin/bots/e2e-requester-'*/ensure)
+                        [[ $3 == '{"staff_no":"85021","visibility":"protected"}' ]] || die 'wrong requester'
+                        requester_id=$id
+                        if [[ $scenario == ensure_term_first ]]; then kill -s TERM "$$"; fi ;;
+                    'POST /admin/bots/e2e-private-'*/ensure)
+                        [[ $3 == '{"staff_no":"85022","visibility":"private"}' ]] || die 'wrong private target'
+                        private_id=$id
+                        case $scenario in
+                            ensure_fail) HTTP_STATUS=500 ;;
+                            ensure_existing) RESPONSE='{"created":false}' ;;
+                            ensure_invalid) RESPONSE='{"created":"true"}' ;;
+                            ensure_mismatch) RESPONSE='{"created":true,"bot_uuid":"other"}' ;;
+                            ensure_term_second) kill -s TERM "$$" ;;
+                        esac ;;
+                    'POST /openapi/v1/collaboration/friend-connections/requests')
+                        [[ $scenario == ensure_success ]] || die 'continued past failed ensure'
+                        HTTP_STATUS=403
+                        RESPONSE='{"message":"Bot is in private mode and cannot initiate collaboration"}' ;;
+                    *) die 'unexpected permission request' ;;
+                esac
+            }
+            rc=0
+            test_ep_private_bot_rejects_friend_request || rc=$?
+            bot_fixture_end || die 'permission cleanup failed'
+            [[ -n $private_id && $BCS_MOCK_USER_ID == 001 ]] || die 'missing second ensure or leaked owner'
+            case "$scenario:$rc:$TESTS_FAILED" in
+                ensure_success:0:0|ensure_fail:1:1|ensure_existing:1:1|ensure_invalid:1:1|ensure_mismatch:1:1) ;;
+                *) die 'unexpected permission story result' ;;
+            esac
+            exit "$rc" ;;
+        cli_*)
+            source "$SCRIPT_DIR/cli_error_paths_story.sh"
+            _cli_story_check_agents() {
+                [[ $1 == "$TMPDIR/"* && $2 == "$first" && $4 == "$middle" ]] || die 'wrong CLI fixtures'
+                session_dir=$1
+                printf '%s\n' "$session_dir" > "$TMPDIR/session-dir"
+                mkdir "$session_dir/.bcs"
+                printf '{}' > "$session_dir/.bcs/session.json"
+                if [[ $scenario == cli_term ]]; then kill -s TERM "$$"; fi
+            }
+            rc=0
+            _cli_story_terminal_agents || rc=$?
+            if [[ $scenario == cli_success ]]; then
+                [[ $rc == 0 && $TESTS_FAILED == 0 && ! -e $session_dir ]] || die 'CLI cleanup deferred or failed'
+                exit 0
+            fi
+            [[ $rc == 1 && $TESTS_FAILED == 1 ]] || die 'lost initial CLI cleanup failure'
+            [[ -f $session_dir/.bcs/session.json ]] || die 'lost session with pending identity'
+            case $scenario in
+                cli_retry)
+                    bot_fixture_end || die 'CLI retry failed'
+                    [[ ! -e $session_dir && $TESTS_FAILED == 1 ]] || die 'retry leaked session or hid failure' ;;
+                cli_retry_exit) : ;; # EXIT must retry without the story's local variables.
+                cli_visible)
+                    if bot_fixture_end; then die 'accepted visible CLI identity'; fi
+                    [[ -f $session_dir/.bcs/session.json ]] || die 'removed unconfirmed session' ;;
+                *) die 'unexpected CLI story result' ;;
+            esac
+            exit "$rc" ;;
         authority_*)
             BCS_MOCK_USER_ID=101 BCS_E2E_AUTHORITY_STAFF_B=202
             AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE=dummy-signing
@@ -244,7 +329,7 @@ run_case() {
     mkdir "$dir"
     for path in "$first" "$middle" "$last"; do : > "$dir/$path"; done
     env -i PATH="$PATH" TMPDIR="$dir" "$BASH" "$0" --child "$name" > "$dir/log" 2>&1 || rc=$?
-    if grep -Eq 'dummy-(t|bot|signing|principal|app-principal)' "$dir"/*; then die "$name leaked a token"; fi
+    if grep -rEq 'dummy-(t|bot|signing|principal|app-principal)' "$dir"; then die "$name leaked a token"; fi
     [[ ! -e $dir/unexpected ]] || die "$name attempted an unexpected request"
     if [[ $expected == nonzero ]]; then
         [[ $rc -gt 0 && $rc -lt 99 ]] || die "$name: expected cleanup failure, got $rc"
@@ -256,7 +341,17 @@ run_case() {
         [[ ! -e $path ]] || die "$name left a common.sh response file"
     done < "$dir/files"
     [[ $(<"$dir/$first") == "$trace" ]] || die "$name: expected $trace for first bot"
-    if [[ $name == authority_* ]]; then
+    if [[ $name == cli_* ]]; then
+        local session_dir middle_trace=DG
+        session_dir=$(<"$dir/session-dir")
+        if [[ $name == cli_retry* ]]; then middle_trace=DDG; fi
+        [[ $(<"$dir/$middle") == "$middle_trace" && ! -s $dir/$last ]] || die "$name: wrong CLI retry sequence"
+        if [[ $name == cli_visible ]]; then
+            [[ -f $session_dir/.bcs/session.json ]] || die 'EXIT removed unconfirmed session'
+        else
+            [[ ! -e $session_dir ]] || die "$name: leaked confirmed session"
+        fi
+    elif [[ $name == authority_* || $name == ensure_success || $name == ensure_term_second ]]; then
         [[ $(<"$dir/$middle") == DG && ! -s $dir/$last ]] || die "$name: wrong target cleanup"
     elif [[ $name == retry ]]; then
         case $(<"$dir/$middle") in 'D|DG'|'DG|DG') ;; *) die 'wrong retry sequence' ;; esac
@@ -269,6 +364,15 @@ run_case() {
 for name in success explicit missing created duplicate assertion normal; do run_case "$name" 0; done
 for name in authority_missing authority_fail_first authority_fail_last authority_success; do run_case "$name" 0; done
 run_case authority_term 143
+run_case ensure_success 0
+for name in ensure_fail ensure_existing ensure_invalid ensure_mismatch; do run_case "$name" 1; done
+run_case ensure_term_first 143
+run_case ensure_term_second 143
+run_case cli_success 0
+run_case cli_retry 1
+run_case cli_retry_exit 1
+run_case cli_visible 1 DGDGDG
+run_case cli_term 143
 run_case residents 0 ''
 run_case residents_ext 0 ''
 run_case unsafe 0 ''
