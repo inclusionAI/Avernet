@@ -27,9 +27,9 @@ pub(super) async fn visit(
                 job.ready = Instant::now() + config.retry_backoff;
                 return report;
             }
-            Err(error) => {
-                report.record_failure(SupervisorPhase::Budget, error_code(&error));
+            Err(_) => {
                 retry(job, config);
+                report.failures = 1;
                 return report;
             }
         }
@@ -37,7 +37,6 @@ pub(super) async fn visit(
     // The original phase remains stored until the one bounded IO completes. A
     // canceled tick therefore retains stable admission/reschedule identities.
     let phase = job.phase.clone();
-    let failure_phase = phase_label(&phase);
     let future = async {
         match phase {
             Phase::Load => match ports.dispatch.get(&job.did).await? {
@@ -72,9 +71,7 @@ pub(super) async fn visit(
             Phase::Notify(facts) => {
                 match ports.dispatch.notify(&facts.pool, &job.did).await {
                     Ok(()) => report.notified += 1,
-                    Err(error) => {
-                        report.record_failure(SupervisorPhase::Notify, error_code(&error));
-                    }
+                    Err(_) => report.failures += 1,
                 };
                 let next = next_at(now, config.recheck_interval);
                 let at = if facts.deadline.0 > now.0 {
@@ -142,12 +139,8 @@ pub(super) async fn visit(
             job.failures = 0;
             job.ready = Instant::now();
         }
-        Ok(Err(error)) => {
-            report.record_failure(failure_phase, error_code(&error));
-            retry(job, config);
-        }
-        Err(_) => {
-            report.record_failure(failure_phase, "io_timeout".into());
+        _ => {
+            report.failures += 1;
             retry(job, config);
         }
     }
@@ -166,16 +159,4 @@ fn retry(job: &mut Job, config: &SupervisorConfig) {
         .saturating_mul(1u32 << job.failures.min(5))
         .min(Duration::from_secs(5));
     job.ready = Instant::now() + delay;
-}
-
-fn phase_label(phase: &Phase) -> SupervisorPhase {
-    match phase {
-        Phase::Load => SupervisorPhase::Load,
-        Phase::Holder(_) => SupervisorPhase::Holder,
-        Phase::Notify(_) => SupervisorPhase::Notify,
-        Phase::Spec(_) => SupervisorPhase::GetSpec,
-        Phase::Admit { .. } => SupervisorPhase::Admit,
-        Phase::Settle { .. } => SupervisorPhase::Reschedule,
-        Phase::Done => SupervisorPhase::Reschedule,
-    }
 }

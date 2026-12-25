@@ -354,10 +354,9 @@ impl Host {
                 }
             }
             let report = self.supervisor.tick().await;
-            if !report.failure_reasons.is_empty() {
+            if report.failures > 0 {
                 tracing::warn!(
                     failures = report.failures,
-                    reasons = ?report.failure_reasons,
                     "supervisor phase failed; the durable job remains pending for retry"
                 );
             }
