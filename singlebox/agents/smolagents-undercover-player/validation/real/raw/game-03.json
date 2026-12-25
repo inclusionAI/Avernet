@@ -1,0 +1,5840 @@
+{
+  "generated_at": "2026-12-18T00:39:01+08:00",
+  "game": 3,
+  "group_id": "bcs_grp_d0cee95eefb245d09b67029108da5c16",
+  "session_id": "bcs_grp_d0cee95eefb245d09b67029108da5c16:ab34a5dc",
+  "started_at": "2026-12-18T00:31:59.871+08:00",
+  "finished_at": "2026-12-18T00:32:24.366+08:00",
+  "elapsed_seconds": 24.4,
+  "environment": {
+    "bcs": "0.1.4-beta.3 ( 2026-12-18)",
+    "openclaw": "OpenClaw 2026.5.12 (f066dd2)",
+    "bcn_plugin": "1.0.26",
+    "smolagents_player": "avernet-smolagents-player 0.1.0 (smolagents==1.26.1)",
+    "python": "3.11 (Windows player host) / 3.10 (WSL 22.04)",
+    "model_backend": "local deterministic OpenAI-compatible model endpoint http://127.0.0.1:18081/v1 (manual mode, local dummy key; no external LLM call)"
+  },
+  "result": {
+    "winner": "civilian",
+    "reason": "卧底已经全部出局",
+    "round": 3
+  },
+  "rounds": [
+    {
+      "round": 1,
+      "order": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "speeches": {
+        "1": {
+          "raw": "不同场合用法不太一样。",
+          "display": "不同场合用法不太一样。",
+          "violation": null
+        },
+        "2": {
+          "raw": "说起来普通，细节还挺多。",
+          "display": "说起来普通，细节还挺多。",
+          "violation": null
+        },
+        "3": {
+          "raw": "看着挺简单，其实门道不少。",
+          "display": "看着挺简单，其实门道不少。",
+          "violation": null
+        },
+        "4": {
+          "raw": "身边常见，用顺了很省事。",
+          "display": "身边常见，用顺了很省事。",
+          "violation": null
+        },
+        "5": {
+          "raw": "很多地方都能看到它。",
+          "display": "很多地方都能看到它。",
+          "violation": null
+        },
+        "6": {
+          "raw": "用久了会发现小差别。",
+          "display": "用久了会发现小差别。",
+          "violation": null
+        }
+      },
+      "votes": {
+        "1": {
+          "raw": "我投2号",
+          "display": "我投2号",
+          "target": 2,
+          "violation": null,
+          "note": null
+        },
+        "2": {
+          "raw": "我投1号",
+          "display": "我投1号",
+          "target": 1,
+          "violation": null,
+          "note": null
+        },
+        "3": {
+          "raw": "我投2号",
+          "display": "我投2号",
+          "target": 2,
+          "violation": null,
+          "note": null
+        },
+        "4": {
+          "raw": "我投2号",
+          "display": "我投2号",
+          "target": 2,
+          "violation": null,
+          "note": null
+        },
+        "5": {
+          "raw": "我投2号",
+          "display": "我投2号",
+          "target": 2,
+          "violation": null,
+          "note": null
+        },
+        "6": {
+          "raw": "我投2号",
+          "display": "我投2号",
+          "target": 2,
+          "violation": null,
+          "note": null
+        }
+      },
+      "counts": {
+        "2": 5,
+        "1": 1
+      },
+      "eliminated": 2,
+      "tie": false,
+      "renders": {
+        "speak": 1,
+        "vote": 1
+      },
+      "result_file": "undercover-result-v1-r1-a1.json",
+      "tallied": true
+    },
+    {
+      "round": 2,
+      "order": [
+        1,
+        3,
+        4,
+        5,
+        6
+      ],
+      "speeches": {
+        "1": {
+          "raw": "身边常见，用顺了很省事。",
+          "display": "身边常见，用顺了很省事。",
+          "violation": null
+        },
+        "3": {
+          "raw": "用久了会发现小差别。",
+          "display": "用久了会发现小差别。",
+          "violation": null
+        },
+        "4": {
+          "raw": "日常里常见，用法各有讲究。",
+          "display": "日常里常见，用法各有讲究。",
+          "violation": null
+        },
+        "5": {
+          "raw": "用的时候得讲究点方法。",
+          "display": "用的时候得讲究点方法。",
+          "violation": null
+        },
+        "6": {
+          "raw": "平时不太留意，需要时才想起。",
+          "display": "平时不太留意，需要时才想起。",
+          "violation": null
+        }
+      },
+      "votes": {
+        "1": {
+          "raw": "我投4号",
+          "display": "我投4号",
+          "target": 4,
+          "violation": null,
+          "note": null
+        },
+        "3": {
+          "raw": "我投4号",
+          "display": "我投4号",
+          "target": 4,
+          "violation": null,
+          "note": null
+        },
+        "4": {
+          "raw": "我投1号",
+          "display": "我投1号",
+          "target": 1,
+          "violation": null,
+          "note": null
+        },
+        "5": {
+          "raw": "我投4号",
+          "display": "我投4号",
+          "target": 4,
+          "violation": null,
+          "note": null
+        },
+        "6": {
+          "raw": "我投4号",
+          "display": "我投4号",
+          "target": 4,
+          "violation": null,
+          "note": null
+        }
+      },
+      "counts": {
+        "4": 4,
+        "1": 1
+      },
+      "eliminated": 4,
+      "tie": false,
+      "renders": {
+        "speak": 1,
+        "vote": 1
+      },
+      "result_file": "undercover-result-v1-r2-a1.json",
+      "tallied": true
+    },
+    {
+      "round": 3,
+      "order": [
+        1,
+        3,
+        5,
+        6
+      ],
+      "speeches": {
+        "1": {
+          "raw": "日常里常见，用法各有讲究。",
+          "display": "日常里常见，用法各有讲究。",
+          "violation": null
+        },
+        "3": {
+          "raw": "平时不太留意，需要时才想起。",
+          "display": "平时不太留意，需要时才想起。",
+          "violation": null
+        },
+        "5": {
+          "raw": "不同场合用法不太一样。",
+          "display": "不同场合用法不太一样。",
+          "violation": null
+        },
+        "6": {
+          "raw": "说起来普通，细节还挺多。",
+          "display": "说起来普通，细节还挺多。",
+          "violation": null
+        }
+      },
+      "votes": {
+        "1": {
+          "raw": "我投6号",
+          "display": "我投6号",
+          "target": 6,
+          "violation": null,
+          "note": null
+        },
+        "3": {
+          "raw": "我投6号",
+          "display": "我投6号",
+          "target": 6,
+          "violation": null,
+          "note": null
+        },
+        "5": {
+          "raw": "我投6号",
+          "display": "我投6号",
+          "target": 6,
+          "violation": null,
+          "note": null
+        },
+        "6": {
+          "raw": "我投1号",
+          "display": "我投1号",
+          "target": 1,
+          "violation": null,
+          "note": null
+        }
+      },
+      "counts": {
+        "6": 3,
+        "1": 1
+      },
+      "eliminated": 6,
+      "tie": false,
+      "renders": {
+        "speak": 1,
+        "vote": 1
+      },
+      "result_file": "undercover-result-v1-r3-a1.json",
+      "tallied": true
+    }
+  ],
+  "seats": [
+    {
+      "seat": 1,
+      "display": "你",
+      "kind": "human",
+      "engine": "human-input-scripted"
+    },
+    {
+      "seat": 2,
+      "display": "稳健老陈",
+      "kind": "bot",
+      "engine": "openclaw-bcn-plugin"
+    },
+    {
+      "seat": 3,
+      "display": "话痨小满",
+      "kind": "bot",
+      "engine": "openclaw-bcn-plugin"
+    },
+    {
+      "seat": 4,
+      "display": "逻辑控林工",
+      "kind": "bot",
+      "engine": "openclaw-bcn-plugin"
+    },
+    {
+      "seat": 5,
+      "display": "Smolagents玩家",
+      "kind": "bot",
+      "engine": "smolagents-bcn-v3"
+    },
+    {
+      "seat": 6,
+      "display": "和事佬阿和",
+      "kind": "bot",
+      "engine": "openclaw-bcn-plugin"
+    }
+  ],
+  "runs": [
+    {
+      "run_id": "sm-d3f9435f-f994-4272-880f-5f553c53ecc0",
+      "status": "completed",
+      "created_at_ms": 1797525121814,
+      "completed_at_ms": 1797525125982,
+      "definition_id": "9c5d3696-4742-43df-bf93-845dbcc9ecf3",
+      "input": {
+        "alive": [
+          "1号 你",
+          "2号 稳健老陈",
+          "3号 话痨小满",
+          "4号 逻辑控林工",
+          "5号 Smolagents玩家",
+          "6号 和事佬阿和"
+        ],
+        "game": "谁是卧底",
+        "history": [],
+        "opening": "第 1 轮发言开始，场上还有：1号 你、2号 稳健老陈、3号 话痨小满、4号 逻辑控林工、5号 Smolagents玩家、6号 和事佬阿和。从 1号 你 开始依次发言；轮到你时请在副屏填写。",
+        "round": 1,
+        "rule": "用一句话（不超过25字）描述你的词语，不得说出词本身，也不得拆开说；本轮的描述要钝到至少还能套在 4 样别的东西上"
+      }
+    },
+    {
+      "run_id": "sm-3614ac2b-4061-400d-8f20-cd94530374d1",
+      "status": "completed",
+      "created_at_ms": 1797525126782,
+      "completed_at_ms": 1797525129286,
+      "definition_id": "76659155-0677-4aae-a808-12c63ae64cbc",
+      "input": {
+        "alive": [
+          "1号 你",
+          "2号 稳健老陈",
+          "3号 话痨小满",
+          "4号 逻辑控林工",
+          "5号 Smolagents玩家",
+          "6号 和事佬阿和"
+        ],
+        "game": "谁是卧底",
+        "history": [
+          {
+            "round": 1,
+            "speeches": [
+              {
+                "player": "你",
+                "seat": 1,
+                "text": "不同场合用法不太一样。"
+              },
+              {
+                "player": "稳健老陈",
+                "seat": 2,
+                "text": "说起来普通，细节还挺多。"
+              },
+              {
+                "player": "话痨小满",
+                "seat": 3,
+                "text": "看着挺简单，其实门道不少。"
+              },
+              {
+                "player": "逻辑控林工",
+                "seat": 4,
+                "text": "身边常见，用顺了很省事。"
+              },
+              {
+                "player": "Smolagents玩家",
+                "seat": 5,
+                "text": "很多地方都能看到它。"
+              },
+              {
+                "player": "和事佬阿和",
+                "seat": 6,
+                "text": "用久了会发现小差别。"
+              }
+            ]
+          }
+        ],
+        "opening": "第 1 轮投票开始，请在副屏投票，全部提交后统一计票。",
+        "phase": "投票",
+        "round": 1,
+        "rule": "只根据所有人历史全部发言，投出你认为词语和大家不一样的人；不能投自己；只交票号，不写理由"
+      }
+    },
+    {
+      "run_id": "sm-534725c7-415b-4626-b78d-92a3375f3797",
+      "status": "completed",
+      "created_at_ms": 1797525130366,
+      "completed_at_ms": 1797525133401,
+      "definition_id": "bb41a28b-a4e9-4e96-b5df-09509186d853",
+      "input": {
+        "alive": [
+          "1号 你",
+          "3号 话痨小满",
+          "4号 逻辑控林工",
+          "5号 Smolagents玩家",
+          "6号 和事佬阿和"
+        ],
+        "game": "谁是卧底",
+        "history": [
+          {
+            "round": 1,
+            "speeches": [
+              {
+                "player": "你",
+                "seat": 1,
+                "text": "不同场合用法不太一样。"
+              },
+              {
+                "player": "稳健老陈",
+                "seat": 2,
+                "text": "说起来普通，细节还挺多。"
+              },
+              {
+                "player": "话痨小满",
+                "seat": 3,
+                "text": "看着挺简单，其实门道不少。"
+              },
+              {
+                "player": "逻辑控林工",
+                "seat": 4,
+                "text": "身边常见，用顺了很省事。"
+              },
+              {
+                "player": "Smolagents玩家",
+                "seat": 5,
+                "text": "很多地方都能看到它。"
+              },
+              {
+                "player": "和事佬阿和",
+                "seat": 6,
+                "text": "用久了会发现小差别。"
+              }
+            ]
+          }
+        ],
+        "opening": "第 2 轮发言开始，场上还有：1号 你、3号 话痨小满、4号 逻辑控林工、5号 Smolagents玩家、6号 和事佬阿和。从 1号 你 开始依次发言；轮到你时请在副屏填写。",
+        "round": 2,
+        "rule": "用一句话（不超过25字）描述你的词语，不得说出词本身，也不得拆开说；本轮的描述要钝到至少还能套在 3 样别的东西上",
+        "voteHistory": [
+          {
+            "counts": [
+              {
+                "seatNumber": 1,
+                "votes": 1
+              },
+              {
+                "seatNumber": 2,
+                "votes": 5
+              }
+            ],
+            "round": 1,
+            "stage": "regular",
+            "votes": [
+              {
+                "displayName": "你",
+                "seatNumber": 1,
+                "text": "我投2号"
+              },
+              {
+                "displayName": "稳健老陈",
+                "seatNumber": 2,
+                "text": "我投1号"
+              },
+              {
+                "displayName": "话痨小满",
+                "seatNumber": 3,
+                "text": "我投2号"
+              },
+              {
+                "displayName": "逻辑控林工",
+                "seatNumber": 4,
+                "text": "我投2号"
+              },
+              {
+                "displayName": "Smolagents玩家",
+                "seatNumber": 5,
+                "text": "我投2号"
+              },
+              {
+                "displayName": "和事佬阿和",
+                "seatNumber": 6,
+                "text": "我投2号"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "run_id": "sm-ff9ae4c2-91e1-4bd2-90aa-c27f2d68ce4e",
+      "status": "completed",
+      "created_at_ms": 1797525134197,
+      "completed_at_ms": 1797525136723,
+      "definition_id": "1ba91352-68d8-40bf-ac7e-74d69d3096d7",
+      "input": {
+        "alive": [
+          "1号 你",
+          "3号 话痨小满",
+          "4号 逻辑控林工",
+          "5号 Smolagents玩家",
+          "6号 和事佬阿和"
+        ],
+        "game": "谁是卧底",
+        "history": [
+          {
+            "round": 1,
+            "speeches": [
+              {
+                "player": "你",
+                "seat": 1,
+                "text": "不同场合用法不太一样。"
+              },
+              {
+                "player": "稳健老陈",
+                "seat": 2,
+                "text": "说起来普通，细节还挺多。"
+              },
+              {
+                "player": "话痨小满",
+                "seat": 3,
+                "text": "看着挺简单，其实门道不少。"
+              },
+              {
+                "player": "逻辑控林工",
+                "seat": 4,
+                "text": "身边常见，用顺了很省事。"
+              },
+              {
+                "player": "Smolagents玩家",
+                "seat": 5,
+                "text": "很多地方都能看到它。"
+              },
+              {
+                "player": "和事佬阿和",
+                "seat": 6,
+                "text": "用久了会发现小差别。"
+              }
+            ]
+          },
+          {
+            "round": 2,
+            "speeches": [
+              {
+                "player": "你",
+                "seat": 1,
+                "text": "身边常见，用顺了很省事。"
+              },
+              {
+                "player": "话痨小满",
+                "seat": 3,
+                "text": "用久了会发现小差别。"
+              },
+              {
+                "player": "逻辑控林工",
+                "seat": 4,
+                "text": "日常里常见，用法各有讲究。"
+              },
+              {
+                "player": "Smolagents玩家",
+                "seat": 5,
+                "text": "用的时候得讲究点方法。"
+              },
+              {
+                "player": "和事佬阿和",
+                "seat": 6,
+                "text": "平时不太留意，需要时才想起。"
+              }
+            ]
+          }
+        ],
+        "opening": "第 2 轮投票开始，请在副屏投票，全部提交后统一计票。",
+        "phase": "投票",
+        "round": 2,
+        "rule": "只根据所有人历史全部发言，投出你认为词语和大家不一样的人；不能投自己；只交票号，不写理由",
+        "voteHistory": [
+          {
+            "counts": [
+              {
+                "seatNumber": 1,
+                "votes": 1
+              },
+              {
+                "seatNumber": 2,
+                "votes": 5
+              }
+            ],
+            "round": 1,
+            "stage": "regular",
+            "votes": [
+              {
+                "displayName": "你",
+                "seatNumber": 1,
+                "text": "我投2号"
+              },
+              {
+                "displayName": "稳健老陈",
+                "seatNumber": 2,
+                "text": "我投1号"
+              },
+              {
+                "displayName": "话痨小满",
+                "seatNumber": 3,
+                "text": "我投2号"
+              },
+              {
+                "displayName": "逻辑控林工",
+                "seatNumber": 4,
+                "text": "我投2号"
+              },
+              {
+                "displayName": "Smolagents玩家",
+                "seatNumber": 5,
+                "text": "我投2号"
+              },
+              {
+                "displayName": "和事佬阿和",
+                "seatNumber": 6,
+                "text": "我投2号"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "run_id": "sm-7da5f81e-d566-42dc-8048-acaa230421f0",
+      "status": "completed",
+      "created_at_ms": 1797525137898,
+      "completed_at_ms": 1797525141048,
+      "definition_id": "1674bd82-d8b9-428a-9980-9726e9b5c527",
+      "input": {
+        "alive": [
+          "1号 你",
+          "3号 话痨小满",
+          "5号 Smolagents玩家",
+          "6号 和事佬阿和"
+        ],
+        "game": "谁是卧底",
+        "history": [
+          {
+            "round": 1,
+            "speeches": [
+              {
+                "player": "你",
+                "seat": 1,
+                "text": "不同场合用法不太一样。"
+              },
+              {
+                "player": "稳健老陈",
+                "seat": 2,
+                "text": "说起来普通，细节还挺多。"
+              },
+              {
+                "player": "话痨小满",
+                "seat": 3,
+                "text": "看着挺简单，其实门道不少。"
+              },
+              {
+                "player": "逻辑控林工",
+                "seat": 4,
+                "text": "身边常见，用顺了很省事。"
+              },
+              {
+                "player": "Smolagents玩家",
+                "seat": 5,
+                "text": "很多地方都能看到它。"
+              },
+              {
+                "player": "和事佬阿和",
+                "seat": 6,
+                "text": "用久了会发现小差别。"
+              }
+            ]
+          },
+          {
+            "round": 2,
+            "speeches": [
+              {
+                "player": "你",
+                "seat": 1,
+                "text": "身边常见，用顺了很省事。"
+              },
+              {
+                "player": "话痨小满",
+                "seat": 3,
+                "text": "用久了会发现小差别。"
+              },
+              {
+                "player": "逻辑控林工",
+                "seat": 4,
+                "text": "日常里常见，用法各有讲究。"
+              },
+              {
+                "player": "Smolagents玩家",
+                "seat": 5,
+                "text": "用的时候得讲究点方法。"
+              },
+              {
+                "player": "和事佬阿和",
+                "seat": 6,
+                "text": "平时不太留意，需要时才想起。"
+              }
+            ]
+          }
+        ],
+        "opening": "第 3 轮发言开始，场上还有：1号 你、3号 话痨小满、5号 Smolagents玩家、6号 和事佬阿和。从 1号 你 开始依次发言；轮到你时请在副屏填写。",
+        "round": 3,
+        "rule": "用一句话（不超过25字）描述你的词语，不得说出词本身，也不得拆开说；本轮的描述要钝到至少还能套在 2 样别的东西上",
+        "voteHistory": [
+          {
+            "counts": [
+              {
+                "seatNumber": 1,
+                "votes": 1
+              },
+              {
+                "seatNumber": 2,
+                "votes": 5
+              }
+            ],
+            "round": 1,
+            "stage": "regular",
+            "votes": [
+              {
+                "displayName": "你",
+                "seatNumber": 1,
+                "text": "我投2号"
+              },
+              {
+                "displayName": "稳健老陈",
+                "seatNumber": 2,
+                "text": "我投1号"
+              },
+              {
+                "displayName": "话痨小满",
+                "seatNumber": 3,
+                "text": "我投2号"
+              },
+              {
+                "displayName": "逻辑控林工",
+                "seatNumber": 4,
+                "text": "我投2号"
+              },
+              {
+                "displayName": "Smolagents玩家",
+                "seatNumber": 5,
+                "text": "我投2号"
+              },
+              {
+                "displayName": "和事佬阿和",
+                "seatNumber": 6,
+                "text": "我投2号"
+              }
+            ]
+          },
+          {
+            "counts": [
+              {
+                "seatNumber": 1,
+                "votes": 1
+              },
+              {
+                "seatNumber": 4,
+                "votes": 4
+              }
+            ],
+            "round": 2,
+            "stage": "regular",
+            "votes": [
+              {
+                "displayName": "你",
+                "seatNumber": 1,
+                "text": "我投4号"
+              },
+              {
+                "displayName": "话痨小满",
+                "seatNumber": 3,
+                "text": "我投4号"
+              },
+              {
+                "displayName": "逻辑控林工",
+                "seatNumber": 4,
+                "text": "我投1号"
+              },
+              {
+                "displayName": "Smolagents玩家",
+                "seatNumber": 5,
+                "text": "我投4号"
+              },
+              {
+                "displayName": "和事佬阿和",
+                "seatNumber": 6,
+                "text": "我投4号"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "run_id": "sm-20835f6a-8929-4e43-a73a-e00f8440a80e",
+      "status": "completed",
+      "created_at_ms": 1797525141831,
+      "completed_at_ms": 1797525144347,
+      "definition_id": "786d5f2b-fcf1-4b35-aff3-31e497487ec4",
+      "input": {
+        "alive": [
+          "1号 你",
+          "3号 话痨小满",
+          "5号 Smolagents玩家",
+          "6号 和事佬阿和"
+        ],
+        "game": "谁是卧底",
+        "history": [
+          {
+            "round": 1,
+            "speeches": [
+              {
+                "player": "你",
+                "seat": 1,
+                "text": "不同场合用法不太一样。"
+              },
+              {
+                "player": "稳健老陈",
+                "seat": 2,
+                "text": "说起来普通，细节还挺多。"
+              },
+              {
+                "player": "话痨小满",
+                "seat": 3,
+                "text": "看着挺简单，其实门道不少。"
+              },
+              {
+                "player": "逻辑控林工",
+                "seat": 4,
+                "text": "身边常见，用顺了很省事。"
+              },
+              {
+                "player": "Smolagents玩家",
+                "seat": 5,
+                "text": "很多地方都能看到它。"
+              },
+              {
+                "player": "和事佬阿和",
+                "seat": 6,
+                "text": "用久了会发现小差别。"
+              }
+            ]
+          },
+          {
+            "round": 2,
+            "speeches": [
+              {
+                "player": "你",
+                "seat": 1,
+                "text": "身边常见，用顺了很省事。"
+              },
+              {
+                "player": "话痨小满",
+                "seat": 3,
+                "text": "用久了会发现小差别。"
+              },
+              {
+                "player": "逻辑控林工",
+                "seat": 4,
+                "text": "日常里常见，用法各有讲究。"
+              },
+              {
+                "player": "Smolagents玩家",
+                "seat": 5,
+                "text": "用的时候得讲究点方法。"
+              },
+              {
+                "player": "和事佬阿和",
+                "seat": 6,
+                "text": "平时不太留意，需要时才想起。"
+              }
+            ]
+          },
+          {
+            "round": 3,
+            "speeches": [
+              {
+                "player": "你",
+                "seat": 1,
+                "text": "日常里常见，用法各有讲究。"
+              },
+              {
+                "player": "话痨小满",
+                "seat": 3,
+                "text": "平时不太留意，需要时才想起。"
+              },
+              {
+                "player": "Smolagents玩家",
+                "seat": 5,
+                "text": "不同场合用法不太一样。"
+              },
+              {
+                "player": "和事佬阿和",
+                "seat": 6,
+                "text": "说起来普通，细节还挺多。"
+              }
+            ]
+          }
+        ],
+        "opening": "第 3 轮投票开始，请在副屏投票，全部提交后统一计票。",
+        "phase": "投票",
+        "round": 3,
+        "rule": "只根据所有人历史全部发言，投出你认为词语和大家不一样的人；不能投自己；只交票号，不写理由",
+        "voteHistory": [
+          {
+            "counts": [
+              {
+                "seatNumber": 1,
+                "votes": 1
+              },
+              {
+                "seatNumber": 2,
+                "votes": 5
+              }
+            ],
+            "round": 1,
+            "stage": "regular",
+            "votes": [
+              {
+                "displayName": "你",
+                "seatNumber": 1,
+                "text": "我投2号"
+              },
+              {
+                "displayName": "稳健老陈",
+                "seatNumber": 2,
+                "text": "我投1号"
+              },
+              {
+                "displayName": "话痨小满",
+                "seatNumber": 3,
+                "text": "我投2号"
+              },
+              {
+                "displayName": "逻辑控林工",
+                "seatNumber": 4,
+                "text": "我投2号"
+              },
+              {
+                "displayName": "Smolagents玩家",
+                "seatNumber": 5,
+                "text": "我投2号"
+              },
+              {
+                "displayName": "和事佬阿和",
+                "seatNumber": 6,
+                "text": "我投2号"
+              }
+            ]
+          },
+          {
+            "counts": [
+              {
+                "seatNumber": 1,
+                "votes": 1
+              },
+              {
+                "seatNumber": 4,
+                "votes": 4
+              }
+            ],
+            "round": 2,
+            "stage": "regular",
+            "votes": [
+              {
+                "displayName": "你",
+                "seatNumber": 1,
+                "text": "我投4号"
+              },
+              {
+                "displayName": "话痨小满",
+                "seatNumber": 3,
+                "text": "我投4号"
+              },
+              {
+                "displayName": "逻辑控林工",
+                "seatNumber": 4,
+                "text": "我投1号"
+              },
+              {
+                "displayName": "Smolagents玩家",
+                "seatNumber": 5,
+                "text": "我投4号"
+              },
+              {
+                "displayName": "和事佬阿和",
+                "seatNumber": 6,
+                "text": "我投4号"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "run_id": "sm-d3f9435f-f994-4272-880f-5f553c53ecc0",
+      "node_id": "speak_1",
+      "assignee_bot_id": "",
+      "responded_by": "human_001",
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": "不同场合用法不太一样。",
+      "error_message": null,
+      "started_at_ms": 1797525121822,
+      "completed_at_ms": 1797525122379,
+      "run": {
+        "run_id": "sm-d3f9435f-f994-4272-880f-5f553c53ecc0",
+        "status": "completed",
+        "created_at_ms": 1797525121814,
+        "completed_at_ms": 1797525125982,
+        "definition_id": "9c5d3696-4742-43df-bf93-845dbcc9ecf3",
+        "input": {
+          "alive": [
+            "1号 你",
+            "2号 稳健老陈",
+            "3号 话痨小满",
+            "4号 逻辑控林工",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [],
+          "opening": "第 1 轮发言开始，场上还有：1号 你、2号 稳健老陈、3号 话痨小满、4号 逻辑控林工、5号 Smolagents玩家、6号 和事佬阿和。从 1号 你 开始依次发言；轮到你时请在副屏填写。",
+          "round": 1,
+          "rule": "用一句话（不超过25字）描述你的词语，不得说出词本身，也不得拆开说；本轮的描述要钝到至少还能套在 4 样别的东西上"
+        }
+      }
+    },
+    {
+      "run_id": "sm-d3f9435f-f994-4272-880f-5f553c53ecc0",
+      "node_id": "speak_2",
+      "assignee_bot_id": "玩家稳健老陈",
+      "responded_by": null,
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": "说起来普通，细节还挺多。",
+      "error_message": null,
+      "started_at_ms": 1797525122382,
+      "completed_at_ms": 1797525123063,
+      "run": {
+        "run_id": "sm-d3f9435f-f994-4272-880f-5f553c53ecc0",
+        "status": "completed",
+        "created_at_ms": 1797525121814,
+        "completed_at_ms": 1797525125982,
+        "definition_id": "9c5d3696-4742-43df-bf93-845dbcc9ecf3",
+        "input": {
+          "alive": [
+            "1号 你",
+            "2号 稳健老陈",
+            "3号 话痨小满",
+            "4号 逻辑控林工",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [],
+          "opening": "第 1 轮发言开始，场上还有：1号 你、2号 稳健老陈、3号 话痨小满、4号 逻辑控林工、5号 Smolagents玩家、6号 和事佬阿和。从 1号 你 开始依次发言；轮到你时请在副屏填写。",
+          "round": 1,
+          "rule": "用一句话（不超过25字）描述你的词语，不得说出词本身，也不得拆开说；本轮的描述要钝到至少还能套在 4 样别的东西上"
+        }
+      }
+    },
+    {
+      "run_id": "sm-d3f9435f-f994-4272-880f-5f553c53ecc0",
+      "node_id": "speak_3",
+      "assignee_bot_id": "玩家话痨小满",
+      "responded_by": null,
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": "看着挺简单，其实门道不少。",
+      "error_message": null,
+      "started_at_ms": 1797525123065,
+      "completed_at_ms": 1797525123767,
+      "run": {
+        "run_id": "sm-d3f9435f-f994-4272-880f-5f553c53ecc0",
+        "status": "completed",
+        "created_at_ms": 1797525121814,
+        "completed_at_ms": 1797525125982,
+        "definition_id": "9c5d3696-4742-43df-bf93-845dbcc9ecf3",
+        "input": {
+          "alive": [
+            "1号 你",
+            "2号 稳健老陈",
+            "3号 话痨小满",
+            "4号 逻辑控林工",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [],
+          "opening": "第 1 轮发言开始，场上还有：1号 你、2号 稳健老陈、3号 话痨小满、4号 逻辑控林工、5号 Smolagents玩家、6号 和事佬阿和。从 1号 你 开始依次发言；轮到你时请在副屏填写。",
+          "round": 1,
+          "rule": "用一句话（不超过25字）描述你的词语，不得说出词本身，也不得拆开说；本轮的描述要钝到至少还能套在 4 样别的东西上"
+        }
+      }
+    },
+    {
+      "run_id": "sm-d3f9435f-f994-4272-880f-5f553c53ecc0",
+      "node_id": "speak_4",
+      "assignee_bot_id": "玩家逻辑控林工",
+      "responded_by": null,
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": "身边常见，用顺了很省事。",
+      "error_message": null,
+      "started_at_ms": 1797525123776,
+      "completed_at_ms": 1797525124456,
+      "run": {
+        "run_id": "sm-d3f9435f-f994-4272-880f-5f553c53ecc0",
+        "status": "completed",
+        "created_at_ms": 1797525121814,
+        "completed_at_ms": 1797525125982,
+        "definition_id": "9c5d3696-4742-43df-bf93-845dbcc9ecf3",
+        "input": {
+          "alive": [
+            "1号 你",
+            "2号 稳健老陈",
+            "3号 话痨小满",
+            "4号 逻辑控林工",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [],
+          "opening": "第 1 轮发言开始，场上还有：1号 你、2号 稳健老陈、3号 话痨小满、4号 逻辑控林工、5号 Smolagents玩家、6号 和事佬阿和。从 1号 你 开始依次发言；轮到你时请在副屏填写。",
+          "round": 1,
+          "rule": "用一句话（不超过25字）描述你的词语，不得说出词本身，也不得拆开说；本轮的描述要钝到至少还能套在 4 样别的东西上"
+        }
+      }
+    },
+    {
+      "run_id": "sm-d3f9435f-f994-4272-880f-5f553c53ecc0",
+      "node_id": "speak_5",
+      "assignee_bot_id": "bot_3e055a7e",
+      "responded_by": null,
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": "很多地方都能看到它。",
+      "error_message": null,
+      "started_at_ms": 1797525124458,
+      "completed_at_ms": 1797525124509,
+      "run": {
+        "run_id": "sm-d3f9435f-f994-4272-880f-5f553c53ecc0",
+        "status": "completed",
+        "created_at_ms": 1797525121814,
+        "completed_at_ms": 1797525125982,
+        "definition_id": "9c5d3696-4742-43df-bf93-845dbcc9ecf3",
+        "input": {
+          "alive": [
+            "1号 你",
+            "2号 稳健老陈",
+            "3号 话痨小满",
+            "4号 逻辑控林工",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [],
+          "opening": "第 1 轮发言开始，场上还有：1号 你、2号 稳健老陈、3号 话痨小满、4号 逻辑控林工、5号 Smolagents玩家、6号 和事佬阿和。从 1号 你 开始依次发言；轮到你时请在副屏填写。",
+          "round": 1,
+          "rule": "用一句话（不超过25字）描述你的词语，不得说出词本身，也不得拆开说；本轮的描述要钝到至少还能套在 4 样别的东西上"
+        }
+      }
+    },
+    {
+      "run_id": "sm-d3f9435f-f994-4272-880f-5f553c53ecc0",
+      "node_id": "speak_6",
+      "assignee_bot_id": "玩家和事佬阿和",
+      "responded_by": null,
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": "用久了会发现小差别。",
+      "error_message": null,
+      "started_at_ms": 1797525124512,
+      "completed_at_ms": 1797525125206,
+      "run": {
+        "run_id": "sm-d3f9435f-f994-4272-880f-5f553c53ecc0",
+        "status": "completed",
+        "created_at_ms": 1797525121814,
+        "completed_at_ms": 1797525125982,
+        "definition_id": "9c5d3696-4742-43df-bf93-845dbcc9ecf3",
+        "input": {
+          "alive": [
+            "1号 你",
+            "2号 稳健老陈",
+            "3号 话痨小满",
+            "4号 逻辑控林工",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [],
+          "opening": "第 1 轮发言开始，场上还有：1号 你、2号 稳健老陈、3号 话痨小满、4号 逻辑控林工、5号 Smolagents玩家、6号 和事佬阿和。从 1号 你 开始依次发言；轮到你时请在副屏填写。",
+          "round": 1,
+          "rule": "用一句话（不超过25字）描述你的词语，不得说出词本身，也不得拆开说；本轮的描述要钝到至少还能套在 4 样别的东西上"
+        }
+      }
+    },
+    {
+      "run_id": "sm-d3f9435f-f994-4272-880f-5f553c53ecc0",
+      "node_id": "collect",
+      "assignee_bot_id": "谁是卧底主持人",
+      "responded_by": null,
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": null,
+      "error_message": null,
+      "started_at_ms": 1797525125209,
+      "completed_at_ms": 1797525125975,
+      "run": {
+        "run_id": "sm-d3f9435f-f994-4272-880f-5f553c53ecc0",
+        "status": "completed",
+        "created_at_ms": 1797525121814,
+        "completed_at_ms": 1797525125982,
+        "definition_id": "9c5d3696-4742-43df-bf93-845dbcc9ecf3",
+        "input": {
+          "alive": [
+            "1号 你",
+            "2号 稳健老陈",
+            "3号 话痨小满",
+            "4号 逻辑控林工",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [],
+          "opening": "第 1 轮发言开始，场上还有：1号 你、2号 稳健老陈、3号 话痨小满、4号 逻辑控林工、5号 Smolagents玩家、6号 和事佬阿和。从 1号 你 开始依次发言；轮到你时请在副屏填写。",
+          "round": 1,
+          "rule": "用一句话（不超过25字）描述你的词语，不得说出词本身，也不得拆开说；本轮的描述要钝到至少还能套在 4 样别的东西上"
+        }
+      }
+    },
+    {
+      "run_id": "sm-3614ac2b-4061-400d-8f20-cd94530374d1",
+      "node_id": "vote_start",
+      "assignee_bot_id": "玩家稳健老陈",
+      "responded_by": null,
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": "投票开始，请大家投出一票，等待主持人公布结果。",
+      "error_message": null,
+      "started_at_ms": 1797525126818,
+      "completed_at_ms": 1797525127542,
+      "run": {
+        "run_id": "sm-3614ac2b-4061-400d-8f20-cd94530374d1",
+        "status": "completed",
+        "created_at_ms": 1797525126782,
+        "completed_at_ms": 1797525129286,
+        "definition_id": "76659155-0677-4aae-a808-12c63ae64cbc",
+        "input": {
+          "alive": [
+            "1号 你",
+            "2号 稳健老陈",
+            "3号 话痨小满",
+            "4号 逻辑控林工",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [
+            {
+              "round": 1,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "稳健老陈",
+                  "seat": 2,
+                  "text": "说起来普通，细节还挺多。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "看着挺简单，其实门道不少。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "很多地方都能看到它。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "用久了会发现小差别。"
+                }
+              ]
+            }
+          ],
+          "opening": "第 1 轮投票开始，请在副屏投票，全部提交后统一计票。",
+          "phase": "投票",
+          "round": 1,
+          "rule": "只根据所有人历史全部发言，投出你认为词语和大家不一样的人；不能投自己；只交票号，不写理由"
+        }
+      }
+    },
+    {
+      "run_id": "sm-3614ac2b-4061-400d-8f20-cd94530374d1",
+      "node_id": "vote_1",
+      "assignee_bot_id": "",
+      "responded_by": "human_001",
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": "我投2号",
+      "error_message": null,
+      "started_at_ms": 1797525127550,
+      "completed_at_ms": 1797525128078,
+      "run": {
+        "run_id": "sm-3614ac2b-4061-400d-8f20-cd94530374d1",
+        "status": "completed",
+        "created_at_ms": 1797525126782,
+        "completed_at_ms": 1797525129286,
+        "definition_id": "76659155-0677-4aae-a808-12c63ae64cbc",
+        "input": {
+          "alive": [
+            "1号 你",
+            "2号 稳健老陈",
+            "3号 话痨小满",
+            "4号 逻辑控林工",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [
+            {
+              "round": 1,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "稳健老陈",
+                  "seat": 2,
+                  "text": "说起来普通，细节还挺多。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "看着挺简单，其实门道不少。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "很多地方都能看到它。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "用久了会发现小差别。"
+                }
+              ]
+            }
+          ],
+          "opening": "第 1 轮投票开始，请在副屏投票，全部提交后统一计票。",
+          "phase": "投票",
+          "round": 1,
+          "rule": "只根据所有人历史全部发言，投出你认为词语和大家不一样的人；不能投自己；只交票号，不写理由"
+        }
+      }
+    },
+    {
+      "run_id": "sm-3614ac2b-4061-400d-8f20-cd94530374d1",
+      "node_id": "vote_2",
+      "assignee_bot_id": "玩家稳健老陈",
+      "responded_by": null,
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": "我投1号",
+      "error_message": null,
+      "started_at_ms": 1797525127569,
+      "completed_at_ms": 1797525128322,
+      "run": {
+        "run_id": "sm-3614ac2b-4061-400d-8f20-cd94530374d1",
+        "status": "completed",
+        "created_at_ms": 1797525126782,
+        "completed_at_ms": 1797525129286,
+        "definition_id": "76659155-0677-4aae-a808-12c63ae64cbc",
+        "input": {
+          "alive": [
+            "1号 你",
+            "2号 稳健老陈",
+            "3号 话痨小满",
+            "4号 逻辑控林工",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [
+            {
+              "round": 1,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "稳健老陈",
+                  "seat": 2,
+                  "text": "说起来普通，细节还挺多。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "看着挺简单，其实门道不少。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "很多地方都能看到它。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "用久了会发现小差别。"
+                }
+              ]
+            }
+          ],
+          "opening": "第 1 轮投票开始，请在副屏投票，全部提交后统一计票。",
+          "phase": "投票",
+          "round": 1,
+          "rule": "只根据所有人历史全部发言，投出你认为词语和大家不一样的人；不能投自己；只交票号，不写理由"
+        }
+      }
+    },
+    {
+      "run_id": "sm-3614ac2b-4061-400d-8f20-cd94530374d1",
+      "node_id": "vote_3",
+      "assignee_bot_id": "玩家话痨小满",
+      "responded_by": null,
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": "我投2号",
+      "error_message": null,
+      "started_at_ms": 1797525127604,
+      "completed_at_ms": 1797525128392,
+      "run": {
+        "run_id": "sm-3614ac2b-4061-400d-8f20-cd94530374d1",
+        "status": "completed",
+        "created_at_ms": 1797525126782,
+        "completed_at_ms": 1797525129286,
+        "definition_id": "76659155-0677-4aae-a808-12c63ae64cbc",
+        "input": {
+          "alive": [
+            "1号 你",
+            "2号 稳健老陈",
+            "3号 话痨小满",
+            "4号 逻辑控林工",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [
+            {
+              "round": 1,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "稳健老陈",
+                  "seat": 2,
+                  "text": "说起来普通，细节还挺多。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "看着挺简单，其实门道不少。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "很多地方都能看到它。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "用久了会发现小差别。"
+                }
+              ]
+            }
+          ],
+          "opening": "第 1 轮投票开始，请在副屏投票，全部提交后统一计票。",
+          "phase": "投票",
+          "round": 1,
+          "rule": "只根据所有人历史全部发言，投出你认为词语和大家不一样的人；不能投自己；只交票号，不写理由"
+        }
+      }
+    },
+    {
+      "run_id": "sm-3614ac2b-4061-400d-8f20-cd94530374d1",
+      "node_id": "vote_4",
+      "assignee_bot_id": "玩家逻辑控林工",
+      "responded_by": null,
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": "我投2号",
+      "error_message": null,
+      "started_at_ms": 1797525127646,
+      "completed_at_ms": 1797525128436,
+      "run": {
+        "run_id": "sm-3614ac2b-4061-400d-8f20-cd94530374d1",
+        "status": "completed",
+        "created_at_ms": 1797525126782,
+        "completed_at_ms": 1797525129286,
+        "definition_id": "76659155-0677-4aae-a808-12c63ae64cbc",
+        "input": {
+          "alive": [
+            "1号 你",
+            "2号 稳健老陈",
+            "3号 话痨小满",
+            "4号 逻辑控林工",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [
+            {
+              "round": 1,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "稳健老陈",
+                  "seat": 2,
+                  "text": "说起来普通，细节还挺多。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "看着挺简单，其实门道不少。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "很多地方都能看到它。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "用久了会发现小差别。"
+                }
+              ]
+            }
+          ],
+          "opening": "第 1 轮投票开始，请在副屏投票，全部提交后统一计票。",
+          "phase": "投票",
+          "round": 1,
+          "rule": "只根据所有人历史全部发言，投出你认为词语和大家不一样的人；不能投自己；只交票号，不写理由"
+        }
+      }
+    },
+    {
+      "run_id": "sm-3614ac2b-4061-400d-8f20-cd94530374d1",
+      "node_id": "vote_5",
+      "assignee_bot_id": "bot_3e055a7e",
+      "responded_by": null,
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": "我投2号",
+      "error_message": null,
+      "started_at_ms": 1797525127688,
+      "completed_at_ms": 1797525127769,
+      "run": {
+        "run_id": "sm-3614ac2b-4061-400d-8f20-cd94530374d1",
+        "status": "completed",
+        "created_at_ms": 1797525126782,
+        "completed_at_ms": 1797525129286,
+        "definition_id": "76659155-0677-4aae-a808-12c63ae64cbc",
+        "input": {
+          "alive": [
+            "1号 你",
+            "2号 稳健老陈",
+            "3号 话痨小满",
+            "4号 逻辑控林工",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [
+            {
+              "round": 1,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "稳健老陈",
+                  "seat": 2,
+                  "text": "说起来普通，细节还挺多。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "看着挺简单，其实门道不少。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "很多地方都能看到它。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "用久了会发现小差别。"
+                }
+              ]
+            }
+          ],
+          "opening": "第 1 轮投票开始，请在副屏投票，全部提交后统一计票。",
+          "phase": "投票",
+          "round": 1,
+          "rule": "只根据所有人历史全部发言，投出你认为词语和大家不一样的人；不能投自己；只交票号，不写理由"
+        }
+      }
+    },
+    {
+      "run_id": "sm-3614ac2b-4061-400d-8f20-cd94530374d1",
+      "node_id": "vote_6",
+      "assignee_bot_id": "玩家和事佬阿和",
+      "responded_by": null,
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": "我投2号",
+      "error_message": null,
+      "started_at_ms": 1797525127728,
+      "completed_at_ms": 1797525128532,
+      "run": {
+        "run_id": "sm-3614ac2b-4061-400d-8f20-cd94530374d1",
+        "status": "completed",
+        "created_at_ms": 1797525126782,
+        "completed_at_ms": 1797525129286,
+        "definition_id": "76659155-0677-4aae-a808-12c63ae64cbc",
+        "input": {
+          "alive": [
+            "1号 你",
+            "2号 稳健老陈",
+            "3号 话痨小满",
+            "4号 逻辑控林工",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [
+            {
+              "round": 1,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "稳健老陈",
+                  "seat": 2,
+                  "text": "说起来普通，细节还挺多。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "看着挺简单，其实门道不少。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "很多地方都能看到它。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "用久了会发现小差别。"
+                }
+              ]
+            }
+          ],
+          "opening": "第 1 轮投票开始，请在副屏投票，全部提交后统一计票。",
+          "phase": "投票",
+          "round": 1,
+          "rule": "只根据所有人历史全部发言，投出你认为词语和大家不一样的人；不能投自己；只交票号，不写理由"
+        }
+      }
+    },
+    {
+      "run_id": "sm-3614ac2b-4061-400d-8f20-cd94530374d1",
+      "node_id": "tally",
+      "assignee_bot_id": "谁是卧底主持人",
+      "responded_by": null,
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": null,
+      "error_message": null,
+      "started_at_ms": 1797525128542,
+      "completed_at_ms": 1797525129284,
+      "run": {
+        "run_id": "sm-3614ac2b-4061-400d-8f20-cd94530374d1",
+        "status": "completed",
+        "created_at_ms": 1797525126782,
+        "completed_at_ms": 1797525129286,
+        "definition_id": "76659155-0677-4aae-a808-12c63ae64cbc",
+        "input": {
+          "alive": [
+            "1号 你",
+            "2号 稳健老陈",
+            "3号 话痨小满",
+            "4号 逻辑控林工",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [
+            {
+              "round": 1,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "稳健老陈",
+                  "seat": 2,
+                  "text": "说起来普通，细节还挺多。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "看着挺简单，其实门道不少。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "很多地方都能看到它。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "用久了会发现小差别。"
+                }
+              ]
+            }
+          ],
+          "opening": "第 1 轮投票开始，请在副屏投票，全部提交后统一计票。",
+          "phase": "投票",
+          "round": 1,
+          "rule": "只根据所有人历史全部发言，投出你认为词语和大家不一样的人；不能投自己；只交票号，不写理由"
+        }
+      }
+    },
+    {
+      "run_id": "sm-534725c7-415b-4626-b78d-92a3375f3797",
+      "node_id": "speak_1",
+      "assignee_bot_id": "",
+      "responded_by": "human_001",
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": "身边常见，用顺了很省事。",
+      "error_message": null,
+      "started_at_ms": 1797525130376,
+      "completed_at_ms": 1797525130515,
+      "run": {
+        "run_id": "sm-534725c7-415b-4626-b78d-92a3375f3797",
+        "status": "completed",
+        "created_at_ms": 1797525130366,
+        "completed_at_ms": 1797525133401,
+        "definition_id": "bb41a28b-a4e9-4e96-b5df-09509186d853",
+        "input": {
+          "alive": [
+            "1号 你",
+            "3号 话痨小满",
+            "4号 逻辑控林工",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [
+            {
+              "round": 1,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "稳健老陈",
+                  "seat": 2,
+                  "text": "说起来普通，细节还挺多。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "看着挺简单，其实门道不少。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "很多地方都能看到它。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "用久了会发现小差别。"
+                }
+              ]
+            }
+          ],
+          "opening": "第 2 轮发言开始，场上还有：1号 你、3号 话痨小满、4号 逻辑控林工、5号 Smolagents玩家、6号 和事佬阿和。从 1号 你 开始依次发言；轮到你时请在副屏填写。",
+          "round": 2,
+          "rule": "用一句话（不超过25字）描述你的词语，不得说出词本身，也不得拆开说；本轮的描述要钝到至少还能套在 3 样别的东西上",
+          "voteHistory": [
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 2,
+                  "votes": 5
+                }
+              ],
+              "round": 1,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "稳健老陈",
+                  "seatNumber": 2,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投2号"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "run_id": "sm-534725c7-415b-4626-b78d-92a3375f3797",
+      "node_id": "speak_3",
+      "assignee_bot_id": "玩家话痨小满",
+      "responded_by": null,
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": "用久了会发现小差别。",
+      "error_message": null,
+      "started_at_ms": 1797525130517,
+      "completed_at_ms": 1797525131221,
+      "run": {
+        "run_id": "sm-534725c7-415b-4626-b78d-92a3375f3797",
+        "status": "completed",
+        "created_at_ms": 1797525130366,
+        "completed_at_ms": 1797525133401,
+        "definition_id": "bb41a28b-a4e9-4e96-b5df-09509186d853",
+        "input": {
+          "alive": [
+            "1号 你",
+            "3号 话痨小满",
+            "4号 逻辑控林工",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [
+            {
+              "round": 1,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "稳健老陈",
+                  "seat": 2,
+                  "text": "说起来普通，细节还挺多。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "看着挺简单，其实门道不少。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "很多地方都能看到它。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "用久了会发现小差别。"
+                }
+              ]
+            }
+          ],
+          "opening": "第 2 轮发言开始，场上还有：1号 你、3号 话痨小满、4号 逻辑控林工、5号 Smolagents玩家、6号 和事佬阿和。从 1号 你 开始依次发言；轮到你时请在副屏填写。",
+          "round": 2,
+          "rule": "用一句话（不超过25字）描述你的词语，不得说出词本身，也不得拆开说；本轮的描述要钝到至少还能套在 3 样别的东西上",
+          "voteHistory": [
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 2,
+                  "votes": 5
+                }
+              ],
+              "round": 1,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "稳健老陈",
+                  "seatNumber": 2,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投2号"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "run_id": "sm-534725c7-415b-4626-b78d-92a3375f3797",
+      "node_id": "speak_4",
+      "assignee_bot_id": "玩家逻辑控林工",
+      "responded_by": null,
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": "日常里常见，用法各有讲究。",
+      "error_message": null,
+      "started_at_ms": 1797525131223,
+      "completed_at_ms": 1797525131918,
+      "run": {
+        "run_id": "sm-534725c7-415b-4626-b78d-92a3375f3797",
+        "status": "completed",
+        "created_at_ms": 1797525130366,
+        "completed_at_ms": 1797525133401,
+        "definition_id": "bb41a28b-a4e9-4e96-b5df-09509186d853",
+        "input": {
+          "alive": [
+            "1号 你",
+            "3号 话痨小满",
+            "4号 逻辑控林工",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [
+            {
+              "round": 1,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "稳健老陈",
+                  "seat": 2,
+                  "text": "说起来普通，细节还挺多。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "看着挺简单，其实门道不少。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "很多地方都能看到它。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "用久了会发现小差别。"
+                }
+              ]
+            }
+          ],
+          "opening": "第 2 轮发言开始，场上还有：1号 你、3号 话痨小满、4号 逻辑控林工、5号 Smolagents玩家、6号 和事佬阿和。从 1号 你 开始依次发言；轮到你时请在副屏填写。",
+          "round": 2,
+          "rule": "用一句话（不超过25字）描述你的词语，不得说出词本身，也不得拆开说；本轮的描述要钝到至少还能套在 3 样别的东西上",
+          "voteHistory": [
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 2,
+                  "votes": 5
+                }
+              ],
+              "round": 1,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "稳健老陈",
+                  "seatNumber": 2,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投2号"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "run_id": "sm-534725c7-415b-4626-b78d-92a3375f3797",
+      "node_id": "speak_5",
+      "assignee_bot_id": "bot_3e055a7e",
+      "responded_by": null,
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": "用的时候得讲究点方法。",
+      "error_message": null,
+      "started_at_ms": 1797525131922,
+      "completed_at_ms": 1797525131954,
+      "run": {
+        "run_id": "sm-534725c7-415b-4626-b78d-92a3375f3797",
+        "status": "completed",
+        "created_at_ms": 1797525130366,
+        "completed_at_ms": 1797525133401,
+        "definition_id": "bb41a28b-a4e9-4e96-b5df-09509186d853",
+        "input": {
+          "alive": [
+            "1号 你",
+            "3号 话痨小满",
+            "4号 逻辑控林工",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [
+            {
+              "round": 1,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "稳健老陈",
+                  "seat": 2,
+                  "text": "说起来普通，细节还挺多。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "看着挺简单，其实门道不少。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "很多地方都能看到它。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "用久了会发现小差别。"
+                }
+              ]
+            }
+          ],
+          "opening": "第 2 轮发言开始，场上还有：1号 你、3号 话痨小满、4号 逻辑控林工、5号 Smolagents玩家、6号 和事佬阿和。从 1号 你 开始依次发言；轮到你时请在副屏填写。",
+          "round": 2,
+          "rule": "用一句话（不超过25字）描述你的词语，不得说出词本身，也不得拆开说；本轮的描述要钝到至少还能套在 3 样别的东西上",
+          "voteHistory": [
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 2,
+                  "votes": 5
+                }
+              ],
+              "round": 1,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "稳健老陈",
+                  "seatNumber": 2,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投2号"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "run_id": "sm-534725c7-415b-4626-b78d-92a3375f3797",
+      "node_id": "speak_6",
+      "assignee_bot_id": "玩家和事佬阿和",
+      "responded_by": null,
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": "平时不太留意，需要时才想起。",
+      "error_message": null,
+      "started_at_ms": 1797525131957,
+      "completed_at_ms": 1797525132644,
+      "run": {
+        "run_id": "sm-534725c7-415b-4626-b78d-92a3375f3797",
+        "status": "completed",
+        "created_at_ms": 1797525130366,
+        "completed_at_ms": 1797525133401,
+        "definition_id": "bb41a28b-a4e9-4e96-b5df-09509186d853",
+        "input": {
+          "alive": [
+            "1号 你",
+            "3号 话痨小满",
+            "4号 逻辑控林工",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [
+            {
+              "round": 1,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "稳健老陈",
+                  "seat": 2,
+                  "text": "说起来普通，细节还挺多。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "看着挺简单，其实门道不少。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "很多地方都能看到它。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "用久了会发现小差别。"
+                }
+              ]
+            }
+          ],
+          "opening": "第 2 轮发言开始，场上还有：1号 你、3号 话痨小满、4号 逻辑控林工、5号 Smolagents玩家、6号 和事佬阿和。从 1号 你 开始依次发言；轮到你时请在副屏填写。",
+          "round": 2,
+          "rule": "用一句话（不超过25字）描述你的词语，不得说出词本身，也不得拆开说；本轮的描述要钝到至少还能套在 3 样别的东西上",
+          "voteHistory": [
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 2,
+                  "votes": 5
+                }
+              ],
+              "round": 1,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "稳健老陈",
+                  "seatNumber": 2,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投2号"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "run_id": "sm-534725c7-415b-4626-b78d-92a3375f3797",
+      "node_id": "collect",
+      "assignee_bot_id": "谁是卧底主持人",
+      "responded_by": null,
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": null,
+      "error_message": null,
+      "started_at_ms": 1797525132647,
+      "completed_at_ms": 1797525133394,
+      "run": {
+        "run_id": "sm-534725c7-415b-4626-b78d-92a3375f3797",
+        "status": "completed",
+        "created_at_ms": 1797525130366,
+        "completed_at_ms": 1797525133401,
+        "definition_id": "bb41a28b-a4e9-4e96-b5df-09509186d853",
+        "input": {
+          "alive": [
+            "1号 你",
+            "3号 话痨小满",
+            "4号 逻辑控林工",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [
+            {
+              "round": 1,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "稳健老陈",
+                  "seat": 2,
+                  "text": "说起来普通，细节还挺多。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "看着挺简单，其实门道不少。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "很多地方都能看到它。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "用久了会发现小差别。"
+                }
+              ]
+            }
+          ],
+          "opening": "第 2 轮发言开始，场上还有：1号 你、3号 话痨小满、4号 逻辑控林工、5号 Smolagents玩家、6号 和事佬阿和。从 1号 你 开始依次发言；轮到你时请在副屏填写。",
+          "round": 2,
+          "rule": "用一句话（不超过25字）描述你的词语，不得说出词本身，也不得拆开说；本轮的描述要钝到至少还能套在 3 样别的东西上",
+          "voteHistory": [
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 2,
+                  "votes": 5
+                }
+              ],
+              "round": 1,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "稳健老陈",
+                  "seatNumber": 2,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投2号"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "run_id": "sm-ff9ae4c2-91e1-4bd2-90aa-c27f2d68ce4e",
+      "node_id": "vote_start",
+      "assignee_bot_id": "玩家话痨小满",
+      "responded_by": null,
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": "投票开始，请大家投出一票，等待主持人公布结果。",
+      "error_message": null,
+      "started_at_ms": 1797525134233,
+      "completed_at_ms": 1797525134954,
+      "run": {
+        "run_id": "sm-ff9ae4c2-91e1-4bd2-90aa-c27f2d68ce4e",
+        "status": "completed",
+        "created_at_ms": 1797525134197,
+        "completed_at_ms": 1797525136723,
+        "definition_id": "1ba91352-68d8-40bf-ac7e-74d69d3096d7",
+        "input": {
+          "alive": [
+            "1号 你",
+            "3号 话痨小满",
+            "4号 逻辑控林工",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [
+            {
+              "round": 1,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "稳健老陈",
+                  "seat": 2,
+                  "text": "说起来普通，细节还挺多。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "看着挺简单，其实门道不少。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "很多地方都能看到它。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "用久了会发现小差别。"
+                }
+              ]
+            },
+            {
+              "round": 2,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "用久了会发现小差别。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "日常里常见，用法各有讲究。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "用的时候得讲究点方法。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "平时不太留意，需要时才想起。"
+                }
+              ]
+            }
+          ],
+          "opening": "第 2 轮投票开始，请在副屏投票，全部提交后统一计票。",
+          "phase": "投票",
+          "round": 2,
+          "rule": "只根据所有人历史全部发言，投出你认为词语和大家不一样的人；不能投自己；只交票号，不写理由",
+          "voteHistory": [
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 2,
+                  "votes": 5
+                }
+              ],
+              "round": 1,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "稳健老陈",
+                  "seatNumber": 2,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投2号"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "run_id": "sm-ff9ae4c2-91e1-4bd2-90aa-c27f2d68ce4e",
+      "node_id": "vote_1",
+      "assignee_bot_id": "",
+      "responded_by": "human_001",
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": "我投4号",
+      "error_message": null,
+      "started_at_ms": 1797525134963,
+      "completed_at_ms": 1797525135387,
+      "run": {
+        "run_id": "sm-ff9ae4c2-91e1-4bd2-90aa-c27f2d68ce4e",
+        "status": "completed",
+        "created_at_ms": 1797525134197,
+        "completed_at_ms": 1797525136723,
+        "definition_id": "1ba91352-68d8-40bf-ac7e-74d69d3096d7",
+        "input": {
+          "alive": [
+            "1号 你",
+            "3号 话痨小满",
+            "4号 逻辑控林工",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [
+            {
+              "round": 1,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "稳健老陈",
+                  "seat": 2,
+                  "text": "说起来普通，细节还挺多。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "看着挺简单，其实门道不少。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "很多地方都能看到它。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "用久了会发现小差别。"
+                }
+              ]
+            },
+            {
+              "round": 2,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "用久了会发现小差别。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "日常里常见，用法各有讲究。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "用的时候得讲究点方法。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "平时不太留意，需要时才想起。"
+                }
+              ]
+            }
+          ],
+          "opening": "第 2 轮投票开始，请在副屏投票，全部提交后统一计票。",
+          "phase": "投票",
+          "round": 2,
+          "rule": "只根据所有人历史全部发言，投出你认为词语和大家不一样的人；不能投自己；只交票号，不写理由",
+          "voteHistory": [
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 2,
+                  "votes": 5
+                }
+              ],
+              "round": 1,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "稳健老陈",
+                  "seatNumber": 2,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投2号"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "run_id": "sm-ff9ae4c2-91e1-4bd2-90aa-c27f2d68ce4e",
+      "node_id": "vote_3",
+      "assignee_bot_id": "玩家话痨小满",
+      "responded_by": null,
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": "我投4号",
+      "error_message": null,
+      "started_at_ms": 1797525134983,
+      "completed_at_ms": 1797525135710,
+      "run": {
+        "run_id": "sm-ff9ae4c2-91e1-4bd2-90aa-c27f2d68ce4e",
+        "status": "completed",
+        "created_at_ms": 1797525134197,
+        "completed_at_ms": 1797525136723,
+        "definition_id": "1ba91352-68d8-40bf-ac7e-74d69d3096d7",
+        "input": {
+          "alive": [
+            "1号 你",
+            "3号 话痨小满",
+            "4号 逻辑控林工",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [
+            {
+              "round": 1,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "稳健老陈",
+                  "seat": 2,
+                  "text": "说起来普通，细节还挺多。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "看着挺简单，其实门道不少。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "很多地方都能看到它。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "用久了会发现小差别。"
+                }
+              ]
+            },
+            {
+              "round": 2,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "用久了会发现小差别。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "日常里常见，用法各有讲究。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "用的时候得讲究点方法。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "平时不太留意，需要时才想起。"
+                }
+              ]
+            }
+          ],
+          "opening": "第 2 轮投票开始，请在副屏投票，全部提交后统一计票。",
+          "phase": "投票",
+          "round": 2,
+          "rule": "只根据所有人历史全部发言，投出你认为词语和大家不一样的人；不能投自己；只交票号，不写理由",
+          "voteHistory": [
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 2,
+                  "votes": 5
+                }
+              ],
+              "round": 1,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "稳健老陈",
+                  "seatNumber": 2,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投2号"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "run_id": "sm-ff9ae4c2-91e1-4bd2-90aa-c27f2d68ce4e",
+      "node_id": "vote_4",
+      "assignee_bot_id": "玩家逻辑控林工",
+      "responded_by": null,
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": "我投1号",
+      "error_message": null,
+      "started_at_ms": 1797525135022,
+      "completed_at_ms": 1797525135769,
+      "run": {
+        "run_id": "sm-ff9ae4c2-91e1-4bd2-90aa-c27f2d68ce4e",
+        "status": "completed",
+        "created_at_ms": 1797525134197,
+        "completed_at_ms": 1797525136723,
+        "definition_id": "1ba91352-68d8-40bf-ac7e-74d69d3096d7",
+        "input": {
+          "alive": [
+            "1号 你",
+            "3号 话痨小满",
+            "4号 逻辑控林工",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [
+            {
+              "round": 1,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "稳健老陈",
+                  "seat": 2,
+                  "text": "说起来普通，细节还挺多。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "看着挺简单，其实门道不少。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "很多地方都能看到它。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "用久了会发现小差别。"
+                }
+              ]
+            },
+            {
+              "round": 2,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "用久了会发现小差别。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "日常里常见，用法各有讲究。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "用的时候得讲究点方法。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "平时不太留意，需要时才想起。"
+                }
+              ]
+            }
+          ],
+          "opening": "第 2 轮投票开始，请在副屏投票，全部提交后统一计票。",
+          "phase": "投票",
+          "round": 2,
+          "rule": "只根据所有人历史全部发言，投出你认为词语和大家不一样的人；不能投自己；只交票号，不写理由",
+          "voteHistory": [
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 2,
+                  "votes": 5
+                }
+              ],
+              "round": 1,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "稳健老陈",
+                  "seatNumber": 2,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投2号"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "run_id": "sm-ff9ae4c2-91e1-4bd2-90aa-c27f2d68ce4e",
+      "node_id": "vote_5",
+      "assignee_bot_id": "bot_3e055a7e",
+      "responded_by": null,
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": "我投4号",
+      "error_message": null,
+      "started_at_ms": 1797525135062,
+      "completed_at_ms": 1797525135160,
+      "run": {
+        "run_id": "sm-ff9ae4c2-91e1-4bd2-90aa-c27f2d68ce4e",
+        "status": "completed",
+        "created_at_ms": 1797525134197,
+        "completed_at_ms": 1797525136723,
+        "definition_id": "1ba91352-68d8-40bf-ac7e-74d69d3096d7",
+        "input": {
+          "alive": [
+            "1号 你",
+            "3号 话痨小满",
+            "4号 逻辑控林工",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [
+            {
+              "round": 1,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "稳健老陈",
+                  "seat": 2,
+                  "text": "说起来普通，细节还挺多。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "看着挺简单，其实门道不少。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "很多地方都能看到它。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "用久了会发现小差别。"
+                }
+              ]
+            },
+            {
+              "round": 2,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "用久了会发现小差别。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "日常里常见，用法各有讲究。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "用的时候得讲究点方法。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "平时不太留意，需要时才想起。"
+                }
+              ]
+            }
+          ],
+          "opening": "第 2 轮投票开始，请在副屏投票，全部提交后统一计票。",
+          "phase": "投票",
+          "round": 2,
+          "rule": "只根据所有人历史全部发言，投出你认为词语和大家不一样的人；不能投自己；只交票号，不写理由",
+          "voteHistory": [
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 2,
+                  "votes": 5
+                }
+              ],
+              "round": 1,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "稳健老陈",
+                  "seatNumber": 2,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投2号"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "run_id": "sm-ff9ae4c2-91e1-4bd2-90aa-c27f2d68ce4e",
+      "node_id": "vote_6",
+      "assignee_bot_id": "玩家和事佬阿和",
+      "responded_by": null,
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": "我投4号",
+      "error_message": null,
+      "started_at_ms": 1797525135102,
+      "completed_at_ms": 1797525135899,
+      "run": {
+        "run_id": "sm-ff9ae4c2-91e1-4bd2-90aa-c27f2d68ce4e",
+        "status": "completed",
+        "created_at_ms": 1797525134197,
+        "completed_at_ms": 1797525136723,
+        "definition_id": "1ba91352-68d8-40bf-ac7e-74d69d3096d7",
+        "input": {
+          "alive": [
+            "1号 你",
+            "3号 话痨小满",
+            "4号 逻辑控林工",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [
+            {
+              "round": 1,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "稳健老陈",
+                  "seat": 2,
+                  "text": "说起来普通，细节还挺多。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "看着挺简单，其实门道不少。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "很多地方都能看到它。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "用久了会发现小差别。"
+                }
+              ]
+            },
+            {
+              "round": 2,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "用久了会发现小差别。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "日常里常见，用法各有讲究。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "用的时候得讲究点方法。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "平时不太留意，需要时才想起。"
+                }
+              ]
+            }
+          ],
+          "opening": "第 2 轮投票开始，请在副屏投票，全部提交后统一计票。",
+          "phase": "投票",
+          "round": 2,
+          "rule": "只根据所有人历史全部发言，投出你认为词语和大家不一样的人；不能投自己；只交票号，不写理由",
+          "voteHistory": [
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 2,
+                  "votes": 5
+                }
+              ],
+              "round": 1,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "稳健老陈",
+                  "seatNumber": 2,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投2号"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "run_id": "sm-ff9ae4c2-91e1-4bd2-90aa-c27f2d68ce4e",
+      "node_id": "tally",
+      "assignee_bot_id": "谁是卧底主持人",
+      "responded_by": null,
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": null,
+      "error_message": null,
+      "started_at_ms": 1797525135907,
+      "completed_at_ms": 1797525136715,
+      "run": {
+        "run_id": "sm-ff9ae4c2-91e1-4bd2-90aa-c27f2d68ce4e",
+        "status": "completed",
+        "created_at_ms": 1797525134197,
+        "completed_at_ms": 1797525136723,
+        "definition_id": "1ba91352-68d8-40bf-ac7e-74d69d3096d7",
+        "input": {
+          "alive": [
+            "1号 你",
+            "3号 话痨小满",
+            "4号 逻辑控林工",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [
+            {
+              "round": 1,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "稳健老陈",
+                  "seat": 2,
+                  "text": "说起来普通，细节还挺多。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "看着挺简单，其实门道不少。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "很多地方都能看到它。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "用久了会发现小差别。"
+                }
+              ]
+            },
+            {
+              "round": 2,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "用久了会发现小差别。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "日常里常见，用法各有讲究。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "用的时候得讲究点方法。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "平时不太留意，需要时才想起。"
+                }
+              ]
+            }
+          ],
+          "opening": "第 2 轮投票开始，请在副屏投票，全部提交后统一计票。",
+          "phase": "投票",
+          "round": 2,
+          "rule": "只根据所有人历史全部发言，投出你认为词语和大家不一样的人；不能投自己；只交票号，不写理由",
+          "voteHistory": [
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 2,
+                  "votes": 5
+                }
+              ],
+              "round": 1,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "稳健老陈",
+                  "seatNumber": 2,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投2号"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "run_id": "sm-7da5f81e-d566-42dc-8048-acaa230421f0",
+      "node_id": "speak_1",
+      "assignee_bot_id": "",
+      "responded_by": "human_001",
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": "日常里常见，用法各有讲究。",
+      "error_message": null,
+      "started_at_ms": 1797525137943,
+      "completed_at_ms": 1797525138643,
+      "run": {
+        "run_id": "sm-7da5f81e-d566-42dc-8048-acaa230421f0",
+        "status": "completed",
+        "created_at_ms": 1797525137898,
+        "completed_at_ms": 1797525141048,
+        "definition_id": "1674bd82-d8b9-428a-9980-9726e9b5c527",
+        "input": {
+          "alive": [
+            "1号 你",
+            "3号 话痨小满",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [
+            {
+              "round": 1,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "稳健老陈",
+                  "seat": 2,
+                  "text": "说起来普通，细节还挺多。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "看着挺简单，其实门道不少。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "很多地方都能看到它。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "用久了会发现小差别。"
+                }
+              ]
+            },
+            {
+              "round": 2,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "用久了会发现小差别。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "日常里常见，用法各有讲究。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "用的时候得讲究点方法。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "平时不太留意，需要时才想起。"
+                }
+              ]
+            }
+          ],
+          "opening": "第 3 轮发言开始，场上还有：1号 你、3号 话痨小满、5号 Smolagents玩家、6号 和事佬阿和。从 1号 你 开始依次发言；轮到你时请在副屏填写。",
+          "round": 3,
+          "rule": "用一句话（不超过25字）描述你的词语，不得说出词本身，也不得拆开说；本轮的描述要钝到至少还能套在 2 样别的东西上",
+          "voteHistory": [
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 2,
+                  "votes": 5
+                }
+              ],
+              "round": 1,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "稳健老陈",
+                  "seatNumber": 2,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投2号"
+                }
+              ]
+            },
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 4,
+                  "votes": 4
+                }
+              ],
+              "round": 2,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投4号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投4号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投4号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投4号"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "run_id": "sm-7da5f81e-d566-42dc-8048-acaa230421f0",
+      "node_id": "speak_3",
+      "assignee_bot_id": "玩家话痨小满",
+      "responded_by": null,
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": "平时不太留意，需要时才想起。",
+      "error_message": null,
+      "started_at_ms": 1797525138650,
+      "completed_at_ms": 1797525139395,
+      "run": {
+        "run_id": "sm-7da5f81e-d566-42dc-8048-acaa230421f0",
+        "status": "completed",
+        "created_at_ms": 1797525137898,
+        "completed_at_ms": 1797525141048,
+        "definition_id": "1674bd82-d8b9-428a-9980-9726e9b5c527",
+        "input": {
+          "alive": [
+            "1号 你",
+            "3号 话痨小满",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [
+            {
+              "round": 1,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "稳健老陈",
+                  "seat": 2,
+                  "text": "说起来普通，细节还挺多。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "看着挺简单，其实门道不少。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "很多地方都能看到它。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "用久了会发现小差别。"
+                }
+              ]
+            },
+            {
+              "round": 2,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "用久了会发现小差别。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "日常里常见，用法各有讲究。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "用的时候得讲究点方法。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "平时不太留意，需要时才想起。"
+                }
+              ]
+            }
+          ],
+          "opening": "第 3 轮发言开始，场上还有：1号 你、3号 话痨小满、5号 Smolagents玩家、6号 和事佬阿和。从 1号 你 开始依次发言；轮到你时请在副屏填写。",
+          "round": 3,
+          "rule": "用一句话（不超过25字）描述你的词语，不得说出词本身，也不得拆开说；本轮的描述要钝到至少还能套在 2 样别的东西上",
+          "voteHistory": [
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 2,
+                  "votes": 5
+                }
+              ],
+              "round": 1,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "稳健老陈",
+                  "seatNumber": 2,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投2号"
+                }
+              ]
+            },
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 4,
+                  "votes": 4
+                }
+              ],
+              "round": 2,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投4号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投4号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投4号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投4号"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "run_id": "sm-7da5f81e-d566-42dc-8048-acaa230421f0",
+      "node_id": "speak_5",
+      "assignee_bot_id": "bot_3e055a7e",
+      "responded_by": null,
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": "不同场合用法不太一样。",
+      "error_message": null,
+      "started_at_ms": 1797525139403,
+      "completed_at_ms": 1797525139527,
+      "run": {
+        "run_id": "sm-7da5f81e-d566-42dc-8048-acaa230421f0",
+        "status": "completed",
+        "created_at_ms": 1797525137898,
+        "completed_at_ms": 1797525141048,
+        "definition_id": "1674bd82-d8b9-428a-9980-9726e9b5c527",
+        "input": {
+          "alive": [
+            "1号 你",
+            "3号 话痨小满",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [
+            {
+              "round": 1,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "稳健老陈",
+                  "seat": 2,
+                  "text": "说起来普通，细节还挺多。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "看着挺简单，其实门道不少。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "很多地方都能看到它。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "用久了会发现小差别。"
+                }
+              ]
+            },
+            {
+              "round": 2,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "用久了会发现小差别。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "日常里常见，用法各有讲究。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "用的时候得讲究点方法。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "平时不太留意，需要时才想起。"
+                }
+              ]
+            }
+          ],
+          "opening": "第 3 轮发言开始，场上还有：1号 你、3号 话痨小满、5号 Smolagents玩家、6号 和事佬阿和。从 1号 你 开始依次发言；轮到你时请在副屏填写。",
+          "round": 3,
+          "rule": "用一句话（不超过25字）描述你的词语，不得说出词本身，也不得拆开说；本轮的描述要钝到至少还能套在 2 样别的东西上",
+          "voteHistory": [
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 2,
+                  "votes": 5
+                }
+              ],
+              "round": 1,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "稳健老陈",
+                  "seatNumber": 2,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投2号"
+                }
+              ]
+            },
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 4,
+                  "votes": 4
+                }
+              ],
+              "round": 2,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投4号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投4号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投4号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投4号"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "run_id": "sm-7da5f81e-d566-42dc-8048-acaa230421f0",
+      "node_id": "speak_6",
+      "assignee_bot_id": "玩家和事佬阿和",
+      "responded_by": null,
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": "说起来普通，细节还挺多。",
+      "error_message": null,
+      "started_at_ms": 1797525139535,
+      "completed_at_ms": 1797525140256,
+      "run": {
+        "run_id": "sm-7da5f81e-d566-42dc-8048-acaa230421f0",
+        "status": "completed",
+        "created_at_ms": 1797525137898,
+        "completed_at_ms": 1797525141048,
+        "definition_id": "1674bd82-d8b9-428a-9980-9726e9b5c527",
+        "input": {
+          "alive": [
+            "1号 你",
+            "3号 话痨小满",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [
+            {
+              "round": 1,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "稳健老陈",
+                  "seat": 2,
+                  "text": "说起来普通，细节还挺多。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "看着挺简单，其实门道不少。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "很多地方都能看到它。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "用久了会发现小差别。"
+                }
+              ]
+            },
+            {
+              "round": 2,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "用久了会发现小差别。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "日常里常见，用法各有讲究。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "用的时候得讲究点方法。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "平时不太留意，需要时才想起。"
+                }
+              ]
+            }
+          ],
+          "opening": "第 3 轮发言开始，场上还有：1号 你、3号 话痨小满、5号 Smolagents玩家、6号 和事佬阿和。从 1号 你 开始依次发言；轮到你时请在副屏填写。",
+          "round": 3,
+          "rule": "用一句话（不超过25字）描述你的词语，不得说出词本身，也不得拆开说；本轮的描述要钝到至少还能套在 2 样别的东西上",
+          "voteHistory": [
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 2,
+                  "votes": 5
+                }
+              ],
+              "round": 1,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "稳健老陈",
+                  "seatNumber": 2,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投2号"
+                }
+              ]
+            },
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 4,
+                  "votes": 4
+                }
+              ],
+              "round": 2,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投4号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投4号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投4号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投4号"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "run_id": "sm-7da5f81e-d566-42dc-8048-acaa230421f0",
+      "node_id": "collect",
+      "assignee_bot_id": "谁是卧底主持人",
+      "responded_by": null,
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": null,
+      "error_message": null,
+      "started_at_ms": 1797525140266,
+      "completed_at_ms": 1797525141046,
+      "run": {
+        "run_id": "sm-7da5f81e-d566-42dc-8048-acaa230421f0",
+        "status": "completed",
+        "created_at_ms": 1797525137898,
+        "completed_at_ms": 1797525141048,
+        "definition_id": "1674bd82-d8b9-428a-9980-9726e9b5c527",
+        "input": {
+          "alive": [
+            "1号 你",
+            "3号 话痨小满",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [
+            {
+              "round": 1,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "稳健老陈",
+                  "seat": 2,
+                  "text": "说起来普通，细节还挺多。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "看着挺简单，其实门道不少。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "很多地方都能看到它。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "用久了会发现小差别。"
+                }
+              ]
+            },
+            {
+              "round": 2,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "用久了会发现小差别。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "日常里常见，用法各有讲究。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "用的时候得讲究点方法。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "平时不太留意，需要时才想起。"
+                }
+              ]
+            }
+          ],
+          "opening": "第 3 轮发言开始，场上还有：1号 你、3号 话痨小满、5号 Smolagents玩家、6号 和事佬阿和。从 1号 你 开始依次发言；轮到你时请在副屏填写。",
+          "round": 3,
+          "rule": "用一句话（不超过25字）描述你的词语，不得说出词本身，也不得拆开说；本轮的描述要钝到至少还能套在 2 样别的东西上",
+          "voteHistory": [
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 2,
+                  "votes": 5
+                }
+              ],
+              "round": 1,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "稳健老陈",
+                  "seatNumber": 2,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投2号"
+                }
+              ]
+            },
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 4,
+                  "votes": 4
+                }
+              ],
+              "round": 2,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投4号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投4号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投4号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投4号"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "run_id": "sm-20835f6a-8929-4e43-a73a-e00f8440a80e",
+      "node_id": "vote_start",
+      "assignee_bot_id": "玩家话痨小满",
+      "responded_by": null,
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": "投票开始，请大家投出一票，等待主持人公布结果。",
+      "error_message": null,
+      "started_at_ms": 1797525141842,
+      "completed_at_ms": 1797525142535,
+      "run": {
+        "run_id": "sm-20835f6a-8929-4e43-a73a-e00f8440a80e",
+        "status": "completed",
+        "created_at_ms": 1797525141831,
+        "completed_at_ms": 1797525144347,
+        "definition_id": "786d5f2b-fcf1-4b35-aff3-31e497487ec4",
+        "input": {
+          "alive": [
+            "1号 你",
+            "3号 话痨小满",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [
+            {
+              "round": 1,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "稳健老陈",
+                  "seat": 2,
+                  "text": "说起来普通，细节还挺多。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "看着挺简单，其实门道不少。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "很多地方都能看到它。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "用久了会发现小差别。"
+                }
+              ]
+            },
+            {
+              "round": 2,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "用久了会发现小差别。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "日常里常见，用法各有讲究。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "用的时候得讲究点方法。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "平时不太留意，需要时才想起。"
+                }
+              ]
+            },
+            {
+              "round": 3,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "日常里常见，用法各有讲究。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "平时不太留意，需要时才想起。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "说起来普通，细节还挺多。"
+                }
+              ]
+            }
+          ],
+          "opening": "第 3 轮投票开始，请在副屏投票，全部提交后统一计票。",
+          "phase": "投票",
+          "round": 3,
+          "rule": "只根据所有人历史全部发言，投出你认为词语和大家不一样的人；不能投自己；只交票号，不写理由",
+          "voteHistory": [
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 2,
+                  "votes": 5
+                }
+              ],
+              "round": 1,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "稳健老陈",
+                  "seatNumber": 2,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投2号"
+                }
+              ]
+            },
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 4,
+                  "votes": 4
+                }
+              ],
+              "round": 2,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投4号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投4号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投4号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投4号"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "run_id": "sm-20835f6a-8929-4e43-a73a-e00f8440a80e",
+      "node_id": "vote_1",
+      "assignee_bot_id": "",
+      "responded_by": "human_001",
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": "我投6号",
+      "error_message": null,
+      "started_at_ms": 1797525142544,
+      "completed_at_ms": 1797525142747,
+      "run": {
+        "run_id": "sm-20835f6a-8929-4e43-a73a-e00f8440a80e",
+        "status": "completed",
+        "created_at_ms": 1797525141831,
+        "completed_at_ms": 1797525144347,
+        "definition_id": "786d5f2b-fcf1-4b35-aff3-31e497487ec4",
+        "input": {
+          "alive": [
+            "1号 你",
+            "3号 话痨小满",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [
+            {
+              "round": 1,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "稳健老陈",
+                  "seat": 2,
+                  "text": "说起来普通，细节还挺多。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "看着挺简单，其实门道不少。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "很多地方都能看到它。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "用久了会发现小差别。"
+                }
+              ]
+            },
+            {
+              "round": 2,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "用久了会发现小差别。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "日常里常见，用法各有讲究。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "用的时候得讲究点方法。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "平时不太留意，需要时才想起。"
+                }
+              ]
+            },
+            {
+              "round": 3,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "日常里常见，用法各有讲究。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "平时不太留意，需要时才想起。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "说起来普通，细节还挺多。"
+                }
+              ]
+            }
+          ],
+          "opening": "第 3 轮投票开始，请在副屏投票，全部提交后统一计票。",
+          "phase": "投票",
+          "round": 3,
+          "rule": "只根据所有人历史全部发言，投出你认为词语和大家不一样的人；不能投自己；只交票号，不写理由",
+          "voteHistory": [
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 2,
+                  "votes": 5
+                }
+              ],
+              "round": 1,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "稳健老陈",
+                  "seatNumber": 2,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投2号"
+                }
+              ]
+            },
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 4,
+                  "votes": 4
+                }
+              ],
+              "round": 2,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投4号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投4号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投4号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投4号"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "run_id": "sm-20835f6a-8929-4e43-a73a-e00f8440a80e",
+      "node_id": "vote_3",
+      "assignee_bot_id": "玩家话痨小满",
+      "responded_by": null,
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": "我投6号",
+      "error_message": null,
+      "started_at_ms": 1797525142563,
+      "completed_at_ms": 1797525143274,
+      "run": {
+        "run_id": "sm-20835f6a-8929-4e43-a73a-e00f8440a80e",
+        "status": "completed",
+        "created_at_ms": 1797525141831,
+        "completed_at_ms": 1797525144347,
+        "definition_id": "786d5f2b-fcf1-4b35-aff3-31e497487ec4",
+        "input": {
+          "alive": [
+            "1号 你",
+            "3号 话痨小满",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [
+            {
+              "round": 1,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "稳健老陈",
+                  "seat": 2,
+                  "text": "说起来普通，细节还挺多。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "看着挺简单，其实门道不少。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "很多地方都能看到它。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "用久了会发现小差别。"
+                }
+              ]
+            },
+            {
+              "round": 2,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "用久了会发现小差别。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "日常里常见，用法各有讲究。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "用的时候得讲究点方法。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "平时不太留意，需要时才想起。"
+                }
+              ]
+            },
+            {
+              "round": 3,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "日常里常见，用法各有讲究。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "平时不太留意，需要时才想起。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "说起来普通，细节还挺多。"
+                }
+              ]
+            }
+          ],
+          "opening": "第 3 轮投票开始，请在副屏投票，全部提交后统一计票。",
+          "phase": "投票",
+          "round": 3,
+          "rule": "只根据所有人历史全部发言，投出你认为词语和大家不一样的人；不能投自己；只交票号，不写理由",
+          "voteHistory": [
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 2,
+                  "votes": 5
+                }
+              ],
+              "round": 1,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "稳健老陈",
+                  "seatNumber": 2,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投2号"
+                }
+              ]
+            },
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 4,
+                  "votes": 4
+                }
+              ],
+              "round": 2,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投4号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投4号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投4号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投4号"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "run_id": "sm-20835f6a-8929-4e43-a73a-e00f8440a80e",
+      "node_id": "vote_5",
+      "assignee_bot_id": "bot_3e055a7e",
+      "responded_by": null,
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": "我投6号",
+      "error_message": null,
+      "started_at_ms": 1797525142605,
+      "completed_at_ms": 1797525142718,
+      "run": {
+        "run_id": "sm-20835f6a-8929-4e43-a73a-e00f8440a80e",
+        "status": "completed",
+        "created_at_ms": 1797525141831,
+        "completed_at_ms": 1797525144347,
+        "definition_id": "786d5f2b-fcf1-4b35-aff3-31e497487ec4",
+        "input": {
+          "alive": [
+            "1号 你",
+            "3号 话痨小满",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [
+            {
+              "round": 1,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "稳健老陈",
+                  "seat": 2,
+                  "text": "说起来普通，细节还挺多。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "看着挺简单，其实门道不少。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "很多地方都能看到它。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "用久了会发现小差别。"
+                }
+              ]
+            },
+            {
+              "round": 2,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "用久了会发现小差别。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "日常里常见，用法各有讲究。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "用的时候得讲究点方法。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "平时不太留意，需要时才想起。"
+                }
+              ]
+            },
+            {
+              "round": 3,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "日常里常见，用法各有讲究。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "平时不太留意，需要时才想起。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "说起来普通，细节还挺多。"
+                }
+              ]
+            }
+          ],
+          "opening": "第 3 轮投票开始，请在副屏投票，全部提交后统一计票。",
+          "phase": "投票",
+          "round": 3,
+          "rule": "只根据所有人历史全部发言，投出你认为词语和大家不一样的人；不能投自己；只交票号，不写理由",
+          "voteHistory": [
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 2,
+                  "votes": 5
+                }
+              ],
+              "round": 1,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "稳健老陈",
+                  "seatNumber": 2,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投2号"
+                }
+              ]
+            },
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 4,
+                  "votes": 4
+                }
+              ],
+              "round": 2,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投4号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投4号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投4号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投4号"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "run_id": "sm-20835f6a-8929-4e43-a73a-e00f8440a80e",
+      "node_id": "vote_6",
+      "assignee_bot_id": "玩家和事佬阿和",
+      "responded_by": null,
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": "我投1号",
+      "error_message": null,
+      "started_at_ms": 1797525142653,
+      "completed_at_ms": 1797525143365,
+      "run": {
+        "run_id": "sm-20835f6a-8929-4e43-a73a-e00f8440a80e",
+        "status": "completed",
+        "created_at_ms": 1797525141831,
+        "completed_at_ms": 1797525144347,
+        "definition_id": "786d5f2b-fcf1-4b35-aff3-31e497487ec4",
+        "input": {
+          "alive": [
+            "1号 你",
+            "3号 话痨小满",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [
+            {
+              "round": 1,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "稳健老陈",
+                  "seat": 2,
+                  "text": "说起来普通，细节还挺多。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "看着挺简单，其实门道不少。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "很多地方都能看到它。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "用久了会发现小差别。"
+                }
+              ]
+            },
+            {
+              "round": 2,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "用久了会发现小差别。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "日常里常见，用法各有讲究。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "用的时候得讲究点方法。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "平时不太留意，需要时才想起。"
+                }
+              ]
+            },
+            {
+              "round": 3,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "日常里常见，用法各有讲究。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "平时不太留意，需要时才想起。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "说起来普通，细节还挺多。"
+                }
+              ]
+            }
+          ],
+          "opening": "第 3 轮投票开始，请在副屏投票，全部提交后统一计票。",
+          "phase": "投票",
+          "round": 3,
+          "rule": "只根据所有人历史全部发言，投出你认为词语和大家不一样的人；不能投自己；只交票号，不写理由",
+          "voteHistory": [
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 2,
+                  "votes": 5
+                }
+              ],
+              "round": 1,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "稳健老陈",
+                  "seatNumber": 2,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投2号"
+                }
+              ]
+            },
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 4,
+                  "votes": 4
+                }
+              ],
+              "round": 2,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投4号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投4号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投4号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投4号"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "run_id": "sm-20835f6a-8929-4e43-a73a-e00f8440a80e",
+      "node_id": "tally",
+      "assignee_bot_id": "谁是卧底主持人",
+      "responded_by": null,
+      "status": "completed",
+      "attempt": 0,
+      "outcome": "complete",
+      "artifact_text": null,
+      "error_message": null,
+      "started_at_ms": 1797525143369,
+      "completed_at_ms": 1797525144339,
+      "run": {
+        "run_id": "sm-20835f6a-8929-4e43-a73a-e00f8440a80e",
+        "status": "completed",
+        "created_at_ms": 1797525141831,
+        "completed_at_ms": 1797525144347,
+        "definition_id": "786d5f2b-fcf1-4b35-aff3-31e497487ec4",
+        "input": {
+          "alive": [
+            "1号 你",
+            "3号 话痨小满",
+            "5号 Smolagents玩家",
+            "6号 和事佬阿和"
+          ],
+          "game": "谁是卧底",
+          "history": [
+            {
+              "round": 1,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "稳健老陈",
+                  "seat": 2,
+                  "text": "说起来普通，细节还挺多。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "看着挺简单，其实门道不少。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "很多地方都能看到它。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "用久了会发现小差别。"
+                }
+              ]
+            },
+            {
+              "round": 2,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "身边常见，用顺了很省事。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "用久了会发现小差别。"
+                },
+                {
+                  "player": "逻辑控林工",
+                  "seat": 4,
+                  "text": "日常里常见，用法各有讲究。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "用的时候得讲究点方法。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "平时不太留意，需要时才想起。"
+                }
+              ]
+            },
+            {
+              "round": 3,
+              "speeches": [
+                {
+                  "player": "你",
+                  "seat": 1,
+                  "text": "日常里常见，用法各有讲究。"
+                },
+                {
+                  "player": "话痨小满",
+                  "seat": 3,
+                  "text": "平时不太留意，需要时才想起。"
+                },
+                {
+                  "player": "Smolagents玩家",
+                  "seat": 5,
+                  "text": "不同场合用法不太一样。"
+                },
+                {
+                  "player": "和事佬阿和",
+                  "seat": 6,
+                  "text": "说起来普通，细节还挺多。"
+                }
+              ]
+            }
+          ],
+          "opening": "第 3 轮投票开始，请在副屏投票，全部提交后统一计票。",
+          "phase": "投票",
+          "round": 3,
+          "rule": "只根据所有人历史全部发言，投出你认为词语和大家不一样的人；不能投自己；只交票号，不写理由",
+          "voteHistory": [
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 2,
+                  "votes": 5
+                }
+              ],
+              "round": 1,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "稳健老陈",
+                  "seatNumber": 2,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投2号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投2号"
+                }
+              ]
+            },
+            {
+              "counts": [
+                {
+                  "seatNumber": 1,
+                  "votes": 1
+                },
+                {
+                  "seatNumber": 4,
+                  "votes": 4
+                }
+              ],
+              "round": 2,
+              "stage": "regular",
+              "votes": [
+                {
+                  "displayName": "你",
+                  "seatNumber": 1,
+                  "text": "我投4号"
+                },
+                {
+                  "displayName": "话痨小满",
+                  "seatNumber": 3,
+                  "text": "我投4号"
+                },
+                {
+                  "displayName": "逻辑控林工",
+                  "seatNumber": 4,
+                  "text": "我投1号"
+                },
+                {
+                  "displayName": "Smolagents玩家",
+                  "seatNumber": 5,
+                  "text": "我投4号"
+                },
+                {
+                  "displayName": "和事佬阿和",
+                  "seatNumber": 6,
+                  "text": "我投4号"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "eulogies": [],
+  "player_stats": {
+    "seat": 5,
+    "speech_nodes": 3,
+    "speech_violations": 0,
+    "over_length": 0,
+    "word_leaks": 0,
+    "votes_total": 3,
+    "valid_votes": 3,
+    "explicit_abstentions": 0,
+    "invalid_votes": 0,
+    "unparseable_votes": 0,
+    "eulogy_nodes": 0,
+    "eulogy_violations": 0,
+    "human_recovery_messages": 0,
+    "completed_nodes": 39,
+    "completed_runs": 6
+  },
+  "human_recovery_messages": 0,
+  "state_file_sha256": "5f8686e56794275347cb864733957f5ae7b639664e3e42c5aa3b5565e45fcc66",
+  "messages_sha256": "9966def41d8c1ad72c851a70f06e8b1c48d7decea45c432145792f12b3103099",
+  "private_words_redacted": true
+}

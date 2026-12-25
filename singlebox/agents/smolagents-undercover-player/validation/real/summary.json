@@ -1,0 +1,113 @@
+{
+  "environment": {
+    "bcs": "0.1.4-beta.3 ( 2026-12-18)",
+    "openclaw": "OpenClaw 2026.5.12 (f066dd2)",
+    "bcn_plugin": "1.0.26",
+    "smolagents_player": "avernet-smolagents-player 0.1.0 (smolagents==1.26.1)",
+    "python": "3.11 (Windows player host) / 3.10 (WSL 22.04)",
+    "model_backend": "local deterministic OpenAI-compatible model endpoint http://127.0.0.1:18081/v1 (manual mode, local dummy key; no external LLM call)"
+  },
+  "games": [
+    {
+      "game": 1,
+      "group_id": "bcs_grp_b764456c5a364297a3c6aefdb02fb4bf",
+      "session_id": "bcs_grp_b764456c5a364297a3c6aefdb02fb4bf:cb0db59f",
+      "result": {
+        "winner": "civilian",
+        "reason": "卧底已经全部出局",
+        "round": 3
+      },
+      "stats": {
+        "seat": 1,
+        "speech_nodes": 1,
+        "speech_violations": 0,
+        "over_length": 0,
+        "word_leaks": 0,
+        "votes_total": 1,
+        "valid_votes": 1,
+        "explicit_abstentions": 0,
+        "invalid_votes": 0,
+        "unparseable_votes": 0,
+        "eulogy_nodes": 1,
+        "eulogy_violations": 0,
+        "human_recovery_messages": 0,
+        "completed_nodes": 39,
+        "completed_runs": 6
+      },
+      "log": "game-01.zh-CN.md",
+      "raw": "raw/game-01.json"
+    },
+    {
+      "game": 2,
+      "group_id": "bcs_grp_02a0d4c393f0440ea0a9257bc71323b7",
+      "session_id": "bcs_grp_02a0d4c393f0440ea0a9257bc71323b7:241c47b5",
+      "result": {
+        "winner": "undercover",
+        "reason": "场上只剩两个人，卧底还在",
+        "round": 4
+      },
+      "stats": {
+        "seat": 4,
+        "speech_nodes": 4,
+        "speech_violations": 0,
+        "over_length": 0,
+        "word_leaks": 0,
+        "votes_total": 4,
+        "valid_votes": 4,
+        "explicit_abstentions": 0,
+        "invalid_votes": 0,
+        "unparseable_votes": 0,
+        "eulogy_nodes": 0,
+        "eulogy_violations": 0,
+        "human_recovery_messages": 0,
+        "completed_nodes": 48,
+        "completed_runs": 8
+      },
+      "log": "game-02.zh-CN.md",
+      "raw": "raw/game-02.json"
+    },
+    {
+      "game": 3,
+      "group_id": "bcs_grp_d0cee95eefb245d09b67029108da5c16",
+      "session_id": "bcs_grp_d0cee95eefb245d09b67029108da5c16:ab34a5dc",
+      "result": {
+        "winner": "civilian",
+        "reason": "卧底已经全部出局",
+        "round": 3
+      },
+      "stats": {
+        "seat": 5,
+        "speech_nodes": 3,
+        "speech_violations": 0,
+        "over_length": 0,
+        "word_leaks": 0,
+        "votes_total": 3,
+        "valid_votes": 3,
+        "explicit_abstentions": 0,
+        "invalid_votes": 0,
+        "unparseable_votes": 0,
+        "eulogy_nodes": 0,
+        "eulogy_violations": 0,
+        "human_recovery_messages": 0,
+        "completed_nodes": 39,
+        "completed_runs": 6
+      },
+      "log": "game-03.zh-CN.md",
+      "raw": "raw/game-03.json"
+    }
+  ],
+  "totals": {
+    "speech_nodes": 8,
+    "speech_violations": 0,
+    "over_length": 0,
+    "word_leaks": 0,
+    "votes_total": 8,
+    "valid_votes": 8,
+    "explicit_abstentions": 0,
+    "invalid_votes": 0,
+    "unparseable_votes": 0,
+    "eulogy_nodes": 1,
+    "eulogy_violations": 0,
+    "human_recovery_messages": 0
+  }
+}

@@ -1,5 +1,5 @@
 import React, { useState, type KeyboardEvent } from 'react';
-import { Workflow, statusText } from './NotebookScene';
+import { Workflow, statusText } from './Workflow';
 import { LedgerBoard } from './tribunalLedgerStyle';
 import type { ActorViewModel, PlayerActor, StateMachineRunGraph, UndercoverGameViewModel } from './types';
 

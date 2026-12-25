@@ -36,6 +36,14 @@ try {
  await act(async()=>panel.unmount());panel=null;
  // The result is independent of run completion and chat-session closure.
  status='running';await act(async()=>{panel=mount(params);await settle(10)});assert.ok(dialog(panel));
+ await act(async()=>button(panel,'回到圆桌').click());
+ // A verified result takes precedence over the last running graph in every theme.
+ for (const label of ['裁决台账', '回到现场', '夹页手记', '夹页手记']) {
+   await act(async()=>button(panel,label).click());
+   assert.ok(button(panel,'查看终局'), 'lost the published result after switching to ' + label);
+   assert.equal(panel.container.querySelector('form'), null);
+   assert.doesNotMatch(text(panel), /并行收票|轮到你投票|待投/);
+ }
  await act(async()=>panel.unmount());panel=null;status='completed';
  // Source errors cannot be masked by valid legacy prose.
  legacyProse='游戏结束！平民胜利！';

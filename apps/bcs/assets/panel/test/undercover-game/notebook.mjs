@@ -3,6 +3,7 @@ import { JSDOM } from 'jsdom';
 import { createRequire } from 'node:module';
 import { mock } from 'node:test';
 import { formatWithOptions } from 'node:util';
+import { testReturnLine } from './return-line.mjs';
 import { notebookScenario } from './fixtures/notebook.mjs';
 
 const dom = new JSDOM('<main></main>', { url: 'http://preview.test' });
@@ -35,8 +36,9 @@ function assertPrivateSurfaces() {
 }
 const region = () => frame.querySelector('[data-region="notebook"]');
 const workflow = () => region().querySelector('[data-region="notebook-workflow"]');
-async function scene(mode, transformResponse) {
-  const fixture = notebookScenario(mode);
+async function scene(mode, transformResponse, configure, attempt) {
+  const fixture = notebookScenario(mode, attempt);
+  configure?.(fixture.params);
   const fetch = fixture.fetch;
   fixture.fetch = async (url, init) => {
     requestUrls.push(String(url));
@@ -44,7 +46,7 @@ async function scene(mode, transformResponse) {
     return transformResponse ? transformResponse(url, response) : response;
   };
   globalThis.fetch = fixture.fetch;
-  await act(() => root.render(createElement(UndercoverGamePanel, fixture.params)));
+  await act(async () => root.render(createElement(UndercoverGamePanel, fixture.params)));
   return fixture;
 }
 async function choose(label, value) {
@@ -154,6 +156,7 @@ try {
   assert.match(frame.querySelector('[role="dialog"]').textContent, /平民.*胜/);
   assert.equal(frame.querySelector('form'), null);
   console.log('Seat Notebook passed: five states, independent pins and ballot, phase privacy, graph ordering and abstention.');
+  await testReturnLine({ frame, act, scene, submitForm, assertPrivateSurfaces });
 } finally {
   await act(() => root.unmount());
   globalThis.fetch = originalFetch;

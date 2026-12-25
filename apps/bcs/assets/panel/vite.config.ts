@@ -1,16 +1,17 @@
 import { packStyles } from './scripts/pack-styles.mjs';
-export default {
-  plugins: [packStyles()],
+import { panelLiterals } from './scripts/panelLiterals';
+
+export default ({ command }: { command: string }) => ({
+  plugins: [packStyles(), panelLiterals],
   define: {
     'process.env.NODE_ENV': JSON.stringify('production'),
   },
-  esbuild: {
-    jsx: 'transform',
+  oxc: command === 'build' ? {
+    jsx: { runtime: 'classic', pragma: 'panelElement', pragmaFrag: 'React.Fragment' },
     // Keep the host's React runtime and share its element factory across JSX call sites.
-    jsxFactory: 'panelElement',
     jsxInject: "import hostReact from 'react'; const panelElement = hostReact.createElement",
-    jsxFragment: 'React.Fragment',
-  },
+    plugins: { styledComponents: { displayName: false, ssr: false, minify: true, pure: true } },
+  } : { jsx: { runtime: 'automatic' } },
   build: {
     outDir: 'dist',
     emptyOutDir: true,
@@ -31,4 +32,4 @@ export default {
       },
     },
   },
-};
+});

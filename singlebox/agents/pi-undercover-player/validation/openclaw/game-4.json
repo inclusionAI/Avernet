@@ -1,0 +1,67 @@
+{
+  "session": "0be07c504f",
+  "started": "2026-12-17T08:43:23+00:00",
+  "durationMs": 62294,
+  "pi": 4,
+  "human": 3,
+  "undercover": 4,
+  "winner": "civilian",
+  "openclawFinals": {
+    "1": 3,
+    "2": 2,
+    "5": 2,
+    "6": 2
+  },
+  "discarded": [],
+  "stages": [
+    {
+      "round": 1,
+      "pk": false,
+      "speakRun": "7a0158754c",
+      "speeches": {
+        "1": "煮东西用的铁制容器",
+        "2": "煮东西用的铁制容器",
+        "3": "厨房里常出现",
+        "4": "赶时间时按一下，等上一小会儿就好",
+        "5": "煮东西用的铁制容器",
+        "6": "林工療癒療癒"
+      },
+      "speakMs": 4584,
+      "piSpeechCheck": {
+        "chars": 16,
+        "overLimit": false,
+        "leak": false,
+        "flagged": false
+      },
+      "voteRun": "b36103517a",
+      "ballots": {
+        "1": "我投4号",
+        "2": "我投4号",
+        "3": "我投4号",
+        "4": "我投1号",
+        "5": "我投6号",
+        "6": "我投5号"
+      },
+      "voteMs": 1572,
+      "counts": {
+        "4": 3,
+        "1": 1,
+        "6": 1,
+        "5": 1
+      },
+      "eliminated": 4
+    }
+  ],
+  "openclawHost": {
+    "deal": "seeded",
+    "verifiedRuns": [
+      "7a0158754c",
+      "b36103517a"
+    ],
+    "rejectedActions": [
+      "speeches-set",
+      "check",
+      "close"
+    ]
+  }
+}

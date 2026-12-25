@@ -25,9 +25,12 @@ const scene = () => frame.querySelector('[data-region="night-banquet"]');
 const workflow = () => frame.querySelector('[aria-label="本轮协作流程"]');
 const toggle = async label => act(() => [...frame.querySelectorAll('button')].find(b => b.textContent === label).click());
 
-async function mount({ params, fetch }) {
+async function mount({ params, fetch }, initial = false) {
   globalThis.fetch = fetch;
   await act(() => root.render(createElement(UndercoverGamePanel, { ...params, autoRefresh: false })));
+  // 切换对局或观察者会重建面板，不继承其他玩家的主题偏好。
+  if (initial) assert.equal(frame.querySelector("[data-panel-theme]")?.dataset.panelTheme, "room");
+  if (frame.querySelector('[data-panel-theme="room"]')) await toggle('夜宴');
 }
 
 async function loadGraph({ graph, params }) {
@@ -40,9 +43,7 @@ async function loadGraph({ graph, params }) {
 }
 
 try {
-  await mount(notebookScenario('speech'));
-  assert.equal(scene(), null);
-  await toggle('夜宴');
+  await mount(notebookScenario('speech'), true);
   const seats = () => Array.from(scene().querySelectorAll('[data-seat]'), seat => seat.dataset.seat);
   const order = ['1','2','3','4','5','6'];
   assert.deepEqual(seats(), order);

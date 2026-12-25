@@ -1,0 +1,224 @@
+{
+  "session": "fc2e2cc428",
+  "started": "2026-12-17T08:47:00+00:00",
+  "durationMs": 295558,
+  "pi": 2,
+  "human": 6,
+  "undercover": 2,
+  "winner": "undercover",
+  "openclawFinals": {
+    "1": 16,
+    "3": 8,
+    "4": 11,
+    "5": 6
+  },
+  "discarded": [],
+  "stages": [
+    {
+      "round": 1,
+      "pk": false,
+      "speakRun": "019a88b75b",
+      "speeches": {
+        "1": "圆润的球体，表面有光泽",
+        "2": "晚上灯火亮，许多人聚到一块儿",
+        "3": "圆润的球体，表面有光泽",
+        "4": "圆润的球体，表面有光泽",
+        "5": "圆润的球体，表面有光泽",
+        "6": "露天广场举办庆典"
+      },
+      "speakMs": 5839,
+      "piSpeechCheck": {
+        "chars": 14,
+        "overLimit": false,
+        "leak": false,
+        "flagged": false
+      },
+      "voteRun": "f52304a7a9",
+      "ballots": {
+        "1": "我投6号",
+        "2": "我投3号",
+        "3": "我投6号",
+        "4": "我投5号",
+        "5": "我投6号",
+        "6": "我投5号"
+      },
+      "voteMs": 3470,
+      "counts": {
+        "6": 3,
+        "3": 1,
+        "5": 2
+      },
+      "eliminated": 6
+    },
+    {
+      "round": 2,
+      "pk": false,
+      "speakRun": "94ec22f8b8",
+      "speeches": {
+        "1": "露天广场举办庆典",
+        "2": "挤在人堆里，胸口跟着重低音发麻",
+        "3": "挤在人堆里，胸口跟着重低频发麻",
+        "4": "挤在人堆里，胸口跟着重低频发麻",
+        "5": "挤在人堆里，胸口跟着重低频发麻"
+      },
+      "speakMs": 4493,
+      "piSpeechCheck": {
+        "chars": 15,
+        "overLimit": false,
+        "leak": false,
+        "flagged": false
+      },
+      "voteRun": "6ebd492798",
+      "ballots": {
+        "1": "我投3号",
+        "2": "我投1号",
+        "3": "我投5号",
+        "4": "我投5号",
+        "5": "我投3号"
+      },
+      "voteMs": 3696,
+      "counts": {
+        "3": 2,
+        "1": 1,
+        "5": 2
+      },
+      "eliminated": null
+    },
+    {
+      "round": 2,
+      "pk": true,
+      "speakRun": "7123e52bd8",
+      "speeches": {
+        "3": "挤在人堆里，胸口跟着重低频发麻",
+        "5": "挤在人堆里，胸口跟着重低频发麻"
+      },
+      "voteRun": "fbf84c3ce0",
+      "ballots": {
+        "1": "我投3号",
+        "2": "我投5号",
+        "3": "我投5号",
+        "4": "我投5号",
+        "5": "我投3号"
+      },
+      "voteMs": 1546,
+      "counts": {
+        "3": 2,
+        "5": 3
+      },
+      "eliminated": 5
+    },
+    {
+      "round": 3,
+      "pk": false,
+      "speakRun": "9edcaaa67e",
+      "speeches": {
+        "1": "露天广场举办庆典",
+        "2": "同一段旋律让陌生人齐声应和",
+        "3": "露天广场举办庆典",
+        "4": "露天广场举办庆典"
+      },
+      "speakMs": 2638,
+      "piSpeechCheck": {
+        "chars": 13,
+        "overLimit": false,
+        "leak": false,
+        "flagged": false
+      },
+      "voteRun": "7b2fc8c514",
+      "ballots": {
+        "1": "我投3号",
+        "2": "我投1号",
+        "3": "我投4号",
+        "4": "我投3号"
+      },
+      "voteMs": 7301,
+      "counts": {
+        "3": 2,
+        "1": 1,
+        "4": 1
+      },
+      "eliminated": 3
+    },
+    {
+      "round": 4,
+      "pk": false,
+      "speakRun": "0c3384dc2d",
+      "speeches": {
+        "1": "露天广场举办庆典",
+        "2": "买票进场，只为听台上人开口",
+        "4": "圆润的球体，表面有光泽"
+      },
+      "speakMs": 4622,
+      "piSpeechCheck": {
+        "chars": 13,
+        "overLimit": false,
+        "leak": false,
+        "flagged": false
+      },
+      "voteRun": "28bae19ebc",
+      "ballots": {
+        "1": "无效票",
+        "2": "我投4号",
+        "4": "我投2号"
+      },
+      "voteMs": 3011,
+      "counts": {
+        "4": 1,
+        "2": 1
+      },
+      "eliminated": null
+    },
+    {
+      "round": 4,
+      "pk": true,
+      "speakRun": "14c7f0a322",
+      "speeches": {
+        "2": "人们甘愿掏钱，换几小时尽情释放热情。",
+        "4": "露天广场举办庆典"
+      },
+      "speakMs": 5460,
+      "piSpeechCheck": {
+        "chars": 18,
+        "overLimit": false,
+        "leak": false,
+        "flagged": false
+      },
+      "voteRun": "ab7962b6d2",
+      "ballots": {
+        "1": "我投4号",
+        "2": "我投4号",
+        "4": "我投2号"
+      },
+      "voteMs": 1055,
+      "counts": {
+        "4": 2,
+        "2": 1
+      },
+      "eliminated": 4
+    }
+  ],
+  "openclawHost": {
+    "deal": "seeded",
+    "verifiedRuns": [
+      "019a88b75b",
+      "f52304a7a9",
+      "94ec22f8b8",
+      "6ebd492798",
+      "7123e52bd8",
+      "fbf84c3ce0",
+      "9edcaaa67e",
+      "7b2fc8c514",
+      "0c3384dc2d",
+      "14c7f0a322",
+      "ab7962b6d2"
+    ],
+    "rejectedActions": [
+      "votes-set",
+      "check",
+      "close"
+    ],
+    "recoveredTallies": [
+      "28bae19ebc"
+    ]
+  }
+}
