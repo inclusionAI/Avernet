@@ -35,7 +35,7 @@ from secbaas.community.api.message_rate_limit import (
 from secbaas.community.core.service.message_rate_limit import (
     BotMessageRateLimitService,
 )
-from secbaas.community.plugins.message_rate_limit_policy import (
+from secbaas.community.plugins.message_rate_limit_policy.config_file._config_file import (
     ConfigFileMessageRateLimitPolicyProvider,
 )
 from secbaas.community.spi.message_rate_limiter import (
