@@ -100,3 +100,11 @@ def test_rust_array_elements_are_not_exempted_as_index_keys() -> None:
         findings = _findings(_diff(line, path="example.rs"))
         assert findings, expression
         assert all(secret not in finding.content for finding in findings)
+
+
+def test_python_subscript_exemption_requires_a_safe_string_key() -> None:
+    field = "creden" + "tial"
+    template = field + "=WorkOrderCallbackCredential(headers=runtime_headers[{}]),"
+    assert not _findings(_diff(template.format('"headers"')))
+    for key in ("0", "index", '"AbCdEf' + '0123456789XYZ-secret-value"'):
+        assert _findings(_diff(template.format(key))), key
