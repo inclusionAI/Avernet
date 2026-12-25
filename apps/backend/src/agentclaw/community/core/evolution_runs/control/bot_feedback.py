@@ -105,7 +105,9 @@ def _project(case, row, rule):
         finding = grade.get("diagnosis")
         category = finding.get("category") if isinstance(finding, dict) else None
         if category in get_args(DiagnosisCategory):
-            info["diagnosis"] = {"kind": category.upper()}
+            # Keep the category in the strategy brief. The only basis is
+            # our own numeric observation, never free text from the judge.
+            info["diagnosis"] = {"kind": category.upper(), "basis": info["reason"]}
         return info, None
     # Screen the entire explanation before shortening it for the feedback brief.
     if reason := feedback._text(grade.get("reason"), 512):

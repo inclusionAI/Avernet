@@ -411,6 +411,11 @@ def test_reference_feedback_screens_pre_upgrade_judge_evidence_before_staging(ca
     assert doc["cases"][0]["reason"] == "Conversation score 3/10 below threshold 7/10."
     expected = "FACTUAL_ACCURACY" if category == "factual_accuracy" else None
     assert doc["cases"][0]["evidence"].get("diagnosis_kind") == expected
+    (group,) = doc["root_causes"]["groups"]
+    assert group["category"] == (expected or "BELOW_THRESHOLD")
+    assert group["status"] == ("hypothesis" if expected else "unknown")
+    assert group["finding"] == doc["cases"][0]["reason"]
+    assert group["examples"] == [{"case_id": "q1"}]
     assert "root-causes.md" not in doc["documents"]
 
 

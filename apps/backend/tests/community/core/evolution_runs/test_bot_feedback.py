@@ -135,7 +135,10 @@ async def test_reference_fragments_never_cross_the_judge_boundary(referenced):
     if referenced:
         assert "Paris" not in json.dumps(grade)
         assert info["reason"] == "Conversation score 3/10 below threshold 7/10."
-        assert info["diagnosis"] == {"kind": "FACTUAL_ACCURACY"}
+        assert info["diagnosis"] == {
+            "kind": "FACTUAL_ACCURACY",
+            "basis": info["reason"],
+        }
         assert model is None
     else:
         assert info["reason"] == reason
