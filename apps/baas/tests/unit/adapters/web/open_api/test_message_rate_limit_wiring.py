@@ -272,25 +272,6 @@ async def test_whitelisted_aliases_share_one_bucket_and_hit_canonical_override()
     assert limiter.policies == [MessageRateLimitPolicy(rate=1.0, burst=2)] * 4
 
 
-# ── AC-5: only the two message-delivery routes are guarded ─────────────────
-
-
-@pytest.mark.asyncio
-async def test_non_message_paths_are_not_limited() -> None:
-    admission = _RecordingAdmission(
-        MessageRateLimitAdmissionOutcome(allowed=False, retry_after_seconds=1.0)
-    )
-    request = _json_request(
-        "/openapi/v1/messages/msg-001", {"bot_id": "bot-1:entity-1"}, method="GET"
-    )
-
-    await check_message_rate_limit(
-        request=request, api_key_record=_api_key_record(), admission=admission
-    )
-
-    assert admission.calls == []
-
-
 def _signature_dependency_calls(handler) -> set:
     """Collect callables declared as ``Depends(...)`` on a handler signature."""
     return {

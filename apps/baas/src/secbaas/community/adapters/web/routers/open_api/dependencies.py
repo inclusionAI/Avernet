@@ -20,10 +20,6 @@ from secbaas.community.api.message_rate_limit import BotMessageRateLimitAdmissio
 from secbaas.community.api.open_api import OpenAPICode
 from secbaas.community.bootstrap import ApplicationContainer
 
-_MESSAGE_RATE_LIMIT_PATHS = frozenset(
-    {"/openapi/v1/messages", "/openapi/v1/messages/stream"}
-)
-
 
 def get_api_key_from_header(authorization: str | None = Header(None)) -> str:
     """Parse Bearer Token from the Authorization Header
@@ -139,14 +135,12 @@ async def check_message_rate_limit(
 ) -> None:
     """Admit or reject an OpenAPI message request by its target bot's budget.
 
-    Runs only for ``POST /openapi/v1/messages`` and its streaming twin, after
-    the API key is verified and the caller's bot policy is authorized (so an
-    unauthorized caller can never drain a bot's budget). A confirmed rejection
+    Declared only on ``POST /openapi/v1/messages`` and its streaming twin,
+    after the API key is verified and the caller's bot policy is authorized
+    (so an unauthorized caller can never drain a bot's budget). A confirmed rejection
     becomes the standard 429 + ``Retry-After`` HTTPException; a storage failure
     is handled inside the service as fail-open and reaches the handler unchanged.
     """
-    if request.method != "POST" or request.url.path not in _MESSAGE_RATE_LIMIT_PATHS:
-        return
     try:
         payload: object = await request.json()
     except Exception:  # noqa: BLE001 - malformed body is the handler's 422
