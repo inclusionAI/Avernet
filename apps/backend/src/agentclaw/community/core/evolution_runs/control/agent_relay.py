@@ -223,6 +223,11 @@ class MountedAgentRelay(ABC):
                         return
                     await fail(digest, str(exc))
                     return
+                except (TimeoutError, ConnectionError, *self.transient_errors):
+                    # Poll the same slot. Before dispatch this lets a transient
+                    # lookup recover. After dispatch the durable started/result
+                    # receipts prevent another send even if the reply was lost.
+                    return
                 except Exception as exc:
                     logger.warning(
                         "RSI strategy failed run=%s slot=%s type=%s",

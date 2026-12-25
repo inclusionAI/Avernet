@@ -438,3 +438,52 @@ def test_legacy_bot_feedback_checks_original_reference_policy_before_mount(refer
     else:
         assert bind(h, h.target) == ref
         assert feedback.stage(h.store, h.spec, ref, journal=journal) == old["summary"]
+
+
+@pytest.mark.parametrize(
+    "fault", ["lost_ack", "delayed_read", "read_timeout", "missing", "corrupted"]
+)
+def test_feedback_write_must_read_back_the_exact_verified_bytes(fault):
+    h = snapshot(False)
+    writes = []
+
+    def write(key, raw):
+        writes.append(key)
+        if fault == "missing":
+            raise RuntimeError("write failed")
+        h.store[key] = b"changed" if fault == "corrupted" else raw
+        if fault == "lost_ack":
+            raise TimeoutError("write acknowledgement lost")
+
+    def read(key):
+        if (
+            fault in ("delayed_read", "read_timeout")
+            and writes
+            and key == writes[0]
+            and not getattr(read, "delayed", False)
+        ):
+            read.delayed = True
+            if fault == "read_timeout":
+                raise TimeoutError("read timeout")
+            return None
+        return h.store.get(key)
+
+    h.store.write_bytes, h.store.read_bytes = write, read
+
+    def archive():
+        return feedback.archive(
+            h.store,
+            h.spec,
+            NS(request_sha256="b" * 64, frozen_repos={"repo": {"sha": "commit"}}),
+            h.row["payload"],
+            [{"case_id": "q1", "attempt": 1, "candidate": True, "baseline": True}],
+            {},
+        )
+
+    if fault in ("corrupted", "missing"):
+        with pytest.raises(Rejected, match="feedback_write_failed"):
+            archive()
+    else:
+        ref = archive()
+        assert digest(feedback.read(read, ref)) == ref["sha256"]
+    assert len(writes) == 1

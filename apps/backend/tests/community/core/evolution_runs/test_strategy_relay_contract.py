@@ -346,3 +346,28 @@ async def test_open_request_is_polled_until_complete_without_consuming_the_slot(
     await run.relay.advance(run.row)
     run.bot.send.assert_awaited_once()
     assert json.loads(run.store[CURSOR])["digest"] == hashlib.sha256(full).hexdigest()
+
+
+@pytest.mark.parametrize("after_send", [False, True])
+async def test_transient_transport_preserves_slot_and_never_replays_chat(
+    run, after_send
+):
+    runtime = Runtime(run.store)
+    journal = NS(get=lambda *_: run.row)
+    relay = Relay(run.store, runtime, "child", journal=journal)
+    if after_send:
+        runtime.chat.side_effect = TimeoutError("lost reply")
+    else:
+        runtime.acquire = Mock(
+            side_effect=[TimeoutError("lease lookup"), runtime.child]
+        )
+    await relay.advance(run.row)
+    assert CURSOR not in run.store
+    assert BASE + ".response.json" not in run.store
+    await relay.advance(run.row)
+    result = json.loads(run.store[BASE + ".response.json"])
+    if after_send:
+        assert result["error"] == "strategy_delivery_uncertain"
+    else:
+        assert result["content"] == "answer"
+    runtime.chat.assert_awaited_once()

@@ -506,8 +506,18 @@ def archive(store, spec, state, payload, rows, source, *, findings=None):
     key = path(spec.run_id, sha)
     existing = store.read_bytes(key)
     if existing is None:
-        store.write_bytes(key, raw)
-        existing = store.read_bytes(key)
+        # A lost write acknowledgement is ambiguous. Confirm the immutable
+        # bytes instead of rewriting them or dispatching another evaluation.
+        try:
+            store.write_bytes(key, raw)
+        except (TimeoutError, ConnectionError, RuntimeError):
+            pass
+        try:
+            existing = store.read_bytes(key)
+        except (TimeoutError, ConnectionError):
+            existing = None
+        if existing is None:
+            existing = store.read_bytes(key)
     require(existing == raw, "feedback_write_failed", Failure.UNAVAILABLE)
     return {"evaluation_id": spec.run_id, "sha256": sha}
 
