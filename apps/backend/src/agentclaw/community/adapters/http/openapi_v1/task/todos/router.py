@@ -766,7 +766,10 @@ async def complete_human_todo_stage(
     user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
     service: TodoStageServiceProtocol = Injected(TodoStageServiceProtocol),
 ) -> Envelope[TodoResponse]:
-    """Complete the current Human stage as its owner or a Space admin."""
+    """Approve a BotTeam review as a Space member with result.approved=true.
+
+    Other completions require the stage owner or a Space admin.
+    """
     actor_id = call_user(user_id=user_id, principal=principal)
     result = await service.complete_human_stage(
         todo_id=todo_id,

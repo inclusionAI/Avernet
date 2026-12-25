@@ -278,16 +278,15 @@ ordered stage instances are the product workflow:
   recovery may retry it while the Todo remains `in_progress`; after recovery is
   exhausted, the runtime/domain integration may project `interrupted`, which is
   explicitly resumable.
-- A Human stage is completed only by its bound Human or a Space administrator.
-  A planned Human stage cannot be bypassed by the generic resume operation.
-  A hidden BotTeam approval stage is completed through the same
-  `/stages/{stage_instance_id}/complete` Todo route; Backend derives the visible
-  Product node, verifies its runtime stage is `RUN_FINISHED`, and reports the
-  human verdict to the protocol. `result.approved` selects
-  `ACCEPTANCE_SUCCEED`/`ACCEPTANCE_FAILED` after the same Todo owner/Space-admin
-  checks; supporting artifacts and the stable request ID are carried by the event
-  wrapper. The route never applies a local Todo stage outcome for hidden approval
-  stages.
+- A planned Human stage requires its bound Human or a Space administrator.
+  The generic resume operation cannot bypass it.
+- Any current member of the Todo's Space can approve a hidden BotTeam review
+  stage via `/stages/{stage_instance_id}/complete` with `result.approved=true`.
+  Rejection or an omitted verdict still requires the stage owner or a Space
+  administrator. Backend verifies the visible Product node is `RUN_FINISHED`
+  and reports `ACCEPTANCE_SUCCEED` or `ACCEPTANCE_FAILED` with the supporting
+  artifacts and stable request ID. It never applies a local stage outcome for
+  hidden approvals. See the [review permission tests](../../../../../../tests/community/core/task/todos/test_todo_stage_review.py).
 - Explicit cancel enters `cancelled` immediately; completed and cancelled Todos
   cannot be resumed. The API never exposes an intermediate `cancelling` state. For
   a Todo bound to a Product Collet, cancel first persists one durable whole-Todo

@@ -104,7 +104,15 @@ class TodoStageService(TodoStageServiceProtocol):
             raise TodoStateConflictError(
                 "Only a Human stage can be completed by a Human"
             )
-        if actor_id != stage.owner_user_id:
+        is_product_review = (
+            todo.product_collet_id is not None
+            and stage.stage_key.endswith("__approval")
+        )
+        # The legacy default for a missing verdict must not grant approval access.
+        member_approval = (
+            is_product_review and result is not None and result.get("approved") is True
+        )
+        if not member_approval and actor_id != stage.owner_user_id:
             role = self._space_access.get_space_role(
                 space_id=todo.space_id, user_id=actor_id
             )
@@ -121,9 +129,7 @@ class TodoStageService(TodoStageServiceProtocol):
             and stage.last_outcome_key == idempotency_key
         ):
             return todo
-        if todo.product_collet_id is not None and stage.stage_key.endswith(
-            "__approval"
-        ):
+        if is_product_review:
             # Product Bot-team review stages are auxiliary Human actions. Their
             # authority is the reviewing runtime stage, not the A-side current
             # visible Bot stage.

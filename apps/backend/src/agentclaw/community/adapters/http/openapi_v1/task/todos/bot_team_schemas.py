@@ -43,7 +43,7 @@ class BotTeamNodeSchema(_StrictSchema):
     )
     approval_required: bool = Field(
         default=False,
-        description="Whether the Todo owner must approve immediately after this node.",
+        description="Whether a Space member must approve this node before work continues.",
     )
     completion_gate: str = Field(
         default="",
