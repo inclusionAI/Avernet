@@ -103,15 +103,16 @@ bbs_demo_restart() {
 }
 
 bbs_demo_clean() {
-    local svc
+    local svc rc=0
     for svc in "${BBS_DEMO_STOP_ORDER[@]}"; do
         if type -t "${svc}_clean" &>/dev/null; then
             log_info ">>> Cleaning ${svc}..."
-            "${svc}_clean" || log_warn "${svc} clean reported warnings, continuing..."
+            "${svc}_clean" || rc=$?
         else
             log_warn "No clean function for ${svc} — skipping"
         fi
     done
+    return "$rc"
 }
 
 bbs_demo_status() {
