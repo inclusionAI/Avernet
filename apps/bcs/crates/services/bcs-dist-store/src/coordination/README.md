@@ -31,7 +31,8 @@ continuation and bounded pages. The retained membership lease implementation sup
 read is Unknown, never evidence for fault takeover. Claim and handoff mutation
 checks propagate Unknown as an uncertain result; it cannot become Fenced or
 Rejected and release an earlier unknown operation's responsibility. If no eligible
-Worker takes over before the old owner's 30-day membership retention expires,
+Worker takes over before the old owner's [membership retention](../../../../plugin-api/bcs-store-api/src/lease.rs)
+expires (30 days by default, at least 29 after an opted-in short renewal),
 the shard can still name that owner; recovery then requires operator confirmation
 (operational follow-up: #4318).
 
