@@ -66,8 +66,8 @@ bots_dynamic_runtime_matches() {
 
 bots_dynamic_group_fully_running() {
     local count=0
-    local name profile port source summary domains skills scopes runtime lifecycle
-    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime lifecycle; do
+    local name profile port source summary domains skills scopes runtime
+    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime; do
         count=$((count + 1))
         if [ "$runtime" = "rule" ]; then
             bots_dynamic_rule_profile_ready "$profile" || return 1
@@ -156,8 +156,8 @@ bots_dynamic_agent_model_fields_json() {
 
 bots_dynamic_check_profile_configs() {
     local has_error=false
-    local name profile port source summary domains skills scopes runtime lifecycle profile_dir
-    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime lifecycle; do
+    local name profile port source summary domains skills scopes runtime profile_dir
+    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime; do
         [ "$runtime" = "openclaw" ] || continue
         profile_dir="$(bcs_bot_profile_dir "$profile")"
         if [ -f "${profile_dir}/openclaw.json" ] && ! bots_dynamic_config_matches "$name" "$profile" "$port" "$source"; then
@@ -176,8 +176,8 @@ bots_dynamic_check_profile_configs() {
 
 bots_dynamic_check_ports_free() {
     local has_error=false
-    local name profile port source summary domains skills scopes runtime lifecycle listener
-    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime lifecycle; do
+    local name profile port source summary domains skills scopes runtime listener
+    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime; do
         [ "$runtime" = "openclaw" ] || continue
         if port_is_listening "$port"; then
             listener="$(port_listener_summary "$port")"

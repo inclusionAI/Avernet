@@ -20,71 +20,19 @@ pub struct Manifest {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-#[serde(from = "ManifestBotProfile")]
+#[serde(deny_unknown_fields)]
 pub struct BotProfile {
+    #[serde(default)]
     pub source: Option<String>,
     pub profile: String,
     pub name: String,
     pub summary: String,
     pub domains: String,
     pub skills: String,
+    #[serde(default)]
     pub scopes: Option<String>,
+    #[serde(default)]
     pub runtime: RuntimeConfig,
-}
-
-// Singlebox owns identity cleanup. Validate its policy at the manifest boundary
-// without passing it to the rule bot runtime.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ManifestBotProfile {
-    #[serde(default)]
-    source: Option<String>,
-    profile: String,
-    name: String,
-    summary: String,
-    domains: String,
-    skills: String,
-    #[serde(default)]
-    scopes: Option<String>,
-    #[serde(default)]
-    runtime: RuntimeConfig,
-    #[serde(default, rename = "lifecycle")]
-    _lifecycle: BotLifecycle,
-}
-
-impl From<ManifestBotProfile> for BotProfile {
-    fn from(bot: ManifestBotProfile) -> Self {
-        Self {
-            source: bot.source,
-            profile: bot.profile,
-            name: bot.name,
-            summary: bot.summary,
-            domains: bot.domains,
-            skills: bot.skills,
-            scopes: bot.scopes,
-            runtime: bot.runtime,
-        }
-    }
-}
-
-#[derive(Debug, Default, Deserialize, PartialEq, Eq)]
-#[serde(try_from = "String")]
-enum BotLifecycle {
-    #[default]
-    Resident,
-    Ephemeral,
-}
-
-impl TryFrom<String> for BotLifecycle {
-    type Error = &'static str;
-
-    fn try_from(value: String) -> Result<Self, Self::Error> {
-        match value.as_str() {
-            "resident" => Ok(Self::Resident),
-            "ephemeral" => Ok(Self::Ephemeral),
-            _ => Err("lifecycle must be resident or ephemeral"),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -414,51 +362,6 @@ mod tests {
     }
 
     #[test]
-    fn lifecycle_defaults_to_resident_only_when_omitted() {
-        for (value, expected) in [
-            (None, BotLifecycle::Resident),
-            (Some("resident"), BotLifecycle::Resident),
-            (Some("ephemeral"), BotLifecycle::Ephemeral),
-        ] {
-            let mut bot = rule_bot(serde_json::json!({"type": "echo"}));
-            if let Some(value) = value {
-                bot["lifecycle"] = serde_json::json!(value);
-            }
-            let profile: ManifestBotProfile = serde_json::from_value(bot)
-                .unwrap_or_else(|error| panic!("lifecycle {value:?}: {error}"));
-            assert_eq!(profile._lifecycle, expected);
-        }
-    }
-
-    #[test]
-    fn rejects_invalid_lifecycle_and_unknown_profile_fields() {
-        let mut bot = rule_bot(serde_json::json!({"type": "echo"}));
-        for value in [
-            serde_json::json!(null),
-            serde_json::json!(false),
-            serde_json::json!(true),
-            serde_json::json!(0),
-            serde_json::json!(""),
-            serde_json::json!("temporary"),
-            serde_json::json!("Resident"),
-            serde_json::json!("ephemeral "),
-            serde_json::json!(["resident"]),
-            serde_json::json!({"resident": null}),
-        ] {
-            bot["lifecycle"] = value;
-            let result = parse(serde_json::json!({
-                "version": 2,
-                "name": "invalid",
-                "bots": [bot]
-            }));
-            assert!(result.is_err(), "unexpectedly accepted {bot}");
-        }
-        bot["lifecycle"] = serde_json::json!("resident");
-        bot["life_cycle"] = serde_json::json!("ephemeral");
-        assert!(serde_json::from_value::<BotProfile>(bot).is_err());
-    }
-
-    #[test]
     fn explicit_zero_response_delay_remains_supported() {
         let mut bot = rule_bot(serde_json::json!({
             "type": "fixed",
@@ -536,7 +439,6 @@ mod tests {
                 {
                     "source": "assistant",
                     "profile": "openclaw",
-                    "lifecycle": "resident",
                     "name": "OpenClaw",
                     "summary": "LLM assistant",
                     "domains": "general",
@@ -544,7 +446,6 @@ mod tests {
                 },
                 {
                     "profile": "echo",
-                    "lifecycle": "ephemeral",
                     "name": "Echo",
                     "summary": "Repeats messages",
                     "domains": "utility",
@@ -570,8 +471,7 @@ mod tests {
             .unwrap_or_else(|error| panic!("mixed manifest should load: {error}"));
 
         assert_eq!(manifest.name, "mixed");
-        let profiles = manifest.rule_bots().map(|bot| bot.profile.as_str());
-        assert!(profiles.eq(["echo"]));
+        assert_eq!(manifest.rule_bots().count(), 1);
         assert_eq!(manifest.bots[0].response_delay_ms(), 0);
         assert!(manifest.bots[0].behavior().is_none());
         assert_eq!(manifest.bots[0].behavior_name(), "openclaw");

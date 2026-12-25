@@ -1,23 +1,6 @@
 # shellcheck shell=bash
 # Sourced by ../start_bcs_bots.sh: bot config/runtime matching and bot port assignment.
 
-# The trusted seeder creates a new identity for a missing or unusable session.
-# Only a missing session is a first start. Never overwrite an existing one.
-check_resident_session() {
-    local profile="$1" session_file
-    session_file="$(bcs_session_file_for "$profile")"
-    if [ -e "${session_file%/*}/purge-pending.json" ] || [ -L "${session_file%/*}/purge-pending.json" ]; then
-        fail "Pending resident purge for $profile; retry purge before starting"
-        return 1
-    fi
-    if [ -e "$session_file" ] || [ -L "$session_file" ]; then
-        if [ ! -f "$session_file" ] || ! _session_has_local_token "$session_file"; then
-            fail "Cannot resume resident profile $profile; check the saved session and BCS URL. Refusing to replace it."
-            return 1
-        fi
-    fi
-}
-
 config_has_bcs_core_tools() {
     local config_file="$1"
     [ -f "$config_file" ] || return 1

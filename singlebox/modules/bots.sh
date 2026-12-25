@@ -14,7 +14,6 @@ bots_stack_script() {
 
 source "$(dirname "${BASH_SOURCE[0]}")/bots_manifest.sh" || return $?
 source "$(dirname "${BASH_SOURCE[0]}")/bots_openclaw.sh" || return $?
-source "$(dirname "${BASH_SOURCE[0]}")/bots_lifecycle.sh" || return $?
 
 bots_bcn_plugin_load_dir() {
     if [ "$(bcn_plugin_mode)" = "npm" ]; then
@@ -43,8 +42,8 @@ bots_dynamic_wait_ready() {
     while [ "$elapsed" -lt "$max_wait" ]; do
         local all_ready=true
         missing=""
-        local name profile port source summary domains skills scopes runtime lifecycle session_file
-        while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime lifecycle; do
+        local name profile port source summary domains skills scopes runtime session_file
+        while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime; do
             session_file="$(bcs_bot_profile_dir "$profile")/.bcs/session.json"
             if [ "$runtime" = "rule" ]; then
                 if ! bots_dynamic_rule_profile_ready "$profile"; then
@@ -83,14 +82,11 @@ bots_dynamic_wait_ready() {
 bots_dynamic_onboard() {
     set +x  # Never trace session tokens.
     local bcs_cli; bcs_cli="$(bcs_cli_path)"
-    local name profile port source summary domains skills scopes runtime lifecycle profile_dir session_file token
+    local name profile port source summary domains skills scopes runtime profile_dir session_file token
 
-    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime lifecycle; do
+    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime; do
         profile_dir="$(bcs_bot_profile_dir "$profile")"
         session_file="${profile_dir}/.bcs/session.json"
-        if [ "${1:-}" = existing ] && [ "$lifecycle" = ephemeral ] && [ ! -e "$session_file" ]; then
-            continue
-        fi
         token="$(bots_session_token "$session_file")"
         if [ -z "$token" ]; then
             log_error "Cannot onboard ${name}: session token not found at ${session_file}"
@@ -141,9 +137,9 @@ bots_dynamic_enable_fusion() {
         return 0
     fi
 
-    local name profile port source summary domains skills scopes runtime lifecycle session_file bot_uuid response status body failed=false
+    local name profile port source summary domains skills scopes runtime session_file bot_uuid response status body failed=false
     log_info "Enabling bcsfuse profile fusion for dynamic bots..."
-    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime lifecycle; do
+    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime; do
         [ "$runtime" = "openclaw" ] || continue
         session_file="$(bcs_bot_profile_dir "$profile")/.bcs/session.json"
         bot_uuid="$(bots_session_bot_uuid "$session_file")"
@@ -187,8 +183,8 @@ bots_dynamic_capture_session_uuids() {
     : > "$snapshot"
     mkdir -m 700 "$sessions_dir" || return 1
 
-    local name profile port source summary domains skills scopes runtime lifecycle session_file bot_uuid token_present
-    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime lifecycle; do
+    local name profile port source summary domains skills scopes runtime session_file bot_uuid token_present
+    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime; do
         session_file="$(bcs_bot_profile_dir "$profile")/.bcs/session.json"
         bot_uuid="$(bots_session_bot_uuid "$session_file")"
         if session_has_token "$session_file"; then
@@ -206,20 +202,13 @@ bots_dynamic_capture_session_uuids() {
 bots_dynamic_preflight_existing_sessions() {
     local token_count=0
     local missing_count=0
-    local name profile port source summary domains skills scopes runtime lifecycle session_file
+    local name profile port source summary domains skills scopes runtime session_file
 
-    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime lifecycle; do
+    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime; do
         session_file="$(bcs_bot_profile_dir "$profile")/.bcs/session.json"
-        if [ -e "${session_file%/*}/purge-pending.json" ] || [ -L "${session_file%/*}/purge-pending.json" ]; then
-            log_error "${profile} (${lifecycle}): pending purge; retry purge before starting"
-            return 1
-        fi
         if session_has_token "$session_file"; then
             token_count=$((token_count + 1))
-        elif [ -e "$session_file" ] || [ -L "$session_file" ]; then
-            log_error "${profile} (${lifecycle}): refusing to replace an unusable session"
-            return 1
-        elif [ "$lifecycle" = resident ]; then
+        else
             missing_count=$((missing_count + 1))
         fi
     done < <(bots_dynamic_specs)
@@ -230,11 +219,12 @@ bots_dynamic_preflight_existing_sessions() {
     if [ "$missing_count" -ne 0 ]; then
         log_error "Partial dynamic bot sessions detected: ${token_count} profile(s) have tokens, ${missing_count} do not."
         log_error "Refusing to start because that would create missing bot identities implicitly."
+        log_error "Run $(singlebox_cmd clean bots) --profile-dir ${BOTS_PROFILE_DIR} if you intend to reset this group."
         return 1
     fi
 
     log_info "Validating existing dynamic bot session tokens before starting gateways..."
-    bots_dynamic_onboard existing
+    bots_dynamic_onboard
 }
 
 bots_dynamic_validate_session_uuids() {
@@ -300,9 +290,9 @@ bots_dynamic_start() {
         setup_bcn_plugin || return 1
     fi
 
-    local name profile port source summary domains skills scopes runtime lifecycle
+    local name profile port source summary domains skills scopes runtime
     log_info "Preparing $(bots_dynamic_count) bot profile(s) from ${BOTS_PROFILE_DIR}..."
-    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime lifecycle; do
+    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime; do
         if [ "$runtime" = "rule" ]; then
             if ! mkdir -p "$(bcs_bot_profile_dir "$profile")/.bcs"; then
                 log_error "Failed to prepare rule bot profile: ${name}"
@@ -339,7 +329,7 @@ bots_dynamic_start() {
     fi
 
     log_info "Starting configured bot runtime(s) from ${BOTS_PROFILE_DIR}..."
-    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime lifecycle; do
+    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime; do
         [ "$runtime" = "openclaw" ] || continue
         if ! bots_dynamic_start_openclaw "$name" "$profile" "$port" "$(dirname "$(bots_dynamic_log_file)")/${profile}.log" "$source"; then
             if [ "$rule_host_started" = true ]; then
@@ -387,14 +377,14 @@ bots_dynamic_start() {
 
 bots_dynamic_stop() {
     bots_dynamic_validate_manifest || return 1
-    mkdir -p "${LOG_DIR}"
+    mkdir -p "${LOG_DIR}" || return 1
 
-    local name profile port source summary domains skills scopes runtime lifecycle
+    local name profile port source summary domains skills scopes runtime
     log_info "Stopping dynamic bot runtime(s) from ${BOTS_PROFILE_DIR}..."
     if bots_dynamic_has_runtime rule; then
         bots_dynamic_stop_rule_host || return 1
     fi
-    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime lifecycle; do
+    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime; do
         [ "$runtime" = "openclaw" ] || continue
         if bots_dynamic_runtime_matches "$name" "$profile" "$port" "$source"; then
             stop_port_processes_if_owned "$port" "${PROJECT_ROOT}" "${name} OpenClaw bot" || return 1
@@ -406,43 +396,59 @@ bots_dynamic_stop() {
 }
 
 bots_dynamic_clean() {
+    bots_dynamic_validate_manifest || return 1
     bots_dynamic_stop || return 1
-    local name profile port source summary domains skills scopes runtime lifecycle
-    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime lifecycle; do
-        if [ "$runtime" = openclaw ]; then
-            rm -f -- "${LOG_DIR}/${profile}.log" || return 1
+
+    local name profile port source summary domains skills scopes runtime profile_dir workspace_dir
+    log_info "Cleaning dynamic bot runtime data from ${BOTS_PROFILE_DIR}..."
+    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime; do
+        profile_dir="$(bcs_bot_profile_dir "$profile")"
+        if [ -z "$profile_dir" ] || [ "$profile_dir" = / ]; then
+            log_error "Refusing to clean unsafe bot profile directory: ${profile_dir}"
+            return 1
+        fi
+        if [ "$runtime" = "openclaw" ]; then
+            workspace_dir="$(bots_dynamic_workspace_dir "$name" "$profile" "$source")"
+            if [ -z "$workspace_dir" ] || [ "$workspace_dir" = / ]; then
+                log_error "Refusing to clean unsafe bot workspace directory: ${workspace_dir}"
+                return 1
+            fi
+            rm -rf -- "$profile_dir" "$workspace_dir" || return 1
+            rm -f -- "$(dirname "$(bots_dynamic_log_file)")/${profile}.log" || return 1
+        else
+            rm -rf -- "$profile_dir" || return 1
         fi
     done < <(bots_dynamic_specs)
     rm -f -- "$(bots_dynamic_log_file)" "$(bots_dynamic_rule_log_file)" \
         "$(bots_dynamic_rule_status_file)" "$(bots_dynamic_rule_pid_file)" || return 1
-    log_info "Dynamic bot runtime files cleaned; workspaces and identities preserved"
+    log_info "Dynamic bot runtime data cleaned"
 }
 
 bots_dynamic_status() {
     bots_dynamic_validate_manifest || return 1
     echo "  Bots (--profile-dir ${BOTS_PROFILE_DIR}):"
 
-    local name profile port source summary domains skills scopes runtime lifecycle session_file bot_uuid behavior
-    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime lifecycle; do
+    local name profile port source summary domains skills scopes runtime session_file bot_uuid behavior
+    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime; do
         session_file="$(bcs_bot_profile_dir "$profile")/.bcs/session.json"
         bot_uuid="$(bots_session_bot_uuid "$session_file")"
         if [ "$runtime" = "rule" ] && bots_dynamic_rule_profile_ready "$profile"; then
             behavior="$(bots_dynamic_rule_profile_behavior "$profile")"
             if [ -n "$bot_uuid" ]; then
-                echo "    ${name}: Running (runtime: rule, behavior: ${behavior}, profile: ${profile}, bot_uuid: ${bot_uuid}, lifecycle: ${lifecycle})"
+                echo "    ${name}: Running (runtime: rule, behavior: ${behavior}, profile: ${profile}, bot_uuid: ${bot_uuid})"
             else
-                echo "    ${name}: Connected (runtime: rule, behavior: ${behavior}, profile: ${profile}, session: missing bot_uuid, lifecycle: ${lifecycle})"
+                echo "    ${name}: Connected (runtime: rule, behavior: ${behavior}, profile: ${profile}, session: missing bot_uuid)"
             fi
         elif [ "$runtime" = "rule" ]; then
-            echo "    ${name}: Stopped (runtime: rule, profile: ${profile}, lifecycle: ${lifecycle})"
+            echo "    ${name}: Stopped (runtime: rule, profile: ${profile})"
         elif port_is_listening "$port"; then
             if [ -n "$bot_uuid" ]; then
-                echo "    ${name}: Running (port: ${port}, profile: ${profile}, bot_uuid: ${bot_uuid}, lifecycle: ${lifecycle})"
+                echo "    ${name}: Running (port: ${port}, profile: ${profile}, bot_uuid: ${bot_uuid})"
             else
-                echo "    ${name}: Port occupied (port: ${port}, profile: ${profile}, session: missing bot_uuid, lifecycle: ${lifecycle})"
+                echo "    ${name}: Port occupied (port: ${port}, profile: ${profile}, session: missing bot_uuid)"
             fi
         else
-            echo "    ${name}: Stopped (port: ${port}, profile: ${profile}, lifecycle: ${lifecycle})"
+            echo "    ${name}: Stopped (port: ${port}, profile: ${profile})"
         fi
     done < <(bots_dynamic_specs)
 }
@@ -523,8 +529,8 @@ bots_dynamic_prereqs() {
             return 1
         fi
 
-        local name profile port source summary domains skills scopes runtime lifecycle listener
-        while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime lifecycle; do
+        local name profile port source summary domains skills scopes runtime listener
+        while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime; do
             [ "$runtime" = "openclaw" ] || continue
             if port_is_listening "$port"; then
                 listener="$(port_listener_summary "$port")"
@@ -833,18 +839,22 @@ bots_restart() {
 }
 
 bots_clean() {
+    if type -t hybrid_clean_attached_claude_runtime >/dev/null; then
+        hybrid_clean_attached_claude_runtime || return 1
+    fi
     if bots_dynamic_enabled; then
         bots_dynamic_clean
         return
     fi
 
-    mkdir -p "${LOG_DIR}"
-    bcs_load_bot_ports
+    mkdir -p "${LOG_DIR}" || return 1
+    bcs_load_bot_ports || return 1
 
     log_info "Cleaning 5 local OpenClaw bot runtime data..."
     bots_run_stack_script clean-bots >> "${BCS_BOTS_STACK_LOG}" 2>&1 || return 1
     rm -f -- "${BCS_BOTS_STACK_PID_FILE}" || return 1
-    log_info "5 local OpenClaw bot logs cleaned; workspaces and identities preserved"
+    remove_owned_bcn_plugin_symlink || return 1
+    log_info "5 local OpenClaw bot runtime data cleaned"
 }
 
 bots_status() {
@@ -860,12 +870,12 @@ bots_status() {
         bot_uuid="$(bots_session_bot_uuid "$session_file")"
         if port_is_listening "$port"; then
             if [ -n "$bot_uuid" ]; then
-                echo "    ${name}: Running (port: ${port}, profile: ${profile}, bot_uuid: ${bot_uuid}, lifecycle: resident)"
+                echo "    ${name}: Running (port: ${port}, profile: ${profile}, bot_uuid: ${bot_uuid})"
             else
-                echo "    ${name}: Port occupied (port: ${port}, profile: ${profile}, session: missing bot_uuid, lifecycle: resident)"
+                echo "    ${name}: Port occupied (port: ${port}, profile: ${profile}, session: missing bot_uuid)"
             fi
         else
-            echo "    ${name}: Stopped (port: ${port}, profile: ${profile}, lifecycle: resident)"
+            echo "    ${name}: Stopped (port: ${port}, profile: ${profile})"
         fi
     done < <(bots_specs)
 }

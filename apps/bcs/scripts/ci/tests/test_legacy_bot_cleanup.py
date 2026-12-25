@@ -15,7 +15,6 @@ BOTS = {
     "verification": "验证",
     "customer-service": "客服",
 }
-PURGE = "singlebox.sh purge bots --bot-profile NAME --allow-resident"
 
 
 class LegacyBotCleanupTests(unittest.TestCase):
@@ -33,19 +32,37 @@ class LegacyBotCleanupTests(unittest.TestCase):
         # Allowlist utilities: no fallback to the host's lsof, pkill, curl or build tools.
         bin_dir = self.root / "bin"
         bin_dir.mkdir()
-        for name in "bash cat chmod cp dirname grep head jq ln mkdir mktemp rm sed seq tr".split():
+        for name in "bash cat chmod cp dirname grep head jq ln mkdir mktemp sed seq tr".split():
             binary = shutil.which(name)
             self.assertIsNotNone(binary, name)
             (bin_dir / name).symlink_to(binary)
+        real_rm = shutil.which("rm")
+        self.assertIsNotNone(real_rm, "rm")
+        self.stub(bin_dir / "rm", f'''
+if [ -n "${{FAIL_RM_MATCH:-}}" ]; then
+    case "$*" in
+        *"$FAIL_RM_MATCH"*) exit 1 ;;
+    esac
+fi
+exec "{real_rm}" "$@"''')
         for name in ("openclaw", "sleep", "pkill", "nohup"):
             self.stub(bin_dir / name, "exit 0")
         self.stub(bin_dir / "lsof", 'echo probe >> "$HOME/probes"; exit 1')
         self.stub(bin_dir / "curl", '''
 case "$*" in
-    *DELETE*) ;;
+    *DELETE*)
+        echo "unexpected DELETE: $*" >> "$HOME/requests"
+        exit 1
+        ;;
     */health) exit 0 ;;
+    */register/token*)
+        if [ "${MOCK_REGISTER_401:-0}" = "1" ]; then
+            printf '{"error":"unauthorized"}\\n401'
+            exit 0
+        fi
+        ;;
 esac
-echo unexpected >> "$HOME/requests"
+echo "unexpected: $*" >> "$HOME/requests"
 exit 1''')
         for name in ("bcs", "bcs-admin"):
             self.stub(app / "target/debug" / name, "exit 0")
@@ -71,22 +88,31 @@ esac''')
             "OPENCLAW_WORKSPACE_ROOT": str(self.root / "workspace"),
             "FIVE_BOTS_PROFILE_DIR": str(SCRIPTS.parents[2] / "singlebox/agents/5bots_profile"),
             "BCS_DATA_DIR": str(self.root / "data"), "BCS_BOTS_DETACHED": "1",
-            "BCS_BOTS_PRESERVE_FILES": "0", "RUN_ONBOARD_AFTER_START": "0",
+            "RUN_ONBOARD_AFTER_START": "0",
         }
-        self.protected = {}
-        self.protect(self.root / "data/bcs.db", "database")
-        self.protect(self.logs / "other.log", "not a launcher log")
-        self.protect(self.logs / "bcs_bot_ports.env", "BOT1_PORT=30001\n")
-        for profile in BOTS:
+        self.always_protected = {}
+        self.bot_files = {}
+        self.protect(self.always_protected, self.root / "data/bcs.db", "database")
+        self.protect(self.always_protected, self.logs / "other.log", "not a launcher log")
+        self.protect(self.always_protected, self.logs / "bcs_bot_ports.env", "BOT1_PORT=30001\n")
+        self.seed_bot_files()
+
+    def seed_bot_files(self, with_openclaw_json=False):
+        self.bot_files = {}
+        for profile, bot_name in BOTS.items():
             base = self.root / (".openclaw-" + profile)
             workspace = self.root / "workspace" / profile / "workspace"
-            self.protect(base / ".bcs/session.json", json.dumps({
+            self.protect(self.bot_files, base / ".bcs/session.json", json.dumps({
                 "bot_uuid": "saved-" + profile, "token": "dummy-session",
                 "bcs_url": "ws://127.0.0.1:21000/ws/bot",
             }))
-            self.protect(base / "local.txt", profile)
-            self.protect(workspace / "MEMORY.md", "resident memory " + profile)
-            self.protect(workspace / "skills/bcs-coordination/local.txt", profile)
+            self.protect(self.bot_files, base / "local.txt", profile)
+            if with_openclaw_json:
+                self.protect(self.bot_files, base / "openclaw.json", profile)
+            self.protect(self.bot_files, workspace / "MEMORY.md", "modified memory " + profile)
+            self.protect(self.bot_files, workspace / "skills/bcs-coordination/local.txt", profile)
+            log_file = self.logs / (bot_name + ".log")
+            self.protect(self.bot_files, log_file, bot_name + " log")
 
     @staticmethod
     def stub(path, body):
@@ -94,89 +120,127 @@ esac''')
         path.write_text("#!/bin/sh\n" + body + "\n")
         path.chmod(0o700)
 
-    def protect(self, path, content):
+    @staticmethod
+    def protect(mapping, path, content):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content)
-        self.protected[path] = content
+        mapping[path] = content
 
-    def launch(self, command, expected=0, **env):
+    def launch(self, command, expected=0, check_bot_files=True, **env):
         result = subprocess.run(["bash", str(self.launcher), command], cwd=self.root,
                                 env={**self.env, **env}, text=True, capture_output=True, timeout=15)
         output = result.stdout + result.stderr
         self.assertNotIn("dummy-session", output)
         self.assertFalse((self.root / "requests").exists(), command)
         self.assertEqual(result.returncode, expected, output)
-        for path, content in self.protected.items():
+        for path, content in self.always_protected.items():
             self.assertEqual(path.read_text(), content, str(path))
+        if check_bot_files:
+            for path, content in self.bot_files.items():
+                self.assertEqual(path.read_text(), content, str(path))
         return output
 
-    def test_stop_and_clean_aliases(self):
-        for profile in BOTS:
-            self.protect(self.root / (".openclaw-" + profile) / "openclaw.json", profile)
-        for command in ("stop", "stop-bots", "force-stop", "force-stop-bots", "clean", "clean-bots"):
+    def test_stop_and_force_stop_preserve_profiles_sessions_workspaces_and_logs(self):
+        for command in ("stop", "stop-bots", "force-stop", "force-stop-bots"):
             with self.subTest(command=command):
+                self.seed_bot_files(with_openclaw_json=True)
+                (self.logs / "bcs.log").write_text("bcs log")
                 probes = self.root / "probes"
                 probes.write_text("")
-                for name in (*BOTS.values(), "bcs"):
-                    (self.logs / (name + ".log")).touch()
                 self.launch(command)
                 self.assertEqual(len(probes.read_text().splitlines()), 5 if command.endswith("-bots") else 6)
-                self.assertEqual((self.logs / "bcs.log").exists(), command != "clean")
-                for name in BOTS.values():
-                    self.assertEqual((self.logs / (name + ".log")).exists(), not command.startswith("clean"))
+                self.assertEqual((self.logs / "bcs.log").read_text(), "bcs log")
 
-    def test_restart_ignores_destructive_override(self):
-        self.launch("start")
+    def test_clean_and_clean_bots_remove_profiles_workspaces_and_logs_without_delete(self):
+        for command in ("clean-bots", "clean"):
+            with self.subTest(command=command):
+                self.seed_bot_files(with_openclaw_json=True)
+                (self.logs / "bcs.log").write_text("bcs log")
+                probes = self.root / "probes"
+                probes.write_text("")
+                self.launch(command, check_bot_files=False)
+                self.assertEqual(len(probes.read_text().splitlines()), 5 if command.endswith("-bots") else 6)
+                for profile, bot_name in BOTS.items():
+                    self.assertFalse((self.root / (".openclaw-" + profile)).exists(), profile)
+                    self.assertFalse((self.root / "workspace" / profile / "workspace").exists(), profile)
+                    self.assertFalse((self.logs / (bot_name + ".log")).exists(), bot_name)
+                self.assertEqual((self.logs / "bcs.log").exists(), command != "clean")
+
+    def test_clean_propagates_deletion_failures(self):
+        cases = [
+            ("clean-bots", ".openclaw-ceo"),
+            ("clean-bots", "workspace/ceo/workspace"),
+            ("clean-bots", "CEO.log"),
+            ("clean", "bcs.log"),
+        ]
+        for command, fail_match in cases:
+            with self.subTest(command=command, fail_match=fail_match):
+                self.seed_bot_files(with_openclaw_json=True)
+                (self.logs / "bcs.log").write_text("bcs log")
+                self.launch(command, expected=1, check_bot_files=False, FAIL_RM_MATCH=fail_match)
+
+    def test_start_preserves_workspace_files_and_allows_missing_session(self):
+        # Preserve existing workspace files across start even when session is present.
+        self.launch("start", check_bot_files=False)
         for profile in BOTS:
             path = self.root / (".openclaw-" + profile) / "openclaw.json"
-            skill = self.root / "workspace" / profile / "workspace/skills/bcs-coordination/SKILL.md"
-            self.assertTrue(skill.is_file())
-            self.protect(skill, "custom skill " + profile)
             config = json.loads(path.read_text())
             self.assertEqual(config["channels"]["bcs"]["botId"], "saved-" + profile)
-            config["meta"]["custom"] = profile
-            self.protect(path, json.dumps(config))
-        self.launch("clean-bots")
-        self.launch("start-bots")
+            memory = self.root / "workspace" / profile / "workspace/MEMORY.md"
+            self.assertEqual(memory.read_text(), "modified memory " + profile)
+            skill = self.root / "workspace" / profile / "workspace/skills/bcs-coordination/SKILL.md"
+            self.assertTrue(skill.is_file())
+            self.assertEqual(
+                (self.root / "workspace" / profile / "workspace/skills/bcs-coordination/local.txt").read_text(),
+                profile,
+            )
+
+        # Missing session must not fail start or overwrite existing workspace files.
+        for profile in BOTS:
+            (self.root / (".openclaw-" + profile) / ".bcs/session.json").unlink()
+        self.launch("start", check_bot_files=False, BCS_TRUSTED_SEED_BOTS="0", BCS_BOTS_PRESERVE_FILES="0")
+        for profile in BOTS:
+            memory = self.root / "workspace" / profile / "workspace/MEMORY.md"
+            self.assertEqual(memory.read_text(), "modified memory " + profile)
+            config = json.loads((self.root / (".openclaw-" + profile) / "openclaw.json").read_text())
+            self.assertNotIn("botId", config["channels"]["bcs"])
+
+        # Missing session with 401 from /register/token also starts cleanly and preserves MEMORY.md.
+        self.launch("start-bots", check_bot_files=False, MOCK_REGISTER_401="1")
+        for profile in BOTS:
+            memory = self.root / "workspace" / profile / "workspace/MEMORY.md"
+            self.assertEqual(memory.read_text(), "modified memory " + profile)
 
     def test_onboard_aliases_keep_sessions_even_on_rejection(self):
-        self.assertIn("All bots onboarded!", self.launch("start-bots-onboard"))
-        output = self.launch("start-bots+onboard", expected=1, REJECT_TOKEN="1")
+        self.assertIn("All bots onboarded!", self.launch("start-bots-onboard", check_bot_files=False))
+        output = self.launch("start-bots+onboard", expected=1, check_bot_files=False, REJECT_TOKEN="1")
         self.assertIn("refusing to clear session", output)
-        self.assertIn(PURGE, output)
-
-    def test_pending_purge_blocks_restart(self):
-        self.protect(self.root / ".openclaw-ceo/.bcs/purge-pending.json", "{}")
-        self.assertIn("Pending resident purge", self.launch("start-bots", expected=1))
-
-    def test_unusable_session_cannot_trigger_reseeding(self):
-        path = self.root / ".openclaw-customer-service/.bcs/session.json"
-        self.protect(path, '{"bot_uuid":"saved-customer-service","token":""}')
-        for command in ("start", "start-bots", "start-bots-onboard", "start-bots+onboard"):
-            with self.subTest(command=command):
-                self.assertIn("resident", self.launch(command, expected=1))
-                self.assertFalse((self.root / ".openclaw-ceo/openclaw.json").exists())
+        self.assertNotIn("purge bots", output)
+        for profile in BOTS:
+            session = self.root / (".openclaw-" + profile) / ".bcs/session.json"
+            self.assertEqual(session.read_text(), self.bot_files[session])
 
     def test_malformed_session_does_not_hide_status(self):
-        self.protect(self.root / ".openclaw-ceo/.bcs/session.json", '{"token":"dummy-session"')
+        self.protect(self.bot_files, self.root / ".openclaw-ceo/.bcs/session.json", '{"token":"dummy-session"')
         output = self.launch("status")
-        self.assertEqual(output.count("lifecycle=resident"), 5)
+        self.assertNotIn("lifecycle=resident", output)
         self.assertIn("bot_uuid unreadable", output)
-        self.assertIn(PURGE, output)
-        self.assertIn("resident", self.launch("start", expected=1))
+        self.assertNotIn("purge bots", output)
 
     def test_status_and_help_without_installed_plugin(self):
         for command in ("status", "help", "--help", "-h"):
             with self.subTest(command=command):
                 output = self.launch(command, BCN_PLUGIN_SOURCE="npm")
-                self.assertIn(PURGE, output)
+                self.assertNotIn("lifecycle=resident", output)
+                self.assertNotIn("purge bots", output)
                 if command == "status":
-                    self.assertEqual(output.count("lifecycle=resident"), 5)
                     for profile in BOTS:
                         self.assertIn("saved-" + profile, output)
                 else:
                     self.assertIn("force-stop-bots", output)
                     self.assertIn("clean-bots", output)
+                    self.assertIn("preserves profiles, sessions, and workspaces", output)
+                    self.assertIn("remove local bot profiles, workspaces", output)
 
 
 if __name__ == "__main__":

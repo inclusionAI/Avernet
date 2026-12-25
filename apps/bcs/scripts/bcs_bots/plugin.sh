@@ -1,5 +1,26 @@
 # shellcheck shell=bash
-# Sourced by ../start_bcs_bots.sh: BCN plugin build/link.
+# Sourced by ../start_bcs_bots.sh: profile cleanup and BCN plugin build/link.
+
+clean_profiles() {
+    info "Cleaning profile directories..."
+    local bot_specs=(
+        "$BOT1_ID:$BOT1_PROFILE:$BOT1_PROFILE_SOURCE"
+        "$BOT2_ID:$BOT2_PROFILE:$BOT2_PROFILE_SOURCE"
+        "$BOT3_ID:$BOT3_PROFILE:$BOT3_PROFILE_SOURCE"
+        "$BOT4_ID:$BOT4_PROFILE:$BOT4_PROFILE_SOURCE"
+        "$BOT5_ID:$BOT5_PROFILE:$BOT5_PROFILE_SOURCE"
+    )
+    local spec bot_id profile profile_source rest
+    for spec in "${bot_specs[@]}"; do
+        bot_id="${spec%%:*}"
+        rest="${spec#*:}"
+        profile="${rest%%:*}"
+        profile_source="${rest#*:}"
+        rm -rf -- "$(profile_dir_for "$profile")" || return 1
+        rm -rf -- "$(workspace_dir_for "$bot_id" "$profile" "$profile_source")" || return 1
+    done
+    pass "Profile directories cleaned"
+}
 
 # ============================================================================
 # Link BCN Plugin
