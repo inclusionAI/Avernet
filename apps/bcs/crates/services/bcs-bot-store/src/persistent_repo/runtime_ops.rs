@@ -81,6 +81,22 @@ impl PersistentBotRepo {
             }
             // pre-registered plugin bot, not yet attached → promote MOCK → real
             (true, true, _) => {
+                // Serialize the snapshot and cache insertion with metadata
+                // writers, including updates while the Bot is still DB-only.
+                let publication_guard = self
+                    .begin_privacy_publication(&resolve_env(), &bot_id)
+                    .await;
+                // A newly created registration (or a restarted process) may
+                // have no runtime entry. Load its durable metadata before
+                // rotating the token so a failed read leaves it retryable.
+                let (capabilities, env, hidden, created_by, actor_kind, status) =
+                    self.try_load_from_db(&bot_id, false).await
+                        .map_err(|err| ConnectStreamError::InternalError(format!(
+                            "promote_mock: failed to load registration: {err}"
+                        )))?
+                        .ok_or_else(|| ConnectStreamError::InternalError(
+                            "promote_mock: registration no longer exists".to_string()
+                        ))?;
                 let previous_mock = existing_token.clone();
                 let session_token = uuid::Uuid::new_v4().to_string();
                 // Persist FIRST: if this fails, surface the error before any
@@ -107,25 +123,25 @@ impl PersistentBotRepo {
                     bot.session_token = Some(session_token.clone());
                     bot.last_heartbeat = Instant::now();
                 } else {
-                    // DB-only after restart: hydrate the entry with the new real
-                    // token so subsequent connects see a real-token bot.
+                    // Publish the durable metadata with the new real token;
+                    // default metadata would mask the database on cache hits.
                     bots.insert(
                         bot_id.clone(),
                         RegisteredBotInner {
                             bot_uuid: bot_id.clone(),
                             last_heartbeat: Instant::now(),
-                            capabilities: BotCapabilities::default(),
-                            status: bcs_service_api::ActorStatus::Online,
-                            actor_kind: bcs_service_api::ActorKind::Bot,
+                            capabilities,
+                            status,
+                            actor_kind,
                             ws_connection: Some(BotConnection {
                                 session_token: session_token.clone(),
                                 connected_at: Instant::now(),
                             }),
                             protocol_version: 1,
                             session_token: Some(session_token.clone()),
-                            env: Some(resolve_env()),
-                            hidden: false,
-                            created_by: None,
+                            env,
+                            hidden,
+                            created_by,
                         },
                     );
                 }
@@ -134,6 +150,7 @@ impl PersistentBotRepo {
                     token_to_bot.remove(&prev);
                 }
                 token_to_bot.insert(session_token.clone(), bot_id.clone());
+                publication_guard.complete();
                 info!(
                     bot_id = %bot_id,
                     branch = "promote_mock",
