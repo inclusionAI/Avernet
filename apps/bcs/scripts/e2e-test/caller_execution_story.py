@@ -149,7 +149,75 @@ class Story:
             time.sleep(0.05)
         raise AssertionError('callback transport never became ready')
 
-    def run(self):
+    def group_session_switching(self, root):
+        """Exercise verified group callbacks against the real queue and SQLite routes."""
+        sender = 'callere2eowner'
+        account, binding = self.binding(self.bot['bot_uuid'], 'default', group_chat_scope='per_sender')
+        path = '/channels/bindings/' + binding['id']
+
+        def send(text='caller-e2e-message', user=sender):
+            self.callback(account, sender=user, kind='2', text=text, attest_sender=True, credential=None)
+
+        def rows(sql, *args):
+            with sqlite3.connect(f'file:{root / "bcs.db"}?mode=ro', uri=True) as db:
+                return db.execute(sql, args).fetchall()
+
+        def selected():
+            return rows('SELECT bcs_session_id FROM bcs_channel_routes WHERE binding_id = ?',
+                        binding['id'])
+
+        def finish(body):
+            self.finish_callback(body)
+            deadline = time.monotonic() + 15
+            with (root / 'business.json.log').open('rb') as log:
+                while time.monotonic() < deadline:
+                    pos = log.tell()
+                    line = log.readline()
+                    if not line.endswith(b'\n'):
+                        log.seek(pos)
+                        time.sleep(0.05)
+                        continue
+                    event = json.loads(line)
+                    if event.get('message') == 'caller e2e channel final' and event.get('run_id') == body['id']:
+                        return
+            raise AssertionError('channel final missing for ' + body['id'])
+
+        def dispatch():
+            send()
+            body = self.receive()
+            [(session,)] = rows('SELECT session_id FROM bcs_message_deliveries WHERE run_id = ?', body['id'])
+            return session, body
+
+        self.request('PATCH', path, {'config': {'execution_mode': 'default',
+                                               'group_chat_new_session_per_message': True}})
+        first, earlier = dispatch()
+        second, later = dispatch()
+        assert first != second
+        self.request('PATCH', path, {'config': {'execution_mode': 'default'}})
+        finish(later)
+        finish(earlier)  # Its original reply must survive disabling per-message mode.
+
+        send('/session')
+        send('/switch')
+        send('/switch ' + first, user='other')
+        assert not selected(), 'another sender selected a private Session'
+        send('/switch ' + first)
+        assert selected() == [(first,)]
+        send('/session')
+        send('/switch ' + first)
+        send('/new')
+        assert selected() == [(first,)], 'command replaced a borrowed Session'
+        resumed, reply = dispatch()
+        assert resumed == first
+        finish(reply)
+        send('/switch default')
+        assert not selected()
+        restored, reply = dispatch()
+        assert restored == second, 'default Session was not preserved'
+        finish(reply)
+        print('Group Session switching, per-message replies and restoration: PASS', flush=True)
+
+    def run(self, root):
         self.request('POST', '/me/ensure-human')
         if self.environment == 'local' and self.credential_type == 'iam-token':
             check_group_create_contracts(self.request)
@@ -209,6 +277,8 @@ class Story:
         body = self.receive()
         assert 'caller_execution_token' not in body.get('extensions', {})
         self.finish_callback(body)
+        if self.environment == 'local' and self.credential_type == 'iam-token':
+            self.group_session_switching(root)
         self.request('PATCH', '/providers/' + self.registration['provider_id'],
             {'webhook_url': f'http://127.0.0.1:{self.provider.server_port}/sse'},
             headers={'Authorization': 'Bearer ' + self.registration['provider_admin_token']})
@@ -501,7 +571,7 @@ def run_story(binary, environment, credential_type='iam-token'):
                         time.sleep(0.2)
                 else:
                     raise RuntimeError('test BCS startup timed out')
-                story.run()
+                story.run(root)
                 for _ in range(100):
                     with sqlite3.connect(f'file:{root / "bcs.db"}?mode=ro', uri=True) as db:
                         streamed_status = db.execute('SELECT status FROM bcs_message_deliveries WHERE run_id = ?', (story.streamed_run,)).fetchone()

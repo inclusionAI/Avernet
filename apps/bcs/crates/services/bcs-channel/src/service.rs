@@ -167,6 +167,23 @@ impl ChannelService for BcsChannelService {
                 actor_id = %actor_id,
                 "channel inbound: actor resolved"
             );
+            let verified = caller_ingress.as_ref().is_some_and(|ingress|
+                ingress.env() == self.env && ingress.auth_source() ==
+                    bcs_domain::caller_identity_material::HumanCallerAuthSource::ChannelIngress);
+            let selection = self.select_route(&binding, &msg, verified).await.map_err(|error|
+                inbound_failure(ChannelInboundFailureKind::SessionResolutionFailed, true, error))?;
+            let (borrowed, collaboration) = match selection {
+                switching::Selection::Default => (None, false),
+                switching::Selection::Reply(text) => {
+                    let command = if msg.text.trim() == "/session" { "session" } else { "switch" };
+                    self.send_command_reply(&binding, &msg.im_conversation_id, &msg.conversation_type,
+                        Some(&msg.im_user_id), "", command, &text, Some(&msg.msg_id)).await.map_err(|error|
+                        inbound_failure(ChannelInboundFailureKind::DispatchFailed, true, error))?;
+                    return Ok(());
+                }
+                switching::Selection::Borrowed { session_id, group_id, collaboration } =>
+                    (Some((session_id, group_id)), collaboration),
+            };
             if self
                 .try_execute_channel_command(&binding, &msg, &actor_id)
                 .await
@@ -193,6 +210,17 @@ impl ChannelService for BcsChannelService {
                     "channel inbound: HumanInput consumed"
                 );
                 return Ok(());
+            }
+            // Use the same identity and credential boundaries as a group binding.
+            let mut binding = binding;
+            let mut caller_ingress = caller_ingress;
+            if let Some((_, group_id)) = &borrowed {
+                if collaboration {
+                    // Bot bindings default to per-sender, Group bindings to shared.
+                    binding.group_chat_scope.get_or_insert(GroupChatScope::PerSender);
+                    binding.target = BindingTarget::Group { group_id: group_id.clone() };
+                    caller_ingress = None;
+                }
             }
             let caller_execution = self.caller_execution_for(&binding, &msg)?;
             let ctx = self
@@ -224,6 +252,10 @@ impl ChannelService for BcsChannelService {
                 return Err(ChannelInboundError::new(ChannelInboundFailureKind::InvalidInbound, false,
                     "caller execution does not support state-machine targets"));
             }
+            if borrowed.is_some() && ctx.state_machine_trigger {
+                return Err(ChannelInboundError::new(ChannelInboundFailureKind::SessionResolutionFailed,
+                    false, "selected group strategy changed"));
+            }
             if ctx.state_machine_trigger {
                 return self
                     .start_state_machine_from_inbound(&ctx, &msg, &actor_id)
@@ -235,7 +267,13 @@ impl ChannelService for BcsChannelService {
 
             // /new 归档旧会话后，并发消息可能同时看到 Completed 状态；
             // 锁内完成"解析或创建 + 映射重指"，保证只建一个新会话。
-            let (session_id, reused_session) = {
+            let (session_id, reused_session) = if let Some((id, group_id)) = &borrowed {
+                if group_id != &ctx.group_id {
+                    return Err(ChannelInboundError::new(ChannelInboundFailureKind::SessionResolutionFailed,
+                        false, "selected group changed"));
+                }
+                (id.clone(), true)
+            } else {
                 let _guard = self.chat_session_resolution_lock.lock().await;
                 let resolved = self
                     .resolve_or_create_chat_session(&ctx, &msg)
@@ -288,28 +326,30 @@ impl ChannelService for BcsChannelService {
                 "channel inbound: conversation mapped"
             );
 
-            let mut participant = Participant::human(actor_id.clone(), ParticipantRole::Consultant);
-            participant.mode = Some(ParticipantMode::Present);
-            participant.bot_name = msg.im_user_nick.clone();
-            self.sessions
-                .add_participant(&session_id, participant)
-                .await
-                .map_err(|error| {
-                    inbound_failure(
-                        ChannelInboundFailureKind::SessionResolutionFailed,
-                        true,
-                        error,
-                    )
-                })?;
-            info!(
-                channel_type = %msg.channel_type,
-                account_ref = %account_ref,
-                msg_id = %msg.msg_id,
-                bcs_session_id = %session_id,
-                actor_id = %actor_id,
-                "channel inbound: participant added"
-            );
-
+            // Borrowed Sessions require existing membership, never enroll a sender.
+            if borrowed.is_none() {
+                let mut participant = Participant::human(actor_id.clone(), ParticipantRole::Consultant);
+                participant.mode = Some(ParticipantMode::Present);
+                participant.bot_name = msg.im_user_nick.clone();
+                self.sessions
+                    .add_participant(&session_id, participant)
+                    .await
+                    .map_err(|error| {
+                        inbound_failure(
+                            ChannelInboundFailureKind::SessionResolutionFailed,
+                            true,
+                            error,
+                        )
+                    })?;
+                info!(
+                    channel_type = %msg.channel_type,
+                    account_ref = %account_ref,
+                    msg_id = %msg.msg_id,
+                    bcs_session_id = %session_id,
+                    actor_id = %actor_id,
+                    "channel inbound: participant added"
+                );
+            }
             let dispatch_group_id = ctx.group_id.clone();
             let dispatch_session_id = session_id.clone();
             let dispatch_actor_id = actor_id.clone();
@@ -319,6 +359,13 @@ impl ChannelService for BcsChannelService {
                 staff_no: msg.im_user_id.trim().to_string(),
             });
             let channel_sender_identity = channel_sender_identity(&binding, &msg, &caller);
+            if msg.conversation_type == "2" && (borrowed.is_some() || matches!(binding.target, BindingTarget::Bot { .. }))
+                && !self.route_still_current(&binding, &msg, borrowed.as_ref().map(|(id, _)| id.as_str()))
+                    .await.map_err(|error| inbound_failure(ChannelInboundFailureKind::SessionResolutionFailed, true, error))?
+            {
+                return Err(ChannelInboundError::new(ChannelInboundFailureKind::SessionResolutionFailed,
+                    false, "conversation route changed during admission"));
+            }
             let outcome = self
                 .message_flow
                 .handle_web_send(WebSendCommand {
@@ -402,7 +449,11 @@ impl ChannelService for BcsChannelService {
             .conversations
             .list_by_bcs_session(&msg.bcs_session_id)
             .await?;
-        if let Some(conv) = self.channel_route_from_session_meta(&session) {
+        let borrowed = self.conversations.route_for_session(&session.id).await?;
+        let metadata_only = conversations.is_empty() && borrowed.is_none();
+        if let Some(route) = &borrowed {
+            conversations.push(route.clone());
+        } else if let Some(conv) = self.channel_route_from_session_meta(&session) {
             if !conversations
                 .iter()
                 .any(|existing| existing.binding_id == conv.binding_id)
@@ -419,6 +470,10 @@ impl ChannelService for BcsChannelService {
                 continue;
             };
             if binding.status != BindingStatus::Active {
+                continue;
+            }
+            let routed = borrowed.as_ref() == Some(&conv);
+            if routed && !self.route_allowed(&binding, &conv, &session, &group)? {
                 continue;
             }
             if !binding_relevant_to_group(&binding, &msg.group_id, &session) {
@@ -485,6 +540,29 @@ impl ChannelService for BcsChannelService {
             let _delivery_guard = self
                 .outbound_delivery_guard(&binding.id, &im_conversation_id, &msg.run_id)
                 .await;
+            // Recheck after waiting for stream ordering, including metadata fallback.
+            if conv.im_conversation_type == "2" && matches!(binding.target, BindingTarget::Bot { .. }) {
+                let active = self.conversations.route(&conv).await?;
+                if routed {
+                    if active.as_ref() != Some(&conv) { continue; }
+                } else if metadata_only || active.is_some() {
+                    // The original per-message reply stays with its destination even
+                    // when the default has moved or another Session is now selected.
+                    let origin = session.meta.as_ref().and_then(|m| m.get("channel"))
+                        .and_then(|channel| channel.get("per_message_source"));
+                    let original_reply = match origin {
+                        Some(serde_json::Value::String(id)) => match &msg.source_im_message_id {
+                            Some(source) => source == id,
+                            None => active.is_none(),
+                        },
+                        Some(_) => false,
+                        // Older Sessions cannot prove their source across a switch.
+                        None => active.is_none() && binding.config.get(GROUP_CHAT_NEW_SESSION_CONFIG)
+                            .and_then(|v| v.as_bool()) == Some(true),
+                    };
+                    if !original_reply { continue; }
+                }
+            }
             let result = match delivery
                 .deliver_event(ChannelOutboundEvent {
                     binding_ref,
@@ -496,7 +574,7 @@ impl ChannelService for BcsChannelService {
                     run_id: msg.run_id.clone(),
                     sender_actor_id: msg.sender_actor_id.clone(),
                     sender_label: msg.sender_label.clone(),
-                    render_sender_label: matches!(binding.target, BindingTarget::Group { .. })
+                    render_sender_label: (routed || matches!(binding.target, BindingTarget::Group { .. }))
                         && binding.outbound_visibility == Visibility::FullTranscript,
                     sender_role: msg.sender_role,
                     kind: msg.kind,
@@ -638,10 +716,13 @@ impl ChannelService for BcsChannelService {
             .as_deref()
             .map(|value| normalize_required(value, "channel_type"))
             .transpose()?;
-        let mappings = self
+        let mut mappings = self
             .conversations
             .list_by_bcs_session(bcs_session_id)
             .await?;
+        if let Some(route) = self.conversations.route_for_session(bcs_session_id).await? {
+            mappings.push(route);
+        }
         // Rollover replaces the live mapping, but the old session retains its source.
         if mappings.is_empty() {
             let Some(session) = self.sessions.try_get(bcs_session_id).await? else {

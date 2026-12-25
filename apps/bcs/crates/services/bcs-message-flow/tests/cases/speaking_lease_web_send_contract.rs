@@ -419,6 +419,16 @@ async fn group_dispatch_admits_with_dual_caller_enabled_targets() {
 }
 
 #[tokio::test]
+async fn channel_collaboration_checks_the_full_session_for_caller_requirements() {
+    let world = harness_with_extra_bot(false, true, true).await;
+    let mut members = vec![String::from("bot-driver")];
+    assert!(world.flow.supports_channel_collaboration(&members).await.unwrap());
+    members.push(String::from("bot-worker"));
+    assert!(!world.flow.supports_channel_collaboration(&members).await.unwrap());
+    assert_eq!(world.store.checks.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
 async fn speaking_lease_never_substitutes_for_missing_caller_ingress() {
     let world = harness(true, true).await;
     let mut command = send_command(None);

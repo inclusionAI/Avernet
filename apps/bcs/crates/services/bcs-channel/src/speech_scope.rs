@@ -45,10 +45,23 @@ impl BcsChannelService {
         if session.caller_principal.as_deref() != Some(principal.as_str()) {
             return Ok(None);
         }
-        let Some(mapped) = self.conversations.get(
-            &binding.id, &route.im_conversation_id, SessionScope::PerSender, Some(user_id),
-        ).await? else {
-            return Ok(None);
+        let mapped = match self.conversations.route(&route).await? {
+            Some(active) => {
+                if active.bcs_session_id != session.id
+                    || !self.route_allowed(&binding, &active, session, group)?
+                {
+                    return Ok(None);
+                }
+                active
+            }
+            None => {
+                let Some(mapped) = self.conversations.get(
+                    &binding.id, &route.im_conversation_id, SessionScope::PerSender, Some(user_id),
+                ).await? else {
+                    return Ok(None);
+                };
+                mapped
+            }
         };
         if mapped.bcs_session_id != session.id || mapped.im_conversation_type != "2"
             || mapped.session_scope != SessionScope::PerSender

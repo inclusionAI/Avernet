@@ -479,6 +479,12 @@ pub struct ConflictPosition {
 
 #[async_trait]
 pub trait MessageFlowService: Send + Sync {
+    /// Preflight a borrowed collaboration whose group ingress cannot supply
+    /// Caller identity or a speaking lease. Send-time admission still applies.
+    async fn supports_channel_collaboration(&self, _bot_ids: &[String]) -> ServiceResult<bool> {
+        Ok(false)
+    }
+
     async fn dispatch_session_task(&self, _cmd: DirectTaskDispatchCommand) -> ServiceResult<DirectTaskDispatchOutcome> {
         Err(service_not_configured("direct task dispatch"))
     }

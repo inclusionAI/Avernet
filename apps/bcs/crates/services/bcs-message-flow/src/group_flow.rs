@@ -561,6 +561,14 @@ pub(crate) fn request_session_key(frame: &BcsFrame) -> Option<String> {
 
 #[async_trait]
 impl MessageFlowService for BcsMessageFlow {
+    async fn supports_channel_collaboration(&self, bot_ids: &[String]) -> ServiceResult<bool> {
+        let Some(deps) = &self.caller_admission else { return Ok(true) };
+        let configs = deps.control_plane
+            .get_caller_configurations(bot_ids, &bcs_config::resolve_env_str()).await?;
+        Ok(!configs.iter().any(|(_, config)| config.snapshot.as_ref()
+            .is_some_and(|snapshot| snapshot.caller_identity.enabled)))
+    }
+
     async fn get_delivery_policy(&self, caller: CallerContext) -> ServiceResult<bcs_config_api::message_delivery::DeliveryPolicyRecord> {
         self.delivery_policy.as_ref().ok_or_else(|| ServiceError::InternalError("delivery policy unavailable".into()))?.get(caller).await
     }

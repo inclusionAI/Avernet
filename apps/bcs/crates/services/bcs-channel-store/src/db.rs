@@ -420,8 +420,66 @@ impl DbConversationSessionStore {
     }
 }
 
+const ROUTE_KEY: &str = "binding_id = ? AND im_conversation_id = ? AND session_scope = ? AND im_user_id = ?";
+
+fn route_params(key: &ConversationSessionMap) -> Vec<DbValue> {
+    vec![
+        DbValue::from(key.binding_id.as_str()),
+        DbValue::from(key.im_conversation_id.as_str()),
+        DbValue::from(session_scope_to_str(key.session_scope)),
+        DbValue::from(im_user_id_value(key.im_user_id.as_deref())),
+    ]
+}
+
 #[async_trait]
 impl ConversationSessionRepoPort for DbConversationSessionStore {
+    async fn route(&self, key: &ConversationSessionMap) -> ServiceResult<Option<ConversationSessionMap>> {
+        let rows = self.query("route", DbStatement::with_params(
+            format!("SELECT * FROM bcs_channel_routes WHERE {ROUTE_KEY}"), route_params(key),
+        )).await?;
+        rows.first().map(row_to_conversation).transpose()
+    }
+
+    async fn route_for_session(&self, id: &str) -> ServiceResult<Option<ConversationSessionMap>> {
+        let rows = self.query("route_for_session", DbStatement::with_params(
+            "SELECT * FROM bcs_channel_routes WHERE bcs_session_id = ?", vec![DbValue::from(id)],
+        )).await?;
+        rows.first().map(row_to_conversation).transpose()
+    }
+
+    async fn switch_route(&self, key: &ConversationSessionMap, expected: Option<&str>, target: Option<&str>) -> ServiceResult<bool> {
+        let mut params = route_params(key);
+        let sql = match (expected, target) {
+            (None, None) => return Ok(self.route(key).await?.is_none()),
+            (None, Some(id)) => {
+                params.extend([DbValue::from(key.im_conversation_type.as_str()), DbValue::from(id), DbValue::from(key.last_active_at)]);
+                "INSERT INTO bcs_channel_routes (binding_id, im_conversation_id, session_scope, im_user_id, im_conversation_type, bcs_session_id, last_active_at) VALUES (?, ?, ?, ?, ?, ?, ?)".into()
+            }
+            (Some(old), Some(id)) => {
+                params.push(DbValue::from(old));
+                params.insert(0, DbValue::from(key.last_active_at));
+                params.insert(0, DbValue::from(id));
+                format!("UPDATE bcs_channel_routes SET bcs_session_id = ?, last_active_at = ? WHERE {ROUTE_KEY} AND bcs_session_id = ?")
+            }
+            (Some(old), None) => {
+                params.push(DbValue::from(old));
+                format!("DELETE FROM bcs_channel_routes WHERE {ROUTE_KEY} AND bcs_session_id = ?")
+            }
+        };
+        match self.execute("switch_route", DbStatement::with_params(sql, params)).await {
+            Ok(count) => Ok(count == 1),
+            Err(error) => {
+                // A concurrent insert or competing destination may have won a unique key.
+                if let Some(id) = target {
+                    if self.route_for_session(id).await?.is_some() || self.route(key).await?.is_some_and(|m| Some(m.bcs_session_id.as_str()) != expected) {
+                        return Ok(false);
+                    }
+                }
+                Err(error)
+            }
+        }
+    }
+
     async fn get(
         &self,
         binding_id: &str,
@@ -543,6 +601,9 @@ impl ConversationSessionRepoPort for DbConversationSessionStore {
     }
 
     async fn delete_by_binding(&self, binding_id: &str) -> ServiceResult<u64> {
+        self.execute("delete_routes", DbStatement::with_params(
+            "DELETE FROM bcs_channel_routes WHERE binding_id = ?", vec![DbValue::from(binding_id)],
+        )).await?;
         self.execute(
             "delete_conversations_by_binding",
             DbStatement::with_params(
@@ -1473,6 +1534,7 @@ mod tests {
         )
         .await?;
 
+        execute_schema(&db, include_str!("../../../../migrations/sqlite/052_channel_routes.sql")).await?;
         Ok(Arc::new(db))
     }
 
@@ -1894,6 +1956,27 @@ mod tests {
             "2000-01-01 00:00:00"
         );
 
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn route_cas_preserves_default_and_excludes_other_destinations() -> ServiceResult<()> {
+        let (_, repo, _) = sqlite_stores().await?;
+        let key = conversation(SessionScope::PerSender, Some("u1"), "original", 1);
+        let other = conversation(SessionScope::PerSender, Some("u2"), "other", 2);
+        repo.upsert(key.clone()).await?;
+        assert!(repo.switch_route(&key, None, Some("a")).await?);
+        assert!(!repo.switch_route(&other, None, Some("a")).await?);
+        assert!(!repo.switch_route(&key, None, Some("b")).await?);
+        assert!(repo.switch_route(&key, Some("a"), Some("b")).await?);
+        assert!(!repo.switch_route(&key, Some("a"), None).await?);
+        assert_eq!(repo.route_for_session("b").await?, repo.route(&key).await?);
+        assert!(repo.switch_route(&key, Some("b"), None).await?);
+        assert!(repo.route(&key).await?.is_none());
+        assert_eq!(repo.list_by_bcs_session("original").await?, vec![key.clone()]);
+        assert!(repo.switch_route(&other, None, Some("b")).await?);
+        repo.delete_by_binding(&key.binding_id).await?;
+        assert!(repo.route_for_session("b").await?.is_none());
         Ok(())
     }
 

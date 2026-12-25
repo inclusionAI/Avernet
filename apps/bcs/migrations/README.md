@@ -1115,3 +1115,14 @@ during startup.
 
 The preset table uses an auto-increment primary key, a unique Group/name pair,
 and creation and modification timestamps.
+
+## Channel session routes
+
+Apply [MySQL 056](mysql/056_channel_routes.sql) before deploying any Channel
+server. SQLite bootstrap applies
+[052](sqlite/052_channel_routes.sql). The new `bcs_channel_routes` table starts
+empty and requires no backfill. Its primary key selects one override per
+conversation scope and its unique Session key prevents cross-group reuse.
+Complete the rollout on all replicas before using
+[session switching](../docs/channel-group-sessions.md#switching-a-bot-binding-to-an-existing-chat).
+Restore default routes before rollback. Older servers ignore this table.

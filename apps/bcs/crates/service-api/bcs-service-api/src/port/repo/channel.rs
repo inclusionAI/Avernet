@@ -43,6 +43,20 @@ pub trait ChannelBindingRepoPort: Send + Sync {
 /// 调用方负责按 scope 传入会话级 `None` 或 per-sender 的 normalized IM 用户 ID。
 #[async_trait]
 pub trait ConversationSessionRepoPort: Send + Sync {
+    /// Explicit group routes borrow a Session without transferring lifecycle ownership.
+    /// Lookup uses only the four conversation key fields of the supplied map.
+    async fn route(&self, _key: &ConversationSessionMap) -> ServiceResult<Option<ConversationSessionMap>> {
+        Ok(None)
+    }
+    async fn route_for_session(&self, _id: &str) -> ServiceResult<Option<ConversationSessionMap>> {
+        Ok(None)
+    }
+    /// CAS by current Session (None means absent). None target restores the default.
+    /// At most one conversation may borrow a given Session. Unsupported stores reject writes.
+    async fn switch_route(&self, _key: &ConversationSessionMap, _expected: Option<&str>, _target: Option<&str>) -> ServiceResult<bool> {
+        Ok(false)
+    }
+
     async fn get(
         &self,
         binding_id: &str,

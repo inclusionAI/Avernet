@@ -198,13 +198,25 @@ impl ChannelBindingRepoPort for MemoryChannelBindingRepo {
 /// In-memory implementation of [`ConversationSessionRepoPort`].
 #[derive(Debug)]
 pub struct MemoryConversationSessionRepo {
+    routes: RwLock<Vec<ConversationSessionMap>>,
     maps: RwLock<Vec<ConversationSessionMap>>,
     data_dir: Option<PathBuf>,
 }
 
 impl MemoryConversationSessionRepo {
+    async fn save_routes(&self, routes: &[ConversationSessionMap]) -> ServiceResult<()> {
+        if let Some(dir) = &self.data_dir {
+            tokio::fs::create_dir_all(dir).await?;
+            let tmp = dir.join("channel_routes.tmp");
+            tokio::fs::write(&tmp, serde_json::to_vec(routes)?).await?;
+            tokio::fs::rename(tmp, dir.join("channel_routes.json")).await?;
+        }
+        Ok(())
+    }
+
     pub fn new() -> Self {
         Self {
+            routes: RwLock::new(Vec::new()),
             maps: RwLock::new(Vec::new()),
             data_dir: None,
         }
@@ -212,6 +224,7 @@ impl MemoryConversationSessionRepo {
 
     pub fn with_data_dir(data_dir: PathBuf) -> Self {
         Self {
+            routes: RwLock::new(Vec::new()),
             maps: RwLock::new(Vec::new()),
             data_dir: Some(data_dir),
         }
@@ -221,6 +234,10 @@ impl MemoryConversationSessionRepo {
         let Some(ref dir) = self.data_dir else {
             return Ok(());
         };
+        let routes = dir.join("channel_routes.json");
+        if tokio::fs::try_exists(&routes).await? {
+            *self.routes.write().await = serde_json::from_slice(&tokio::fs::read(routes).await?)?;
+        }
         let path = dir.join(CHANNEL_CONVERSATIONS_FILE);
         if !path.exists() {
             return Ok(());
@@ -267,6 +284,35 @@ impl Default for MemoryConversationSessionRepo {
 
 #[async_trait]
 impl ConversationSessionRepoPort for MemoryConversationSessionRepo {
+    async fn route(&self, key: &ConversationSessionMap) -> ServiceResult<Option<ConversationSessionMap>> {
+        Ok(self.routes.read().await.iter().find(|m| Self::key_matches(
+            m, &key.binding_id, &key.im_conversation_id, key.session_scope, key.im_user_id.as_deref(),
+        )).cloned())
+    }
+
+    async fn route_for_session(&self, id: &str) -> ServiceResult<Option<ConversationSessionMap>> {
+        Ok(self.routes.read().await.iter().find(|m| m.bcs_session_id == id).cloned())
+    }
+
+    async fn switch_route(&self, key: &ConversationSessionMap, expected: Option<&str>, target: Option<&str>) -> ServiceResult<bool> {
+        let mut routes = self.routes.write().await;
+        let mut next = routes.clone();
+        let index = next.iter().position(|m| Self::key_matches(
+            m, &key.binding_id, &key.im_conversation_id, key.session_scope, key.im_user_id.as_deref(),
+        ));
+        if index.map(|i| next[i].bcs_session_id.as_str()) != expected {
+            return Ok(false);
+        }
+        if let Some(i) = index { next.swap_remove(i); }
+        if let Some(id) = target {
+            if next.iter().any(|m| m.bcs_session_id == id) { return Ok(false); }
+            next.push(ConversationSessionMap { bcs_session_id: id.into(), ..key.clone() });
+        }
+        self.save_routes(&next).await?;
+        *routes = next;
+        Ok(true)
+    }
+
     async fn get(
         &self,
         binding_id: &str,
@@ -343,6 +389,15 @@ impl ConversationSessionRepoPort for MemoryConversationSessionRepo {
     }
 
     async fn delete_by_binding(&self, binding_id: &str) -> ServiceResult<u64> {
+        {
+            let mut routes = self.routes.write().await;
+            let mut next = routes.clone();
+            next.retain(|m| m.binding_id != binding_id);
+            if next.len() != routes.len() {
+                self.save_routes(&next).await?;
+                *routes = next;
+            }
+        }
         let deleted = {
             let mut maps = self.maps.write().await;
             let before = maps.len();

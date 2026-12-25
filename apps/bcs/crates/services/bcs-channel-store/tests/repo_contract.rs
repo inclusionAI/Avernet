@@ -485,3 +485,56 @@ fn binding(id: &str, account_ref: &str, status: BindingStatus) -> ChannelBinding
         }),
     }
 }
+
+#[tokio::test]
+async fn explicit_route_survives_restart_but_never_owns_the_session() -> ServiceResult<()> {
+    let dir = tempfile::tempdir()?;
+    let key = conversation_map("binding", "conv", SessionScope::PerSender, Some("u"), "owned", 1);
+    let repo = MemoryConversationSessionRepo::with_data_dir(dir.path().into());
+    assert!(repo.switch_route(&key, None, Some("borrowed")).await?);
+    let reopened = MemoryConversationSessionRepo::with_data_dir(dir.path().into());
+    reopened.load_from_disk().await?;
+    assert_eq!(reopened.route(&key).await?.unwrap().bcs_session_id, "borrowed");
+    assert!(reopened.list_by_binding("binding").await?.is_empty());
+    assert!(!reopened.switch_route(&key, Some("stale"), None).await?);
+    assert!(reopened.switch_route(&key, Some("borrowed"), None).await?);
+    repo.load_from_disk().await?;
+    assert!(repo.route_for_session("borrowed").await?.is_none());
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires BCS_TEST_MYSQL_URL pointing to a disposable MySQL database"]
+async fn real_mysql_route_cas() -> Result<(), Box<dyn std::error::Error>> {
+    use bcs_channel_store::DbConversationSessionStore;
+    use bcs_config_api::{MysqlDbConfig, StatementProtocol, mysql::MysqlConnectionConfig};
+    use bcs_db_api::{DbPlugin, DbStatement};
+    use bcs_db_mysql::{MysqlDbManager, MysqlDbPlugin};
+    use std::sync::Arc;
+
+    let opts = mysql_async::Opts::from_url(&std::env::var("BCS_TEST_MYSQL_URL")?)?;
+    for protocol in [StatementProtocol::Text, StatementProtocol::Prepared] {
+        let config = MysqlDbConfig::new().with_database(opts.db_name().unwrap())
+            .with_connection(MysqlConnectionConfig {
+                connection_type: "direct".into(), host: Some(opts.ip_or_hostname().to_string()),
+                port: Some(opts.tcp_port()), user: opts.user().map(str::to_string),
+                password: opts.pass().map(str::to_string), extra: Default::default(),
+            }).with_statement_protocol(protocol);
+        let manager = MysqlDbManager::new(config).await?;
+        let db = Arc::new(MysqlDbPlugin::new(manager.clone(), "bcs"));
+        db.execute(DbStatement::new(include_str!("../../../../migrations/mysql/056_channel_routes.sql"))).await?;
+        let repo = DbConversationSessionStore::mysql(db.clone());
+        let key = conversation_map("binding", "conv", SessionScope::Conversation, None, "original", 1);
+        let other = conversation_map("binding", "other", SessionScope::Conversation, None, "other", 2);
+        assert!(repo.switch_route(&key, None, Some("one")).await?);
+        assert!(!repo.switch_route(&other, None, Some("one")).await?);
+        assert!(repo.switch_route(&key, Some("one"), Some("two")).await?);
+        assert!(!repo.switch_route(&key, Some("one"), None).await?);
+        assert_eq!(repo.route_for_session("two").await?.unwrap().im_conversation_id, "conv");
+        assert!(repo.switch_route(&key, Some("two"), None).await?);
+        assert!(repo.route(&key).await?.is_none());
+        db.execute(DbStatement::new("DROP TABLE bcs_channel_routes")).await?;
+        manager.close().await;
+    }
+    Ok(())
+}

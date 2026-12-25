@@ -220,6 +220,7 @@ impl SessionRepoPort for RecordingSessionRepo {
 
 #[derive(Default)]
 pub(super) struct RecordingMessageFlow {
+    pub(super) caller_bot: Mutex<Option<String>>,
     pub(super) web_sends: Mutex<Vec<WebSendCommand>>,
     pub(super) failed_dispatch_count: Mutex<usize>,
     pub(super) active_run_ids: Mutex<Vec<String>>,
@@ -231,6 +232,10 @@ pub(super) struct RecordingMessageFlow {
 
 #[async_trait]
 impl MessageFlowService for RecordingMessageFlow {
+    async fn supports_channel_collaboration(&self, bot_ids: &[String]) -> ServiceResult<bool> {
+        Ok(self.caller_bot.lock().await.as_ref().is_none_or(|bot| !bot_ids.contains(bot)))
+    }
+
     async fn handle_web_send(&self, cmd: WebSendCommand) -> ServiceResult<WebSendOutcome> {
         self.web_sends.lock().await.push(cmd);
         let failed_count = *self.failed_dispatch_count.lock().await;

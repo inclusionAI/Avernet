@@ -180,6 +180,7 @@ const SQLITE_VERSIONED_MIGRATIONS: &[SqliteMigration] = &[
         version: 51,
         name: "bot_policy_profile",
     },
+    SqliteMigration { version: 52, name: "channel_routes" },
 ];
 
 pub fn sqlite_target_version() -> i64 {
@@ -668,6 +669,12 @@ async fn apply_sqlite_migration_body(
             db.transaction(steps).await?;
             Ok(())
         }
+        52 => {
+            db.execute(DbStatement::new(include_str!(
+                "../../../../migrations/sqlite/052_channel_routes.sql"
+            ))).await?;
+            Ok(())
+        }
         _ => Ok(()),
     }
 }
@@ -788,6 +795,9 @@ fn sqlite_migration_checksum(migration: &SqliteMigration) -> String {
     }
     if migration.version == 51 {
         hasher.update(include_bytes!("../../../../migrations/sqlite/051_bot_policy_profile.sql"));
+    }
+    if migration.version == 52 {
+        hasher.update(include_bytes!("../../../../migrations/sqlite/052_channel_routes.sql"));
     }
     hex::encode(hasher.finalize())
 }

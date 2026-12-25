@@ -53,6 +53,11 @@ reuse of the current session.
 - Existing inbound deduplication still suppresses repeated message IDs.
 - Starting another session does not cancel or archive the previous run. Its
   replies retain their original channel route through session metadata.
+  New per-message Sessions record the originating message ID at creation.
+  Disabling the option while a reply is pending preserves that reply.
+  After a switch, a late reply can still reach its original destination
+  when its source message ID matches the recorded ID.
+  Older Sessions without this field retain the binding-based fallback.
 
 ### Contract and compatibility
 
@@ -68,3 +73,53 @@ The `group_new_session_per_message_*` tests in `bcs-channel` exercise the public
 application service for configuration validation, both target/scope combinations,
 DM compatibility, duplicate and concurrent delivery, old-session outbound routing,
 and independent workflow starts.
+
+## Switching a Bot binding to an existing chat
+
+Apply the [route migration](../migrations/README.md#channel-session-routes)
+before deploying the server. The service checks the existing Binding, Group
+and Session relationships directly. No route configuration is required.
+
+Mention the Bot in the group and send one of these commands as plain text.
+
+| Command | Effect |
+| --- | --- |
+| `/session` | Show the current selection or the default Session if one exists. |
+| `/switch <session_id>` | Select an eligible running Chat. |
+| `/switch default` | Drop the override. The original Session is reused if still running. |
+
+The provider must supply verified Channel ingress in the same environment.
+A Bot binding defaults to per-sender scope. A verified sender can switch or
+restore their own route. For a shared binding, only the Binding creator
+(`created_by` matching the verified IM user ID) can switch or restore the
+whole group's route. Shared changes are denied if the Binding has no creator.
+
+The operator must be a present Human participant of the target Session.
+For a collaboration, the operator must also be both the creator and the
+original calling principal. The bound Bot must belong to the Group and Session.
+For a historical channel Session, use its managed Group ID and the same
+binding, conversation, scope and sender. Channel metadata alone cannot grant
+access. Direct, state-machine, legacy Caller and new-per-message routes are
+ineligible. Collaboration Sessions with a Caller-enabled Bot are also
+ineligible because group ingress lacks the required identity and speaking
+lease. The service checks all Session Bots before switching and again on
+subsequent sends. A target cannot be borrowed by two destinations.
+
+All subsequent senders must already be present in the selected Session.
+Responses visible under the binding's outbound policy can reach **everyone in
+the IM group**, including responses to activity from other clients. Per-sender
+selection does not make group replies private. Select only Sessions suitable for the group.
+The service rechecks resource relationships on inbound and outbound routing.
+Invalid overrides block delivery until restored. While switched, restore default before issuing
+`/new`, `/abort` or queue cancellation commands.
+
+The [channel service](../crates/services/bcs-channel/src/switching.rs) uses a
+separate compare-and-set override. The default mapping retains lifecycle
+ownership. Removing a binding does not close the borrowed Session. The
+reverse lookup API can still report a Session's historical source. The
+in-process reset tracker rejects switches for known active runs and pending
+resets. It cannot detect all work on other instances or recall messages
+already handed to a provider.
+
+Run `cargo test -p bcs-channel switching` from the BCS workspace for
+[command and routing coverage](../crates/services/bcs-channel/src/tests/switching.rs).
