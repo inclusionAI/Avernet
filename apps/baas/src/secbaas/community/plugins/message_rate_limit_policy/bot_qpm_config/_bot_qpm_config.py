@@ -12,13 +12,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from secbaas.community.core.repository.bot_qpm import BotQpmRepository
+from secbaas.community.core.repository.bot_qpm import BotQpmRecord, BotQpmRepository
 from secbaas.community.logger import get_logger
 from secbaas.community.plugins.message_rate_limit_policy.config_file import (
     ConfigFileMessageRateLimitPolicyProvider,
-)
-from secbaas.community.spi.message_rate_limit_policy import (
-    BotMessageRateLimitPolicyProvider,
 )
 from secbaas.community.spi.message_rate_limiter import MessageRateLimitPolicy
 
@@ -53,7 +50,7 @@ class BotQpmConfigMessageRateLimitPolicyProvider:
             )
         return await self._fallback.resolve(bot_id=bot_id)
 
-    def _load_record(self, bot_id: str):
+    def _load_record(self, bot_id: str) -> BotQpmRecord | None:
         try:
             return self._repository.get_by_bot_id(bot_id)
         except Exception as exc:  # noqa: BLE001 - a DB failure falls back to static config
