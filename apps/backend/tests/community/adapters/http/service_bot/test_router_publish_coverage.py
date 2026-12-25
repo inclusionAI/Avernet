@@ -374,6 +374,68 @@ async def test_sync_scale_progress_success_and_errors():
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_publish_flow_order_not_found_classified_as_warning(caplog):
+    """四个 publish_id 定向流程端点的确定性缺单（PublishNotFoundError）→ 404 信封
+    + WARNING、零 ERROR（调用方点名查询的 absent order 是可判定状态，与
+    get_bot_stage_binding_info / BotNotFoundError 分级一致）；真实流程故障
+    （PublishFlowServiceError）不得降级：500 + ERROR 反例守卫。"""
+    flow = MagicMock()
+    req = PublishFlowRequest(publish_id=1)
+    cases = [
+        (
+            "process_publish",
+            "process",
+            lambda: router_publish.process_publish(request=req, user=_USER, flow_service=flow),
+        ),
+        (
+            "describe_publish",
+            "describe_publish",
+            lambda: router_publish.describe_publish(1, user=_USER, flow_service=flow),
+        ),
+        (
+            "sync_scale_progress",
+            "sync_scale_progress",
+            lambda: router_publish.sync_scale_progress(1, user=_USER, flow_service=flow),
+        ),
+        (
+            "restart_status",
+            "sync_restart_progress",
+            lambda: router_publish.restart_status(1, user=_USER, flow_service=flow),
+        ),
+    ]
+    for name, flow_method, call in cases:
+        mock = getattr(flow, flow_method)
+
+        # 确定性缺单 → 404 + WARNING，零 ERROR
+        mock.side_effect = PublishNotFoundError("Order missing")
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="start"):
+            resp = await call()
+        assert_error(resp, 404, "Order missing")
+        assert any(
+            r.levelno == logging.WARNING
+            and f"[{name}]" in r.getMessage()
+            and "Order not found" in r.getMessage()
+            for r in caplog.records
+        )
+        assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+        # 真实流程故障反例：500 + ERROR 分级保持不变
+        mock.side_effect = PublishFlowServiceError("flow boom")
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="start"):
+            resp = await call()
+        assert_error(resp, 500, "flow boom")
+        assert any(
+            r.levelno == logging.ERROR
+            and f"[{name}]" in r.getMessage()
+            and "flow boom" in r.getMessage()
+            for r in caplog.records
+        )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_update_publish_status_success_and_errors():
     req = UpdatePublishStatusRequest(source_status="draft", target_status="built", failed_status="building")
     service = MagicMock()
