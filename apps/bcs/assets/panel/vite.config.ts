@@ -1,4 +1,6 @@
+import { packStyles } from './scripts/pack-styles.mjs';
 export default {
+  plugins: [packStyles()],
   define: {
     'process.env.NODE_ENV': JSON.stringify('production'),
   },

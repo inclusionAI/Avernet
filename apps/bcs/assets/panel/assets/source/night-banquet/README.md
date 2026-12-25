@@ -102,3 +102,19 @@ carries the WebP as one embedded `data:image/webp;base64` image, and
 as a 400×240, five-column, 80×80-cell atlas. Both are regenerated from
 `derived/` by the atlas script, keeping the combined production atlas budget
 under 120 KiB.
+
+## Runtime WebP atlases
+
+The six-seat scene embeds two checked-in WebP files from
+`src/undercover-game/assets/`. No image tools run at install or build time.
+The SVG reference atlases are retained for reproducibility and included
+in the asset scan alongside these WebP files.
+
+- `night-hall.webp` uses the original `bg-hall.png` resized to width 560
+  with the original aspect ratio, then encoded at quality 64 and effort 6.
+- `night-seats.webp` is a transparent 1040 × 80 strip with thirteen 80 × 80
+  cells. Composite the derived PNGs in order (normal 1–6, judge, eliminated
+  1–6) from left to right, then encode at quality 68 and effort 6.
+
+The encoding used Sharp 0.35.5. Public seat order determines the sprite.
+The artwork carries no role, private word or vote information.
