@@ -444,3 +444,45 @@ async def test_mode_recovery_uses_its_own_capacity_not_the_worker_pool():
     release.set()
     await harness.shutdown()
     assert harness.metrics_snapshot()["harness.mode_recovery.inflight"] == 0
+
+
+# -- in-contract capacity smoke test ---------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_capacity_bounds_hold_and_metrics_are_collected_under_load():
+    """Forty candidates at the configured bounds: bounded depth, full delivery."""
+    total = 40
+    repo = FakeRepo(
+        actions={i: action(i, K.LONG_RUN_INTERVENTION) for i in range(1, total + 1)},
+        ids={"teamclaw": list(range(1, total + 1))},
+    )
+    products = FakeProducts(delay=0.002)
+    harness = ColletHarness(
+        repo,
+        products,
+        None,
+        clock=lambda: NOW,
+        settings=settings(workers=4, queue_capacity=8, send_timeout_seconds=5.0),
+    )
+    started = time.monotonic()
+    try:
+        while products.calls < total:
+            assert time.monotonic() - started < 5.0
+            await harness.scan_once(limit=50)
+            await wait_for(lambda: not harness._scheduled_keys, timeout=3.0)
+    finally:
+        await harness.shutdown()
+    elapsed = time.monotonic() - started
+
+    metrics = harness.metrics_snapshot()
+    assert products.calls == total
+    assert metrics["harness.job.sent"] == total
+    assert metrics["harness.queue.depth_max"] <= 8
+    assert metrics["harness.queue.wait.count"] == total
+    assert metrics["harness.queue.enqueued"] == total
+    assert metrics.get("harness.claim.timeouts", 0) == 0
+    assert metrics.get("harness.unknown_delivery", 0) == 0
+    # A bounded pool completes this page far inside its budget; the exact value
+    # is environment dependent, so only guard against an unbounded stall.
+    assert elapsed < 5.0
