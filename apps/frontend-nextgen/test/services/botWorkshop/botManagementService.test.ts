@@ -39,7 +39,7 @@ test('变更归属空间只查询当前用户可用空间', async () => {
 });
 
 test('创建团队后返回可用于迁移的空间', async () => {
-  mockedCreateSpace.mockResolvedValue({ data: { space_id: 12, space_name: '研发团队', space_type: 'TEAM' } });
+  mockedCreateSpace.mockResolvedValue({ code: 201000, data: { space_id: 12, space_name: '研发团队', space_type: 'TEAM' } });
 
   await expect(botManagementService.createTeamSpace('研发团队', '149608')).resolves.toEqual({
     id: 12,

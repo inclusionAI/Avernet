@@ -171,6 +171,7 @@ class BotInventoryItem(BaseModel):
         default=None,
         description="Unavailable actions mapped to caller-facing reasons, when any.",
     )
+    needs_space_migration: bool = Field(default=False, description="Personal Space Bot with existing collaborators.")
     edit_lock: EditLockState | None = Field(
         default=None,
         description="Current Bot-level collaborative edit lock for an operable service Bot; null for other cards.",

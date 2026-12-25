@@ -188,5 +188,8 @@ class ServiceEditLockPort(Protocol):
     """Batch service/Team-personal Bot edit-lock projection consumed by inventory."""
 
     def states_for_bots(
-        self, *, bots: Sequence[Mapping[str, Any]]
+        self,
+        *,
+        bots: Sequence[Mapping[str, Any]],
+        migration_only_pairs: frozenset[tuple[str, str]] = frozenset(),
     ) -> Mapping[tuple[str, str], ServiceEditLockState]: ...

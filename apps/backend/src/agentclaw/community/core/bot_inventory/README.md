@@ -98,3 +98,15 @@ The inventory `edit_lock` schema contains lock state only. Caller-specific
 `can_edit` belongs to the standalone edit-lock endpoint response; inventory
 consumers continue to derive permissions from `actions` and ownership. Sharing
 lock state fields must not add an uncomputed `can_edit=false` to inventory cards.
+
+
+## Personal Space migration hint
+
+Inventory cards expose `needs_space_migration` for personal-Space Bots with
+stored collaborator records. The page-slice collaborator projection also
+covers owned personal cloud Bots, without exposing an edit lock for those
+migration-only rows. It uses the existing batch collaborator read and skips
+lock reads when only migration hints are needed. Team and local desktop cards
+do not receive the hint. Owners can read their personal Bot's historical
+editor roster for migration; editor mutation policy remains governed by the
+existing collaboration contract.

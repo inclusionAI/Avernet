@@ -9,6 +9,10 @@ jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() } }))
 jest.mock('@/services/botWorkshop/botManagementService', () => ({
   botManagementService: {
     listCollaborators: jest.fn(),
+    listSpaces: jest.fn(),
+    createTeamSpace: jest.fn(),
+    addMigrationMember: jest.fn(),
+    changeSpace: jest.fn(),
     listSpaceMembers: jest.fn(),
     getEditorRequestPolicy: jest.fn(),
     updateEditorRequestPolicy: jest.fn(),
@@ -98,4 +102,37 @@ it('编辑权限进入审批时提示等待 Owner 审批，失败时也有明确
   await act(async () => result.current.requestAccess('再试一次'));
   expect(toast.error).toHaveBeenCalledWith('当前用户不在 Bot 所属空间内');
   expect(result.current.access.bot).toEqual(applicantBot);
+});
+
+it('先同步团队成员再迁移 Bot，部分失败时继续使用已创建空间', async () => {
+  const collaborators = [
+    { id: 1, userId: 'editor-1', name: '成员一', role: 'member' as const },
+    { id: 2, userId: 'editor-2', name: '成员二', role: 'admin' as const },
+  ];
+  const target = { ...bot, spaceKind: 'personal' as const, needsSpaceMigration: true };
+  jest.mocked(botManagementService.listSpaces).mockResolvedValue([]);
+  jest.mocked(botManagementService.listCollaborators).mockResolvedValue(collaborators);
+  jest.mocked(botManagementService.createTeamSpace).mockResolvedValue({ id: 12, name: '新团队', type: 'TEAM' });
+  jest.mocked(botManagementService.addMigrationMember)
+    .mockResolvedValueOnce(undefined)
+    .mockRejectedValueOnce(new Error('添加失败'))
+    .mockResolvedValueOnce(undefined);
+  jest.mocked(botManagementService.listSpaceMembers).mockResolvedValue([collaborators[0]]);
+  const reload = jest.fn().mockResolvedValue(undefined);
+  const { result } = renderHook(() => useBotWorkshopAccess('owner-1', reload));
+
+  act(() => result.current.openSpaceChange(target));
+  await waitFor(() => expect(result.current.access.loading).toBe(false));
+  expect(result.current.collaborators).toEqual(collaborators);
+  await act(async () => result.current.createTeamAndChangeSpace('新团队', collaborators));
+  expect(botManagementService.changeSpace).not.toHaveBeenCalled();
+  expect(result.current.access.createdSpace?.id).toBe(12);
+
+  await act(async () => result.current.createTeamAndChangeSpace('新团队', collaborators));
+  expect(botManagementService.createTeamSpace).toHaveBeenCalledTimes(1);
+  expect(botManagementService.listSpaceMembers).toHaveBeenCalledWith('12', 'owner-1', true);
+  expect(botManagementService.addMigrationMember).toHaveBeenCalledTimes(3);
+  expect(botManagementService.addMigrationMember).toHaveBeenLastCalledWith(12, collaborators[1], 'owner-1');
+  expect(botManagementService.changeSpace).toHaveBeenCalledWith(target, 12, 'owner-1');
+  expect(reload).toHaveBeenCalledTimes(1);
 });

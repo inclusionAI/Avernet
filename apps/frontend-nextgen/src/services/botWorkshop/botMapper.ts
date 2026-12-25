@@ -232,6 +232,7 @@ export function mapBotDto(dto: BackendUnknownRecord, addressedBotId?: string, cu
         }
       : undefined,
     needsEditLock: typeof lockRaw?.need_lock === 'boolean' ? lockRaw.need_lock : undefined,
+    needsSpaceMigration: typeof dto.needs_space_migration === 'boolean' ? dto.needs_space_migration : undefined,
     hasCollaborators: typeof lockRaw?.has_collaborators === 'boolean' ? lockRaw.has_collaborators : undefined,
     lock:
       lockRaw && (lockRaw.locked === true || !('locked' in lockRaw))
