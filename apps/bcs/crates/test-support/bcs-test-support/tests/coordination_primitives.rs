@@ -258,9 +258,12 @@ async fn membership_retention_is_thirty_days_and_heartbeats_refresh_it() {
 #[tokio::test]
 async fn daily_retention_keeps_the_original_deadline_until_the_one_day_boundary() {
     let hour = Duration::from_secs(3600);
+    let short_limit = MIN_DAILY_LEASE_RETENTION;
     for (daily, elapsed, ttl, expected) in [
         (false, 23, Some(hour), LeaseState::Terminated),
         (true, 23, Some(hour), LeaseState::Absent),
+        (true, 23, Some(short_limit), LeaseState::Absent),
+        (true, 23, Some(short_limit + Duration::from_millis(1)), LeaseState::Terminated),
         (true, 24, Some(hour), LeaseState::Terminated),
         (true, 23, None, LeaseState::Terminated),
     ] {
@@ -276,7 +279,7 @@ async fn daily_retention_keeps_the_original_deadline_until_the_one_day_boundary(
         // Inspect only at the first renewal's GC deadline. An earlier observer
         // could commit termination and start a new retention window.
         p.advance(LEASE_RETENTION - hour * elapsed);
-        assert_eq!(p.read_lease("key").await.unwrap(), expected);
+        assert_eq!(p.read_lease("key").await.unwrap(), expected, "daily={daily}, elapsed={elapsed}h, ttl={ttl:?}");
     }
 }
 
