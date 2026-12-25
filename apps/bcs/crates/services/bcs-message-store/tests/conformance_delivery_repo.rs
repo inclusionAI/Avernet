@@ -140,6 +140,36 @@ async fn sqlite_bound_context_page_does_not_read_unbounded_bodies() -> Result<()
 }
 
 #[tokio::test]
+async fn bound_contexts_partition_required_and_ordinary_rows_before_paging() -> Result<(), Box<dyn std::error::Error>> {
+    use bcs_service_api::port::repo::message_delivery::MessageDeliveryRepoPort;
+    let db = Arc::new(LocalSqliteDbPlugin::new()?);
+    migrations::run_sqlite_migrations(db.as_ref()).await?;
+    for (seq, projection) in [
+        (1_i64, "{}"),
+        (2, r#"{"required_context":null}"#),
+        (3, r#"{"required_context":false}"#),
+        (4, r#"{"required_context":true}"#),
+    ] {
+        db.execute(DbStatement::with_params(
+            "INSERT INTO bcs_message_deliveries
+             (delivery_id, env, source_message_id, target_bot_id, session_id, group_id, source_session_seq,
+              flow_kind, kind, status, state_version, may_have_been_sent, available_at_ms, created_at_ms,
+              updated_at_ms, attempt_no, semantic_projection_json, bound_to_delivery_id)
+             VALUES (?, 'dev', ?, 'bot', 'session', 'g', ?, 'system', 'inject', 'bound', 2, 0, 1, 1, 1, 0, ?, 'carrier')",
+            vec![format!("row{seq}").into(), format!("msg{seq}").into(), seq.into(), projection.into()],
+        )).await?;
+    }
+    let repo = MySqlMessageStore::sqlite(db, "dev".into());
+    // The newest row is required. It must neither consume an ordinary slot nor appear twice.
+    for (limit, expected) in [(0, vec![4]), (1, vec![4, 3]), (3, vec![4, 3, 2, 1])] {
+        let page = repo.bounded_contexts("carrier", limit).await?;
+        assert_eq!(page.total, 4);
+        assert_eq!(page.rows.iter().map(|row| row.source_session_seq).collect::<Vec<_>>(), expected);
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn batch_initialization_is_atomic_and_preserves_required_contexts() -> Result<(), Box<dyn std::error::Error>> {
     use bcs_domain::{DeliveryType, NewMessage, SenderType};
     use bcs_domain::message_delivery::{DeliveryFlowKind, MessageDeliveryStatus as Status};
