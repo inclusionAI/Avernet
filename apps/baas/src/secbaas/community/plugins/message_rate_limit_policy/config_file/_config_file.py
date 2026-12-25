@@ -37,8 +37,7 @@ class ConfigFileMessageRateLimitPolicyProvider:
             _to_policy(settings.default) if settings.default is not None else None
         )
         self._overrides = {
-            bot_id: _to_policy(policy)
-            for bot_id, policy in settings.overrides.items()
+            bot_id: _to_policy(policy) for bot_id, policy in settings.overrides.items()
         }
 
     async def resolve(self, *, bot_id: str) -> MessageRateLimitPolicy:
