@@ -203,10 +203,7 @@ all_restart() {
 all_clean() {
     local svc rc=0
     for svc in "${STOP_ORDER[@]}"; do
-        # bcsfuse_clean resets databases, which is not a routine group cleanup.
-        if [ "$svc" = bcsfuse ]; then
-            bcsfuse_stop || rc=$?
-        elif type -t "${svc}_clean" &>/dev/null; then
+        if type -t "${svc}_clean" &>/dev/null; then
             log_info ">>> Cleaning ${svc}..."
             "${svc}_clean" || rc=$?
         else

@@ -269,12 +269,11 @@ show_status() {
         local session_bot_uuid
         session_bot_uuid="$(session_bot_uuid_for "$profile")" || session_bot_uuid="unreadable"
         if health_ready "$port"; then
-            pass "$bot_id (port $port, profile $profile, lifecycle=resident, bot_uuid ${session_bot_uuid:-unassigned}): running"
+            pass "$bot_id (port $port, profile $profile, bot_uuid ${session_bot_uuid:-unassigned}): running"
         else
-            warn "$bot_id (port $port, profile $profile, lifecycle=resident, bot_uuid ${session_bot_uuid:-unassigned}): not running"
+            warn "$bot_id (port $port, profile $profile, bot_uuid ${session_bot_uuid:-unassigned}): not running"
         fi
     done
-    resident_purge_hint
     echo ""
 }
 
@@ -347,7 +346,7 @@ cmd_onboard() {
                 printf '%s\n' "$onboard_output"
                 if printf '%s\n' "$onboard_output" | grep -Eq 'valid bot token is required|401 Unauthorized'; then
                     fail "Token for $bot_id was rejected by BCS; refusing to clear session during onboard"
-                    resident_purge_hint
+                    fail "Run $(singlebox_cmd clean bots) or $(singlebox_cmd clean bcs_bots) if you intend to reset bot identity"
                     return 1
                 fi
 

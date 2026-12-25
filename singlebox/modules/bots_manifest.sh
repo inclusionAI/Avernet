@@ -303,8 +303,7 @@ bots_dynamic_specs() {
           $bot.skills,
           # Bash read collapses adjacent tab separators. Keep empty CSVs in column 8.
           ($bot.scopes // $default_scopes | if . == "" then " " else . end),
-          $runtime,
-          ($bot.lifecycle // "resident")
+          $runtime
         ]
       | @tsv
     ' "$manifest"
@@ -346,8 +345,7 @@ bots_dynamic_validate_manifest() {
             and (.name | type == "string" and length > 0)
             and (.summary | type == "string" and length > 0)
             and (.domains | type == "string" and length > 0)
-            and (.skills | type == "string" and length > 0)
-            and ((has("lifecycle") | not) or .lifecycle == "resident" or .lifecycle == "ephemeral");
+            and (.skills | type == "string" and length > 0);
         def ports:
             (.port_start | type == "number")
             and (.port_step | type == "number")
@@ -370,7 +368,7 @@ bots_dynamic_validate_manifest() {
                 and (.name | type == "string" and length > 0)
                 and all(.bots[];
                     common_bot
-                    and keys_allowed(["source", "profile", "name", "summary", "domains", "skills", "scopes", "runtime", "lifecycle"])
+                    and keys_allowed(["source", "profile", "name", "summary", "domains", "skills", "scopes", "runtime"])
                     and ((.runtime.type // "openclaw") as $runtime
                         | ($runtime == "openclaw" or $runtime == "rule")
                         and (
@@ -401,15 +399,14 @@ bots_dynamic_validate_manifest() {
       ' "$manifest" >/dev/null; then
         log_error "Invalid bot manifest schema: ${manifest}"
         log_error "Supported versions: 1 (OpenClaw only) and 2 (OpenClaw/rule runtimes)."
-        log_error "Optional lifecycle must be resident or ephemeral."
         log_error "Required per-bot fields: profile, name, summary, domains, skills."
         log_error "Runtime profile must match: [A-Za-z0-9_-]"
         return 1
     fi
 
     local seen_profiles="" seen_ports="" has_error=false
-    local name profile port source summary domains skills scopes runtime lifecycle source_dir file
-    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime lifecycle; do
+    local name profile port source summary domains skills scopes runtime source_dir file
+    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime; do
         if [ "$runtime" = "openclaw" ]; then
             case "$source" in
                 ""|"-"|*/*|*..*)
