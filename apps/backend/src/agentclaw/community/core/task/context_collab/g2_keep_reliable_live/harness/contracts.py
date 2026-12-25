@@ -65,6 +65,52 @@ class HarnessAction:
     route: SessionRoute | None = None
 
 
+class ClaimStatus(StrEnum):
+    """Why a history-derived reservation did or did not append a claim.
+
+    The caller must keep these apart: an already-claimed action only means
+    "never send it again", not "stop supervising"; a changed epoch invalidates
+    the observation that authorized the attempt; lost ownership ends this
+    Collet's tick.
+    """
+
+    CLAIMED = "claimed"
+    ALREADY_CLAIMED = "already_claimed"
+    EPOCH_CHANGED = "epoch_changed"
+    NOT_ELIGIBLE = "not_eligible"
+    LOST_OWNERSHIP = "lost_ownership"
+
+
+@dataclass(frozen=True)
+class ClaimResult:
+    """Outcome of one locked reservation attempt."""
+
+    status: ClaimStatus
+    action: HarnessAction | None = None
+
+
+@dataclass(frozen=True)
+class HarnessObservation:
+    """One session-history observation bound to an exact execution epoch.
+
+    Observation is deliberately independent of claim state: a claimed action
+    must never stop the next history read. The snapshot records the execution,
+    Stage, state-entry event, human-input epoch and persisted session route that
+    the history result belongs to, so a slow read cannot authorize work for a
+    newer epoch. ``probe_id`` is the deterministic missing-work identity for
+    this epoch; it is only an anchor, never a reservation.
+    """
+
+    collet_id: int
+    rollout_id: int
+    stage_id: int
+    stage_name: str
+    state_entry_id: str
+    human_activity_id: str | None
+    route: SessionRoute
+    probe_id: str
+
+
 class ColletHarnessRepository(Protocol):
     """Product storage port; claims serialize on the Collet, not over remote IO.
 
@@ -79,44 +125,39 @@ class ColletHarnessRepository(Protocol):
     """
 
     def scan(self, after_id: int, limit: int, now: datetime) -> list[int]: ...
-    def history_candidate(self, collet_id: int, now: datetime) -> HarnessAction | None:
-        """Read an unclaimed >10-minute RUNNING Stage without reserving an action.
+    def history_observation(
+        self, collet_id: int, now: datetime
+    ) -> HarnessObservation | None:
+        """Read a >10-minute RUNNING Stage snapshot without reserving anything.
 
-        Age uses the dispatch audit, not the human-activity clock. Nonempty
-        history consumes no claim, so future ticks can inspect again.
+        Age uses the dispatch audit, not the human-activity clock. The snapshot
+        is returned even when the matching action was already claimed: claim
+        state gates delivery, never observation.
         """
         ...
 
-    def claim_stale(
+    def claim_observed(
         self,
         collet_id: int,
         now: datetime,
         *,
-        expected: HarnessAction,
-        last_message_at: datetime,
-    ) -> HarnessAction | None:
-        """Reserve the stale-work action after the remote session read.
+        observation: HarnessObservation,
+        has_messages: bool,
+        last_message_at: datetime | None,
+    ) -> ClaimResult:
+        """Reserve one history-derived action for an unchanged observation epoch.
 
-        Re-verifies the pre-read probe under the Collet lock, then claims only
-        when the Stage has run for over twenty minutes and the newest work message
-        is over ten minutes old. Recent sessions return None so the caller keeps
-        the ordinary idle fall-through; a changed execution epoch also returns
-        None rather than authorizing work from stale facts.
+        Rebuilds the same snapshot under the Collet lock and claims the full
+        candidate policy decides from the read facts: empty history is the
+        missing-work rule, nonempty-but-stale history is the stale-work rule.
+        A claimed identity is reported as ALREADY_CLAIMED (never resent); a
+        changed execution/human epoch as EPOCH_CHANGED; loss of scheduling
+        ownership as LOST_OWNERSHIP; otherwise the reservation is CLAIMED.
         """
         ...
 
-    def claim(
-        self,
-        collet_id: int,
-        now: datetime,
-        *,
-        expected: HarnessAction | None = None,
-    ) -> HarnessAction | None:
-        """Reserve the ordinary idle action, or an unchanged history candidate.
-
-        Pass expected only after empty history or exhausted read retries. Under
-        the Collet lock, reject changed execution/human epoch/scope/eligibility.
-        """
+    def claim(self, collet_id: int, now: datetime) -> HarnessAction | None:
+        """Reserve the ordinary idle action (CREATE/RUNNING idle thresholds)."""
         ...
 
     def is_current(self, action: HarnessAction, now: datetime) -> bool: ...

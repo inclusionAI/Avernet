@@ -15,6 +15,7 @@ from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness 
 )
 from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.contracts import (
     HARNESS_ACTOR,
+    ClaimStatus,
 )
 from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.contracts import (
     HarnessActionKind as K,
@@ -239,7 +240,8 @@ async def test_parallel_ticks_and_restart_do_not_duplicate_missing_work_interven
     assert h.interactive.await_count == 1
     queries = h.bot.get_session_messages.await_count
     assert (await replica.run_once())["sent"] == 0
-    assert h.bot.get_session_messages.await_count == queries
+    # A claimed action stops delivery, not observation.
+    assert h.bot.get_session_messages.await_count == queries + 1
     assert len(audit(h, "product_runtime.harness.claimed")) == 1
     assert len(audit(h, "product_runtime.harness.result")) == 1
 
@@ -258,6 +260,100 @@ async def test_failed_intervention_is_unknown_and_is_not_automatically_resent(
     assert "private" not in result
     assert (await h.harness.run_once())["sent"] == 0
     assert h.interactive.await_count == 1
+    # The unknown delivery still leaves the execution observable.
+    assert h.bot.get_session_messages.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_unknown_missing_work_fences_stale_kind_in_same_epoch(supervised):
+    h = supervised
+    age_state(h, timedelta(minutes=21))
+    h.bot.get_session_messages.return_value = []
+    h.interactive.side_effect = TimeoutError("private")
+    assert (await h.harness.run_once())["errors"] == 1
+
+    # New stale evidence in the same execution/human epoch must not become a
+    # second whole-task redo through a different action kind.
+    h.bot.get_session_messages.return_value = [
+        {
+            "role": "assistant",
+            "content": "working",
+            "created_at": (NOW - timedelta(minutes=11)).isoformat(),
+        }
+    ]
+    assert (await h.harness.run_once())["sent"] == 0
+    assert h.interactive.await_count == 1
+    assert len(audit(h, "product_runtime.harness.claimed")) == 1
+
+
+@pytest.mark.asyncio
+async def test_do_nothing_then_new_stale_evidence_is_still_evaluated(supervised):
+    h = supervised
+    age_state(h, timedelta(minutes=21))
+    h.bot.get_session_messages.return_value = []
+    assert (await h.harness.run_once())["sent"] == 1
+    outcome = json.loads(audit(h, "product_runtime.harness.result")[0][1])
+    assert outcome["outcome"] == "sent"
+    assert outcome["detail"] == "DO_NOTHING"
+
+    # Same execution/human epoch: the claimed empty-history action is never
+    # resent, but newly observed stale-work evidence is still evaluated.
+    h.bot.get_session_messages.return_value = [
+        {
+            "role": "assistant",
+            "content": "working",
+            "created_at": (NOW - timedelta(minutes=11)).isoformat(),
+        }
+    ]
+    assert (await h.harness.run_once())["sent"] == 1
+
+    kinds = [
+        json.loads(payload)["action"]["kind"]
+        for _, payload, _ in audit(h, "product_runtime.harness.claimed")
+    ]
+    assert kinds == [
+        K.MISSING_WORK_INTERVENTION.value,
+        K.STALE_WORK_INTERVENTION.value,
+    ]
+    assert h.interactive.await_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("idle", "kind"),
+    [
+        (timedelta(hours=3), K.ASK_PROGRESS),
+        (timedelta(hours=7), K.LONG_RUN_INTERVENTION),
+    ],
+)
+async def test_claimed_missing_work_does_not_block_ordinary_idle_rules(
+    supervised, idle, kind
+):
+    h = supervised
+    age_state(h, timedelta(minutes=11))
+    h.bot.get_session_messages.return_value = []
+    assert (await h.harness.run_once())["sent"] == 1
+
+    age_state(h, idle)
+    assert (await h.harness.run_once())["sent"] == 1
+
+    kinds = [
+        json.loads(payload)["action"]["kind"]
+        for _, payload, _ in audit(h, "product_runtime.harness.claimed")
+    ]
+    assert kinds.count(K.MISSING_WORK_INTERVENTION.value) == 1
+    assert kind.value in kinds
+    if kind is K.ASK_PROGRESS:
+        progress = [
+            call
+            for call in h.bot.send_message.await_args_list
+            if call.kwargs["metadata"].get("product_capability")
+            == "context-collab-harness@1"
+        ]
+        assert len(progress) == 1
+        assert h.interactive.await_count == 1
+    else:
+        assert h.interactive.await_count == 2
 
 
 @pytest.mark.asyncio
@@ -290,15 +386,25 @@ async def test_intervention_uses_existing_governed_redo_path(supervised):
 
 
 @pytest.mark.asyncio
-async def test_crashed_missing_work_claim_is_not_automatically_reissued(supervised):
+async def test_crashed_missing_work_claim_does_not_stop_observation(supervised):
     h = supervised
     age_state(h, timedelta(minutes=11))
     with actor_context_scope(HARNESS_ACTOR):
-        candidate = h.store.history_candidate(h.collet.id, NOW)
-        assert candidate is not None
-        assert h.store.claim(h.collet.id, NOW, expected=candidate) == candidate
+        observation = h.store.history_observation(h.collet.id, NOW)
+        assert observation is not None
+        claim = h.store.claim_observed(
+            h.collet.id,
+            NOW,
+            observation=observation,
+            has_messages=False,
+            last_message_at=None,
+        )
+        assert claim.status is ClaimStatus.CLAIMED
+        assert claim.action is not None
+        assert claim.action.action_id == observation.probe_id
     assert (await h.harness.run_once())["sent"] == 0
-    h.bot.get_session_messages.assert_not_awaited()
+    # Observation continues after the claim; delivery does not.
+    h.bot.get_session_messages.assert_awaited_once()
     h.interactive.assert_not_awaited()
     assert not audit(h, "product_runtime.harness.result")
 
