@@ -4,6 +4,7 @@ const BOT_ENGINE_LABELS: Record<string, string> = {
   claudecode: 'ClaudeCode',
   hermes: 'Hermes',
   teclaw: 'TEClaw',
+  deepseek_harness: 'DeepSeek Harness',
 };
 
 const NON_ENGINE_LABELS = new Set(['teamclaw网关', 'teamclaw gateway']);

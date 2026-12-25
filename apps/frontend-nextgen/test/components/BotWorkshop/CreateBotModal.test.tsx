@@ -290,6 +290,36 @@ test('AgentCoding 未选择可服务化模板时，创建弹窗仍禁用服务�
   expect(screen.getByText('当前模板未开启服务 Bot 能力')).toBeInTheDocument();
 });
 
+test('DeepSeek Harness 云端卡片透出 Beta 标，服务化开关禁用并重置为非服务化', () => {
+  extendCapabilities({
+    getBotEngineOptions: () => ({
+      status: 'available',
+      value: [
+        { value: 'openclaw', label: 'OpenClaw' },
+        { value: 'deepseek_harness', label: 'DeepSeek Harness', tag: 'beta' },
+      ],
+    }),
+  });
+  render(
+    <CreateBotModal
+      scenario="cloud"
+      spaces={[{ id: '10001', name: '个人空间', ownership: 'personal', canCreate: true }]}
+      creating={false}
+      onClose={jest.fn()}
+      onSubmit={jest.fn()}
+    />,
+  );
+
+  // 先切到服务化，再切到 DSH：引擎切换必须把服务化重置为非服务化并禁用开关。
+  fireEvent.click(screen.getByRole('switch', { name: '是否提供服务' }));
+  fireEvent.click(screen.getByRole('button', { name: 'DeepSeek Harness' }));
+
+  expect(screen.getByText('Beta')).toBeInTheDocument();
+  expect(screen.getByRole('switch', { name: '是否提供服务' })).toHaveProperty('disabled', true);
+  expect(screen.getByRole('switch', { name: '是否提供服务' })).toHaveAttribute('aria-checked', 'false');
+  expect(screen.getByText('DeepSeek Harness 暂不支持服务化')).toBeInTheDocument();
+});
+
 test('归属空间可选择，提供服务沿原引擎能力', () => {
   render(
     <CreateBotModal
