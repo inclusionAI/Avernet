@@ -10,7 +10,7 @@ set -e
 #   ./singlebox/singlebox.sh start [service|group|all]    # Start target (default: current all group)
 #   ./singlebox/singlebox.sh stop [service|group|all]     # Stop target (default: current all group)
 #   ./singlebox/singlebox.sh restart [service|group|all]  # Restart target (default: current all group)
-#   ./singlebox/singlebox.sh clean [service|group|all]    # Clean local runtime data for target
+#   ./singlebox/singlebox.sh clean <service|group|all>    # Clean local runtime data for target
 #   ./singlebox/singlebox.sh status [group|service|all]   # Show status (default: current all group)
 #   ./singlebox/singlebox.sh check [service|group|all]    # Check prerequisites (default: current all group)
 #
@@ -441,7 +441,7 @@ show_help() {
     echo "  start [service|group|all]      Start target (default: current all group)"
     echo "  stop [service|group|all]       Stop target, preserving local DB and bot identities (default: current all group)"
     echo "  restart [service|group|all]    Restart target, preserving local DB and bot identities (default: current all group)"
-    echo "  clean [service|group|all]      Clean local runtime data for target"
+    echo "  clean <service|group|all>      Clean local runtime data for target"
     echo "  status [group|service|all]     Show status (default: current all group)"
     echo "  check [service|group|all]      Check prerequisites (default: current all group)"
     echo ""
@@ -807,6 +807,10 @@ main() {
     fi
 
     # 处理命令
+    if [ "$command" = "clean" ] && [ ${#services[@]} -eq 0 ]; then
+        log_error "clean requires an explicit target: ./singlebox/singlebox.sh $(singlebox_mode_option) clean <service|group|all>"
+        exit 1
+    fi
     # Default to current all group if no services specified
     if [ ${#services[@]} -eq 0 ]; then
         services=(all)

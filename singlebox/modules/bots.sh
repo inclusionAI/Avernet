@@ -400,19 +400,32 @@ bots_dynamic_clean() {
     bots_dynamic_stop || return 1
 
     local name profile port source summary domains skills scopes runtime profile_dir workspace_dir
-    log_info "Cleaning dynamic bot runtime data from ${BOTS_PROFILE_DIR}..."
+    # Verify all configured runtimes are actually stopped and all target paths
+    # are safe before removing any profile or workspace directory.
     while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime; do
         profile_dir="$(bcs_bot_profile_dir "$profile")"
-        if [ -z "$profile_dir" ] || [ "$profile_dir" = / ]; then
+        if [ -z "$profile_dir" ] || [ "$profile_dir" = / ] || [ -L "$profile_dir" ]; then
             log_error "Refusing to clean unsafe bot profile directory: ${profile_dir}"
             return 1
         fi
         if [ "$runtime" = "openclaw" ]; then
+            if port_is_listening "$port"; then
+                log_error "Refusing to clean ${name} (${profile}): port ${port} is still listening"
+                return 1
+            fi
             workspace_dir="$(bots_dynamic_workspace_dir "$name" "$profile" "$source")"
-            if [ -z "$workspace_dir" ] || [ "$workspace_dir" = / ]; then
+            if [ -z "$workspace_dir" ] || [ "$workspace_dir" = / ] || [ -L "$workspace_dir" ]; then
                 log_error "Refusing to clean unsafe bot workspace directory: ${workspace_dir}"
                 return 1
             fi
+        fi
+    done < <(bots_dynamic_specs)
+
+    log_info "Cleaning dynamic bot runtime data from ${BOTS_PROFILE_DIR}..."
+    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime; do
+        profile_dir="$(bcs_bot_profile_dir "$profile")"
+        if [ "$runtime" = "openclaw" ]; then
+            workspace_dir="$(bots_dynamic_workspace_dir "$name" "$profile" "$source")"
             rm -rf -- "$profile_dir" "$workspace_dir" || return 1
             rm -f -- "$(dirname "$(bots_dynamic_log_file)")/${profile}.log" || return 1
         else

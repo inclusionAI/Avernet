@@ -3,6 +3,7 @@
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -165,18 +166,54 @@ class SingleboxCleanupTests(unittest.TestCase):
             (str(self.bcs_data), '/'),
             (str(self.bcs_data), str(link_cfg)),
         ]
+        stop_marker = self.root / 'bcs_stop_called'
         for data_dir, cfg_dir in unsafe_cases:
+            stop_marker.unlink(missing_ok=True)
             proc = self.run_bash(
                 f'BCS_DATA_DIR="{data_dir}"\n'
                 f'BCS_RUNTIME_CONFIG_DIR="{cfg_dir}"\n'
                 + ('unset DEP_DIR\n' if not data_dir else '')
-                + 'bcs_stop() { return 0; }\n'
+                + f'bcs_stop() {{ touch "{stop_marker}"; return 0; }}\n'
                 'clean_service bcs',
                 check=False,
             )
             self.assertNotEqual(proc.returncode, 0, msg=f'Expected failure for {data_dir!r}, {cfg_dir!r}')
+            self.assertFalse(stop_marker.exists(), msg=f'bcs_stop ran before validating {data_dir!r}, {cfg_dir!r}')
         self.assertTrue(db.exists())
         self.assertTrue(cfg.exists())
+
+    def test_bcs_frontend_and_bbs_demo_clean_preserve_sqlite_database(self):
+        db = self.bcs_data / 'bcs.db'
+        with sqlite3.connect(db) as conn:
+            conn.execute('CREATE TABLE messages (id INTEGER PRIMARY KEY, body TEXT)')
+            conn.execute("INSERT INTO messages (body) VALUES ('keep-me')")
+            conn.commit()
+        cfg = self.bcs_config_dir / 'bcs-config.toml'
+        cfg.write_text('generated')
+
+        self.run_bash(
+            f'BCS_DATA_DIR="{self.bcs_data}"\n'
+            f'BCS_RUNTIME_CONFIG_DIR="{self.bcs_config_dir}"\n'
+            'bcs_stop() { return 0; }\n'
+            'clean_service bcs_frontend'
+        )
+        self.assertFalse(cfg.exists())
+        with sqlite3.connect(db) as conn:
+            rows = conn.execute('SELECT body FROM messages').fetchall()
+        self.assertEqual(rows, [('keep-me',)])
+
+        cfg.write_text('generated-again')
+        self.run_bash(
+            f'BCS_DATA_DIR="{self.bcs_data}"\n'
+            f'BCS_RUNTIME_CONFIG_DIR="{self.bcs_config_dir}"\n'
+            'bcs_stop() { return 0; }\n'
+            'bcsfuse_clean() { return 0; }\n'
+            'clean_service bbs_demo'
+        )
+        self.assertFalse(cfg.exists())
+        with sqlite3.connect(db) as conn:
+            rows = conn.execute('SELECT body FROM messages').fetchall()
+        self.assertEqual(rows, [('keep-me',)])
 
     def test_bcs_clean_propagates_stop_failure(self):
         db = self.bcs_data / 'bcs.db'
@@ -241,6 +278,92 @@ class SingleboxCleanupTests(unittest.TestCase):
         self.assertTrue(profile.exists())
         self.assertTrue(workspace.exists())
 
+    def test_bots_dynamic_clean_refuses_listening_port_and_symlinks(self):
+        self.write_dynamic_manifest('openclaw')
+        profile = self.openclaw_root / 'profiles' / 'helper'
+        workspace = self.openclaw_root / 'workspaces' / 'helper' / 'workspace'
+        (profile / '.bcs').mkdir(parents=True)
+        session = profile / '.bcs' / 'session.json'
+        session.write_text('{"bot_uuid":"bot_live"}')
+        workspace.mkdir(parents=True)
+
+        # 1. Port remains occupied after stop -> refuse to delete profile/workspace.
+        proc_port = self.run_bash(
+            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+            f'OPENCLAW_PROFILE_ROOT="{self.openclaw_root / "profiles"}"\n'
+            'OPENCLAW_PROFILE_PREFIX=""\n'
+            f'OPENCLAW_WORKSPACE_ROOT="{self.openclaw_root / "workspaces"}"\n'
+            'bots_dynamic_stop() { return 0; }\n'
+            'port_is_listening() { return 0; }\n'
+            'clean_service bots',
+            check=False,
+        )
+        self.assertNotEqual(proc_port.returncode, 0)
+        self.assertTrue(session.exists())
+        self.assertTrue(workspace.exists())
+
+        # 2. Symlinked profile dir -> refuse to follow/delete target.
+        real_profile = self.root / 'real_profile'
+        real_profile.mkdir()
+        (real_profile / 'keep.txt').write_text('keep')
+        shutil.rmtree(profile)
+        profile.symlink_to(real_profile)
+        proc_link = self.run_bash(
+            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+            f'OPENCLAW_PROFILE_ROOT="{self.openclaw_root / "profiles"}"\n'
+            'OPENCLAW_PROFILE_PREFIX=""\n'
+            f'OPENCLAW_WORKSPACE_ROOT="{self.openclaw_root / "workspaces"}"\n'
+            'bots_dynamic_stop() { return 0; }\n'
+            'port_is_listening() { return 1; }\n'
+            'clean_service bots',
+            check=False,
+        )
+        self.assertNotEqual(proc_link.returncode, 0)
+        self.assertTrue((real_profile / 'keep.txt').exists())
+
+    def test_bots_dynamic_clean_canonicalizes_equivalent_paths_for_live_rule_host(self):
+        self.write_dynamic_manifest('rule')
+        fake_bin = self.root / 'bin' / 'bcs-rule-bot'
+        fake_bin.parent.mkdir(parents=True, exist_ok=True)
+        fake_bin.write_text('#!/usr/bin/env bash\ntrap "exit 0" TERM INT\nwhile true; do sleep 1; done\n')
+        fake_bin.chmod(0o755)
+
+        link_dir = self.root / 'manifest_link'
+        link_dir.symlink_to(self.profile_dir)
+
+        for clean_spelling in (f'{self.profile_dir}/', str(link_dir)):
+            with self.subTest(clean_spelling=clean_spelling):
+                profile = self.openclaw_root / 'profiles' / 'helper'
+                (profile / '.bcs').mkdir(parents=True, exist_ok=True)
+                session = profile / '.bcs' / 'session.json'
+                session.write_text('{"bot_uuid":"bot_rule"}')
+
+                # Start a real dummy rule-bot process using the canonical DIR spelling.
+                manifest = self.profile_dir / 'bots.json'
+                child = subprocess.Popen(
+                    [str(fake_bin), 'run', '--manifest', str(manifest)],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                self.addCleanup(lambda p=child: (p.kill() if p.poll() is None else None, p.wait()))
+                pid_out = self.run_bash(
+                    f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+                    'bots_dynamic_rule_pid_file'
+                ).stdout.strip()
+                Path(pid_out).write_text(f'{child.pid}\n')
+
+                # Clean using an equivalent path spelling (trailing slash or symlink).
+                self.run_bash(
+                    f'BOTS_PROFILE_DIR="{clean_spelling}"\n'
+                    f'BCS_RULE_BOT_BIN="{fake_bin}"\n'
+                    f'OPENCLAW_PROFILE_ROOT="{self.openclaw_root / "profiles"}"\n'
+                    'OPENCLAW_PROFILE_PREFIX=""\n'
+                    'clean_service bots'
+                )
+                child.wait(timeout=5)
+                self.assertIsNotNone(child.poll(), 'Rule host should have been stopped via canonical path')
+                self.assertFalse(profile.exists())
+
     def test_default_bots_clean_propagates_script_and_symlink_failures(self):
         pid_file = self.dep_dir / 'bcs_bots_stack.pid'
         pid_file.write_text('12345')
@@ -284,7 +407,7 @@ class SingleboxCleanupTests(unittest.TestCase):
 
     # ---- bcsfuse_clean ----
 
-    def test_bcsfuse_clean_preserves_hidden_files_in_both_modes(self):
+    def test_bcsfuse_clean_preserves_hidden_files_and_isolates_standalone_legacy_data(self):
         for standalone_mode in ('true', 'false'):
             with self.subTest(standalone_mode=standalone_mode):
                 runtime_data = self.bcsfuse_runtime / 'data'
@@ -311,7 +434,10 @@ class SingleboxCleanupTests(unittest.TestCase):
                 )
                 self.assertFalse((runtime_data / 'index.db').exists())
                 self.assertEqual((runtime_data / '.keep').read_text(), 'hidden')
-                self.assertFalse((legacy_data / 'old.db').exists())
+                if standalone_mode == 'true':
+                    self.assertTrue((legacy_data / 'old.db').exists())
+                else:
+                    self.assertFalse((legacy_data / 'old.db').exists())
                 self.assertEqual((legacy_data / '.keep').read_text(), 'hidden-legacy')
                 self.assertFalse((logs_dir / 'bcsfuse.log').exists())
                 self.assertFalse((pids_dir / 'open_core.pid').exists())
@@ -391,14 +517,53 @@ class SingleboxCleanupTests(unittest.TestCase):
         self.assertIn('clean:bots', called)
         self.assertIn('clean:baas', called)
 
+    def test_all_clean_preserves_bcs_db_when_bots_clean_fails(self):
+        db = self.bcs_data / 'bcs.db'
+        db.write_text('keep-when-bots-fail')
+        cfg = self.bcs_config_dir / 'bcs-config.toml'
+        cfg.write_text('cfg')
+        proc = self.run_bash(
+            f'BCS_DATA_DIR="{self.bcs_data}"\n'
+            f'BCS_RUNTIME_CONFIG_DIR="{self.bcs_config_dir}"\n'
+            'bcs_stop() { return 0; }\n'
+            'bcsfuse_clean() { return 0; }\n'
+            'bots_clean() { return 1; }\n'
+            'all_clean',
+            check=False,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertTrue(db.exists())
+        self.assertTrue(cfg.exists())
+
+    def test_bare_clean_without_target_is_rejected(self):
+        db = self.bcs_data / 'bcs.db'
+        db.write_text('keep')
+        env = os.environ.copy()
+        env.update(
+            BCS_DATA_DIR=str(self.bcs_data),
+            STANDALONE_RUNTIME_DIR=str(self.standalone_runtime),
+            STANDALONE_OPENCLAW_ROOT=str(self.openclaw_root),
+        )
+        proc = subprocess.run(
+            ['bash', './singlebox/singlebox.sh', 'clean'],
+            cwd=self.root,
+            env=env,
+            text=True,
+            capture_output=True,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn('explicit target', proc.stdout + proc.stderr)
+        self.assertTrue(db.exists())
+
     def test_bbs_demo_clean_propagates_failure(self):
         events = self.root / 'bbs_events.log'
         proc = self.run_bash(
             f'EVENTS="{events}"\n'
+            'bcs_clean_config() { echo clean:bcs_config >> "$EVENTS"; }\n'
             'for svc in "${BBS_DEMO_STOP_ORDER[@]}"; do\n'
             '  if [ "$svc" = bcsfuse ]; then\n'
             '    eval "${svc}_clean() { echo clean:$svc >> \\"$EVENTS\\"; return 1; }"\n'
-            '  else\n'
+            '  elif [ "$svc" != bcs ]; then\n'
             '    eval "${svc}_clean() { echo clean:$svc >> \\"$EVENTS\\"; }"\n'
             '  fi\n'
             'done\n'
@@ -408,7 +573,7 @@ class SingleboxCleanupTests(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
         called = events.read_text().splitlines()
         self.assertIn('clean:bcsfuse', called)
-        self.assertIn('clean:bcs', called)
+        self.assertIn('clean:bcs_config', called)
 
     # ---- stop / restart preserve data ----
 

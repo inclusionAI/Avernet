@@ -201,11 +201,22 @@ all_restart() {
 }
 
 all_clean() {
-    local svc rc=0
+    local svc rc=0 svc_rc=0 bots_clean_failed=false
     for svc in "${STOP_ORDER[@]}"; do
+        if [ "$svc" = bcs ] && [ "$bots_clean_failed" = true ]; then
+            log_error "Skipping bcs clean because bots clean failed; preserving local BCS database"
+            continue
+        fi
         if type -t "${svc}_clean" &>/dev/null; then
             log_info ">>> Cleaning ${svc}..."
-            "${svc}_clean" || rc=$?
+            svc_rc=0
+            "${svc}_clean" || svc_rc=$?
+            if [ "$svc_rc" -ne 0 ]; then
+                rc=$svc_rc
+                if [ "$svc" = bots ]; then
+                    bots_clean_failed=true
+                fi
+            fi
         else
             log_warn "No clean function for ${svc} — skipping"
         fi

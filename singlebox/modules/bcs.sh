@@ -829,10 +829,23 @@ remove_owned_bcn_plugin_symlink() {
     fi
 }
 
-bcs_clean() {
-    log_info "Cleaning BCS local runtime data..."
+bcs_clean_config() {
+    log_info "Cleaning BCS generated runtime config..."
+
+    local dir="${BCS_RUNTIME_CONFIG_DIR:-}"
+    if [ -z "$dir" ] || [ "$dir" = / ] || [ -L "$dir" ]; then
+        log_error "Refusing to clean unsafe BCS runtime config directory"
+        return 1
+    fi
 
     bcs_stop || return $?
+
+    rm -f -- "$dir/bcs-config.toml" "$dir/bcs-config-local.toml" "$dir/catalog-labels.toml" || return $?
+    log_info "BCS generated config cleaned; database preserved"
+}
+
+bcs_clean() {
+    log_info "Cleaning BCS local runtime data..."
 
     if [ -z "${BCS_DATA_DIR:-}" ] && [ -z "${DEP_DIR:-}" ]; then
         log_error "Refusing to clean unsafe BCS data directory"
@@ -849,6 +862,8 @@ bcs_clean() {
         log_error "Refusing to clean unsafe BCS runtime config directory"
         return 1
     fi
+
+    bcs_stop || return $?
 
     rm -f -- "${bcs_data}/bcs.db" "${bcs_data}/bcs.db-shm" "${bcs_data}/bcs.db-wal" || return $?
     rm -f -- "$dir/bcs-config.toml" "$dir/bcs-config-local.toml" "$dir/catalog-labels.toml" || return $?
