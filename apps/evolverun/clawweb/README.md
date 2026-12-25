@@ -14,7 +14,7 @@ launching, and product boundaries.
   package build/check, and test entry points. Package exports normally use `dist`;
   the timeout policy documents a source-only server regression command.
 
-- [Context compression observability](public/modules/workflow/docs/compression-observability.md): run-level evidence, workflow-level instance aggregation, and the global algorithm comparison dashboard.
+- [Context compression observability](public/modules/workflow/docs/compression-observability.md): run-level evidence, workflow-level aggregation, the global online dashboard, and the standalone compression experiment viewer.
 
 - [Diagnosis scope and recovery configuration](public/modules/clawinsight/docs/bot-diagnosis-recovery-config.md) covers [choosing the hourly worker environment](public/modules/clawinsight/docs/bot-diagnosis-recovery-config.md#hourly-reconciliation-and-per-shard-diagnosis-scope), supported Bot types and the shared production roster API on pre-production and production hosts.
 - [Diagnosis actions and automatic recovery](public/modules/clawinsight/docs/monitoring-diagnosis-actions-v4.md): incomplete tasks, fault labels and alert decisions.

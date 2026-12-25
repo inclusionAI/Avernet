@@ -9,6 +9,7 @@ import ApprovalTodoAdmin from '../components/workflow-workspace/ApprovalTodoAdmi
 import Sidebar, { type WorkspaceView } from '../components/workflow-workspace/Sidebar'
 import OverviewTab from '../components/workflow-workspace/OverviewTab'
 import WorkflowCompressionView from '../components/workflow-workspace/WorkflowCompressionView'
+import ContextCompressionExperimentView from '../components/workflow-workspace/ContextCompressionExperimentView'
 import EditorTab from '../components/workflow-workspace/EditorTab'
 import ManagementTab from '../components/workflow-workspace/ManagementTab'
 import EvolutionTab from '../components/workflow-workspace/EvolutionTab'
@@ -24,7 +25,7 @@ import { checkpointOtherPackSessions, hasAnyPackVersionUpload, packVersionsRevis
 import { useEditorStore } from '../editor/store'
 import type { ClientUser, WorkflowSpec } from '@avernet/clawweb-shared/web/types'
 
-const VIEW_META: Record<Exclude<WorkspaceView, 'dashboard' | 'workbench' | 'todo-admin'>, { title: string; description: string }> = {
+const VIEW_META: Record<Exclude<WorkspaceView, 'dashboard' | 'workbench' | 'todo-admin' | 'compression-experiment'>, { title: string; description: string }> = {
   overview: { title: '运行概览', description: '查看当前工作流的运行状态与近期表现' },
   compression: { title: '上下文压缩', description: '查看当前工作流全部运行实例的压缩观测与算法效果' },
   diagnosis: { title: '问题与优化', description: '从异常证据到建议、应用与效果验证' },
@@ -36,7 +37,7 @@ const VIEW_META: Record<Exclude<WorkspaceView, 'dashboard' | 'workbench' | 'todo
 function viewFromSearch(params: URLSearchParams): WorkspaceView {
   const tab = params.get('tab')
   if (tab === 'dashboard' || tab === 'todo-admin') return tab
-  if (tab === 'overview' || tab === 'compression' || tab === 'editor' || tab === 'management' || tab === 'workbench') return tab
+  if (tab === 'overview' || tab === 'compression' || tab === 'compression-experiment' || tab === 'editor' || tab === 'management' || tab === 'workbench') return tab
   if (tab === 'evolution') {
     const section = params.get('evoTab')
     if (section === 'remedies') return section
@@ -46,9 +47,10 @@ function viewFromSearch(params: URLSearchParams): WorkspaceView {
   return 'overview'
 }
 
-function accessibleView(view: WorkspaceView, isAdmin: boolean): WorkspaceView {
+function accessibleView(view: WorkspaceView, isAdmin: boolean, isBenchAdmin: boolean): WorkspaceView {
   if (!isAdmin && view === 'dashboard') return 'diagnosis'
   if (!isAdmin && view === 'todo-admin') return 'workbench'
+  if (!isAdmin && !isBenchAdmin && view === 'compression-experiment') return 'overview'
   return view
 }
 
@@ -87,8 +89,10 @@ function WorkspaceForUser({ user }: { user: ClientUser | null }) {
   useEffect(() => () => { transitionRequest.current++ }, [])
   const [searchParams, setSearchParams] = useSearchParams()
   const isAdmin = user?.isAdmin === true
+  const isBenchAdmin = user?.isBenchAdmin === true
   const requestedView = viewFromSearch(searchParams)
-  const urlWorkflowId = searchParams.get('workflowId')
+  const isExperiment = requestedView === 'compression-experiment' && (isAdmin || isBenchAdmin)
+  const urlWorkflowId = isExperiment ? null : searchParams.get('workflowId')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [legacyOpen, setLegacyOpen] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
@@ -104,8 +108,8 @@ function WorkspaceForUser({ user }: { user: ClientUser | null }) {
     return workflows.find((workflow) => workflow.workflow_id === (urlSelection ?? selectedId)) ?? workflows[0] ?? null
   }, [workflows, selectedId, urlWorkflowId])
   const workflowId = selectedWorkflow?.workflow_id ?? ''
-  const popContext = useRef({ workflowId, workflows, locationKey: location.key })
-  popContext.current = { workflowId, workflows, locationKey: location.key }
+  const popContext = useRef({ workflowId, workflows, locationKey: location.key, isAdmin, isBenchAdmin })
+  popContext.current = { workflowId, workflows, locationKey: location.key, isAdmin, isBenchAdmin }
   const popOwner = useRef<symbol | null>(null)
   const releasePopOwner = () => { if (popOwner.current) { releaseWorkflowPop(popOwner.current); popOwner.current = null } }
   const popSource = useRef<{ index: number; key: string; pathname: string; workflowId: string } | null>(null)
@@ -117,7 +121,7 @@ function WorkspaceForUser({ user }: { user: ClientUser | null }) {
   // current tab mounted while an upload is active so cleanup cannot abort it
   // before the listener has a chance to reject and restore the traversal.
   const committedView = useRef(requestedView)
-  const activeView = accessibleView(pendingWorkspacePop && hasAnyPackVersionUpload() ? committedView.current : requestedView, isAdmin)
+  const activeView = accessibleView(pendingWorkspacePop && hasAnyPackVersionUpload() ? committedView.current : requestedView, isAdmin, isBenchAdmin)
   useLayoutEffect(() => {
     if (!pendingWorkspacePop) committedView.current = requestedView
   }, [pendingWorkspacePop, requestedView])
@@ -159,14 +163,14 @@ function WorkspaceForUser({ user }: { user: ClientUser | null }) {
         index: window.history.state.idx,
         key: location.key,
         pathname: window.location.pathname,
-        workflowId: workflowId || new URLSearchParams(location.search).get('workflowId') || '',
+        workflowId: isExperiment ? popSource.current?.workflowId ?? workflowId : workflowId || urlWorkflowId || '',
       }
     }
     // Workflow list may resolve after the initial POP render.
-    if (popSource.current?.key === location.key && !popTransaction.current && workflowId) {
+    if (!isExperiment && popSource.current?.key === location.key && !popTransaction.current && workflowId) {
       popSource.current.workflowId = workflowId
     }
-  }, [location, navigationType, workflowId])
+  }, [isExperiment, location.key, navigationType, urlWorkflowId, workflowId])
 
   // A push/replace can supersede a POP while its target read is pending. Release
   // ownership immediately rather than leaving guards disabled until the read settles.
@@ -251,8 +255,12 @@ function WorkspaceForUser({ user }: { user: ClientUser | null }) {
       const source = popSource.current
       const context = popContext.current
       if (!source || currentIndex === null || currentIndex === source.index || source.pathname !== window.location.pathname) return
-      const targetId = new URLSearchParams(window.location.search).get('workflowId')
-      const selectedTarget = context.workflows?.find(workflow => workflow.workflow_id === targetId) ?? context.workflows?.[0]
+      const targetParams = new URLSearchParams(window.location.search)
+      const targetView = accessibleView(viewFromSearch(targetParams), context.isAdmin, context.isBenchAdmin)
+      // A benchmark deep link is not a workflow switch, even if an old link carries workflowId.
+      const isExperimentTarget = targetView === 'compression-experiment'
+      const targetId = targetParams.get('workflowId')
+      const selectedTarget = isExperimentTarget ? undefined : context.workflows?.find(workflow => workflow.workflow_id === targetId) ?? context.workflows?.[0]
       if (!selectedTarget || selectedTarget.workflow_id === source.workflowId) {
         if (hasAnyPackVersionUpload()) {
           // The target can unmount the editor even when workflow identity stays
@@ -266,7 +274,7 @@ function WorkspaceForUser({ user }: { user: ClientUser | null }) {
           window.history.go(source.index - currentIndex)
           return
         }
-        if (selectedTarget) { rememberCommittedPop(event, selectedTarget.workflow_id); permitCommittedWorkflowPop(event) }
+        if (selectedTarget || isExperimentTarget) { rememberCommittedPop(event, selectedTarget?.workflow_id ?? source.workflowId); permitCommittedWorkflowPop(event) }
         return
       }
       popOwner.current = claimWorkflowPop()
@@ -297,7 +305,15 @@ function WorkspaceForUser({ user }: { user: ClientUser | null }) {
   }, [legacyOpen])
 
   const changeView = useCallback((view: WorkspaceView) => {
-    const next = new URLSearchParams(searchParams)
+    if (view === 'compression-experiment') {
+      if (requestedView !== view) {
+        // Keep the workspace selection for other tabs without carrying it into the benchmark URL.
+        if (selectedWorkflow) setSelectedId(selectedWorkflow.workflow_id)
+        setSearchParams({ tab: view })
+      }
+      return
+    }
+    const next = new URLSearchParams(requestedView === 'compression-experiment' ? undefined : searchParams)
     if (view === 'todo-admin') {
       next.delete('workflowId')
     } else if (selectedWorkflow) {
@@ -311,7 +327,7 @@ function WorkspaceForUser({ user }: { user: ClientUser | null }) {
       next.delete('evoTab')
     }
     setSearchParams(next)
-  }, [searchParams, selectedWorkflow, setSearchParams])
+  }, [requestedView, searchParams, selectedWorkflow, setSearchParams])
 
   const selectWorkflow = async (id: string) => {
     const request = ++transitionRequest.current
@@ -433,7 +449,7 @@ function WorkspaceForUser({ user }: { user: ClientUser | null }) {
   }, [handleCloneCreate, handleCreate])
 
   return <WorkspacePopPendingContext.Provider value={pendingWorkspacePop}><div className="flex h-[calc(100vh-3.5rem)] overflow-hidden bg-slate-50">
-    <Sidebar compact={activeView === 'editor'} activeView={activeView} onViewChange={changeView} isAdmin={isAdmin} hasWorkflow={Boolean(selectedWorkflow)} />
+    <Sidebar compact={activeView === 'editor'} activeView={activeView} onViewChange={changeView} isAdmin={isAdmin} isBenchAdmin={isBenchAdmin} hasWorkflow={Boolean(selectedWorkflow)} />
 
     <main className="flex min-w-0 flex-1 flex-col bg-slate-50">
       {transitionError && <p role="alert" className="px-4 py-2 text-sm text-destructive">{transitionError}</p>}
@@ -443,6 +459,8 @@ function WorkspaceForUser({ user }: { user: ClientUser | null }) {
         <div className="min-h-0 flex-1 overflow-y-auto">{requestedView === 'todo-admin' && user && user.isAdmin === undefined
           ? <p role="status" className="p-6 text-sm text-muted-foreground">尚未确认管理员权限。也可从左侧进入工作台。</p>
           : <ApprovalWorkbench isAdmin={isAdmin} userId={user?.userId} />}</div>
+      ) : activeView === 'compression-experiment' ? (
+        <div className="min-h-0 flex-1 overflow-y-auto p-6"><ContextCompressionExperimentView /></div>
       ) : isError ? (<div className="p-6"><ErrorState message={error instanceof Error ? error.message : '加载工作流失败'} onRetry={() => void refetch()} /></div>) : activeView === 'dashboard' ? (
         <div className="min-h-0 flex-1 overflow-y-auto"><Dashboard embedded /></div>
       ) : selectedWorkflow ? (

@@ -1,12 +1,12 @@
-import { render, screen, within, waitFor } from '@testing-library/react'
+import { act, render, screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
+import { BrowserRouter, MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const queryHooks = vi.hoisted(() => ({
   diagnoses: vi.fn(() => ({ data: { diagnoses: [] } })),
   lessons: vi.fn(() => ({ data: { lessons: [] } })),
-  user: vi.fn(() => ({ userId: 'admin-1', isAdmin: true })),
+  user: vi.fn((): { userId: string; isAdmin: boolean; isBenchAdmin?: boolean } => ({ userId: 'admin-1', isAdmin: true })),
   workflows: vi.fn(() => ({
     data: [
       { workflow_id: 'wf-1', workflow_title: '示例工作流', run_count: 4, last_status: 'succeeded', last_run_at: 1, updated_at: 1 },
@@ -42,6 +42,7 @@ vi.mock('@avernet/clawweb-shared/web/hooks/useClientUser', async (importOriginal
 }))
 vi.mock('../../components/workflow-workspace/OverviewTab', () => ({ default: () => <div>运行概览内容</div> }))
 vi.mock('../../components/workflow-workspace/WorkflowCompressionView', () => ({ default: () => <div>工作流压缩大盘内容</div> }))
+vi.mock('../../components/workflow-workspace/ContextCompressionExperimentView', () => ({ default: () => <div>上下文压缩实验内容</div> }))
 vi.mock('../../components/workflow-workspace/EditorTab', () => ({ default: () => <div>编辑器内容</div> }))
 vi.mock('../../components/workflow-workspace/ManagementTab', () => ({ default: () => <div>管理内容</div> }))
 vi.mock('../../components/workflow-workspace/EvolutionTab', () => ({ default: () => <div>护航内容</div> }))
@@ -91,6 +92,62 @@ describe('unified task escort navigation', () => {
 
     expect(screen.getByRole('button', { name: '上下文压缩' })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByText('工作流压缩大盘内容')).toBeInTheDocument()
+  })
+
+  it.each([true, false])('opens the global experiment deep link with no accessible workflow (platform admin: %s)', (isAdmin) => {
+    queryHooks.user.mockReturnValue({ userId: 'admin-1', isAdmin, isBenchAdmin: !isAdmin })
+    queryHooks.workflows.mockReturnValue({ ...queryHooks.workflows(), data: [] })
+    renderWorkspace('/workflows/workspace?tab=compression-experiment&benchRunId=bench-1')
+
+    expect(screen.getByRole('button', { name: '上下文压缩实验' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByText('上下文压缩实验内容')).toBeInTheDocument()
+    expect(screen.queryByText('暂无可访问的工作流')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('workspace-location')).not.toHaveTextContent('workflowId=')
+  })
+
+  it('does not require the workflow list to load successfully for the global experiment', () => {
+    queryHooks.workflows.mockReturnValue({ ...queryHooks.workflows(), data: [], isError: true })
+    renderWorkspace('/workflows/workspace?workflowId=legacy&tab=compression-experiment')
+    expect(screen.getByText('上下文压缩实验内容')).toBeInTheDocument()
+    expect(screen.queryByText('加载工作流失败')).not.toBeInTheDocument()
+  })
+
+  it('clears workflow scope when opening the experiment from a workflow', async () => {
+    renderWorkspace('/workflows/workspace?workflowId=wf-2&tab=evolution&evoTab=diagnosis&runId=workflow-run')
+    await userEvent.click(screen.getByRole('button', { name: '上下文压缩实验' }))
+    expect(screen.getByLabelText('workspace-location').textContent).toBe('?tab=compression-experiment')
+    expect(screen.queryByRole('button', { name: /切换工作流/ })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '运行概览' }))
+    expect(screen.getByLabelText('workspace-location')).toHaveTextContent('workflowId=wf-2')
+  })
+
+  it('does not switch editor workflows when browser history returns to a legacy experiment URL', async () => {
+    const originalUrl = window.location.href
+    const originalState = window.history.state
+    window.history.replaceState({ idx: 0, key: 'experiment' }, '', '/workflows/workspace?workflowId=wf-1&tab=compression-experiment&benchRunId=bench-1')
+    window.history.pushState({ idx: 1, key: 'workflow' }, '', '/workflows/workspace?workflowId=wf-2&tab=overview')
+    const { unmount } = render(<BrowserRouter><WorkflowWorkspace /><LocationProbe /></BrowserRouter>)
+    try {
+      const sessionId = useEditorStore.getState().sessionId
+      act(() => window.history.back())
+      expect(await screen.findByText('上下文压缩实验内容')).toBeInTheDocument()
+      expect(screen.getByLabelText('workspace-location')).toHaveTextContent('benchRunId=bench-1')
+      expect(useEditorStore.getState().sessionId).toBe(sessionId)
+      act(() => window.history.forward())
+      expect(await screen.findByRole('button', { name: /切换工作流.*备用工作流/ })).toBeInTheDocument()
+      expect(useEditorStore.getState().sessionId).toBe(sessionId)
+    } finally {
+      unmount()
+      window.history.replaceState(originalState, '', originalUrl)
+    }
+  })
+
+  it('does not mount an experiment deep link for users without either role', () => {
+    queryHooks.user.mockReturnValue({ userId: 'personal-user', isAdmin: false, isBenchAdmin: false })
+    renderWorkspace('/workflows/workspace?tab=compression-experiment&benchRunId=bench-1')
+    expect(screen.queryByRole('button', { name: '上下文压缩实验' })).not.toBeInTheDocument()
+    expect(screen.queryByText('上下文压缩实验内容')).not.toBeInTheDocument()
+    expect(screen.getByText('运行概览内容')).toBeInTheDocument()
   })
 
   it('does not preload full evolution lists for sidebar counts', () => {
