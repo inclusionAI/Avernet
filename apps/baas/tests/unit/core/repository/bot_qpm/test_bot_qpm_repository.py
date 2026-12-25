@@ -6,6 +6,7 @@ import pytest
 
 # 导入 ORM 模型以填充 Base.metadata，供 create_all 建表。
 import secbaas.community.core.repository.bot_qpm._orm_model  # noqa: F401
+from secbaas.community.api.bot_qpm import BotQpmRepository
 from secbaas.community.core.database import DatabaseManager
 from secbaas.community.core.repository.bot_qpm import OrmBotQpmRepository
 from secbaas.community.plugins.database.sqlite.sqlite_orm import SqliteOrmPlugin
@@ -72,3 +73,7 @@ def test_upsert_without_ingress_qpm_preserves_existing(repo: OrmBotQpmRepository
     assert rec is not None
     assert rec.qpm == 30
     assert rec.ingress_qpm == 600
+
+
+def test_orm_repository_satisfies_bot_qpm_protocol(repo: OrmBotQpmRepository):
+    assert isinstance(repo, BotQpmRepository)
