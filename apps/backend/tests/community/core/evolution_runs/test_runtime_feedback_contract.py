@@ -285,3 +285,46 @@ def test_large_feedback_preserves_verified_results_and_mount(bot):
     assert json.loads(doc["documents"]["summary.json"]) == doc["summary"]
     assert feedback.archive(h.store, h.spec, state, payload, rows, source) == ref
     assert len(info["failed_tests"]) == 20
+
+
+def test_queued_runtime_survives_deployment_but_cannot_be_bound_again(monkeypatch):
+    from agentclaw.community.core.evolution_runs.control import deployed_runtime
+
+    deployment = RuntimeDeployment("test", {"bot": ("goal", "goal@1")})
+    registry = Registry()
+    pinned = "sha256:" + "a" * 64
+    current = "sha256:" + "b" * 64
+    spec = {
+        "scope": "bot",
+        "strategy_ref": "goal@1",
+        "runtime_overlay_rel_dir": runtime_dir(pinned),
+        "runtime_overlay_sha256": pinned,
+        "api": {"environment": "test"},
+    }
+    monkeypatch.setattr(
+        deployed_runtime, "installed_runtime", lambda: (pinned, {"sdk": b"v1"})
+    )
+    deployment.bind(registry, spec)
+    monkeypatch.setattr(
+        deployed_runtime, "installed_runtime", lambda: (current, {"sdk": b"v2"})
+    )
+    before = dict(registry)
+    assert deployment.approved_runtime(spec, True, registry=registry) == pinned
+    with pytest.raises(ValueError):
+        deployment.bind(registry, spec)
+    for patch in [
+        {"runtime_overlay_rel_dir": runtime_dir(current)},
+        {"runtime_overlay_sha256": "../escape"},
+        {"api": {"environment": "other"}},
+        {"scope": "other"},
+    ]:
+        with pytest.raises(ValueError):
+            deployment.approved_runtime(spec | patch, True, registry=registry)
+    assert registry == before
+    receipt = registry.root + "runtimes/" + pinned[7:] + ".ready"
+    registry[receipt] = current.encode()
+    with pytest.raises(ValueError):
+        deployment.approved_runtime(spec, True, registry=registry)
+    del registry[receipt]
+    with pytest.raises(ValueError):
+        deployment.approved_runtime(spec, True, registry=registry)

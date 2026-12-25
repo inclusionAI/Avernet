@@ -152,6 +152,13 @@ are checked again at the snapshot checkpoint before sandbox startup.
 the requested protocol or template and pins the digest and directory. The
 completion receipt is written after every immutable file. Each deployment
 supplies its allowed strategies, namespace and release storage.
+Bind new submissions to the installed SDK. For execution, pass the same
+trusted release store to `approved_runtime(spec, enabled, registry=registry)`.
+This verifies the pinned directory and the namespace's matching
+`runtimes/<digest>.ready` receipt without republishing. Keep the immutable
+files and receipt while queued jobs, retries or later rounds can use them.
+Adapters without a registry can verify only their currently installed SDK.
+The sandbox verifies the mounted files against the pinned digest.
 
 [MountedAgentRelay](agent_relay.py) owns request validation, the per-run cursor
 and response checks. [StrategyBotRuntime](strategy_runtime.py) verifies the
@@ -592,6 +599,12 @@ but never authorize delivery. The ranking does not change successor inputs.
 expired or cancelled chain can show an earlier best for inspection without
 opening review. An untrusted registered evaluator cannot authorize delivery.
 A separate explicit evaluation remains subject to its own approval policy.
+If a later round fails, expires or is cancelled, run a fresh full evaluation
+of the earlier candidate via `POST /runs/{rid}/evaluations`. Review the
+original run with its candidate ID and the new evaluation ID. The new
+evaluation has its own journal entry and no successor. Only its own verified
+PASS and complete approved evidence can authorize that decision. This does
+not finalize the interrupted chain or change the automatic winner.
 
 ## Automatic Bot rounds and failure analysis
 

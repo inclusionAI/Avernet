@@ -1,5 +1,6 @@
 """Publish immutable SDK files from the deployed distribution, never from a strategy."""
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import lru_cache
@@ -90,10 +91,28 @@ class RuntimeDeployment:
             raise ValueError("packaged runtime changed during submission")
         spec["runtime_source"] = "deployment"
 
-    def approved_runtime(self, spec: dict, enabled: bool) -> str:
+    def approved_runtime(
+        self, spec: dict, enabled: bool, *, registry: ReleaseStore | None = None
+    ) -> str:
+        """Verify a frozen deployment without publishing the current SDK."""
         if (
             not enabled
             or (spec.get("api") or {}).get("environment") != self.environment
         ):
             raise ValueError("unapproved packaged runtime")
-        return self._verify(spec)
+        if registry is None:
+            # Older adapters can only verify the installed distribution.
+            return self._verify(spec)
+        digest = spec.get("runtime_overlay_sha256")
+        if (
+            not self.supports(spec)
+            or spec.get("runtime_source") != "deployment"
+            or registry.root != f"rsi/registry/{self.environment}/"
+            or not isinstance(digest, str)
+            or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest)
+            or spec.get("runtime_overlay_rel_dir") != runtime_dir(digest)
+            or registry.read(registry.root + "runtimes/" + digest[7:] + ".ready")
+            != digest.encode()
+        ):
+            raise ValueError("unapproved packaged runtime")
+        return digest

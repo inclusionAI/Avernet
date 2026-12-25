@@ -243,3 +243,102 @@ def test_legacy_unresolvable_profile_never_starts(api, field):
     assert failed["state"] == "failed"
     assert "evaluation_profile_unavailable" in failed["payload"]["error"]
     driver.start_strategy.assert_not_called()
+
+
+@pytest.mark.parametrize("terminal", ["failed", "cancelled", "expired"])
+def test_explicit_evaluation_can_approve_after_interrupted_loop(api, terminal):
+    first = legacy(api)
+    rid = first["id"]
+    first["state"] = "completed"
+    p = first["payload"]
+    p["spec"]["max_rounds"] = 2
+    p["spec"]["api"]["evaluation_total"] = 1
+    p.update(
+        phase="completed",
+        next_round_run_id="second",
+        loop_status="continued_next_round",
+        feedback={"evaluation_id": rid, "sha256": "digest"},
+        mount_state={"frozen_repos": {"demo": {"sha": "a" * 40}}},
+        repo_patches=[
+            {
+                "repo": "demo",
+                "base_sha": "a" * 40,
+                "unified_diff": "diff",
+                "bundle_sha256": "sha256:" + digest(b"diff"),
+            }
+        ],
+        gate={"verdict": "PASS"},
+        final_cases=[
+            {
+                "case_id": "q",
+                "baseline": False,
+                "candidate": False,
+                "status": "completed",
+                "attempt": 1,
+            }
+        ],
+        comparison={
+            "conditions_sha256": p["spec"]["conditions_sha256"],
+            "comparable": True,
+            "scheduled": 1,
+            "scored": 1,
+            "unknown_count": 0,
+            "policy_violations": 0,
+        },
+    )
+    api.journal["second"] = first | {
+        "id": "second",
+        "state": terminal,
+        "payload": {
+            "spec": p["spec"],
+            "round_index": 2,
+            "loop_key": p["loop_key"],
+            "loop_root_run_id": rid,
+            "parent_run_id": rid,
+            "prior_evaluation_run_id": rid,
+            "phase": terminal,
+        },
+    }
+    api.journal.record_review = lambda row, doc: row["payload"].setdefault(
+        "review", doc
+    )
+    call = api.request
+    root = "/runs/" + rid
+    summary = call("GET", root)
+    assert not summary["selection_final"] and summary["best_candidate"]["run_id"] == rid
+    cid = summary["candidate_id"]
+    decision = {
+        "candidate_id": cid,
+        "evaluation_id": rid,
+        "decision": "approve",
+        "reason": "verified",
+    }
+    call("POST", root + "/review", 409, json=decision)
+    eid = call(
+        "POST",
+        root + "/evaluations",
+        202,
+        json={"candidate_id": cid, "profile_ref": "full"},
+    )["evaluation_id"]
+    evaluation = api.journal[eid]
+    ev = evaluation["payload"]
+    assert ev["spec"]["api"]["parent_run_id"] == rid and ev["spec"]["max_rounds"] == 1
+    assert "next_round_run_id" not in ev
+    evaluation["state"] = "completed"
+    ev["gate"] = {"verdict": "PASS"}
+    decision["evaluation_id"] = eid
+    report = {
+        "scope_mode": "full",
+        "comparison_mode": "paired",
+        "comparable": True,
+        "scheduled": 5,
+        "scored": 5,
+        "unknown_count": 0,
+        "policy_violations": 0,
+        "conditions_sha256": ev["spec"]["conditions_sha256"],
+    }
+    path = f"rsi/runs/{eid}/eval/output/evaluation/comparison.json"
+    api.storage[path] = encode(report | {"scored": 4, "unknown_count": 1})
+    call("POST", root + "/review", 409, json=decision)
+    api.storage[path] = encode(report)
+    assert call("POST", root + "/review", json=decision)["evaluation_id"] == eid

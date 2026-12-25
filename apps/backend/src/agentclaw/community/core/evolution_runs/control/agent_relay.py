@@ -138,7 +138,13 @@ class MountedAgentRelay(ABC):
 
         if not handle:
             raw = await asyncio.to_thread(self.store.read_bytes, base + ".request.json")
-            if raw is None:
+            # The mount may expose an empty file or a prefix of the JSON
+            # object. Never acknowledge a digest for an unfinished request.
+            if not raw or (
+                len(raw) <= 96000
+                and (not raw.strip() or raw.lstrip().startswith(b"{"))
+                and not raw.rstrip().endswith(b"}")
+            ):
                 return
             digest = hashlib.sha256(raw).hexdigest()
             if len(raw) > 96000:
@@ -146,6 +152,15 @@ class MountedAgentRelay(ABC):
                 return
             try:
                 request = json.loads(raw)
+            except json.JSONDecodeError as exc:
+                # A closing brace may belong to a nested attachment or
+                # occur inside the prompt before the outer object is closed.
+                if raw.lstrip().startswith(b"{") and (
+                    exc.pos == len(exc.doc) or exc.msg.startswith("Unterminated string")
+                ):
+                    return
+                await fail(digest, "invalid_request")
+                return
             except (ValueError, UnicodeError):
                 await fail(digest, "invalid_request")
                 return
@@ -201,7 +216,10 @@ class MountedAgentRelay(ABC):
                 except StrategyBotError as exc:
                     # A stopped or stale worker must not close the shared slot.
                     # A later poll can also recover an unreadable immutable receipt.
-                    if str(exc) in ("strategy_cancelled", "strategy_receipt_unavailable"):
+                    if str(exc) in (
+                        "strategy_cancelled",
+                        "strategy_receipt_unavailable",
+                    ):
                         return
                     await fail(digest, str(exc))
                     return

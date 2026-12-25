@@ -12,8 +12,9 @@ def review_evidence(ctx, row, evaluation):
     spec = p["spec"]
     api = spec["api"]
     cid = submissions.candidate_id(row)
-    # A separately requested evaluation still needs its own full evidence.
-    # Automatic loop reviews bind to the original winning run and evaluation.
+    # Inspect the evaluation payload here, never the source run's successor.
+    # An explicit evaluation has its own journal entry and no automatic
+    # successor. It still needs the exact candidate and full evidence below.
     choice = selection(evaluation, lambda rid: ctx.row(rid))
     require(
         row["state"] == evaluation["state"] == "completed"

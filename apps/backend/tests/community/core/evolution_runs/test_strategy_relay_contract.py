@@ -330,3 +330,19 @@ async def test_relay_still_rejects_a_mismatched_receipt(run):
     )
     assert json.loads(run.store[CURSOR])["done"]
     runtime.chat.assert_not_awaited()
+
+
+async def test_open_request_is_polled_until_complete_without_consuming_the_slot(run):
+    key = BASE + ".request.json"
+    full = run.store[key]
+    # Include prefixes ending inside the JSON-encoded input string or just
+    # after a nested attachment's closing brace.
+    for end in range(len(full)):
+        run.store[key] = full[:end]
+        await run.relay.advance(run.row)
+        assert CURSOR not in run.store and BASE + ".response.json" not in run.store
+        run.bot.send.assert_not_awaited()
+    run.store[key] = full
+    await run.relay.advance(run.row)
+    run.bot.send.assert_awaited_once()
+    assert json.loads(run.store[CURSOR])["digest"] == hashlib.sha256(full).hexdigest()
