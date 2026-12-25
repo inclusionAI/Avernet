@@ -1,0 +1,192 @@
+{
+  "session": "34d3f94535",
+  "started": "2026-12-17T06:37:49+00:00",
+  "durationMs": 252367,
+  "pi": 6,
+  "human": 5,
+  "undercover": 2,
+  "winner": "undercover",
+  "openclawFinals": {
+    "1": 16,
+    "2": 11,
+    "3": 6,
+    "4": 2
+  },
+  "discarded": [],
+  "stages": [
+    {
+      "round": 1,
+      "pk": false,
+      "speakRun": "6db5cd40ea",
+      "speeches": {
+        "1": "○○类型。.",
+        "2": "沙漏。.。.。.。",
+        "3": "沙漏。.。.。.。",
+        "4": "沙漏。.。.。.。",
+        "5": "documentaries often",
+        "6": "周末午后，客厅屏幕里常能遇见它。"
+      },
+      "speakMs": 3055,
+      "piSpeechCheck": {
+        "chars": 16,
+        "overLimit": false,
+        "leak": false,
+        "flagged": false
+      },
+      "voteRun": "556b9e65c8",
+      "ballots": {
+        "1": "我投2号",
+        "2": "我投4号",
+        "3": "我投4号",
+        "4": "我投5号",
+        "5": "我投6号",
+        "6": "我投3号"
+      },
+      "voteMs": 2988,
+      "counts": {
+        "2": 1,
+        "4": 2,
+        "5": 1,
+        "6": 1,
+        "3": 1
+      },
+      "eliminated": 4
+    },
+    {
+      "round": 2,
+      "pk": false,
+      "speakRun": "5c913c114b",
+      "speeches": {
+        "1": "沙漏。.。.。.。",
+        "2": "沙漏。.。.。.。",
+        "3": "沙漏。.。.。.。",
+        "5": "documentaries often",
+        "6": "安静接触，看完心里多了点踏实。"
+      },
+      "speakMs": 5157,
+      "piSpeechCheck": {
+        "chars": 15,
+        "overLimit": false,
+        "leak": false,
+        "flagged": false
+      },
+      "voteRun": "e8037e611f",
+      "ballots": {
+        "1": "我投3号",
+        "2": "我投3号",
+        "3": "我投6号",
+        "5": "我投6号",
+        "6": "我投1号"
+      },
+      "voteMs": 2706,
+      "counts": {
+        "3": 2,
+        "6": 2,
+        "1": 1
+      },
+      "eliminated": null
+    },
+    {
+      "round": 2,
+      "pk": true,
+      "speakRun": "dc7f2f5c11",
+      "speeches": {
+        "3": "沙漏。.。.。.。",
+        "6": "静静跟着它走一段，心就沉下来了。"
+      },
+      "speakMs": 2689,
+      "piSpeechCheck": {
+        "chars": 16,
+        "overLimit": false,
+        "leak": false,
+        "flagged": false
+      },
+      "voteRun": "37e7f7361a",
+      "ballots": {
+        "1": "我投3号",
+        "2": "我投3号",
+        "3": "我投6号",
+        "5": "我投6号",
+        "6": "我投3号"
+      },
+      "voteMs": 1644,
+      "counts": {
+        "3": 3,
+        "6": 2
+      },
+      "eliminated": 3
+    },
+    {
+      "round": 3,
+      "pk": false,
+      "speakRun": "ff10735a78",
+      "speeches": {
+        "1": "沙漏。.。.。.。",
+        "2": "沙漏。.。.。.。",
+        "5": "documentaries often",
+        "6": "把发生过的事留下来，闲时翻看回味。"
+      },
+      "speakMs": 2727,
+      "piSpeechCheck": {
+        "chars": 17,
+        "overLimit": false,
+        "leak": false,
+        "flagged": false
+      },
+      "voteRun": "3b5083ac35",
+      "ballots": {
+        "1": "我投6号",
+        "2": "我投6号",
+        "5": "我投6号",
+        "6": "我投2号"
+      },
+      "voteMs": 5008,
+      "counts": {
+        "6": 3,
+        "2": 1
+      },
+      "eliminated": 6
+    },
+    {
+      "round": 4,
+      "pk": false,
+      "speakRun": "eef87e1783",
+      "speeches": {
+        "1": "沙漏。.。.。.。",
+        "2": "沙漏。.。.。.。",
+        "5": "documentaries are 常"
+      },
+      "voteRun": "d9b16ae3b9",
+      "ballots": {
+        "1": "无效票",
+        "2": "我投5号",
+        "5": "我投2号"
+      },
+      "counts": {
+        "5": 1,
+        "2": 1
+      },
+      "eliminated": null
+    },
+    {
+      "round": 4,
+      "pk": true,
+      "speakRun": "82677ef9be",
+      "speeches": {
+        "2": "沙漏。.。.。.。",
+        "5": "documentaries often"
+      },
+      "voteRun": "c540af60fc",
+      "ballots": {
+        "1": "我投5号",
+        "2": "我投5号",
+        "5": "我投2号"
+      },
+      "counts": {
+        "5": 2,
+        "2": 1
+      },
+      "eliminated": 5
+    }
+  ]
+}

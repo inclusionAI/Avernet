@@ -1,0 +1,122 @@
+{
+  "session": "b294ff900c",
+  "started": "2026-12-17T08:44:36+00:00",
+  "durationMs": 108299,
+  "pi": 1,
+  "human": 6,
+  "undercover": 4,
+  "winner": "civilian",
+  "openclawFinals": {
+    "2": 5,
+    "3": 5,
+    "4": 6,
+    "5": 6
+  },
+  "discarded": [],
+  "stages": [
+    {
+      "round": 1,
+      "pk": false,
+      "speakRun": "a186f41292",
+      "speeches": {
+        "1": "进了家门才换上，踩着软乎乎的。",
+        "2": "[[回复]]",
+        "3": "[[回复]]",
+        "4": "[[回复]]",
+        "5": "[[回复]]",
+        "6": "日常休闲活动常见"
+      },
+      "speakMs": 3106,
+      "piSpeechCheck": {
+        "chars": 15,
+        "overLimit": false,
+        "leak": false,
+        "flagged": false
+      },
+      "voteRun": "13bc7113f6",
+      "ballots": {
+        "1": "我投6号",
+        "2": "我投4号",
+        "3": "我投6号",
+        "4": "我投5号",
+        "5": "我投6号",
+        "6": "我投5号"
+      },
+      "voteMs": 1834,
+      "counts": {
+        "6": 3,
+        "4": 1,
+        "5": 2
+      },
+      "eliminated": 6
+    },
+    {
+      "round": 2,
+      "pk": false,
+      "speakRun": "c1241fe24f",
+      "speeches": {
+        "1": "贴上去轻软，久待也不硌不闷。",
+        "2": "[[回复]]",
+        "3": "[[回复]]",
+        "4": "[[回复]]",
+        "5": "[[回复]]"
+      },
+      "speakMs": 4916,
+      "piSpeechCheck": {
+        "chars": 14,
+        "overLimit": false,
+        "leak": false,
+        "flagged": false
+      },
+      "voteRun": "633d34fb45",
+      "ballots": {
+        "1": "我弃权",
+        "2": "我投5号",
+        "3": "我投4号",
+        "4": "我投5号",
+        "5": "我投4号"
+      },
+      "voteMs": 3262,
+      "counts": {
+        "5": 2,
+        "4": 2
+      },
+      "eliminated": null
+    },
+    {
+      "round": 2,
+      "pk": true,
+      "speakRun": "e73a612c4a",
+      "speeches": {
+        "4": "[[回复]]",
+        "5": "[[回复]]"
+      },
+      "voteRun": "ea263b48f7",
+      "ballots": {
+        "1": "我投4号",
+        "2": "我投4号",
+        "3": "我投5号",
+        "4": "我投5号",
+        "5": "我投4号"
+      },
+      "voteMs": 1919,
+      "counts": {
+        "4": 3,
+        "5": 2
+      },
+      "eliminated": 4
+    }
+  ],
+  "openclawHost": {
+    "deal": "random",
+    "verifiedRuns": [
+      "a186f41292",
+      "13bc7113f6",
+      "c1241fe24f",
+      "633d34fb45",
+      "e73a612c4a",
+      "ea263b48f7"
+    ],
+    "rejectedActions": []
+  }
+}
