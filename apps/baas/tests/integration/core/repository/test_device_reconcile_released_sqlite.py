@@ -10,6 +10,7 @@ import uuid
 
 import pytest
 
+from secbaas.community.core.repository.device._protocol import DeviceRepository
 from secbaas.community.core.utils.env_utils import get_current_env
 
 pytestmark = pytest.mark.integration
@@ -19,7 +20,7 @@ TEST_TENANT = "test_tenant"
 
 
 def _insert_device(
-    device_repository,
+    device_repository: DeviceRepository,
     *,
     status: str,
     provider_type: str,
