@@ -130,7 +130,7 @@ def get_bot_message_rate_limit_service(
     return service
 
 
-async def enforce_message_rate_limit(
+async def check_message_rate_limit(
     request: Request,
     api_key_record: APIKeyRecord = Depends(validate_api_key),
     admission: BotMessageRateLimitAdmission = Depends(

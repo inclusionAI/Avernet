@@ -38,7 +38,7 @@ entry:
   without resolving a policy; when true a default budget is still required and
   selecting the `noop` limiter is a `ConfigError`.
 - **Adapters** — `deliver_message` and `deliver_message_stream` declare
-  `_: None = Depends(enforce_message_rate_limit)` directly on their handler
+  `_: None = Depends(check_message_rate_limit)` directly on their handler
   signatures, matching the existing parameter-style injection of
   `validate_api_key` and `get_bot_chat_context`; route-level
   `dependencies=[...]` is intentionally not used. The dependency parses the

@@ -16,7 +16,7 @@ from starlette.requests import Request
 
 from secbaas.community.adapters.web.routers.open_api import message_router
 from secbaas.community.adapters.web.routers.open_api.dependencies import (
-    enforce_message_rate_limit,
+    check_message_rate_limit,
     get_bot_chat_context,
     get_bot_message_rate_limit_service,
     validate_api_key,
@@ -132,7 +132,7 @@ async def test_rejection_raises_429_with_retry_after() -> None:
     request = _json_request("/openapi/v1/messages", {"bot_id": "bot-1:entity-1"})
 
     with pytest.raises(HTTPException) as exc:
-        await enforce_message_rate_limit(
+        await check_message_rate_limit(
             request=request,
             api_key_record=_api_key_record(),
             admission=admission,
@@ -149,7 +149,7 @@ async def test_allowed_request_passes_through() -> None:
     admission = _RecordingAdmission(MessageRateLimitAdmissionOutcome(allowed=True))
     request = _json_request("/openapi/v1/messages/stream", {"bot_id": "bot-1:entity-1"})
 
-    await enforce_message_rate_limit(
+    await check_message_rate_limit(
         request=request, api_key_record=_api_key_record(), admission=admission
     )
 
@@ -167,7 +167,7 @@ async def test_unauthorized_bot_never_consumes_the_budget() -> None:
     )
 
     with pytest.raises(HTTPException) as exc:
-        await enforce_message_rate_limit(
+        await check_message_rate_limit(
             request=request, api_key_record=denied, admission=admission
         )
 
@@ -200,7 +200,7 @@ async def test_admission_uses_canonical_bot_id_for_whitelisted_aliases(
     admission = _RecordingAdmission(MessageRateLimitAdmissionOutcome(allowed=True))
     request = _json_request("/openapi/v1/messages", {"bot_id": requested_bot_id})
 
-    await enforce_message_rate_limit(
+    await check_message_rate_limit(
         request=request,
         api_key_record=_whitelisted_record(),
         admission=admission,
@@ -256,7 +256,7 @@ async def test_whitelisted_aliases_share_one_bucket_and_hit_canonical_override()
     for alias in aliases:
         request = _json_request("/openapi/v1/messages", {"bot_id": alias})
         try:
-            await enforce_message_rate_limit(
+            await check_message_rate_limit(
                 request=request,
                 api_key_record=_whitelisted_record(),
                 admission=service,
@@ -284,7 +284,7 @@ async def test_non_message_paths_are_not_limited() -> None:
         "/openapi/v1/messages/msg-001", {"bot_id": "bot-1:entity-1"}, method="GET"
     )
 
-    await enforce_message_rate_limit(
+    await check_message_rate_limit(
         request=request, api_key_record=_api_key_record(), admission=admission
     )
 
@@ -323,24 +323,24 @@ def test_route_table_guards_only_message_delivery_handlers() -> None:
     for path, handler in message_handlers.items():
         # Primary assertion: the dependency is declared on the handler
         # signature, matching validate_api_key/get_bot_chat_context style.
-        assert enforce_message_rate_limit in _signature_dependency_calls(handler)
+        assert check_message_rate_limit in _signature_dependency_calls(handler)
         # The assembled FastAPI dependency tree still resolves it.
-        assert enforce_message_rate_limit in _dependency_tree_calls(
+        assert check_message_rate_limit in _dependency_tree_calls(
             routes[path].dependant
         )
         # Migration guard: the old route-level declaration is gone.
         assert all(
-            getattr(dependency, "dependency", None) is not enforce_message_rate_limit
+            getattr(dependency, "dependency", None) is not check_message_rate_limit
             for dependency in routes[path].dependencies
         )
 
     for path, route in routes.items():
         if path in message_handlers:
             continue
-        assert enforce_message_rate_limit not in _dependency_tree_calls(route.dependant)
+        assert check_message_rate_limit not in _dependency_tree_calls(route.dependant)
         endpoint = getattr(route, "endpoint", None)
         if endpoint is not None:
-            assert enforce_message_rate_limit not in _signature_dependency_calls(
+            assert check_message_rate_limit not in _signature_dependency_calls(
                 endpoint
             )
 
@@ -442,7 +442,7 @@ async def test_malformed_or_botless_bodies_are_left_to_the_handler(body) -> None
     )
     request = _raw_request("/openapi/v1/messages", body)
 
-    await enforce_message_rate_limit(
+    await check_message_rate_limit(
         request=request, api_key_record=_api_key_record(), admission=admission
     )
 
