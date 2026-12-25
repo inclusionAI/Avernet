@@ -71,9 +71,20 @@ Next number: 0024
    - `enterprise: <path>` refers to the internal OCB monorepo's `apps/baas/`
      root (`secbaas.enterprise`, private) — an informative reference to the
      overlay edition, not a file in this repo;
-   - unlabeled paths must exist under **both** app roots.
-   Every resolvable path must exist at authoring time; code is the primary
-   evidence, design notes are history.
+   - unlabeled paths resolve under the Avernet `apps/baas/` root or repo root.
+   Paths resolve from each allowed root, not from the ADR file, and must stay
+   inside one of the allowed roots after symlink resolution.
+   `scripts/check_adr_docs.py` validates
+   relative inline-code paths (`./`, `../`, top-level paths/files at an allowed
+   root, and glob or brace forms such as `src*`, `README.*`, or `src/{a,b}.py`)
+   in `community:` and unlabeled entries; once a glob or brace form is recognized,
+   every expanded alternative must resolve. It ignores `#fragment` and numeric
+   `:N`/`:N-M` line suffixes and splits comma/semicolon/`and`/`or` lists.
+   `enterprise:` entries, absolute paths, URLs, unrecognized bare names,
+   and paths whose first segment is not a recognized top-level directory or
+   file of the app or repository root (for example `plugins/...` or
+   `core/repository/...`) are informational and not resolved. Code is the
+   primary evidence; design notes are history.
 4. Sections of this README and the ADR bodies follow the repo's ADR customs
    (accepted stays readable after replacement; see
    `docs/agents/domain.md`, "ADR lifecycle").

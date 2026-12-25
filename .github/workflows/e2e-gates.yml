@@ -43,6 +43,9 @@ jobs:
           python3 -I scripts/test_check_agent_docs.py
           python3 -I scripts/check_adr_docs.py
           python3 -I scripts/test_check_adr_docs.py
+          python3 -I scripts/test_check_adr_evidence.py
+          python3 -I scripts/test_check_adr_evidence_edges.py
+          python3 -I scripts/test_check_adr_evidence_paths.py
 
       - name: Install uv
         uses: astral-sh/setup-uv@v5
