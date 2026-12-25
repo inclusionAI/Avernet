@@ -538,6 +538,19 @@ and a terminal creation keeps the job's existing success or failure verdict.
 A successful record-first creation still requires an active bot before `READY`;
 all terminal pre-container reports wait while the creation job is live.
 
+When the bot record carries a dead status (`FAILED`, `DELETED` or `INACTIVE`)
+while the creation job is still live, the host answers `CREATE_FAILED` at once
+and logs WARNING `[agentswarm][host-platform] bot … is … (start_status=…) while
+its creation job is …; no container is coming`. It logs the statuses rather than
+repeating the record's free-form startup message. The swarm polls every second
+and an attempt's teardown may delete the bot before the manifest creation job's
+slower poll sees the dead status; that ordering is the normal route into the
+job's [deleted-mid-creation
+ending](../bot_config_manifest/README.md#bot-deleted-while-the-creation-job-is-live),
+which discards pre-record rows and reports `CREATE_FAILED` with `the bot could
+not be provisioned: it was deleted while it was being created`. See
+[creation readiness tests](../../../../../tests/community/plugins/community/agentswarm/test_creation_readiness.py).
+
 **Run detail** — an agent with a passport application actually PENDING
 inside its window carries an additive `authorization` descriptor. Presence
 keys off the authorization source — the passport facade's live

@@ -414,6 +414,39 @@ create-with-manifest still answers `202` and its poll sits at
 `AUTHORIZATION_EXPIRED`. Neither ever completes. It is the first thing to check
 when a creation or an apply appears stuck.
 
+### Bot deleted while the creation job is live
+
+The job routes on `get_by_id_and_entity`, which hides soft-deleted rows, so a
+bot deleted mid-creation would otherwise look like one that does not exist yet
+and the job would try to create it again. The deleted row still holds
+`uk_bot_id_entity_id_env`, so every attempt would fail on the duplicate and be
+retried until the queue deadline. When the live lookup returns `None`, the job
+therefore asks `BotRepository.is_soft_deleted`; a deleted row ends the creation
+instead of retrying it.
+
+The ending path logs INFO `[manifest_create] bot_id=… was deleted while it was
+being created; ending the creation without creating it again`, runs the same
+`_discard(payload)` used when a creation gives up (removing rows written under
+that bot ID before there was a record: manifest, startup script, CLI tools and,
+for `RECORD_APPLY_PROVISION`, the managed-files store; creation grants are
+withdrawn best effort), and returns `Fail` with the existing
+`BOT_COULD_NOT_BE_PROVISIONED` prefix and reason
+`it was deleted while it was being created`. The prefix matters: the
+with-manifest poll maps a terminal job with no bot to `CREATE_FAILED`, not
+`AUTHORIZATION_REJECTED`. A discard that does not land is rescheduled with a
+WARNING by `_cleanup_did_not_land` and retried under the queue deadline instead
+of going terminal with orphan rows intact. A creation that fails before a bot
+record is written keeps its existing path, including the implicit retry after a
+raising write. See
+[deleted-bot creation tests](../../../../../tests/community/core/bot_config_manifest/creation/test_create_job_deleted_bot.py).
+
+The agentswarm host can produce this ordering on its own: it reports
+`CREATE_FAILED` as soon as the bot record carries a dead status, and the
+attempt's teardown then deletes the row before this job's slower poll sees the
+status. The host logs the bot status, `start_status` and job status at WARNING
+when it answers for a dead bot; see the
+[agentswarm README](../agentswarm/README.md#bot-create-human-gate-awaiting_authorization).
+
 ## Lifecycle apply points and the delivery seam (W8, #1476)
 
 Two engine families deliver a bot's configuration by opposite mechanisms, and

@@ -189,6 +189,17 @@ remains a `BotPublishServiceError` 500 data-integrity failure. Stage-binding
 lookup returns 404 for a missing Bot (`BotNotFoundError`, WARNING) and for a
 missing publication (`PublishNotFoundError`): the latter logs WARNING when
 `stage=all` probes all stages and ERROR when a specific stage was requested.
+For an eval stage (`eval` or `eval-{task_uuid}`), when both the Quality Task path
+and the `default_tag` (`default`, falling back to `eval`) binding lookup miss —
+an eval environment never built or already auto-destroyed after its TTL — the
+service raises `EvalEnvBindingNotFoundError(BotPublishServiceError)` with the
+message `未找到 bot_id=… 的评测环境绑定信息（task_uuid=…, 两条路径均无结果）`.
+The router maps this dedicated type to `error_code=404` with WARNING, alongside
+the other deterministic not-found states; every other `BotPublishServiceError`
+keeps 500/ERROR. See [router publish
+tests](../../../../../tests/community/adapters/http/service_bot/test_router_publish_coverage.py)
+and [service
+tests](../../../../../tests/community/core/service_bot/services/test_bot_publish_service.py).
 `process_publish` logs ERROR and returns 404 for a missing order; other service
 errors remain 500.
 
