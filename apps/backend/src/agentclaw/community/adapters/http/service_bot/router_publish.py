@@ -334,13 +334,14 @@ async def get_bot_stage_binding_info(
         return ApiResponse(success=False, message=str(e), error_code=404, data=None)
 
     except PublishNotFoundError as e:
-        # 仅“按全阶段探测”语义（stage=all）的缺失属于预期内试探，
-        # 可降级为 WARNING；调用方明确指定的具体 stage（online/verify 等）
-        # 缺失是真实错误，必须打 ERROR，避免被日志告警忽略。
-        if stage == "all":
-            logger.warning(f"[get_bot_stage_binding_info] Publish not found: {e}")
-        else:
-            logger.error(f"[get_bot_stage_binding_info] Publish not found for stage={stage}: {e}")
+        # 缺失目标阶段发布记录（如 bot 仅有 draft，未发布到 verify/online）
+        # 是调用方可判定的确定性状态，非服务端故障：映射 404 并降级为
+        # WARNING，与同函数的 BotNotFoundError / EvalEnvBindingNotFoundError
+        # 一致。BaaS 的 get_binding(stage="all") 在客户端拆成
+        # online -> verify -> draft 三次请求，Backend 永远不会收到
+        # stage="all"，故此处不存在“显式 stage 才打 ERROR”的可用语义；
+        # 真正的数据完整性/契约异常仍走 BotPublishServiceError（500 + ERROR）。
+        logger.warning(f"[get_bot_stage_binding_info] Publish not found for stage={stage}: {e}")
         return ApiResponse(success=False, message=str(e), error_code=404, data=None)
 
     except EvalEnvBindingNotFoundError as e:
