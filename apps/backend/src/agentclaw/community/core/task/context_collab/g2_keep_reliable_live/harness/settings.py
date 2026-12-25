@@ -1,15 +1,16 @@
 """Injected capacity and timeout bounds for the G2 Collet harness.
 
 The harness scans a page every minute and hands each candidate to a fixed
-worker pool. Both the pool size and the queue capacity are bounded here so a
-slow provider call cannot create unbounded asyncio tasks or hold an unbounded
-number of database connections.
+worker pool. Pool size, queue capacity and every remote deadline are bounded
+here so a slow provider call cannot create unbounded asyncio tasks, hold an
+unbounded number of database connections or wait forever.
 
-Defaults are deliberately conservative relative to the MySQL SQLAlchemy
-``QueuePool`` this application uses (``pool_size=5`` / ``max_overflow=10`` when
-not configured explicitly). Four workers stay inside the five base pool
-connections and leave at least one for ordinary product traffic; the hard cap
-of eight stays well below the fifteen-connection effective maximum.
+The database ceiling is **not** a harness constant: the composition root reads
+the real ``DatabasePlugin`` engine's pool size + overflow (or an explicit
+``CONTEXT_COLLAB_HARNESS_DB_POOL_LIMIT`` override) and injects it as
+``db_pool_limit``. Startup validation then reserves one connection for the
+scanner tick and one for pending-mode recovery, and requires
+``workers + reserves <= db_pool_limit``.
 """
 
 from dataclasses import dataclass
@@ -18,20 +19,18 @@ from os import environ
 from ...errors import ContextCollabValidationError as Invalid
 
 
-# SQLAlchemy QueuePool defaults used by plugins/community/database.py.
-DB_POOL_SIZE = 5
-DB_MAX_OVERFLOW = 10
-DB_EFFECTIVE_CONNECTIONS = DB_POOL_SIZE + DB_MAX_OVERFLOW
-
 HARNESS_WORKERS_DEFAULT = 4
 HARNESS_WORKERS_MAX = 8
 HARNESS_QUEUE_CAPACITY_DEFAULT = 200
 HARNESS_QUEUE_CAPACITY_MAX = 1000
 HARNESS_OBSERVE_TIMEOUT_SECONDS = 5.0
 HARNESS_CLAIM_TIMEOUT_SECONDS = 5.0
+HARNESS_SEND_TIMEOUT_SECONDS = 60.0
 HARNESS_DRAIN_TIMEOUT_SECONDS = 30.0
 HARNESS_SCAN_BUDGET_DEFAULT = 200
 HARNESS_SCAN_BUDGET_SECONDS = 5.0
+SCANNER_CONNECTION_RESERVE = 1
+MODE_RECOVERY_CONNECTION_RESERVE = 1
 
 _MAX_TIMEOUT_SECONDS = 300.0
 
@@ -44,9 +43,15 @@ class HarnessSettings:
     queue_capacity: int = HARNESS_QUEUE_CAPACITY_DEFAULT
     observe_timeout_seconds: float = HARNESS_OBSERVE_TIMEOUT_SECONDS
     claim_timeout_seconds: float = HARNESS_CLAIM_TIMEOUT_SECONDS
+    send_timeout_seconds: float = HARNESS_SEND_TIMEOUT_SECONDS
     drain_timeout_seconds: float = HARNESS_DRAIN_TIMEOUT_SECONDS
     scan_budget: int = HARNESS_SCAN_BUDGET_DEFAULT
     scan_budget_seconds: float = HARNESS_SCAN_BUDGET_SECONDS
+    # Injected real ceiling. None means "not supplied" (direct unit-test
+    # construction); production always supplies it from DatabasePlugin.
+    db_pool_limit: int | None = None
+    scanner_reserve: int = SCANNER_CONNECTION_RESERVE
+    mode_recovery_reserve: int = MODE_RECOVERY_CONNECTION_RESERVE
 
     def __post_init__(self) -> None:
         if (
@@ -54,9 +59,6 @@ class HarnessSettings:
             or not 1 <= self.workers <= HARNESS_WORKERS_MAX
         ):
             raise Invalid("harness workers must be an integer in 1..8")
-        if self.workers > DB_EFFECTIVE_CONNECTIONS - 1:
-            # Leave at least one effective connection for product traffic.
-            raise Invalid("harness workers must stay below the DB pool capacity")
         if (
             type(self.queue_capacity) is not int
             or not 1 <= self.queue_capacity <= HARNESS_QUEUE_CAPACITY_MAX
@@ -64,9 +66,30 @@ class HarnessSettings:
             raise Invalid("harness queue capacity must be an integer in 1..1000")
         if self.workers > self.queue_capacity:
             raise Invalid("harness queue capacity must cover every worker")
+        if type(self.scanner_reserve) is not int or self.scanner_reserve < 0:
+            raise Invalid("harness scanner reserve must be a non-negative integer")
+        if (
+            type(self.mode_recovery_reserve) is not int
+            or self.mode_recovery_reserve < 0
+        ):
+            raise Invalid(
+                "harness mode-recovery reserve must be a non-negative integer"
+            )
+        if self.db_pool_limit is not None:
+            if type(self.db_pool_limit) is not int or self.db_pool_limit < 1:
+                raise Invalid("harness db pool limit must be a positive integer")
+            required = (
+                self.workers + self.scanner_reserve + self.mode_recovery_reserve
+            )
+            if required > self.db_pool_limit:
+                raise Invalid(
+                    "harness workers plus scanner/mode-recovery reserves "
+                    "exceed the injected database pool limit"
+                )
         for name in (
             "observe_timeout_seconds",
             "claim_timeout_seconds",
+            "send_timeout_seconds",
             "drain_timeout_seconds",
             "scan_budget_seconds",
         ):
@@ -80,8 +103,13 @@ class HarnessSettings:
             raise Invalid("harness scan budget must be an integer in 0..1000")
 
     @classmethod
-    def from_env(cls, env=None) -> "HarnessSettings":
-        """Read deployment overrides; malformed values fail fast at startup."""
+    def from_env(cls, env=None, db_pool_limit: int | None = None) -> "HarnessSettings":
+        """Read deployment overrides; malformed values fail fast at startup.
+
+        ``db_pool_limit`` normally comes from the real DatabasePlugin engine.
+        ``CONTEXT_COLLAB_HARNESS_DB_POOL_LIMIT`` is an explicit operator
+        override for deployments that cannot expose the pool object.
+        """
 
         source = environ if env is None else env
 
@@ -94,6 +122,9 @@ class HarnessSettings:
             except (TypeError, ValueError):
                 raise Invalid(f"invalid harness setting {name}") from None
 
+        pool_limit = number(
+            "CONTEXT_COLLAB_HARNESS_DB_POOL_LIMIT", db_pool_limit, int
+        )
         return cls(
             workers=number("CONTEXT_COLLAB_HARNESS_WORKERS", HARNESS_WORKERS_DEFAULT, int),
             queue_capacity=number(
@@ -111,6 +142,11 @@ class HarnessSettings:
                 HARNESS_CLAIM_TIMEOUT_SECONDS,
                 float,
             ),
+            send_timeout_seconds=number(
+                "CONTEXT_COLLAB_HARNESS_SEND_TIMEOUT_SECONDS",
+                HARNESS_SEND_TIMEOUT_SECONDS,
+                float,
+            ),
             drain_timeout_seconds=number(
                 "CONTEXT_COLLAB_HARNESS_DRAIN_TIMEOUT_SECONDS",
                 HARNESS_DRAIN_TIMEOUT_SECONDS,
@@ -126,4 +162,5 @@ class HarnessSettings:
                 HARNESS_SCAN_BUDGET_SECONDS,
                 float,
             ),
+            db_pool_limit=pool_limit,
         )

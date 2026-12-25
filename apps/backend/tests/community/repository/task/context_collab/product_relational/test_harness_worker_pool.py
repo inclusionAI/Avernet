@@ -5,7 +5,11 @@ import time
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
+import httpx
 import pytest
+from agentclaw.community.core.task.context_collab.errors import (
+    ContextCollabValidationError,
+)
 from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
     current_actor_context,
 )
@@ -35,6 +39,9 @@ from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.
 from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.settings import (
     HarnessSettings,
 )
+from agentclaw.community.core.task.context_collab.l1_interoperate_deliver.openapi_bot_delivery import (
+    OpenApiBotError,
+)
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     AdjustTypeEnum,
 )
@@ -48,6 +55,7 @@ from agentclaw.community.utils.avernet_tenant import (
     avernet_tenant_scope,
     get_current_avernet_tenant,
 )
+from agentclaw.community.utils.env_utils import get_current_env
 
 NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
 
@@ -63,13 +71,18 @@ def route(collet_id: int) -> SessionRoute:
     )
 
 
-def action(collet_id: int, *, with_route: bool = False) -> HarnessAction:
+def action(
+    collet_id: int,
+    *,
+    with_route: bool = False,
+    kind: HarnessActionKind = HarnessActionKind.START_INTERVENTION,
+) -> HarnessAction:
     return HarnessAction(
         action_id=f"product-harness-v1:{collet_id}",
         collet_id=collet_id,
         rollout_id=collet_id,
         stage_id=collet_id,
-        kind=HarnessActionKind.START_INTERVENTION,
+        kind=kind,
         stage_name="z_design",
         route=route(collet_id) if with_route else None,
     )
@@ -209,36 +222,73 @@ async def test_slow_history_read_does_not_block_other_candidates(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_queue_capacity_is_bounded_and_cursor_does_not_skip_refused_page():
-    repo = FakeRepository([1, 2, 3], claims={1: action(1), 2: action(2), 3: action(3)})
+async def test_prefix_admission_advances_cursor_and_drains_small_queue():
+    repo = FakeRepository(
+        [1, 2, 3], claims={1: action(1), 2: action(2), 3: action(3)}
+    )
+    products = FakeProducts()
     metrics = InMemoryHarnessMetrics()
     worker = harness(
         repo,
+        products=products,
         settings=HarnessSettings(workers=1, queue_capacity=2),
         metrics=metrics,
     )
-    summary = await worker.scan_once(limit=3)
-    assert summary == {
+    first = await worker.scan_once(limit=3)
+    assert first == {
         "scanned": 3,
-        "enqueued": 0,
+        "enqueued": 2,
         "duplicates": 0,
-        "deferred": 0,
-        "queue_full": 3,
+        "deferred": 1,
+        "queue_full": 1,
     }
-    # The keyset cursor is absent (zero), so the refused page is rescanned.
-    assert worker._after_ids == {}
+    scope = (get_current_avernet_tenant(), get_current_env())
+    assert worker._after_ids[scope] == 2
     assert len(worker._workers) == 1
+    assert await worker.drain(2)
+    assert [call[0] for call in products.calls] == [1, 2]
+
+    second = await worker.scan_once(limit=3)
+    assert second["scanned"] == 1
+    assert second["enqueued"] == 1
+    assert await worker.drain(2)
+    assert [call[0] for call in products.calls] == [1, 2, 3]
+
+    # A legal small queue never produces a repeating scanned=N, enqueued=0
+    # page with a frozen cursor: the wrapped page keeps admitting a prefix.
+    third = await worker.scan_once(limit=3)
+    assert third["scanned"] == 3
+    assert third["enqueued"] == 2
+    assert third["deferred"] == 1
+    assert await worker.drain(2)
     await worker.aclose()
 
-    wide = harness(
-        repo,
-        settings=HarnessSettings(workers=1, queue_capacity=10),
+
+@pytest.mark.asyncio
+async def test_scan_budget_admits_a_prefix_and_zero_means_unlimited():
+    repo = FakeRepository(
+        [1, 2, 3], claims={1: action(1), 2: action(2), 3: action(3)}
     )
-    second = await wide.scan_once(limit=3)
+    limited = harness(
+        repo,
+        settings=HarnessSettings(workers=1, queue_capacity=10, scan_budget=2),
+    )
+    first = await limited.scan_once(limit=3)
+    assert first["enqueued"] == 2
+    assert first["deferred"] == 1
+    assert list(limited._after_ids.values()) == [2]
+    assert await limited.drain(2)
+    await limited.aclose()
+
+    unlimited = harness(
+        repo,
+        settings=HarnessSettings(workers=1, queue_capacity=10, scan_budget=0),
+    )
+    second = await unlimited.scan_once(limit=3)
     assert second["enqueued"] == 3
-    assert list(wide._after_ids.values()) == [3]
-    await wide.drain(2)
-    await wide.aclose()
+    assert list(unlimited._after_ids.values()) == [3]
+    assert await unlimited.drain(2)
+    await unlimited.aclose()
 
 
 @pytest.mark.asyncio
@@ -538,4 +588,127 @@ async def test_pre_send_ownership_check_rejects_stale_action_without_sending():
     assert result == {"scanned": 1, "sent": 0, "skipped": 1, "errors": 0}
     assert repo.finished == [(1, "skipped", "stale_before_delivery")]
     assert products.calls == []
+    await worker.aclose()
+
+@pytest.mark.asyncio
+async def test_persistent_pool_reuses_one_worker_across_tenants():
+    repo = FakeRepository([1], claims={1: action(1)})
+    products = FakeProducts()
+    worker = harness(
+        repo,
+        products=products,
+        settings=HarnessSettings(workers=1, queue_capacity=10),
+    )
+    await worker.start(persistent=True)
+    first_worker = worker._workers[0]
+    with avernet_tenant_scope("tenant-a"):
+        await worker.scan_once(limit=2)
+    assert await worker.drain(2)
+    with avernet_tenant_scope("tenant-b"):
+        await worker.scan_once(limit=2)
+    assert await worker.drain(2)
+    # The same persistent task handled both tenants; the pool was not rebuilt.
+    assert worker._workers == [first_worker]
+    assert not first_worker.done()
+    assert repo.observed_tenants == ["tenant-a", "tenant-b"]
+    assert [call[0] for call in products.calls] == [1, 1]
+    await worker.aclose()
+
+
+def test_injected_database_pool_limit_bounds_workers_and_reserves():
+    # 4 workers + scanner 1 + mode-recovery 1 needs at least 6 connections.
+    with pytest.raises(ContextCollabValidationError):
+        HarnessSettings(workers=4, db_pool_limit=5)
+    ok = HarnessSettings(workers=4, db_pool_limit=6)
+    assert ok.db_pool_limit == 6
+    with pytest.raises(ContextCollabValidationError):
+        HarnessSettings(workers=4, db_pool_limit=0)
+
+
+class TimeoutProducts:
+    def __init__(self, error):
+        self.error = error
+        self.calls = 0
+
+    async def interactive(self, *args):
+        self.calls += 1
+        raise self.error
+
+
+def _wrapped_read_timeout():
+    try:
+        raise httpx.ReadTimeout("private")
+    except httpx.ReadTimeout as transport:
+        try:
+            raise OpenApiBotError(
+                "BaaS Open-API transport failed",
+                collab_reason="BaaS Open-API transport failed: ReadTimeout",
+                timed_out=True,
+            ) from transport
+        except OpenApiBotError as wrapped:
+            return wrapped
+
+
+@pytest.mark.asyncio
+async def test_provider_read_timeout_counts_as_send_timeout_and_is_unknown():
+    repo = FakeRepository([1], claims={1: action(1)})
+    products = TimeoutProducts(_wrapped_read_timeout())
+    metrics = InMemoryHarnessMetrics()
+    worker = harness(
+        repo,
+        products=products,
+        settings=HarnessSettings(workers=1, queue_capacity=10),
+        metrics=metrics,
+    )
+    result = await worker.run_once(limit=1)
+    assert result == {"scanned": 1, "sent": 0, "skipped": 0, "errors": 1}
+    assert repo.finished == [(1, "unknown", "OpenApiBotError")]
+    assert products.calls == 1
+    assert metrics.counter_value(TIMEOUT_TOTAL, stage="send") == 1
+    assert metrics.counter_value(UNKNOWN_DELIVERY_TOTAL) == 1
+    await worker.aclose()
+
+
+@pytest.mark.asyncio
+async def test_harness_send_deadline_records_timeout_and_unknown():
+    repo = FakeRepository([1], claims={1: action(1)})
+    products = FakeProducts(delays={1: 0.2})
+    metrics = InMemoryHarnessMetrics()
+    worker = harness(
+        repo,
+        products=products,
+        settings=HarnessSettings(
+            workers=1, queue_capacity=10, send_timeout_seconds=0.05
+        ),
+        metrics=metrics,
+    )
+    started = asyncio.get_running_loop().time()
+    result = await worker.run_once(limit=1)
+    elapsed = asyncio.get_running_loop().time() - started
+    assert result == {"scanned": 1, "sent": 0, "skipped": 0, "errors": 1}
+    assert elapsed < 1.0
+    assert repo.finished == [(1, "unknown", "TimeoutError")]
+    assert metrics.counter_value(TIMEOUT_TOTAL, stage="send") == 1
+    assert products.calls == []
+    await worker.aclose()
+
+
+@pytest.mark.asyncio
+async def test_pre_send_unavailable_is_skipped_not_unknown():
+    repo = FakeRepository(
+        [1],
+        claims={1: action(1, with_route=True, kind=HarnessActionKind.ASK_PROGRESS)},
+    )
+    metrics = InMemoryHarnessMetrics()
+    worker = harness(
+        repo,
+        delivery=None,
+        settings=HarnessSettings(workers=1, queue_capacity=10),
+        metrics=metrics,
+    )
+    result = await worker.run_once(limit=1)
+    assert result == {"scanned": 1, "sent": 0, "skipped": 1, "errors": 0}
+    assert repo.finished == [(1, "skipped", "pre_send_unavailable")]
+    assert metrics.counter_value(UNKNOWN_DELIVERY_TOTAL) == 0
+    assert metrics.counter_value(TIMEOUT_TOTAL, stage="send") == 0
     await worker.aclose()

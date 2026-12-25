@@ -104,25 +104,33 @@ Capacity is injected through `HarnessSettings` and validated at startup:
 
 | Setting | Default | Bound |
 | --- | --- | --- |
-| `CONTEXT_COLLAB_HARNESS_WORKERS` | 4 | 1..8, below the DB effective pool (15) with margin |
+| `CONTEXT_COLLAB_HARNESS_WORKERS` | 4 | 1..8, plus scanner/recovery reserves must fit the injected DB pool |
 | `CONTEXT_COLLAB_HARNESS_QUEUE_CAPACITY` | 200 | 1..1000 |
 | `CONTEXT_COLLAB_HARNESS_OBSERVE_TIMEOUT_SECONDS` | 5 | 0..300 |
 | `CONTEXT_COLLAB_HARNESS_CLAIM_TIMEOUT_SECONDS` | 5 | 0..300 |
+| `CONTEXT_COLLAB_HARNESS_SEND_TIMEOUT_SECONDS` | 60 | 0..300 |
 | `CONTEXT_COLLAB_HARNESS_DRAIN_TIMEOUT_SECONDS` | 30 | 0..300 |
 | `CONTEXT_COLLAB_HARNESS_SCAN_BUDGET` | 200 | 0..1000 candidates per tick |
 | `CONTEXT_COLLAB_HARNESS_SCAN_BUDGET_SECONDS` | 5 | 0..300 per tick |
+| `CONTEXT_COLLAB_HARNESS_DB_POOL_LIMIT` | engine pool | explicit override; otherwise read from the real `DatabasePlugin` engine |
 
-The default of four workers stays inside the five base MySQL `QueuePool`
-connections and leaves at least one for ordinary product traffic. External
+`HarnessSettings` never hardcodes a pool size. The composition root reads the
+actual engine `pool.size() + max_overflow` (or the explicit env override) and
+startup rejects `workers + scanner_reserve + mode_recovery_reserve >
+db_pool_limit`. The default of four workers therefore stays inside the default
+five-connection base pool and leaves one for ordinary product traffic. External
 concurrency equals the worker count; there is no second unbounded task fan-out.
 
-Admission is page-atomic. A candidate is skipped only when the same
-`(tenant, environment, collet_id)` is already queued or in flight. If the queue
-does not have room for the whole page, the scan budget is exhausted, or the
-scan time budget is spent, the scanner admits nothing from that page and the
-keyset cursor does not move. The candidate therefore remains discoverable on
-the next tick. `run_once()` remains as a compatibility helper that scans and
-awaits that one page; the lifecycle scheduler uses `scan_once()`.
+Admission is a page prefix. A candidate is skipped only when the same
+`(tenant, environment, collet_id)` is already queued or in flight. The scanner
+admits `min(new candidates, remaining queue room, remaining scan budget)` in
+page order and advances the keyset cursor to the last arranged id. It never
+advances past the first candidate it could not arrange, so the remainder is
+picked up by the next tick. A zero scan budget means "no extra candidate
+budget", not "admit nothing"; a legal capacity configuration can therefore
+never spin on `scanned=N, enqueued=0`. `run_once()` remains as a compatibility
+helper that scans and awaits that one page; the lifecycle scheduler uses
+`scan_once()`.
 
 An enqueued item is only `(tenant, environment, collet_id)`. It carries no
 action or eligibility snapshot: the worker re-establishes the trusted tenant
@@ -144,7 +152,29 @@ identity still fences old work.
 Runtime metrics are emitted on the existing `CONTEXT_COLLAB_METRIC` log channel:
 `queue_wait_seconds`, `queue_depth`, `oldest_unobserved_age_seconds`,
 `external_call_seconds` (labelled `observe`/`send`), `timeout_total`
-(`observe`/`claim`/`send`) and `unknown_delivery_total`.
+(`observe`/`claim`/`send`) and `unknown_delivery_total`. A local pre-send
+validation failure (missing delivery/route) is recorded as
+`finish("skipped", "pre_send_unavailable")`, not as an unknown delivery; only a
+call that actually reached the provider may become unknown.
+
+## External send deadline and claim cancellability
+
+Every `send_message` / `products.interactive` call is wrapped in a Harness-level
+`asyncio.timeout(send_timeout_seconds)`. Expiry (or task cancellation during the
+call) records `finish("unknown")`, increments
+`contextcollab.harness.timeout_total{stage="send"}` when the failure is a
+timeout, and never resends. L1 exposes `OpenApiBotError.timed_out` for
+`httpx.TimeoutException`; the harness also walks the exception cause chain, so a
+wrapped `httpx.ReadTimeout` is counted as a send timeout rather than only an
+unknown outcome.
+
+The SQL claim keeps a 5s coroutine deadline, but `asyncio.to_thread` cannot
+interrupt a DBAPI call already blocked inside the driver. That is an explicit
+conclusion, not a hidden promise: the deadline stops the worker from sending and
+the durable `intervention_id()` Event makes a late commit safe and any later
+claim retry idempotent. Server-side bounds remain the deployment's MySQL
+`innodb_lock_wait_timeout` / `max_execution_time`; no schema or ORM change is
+introduced by this harness.
 `Collet.current_rollout_id` selects the authoritative latest execution, not an
 arbitrary historical rollout. Both Collet and rollout must agree on CREATE or
 RUNNING. The runtime preallocates future CREATE Stages: for RUNNING, the harness

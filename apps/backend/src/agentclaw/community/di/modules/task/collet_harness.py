@@ -49,6 +49,23 @@ from agentclaw.community.core.task.task_center.collab_sync import CollaborationS
 from agentclaw.community.core.task.task_center.task_service import TaskService
 from agentclaw.community.core.task.task_runner.client.ports import OpenApiBotPort
 from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.service import DslProductRuntime
+from agentclaw.community.plugin_api.database import DatabasePlugin
+
+
+def _injected_pool_limit(database: DatabasePlugin) -> int | None:
+    """Read the real engine pool ceiling; None when the pool cannot be inspected."""
+
+    engine = getattr(database, "engine", None) or getattr(database, "_engine", None)
+    pool = getattr(engine, "pool", None)
+    size = getattr(pool, "size", None)
+    overflow = getattr(pool, "max_overflow", None)
+    try:
+        size = size() if callable(size) else size
+    except Exception:  # noqa: BLE001 - an opaque pool simply has no ceiling hint
+        return None
+    if not isinstance(size, int) or not isinstance(overflow, int):
+        return None
+    return size + max(0, overflow)
 
 
 class ColletHarnessModule(Module):
@@ -81,10 +98,13 @@ class ColletHarnessModule(Module):
 
     @singleton
     @provider
-    def harness_settings(self) -> HarnessSettings:
+    def harness_settings(self, database: DatabasePlugin) -> HarnessSettings:
         # Deployment overrides are explicit and validated at startup; callers
-        # can also rebind this provider in tests.
-        return HarnessSettings.from_env()
+        # can also rebind this provider in tests. The pool ceiling comes from
+        # the actual DatabasePlugin engine, never from a harness constant.
+        return HarnessSettings.from_env(
+            db_pool_limit=_injected_pool_limit(database)
+        )
 
     @singleton
     @provider

@@ -92,6 +92,47 @@ class _Resolution:
     outcome: str  # claimed | skipped | deferred | error
 
 
+class HarnessSendUnavailable(RuntimeError):
+    """A local configuration/route prerequisite failed before any external call.
+
+    This must not be recorded as an unknown delivery: no provider request was
+    attempted, so there is nothing that could have been accepted remotely.
+    """
+
+
+_TIMEOUT_TYPE_NAMES = frozenset(
+    {
+        "ReadTimeout",
+        "ConnectTimeout",
+        "WriteTimeout",
+        "PoolTimeout",
+        "TimeoutException",
+        "Timeout",
+    }
+)
+
+
+def _timeout_like(error: BaseException) -> bool:
+    """Recognize a timeout through wrapper exceptions and their cause chain.
+
+    L1 wraps ``httpx.ReadTimeout`` in ``OpenApiBotError``; the explicit
+    ``timed_out`` flag is preferred, but walking ``__cause__``/``__context__``
+    keeps harness-level timeout accounting correct for other adapters and
+    test doubles too.
+    """
+
+    seen: set[int] = set()
+    current: BaseException | None = error
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(current, TimeoutError) or getattr(current, "timed_out", False):
+            return True
+        if type(current).__name__ in _TIMEOUT_TYPE_NAMES:
+            return True
+        current = current.__cause__ or current.__context__
+    return False
+
+
 def _parse_instant(value) -> datetime | None:
     """Normalize a provider message timestamp to an aware UTC instant."""
     if isinstance(value, bool):
@@ -355,7 +396,6 @@ class ColletHarness:
                         type(exc).__name__,
                     )
             scope = (get_current_avernet_tenant(), get_current_env())
-            started = self._monotonic()
             identities = await asyncio.to_thread(
                 self._repository.scan,
                 self._after_ids.get(scope, 0),
@@ -366,35 +406,44 @@ class ColletHarness:
             if not identities:
                 self._after_ids[scope] = 0
                 return summary, []
-            if self._settings.scan_budget <= 0 or self._settings.scan_budget_seconds <= 0:
-                summary["deferred"] = len(identities)
-                return summary, []
-            candidates: list[HarnessCandidate] = []
+            # Count distinct new keys in page order. A key already queued or in
+            # flight is "arranged" and may be stepped over by the cursor.
             seen: set[tuple[str, str, int]] = set()
+            new_count = 0
             for collet_id in identities:
                 key = (scope[0], scope[1], collet_id)
                 if key in self._inflight or key in seen:
-                    summary["duplicates"] += 1
                     continue
                 seen.add(key)
-                candidates.append(HarnessCandidate(scope[0], scope[1], collet_id))
-            elapsed = self._monotonic() - started
-            if (
-                len(candidates) > self._settings.scan_budget
-                or elapsed >= self._settings.scan_budget_seconds
-            ):
-                # Whole-page admission: never advance the keyset cursor past a
-                # candidate this tick refused to arrange.
-                summary["deferred"] = len(candidates)
-                return summary, []
-            if queue.qsize() + len(candidates) > self._settings.queue_capacity:
-                summary["queue_full"] = len(candidates)
-                return summary, []
+                new_count += 1
+            summary["duplicates"] = len(identities) - new_count
+            capacity_room = max(0, self._settings.queue_capacity - queue.qsize())
+            # scan_budget=0 means "no extra candidate budget", not "admit
+            # nothing": a legal zero must never recreate the empty-spin bug.
+            budget_room = (
+                self._settings.scan_budget
+                if self._settings.scan_budget > 0
+                else new_count
+            )
+            allowed = min(new_count, capacity_room, budget_room)
+            summary["queue_full"] = int(capacity_room < new_count)
+            arranged: list[int] = []
             admitted: list[HarnessCandidate] = []
+            page_seen: set[tuple[str, str, int]] = set()
             try:
-                for candidate in candidates:
-                    # put_nowait plus the bookkeeping below run without an await,
-                    # so the capacity precheck cannot be invalidated mid-page.
+                for collet_id in identities:
+                    key = (scope[0], scope[1], collet_id)
+                    if key in self._inflight or key in page_seen:
+                        arranged.append(collet_id)
+                        continue
+                    if len(admitted) >= allowed:
+                        # Prefix admission: stop before the first candidate this
+                        # tick cannot arrange, so the cursor can never skip it.
+                        break
+                    page_seen.add(key)
+                    candidate = HarnessCandidate(scope[0], scope[1], collet_id)
+                    # put_nowait and bookkeeping run without an await, so the
+                    # capacity prefix cannot be invalidated mid-page.
                     queue.put_nowait(candidate)
                     pending = _Pending(
                         self._monotonic(),
@@ -402,15 +451,22 @@ class ColletHarness:
                     )
                     self._inflight[candidate.key] = pending
                     admitted.append(candidate)
+                    arranged.append(collet_id)
             except asyncio.QueueFull:  # pragma: no cover - defensive only
                 for candidate in admitted:
                     self._inflight.pop(candidate.key, None)
-                summary["queue_full"] = len(candidates)
+                summary["enqueued"] = 0
+                summary["queue_full"] = 1
                 return summary, []
             summary["enqueued"] = len(admitted)
-            self._after_ids[scope] = (
-                identities[-1] if len(identities) == limit else 0
-            )
+            summary["deferred"] = len(identities) - len(arranged)
+            if arranged:
+                if len(arranged) == len(identities):
+                    self._after_ids[scope] = (
+                        identities[-1] if len(identities) == limit else 0
+                    )
+                else:
+                    self._after_ids[scope] = arranged[-1]
             self._record_queue_metrics()
             return summary, [candidate.key for candidate in admitted]
 
@@ -512,6 +568,16 @@ class ColletHarness:
             except asyncio.CancelledError:
                 # _send already recorded the unknown outcome before re-raising.
                 raise
+            except HarnessSendUnavailable:
+                # No provider request happened: a local pre-send failure is a
+                # skip, not an unknown delivery.
+                await asyncio.to_thread(
+                    self._repository.finish,
+                    action,
+                    "skipped",
+                    "pre_send_unavailable",
+                )
+                return "skipped"
             except Exception:  # noqa: BLE001 - isolated per Collet
                 return "error"
             return "sent"
@@ -539,6 +605,13 @@ class ColletHarness:
     async def _claim(
         self, collet_id: int, *, expected: HarnessAction | None = None
     ) -> _Resolution:
+        # Cancellability boundary: asyncio cannot interrupt a blocked DBAPI
+        # call inside ``to_thread``. The 5s deadline bounds the waiting
+        # coroutine and guarantees no send follows it; the server-side bound
+        # remains the deployment's MySQL ``innodb_lock_wait_timeout`` /
+        # ``max_execution_time``. A transaction that commits late is still
+        # safe because the persisted ``intervention_id()`` Event makes any
+        # later claim retry idempotent.
         try:
             async with asyncio.timeout(self._settings.claim_timeout_seconds):
                 if expected is None:
@@ -659,45 +732,17 @@ class ColletHarness:
     async def _send(self, action: HarnessAction) -> None:
         started = self._monotonic()
         try:
-            if action.kind is HarnessActionKind.ASK_PROGRESS:
-                route = action.route
-                if (
-                    self._delivery is None
-                    or route is None
-                    or route.provider != "openapi_bot"
-                ):
-                    raise RuntimeError("harness progress delivery is unavailable")
-                with runtime_span(
-                    "harness.dispatch.api",
-                    collet_id=action.collet_id,
-                    rollout_id=action.rollout_id,
-                    stage_id=action.stage_id,
-                    route=route,
-                    message_id=action.action_id,
-                ):
-                    sent = await self._delivery.send_message(
-                        bot_id=f"{route.bot_id}:{route.owner_id}",
-                        message=MESSAGES[action.kind],
-                        message_id=action.action_id,
-                        metadata={
-                            "session_id": route.session_id,
-                            "sender_options": {"from": route.owner_id},
-                            "lifecycle_stage": route.lifecycle_stage,
-                            "product_capability": "context-collab-harness@1",
-                        },
-                    )
-                if not sent.run_id or sent.session_id != route.session_id:
-                    raise RuntimeError(
-                        "harness delivery returned a different session or no run"
-                    )
-                detail = sent.run_id
+            timeout = self._settings.send_timeout_seconds
+            if timeout > 0:
+                # Harness-level deadline around the whole provider call. It
+                # bounds planner/transport waits the provider itself may retry.
+                async with asyncio.timeout(timeout):
+                    detail = await self._send_once(action)
             else:
-                response = await self._products.interactive(
-                    action.rollout_id,
-                    action.action_id,
-                    MESSAGES[action.kind].format(stage_name=action.stage_name),
-                )
-                detail = response.type.value
+                detail = await self._send_once(action)
+        except HarnessSendUnavailable:
+            # Local prerequisite failure before any external call.
+            raise
         except asyncio.CancelledError:
             # A cancelled send is an unknown delivery, never permission to resend.
             await self._record_unknown(action, "cancelled")
@@ -707,6 +752,10 @@ class ColletHarness:
             await self._record_unknown(action, type(exc).__name__)
             raise
         except Exception as exc:
+            # L1 wraps httpx.ReadTimeout in OpenApiBotError; count real provider
+            # timeouts as timeouts, but still record the delivery as unknown.
+            if _timeout_like(exc):
+                self._metrics.counter(TIMEOUT_TOTAL, stage="send")
             # Never log private provider messages or exception text into the audit.
             await self._record_unknown(action, type(exc).__name__)
             raise
@@ -725,6 +774,52 @@ class ColletHarness:
                 max(0.0, self._monotonic() - started),
                 call="send",
             )
+
+    async def _send_once(self, action: HarnessAction) -> str:
+        """One external send with no harness deadline; returns the ledger detail."""
+
+        if action.kind is HarnessActionKind.ASK_PROGRESS:
+            route = action.route
+            if (
+                self._delivery is None
+                or route is None
+                or route.provider != "openapi_bot"
+            ):
+                # Raised before any provider call, so it cannot be unknown.
+                raise HarnessSendUnavailable(
+                    "harness progress delivery is unavailable"
+                )
+            with runtime_span(
+                "harness.dispatch.api",
+                collet_id=action.collet_id,
+                rollout_id=action.rollout_id,
+                stage_id=action.stage_id,
+                route=route,
+                message_id=action.action_id,
+            ):
+                sent = await self._delivery.send_message(
+                    bot_id=f"{route.bot_id}:{route.owner_id}",
+                    message=MESSAGES[action.kind],
+                    message_id=action.action_id,
+                    metadata={
+                        "session_id": route.session_id,
+                        "sender_options": {"from": route.owner_id},
+                        "lifecycle_stage": route.lifecycle_stage,
+                        "product_capability": "context-collab-harness@1",
+                    },
+                )
+            if not sent.run_id or sent.session_id != route.session_id:
+                # The provider accepted the request but answered inconsistently.
+                raise RuntimeError(
+                    "harness delivery returned a different session or no run"
+                )
+            return sent.run_id
+        response = await self._products.interactive(
+            action.rollout_id,
+            action.action_id,
+            MESSAGES[action.kind].format(stage_name=action.stage_name),
+        )
+        return response.type.value
 
     async def _record_unknown(self, action: HarnessAction, detail: str) -> None:
         self._metrics.counter(UNKNOWN_DELIVERY_TOTAL)
