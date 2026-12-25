@@ -108,7 +108,7 @@ control plane is future work and must preserve this contract.
   (the `CachePlugin` seam this provider mirrors)
 - community: `src/secbaas/community/adapters/web/routers/open_api/dependencies.py`
 - community: `src/secbaas/community/adapters/web/routers/open_api/message_router.py`
-- community: `src/secbaas/community/bootstrap/_message_rate_limit_configs.py`
+- community: `src/secbaas/community/bootstrap/_configs.py`
 - OCB: `apps/gateway/src/gateway/enterprise/plugins/rate_limiter/tbase/_plugin.py`
   (the existing `RATELIMITER` mapping this provider mirrors)
 - community tests: `tests/unit/core/service/message_rate_limit/`,

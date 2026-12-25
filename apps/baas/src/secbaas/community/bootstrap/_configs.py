@@ -16,6 +16,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from secbaas.community.api import (
     ConfigError,  # noqa: F401 — re-exported for historical importers
 )
+from secbaas.community.core.service.message_rate_limit import (
+    MessageRateLimitPolicySettings,
+)
 
 if TYPE_CHECKING:
     from ._container import ApplicationContainer
@@ -36,7 +39,6 @@ class ConfigKey(StrEnum):
     PLUGIN_BOT_TECLAW = "plugins.bot.teclaw"
     PLUGIN_SANDBOX_K8S = "plugins.sandbox.k8s"
     PLUGIN_SANDBOX_DOCKER = "plugins.sandbox.docker"
-
     # Database
     PLUGIN_DATABASE = "plugins.database"
     DATABASE_URL = "database.database_url"
@@ -189,14 +191,7 @@ class CacheRedisConfig(ConfigSchema):
 
 
 class ChangeFlowConfig(ConfigSchema):
-    """ChangeFlow observer configuration.
-
-    Only consulted when ``plugins.changeflow`` is ``real`` (enterprise overlay).
-    ``base_url`` is the ChangeFlow external-publish gateway base for the current
-    environment; each deployment configures its own. Empty by default — the
-    OSS schema does not hardcode internal gateway endpoints; enterprise
-    overlays populate it.
-    """
+    """ChangeFlow observer config (enterprise overlay; external-publish gateway)."""
 
     config_section = "changeflow"
     base_url: str = ""
@@ -214,9 +209,7 @@ class PluginConfig(ConfigSchema):
     auth: str = Field(default="stub", pattern=r"^(buservice|oauth|stub)$")
     cache: str = Field(default="stub", pattern=r"^(redis|stub)$")
     bot_service: str = Field(default="stub", pattern=r"^(real|local|stub)$")
-
     changeflow: str = Field(default="stub", pattern=r"^(real|stub)$")
-
     engine_adapter: str = Field(default="stub", pattern=r"^(real|stub)$")
     file_transfer: str = Field(default="stub", pattern=r"^(real|stub)$")
     session_file_url_projector: str = Field(
@@ -483,6 +476,16 @@ class BotChatLogRelationConfig(ConfigSchema):
     principal: CallerPrincipalSettings = Field(default_factory=CallerPrincipalSettings)
 
 
+class MessageRateLimitConfig(ConfigSchema):
+    """OpenAPI message admission by target bot; ``default``/``overrides`` budgets."""
+
+    config_section = "message_rate_limit"
+    enabled: bool = False
+    namespace: str = Field(default="default", min_length=1)
+    default: MessageRateLimitPolicySettings | None = None
+    overrides: dict[str, MessageRateLimitPolicySettings] = Field(default_factory=dict)
+
+
 class BotRunQueueConfig(ConfigSchema):
     """BotRun 队列 Worker 配置"""
 
@@ -500,8 +503,6 @@ class BotRunQueueConfig(ConfigSchema):
 
 def _schema_defaults() -> dict[str, Any]:
     """Build a dict of schema defaults keyed by config section name."""
-    from . import _message_rate_limit_configs  # noqa: F401 - registers schemas
-
     return {s: m().model_dump() for s, m in _CONFIG_SCHEMAS.items()}
 
 
