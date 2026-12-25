@@ -1,12 +1,12 @@
 //! Bounded concurrent ownership rounds. Every shard keeps its own owner read,
-//! HRW backoff and claim CAS; only the overlap of those calls is shared.
+//! HRW backoff and claim CAS. Discovery is shared only within a round.
 use crate::{WorkerRuntime, rank_candidates};
 use bcs_dist_model::*;
 use bcs_service_api::{
     port::repo::distributed::ownership::*,
     types::dist_runtime::RuntimeError,
 };
-use futures::stream::{self, StreamExt};
+use futures::stream::{FuturesUnordered, StreamExt};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{
@@ -16,9 +16,15 @@ use std::{
 };
 use tokio::{sync::OnceCell, time::Instant};
 
+struct Candidates {
+    instances: Vec<Instance>,
+    discovery_time: std::time::Duration,
+}
+
 /// What the shards of one round share.
+#[derive(Default)]
 struct Round {
-    candidates: Vec<Instance>,
+    candidates: OnceCell<Candidates>,
     /// One lookup per owner instance, also when several shards of the same
     /// owner are read at once: later shards wait for the first lookup.
     liveness: Mutex<BTreeMap<(String, String), Arc<OnceCell<Liveness>>>>,
@@ -39,19 +45,13 @@ impl WorkerRuntime {
     /// Visits `max_shards_per_tick` shards, at most `ownership_concurrency` at
     /// once. While the round keeps finding shards to claim (cold start, a dead
     /// owner) it continues past that count: at most once over the shard list and
-    /// only until one `check_interval` has passed, so recovery still runs in
-    /// every tick. Healthy ownership costs the same reads per tick as before.
+    /// only for one `check_interval` excluding the shared discovery, as when
+    /// discovery preceded the scan. Healthy ownership skips discovery entirely.
     pub(crate) async fn scan_ownership(
         &self,
         failure: &mut Option<RuntimeError>,
     ) -> Result<(), RuntimeError> {
-        let candidates = self.candidates().await?;
-        let round = Round {
-            candidates: candidates.into_iter().map(|m| m.instance).collect(),
-            liveness: Mutex::default(),
-            acquiring: AtomicBool::new(false),
-            failure: Mutex::new(None),
-        };
+        let round = Round::default();
         let total = self.config.shards.len();
         let steady = total.min(self.config.max_shards_per_tick);
         let started = Instant::now();
@@ -61,11 +61,13 @@ impl WorkerRuntime {
         // calls share the provider connection pool; `ownership_concurrency`
         // bounds their overlap independently of log/session scan permits and
         // does not enlarge that pool or the shared recovery budget.
-        let shards = std::iter::from_fn(|| {
+        let mut next_shard = || {
             loop {
                 let extend = round.acquiring.load(Ordering::Relaxed)
                     && selected < total
-                    && started.elapsed() < self.config.check_interval;
+                    && round.candidates.get().is_some_and(|view| {
+                        started.elapsed().saturating_sub(view.discovery_time) < self.config.check_interval
+                    });
                 if selected >= steady && !extend {
                     return None;
                 }
@@ -92,20 +94,22 @@ impl WorkerRuntime {
                     return Some(shard);
                 }
             }
-        });
-        // Inline futures are dropped on cancellation: no detached work remains,
-        // and a drain or lost lease stops new visits at the next selection.
-        stream::iter(shards)
-            .map(|shard| self.own_shard(shard, &round))
-            .buffer_unordered(self.config.ownership_concurrency)
-            .for_each(|result| {
-                if let Err(error) = result {
-                    // One shard's failure must not discard its siblings' observations.
-                    round.fail(error);
-                }
-                std::future::ready(())
-            })
-            .await;
+        };
+        // Healthy visits can exhaust the steady budget while discovery is
+        // pending. Recheck extension after each completion instead of closing
+        // the stream at the first pause. Cancellation drops all inline visits.
+        let mut visits = FuturesUnordered::new();
+        loop {
+            while visits.len() < self.config.ownership_concurrency {
+                let Some(shard) = next_shard() else { break };
+                visits.push(self.own_shard(shard, &round));
+            }
+            let Some(result) = visits.next().await else { break };
+            if let Err(error) = result {
+                round.fail(error);
+            }
+        }
+        drop(visits);
         drop(self.state()?);
         if let Some(error) = round.failure.into_inner().map_err(|_| crate::runtime::err("worker_state_poisoned"))? {
             failure.get_or_insert(error);
@@ -136,8 +140,27 @@ impl WorkerRuntime {
                 self.state()?.candidates_since.remove(&shard);
                 return Ok(());
             }
+            if !self.ready_locked(&*self.state()?) {
+                return Ok(());
+            }
         }
-        let ranked = rank_candidates(shard, &round.candidates, self.config.identity);
+        // Cache even an empty or failed listing so concurrent shards cannot
+        // restart pagination. A failed tick still recovers already owned work.
+        let view = round.candidates.get_or_init(|| async {
+            let started = Instant::now();
+            let instances = match self.candidates().await {
+                Ok(members) => members.into_iter().map(|m| m.instance).collect(),
+                Err(error) => {
+                    round.fail(error);
+                    Vec::new()
+                }
+            };
+            Candidates { instances, discovery_time: started.elapsed() }
+        }).await;
+        if view.instances.is_empty() || !self.ready_locked(&*self.state()?) {
+            return Ok(());
+        }
+        let ranked = rank_candidates(shard, &view.instances, self.config.identity);
         let Some(rank) = ranked.iter().position(|i| *i == self.instance) else {
             return Ok(());
         };

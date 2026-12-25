@@ -253,36 +253,47 @@ mutually trusted Workers.
 
 ## Bounds and verification
 
-Candidate enumeration is bounded by page size and page count. A tick checks at
-most the configured shard budget and starts at most the configured acquisition
-budget. Member-page cursors advance across ticks, including pages containing
-orphan registrations; a bounded prefix cannot hide every newer member forever.
+An ownership scan reads each selected owner first. Only an unowned shard or a
+confirmed Dead owner triggers Worker member discovery. Local, live, Unknown
+and unreadable owners need no candidate list. Concurrent contenders share one
+bounded listing per tick, including empty results and failures. A failed listing
+allows no new claims, leaves recovery of owned shards running and surfaces
+through the tick error. The next tick that needs candidates lists again.
+Only the page cursor persists across listings, so discovery can advance past
+orphan registrations within the page size and page count limits.
+
+[Retirement](../bcs-dist-store/src/coordination/membership.rs) still attempts
+index removal immediately. After a crash or failed removal, pruning Terminated
+entries waits for discovery to reach their page, for example during takeover
+or drain. Healthy ownership can delay that cleanup indefinitely. If terminal
+evidence expires first, the Absent entry stays in the index and cannot establish
+death or eligibility.
+
 Foreign-owner liveness is memoized once per distinct instance per tick.
 The [ownership scan](src/ownership_scan.rs) visits selected shards as inline
 futures, at most `WorkerConfig.ownership_concurrency` (default 16, 1 through 64)
-at once. Each shard keeps its own sequence: owner read, handoff cleanup or
-liveness, HRW rank and `candidate_backoff`, then the fenced claim with its
-expected epoch. Shards do not wait for each other, so results apply in
-completion order. Pending claims from earlier ticks are confirmed with the same
-bound. A lookup of the same foreign owner by several shards in flight is shared:
-the later shards wait for the first lookup instead of sending their own.
+at once. Each visit reads the owner and handles handoff cleanup or liveness
+before any HRW ranking, `candidate_backoff` and fenced claim with the expected
+epoch. Results apply in completion order. Pending claims from earlier ticks
+are confirmed with the same bound. Concurrent visits to shards with the same
+foreign owner wait for the first liveness lookup.
 Each selected owner lookup still makes one DocumentStore read, and the
 priority/persistent-cursor alternation is unchanged. A tick selects
 `max_shards_per_tick` shards. Once a shard of the tick needed a claim, selection
 continues past that count, at most once over the configured shards and only
-until one `check_interval` has passed since the scan began. Healthy ownership
-therefore reads the same number of records per tick as before, and recovery
-still runs in every tick. Cancellation, drain and a lost lease stop new
-selections and drop the visits in flight; nothing is detached, and later scans
-revisit those shards. A claim registered before its write stays registered, as
-before. Per-shard cleanup/liveness failures are reported without discarding
-sibling results; failed foreign liveness is memoized as Unknown, never treated
-as death. This bounds coordination overlap, not total Worker IO: these calls
-share the provider connection pool with heartbeat and recovery but are separate
-from the injected log/session scan permits. No pool or recovery quota is
-enlarged; lower `ownership_concurrency` for a small pool. The
-[ownership scan tests](tests/ownership_scan.rs) assert the bound, the shared
-liveness lookup and cold acquisition against a store with a fixed delay per call.
+until one `check_interval` has passed since the scan began, excluding the
+single shared listing time. A delayed claim can still extend the scan after
+healthy visits finish. Cancellation drops inline visits. Drain or a lost lease
+stops new selections and claims, including after discovery returns.
+A claim registered before its write stays registered. Session acquisition
+still respects `max_acquires_per_tick`. The tick reports cleanup and liveness
+failures without discarding sibling results. A failed foreign liveness lookup
+is memoized as Unknown and cannot authorize takeover. Coordination calls
+share the provider connection pool with heartbeat and recovery and use separate
+limits from the injected log/session scan permits. Pool and recovery quotas
+stay unchanged. Lower `ownership_concurrency` for a small pool. The
+[ownership scan tests](tests/ownership_scan.rs) cover discovery counts, retry,
+shared liveness, cancellation and bounded cold acquisition with delayed calls.
 Debug events from `bcs_dist_worker::runtime` and `bcs_dist_worker::recovery`
 report ownership-scan duration and one summary per recovery pass: elapsed time,
 start/end shard cursor, selected shards (including a deferred selection),
