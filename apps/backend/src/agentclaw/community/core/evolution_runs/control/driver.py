@@ -280,6 +280,12 @@ class ApiMountDriver(MountRunDriver):
         api = payload["spec"].get("api")
         if not api:
             return poll(state, spec, repo_patches, now=now)
+        if state.request_sha256 is None:
+            state = receipts.recover_dispatch(
+                self._store, self._job_key(spec.run_id), state, spec, payload, now
+            )
+            if state.request_sha256 is None:
+                return state, None
         require(state.request_sha256, "evaluation_request_changed")
         return receipts.settle(
             self._store,

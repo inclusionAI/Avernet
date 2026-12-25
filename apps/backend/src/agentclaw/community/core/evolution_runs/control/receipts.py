@@ -38,6 +38,41 @@ def freeze_paired_total(spec, profiles):
     return spec | {"api": api | {"evaluation_total": profile["total"]}}
 
 
+def recover_dispatch(store, job_key, state, spec, payload, now):
+    """Old hosts pinned the request only in the host-owned dispatch marker."""
+    require(
+        state.phase == "eval_queued"
+        and state.run_id == spec.run_id
+        and state.eval_deadline_ts is not None
+        and state.request_sha256 is None,
+        "evaluation_request_changed",
+    )
+    raw = store.read_bytes(job_key)
+    if raw is None:
+        # A transiently unavailable marker must not trigger a second dispatch.
+        require(
+            (time.time() if now is None else now) < state.eval_deadline_ts,
+            "evaluation_dispatch_unavailable",
+            Failure.UNAVAILABLE,
+        )
+        return state
+    try:
+        job = json.loads(raw)
+    except (ValueError, UnicodeError):
+        job = None
+    require(
+        isinstance(job, dict)
+        and job.get("run_id") == spec.run_id
+        and type(job.get("deadline")) in (int, float)
+        and job["deadline"] == state.eval_deadline_ts
+        and isinstance(job.get("request_sha256"), str),
+        "evaluation_request_changed",
+    )
+    recovered = replace(state, request_sha256=job["request_sha256"])
+    validate_request(store, recovered, spec, payload)
+    return recovered
+
+
 def validate_request(store, state, spec, payload):
     raw = store.read_bytes(spec.run_oss_prefix() + "/eval/request.json")
     require(

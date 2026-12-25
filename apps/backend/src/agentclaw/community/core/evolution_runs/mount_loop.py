@@ -580,6 +580,14 @@ class MountRunLoopService:
                         next_state.error or "evaluation_failed",
                     )
                 if eval_settlement is None:
+                    if mount_state.request_sha256 is None and next_state.request_sha256:
+                        # Persist the verified legacy dispatch pin under the same
+                        # journal fence, even when the receiver is still running.
+                        return self._journal.move(
+                            row,
+                            "running",
+                            payload | {"mount_state": next_state.to_dict()},
+                        )
                     return row
                 updated = payload | {
                     "evaluation_kind": eval_settlement.kind,

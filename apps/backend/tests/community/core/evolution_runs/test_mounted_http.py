@@ -737,7 +737,8 @@ def test_real_principal_dependency_for_http_submission(api):
         reset_principal_verifier_config_cache()
 
 
-def test_score_only_run_and_fork(api, monkeypatch):
+@pytest.mark.parametrize("legacy_checkpoint", [False, True])
+def test_score_only_run_and_fork(api, monkeypatch, legacy_checkpoint):
     from agentclaw.community.core.evolution_runs.mount_driver import (
         MountRunDriver,
         MountRunState,
@@ -798,6 +799,10 @@ def test_score_only_run_and_fork(api, monkeypatch):
     state, _ = driver.poll_strategy(state, spec, now=time.time())
     assert state.benchmark_mode == "candidate_only"
     p.update(phase="eval_queued", mount_state=state.to_dict(), repo_patches=[patch])
+    if legacy_checkpoint:
+        p["mount_state"].pop("request_sha256")
+        state = MountRunState.from_dict(p["mount_state"])
+        assert state.request_sha256 is None
     root = f"rsi/runs/{rid}/eval/"
     raw = api.storage[root + "request.json"]
     assert json.loads(raw)["execution"] == {"max_workers": 2}

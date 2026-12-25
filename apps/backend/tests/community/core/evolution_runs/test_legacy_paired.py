@@ -110,6 +110,14 @@ def publish(storage, rid, stage):
         "queued",
         "strategy_running",
         "eval_queued",
+        "old_waiting",
+        "old_missing_job",
+        "old_wrong_run",
+        "old_wrong_deadline",
+        "old_wrong_digest",
+        "old_wrong_request",
+        "old_invalid_job",
+        "current_wrong_pin",
         "late",
         "legacy_heartbeat",
         "missing",
@@ -194,6 +202,13 @@ def test_legacy_run_reaches_paired_settlement(api, stage):
             code = {
                 "wrong_unknown_delta": "evaluation_counts_mismatch",
                 "wrong_unknown_id": "evaluation_counts_mismatch",
+                "old_missing_job": "evaluation_dispatch_unavailable",
+                "old_wrong_run": "evaluation_request_changed",
+                "old_wrong_deadline": "evaluation_request_changed",
+                "old_wrong_digest": "evaluation_request_changed",
+                "old_wrong_request": "evaluation_request_changed",
+                "old_invalid_job": "evaluation_request_changed",
+                "current_wrong_pin": "evaluation_request_changed",
                 "missing": "eval_deadline_exceeded",
                 "running": "eval_deadline_exceeded",
                 "unbound": "evaluation_request_changed",
@@ -207,8 +222,45 @@ def test_legacy_run_reaches_paired_settlement(api, stage):
             row["payload"]["phase"] == "eval_queued"
             and f"rsi/runs/{rid}/eval/progress.json" not in api.storage
         ):
+            mount = row["payload"]["mount_state"]
+            job_key = f"jobs/{rid}"
             if stage == "eval_queued":
                 row["payload"]["spec"]["api"].pop("evaluation_total")
+            if stage == "eval_queued" or stage.startswith("old_"):
+                # Old hosts only persisted the digest in the dispatch marker.
+                sha = mount.pop("request_sha256")
+                if stage == "old_waiting":
+                    original = api.storage.pop(job_key)
+                    row = loop.step_scope(
+                        row["scope"], driver=driver, store=store, now=now
+                    )
+                    assert row["state"] == "running" and job_key not in api.storage
+                    assert not row["payload"]["mount_state"].get("request_sha256")
+                    api.storage[job_key] = original
+                    row = loop.step_scope(
+                        row["scope"], driver=driver, store=store, now=now
+                    )
+                    assert row["state"] == "running"
+                    assert row["payload"]["mount_state"]["request_sha256"] == sha
+                    # A subsequent poll must use the journal pin.
+                    assert api.storage.pop(job_key) == original
+                elif stage == "old_missing_job":
+                    del api.storage[job_key]
+                    now = mount["eval_deadline_ts"] + 1
+                elif stage == "old_invalid_job":
+                    api.storage[job_key] = b"not JSON"
+                elif stage == "old_wrong_request":
+                    api.storage[root + "request.json"] += b" "
+                elif stage.startswith("old_wrong_"):
+                    job = json.loads(api.storage[job_key])
+                    bad = {
+                        "old_wrong_run": {"run_id": "other"},
+                        "old_wrong_deadline": {"deadline": job["deadline"] + 1},
+                        "old_wrong_digest": {"request_sha256": "0" * 64},
+                    }
+                    api.storage[job_key] = encode(job | bad[stage])
+            if stage == "current_wrong_pin":
+                mount["request_sha256"] = "0" * 64
             publish(api.storage, rid, stage)
             if stage in ("late", "missing", "running"):
                 now = row["payload"]["mount_state"]["eval_deadline_ts"] + 1
@@ -238,11 +290,21 @@ def test_legacy_run_reaches_paired_settlement(api, stage):
                 api.storage[key] = encode(progress)
         if row["state"] == "completed":
             break
+    assert not stage.startswith("old_wrong_") and stage not in (
+        "old_invalid_job",
+        "old_missing_job",
+        "current_wrong_pin",
+        "wrong_unknown_delta",
+        "wrong_unknown_id",
+    )
     assert stage not in ("missing", "running", "unbound", "wrong_digest", "bad_attempt")
     assert row["state"] == "completed"
     assert row["payload"]["comparison"]["scheduled"] == 1
     assert row["payload"]["gate"]["verdict"]
     record = api.request("GET", f"/evaluations/{rid}/feedback")
+    assert record["summary"]["request_sha256"] == digest(
+        api.storage[root + "request.json"]
+    )
     if stage in ("bridge_unknown", "pairs_unknown"):
         assert row["payload"]["gate"]["verdict"] == "BLOCKED"
         assert record["summary"]["unscored"] == 1

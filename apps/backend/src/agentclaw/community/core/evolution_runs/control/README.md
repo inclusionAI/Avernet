@@ -560,8 +560,16 @@ and subtracts one from the net change. Counts, delta and any confirmation
 IDs must agree with the same convention. The original unknown count is
 preserved. The gate returns `BLOCKED` for either incomplete report.
 
-Drain evaluations already dispatched by older workers before rollout.
-Their checkpoints lack the request digest required for verification.
+For an older API evaluation already in `eval_queued`, retain the original
+host dispatch marker and request through settlement. Both paired and
+candidate-only workers can recover a missing checkpoint digest. The host
+checks the marker’s run ID and deadline, the exact request bytes and the
+frozen evaluation inputs. A pending run saves the verified digest to its
+journal without dispatching again. Receiver output cannot supply the pin
+or replace an existing one. Missing markers are retried until the original
+deadline. Drain evaluations before rollout if the deployment already
+deletes these markers, or restore the original host records first.
+
 The local upgrade tests simulate the strategy boundary and receiver,
 then exercise HTTP retry, real paired receipt validation, gate settlement
 and feedback storage. They do not deploy a worker or run a live benchmark.
