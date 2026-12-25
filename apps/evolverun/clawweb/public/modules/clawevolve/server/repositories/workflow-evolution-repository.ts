@@ -125,6 +125,7 @@ export class WorkflowEvolutionRepository {
     if (events.length < 1 || events.length > 200) throw new Error("evidence batch size is invalid");
     return this.db.transaction(async (tx) => {
       const receipts: Array<{ eventId: string; status: "inserted" | "duplicate" }> = [];
+      let projectionTableAvailable = true;
       for (const event of events) {
         const existing = (await tx.query<{ payload_digest: string }>(
           "SELECT payload_digest FROM workflow_run_evidence_events WHERE event_id = ? LIMIT 1",
@@ -133,12 +134,6 @@ export class WorkflowEvolutionRepository {
         if (existing) {
           if (existing.payload_digest !== event.payloadDigest) {
             throw new WorkflowEvidenceDigestConflictError(`evidence digest conflict for ${event.eventId}`);
-          }
-          try {
-            await projectCompressionObservations(tx, event);
-          } catch (error) {
-            if (!isCompressionObservationTableMissing(error)) throw error;
-            console.warn("[evolve] workflow_compression_observations is unavailable; evidence event retained");
           }
           receipts.push({ eventId: event.eventId, status: "duplicate" });
           continue;
@@ -155,11 +150,14 @@ export class WorkflowEvolutionRepository {
           [event.eventId, event.payloadDigest, event.flowId, event.workflowId, event.nodeId ?? null,
             event.eventType, event.producer, event.eventSeq, event.occurredAtMs, payloadJson, now, now],
         );
-        try {
-          await projectCompressionObservations(tx, event);
-        } catch (error) {
-          if (!isCompressionObservationTableMissing(error)) throw error;
-          console.warn("[evolve] workflow_compression_observations is unavailable; evidence event retained");
+        if (projectionTableAvailable) {
+          try {
+            await projectCompressionObservations(tx, event);
+          } catch (error) {
+            if (!isCompressionObservationTableMissing(error)) throw error;
+            projectionTableAvailable = false;
+            console.warn("[evolve] workflow_compression_observations is unavailable; evidence event retained");
+          }
         }
         receipts.push({ eventId: event.eventId, status: "inserted" });
       }

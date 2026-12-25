@@ -97,7 +97,7 @@ export type ClawevolveModule = {
     benchTemplateVersion: BenchTemplateVersionRepository;
     benchRun: BenchRunRepository;
     benchTaskResult: BenchTaskResultRepository;
-  contextCompressionBench: ContextCompressionBenchRepository;
+    contextCompressionBench: ContextCompressionBenchRepository;
   };
   start(): Promise<void>;
   stop(): Promise<void>;

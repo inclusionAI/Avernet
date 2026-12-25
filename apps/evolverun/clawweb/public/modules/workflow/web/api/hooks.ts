@@ -201,10 +201,10 @@ function extractObservations(payload: unknown): CompressionObservation[] {
   }).filter((value): value is CompressionObservation => value !== null)
 }
 
-async function readCompressionEndpoint(path: string): Promise<unknown> {
+async function readCompressionEndpoint(path: string, unavailableReason = '当前部署未提供可用的上下文压缩观测数据源'): Promise<unknown> {
   const response = await fetch(path, { credentials: 'include' })
   if (response.status === 404 || response.status === 503) {
-    return { available: false, reason: '当前部署未提供可用的上下文压缩观测数据源' }
+    return { available: false, reason: unavailableReason }
   }
   if (!response.ok) throw new Error(`上下文压缩观测加载失败（HTTP ${response.status}）`)
   return response.json()
@@ -434,7 +434,6 @@ export function useCompressionDashboard(paramsOrFrom: CompressionDashboardParams
 
 export type CompressionBenchRun = {
   runId: string
-  workflowId?: string
   name?: string | null
   experimentVersion?: string | null
   targetType?: string | null
@@ -509,34 +508,29 @@ export type CompressionBenchMetric = {
   ciUpper?: number | null
   splitName?: string | null
   dimensionKey?: string | null
-  inputTokens: number | null
-  outputTokens: number | null
-  savedTokens: number | null
-  compressionRatio: number | null
-  durationMs: number | null
-  qualityScore: number | null
-  fallback: boolean | null
-  effective: boolean | null
 }
 
-export type CompressionBenchResult = {
-  available: boolean
-  runs: CompressionBenchRun[]
-  cases: CompressionBenchCase[]
-  metrics: CompressionBenchMetric[]
-  reason?: string
+type BenchUnavailable = { available: false; reason: string }
+
+export type CompressionBenchPage<T> = BenchUnavailable | {
+  available: true
+  rows: T[]
+  hasMore: boolean
 }
 
-function benchRecords(payload: unknown, keys: string[]): unknown[] {
+export type CompressionBenchDetail = BenchUnavailable | {
+  available: true
+  run: CompressionBenchRun
+  casePage: Extract<CompressionBenchPage<CompressionBenchCase>, { available: true }>
+  metricPage: Extract<CompressionBenchPage<CompressionBenchMetric>, { available: true }>
+  casePageSize: number
+  metricPageSize: number
+}
+
+function benchPayload(payload: unknown): Record<string, unknown> {
   const root = asRecord(payload)
-  const data = asRecord(root?.data)
-  const bench = asRecord(root?.bench) ?? asRecord(data?.bench)
-  const experiment = asRecord(root?.experiment) ?? asRecord(data?.experiment)
-  for (const key of keys) {
-    const value = root?.[key] ?? data?.[key] ?? bench?.[key] ?? experiment?.[key]
-    if (Array.isArray(value)) return value
-  }
-  return []
+  if (!root) throw new Error('上下文压缩实验响应格式无效')
+  return { ...root, ...asRecord(root.data) }
 }
 
 function benchTimestamp(value: unknown): string | number | null {
@@ -549,7 +543,6 @@ function normalizeBenchRun(value: unknown): CompressionBenchRun | null {
   if (!runId) return null
   return {
     runId,
-    workflowId: stringValue(raw?.workflowId ?? raw?.workflow_id) ?? undefined,
     name: stringValue(raw?.name ?? raw?.title ?? raw?.experimentName ?? raw?.experiment_name),
     experimentVersion: stringValue(raw?.experimentVersion ?? raw?.experiment_version),
     targetType: stringValue(raw?.targetType ?? raw?.target_type),
@@ -619,8 +612,7 @@ function normalizeBenchMetric(value: unknown): CompressionBenchMetric | null {
   if (!raw) return null
   const metricName = stringValue(raw.metricName ?? raw.metric_name ?? raw.name ?? raw.key ?? raw.metric)
   const valueNumber = numeric(raw.value ?? raw.metricValue ?? raw.metric_value ?? raw.metricValueNumber ?? raw.metric_value_number)
-  const hasMetric = metricName || valueNumber != null || raw.inputTokens != null || raw.input_tokens != null || raw.compressionRatio != null || raw.compression_ratio != null
-  if (!hasMetric) return null
+  if (!metricName) return null
   return {
     metricId: stringValue(raw.metricId ?? raw.metric_id ?? raw.id) ?? undefined,
     runId: stringValue(raw.runId ?? raw.run_id ?? raw.benchRunId ?? raw.bench_run_id) ?? undefined,
@@ -637,58 +629,76 @@ function normalizeBenchMetric(value: unknown): CompressionBenchMetric | null {
     ciUpper: numeric(raw.ciUpper ?? raw.ci_upper),
     splitName: stringValue(raw.splitName ?? raw.split_name),
     dimensionKey: stringValue(raw.dimensionKey ?? raw.dimension_key),
-    inputTokens: numeric(raw.inputTokens ?? raw.input_tokens ?? raw.tokensBefore ?? raw.tokens_before),
-    outputTokens: numeric(raw.outputTokens ?? raw.output_tokens ?? raw.tokensAfter ?? raw.tokens_after),
-    savedTokens: numeric(raw.savedTokens ?? raw.saved_tokens ?? raw.tokensSaved ?? raw.tokens_saved),
-    compressionRatio: numeric(raw.compressionRatio ?? raw.compression_ratio ?? raw.ratio),
-    durationMs: numeric(raw.durationMs ?? raw.duration_ms ?? raw.latencyMs ?? raw.latency_ms),
-    qualityScore: numeric(raw.qualityScore ?? raw.quality_score ?? raw.score),
-    fallback: booleanValue(raw.fallback ?? raw.isFallback ?? raw.is_fallback),
-    effective: booleanValue(raw.effective ?? raw.effectiveInPrompt ?? raw.effective_in_prompt),
   }
 }
 
-function normalizeBenchPayload(payload: unknown): CompressionBenchResult {
-  const root = asRecord(payload)
-  const data = asRecord(root?.data)
-  const detailRun = normalizeBenchRun(root?.run ?? data?.run)
-  return {
-    available: true,
-    runs: detailRun ? [detailRun] : benchRecords(payload, ['runs', 'benchRuns', 'bench_runs', 'experimentRuns', 'experiment_runs']).map(normalizeBenchRun).filter((value): value is CompressionBenchRun => value !== null),
-    cases: benchRecords(payload, ['cases', 'benchCases', 'bench_cases', 'experimentCases', 'experiment_cases']).map(normalizeBenchCase).filter((value): value is CompressionBenchCase => value !== null),
-    metrics: benchRecords(payload, ['metrics', 'benchMetrics', 'bench_metrics', 'experimentMetrics', 'experiment_metrics']).map(normalizeBenchMetric).filter((value): value is CompressionBenchMetric => value !== null),
-  }
+function benchPage<T>(rows: unknown, hasMore: unknown, normalize: (row: unknown) => T | null) {
+  if (!Array.isArray(rows)) throw new Error('上下文压缩实验响应缺少记录列表')
+  return { available: true as const, rows: rows.map(normalize).filter((row): row is T => row !== null), hasMore: hasMore === true, received: rows.length }
 }
 
-export function useCompressionBench(params: CompressionDashboardParams): ReturnType<typeof useQuery<CompressionBenchResult>> {
-  const { from, to } = params
-  return useQuery<CompressionBenchResult>({
-    queryKey: ['compression-bench-runs', params.workflowId ?? null, from, to],
+export function useCompressionBench({ from, to, offset, limit }: Pick<CompressionDashboardParams, 'from' | 'to'> & { offset: number; limit: number }) {
+  return useQuery<CompressionBenchPage<CompressionBenchRun>>({
+    queryKey: ['compression-bench-runs', from, to, offset, limit],
     queryFn: async () => {
-      const query = new URLSearchParams({ from: String(from), to: String(to), limit: '200' })
-      if (params.workflowId) query.set('workflowId', params.workflowId)
-      const payload = await readCompressionEndpoint(`/api/bench/compression/runs?${query.toString()}`)
-      if (payload && typeof payload === 'object' && (payload as Record<string, unknown>).available === false) {
-        return { available: false, runs: [], cases: [], metrics: [], reason: String((payload as Record<string, unknown>).reason ?? '当前 ClawWeb 未提供上下文压缩实验 API') }
-      }
-      return normalizeBenchPayload(payload)
+      const unavailableReason = '当前部署未提供可用的上下文压缩实验列表'
+      const query = new URLSearchParams({ from: String(from), to: String(to), limit: String(limit), offset: String(offset) })
+      const payload = benchPayload(await readCompressionEndpoint(`/api/bench/compression/runs?${query.toString()}`, unavailableReason))
+      if (payload.available === false) return { available: false, reason: stringValue(payload.reason) ?? unavailableReason }
+      return benchPage(payload.runs, payload.hasMore, normalizeBenchRun)
     },
     enabled: Number.isFinite(from) && Number.isFinite(to),
     staleTime: 30_000,
   })
 }
 
-export function useCompressionBenchDetail(runId: string | undefined): ReturnType<typeof useQuery<CompressionBenchResult>> {
-  return useQuery<CompressionBenchResult>({
+export function useCompressionBenchDetail(runId: string | undefined) {
+  return useQuery<CompressionBenchDetail>({
     queryKey: ['compression-bench-run', runId ?? null],
     queryFn: async () => {
-      const payload = await readCompressionEndpoint(`/api/bench/compression/runs/${encodeURIComponent(runId as string)}`)
-      if (payload && typeof payload === 'object' && (payload as Record<string, unknown>).available === false) {
-        return { available: false, runs: [], cases: [], metrics: [], reason: String((payload as Record<string, unknown>).reason ?? '当前 ClawWeb 未提供上下文压缩实验详情 API') }
+      if (!runId) throw new Error('缺少实验运行 ID')
+      const unavailableReason = '该实验不存在，或当前部署暂时无法提供实验详情。'
+      const payload = benchPayload(await readCompressionEndpoint(`/api/bench/compression/runs/${encodeURIComponent(runId)}`, unavailableReason))
+      if (payload.available === false) return { available: false, reason: stringValue(payload.reason) ?? unavailableReason }
+      const run = normalizeBenchRun(payload.run)
+      if (!run || run.runId !== runId) throw new Error('上下文压缩实验详情缺少匹配的运行记录')
+      const casePage = benchPage(payload.cases, payload.casesHasMore, normalizeBenchCase)
+      const metricPage = benchPage(payload.metrics, payload.metricsHasMore, normalizeBenchMetric)
+      return {
+        available: true,
+        run,
+        casePage,
+        metricPage,
+        // Use the raw counts when continuing the detail's first pages, even if
+        // normalization filtered a row. The detail API owns the initial limits.
+        casePageSize: casePage.received || 200,
+        metricPageSize: metricPage.received || 500,
       }
-      return normalizeBenchPayload(payload)
     },
     enabled: Boolean(runId),
     staleTime: 30_000,
   })
+}
+
+function useCompressionBenchPage<T>(runId: string, part: 'cases' | 'metrics', offset: number, limit: number, normalize: (row: unknown) => T | null) {
+  return useQuery<CompressionBenchPage<T>>({
+    queryKey: ['compression-bench-run', runId, part, offset, limit],
+    queryFn: async () => {
+      const unavailableReason = '当前部署暂时无法提供这页实验记录。'
+      const query = new URLSearchParams({ offset: String(offset), limit: String(limit) })
+      const payload = benchPayload(await readCompressionEndpoint(`/api/bench/compression/runs/${encodeURIComponent(runId)}/${part}?${query.toString()}`, unavailableReason))
+      if (payload.available === false) return { available: false, reason: stringValue(payload.reason) ?? unavailableReason }
+      return benchPage(payload[part], payload.hasMore, normalize)
+    },
+    enabled: offset > 0,
+    staleTime: 30_000,
+  })
+}
+
+export function useCompressionBenchCases(runId: string, offset: number, limit: number) {
+  return useCompressionBenchPage(runId, 'cases', offset, limit, normalizeBenchCase)
+}
+
+export function useCompressionBenchMetrics(runId: string, offset: number, limit: number) {
+  return useCompressionBenchPage(runId, 'metrics', offset, limit, normalizeBenchMetric)
 }

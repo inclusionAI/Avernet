@@ -1,49 +1,83 @@
+import Database from "better-sqlite3";
 import { describe, expect, it, vi } from "vitest";
-import type { IDatabase } from "@avernet/clawweb-shared/server/db";
+import { SqliteDatabase } from "@avernet/clawweb-shared/server/db";
+import { digestCanonicalJson } from "../../services/evolution/contracts.js";
 import { projectCompressionObservations } from "../context-compression-observation-projector.js";
+import { WorkflowEvolutionRepository } from "../workflow-evolution-repository.js";
 
-function database() {
-  const exec = vi.fn();
-  const db = {
-    dbType: "sqlite",
-    dialect: { now: () => 1234 },
-    query: vi.fn(async () => []),
-    exec,
-    transaction: vi.fn(),
-    close: vi.fn(),
-  } as unknown as IDatabase;
-  return { db, exec };
+const payload = {
+  evidence: {
+    compression: {
+      schemaVersion: 1,
+      structuredContext: { stats: { inputTokens: 1000, outputTokens: 600, stepsApplied: ["dedup", "truncate"], wasCompressed: true } },
+      session: {
+        summary: { phaseCount: 1, inputTokens: 500, outputTokens: 400, algorithmId: "session-compaction" },
+        phases: [{ phase: "pre-run", status: "compressed", inputTokens: 500, outputTokens: 400 }],
+      },
+      prompt: "must not be persisted in projection",
+    },
+  },
+};
+const event = {
+  eventId: "EVT-1", payloadDigest: digestCanonicalJson(payload), flowId: "flow-1",
+  workflowId: "wf-1", nodeId: "agent", eventType: "node.completed", producer: "controller",
+  eventSeq: 4, occurredAtMs: 1_700_000_000_000, payload,
+};
+
+async function setup(withObservations: boolean) {
+  const db = new SqliteDatabase(new Database(":memory:"));
+  await db.exec(`CREATE TABLE workflow_run_evidence_events (
+    event_id TEXT PRIMARY KEY, payload_digest TEXT, flow_id TEXT, workflow_id TEXT, node_id TEXT,
+    event_type TEXT, producer TEXT, event_seq INTEGER, occurred_at_ms INTEGER, payload_json TEXT,
+    gmt_create INTEGER, gmt_modified INTEGER)`);
+  if (withObservations) await db.exec(`CREATE TABLE workflow_compression_observations (
+    id INTEGER PRIMARY KEY, observation_id TEXT UNIQUE, event_id TEXT, event_seq INTEGER, flow_id TEXT,
+    workflow_id TEXT, node_id TEXT, producer TEXT, phase TEXT, algorithm_id TEXT, algorithm_version TEXT,
+    schema_version TEXT, status TEXT, input_tokens INTEGER, output_tokens INTEGER, saved_tokens INTEGER,
+    compression_ratio REAL, duration_ms REAL, input_messages INTEGER, output_messages INTEGER,
+    effective_in_prompt INTEGER, was_compressed INTEGER, fallback INTEGER, fallback_reason TEXT,
+    skip_reason TEXT, steps_applied_json TEXT, source_payload_digest TEXT, metadata_json TEXT,
+    occurred_at_ms INTEGER, gmt_create INTEGER, gmt_modified INTEGER)`);
+  return db;
 }
 
-describe("context compression observation projector", () => {
-  it("projects only bounded compression metrics and derives a stable algorithm id", async () => {
-    const { db, exec } = database();
-    await projectCompressionObservations(db, {
-      eventId: "EVT-1",
-      payloadDigest: "d".repeat(64),
-      flowId: "flow-1",
-      workflowId: "wf-1",
-      nodeId: "agent",
-      eventType: "node.completed",
-      producer: "controller",
-      eventSeq: 4,
-      occurredAtMs: 1_700_000_000_000,
-      payload: {
-        evidence: {
-          compression: {
-            schemaVersion: 1,
-            structuredContext: { stats: { inputTokens: 1000, outputTokens: 600, stepsApplied: ["dedup", "truncate"], wasCompressed: true } },
-            session: { phases: [{ phase: "pre-run", status: "skipped", skipReason: "under-budget", inputTokens: 500 }] },
-            prompt: "must not be persisted",
-          },
-        },
-      },
-    });
+describe("context compression observation ingestion", () => {
+  it("writes bounded metrics through the evidence repository and suppresses duplicate projections", async () => {
+    const db = await setup(true);
+    try {
+      const repo = new WorkflowEvolutionRepository(db);
+      expect(await repo.appendEvidenceBatch([event])).toEqual([{ eventId: "EVT-1", status: "inserted" }]);
+      expect(await repo.appendEvidenceBatch([event])).toEqual([{ eventId: "EVT-1", status: "duplicate" }]);
+      await projectCompressionObservations(db, event);
+      const rows = await db.query("SELECT * FROM workflow_compression_observations ORDER BY id");
+      expect(rows).toHaveLength(3);
+      expect(rows[0]).toMatchObject({
+        algorithm_id: "pipeline:dedup+truncate", schema_version: "context-compression/v1",
+        status: "compressed", saved_tokens: 400, compression_ratio: 0.6,
+      });
+      expect(rows[1]).toMatchObject({ phase: "session-summary", metadata_json: '{"source":"session.summary"}' });
+      expect(rows[2]).toMatchObject({ phase: "pre-run", status: "compressed" });
+      expect(JSON.stringify(rows)).not.toContain("must not be persisted in projection");
+    } finally {
+      await db.close();
+    }
+  });
 
-    expect(exec).toHaveBeenCalledTimes(2);
-    const firstParams = exec.mock.calls[0]?.[1] as unknown[];
-    expect(firstParams).toContain("pipeline:dedup+truncate");
-    expect(firstParams).toContain("context-compression/v1");
-    expect(JSON.stringify(firstParams)).not.toContain("must not be persisted");
+  it("retains the original evidence when the managed projection table is not present", async () => {
+    const db = await setup(false);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const repo = new WorkflowEvolutionRepository(db);
+      const second = { ...event, eventId: "EVT-2" };
+      expect(await repo.appendEvidenceBatch([event, second])).toEqual([
+        { eventId: "EVT-1", status: "inserted" }, { eventId: "EVT-2", status: "inserted" },
+      ]);
+      expect(await db.query("SELECT event_id FROM workflow_run_evidence_events ORDER BY event_id"))
+        .toEqual([{ event_id: "EVT-1" }, { event_id: "EVT-2" }]);
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+      await db.close();
+    }
   });
 });

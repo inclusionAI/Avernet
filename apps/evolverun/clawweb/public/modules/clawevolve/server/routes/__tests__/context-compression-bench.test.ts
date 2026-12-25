@@ -39,9 +39,23 @@ describe("context compression benchmark routes", () => {
 
   it("keeps the benchmark surface admin-only", async () => {
     const base = await start({ listRuns: vi.fn() }, { isAdmin: false, isBenchAdmin: false });
-    const response = await fetch(`${base}/api/bench/compression/runs`);
+    for (const suffix of ["", "/run-1", "/run-1/cases", "/run-1/metrics"]) {
+      const response = await fetch(`${base}/api/bench/compression/runs${suffix}`);
+      expect(response.status).toBe(403);
+    }
+  });
 
-    expect(response.status).toBe(403);
+  it("supports a bench-only admin without a workflow selection and keeps details private", async () => {
+    const getDetail = vi.fn<ContextCompressionBenchRepository["getDetail"]>().mockResolvedValue(null);
+    const listRuns = vi.fn(async () => ({ runs: [], hasMore: false }));
+    const base = await start({ getDetail, listRuns }, { isBenchAdmin: true });
+    const response = await fetch(`${base}/api/bench/compression/runs?limit=20&offset=20`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(listRuns).toHaveBeenCalledWith(expect.objectContaining({ workflowId: undefined, limit: 20, offset: 20 }));
+    const missing = await fetch(`${base}/api/bench/compression/runs/missing-run`);
+    expect(missing.status).toBe(404);
+    expect(getDetail.mock.calls[0]?.[0]).toBe("missing-run");
   });
 
   it("returns unavailable instead of a generic 500 before the dedicated tables are deployed", async () => {

@@ -31,14 +31,18 @@ function record(value: unknown): RecordValue | null {
 }
 
 function number(value: unknown): number | null {
-  if (typeof value === "number" && Number.isFinite(value)) return Math.max(0, value);
-  if (typeof value === "string" && value.trim() && Number.isFinite(Number(value))) return Math.max(0, Number(value));
-  return null;
+  const parsed = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : NaN;
+  return Number.isFinite(parsed) && parsed >= 0 && parsed <= Number.MAX_SAFE_INTEGER ? parsed : null;
 }
 
-function integer(value: unknown): number | null {
+function integer(value: unknown, max = Number.MAX_SAFE_INTEGER): number | null {
   const result = number(value);
-  return result == null ? null : Math.floor(result);
+  return result == null || result > max ? null : Math.floor(result);
+}
+
+function decimal(value: unknown, max: number): number | null {
+  const result = number(value);
+  return result == null || result > max ? null : result;
 }
 
 function bool(value: unknown): boolean | null {
@@ -71,6 +75,7 @@ function statusOf(source: RecordValue, fallback = "observed"): string {
   const value = text(get(source, "status", "action"), 32);
   if (value === "compressed" || value === "skipped" || value === "fallback" || value === "failed" || value === "error" || value === "observed") return value;
   if (bool(get(source, "fallback", "isFallback")) === true) return "fallback";
+  if (bool(get(source, "wasCompressed", "compressed")) === true) return "compressed";
   return fallback;
 }
 
@@ -79,22 +84,23 @@ function algorithmOf(source: RecordValue, fallback: RecordValue | null): { id: s
   const fallbackSteps = stringList(get(fallback, "stepsApplied", "steps_applied", "rulesApplied", "rules_applied"));
   const algorithm = text(get(source, "algorithmId", "algorithm_id", "algorithm", "strategy"), 96)
     ?? text(get(fallback, "algorithmId", "algorithm_id", "algorithm", "strategy"), 96)
-    ?? (steps.length > 0 ? `pipeline:${steps.join("+")}` : fallbackSteps.length > 0 ? `pipeline:${fallbackSteps.join("+")}` : "clawmind:unknown");
+    ?? text(`pipeline:${(steps.length ? steps : fallbackSteps).join("+")}`, 96);
+  const id = !algorithm || algorithm === "pipeline:" ? "clawmind:unknown" : algorithm;
   const version = text(get(source, "algorithmVersion", "algorithm_version"), 64)
     ?? text(get(fallback, "algorithmVersion", "algorithm_version"), 64);
-  return { id: algorithm, version, steps: steps.length > 0 ? steps : fallbackSteps };
+  return { id, version, steps: steps.length > 0 ? steps : fallbackSteps };
 }
 
 function phaseProjection(source: RecordValue, fallback: RecordValue | null, phase: string, metadata: RecordValue): Projection {
   const algorithm = algorithmOf(source, fallback);
-  const inputTokens = number(get(source, "inputTokens", "input_tokens", "tokensBefore", "tokens_before"))
-    ?? number(get(fallback, "inputTokens", "input_tokens", "tokensBefore", "tokens_before"));
-  const outputTokens = number(get(source, "outputTokens", "output_tokens", "tokensAfter", "tokens_after"))
-    ?? number(get(fallback, "outputTokens", "output_tokens", "tokensAfter", "tokens_after"));
-  const savedTokens = number(get(source, "savedTokens", "saved_tokens", "tokensSaved", "tokens_saved"))
+  const inputTokens = integer(get(source, "inputTokens", "input_tokens", "tokensBefore", "tokens_before"))
+    ?? integer(get(fallback, "inputTokens", "input_tokens", "tokensBefore", "tokens_before"));
+  const outputTokens = integer(get(source, "outputTokens", "output_tokens", "tokensAfter", "tokens_after"))
+    ?? integer(get(fallback, "outputTokens", "output_tokens", "tokensAfter", "tokens_after"));
+  const savedTokens = integer(get(source, "savedTokens", "saved_tokens", "tokensSaved", "tokens_saved"))
     ?? (inputTokens != null && outputTokens != null ? Math.max(inputTokens - outputTokens, 0) : null);
-  const compressionRatio = number(get(source, "compressionRatio", "compression_ratio", "ratio"))
-    ?? (inputTokens && outputTokens != null ? outputTokens / inputTokens : null);
+  const compressionRatio = decimal(get(source, "compressionRatio", "compression_ratio", "ratio")
+    ?? (inputTokens && outputTokens != null ? outputTokens / inputTokens : null), 9999.99999999);
   const fallbackReason = text(get(source, "fallbackReason", "fallback_reason"), 255);
   const skipReason = text(get(source, "skipReason", "skip_reason", "reason"), 255);
   const fallbackFlag = bool(get(source, "fallback", "isFallback")) ?? (fallbackReason != null ? true : null);
@@ -110,9 +116,9 @@ function phaseProjection(source: RecordValue, fallback: RecordValue | null, phas
     outputTokens,
     savedTokens,
     compressionRatio,
-    durationMs: number(get(source, "durationMs", "duration_ms", "elapsedMs", "elapsed_ms")),
-    inputMessages: integer(get(source, "inputMessages", "input_messages", "messagesBefore", "messages_before")),
-    outputMessages: integer(get(source, "outputMessages", "output_messages", "messagesAfter", "messages_after")),
+    durationMs: decimal(get(source, "durationMs", "duration_ms", "elapsedMs", "elapsed_ms"), 99_999_999_999.999),
+    inputMessages: integer(get(source, "inputMessages", "input_messages", "messagesBefore", "messages_before"), 2_147_483_647),
+    outputMessages: integer(get(source, "outputMessages", "output_messages", "messagesAfter", "messages_after"), 2_147_483_647),
     effectiveInPrompt: bool(get(source, "effectiveInPrompt", "effective_in_prompt", "effective", "applied")),
     wasCompressed: bool(get(source, "wasCompressed", "was_compressed", "compressed", "compressionApplied", "compression_applied")),
     fallback: fallbackFlag,
@@ -129,6 +135,10 @@ function phaseEntries(compression: RecordValue, fallback: RecordValue | null): A
   const structuredStats = record(structured?.stats) ?? record(compression.stats);
   if (structuredStats) entries.push({ source: structuredStats, phase: "structured-context", metadata: { source: "structuredContext.stats" } });
   const session = record(compression.session) ?? record(structured?.session);
+  const summary = record(session?.summary);
+  if (summary && (integer(summary.phaseCount) ?? 0) > 0) {
+    entries.push({ source: summary, phase: "session-summary", metadata: { source: "session.summary" } });
+  }
   const phases = session?.phases;
   if (Array.isArray(phases)) {
     phases.slice(0, 100).forEach((value, index) => {
@@ -138,7 +148,7 @@ function phaseEntries(compression: RecordValue, fallback: RecordValue | null): A
         source,
         phase: text(get(source, "phase", "name", "stage"), 64) ?? `session-phase-${index + 1}`,
         metadata: {
-          source: text(get(source, "source"), 32) ?? "session",
+          source: "session.phase",
           kind: text(get(source, "kind"), 32) ?? "phase",
           ...(text(get(source, "hook"), 80) ? { hook: text(get(source, "hook"), 80) } : {}),
           ...(text(get(source, "action"), 80) ? { action: text(get(source, "action"), 80) } : {}),
@@ -146,7 +156,9 @@ function phaseEntries(compression: RecordValue, fallback: RecordValue | null): A
       });
     });
   }
-  if (entries.length === 0 && fallback) entries.push({ source: fallback, phase: text(get(fallback, "phase", "stage"), 64) ?? "compression", metadata: { source: "event" } });
+  if (entries.length === 0 && fallback && get(fallback, "inputTokens", "input_tokens", "outputTokens", "output_tokens", "algorithmId", "algorithm_id", "status") !== undefined) {
+    entries.push({ source: fallback, phase: text(get(fallback, "phase", "stage"), 64) ?? "compression", metadata: { source: "event" } });
+  }
   return entries;
 }
 
@@ -158,44 +170,44 @@ function observationId(eventId: string, index: number, projection: Projection): 
 
 function missingTable(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
-  return /no such table|doesn't exist|does not exist|unknown table|table .*not found/i.test(message);
+  return /workflow_compression_observations/i.test(message)
+    && /no such table|doesn't exist|does not exist|unknown table|table .*not found/i.test(message);
 }
 
 export async function projectCompressionObservations(tx: IDatabase, event: WorkflowRunEvidenceInput): Promise<void> {
   const payload = record(event.payload);
   const evidence = record(payload?.evidence);
   const compression = record(evidence?.compression);
-  if (!compression) return;
-  const root = compression;
-  const entries = phaseEntries(compression, root);
-  for (const [index, entry] of entries.entries()) {
-    const projection = phaseProjection(entry.source, root, entry.phase, entry.metadata);
-    const id = observationId(event.eventId, index, projection);
-    const existing = await tx.query<{ observation_id: string }>(
-      "SELECT observation_id FROM workflow_compression_observations WHERE observation_id = ? LIMIT 1",
-      [id],
-    );
-    if (existing.length > 0) continue;
-    const now = tx.dialect.now();
-    await tx.exec(
-      `INSERT INTO workflow_compression_observations
+  // The manually managed observation schema is narrower than the evidence
+  // journal (e.g. flow_id is 128 vs 190). Do not truncate identities.
+  if (!compression || event.flowId.length > 128 || (event.nodeId?.length ?? 0) > 191) return;
+  const entries = phaseEntries(compression, compression);
+  if (entries.length === 0) return;
+  const now = tx.dialect.now();
+  const params = entries.flatMap((entry, index) => {
+    const data = phaseProjection(entry.source, compression, entry.phase, entry.metadata);
+    return [observationId(event.eventId, index, data), event.eventId, event.eventSeq, event.flowId, event.workflowId, event.nodeId ?? null,
+      data.phase, data.algorithmId, data.algorithmVersion, data.schemaVersion, data.status, data.inputTokens, data.outputTokens,
+      data.savedTokens, data.compressionRatio, data.durationMs, data.inputMessages, data.outputMessages,
+      data.effectiveInPrompt == null ? null : Number(data.effectiveInPrompt),
+      data.wasCompressed == null ? null : Number(data.wasCompressed), data.fallback == null ? null : Number(data.fallback),
+      data.fallbackReason, data.skipReason, data.stepsApplied.length > 0 ? JSON.stringify(data.stepsApplied) : null,
+      event.payloadDigest, canonicalJson(data.metadata), event.occurredAtMs, now, now];
+  });
+  const values = "(?, ?, ?, ?, ?, ?, 'clawmind', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+  const conflict = tx.dbType === "sqlite"
+    ? "ON CONFLICT(observation_id) DO NOTHING"
+    : "ON DUPLICATE KEY UPDATE observation_id = observation_id";
+  await tx.exec(
+    `INSERT INTO workflow_compression_observations
        (observation_id, event_id, event_seq, flow_id, workflow_id, node_id, producer, phase,
         algorithm_id, algorithm_version, schema_version, status, input_tokens, output_tokens,
         saved_tokens, compression_ratio, duration_ms, input_messages, output_messages,
         effective_in_prompt, was_compressed, fallback, fallback_reason, skip_reason,
         steps_applied_json, source_payload_digest, metadata_json, occurred_at_ms, gmt_create, gmt_modified)
-       VALUES (?, ?, ?, ?, ?, ?, 'clawmind', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [id, event.eventId, event.eventSeq, event.flowId, event.workflowId, event.nodeId ?? null,
-        projection.phase, projection.algorithmId, projection.algorithmVersion, projection.schemaVersion,
-        projection.status, projection.inputTokens, projection.outputTokens, projection.savedTokens,
-        projection.compressionRatio, projection.durationMs, projection.inputMessages, projection.outputMessages,
-        projection.effectiveInPrompt == null ? null : projection.effectiveInPrompt ? 1 : 0,
-        projection.wasCompressed == null ? null : projection.wasCompressed ? 1 : 0,
-        projection.fallback == null ? null : projection.fallback ? 1 : 0, projection.fallbackReason,
-        projection.skipReason, projection.stepsApplied.length > 0 ? JSON.stringify(projection.stepsApplied) : null,
-        event.payloadDigest, canonicalJson(projection.metadata), event.occurredAtMs, now, now],
-    );
-  }
+     VALUES ${entries.map(() => values).join(", ")} ${conflict}`,
+    params,
+  );
 }
 
 export { missingTable as isCompressionObservationTableMissing };

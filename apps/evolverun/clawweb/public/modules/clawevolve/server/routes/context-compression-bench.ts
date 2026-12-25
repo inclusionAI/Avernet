@@ -4,7 +4,7 @@ import { isContextCompressionSchemaMissing, type ContextCompressionBenchReposito
 
 function requireBenchViewer(req: Request, res: Response): boolean {
   if (req.isAdmin || req.isBenchAdmin) return true;
-  res.status(403).json({ error: "Forbidden", message: "上下文压缩实验仅对任务护航管理员开放" });
+  res.status(403).json({ error: "Forbidden", message: "上下文压缩实验仅对平台或评测管理员开放" });
   return false;
 }
 
@@ -38,6 +38,10 @@ async function readWithSchemaFallback<T>(res: Response, operation: () => Promise
 
 export function createContextCompressionBenchRouter(repository: ContextCompressionBenchRepository | null): Router {
   const router = Router();
+  router.use("/compression", (_req, res, next) => {
+    res.set("Cache-Control", "private, no-store");
+    next();
+  });
 
   router.get("/compression/runs", asyncHandler(async (req: Request, res: Response) => {
     if (!requireBenchViewer(req, res)) return;

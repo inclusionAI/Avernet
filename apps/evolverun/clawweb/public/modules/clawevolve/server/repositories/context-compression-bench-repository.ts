@@ -19,12 +19,6 @@ export type ContextCompressionBenchRunRow = {
   config_digest: string | null;
   dataset_digest: string | null;
   random_seed: number | null;
-  algorithm_set_json: string | null;
-  run_config_json: string | null;
-  summary_json: string | null;
-  error_text: string | null;
-  triggered_by: string | null;
-  owner_user_id: string;
   started_at: number | null;
   completed_at: number | null;
   gmt_create: number | string;
@@ -73,10 +67,6 @@ export type ContextCompressionCaseRow = {
   recovery_success: number | null;
   unsafe_replay: number | null;
   restore_latency_ms: number | null;
-  source_digest: string | null;
-  result_digest: string | null;
-  metrics_json: string | null;
-  metadata_json: string | null;
   started_at: number | null;
   completed_at: number | null;
 };
@@ -98,35 +88,34 @@ export type ContextCompressionMetricRow = {
   baseline_algorithm_id: string | null;
   split_name: string | null;
   dimension_key: string | null;
-  dimension_json: string | null;
 };
 
 export type ContextCompressionBenchRunDetail = {
   run: ContextCompressionBenchRunRow;
   cases: ContextCompressionCaseRow[];
   metrics: ContextCompressionMetricRow[];
+  casesHasMore: boolean;
+  metricsHasMore: boolean;
 };
 
 const RUN_COLUMNS = `id, bench_run_id, experiment_name, experiment_version, target_type, status,
   model, suite, scene, dataset_name, dataset_version, split_name, clawmind_version,
   compiler_version, code_version, config_digest, dataset_digest, random_seed,
-  algorithm_set_json, run_config_json, summary_json, error_text, triggered_by,
-  owner_user_id, started_at, completed_at, gmt_create, gmt_modified`;
+  started_at, completed_at, gmt_create, gmt_modified`;
 const CASE_COLUMNS = `id, case_id, bench_run_id, case_index, instance_id, flow_id, workflow_id,
   status, algorithm_id, algorithm_version, baseline_algorithm_id, split_name, topology,
   schema_pattern, tool_argument_shape, fault_mode, retry_count, budget_tokens,
   input_tokens, output_tokens, saved_tokens, compression_ratio, duration_ms,
   effective_in_prompt, was_compressed, fallback, fallback_reason, skip_reason,
   task_success, next_action_fidelity, tool_argument_accuracy, schema_validity,
-  recovery_success, unsafe_replay, restore_latency_ms, source_digest, result_digest,
-  metrics_json, metadata_json, started_at, completed_at`;
+  recovery_success, unsafe_replay, restore_latency_ms, started_at, completed_at`;
 const METRIC_COLUMNS = `id, metric_id, bench_run_id, case_id, metric_level, metric_name,
   metric_unit, aggregation, metric_value, sample_count, ci_lower, ci_upper,
-  algorithm_id, baseline_algorithm_id, split_name, dimension_key, dimension_json`;
+  algorithm_id, baseline_algorithm_id, split_name, dimension_key`;
 
 function boundedLimit(value: unknown, fallback = 50, max = 200): number {
   const parsed = Number(value);
-  if (!Number.isFinite(parsed) || parsed <= 0) return fallback;
+  if (!Number.isFinite(parsed) || parsed < 1) return fallback;
   return Math.min(Math.floor(parsed), max);
 }
 
@@ -143,14 +132,10 @@ function optionalText(value: unknown, max = 191): string | undefined {
   return text;
 }
 
-function parseJson(value: string | null): unknown {
-  if (!value) return null;
-  try { return JSON.parse(value); } catch { return null; }
-}
-
 export function isContextCompressionSchemaMissing(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
-  return /no such table|doesn't exist|does not exist|unknown table|table .*not found/i.test(message);
+  return /cm_context_compression_(?:bench_runs|cases|metrics)/i.test(message)
+    && /no such table|doesn't exist|does not exist|unknown table|table .*not found/i.test(message);
 }
 
 export class ContextCompressionBenchRepository {
@@ -178,8 +163,14 @@ export class ContextCompressionBenchRepository {
       conditions.push("EXISTS (SELECT 1 FROM cm_context_compression_cases wf_case WHERE wf_case.bench_run_id = r.bench_run_id AND wf_case.workflow_id = ?)");
       params.push(filters.workflowId);
     }
-    if (filters.startedFrom !== undefined) { conditions.push("r.started_at >= ?"); params.push(filters.startedFrom); }
-    if (filters.startedTo !== undefined) { conditions.push("r.started_at <= ?"); params.push(filters.startedTo); }
+    if (filters.startedFrom !== undefined) {
+      conditions.push("(r.started_at >= ? OR (r.started_at IS NULL AND r.gmt_create >= ?))");
+      params.push(filters.startedFrom, this.db.dialect.epochToDb(Math.floor(filters.startedFrom / 1000)));
+    }
+    if (filters.startedTo !== undefined) {
+      conditions.push("(r.started_at <= ? OR (r.started_at IS NULL AND r.gmt_create <= ?))");
+      params.push(filters.startedTo, this.db.dialect.epochToDb(Math.floor(filters.startedTo / 1000)));
+    }
     const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
     const limit = boundedLimit(filters.limit);
     const offset = boundedOffset(filters.offset);
@@ -188,12 +179,12 @@ export class ContextCompressionBenchRepository {
          (SELECT COUNT(*) FROM cm_context_compression_cases c WHERE c.bench_run_id = r.bench_run_id) AS case_count,
          (SELECT COUNT(*) FROM cm_context_compression_metrics m WHERE m.bench_run_id = r.bench_run_id) AS metric_count,
          (SELECT COUNT(DISTINCT c.algorithm_id) FROM cm_context_compression_cases c WHERE c.bench_run_id = r.bench_run_id) AS algorithm_count,
-         (SELECT AVG(CASE WHEN c.input_tokens > 0 THEN 1 - (c.output_tokens / c.input_tokens) END)
+         (SELECT AVG(CASE WHEN c.input_tokens > 0 THEN 1 - (1.0 * c.output_tokens / c.input_tokens) END)
             FROM cm_context_compression_cases c WHERE c.bench_run_id = r.bench_run_id) AS token_reduction,
          (SELECT AVG(c.task_success) FROM cm_context_compression_cases c WHERE c.bench_run_id = r.bench_run_id) AS task_success,
          (SELECT AVG(c.recovery_success) FROM cm_context_compression_cases c WHERE c.bench_run_id = r.bench_run_id) AS recovery_success
        FROM cm_context_compression_bench_runs r ${where}
-       ORDER BY COALESCE(r.started_at, r.id) DESC, r.id DESC LIMIT ? OFFSET ?`,
+       ORDER BY r.gmt_create DESC, r.id DESC LIMIT ? OFFSET ?`,
       [...params, limit + 1, offset],
     );
     return { runs: rows.slice(0, limit), hasMore: rows.length > limit };
@@ -248,8 +239,6 @@ export class ContextCompressionBenchRepository {
       this.listCases(benchRunId, { limit: options.caseLimit ?? 200 }),
       this.listMetrics(benchRunId, { limit: options.metricLimit ?? 500 }),
     ]);
-    return { run, cases: cases.cases, metrics: metrics.metrics };
+    return { run, cases: cases.cases, metrics: metrics.metrics, casesHasMore: cases.hasMore, metricsHasMore: metrics.hasMore };
   }
-
-  static parseJson(value: string | null): unknown { return parseJson(value); }
 }
