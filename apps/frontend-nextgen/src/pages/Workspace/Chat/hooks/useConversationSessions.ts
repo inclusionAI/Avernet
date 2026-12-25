@@ -24,6 +24,7 @@ import { useConversationFavorites } from './useConversationFavorites';
 import { useConversationSessionArchives } from './useConversationSessionArchives';
 import { useConversationFavoriteScope } from './useConversationFavoriteScope';
 import { useConversationSessionActions } from './useConversationSessionActions';
+import { useCallerConversationRuntime, isCallerRuntimeBlocked } from './useCallerConversationRuntime';
 import { useConversationSessionCreation } from './useConversationSessionCreation';
 import type { ConversationSessionsModel } from './useConversationSessions.types';
 
@@ -50,7 +51,8 @@ export function useConversationSessions(options: {
     return map;
   }, [managedBots, friendBots]);
   const expandBot = useConversationBotExpansion(userId);
-  const sessionCreation = useConversationSessionCreation(userId, botByBotId);
+  const callerRuntime = useCallerConversationRuntime(userId, botByBotId);
+  const sessionCreation = useConversationSessionCreation(userId, botByBotId, callerRuntime);
   const focusRestoredSession = useCallback(
     ({ view, origin, sessionId }: { view: ConversationBotView; origin: ConversationOrigin; sessionId: string }) => {
       const botId = view.bot.botId;
@@ -156,6 +158,16 @@ export function useConversationSessions(options: {
       const view = botByBotId.get(botId);
       if (!view || view.section !== section) return;
       const store = useConversationStore.getState();
+      callerRuntime.check(view);
+      if (isCallerRuntimeBlocked(callerRuntime.state(botId))
+          && (!isManagedConversationSection(section) || (store.originByManagedBotId[botId] ?? 'mine') === 'mine')) {
+        if (store.selectedBotId === botId && store.selectedSection === section && store.selectedOrigin === 'mine') {
+          store.setExpandedBot(botId, true);
+        } else {
+          callerRuntime.open(view);
+        }
+        return;
+      }
       if (store.expandedBotIds[botId]) store.setExpandedBot(botId, false);
       else {
         // Browsing a different Bot cannot operate an archive panel owned by a detached runtime.
@@ -169,7 +181,7 @@ export function useConversationSessions(options: {
         ensureViewLoaded(view);
       }
     },
-    [botByBotId, ensureViewLoaded, expandBot],
+    [botByBotId, ensureViewLoaded, expandBot, callerRuntime],
   );
   const selectSession = useCallback(
     (section: ConversationBotSection, botId: string, sessionId: string): void => {
@@ -239,6 +251,7 @@ export function useConversationSessions(options: {
   );
   return {
     actions,
+    callerRuntime,
     favorites,
     archives,
     openBotIds: expandedBotIds,

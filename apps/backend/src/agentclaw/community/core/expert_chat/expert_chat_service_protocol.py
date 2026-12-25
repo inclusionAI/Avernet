@@ -25,6 +25,18 @@ class ExpertChatServiceProtocol(Protocol):
         """
         ...
 
+    async def observe_conversation_caller(
+        self, *, user_id: str, bot_id: str, owner_id: str,
+    ) -> Dict[str, bool]:
+        """Read a previously authorized conversation subject's allocation and health."""
+        ...
+
+    async def recover_caller_instance(
+        self, *, user_id: str, bot_id: str, owner_id: str, poll: bool,
+    ) -> bool:
+        """After conversation authorization, recover or reconcile only the subject's existing Caller."""
+        ...
+
     def resolve_chat_stage(self, bot_id: str, owner_id: str, stage: str) -> str:
         """Resolve an authorized friend stage; services always address online."""
         ...

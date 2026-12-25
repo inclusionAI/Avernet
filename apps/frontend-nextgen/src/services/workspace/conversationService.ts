@@ -45,6 +45,7 @@ function toConversationFriendBotView(view: CollaborationBotView): ChatBotView {
     displayName: view.name,
     avatarUrl: view.avatarUrl,
     online: view.online,
+    status: view.botStatus,
     reachability: view.reachability,
     chatable: view.detailsResolved !== false && !(view.botType === 'service' && view.onlineAvailable === false),
     engine: view.engine,

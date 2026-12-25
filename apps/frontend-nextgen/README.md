@@ -1045,3 +1045,32 @@ selected, including direct links. Each re-entry refreshes the root and resets
 lazy children; hidden-module responses are discarded. Resource refresh does not
 reload capability configuration. Resource mutations retain their post-write
 refresh, and no background polling is added.
+
+## Caller conversation preparation and recovery
+
+The conversation directory uses its existing `call_type` metadata for the Caller
+badge. An online independent Caller (service Bot, excluding Teclaw's shared
+runtime and Coding Bot hosts) receives a background status observation. The
+page renders without waiting for these reads, with at most two queued health
+checks in flight and no continuous polling of idle Bots. Expanding a row can
+refresh its observation after 30 seconds. A failed observation remains unknown.
+
+A first creation selects a local preparation placeholder immediately; unknown
+health uses generic creation feedback until the first preparation is confirmed; the real
+session ID is returned by the existing session creation API after its bounded
+`409113` retry. Preparation and recovery are scoped by the signed-in Human and
+Bot, and switching between Bots does not cancel their operations. Only the
+selected blocked runtime replaces the interactive composer; cached sidebar
+sessions remain disabled until recovery. Previously loaded history for the same
+selected Caller Session stays visible and inert from a single page-local snapshot;
+no history fetch is started while the runtime is blocked. A successful operation restores the
+normal conversation stage and reloads the affected session list when needed.
+Recovery calls the self-scoped OpenAPI below and polls every three seconds only
+while the operation is in progress, without resubmitting a restart. Existing
+lifecycle-unavailable rows retain their original unavailable presentation.
+Both new endpoints must be deployed before the frontend.
+
+- `GET /openapi/v1/bots/{bot_id}/caller-instance/conversation-status`
+- `POST /openapi/v1/bots/{bot_id}/caller-instance/restart?poll=false|true`
+
+Regression coverage: [runtime hook](test/pages/Workspace/Chat/hooks/useCallerConversationRuntime.test.tsx).

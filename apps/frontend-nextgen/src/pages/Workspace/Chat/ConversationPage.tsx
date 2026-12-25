@@ -4,6 +4,8 @@
 // 只读面板 + 普通/Coding Bot 两个互斥的 Runtime 边界。
 import { getCapabilities } from '@/capabilities';
 import { FriendRequestConfirmModal } from '@/components/CollaborationSquare/FriendRequestConfirmModal';
+import { CallerRuntimePanel } from './components/CallerRuntimePanel';
+import { isCallerRuntimeBlocked, isIndependentCaller } from './hooks/useCallerConversationRuntime';
 import { ConversationTargetPlaceholder } from './components/ConversationTargetPlaceholder';
 import type { ConversationBotSection } from '@/domain/conversation/types';
 import { isManagedConversationSection } from '@/domain/conversation/types';
@@ -14,8 +16,9 @@ import { workspaceService } from '@/services/workspace/workspaceService';
 import { useSpaceContextStore } from '@/stores/spaceContextStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { history } from '@umijs/max';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import type { ChatMessage } from '@tc-chat/core';
 import { ReadOnlyConversationPanel } from '../components/ReadOnlyConversationPanel';
 import { RetainedCodingBotStage } from './RetainedCodingBotStage';
 import { StandardConversationStageContainer } from './StandardConversationStageContainer';
@@ -216,6 +219,20 @@ export default function ConversationPage(): JSX.Element {
   const handleStandardChatRequestingChange = useCallback((isRequesting: boolean) => {
     setStandardChatRequesting(isRequesting);
   }, []);
+  // Keep only the last loaded Caller history in memory for the disabled view.
+  const callerHistory = useRef<{ userId: string; botId: string; sessionId: string; messages: ChatMessage[] } | null>(null);
+  if (callerHistory.current?.userId !== userId) callerHistory.current = null;
+  const captureCallerHistory = useCallback((actor: string, botId: string, sessionId: string, messages: ChatMessage[]) => {
+    callerHistory.current = { userId: actor, botId, sessionId, messages };
+  }, []);
+  const callerView = !identityChanged && origin === 'mine'
+    ? [...managedAndTeamBots, ...directory.friendBots].find((view) => view.bot.botId === store.selectedBotId && view.section === store.selectedSection)
+    : undefined;
+  const callerState = callerView ? sessions.callerRuntime?.state(callerView.bot.botId) : undefined;
+  const callerBlocked = isCallerRuntimeBlocked(callerState);
+  const cachedCallerHistory = callerView && callerHistory.current?.userId === userId
+    && callerHistory.current.botId === callerView.bot.botId
+    && callerHistory.current.sessionId === store.selectedSessionId ? callerHistory.current : null;
   const activeStandardSession = operatorDebugActive ? readonly.session : selectedSession;
   const replyingSessionId = standardChatRequesting ? activeStandardSession?.sessionId ?? null : null;
   const sidebarProps: ConversationSidebarProps = {
@@ -261,7 +278,16 @@ export default function ConversationPage(): JSX.Element {
               session={selectedSession} human={human} placeholder={placeholder}
               onOpenSessionList={() => setMobileListOpen(true)} />
           )}
-          {operatorDebugActive ? (
+          {callerView && callerState && callerBlocked ? (
+            <CallerRuntimePanel key={callerView.bot.botId} state={callerState}
+              onRestart={() => void sessions.callerRuntime?.restart(callerView)}
+              history={cachedCallerHistory && human ? {
+                messages: cachedCallerHistory.messages, sessionId: cachedCallerHistory.sessionId,
+                botName: callerView.bot.displayName, botAvatar: callerView.bot.avatarUrl,
+                userName: human.displayName || human.userId, userId: human.userId,
+              } : undefined}
+              onOpenSessionList={() => setMobileListOpen(true)} />
+          ) : operatorDebugActive ? (
             <StandardConversationStageContainer
               bot={readonly.bot}
               session={readonly.session}
@@ -309,7 +335,11 @@ export default function ConversationPage(): JSX.Element {
               sessions={sessions}
               onOpenSessionList={() => setMobileListOpen(true)}
               onChatRequestingChange={handleStandardChatRequestingChange}
+              onHistorySnapshot={interactiveBot && isIndependentCaller(interactiveBot) ? captureCallerHistory : undefined}
             />
+          )}
+          {callerView && (callerState === 'ready' || callerState === 'recovered') && (
+            <CallerRuntimePanel state={callerState} onRestart={() => undefined} onOpenSessionList={() => setMobileListOpen(true)} />
           )}
         </div>
       </div>

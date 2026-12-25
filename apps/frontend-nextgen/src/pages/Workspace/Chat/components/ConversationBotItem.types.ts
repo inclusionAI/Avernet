@@ -13,7 +13,10 @@ import type { ConversationBotItemOthers } from './ConversationBotOthersArea';
 
 export type { ConversationBotItemOthers } from './ConversationBotOthersArea';
 
+import type { CallerRuntimeState } from '../hooks/useCallerConversationRuntime';
+
 export interface ConversationBotItemProps {
+  callerRuntimeState?: CallerRuntimeState;
   bot: ChatBotView;
   section: ConversationBotSection;
   expanded: boolean;

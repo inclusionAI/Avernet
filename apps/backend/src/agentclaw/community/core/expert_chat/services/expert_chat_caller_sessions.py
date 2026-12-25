@@ -19,6 +19,70 @@ class ExpertChatCallerSessionsMixin:
         return (bot.get("bot_type") == "service" and bot.get("call_type") == "caller"
                 and strategy.requires_caller_chat_instance(ctx))
 
+    async def observe_conversation_caller(
+        self, *, user_id: str, bot_id: str, owner_id: str,
+    ) -> dict[str, bool]:
+        """Read an already-authorized subject's independent runtime without lifecycle writes."""
+        bot = self._find_chat_bot(bot_id, owner_id)
+        if not bot or bot.get("status") != "ACTIVE" or not self._is_independent_caller(bot):
+            raise BotNotFoundError("Independent Caller runtime not found")
+        self._online_chat_binding(bot)
+        owner_id = str(bot["owner_id"])
+        instance = self._instance_service.get_existing_caller_instance(user_id, bot_id, owner_id)
+        ext = instance.get("ext") if instance else None
+        bot_uuid = ext.get("bot_uuid") if isinstance(ext, dict) else None
+        if not instance or not isinstance(bot_uuid, str) or not bot_uuid.strip():
+            return {"exists": False, "alive": False, "preparing": False}
+        if instance.get("status") == "failed":
+            return {"exists": True, "alive": False, "preparing": False}
+        if instance.get("status") == "init":
+            return {"exists": True, "alive": False, "preparing": True}
+        health = await self._instance_service.get_caller_instance_status(
+            user_id=user_id, bot_id=bot_id, owner_id=owner_id,
+        )
+        return {**health, "preparing": False}
+
+    async def recover_caller_instance(
+        self, *, user_id: str, bot_id: str, owner_id: str, poll: bool,
+    ) -> bool:
+        """Recover only an existing independent runtime of the authorized subject."""
+        bot = self._find_chat_bot(bot_id, owner_id)
+        if not bot or bot.get("status") != "ACTIVE" or not self._is_independent_caller(bot):
+            raise BotNotFoundError("Independent Caller runtime not found")
+        self._online_chat_binding(bot)
+        owner_id = str(bot["owner_id"])
+        instance = self._instance_service.get_existing_caller_instance(user_id, bot_id, owner_id)
+        ext = instance.get("ext") if instance else None
+        bot_uuid = ext.get("bot_uuid") if isinstance(ext, dict) else None
+        if not instance or not isinstance(bot_uuid, str) or not bot_uuid.strip():
+            raise BotNotFoundError("Caller instance not found")
+        if poll or instance.get("status") == "init":
+            instance = await self._instance_service.refresh_existing_caller_instance(
+                user_id, bot_id, owner_id,
+            )
+            if not instance or instance.get("status") == "failed":
+                raise ConnectionError("Caller recovery failed")
+            if instance.get("status") != "success":
+                return False
+        else:
+            # A delayed click or another tab may have already restored the runtime.
+            if instance.get("status") == "success":
+                health = await self._instance_service.get_caller_instance_status(
+                    user_id=user_id, bot_id=bot_id, owner_id=owner_id,
+                )
+                if health["alive"]:
+                    return True
+            result = await self._instance_service.get_authorized_caller_connection(
+                operator_id=user_id, user_id=user_id, bot_id=bot_id,
+                owner_id=owner_id, is_super_admin=False, force_upgrade=True,
+            )
+            if result.get("need_poll"):
+                return False
+        health = await self._instance_service.get_caller_instance_status(
+            user_id=user_id, bot_id=bot_id, owner_id=owner_id,
+        )
+        return health["alive"]
+
     async def _invoke_caller_session(self, bot, connection, user_id, method, path, **kwargs):
         """Keep runtime failures and credentials behind the domain boundary."""
         started = monotonic()

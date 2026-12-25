@@ -78,6 +78,21 @@ from .startup_script_support import (
     _startup_script_target,
     _withdraw_the_write_if_the_bot_was_deleted,
 )
+from agentclaw.community.api.engine_runtime_service import EngineRuntimeRelayProtocol
+from agentclaw.community.api.expert_chat_service import ExpertChatServiceProtocol
+from agentclaw.community.api.human_bot_friendship_service import HumanBotFriendshipServiceProtocol
+from agentclaw.community.core.engine_runtime.errors import EngineResourceNotFoundError
+from agentclaw.community.core.expert_chat.errors import (
+    BotNotFoundError as ChatBotNotFoundError, BotNotActiveError, BotNotPublishedError,
+    ChatPermissionError, ConnectionError as ChatConnectionError,
+)
+from agentclaw.community.core.service_bot.baas_service_errors import BaasServiceError
+from agentclaw.community.core.service_bot.errors import ServiceContainerUpstreamError
+from .schemas_caller_instance import CallerRecoveryStatus, ConversationCallerStatus
+from agentclaw.community.adapters.http.openapi_v1.engine_runtime.gating import resolve_operable_bot
+from agentclaw.community.adapters.http.openapi_v1.engine_runtime.friend_chat import identity_headers
+from agentclaw.community.core.bot_chat.bcn_friendship import FriendshipSourceUnavailableError
+
 from .schemas import (
     BuildIgnoreWrite,
     BotQuotaExceededData,
@@ -497,3 +512,80 @@ async def change_bot_build_ignore(
         "elapsed_ms": int((monotonic() - started) * 1000),
     })
     return envelope(result, request)
+
+
+@router.post(
+    "/{bot_id}/caller-instance/restart",
+    response_model=Envelope[CallerRecoveryStatus],
+    responses=USER_SCOPED_403,
+    dependencies=_GRANT_CHECKED_ADDRESSED_BOT,
+)
+@envelope_errors
+async def recover_caller_instance(
+    bot_id: BotIdPath, request: Request, user_id: UserIdDep, owner_id: OwnerIdDep,
+    poll: bool = Query(False, description="Reconcile the existing recovery without restarting again."),
+    relay: EngineRuntimeRelayProtocol = Injected(EngineRuntimeRelayProtocol),
+    friendships: HumanBotFriendshipServiceProtocol = Injected(HumanBotFriendshipServiceProtocol),
+    expert: ExpertChatServiceProtocol = Injected(ExpertChatServiceProtocol),
+) -> Envelope[CallerRecoveryStatus]:
+    """Recover the authenticated Human's independent online Caller only."""
+    try:
+        await _authorize_caller_observation(request, relay, friendships, bot_id, user_id, owner_id)
+        ready = await expert.recover_caller_instance(
+            user_id=user_id, bot_id=bot_id, owner_id=owner_id, poll=poll,
+        )
+    except (ChatBotNotFoundError, ChatPermissionError, BotNotActiveError, BotNotPublishedError):
+        raise EngineResourceNotFoundError("Independent Caller runtime not found") from None
+    except (ChatConnectionError, BaasServiceError):
+        raise ServiceContainerUpstreamError("Caller recovery failed") from None
+    return envelope(CallerRecoveryStatus(ready=ready), request)
+
+
+async def _authorize_caller_observation(
+    request: Request, relay: EngineRuntimeRelayProtocol,
+    friendships: HumanBotFriendshipServiceProtocol,
+    bot_id: str, user_id: str, owner_id: str,
+) -> None:
+    """Use the same operator-first/BCN-friend predicate without creating a chat projection."""
+    try:
+        facts = await resolve_operable_bot(
+            relay, bot_id, caller_id=user_id, owner_id=owner_id,
+            stage="online", surface="sessions",
+        )
+    except BotNotFoundError:
+        try:
+            allowed = await asyncio.to_thread(
+                friendships.is_friend, human_id=user_id, bot_id=bot_id,
+                owner_id=owner_id, request_headers=identity_headers(request),
+            )
+        except FriendshipSourceUnavailableError:
+            raise ServiceContainerUpstreamError("Caller authorization unavailable") from None
+        if not allowed:
+            raise EngineResourceNotFoundError("Independent Caller runtime not found")
+    else:
+        if facts.call_type != "caller" or not facts.requires_caller_chat_instance:
+            raise EngineResourceNotFoundError("Independent Caller runtime not found")
+
+
+@router.get(
+    "/{bot_id}/caller-instance/conversation-status",
+    response_model=Envelope[ConversationCallerStatus],
+    responses=USER_SCOPED_403,
+    dependencies=_GRANT_CHECKED_ADDRESSED_BOT,
+)
+@envelope_errors
+async def observe_conversation_caller(
+    bot_id: BotIdPath, request: Request, user_id: UserIdDep, owner_id: OwnerIdDep,
+    relay: EngineRuntimeRelayProtocol = Injected(EngineRuntimeRelayProtocol),
+    friendships: HumanBotFriendshipServiceProtocol = Injected(HumanBotFriendshipServiceProtocol),
+    expert: ExpertChatServiceProtocol = Injected(ExpertChatServiceProtocol),
+) -> Envelope[ConversationCallerStatus]:
+    """Observe only the signed-in Human's conversation runtime, without allocating it."""
+    await _authorize_caller_observation(request, relay, friendships, bot_id, user_id, owner_id)
+    try:
+        result = await expert.observe_conversation_caller(user_id=user_id, bot_id=bot_id, owner_id=owner_id)
+    except ChatBotNotFoundError:
+        raise EngineResourceNotFoundError("Independent Caller runtime not found") from None
+    except BaasServiceError:
+        raise ServiceContainerUpstreamError("Caller health query failed") from None
+    return envelope(ConversationCallerStatus(**result), request)

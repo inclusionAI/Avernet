@@ -100,6 +100,7 @@ export function ManagedItem({ view, props }: { view: ConversationBotView; props:
   return (
     <ConversationBotItem
       bot={view.bot}
+      callerRuntimeState={sessions.callerRuntime?.state(botId)}
       section={view.section}
       sessionActions={
         hideCodingSessionActions
@@ -181,6 +182,7 @@ export function FriendItem({
   return (
     <ConversationBotItem
       bot={view.bot}
+      callerRuntimeState={sessions.callerRuntime?.state(botId)}
       section="friend"
       sessionActions={{
         run: (sessionId, action) => sessions.actions.run(botId, 'friend', sessionId, action),

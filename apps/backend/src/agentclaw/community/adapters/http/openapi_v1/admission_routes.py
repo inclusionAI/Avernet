@@ -290,11 +290,10 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
         "GET",
         "/openapi/v1/bots/{bot_id}/mcps",
     ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("GET", "/openapi/v1/bots/{bot_id}/caller-instance/conversation-status"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("POST", "/openapi/v1/bots/{bot_id}/caller-instance/restart"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     ("GET", "/openapi/v1/bots/{bot_id}/caller-instance/status"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
-    (
-        "GET",
-        "/openapi/v1/bots/{bot_id}/caller-context",
-    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("GET", "/openapi/v1/bots/{bot_id}/caller-context"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     (
         "PATCH",
         "/openapi/v1/bots/{bot_id}/mcps/{server_code}/call-type",

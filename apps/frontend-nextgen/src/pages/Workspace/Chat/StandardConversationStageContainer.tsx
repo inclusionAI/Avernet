@@ -9,7 +9,7 @@ import { buildBotChatTarget } from '@/hooks/workspaceIdentityMapper';
 import type { BotChatSessionView, ChatBotView } from '@/services/workspace/botSessionService';
 import { chatBridge } from '@/services/workspace/chatBridge';
 import { useChatBridge } from '@tc-chat/adapters';
-import type { BridgeInputRef, PanelHandle } from '@tc-chat/core';
+import type { BridgeInputRef, ChatMessage, PanelHandle } from '@tc-chat/core';
 import type { SenderRef } from '@tc-chat/ui/es/Sender';
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useBotChat } from '../hooks/useBotChat';
@@ -37,6 +37,7 @@ interface StandardConversationStageContainerProps {
   onOpenSessionList(): void;
   /** 把普通 Runtime 的请求中状态回传给页面，用于侧边栏当前会话 loading。 */
   onChatRequestingChange?(isRequesting: boolean): void;
+  onHistorySnapshot?(userId: string, botId: string, sessionId: string, messages: ChatMessage[]): void;
   /** 复用共享运行时 operator-console，只开放消息发送。 */
   operatorDebug?: boolean;
   onExitOperatorDebug?(): void;
@@ -57,6 +58,7 @@ export function StandardConversationStageContainer({
   sessions,
   onOpenSessionList,
   onChatRequestingChange,
+  onHistorySnapshot,
   operatorDebug = false,
   onExitOperatorDebug,
 }: StandardConversationStageContainerProps): JSX.Element {
@@ -67,6 +69,12 @@ export function StandardConversationStageContainer({
     subjectScoped: operatorDebug ? false : undefined,
     perfAction: 'send_msg',
   });
+
+  useEffect(() => {
+    if (onHistorySnapshot && userId && bot && session && botChat.historyReady) {
+      onHistorySnapshot(userId, bot.botId, session.sessionId, botChat.chat.messages);
+    }
+  }, [onHistorySnapshot, userId, bot, session, botChat.historyReady, botChat.chat.messages]);
 
   const engineVersionNotice = useChatEngineVersionNotice({
     bot,

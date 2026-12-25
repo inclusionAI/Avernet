@@ -64,3 +64,30 @@ def test_expiry_correction_actor_scope(bot_path, api, sim_api, e2e_recorder):
     e2e_recorder.expect(
         "allocation unchanged", api("GET", bot_path + "/caller-instance/status"), before
     )
+
+
+@e2e_case(
+    id="BACKEND-CALLER-003",
+    suite="backend-caller-identity",
+    layer="simulator",
+    state="ready",
+    covers=[
+        "GET /openapi/v1/bots/{bot_id}/caller-instance/conversation-status",
+        "POST /openapi/v1/bots/{bot_id}/caller-instance/restart",
+    ],
+    summary="Conversation Caller recovery rejects a different human subject without allocating an instance",
+)
+def test_conversation_caller_recovery_subject_guard(bot_path, api, sim_api, e2e_recorder):
+    before = api("GET", bot_path + "/caller-instance/status")
+    for method, suffix in (
+        ("GET", "/caller-instance/conversation-status"),
+        ("POST", "/caller-instance/restart"),
+    ):
+        status, envelope = sim_api.request(
+            method, bot_path + suffix, query={"user_id": "other-" + sim_api.run_id},
+        )
+        e2e_recorder.expect(f"{method} subject mismatch", status, 403)
+        e2e_recorder.expect(f"{method} no lifetime information", envelope.get("data"), None)
+    e2e_recorder.expect(
+        "allocation unchanged", api("GET", bot_path + "/caller-instance/status"), before
+    )

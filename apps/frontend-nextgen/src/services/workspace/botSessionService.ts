@@ -123,6 +123,7 @@ export interface BotSessionCreateOptions extends BotSessionScopeOptions {
   friendlyErrors?: boolean;
   /** Caller 首次分配已受理时，在同一幂等创建链路内等待运行时就绪。 */
   waitForCallerRuntime?: boolean;
+  onCallerRuntimePreparing?: () => void;
   signal?: AbortSignal;
 }
 
@@ -552,6 +553,7 @@ export const botSessionService = {
             && Date.now() - startedAt + CALLER_RUNTIME_POLL_INTERVAL_MS <= CALLER_RUNTIME_POLL_TIMEOUT_MS;
           if (!canPoll) throw error;
           if (error.toastKey) useErrorNotifyStore.getState().cancel(error.toastKey);
+          options.onCallerRuntimePreparing?.();
           await waitForCallerRuntime(options.signal);
         }
       }
