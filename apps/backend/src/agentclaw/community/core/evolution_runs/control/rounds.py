@@ -1,6 +1,7 @@
 """Bounded repository and Bot loops. Only a settled, verified evaluation can create a successor."""
 
 from .objects import require
+from .protocols import RoundJournal
 
 
 def is_loop(payload):
@@ -43,7 +44,12 @@ def finish_round(journal, row, payload):
         ref and ref["evaluation_id"] == row["id"] and ref["sha256"],
         "missing_round_feedback",
     )
-    if reason := stop_reason(payload):
+    reason = stop_reason(payload)
+    # A rolling downgrade can strand a previously accepted loop. Never split
+    # completion and enqueue into two unprotected journal writes.
+    if not reason and not isinstance(journal, RoundJournal):
+        reason = "journal_unavailable"
+    if reason:
         return journal.move(
             row, "completed", payload | {"loop_status": "stopped:" + reason}
         )

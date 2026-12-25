@@ -128,7 +128,6 @@ def api():
     runtime = Mock(spec_set=MountRuntime)
     runtime.registry = registry
     runtime.pin.side_effect = lambda pin: pin
-    runtime.runtime_digest.side_effect = lambda pin: pin
 
     def stage(body, files, protocol, base):
         assert base.protocol == protocol
@@ -927,3 +926,24 @@ def test_bot_assets_and_history(api):
             422,
             json=body | {"target": target | {"allowlist": invalid}},
         )
+
+
+def test_legacy_journal_rejects_only_automatic_rounds(api, monkeypatch):
+    from agentclaw.community.core.evolution_runs.control import datasets
+
+    api.request("POST", "/strategies", 201, json=PUBLISH | {"input_schema": {}})
+    monkeypatch.setattr(
+        datasets, "needs", lambda *_: {"repos.readonly@1", "evaluation.feedback@1"}
+    )
+    body = RUN | {
+        "execution_mode": "strategy_and_eval",
+        "evaluation": {"profile_ref": "full"},
+        "budget": {"max_rounds": 2},
+    }
+    response = api.client.post(
+        URL + "/runs", json=body, headers={"Idempotency-Key": "loop"}
+    )
+    assert response.status_code == 503
+    assert response.json()["message"] == "loop_journal_unavailable"
+    assert not api.journal
+    api.request("POST", "/runs", 202, json=RUN)

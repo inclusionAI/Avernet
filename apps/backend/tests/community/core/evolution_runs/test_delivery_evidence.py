@@ -206,3 +206,20 @@ def test_import_old_receipt_once(api, state):
     api.storage.clear()
     assert api.request("GET", "/runs")["items"][0]["delivery_status"] == state
     api.journal.record_delivery.assert_called_once()
+
+
+def test_legacy_journal_reads_old_receipt_but_never_queues_an_unfenced_write(api):
+    from agentclaw.community.core.evolution_runs.control.draft_jobs import submit_draft
+    from agentclaw.community.core.evolution_runs.control.protocols import Rejected
+
+    p = seed(api)
+    p.pop("delivery")
+    p["review"] = {"decision": "approve"}
+    ctx = api.service.context(Actor(api.service.tenant, "user"))
+    ctx.objects.write("deliveries/trial", {"status": "draft", "editor_verified": True})
+    assert api.request("GET", "/runs/trial/delivery")["status"] == "draft"
+    assert "delivery" not in p
+    ctx.draft_queue = Mock()
+    with pytest.raises(Rejected, match="draft_journal_unavailable"):
+        submit_draft(ctx, api.journal["trial"], p["review"], "key")
+    ctx.draft_queue.assert_not_called()

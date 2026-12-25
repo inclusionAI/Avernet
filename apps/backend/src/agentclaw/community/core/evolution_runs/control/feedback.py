@@ -203,15 +203,18 @@ def documents(summary, rows, source, *, findings=None):
     return doc
 
 
-def render(summary, cases, findings=None):
-    counts = summary
-    analysis = analyze(cases, findings)
-    report = [
+def _report_header(counts):
+    return [
         "# Evaluation report",
         "",
         f"Passed {counts['passed']} / Failed {counts['failed']} / Unscored {counts['unscored']}",
         "",
     ]
+
+
+def render(summary, cases, findings=None):
+    analysis = analyze(cases, findings)
+    report = _report_header(summary)
     docs = {"root-causes.json": encode(analysis).decode()}
     if findings:
         lines = ["# Root cause hypotheses", ""]
@@ -329,11 +332,12 @@ def _findings(result, summary, cases):
     return findings
 
 
-def enrich(reader, doc):
+def enrich(reader, doc, *, archiving=False):
     """Optional evidence never changes scores. A retry can enrich future bindings."""
     summary = doc["summary"]
     if (
         not summary.get("request_sha256")
+        or summary.get("truncated")
         or not summary["failed"]
         or "root-causes.md" in doc["documents"]
     ):
@@ -356,7 +360,7 @@ def enrich(reader, doc):
             updated["documents"]["installation.json"] = doc["documents"][
                 "installation.json"
             ]
-        if len(encode(updated)) <= MAX_BYTES:
+        if archiving or len(encode(updated)) <= MAX_BYTES:
             return updated
     except Exception:
         # Storage errors and malformed optional artifacts cannot invalidate a score.
@@ -366,6 +370,88 @@ def enrich(reader, doc):
             "evaluation_analysis_unavailable evaluation=%s", summary["evaluation_id"]
         )
     return doc
+
+
+def _archive_bytes(doc):
+    """Bound a fresh projection without changing the receipt or the score."""
+    raw = encode(doc)
+    if len(raw) <= MAX_BYTES:
+        return raw
+
+    summary = doc["summary"]
+    docs = doc["documents"]
+    cases = doc["cases"]
+    summary.update(
+        truncated=True,
+        omitted_cases=0,
+        omitted_case_documents=0,
+        omitted_failed_tests=0,
+    )
+    docs["report.md"] = "\n".join(
+        _report_header(summary) + ["Feedback truncated to fit the archive limit."]
+    )
+
+    def serialize():
+        docs["summary.json"] = encode(summary).decode()
+        return encode(doc)
+
+    raw = serialize()
+    if len(raw) <= MAX_BYTES:
+        return raw
+
+    # Remove references together with their documents. The structured outcomes
+    # and grouped analysis still cover the entire evaluation.
+    for case in cases:
+        if name := case.pop("document", None):
+            del docs[name]
+            summary["omitted_case_documents"] += 1
+    docs["cases.json"] = encode(cases).decode()
+    raw = serialize()
+    if len(raw) <= MAX_BYTES:
+        return raw
+
+    for case in cases:
+        evidence = case["evidence"]
+        tests = evidence.get("failed_tests", [])
+        if len(tests) > 1:
+            summary["omitted_failed_tests"] += len(tests) - 1
+            evidence["failed_tests"] = tests[:1]
+    docs["cases.json"] = encode(cases).decode()
+    raw = serialize()
+    if len(raw) <= MAX_BYTES:
+        return raw
+
+    # Prefer the typed SDK view over duplicate or auxiliary documents.
+    for name in ("cases.json", "installation.json", "root-causes.md"):
+        docs.pop(name, None)
+    raw = serialize()
+    if len(raw) <= MAX_BYTES:
+        return raw
+
+    # Keep complete case records in their original order. Reserving the full
+    # omitted counts first gives an upper bound even as digit lengths decrease.
+    summary["omitted_cases"] = len(cases)
+    summary["omitted_failed_tests"] += sum(
+        len(case["evidence"].get("failed_tests", [])) for case in cases
+    )
+    doc["cases"] = []
+    remaining = MAX_BYTES - len(serialize())
+    for case in cases:
+        size = len(encode(case)) + bool(doc["cases"])
+        if size > remaining:
+            break
+        remaining -= size
+        doc["cases"].append(case)
+        summary["omitted_cases"] -= 1
+        summary["omitted_failed_tests"] -= len(case["evidence"].get("failed_tests", []))
+    raw = serialize()
+    if len(raw) > MAX_BYTES:
+        # An exceptionally large summary takes priority over all derived views.
+        docs.clear()
+        doc["root_causes"] = None
+        raw = encode(doc)
+    require(len(raw) <= MAX_BYTES, "feedback_too_large")
+    return raw
 
 
 def archive(store, spec, state, payload, rows, source, *, findings=None):
@@ -396,9 +482,8 @@ def archive(store, spec, state, payload, rows, source, *, findings=None):
         )
         doc = documents(summary, rows, source, findings=findings)
     else:
-        doc = enrich(store.read_bytes, documents(summary, rows, source))
-    raw = encode(doc)
-    require(len(raw) <= MAX_BYTES, "feedback_too_large")
+        doc = enrich(store.read_bytes, documents(summary, rows, source), archiving=True)
+    raw = _archive_bytes(doc)
     sha = digest(raw)
     key = path(spec.run_id, sha)
     existing = store.read_bytes(key)

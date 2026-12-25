@@ -252,3 +252,36 @@ def test_reconcile_final_receipt_with_per_case_counts(fault):
         rows[1]["attempt"] = False
     with pytest.raises(Rejected):
         receipts.validate_report(report, spec, 2, rows)
+
+
+@pytest.mark.parametrize("bot", [False, True])
+def test_large_feedback_preserves_verified_results_and_mount(bot):
+    h = snapshot(bot)
+    state = NS(
+        request_sha256="a" * 64, frozen_repos={} if bot else {"repo": {"sha": "commit"}}
+    )
+    rows = [dict(case_id=f"case{i}", attempt=1, candidate=False) for i in range(300)]
+    tests = [
+        dict(status="FAIL", group="fail_to_pass", test_id="测试" * 150 + str(i))
+        for i in range(20)
+    ]
+    info = dict(attempt=1, outcome=False, failed_tests=tests, failed_test_count=22)
+    source = {"diagnostics": {r["case_id"]: info for r in rows}}
+    payload = h.row["payload"]
+    ref = feedback.archive(h.store, h.spec, state, payload, rows, source)
+    raw = feedback.read(h.store.read_bytes, ref)
+    doc = json.loads(raw)
+    assert len(raw) <= feedback.MAX_BYTES
+    assert feedback.stage(h.store, h.spec, ref) == doc["summary"]
+    assert doc["summary"]["failed"] == len(rows)
+    assert doc["summary"]["truncated"] and doc["summary"]["omitted_cases"] == 0
+    assert doc["summary"]["omitted_failed_tests"] == 19 * len(rows)
+    assert doc["root_causes"]["counts"]["hypothesis"] == len(rows)
+    assert len(doc["cases"]) == len(rows)
+    assert doc["cases"][0]["evidence"]["failed_test_count"] == 22
+    assert len(doc["cases"][0]["evidence"]["failed_tests"]) == 1
+    assert not any("document" in c for c in doc["cases"])
+    assert json.loads(doc["documents"]["cases.json"]) == doc["cases"]
+    assert json.loads(doc["documents"]["summary.json"]) == doc["summary"]
+    assert feedback.archive(h.store, h.spec, state, payload, rows, source) == ref
+    assert len(info["failed_tests"]) == 20

@@ -13,7 +13,7 @@ from agentclaw.community.kernel.lifecycle import LifecycleBase
 from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope
 
 from .objects import digest, encode, now, require, segment
-from .protocols import Actor, Failure, Rejected
+from .protocols import Actor, DraftJournal, Failure, Rejected
 
 TASK = "rsi.bot_draft.apply"
 
@@ -31,8 +31,12 @@ def import_legacy(ctx, row):
         or not (p["spec"].get("bot_experience") or {}).get("draft_only")
     ):
         return row
+    receipt = _legacy_receipt(ctx, row["id"])
+    if not isinstance(ctx.journal, DraftJournal):
+        # Preserve read access during rollout without claiming a durable import.
+        return row | {"payload": p | {"delivery": receipt}}
     try:
-        return ctx.journal.record_delivery(row, _legacy_receipt(ctx, row["id"]))
+        return ctx.journal.record_delivery(row, receipt)
     except RunConflict:
         latest = ctx.journal.get(row["scope"], row["id"])
         require(
@@ -56,6 +60,11 @@ def _legacy_receipt(ctx, rid):
 def submit_draft(ctx, row, review, seed):
     require(
         ctx.draft_queue is not None, "draft_delivery_unavailable", Failure.UNAVAILABLE
+    )
+    require(
+        isinstance(ctx.journal, DraftJournal),
+        "draft_journal_unavailable",
+        Failure.UNAVAILABLE,
     )
     rid = row["id"]
     previous = row["payload"].get("delivery")
@@ -185,6 +194,8 @@ class DraftWorker(LifecycleBase):
             or job["status"] not in ("queued", "applying")
         ):
             return Complete()
+        if not isinstance(ctx.journal, DraftJournal):
+            return Retry(error="draft_journal_unavailable")
         resume = job["status"] == "applying"
         try:
             evaluation, review = authorized_evaluation(ctx, row)
@@ -270,6 +281,7 @@ class DraftWorker(LifecycleBase):
             job = row["payload"].get("delivery")
             if (
                 job
+                and isinstance(ctx.journal, DraftJournal)
                 and job.get("attempt") == attempt
                 and job["status"] in ("queued", "applying")
             ):

@@ -16,7 +16,7 @@ from .catalog import resolve
 from .deployed_runtime import runtime_dir
 from .objects import digest, encode, require
 from .policy import MountedPolicy
-from .protocols import Failure
+from .protocols import Failure, MountRuntime, RoundJournal, RuntimeDigest
 from .releases import identity_owner
 from .repositories import independent, resolve_independent, resolve_targets
 
@@ -133,6 +133,13 @@ def candidate_id(row):
     return None
 
 
+def runtime_pin(runtime: MountRuntime, fallback: str) -> str:
+    # A present resolver is authoritative, including its failures.
+    if isinstance(runtime, RuntimeDigest):
+        return runtime.runtime_digest(fallback)
+    return runtime.pin(fallback)
+
+
 def submit(ctx, request, files, seed, fingerprint, origin=None):
     cfg = ctx.cfg
     require(
@@ -204,9 +211,14 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
             and (not is_repo or (info["release_id"] and "repos.readonly@1" in needs)),
             "loop_not_supported",
         )
+        require(
+            isinstance(ctx.journal, RoundJournal),
+            "loop_journal_unavailable",
+            Failure.UNAVAILABLE,
+        )
     owner = ctx.actor.owner
     identity_owner(cfg.strategy_identity, owner)
-    runtime = ctx.runtime.runtime_digest(cfg.runtime_pin)
+    runtime = runtime_pin(ctx.runtime, cfg.runtime_pin)
     require(
         runtime and cfg.mount_id and cfg.temporary_bots,
         "executor_unavailable",

@@ -527,3 +527,13 @@ def test_owner_http_review_apply_and_status(api, case):
     assert result["status"] == "draft" and result["delivery"]["editor_verified"]
     assert result["delivery"]["revision"] == case.candidate
     assert case.refs["active"] == case.base
+
+
+def test_queued_draft_waits_for_fenced_journal_after_downgrade(case):
+    payload = submit(case)
+    case.ctx.journal = NS()
+    assert isinstance(case.worker.handle(payload), Retry)
+    case.worker.on_give_up(NS(payload=payload))
+    assert current_receipt(case.ctx, "run")["status"] == "queued"
+    case.identity.update_bot_file.assert_not_called()
+    case.registry.move_ref.assert_not_called()

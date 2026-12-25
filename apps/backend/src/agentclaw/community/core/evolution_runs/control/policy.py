@@ -40,14 +40,16 @@ class MountedPolicy:
     mount_id: str
     temporary_bots: bool
     pr_delivery: bool
-    dataset_sources: tuple[tuple[str, str, str], ...] = ()
-    target_sources: tuple[tuple[str, str, tuple[str, ...]], ...] = ()
     snapshot_ref: str = ""
     snapshot_repositories: tuple[str, ...] = ()
     strategy_timeout_s: int = 3600
     max_strategy_timeout_s: int = 10800
-    strategy_model: str = ""
     bot_judge_models: frozenset[str] = frozenset()
+    # Deprecated constructor slot only. Approval requires a registered profile.
+    bot_review_conditions: frozenset[str] = frozenset()
+    dataset_sources: tuple[tuple[str, str, str], ...] = ()
+    target_sources: tuple[tuple[str, str, tuple[str, ...]], ...] = ()
+    strategy_model: str = ""
 
     def default_evaluator_ref(self, kind: str) -> str:
         if kind == "bot" and BOT_KEYWORDS in self.profiles:

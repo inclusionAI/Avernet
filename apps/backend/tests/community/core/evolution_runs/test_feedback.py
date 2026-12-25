@@ -91,3 +91,43 @@ def test_contradictory_diagnosis_rejected(patch):
             [dict(case_id="q", attempt=1, candidate=False)],
             {"diagnostics": {"q": {"outcome": False, "attempt": 1} | patch}},
         )
+
+
+def test_feedback_budget_removes_duplicate_documents_before_case_data(monkeypatch):
+    from copy import deepcopy
+    from agentclaw.community.core.evolution_runs.control import feedback
+
+    rows = [dict(case_id=f"q{i}", attempt=1, candidate=False) for i in range(40)]
+    doc = documents({}, rows, {})
+    original = encode(doc)
+
+    def archive(budget):
+        monkeypatch.setattr(feedback, "MAX_BYTES", budget)
+        raw = feedback._archive_bytes(deepcopy(doc))
+        assert len(raw) <= budget
+        return json.loads(raw)
+
+    assert archive(len(original)) == doc
+    first = archive(len(original) - 1)
+    assert first["cases"] == doc["cases"]
+    assert first["summary"]["omitted_case_documents"] == 0
+    assert "## q0" not in first["documents"]["report.md"]
+    assert "## q0" in first["documents"]["cases/1.md"]
+    second = archive(len(encode(first)) - 1)
+    assert second["summary"]["omitted_case_documents"] == len(rows)
+    assert second["summary"]["omitted_cases"] == 0
+    assert not any("document" in case for case in second["cases"])
+    assert json.loads(second["documents"]["cases.json"]) == second["cases"]
+    third = archive(len(encode(second)) - 1)
+    assert third["cases"] == second["cases"]
+    assert "cases.json" not in third["documents"]
+    small = archive(4000)
+    assert 0 < len(small["cases"]) < len(rows)
+    assert small["summary"]["omitted_cases"] == len(rows) - len(small["cases"])
+    assert small["summary"]["failed"] == len(rows)
+    assert small["root_causes"] == doc["root_causes"]
+    minimal = archive(512)
+    assert minimal["summary"]["omitted_cases"] == len(rows)
+    assert not minimal["cases"] and not minimal["documents"]
+    with pytest.raises(Rejected, match="feedback_too_large"):
+        archive(10)

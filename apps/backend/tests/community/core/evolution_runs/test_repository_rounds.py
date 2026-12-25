@@ -54,3 +54,29 @@ def test_parent_and_child_commit_together():
         journal.complete_and_enqueue(row, {}, {}, 60)
     assert journal.page("example", 1, 20)[0] == 2
     engine.dispose()
+
+
+def test_legacy_journal_preserves_completed_round_without_unsafe_enqueue():
+    from agentclaw.community.core.evolution_runs.control.rounds import finish_round
+    from agentclaw.community.core.evolution_runs.protocols import RunJournal
+
+    class Legacy(RunJournal):
+        def move(self, row, state, payload):
+            return row | {"state": state, "payload": payload}
+
+    payload = dict(
+        feedback={"evaluation_id": "first", "sha256": "a" * 64},
+        round_index=1,
+        scores=[{"candidate": False}],
+        spec={
+            "max_rounds": 3,
+            "api": {"request": {}},
+            "max_wall_clock_s": 60,
+            "eval_timeout_s": 60,
+        },
+        operator="owner",
+        loop_key="loop",
+    )
+    result = finish_round(Legacy(), {"id": "first"}, payload)
+    assert result["state"] == "completed"
+    assert result["payload"] == payload | {"loop_status": "stopped:journal_unavailable"}

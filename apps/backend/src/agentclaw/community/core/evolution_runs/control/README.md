@@ -68,8 +68,19 @@ are run data. Treat the run mount and private results as sensitive.
 
 A [logical strategy version](catalog.py) can select a new immutable release by
 conditional update. Runs freeze the release, inputs, Bot revision and evaluation conditions at
-submission. `MountRuntime.runtime_digest(fallback)` selects the host SDK
-independently of `pin`, which resolves a strategy template. A trusted resolver can bind an allowed repository ref before
+submission. Deployments may implement `RuntimeDigest.runtime_digest(fallback)`
+to select the host SDK separately. Older runtimes use `MountRuntime.pin`.
+An error from an installed resolver never falls back to an older pin.
+The deprecated `bot_review_conditions` constructor argument grants no approval.
+Only registered approval profiles authorize Bot delivery.
+
+The base journal still supports single rounds. Automatic rounds require
+`RoundJournal.complete_and_enqueue`. If that capability disappears mid-run,
+the completed result is retained with `stopped:journal_unavailable`.
+Without `DraftJournal.record_delivery`, legacy receipts remain readable and
+new draft writes are disabled until the fenced journal is available.
+
+A trusted resolver can bind an allowed repository ref before
 sandbox startup. Author code executes in the sandbox.
 [Appended evaluations](submissions.py) reuse the frozen candidate. [Reviews](review.py)
 bind exact paired evidence, which [delivery](delivery.py) verifies again.
@@ -454,6 +465,14 @@ The service constructs a candidate-only projection, validates optional analysis 
 archives the result under `rsi/runs/<eid>/eval/feedback/<sha256>.json`.
 The journal pins the verified digest. A changed archive is rejected.
 No raw logs or trajectory files are mounted by this feature.
+
+The 8 MiB budget applies to the encoded feedback snapshot. Oversized feedback
+first loses repeated report content, then per-case Markdown, then all but
+the first failed test per case. Duplicate documents and finally trailing
+case details can be omitted. Check `summary.truncated`, `omitted_cases`,
+`omitted_case_documents` and `omitted_failed_tests` before using detail counts.
+Totals, candidate identity, evaluation scores and gate decisions remain intact.
+Only names returned by the document listing are available.
 
 - `GET /evaluations/{eid}/feedback` returns summary, root_causes, cases and
   document names. Use `?document=root-causes.json` for the compact view.

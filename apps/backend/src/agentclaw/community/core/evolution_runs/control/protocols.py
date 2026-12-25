@@ -48,9 +48,6 @@ class MountRuntime(Protocol):
     @property
     def registry(self) -> ReleaseStore: ...
     def pin(self, value: str) -> str: ...
-    def runtime_digest(self, fallback: str) -> str:
-        """Resolve the host SDK independently of the strategy bundle pin."""
-        ...
     def stage(
         self, body: dict, files: dict, protocol: str, base: Release | None
     ) -> tuple[Release, dict[str, bytes]]: ...
@@ -58,6 +55,29 @@ class MountRuntime(Protocol):
         self, scope: str, params: dict, bot_id: str, operator: str, allowlist: list[str]
     ) -> None: ...
     def payload(self, **kwargs) -> dict: ...
+
+
+@runtime_checkable
+class RuntimeDigest(Protocol):
+    """Optional host SDK selection independent of the strategy template."""
+
+    def runtime_digest(self, fallback: str) -> str: ...
+
+
+@runtime_checkable
+class RoundJournal(Protocol):
+    """A successor must be scheduled atomically with its parent's completion."""
+
+    def complete_and_enqueue(
+        self, row: dict, payload: dict, child: dict, seconds: int
+    ) -> dict: ...
+
+
+@runtime_checkable
+class DraftJournal(Protocol):
+    """Fence a post-review receipt against the observed completed run."""
+
+    def record_delivery(self, row: dict, receipt: dict | None) -> dict: ...
 
 
 @runtime_checkable
