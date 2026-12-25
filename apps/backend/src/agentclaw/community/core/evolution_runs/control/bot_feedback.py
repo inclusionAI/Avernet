@@ -1,9 +1,11 @@
 """Candidate-only Bot feedback and the separately pinned, evaluated Genome edits."""
 
 import json
+from typing import get_args
 
 from . import feedback
 from .bot_catalog import verified_cases
+from .bot_judge import DiagnosisCategory
 from .objects import digest, encode, require
 from .protocols import Failure
 from .rounds import is_loop
@@ -97,6 +99,14 @@ def _project(case, row, rule):
         "reason_code": "BELOW_THRESHOLD",
         "reason": f"Conversation score {grade['score']}/10 below threshold {rule['pass_score']}/10.",
     }
+    if case.get("reference"):
+        # Trust the frozen question, not the shape of a (possibly older) grade.
+        # Only an enumerated category can supplement the numeric observation.
+        finding = grade.get("diagnosis")
+        category = finding.get("category") if isinstance(finding, dict) else None
+        if category in get_args(DiagnosisCategory):
+            info["diagnosis"] = {"kind": category.upper()}
+        return info, None
     # Screen the entire explanation before shortening it for the feedback brief.
     if reason := feedback._text(grade.get("reason"), 512):
         info["reason"] = reason if len(reason) <= 240 else reason[:239].rstrip() + "…"

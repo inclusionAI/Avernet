@@ -9,16 +9,19 @@ from pydantic import BaseModel, ConfigDict, Field
 from .feedback import _text
 
 
+DiagnosisCategory = Literal[
+    "instruction_following",
+    "context_retention",
+    "factual_accuracy",
+    "tool_use",
+    "completeness",
+    "other",
+]
+
+
 class Diagnosis(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid", str_strip_whitespace=True)
-    category: Literal[
-        "instruction_following",
-        "context_retention",
-        "factual_accuracy",
-        "tool_use",
-        "completeness",
-        "other",
-    ]
+    category: DiagnosisCategory
     root_cause: str = Field(min_length=1, max_length=240)
     evidence: str = Field(min_length=1, max_length=240)
     suggestion: str = Field(min_length=1, max_length=240)
@@ -87,7 +90,10 @@ class ConversationJudge:
                         text and text.casefold() in value.casefold() for text in private
                     )
 
-                if not safe(grade["reason"]):
+                # A fragment or paraphrase can give away an answer even when the
+                # full reference never occurs verbatim in the explanation.
+                referenced = bool(case.metadata.get("reference"))
+                if referenced or not safe(grade["reason"]):
                     grade["reason"] = "Judge explanation withheld."
                 if diagnosis and grade["score"] < self.rule.get("pass_score", 10):
                     try:
@@ -96,7 +102,11 @@ class ConversationJudge:
                             safe(finding[k])
                             for k in ("root_cause", "evidence", "suggestion")
                         ):
-                            grade["diagnosis"] = finding
+                            grade["diagnosis"] = (
+                                {"category": finding["category"]}
+                                if referenced
+                                else finding
+                            )
                     except ValueError:
                         # Optional analysis cannot invalidate a score or cause another model call.
                         pass

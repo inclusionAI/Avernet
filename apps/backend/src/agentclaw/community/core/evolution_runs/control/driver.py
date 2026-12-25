@@ -101,7 +101,7 @@ class ApiMountDriver(MountRunDriver):
             )
         datasets.verify(self._store, api.get("dataset"))
         if ref := api.get("feedback"):
-            summary = feedback.stage(self._store, spec, ref)
+            summary = feedback.stage(self._store, spec, ref, journal=self.journal)
             inputs = {"feedback_sha256": ref["sha256"]}
             if api.get("inherit_candidate"):
                 name = (

@@ -421,6 +421,12 @@ submission. The journal pins both versions, cases, rule and protocol for
 retries. A registered evaluator cannot upload executable code or select an
 endpoint.
 
+The conditions digest covers the resolved plan and cases. It does not
+hash the host's judge prompt separately. When changing the scoring prompt,
+drain in-flight evaluations first and publish a new evaluator version
+before starting another comparison. Use the model ID returned by the
+provider. A mismatched response model is rejected.
+
 ```json
 {"profile_ref":"bot-registered@1.0.0","benchmark_ref":"memory@1","evaluator_ref":"quality@1","mode":"paired","timeout_s":86400}
 ```
@@ -627,9 +633,22 @@ of missing terms without sending the expected terms to the optimizer.
 After paired evidence verification, [Bot feedback](bot_feedback.py) projects
 only candidate outcomes into the existing feedback archive. It checks the
 ordered case IDs and recomputes pass criteria from the stored scores or
-matches. A model finding is a hypothesis with evidence, confidence and a
-suggested check. The archive does not include the prompt, reference,
-transcript, other arm or gate as fields. Output text remains untrusted.
+matches. For questions with a reference answer, the judge withholds all
+free text. A failing score produces a fixed score/threshold message and
+optionally a validated diagnosis category. The archive enforces the same
+rule against the frozen question when processing older judge receipts.
+For questions without references, a screened model finding can include
+evidence, confidence and a suggested check.
+
+Before upgrading, stop pending rounds that depend on older Bot judge
+archives with references. Re-evaluate those candidates before reusing
+their feedback. Manual binding and queued dispatch reject these old archives
+with `feedback_requires_reevaluation` because they may contain answer fragments.
+Existing archives remain immutable. Keyword and reference-free feedback
+remain reusable.
+
+The archive does not include the prompt, reference, transcript, other arm
+or gate as fields. Output text remains untrusted.
 Manual feedback binding checks ownership, Bot identity, original revision
 and editing scope. It supplies observations only.
 

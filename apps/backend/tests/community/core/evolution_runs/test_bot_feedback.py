@@ -107,3 +107,36 @@ def test_judge_reason_is_screened_before_shortening(suffix):
     info, model = _project({}, {"passed": False, "grade": grade}, RULE)
     assert model is None
     assert info["reason"] == "Conversation score 4/10 below threshold 7/10."
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("referenced", [True, False])
+async def test_reference_fragments_never_cross_the_judge_boundary(referenced):
+    reference = ["The capital is Paris."] if referenced else []
+    reason = "Should have answered Paris"
+    finding = DIAGNOSIS | {
+        "category": "factual_accuracy",
+        "root_cause": "Missed Paris",
+        "evidence": "Did not say Paris",
+        "suggestion": "Try Paris",
+    }
+    complete = AsyncMock(
+        return_value=json.dumps({"score": 3, "reason": reason, "diagnosis": finding})
+    )
+    case = SimpleNamespace(turns=["Question"], metadata={"reference": reference})
+    grade = await ConversationJudge(RULE, complete).grade(
+        case, [{"content": "Question"}, {"content": "Unknown"}]
+    )
+    complete.assert_awaited_once()
+    assert grade["score"] == 3 and grade["attempts"] == 1
+    info, model = _project(
+        {"reference": reference}, {"passed": False, "grade": grade}, RULE
+    )
+    if referenced:
+        assert "Paris" not in json.dumps(grade)
+        assert info["reason"] == "Conversation score 3/10 below threshold 7/10."
+        assert info["diagnosis"] == {"kind": "FACTUAL_ACCURACY"}
+        assert model is None
+    else:
+        assert info["reason"] == reason
+        assert model["next_check"] == "Try Paris"

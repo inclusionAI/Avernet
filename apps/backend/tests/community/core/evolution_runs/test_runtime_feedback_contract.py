@@ -348,3 +348,93 @@ def test_optional_invalid_diagnostics_cannot_discard_verified_scores(bad):
     assert doc["summary"]["failed"] == 1 and doc["summary"]["scored"] == 1
     assert doc["summary"]["diagnostics_omitted"]
     assert doc["cases"][0]["root_cause"] is None
+
+
+@pytest.mark.parametrize("category", ["factual_accuracy", "PARIS"])
+def test_reference_feedback_screens_pre_upgrade_judge_evidence_before_staging(category):
+    from agentclaw.community.core.evolution_runs.control.bot_catalog import questions
+
+    h = snapshot(True)
+    p = h.row["payload"]
+    plan = {
+        "protocol": 1,
+        "rule": {
+            "kind": "llm_judge",
+            "model": "judge",
+            "rubric": "accuracy",
+            "pass_score": 7,
+        },
+    }
+    cases = questions(
+        [
+            {
+                "case_id": "q1",
+                "turns": ["Capital?"],
+                "reference": ["The capital is Paris."],
+            }
+        ]
+    )
+    h.spec.conditions_sha256 = digest(encode([plan, cases]))
+    h.target.update(
+        bot_plan=plan, bot_eval_cases=cases, conditions_sha256=h.spec.conditions_sha256
+    )
+    grade = {
+        "score": 3,
+        "reason": "Should have answered Paris",
+        "diagnosis": {
+            "category": category,
+            "root_cause": "Forgot Paris",
+            "evidence": "No Paris",
+            "suggestion": "Try Paris",
+            "confidence": "high",
+        },
+    }
+    pair = {
+        "candidate": {"cases": [{"case_id": "q1", "passed": False, "grade": grade}]}
+    }
+    p["bot_eval_pair"] = pair
+    raw = encode(pair)
+    p["evidence"] = {"evaluation/pair.json": "sha256:" + digest(raw)}
+    h.store[h.spec.run_oss_prefix() + "/eval/output/evaluation/pair.json"] = raw
+    ref = bot_feedback.archive(
+        h.store, h.spec, NS(request_sha256="a" * 64, frozen_repos={}), p
+    )
+    p["feedback"] = ref
+    assert bind(h, h.target) == ref
+    feedback.stage(h.store, h.spec, ref)
+    mounted = h.store[
+        h.spec.run_oss_prefix() + "/input/evaluation/" + ref["sha256"] + ".json"
+    ]
+    assert b"Paris" not in mounted and b"PARIS" not in mounted
+    doc = json.loads(mounted)
+    assert doc["summary"]["failed"] == 1
+    assert doc["cases"][0]["reason"] == "Conversation score 3/10 below threshold 7/10."
+    expected = "FACTUAL_ACCURACY" if category == "factual_accuracy" else None
+    assert doc["cases"][0]["evidence"].get("diagnosis_kind") == expected
+    assert "root-causes.md" not in doc["documents"]
+
+
+@pytest.mark.parametrize("referenced", [True, False])
+def test_legacy_bot_feedback_checks_original_reference_policy_before_mount(referenced):
+    h = snapshot(True)
+    h.target.update(
+        bot_plan={"rule": {"kind": "llm_judge"}},
+        bot_eval_cases=[{"reference": ["The capital is Paris."] if referenced else []}],
+    )
+    old = json.loads(feedback.read(h.store.read, h.ref))
+    old["summary"].pop("bot_projection_version", None)
+    old["documents"]["evaluation.md"] = "Should have answered Paris"
+    raw = encode(old)
+    ref = {"evaluation_id": "first", "sha256": digest(raw)}
+    h.store[feedback.path("first", ref["sha256"])] = raw
+    h.row["payload"]["feedback"] = ref
+    journal = NS(get=lambda *_: h.row)
+    if referenced:
+        with pytest.raises(Rejected, match="feedback_requires_reevaluation"):
+            bind(h, h.target)
+        with pytest.raises(Rejected, match="feedback_requires_reevaluation"):
+            feedback.stage(h.store, h.spec, ref, journal=journal)
+        assert not any("/input/evaluation/" in key for key in h.store)
+    else:
+        assert bind(h, h.target) == ref
+        assert feedback.stage(h.store, h.spec, ref, journal=journal) == old["summary"]

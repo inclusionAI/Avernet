@@ -478,6 +478,7 @@ def archive(store, spec, state, payload, rows, source, *, findings=None):
 
         summary.update(
             bot_target_sha256=target_digest(payload["spec"]["bot_experience"]),
+            bot_projection_version=2,
             candidate_revision=payload["candidate_revision"],
         )
         doc = documents(summary, rows, source, findings=findings)
@@ -531,6 +532,21 @@ def fetch(ctx, row):
     return enrich(ctx.registry.read, json.loads(read(ctx.registry.read, ref)))
 
 
+def _check_legacy_bot_feedback(row):
+    # The original frozen questions determine exposure, even if a later run
+    # switched benchmarks. Never rewrite an already pinned input in place.
+    require(row, "feedback_not_ready", Failure.MISSING)
+    frozen = row["payload"]["spec"]
+    rule = (frozen.get("bot_plan") or {}).get("rule", {})
+    if rule.get("kind") == "llm_judge":
+        cases = frozen.get("bot_eval_cases")
+        require(
+            cases and not any(case.get("reference") for case in cases),
+            "feedback_requires_reevaluation",
+            Failure.CONFLICT,
+        )
+
+
 def bind(ctx, config, needs, target):
     require(
         CAPABILITY in needs and not target.get("independent_targets"),
@@ -552,6 +568,8 @@ def bind(ctx, config, needs, target):
             "feedback_target_mismatch",
             Failure.CONFLICT,
         )
+        if record["summary"].get("bot_projection_version") != 2:
+            _check_legacy_bot_feedback(row)
         return p["feedback"]
     require(
         not p["spec"].get("bot_experience"),
@@ -582,7 +600,7 @@ def bind(ctx, config, needs, target):
     return ref
 
 
-def stage(store, spec, ref):
+def stage(store, spec, ref, *, journal=None):
     raw = read(store.read_bytes, ref)
     summary = json.loads(raw)["summary"]
     require(
@@ -601,6 +619,9 @@ def stage(store, spec, ref):
             "feedback_target_mismatch",
             Failure.CONFLICT,
         )
+        if summary.get("bot_projection_version") != 2:
+            require(journal is not None, "feedback_not_ready", Failure.MISSING)
+            _check_legacy_bot_feedback(journal.get(spec.scope, ref["evaluation_id"]))
     key = spec.run_oss_prefix() + "/input/evaluation/" + ref["sha256"] + ".json"
     store.write_bytes(key, raw)
     require(
