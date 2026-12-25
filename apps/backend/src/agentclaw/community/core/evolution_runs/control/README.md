@@ -90,8 +90,8 @@ under the scope lease. A deployment owns its template builder, credentials,
 evaluation notification destination and authorized repository scope.
 
 [Strategy session recovery](strategy_resume.py) is scoped to a mounted
-strategy slot with a fresh, verified session and a single permitted send.
-After a stream disconnect or empty reply, the host can reconnect and
+strategy slot with a fresh, verified session and one initial prompt.
+After a stream disconnect or empty reply, the host can reconnect to the same binding and
 request `chat.resume` by session key. The adapter must confirm the run began
 within the original send window (allowing 15 seconds of clock skew).
 Subsequent attachments must match that run ID and start time. Ignore partial
@@ -299,6 +299,42 @@ seconds. By default a strategy has 3,600 seconds, with an accepted range
 of 180 to 10,800 seconds. Deployments can set a different default and
 maximum in [MountedPolicy](policy.py). Workspace preparation and the Bot
 conversation share the strategy deadline.
+
+For temporary repository prompt Bots with a verified session adapter, `budget.max_strategy_wakeups` is an integer
+from 0 to 3, default 1. Zero disables follow-ups. After 120 seconds of inactivity,
+the slot owner can send `继续完成上述任务` in the same session if the last turn
+stopped or yielded, no decision was delivered, observed children finished,
+the history is unchanged and the adapter reports no active run. The quiet
+period starts at the latest parent or child event. Missing child timestamps
+prevent a follow-up. Each wakeup
+shares the original deadline. A reconnect does not consume a wakeup.
+
+The wakeup check recognizes a final JSON object with a top-level `status` of
+`candidate`, `blocked`, `no_change` or `候选`. The strategy validates the full
+reply. For strategies that finish with plain text, another schema or commentary
+after the JSON, set `budget.max_strategy_wakeups` to `0` on creation or clone.
+Otherwise a verified idle session can receive a follow-up and its next reply can
+replace the original text.
+
+A session probe has a 30-second timeout. A completed decision takes precedence
+over a pending probe. Transient probe errors cannot authorize a follow-up or
+cancel a running send. Binding and authorization failures still stop the run.
+An active parent run or observed child work resets the inconclusive count.
+While busy, the owner waits within the original deadline without sending a follow-up.
+After five consecutive inconclusive observations, or when another poll would risk exceeding
+the deadline, a nonempty completed reply goes back to the strategy for validation.
+Truncated or nonterminal parent history prevents a wakeup but still permits
+busy detection. If an optional follow-up fails, times out, exhausts its budget
+or returns no text, the last nonempty reply remains available for strategy
+validation. This includes a terminated or unavailable continuation during
+reconnection. An unsuccessful RPC or an unknown resume reason cannot supply a
+new answer or authorize a wakeup. An optional continuation with a saved reply
+reserves the final 30 seconds for socket cleanup and binding verification within
+the original deadline. The original send still fails without a saved reply. Cancellation,
+access denial, identity mismatches and binding failures still stop the run.
+With no prior reply an empty reconnect result still requires verified recovery
+or idle evidence.
+A lost worker cannot reclaim a started slot to send another message.
 
 For a combined run, use `evaluation.timeout_s`. For an appended evaluation,
 pass `timeout_s` alongside `profile_ref`. Both accept integers from 60 to

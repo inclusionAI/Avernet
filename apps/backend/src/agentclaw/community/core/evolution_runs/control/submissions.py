@@ -24,9 +24,10 @@ from .catalog import resolve
 from .deployed_runtime import runtime_dir
 from .objects import digest, encode, require
 from .policy import MountedPolicy
-from .protocols import Failure, MountRuntime, RoundJournal, RuntimeDigest
+from .protocols import Failure, MountRuntime, Rejected, RoundJournal, RuntimeDigest
 from .releases import identity_owner
 from .repositories import independent, resolve_independent, resolve_targets
+from .strategy_wakeup import wakeup_limit
 
 
 def bot_options(target, args):
@@ -204,10 +205,15 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
     )
     budget = request.get("budget", {})
     require(isinstance(budget, dict), "invalid_budget")
+    try:
+        wakes = wakeup_limit(budget)
+    except ValueError as exc:
+        raise Rejected(Failure.INVALID, "invalid_budget") from exc
     rounds = budget.get("max_rounds", 1)
     timeout = budget.get("strategy_timeout_s", cfg.strategy_timeout_s)
     require(
-        set(budget) <= {"strategy_timeout_s", "max_rounds"}
+        set(budget) <= {"strategy_timeout_s", "max_rounds", "max_strategy_wakeups"}
+        and (is_repo or "max_strategy_wakeups" not in budget)
         and type(rounds) is int
         and 1 <= rounds <= 10
         and type(timeout) is int
@@ -353,6 +359,8 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
         **kwargs,
         **ev,
     )
+    if is_repo:
+        request = request | {"budget": budget | {"max_strategy_wakeups": wakes}}
     if plan:
         spec["bot_plan"] = plan
         request = request | {"evaluation": bot_catalog.pinned(config, plan)}

@@ -61,6 +61,8 @@ class Stream:
             raise ConnectionError("dropped")
         if frame == "stall":
             await asyncio.sleep(60)
+        if isinstance(frame, dict) and frame.get("type") == "res":
+            frame = {"id": self.sent[-1]["id"], **frame}
         if isinstance(frame, dict) and "type" not in frame:
             frame = {
                 "type": "res",
@@ -265,3 +267,101 @@ async def test_single_message_history_with_plain_content():
     stream = Stream([ack(state="completed"), history(content="complete")])
     assert await stream.resume() == "complete"
     assert stream.sent[-1]["params"] == {"sessionKey": "isolated", "limit": 1}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "case", ["aborted", "error", "cache", "wrong_session", "refused", "stale"]
+)
+async def test_optional_resume_respects_identity_and_access_checks(monkeypatch, case):
+    from agentclaw.community.core.evolution_runs.control import strategy_wakeup as wake
+
+    monkeypatch.setattr(wake, "IDLE_SECONDS", 0)
+    frames = {
+        "aborted": [ack(), event("aborted")],
+        "error": [ack(), event("error")],
+        "cache": [{"resumed": False, "reason": "CACHE_LIMIT"}],
+        "wrong_session": [ack(state="final"), dict(history(), sessionKey="foreign")],
+        "refused": [{"resumed": False, "reason": "FORBIDDEN"}],
+        "stale": [ack(startedAt=10)],
+    }
+    stream = Stream(frames[case])
+
+    async def send(message, attempt):
+        if not attempt:
+            return "preserved report"
+        return await stream.resume()
+
+    async def probe(since_ms):
+        return None, wake.SessionState.IDLE
+
+    exchange = wake.run_prompt(send, probe, "original", 1)
+    if case in ("wrong_session", "refused", "stale"):
+        with pytest.raises(StrategyBotError):
+            await exchange
+    else:
+        assert await exchange == "preserved report"
+    assert stream.closed == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["resume", "history"])
+@pytest.mark.parametrize(
+    "code",
+    [
+        "INTERNAL_ERROR",
+        "UNAVAILABLE",
+        "FORBIDDEN",
+        "UNAUTHORIZED",
+        "PERMISSION_DENIED",
+        "CANCELLED",
+    ],
+)
+async def test_optional_rpc_failure_never_reuses_rejected_data(
+    monkeypatch, method, code
+):
+    from agentclaw.community.core.evolution_runs.control import strategy_wakeup as wake
+
+    monkeypatch.setattr(wake, "IDLE_SECONDS", 0)
+    failure = {
+        "type": "res",
+        "ok": False,
+        "error": {"code": code},
+        "payload": {"reason": "UNAVAILABLE", "messages": [{"content": "ignore"}]},
+    }
+    stream = Stream([ack(state="final"), failure] if method == "history" else [failure])
+
+    async def send(message, attempt):
+        return await stream.resume() if attempt else "original report"
+
+    async def probe(since_ms):
+        return None, wake.SessionState.IDLE
+
+    exchange = wake.run_prompt(send, probe, "original", 1)
+    if code in ("INTERNAL_ERROR", "UNAVAILABLE"):
+        assert await exchange == "original report"
+    else:
+        with pytest.raises(StrategyBotError):
+            await exchange
+    assert stream.closed == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reason", [None, "UNAVAILABLE", "UNKNOWN_RESTART"])
+async def test_missing_or_unknown_reason_cannot_supply_a_reply(monkeypatch, reason):
+    from agentclaw.community.core.evolution_runs.control import strategy_wakeup as wake
+
+    monkeypatch.setattr(wake, "IDLE_SECONDS", 0)
+    payload = {"resumed": False}
+    if reason is not None:
+        payload["reason"] = reason
+
+    async def send(message, attempt):
+        return await Stream([payload]).resume() if attempt else "original report"
+
+    async def probe(since_ms):
+        return None, wake.SessionState.IDLE
+
+    assert await wake.run_prompt(send, probe, "original", 1) == "original report"
+    with pytest.raises(StrategyBotError):
+        await Stream([payload]).resume()

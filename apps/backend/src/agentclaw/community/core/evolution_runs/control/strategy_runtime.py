@@ -15,6 +15,8 @@ from agentclaw.community.plugin_api.object_storage import (
 
 from ..protocols import RunJournal
 from .strategy_bots import StrategyBotError, StrategyBotLease, validate_bot_workspace
+from .strategy_resume import NoActiveStrategyRun
+from .strategy_wakeup import inspect_session, run_prompt, wakeup_limit
 
 PROMPT_SETTLEMENT_S = 90
 
@@ -52,6 +54,45 @@ class StrategyBotRuntime(StrategyBotLease, ABC):
     @abstractmethod
     async def _chat(self, row, journal, bot, session, prompt, timeout): ...
 
+    # Hosts that support verified session reads provide an async context manager.
+    _session_rpc = None
+
+    async def _exchange_prompt(self, row, journal, bot, session, prompt, timeout):
+        api = row["payload"]["spec"].get("api") or {}
+        request = api.get("request")
+        if self._session_rpc is None or row["scope"] != self.repo_scope or not request:
+            return await self._chat(row, journal, bot, session, prompt, timeout)
+        budget = request.get("budget", {})
+        # Runs frozen before wakeups were introduced retain single-send behavior.
+        if not budget.get("max_strategy_wakeups"):
+            return await self._chat(row, journal, bot, session, prompt, timeout)
+        limit = wakeup_limit(budget)
+        deadline = asyncio.get_running_loop().time() + timeout
+
+        async def send(message, attempt):
+            await self._validate_binding(row, journal, bot)
+            remaining = deadline - asyncio.get_running_loop().time()
+            if remaining <= 0:
+                raise StrategyBotError("strategy_deadline")
+            try:
+                return await self._chat(row, journal, bot, session, message, remaining)
+            except NoActiveStrategyRun:
+                if attempt >= limit:
+                    raise
+                return ""
+
+        async def probe(since_ms):
+            await self._validate_binding(row, journal, bot)
+            async with self._session_rpc(bot) as rpc:
+                return await inspect_session(rpc, session, since_ms)
+
+        async with asyncio.timeout(timeout):
+            result = await run_prompt(send, probe, prompt, limit, deadline=deadline)
+            await self._validate_binding(row, journal, bot)
+            if not isinstance(result, str) or not 0 < len(result.encode()) <= 96000:
+                raise StrategyBotError("invalid_result")
+            return result
+
     async def _active(self, row, journal):
         current = await asyncio.to_thread(journal.get, row["scope"], row["id"])
         if (
@@ -76,7 +117,7 @@ class StrategyBotRuntime(StrategyBotLease, ABC):
     async def run_slot(
         self, row: dict, journal: RunJournal, slot: int, digest: str, request: dict
     ) -> str | None:
-        """At most one engine send per slot, including across a process restart."""
+        """One initial send per slot. Only its owner may wake a verified idle session."""
         await self._active(row, journal)
         bot = await asyncio.to_thread(self.acquire, row)
         if bot is None:
@@ -171,7 +212,7 @@ class StrategyBotRuntime(StrategyBotLease, ABC):
                 else:
                     session, prompt = prepared
                     chat_timeout = timeout
-                content = await self._chat(
+                content = await self._exchange_prompt(
                     row, journal, bot, session, prompt, chat_timeout
                 )
                 receipt["content"] = content

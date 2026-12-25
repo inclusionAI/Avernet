@@ -262,3 +262,17 @@ for _operation, _route in _OPERATIONS.items():
 )
 def test_mounted_rsi_restore(case, app_with_testing_modules, world):
     _run_case(case, app_with_testing_modules, world)
+
+
+@pytest.mark.parametrize("operation", ["run_create", "clone"])
+def test_repository_wakeup_budget_schema(operation):
+    from agentclaw.community.adapters.http.rsi import describe
+
+    method, path = _OPERATIONS[operation].split()
+    body = describe(operation, method, _PREFIX + path)["requestBody"]
+    schema = body["content"]["application/json"]["schema"]
+    budget = schema["properties"]["budget"]
+    assert budget["additionalProperties"] is False
+    field = budget["properties"]["max_strategy_wakeups"]
+    assert field["type"] == "integer"
+    assert (field["minimum"], field["maximum"], field["default"]) == (0, 3, 1)

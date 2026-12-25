@@ -129613,6 +129613,13 @@
                         "minimum": 1,
                         "type": "integer"
                       },
+                      "max_strategy_wakeups": {
+                        "default": 1,
+                        "description": "Repository targets only. Maximum follow-ups in a verified idle strategy session. Zero disables follow-ups.",
+                        "maximum": 3,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
                       "strategy_timeout_s": {
                         "description": "Per-round strategy timeout, subject to the deployment limit.",
                         "minimum": 180,
@@ -130324,6 +130331,13 @@
                         "description": "Total rounds including the first. Multiple rounds require strategy_and_eval and evaluation.feedback@1. Linked repository strategies also require repos.readonly@1. Bot rounds inherit the previous candidate without publishing it.",
                         "maximum": 10,
                         "minimum": 1,
+                        "type": "integer"
+                      },
+                      "max_strategy_wakeups": {
+                        "default": 1,
+                        "description": "Repository targets only. Maximum follow-ups in a verified idle strategy session. Zero disables follow-ups.",
+                        "maximum": 3,
+                        "minimum": 0,
                         "type": "integer"
                       },
                       "strategy_timeout_s": {

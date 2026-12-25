@@ -343,6 +343,13 @@ def describe(op, method, path):
                         "default": 1,
                         "description": "Total rounds including the first. Multiple rounds require strategy_and_eval and evaluation.feedback@1. Linked repository strategies also require repos.readonly@1. Bot rounds inherit the previous candidate without publishing it.",
                     },
+                    "max_strategy_wakeups": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 3,
+                        "default": 1,
+                        "description": "Repository targets only. Maximum follow-ups in a verified idle strategy session. Zero disables follow-ups.",
+                    },
                     "strategy_timeout_s": {
                         "type": "integer",
                         "minimum": 180,
