@@ -36,9 +36,18 @@ E2E_TESTS_GROUP=(
 # Tests
 # ============================================================================
 
+_create_ceo_group() {
+    _bot_mutating=true
+    api_post "/groups" "$1"
+    if [[ $HTTP_STATUS == 200 ]]; then
+        group_fixture_track "$(_cli_json_field "$RESPONSE" id)" "$BOT_CEO_UUID"
+    fi
+    _bot_finish_mutation
+}
+
 test_create_group() {
     info "Group: create group"
-    api_post "/groups" "{\"driver_bot\":\"$BOT_CEO_UUID\"}"
+    _create_ceo_group "{\"driver_bot\":\"$BOT_CEO_UUID\"}"
     assert_eq "create group returns 200" "$HTTP_STATUS" "200"
     local group_id
     group_id=$(json_field "$RESPONSE" "id")
@@ -48,7 +57,7 @@ test_create_group() {
 test_create_group_with_members() {
     info "Group: create group with members"
     local body="{\"driver_bot\":\"$BOT_CEO_UUID\",\"participants\":[{\"bot_uuid\":\"$BOT_PM_UUID\"},{\"bot_uuid\":\"$BOT_ENG_UUID\"}]}"
-    api_post "/groups" "$body"
+    _create_ceo_group "$body"
     assert_eq "create group with members returns 200" "$HTTP_STATUS" "200"
     local group_id
     group_id=$(json_field "$RESPONSE" "id")
@@ -63,7 +72,7 @@ test_create_group_with_members() {
 
 test_get_group_detail() {
     info "Group: get group detail"
-    api_post "/groups" "{\"driver_bot\":\"$BOT_CEO_UUID\"}"
+    _create_ceo_group "{\"driver_bot\":\"$BOT_CEO_UUID\"}"
     local group_id
     group_id=$(json_field "$RESPONSE" "id")
     # Get detail
@@ -77,7 +86,7 @@ test_get_group_detail() {
 
 test_patch_group() {
     info "Group: update mutable fields through the legacy PATCH route"
-    api_post "/groups" "{\"driver_bot\":\"$BOT_CEO_UUID\"}"
+    _create_ceo_group "{\"driver_bot\":\"$BOT_CEO_UUID\"}"
     local group_id
     group_id=$(json_field "$RESPONSE" "id")
 
@@ -96,7 +105,7 @@ test_patch_group() {
 test_list_groups() {
     info "Group: list groups"
     # Create a group to ensure at least one exists
-    api_post "/groups" "{\"driver_bot\":\"$BOT_CEO_UUID\"}"
+    _create_ceo_group "{\"driver_bot\":\"$BOT_CEO_UUID\"}"
     # List groups
     api_get "/groups?limit=50&group_kind=all"
     assert_eq "list groups returns 200" "$HTTP_STATUS" "200"
@@ -115,7 +124,7 @@ test_list_groups() {
 
 test_add_member() {
     info "Group: add member"
-    api_post "/groups" "{\"driver_bot\":\"$BOT_CEO_UUID\"}"
+    _create_ceo_group "{\"driver_bot\":\"$BOT_CEO_UUID\"}"
     local group_id
     group_id=$(json_field "$RESPONSE" "id")
     # Add a member
@@ -131,7 +140,7 @@ test_add_member() {
 test_remove_member() {
     info "Group: remove member"
     local body="{\"driver_bot\":\"$BOT_CEO_UUID\",\"participants\":[{\"bot_uuid\":\"$BOT_PM_UUID\"}]}"
-    api_post "/groups" "$body"
+    _create_ceo_group "$body"
     local group_id
     group_id=$(json_field "$RESPONSE" "id")
     # Remove the member
@@ -146,7 +155,7 @@ test_remove_member() {
 
 test_update_group_label() {
     info "Group: update group label"
-    api_post "/groups" "{\"driver_bot\":\"$BOT_CEO_UUID\"}"
+    _create_ceo_group "{\"driver_bot\":\"$BOT_CEO_UUID\"}"
     local group_id
     group_id=$(json_field "$RESPONSE" "id")
     # Update label (requires bot auth — may return 401 in human-only mock mode)
@@ -177,38 +186,28 @@ _bot_policy() {
 
 test_update_group_visibility() {
     info "Group: update group visibility"
-    # Use a dedicated, cleanable Owner Bot: changing a shared demo Bot's
-    # policy would leak into the other stories.
+    # Keep the upstream, dedicated owner identity: a shared demo Bot's policy
+    # would leak into other stories. Track both case-owned resources so EXIT
+    # cleanup owns this test's Bot and group, including on interrupted runs.
     local bot_name="visibility-owner-$$-$(date +%s)"
-    api_get "/register/token"
-    if [ "$HTTP_STATUS" != "200" ]; then
-        fail "visibility test cannot obtain a register token (HTTP $HTTP_STATUS)"
+    local owner_bot group_id=''
+    if ! bot_fixture_create "$bot_name"; then
+        fail "visibility test cannot register its Owner Bot"
         TESTS_FAILED=$((TESTS_FAILED + 1)); TESTS_TOTAL=$((TESTS_TOTAL + 1))
         return
     fi
-    local reg_token
-    reg_token=$(json_path "$RESPONSE" "token")
-    api_post "/register?token=$(urlencode "$reg_token")&bot-name=$(urlencode "$bot_name")"
-    if [ "$HTTP_STATUS" != "200" ]; then
-        fail "visibility test cannot register its Owner Bot (HTTP $HTTP_STATUS)"
-        TESTS_FAILED=$((TESTS_FAILED + 1)); TESTS_TOTAL=$((TESTS_TOTAL + 1))
-        return
-    fi
-    local owner_bot
-    owner_bot=$(json_path "$RESPONSE" "bot_uuid")
-    if [ -z "$owner_bot" ]; then
-        fail "visibility test registration returned no bot_uuid"
-        TESTS_FAILED=$((TESTS_FAILED + 1)); TESTS_TOTAL=$((TESTS_TOTAL + 1))
-        return
-    fi
+    owner_bot="$BOT_FIXTURE_UUID"
 
+    _bot_mutating=true
     api_post "/groups" "{\"driver_bot\":\"$owner_bot\"}"
-    local group_id
-    group_id=$(json_field "$RESPONSE" "id")
+    if [[ "$HTTP_STATUS" == 200 ]]; then
+        group_id=$(json_field "$RESPONSE" "id")
+        group_fixture_track "$group_id" "$owner_bot" || group_id=''
+    fi
+    _bot_finish_mutation
     if [ -z "$group_id" ]; then
         fail "visibility test cannot create its private group (HTTP $HTTP_STATUS)"
         TESTS_FAILED=$((TESTS_FAILED + 1)); TESTS_TOTAL=$((TESTS_TOTAL + 1))
-        api_delete "/bots/$owner_bot" >/dev/null 2>&1 || true
         return
     fi
 
@@ -254,39 +253,31 @@ test_update_group_visibility() {
     vis=$(json_field "$RESPONSE" "visibility")
     assert_eq "visibility is public" "$vis" "public"
 
-    api_delete "/groups/$group_id" >/dev/null 2>&1 || true
-    api_delete "/bots/$owner_bot" >/dev/null 2>&1 || true
 }
 
 # ============================================================================
-# bcs-cli group cases (self-contained; drive PM to avoid CEO group cleanup)
+# bcs-cli group cases (PM-driven, cleaned at case exit)
 # ============================================================================
 
-# Create a CLI group driven by PM; echo the group_id. Caller MUST delete it.
-# create-group prints "Group created:\n  ID: bcs_grp_<uuid>\n..." (human, not
-# JSON), so extract the ID with grep (not _cli_json_field).
+# Set the caller's variable in the runner shell so EXIT can see the group.
 _cli_create_group() {
-    bcs_cli PM create-group --driver "$BOT_PM_UUID" \
+    local id=''
+    _bot_mutating=true
+    if bcs_cli PM create-group --driver "$BOT_PM_UUID" \
         --participants "$BOT_PM_UUID,$BOT_ENG_UUID" \
-        --topic "cli-e2e-group" >/dev/null 2>&1 || return 1
-    printf '%s' "$BCS_CLI_STDOUT" | grep -oE 'ID: [A-Za-z0-9_-]+' | head -1 | sed 's/ID: //'
-}
-
-# Delete a group driven by PM. DELETE /groups/{id} requires the driver bot as
-# the caller actor, so pass ?bot_id=<driver> (api_delete uses the mock human,
-# which returns 400 — not the deleter). Best-effort: never fails the case.
-_cli_delete_group() {
-    [[ -z "$1" ]] && return
-    curl -s -o /dev/null -X DELETE "${BCS_API_BASE_URL}/groups/$1?bot_id=${BOT_PM_UUID}" \
-        -H "X-Mock-User-Id:$BCS_MOCK_USER_ID" \
-        -H "X-Mock-Nick-Name:$BCS_MOCK_USER_NICK_NAME" 2>/dev/null || true
+        --topic "cli-e2e-group" >/dev/null 2>&1; then
+        id=$(printf '%s' "$BCS_CLI_STDOUT" | awk '$1 == "ID:" {print $2; exit}')
+        group_fixture_track "$id" "$BOT_PM_UUID" || id=''
+    fi
+    printf -v "$1" '%s' "$id"
+    _bot_finish_mutation
 }
 
 test_group_create_via_cli() {
     info "Group(CLI): bcs-cli create-group + get-group"
     ensure_cli_token PM || { skip_case "no token"; TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
     local gid
-    gid="$(_cli_create_group)"
+    _cli_create_group gid
     if [[ -z "$gid" ]]; then
         fail "bcs-cli create-group returned no group_id"
         TESTS_FAILED=$((TESTS_FAILED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1)); return
@@ -300,27 +291,26 @@ test_group_create_via_cli() {
         TESTS_FAILED=$((TESTS_FAILED+1))
     fi
     TESTS_TOTAL=$((TESTS_TOTAL+1))
-    api_delete "/groups/$gid" >/dev/null 2>&1 || true   # cleanup via API reliability
 }
 
 test_group_get_via_cli() {
     info "Group(CLI): bcs-cli get-group (standalone)"
     ensure_cli_token PM || { skip_case "no token"; TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
-    local gid; gid="$(_cli_create_group)"
+    local gid; _cli_create_group gid
     [[ -z "$gid" ]] && { fail "setup create-group failed"; TESTS_FAILED=$((TESTS_FAILED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
-    bcs_cli PM get-group --id "$gid" || { fail "get-group exited $BCS_CLI_EXIT"; TESTS_FAILED=$((TESTS_FAILED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1)); api_delete "/groups/$gid" >/dev/null 2>&1; return; }
+    bcs_cli PM get-group --id "$gid" || { fail "get-group exited $BCS_CLI_EXIT"; TESTS_FAILED=$((TESTS_FAILED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
     if _cli_contains "$BCS_CLI_STDOUT" "$gid" && _cli_contains "$BCS_CLI_STDOUT" "$BOT_PM_UUID"; then
         pass "get-group returns id + driver"; TESTS_PASSED=$((TESTS_PASSED+1))
     else
         fail "get-group payload missing id/driver"; TESTS_FAILED=$((TESTS_FAILED+1))
     fi
-    TESTS_TOTAL=$((TESTS_TOTAL+1)); api_delete "/groups/$gid" >/dev/null 2>&1
+    TESTS_TOTAL=$((TESTS_TOTAL+1))
 }
 
 test_group_add_member_via_cli() {
     info "Group(CLI): bcs-cli add-member"
     ensure_cli_token PM || { skip_case "no token"; TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
-    local gid; gid="$(_cli_create_group)"
+    local gid; _cli_create_group gid
     [[ -z "$gid" ]] && { fail "setup create-group failed"; TESTS_FAILED=$((TESTS_FAILED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
     if bcs_cli PM add-member --group "$gid" --bot-uuid "$BOT_QA_UUID"; then
         bcs_cli PM get-group --id "$gid" >/dev/null 2>&1 || true
@@ -332,13 +322,13 @@ test_group_add_member_via_cli() {
     else
         fail "add-member exited $BCS_CLI_EXIT"; TESTS_FAILED=$((TESTS_FAILED+1))
     fi
-    TESTS_TOTAL=$((TESTS_TOTAL+1)); api_delete "/groups/$gid" >/dev/null 2>&1
+    TESTS_TOTAL=$((TESTS_TOTAL+1))
 }
 
 test_group_fuse_via_cli() {
     info "Group(CLI): bcs-cli fuse"
     ensure_cli_token PM || { skip_case "no token"; TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
-    local gid; gid="$(_cli_create_group)"
+    local gid; _cli_create_group gid
     [[ -z "$gid" ]] && { fail "setup create-group failed"; TESTS_FAILED=$((TESTS_FAILED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
     if bcs_cli PM fuse --group "$gid" --question "how to align?" --participants "$BOT_PM_UUID,$BOT_ENG_UUID"; then
         pass "fuse via CLI ok (exit 0)"; TESTS_PASSED=$((TESTS_PASSED+1))
@@ -351,13 +341,13 @@ test_group_fuse_via_cli() {
             fail "fuse exited $BCS_CLI_EXIT with no payload"; TESTS_FAILED=$((TESTS_FAILED+1))
         fi
     fi
-    TESTS_TOTAL=$((TESTS_TOTAL+1)); api_delete "/groups/$gid" >/dev/null 2>&1
+    TESTS_TOTAL=$((TESTS_TOTAL+1))
 }
 
 test_group_status_via_cli() {
     info "Group(CLI): bcs-cli group-status"
     ensure_cli_token PM || { skip_case "no token"; TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
-    local gid; gid="$(_cli_create_group)"
+    local gid; _cli_create_group gid
     [[ -z "$gid" ]] && { fail "setup create-group failed"; TESTS_FAILED=$((TESTS_FAILED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
     if bcs_cli PM group-status --group "$gid" --status completed; then
         bcs_cli PM get-group --id "$gid" >/dev/null 2>&1 || true
@@ -369,13 +359,13 @@ test_group_status_via_cli() {
     else
         fail "group-status exited $BCS_CLI_EXIT"; TESTS_FAILED=$((TESTS_FAILED+1))
     fi
-    TESTS_TOTAL=$((TESTS_TOTAL+1)); api_delete "/groups/$gid" >/dev/null 2>&1
+    TESTS_TOTAL=$((TESTS_TOTAL+1))
 }
 
 test_group_terminate_via_cli() {
     info "Group(CLI): bcs-cli terminate-group"
     ensure_cli_token PM || { skip_case "no token"; TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
-    local gid; gid="$(_cli_create_group)"
+    local gid; _cli_create_group gid
     [[ -z "$gid" ]] && { fail "setup create-group failed"; TESTS_FAILED=$((TESTS_FAILED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
     if bcs_cli PM terminate-group --group "$gid"; then
         bcs_cli PM get-group --id "$gid" >/dev/null 2>&1 || true
@@ -387,17 +377,17 @@ test_group_terminate_via_cli() {
     else
         fail "terminate-group exited $BCS_CLI_EXIT"; TESTS_FAILED=$((TESTS_FAILED+1))
     fi
-    TESTS_TOTAL=$((TESTS_TOTAL+1)); api_delete "/groups/$gid" >/dev/null 2>&1
+    TESTS_TOTAL=$((TESTS_TOTAL+1))
 }
 
 # session create/list/get as one case (sub-command threading).
 test_group_session_via_cli() {
     info "Group(CLI): bcs-cli session create/list/get"
     ensure_cli_token PM || { skip_case "no token"; TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
-    local gid; gid="$(_cli_create_group)"
+    local gid; _cli_create_group gid
     [[ -z "$gid" ]] && { fail "setup create-group failed"; TESTS_FAILED=$((TESTS_FAILED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
     if ! bcs_cli PM session create --group "$gid" --title "cli-e2e-sess"; then
-        fail "session create exited $BCS_CLI_EXIT"; TESTS_FAILED=$((TESTS_FAILED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1)); api_delete "/groups/$gid" >/dev/null 2>&1; return
+        fail "session create exited $BCS_CLI_EXIT"; TESTS_FAILED=$((TESTS_FAILED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1)); return
     fi
     # session create prints "✓ Session created: <group_id>:<8hex> (...)" (human).
     # The session id has the form bcs_grp_<uuid>:<8hex>; extract with grep.
@@ -414,7 +404,7 @@ test_group_session_via_cli() {
     else
         fail "session list did not contain created session"; TESTS_FAILED=$((TESTS_FAILED+1))
     fi
-    TESTS_TOTAL=$((TESTS_TOTAL+1)); api_delete "/groups/$gid" >/dev/null 2>&1
+    TESTS_TOTAL=$((TESTS_TOTAL+1))
 }
 
 # ============================================================================
@@ -422,7 +412,6 @@ test_group_session_via_cli() {
 # bcs-cli has a `session invite-link` subcommand but NO group-level invite
 # command, so the group case drives the HTTP endpoints (POST /groups/{id}/invite-link
 # -> POST /groups/join/{token}) while the session case drives the CLI.
-# Both self-clean their group via api_delete.
 # ============================================================================
 
 # 分享群: create an invite token for the group, then join via the token (mock
@@ -430,19 +419,19 @@ test_group_session_via_cli() {
 test_group_invite_link() {
     info "Group(share): invite-link + join group"
     ensure_cli_token PM || { skip_case "no token"; TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
-    local gid; gid="$(_cli_create_group)"
+    local gid; _cli_create_group gid
     [[ -z "$gid" ]] && { fail "setup create-group failed"; TESTS_FAILED=$((TESTS_FAILED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
     api_post "/groups/$gid/invite-link" '{"ttl_seconds":300}'
     if [[ "$HTTP_STATUS" != "200" ]]; then
         fail "group invite-link returned $HTTP_STATUS (expected 200)"
         TESTS_FAILED=$((TESTS_FAILED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1))
-        _cli_delete_group "$gid"; return
+        return
     fi
     local token; token="$(json_field "$RESPONSE" invite_token)"
     if [[ -z "$token" ]]; then
         fail "group invite-link returned no invite_token"
         TESTS_FAILED=$((TESTS_FAILED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1))
-        _cli_delete_group "$gid"; return
+        return
     fi
     api_post "/groups/join/$token" '{}'
     if [[ "$HTTP_STATUS" = "200" ]]; then
@@ -453,24 +442,23 @@ test_group_invite_link() {
         TESTS_FAILED=$((TESTS_FAILED+1))
     fi
     TESTS_TOTAL=$((TESTS_TOTAL+1))
-    _cli_delete_group "$gid"
 }
 
 # 分享 session: bcs-cli `session invite-link <sid>` -> JSON {invite_token, join_url}.
 test_session_invite_link() {
     info "Session(share): bcs-cli session invite-link"
     ensure_cli_token PM || { skip_case "no token"; TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
-    local gid; gid="$(_cli_create_group)"
+    local gid; _cli_create_group gid
     [[ -z "$gid" ]] && { fail "setup create-group failed"; TESTS_FAILED=$((TESTS_FAILED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
     if ! bcs_cli PM session create --group "$gid" --title "share-sess"; then
         fail "session create exited $BCS_CLI_EXIT"; TESTS_FAILED=$((TESTS_FAILED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1))
-        _cli_delete_group "$gid"; return
+        return
     fi
     local sid; sid="$(printf '%s' "$BCS_CLI_STDOUT" | grep -oE '[A-Za-z0-9_-]+:[a-f0-9]{8}' | head -1)"
     if [[ -z "$sid" ]]; then
         fail "could not parse session id from session create"
         TESTS_FAILED=$((TESTS_FAILED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1))
-        _cli_delete_group "$gid"; return
+        return
     fi
     if bcs_cli PM session invite-link "$sid" && _cli_contains "$BCS_CLI_STDOUT" "invite_token"; then
         pass "session shared via invite-link (invite_token + join_url returned)"
@@ -480,7 +468,6 @@ test_session_invite_link() {
         TESTS_FAILED=$((TESTS_FAILED+1))
     fi
     TESTS_TOTAL=$((TESTS_TOTAL+1))
-    _cli_delete_group "$gid"
 }
 
 # GET /bots/{id}/groups — a bot lists the groups it belongs to. Create a
@@ -488,13 +475,13 @@ test_session_invite_link() {
 test_bot_groups_of_bot() {
     info "Group: GET /bots/{PM}/groups lists a group PM belongs to"
     ensure_cli_token PM || { skip_case "no PM token"; TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
-    local gid; gid="$(_cli_create_group)"
+    local gid; _cli_create_group gid
     [[ -z "$gid" ]] && { fail "setup create-group failed"; TESTS_FAILED=$((TESTS_FAILED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
 
     api_get "/bots/${BOT_PM_UUID}/groups?limit=50&group_kind=all"
     if [[ "$HTTP_STATUS" != "200" ]]; then
         fail "GET /bots/{id}/groups returned $HTTP_STATUS"; TESTS_FAILED=$((TESTS_FAILED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1))
-        _cli_delete_group "$gid"; return
+        return
     fi
     pass "GET /bots/{id}/groups returned 200"
     TESTS_PASSED=$((TESTS_PASSED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1))
@@ -518,7 +505,6 @@ except Exception:
         TESTS_FAILED=$((TESTS_FAILED+1))
     fi
     TESTS_TOTAL=$((TESTS_TOTAL+1))
-    _cli_delete_group "$gid"
 }
 
 # Create a chat session in <group> as PM (bot token). Echoes the session id
@@ -583,25 +569,25 @@ except Exception:
 test_session_invite_join() {
     info "Session(share): invite-link -> human joins via POST /sessions/join/{token}"
     ensure_cli_token PM || { skip_case "no PM token"; TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
-    local gid; gid="$(_cli_create_group)"
+    local gid; _cli_create_group gid
     [[ -z "$gid" ]] && { fail "setup create-group failed"; TESTS_FAILED=$((TESTS_FAILED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
     local sid; sid="$(_api_create_session "$gid" share-sess)"
     if [[ -z "$sid" ]]; then
         fail "session create failed"; TESTS_FAILED=$((TESTS_FAILED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1))
-        _cli_delete_group "$gid"; return
+        return
     fi
 
     # Mint a session invite token as PM (bot token) — returns {invite_token, expires_at, join_url}.
     bot_post "/sessions/${sid}/invite-link" PM '{"ttl_seconds":300}'
     if [[ "$HTTP_STATUS" != "200" ]]; then
         fail "session invite-link returned $HTTP_STATUS"; TESTS_FAILED=$((TESTS_FAILED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1))
-        _cli_delete_group "$gid"; return
+        return
     fi
     local invite_token
     invite_token=$(printf '%s' "$RESPONSE" | python3 -c "import json,sys; print(json.load(sys.stdin).get('invite_token',''))" 2>/dev/null || echo "")
     if [[ -z "$invite_token" ]]; then
         fail "no invite_token in session invite-link"; TESTS_FAILED=$((TESTS_FAILED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1))
-        _cli_delete_group "$gid"; return
+        return
     fi
 
     # Human (mock identity) joins the session via the invite token.
@@ -614,7 +600,6 @@ test_session_invite_join() {
         TESTS_FAILED=$((TESTS_FAILED+1))
     fi
     TESTS_TOTAL=$((TESTS_TOTAL+1))
-    _cli_delete_group "$gid"
 }
 
 # Full session lifecycle as a self-contained flow: session is a group's
@@ -624,13 +609,13 @@ test_session_invite_join() {
 test_session_lifecycle() {
     info "Session: create -> patch -> reject duplicate member -> mode -> chat -> messages -> remove -> delete"
     ensure_cli_token PM || { skip_case "no PM token"; TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
-    local gid; gid="$(_cli_create_group)"
+    local gid; _cli_create_group gid
     [[ -z "$gid" ]] && { fail "setup create-group failed"; TESTS_FAILED=$((TESTS_FAILED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
 
     local sid; sid="$(_api_create_session "$gid" lifecycle-sess)"
     if [[ -z "$sid" ]]; then
         fail "session create failed"; TESTS_FAILED=$((TESTS_FAILED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1))
-        _cli_delete_group "$gid"; return
+        return
     fi
     pass "session created ($sid)"; TESTS_PASSED=$((TESTS_PASSED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1))
 
@@ -730,7 +715,6 @@ except Exception:
         fail "session $sid deletion NOT verified (HTTP=$HTTP_STATUS body=$(printf '%s' "$RESPONSE" | head -c 100))"; TESTS_FAILED=$((TESTS_FAILED+1))
     fi
     TESTS_TOTAL=$((TESTS_TOTAL+1))
-    _cli_delete_group "$gid"
 }
 
 # Session collection (收藏): a bot marks/unmarks a session as collected and
@@ -743,13 +727,13 @@ except Exception:
 test_session_collection() {
     info "Session(收藏): collect / uncollect / collected=true list"
     ensure_cli_token PM || { skip_case "no PM token"; TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
-    local gid; gid="$(_cli_create_group)"
+    local gid; _cli_create_group gid
     [[ -z "$gid" ]] && { fail "setup create-group failed"; TESTS_FAILED=$((TESTS_FAILED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
 
     local sid; sid="$(_api_create_session "$gid" collect-sess)"
     if [[ -z "$sid" ]]; then
         fail "session create failed"; TESTS_FAILED=$((TESTS_FAILED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1))
-        _cli_delete_group "$gid"; return
+        return
     fi
     pass "session created ($sid)"; TESTS_PASSED=$((TESTS_PASSED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1))
 
@@ -854,5 +838,4 @@ test_session_collection() {
     fi
     TESTS_TOTAL=$((TESTS_TOTAL+1))
 
-    _cli_delete_group "$gid"
 }
