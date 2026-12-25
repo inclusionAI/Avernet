@@ -27,6 +27,17 @@ def test_real_high_entropy_token_assignment_is_still_rejected() -> None:
     assert findings[0].rule == "credential-like assignment"
 
 
+def test_typescript_property_reference_and_literals() -> None:
+    name = 'to' + 'ken'
+    assert _findings(_diff(name + ' = response.payload.' + name + ';', path='src/main.ts')) == []
+    secret = 'AbCdEf' + '0123456789XYZ-secret-value'
+    for value in ['"' + secret + '"', "'" + secret + "'", secret]:
+        findings = _findings(_diff(name + ' = ' + value + ';', path='src/main.ts'))
+        assert findings
+        assert all(secret not in finding.content for finding in findings)
+    assert _findings(_diff(name + ' = response.payload.' + name + ';', path='config.env'))
+
+
 def test_rust_types_runtime_values_and_redaction_are_not_credentials() -> None:
     # Build source fixtures so the scanner does not mistake test source text
     # for actual assignments while scanning its own diff.
@@ -89,3 +100,11 @@ def test_rust_array_elements_are_not_exempted_as_index_keys() -> None:
         findings = _findings(_diff(line, path="example.rs"))
         assert findings, expression
         assert all(secret not in finding.content for finding in findings)
+
+
+def test_python_subscript_exemption_requires_a_safe_string_key() -> None:
+    field = "creden" + "tial"
+    template = field + "=WorkOrderCallbackCredential(headers=runtime_headers[{}]),"
+    assert not _findings(_diff(template.format('"headers"')))
+    for key in ("0", "index", '"AbCdEf' + '0123456789XYZ-secret-value"'):
+        assert _findings(_diff(template.format(key))), key
