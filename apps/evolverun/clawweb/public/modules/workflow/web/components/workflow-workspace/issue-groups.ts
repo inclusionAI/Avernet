@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import type { EvolveRunDiagnosis } from '@avernet/clawweb-shared/web/api/client';
 import { readOnlyJson } from '../../api/read-only-json';
+import { isPermissionReadError } from '../../api/read-permission';
 
 import type { IssuePriority } from '@avernet/clawevolve/server/services/evolution/issue-priority';
 
@@ -40,7 +41,12 @@ export function useIssueGroups(workflowId: string, query?: IssuePageQuery) {
     retry: false, staleTime: 30_000, gcTime: 300_000,
     placeholderData: (previous, previousQuery) => previousQuery?.queryKey[1] === workflowId ? previous : undefined,
     enabled: !!workflowId,
-    refetchInterval: query => query.state.data?.groups.some(group => group.aggregationStatus === 'queued') ? 15_000 : 60_000,
+    // Auto-refresh keeps the list fresh, but a 401/403 denial is legitimate and
+    // persists until re-login or a permission change — stop re-requesting it
+    // every minute (retry:false never stopped the interval); manual refetches
+    // keep working once the user picks them.
+    refetchInterval: query => isPermissionReadError(query.state.error) ? false
+      : query.state.data?.groups.some(group => group.aggregationStatus === 'queued') ? 15_000 : 60_000,
   });
 }
 

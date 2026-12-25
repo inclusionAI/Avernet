@@ -898,12 +898,19 @@ export class EvolveRepository {
     query?: string | null;
     limit?: number;
     offset?: number;
+    /** Bot-restricted run view guard over flow_runs.origin_bot_id ("botId:ownerId"):
+     * only rows whose flow the caller's scope can read (workflow-access.md). */
+    flowGuardSql?: { sql: string; args: unknown[] } | null;
   } = {}): Promise<{ rows: EvolveRunDiagnosisRow[]; total: number }> {
     const clauses: string[] = [];
     const params: unknown[] = [];
     if (options.workflowId?.trim()) {
       clauses.push("workflow_id = ?");
       params.push(options.workflowId.trim());
+    }
+    if (options.flowGuardSql) {
+      clauses.push(options.flowGuardSql.sql);
+      params.push(...options.flowGuardSql.args);
     }
     const query = options.query?.trim();
     if (query) {
@@ -1059,6 +1066,10 @@ export class EvolveRepository {
     status?: string | null;
     limit?: number;
     offset?: number;
+    /** Bot-restricted run view scope: a suggestion is only readable when its
+     * recorded evidence runs are non-empty and all readable (fail-closed,
+     * workflow-access.md). Filtering happens before paging, so totals stay exact. */
+    readableFlowIds?: ReadonlySet<string> | null;
   } = {}): Promise<{ rows: EvolveSuggestionRow[]; total: number }> {
     const clauses: string[] = [];
     const params: unknown[] = [];
@@ -1071,9 +1082,24 @@ export class EvolveRepository {
       params.push(options.status.trim());
     }
     const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
-    const totalRow = (await this.db.query<{ total: number }>(`SELECT COUNT(*) AS total FROM workflow_healing_suggestions ${where}`, params))[0];
     const limit = Math.min(Math.max(Number(options.limit ?? 50), 1), 200);
     const offset = Math.max(Number(options.offset ?? 0), 0);
+    if (options.readableFlowIds) {
+      const all = await this.db.query<EvolveSuggestionRow>(
+        `SELECT * FROM workflow_healing_suggestions ${where} ORDER BY gmt_create DESC, id DESC`,
+        params,
+      );
+      const readable = all.filter(row => {
+        let evidenceRuns: string[] = [];
+        try {
+          const parsed = JSON.parse(row.impact_run_ids ?? "null") as unknown;
+          evidenceRuns = Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
+        } catch { /* unreadable evidence stays unreadable */ }
+        return evidenceRuns.length > 0 && evidenceRuns.every(id => options.readableFlowIds!.has(id));
+      });
+      return { rows: readable.slice(offset, offset + limit), total: readable.length };
+    }
+    const totalRow = (await this.db.query<{ total: number }>(`SELECT COUNT(*) AS total FROM workflow_healing_suggestions ${where}`, params))[0];
     const rows = await this.db.query<EvolveSuggestionRow>(
       `SELECT * FROM workflow_healing_suggestions ${where} ORDER BY gmt_create DESC, id DESC LIMIT ? OFFSET ?`,
       [...params, limit, offset],
@@ -1492,6 +1518,10 @@ export class EvolveRepository {
     workflowId: string;
     limit?: number;
     offset?: number;
+    /** Bot-restricted run view guard over flow_runs.origin_bot_id ("botId:ownerId"):
+     * groups are rebuilt from readable runs only, so occurrence counts and
+     * totals aggregate the caller's scope exactly (workflow-access.md). */
+    flowGuardSql?: { sql: string; args: unknown[] } | null;
   }): Promise<{ rows: Array<{
     failure_signature: string;
     node_id: string;
@@ -1500,10 +1530,12 @@ export class EvolveRepository {
     occurrence_count: number;
     evidence_flow_ids: string | null;
   }>; total: number }> {
-    const params: unknown[] = [options.workflowId];
+    const guardSuffix = options.flowGuardSql ? ` AND ${options.flowGuardSql.sql}` : "";
+    const guardArgs = options.flowGuardSql?.args ?? [];
+    const params: unknown[] = [options.workflowId, ...guardArgs];
     const totalRow = (await this.db.query<{ total: number }>(
       `SELECT COUNT(*) AS total FROM (
-         SELECT failure_signature FROM ${productionDiagnosesSql()} workflow_healing_diagnoses WHERE workflow_id = ? GROUP BY failure_signature
+         SELECT failure_signature FROM ${productionDiagnosesSql()} workflow_healing_diagnoses WHERE workflow_id = ?${guardSuffix} GROUP BY failure_signature
        ) t`,
       params,
     ))[0];
@@ -1521,7 +1553,7 @@ export class EvolveRepository {
               COUNT(*) AS occurrence_count,
               GROUP_CONCAT(DISTINCT flow_id) AS evidence_flow_ids
        FROM ${productionDiagnosesSql()} workflow_healing_diagnoses
-       WHERE workflow_id = ?
+       WHERE workflow_id = ?${guardSuffix}
        GROUP BY failure_signature, node_id, executor_type, failure_mode
        ORDER BY occurrence_count DESC, MAX(gmt_create) DESC
        LIMIT ? OFFSET ?`,

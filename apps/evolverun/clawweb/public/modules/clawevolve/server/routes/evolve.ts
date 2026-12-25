@@ -27,6 +27,7 @@ import type { SkillAssetRepository } from "../repositories/skill-asset-repositor
 import type { BotWorkflowPermissionRepository } from "@avernet/clawweb-shared/server/repositories/bot-workflow-permission-repository";
 import { WorkflowEvolutionRepository } from "../repositories/workflow-evolution-repository.js";
 import { IssueAggregationRepository } from '../repositories/issue-aggregation-repository.js';
+import { ISSUE_AGGREGATION_INPUT_V2 } from '../services/evolution/issue-aggregation.js';
 import { repairCandidates, selectRepairCandidates, type RepairSelection } from '../services/evolution/group-repair.js';
 import {
   digestCanonicalJson,
@@ -36,6 +37,7 @@ import {
 } from "../services/evolution/contracts.js";
 import { presentEvidence } from "../services/evolution/evidence-presentation.js";
 import { requireWorkflowAccess } from "@avernet/clawweb-shared/server/services/workflow-access";
+import { resolveRunViewRestriction, knowledgeRunViewScopeCanRead } from "../services/run-view-scope-guard.js";
 import type { InsightImprovementPort, InsightTaskSourcePort } from "../internal/module-api.js";
 import type { BotSkillGateway } from "../contracts/bot-skill-gateway.js";
 import {
@@ -6382,6 +6384,18 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
     const workflowId = await repo.getWorkflowIdByFlowId(flowId);
     if (!workflowId) { res.status(404).json({ error: "未找到该 flow 对应的工作流" }); return; }
     if (!await requireWorkflowAccess(req, res, botWorkflowPermissionRepo, workflowId, "view")) return;
+    // workflow-access.md: the analysis result discloses its run's diagnostics, so a
+    // Bot-restricted run viewer may only read it when the run itself is readable
+    // (flow_runs.origin_bot_id "botId:ownerId").
+    const runViewRestriction = await resolveRunViewRestriction(req, res, botWorkflowPermissionRepo, workflowId);
+    if (!runViewRestriction) return;
+    if (runViewRestriction.restricted) {
+      const run = await repo.getFlowRun(flowId);
+      if (!run || !knowledgeRunViewScopeCanRead(runViewRestriction.scope, run.origin_bot_id)) {
+        res.status(403).json({ error: "Forbidden", message: "No run view permission for this flow" });
+        return;
+      }
+    }
 
     const requestedAnalysisId = textOrNull(req.query.analysisId);
     const analysis = requestedAnalysisId
@@ -6955,7 +6969,12 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
     const signature = typeof req.query.signature === 'string' ? req.query.signature : '';
     if (!workflowId || !signature) { res.status(400).json({ error: 'invalid_group' }); return; }
     if (!await requireWorkflowAccess(req, res, botWorkflowPermissionRepo, workflowId, 'edit')) return;
-    const group = (await new IssueAggregationRepository(db).list(workflowId)).find(group => group.signature === signature);
+    // workflow-access.md: repair candidates and group digests disclose run-derived
+    // proposals, so a Bot-restricted editor only reads their scoped rebuild.
+    const groupRepairRestriction = await resolveRunViewRestriction(req, res, botWorkflowPermissionRepo, workflowId);
+    if (!groupRepairRestriction) return;
+    const group = (await new IssueAggregationRepository(db).list(workflowId, ISSUE_AGGREGATION_INPUT_V2, undefined,
+      undefined, groupRepairRestriction.restricted ? groupRepairRestriction.scope : undefined)).find(group => group.signature === signature);
     const rows = await db.query<{ task_id: string; config_json: string; status: string; output_json: string | null; summary: string | null }>(
       `SELECT t.task_id, t.config_json, s.status, s.output_json, s.summary FROM ce_tasks t JOIN ce_steps s ON s.task_id = t.task_id
        WHERE t.remark = ? ORDER BY t.id DESC LIMIT 50`, [`group-repair:${workflowId}`]);
@@ -6978,7 +6997,13 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
     const body = req.body ?? {};
     if (typeof body.workflowId !== 'string' || typeof body.signature !== 'string') { res.status(400).json({ error: 'invalid_group' }); return; }
     if (!await requireWorkflowAccess(req, res, botWorkflowPermissionRepo, body.workflowId, 'edit')) return;
-    const group = (await new IssueAggregationRepository(db).list(body.workflowId)).find(group => group.signature === body.signature);
+    // workflow-access.md: validate the digest against the caller's own scoped
+    // rebuild — the digest frozen by GET /group-repairs — so a Bot-restricted
+    // editor is not held to an unscoped group they can never reproduce.
+    const groupRepairRestriction = await resolveRunViewRestriction(req, res, botWorkflowPermissionRepo, body.workflowId);
+    if (!groupRepairRestriction) return;
+    const group = (await new IssueAggregationRepository(db).list(body.workflowId, ISSUE_AGGREGATION_INPUT_V2, undefined,
+      undefined, groupRepairRestriction.restricted ? groupRepairRestriction.scope : undefined)).find(group => group.signature === body.signature);
     if (!group) { res.status(409).json({ error: 'group_changed' }); return; }
     let selection: RepairSelection;
     try { selection = selectRepairCandidates(group, body.inputDigest, body.candidateIds); }
