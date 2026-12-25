@@ -272,6 +272,11 @@ ref by compare-and-swap. The active ref and publication are left alone.
   the draft. The owner publishes separately.
 - `failed` or `rolled_back` allows a new attempt with a fresh key after
   checking the error and correcting the cause. Re-evaluate changed inputs.
+- Upgrading a publication can restart the editor. The queue retries while
+  the editor is starting. Once an attempt is marked `applying`, a failed
+  recheck can also mean that an earlier worker wrote files before losing
+  its acknowledgement. For `recovery_required`, compare the current draft,
+  its parent publication and the candidate before any manual retry.
 - Editor writes span multiple services. On failure only changes still
   matching the attempted writes can be restored. Inspect `recovery_required`
   manually against the evaluated diff before continuing. A legacy
@@ -516,6 +521,15 @@ original profile only when its evaluator and conditions digest still match.
 A retired or changed profile yields `evaluation_profile_unavailable` before a
 new sandbox starts. Restore the matching definition or submit a new run.
 The worker never infers the intended sample size from a receiver report.
+
+For paired evaluations, check the receiver before upgrading the worker.
+Publish the SHA-256 digest of the exact request bytes as `request_sha256`
+in the final `eval/progress.json` and a positive integer `attempt` per case.
+A legacy receiver may put the digest in `eval/output/result.json` alone.
+A missing case attempt then defaults to 1. Explicit mismatches, invalid
+attempts and results with neither digest are rejected. Upgrade receivers
+that emit neither digest first. A poll after the deadline can still settle
+a complete, verified pair. Missing output or an unfinished heartbeat times out.
 
 Drain evaluations already dispatched by older workers before rollout.
 Their checkpoints lack the request digest required for verification.

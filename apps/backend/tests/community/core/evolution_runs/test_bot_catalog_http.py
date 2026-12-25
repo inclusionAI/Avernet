@@ -334,6 +334,17 @@ def test_keyword_aliases_keep_distinct_approvals_and_readable_history(api):
     submit(other)
     assert call("GET", "/runs/" + b)["evaluation_profile_status"] == "draft"
     assert call("GET", "/runs")["total"] == 4
+    from unittest.mock import patch
+
+    from agentclaw.community.core.evolution_runs.control import bot_profiles
+
+    with patch.object(bot_profiles, "lookup", wraps=bot_profiles.lookup) as lookup:
+        page = call("GET", "/runs?limit=1&cursor=1&kind=bot")
+        assert page["total"] == 4 and page["next_cursor"] == "2"
+        assert len(page["items"]) == 1
+        assert lookup.call_count == 1
+        assert call("GET", "/runs?kind=repo")["total"] == 0
+        assert lookup.call_count == 1
 
 
 def test_legacy_approval_is_scoped_and_corrupt_profile_cannot_authorize(api):

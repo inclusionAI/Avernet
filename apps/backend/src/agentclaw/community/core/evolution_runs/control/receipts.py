@@ -144,11 +144,8 @@ def settle(store, spec, state, payload, now, settle_pair):
         source = result.receipt
         rows = result.scores
     else:
-        if ts >= state.eval_deadline_ts:
-            return replace(state, phase="failed", error="eval_deadline_exceeded"), None
-        marker = store.read_bytes(root + "output/result.json")
-        if marker is None:
-            return state, None
+        # The mounted driver checks for an existing result before expiring
+        # missing output. A delayed poll must still settle complete evidence.
         next_state, result = settle_pair()
         if result is None:
             return next_state, None
@@ -159,13 +156,13 @@ def settle(store, spec, state, payload, now, settle_pair):
         # The receiver publishes result.json before the final heartbeat. A running
         # heartbeat can still describe an earlier attempt, so never freeze it.
         raw = store.read_bytes(root + "progress.json")
-        if not raw:
-            return state, None
-        source = json.loads(raw)
-        require(
-            source.get("request_sha256") == state.request_sha256,
-            "evaluation_request_changed",
-        )
+        source = json.loads(raw) if raw else {}
+        require(isinstance(source, dict), "invalid_evaluation_receipt")
+        if "request_sha256" in source:
+            require(
+                source["request_sha256"] == state.request_sha256,
+                "evaluation_request_changed",
+            )
         if source.get("status") in (
             "failed",
             "cancelled",
@@ -174,9 +171,21 @@ def settle(store, spec, state, payload, now, settle_pair):
         ):
             return replace(state, phase="failed", error="evaluation_failed"), None
         if source.get("status") != "completed":
+            if state.eval_deadline_ts is not None and ts >= state.eval_deadline_ts:
+                return replace(
+                    state, phase="failed", error="eval_deadline_exceeded"
+                ), None
             return state, None
-        rows = source["cases"]
+        # Older receivers only bind the final result. Never accept an
+        # unbound pair, or substitute the marker for an explicit mismatch.
+        require(
+            "request_sha256" in source
+            or (result.receipt or {}).get("request_sha256") == state.request_sha256,
+            "evaluation_request_changed",
+        )
+        rows = source.get("cases")
         require(isinstance(rows, list), "invalid_evaluation_cases")
+        rows = [{"attempt": 1, **row} if isinstance(row, dict) else row for row in rows]
         validate_report(result.comparison, spec, total, rows)
         result = replace(
             result,

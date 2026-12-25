@@ -286,3 +286,47 @@ async def test_temporary_bot_never_replays_an_uncertain_send(run, fault):
     rt.stop()
     with pytest.raises(StrategyBotError, match="cancelled"):
         await send()
+
+
+@pytest.mark.parametrize("fault", ["stop", "fence", "result_read", "started_read"])
+async def test_relay_leaves_interrupted_slot_for_next_worker(run, fault):
+    current = run.row.copy()
+    journal = NS(get=lambda *_: current)
+    runtime = Runtime(run.store)
+    relay = Relay(run.store, runtime, "child", journal=journal)
+    if fault == "stop":
+        runtime.stop()
+    elif fault == "fence":
+        current["fence"] = "two"
+    else:
+        read = run.store.read_object
+        suffix = ".result" if fault == "result_read" else ".started"
+        run.store.read_object = lambda key: (
+            ObjectReadResult(ObjectReadStatus.FAILED)
+            if key.endswith(suffix)
+            else read(key)
+        )
+    before = dict(run.store)
+    await relay.advance(run.row)
+    assert dict(run.store) == before
+    runtime.chat.assert_not_awaited()
+    if fault.endswith("_read"):
+        run.store.read_object = read
+    next_runtime = Runtime(run.store)
+    await Relay(run.store, next_runtime, "child", journal=journal).advance(current)
+    assert json.loads(run.store[BASE + ".response.json"])["content"] == "answer"
+    assert json.loads(run.store[CURSOR]) == {"slot": 1}
+    next_runtime.chat.assert_awaited_once()
+
+
+async def test_relay_still_rejects_a_mismatched_receipt(run):
+    run.store[ROOT + "/strategy-chat/0.result"] = b'{"digest":"other","bot":"child"}'
+    runtime = Runtime(run.store)
+    journal = NS(get=lambda *_: run.row)
+    await Relay(run.store, runtime, "child", journal=journal).advance(run.row)
+    assert (
+        json.loads(run.store[BASE + ".response.json"])["error"]
+        == "strategy_receipt_mismatch"
+    )
+    assert json.loads(run.store[CURSOR])["done"]
+    runtime.chat.assert_not_awaited()

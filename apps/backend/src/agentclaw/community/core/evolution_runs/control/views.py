@@ -83,8 +83,34 @@ def _failure_code(payload, state):
     return "execution_" + state
 
 
+def run_page(ctx, query):
+    # Filter on journal fields first. Only the requested page needs profile
+    # reads, but selection must still see the complete visible chain.
+    visible = {row["id"]: row for row in ctx.rows()}
+    items = []
+    for row in visible.values():
+        if row["payload"]["spec"]["api"].get("parent_run_id"):
+            continue
+        item = _summary(row)
+        if all(
+            query.get(k, item[k]) == item[k] for k in ("strategy_ref", "kind", "status")
+        ) and query.get("since", "") <= item["created_at"] <= query.get(
+            "until", "9999"
+        ):
+            items.append(item)
+    result = page(items, query)
+    result["items"] = [
+        _enrich(ctx, visible[item["run_id"]], visible.get, item)
+        for item in result["items"]
+    ]
+    return result
+
+
 def summary(ctx, row, lookup=None):
-    result = _summary(row)
+    return _enrich(ctx, row, lookup, _summary(row))
+
+
+def _enrich(ctx, row, lookup, result):
     choice = selection(row, lookup or ctx.row)
     p = row["payload"]
     spec = p["spec"]

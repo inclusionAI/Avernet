@@ -83,7 +83,20 @@ def publish(storage, rid):
 
 
 @pytest.mark.parametrize(
-    "stage", ["retry", "queued", "strategy_running", "eval_queued"]
+    "stage",
+    [
+        "retry",
+        "queued",
+        "strategy_running",
+        "eval_queued",
+        "late",
+        "legacy_heartbeat",
+        "missing",
+        "running",
+        "unbound",
+        "wrong_digest",
+        "bad_attempt",
+    ],
 )
 def test_legacy_run_reaches_paired_settlement(api, stage):
     row = legacy(api)
@@ -151,9 +164,22 @@ def test_legacy_run_reaches_paired_settlement(api, stage):
     assert row["payload"]["spec"]["api"]["evaluation_total"] == 1
     if stage == "strategy_running":
         row["payload"]["spec"]["api"].pop("evaluation_total")
-    for i in range(2, 7):
-        row = loop.step_scope(row["scope"], driver=driver, store=store, now=i)
-        assert row["state"] != "failed", row["payload"].get("error")
+    now = 2
+    root = f"rsi/runs/{rid}/eval/"
+    for _ in range(5):
+        row = loop.step_scope(row["scope"], driver=driver, store=store, now=now)
+        now += 1
+        if row["state"] == "failed":
+            code = {
+                "missing": "eval_deadline_exceeded",
+                "running": "eval_deadline_exceeded",
+                "unbound": "evaluation_request_changed",
+                "wrong_digest": "evaluation_request_changed",
+                "bad_attempt": "invalid_evaluation_cases",
+            }.get(stage)
+            assert code and code in row["payload"]["error"], row["payload"]
+            assert not row["payload"].get("feedback")
+            return
         if (
             row["payload"]["phase"] == "eval_queued"
             and f"rsi/runs/{rid}/eval/progress.json" not in api.storage
@@ -161,8 +187,35 @@ def test_legacy_run_reaches_paired_settlement(api, stage):
             if stage == "eval_queued":
                 row["payload"]["spec"]["api"].pop("evaluation_total")
             publish(api.storage, rid)
+            if stage in ("late", "missing", "running"):
+                now = row["payload"]["mount_state"]["eval_deadline_ts"] + 1
+            key = root + "progress.json"
+            progress = json.loads(api.storage[key])
+            if stage == "missing":
+                del api.storage[key]
+            elif stage == "running":
+                api.storage[key] = encode(progress | {"status": "running"})
+            elif stage in (
+                "legacy_heartbeat",
+                "unbound",
+                "wrong_digest",
+                "bad_attempt",
+            ):
+                marker = root + "output/result.json"
+                sha = progress.pop("request_sha256")
+                if stage != "unbound":
+                    api.storage[marker] = encode(
+                        json.loads(api.storage[marker]) | {"request_sha256": sha}
+                    )
+                if stage == "wrong_digest":
+                    progress["request_sha256"] = "0" * 64
+                progress["cases"][0].pop("attempt")
+                if stage == "bad_attempt":
+                    progress["cases"][0]["attempt"] = 0
+                api.storage[key] = encode(progress)
         if row["state"] == "completed":
             break
+    assert stage not in ("missing", "running", "unbound", "wrong_digest", "bad_attempt")
     assert row["state"] == "completed"
     assert row["payload"]["comparison"]["scheduled"] == 1
     assert row["payload"]["gate"]["verdict"]

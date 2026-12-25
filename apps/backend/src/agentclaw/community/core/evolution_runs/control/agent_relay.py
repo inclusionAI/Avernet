@@ -199,6 +199,10 @@ class MountedAgentRelay(ABC):
                         row, self.journal, slot, digest, request
                     )
                 except StrategyBotError as exc:
+                    # A stopped or stale worker must not close the shared slot.
+                    # A later poll can also recover an unreadable immutable receipt.
+                    if str(exc) in ("strategy_cancelled", "strategy_receipt_unavailable"):
+                        return
                     await fail(digest, str(exc))
                     return
                 except Exception as exc:

@@ -396,23 +396,7 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
     if op == "run_create":
         return submissions.submit(ctx, body, files, seed, fingerprint)
     if op == "runs":
-        visible = {r["id"]: r for r in ctx.rows()}
-        items = [
-            views.summary(ctx, row, visible.get)
-            for row in visible.values()
-            if not row["payload"]["spec"]["api"].get("parent_run_id")
-        ]
-        return page(
-            [
-                i
-                for i in items
-                if all(
-                    q.get(k, i[k]) == i[k] for k in ("strategy_ref", "kind", "status")
-                )
-                and q.get("since", "") <= i["created_at"] <= q.get("until", "9999")
-            ],
-            q,
-        )
+        return views.run_page(ctx, q)
     row = ctx.row(ids.get("rid") or ids.get("eid"))
     p = row["payload"]
     spec = p["spec"]

@@ -242,6 +242,10 @@ class MountRunCoordinator:
                 gate=gate,
                 promotion=promotion,
                 comparison=report,
+                # Preserve the binding from the exact marker verified above.
+                receipt={"request_sha256": result["request_sha256"]}
+                if "request_sha256" in result
+                else None,
             )
 
         raise ValueError(f"unsupported evaluation_kind: {kind!r}")

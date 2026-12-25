@@ -274,7 +274,8 @@ def load_parent_genome(parent_dir: Path, *, default_revision: str) -> Any:
         if not resolved.is_relative_to(files_root):
             raise ValueError(f"parent genome file escapes snapshot root: {entry}")
         rel = entry.relative_to(files_root).as_posix()
-        files[rel] = resolved.read_text(encoding="utf-8")
+        # Cumulative diffs must apply to the original bytes, including CRLF.
+        files[rel] = resolved.read_bytes().decode("utf-8")
     return StaticRevision(id=rev_id, seq=seq, spec=spec, files=files)
 
 
