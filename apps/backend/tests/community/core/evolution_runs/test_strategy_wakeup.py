@@ -530,3 +530,41 @@ async def test_child_completion_starts_quiet_period(monkeypatch):
     assert await wake.inspect_session(rpc, "main", 1) == (None, wake.SessionState.BUSY)
     now = 619
     assert await wake.inspect_session(rpc, "main", 1) == (None, wake.SessionState.IDLE)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "code",
+    [
+        "strategy_chat_terminated",
+        "strategy_terminal_without_reply",
+        "strategy_history_unavailable",
+        "strategy_resume_unavailable",
+        "strategy_resume_mismatch",
+    ],
+)
+async def test_only_optional_resume_failure_can_preserve_verified_reply(
+    monkeypatch, code
+):
+    monkeypatch.setattr(wake, "IDLE_SECONDS", 0)
+    failure = wake.StrategyBotError(code)
+    probe = AsyncMock(return_value=(None, wake.SessionState.IDLE))
+    send = AsyncMock(side_effect=["original report", failure])
+    assert await wake.run_prompt(send, probe, "original", 1) == "original report"
+    assert send.await_count == 2
+    with pytest.raises(wake.StrategyBotError, match=code):
+        await wake.run_prompt(AsyncMock(side_effect=failure), probe, "original", 1)
+
+
+@pytest.mark.asyncio
+async def test_recoverable_code_from_probe_cannot_mask_failure(monkeypatch):
+    monkeypatch.setattr(wake, "IDLE_SECONDS", 0)
+    send = AsyncMock(side_effect=["first", "second"])
+    probe = AsyncMock(
+        side_effect=[
+            (None, wake.SessionState.IDLE),
+            wake.StrategyBotError("strategy_chat_terminated"),
+        ]
+    )
+    with pytest.raises(wake.StrategyBotError, match="strategy_chat_terminated"):
+        await wake.run_prompt(send, probe, "original", 2)

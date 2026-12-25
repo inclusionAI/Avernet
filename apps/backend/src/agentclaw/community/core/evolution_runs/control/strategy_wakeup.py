@@ -10,7 +10,7 @@ from enum import Enum, auto
 from agentclaw.community.log import get_logger
 
 from .strategy_bots import StrategyBotError
-from .strategy_resume import NoActiveStrategyRun
+from .strategy_resume import ResumeRejected
 
 logger = get_logger()
 WAKE_MESSAGE = "继续完成上述任务"
@@ -21,6 +21,17 @@ PROBE_TIMEOUT_SECONDS = 30
 MAX_INCONCLUSIVE_PROBES = 5
 _TOOL_STOPS = ("toolUse", "tool_use", "toolCall", "tool_call")
 _DECISIONS = {"candidate", "blocked", "no_change", "候选"}
+
+
+# Only transport failures from the optional send can reuse a verified reply.
+# ResumeRejected retains the public error code but always fails closed.
+_RESUME_FAILURES = {
+    "strategy_chat_terminated",
+    "strategy_terminal_without_reply",
+    "strategy_history_unavailable",
+    "strategy_resume_unavailable",
+    "strategy_resume_mismatch",
+}
 
 
 class SessionState(Enum):
@@ -248,11 +259,11 @@ async def run_prompt(
                 result, follow_up = await _wait_for_turn(
                     task, probe, since_ms, attempt == limit, deadline
                 )
-        except (TimeoutError, NoActiveStrategyRun):
+        except TimeoutError:
             if not saved:
                 raise
             return saved
-        except (StrategyBotError, PermissionError):
+        except (ResumeRejected, PermissionError):
             raise
         except Exception as exc:
             # Only a failed optional send may fall back. Never suppress
@@ -262,6 +273,10 @@ async def run_prompt(
                 or not task.done()
                 or task.cancelled()
                 or task.exception() is not exc
+                or (
+                    isinstance(exc, StrategyBotError)
+                    and str(exc) not in _RESUME_FAILURES
+                )
             ):
                 raise
             logger.warning("Strategy follow-up failed: %s", type(exc).__name__)

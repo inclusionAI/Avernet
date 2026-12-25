@@ -23,6 +23,10 @@ _SETTLE_INTERVAL = 15.0
 _CLOCK_SKEW_MS = 15_000
 
 
+class ResumeRejected(StrategyBotError):
+    """An access or identity check failed. Never fall back to a prior reply."""
+
+
 class NoActiveStrategyRun(StrategyBotError):
     """A fresh history check is still required before any follow-up."""
 
@@ -150,12 +154,12 @@ async def _history(ws: Any, session: str, identity: tuple[str, int]) -> str:
         if frame.get("type") == "res" and frame.get("id") == request_id:
             break
     payload = frame.get("payload") or {}
-    if (
-        frame.get("ok") is not True
-        or not isinstance(payload, dict)
-        or payload.get("sessionKey", session) != session
-    ):
+    if frame.get("ok") is not True:
+        raise ResumeRejected("strategy_history_unavailable")
+    if not isinstance(payload, dict):
         raise StrategyBotError("strategy_history_unavailable")
+    if payload.get("sessionKey", session) != session:
+        raise ResumeRejected("strategy_history_unavailable")
     messages = payload.get("messages")
     if (
         not isinstance(messages, list)
@@ -195,19 +199,19 @@ def _confirmed_run(
     frame: dict, sent_at_ms: int, lost_at_ms: int, previous: tuple[str, int] | None
 ) -> tuple[str, int]:
     payload = frame.get("payload") or {}
+    if frame.get("ok") is not True:
+        raise ResumeRejected("strategy_resume_unavailable")
     if not isinstance(payload, dict):
         raise StrategyBotError("strategy_resume_unavailable")
-    if frame.get("ok") is not True or payload.get("resumed") is not True:
+    if payload.get("resumed") is not True:
         reason = payload.get("reason") or (frame.get("error") or {}).get("code")
         if reason not in ("NO_ACTIVE_RUN", "CACHE_LIMIT", "AMBIGUOUS_RUN"):
             reason = "UNAVAILABLE"
         logger.warning("RSI strategy resume rejected reason=%s", reason)
-        if (
-            frame.get("ok") is True
-            and payload.get("resumed") is False
-            and reason == "NO_ACTIVE_RUN"
-        ):
+        if payload.get("resumed") is False and reason == "NO_ACTIVE_RUN":
             raise NoActiveStrategyRun("strategy_resume_unavailable")
+        if reason not in ("CACHE_LIMIT", "AMBIGUOUS_RUN"):
+            raise ResumeRejected("strategy_resume_unavailable")
         raise StrategyBotError("strategy_resume_unavailable")
     run_id = payload.get("runId")
     started = payload.get("startedAt")
@@ -219,7 +223,7 @@ def _confirmed_run(
         or started < sent_at_ms - _CLOCK_SKEW_MS
         or started > lost_at_ms + _CLOCK_SKEW_MS
     ):
-        raise StrategyBotError("strategy_resume_mismatch")
+        raise ResumeRejected("strategy_resume_mismatch")
     if payload.get("state") in ("aborted", "error"):
         raise StrategyBotError("strategy_chat_terminated")
     return run_id, started

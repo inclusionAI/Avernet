@@ -326,7 +326,9 @@ the deadline, a nonempty completed reply goes back to the strategy for validatio
 Truncated or nonterminal parent history prevents a wakeup but still permits
 busy detection. If an optional follow-up fails, times out, exhausts its budget
 or returns no text, the last nonempty reply remains available for strategy
-validation. Cancellation, access denial and binding failures still stop the run.
+validation. This includes a terminated or unavailable continuation during
+reconnection. The original send still fails without a saved reply. Cancellation,
+access denial, identity mismatches and binding failures still stop the run.
 With no prior reply an empty reconnect result still requires verified recovery
 or idle evidence.
 A lost worker cannot reclaim a started slot to send another message.
