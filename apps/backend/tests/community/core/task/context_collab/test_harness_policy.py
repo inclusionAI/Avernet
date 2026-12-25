@@ -12,6 +12,7 @@ from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.
     HarnessActionKind as K,
 )
 from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.policy import (
+    COLLET_MAX_AGE,
     creation_window,
     due_action,
     intervention_id,
@@ -178,7 +179,8 @@ def test_ordinary_idle_clock_uses_later_dispatch_or_human_input(recent):
 
 
 def test_creation_window_is_inclusive_and_requires_an_aware_clock():
-    assert creation_window(NOW) == (NOW - timedelta(hours=12), NOW)
+    assert COLLET_MAX_AGE == timedelta(days=7)
+    assert creation_window(NOW) == (NOW - timedelta(days=7), NOW)
     with pytest.raises(ContextCollabValidationError, match="timezone-aware"):
         creation_window(NOW.replace(tzinfo=None))
 
