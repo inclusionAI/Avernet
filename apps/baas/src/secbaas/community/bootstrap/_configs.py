@@ -53,7 +53,6 @@ class ConfigKey(StrEnum):
     BOT_SERVICE_REQUEST_TIMEOUT = "bot_service.request_timeout"
     BOT_SERVICE_WS_PATH = "bot_service.ws_path"
     BOT_SERVICE_CALLER_TOKEN_DOMAINS = "bot_service.caller_token_domains"
-
     # Bot Health Checker
     HEALTH_CHECK_TIMEOUT = "bot_health_checker.health_check.timeout_seconds"
     HEALTH_CHECK_MAX_CONCURRENT = "bot_health_checker.health_check.max_concurrent"
@@ -69,7 +68,6 @@ class ConfigKey(StrEnum):
     CHAT_CLIENT_POOL_SESSION_KEY_TIMEOUT = "chat_client_pool.session_key_timeout"
     CHAT_CLIENT_POOL_MAX_RETRIES = "chat_client_pool.max_retries"
     CHAT_CLIENT_POOL_RETRY_BASE_BACKOFF = "chat_client_pool.retry_base_backoff"
-
     # BotRunner task concurrency
     BOT_RUNNER_SOFTMAX = "bot_runner.softmax"
     BOT_RUNNER_PER_KEY_MAX = "bot_runner.per_key_max"
