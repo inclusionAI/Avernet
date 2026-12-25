@@ -23,11 +23,16 @@ from .contracts import (
     HarnessActionKind,
     WorkHistory,
 )
+from .policy import STALE_WORK_RUN_AGE, probe_deferral
 
 logger = get_logger()
 
 _HISTORY_QUERY_RETRIES = 3
 _HISTORY_RETRY_DELAY = 1.0
+# A probe window is one short string (the product-harness-v1 action id, ~80 B)
+# plus an aware datetime. 1024 entries stay well under 1 MB while bounding a
+# process that sees many Collets; expired entries are pruned on every tick.
+_PROBE_SKIP_MAX_ENTRIES = 1024
 
 
 def _parse_instant(value) -> datetime | None:
@@ -93,6 +98,9 @@ class ColletHarness:
         self._clock = clock
         self._mode_recovery = mode_recovery
         self._after_ids: dict[tuple[str, str], int] = {}
+        # Keyed by (tenant/environment scope, product-harness-v1 action id), so
+        # a pagination wrap in one scope never discards another scope's windows.
+        self._probe_skip_until: dict[tuple[tuple[str, str], str], datetime] = {}
         self._tick_lock = asyncio.Lock()
 
     async def run_once(self, *, limit: int = 50) -> dict[str, int]:
@@ -114,15 +122,22 @@ class ColletHarness:
                             type(exc).__name__,
                         )
                 scope = (get_current_avernet_tenant(), get_current_env())
+                now = self._clock()
+                cursor = self._after_ids.get(scope, 0)
                 identities = await asyncio.to_thread(
                     self._repository.scan,
-                    self._after_ids.get(scope, 0),
+                    cursor,
                     limit,
-                    self._clock(),
+                    now,
                 )
-                self._after_ids[scope] = (
-                    identities[-1] if len(identities) == limit else 0
-                )
+                short_page = len(identities) < limit
+                # A non-zero cursor followed by a short page is a genuine keyset
+                # wrap. A single-page fleet keeps cursor 0 every tick, so its
+                # windows must survive across ticks; expiry and the capacity cap
+                # still bound the table for those fleets.
+                pagination_wrapped = cursor != 0 and short_page
+                self._after_ids[scope] = 0 if short_page else identities[-1]
+                self._prune_probe_skips(now)
                 result = {
                     "scanned": len(identities),
                     "sent": 0,
@@ -131,7 +146,7 @@ class ColletHarness:
                 }
                 for identity in identities:
                     try:
-                        action = await self._next_action(identity)
+                        action = await self._next_action(identity, scope)
                         if action is None:
                             result["skipped"] += 1
                             continue
@@ -159,23 +174,71 @@ class ColletHarness:
                         )
                     else:
                         result["sent"] += 1
+                if pagination_wrapped:
+                    # The keyset cursor wrapped: the next tick starts a fresh
+                    # pagination cycle, so no window from the old cycle applies.
+                    self._clear_probe_skips(scope)
                 return result
 
-    async def _next_action(self, collet_id: int) -> HarnessAction | None:
+    async def _next_action(
+        self, collet_id: int, scope: tuple[str, str]
+    ) -> HarnessAction | None:
+        now = self._clock()
         probe = await asyncio.to_thread(
-            self._repository.history_candidate, collet_id, self._clock()
+            self._repository.history_candidate, collet_id, now
         )
         if probe is not None:
+            key = (scope, probe.action_id)
+            skip_until = self._probe_skip_until.get(key)
+            if skip_until is not None and now < skip_until:
+                # The newest known history is fresh and the Stage is too young
+                # for stale work, so a remote read cannot change the verdict
+                # before skip_until. Ordinary idle rules still run in SQL below.
+                logger.info(
+                    "CONTEXT_COLLAB harness.history_deferred collet_id=%d "
+                    "rollout_id=%d stage_id=%d skip_until=%s",
+                    probe.collet_id,
+                    probe.rollout_id,
+                    probe.stage_id,
+                    skip_until.isoformat(),
+                )
+                return await asyncio.to_thread(
+                    self._repository.claim, collet_id, self._clock()
+                )
             history = await self._read_work_history(probe)
             if not history.has_messages:
                 # Remote reads hold no SQL lock. Reserve only if the exact
                 # execution and human-activity epoch still match.
+                self._probe_skip_until.pop(key, None)
                 return await asyncio.to_thread(
                     self._repository.claim,
                     collet_id,
                     self._clock(),
                     expected=probe,
                 )
+            if probe.dispatched_at is not None:
+                skip_until = probe_deferral(
+                    dispatched_at=probe.dispatched_at,
+                    has_messages=True,
+                    last_message_at=history.last_message_at,
+                )
+                if skip_until is not None:
+                    # A provider-skewed future timestamp must not suppress
+                    # probing indefinitely; a stage-aging window is the longest
+                    # deterministic interval either history rule can need.
+                    skip_until = min(skip_until, now + STALE_WORK_RUN_AGE)
+                stored = self._remember_probe_skip(
+                    key, skip_until, now
+                )
+                if stored:
+                    logger.info(
+                        "CONTEXT_COLLAB harness.history_cooled collet_id=%d "
+                        "rollout_id=%d stage_id=%d skip_until=%s",
+                        probe.collet_id,
+                        probe.rollout_id,
+                        probe.stage_id,
+                        skip_until.isoformat(),
+                    )
             if history.last_message_at is not None:
                 # Nonempty session: try the stale-work rule first, then fall
                 # through to the ordinary idle rules when the messages are fresh.
@@ -189,6 +252,44 @@ class ColletHarness:
                 if stale is not None:
                     return stale
         return await asyncio.to_thread(self._repository.claim, collet_id, self._clock())
+
+    def _prune_probe_skips(self, now: datetime) -> None:
+        """Drop expired windows and enforce the process-local capacity bound."""
+        if not self._probe_skip_until:
+            return
+        for key in [
+            key for key, until in self._probe_skip_until.items() if now >= until
+        ]:
+            self._probe_skip_until.pop(key, None)
+        if len(self._probe_skip_until) > _PROBE_SKIP_MAX_ENTRIES:
+            keep = sorted(
+                self._probe_skip_until.items(), key=lambda item: item[1]
+            )[-_PROBE_SKIP_MAX_ENTRIES:]
+            self._probe_skip_until = dict(keep)
+
+    def _remember_probe_skip(
+        self,
+        key: tuple[tuple[str, str], str],
+        skip_until: datetime | None,
+        now: datetime,
+    ) -> bool:
+        if skip_until is None or now >= skip_until:
+            self._probe_skip_until.pop(key, None)
+            return False
+        if (
+            key not in self._probe_skip_until
+            and len(self._probe_skip_until) >= _PROBE_SKIP_MAX_ENTRIES
+        ):
+            earliest = min(
+                self._probe_skip_until, key=self._probe_skip_until.__getitem__
+            )
+            self._probe_skip_until.pop(earliest, None)
+        self._probe_skip_until[key] = skip_until
+        return True
+
+    def _clear_probe_skips(self, scope: tuple[str, str]) -> None:
+        for key in [key for key in self._probe_skip_until if key[0] == scope]:
+            self._probe_skip_until.pop(key, None)
 
     async def _read_work_history(self, action: HarnessAction) -> WorkHistory:
         route = action.route

@@ -84,6 +84,42 @@ def due_action(
     return None
 
 
+def probe_deferral(
+    *,
+    dispatched_at: datetime,
+    has_messages: bool,
+    last_message_at: datetime | None,
+) -> datetime | None:
+    """Earliest instant a second history probe can change a RUNNING verdict.
+
+    A nonempty, fresh session cannot trigger either history rule yet: missing
+    work is excluded by the mere presence of messages, and stale work only
+    starts once the Stage has run for over twenty minutes *and* its newest
+    message is over ten minutes old. Until both clocks pass, re-reading the
+    remote history every tick only re-confirms "do not intervene".
+
+    Returns ``skip_until = max(newest message + 10m, dispatch + 20m)`` for a
+    nonempty history with a parseable timestamp. A present-but-undated message
+    conservatively falls back to ``dispatch + 20m`` (it can never prove
+    staleness, but must not be mistaken for an empty session). Empty or
+    unavailable history returns None so the caller keeps the immediate
+    missing-work claim path unchanged.
+
+    This is pure: no IO, no clock, no mutation. The caller owns the in-process
+    skip table keyed by the exact execution epoch.
+    """
+    if dispatched_at.tzinfo is None or (
+        last_message_at is not None and last_message_at.tzinfo is None
+    ):
+        raise Invalid("probe deferral clocks must be timezone-aware")
+    if not has_messages:
+        return None
+    run_floor = dispatched_at + STALE_WORK_RUN_AGE
+    if last_message_at is None:
+        return run_floor
+    return max(last_message_at + STALE_WORK_MESSAGE_AGE, run_floor)
+
+
 def intervention_id(
     *,
     scope: Mapping[str, str],

@@ -19,6 +19,7 @@ provides:
   - HarnessActionKind
   - creation_window
   - due_action
+  - probe_deferral
   - intervention_id
 consumes:
   - ProductProfileServiceProtocol
@@ -217,6 +218,42 @@ CAS/cancellation authority. A given execution/human epoch gets at most one
 reserved stale retry, and it is never automatically resent after a timeout or
 crash.
 
+## Fresh nonempty-session probe cooldown
+
+A RUNNING Stage past the ten-minute dispatch grace is a history candidate on
+every tick, but a remote read only changes the verdict in some of those ticks.
+Empty/unavailable history still claims missing work immediately; a nonempty but
+fresh history can trigger neither history rule, and re-reading it every minute
+only re-confirms "do not intervene". After such a read the supervisor records a
+deterministic process-local window using the pure
+[`probe_deferral`](policy.py):
+
+```text
+skip_until = max(newest message + 10m, Stage dispatch + 20m)
+```
+
+A present-but-undated message falls back to `dispatch + 20m` (it can never prove
+staleness, but must not be mistaken for an empty session). Empty/unavailable
+history returns `None`, so the existing missing-work claim path is untouched.
+A provider-skewed future message timestamp is capped at `now + 20m` so it cannot
+suppress probing indefinitely.
+
+The window is keyed by the exact `product-harness-v1` action identity — scope,
+Collet, rollout, Stage, state entry, human-activity epoch and action kind. A new
+dispatch or new human message therefore opens a new epoch whose key misses the
+old window, so probing resumes on the next tick without any invalidation write.
+While `now < skip_until` a tick skips `get_session_messages` and still evaluates
+the ordinary SQL idle rules through `claim`; at or after `skip_until` the next
+probe runs again. The table is process-local: expired keys are pruned on every
+tick, a genuine keyset pagination wrap (non-zero cursor, then a short page)
+clears that scope's windows for the fresh scan cycle, and a hard cap of 1024
+entries keeps it well under 1 MB. A fleet that fits in one page never advances
+the cursor, so its windows survive ticks and expire or evict normally. Within a
+window the probe frequency drops from once per tick to roughly once per ten to
+twenty minutes; a multi-page fleet's genuine pagination wrap starts a fresh
+cycle and re-probes on the next pass. The stale-work detection instant does not
+move (the strict thresholds are unchanged).
+
 ## Human activity and trusted identity
 
 The shared Product service records human `interactive` input after validation,
@@ -301,7 +338,7 @@ and isolated; scan failures are logged and the lifecycle continues next tick.
 
 ## Verification
 
-Pure timing/identity tests:
+Pure timing/identity tests (including `probe_deferral` windows):
 `tests/community/core/task/context_collab/test_harness_policy.py`.
 The dependency gate is
 `tests/community/architecture/test_context_collab_harness_boundaries.py`.
@@ -312,6 +349,9 @@ The missing-work rule's SQL/consumer tests are in
 Stale-work checks, including prefix-limited multi-message history and message
 ordering, are covered in
 `tests/community/repository/task/context_collab/product_relational/test_harness_stale_work.py`.
+Probe-cooldown lifecycle, epoch invalidation, pagination clear, capacity and
+ordinary-idle fall-through are covered in
+`tests/community/repository/task/context_collab/product_relational/test_harness_probe_cooldown.py`.
 Together they exercise the 12-hour creation window (including expiry before
 delivery), thresholds, input receipt timing, persisted identity routing,
 concurrent claims, restart behavior, scope isolation, history-query retry bounds,
