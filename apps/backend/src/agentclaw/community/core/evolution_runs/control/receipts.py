@@ -104,15 +104,27 @@ def validate_report(report, spec, total, rows):
         regressions = {
             c["case_id"] for c in pairs if c["baseline"] and not c["candidate"]
         }
+        delta = sum(int(c["candidate"]) - int(c["baseline"]) for c in pairs)
+        if report.in_scope_regression_count != len(regressions):
+            # benchmark_bridge counts a resolved baseline with an unscored
+            # candidate as a loss. Accept that convention only as a whole,
+            # including its delta and confirmation IDs. Unknowns still block.
+            losses = {
+                c["case_id"]
+                for c in rows
+                if c["baseline"] is True and c["candidate"] is None
+            }
+            regressions |= losses
+            delta -= len(losses)
         require(
             report.in_scope_regression_count == len(regressions)
-            and report.in_scope_resolved_delta
-            == sum(int(c["candidate"]) - int(c["baseline"]) for c in pairs),
+            and report.in_scope_resolved_delta == delta,
             "evaluation_counts_mismatch",
         )
         if report.needs_paired_confirmation_ids:
             require(
-                set(report.needs_paired_confirmation_ids) == regressions,
+                set(report.needs_paired_confirmation_ids) == regressions
+                and len(report.needs_paired_confirmation_ids) == len(regressions),
                 "evaluation_counts_mismatch",
             )
         if report.paired_confirmation:

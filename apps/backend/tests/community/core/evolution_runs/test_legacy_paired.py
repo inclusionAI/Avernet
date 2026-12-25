@@ -32,10 +32,19 @@ def legacy(api):
     return row
 
 
-def publish(storage, rid):
+def publish(storage, rid, stage):
     root = f"rsi/runs/{rid}/eval/"
     raw = storage[root + "request.json"]
     req = json.loads(raw)
+    unscored = stage in (
+        "bridge_unknown",
+        "pairs_unknown",
+        "wrong_unknown_delta",
+        "wrong_unknown_id",
+    )
+    # benchmark_bridge counts resolved -> unscored as a regression. Paired-only
+    # receivers can instead count just the cases scored on both arms.
+    bridge = unscored and stage != "pairs_unknown"
     report = encode(
         dict(
             comparison_id="rsi-cmp-" + rid,
@@ -44,11 +53,18 @@ def publish(storage, rid):
             comparable=True,
             scope_mode="full",
             scheduled=1,
-            scored=1,
-            unknown_count=0,
+            scored=0 if unscored else 1,
+            unknown_count=int(unscored),
             policy_violations=0,
-            in_scope_regression_count=0,
-            in_scope_resolved_delta=0,
+            in_scope_regression_count=int(bridge),
+            in_scope_resolved_delta=-1
+            if bridge and stage != "wrong_unknown_delta"
+            else 0,
+            needs_paired_confirmation_ids=[
+                "wrong" if stage == "wrong_unknown_id" else "q"
+            ]
+            if bridge
+            else [],
         )
     )
     path = "evaluation/comparison.json"
@@ -72,8 +88,9 @@ def publish(storage, rid):
             cases=[
                 dict(
                     case_id="q",
-                    baseline=False,
-                    candidate=False,
+                    baseline=unscored,
+                    candidate=None if unscored else False,
+                    error_code="INFRA_ERROR" if unscored else None,
                     status="completed",
                     attempt=1,
                 )
@@ -85,6 +102,10 @@ def publish(storage, rid):
 @pytest.mark.parametrize(
     "stage",
     [
+        "bridge_unknown",
+        "pairs_unknown",
+        "wrong_unknown_delta",
+        "wrong_unknown_id",
         "retry",
         "queued",
         "strategy_running",
@@ -171,6 +192,8 @@ def test_legacy_run_reaches_paired_settlement(api, stage):
         now += 1
         if row["state"] == "failed":
             code = {
+                "wrong_unknown_delta": "evaluation_counts_mismatch",
+                "wrong_unknown_id": "evaluation_counts_mismatch",
                 "missing": "eval_deadline_exceeded",
                 "running": "eval_deadline_exceeded",
                 "unbound": "evaluation_request_changed",
@@ -186,7 +209,7 @@ def test_legacy_run_reaches_paired_settlement(api, stage):
         ):
             if stage == "eval_queued":
                 row["payload"]["spec"]["api"].pop("evaluation_total")
-            publish(api.storage, rid)
+            publish(api.storage, rid, stage)
             if stage in ("late", "missing", "running"):
                 now = row["payload"]["mount_state"]["eval_deadline_ts"] + 1
             key = root + "progress.json"
@@ -219,7 +242,14 @@ def test_legacy_run_reaches_paired_settlement(api, stage):
     assert row["state"] == "completed"
     assert row["payload"]["comparison"]["scheduled"] == 1
     assert row["payload"]["gate"]["verdict"]
-    assert api.request("GET", f"/evaluations/{rid}/feedback")["summary"]["failed"] == 1
+    record = api.request("GET", f"/evaluations/{rid}/feedback")
+    if stage in ("bridge_unknown", "pairs_unknown"):
+        assert row["payload"]["gate"]["verdict"] == "BLOCKED"
+        assert record["summary"]["unscored"] == 1
+        assert record["summary"]["failed"] == 0
+        assert record["cases"][0]["outcome"] == "unscored"
+    else:
+        assert record["summary"]["failed"] == 1
     driver.start_strategy.assert_called_once()
 
 

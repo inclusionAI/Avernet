@@ -553,6 +553,13 @@ attempts and results with neither digest are rejected. Upgrade receivers
 that emit neither digest first. A poll after the deadline can still settle
 a complete, verified pair. Missing output or an unfinished heartbeat times out.
 
+For full-scope paired reports, count regressions and net changes from
+fully scored pairs. The host also accepts the benchmark bridge convention
+that every baseline pass with an unscored candidate adds one regression
+and subtracts one from the net change. Counts, delta and any confirmation
+IDs must agree with the same convention. The original unknown count is
+preserved. The gate returns `BLOCKED` for either incomplete report.
+
 Drain evaluations already dispatched by older workers before rollout.
 Their checkpoints lack the request digest required for verification.
 The local upgrade tests simulate the strategy boundary and receiver,
