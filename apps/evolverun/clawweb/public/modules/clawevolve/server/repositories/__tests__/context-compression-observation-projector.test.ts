@@ -63,6 +63,47 @@ describe("context compression observation ingestion", () => {
     }
   });
 
+  it("does not infer token savings from a mixed session summary", async () => {
+    const db = await setup(true);
+    const mixedEvent = {
+      ...event,
+      eventId: "EVT-MIXED",
+      payload: {
+        evidence: {
+          compression: {
+            session: {
+              summary: {
+                phaseCount: 2,
+                compressedCount: 1,
+                skippedCount: 1,
+                errorCount: 0,
+                inputTokens: 1400,
+                outputTokens: 600,
+                algorithmId: "session-compaction",
+              },
+            },
+          },
+        },
+      },
+    };
+    mixedEvent.payload = { evidence: mixedEvent.payload.evidence };
+    mixedEvent.payloadDigest = digestCanonicalJson(mixedEvent.payload);
+    try {
+      await projectCompressionObservations(db, mixedEvent);
+      const rows = await db.query("SELECT phase, status, input_tokens, output_tokens, saved_tokens, compression_ratio FROM workflow_compression_observations WHERE event_id = ?", [mixedEvent.eventId]);
+      expect(rows).toEqual([{
+        phase: "session-summary",
+        status: "observed",
+        input_tokens: 1400,
+        output_tokens: 600,
+        saved_tokens: null,
+        compression_ratio: null,
+      }]);
+    } finally {
+      await db.close();
+    }
+  });
+
   it("retains the original evidence when the managed projection table is not present", async () => {
     const db = await setup(false);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

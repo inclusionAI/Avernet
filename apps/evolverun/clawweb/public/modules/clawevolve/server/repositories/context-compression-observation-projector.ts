@@ -76,6 +76,18 @@ function statusOf(source: RecordValue, fallback = "observed"): string {
   if (value === "compressed" || value === "skipped" || value === "fallback" || value === "failed" || value === "error" || value === "observed") return value;
   if (bool(get(source, "fallback", "isFallback")) === true) return "fallback";
   if (bool(get(source, "wasCompressed", "compressed")) === true) return "compressed";
+
+  // ClawMind's session summary is an aggregate counter, not a compression
+  // result. Only treat it as compressed when every recorded phase completed
+  // compression; a mixed/skipped session must not imply token savings.
+  const phaseCount = integer(get(source, "phaseCount", "phase_count"));
+  const compressedCount = integer(get(source, "compressedCount", "compressed_count"));
+  const skippedCount = integer(get(source, "skippedCount", "skipped_count")) ?? 0;
+  const errorCount = integer(get(source, "errorCount", "error_count")) ?? 0;
+  if (phaseCount != null && compressedCount != null && phaseCount > 0) {
+    if (compressedCount === phaseCount && skippedCount === 0 && errorCount === 0) return "compressed";
+    if (skippedCount > 0 && compressedCount === 0 && errorCount === 0) return "skipped";
+  }
   return fallback;
 }
 
@@ -97,12 +109,18 @@ function phaseProjection(source: RecordValue, fallback: RecordValue | null, phas
     ?? integer(get(fallback, "inputTokens", "input_tokens", "tokensBefore", "tokens_before"));
   const outputTokens = integer(get(source, "outputTokens", "output_tokens", "tokensAfter", "tokens_after"))
     ?? integer(get(fallback, "outputTokens", "output_tokens", "tokensAfter", "tokens_after"));
-  const savedTokens = integer(get(source, "savedTokens", "saved_tokens", "tokensSaved", "tokens_saved"))
-    ?? (inputTokens != null && outputTokens != null ? Math.max(inputTokens - outputTokens, 0) : null);
-  const compressionRatio = decimal(get(source, "compressionRatio", "compression_ratio", "ratio")
-    ?? (inputTokens && outputTokens != null ? outputTokens / inputTokens : null), 9999.99999999);
   const fallbackReason = text(get(source, "fallbackReason", "fallback_reason"), 255);
   const skipReason = text(get(source, "skipReason", "skip_reason", "reason"), 255);
+  const status = statusOf(source);
+  const explicitSavedTokens = integer(get(source, "savedTokens", "saved_tokens", "tokensSaved", "tokens_saved"));
+  const explicitCompressionRatio = decimal(get(source, "compressionRatio", "compression_ratio", "ratio"), 9999.99999999);
+  // Never infer savings from an aggregate that includes skipped/error phases.
+  // Explicit producer metrics remain valid; only the derived fallback is gated.
+  const canDeriveCompression = status === "compressed" || status === "fallback";
+  const savedTokens = explicitSavedTokens
+    ?? (canDeriveCompression && inputTokens != null && outputTokens != null ? Math.max(inputTokens - outputTokens, 0) : null);
+  const compressionRatio = explicitCompressionRatio
+    ?? (canDeriveCompression && inputTokens != null && inputTokens > 0 && outputTokens != null ? outputTokens / inputTokens : null);
   const fallbackFlag = bool(get(source, "fallback", "isFallback")) ?? (fallbackReason != null ? true : null);
   return {
     phase: text(phase, 64) ?? "unknown",
@@ -111,7 +129,7 @@ function phaseProjection(source: RecordValue, fallback: RecordValue | null, phas
     schemaVersion: text(get(source, "schemaVersion", "schema_version"), 64)
       ?? text(get(fallback, "schemaVersion", "schema_version"), 64)
       ?? "context-compression/v1",
-    status: statusOf(source),
+    status,
     inputTokens,
     outputTokens,
     savedTokens,
