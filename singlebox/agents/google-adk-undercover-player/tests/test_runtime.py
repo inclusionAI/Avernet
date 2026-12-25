@@ -1,0 +1,221 @@
+"""BCN V3 runtime contract tests: abort, late suppression, isolation, idempotency."""
+
+from __future__ import annotations
+
+import asyncio
+
+from conftest import bcs_wrap, node_prompt
+
+from google_adk_player.domain import PlayerAnswer, PlayerTask
+from google_adk_player.envelope import PrivateSeat
+from google_adk_player.runtime import Runtime
+
+
+class FakePlayer:
+    def __init__(self, handler):
+        self.handler = handler
+        self.calls: list[PlayerTask] = []
+
+    async def answer(self, task: PlayerTask) -> PlayerAnswer:
+        self.calls.append(task)
+        return await self.handler(task)
+
+
+async def test_abort_cancels_inflight_and_suppresses_late_final():
+    sent: list[dict] = []
+    started = asyncio.Event()
+    gate = asyncio.Event()
+
+    async def slow(task: PlayerTask) -> PlayerAnswer:
+        started.set()
+        try:
+            await gate.wait()
+        except asyncio.CancelledError:
+            raise
+        return PlayerAnswer("迟到发言", 1, 10, 5)
+
+    runtime = Runtime(
+        FakePlayer(slow), lambda f: _append(sent, f), private_seats={}, player_timeout=10
+    )
+    await runtime.dispatch(
+        {
+            "type": "req",
+            "id": "req-1",
+            "method": "chat.send",
+            "params": {
+                "bcs_session_id": "g:s1",
+                "session_key": "g:s1",
+                "message": {
+                    "content": bcs_wrap(
+                        node_prompt("speak_2", "你是2号，词是【雨伞】。不超过25字。")
+                    )
+                },
+            },
+        }
+    )
+    await started.wait()
+    await runtime.dispatch(
+        {
+            "type": "req",
+            "id": "abort-1",
+            "method": "chat.abort",
+            "params": {"session_key": "g:s1", "run_id": "req-1"},
+        }
+    )
+    # Attempt to emit a late final result — must be ignored.
+    emitted = await runtime.emit("req-1", "final", content="迟到发言")
+    assert emitted is False
+    events = [f for f in sent if f.get("type") == "event"]
+    assert len(events) == 1
+    assert events[0]["payload"]["state"] == "aborted"
+    assert events[0]["payload"]["runId"] == "req-1"
+    abort_res = [f for f in sent if f.get("id") == "abort-1"][0]
+    assert abort_res["ok"] is True
+    assert abort_res["payload"]["aborted_run_ids"] == ["req-1"]
+
+
+async def test_session_isolation_and_eulogy_memory():
+    sent: list[dict] = []
+    seats: dict[str, PrivateSeat] = {}
+
+    async def ok(task: PlayerTask) -> PlayerAnswer:
+        return PlayerAnswer(f"seat={task.seat}", 1, 1, 1)
+
+    runtime = Runtime(
+        FakePlayer(ok), lambda f: _append(sent, f), private_seats=seats, player_timeout=10
+    )
+    await runtime.dispatch(
+        {
+            "type": "req",
+            "id": "s1-speak",
+            "method": "chat.send",
+            "params": {
+                "bcs_session_id": "g:s1",
+                "session_key": "g:s1",
+                "message": {
+                    "content": node_prompt("speak_2", "你是2号，词是【雨伞】。不超过25字。")
+                },
+            },
+        }
+    )
+    await runtime.dispatch(
+        {
+            "type": "req",
+            "id": "s2-speak",
+            "method": "chat.send",
+            "params": {
+                "bcs_session_id": "g:s2",
+                "session_key": "g:s2",
+                "message": {
+                    "content": node_prompt("speak_5", "你是5号，词是【咖啡】。不超过25字。")
+                },
+            },
+        }
+    )
+    await asyncio.sleep(0.05)
+    assert seats["g:s1"] == PrivateSeat(2, "雨伞")
+    assert seats["g:s2"] == PrivateSeat(5, "咖啡")
+    await runtime.dispatch(
+        {
+            "type": "req",
+            "id": "s1-eulogy",
+            "method": "chat.send",
+            "params": {
+                "bcs_session_id": "g:s1",
+                "session_key": "g:s1",
+                "message": {"content": "你在第1轮被投出局了，留一句不超过25字的遗言。"},
+            },
+        }
+    )
+    await asyncio.sleep(0.05)
+    eulogy_evt = [
+        f for f in sent if f.get("type") == "event" and f["payload"]["runId"] == "s1-eulogy"
+    ][0]
+    assert eulogy_evt["payload"]["content"] == "seat=2"
+    await runtime.close()
+
+
+async def test_duplicate_delivery_and_inject_and_history():
+    sent: list[dict] = []
+    calls = 0
+
+    async def ok(task: PlayerTask) -> PlayerAnswer:
+        nonlocal calls
+        calls += 1
+        return PlayerAnswer("我投1号", 1, 1, 1)
+
+    runtime = Runtime(
+        FakePlayer(ok), lambda f: _append(sent, f), private_seats={}, player_timeout=10
+    )
+    frame = {
+        "type": "req",
+        "id": "dup-1",
+        "method": "chat.send",
+        "params": {
+            "bcs_session_id": "g:s1",
+            "session_key": "g:s1",
+            "message": {
+                "content": node_prompt(
+                    "vote_2",
+                    "你是2号，词是【雨伞】。\n可以投：1号、3号；不能投自己。",
+                    {"alive": ["1号 A", "2号 B", "3号 C"]},
+                )
+            },
+        },
+    }
+    await runtime.dispatch(frame)
+    await runtime.dispatch(frame)
+    await runtime.dispatch(
+        {
+            "type": "req",
+            "id": "inj-1",
+            "method": "chat.inject",
+            "params": {
+                "bcs_session_id": "g:s1",
+                "session_key": "g:s1",
+                "message": {"content": "广播"},
+            },
+        }
+    )
+    await runtime.dispatch(
+        {"type": "req", "id": "hist-1", "method": "chat.history", "params": {"session_key": "g:s1"}}
+    )
+    await asyncio.sleep(0.05)
+    assert calls == 1
+    assert [f for f in sent if f.get("id") == "inj-1"][0]["ok"] is True
+    assert [f for f in sent if f.get("id") == "hist-1"][0]["payload"]["messages"] == []
+    await runtime.close()
+
+
+async def test_provider_exception_does_not_leak_secrets():
+    sent: list[dict] = []
+
+    async def boom(task: PlayerTask) -> PlayerAnswer:
+        raise RuntimeError("SECRET_API_KEY_LEAK")
+
+    runtime = Runtime(
+        FakePlayer(boom), lambda f: _append(sent, f), private_seats={}, player_timeout=10
+    )
+    await runtime.dispatch(
+        {
+            "type": "req",
+            "id": "err-1",
+            "method": "chat.send",
+            "params": {
+                "bcs_session_id": "g:s1",
+                "session_key": "g:s1",
+                "message": {
+                    "content": node_prompt("speak_2", "你是2号，词是【雨伞】。不超过25字。")
+                },
+            },
+        }
+    )
+    await asyncio.sleep(0.05)
+    evt = [f for f in sent if f.get("type") == "event"][0]
+    assert evt["payload"]["state"] == "error"
+    assert "SECRET_API_KEY_LEAK" not in str(evt)
+    await runtime.close()
+
+
+async def _append(sent: list[dict], frame: dict) -> None:
+    sent.append(frame)

@@ -1,0 +1,505 @@
+{
+  "version": "local-96d6d222bcef92de",
+  "stock_referee": true,
+  "human": "automated",
+  "model": "Spark-X2.6",
+  "deployments": 1,
+  "tables": [
+    {
+      "attempt": 1, "session": "27c7dbe7", "start_ms": 1797827722956, "seconds": 376.7,
+      "seat": 1, "starts": 1, "recovery": 0, "human_inputs": 2, "checks": 154,
+      "restored": true, "bcs": "completed", "phase": "FINISHED",
+      "actions": {"speeches": 1, "speech_violations": 0, "valid_votes": 1, "abstentions": 0, "invalid_votes": 0},
+      "sdk_strict": true,
+      "result": {
+        "session_suffix": "27c7dbe7", "bcs_status": "completed", "referee_phase": "FINISHED",
+        "round": 1, "result_verified": true, "status": "verified", "winner": "civilian",
+        "result_sha256": "3a3333cdb00681d5bc183cd0a0cb6a40203229d75989ccc6c63d49e1bf2b0f6c",
+        "published_undercover": 4
+      },
+      "reread": true, "announced": true, "format_hints": [],
+      "flows": [
+        {
+          "run": "sm-053e8f53-9a0e-4e12-9dfd-506475333f07",
+          "kind": "speak", "round": 1, "stage": "regular", "render": 1, "time": 1797827732356,
+          "nodes": ["collect", "speak_1", "speak_2", "speak_3", "speak_4", "speak_5", "speak_6"],
+          "completed": 7, "done": true, "args": 1,
+          "parents_verified": [1, 2, 3, 4, 5, 6], "archive_verified": [1, 2, 3, 4, 5, 6],
+          "changed": [], "wrapped": [], "violations": [],
+          "lengths": {"1": [16, 16], "2": [11, 11], "3": [13, 13], "4": [13, 13], "5": [17, 17], "6": [17, 17]},
+          "sdk": {
+            "delivery": "smnode-sm-053e8f53-9a0e-4e12-9dfd-506475333f07-speak_1-0",
+            "events": ["accepted", "final"], "elapsed_ms": 2645, "source_violation": false,
+            "speech_sha256": "0e920587382e6aacd84fb8726495fbd1e8de423cd5404d3ac13cdddc672d39a7"
+          },
+          "sha256": [
+            "90952630e18ec7f28c6ff75d9d52a3b971f99c65453acd13a452dca103ce9a89",
+            "90952630e18ec7f28c6ff75d9d52a3b971f99c65453acd13a452dca103ce9a89"
+          ],
+          "public": {
+            "1": "化妆台边常摆着，帮人提气色的小物",
+            "2": "小圆盒，轻轻一扫便上色",
+            "3": "每天出门前会用到的扁盒小物",
+            "4": "遇到合适场合才容易想起它。",
+            "5": "质地应该偏细，上脸透着一点自然暖意",
+            "6": "说真的，想上镜时就往脸上扫的那层色"
+          }
+        },
+        {
+          "run": "sm-c8315899-43a1-4c89-a317-3ee45e008231",
+          "kind": "vote", "round": 1, "stage": "regular", "render": 1, "time": 1797828035838,
+          "nodes": ["tally", "vote_1", "vote_2", "vote_3", "vote_4", "vote_5", "vote_6", "vote_start"],
+          "completed": 8, "done": true, "args": 1,
+          "parents_verified": [1, 2, 3, 4, 5, 6], "archive_verified": [1, 2, 3, 4, 5, 6],
+          "changed": [], "wrapped": [], "violations": [],
+          "original": {"1": 4, "2": 4, "3": 4, "4": 1, "5": 6, "6": 4},
+          "counted": {"1": 4, "2": 4, "3": 4, "4": 1, "5": 6, "6": 4},
+          "parsed": [1, 2, 3, 4, 5, 6],
+          "counts": {"4": 4, "1": 1, "6": 1},
+          "eliminated": 4,
+          "tie": false,
+          "order": [1, 2, 3, 4, 5, 6],
+          "pending": false,
+          "sdk": {
+            "delivery": "smnode-sm-c8315899-43a1-4c89-a317-3ee45e008231-vote_1-0",
+            "events": ["accepted", "vote_evidence", "final"], "elapsed_ms": 2643,
+            "ballot": "我投4号",
+            "cited_seat": 4,
+            "basis": "comparison",
+            "refs": ["E4", "E6"]
+          },
+          "sha256": [
+            "f4988bfb7756e6dcb31b71fd6b49c8fa29ee206a0442a45282ad2841ef6e3bac",
+            "f4988bfb7756e6dcb31b71fd6b49c8fa29ee206a0442a45282ad2841ef6e3bac"
+          ],
+          "public": {"1": "我投4号", "2": "我投4号", "3": "我投4号", "4": "我投1号", "5": "我投6号", "6": "我投4号"}
+        }
+      ],
+      "revealed": {"undercover": [4], "max_rounds": 6},
+      "announcement_observation": {
+        "suffix": "27c7dbe7",
+        "after_last_graph_start": true,
+        "host_assistant": true,
+        "correct_winner": true,
+        "both_words": true,
+        "separate_correct_seat_lines": 6,
+        "end_marker": true,
+        "exact_phrase": true,
+        "first_detector": true,
+        "timestamp": 1797828099671,
+        "message_sha256": "53bf4d639aa24d9ec49029ede91030dda41df146fb89eaf15470eb7ae2cbe15c"
+      }
+    },
+    {
+      "attempt": 2, "session": "6c0f9f5a", "start_ms": 1797828150015, "seconds": 402.8,
+      "seat": 1, "starts": 1, "recovery": 0, "human_inputs": 2, "checks": 148,
+      "restored": true, "bcs": "completed", "phase": "FINISHED",
+      "actions": {"speeches": 2, "speech_violations": 0, "valid_votes": 2, "abstentions": 0, "invalid_votes": 0},
+      "sdk_strict": true,
+      "result": {
+        "session_suffix": "6c0f9f5a", "bcs_status": "completed", "referee_phase": "FINISHED",
+        "round": 2, "result_verified": true, "status": "verified", "winner": "civilian",
+        "result_sha256": "4c7628e91eeef279ee746784e77f8bfd03b26685ca328c2ff5970dd1c6c94c27",
+        "published_undercover": 3
+      },
+      "reread": true, "announced": true, "format_hints": [],
+      "flows": [
+        {
+          "run": "sm-e87eb336-ab0d-44d6-aafd-80992bb3509a",
+          "kind": "speak", "round": 1, "stage": "regular", "render": 1, "time": 1797828161642,
+          "nodes": ["collect", "speak_1", "speak_2", "speak_3", "speak_4", "speak_5", "speak_6"],
+          "completed": 7, "done": true, "args": 1,
+          "parents_verified": [1, 2, 3, 4, 5, 6], "archive_verified": [1, 2, 3, 4, 5, 6],
+          "changed": [], "wrapped": [], "violations": [],
+          "lengths": {"1": [16, 16], "2": [16, 16], "3": [16, 16], "4": [15, 15], "5": [16, 16], "6": [12, 12]},
+          "sdk": {
+            "delivery": "smnode-sm-e87eb336-ab0d-44d6-aafd-80992bb3509a-speak_1-0",
+            "events": ["accepted", "final"], "elapsed_ms": 2553, "source_violation": false,
+            "speech_sha256": "f3500a2a9d44213e21b97d0b830106aca6110a7ff44cf5a9bcffede6778465b3"
+          },
+          "sha256": [
+            "df18b735df94cd93a16472ae663fcbab1b0f8b941389a6c32a4dbd5d0570353c",
+            "df18b735df94cd93a16472ae663fcbab1b0f8b941389a6c32a4dbd5d0570353c"
+          ],
+          "public": {
+            "1": "下雨天在高架下等它，身上会沾雾气",
+            "2": "车厢比公交长一截，沿轨道一趟趟跑",
+            "3": "在地下跑，一趟趟来回，载着人赶路",
+            "4": "坐上去不闷，窗外街景一路往后溜",
+            "5": "站台屏幕跳站名，报站声就在耳边响",
+            "6": "日常生活中偶尔会碰见它。"
+          }
+        },
+        {
+          "run": "sm-aa1db70f-1d58-404a-972d-bc5a1b3e6aa3",
+          "kind": "vote", "round": 1, "stage": "regular", "render": 1, "time": 1797828378316,
+          "nodes": ["tally", "vote_1", "vote_2", "vote_3", "vote_4", "vote_5", "vote_6", "vote_start"],
+          "completed": 8, "done": true, "args": 1,
+          "parents_verified": [1, 2, 3, 4, 5, 6], "archive_verified": [1, 2, 3, 4, 5, 6],
+          "changed": [], "wrapped": [], "violations": [],
+          "original": {"1": 6, "2": 3, "3": 6, "4": 1, "5": 6, "6": 3},
+          "counted": {"1": 6, "2": 3, "3": 6, "4": 1, "5": 6, "6": 3},
+          "parsed": [1, 2, 3, 4, 5, 6],
+          "counts": {"6": 3, "3": 2, "1": 1},
+          "eliminated": 6,
+          "tie": false,
+          "order": [1, 2, 3, 4, 5, 6],
+          "pending": false,
+          "sdk": {
+            "delivery": "smnode-sm-aa1db70f-1d58-404a-972d-bc5a1b3e6aa3-vote_1-0",
+            "events": ["accepted", "vote_evidence", "final"], "elapsed_ms": 1750,
+            "ballot": "我投6号",
+            "cited_seat": 6,
+            "basis": "comparison",
+            "refs": ["E6", "E2"]
+          },
+          "sha256": [
+            "0275271469b79ef015f327187fe1fe2de108f4b132397231655607d323405baf",
+            "0275271469b79ef015f327187fe1fe2de108f4b132397231655607d323405baf"
+          ],
+          "public": {"1": "我投6号", "2": "我投3号", "3": "我投6号", "4": "我投1号", "5": "我投6号", "6": "我投3号"}
+        },
+        {
+          "run": "sm-b73aa5ba-ca1d-4e1d-8cca-b1d3a6980a10",
+          "kind": "speak", "round": 2, "stage": "regular", "render": 1, "time": 1797828445632,
+          "nodes": ["collect", "speak_1", "speak_2", "speak_3", "speak_4", "speak_5"],
+          "completed": 6, "done": true, "args": 1,
+          "parents_verified": [1, 2, 3, 4, 5], "archive_verified": [1, 2, 3, 4, 5],
+          "changed": [], "wrapped": [], "violations": [],
+          "lengths": {"1": [15, 15], "2": [18, 18], "3": [15, 15], "4": [14, 14], "5": [14, 14]},
+          "sdk": {
+            "delivery": "smnode-sm-b73aa5ba-ca1d-4e1d-8cca-b1d3a6980a10-speak_1-0",
+            "events": ["accepted", "final"], "elapsed_ms": 2555, "source_violation": false,
+            "speech_sha256": "d8e6f2557d78b5cbd87acae18aacff7d49c4887d604bbd00fb08baa235074b09"
+          },
+          "sha256": [
+            "58ca05dcfb1616212e5706b86c7c6450511c52882ce756980d5f5c7cfe37e702",
+            "58ca05dcfb1616212e5706b86c7c6450511c52882ce756980d5f5c7cfe37e702"
+          ],
+          "public": {
+            "1": "午间人多时，坐它晃着看沿途铺面",
+            "2": "隔几分钟一趟，坐上一会儿就能到目的地",
+            "3": "早晚高峰挤上它，图的是准点不堵",
+            "4": "过弯时车身一斜，坐着也觉稳当",
+            "5": "高架段上，窗外楼影唰唰往后退"
+          }
+        },
+        {
+          "run": "sm-de49fbdc-c225-4be8-b466-171cd5192514",
+          "kind": "vote", "round": 2, "stage": "regular", "render": 1, "time": 1797828495570,
+          "nodes": ["tally", "vote_1", "vote_2", "vote_3", "vote_4", "vote_5", "vote_start"],
+          "completed": 7, "done": true, "args": 1,
+          "parents_verified": [1, 2, 3, 4, 5], "archive_verified": [1, 2, 3, 4, 5],
+          "changed": [], "wrapped": [], "violations": [],
+          "original": {"1": 3, "2": 3, "3": 4, "4": 3, "5": 3},
+          "counted": {"1": 3, "2": 3, "3": 4, "4": 3, "5": 3},
+          "parsed": [1, 2, 3, 4, 5],
+          "counts": {"3": 4, "4": 1},
+          "eliminated": 3,
+          "tie": false,
+          "order": [1, 2, 3, 4, 5],
+          "pending": false,
+          "sdk": {
+            "delivery": "smnode-sm-de49fbdc-c225-4be8-b466-171cd5192514-vote_1-0",
+            "events": ["accepted", "vote_evidence", "final"], "elapsed_ms": 2124,
+            "ballot": "我投3号",
+            "cited_seat": 3,
+            "basis": "comparison",
+            "refs": ["E3", "E2"]
+          },
+          "sha256": [
+            "c91071f7a326805eabdbc937d4beb83af6bbaa13a8f6be395504d0f5a2dd35c5",
+            "c91071f7a326805eabdbc937d4beb83af6bbaa13a8f6be395504d0f5a2dd35c5"
+          ],
+          "public": {"1": "我投3号", "2": "我投3号", "3": "我投4号", "4": "我投3号", "5": "我投3号"}
+        }
+      ],
+      "revealed": {"undercover": [3], "max_rounds": 6},
+      "announcement_observation": {
+        "suffix": "6c0f9f5a",
+        "after_last_graph_start": true,
+        "host_assistant": true,
+        "correct_winner": true,
+        "both_words": true,
+        "separate_correct_seat_lines": 6,
+        "end_marker": true,
+        "exact_phrase": true,
+        "first_detector": true,
+        "timestamp": 1797828553824,
+        "message_sha256": "57e39ecda24bedf5e905cf5f231e4287c1f77d8d6dc5a609519ba85ba65bea7d"
+      }
+    },
+    {
+      "attempt": 3, "session": "44a08808", "start_ms": 1797828603812, "seconds": 674.0,
+      "seat": 6, "starts": 1, "recovery": 0, "human_inputs": 4, "checks": 233,
+      "restored": true, "bcs": "completed", "phase": "FINISHED",
+      "actions": {"speeches": 3, "speech_violations": 0, "valid_votes": 5, "abstentions": 0, "invalid_votes": 0},
+      "sdk_strict": true,
+      "result": {
+        "session_suffix": "44a08808", "bcs_status": "completed", "referee_phase": "FINISHED",
+        "round": 3, "result_verified": true, "status": "verified", "winner": "civilian",
+        "result_sha256": "d61bd398fa4a4e3fd4f317ed91497b92f629c4b9adba94ce17a09ab34e7c2555",
+        "published_undercover": 3
+      },
+      "reread": true, "announced": true, "format_hints": [],
+      "flows": [
+        {
+          "run": "sm-3bd72ae7-968a-4785-ae3a-1734a8f051dd",
+          "kind": "speak", "round": 1, "stage": "regular", "render": 1, "time": 1797828619256,
+          "nodes": ["collect", "speak_1", "speak_2", "speak_3", "speak_4", "speak_5", "speak_6"],
+          "completed": 7, "done": true, "args": 2,
+          "parents_verified": [], "archive_verified": [],
+          "changed": [], "wrapped": [], "violations": [],
+          "lengths": {"1": [12, 12], "2": [12, 12], "3": [12, 12], "4": [13, 13], "5": [15, 15], "6": [13, 13]},
+          "sdk": {
+            "delivery": "smnode-sm-3bd72ae7-968a-4785-ae3a-1734a8f051dd-speak_6-0",
+            "events": ["accepted", "final"], "elapsed_ms": 2227, "source_violation": false,
+            "speech_sha256": "b4e692f171c635d09331c8a8bcde33984bf500e89c43f0cb1be7e5759deb7822"
+          },
+          "sha256": [
+            "75baa66ee4c6e859ace7288d8dff8f6c12a1969e0db366dee67f9446cdf30b9e",
+            "75baa66ee4c6e859ace7288d8dff8f6c12a1969e0db366dee67f9446cdf30b9e"
+          ],
+          "public": {
+            "1": "常在桌面上，形状是圆柱体",
+            "2": "日常生活中偶尔会碰见它。",
+            "3": "用完手里大概会留着点温度",
+            "4": "说真的，出远门我总想带上它",
+            "5": "外壳多是金属，拿在手里有些分量",
+            "6": "天冷上班，我习惯把它摆桌上"
+          },
+          "submissions": [
+            {"attempt": "1", "keys_match": false, "types": ["str"], "eq_archive": 0, "arg_eq_upstream": 0},
+            {"attempt": "1", "keys_match": true, "types": ["str"], "eq_archive": 6, "arg_eq_upstream": 6}
+          ]
+        },
+        {
+          "run": "sm-67eb998e-5d06-4b7d-bf5e-d9d46ab232f3",
+          "kind": "vote", "round": 1, "stage": "regular", "render": 1, "time": 1797828749700,
+          "nodes": ["tally", "vote_1", "vote_2", "vote_3", "vote_4", "vote_5", "vote_6", "vote_start"],
+          "completed": 8, "done": true, "args": 1,
+          "parents_verified": [1, 2, 3, 4, 5, 6], "archive_verified": [1, 2, 3, 4, 5, 6],
+          "changed": [], "wrapped": [], "violations": [],
+          "original": {"1": 2, "2": 1, "3": 4, "4": 2, "5": 3, "6": 1},
+          "counted": {"1": 2, "2": 1, "3": 4, "4": 2, "5": 3, "6": 1},
+          "parsed": [1, 2, 3, 4, 5, 6],
+          "counts": {"2": 2, "1": 2, "4": 1, "3": 1},
+          "eliminated": 2,
+          "tie": true,
+          "order": [1, 2, 3, 4, 5, 6],
+          "pending": false,
+          "sdk": {
+            "delivery": "smnode-sm-67eb998e-5d06-4b7d-bf5e-d9d46ab232f3-vote_6-0",
+            "events": ["accepted", "vote_evidence", "final"], "elapsed_ms": 1584,
+            "ballot": "我投1号",
+            "cited_seat": 1,
+            "basis": "comparison",
+            "refs": ["E1", "E3"]
+          },
+          "sha256": [
+            "67a73c4293d2a330fd480c7f97a62c238ee4a06097674a15f8d7bcdbd0514da7",
+            "67a73c4293d2a330fd480c7f97a62c238ee4a06097674a15f8d7bcdbd0514da7"
+          ],
+          "public": {"1": "我投2号", "2": "我投1号", "3": "我投4号", "4": "我投2号", "5": "我投3号", "6": "我投1号"}
+        },
+        {
+          "run": "sm-233612a4-a0a1-4b24-9db6-55331c4140b6",
+          "kind": "speak", "round": 1, "stage": "pk", "render": 1, "time": 1797828833773,
+          "nodes": ["collect", "speak_1", "speak_2"],
+          "completed": 3, "done": true, "args": 1,
+          "parents_verified": [1, 2], "archive_verified": [1, 2],
+          "changed": [], "wrapped": [], "violations": [],
+          "lengths": {"1": [14, 14], "2": [12, 12]},
+          "sha256": [
+            "c29ea566be8dd6d0e084e3269ffff677532b2bdd83ef590098e8b6028e0a12e6",
+            "c29ea566be8dd6d0e084e3269ffff677532b2bdd83ef590098e8b6028e0a12e6"
+          ],
+          "public": {"1": "常要喝热饮时，它总在手边待着", "2": "换一个场景感受会不一样。"}
+        },
+        {
+          "run": "sm-f4dc65bd-6ce5-4a4b-b440-b921427f3f4d",
+          "kind": "vote", "round": 1, "stage": "pk", "render": 1, "time": 1797828857506,
+          "nodes": ["tally", "vote_1", "vote_2", "vote_3", "vote_4", "vote_5", "vote_6", "vote_start"],
+          "completed": 8, "done": true, "args": 1,
+          "parents_verified": [1, 2, 3, 4, 5, 6], "archive_verified": [1, 2, 3, 4, 5, 6],
+          "changed": [], "wrapped": [], "violations": [],
+          "original": {"1": 2, "2": 1, "3": 2, "4": 2, "5": 2, "6": 2},
+          "counted": {"1": 2, "2": 1, "3": 2, "4": 2, "5": 2, "6": 2},
+          "parsed": [1, 2, 3, 4, 5, 6],
+          "counts": {"2": 5, "1": 1},
+          "eliminated": 2,
+          "tie": false,
+          "order": [1, 2],
+          "pending": false,
+          "sdk": {
+            "delivery": "smnode-sm-f4dc65bd-6ce5-4a4b-b440-b921427f3f4d-vote_6-0",
+            "events": ["accepted", "vote_evidence", "final"], "elapsed_ms": 1840,
+            "ballot": "我投2号",
+            "cited_seat": 2,
+            "basis": "comparison",
+            "refs": ["E2", "E1"]
+          },
+          "sha256": [
+            "64af290c558854fb41fbdddc92707e8371089515adf92f899c03c4c390fd1d72",
+            "64af290c558854fb41fbdddc92707e8371089515adf92f899c03c4c390fd1d72"
+          ],
+          "public": {"1": "我投2号", "2": "我投1号", "3": "我投2号", "4": "我投2号", "5": "我投2号", "6": "我投2号"}
+        },
+        {
+          "run": "sm-53b7b577-dfbb-4300-8611-94915e4f5b41",
+          "kind": "speak", "round": 2, "stage": "regular", "render": 1, "time": 1797828889721,
+          "nodes": ["collect", "speak_1", "speak_3", "speak_4", "speak_5", "speak_6"],
+          "completed": 6, "done": true, "args": 1,
+          "parents_verified": [1, 3, 4, 5, 6], "archive_verified": [1, 3, 4, 5, 6],
+          "changed": [], "wrapped": [], "violations": [],
+          "lengths": {"1": [13, 13], "3": [13, 13], "4": [16, 16], "5": [12, 12], "6": [12, 12]},
+          "sdk": {
+            "delivery": "smnode-sm-53b7b577-dfbb-4300-8611-94915e4f5b41-speak_6-0",
+            "events": ["accepted", "final"], "elapsed_ms": 3140, "source_violation": false,
+            "speech_sha256": "6bb2e75a07e3ee25c7d31160992e1cb3a943906b9613b3130a3219ec5f145163"
+          },
+          "sha256": [
+            "9ebc2359b4607e393f65dc816e8aa9a5bb8386f885b5617b0a33e2a7da557271",
+            "9ebc2359b4607e393f65dc816e8aa9a5bb8386f885b5617b0a33e2a7da557271"
+          ],
+          "public": {"1": "体积不大，塞包里不太占地方", "3": "想喝口热的，通常先想到找它", "4": "说真的，它往桌上一搁，就不太爱动", "5": "杯口拧紧了，倒放着也不慌", "6": "天冷泡茶，我总把它搁手边"}
+        },
+        {
+          "run": "sm-2dd3022c-2b93-427b-86bc-b4317153bd53",
+          "kind": "vote", "round": 2, "stage": "regular", "render": 1, "time": 1797828957043,
+          "nodes": ["tally", "vote_1", "vote_3", "vote_4", "vote_5", "vote_6", "vote_start"],
+          "completed": 7, "done": true, "args": 1,
+          "parents_verified": [1, 3, 4, 5, 6], "archive_verified": [1, 3, 4, 5, 6],
+          "changed": [], "wrapped": [], "violations": [],
+          "original": {"1": 4, "3": 5, "4": 5, "5": 4, "6": 1},
+          "counted": {"1": 4, "3": 5, "4": 5, "5": 4, "6": 1},
+          "parsed": [1, 3, 4, 5, 6],
+          "counts": {"4": 2, "5": 2, "1": 1},
+          "eliminated": 4,
+          "tie": true,
+          "order": [1, 3, 4, 5, 6],
+          "pending": false,
+          "sdk": {
+            "delivery": "smnode-sm-2dd3022c-2b93-427b-86bc-b4317153bd53-vote_6-0",
+            "events": ["accepted", "draft_rejected", "draft_rejected", "regular_reference_retry", "vote_evidence", "final"],
+            "elapsed_ms": 6283,
+            "ballot": "我投1号",
+            "cited_seat": 1,
+            "basis": "card",
+            "refs": ["E9"]
+          },
+          "sha256": [
+            "81ce7fb7dbc6a3a54c4cf2bc5664554946fe149eaed044cc3915f731d0302389",
+            "81ce7fb7dbc6a3a54c4cf2bc5664554946fe149eaed044cc3915f731d0302389"
+          ],
+          "public": {"1": "我投4号", "3": "我投5号", "4": "我投5号", "5": "我投4号", "6": "我投1号"}
+        },
+        {
+          "run": "sm-56975151-b77e-4038-bd6a-c0d6fcb44bc3",
+          "kind": "speak", "round": 2, "stage": "pk", "render": 1, "time": 1797829015532,
+          "nodes": ["collect", "speak_4", "speak_5"],
+          "completed": 3, "done": true, "args": 1,
+          "parents_verified": [4, 5], "archive_verified": [4, 5],
+          "changed": [], "wrapped": [], "violations": [],
+          "lengths": {"4": [16, 16], "5": [13, 13]},
+          "sha256": [
+            "5548e24358758ea1a15ecd970317a482c353fe82c3d62149b7a1a988faff2372",
+            "5548e24358758ea1a15ecd970317a482c353fe82c3d62149b7a1a988faff2372"
+          ],
+          "public": {"4": "说真的，里面装多少，一个人喝刚好", "5": "外头摸着不烫，内里却热得很"}
+        },
+        {
+          "run": "sm-1f575ba5-058f-4c8b-bf13-9d02710bc1e9",
+          "kind": "vote", "round": 2, "stage": "pk", "render": 1, "time": 1797829072913,
+          "nodes": ["tally", "vote_1", "vote_3", "vote_4", "vote_5", "vote_6", "vote_start"],
+          "completed": 7, "done": true, "args": 1,
+          "parents_verified": [1, 3, 4, 5, 6], "archive_verified": [1, 3, 4, 5, 6],
+          "changed": [], "wrapped": [], "violations": [],
+          "original": {"1": 4, "3": 4, "4": 5, "5": 4, "6": 4},
+          "counted": {"1": 4, "3": 4, "4": 5, "5": 4, "6": 4},
+          "parsed": [1, 3, 4, 5, 6],
+          "counts": {"4": 4, "5": 1},
+          "eliminated": 4,
+          "tie": false,
+          "order": [4, 5],
+          "pending": false,
+          "sdk": {
+            "delivery": "smnode-sm-1f575ba5-058f-4c8b-bf13-9d02710bc1e9-vote_6-0",
+            "events": ["accepted", "vote_evidence", "final"], "elapsed_ms": 2636,
+            "ballot": "我投4号",
+            "cited_seat": 4,
+            "basis": "comparison",
+            "refs": ["E14", "E5"]
+          },
+          "sha256": [
+            "4e343099648176aa5868c84e95a76cb34d86c2d729dd19cb226d6fada87b2a87",
+            "4e343099648176aa5868c84e95a76cb34d86c2d729dd19cb226d6fada87b2a87"
+          ],
+          "public": {"1": "我投4号", "3": "我投4号", "4": "我投5号", "5": "我投4号", "6": "我投4号"}
+        },
+        {
+          "run": "sm-b1a9c8a5-b338-465b-affb-da6be3f7232e",
+          "kind": "speak", "round": 3, "stage": "regular", "render": 1, "time": 1797829136259,
+          "nodes": ["collect", "speak_1", "speak_3", "speak_5", "speak_6"],
+          "completed": 5, "done": true, "args": 1,
+          "parents_verified": [1, 3, 5, 6], "archive_verified": [1, 3, 5, 6],
+          "changed": [], "wrapped": [], "violations": [],
+          "lengths": {"1": [15, 15], "3": [12, 12], "5": [12, 12], "6": [12, 12]},
+          "sdk": {
+            "delivery": "smnode-sm-b1a9c8a5-b338-465b-affb-da6be3f7232e-speak_6-0",
+            "events": ["accepted", "final"], "elapsed_ms": 2514, "source_violation": false,
+            "speech_sha256": "c29abffd2a04b813841e21480d37d1f9da0d1ddff873a121dee57282dd727eed"
+          },
+          "sha256": [
+            "6038f5fca708cc030a071dbeb05c46c163247c10a648289dbfa05aa0ab329526",
+            "6038f5fca708cc030a071dbeb05c46c163247c10a648289dbfa05aa0ab329526"
+          ],
+          "public": {"1": "密封严实，倒扣着放也不容易漏水", "3": "灌进去凉的，倒出来就热了", "5": "灌满一次，热乎气能撑很久", "6": "开会途中，我靠它续上热饮"}
+        },
+        {
+          "run": "sm-98ce6cfc-2ee7-40a2-a22c-05871c12e4b3",
+          "kind": "vote", "round": 3, "stage": "regular", "render": 1, "time": 1797829210936,
+          "nodes": ["tally", "vote_1", "vote_3", "vote_5", "vote_6", "vote_start"],
+          "completed": 6, "done": true, "args": 1,
+          "parents_verified": [1, 3, 5, 6], "archive_verified": [1, 3, 5, 6],
+          "changed": [], "wrapped": [], "violations": [],
+          "original": {"1": 3, "3": 6, "5": 3, "6": 3},
+          "counted": {"1": 3, "3": 6, "5": 3, "6": 3},
+          "parsed": [1, 3, 5, 6],
+          "counts": {"3": 3, "6": 1},
+          "eliminated": 3,
+          "tie": false,
+          "order": [1, 3, 5, 6],
+          "pending": false,
+          "sdk": {
+            "delivery": "smnode-sm-98ce6cfc-2ee7-40a2-a22c-05871c12e4b3-vote_6-0",
+            "events": ["accepted", "vote_evidence", "final"], "elapsed_ms": 4866,
+            "ballot": "我投3号",
+            "cited_seat": 3,
+            "basis": "comparison",
+            "refs": ["E17", "E18"]
+          },
+          "sha256": [
+            "354ae895acf7c51877ee54f4d50316bfaaf3df1b3fcd8eabb130a9aca993be5b",
+            "354ae895acf7c51877ee54f4d50316bfaaf3df1b3fcd8eabb130a9aca993be5b"
+          ],
+          "public": {"1": "我投3号", "3": "我投6号", "5": "我投3号", "6": "我投3号"}
+        }
+      ],
+      "revealed": {"undercover": [3], "max_rounds": 6},
+      "announcement_observation": {
+        "suffix": "44a08808",
+        "after_last_graph_start": true,
+        "host_assistant": true,
+        "correct_winner": true,
+        "both_words": true,
+        "separate_correct_seat_lines": 6,
+        "end_marker": true,
+        "exact_phrase": true,
+        "first_detector": true,
+        "timestamp": 1797829279548,
+        "message_sha256": "7829208423f08baec58aa2d5a7c78d2fdde72919bae5b46739484b358ff7d814"
+      }
+    }
+  ]
+}

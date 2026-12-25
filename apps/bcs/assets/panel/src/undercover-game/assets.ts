@@ -1,84 +1,69 @@
+import roomAtlasSvg from './assets/room-atlas.svg?raw';
+import characterAtlasSvg from './assets/character-atlas.svg?raw';
 import uiAtlasSvg from './assets/ui-atlas.svg?raw';
-import nightHallSvg from './assets/night-hall.svg?raw';
-import nightPortraitsSvg from './assets/night-portraits.svg?raw';
 
-export type AtlasName = 'ui' | 'night-hall' | 'night-portraits';
-export interface SpriteCoordinate {
-  atlas: AtlasName;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-const atlasSources: Record<AtlasName, string> = {
-  ui: uiAtlasSvg,
-  'night-hall': nightHallSvg,
-  'night-portraits': nightPortraitsSvg,
-};
-
-function dataUrl(svg: string): string {
-  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
-}
-
+export type AtlasName = 'room' | 'character' | 'ui';
+export interface SpriteCoordinate { atlas: AtlasName; x: number; y: number; width: number; height: number }
 export const atlasUrls: Record<AtlasName, string> = {
-  ui: dataUrl(uiAtlasSvg),
-  'night-hall': dataUrl(nightHallSvg),
-  'night-portraits': dataUrl(nightPortraitsSvg),
+  room: `data:image/svg+xml,${encodeURIComponent(roomAtlasSvg)}`,
+  character: `data:image/svg+xml,${encodeURIComponent(characterAtlasSvg)}`,
+  ui: `data:image/svg+xml,${encodeURIComponent(uiAtlasSvg)}`,
 };
 
+const atlasSvg: Record<AtlasName, string> = { room: roomAtlasSvg, character: characterAtlasSvg, ui: uiAtlasSvg };
 const spriteUrlCache = new Map<string, string>();
-
-function atlasBody(svg: string): string {
-  return svg.slice(svg.indexOf('>') + 1, svg.lastIndexOf('</svg>'));
-}
-
-/** Crop one atlas cell to a standalone data URL without a runtime image request. */
+function atlasBody(svg: string): string { return svg.slice(svg.indexOf('>') + 1, svg.lastIndexOf('</svg>')); }
 export function spriteUrl(sprite: SpriteCoordinate): string {
   const key = `${sprite.atlas}:${sprite.x}:${sprite.y}:${sprite.width}:${sprite.height}`;
   const cached = spriteUrlCache.get(key);
   if (cached) return cached;
-  const cropped = `<svg xmlns="http://www.w3.org/2000/svg" width="${sprite.width}" height="${sprite.height}" viewBox="${sprite.x} ${sprite.y} ${sprite.width} ${sprite.height}" preserveAspectRatio="none" shape-rendering="crispEdges">${atlasBody(atlasSources[sprite.atlas])}</svg>`;
-  const url = dataUrl(cropped);
+  const cropped = `<svg xmlns="http://www.w3.org/2000/svg" width="${sprite.width}" height="${sprite.height}" viewBox="${sprite.x} ${sprite.y} ${sprite.width} ${sprite.height}" preserveAspectRatio="none" shape-rendering="crispEdges">${atlasBody(atlasSvg[sprite.atlas])}</svg>`;
+  const url = `data:image/svg+xml,${encodeURIComponent(cropped)}`;
   spriteUrlCache.set(key, url);
   return url;
 }
 
-export const sprites = {
-  viewer: { atlas: 'ui', x: 0, y: 0, width: 32, height: 32 },
-  action: { atlas: 'ui', x: 32, y: 0, width: 32, height: 32 },
-  speaking: { atlas: 'ui', x: 64, y: 0, width: 32, height: 32 },
-  completed: { atlas: 'ui', x: 96, y: 0, width: 32, height: 32 },
-  voted: { atlas: 'ui', x: 128, y: 0, width: 32, height: 32 },
-  eliminated: { atlas: 'ui', x: 160, y: 0, width: 32, height: 32 },
-  retrying: { atlas: 'ui', x: 192, y: 0, width: 32, height: 32 },
-  error: { atlas: 'ui', x: 224, y: 0, width: 32, height: 32 },
-  bubble: { atlas: 'ui', x: 0, y: 32, width: 32, height: 32 },
-  secretCard: { atlas: 'ui', x: 32, y: 32, width: 32, height: 32 },
-  voteCard: { atlas: 'ui', x: 64, y: 32, width: 32, height: 32 },
-} as const satisfies Record<string, SpriteCoordinate>;
-
-export const NIGHT_PORTRAIT_VARIANTS = 6;
-export const NIGHT_PORTRAIT_COLUMNS = 5;
-const NIGHT_PORTRAIT_CELL = 80;
-
-export function nightPortraitSprite(variant: number, eliminated = false): SpriteCoordinate {
-  const normalized = ((Math.trunc(variant) % NIGHT_PORTRAIT_VARIANTS) + NIGHT_PORTRAIT_VARIANTS) % NIGHT_PORTRAIT_VARIANTS;
-  const index = (eliminated ? NIGHT_PORTRAIT_VARIANTS : 0) + normalized;
-  return {
-    atlas: 'night-portraits',
-    x: (index % NIGHT_PORTRAIT_COLUMNS) * NIGHT_PORTRAIT_CELL,
-    y: Math.floor(index / NIGHT_PORTRAIT_COLUMNS) * NIGHT_PORTRAIT_CELL,
-    width: NIGHT_PORTRAIT_CELL,
-    height: NIGHT_PORTRAIT_CELL,
-  };
+function cell<A extends AtlasName, X extends number, Y extends number, S extends number = 32>(
+  atlas: A, x: X, y: Y, size?: S,
+) {
+  const side = size ?? 32;
+  return { atlas, x, y, width: side, height: side } as const;
 }
 
-/** Judge/host portrait cell (index 12 in the 5-column portrait atlas). */
-export const nightJudgePortrait: SpriteCoordinate = {
-  atlas: 'night-portraits',
-  x: 2 * NIGHT_PORTRAIT_CELL,
-  y: 2 * NIGHT_PORTRAIT_CELL,
-  width: NIGHT_PORTRAIT_CELL,
-  height: NIGHT_PORTRAIT_CELL,
-};
+export const sprites = {
+  wall: cell('room', 0, 0),
+  floor: cell('room', 32, 0),
+  rug: cell('room', 64, 0),
+  table: cell('room', 96, 0),
+
+  chairFront: cell('room', 128, 0),
+  chairRear: cell('room', 160, 0),
+  chairLeft: cell('room', 192, 0),
+  chairRight: cell('room', 224, 0),
+
+  podium: cell('room', 0, 32),
+  window: cell('room', 32, 32),
+  lamp: cell('room', 64, 32),
+  clock: cell('room', 96, 32),
+  shelf: cell('room', 128, 40, 16),
+  plant: cell('room', 160, 40, 16),
+  shadow: cell('room', 224, 32),
+
+  humanFrame: cell('character', 128, 0),
+  actorShadow: cell('character', 192, 0),
+  speakingAlt: cell('character', 224, 0),
+
+  viewer: cell('ui', 0, 0),
+  action: cell('ui', 32, 0),
+  speaking: cell('ui', 64, 0),
+  completed: cell('ui', 96, 0),
+  voted: cell('ui', 128, 0),
+  eliminated: cell('ui', 160, 0),
+  retrying: cell('ui', 192, 0),
+  error: cell('ui', 224, 0),
+  bubble: cell('ui', 0, 32),
+  secretCard: cell('ui', 32, 32),
+  voteCard: cell('ui', 64, 32),
+
+} as const satisfies Record<string, SpriteCoordinate>;
+export function botSprite(index:number):SpriteCoordinate{return{atlas:'character',x:(index%4)*32,y:Math.floor(index/4)*32,width:32,height:32}}

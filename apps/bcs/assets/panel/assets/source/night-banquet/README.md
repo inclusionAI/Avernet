@@ -95,7 +95,7 @@ them and embeds them as base64 data URIs; it does not re-run this derivation.
 
 The panel ships as a single UMD file that embeds every image; it must not make a
 runtime image request. The full 1672×941 background is too large to embed, so
-the runtime uses a half-resolution 836×470 WebP and 80×80 portrait medallions
+the optional art set uses a half-resolution 836×470 WebP and 80×80 portrait medallions
 instead of full-body sprites. `src/undercover-game/assets/night-hall.svg`
 carries the WebP as one embedded `data:image/webp;base64` image, and
 `src/undercover-game/assets/night-portraits.svg` carries the thirteen portraits
