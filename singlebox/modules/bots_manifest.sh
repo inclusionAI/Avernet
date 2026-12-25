@@ -28,18 +28,27 @@ bots_dynamic_profile_dir() {
     local dir="${BOTS_PROFILE_DIR:-}"
     [ -n "$dir" ] || return 1
     case "$dir" in
-        /*) printf '%s\n' "$dir" ;;
-        *) printf '%s/%s\n' "$PROJECT_ROOT" "$dir" ;;
+        /*) ;;
+        *) dir="$PROJECT_ROOT/$dir" ;;
     esac
+    # Canonicalize equivalent spellings (trailing slashes, .., symlinks) so
+    # manifest paths, PID keys, and live rule-host matching always agree.
+    if [ -d "$dir" ]; then
+        (CDPATH= cd -P -- "$dir" && pwd -P)
+    else
+        printf '%s\n' "$dir"
+    fi
 }
 
 bots_dynamic_manifest() {
-    printf '%s/bots.json\n' "$(bots_dynamic_profile_dir)"
+    local dir
+    dir="$(bots_dynamic_profile_dir)" || return 1
+    printf '%s/bots.json\n' "$dir"
 }
 
 bots_dynamic_group_key() {
     local dir base safe_base hash
-    dir="$(bots_dynamic_profile_dir)"
+    dir="$(bots_dynamic_profile_dir)" || return 1
     base="$(basename "$dir")"
     safe_base="$(printf '%s' "$base" | tr -c 'A-Za-z0-9_-' '-')"
     if command -v shasum >/dev/null 2>&1; then
@@ -252,8 +261,13 @@ bots_dynamic_stop_rule_host() {
     if kill -0 "$pid" 2>/dev/null && bots_dynamic_rule_process_matches; then
         log_warn "Rule bot host did not stop gracefully; terminating PID ${pid}"
         kill -9 "$pid" 2>/dev/null || true
+        sleep 1
     fi
-    rm -f "$pid_file" "$(bots_dynamic_rule_status_file)"
+    if kill -0 "$pid" 2>/dev/null && bots_dynamic_rule_process_matches; then
+        log_error "Failed to stop rule bot host (PID: ${pid}); preserving PID file"
+        return 1
+    fi
+    rm -f "$pid_file" "$(bots_dynamic_rule_status_file)" || return 1
 }
 
 bots_dynamic_workspace_root() {

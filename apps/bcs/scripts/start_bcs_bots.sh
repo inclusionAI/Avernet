@@ -907,6 +907,12 @@ case "${1:-start}" in
         load_bot_ports
         stop_all false
         if [ "$1" = clean ]; then
+            for port in $BCS_PORT $BOT1_PORT $BOT2_PORT $BOT3_PORT $BOT4_PORT $BOT5_PORT; do
+                if port_is_occupied "$port"; then
+                    fail "Port $port is still occupied after stop; refusing to clean local bot profiles"
+                    exit 1
+                fi
+            done
             clean_profiles || exit 1
             clean_bot_logs || exit 1
             rm -f -- "$BCS_LOG" || exit 1
@@ -917,6 +923,12 @@ case "${1:-start}" in
         load_bot_ports
         stop_bots false
         if [ "$1" = clean-bots ]; then
+            for port in $BOT1_PORT $BOT2_PORT $BOT3_PORT $BOT4_PORT $BOT5_PORT; do
+                if port_is_occupied "$port"; then
+                    fail "Bot port $port is still occupied after stop; refusing to clean local bot profiles"
+                    exit 1
+                fi
+            done
             clean_profiles || exit 1
             clean_bot_logs || exit 1
         fi

@@ -10,7 +10,23 @@ clean_profiles() {
         "$BOT4_ID:$BOT4_PROFILE:$BOT4_PROFILE_SOURCE"
         "$BOT5_ID:$BOT5_PROFILE:$BOT5_PROFILE_SOURCE"
     )
-    local spec bot_id profile profile_source rest
+    local spec bot_id profile profile_source rest profile_dir workspace_dir
+    for spec in "${bot_specs[@]}"; do
+        bot_id="${spec%%:*}"
+        rest="${spec#*:}"
+        profile="${rest%%:*}"
+        profile_source="${rest#*:}"
+        profile_dir="$(profile_dir_for "$profile")"
+        workspace_dir="$(workspace_dir_for "$bot_id" "$profile" "$profile_source")"
+        if [ -z "$profile_dir" ] || [ "$profile_dir" = / ] || [ -L "$profile_dir" ]; then
+            fail "Refusing to clean unsafe bot profile directory: ${profile_dir}"
+            return 1
+        fi
+        if [ -z "$workspace_dir" ] || [ "$workspace_dir" = / ] || [ -L "$workspace_dir" ]; then
+            fail "Refusing to clean unsafe bot workspace directory: ${workspace_dir}"
+            return 1
+        fi
+    done
     for spec in "${bot_specs[@]}"; do
         bot_id="${spec%%:*}"
         rest="${spec#*:}"

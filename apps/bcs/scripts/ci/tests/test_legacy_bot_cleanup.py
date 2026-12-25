@@ -159,7 +159,8 @@ esac''')
                 probes = self.root / "probes"
                 probes.write_text("")
                 self.launch(command, check_bot_files=False)
-                self.assertEqual(len(probes.read_text().splitlines()), 5 if command.endswith("-bots") else 6)
+                # stop_port_if_owned + post-stop port_is_occupied check each probe all target ports.
+                self.assertEqual(len(probes.read_text().splitlines()), 10 if command.endswith("-bots") else 12)
                 for profile, bot_name in BOTS.items():
                     self.assertFalse((self.root / (".openclaw-" + profile)).exists(), profile)
                     self.assertFalse((self.root / "workspace" / profile / "workspace").exists(), profile)
@@ -178,6 +179,38 @@ esac''')
                 self.seed_bot_files(with_openclaw_json=True)
                 (self.logs / "bcs.log").write_text("bcs log")
                 self.launch(command, expected=1, check_bot_files=False, FAIL_RM_MATCH=fail_match)
+
+    def test_clean_refuses_to_delete_when_port_remains_occupied(self):
+        lsof_path = self.root / "bin/lsof"
+        original_lsof = lsof_path.read_text()
+        self.addCleanup(lambda: (lsof_path.write_text(original_lsof), lsof_path.chmod(0o700)))
+        self.stub(lsof_path, '''
+echo probe >> "$HOME/probes"
+case "$*" in
+    *:30001*) echo "999999"; exit 0 ;;
+    *) exit 1 ;;
+esac''')
+        for command in ("clean-bots", "clean"):
+            with self.subTest(command=command):
+                self.seed_bot_files(with_openclaw_json=True)
+                (self.logs / "bcs.log").write_text("bcs log")
+                output = self.launch(command, expected=1, check_bot_files=True)
+                self.assertIn("still occupied", output)
+                self.assertEqual((self.logs / "bcs.log").read_text(), "bcs log")
+
+    def test_clean_refuses_symlinked_profile_or_workspace(self):
+        real_target = self.root / "real_target"
+        real_target.mkdir()
+        (real_target / "keep.txt").write_text("do not delete")
+        self.seed_bot_files(with_openclaw_json=True)
+        ceo_profile = self.root / ".openclaw-ceo"
+        shutil.rmtree(ceo_profile)
+        ceo_profile.symlink_to(real_target)
+        output = self.launch("clean-bots", expected=1, check_bot_files=False)
+        self.assertIn("unsafe bot profile directory", output)
+        self.assertEqual((real_target / "keep.txt").read_text(), "do not delete")
+        # Non-symlinked sibling bots must remain untouched because preflight runs before deletion.
+        self.assertTrue((self.root / ".openclaw-product-manager/.bcs/session.json").is_file())
 
     def test_start_preserves_workspace_files_and_allows_missing_session(self):
         # Preserve existing workspace files across start even when session is present.
@@ -198,7 +231,7 @@ esac''')
         # Missing session must not fail start or overwrite existing workspace files.
         for profile in BOTS:
             (self.root / (".openclaw-" + profile) / ".bcs/session.json").unlink()
-        self.launch("start", check_bot_files=False, BCS_TRUSTED_SEED_BOTS="0", BCS_BOTS_PRESERVE_FILES="0")
+        self.launch("start", check_bot_files=False, BCS_TRUSTED_SEED_BOTS="0")
         for profile in BOTS:
             memory = self.root / "workspace" / profile / "workspace/MEMORY.md"
             self.assertEqual(memory.read_text(), "modified memory " + profile)

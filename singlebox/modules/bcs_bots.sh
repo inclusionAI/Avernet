@@ -27,7 +27,7 @@ bcs_bots_restart() {
 }
 
 bcs_bots_clean() {
-    # Leave BCS available for recovery if bot cleanup failed.
+    # Stop and clean bots before removing the local BCS database.
     bots_clean || return $?
     bcs_clean
 }

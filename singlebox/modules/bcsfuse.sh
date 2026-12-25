@@ -428,9 +428,10 @@ bcsfuse_clean() {
         bcsfuse_remove_contents "$runtime_data_dir" || return 1
     fi
 
-    # Clean legacy data/ directory (pre-unification; new data goes to .runtime/data/)
+    # Clean legacy data/ directory only in non-standalone mode; standalone
+    # instances must never mutate the shared checkout's legacy data directory.
     local legacy_data_dir="${BCSFUSE_DIR}/data"
-    if [ -d "$legacy_data_dir" ]; then
+    if [ "${STANDALONE_MODE:-false}" != true ] && [ -d "$legacy_data_dir" ]; then
         log_warn "Removing legacy bcsfuse data (old path): ${legacy_data_dir}"
         bcsfuse_remove_contents "$legacy_data_dir" || return 1
     fi
