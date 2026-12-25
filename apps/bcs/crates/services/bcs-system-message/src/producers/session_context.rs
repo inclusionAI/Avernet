@@ -406,16 +406,16 @@ fn native_mcp_instruction(
     status_line: &str,
     _worker_send_task_message_enabled: bool,
 ) -> String {
-    let server = surface.mcp_server.as_deref().unwrap_or("bcs");
     if is_manager {
+        let server = surface.mcp_server.as_deref().unwrap_or("bcs");
         return format!(
-            "本群为任务群，你是主 Bot。你当前平台原生提供 BCS MCP 工具。需要派发子任务时，直接调用 MCP server `{server}` 上的 `bcs_assign_task`，session_id 取自 <GroupContext> 中的会话ID。仅当返回 JSON 含有 \"__bcs_coordination__\": true 时，逐字保留完整原始 JSON，不要截断。不要使用 mcporter、exec、bash，不要在普通回复中伪造工具结果。{}",
+            "本群为任务群，你是主 Bot。你当前平台原生提供 BCS MCP 工具（MCP server `{server}` 上的 `bcs_assign_task`、`bcs_task_status`、`bcs_cancel_task`）。需要派发子任务时，直接调用 `{server}` 上的 `bcs_assign_task`，session_id 取自 <GroupContext> 中的会话ID。仅当返回 JSON 含有 \"__bcs_coordination__\": true 时，逐字保留完整原始 JSON，不要截断。不要在普通回复中伪造工具结果。{}",
             status_line
         );
     }
     let worker_task_instruction = "收到 manager 派发的任务后直接处理并正常回复，BCS 会自动把结果交给 Manager。信息不足、失败或有阻塞时，在本轮最终结果中说明已完成什么以及还需要什么，然后结束本轮，不要猜测继续。";
     format!(
-        "本群为任务群，你是子 Bot。你当前平台原生提供 BCS MCP 工具。{worker_task_instruction}不要使用 mcporter、exec、bash，不要直接面向用户输出最终答案。"
+        "本群为任务群，你是子 Bot。你当前平台原生提供 BCS MCP 工具。{worker_task_instruction}不要直接面向用户输出最终答案。"
     )
 }
 
@@ -426,13 +426,13 @@ fn native_tool_instruction(
 ) -> String {
     if is_manager {
         return format!(
-            "本群为任务群，你是主 Bot。你当前平台原生提供 BCS 协同工具，这些工具是当前运行环境中的原生 tools，不是 MCP server 工具。需要派发子任务时，直接调用原生工具 `bcs_assign_task`。不要使用 mcporter、exec、bash，不要写 MCP server 名称，不要在普通回复中伪造工具结果。{}",
+            "本群为任务群，你是主 Bot。你当前平台原生提供 BCS 协同工具（`bcs_assign_task`、`bcs_task_status`、`bcs_cancel_task`），这些工具是当前运行环境中的原生 tools，不是 MCP server 工具。需要派发子任务时，直接调用原生工具 `bcs_assign_task`。不要在普通回复中伪造工具结果。{}",
             status_line
         );
     }
     let worker_task_instruction = "收到 manager 派发的任务后直接处理并正常回复，BCS 会自动把结果交给 Manager。信息不足、失败或有阻塞时，在本轮最终结果中说明已完成什么以及还需要什么，然后结束本轮，不要猜测继续。";
     format!(
-        "本群为任务群，你是子 Bot。你当前平台原生提供 BCS 协同工具，这些工具是当前运行环境中的原生 tools，不是 MCP server 工具。{worker_task_instruction}不要使用 mcporter、exec、bash，不要写 MCP server 名称，不要直接面向用户输出最终答案。"
+        "本群为任务群，你是子 Bot。你当前平台原生提供 BCS 协同工具，这些工具是当前运行环境中的原生 tools，不是 MCP server 工具。{worker_task_instruction}不要直接面向用户输出最终答案。"
     )
 }
 
