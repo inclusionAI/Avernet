@@ -438,6 +438,141 @@ class TestRequestBodyShape:
         asyncio.run(main())
 
 
+class TestModelParameterCompatibility:
+
+    @pytest.mark.parametrize(
+        "model,should_include_temperature",
+        [
+            ("gpt-5", False),
+            ("o3", False),
+            ("gpt-5.4-mini", True),
+            ("gpt-4o", True),
+        ],
+    )
+    def test_temperature_compatibility(self, model, should_include_temperature):
+        async def main():
+            server = FakeOpenAIServer([
+                httpx.Response(200, json=_ok_body())
+            ])
+            client = _make_client(server, default_model=model)
+
+            await client.complete(_req(temperature=0.5))
+            await client._client.aclose()
+
+            body = json.loads(server.requests[0].content)
+
+            assert ("temperature" in body) == should_include_temperature
+
+            if should_include_temperature:
+                assert body["temperature"] == 0.5
+
+        asyncio.run(main())
+
+    def test_explicit_model_uses_its_own_token_parameter(self):
+        async def main():
+            server = FakeOpenAIServer([
+                httpx.Response(200, json=_ok_body())
+            ])
+            client = _make_client(server, default_model="gpt-4o")
+
+            await client.complete(
+                _req(model="gpt-5.4-mini", max_tokens=512)
+            )
+            await client._client.aclose()
+
+            body = json.loads(server.requests[0].content)
+
+            assert body["model"] == "gpt-5.4-mini"
+            assert body["max_completion_tokens"] == 512
+            assert "max_tokens" not in body
+
+        asyncio.run(main())
+
+    def test_gpt5_complete_uses_compatible_token_parameter(self):
+        async def main():
+            server = FakeOpenAIServer([
+                httpx.Response(200, json=_ok_body())
+            ])
+            client = _make_client(server, default_model="gpt-5")
+
+            await client.complete(_req(max_tokens=1024))
+            await client._client.aclose()
+
+            assert len(server.requests) == 1
+            body = json.loads(server.requests[0].content)
+
+            assert body["model"] == "gpt-5"
+            assert "max_tokens" not in body
+            assert body["max_completion_tokens"] == 1024
+
+        asyncio.run(main())
+
+    def test_gpt5_stream_uses_compatible_token_parameter(self):
+        async def main():
+            payload = _sse([
+                {
+                    "choices": [{
+                        "delta": {"content": "Hi"},
+                        "finish_reason": "stop",
+                    }]
+                },
+            ])
+
+            server = FakeOpenAIServer([
+                httpx.Response(200, content=payload)
+            ])
+            client = _make_client(server, default_model="gpt-5")
+
+            chunks = [
+                chunk async for chunk in
+                client.stream_complete(_req(max_tokens=1024))
+            ]
+            await client._client.aclose()
+
+            assert "".join(c.text for c in chunks) == "Hi"
+            assert len(server.requests) == 1
+
+            body = json.loads(server.requests[0].content)
+
+            assert body["model"] == "gpt-5"
+            assert "max_tokens" not in body
+            assert body["max_completion_tokens"] == 1024
+            assert body["stream"] is True
+            assert body["stream_options"] == {"include_usage": True}
+
+        asyncio.run(main())
+    @pytest.mark.parametrize(
+        "model,expected_key",
+        [
+            ("gpt-5.4-mini", "max_completion_tokens"),
+            ("o3", "max_completion_tokens"),
+            ("o4-mini", "max_completion_tokens"),
+            ("gpt-4o", "max_tokens"),
+            ("gpt-5-chat-latest", "max_tokens"),
+        ],
+    )
+    def test_model_parameter_compatibility(self, model, expected_key):
+        async def main():
+            server = FakeOpenAIServer([
+                httpx.Response(200, json=_ok_body())
+            ])
+            client = _make_client(server, default_model=model)
+
+            await client.complete(_req(max_tokens=512))
+            await client._client.aclose()
+
+            assert len(server.requests) == 1
+            body = json.loads(server.requests[0].content)
+
+            assert body["model"] == model
+            assert expected_key in body
+            assert body[expected_key] == 512
+
+            other_key = "max_completion_tokens" if expected_key == "max_tokens" else "max_tokens"
+            assert other_key not in body
+
+        asyncio.run(main())
+
 class TestResponseParsing:
     def test_unknown_finish_reason_falls_back_to_error(self):
         async def main():
