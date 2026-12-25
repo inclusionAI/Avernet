@@ -3,6 +3,7 @@
 // 结构自 BotFriendReadOnlyPanel 迁移而来;旧面板及其 Bot 身份分支已于
 // workspace-conversation-navigation-refactor Task 10 删除,本组件是唯一只读入口。
 import { Avatar, Button, Empty } from '@/components/ui';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { ChatMessageList } from '@/components/Workspace/ChatPanel/ChatMessageList';
 import { ChatPanelHeader } from '@/components/Workspace/ChatPanel/ChatPanelHeader';
 import { getMessageBlocks, getMessageTime } from '@/components/Workspace/ChatPanel/chatPanelPresentation';
@@ -28,6 +29,7 @@ export interface ReadOnlyConversationPanelProps {
   onRetry: () => void;
   onLoadMore: () => void;
   onOpenSessionList?: () => void;
+  onEnterOperatorDebug?: () => void;
 }
 
 export function ReadOnlyConversationPanel({
@@ -43,6 +45,7 @@ export function ReadOnlyConversationPanel({
   onRetry,
   onLoadMore,
   onOpenSessionList,
+  onEnterOperatorDebug,
 }: ReadOnlyConversationPanelProps) {
   const initiatorFor = useSessionInitiators(session ? [session.sessionId] : []);
   const initiator = session ? initiatorFor(session.sessionId) : undefined;
@@ -117,6 +120,20 @@ export function ReadOnlyConversationPanel({
         sessionTitle={session.title}
         sessionCode={session.sessionId}
         onOpenSessionList={onOpenSessionList}
+        actions={
+          onEnterOperatorDebug ? (
+            <ConfirmDialog
+              title="进入共享会话调试？"
+              description="你发送的消息会写入该用户的会话。仅用于协助排查问题，请避免发送无关内容。"
+              confirmText="进入调试"
+              onConfirm={onEnterOperatorDebug}
+            >
+              <Button variant="secondary" size="sm">
+                进入调试
+              </Button>
+            </ConfirmDialog>
+          ) : undefined
+        }
       />
         {loadMoreError ? (
           <div className="flex items-center justify-center gap-2 border-b border-destructive/20 bg-destructive/5 px-3 py-2 text-xs text-destructive">

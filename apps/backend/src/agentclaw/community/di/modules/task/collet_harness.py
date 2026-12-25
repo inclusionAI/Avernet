@@ -1,5 +1,8 @@
 """Shared Product-runtime sidecar composition; no private APIs or identity spoofing."""
 
+from agentclaw.community.core.task.task_config.scheduler_owner import (
+    CollaborationSchedulerOwner,
+)
 from agentclaw.community.core.task.context_collab.collaboration import (
     CollaborationSchedulerReadiness,
 )
@@ -63,9 +66,11 @@ class ColletHarnessModule(Module):
     @singleton
     @provider
     def repository(
-        self, repository: SqlProductBusinessRepository
+        self, repository: SqlProductBusinessRepository, owner: CollaborationSchedulerOwner
     ) -> ColletHarnessRepository:
-        return SqlColletHarnessRepository(repository)
+        adapter = SqlColletHarnessRepository(repository)
+        adapter.can_claim = owner.allowed
+        return adapter
 
     @singleton
     @provider
@@ -81,12 +86,14 @@ class ColletHarnessModule(Module):
             if injector.binder.has_explicit_binding_for(OpenApiBotDeliveryPort)
             else None
         )
-        return ColletHarness(
+        harness = ColletHarness(
             repository,
             products,
             delivery,
             mode_recovery=injector.get(PendingModeRecovery),
         )
+        harness.can_schedule = injector.get(CollaborationSchedulerOwner).allowed
+        return harness
 
     @singleton
     @provider

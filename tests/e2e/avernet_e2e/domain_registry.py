@@ -34,6 +34,7 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
         (
             "backend-workspace-identity",
             "backend-legacy-identity",
+            "backend-legacy-identity-golden",
             "backend-auth-golden",
             "backend-auth-admission-golden",
         ),
@@ -60,6 +61,7 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "backend-community-evaluation",
             "backend-evaluation-discovery",
             "backend-legacy-publication",
+            "backend-legacy-publication-golden",
             "backend-legacy-evaluation",
             "backend-release-admission-golden",
             "backend-release-acceptance-golden",
@@ -146,6 +148,7 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
         ("/api/skills",),
         (
             "backend-legacy-skills",
+            "backend-legacy-skills-golden",
             "backend-legacy-skillsets",
             "backend-space-skill-authoring",
             "backend-space-skill-grants",
@@ -220,6 +223,7 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
         ("/api/v1/skill-center",),
         (
             "backend-legacy-skills",
+            "backend-legacy-skills-golden",
             "backend-legacy-skillsets",
             "backend-skill-center-reference-admission",
             "backend-skill-center-golden",
@@ -242,6 +246,8 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "backend-data-init",
             "backend-managed-bots",
             "backend-legacy-bots",
+            "backend-legacy-bot-lifecycle-golden",
+            "backend-legacy-bot-recovery-golden",
         ),
     ),
     "sessions": (
@@ -255,6 +261,7 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "backend-sessions",
             "backend-trace-discovery",
             "backend-conversation-golden",
+            "backend-legacy-chat-golden",
         ),
     ),
     "resources": (
@@ -286,6 +293,7 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "backend-spaces",
             "backend-space-requests",
             "backend-legacy-spaces",
+            "backend-legacy-space-golden",
             "backend-auth-golden",
             "backend-auth-admission-golden",
         ),
@@ -312,17 +320,17 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
     "system-config": (
         ("adapters/http/system_config/", "core/system_config/"),
         ("/api/v1/config",),
-        ("backend-legacy-config",),
+        ("backend-legacy-config", "backend-legacy-config-golden"),
     ),
     "common-config": (
         ("adapters/http/common_config/", "core/common_config/"),
         ("/api/v1/common-config",),
-        ("backend-legacy-config",),
+        ("backend-legacy-config", "backend-legacy-config-golden"),
     ),
     "bot-common-config": (
         ("adapters/http/bot_common_config/",),
         ("/api/v1/bot-common-config",),
-        ("backend-legacy-config",),
+        ("backend-legacy-config", "backend-legacy-config-golden"),
     ),
     "genome": (
         (
@@ -593,6 +601,8 @@ REPRESENTATIVES = {
     "publication": "BACKEND-PUBLISH-006",
     "collaboration": "BACKEND-COLLAB-008",
     "baas": "BAAS-RUNTIME-001",
+    "bcsfuse": "BCSFUSE-HEALTH-001",
+    "clawweb": "CLAWWEB-HEALTH-001",
 }
 
 

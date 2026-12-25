@@ -1,5 +1,6 @@
 import type { HumanIdentity } from '@/capabilities';
 import { TaskEscortPanel } from '@/components/Workspace/TaskEscortPanel';
+import { Button } from '@/components/ui';
 import { useTaskEscortPanelNavigation } from '@/components/Workspace/TaskEscortPanel/useTaskEscortPanelNavigation';
 import type { ConversationBotSection } from '@/domain/conversation/types';
 import type { WorkflowRunReference } from '@/domain/workflowRunCard';
@@ -15,7 +16,7 @@ import { useBotChat } from '../hooks/useBotChat';
 import { ChatHeaderActions } from './components/ChatHeaderActions';
 import { ConversationHeaderPanels } from './components/ConversationHeaderPanels';
 import { ConversationInteractiveStage } from './ConversationInteractiveStage';
-import { resolveConversationPresentation } from './conversationPresentation';
+import { OPERATOR_DEBUG_PRESENTATION, resolveConversationPresentation } from './conversationPresentation';
 import { useChatEngineVersionNotice } from './hooks/useChatEngineVersionNotice';
 import { useChatHeaderPanels } from './hooks/useChatHeaderPanels';
 import { useConversationInteractiveChat } from './hooks/useConversationInteractiveChat';
@@ -36,6 +37,9 @@ interface StandardConversationStageContainerProps {
   onOpenSessionList(): void;
   /** 把普通 Runtime 的请求中状态回传给页面，用于侧边栏当前会话 loading。 */
   onChatRequestingChange?(isRequesting: boolean): void;
+  /** 复用共享运行时 operator-console，只开放消息发送。 */
+  operatorDebug?: boolean;
+  onExitOperatorDebug?(): void;
 }
 
 /**
@@ -53,23 +57,29 @@ export function StandardConversationStageContainer({
   sessions,
   onOpenSessionList,
   onChatRequestingChange,
+  operatorDebug = false,
+  onExitOperatorDebug,
 }: StandardConversationStageContainerProps): JSX.Element {
   const userId = human?.userId ?? null;
   const panelRef = useRef<PanelHandle | null>(null);
   const inputRef = useRef<SenderRef | null>(null);
-  const botChat = useBotChat(bot, session, panelRef, undefined, userId, { perfAction: 'send_msg' });
+  const botChat = useBotChat(bot, session, panelRef, undefined, userId, {
+    subjectScoped: operatorDebug ? false : undefined,
+    perfAction: 'send_msg',
+  });
 
   const engineVersionNotice = useChatEngineVersionNotice({
     bot,
     section,
-    origin: 'mine',
+    origin: operatorDebug ? 'others' : 'mine',
     sessionId: botChat.historyReady === false ? null : session?.sessionId ?? null,
     userId,
   });
   const target = useMemo(() => (bot ? buildBotChatTarget(bot, session) : null), [bot, session]);
   const presentation = useMemo(
-    () => resolveConversationPresentation(bot, botChat.connectionRuntime),
-    [bot, botChat.connectionRuntime],
+    () =>
+      operatorDebug ? OPERATOR_DEBUG_PRESENTATION : resolveConversationPresentation(bot, botChat.connectionRuntime),
+    [bot, botChat.connectionRuntime, operatorDebug],
   );
 
   useEffect(() => {
@@ -93,6 +103,7 @@ export function StandardConversationStageContainer({
     inputRef,
     sessions: sessionEdits,
     presentation,
+    allowSessionMutations: !operatorDebug,
   });
 
   // 副屏桥注册:对齐旧 useWorkspace(bridge.submit → bot 单聊 chat.onRequest)。
@@ -153,7 +164,7 @@ export function StandardConversationStageContainer({
       });
   };
   const toggleSidePane = () => headerPanels.runAfterEscortClose(headerPanels.toggleSidePane);
-  const headerActions = (
+  const headerActions = operatorDebug ? undefined : (
     <ChatHeaderActions
       favorites={headerPanels.favorites}
       openPanel={headerPanels.openPanel}
@@ -174,26 +185,36 @@ export function StandardConversationStageContainer({
       notice={engineVersionNotice.notice}
     />
   );
-  const headerRightPanel = (
+  const headerRightPanel = operatorDebug ? undefined : (
     <ConversationHeaderPanels headerPanels={headerPanels} session={interactiveModel.selectedSession} />
   );
 
   return (
-    <div className="relative flex min-h-0 min-w-0 flex-1" data-workflow-run-layout={cardLayout}>
-      <ConversationInteractiveStage
-        model={interactiveModel}
-        onOpenSessionList={onOpenSessionList}
-        onOpenWorkflowRun={openWorkflowRun}
-        headerActions={headerActions}
-        headerRightPanels={headerRightPanel}
-        highlightMessageId={headerPanels.highlightMessageId}
-        sidePaneOpen={headerPanels.sidePaneOpen}
-        onToggleSidePane={toggleSidePane}
-        onSidePaneIsOpenChange={headerPanels.onSidePaneIsOpenChange}
-      />
+    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-workflow-run-layout={cardLayout}>
+      {operatorDebug ? (
+        <div className="flex items-center justify-between gap-3 border-b border-warning/30 bg-warning/10 px-4 py-2 text-sm">
+          <span>正在以运维身份调试此共享会话；消息将写入该会话。</span>
+          <Button type="button" variant="ghost" size="sm" className="shrink-0" onClick={onExitOperatorDebug}>
+            退出调试
+          </Button>
+        </div>
+      ) : null}
+      <div className="relative flex min-h-0 min-w-0 flex-1">
+        <ConversationInteractiveStage
+          model={interactiveModel}
+          onOpenSessionList={onOpenSessionList}
+          onOpenWorkflowRun={openWorkflowRun}
+          headerActions={headerActions}
+          headerRightPanels={headerRightPanel}
+          highlightMessageId={headerPanels.highlightMessageId}
+          sidePaneOpen={headerPanels.sidePaneOpen}
+          onToggleSidePane={toggleSidePane}
+          onSidePaneIsOpenChange={headerPanels.onSidePaneIsOpenChange}
+        />
+      </div>
       <TaskEscortPanel
         key={escortSessionKey}
-        open={headerPanels.openPanel === 'escort'}
+        open={!operatorDebug && headerPanels.openPanel === 'escort'}
         history={escortNavigation.history}
         onClose={headerPanels.closePanel}
         botName={bot?.displayName}

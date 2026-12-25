@@ -11,6 +11,7 @@ from ...g2_keep_reliable_live.harness.contracts import (
     HarnessActionKind,
 )
 from ...g2_keep_reliable_live.harness.policy import (
+    STALE_WORK_MESSAGE_AGE,
     creation_window,
     due_action,
     intervention_id,
@@ -75,6 +76,7 @@ def latest_human_event(events):
 class SqlColletHarnessRepository:
     def __init__(self, repository: SqlProductBusinessRepository) -> None:
         self._repository = repository
+        self.can_claim = None
 
     @staticmethod
     def _check_actor():
@@ -124,7 +126,15 @@ class SqlColletHarnessRepository:
         return repo._root(session, root.id, axes)
 
     def _candidate(
-        self, session, axes, root, now, *, history_check=False
+        self,
+        session,
+        axes,
+        root,
+        now,
+        *,
+        history_check=False,
+        has_messages=None,
+        last_message_at=None,
     ) -> HarnessAction | None:
         if (
             self._recent_creation(session, axes, root.collab_context_id, now).first()
@@ -206,6 +216,8 @@ class SqlColletHarnessRepository:
             state_entered_at=event_instant(state),
             last_human_at=event_instant(activity) if activity is not None else None,
             history_check=history_check,
+            has_messages=has_messages,
+            last_message_at=last_message_at,
         )
         if kind is None:
             return None
@@ -320,6 +332,49 @@ class SqlColletHarnessRepository:
                 return None
             if action is None or self._event(session, axes, root, action.action_id):
                 return None
+            if self.can_claim is not None and not self.can_claim(session):
+                return None
+            self._append(
+                session, axes, root, action, "claimed", {"action": asdict(action)}
+            )
+            session.flush()
+            return action
+
+    def claim_stale(
+        self,
+        collet_id: int,
+        now: datetime,
+        *,
+        expected: HarnessAction,
+        last_message_at: datetime,
+    ) -> HarnessAction | None:
+        """Reserve the stale-work action after the remote session read."""
+        self._check_actor()
+        repo = self._repository
+        axes = repo._axes()
+        with repo._transaction(write=True) as session:
+            root = self._root(session, axes, collet_id, lock=True)
+            if root is None:
+                return None
+            probe = self._candidate(session, axes, root, now, history_check=True)
+            if probe != expected:
+                return None
+            action = self._candidate(
+                session,
+                axes,
+                root,
+                now,
+                history_check=True,
+                has_messages=True,
+                last_message_at=last_message_at,
+            )
+            if (
+                action is None
+                or action.kind is not HarnessActionKind.STALE_WORK_INTERVENTION
+            ):
+                return None
+            if self._event(session, axes, root, action.action_id):
+                return None
             self._append(
                 session, axes, root, action, "claimed", {"action": asdict(action)}
             )
@@ -334,14 +389,26 @@ class SqlColletHarnessRepository:
             root = self._root(session, axes, action.collet_id)
             if root is None:
                 return False
-            candidate = self._candidate(
-                session,
-                axes,
-                root,
-                now,
-                history_check=action.kind
-                is HarnessActionKind.MISSING_WORK_INTERVENTION,
-            )
+            if action.kind is HarnessActionKind.MISSING_WORK_INTERVENTION:
+                candidate = self._candidate(
+                    session, axes, root, now, history_check=True, has_messages=False
+                )
+            elif action.kind is HarnessActionKind.STALE_WORK_INTERVENTION:
+                # Eligibility recheck only: staleness was fixed at claim time and
+                # the message instant is not part of the action identity.
+                candidate = self._candidate(
+                    session,
+                    axes,
+                    root,
+                    now,
+                    history_check=True,
+                    has_messages=True,
+                    last_message_at=(
+                        now - STALE_WORK_MESSAGE_AGE - timedelta(seconds=1)
+                    ),
+                )
+            else:
+                candidate = self._candidate(session, axes, root, now)
             claim = self._event(session, axes, root, action.action_id)
             if candidate != action or claim is None:
                 return False

@@ -224,11 +224,19 @@ notification-send API: inactive or unbound Todos return a no-op result.
 `TodoNotificationPublisherProtocol` is the Todo-owned notification boundary. Its
 adapter first maps bounded Todo events to the existing WorkOrder/Inbox infrastructure,
 which is the authoritative notification record, and uses `delivery_key` (hashed as
-the inbox group ID) for idempotency. Recipients are the Todo owner plus active
-followers who can still access the Space. The owner uses the historical key so
-existing notification records remain idempotent; each follower receives a
-recipient-suffixed key. A missing recipient is recorded as skipped. Inbox content
-and the external card render the
+the inbox group ID) for idempotency. One fact fans out per recipient: the Todo
+owner first (creator fallback for rows that predate owner bindings), then active
+followers that still pass Space membership. Duplicate recipients collapse and
+out-of-Space followers are skipped and never gain access. The owner uses the
+historical base key so existing Inbox records remain idempotent across the
+follower rollout; each follower event adds `:<recipient>` to that base key so
+inbox deduplication, external card identity and retries stay per receiver. One
+recipient's publish exception is isolated and logged; the aggregate result is
+FAILED if any recipient failed, else PUBLISHED if any published, else SKIPPED if
+all skipped, else ALREADY_PUBLISHED. Each attempt logs INFO
+`[todo][state-sync] notify todo_id=... recipient_id=... notification_type=...
+status=... reason=...`. A missing recipient set is recorded as skipped. Inbox
+content and the external card render the
 bounded event facts: Todo title, notification type, current stage, state message,
 requested action, Todo ID, Space ID, rollout revision, and stage rollout ID. After
 the Inbox record succeeds, the adapter makes one best-effort external attempt for a
@@ -520,6 +528,52 @@ scheduler Bot, or unreadable Skill fails the scan closed instead of falling
 back to an inline workflow. The Skill derives the fixed item-processing and
 scan-completion routes from `backend_url` and `rule_id`.
 
+## Follower relations and related-user filtering
+
+A Human follows a Todo through a row in `ac_todo_follower` (migration
+[sql/2026_12_23_todo_follower.sql](sql/2026_12_23_todo_follower.sql)); the table
+is unique per `(avernet_tenant, env, todo_id, user_id)`, and the owner remains
+attributed by the `todo_owner` entry in `ac_todo.participant_bindings_json`, not
+by a follower row. `origin` records `manual`, `dima_creator`,
+`dima_participant` or `owner`; `status` is `active` or `canceled`. Relations are
+soft-canceled rather than deleted: following an active relation is a no-op,
+following a canceled one restores the same row with `manual` origin, refreshed
+name snapshot and `created_by`, repeated unfollow is idempotent, and a concurrent
+insert conflict re-reads the existing row. `user_name_snapshot` comes from the
+caller display name, stripped and truncated to 256 characters, falling back to
+the actor ID. Tenant and environment always scope reads and writes.
+
+`TodoFollowerService` first loads the Todo through `TodoService.get_todo`, so
+follow, unfollow, listing and state reads retain the caller's existing Space
+access and never grant a non-member visibility. The detail-state projection
+reports `is_following`, `is_owner` (the owner binding, not the creator fallback),
+`is_related` (owner or active follower) and active `follower_count`. Public
+`GET /todos/{todo_id}`, `POST /todos/{todo_id}/follow` and
+`DELETE /todos/{todo_id}/follow` serve this state; unfollow only cancels the
+caller's own relation. The internal direct-engine detail shares the shape for a
+Human viewer but returns an all-false, zero-count state for a trusted Bot
+viewer, which is not a Human relation. See [follower service
+tests](../../../../../../tests/community/core/task/todos/test_todo_follower_service.py),
+[repository
+tests](../../../../../../tests/community/repository/task/todos/test_todo_follower_repository.py)
+and [endpoint
+tests](../../../../../../tests/community/endpoints/test_todo_follower_endpoints.py).
+
+List filtering keeps `owner_user_id` owner-only. `related_user_id` matches the
+owner binding (including the legacy creator fallback) OR an active follower row,
+implemented with `EXISTS` so totals and pages share one de-duplicated set;
+`follower_user_id` in the service/repository filters active followers only.
+Public and internal list routes expose `related_user_id` with the same
+owner-or-active-follower meaning.
+
+Dima import seeds creator and participant follow relations once per imported
+Todo for both manual and automatic import: creator metadata becomes
+`dima_creator`; `participants_json` entries become `dima_participant`; the owner
+is skipped and duplicate user IDs collapse. Existing rows, including canceled
+ones, are left untouched, so a retried or duplicate import fills only missing
+relations and never revives an explicit unfollow. Seeding failures are logged at
+WARNING without failing the import.
+
 ## Bot execution and artifact reporting contract
 
 Each dispatched or resumed Bot run receives only its dynamic execution context
@@ -625,6 +679,10 @@ provides:
   - TodoProductStateSyncServiceProtocol
   - TodoProductStateSyncService
   - TodoProductStateSyncScheduler
+  - TodoFollowerServiceProtocol
+  - TodoFollowerService
+  - TodoFollowerRecord
+  - TodoFollowerState
   - TodoPlatformAutoProgressProjectionService
   - TodoProductInteractionServiceProtocol
   - TodoProductInteractionService
@@ -640,6 +698,7 @@ provides:
   - InProcessTodoCollaborationAdapter
 consumes:
   - TodoRepositoryProtocol
+  - TodoFollowerRepositoryProtocol
   - TaskConfigRepositoryProtocol
   - TodoAutoImportRepositoryProtocol
   - TodoProductInteractionRepositoryProtocol
@@ -676,8 +735,8 @@ internal_dependencies:
 
 Changes affect Todo create/read, imported-source identity and duplicate
 prevention, automatic scheduling, the compensation Run endpoint, event and
-interaction projection, Product Human dialogs, notification delivery, and
-acceptance. Repository state
+interaction projection, follower relations and related-user filtering, Product
+Human dialogs, notification delivery and fan-out, and acceptance. Repository state
 transitions are compare-and-set operations so duplicate schedulers or operator
 retries cannot move a Todo backwards. Context creation and Todo persistence are
 not one cross-store transaction; dispatch therefore resumes from an already

@@ -1,4 +1,5 @@
 import { listBotInventory } from '@/services/backendApi/bots/botController';
+import { supportsSharedRuntimeOperatorDebug } from '@/pages/Workspace/Chat/sharedRuntimeOperatorDebug';
 import { listCollaboratingBots, type CollaboratingBotDto } from '@/services/backendApi/bots/collaboratingBotController';
 import { teamBotConversationService } from '@/services/workspace/teamBotConversationService';
 jest.mock('@/services/backendApi/bots/collaboratingBotController', () => ({ listCollaboratingBots: jest.fn() }));
@@ -24,6 +25,26 @@ beforeEach(() => {
   inventory.mockReset();
   inventory.mockResolvedValue({ code: 200000, data: { items: [], total: 0 } });
 });
+
+test.each([
+  ['service', 'owner'], ['service', 'caller'], ['service', null], ['service', undefined],
+  ['personal', 'owner'], ['personal', 'caller'], ['personal', null], ['personal', undefined],
+] as const)(
+  'uses the collaborating %s directory call_type %s for operator debug',
+  async (botType, callType) => {
+    const item = dto({
+      bot_type: botType,
+      engine: 'openclaw',
+      ...(callType !== undefined ? { call_type: callType } : {}),
+    });
+    list.mockResolvedValue({ code: 200000, data: { items: [item], total: 1 } });
+
+    const result = await teamBotConversationService.listBots('viewer');
+    expect(result.ok).toBe(true);
+    expect(result.ok && result.data[0].callType).toBe(callType ?? undefined);
+    expect(result.ok && supportsSharedRuntimeOperatorDebug(result.data[0])).toBe(callType === 'owner');
+  },
+);
 
 test('entity_id 而不是 owner_id 作为会话 owner 上下文，mine 不标记好友', async () => {
   list.mockResolvedValue({ code: 200000, data: { items: [dto()], total: 1 } });

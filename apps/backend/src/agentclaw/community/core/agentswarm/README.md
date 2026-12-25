@@ -190,7 +190,7 @@ had been answered.
 ### Concurrency, cleanup and retries
 
 - **Concurrent runs** — one worker runs up to
-  `orchestration.worker_concurrency` (default 8) slices concurrently as
+  `orchestration.worker_concurrency` (default 32) slices concurrently as
   background tasks, each with its own handler and runtime (own work queue,
   upstream breaker and claim epoch). For each slice the worker opens the run's
   `RunBridgeProtocol` chat/platform pools sized from the run's `max_width`
@@ -286,25 +286,26 @@ All tables carry `id`, `env`, `tenant`, `is_deleted`, `gmt_create`,
 
 `AgentSwarmConfig` parses the `agentswarm` ``user_config`` block
 (`AgentSwarmConfig.from_block`, defensively — a malformed value takes its
-default rather than wedging boot). The LLM comes from the **top-level `llm`
-yaml block** (the same one the harness reads): `base_url`, `secret_name`
-(resolved via SecretResolver), `model`; no agentswarm-specific LLM config
-exists. Missing/blank LLM credentials fail a submit with the intended 400.
+default rather than wedging boot). The LLM comes from that block's own `llm`
+member (`base_url`, `secret_name` resolved via SecretResolver, `model`) and its
+budgets (`max_tokens`, `timeout_ms`); an absent or blank `llm` leaves the swarm
+unconfigured. Missing/blank LLM credentials fail a submit with the intended 400.
 `AGENTSWARM_ARTIFACT_ROOT` relocates the artifact store (shared volume in
 multi-pod deployments).
 
 | Knob | Default | Meaning |
 | --- | --- | --- |
-| `orchestration.max_turns` | 999 | termination budget |
-| `orchestration.max_total_agents` / `max_width` / `max_depth` | 256/8/5 | guards |
+| `llm.max_tokens` / `llm.timeout_ms` | 32768 / 600s | output budget and call timeout for one swarm LLM reply; a run may replace the budget up to 131072 through `options.max_tokens`. 600s is the budget at the slowest measured rate (55 tok/s), so the budget stops a turn, not the clock — a deployment that wants the 128K option reachable needs `timeout_ms >= 2400000` |
+| `orchestration.max_turns` | 2048 | termination budget |
+| `orchestration.max_total_agents` / `max_width` / `max_depth` | 512/16/5 | guards |
 | `orchestration.agent_max_attempts` | 3 | fresh-context retries, per agent per run (a parked wait spends none; `subagent_max_attempts` is the old name) |
 | `orchestration.slice_max_seconds` / `slice_interval` | 3600/1 | slice budget/pause; must cover `setup_timeout` + `per_attempt_timeout` |
 | `orchestration.reclaim_max` | 5 | D40 circuit breaker |
 | `orchestration.lease_seconds` / `poll_interval` / `batch_size` | 60/2/10 | worker |
-| `orchestration.worker_concurrency` | 8 | concurrent slices per pod |
+| `orchestration.worker_concurrency` | 32 | concurrent slices per pod |
 | `orchestration.no_decision_retry_max` / `no_decision_retry_backoff` | 2/5s | NO_DECISION turn retries and backoff |
-| `tenant_limits.max_concurrent_runs` / `max_concurrent_runs_per_user` | 256/16 | tenant/per-caller 429 admission caps |
-| `admission.max_global_concurrent_runs` / `max_pending_dispatches` | 64/500 | global admission ceilings |
+| `tenant_limits.max_concurrent_runs` / `max_concurrent_runs_per_user` | 256/32 | tenant/per-caller 429 admission caps; the caller cap is one `worker_concurrency` |
+| `admission.max_global_concurrent_runs` / `max_pending_dispatches` | 128/500 | global admission ceilings; 128 = four pods of 32 slices |
 | `drain.grace_seconds` | 30 | shutdown wait before slice-lost cancellation |
 | `upstream_breaker.failure_threshold` / `open_seconds` | 20/60 | breaker trip threshold and open window |
 | `message_retention_tail` | 50 | rows kept per agent at terminal |
@@ -312,7 +313,7 @@ multi-pod deployments).
 | `retention.artifact_ttl_days` / `sweep_interval_seconds` | 7/3600 | artifact sweeper |
 | `maintenance.enabled` | true | reaper loop switch (single-knob disable) |
 | `maintenance.reaper_interval_seconds` | 300 | reaper sweep cadence, jittered |
-| `executor.max_platform_workers` | 128 | pod-wide fallback chat/platform bridge ceiling |
+| `executor.max_platform_workers` | 512 | pod-wide chat/platform bridge ceiling (every slice at `max_width` 16) |
 | `executor.max_platform_leg_workers` | 64 | configured short-leg pool ceiling (see connection-pool sizing) |
 | `executor.agent_failure_policy` | `continue` | a failed agent is reported and the run keeps the results it has, or `fail_run` fails the run; an unrecognised value resolves to `fail_run` |
 | `agentswarm_enabled` | true | worker startup switch |
@@ -326,17 +327,16 @@ multi-pod deployments).
   `repository/<table>/model.py` in the same change, keeps new columns
   nullable/defaulted, never repurposes an old one.
 - **Connection-pool sizing** — a pod runs up to
-  `orchestration.worker_concurrency` (8) slices concurrently in background
+  `orchestration.worker_concurrency` (32) slices concurrently in background
   tasks, each with its own per-run chat and platform pools (`max_width` threads
-  each, default 8), so the ceiling for per-run pool threads is
-  `worker_concurrency · max_width · 2` (128 at defaults). The D23 queue
+  each, default 16), so the ceiling for per-run pool threads is
+  `worker_concurrency · max_width · 2` (1024 at defaults). The D23 queue
   (`maxsize = max_width`) bounds each run's subagent writes. Pod-wide fallback
-  pools remain for calls without a run context: chat sized by
-  `executor.max_platform_workers` (128) and short platform legs by
-  `_DEFAULT_PLATFORM_LEG_WORKERS` (32). `executor.max_platform_leg_workers`
-  (default 64) is parsed and tested, but `di/modules/agentswarm` currently
-  passes only `max_platform_workers` to `AvernetBotPlatform`, so the fallback
-  short-leg pool stays at 32 and per-run pools use `max_width`. Size the DB
+  pools remain for calls without a run context: chat by
+  `executor.max_platform_workers` (512, the full fan-out of every slice) and
+  short platform legs by `executor.max_platform_leg_workers` (64); the
+  composition root hands both to `AvernetBotPlatform`, so each yaml knob sizes
+  its own pool and per-run pools still use `max_width`. Size the DB
   pool and SSE capacity for concurrent slices and subscribers rather than one
   slice; beyond that add engine kwargs in `plugins/community/database.py`
   (there is no yaml pool knob — it is not a config value by design).
@@ -537,6 +537,19 @@ does not prove on-container delivery: a live creation remains `PROVISIONING`,
 and a terminal creation keeps the job's existing success or failure verdict.
 A successful record-first creation still requires an active bot before `READY`;
 all terminal pre-container reports wait while the creation job is live.
+
+When the bot record carries a dead status (`FAILED`, `DELETED` or `INACTIVE`)
+while the creation job is still live, the host answers `CREATE_FAILED` at once
+and logs WARNING `[agentswarm][host-platform] bot … is … (start_status=…) while
+its creation job is …; no container is coming`. It logs the statuses rather than
+repeating the record's free-form startup message. The swarm polls every second
+and an attempt's teardown may delete the bot before the manifest creation job's
+slower poll sees the dead status; that ordering is the normal route into the
+job's [deleted-mid-creation
+ending](../bot_config_manifest/README.md#bot-deleted-while-the-creation-job-is-live),
+which discards pre-record rows and reports `CREATE_FAILED` with `the bot could
+not be provisioned: it was deleted while it was being created`. See
+[creation readiness tests](../../../../../tests/community/plugins/community/agentswarm/test_creation_readiness.py).
 
 **Run detail** — an agent with a passport application actually PENDING
 inside its window carries an additive `authorization` descriptor. Presence

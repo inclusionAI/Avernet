@@ -11,7 +11,7 @@ import { conversationInitialState, useConversationStore } from '@/stores/convers
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import '@testing-library/jest-dom';
 import '@testing-library/jest-dom/jest-globals';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 
 // jsdom 未实现 scrollIntoView:Radix Select 打开/选中时滚动选中项会抛 TypeError 中断选择流程,
@@ -25,6 +25,8 @@ const managedBot: ChatBotView = {
   displayName: '管理 Bot',
   online: true,
   chatable: true,
+  botType: 'service',
+  callType: 'owner',
 };
 
 const agentCodingBot: ChatBotView = {
@@ -745,15 +747,26 @@ describe('ConversationPage(Task 8 组合页)', () => {
     }
   });
 
-  it.each(['managed', 'team'] as const)('%s origin=others 选中好友会话:只读、零写接口和实时连接', async (section) => {
+  it.each([
+    ['managed', 'service'],
+    ['team', 'service'],
+    ['managed', 'personal'],
+    ['team', 'personal'],
+  ] as const)('%s %s origin=others 默认只读，确认后开放调试', async (section, botType) => {
+    const bot = { ...managedBot, botType };
     if (section === 'team') {
       require('@/services/workspace/conversationService').conversationService.listDirectory.mockResolvedValueOnce({
         ok: true,
         data: { managedBots: [], friendBots: [] },
       });
       require('@/services/workspace/teamBotConversationService').teamBotConversationService.listBots.mockResolvedValueOnce(
-        { ok: true, data: [managedBot] },
+        { ok: true, data: [bot] },
       );
+    } else {
+      require('@/services/workspace/conversationService').conversationService.listDirectory.mockResolvedValueOnce({
+        ok: true,
+        data: { managedBots: [bot], friendBots: [] },
+      });
     }
     useConversationStore.setState({
       ...conversationInitialState,
@@ -825,6 +838,24 @@ describe('ConversationPage(Task 8 组合页)', () => {
     expect(botSessionServiceMock.updateSessionTitle).not.toHaveBeenCalled();
     expect(botSessionServiceMock.clearContext).not.toHaveBeenCalled();
     expect(botSessionServiceMock.toggleFavorite).not.toHaveBeenCalled();
+
+    // 共享运行时需显式确认才挂载 operator-console；沿用登录 Human，且不携带 f_user_id。
+    fireEvent.click(screen.getByRole('button', { name: '进入调试' }));
+    const dialog = await screen.findByRole('alertdialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: '进入调试' }));
+    expect(await screen.findByTestId('interactive-stage')).toBeInTheDocument();
+    expect(screen.getByText(/正在以运维身份调试此共享会话/)).toBeInTheDocument();
+    expect(mockUseBotChat).toHaveBeenLastCalledWith(
+      expect.objectContaining({ botId: 'bot-a:1', botType }),
+      expect.objectContaining({ sessionId: 's-o' }),
+      expect.anything(),
+      undefined,
+      '101',
+      expect.objectContaining({ subjectScoped: false, perfAction: 'send_msg' }),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '退出调试' }));
+    expect(await screen.findByRole('heading', { name: '他人会话' })).toBeInTheDocument();
   });
 
   it('origin=others 真实页渲染只读面板,不出交互舞台', async () => {

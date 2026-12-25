@@ -10,7 +10,8 @@ interface CapabilityPanelProps
   desktop?: boolean;
   onLocalToggle?: (skill: BotEditorSkill) => Promise<void>;
   onLocalDelete?: (id: string) => Promise<void>;
-  onLocalUpload?: (file: File) => Promise<void>;
+  onLocalUpload?: (file: File) => Promise<BotEditorSkill | void>;
+  onUploadSkillZip?: (file: File) => Promise<BotEditorSkill | void>;
   skillSets: BotCapabilitySet[];
   mySkills: BotEditorSkill[];
   marketSkills: BotEditorSkill[];
@@ -26,6 +27,7 @@ export function CapabilityPanel({
   onLocalToggle,
   onLocalDelete,
   onLocalUpload,
+  onUploadSkillZip,
   skillSets,
   mySkills,
   marketSkills,
@@ -66,12 +68,16 @@ export function CapabilityPanel({
       </section>
       )}
       {/* onLocalDelete 不按 desktop 掩蔽：云端 Bot 的「我的 Skill」卡片也支持删除
-          （DELETE /bots/{bot_id}/skills/{skill_id}）；本地管理面板(toggle+upload)仍仅本地 Bot */}
+          （DELETE /bots/{bot_id}/skills/{skill_id}）；onUploadSkillZip 同理向云端和桌面端
+          开放统一弹窗的 ZIP 上传能力；LocalSkillsPanel 管理区(toggle+upload)仍仅桌面端 */}
       <CapabilitySetManager
         {...actions}
+        cliOptions={desktop ? undefined : actions.cliOptions}
+        hideCli={desktop}
         onLocalToggle={desktop ? onLocalToggle : undefined}
         onLocalDelete={onLocalDelete}
         onLocalUpload={desktop ? onLocalUpload : undefined}
+        onUploadSkillZip={onUploadSkillZip ?? onLocalUpload}
         sets={skillSets}
         mySkills={mySkills}
         marketSkills={marketSkills}

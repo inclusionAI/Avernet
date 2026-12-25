@@ -26,7 +26,6 @@ DRAFT_END = "<!-- DRAFT_CANDIDATES:END -->"
 LEGACY_E2E_ANCHORS = [
     ("Gateway / Proxy (`service-api`)", "apps/gateway/**, apps/proxy/**", "`apps/gateway/tests/e2e/`, `apps/proxy/tests/e2e/`", "Existing ASGI/live tests, pending indexing"),
     ("BCS (`service-api` / `simulator`)", "apps/bcs/**", "`apps/bcs/scripts/e2e-test`, `apps/bcs/scripts/test_provider_e2e.sh`", "Existing scripts, pending Code-First migration"),
-    ("BCSFuse (`service-api`)", "apps/bcsfuse/**", "`apps/bcsfuse/tests/e2e/`", "Existing CLI/FUSE E2E, pending indexing"),
 ]
 
 

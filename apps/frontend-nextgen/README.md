@@ -454,11 +454,20 @@ with `has_more=true` exposes “继续加载” rather than a false empty state;
 automatic unbounded scan runs in the browser. Filter revisions and user
 generations reject stale responses.
 
-Others remain read-only: history uses the current operator, not `f_user_id` or an
-impersonated Owner. Favorites and friend Bots retain their separate existing
-flows; old `friend=` deep links retain the legacy friend view. AgentCoding's
-visibility policy is applied before its raw sessions are classified. For other
-engines, deploy Backend source-window support before this frontend:
+Others are read-only by default: history uses the current operator, not
+`f_user_id` or an impersonated Owner. A managed or collaborating cloud personal
+or service Bot
+whose directory metadata explicitly reports `call_type=owner` may enter a
+confirmed shared-runtime operator debug mode. The owned (`GET /openapi/v1/bots`)
+and collaborating (`GET /openapi/v1/bots/collaborations`) directories carry
+this field in the existing list response. An older Backend that omits it
+leaves the session read-only. Debug mode omits `f_user_id` and
+only exposes message sending; session, model, file, task and resource mutations
+remain unavailable. Caller-mode, missing-call-type, desktop, friend and AgentCoding Bots
+stay read-only. Favorites and friend Bots retain their separate existing flows;
+old `friend=` deep links retain the legacy friend view. AgentCoding's visibility
+policy is applied before its raw sessions are classified. For other engines,
+deploy Backend source-window support before this frontend:
 missing/mismatched source metadata produces an explicit unsupported error
 instead of presenting an unfiltered list as “mine”. See the
 [Backend contract](../backend/docs/openapi-v1/engine-surface.md).
@@ -1007,3 +1016,32 @@ Without an instance range, requests retain the existing default routing. Coding
 Bot favorites continue through the host action bridge. Regression coverage is in
 [the favorite hook tests](test/pages/Workspace/Chat/hooks/useConversationFavorites.test.tsx)
 and [session service tests](test/services/workspace/botSessionService.test.ts).
+
+## Conversation Bot management preflight
+
+The chat sidebar checks the latest paginated `scope=accessible` space list
+before switching space and opening Bot management. Missing space assignments
+and inaccessible spaces show an explanatory dialog; failed checks offer retry
+without changing the current space or route. Collaboration alone does not grant
+space access. Personal and team spaces retain existing navigation when accessible.
+This is a frontend preflight; Backend permissions remain authoritative.
+See [preflight tests](test/services/workspace/botManagementPreflight.test.ts) and
+[navigation tests](test/pages/Workspace/Chat/hooks/useBotManagementNavigation.test.tsx).
+
+## Bot management resource stages
+
+Service Bot detail resource reads use the same resolved runtime stage as debug:
+editing a published Bot reads draft, verification reads verify, and online views
+read online. Directory browsing, search, preview, file and directory downloads
+carry that stage. Switching stages resets the directory cache and rejects late
+responses from the previous tree. Personal Bots keep their default routing.
+Writes retain the existing edit permission gate and draft behavior; capability
+set configuration is unchanged. The Backend must support resource stage
+addressing. See [resource hook tests](test/hooks/useBotEditor.test.tsx) and
+[detail stage tests](test/pages/BotWorkshop/DebugChatStage.test.tsx).
+
+The detail page loads the resource directory only while its Resource module is
+selected, including direct links. Each re-entry refreshes the root and resets
+lazy children; hidden-module responses are discarded. Resource refresh does not
+reload capability configuration. Resource mutations retain their post-write
+refresh, and no background polling is added.

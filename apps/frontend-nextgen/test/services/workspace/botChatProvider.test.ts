@@ -252,14 +252,15 @@ describe('botChatProvider', () => {
     await provider.disconnect();
   });
 
-  it('Bot 工坊调试关闭 subject scope，IAM、连接和历史均不携带 f_user_id', async () => {
+  it.each(['service', 'personal'])('%s Bot 调试关闭 subject scope，IAM、连接和历史均不携带 f_user_id', async (botType) => {
     mockedGetConnection.mockResolvedValue({
       code: 200000,
       data: { engine: 'openclaw', expires_at: 'x', sockets: [{ kind: 'chat', url: 'wss://gw/ws' }] },
       message: 'OK',
       request_id: 'r',
     });
-    const draftBot = { ...bot, runtimeStage: 'draft' as const };
+    const draftBot = { ...bot, botType, runtimeStage: 'draft' as const };
+    const stage = botType === 'service' ? 'draft' : undefined;
     const p = createBotChatProvider({
       bot: draftBot, userId: 'u', sessionId: 'debug-session', subjectScoped: false,
     });
@@ -268,9 +269,9 @@ describe('botChatProvider', () => {
     await p.loadHistory();
 
     expect(mockedGetConnection).toHaveBeenCalledWith('b', {
-      user_id: 'u', owner_id: '2088', stage: 'draft', session_id: 'debug-session',
+      user_id: 'u', owner_id: '2088', ...(stage ? { stage } : {}), session_id: 'debug-session',
     });
-    expect(mockedGetIamToken).toHaveBeenCalledWith('b', 'u', '2088', 'draft', {
+    expect(mockedGetIamToken).toHaveBeenCalledWith('b', 'u', '2088', stage, {
       sessionKey: 'debug-session', friendUserId: undefined, ownerId: '2088',
     });
     expect(botSessionService.botSessionService.listMessagesPage).toHaveBeenCalledWith(

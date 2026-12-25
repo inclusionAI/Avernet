@@ -19,6 +19,9 @@ class HarnessActionKind(StrEnum):
     ASK_PROGRESS = "ask_progress"
     LONG_RUN_INTERVENTION = "long_run_intervention"
     MISSING_WORK_INTERVENTION = "missing_work_intervention"
+    # Nonempty history that has itself gone quiet: the Stage is still RUNNING
+    # after twenty minutes but its newest work message is over ten minutes old.
+    STALE_WORK_INTERVENTION = "stale_work_intervention"
 
 
 MESSAGES = {
@@ -29,7 +32,23 @@ MESSAGES = {
         "经检测，当前任务的stage：{stage_name}长时间处于RUNNING状态，"
         "但是检测不到实际工作消息，判定为任务异常，总体需要重试，请RE_DO"
     ),
+    HarnessActionKind.STALE_WORK_INTERVENTION: "检测发现任务执行异常，请整体重试RE_DO",
 }
+
+
+@dataclass(frozen=True)
+class WorkHistory:
+    """Result of one remote session-history inspection.
+
+    ``has_messages`` distinguishes "empty/unavailable" from "messages present
+    but the provider reported no usable timestamp": only the former keeps the
+    missing-work rule, while a present-but-undated message must not be treated
+    as an empty session. ``last_message_at`` is the newest parsed instant, or
+    None when the provider gave no parseable timestamp.
+    """
+
+    has_messages: bool
+    last_message_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -65,6 +84,24 @@ class ColletHarnessRepository(Protocol):
 
         Age uses the dispatch audit, not the human-activity clock. Nonempty
         history consumes no claim, so future ticks can inspect again.
+        """
+        ...
+
+    def claim_stale(
+        self,
+        collet_id: int,
+        now: datetime,
+        *,
+        expected: HarnessAction,
+        last_message_at: datetime,
+    ) -> HarnessAction | None:
+        """Reserve the stale-work action after the remote session read.
+
+        Re-verifies the pre-read probe under the Collet lock, then claims only
+        when the Stage has run for over twenty minutes and the newest work message
+        is over ten minutes old. Recent sessions return None so the caller keeps
+        the ordinary idle fall-through; a changed execution epoch also returns
+        None rather than authorizing work from stale facts.
         """
         ...
 

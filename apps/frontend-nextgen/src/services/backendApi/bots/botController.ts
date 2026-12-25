@@ -92,8 +92,8 @@ export interface OwnedBotDto {
   disabled_actions?: Record<string, string>;
   space_id?: string | number;
   space_name?: string;
-  /** Bot 当前执行身份标签；metadata/queries 固定返回 owner 或 caller。 */
-  call_type?: 'owner' | 'caller';
+  /** 已配置的执行身份，旧版响应可能省略。 */
+  call_type?: 'owner' | 'caller' | null;
   /** 归属空间(2026-10-21 对齐线上实际返回的嵌套形态;bots 接口实测 space_id/name/kind)。 */
   space?: { space_id: string; name: string; kind: string } | null;
 }
@@ -125,8 +125,8 @@ export interface BotMetadataDto {
   owner_name?: string;
   /** 服务 Bot 是否有可用的 online 发布；非服务 Bot 为 null。 */
   online_available?: boolean | null;
-  /** Caller 模式标记('caller'),遗留目录字段:新版目录接口不再下发,前端不再消费;保留仅为类型兼容。 */
-  call_type?: string;
+  /** Bot 当前执行身份；Backend metadata/queries 固定投影 owner 或 caller。 */
+  call_type?: 'owner' | 'caller';
   status?: string;
 }
 

@@ -76,6 +76,7 @@ def _to_bot(
     """
     engine = d.get("active_engine") or ""
     has_template = d.get("template_type") not in (None, "")
+    call_type = d.get("call_type")
     return Bot(
         entity_id=d.get("entity_id") or "",
         bcn_bot_id=bcn_bot_reference(d),
@@ -87,6 +88,7 @@ def _to_bot(
         engine=engine,
         cluster_name=cluster_for_engine(engine),
         bot_type=d.get("bot_type") or "",
+        call_type=call_type if call_type in ("owner", "caller") else None,
         status=d.get("status") or "",
         owner_entity_id=d.get("owner_id") or "",
         expert_name=expert_name_from_ext(d.get("ext")),

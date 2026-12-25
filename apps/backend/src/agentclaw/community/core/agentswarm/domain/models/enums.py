@@ -156,8 +156,12 @@ class ProviderKind(StrEnum):
 #: RunOptionsDTO imports these for its Field bounds and RunOptions.resolved_*
 #: re-clamps stale metadata with the same values — one definition, so the
 #: two layers can never drift apart again (the 64-vs-256 class of bug).
-WIRE_MAX_TURNS_CAP = 999
-WIRE_MAX_TOTAL_AGENTS_CAP = 256
+WIRE_MAX_TURNS_CAP = 2048
+WIRE_MAX_TOTAL_AGENTS_CAP = 512
+#: Output tokens for one swarm LLM reply — the largest cap the providers in use
+#: accept, so a run can widen its reply budget without a redeploy.
+WIRE_MAX_TOKENS_CAP = 131072
+WIRE_MAX_WIDTH_CAP = 16
 WIRE_BOT_CHAT_TIMEOUT_CAP = 3600.0
 #: An eval retry revises an answer rather than producing one, so its own
 #: deadline may be shorter; it still cannot claim a whole slice.
@@ -259,6 +263,7 @@ class RunOptions:
     answer_judge_max_retries: int | None = None
     max_turns: int | None = None
     max_total_agents: int | None = None
+    max_tokens: int | None = None
     max_width: int | None = None
     max_attempts: int | None = None
     agent_failure_policy: str | None = None
@@ -279,6 +284,7 @@ class RunOptions:
             answer_judge_max_retries=getattr(dto, "answer_judge_max_retries", None),
             max_turns=dto.max_turns,
             max_total_agents=dto.max_total_agents,
+            max_tokens=getattr(dto, "max_tokens", None),
             max_width=dto.max_width,
             max_attempts=getattr(dto, "max_attempts", None),
             agent_failure_policy=getattr(dto, "agent_failure_policy", None),
@@ -312,6 +318,7 @@ class RunOptions:
             answer_judge_max_retries=val("answer_judge_max_retries", int),
             max_turns=val("max_turns", int),
             max_total_agents=val("max_total_agents", int),
+            max_tokens=val("max_tokens", int),
             max_width=val("max_width", int),
             max_attempts=val("max_attempts", int),
             # Raw, not normalised: an unrecognised stored value must stay
@@ -333,6 +340,7 @@ class RunOptions:
             "answer_judge_max_retries": self.answer_judge_max_retries,
             "max_turns": self.max_turns,
             "max_total_agents": self.max_total_agents,
+            "max_tokens": self.max_tokens,
             "max_width": self.max_width,
             "max_attempts": self.max_attempts,
             "agent_failure_policy": self.agent_failure_policy,
@@ -391,6 +399,13 @@ class RunOptions:
             return int(config_value)
         return max(1, min(int(self.max_total_agents),
                            WIRE_MAX_TOTAL_AGENTS_CAP))
+
+    def resolved_max_tokens(self, config_value: int) -> int:
+        """Effective reply budget: the request replaces the deployment
+        default (clamped to the wire cap)."""
+        if self.max_tokens is None:
+            return int(config_value)
+        return max(1, min(int(self.max_tokens), WIRE_MAX_TOKENS_CAP))
 
     def resolved_bot_chat_timeout(self, config_value: float) -> float:
         """Effective engine-chat deadline: the request replaces the

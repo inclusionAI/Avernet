@@ -4,7 +4,7 @@ Business rows are authorities; append-only per-invocation journal events retain
 control facts. A process-local aggregate is only a transaction workset.
 """
 
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import datetime, timezone
 import json
 from uuid import uuid4
@@ -58,10 +58,15 @@ def _json_list(value, field):
     return result
 
 
+class _ClaimDenied(Exception):
+    """Roll back a tentative reservation without publishing a commit signal."""
+
+
 class CollaborationStorage:
     def __init__(self, db: DatabasePlugin, authorization):
         self.db, self.authorization = db, authorization
         self.on_commit = None
+        self.can_claim = None
 
     @staticmethod
     def axes():
@@ -240,13 +245,25 @@ class CollaborationStorage:
             return scope
 
     def mutate(self, collet_id, actor, action, operation):
-        with self.transaction(write=True) as session:
-            row = self._root(session, collet_id, actor, action, lock=True)
+        with suppress(_ClaimDenied), self.transaction(write=True) as session:
+            claiming = action == "claim"
+            row = self._root(
+                session, collet_id, actor, "dispatch" if claiming else action, lock=True
+            )
             state = self._load(session, row)
             before = self._fingerprint(state)
             result = operation(state)
             if self._fingerprint(state) != before or state.journal:
                 self.save(session, row, state, actor)
+                # Check last: never lock shared configuration while replaying
+                # history. A rejected claim rolls back the entire tick, including
+                # any Stage allocations. Prior fences can still settle.
+                if (
+                    claiming
+                    and self.can_claim is not None
+                    and not self.can_claim(session)
+                ):
+                    raise _ClaimDenied
             return result
 
     @staticmethod

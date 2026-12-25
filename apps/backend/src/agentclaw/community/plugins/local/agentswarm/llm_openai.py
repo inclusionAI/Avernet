@@ -9,6 +9,9 @@ from typing import Any
 
 import httpx
 
+from agentclaw.community.core.agentswarm.config.settings import (
+    DEFAULT_LLM_MAX_TOKENS, DEFAULT_LLM_TIMEOUT_SECONDS,
+)
 from agentclaw.community.core.agentswarm.domain.models import (
     CompletionChunk,
     CompletionRequest,
@@ -69,8 +72,8 @@ class OpenAICompatibleClient:
         api_key: str,
         default_model: str,
         orchestrator_model: str | None = None,
-        timeout_seconds: float = 60.0,
-        max_tokens: int = 4096,
+        timeout_seconds: float = DEFAULT_LLM_TIMEOUT_SECONDS,
+        max_tokens: int = DEFAULT_LLM_MAX_TOKENS,
         max_retries: int = 3,
         egress: Any = None,
     ) -> None:
