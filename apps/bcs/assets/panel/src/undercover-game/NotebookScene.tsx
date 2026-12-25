@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
+import { Workflow, liveSpeech } from './Workflow';
 import { NotebookPaper } from './notebookStyle';
-import { WorkflowTrack } from './WorkflowTrack';
 import type { ActorViewModel, PlayerActor, StateMachineRunGraph, UndercoverGameViewModel } from './types';
 
 type Seat = ActorViewModel & { actor: PlayerActor };
@@ -47,11 +47,8 @@ export function NotebookScene({ model, graph, finished }: NotebookProps) {
     <div className="spread">{spread.map((seat, index) => {
       if (!seat) return null;
       const entry = history?.speeches.find(speech => speech.actorId === seat.actor.actorId);
-      const output = seat.latestOutput;
-      // Raw speech is phase-local. Read only a completed player node from this exact speech run.
-      const live = !finished && !selectedRound && params.phase.includes('speak') && graph && seat.node?.status === 'completed'
-        && output && !output.pending && output.runId === params.runId && output.nodeId === seat.node.node_id
-        && output.attempt === (seat.node.attempt ?? 1) ? output.text : undefined;
+      const live = !finished && !selectedRound && params.phase.includes('speak') && graph
+        ? liveSpeech(seat, params.runId) : undefined;
       const clue = entry?.text ?? live;
       const waiting = !selectedRound && !finished && params.phase.includes('speak') && params.turnOrder.includes(seat.actor.actorId);
       return <article className="leaf" key={index}>
@@ -67,6 +64,6 @@ export function NotebookScene({ model, graph, finished }: NotebookProps) {
         <small>{label}{entry ? ' · 主持人公开记录' : live ? ' · 本阶段可见发言' : ''}</small>
       </article>;
     })}</div>
-    <WorkflowTrack model={model} graph={graph} region="notebook-workflow" heading="本轮进度" ariaLabel="本轮协作流程" />
+    <Workflow model={model} graph={graph} />
   </NotebookPaper>;
 }

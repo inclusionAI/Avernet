@@ -1,0 +1,146 @@
+{
+  "generated_at": "2026-12-17T16:38:09.091+00:00",
+  "mode": "live-local-websocket-and-slow-openai-endpoint",
+  "session": "g:abort",
+  "run_id": "run-abort-1",
+  "frames": [
+    {
+      "type": "req",
+      "id": "connect",
+      "method": "bot.connect",
+      "params": {
+        "protocol_version": 3,
+        "client_kind": "smolagents-undercover"
+      }
+    },
+    {
+      "type": "res",
+      "id": "connect",
+      "ok": true,
+      "payload": {
+        "is_new": true,
+        "token": "abort-evidence-token",
+        "bot_uuid": "abort-evidence-bot",
+        "protocol_version": 3,
+        "capabilities": {
+          "unified_run_events": true,
+          "canonical_session_id": true
+        }
+      }
+    },
+    {
+      "type": "res",
+      "id": "run-abort-1",
+      "ok": true,
+      "payload": {
+        "run_id": "run-abort-1"
+      }
+    },
+    {
+      "type": "event",
+      "event": "chat",
+      "seq": 1,
+      "payload": {
+        "runId": "run-abort-1",
+        "sessionId": "g:abort",
+        "seq": 1,
+        "ts": 1797525488084,
+        "state": "aborted",
+        "stopReason": "aborted"
+      }
+    },
+    {
+      "type": "res",
+      "id": "abort-1",
+      "ok": true,
+      "payload": {
+        "aborted": true,
+        "aborted_run_ids": [
+          "run-abort-1"
+        ]
+      }
+    },
+    {
+      "type": "res",
+      "id": "abort-wrong-session",
+      "ok": false,
+      "error": {
+        "code": "invalid_request",
+        "message": "Run does not belong to session",
+        "retryable": false
+      }
+    },
+    {
+      "type": "res",
+      "id": "abort-unknown",
+      "ok": false,
+      "error": {
+        "code": "not_found",
+        "message": "Unknown player run",
+        "retryable": false
+      }
+    },
+    {
+      "type": "res",
+      "id": "abort-repeat",
+      "ok": true,
+      "payload": {
+        "aborted": true,
+        "aborted_run_ids": []
+      }
+    }
+  ],
+  "http_model_requests": [
+    {
+      "ts": "2026-12-17T16:38:08.084+00:00",
+      "model": "slow-test-model",
+      "stream": false,
+      "tool_names": [
+        "final_answer"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "name": "model request started before abort",
+      "passed": true,
+      "detail": "started=True"
+    },
+    {
+      "name": "late final published after abort",
+      "passed": true,
+      "detail": "no late frame received within 0.6s after model response"
+    },
+    {
+      "name": "wrong-session abort rejected",
+      "passed": true,
+      "detail": "{\"code\": \"invalid_request\", \"message\": \"Run does not belong to session\", \"retryable\": false}"
+    },
+    {
+      "name": "unknown-run abort rejected",
+      "passed": true,
+      "detail": "{\"code\": \"not_found\", \"message\": \"Unknown player run\", \"retryable\": false}"
+    },
+    {
+      "name": "repeat abort of terminal run is idempotent",
+      "passed": true,
+      "detail": "{\"aborted\": true, \"aborted_run_ids\": []}"
+    },
+    {
+      "name": "chat.send ACK precedes terminal event",
+      "passed": true,
+      "detail": "{\"type\": \"res\", \"id\": \"run-abort-1\", \"ok\": true, \"payload\": {\"run_id\": \"run-abort-1\"}}"
+    },
+    {
+      "name": "only aborted terminal event published",
+      "passed": true,
+      "detail": "terminal states=['aborted']"
+    },
+    {
+      "name": "abort response confirms local cancellation",
+      "passed": true,
+      "detail": "{\"type\": \"res\", \"id\": \"abort-1\", \"ok\": true, \"payload\": {\"aborted\": true, \"aborted_run_ids\": [\"run-abort-1\"]}}"
+    }
+  ],
+  "errors": []
+}

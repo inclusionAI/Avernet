@@ -1,0 +1,6 @@
+/target/
+/.idea/
+*.iml
+.env
+/.state/
+__pycache__/

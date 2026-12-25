@@ -1,6 +1,6 @@
 import React, { useState, type KeyboardEvent } from 'react';
 import { NightRadioShell } from './nightRadioStyle';
-import { WorkflowTrack } from './WorkflowTrack';
+import { Workflow } from './Workflow';
 import { primaryOutputActor, stateLabels } from './visualState';
 import type { ActorViewModel, PlayerActor, PlayerState, StateMachineRunGraph, UndercoverGameViewModel } from './types';
 
@@ -77,6 +77,6 @@ ${stateText(seat)}`}
         </>}
       </section>
     </div>
-    <WorkflowTrack model={model} graph={graph} region="radio-workflow" heading="信号中继链" ariaLabel="本轮协作流程" />
+    <Workflow model={model} graph={graph} region="radio-workflow" heading="信号中继链" />
   </NightRadioShell>;
 }

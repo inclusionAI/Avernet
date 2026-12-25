@@ -2,13 +2,18 @@ import React, { useCallback, useEffect, useMemo, useRef, useState, type CSSPrope
 import styled from 'styled-components';
 import { ApiRequestError, fetchNodeDetail, fetchPendingHumanNodes, fetchRunGraph, respondToHumanNode } from './api';
 import { parsePrivateActionContext, serializeVoteAbstain, serializeVoteTarget, unicodeLength, validateSpeech } from './actionContext';
-import { PanelParamsError, normalizePanelParams } from './contracts';
+import { DEFAULT_POLLING_INTERVAL, PanelParamsError, normalizePanelParams } from './contracts';
 import { completedMappedNodes, normalizeCurrentRoundUpstream, publicEventFromNodeDetail } from './currentRound';
 import { RoomScene } from './RoomScene';
+import { ReturnLine } from './ReturnLine';
+import { useRejectedInput, useReturnPoint, type LineMark } from './returnPoint';
+import { lineChrome } from './returnLineStyle';
 import { NotebookScene } from './NotebookScene';
 import { NightRadioScene } from './NightRadioScene';
 import { notebookChrome } from './notebookStyle';
 import { nightRadioChrome } from './nightRadioStyle';
+import { TribunalLedgerScene } from './TribunalLedgerScene';
+import { ledgerChrome } from './tribunalLedgerStyle';
 import { GameOverDialog } from './GameOverDialog';
 import { fetchPublicGameResult, publicGameResultView, type PublicGameResult } from './publicResult';
 import { gameResult } from './gameResult';
@@ -33,7 +38,21 @@ const Container = styled.section`
  &[data-layout="narrow"]{padding:12px}
  &[data-layout="narrow"][data-action-active="true"] [data-room-composition="narrow"]{min-height:58px;[data-room-layer="table"],[data-region="room-caption"]{display:none}}
  ${notebookChrome}
+ ${lineChrome}
+ ${ledgerChrome}
  ${nightRadioChrome}
+ header[data-game-content] > nav { display:flex;gap:4px;flex-wrap:wrap }
+ &[data-layout=narrow] header[data-game-content] > nav {
+   display:grid;grid-template-columns:1fr 1fr;
+   button { min-height:30px;padding:2px 6px;font-size:12px }
+   button:last-child { grid-column:1/-1 }
+ }
+ /* In very short hosts, let all themes scroll past the action dock. */
+ &[data-short][data-layout][data-panel-theme] {
+   overflow-y:auto;overscroll-behavior:contain;
+   [data-region=panel-scene] { flex:none;overflow:visible }
+   [data-region=action-dock] { flex:none;max-height:none }
+ }
  @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 `;
 const Header=styled.header`flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:2px 0 14px;>div{min-width:0;flex:1}`;
@@ -65,14 +84,24 @@ const Modal=styled.div`width:min(560px,100%);max-height:calc(100% - 24px);overfl
 const Detail=styled.dl`display:grid;grid-template-columns:76px 1fr;gap:12px;font-size:12px;dt{color:#aab9ce}dd{margin:0;overflow-wrap:anywhere}`;
 
 const LABELS=stateLabels;
-function errorMessage(e:unknown){return e instanceof Error?e.message:'请求失败。'}
+// A response body or network exception can echo the private instruction.
+// Classify it before saving the error shared by all themes.
+const detailFailure='发言内容加载失败，请重试';
+function errorMessage(e:unknown){
+ if(e instanceof ApiRequestError&&e.status){
+   if(e.status>=200&&e.status<300)return '游戏接口未返回 JSON，请检查副屏 API 地址及反向代理配置';
+   return '请求失败（HTTP '+e.status+'），请重试';
+ }
+ return e instanceof Error&&e.message===detailFailure?detailFailure:'请重试';
+}
 function deadlineText(value?:number){if(!value)return '从容思考，留意场上发言';const s=Math.max(0,Math.ceil((value-Date.now())/1000));return s<=0?'已到期':`剩余 ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;}
 function byteLength(value:string){return typeof TextEncoder!=='undefined'?new TextEncoder().encode(value).length:unescape(encodeURIComponent(value)).length;}
-function transitionText(params:UndercoverGamePanelParams,status:string){if(status==='failed'||status==='aborted')return '本阶段未正常完成，请刷新或告诉主持人卡住了。';if(params.phase.toLowerCase().includes('speak'))return '本轮发言已结束，主持人正在打开投票。';if(params.phase.toLowerCase().includes('vot'))return '投票已收齐，主持人正在计票或准备下一轮。';return '主持人正在准备下一阶段。';}
+function transitionText(params:UndercoverGamePanelParams,status:string){if(status==='failed'||status==='aborted')return params.phase.includes('vot')?'本阶段未正常完成，投票中断，请等待主持人处理。':'本阶段未正常完成，请刷新或告诉主持人卡住了。';if(params.phase.toLowerCase().includes('speak'))return '本轮发言已结束，主持人正在打开投票。';if(params.phase.toLowerCase().includes('vot'))return '投票已收齐，主持人正在计票或准备下一轮。';return '主持人正在准备下一阶段。';}
 function InvalidPanel({error,className,style}:{error:string;className?:string;style?:CSSProperties}){return <Container className={className} style={style}><ErrorBox role="alert"><strong>面板参数无效</strong><br/>{error}</ErrorBox></Container>}
 
 function outputForGraphNode(detail: StateMachineNodeDetailResponse, params: UndercoverGamePanelParams, nodeId: string, attempt: number) {
   if (detail.node.node_id !== nodeId || (detail.node.attempt ?? 1) !== attempt) return undefined;
+  if (detail.node.status && detail.node.status !== 'completed') return undefined;
   const event = publicEventFromNodeDetail(detail, params);
   // BCS numbers the initial execution zero. Preserve its identity across a retry.
   if (event && event.attempt !== attempt) {
@@ -81,56 +110,345 @@ function outputForGraphNode(detail: StateMachineNodeDetailResponse, params: Unde
   return event;
 }
 
-function GamePanel({params,className,style,onInteraction,onAction}:{params:UndercoverGamePanelParams;className?:string;style?:CSSProperties;onInteraction?:UndercoverGamePanelProps['onInteraction'];onAction?:UndercoverGamePanelProps['onAction']}){
- const [theme,setTheme]=useState<'room'|'notebook'|'radio'>('room'); const notebook=theme==='notebook'; const radio=theme==='radio';
- const [graph,setGraph]=useState<Awaited<ReturnType<typeof fetchRunGraph>>>(); const [pending,setPending]=useState<Awaited<ReturnType<typeof fetchPendingHumanNodes>>>([]); const [resolvedEvents,setResolvedEvents]=useState<PublicOutputEvent[]>([]); const [loading,setLoading]=useState(true); const [refreshing,setRefreshing]=useState(false); const [error,setError]=useState<string|null>(null); const [selected,setSelected]=useState<string|null>(null); const [detail,setDetail]=useState<StateMachineNodeDetailResponse|null>(null); const [speech,setSpeech]=useState(''); const [vote,setVote]=useState(''); const [confirmed,setConfirmed]=useState(false); const [submitted,setSubmitted]=useState(false); const [submitting,setSubmitting]=useState(false); const [actionError,setActionError]=useState<string|null>(null); const [stale,setStale]=useState(false); const [showWord,setShowWord]=useState(false); const [composition,setComposition]=useState<RoomComposition>('wide'); const [recovery,setRecovery]=useState<'idle'|'sending'|'accepted'|'failed'|'unavailable'>('idle');
- const rootRef=useRef<HTMLElement|null>(null); const requestRef=useRef<AbortController|null>(null); const snapshotRef=useRef<{runId:string;model:UndercoverGameViewModel}|null>(null); const inputRef=useRef<HTMLTextAreaElement|null>(null); const closeRef=useRef<HTMLButtonElement|null>(null); const returnFocusRef=useRef<HTMLElement|null>(null); const focusedActionRef=useRef(''); const recoverySendingRef=useRef(false); const outputCacheRef=useRef(new Map<string,PublicOutputEvent>()); const outputRequestsRef=useRef(new Map<string,Promise<PublicOutputEvent|undefined>>()); const pollTimerRef=useRef<number|null>(null); const pollGenerationRef=useRef(0);
+// A surviving ballot keeps its checked radio as the keyboard entry point.
+// A new attempt has no selection, so focus its first eligible option.
+function voteFocus(root?: Element | null) {
+ return root?.querySelector<HTMLInputElement>('[name="vote-choice"]:checked')
+   ?? root?.querySelector<HTMLInputElement>('[name="vote-choice"]');
+}
+
+function GamePanel({params,customInterval,className,style,onInteraction,onAction}:{params:UndercoverGamePanelParams;customInterval:boolean;className?:string;style?:CSSProperties;onInteraction?:UndercoverGamePanelProps['onInteraction'];onAction?:UndercoverGamePanelProps['onAction']}){
+ const [graph,setGraph]=useState<Awaited<ReturnType<typeof fetchRunGraph>>>(); const [pending,setPending]=useState<Awaited<ReturnType<typeof fetchPendingHumanNodes>>>([]); const [resolvedEvents,setResolvedEvents]=useState<PublicOutputEvent[]>([]); const [loading,setLoading]=useState(true); const [refreshing,setRefreshing]=useState(false); const [error,setError]=useState<string|null>(null); const [selected,setSelected]=useState<string|null>(null); const [detail,setDetail]=useState<StateMachineNodeDetailResponse|null>(null); const [speech,setSpeech]=useState(''); const [vote,setVote]=useState(''); const [confirmed,setConfirmed]=useState(false); const [actionError,setActionError]=useState<string|null>(null); const [showWord,setShowWord]=useState(false); const [composition,setComposition]=useState<RoomComposition>('wide'); const [recovery,setRecovery]=useState<'idle'|'sending'|'accepted'|'failed'|'unavailable'>('idle');
+ const rootRef=useRef<HTMLElement|null>(null); const requestRef=useRef<AbortController|null>(null); const snapshotRef=useRef<{runId:string;model:UndercoverGameViewModel;stamp:string;changed:number;read:number}|null>(null);
+ const foreground=useRef(false); const inputRef=useRef<HTMLTextAreaElement|null>(null); const closeRef=useRef<HTMLButtonElement|null>(null); const returnFocusRef=useRef<HTMLElement|null>(null); const focusedActionRef=useRef(''); const recoverySendingRef=useRef(false); const outputCacheRef=useRef(new Map<string,PublicOutputEvent>()); const outputRequestsRef=useRef(new Map<string,Promise<PublicOutputEvent|undefined>>()); const pollTimerRef=useRef<number|null>(null); const pollGenerationRef=useRef(0);
  const [publishedResult,setPublishedResult]=useState<{runId:string;value:PublicGameResult}|null>(null);
  const [resultError,setResultError]=useState<{message:string;blocking:boolean}|null>(null);
  const publicResultRef=useRef<PublicGameResult|undefined>(undefined); const terminalResultPolls=useRef(0);
- const resolveOutputs=useCallback(async(g:Awaited<ReturnType<typeof fetchRunGraph>>,c:AbortController)=>{await Promise.all(completedMappedNodes(g.nodes??[],params).map(async node=>{const attempt=node.attempt??1;const key=`${params.runId}:${node.node_id}:${attempt}`;if(outputCacheRef.current.has(key))return;let request=outputRequestsRef.current.get(key);if(!request){request=fetchNodeDetail(params.apiBaseUrl??'',params.runId,node.node_id,c.signal).then(d=>outputForGraphNode(d,params,node.node_id,attempt)).then(event=>{if(event&&!c.signal.aborted)outputCacheRef.current.set(key,event);return event}).catch(e=>{if(e instanceof Error&&e.name==='AbortError')throw e;throw new Error(`发言内容加载失败：${errorMessage(e)}`)}).finally(()=>outputRequestsRef.current.delete(key));outputRequestsRef.current.set(key,request)}await request}));return [...outputCacheRef.current.values()].filter(event=>event.runId===params.runId)},[params]);
- const refresh=useCallback(async(initial=false):Promise<boolean>=>{requestRef.current?.abort();const c=new AbortController();requestRef.current=c;setError(null);initial?setLoading(true):setRefreshing(true);try{const [g,p]=await Promise.all([fetchRunGraph(params.apiBaseUrl??'',params.runId,c.signal),fetchPendingHumanNodes(params.apiBaseUrl??'',params.runId,c.signal)]);const outputs=await resolveOutputs(g,c);let finale=publicResultRef.current;let finaleError:{message:string;blocking:boolean}|null=null;if(params.resultFile&&!finale){try{finale=await fetchPublicGameResult(params,c.signal)}catch(e){if(c.signal.aborted)return false;finaleError={message:`结算结果加载失败：${errorMessage(e)}`,blocking:!(e instanceof ApiRequestError&&e.retryable)}}}if(requestRef.current!==c||c.signal.aborted)return false;publicResultRef.current=finale;setPublishedResult(finale?{runId:params.runId,value:finale}:null);setResultError(finaleError);const model=normalizeUndercoverGameViewModel(params,g,p,[],outputs);snapshotRef.current={runId:params.runId,model};setGraph(g);setPending(p);setResolvedEvents(outputs);setStale(false);if(!model.terminal)terminalResultPolls.current=0;return model.terminal&&(!params.resultFile||Boolean(finale)||++terminalResultPolls.current>=5)}catch(e){if(e instanceof Error&&e.name==='AbortError')return false;if(requestRef.current===c)setError(errorMessage(e));return false}finally{if(requestRef.current===c){setLoading(false);setRefreshing(false)}}},[params,resolveOutputs]);
- useEffect(()=>{const generation=++pollGenerationRef.current;if(pollTimerRef.current!==null)window.clearTimeout(pollTimerRef.current);requestRef.current?.abort();outputCacheRef.current.clear();outputRequestsRef.current.clear();publicResultRef.current=undefined;terminalResultPolls.current=0;setPublishedResult(null);setResultError(null);setResolvedEvents([]);setSubmitting(false);setSpeech('');setVote('');setConfirmed(false);setSubmitted(false);setStale(false);setShowWord(false);setActionError(null);focusedActionRef.current='';const schedule=()=>{if(!params.autoRefresh||generation!==pollGenerationRef.current)return;pollTimerRef.current=window.setTimeout(async()=>{const terminal=await refresh(false);if(!terminal&&generation===pollGenerationRef.current)schedule()},params.pollingInterval)};void refresh(true).then(terminal=>{if(!terminal&&generation===pollGenerationRef.current)schedule()});return()=>{pollGenerationRef.current+=1;if(pollTimerRef.current!==null)window.clearTimeout(pollTimerRef.current);pollTimerRef.current=null;requestRef.current?.abort()}},[params.runId,params.phase,params.attempt,params.autoRefresh,params.pollingInterval,params.sessionId,params.resultFile,params.host.actorId,params.apiBaseUrl]);
+ const resolveOutputs=useCallback(async(g:Awaited<ReturnType<typeof fetchRunGraph>>,c:AbortController)=>{
+   const voting=params.phase.includes('vot');
+   const receipts:PublicOutputEvent[]=[];
+   await Promise.all(completedMappedNodes(g.nodes??[],params).map(async node=>{
+     const attempt=node.attempt??1;
+     const key=`${params.runId}:${node.node_id}:${attempt}`;
+     if(outputCacheRef.current.has(key))return;
+     // Derive public receipts from this graph only. A retried node may
+     // stop being complete. The ballot payload stays at BCS.
+     const actorId=params.nodeActorMap[node.node_id];
+     if(voting&&actorId!==params.host.actorId){
+       receipts.push({
+         identity:`${params.gameSessionId??'phase'}:${key}`,runId:params.runId,
+         nodeId:node.node_id,actorId,attempt,text:'已投票',pending:false,timestamp:node.completed_at,
+       });
+       return;
+     }
+     let request=outputRequestsRef.current.get(key);
+     if(!request){
+       request=fetchNodeDetail(params.apiBaseUrl??'',params.runId,node.node_id,c.signal)
+         .then(d=>outputForGraphNode(d,params,node.node_id,attempt))
+         .then(event=>{
+           if(event&&!c.signal.aborted)outputCacheRef.current.set(key,event);
+           return event;
+         }).catch(e=>{
+           if(e instanceof Error&&e.name==='AbortError')throw e;
+           throw new Error(detailFailure);
+         }).finally(()=>outputRequestsRef.current.delete(key));
+       outputRequestsRef.current.set(key,request);
+     }
+     await request;
+   }));
+   return [...receipts,...outputCacheRef.current.values()].filter(event=>event.runId===params.runId);
+ },[params]);
+ const refresh=useCallback(async(initial=false,probe=false,onReady?:()=>void):Promise<boolean>=>{
+   requestRef.current?.abort();
+   const c=new AbortController();
+   requestRef.current=c;
+   if(initial)setLoading(true);
+   else if(!probe)setRefreshing(true);
+   try{
+     const last=snapshotRef.current;
+     const base=params.apiBaseUrl??'';
+     const graphRequest=fetchRunGraph(base,params.runId,c.signal);
+     // A foreground probe reads only graph status. Reuse that response on
+     // change. Pending inputs and late results still get a full periodic read.
+     const stampOf=(g:Awaited<typeof graphRequest>)=>JSON.stringify([
+       g.run.run_id,g.run.status,...(g.nodes??[]).map(n=>[n.node_id,n.status,n.attempt]),
+     ]);
+     if(probe){
+       const graph=await graphRequest;
+       if(c.signal.aborted||stampOf(graph)===last?.stamp)return false;
+     }
+     const [g,p]=await Promise.all([graphRequest,fetchPendingHumanNodes(base,params.runId,c.signal)]);
+     // A mismatched graph cannot replace the last good view or release a mark.
+     if(g.run.run_id!==params.runId)throw new Error('Unexpected run');
+     const outputs=await resolveOutputs(g,c);
+     let finale=publicResultRef.current;
+     let finaleError:{message:string;blocking:boolean}|null=null;
+     if(params.resultFile&&!finale){
+       try{finale=await fetchPublicGameResult(params,c.signal)}
+       catch(e){
+         if(c.signal.aborted)return false;
+         finaleError={message:'结算结果加载失败：'+errorMessage(e),blocking:!(e instanceof ApiRequestError&&e.retryable)};
+       }
+     }
+     if(requestRef.current!==c||c.signal.aborted)return false;
+     publicResultRef.current=finale;
+     setPublishedResult(finale?{runId:params.runId,value:finale}:null);
+     setResultError(finaleError);
+     const model=normalizeUndercoverGameViewModel(params,g,p,[],outputs);
+     const stamp=stampOf(g);
+     const read=Date.now();
+     snapshotRef.current={runId:params.runId,model,stamp,read,changed:stamp===last?.stamp?last.changed:read};
+     setError(null);setGraph(g);setPending(p);setResolvedEvents(outputs);
+     onReady?.();
+     if(!model.terminal)terminalResultPolls.current=0;
+     return model.terminal&&(!params.resultFile||Boolean(finale)||++terminalResultPolls.current>=5);
+   }catch(e){
+     if(e instanceof Error&&e.name==='AbortError')return false;
+     if(requestRef.current===c){foreground.current=false;setError(errorMessage(e))}
+     return false;
+   }finally{
+     if(requestRef.current===c){requestRef.current=null;setLoading(false);setRefreshing(false)}
+   }
+ },[params,resolveOutputs]);
+ useEffect(()=>{
+   const generation=++pollGenerationRef.current;
+   if(pollTimerRef.current!==null)window.clearTimeout(pollTimerRef.current);
+   requestRef.current?.abort();
+   outputCacheRef.current.clear();outputRequestsRef.current.clear();
+   publicResultRef.current=undefined;terminalResultPolls.current=0;
+   setError(null);setPublishedResult(null);setResultError(null);setResolvedEvents([]);
+   setSpeech('');setVote('');setConfirmed(false);setShowWord(false);setActionError(null);
+   focusedActionRef.current='';
+   let sampledVotes=0;
+   let midpoint=false;
+   const schedule=()=>{
+     if(!params.autoRefresh||generation!==pollGenerationRef.current)return;
+     const recent=snapshotRef.current;
+     // Only the new theme's default cadence can speed up. Back off when
+     // hidden, stalled, failed, terminal or configured by the host.
+     const fast=foreground.current&&!document.hidden&&recent!==null&&!recent.model.terminal&&Date.now()-recent.changed<8000;
+     // An increase in votes earns one extra graph check between polls.
+     // The next half-step returns to the regular one-second grid.
+     const votes=recent?.model.completedTurns??0;
+     const extra=fast&&!midpoint&&params.phase.includes('vot')&&votes>sampledVotes
+       &&Date.now()-recent.changed<2000;
+     const half=fast&&(midpoint||extra);
+     if(!midpoint)sampledVotes=Math.max(sampledVotes,votes);
+     midpoint=extra;
+     pollTimerRef.current=window.setTimeout(async()=>{
+       if(generation!==pollGenerationRef.current)return;
+       if(requestRef.current||(extra&&(!foreground.current||document.hidden))){schedule();return}
+       const probe=Boolean(fast&&foreground.current&&!document.hidden&&Date.now()-recent.read<DEFAULT_POLLING_INTERVAL);
+       if(!await refresh(false,probe))schedule();
+     },half?500:fast?1000:params.pollingInterval);
+   };
+   void refresh(true).then(terminal=>{if(!terminal)schedule()});
+   return()=>{
+     pollGenerationRef.current+=1;
+     if(pollTimerRef.current!==null)window.clearTimeout(pollTimerRef.current);
+     pollTimerRef.current=null;
+     requestRef.current?.abort();
+   };
+ },[params.runId,params.phase,params.attempt,params.autoRefresh,params.pollingInterval,params.sessionId,params.gameSessionId,params.currentViewerActorId,params.resultFile,params.host.actorId,params.apiBaseUrl]);
  const currentGraph=graph?.run.run_id===params.runId?graph:undefined;
- const model=useMemo(()=>normalizeUndercoverGameViewModel(params,currentGraph,currentGraph?pending:[],[],currentGraph?resolvedEvents:[]),[params,currentGraph,pending,resolvedEvents]); const fallback=snapshotRef.current?.runId===params.runId?snapshotRef.current.model:null; const shown=error?(fallback??model):model;
- useEffect(()=>{const node=rootRef.current;if(!node)return;const classify=(width:number)=>setComposition(roomComposition(width));classify(node.getBoundingClientRect().width||800);if(typeof ResizeObserver!=='undefined'){const observer=new ResizeObserver((entries)=>classify(entries[0]?.contentRect.width??800));observer.observe(node);return()=>observer.disconnect()}const handler=()=>classify(node.getBoundingClientRect().width||window.innerWidth);window.addEventListener('resize',handler);return()=>window.removeEventListener('resize',handler)},[loading]);
- const action=shown.pendingHumanActorId===params.currentViewerActorId?shown.pendingHumanNode:undefined; const parsed=useMemo(()=>parsePrivateActionContext(action?.instruction),[action?.instruction]); const actionKind=parsed.context?.action??params.currentAction?.type??(params.phase.toLowerCase().includes('vot')?'vote':'speech'); const actionKey=action?`${params.runId}:${action.node_id}:${action.attempt??params.attempt}:${actionKind}`:'';
+ const model=useMemo(()=>normalizeUndercoverGameViewModel(params,currentGraph,currentGraph?pending:[],[],currentGraph?resolvedEvents:[]),[params,currentGraph,pending,resolvedEvents]); const fallback=snapshotRef.current?.runId===params.runId?snapshotRef.current.model:null; const snapshot=error?(fallback??model):model;
+ const currentResult=publishedResult?.runId===params.runId&&publishedResult.value.gameSessionId===(params.gameSessionId??params.sessionId)&&publishedResult.value.hostActorId===params.host.actorId&&publishedResult.value.round===params.round&&publishedResult.value.attempt===params.attempt?publishedResult.value:undefined;
+ // A published verdict can precede run closure. Keep the graph for
+ // inspection without offering stale turns after a verdict or failure.
+ const shown=useMemo<UndercoverGameViewModel>(()=>({...snapshot,actors:snapshot.actors.map(actor=>{
+   if((snapshot.terminal||error||currentResult)&&['active_speech','action_required','waiting_for_vote','retrying'].includes(actor.state))
+     return {...actor,state:'waiting' as const};
+   if(actor.state==='active_speech'&&snapshot.params.phase.includes('vot'))
+     return {...actor,state:'waiting_for_vote' as const};
+   return actor;
+ })}),[snapshot,error,currentResult]);
+ const {theme,setTheme:chooseTheme,mark,setMark,step}=useReturnPoint(shown);
+ const notebook=theme==='notebook', ledger=theme==='ledger', line=theme==='line', radio=theme==='radio';
+ const away=line&&Boolean(mark);
+ const [returning,setReturning]=useState(false);
+ const [short,setShort]=useState(false);
+ useEffect(()=>{foreground.current=line&&!customInterval&&!error},[line,customInterval,error]);
+ useEffect(()=>{
+   const node=rootRef.current;
+   if(!node)return;
+   const classify=(width:number)=>{
+     setComposition(roomComposition(width));
+     setShort(node.clientHeight>0&&node.clientHeight<520);
+   };
+   classify(node.getBoundingClientRect().width||800);
+   if(typeof ResizeObserver!=='undefined'){
+     // A layout change also changes the padding. Measuring the content
+     // box here would toggle narrow/medium indefinitely near a breakpoint.
+     const observer=new ResizeObserver(([entry])=>classify(
+       entry?.borderBoxSize?.[0]?.inlineSize||node.getBoundingClientRect().width||entry?.contentRect.width||800
+     ));
+     observer.observe(node,{box:'border-box'});
+     return ()=>observer.disconnect();
+   }
+   const handler=()=>classify(node.getBoundingClientRect().width||window.innerWidth);
+   window.addEventListener('resize',handler);
+   return ()=>window.removeEventListener('resize',handler);
+ },[loading,theme]);
+ const input=params.currentViewerActorId&&shown.pendingHumanActorId===params.currentViewerActorId?shown.pendingHumanNode:undefined;
+ const node=currentGraph?.nodes.find(n=>n.node_id===input?.node_id);
+ const deadline=input?.timeout_deadline_ms??params.currentAction?.deadlineAt??params.deadlineAt;
+ const parsed=useMemo(()=>parsePrivateActionContext(input?.instruction),[input?.instruction]);
+ const actionKind=parsed.context?.action??params.currentAction?.type??(params.phase.includes('vot')?'vote':'speech');
+ const actionKey=input?`${params.runId}:${input.node_id}:${input.attempt??node?.attempt??0}:${params.attempt}:${actionKind}`:'';
+ // A poll can temporarily lose the pending item. Only a different input
+ // identity can start a new submission, even when the rejection arrived late.
+ type Receipt = 'sending' | 'sent' | 'expired';
+ const [receipts,setReceipts]=useState<Record<string,Receipt|undefined>>({});
+ const stage=JSON.stringify([params.runId,params.phase,params.attempt]);
+ const stageRef=useRef(stage);
+ useEffect(()=>{stageRef.current=stage;setReceipts({})},[stage]);
+ const record=(value?:Receipt)=>{
+   if(stageRef.current===stage)setReceipts(previous=>({...previous,[actionKey]:value}));
+ };
+ const receipt=receipts[actionKey];
+ const rejected=useRejectedInput(params,actionKey);
+ const stale=receipt==='expired'||rejected.closed()||Boolean(input&&deadline&&deadline<=Date.now());
+ const submitting=receipt==='sending';
+ // A reply acknowledges only the individual node. Let a later
+ // interruption or lost connection replace the waiting message in every dock.
+ const submitted=!shown.terminal&&!error&&(actionKey?receipt==='sent':Object.values(receipts).includes('sent'));
+ const currentKey=useRef(actionKey);
+ const [draftKey,setDraftKey]=useState(actionKey);
+ useEffect(()=>{
+   if(currentKey.current===actionKey)return;
+   currentKey.current=actionKey;setDraftKey(actionKey);
+   setSpeech('');setVote('');setConfirmed(false);setShowWord(false);setActionError(null);
+ },[actionKey]);
+ useEffect(()=>{
+   if(!deadline||!actionKey||receipt||deadline-Date.now()>2147483647)return;
+   const timer=window.setTimeout(()=>record('expired'),Math.max(0,deadline-Date.now()));
+   return ()=>window.clearTimeout(timer);
+ },[deadline,actionKey,receipt]);
+ const ctx=parsed.context;
+ const viewer=params.players.find(x=>x.actorId===params.currentViewerActorId);
+ const eliminated=Boolean(viewer&&(viewer.alive===false||viewer.eliminated||viewer.state==='eliminated'));
+ // A theme change cannot make a stale pending item actionable.
+ const invalid=Boolean(input && (shown.terminal || !viewer || eliminated || viewer.isHuman===false ||
+   !node || !['running','ready'].includes(node.status??'') || !params.turnOrder.includes(viewer.actorId) ||
+   (params.currentAction && params.currentAction.nodeId!==input.node_id) ||
+   (input.run_id!=null && input.run_id!==params.runId) ||
+   (input.attempt!=null && node.attempt!=null && input.attempt!==node.attempt) ||
+   (ctx && (ctx.round!==params.round || ctx.seatNumber!==viewer.seatNumber ||
+     (ctx.action==='vote')!==params.phase.includes('vot')))));
+ const action=invalid||error||returning||rejected.checking||draftKey!==actionKey?undefined:input;
+ useEffect(()=>{if(error||invalid||stale)setShowWord(false)},[error,invalid,stale]);
  const pk=params.phase.startsWith('pk_'); const phaseLabel=(pk?'PK ':'')+(params.phase.toLowerCase().includes('vot')?'投票':'发言');
  const allowAbstain=!pk&&(parsed.context?.action!=='vote'||parsed.context.allowAbstain);
  const upstream=useMemo(()=>normalizeCurrentRoundUpstream(action?.upstream_artifacts,params),[action?.upstream_artifacts,params]);
- useEffect(()=>{if(!actionKey||submitted||stale||focusedActionRef.current===actionKey)return;focusedActionRef.current=actionKey;if(actionKind==='speech')inputRef.current?.focus();else (rootRef.current?.querySelector('[name="vote-choice"]') as HTMLElement|null)?.focus()},[actionKey,actionKind,stale,submitted]);
- const currentResult=publishedResult?.runId===params.runId&&publishedResult.value.gameSessionId===(params.gameSessionId??params.sessionId)&&publishedResult.value.hostActorId===params.host.actorId&&publishedResult.value.round===params.round&&publishedResult.value.attempt===params.attempt?publishedResult.value:undefined;
+ useEffect(()=>{
+   if(!theme||away||!action||submitted||stale||focusedActionRef.current===actionKey)return;
+   focusedActionRef.current=actionKey;
+   (actionKind==='speech'?inputRef.current:voteFocus(rootRef.current))?.focus();
+ },[actionKey,actionKind,stale,submitted,action,away,theme]);
+ // The host can publish the verified result before the final run closes.
+ // Only the legacy prose fallback needs a completed run.
  const result=useMemo(()=>currentResult?publicGameResultView(currentResult,params):resultError?.blocking?undefined:gameResult(shown),[currentResult,params,resultError,shown]);
  const [dismissedGame,setDismissedGame]=useState<string|null>(null);
  const resultKey=params.gameSessionId??params.sessionId;
  const showResult=Boolean(result&&dismissedGame!==resultKey);
  useEffect(()=>{if(showResult)setSelected(null)},[showResult]);
  const actors=shown.actors.filter(a=>a.kind==='player'); const host=shown.actors.find(a=>a.kind==='host'); const appearances=useMemo(()=>assignBotAppearances(params.seatOrder),[params.seatOrder]); const candidates=useMemo(()=>eligibleVoteCandidates(params.voteCandidates).filter(c=>c.actorId!==params.currentViewerActorId&&(!pk||params.pkCandidates?.includes(c.actorId))),[params.voteCandidates,params.currentViewerActorId,pk,params.pkCandidates]); const selectedActor=shown.actors.find(a=>a.actor.actorId===selected);
- useEffect(()=>{if(!selectedActor?.node?.node_id){setDetail(null);return}const c=new AbortController();void fetchNodeDetail(params.apiBaseUrl??'',params.runId,selectedActor.node.node_id,c.signal).then(setDetail).catch(()=>setDetail(null));return()=>c.abort()},[params.apiBaseUrl,params.runId,selectedActor?.node?.node_id]);
+ // A seat dialog must not undo the graph-only ballot policy.
+ const ballotDetail=selectedActor?.kind==='player'&&params.phase.includes('vot');
+ const startedAt=ballotDetail?selectedActor.node?.started_at:detail?.node.started_at;
+ useEffect(()=>{
+   if(ballotDetail||!selectedActor?.node?.node_id){setDetail(null);return}
+   const c=new AbortController();
+   void fetchNodeDetail(params.apiBaseUrl??'',params.runId,selectedActor.node.node_id,c.signal)
+     .then(setDetail).catch(()=>setDetail(null));
+   return()=>c.abort();
+ },[params.apiBaseUrl,params.runId,selectedActor?.node?.node_id,ballotDetail]);
  useEffect(()=>{if(!selectedActor)return;const handler=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();setSelected(null);window.setTimeout(()=>returnFocusRef.current?.focus(),0)}};window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler)},[selectedActor]);
  const openDetail=(id:string,type:'select-actor'|'select-bubble',element:HTMLElement)=>{returnFocusRef.current=element;setSelected(id);onInteraction?.({type,actorId:id,runId:params.runId});window.setTimeout(()=>closeRef.current?.focus(),0)}; const closeDetail=()=>{setSelected(null);window.setTimeout(()=>returnFocusRef.current?.focus(),0)};
- const submit=async(event:FormEvent)=>{event.preventDefault();if(!action||submitting||submitted||stale||parsed.error)return;let content:string;let interactionAction:'speech'|'vote'|'abstain';if(actionKind==='vote'){if(!confirmed||!vote){setActionError(allowAbstain?'请选择一位可投玩家或弃权，并确认选择。':'请选择一位 PK 玩家，并确认选择。');return}if(vote==='__abstain__'?!allowAbstain:!candidates.some(c=>c.actorId===vote)){setActionError('请选择合法投票对象。');return}content=vote==='__abstain__'?serializeVoteAbstain():serializeVoteTarget(vote);interactionAction=vote==='__abstain__'?'abstain':'vote'}else{const ctx=parsed.context?.action==='speech'?parsed.context:undefined;const max=ctx?.maxChars??params.rules.speechMaxChars??25;const valid=validateSpeech(speech,max,ctx?.word,ctx?.forbidOwnWord??params.rules.forbidOwnWord);if(!valid.valid){setActionError(valid.error==='empty'?'发言内容不能为空。':valid.error==='too_long'?`发言不能超过 ${max} 个字。`:'发言不能包含你自己的词。');return}if(byteLength(speech.trim())>(params.maxResponseBytes??65536)){setActionError('发言超过传输大小限制。');return}content=speech.trim();interactionAction='speech'}const generation=pollGenerationRef.current;setSubmitting(true);setActionError(null);try{await respondToHumanNode(params.apiBaseUrl??'',params.runId,action.node_id,content);if(generation!==pollGenerationRef.current)return;setSubmitted(true);setSpeech('');setVote('');setConfirmed(false);onInteraction?.({type:'submit-human-input',actorId:params.currentViewerActorId,nodeId:action.node_id,runId:params.runId,action:interactionAction});await refresh(false)}catch(e){if(generation!==pollGenerationRef.current)return;if(e instanceof ApiRequestError&&e.conflict){setStale(true);setActionError('这个操作已经过期或被处理，请等待最新状态。');void refresh(false)}else setActionError(errorMessage(e))}finally{if(generation===pollGenerationRef.current)setSubmitting(false)}};
+ const submit=async(event:FormEvent)=>{event.preventDefault();if(away||!action||submitting||submitted||stale||result||parsed.error||currentKey.current!==actionKey)return;if(rejected.closed()||(deadline&&deadline<=Date.now())){record('expired');return}let content:string;let interactionAction:'speech'|'vote'|'abstain';if(actionKind==='vote'){if(!confirmed||!vote){setActionError(allowAbstain?'请选择一位可投玩家或弃权，并确认选择。':'请选择一位 PK 玩家，并确认选择。');return}if(vote==='__abstain__'?!allowAbstain:!candidates.some(c=>c.actorId===vote)){setActionError('请选择合法投票对象。');return}content=vote==='__abstain__'?serializeVoteAbstain():serializeVoteTarget(vote);interactionAction=vote==='__abstain__'?'abstain':'vote'}else{const ctx=parsed.context?.action==='speech'?parsed.context:undefined;const max=ctx?.maxChars??params.rules.speechMaxChars??25;const valid=validateSpeech(speech,max,ctx?.word,ctx?.forbidOwnWord??params.rules.forbidOwnWord);if(!valid.valid){setActionError(valid.error==='empty'?'发言内容不能为空。':valid.error==='too_long'?`发言不能超过 ${max} 个字。`:'发言不能包含你自己的词。');return}if(byteLength(speech.trim())>(params.maxResponseBytes??65536)){setActionError('发言超过传输大小限制。');return}content=speech.trim();interactionAction='speech'}
+   const generation=pollGenerationRef.current;
+   record('sending');
+   setActionError(null);
+   try {
+     await respondToHumanNode(params.apiBaseUrl??'',params.runId,action.node_id,content);
+   } catch(e) {
+     const conflict=e instanceof ApiRequestError && e.conflict;
+     if(conflict)rejected.reject();
+     record(conflict?'expired':undefined);
+     if(generation!==pollGenerationRef.current||currentKey.current!==actionKey)return;
+     if(conflict)void refresh(false);
+     else setActionError('提交失败，请刷新后重试。');
+     return;
+   }
+   record('sent');
+   if(generation!==pollGenerationRef.current||currentKey.current!==actionKey)return;
+   setSpeech('');setVote('');setConfirmed(false);
+   onInteraction?.({type:'submit-human-input',actorId:params.currentViewerActorId,nodeId:action.node_id,runId:params.runId,action:interactionAction});
+   await refresh(false);
+ };
  const recover=async()=>{if(recoverySendingRef.current)return;if(!onAction){setRecovery('unavailable');return}if(typeof window.confirm==='function'&&!window.confirm('确认告诉主持人“卡住了”？'))return;recoverySendingRef.current=true;setRecovery('sending');try{const actionPayload:PanelAction={type:'send_message',content:'卡住了'};await onAction(actionPayload);setRecovery('accepted');onInteraction?.({type:'recovery',runId:params.runId})}catch{setRecovery('failed')}finally{recoverySendingRef.current=false}};
- if(loading&&!fallback&&theme==='room')return <Container><Notice>正在加载游戏房间…</Notice></Container>;
- const voteOpening=params.phase.toLowerCase().includes('vot')&&params.openingAnnouncement&&graph?.run.run_id===params.runId&&shown.status==='running'?(graph.nodes.some(node=>node.node_id==='vote_start'&&node.status==='completed')?params.openingAnnouncement:'主持人正在开启投票，请稍候。'):null;
- const terminalCopy=result?'本局已结束，点击「查看终局」重温主持人的公开复盘。':shown.terminal?transitionText(params,shown.status):null; const deadline=action?.timeout_deadline_ms??params.currentAction?.deadlineAt??params.deadlineAt;
- return <Container ref={rootRef} className={className} style={style} data-layout={composition} data-action-active={Boolean(!result&&action&&!submitted&&!stale&&!parsed.error)} data-panel-viewport="true" data-panel-theme={theme}>
-  <div aria-live="polite" style={{position:'absolute',width:1,height:1,overflow:'hidden'}}>{action?`轮到你${actionKind==='vote'?'投票':'发言'}`:`${shown.completedTurns}/${shown.totalTurns} 位玩家已完成`}</div>
-  <Header aria-hidden={showResult||undefined} data-game-content="true"><div><Eyebrow>{notebook?'谁是卧底 · 玩家手记':radio?'谁是卧底 · 夜航电台':'THE UNDERCOVER CLUB'}</Eyebrow><Title>{notebook?'夹页手记':radio?'夜航电台':'谁是卧底'}</Title><Meta><Phase>第 {shown.round} 轮 · {result?'终局':phaseLabel}</Phase>{shown.completedTurns}/{shown.totalTurns} 已完成</Meta><Progress aria-label="本轮完成进度" value={shown.completedTurns} max={Math.max(1,shown.totalTurns)}/></div><nav aria-label="面板工具" style={{display:'flex',flexDirection:composition==='narrow'?'column':'row',gap:4}}>
-   <SecondaryButton type="button" aria-pressed={notebook} onClick={()=>setTheme(value=>value==='notebook'?'room':'notebook')}>夹页手记</SecondaryButton>
-   <SecondaryButton type="button" aria-pressed={radio} onClick={()=>setTheme(value=>value==='radio'?'room':'radio')}>夜航电台</SecondaryButton>
+ if(!theme||loading&&!fallback&&theme==='room')return <Container><Notice>正在加载游戏房间…</Notice></Container>;
+ const recoveryControls=<><SecondaryButton type="button" onClick={()=>void recover()} disabled={recovery==='sending'}>{recovery==='sending'?'正在通知…':'告诉主持人卡住了'}</SecondaryButton>{recovery==='accepted'&&<Small role="status">主持人已收到“卡住了”。</Small>}{recovery==='unavailable'&&<Small role="status">当前面板没有可用的主持人消息桥。</Small>}{recovery==='failed'&&<Small role="alert">通知失败，请稍后重试或回到聊天发送“卡住了”。</Small>}</>;
+ const voteOpening=!result&&params.phase.toLowerCase().includes('vot')&&params.openingAnnouncement&&graph?.run.run_id===params.runId&&shown.status==='running'?(graph.nodes.some(node=>node.node_id==='vote_start'&&node.status==='completed')?params.openingAnnouncement:'主持人正在开启投票，请稍候。'):null;
+ const terminalCopy=result?'本局已结束，点击「查看终局」重温主持人的公开复盘。':shown.terminal?transitionText(params,shown.status):null;
+ const active=Boolean(!result&&action&&!submitted&&!stale&&!parsed.error);
+ const jump=(region:string)=>{
+   const target=rootRef.current?.querySelector<HTMLElement>('[data-region="'+region+'"]');
+   target?.focus({preventScroll:true});
+   target?.scrollIntoView?.({block:'start'});
+ };
+ // Switching themes also leaves the recap. Keep its checkpoint until a
+ // successful read, so a shortcut cannot revive an unchecked ballot.
+ const resume=(themeAfter?:string)=>{
+   const finish=()=>themeAfter?chooseTheme(themeAfter):setMark(undefined);
+   // Check before remounting the input. A hidden tab may have missed
+   // the deadline or an entire attempt while its timers were throttled.
+   // This explicit action also checks manual mode, without starting a poll.
+   if(!shown.terminal||error){
+     focusedActionRef.current='';
+     setReturning(true);
+     // Discard the read position only after the latest full read succeeds.
+     // Failed and superseded requests leave the recap available for retry.
+     void refresh(false,false,finish).finally(()=>setReturning(false));
+     return;
+   }
+   finish();
+   window.setTimeout(()=>{
+    const root=rootRef.current;
+    root?.querySelector('[data-region="panel-scene"]')?.scrollTo?.(0,0);
+    const dock=root?.querySelector('[data-region="action-dock"]');
+    (dock?.querySelector('textarea')??voteFocus(dock)??dock?.querySelector<HTMLElement>('[data-result-trigger]')??root?.querySelector<HTMLElement>('.signal button'))?.focus();
+   });
+ };
+ const onMark=(next?:LineMark)=>{
+   setShowWord(false);
+   if(next)setMark(next);else resume();
+ };
+ const setTheme=(next:string)=>{
+   if(returning)return;
+   setShowWord(false);
+   if(away)resume(next);else chooseTheme(next);
+ };
+ return <Container ref={rootRef} className={className} style={style} data-layout={composition} data-short={short&&!showResult||undefined} data-action-active={!away&&active} data-panel-viewport="true" data-panel-theme={theme}>
+  <div aria-live="polite" style={{position:'absolute',width:1,height:1,overflow:'hidden'}}>{active?`轮到你${actionKind==='vote'?'投票':'发言'}`:`${shown.completedTurns}/${shown.totalTurns} 位玩家已完成`}</div>
+  <Header aria-hidden={showResult||undefined} data-game-content="true"><div><Eyebrow>{line?'RETURN LINE':notebook?'谁是卧底 · 玩家手记':ledger?'谁是卧底 · 证词台账':radio?'谁是卧底 · 夜航电台':'THE UNDERCOVER CLUB'}</Eyebrow><Title>{line?'回到现场':notebook?'夹页手记':ledger?'裁决台账':radio?'夜航电台':'谁是卧底'}</Title><Meta><Phase>第 {shown.round} 轮 · {result?'终局':phaseLabel}</Phase>{shown.completedTurns}/{shown.totalTurns} 已完成</Meta><Progress aria-label="本轮完成进度" value={shown.completedTurns} max={Math.max(1,shown.totalTurns)}/></div><nav aria-label="面板工具">
+   <SecondaryButton type="button" aria-disabled={returning||undefined} aria-pressed={notebook} onClick={()=>setTheme(notebook?'room':'notebook')}>夹页手记</SecondaryButton>
+   <SecondaryButton type="button" aria-disabled={returning||undefined} aria-pressed={ledger} onClick={()=>setTheme(ledger?'room':'ledger')}>裁决台账</SecondaryButton>
+   <SecondaryButton type="button" aria-disabled={returning||undefined} aria-pressed={radio} onClick={()=>setTheme(radio?'room':'radio')}>夜航电台</SecondaryButton>
+   <SecondaryButton type="button" aria-disabled={returning||undefined} onClick={()=>setTheme(line?'room':'line')}>{line?'返回圆桌':'回到现场'}</SecondaryButton>
+   {line&&composition==='narrow'&&<SecondaryButton type="button" onClick={()=>jump('workflow')}>看协作 ↓</SecondaryButton>}
    <SecondaryButton type="button" aria-label="刷新游戏状态" onClick={()=>{onInteraction?.({type:'refresh',runId:params.runId});void refresh(false)}} disabled={refreshing}>{refreshing?'同步中':'↻ 刷新'}</SecondaryButton></nav></Header>
   <Scene aria-hidden={showResult||undefined} data-game-content="true" data-region="panel-scene">
-  {error&&<ErrorBox role="alert">刷新失败：{error}。已保留最近一次成功的房间状态。</ErrorBox>}{resultError&&<ErrorBox role="alert">{resultError.message}。请刷新重试。</ErrorBox>}{terminalCopy&&<Notice role="status">{terminalCopy}</Notice>}{voteOpening&&<Notice role="status">{voteOpening}</Notice>}
-  {notebook?<NotebookScene key={resultKey} model={shown} graph={currentGraph} finished={Boolean(result)}/>:radio?<NightRadioScene key={resultKey} model={shown} graph={currentGraph} finished={Boolean(result)}/>:<RoomScene pkCandidates={params.pkCandidates} finished={Boolean(result)} composition={composition} actors={actors} host={host} currentViewerActorId={params.currentViewerActorId} voting={params.phase.toLowerCase().includes('vot')} showHostOutput={params.display?.showHostOutput!==false} onOpen={openDetail}/>}
-  {params.voteHistory?.length?<details data-region="vote-history"><summary>查看已公布票面</summary>{params.voteHistory.map(r=><div key={`${r.round}-${r.stage}`}><strong>第 {r.round} 轮 · {r.stage==='pk'?'PK 投票':'常规投票'}</strong><History>{r.votes.map(v=><li key={v.seatNumber}>{v.seatNumber}号 {v.displayName}：{v.text}</li>)}</History><Small>{r.counts.length?r.counts.map(c=>`${c.seatNumber}号 ${c.votes}票`).join(' · '):'零有效票'}</Small></div>)}</details>:null}
+  {error&&<ErrorBox role="alert">刷新失败：{line?'请重试':error}。{fallback?'显示上次同步的状态。':''}</ErrorBox>}{resultError&&<ErrorBox role="alert">{line?'终局加载失败':resultError.message}。请刷新重试。</ErrorBox>}{terminalCopy&&(!line||!result)&&<Notice role="status">{terminalCopy}</Notice>}{!line&&voteOpening&&<Notice role="status">{voteOpening}</Notice>}
+  {line?<ReturnLine step={step} key={resultKey} model={shown} graph={currentGraph} finished={Boolean(result)} active={active} expired={!shown.terminal&&(invalid||stale)} offline={Boolean(error)} checking={returning} mark={mark} onMark={onMark} announcement={voteOpening} onTop={composition==='narrow'?()=>jump('return-line'):undefined}/>:notebook?<NotebookScene key={resultKey} model={shown} graph={currentGraph} finished={Boolean(result)}/>:ledger?<TribunalLedgerScene key={resultKey} model={shown} graph={currentGraph} finished={Boolean(result)}/>:radio?<NightRadioScene key={resultKey} model={shown} graph={currentGraph} finished={Boolean(result)}/>:<RoomScene pkCandidates={params.pkCandidates} finished={Boolean(result)} composition={composition} actors={actors} host={host} currentViewerActorId={params.currentViewerActorId} voting={params.phase.toLowerCase().includes('vot')} showHostOutput={params.display?.showHostOutput!==false} onOpen={openDetail}/>}
+  {!line&&params.voteHistory?.length?<details data-region="vote-history"><summary>查看已公布票面</summary>{params.voteHistory.map(r=><div key={`${r.round}-${r.stage}`}><strong>第 {r.round} 轮 · {r.stage==='pk'?'PK 投票':'常规投票'}</strong><History>{r.votes.map(v=><li key={v.seatNumber}>{v.seatNumber}号 {v.displayName}：{v.text}</li>)}</History><Small>{r.counts.length?r.counts.map(c=>`${c.seatNumber}号 ${c.votes}票`).join(' · '):'零有效票'}</Small></div>)}</details>:null}
   </Scene>
-  <Dock aria-hidden={showResult||undefined} data-game-content="true" $expanded={Boolean(!result&&action&&!submitted&&!stale&&!parsed.error)} aria-label="玩家操作区" data-region="action-dock"><DockHead data-region="dock-header"><div><Eyebrow>YOUR TURN · 玩家操作</Eyebrow><DockTitle>{result?'本局落幕，感谢参与':submitted?'✓ 已提交，等待其他玩家':stale?'正在同步最新状态':action?(actionKind==='vote'?'谁最可疑？投出你的判断':pk?'轮到你 PK，补充描述或辩解':'轮到你了，描述你的词'):shown.terminal?(shown.status==='failed'||shown.status==='aborted'?'本阶段未正常完成':'本阶段已完成'):'观察发言，寻找破绽'}</DockTitle></div>{!result&&deadline&&<Small role="status">{deadlineText(deadline)}</Small>}</DockHead>
-   {result?<><DockBody data-region="dock-body"><Small>{result.title} · 第 {shown.round} 轮</Small></DockBody><DockFooter data-region="dock-footer"><Button data-result-trigger="true" type="button" onClick={()=>setDismissedGame(null)}>查看终局</Button></DockFooter></>:parsed.error?<><DockBody data-region="dock-body"><ErrorBox role="alert">{parsed.error}</ErrorBox></DockBody></>:action&&!submitted&&!stale?<DockForm onSubmit={submit}><DockBody data-region="dock-body"><Grid>{actionKind==='speech'?<>{parsed.context?.word&&<Word><strong>你的词：</strong>{showWord?parsed.context.word:'••••'} <SecondaryButton type="button" aria-pressed={showWord} onClick={()=>setShowWord(v=>!v)}>{showWord?'隐藏':'显示'}</SecondaryButton></Word>}<Small>不超过 {parsed.context?.action==='speech'?parsed.context.maxChars:params.rules.speechMaxChars??25} 个字{params.rules.bluntness?` · 本轮钝度 ${params.rules.bluntness}`:''} · 不要说出自己的词</Small>{upstream.length?<div><strong>本轮此前发言</strong><History>{upstream.map(x=><li key={`${x.nodeId}-${x.actorId}`}>{x.seatNumber}号 {x.displayName}：{x.text}</li>)}</History></div>:null}{params.publicHistory.length?<details><summary>查看历轮公开发言</summary>{params.publicHistory.map(r=><div key={`${r.round}-${r.stage??'regular'}`}><strong>第 {r.round} 轮{r.stage==='pk'?' · PK 发言':' · 常规发言'}</strong><History>{r.speeches.map(x=><li key={`${r.round}-${x.actorId}`}>{x.seatNumber}号 {x.displayName}：{x.text}</li>)}</History></div>)}</details>:null}<TextArea placeholder="说说它的特点，但别直接说出那个词…" ref={inputRef} value={speech} onChange={e=>{setSpeech(e.target.value);setActionError(null)}} aria-label="你的公开发言" disabled={submitting}/><Small>{unicodeLength(speech)} / {parsed.context?.action==='speech'?parsed.context.maxChars:params.rules.speechMaxChars??25} 字</Small></>:<><Candidates role="radiogroup" aria-label="选择投票对象">{candidates.map(c=><Candidate key={c.actorId} $selected={vote===c.actorId}><input name="vote-choice" type="radio" value={c.actorId} checked={vote===c.actorId} onChange={()=>{setVote(c.actorId);setConfirmed(false)}} disabled={submitting}/><span aria-hidden="true" style={{width:32,height:32,flex:'0 0 auto',backgroundImage:`url(\"${atlasUrls.character}\")`,backgroundSize:'256px 128px',backgroundPosition:`-${botSprite(appearances[c.actorId]??0).x}px -${botSprite(appearances[c.actorId]??0).y}px`,imageRendering:'pixelated'}}/>{c.seatNumber}号 · {c.displayName}</Candidate>)}<>{allowAbstain&&<Candidate $selected={vote==='__abstain__'}><input name="vote-choice" type="radio" value="__abstain__" checked={vote==='__abstain__'} onChange={()=>{setVote('__abstain__');setConfirmed(false)}} disabled={submitting}/>弃权</Candidate>}</></Candidates><Candidate $selected={confirmed}><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} disabled={!vote||submitting}/>确认：{vote==='__abstain__'?'本轮弃权':candidates.find(c=>c.actorId===vote)?`投给 ${candidates.find(c=>c.actorId===vote)?.seatNumber}号 ${candidates.find(c=>c.actorId===vote)?.displayName}`:'尚未选择'}</Candidate></>}{actionError&&<ErrorBox role="alert">{actionError}</ErrorBox>}</Grid></DockBody><DockFooter data-region="dock-footer"><Button type="submit" disabled={submitting||(actionKind==='vote'&&(!vote||!confirmed))}>{submitting?'提交中…':actionKind==='vote'?'确认并投票':'提交发言'}</Button><SecondaryButton type="button" onClick={()=>void recover()} disabled={recovery==='sending'}>{recovery==='sending'?'正在通知…':'告诉主持人卡住了'}</SecondaryButton>{recovery==='accepted'&&<Small role="status">主持人已收到“卡住了”。</Small>}{recovery==='unavailable'&&<Small role="status">当前面板没有可用的主持人消息桥。</Small>}{recovery==='failed'&&<Small role="alert">通知失败，请稍后重试或回到聊天发送“卡住了”。</Small>}</DockFooter></DockForm>:<><DockBody data-region="dock-body"><Notice>{stale?'操作已失效，请等待刷新后的新操作。':submitted?'提交成功，等待其他玩家和主持人。':terminalCopy??'游戏仍在进行，操作区会在轮到你时自动切换。'}</Notice></DockBody></>}
-   {!result&&(!action||submitted||stale||parsed.error)&&<DockFooter data-region="dock-footer"><SecondaryButton type="button" onClick={()=>void recover()} disabled={recovery==='sending'}>{recovery==='sending'?'正在通知…':'告诉主持人卡住了'}</SecondaryButton>{recovery==='accepted'&&<Small role="status">主持人已收到“卡住了”。</Small>}{recovery==='unavailable'&&<Small role="status">当前面板没有可用的主持人消息桥。</Small>}{recovery==='failed'&&<Small role="alert">通知失败，请稍后重试或回到聊天发送“卡住了”。</Small>}</DockFooter>}
-  </Dock>
-  {result&&showResult&&<GameOverDialog notebook={notebook} radio={radio} result={result} round={shown.round} onClose={()=>setDismissedGame(resultKey)}/>}
-  {!showResult&&selectedActor&&<ModalBackdrop data-region="panel-overlay" onMouseDown={e=>{if(e.target===e.currentTarget)closeDetail()}}><Modal role="dialog" aria-modal="true" aria-label={`${selectedActor.actor.displayName} 详情`}><div style={{display:'flex',justifyContent:'space-between'}}><DockTitle>{selectedActor.actor.displayName}</DockTitle><SecondaryButton ref={closeRef} type="button" onClick={closeDetail}>关闭</SecondaryButton></div><Detail><dt>座位与身份</dt><dd>{selectedActor.kind==='host'?'主持人':`${(selectedActor.actor as PlayerActor).seatNumber}号 · ${(selectedActor.actor as PlayerActor).isHuman?'Human 玩家':'Bot 玩家'}`}</dd><dt>公开状态</dt><dd>{selectedActor.kind==='host'?'主持中':LABELS[selectedActor.state as PlayerState]}</dd><dt>最近发言</dt><dd>{selectedActor.latestOutput?.text??selectedActor.publicHistory[selectedActor.publicHistory.length-1]?.text??'暂无'}</dd></Detail>{selectedActor.publicHistory.length>0&&<><strong>公开历史</strong><History>{selectedActor.publicHistory.map((x,i)=><li key={`${x.actorId}-${i}`}>第 {params.publicHistory.find(r=>r.speeches.includes(x))?.round??'?'} 轮{params.publicHistory.find(r=>r.speeches.includes(x))?.stage==='pk'?' PK':''}：{x.text}</li>)}</History></>}<details><summary>技术详情</summary><Detail><dt>节点</dt><dd>{selectedActor.node?.node_id??'无'}</dd><dt>尝试</dt><dd>{selectedActor.node?.attempt??params.attempt}</dd><dt>状态</dt><dd>{selectedActor.node?.status??'unknown'}</dd><dt>开始时间</dt><dd>{detail?.node.started_at?new Date(detail.node.started_at).toLocaleString():'未提供'}</dd></Detail></details></Modal></ModalBackdrop>}
+  {(!away||result)&&<Dock aria-hidden={showResult||undefined} data-game-content="true" $expanded={active} aria-label="玩家操作区" data-region="action-dock"><DockHead data-region="dock-header"><div><Eyebrow>{line&&!active?'玩家状态':'YOUR TURN · 玩家操作'}</Eyebrow><DockTitle>{result?'本局落幕，感谢参与':submitted?'✓ 已提交，等待其他玩家':invalid||stale?'操作已过期':error||returning?'等待重新同步':action?(actionKind==='vote'?'谁最可疑？投出你的判断':pk?'轮到你 PK，补充描述或辩解':'轮到你了，描述你的词'):shown.terminal?(shown.status==='failed'||shown.status==='aborted'?'本阶段未正常完成':'本阶段已完成') :line&&eliminated?'你已出局，可继续旁观':'观察发言，寻找破绽'}</DockTitle></div>{!result&&!stale&&action&&deadline&&<Small role="status">{deadlineText(deadline)}</Small>}</DockHead>
+   {result?<><DockBody data-region="dock-body"><Small>{result.title} · 第 {shown.round} 轮</Small></DockBody><DockFooter data-region="dock-footer"><Button data-result-trigger="true" type="button" onClick={()=>setDismissedGame(null)}>查看终局</Button></DockFooter></>:parsed.error?<><DockBody data-region="dock-body"><ErrorBox role="alert">{parsed.error}</ErrorBox></DockBody></>:action&&!submitted&&!stale?<DockForm onSubmit={submit}><DockBody data-region="dock-body"><Grid>{actionKind==='speech'?<>{parsed.context?.word&&<Word><strong>你的词：</strong>{showWord?parsed.context.word:'••••'} <SecondaryButton type="button" aria-pressed={showWord} onClick={()=>setShowWord(v=>!v)}>{showWord?'隐藏':'显示'}</SecondaryButton></Word>}<Small>不超过 {parsed.context?.action==='speech'?parsed.context.maxChars:params.rules.speechMaxChars??25} 个字{params.rules.bluntness?` · 本轮钝度 ${params.rules.bluntness}`:''} · 不要说出自己的词</Small>{!line&&upstream.length?<div><strong>本轮此前发言</strong><History>{upstream.map(x=><li key={`${x.nodeId}-${x.actorId}`}>{x.seatNumber}号 {x.displayName}：{x.text}</li>)}</History></div>:null}{!line&&params.publicHistory.length?<details><summary>查看历轮公开发言</summary>{params.publicHistory.map(r=><div key={`${r.round}-${r.stage??'regular'}`}><strong>第 {r.round} 轮{r.stage==='pk'?' · PK 发言':' · 常规发言'}</strong><History>{r.speeches.map(x=><li key={`${r.round}-${x.actorId}`}>{x.seatNumber}号 {x.displayName}：{x.text}</li>)}</History></div>)}</details>:null}<TextArea placeholder="说说它的特点，但别直接说出那个词…" ref={inputRef} value={speech} onChange={e=>{setSpeech(e.target.value);setActionError(null)}} aria-label="你的公开发言" disabled={submitting}/><Small>{unicodeLength(speech)} / {parsed.context?.action==='speech'?parsed.context.maxChars:params.rules.speechMaxChars??25} 字</Small></>:<><Candidates role="radiogroup" aria-label="选择投票对象">{candidates.map(c=><Candidate key={c.actorId} $selected={vote===c.actorId}><input name="vote-choice" type="radio" value={c.actorId} checked={vote===c.actorId} onChange={()=>{setVote(c.actorId);setConfirmed(false)}} disabled={submitting}/><span aria-hidden="true" style={{width:32,height:32,flex:'0 0 auto',backgroundImage:`url(\"${atlasUrls.character}\")`,backgroundSize:'256px 128px',backgroundPosition:`-${botSprite(appearances[c.actorId]??0).x}px -${botSprite(appearances[c.actorId]??0).y}px`,imageRendering:'pixelated'}}/>{c.seatNumber}号 · {c.displayName}</Candidate>)}<>{allowAbstain&&<Candidate $selected={vote==='__abstain__'}><input name="vote-choice" type="radio" value="__abstain__" checked={vote==='__abstain__'} onChange={()=>{setVote('__abstain__');setConfirmed(false)}} disabled={submitting}/>弃权</Candidate>}</></Candidates><Candidate $selected={confirmed}><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} disabled={!vote||submitting}/>确认：{vote==='__abstain__'?'本轮弃权':candidates.find(c=>c.actorId===vote)?`投给 ${candidates.find(c=>c.actorId===vote)?.seatNumber}号 ${candidates.find(c=>c.actorId===vote)?.displayName}`:'尚未选择'}</Candidate></>}{actionError&&<ErrorBox role="alert">{actionError}</ErrorBox>}</Grid></DockBody><DockFooter data-region="dock-footer"><Button type="submit" disabled={submitting||(actionKind==='vote'&&(!vote||!confirmed))}>{submitting?'提交中…':actionKind==='vote'?'确认并投票':'提交发言'}</Button>{recoveryControls}</DockFooter></DockForm>:<><DockBody data-region="dock-body"><Notice>{invalid||stale?'操作已失效，请等待刷新后的新操作。':submitted?'提交成功，等待其他玩家和主持人。':terminalCopy??(line&&eliminated?'等待主持人公布结果。':'游戏仍在进行，操作区会在轮到你时自动切换。')}</Notice></DockBody></>}
+   {!result&&(!action||submitted||stale||parsed.error)&&<DockFooter data-region="dock-footer">{recoveryControls}</DockFooter>}
+  </Dock>}
+  {result&&showResult&&<GameOverDialog ledger={ledger} line={line} notebook={notebook} radio={radio} result={result} round={shown.round} onClose={()=>setDismissedGame(resultKey)}/>}
+  {!showResult&&selectedActor&&<ModalBackdrop data-region="panel-overlay" onMouseDown={e=>{if(e.target===e.currentTarget)closeDetail()}}><Modal role="dialog" aria-modal="true" aria-label={`${selectedActor.actor.displayName} 详情`}><div style={{display:'flex',justifyContent:'space-between'}}><DockTitle>{selectedActor.actor.displayName}</DockTitle><SecondaryButton ref={closeRef} type="button" onClick={closeDetail}>关闭</SecondaryButton></div><Detail><dt>座位与身份</dt><dd>{selectedActor.kind==='host'?'主持人':`${(selectedActor.actor as PlayerActor).seatNumber}号 · ${(selectedActor.actor as PlayerActor).isHuman?'Human 玩家':'Bot 玩家'}`}</dd><dt>公开状态</dt><dd>{selectedActor.kind==='host'?'主持中':LABELS[selectedActor.state as PlayerState]}</dd><dt>最近发言</dt><dd>{selectedActor.latestOutput?.text??selectedActor.publicHistory[selectedActor.publicHistory.length-1]?.text??'暂无'}</dd></Detail>{selectedActor.publicHistory.length>0&&<><strong>公开历史</strong><History>{selectedActor.publicHistory.map((x,i)=><li key={`${x.actorId}-${i}`}>第 {params.publicHistory.find(r=>r.speeches.includes(x))?.round??'?'} 轮{params.publicHistory.find(r=>r.speeches.includes(x))?.stage==='pk'?' PK':''}：{x.text}</li>)}</History></>}<details><summary>技术详情</summary><Detail><dt>节点</dt><dd>{selectedActor.node?.node_id??'无'}</dd><dt>尝试</dt><dd>{selectedActor.node?.attempt??params.attempt}</dd><dt>状态</dt><dd>{selectedActor.node?.status??'unknown'}</dd><dt>开始时间</dt><dd>{startedAt?new Date(startedAt).toLocaleString():'未提供'}</dd></Detail></details></Modal></ModalBackdrop>}
  </Container>
 }
-export default function UndercoverGamePanel(props:UndercoverGamePanelProps){const normalized=useMemo(()=>{try{return{params:normalizePanelParams(props),error:null}}catch(e){return{params:null,error:e instanceof PanelParamsError||e instanceof Error?e.message:'Invalid panel parameters.'}}},[props]);if(!normalized.params)return <InvalidPanel error={normalized.error??'Invalid panel parameters.'} className={props.className} style={props.style}/>;return <GamePanel params={normalized.params} className={props.className} style={props.style} onInteraction={props.onInteraction} onAction={props.onAction}/>}
+export default function UndercoverGamePanel(props:UndercoverGamePanelProps){const normalized=useMemo(()=>{try{return{params:normalizePanelParams(props),error:null}}catch(e){return{params:null,error:e instanceof PanelParamsError||e instanceof Error?e.message:'Invalid panel parameters.'}}},[props]);if(!normalized.params)return <InvalidPanel error={normalized.error??'Invalid panel parameters.'} className={props.className} style={props.style}/>;return <GamePanel key={JSON.stringify([normalized.params.groupId, normalized.params.gameSessionId??normalized.params.sessionId, normalized.params.currentViewerActorId])} params={normalized.params} customInterval={(props.pollingInterval??props.data?.pollingInterval)!=null} className={props.className} style={props.style} onInteraction={props.onInteraction} onAction={props.onAction}/>}
