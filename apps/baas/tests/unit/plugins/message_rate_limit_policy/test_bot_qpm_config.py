@@ -64,7 +64,7 @@ async def test_missing_ingress_qpm_falls_back_to_static_default() -> None:
 
 
 @pytest.mark.asyncio
-async def test_missing_row_falls_back_to_static_override() -> None:
+async def test_missing_row_falls_back_to_static_default_only() -> None:
     provider = _provider(
         None,
         default=(2.0, 5),
@@ -73,7 +73,7 @@ async def test_missing_row_falls_back_to_static_override() -> None:
 
     policy = await provider.resolve(bot_id="bot-a")
 
-    assert policy == MessageRateLimitPolicy(rate=1.5, burst=3)
+    assert policy == MessageRateLimitPolicy(rate=2.0, burst=5)
 
 
 @pytest.mark.asyncio
