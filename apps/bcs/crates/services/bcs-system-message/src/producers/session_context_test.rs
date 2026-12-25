@@ -419,10 +419,21 @@ async fn manager_worker_context_uses_recipient_coordination_surface() {
     assert!(message_for(manager_id).contains("可并行发起多个独立调用，禁止使用 `;` 或 `&&` 串联"));
     assert!(message_for(manager_id).contains("逐字保留完整原始 JSON"));
     assert!(!message_for(manager_id).contains("否则 BCS 无法识别"));
+    let instruction_for = |bot_id: &str| {
+        message_for(bot_id)
+            .split_once("## manager-worker 协同说明\n")
+            .expect("manager-worker coordination section")
+            .1
+    };
     assert!(message_for(native_mcp_worker_id).contains("原生提供 BCS MCP 工具"));
     assert!(!message_for(native_mcp_worker_id).contains("bcs_send_task_message"));
+    for forbidden in ["mcporter", "exec", "bash"] {
+        assert!(!instruction_for(native_mcp_worker_id).contains(forbidden));
+        assert!(!instruction_for(native_tool_worker_id).contains(forbidden));
+    }
     assert!(!message_for(native_tool_worker_id).contains("bcs_send_task_message"));
     assert!(!message_for(native_tool_worker_id).contains("MCP server `bcs`"));
+    assert!(!instruction_for(native_tool_worker_id).contains("不要写 MCP server 名称"));
     assert!(!message_for(legacy_worker_id).contains("mcporter call"));
     assert!(!message_for(legacy_worker_id).contains("MCP server `bcs`"));
     for bot_id in [native_mcp_worker_id, native_tool_worker_id, legacy_worker_id] {
@@ -504,6 +515,112 @@ async fn manager_worker_worker_context_omits_optional_send_message_tool_when_dis
     assert!(worker_message.contains("本群为任务群，你是子 Bot。"));
     assert!(worker_message.contains("收到 manager 派发的任务后直接处理并正常回复"));
     assert!(!worker_message.contains("bcs_send_task_message"));
+    assert!(!worker_message.contains("mcporter"));
+    assert!(!worker_message.contains("exec"));
+    assert!(!worker_message.contains("bash"));
+}
+
+#[tokio::test]
+async fn manager_worker_native_modes_guide_coordination_tools_without_shell_ban() {
+    let cases = [
+        (
+            "native-mcp",
+            CoordinationSurface {
+                mode: CoordinationMode::NativeMcp,
+                worker_send_task_message_enabled: true,
+                mcp_server: Some("bcs-mcp".to_string()),
+                mcporter_command: None,
+                tool_name_mapping: Default::default(),
+            },
+            "你当前平台原生提供 BCS MCP 工具（MCP server `bcs-mcp` 上的 `bcs_assign_task`、`bcs_task_status`、`bcs_cancel_task`）。需要派发子任务时，直接调用 `bcs-mcp` 上的 `bcs_assign_task`，session_id 取自 <GroupContext> 中的会话ID。",
+        ),
+        (
+            "native-tool",
+            CoordinationSurface::native_tool(),
+            "你当前平台原生提供 BCS 协同工具（`bcs_assign_task`、`bcs_task_status`、`bcs_cancel_task`），这些工具是当前运行环境中的原生 tools，不是 MCP server 工具。需要派发子任务时，直接调用原生工具 `bcs_assign_task`。",
+        ),
+    ];
+
+    for (label, surface, expected_manager_clause) in cases {
+        let manager_id = format!("{label}-manager");
+        let worker_id = format!("{label}-worker");
+
+        let mut manager = Participant::bot(&manager_id, ParticipantRole::Manager);
+        manager.bot_name = Some("Manager".to_string());
+        let mut worker = Participant::bot(&worker_id, ParticipantRole::Worker);
+        worker.bot_name = Some("Worker".to_string());
+
+        let mut group = Group::new(
+            format!("group-{label}"),
+            &manager_id,
+            vec![manager, worker],
+        );
+        group.group_strategy = GroupStrategy::ManagerWorker;
+        let participants = group.participants.clone();
+        let registry = NamedRegistry::new(&[
+            (manager_id.as_str(), "Manager", Some("manager")),
+            (worker_id.as_str(), "Worker", None),
+        ])
+        .with_surface(&manager_id, surface.clone())
+        .with_surface(&worker_id, surface);
+
+        let event = SystemMessageEvent::SessionContext {
+            group_id: group.id.clone(),
+            session_id: format!("{}:7c18e4be", group.id),
+            reason: "协作任务".to_string(),
+            session_input: None,
+            task_ledger: None,
+            driver_delivery: None,
+        };
+
+        let (messages, _) = SessionContextMessageProducer
+            .produce(&event, &group, &registry, &participants)
+            .await;
+
+        let manager_message = messages
+            .iter()
+            .find(|message| message.recipients == vec![manager_id.clone()])
+            .expect("manager receives context")
+            .message
+            .as_str();
+        assert!(
+            manager_message.contains(expected_manager_clause),
+            "{label} manager message should list native coordination tools: {manager_message}"
+        );
+        assert!(manager_message.contains("不要在普通回复中伪造工具结果。"));
+        for forbidden in [
+            "不要使用 mcporter、exec、bash",
+            "mcporter",
+            "exec",
+            "bash",
+            "不要写 MCP server 名称",
+        ] {
+            assert!(
+                !manager_message.contains(forbidden),
+                "{label} manager message must not restrict {forbidden}: {manager_message}"
+            );
+        }
+
+        let worker_message = messages
+            .iter()
+            .find(|message| message.recipients == vec![worker_id.clone()])
+            .expect("worker receives context")
+            .message
+            .as_str();
+        assert!(worker_message.contains("不要直接面向用户输出最终答案。"));
+        for forbidden in [
+            "不要使用 mcporter、exec、bash",
+            "mcporter",
+            "exec",
+            "bash",
+            "不要写 MCP server 名称",
+        ] {
+            assert!(
+                !worker_message.contains(forbidden),
+                "{label} worker message must not restrict {forbidden}: {worker_message}"
+            );
+        }
+    }
 }
 
 #[tokio::test]
