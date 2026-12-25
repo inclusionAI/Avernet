@@ -474,6 +474,38 @@ test_claude_clean_rejects_broad_paths() (
 
 test_claude_clean_rejects_broad_paths
 
+# clean_service is used in an OR-list. A later successful command must not
+# hide a failed removal or discard the evidence needed to retry it.
+test_clean_failure_reaches_dispatcher() (
+    local config="$TMP/failing-config"
+    CLAUDE_BOTS_STATE_FILE="$TMP/failing-bot-state.json"
+    CLAUDE_RELAY_STATE_DIR="$TMP/failing-relays"
+    CLAUDE_RELAY_LOG="$TMP/relay.log"
+    BCS_BAAS_PROVIDER_PID_FILE="$TMP/bridge.pid"
+    BCS_BAAS_PROVIDER_STATE_FILE="$TMP/no-provider-state"
+    mkdir -p "$config" "$CLAUDE_RELAY_STATE_DIR"
+    jq -n --arg config "$config" '{claude_config_dir: $config, workspace: ""}' > "$CLAUDE_BOTS_STATE_FILE"
+    claude_profile_enabled() { return 1; }
+    stop_port_processes_if_owned() { :; }
+    require_port_available_after_owned_stop() { :; }
+    rm() {
+        case "$2" in
+            "$config"|"$CLAUDE_RELAY_STATE_DIR"|"$BCS_BAAS_PROVIDER_PID_FILE") return 1 ;;
+            *) command rm "$@" ;;
+        esac
+    }
+    local service
+    for service in claude_bots claude_relays bcs_baas_provider; do
+        if clean_service "$service"; then
+            echo "Unexpected cleanup success for $service" >&2
+            exit 1
+        fi
+    done
+    [ -f "$CLAUDE_BOTS_STATE_FILE" ]
+)
+
+test_clean_failure_reaches_dispatcher
+
 test_hybrid_profile_defaults() (
     log_info() { :; }
 

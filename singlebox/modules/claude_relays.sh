@@ -243,9 +243,9 @@ claude_relays_clean() {
             [ -f "$pid_file" ] || continue
             pid="$(cat "$pid_file" 2>/dev/null || true)"
             stop_process_if_owned "$pid" "$PROJECT_ROOT" "Claude relay" || return 1
-            rm -f "$pid_file"
+            rm -f "$pid_file" || return 1
         done
-        rm -rf "$CLAUDE_RELAY_STATE_DIR"
+        rm -rf "$CLAUDE_RELAY_STATE_DIR" || return 1
     fi
     rm -f "$CLAUDE_RELAY_LOG"
 }

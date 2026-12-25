@@ -219,8 +219,8 @@ claude_bots_runtime_path_safe_to_clean() {
 claude_bots_clean() {
     [ -f "$CLAUDE_BOTS_STATE_FILE" ] || return 0
     local config_dir workspace runtime_path label
-    config_dir="$(jq -r '.claude_config_dir // empty' "$CLAUDE_BOTS_STATE_FILE")"
-    workspace="$(jq -r '.workspace // empty' "$CLAUDE_BOTS_STATE_FILE")"
+    config_dir="$(jq -r '.claude_config_dir // empty' "$CLAUDE_BOTS_STATE_FILE")" || return 1
+    workspace="$(jq -r '.workspace // empty' "$CLAUDE_BOTS_STATE_FILE")" || return 1
     if { [ -z "$config_dir" ] || [ -z "$workspace" ]; } && claude_profile_enabled; then
         local role name summary port model prompt_file permission
         IFS=$'\x1f' read -r role name summary port config_dir workspace model prompt_file permission < <(claude_profile_entries)
@@ -233,7 +233,7 @@ claude_bots_clean() {
             log_error "Refusing to clean unsafe Claude ${label} path: ${runtime_path}"
             return 1
         fi
-        rm -rf "$runtime_path"
+        rm -rf "$runtime_path" || return 1
         log_info "Cleaned Claude ${label} path: ${runtime_path}"
     done
     rm -f "$CLAUDE_BOTS_STATE_FILE"

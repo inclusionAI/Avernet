@@ -353,37 +353,19 @@ bcsfuse_start() {
 bcsfuse_stop() {
     log_info "Stopping bcsfuse..."
 
-    # Graceful shutdown via PID file
-    if [ -f "${BCSFUSE_PID_FILE}" ]; then
+    bcsfuse_resolve_paths || return 1
+    local port="${BCSFUSE_PORT:-8765}"
+    check_command lsof || { log_error 'Cannot verify bcsfuse shutdown without lsof'; return 1; }
+    # A stale PID or shared port is not permission to kill a foreign process.
+    if [ -f "$BCSFUSE_PID_FILE" ]; then
         local pid
-        pid=$(cat "${BCSFUSE_PID_FILE}" 2>/dev/null || echo "")
-        if [ -n "$pid" ] && ps -p "$pid" >/dev/null 2>&1; then
-            log_info "Sending SIGTERM to bcsfuse (PID: $pid)..."
-            kill -TERM "$pid" 2>/dev/null || true
-
-            # Wait up to 10 seconds for graceful shutdown
-            local waited=0
-            while [ $waited -lt 10 ]; do
-                if ! ps -p "$pid" >/dev/null 2>&1; then
-                    log_info "bcsfuse stopped gracefully"
-                    break
-                fi
-                sleep 1
-                waited=$((waited + 1))
-            done
-
-            # Force kill if still alive
-            if ps -p "$pid" >/dev/null 2>&1; then
-                log_warn "bcsfuse: Graceful shutdown timeout, force killing..."
-                kill -KILL "$pid" 2>/dev/null || true
-            fi
-        fi
-        rm -f "${BCSFUSE_PID_FILE}"
+        pid="$(cat "$BCSFUSE_PID_FILE")" || return 1
+        [[ "$pid" =~ ^[1-9][0-9]*$ ]] || { log_error 'Invalid bcsfuse PID'; return 1; }
+        stop_process_if_owned "$pid" "$BCSFUSE_DIR" bcsfuse || return 1
     fi
-
-    # Fallback: kill by port and precise process path
-    kill_port_process "${BCSFUSE_PORT}"
-    pkill -f "python.*${BCSFUSE_DIR}/main.py" 2>/dev/null || true
+    stop_port_processes_if_owned "$port" "$BCSFUSE_DIR" bcsfuse || return 1
+    require_port_available_after_owned_stop "$port" bcsfuse || return 1
+    rm -f -- "$BCSFUSE_PID_FILE" || return 1
 
     log_info "bcsfuse stopped"
 }
@@ -391,12 +373,27 @@ bcsfuse_stop() {
 # ============ Restart ============
 
 bcsfuse_restart() {
-    bcsfuse_stop
+    bcsfuse_stop || return 1
     sleep 2
     bcsfuse_start
 }
 
 # ============ Clean ============
+
+# clean_service can be called in an OR-list, where Bash disables errexit.
+# Don't interpret an unreadable directory as empty or follow a directory link.
+bcsfuse_remove_contents() (
+    local dir="${1:?}"
+    [ "$dir" != / ] && [ ! -L "$dir" ] && [ -r "$dir" ] && [ -x "$dir" ] || {
+        log_error "Cannot safely clean bcsfuse directory: ${dir}"
+        return 1
+    }
+    shopt -s nullglob
+    local entries=("$dir"/*)
+    if [ "${#entries[@]}" -gt 0 ]; then
+        rm -rf -- "${entries[@]}" || return 1
+    fi
+)
 
 bcsfuse_clean() {
     log_info "Cleaning bcsfuse runtime data..."
@@ -407,11 +404,8 @@ bcsfuse_clean() {
         return 1
     fi
 
-    # Stop first
-    bcsfuse_stop || true
-
-    # Resolve paths (same as bcsfuse_load_env)
-    BCSFUSE_RUNTIME_DIR="${BCSFUSE_RUNTIME_DIR:-${BCSFUSE_DIR}/.runtime}"
+    # Resolve paths before stop so standalone/default paths and symlink guards hold
+    bcsfuse_resolve_paths || return 1
 
     # Safety guard: never clean with an empty BCSFUSE_RUNTIME_DIR
     if [ -z "${BCSFUSE_RUNTIME_DIR:-}" ]; then
@@ -419,30 +413,38 @@ bcsfuse_clean() {
         return 1
     fi
 
+    if [ -L "$BCSFUSE_RUNTIME_DIR" ] || [ -L "${BCSFUSE_RUNTIME_DIR}/pids" ] || [ -L "${STANDALONE_RUNTIME_DIR:-}" ]; then
+        log_error "Refusing linked BCSFuse runtime"
+        return 1
+    fi
+
+    # Stop first and propagate failure before removing runtime data
+    bcsfuse_stop || return 1
+
     # Clean runtime data (SQLite DBs, Faiss index, Qdrant — all under .runtime/data/)
     local runtime_data_dir="${BCSFUSE_RUNTIME_DIR}/data"
-    if [ -d "$runtime_data_dir" ] && [ "$(ls -A "$runtime_data_dir" 2>/dev/null)" ]; then
+    if [ -d "$runtime_data_dir" ]; then
         log_info "Removing bcsfuse runtime data: ${runtime_data_dir}"
-        rm -rf "${runtime_data_dir:?}"/*
+        bcsfuse_remove_contents "$runtime_data_dir" || return 1
     fi
 
     # Clean legacy data/ directory (pre-unification; new data goes to .runtime/data/)
     local legacy_data_dir="${BCSFUSE_DIR}/data"
-    if [ -d "$legacy_data_dir" ] && [ "$(ls -A "$legacy_data_dir" 2>/dev/null)" ]; then
+    if [ -d "$legacy_data_dir" ]; then
         log_warn "Removing legacy bcsfuse data (old path): ${legacy_data_dir}"
-        rm -rf "${legacy_data_dir:?}"/*
+        bcsfuse_remove_contents "$legacy_data_dir" || return 1
     fi
 
     # Clean logs
     local logs_dir="${BCSFUSE_RUNTIME_DIR}/logs"
     if [ -d "$logs_dir" ]; then
-        rm -rf "${logs_dir:?}"/*
+        bcsfuse_remove_contents "$logs_dir" || return 1
     fi
 
     # Clean PIDs
     local pids_dir="${BCSFUSE_RUNTIME_DIR}/pids"
     if [ -d "$pids_dir" ]; then
-        rm -rf "${pids_dir:?}"/*
+        bcsfuse_remove_contents "$pids_dir" || return 1
     fi
 
     # NOT cleaned by default:
