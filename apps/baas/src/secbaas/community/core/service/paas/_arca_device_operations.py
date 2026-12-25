@@ -61,7 +61,13 @@ class ArcaDeviceOperations(PaasService):
             Unified CommandResult with execution output (includes env echo back).
 
         Raises:
-            PaasError: With COMMAND_FAILED, COMMAND_TIMEOUT, or DEVICE_UNAVAILABLE.
+            PaasError: With DEVICE_NOT_FOUND, PLATFORM_UNAVAILABLE or
+                DEVICE_UNAVAILABLE when the sandbox cannot be connected —
+                the command is never dispatched (a provider-confirmed
+                connection failure stays DEVICE_CONNECTION_FAILED).
+                Command-phase failures keep the command classification
+                (COMMAND_TIMEOUT or COMMAND_FAILED, or the shared
+                translator's specialized codes).
         """
         return await asyncio.to_thread(
             self._execute_command_sync, paas_device_id, cmd, env, timeout_seconds
@@ -87,8 +93,28 @@ class ArcaDeviceOperations(PaasService):
         timeout_seconds: int,
     ) -> CommandResult:
         """Synchronous implementation of execute_command for use in to_thread()."""
+        # The connect phase runs before the command is dispatched, so a
+        # failure here proves the command never ran: it must surface as a
+        # connection/availability failure, never as a command failure
+        # (COMMAND_FAILED/COMMAND_TIMEOUT describe the command itself).
+        # Unconfirmed connect errors default to DEVICE_UNAVAILABLE, the
+        # same non-command default the sibling operations (get_device_info,
+        # update_outbound_operation_rule) use; the explicit timeout branch
+        # keeps _translate_error from mislabeling them DEVICE_CREATION_FAILED.
         try:
             sandbox = self._connect_device(paas_device_id)
+        except PaasError:
+            raise
+        except ArcaSandboxTimeoutError as e:
+            raise PaasError(
+                ErrorCode.DEVICE_UNAVAILABLE,
+                f"Sandbox connection timed out: {e}",
+                e,
+            )
+        except Exception as e:
+            raise self._translate_error(e, ErrorCode.DEVICE_UNAVAILABLE)
+
+        try:
             result = sandbox.exec_command(
                 cmd=cmd,
                 timeout_in_millis=timeout_seconds * 1000,
