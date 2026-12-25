@@ -20,6 +20,7 @@ from agentclaw.community.log import get_logger
 from agentclaw.community.core.devices.errors import DeviceFileSystemReadOnlyError
 from agentclaw.community.core.devices.services.device_filesystem import (
     DeviceFileSystem,
+    DevicePathForbiddenError,
     DevicePathIsNotDirectoryError,
     FileTooLargeError,
 )
@@ -355,6 +356,26 @@ class BaasDeviceFileSystem(DeviceFileSystem):
                 )
                 raise DevicePathIsNotDirectoryError(
                     f"Path is not a directory: {dir_path}"
+                ) from e
+            if e.response.status_code == 403:
+                # The engine's file API answers "you may not look inside this
+                # directory" with HTTP 403 (its mapping of ``PermissionError``,
+                # e.g. an OS-unreadable config directory), and the proxy
+                # forwards it through unchanged — the same per-path closed
+                # verdict family as the 400 "path is a file" and the
+                # device-level 404 "absent" branches above. Leaking it raw
+                # would class it into the 502 upstream-outage family
+                # ("Upstream service error"), mislabelling an authorization
+                # verdict the caller can act on and firing an ERROR-grade
+                # alarm per request — which is how this surfaced as an online
+                # error-monitoring sample. The proxy's own token rejection is 401
+                # (``_STALE_TOKEN_STATUS``), so 401 keeps escaping raw.
+                logger.debug(
+                    "[%s.list_dir] listing forbidden: %s",
+                    type(self).__name__, dir_path,
+                )
+                raise DevicePathForbiddenError(
+                    f"Listing denied by the engine: {dir_path}"
                 ) from e
             logger.error(
                 "[%s.list_dir] HTTP %d: %s",

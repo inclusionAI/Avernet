@@ -43,7 +43,8 @@ from agentclaw.community.core.devices.services.device_context import (
 )
 from agentclaw.community.core.devices.services.device_context_resolver import DeviceContextResolver
 from agentclaw.community.core.devices.services.device_filesystem import (
-    DeviceFileSystem, FileTooLargeError as DeviceFileTooLargeError, checked_read_file,
+    DeviceFileSystem, DevicePathForbiddenError,
+    FileTooLargeError as DeviceFileTooLargeError, checked_read_file,
 )
 from agentclaw.community.core.resources.service import (
     DirectoryDeleteFailed, DirectoryTooLargeError, InvalidResourcePathError, ResourceNotFoundError,
@@ -454,16 +455,33 @@ class ResourceFileService(ResourceFilePort):
             ctx, entity_type=entity_type, entity_id=entity_id, bot_id=bot_id, engine_type=engine_type,
         )
         needle = keyword.casefold()
-        queue = [path]
+        # The queue carries ``(rel, addressed)``: only the caller-supplied
+        # ``path`` is *addressed*; directories discovered by the walk itself
+        # are incidental. The walk is a curated view over the workspace (it
+        # already prunes dot/system trees), so an incidental directory the
+        # engine refuses to list is skipped, not fatal — one OS-unreadable
+        # directory used to abort the whole search as a 502. The addressed
+        # path keeps its verdict and still raises (fail-closed).
+        queue: list[tuple[str, bool]] = [(path, True)]
         visited: set[str] = set()
         matches: list[dict[str, Any]] = []
         scanned_entries = 0
         while queue:
-            current = queue.pop(0)
+            current, addressed = queue.pop(0)
             if current in visited:
                 continue
             visited.add(current)
-            entries = await device_fs.list_dir(self._logical(current)) or []
+            try:
+                entries = await device_fs.list_dir(self._logical(current)) or []
+            except DevicePathForbiddenError:
+                if addressed:
+                    raise
+                logger.warning(
+                    "[ResourceFileService.search_files] skipping unlistable "
+                    "dir bot_id=%s path=%s",
+                    bot_id, current,
+                )
+                continue
             for entry in sorted(entries, key=lambda item: str(item.get("name", ""))):
                 rel = self._rel_path(current, entry)
                 name = str(entry.get("name", ""))
@@ -472,7 +490,7 @@ class ResourceFileService(ResourceFilePort):
                 scanned_entries += 1
                 if bool(entry.get("is_dir", False)):
                     if search_should_descend(rel):
-                        queue.append(rel)
+                        queue.append((rel, False))
                 elif needle in name.casefold():
                     if len(matches) >= limit:
                         return matches, True

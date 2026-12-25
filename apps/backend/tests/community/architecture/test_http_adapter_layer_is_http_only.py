@@ -309,6 +309,10 @@ _CORE_SERVICE_NAMES_OK: frozenset[str] = frozenset({
     # surface: the routers catch it and map it to the precise 400
     # "Path is not a directory" (list_dir on a file target).
     "DevicePathIsNotDirectoryError",
+    # The 403 sibling verdict of the entry above: the engine's own
+    # listing-authorization answer, mapped by the public table to a
+    # fixed-message 403 instead of the raw-status 502 upstream family.
+    "DevicePathForbiddenError",
     "InvalidIdentityEntityTypeError", "InvalidIdentityFileTypeError",
     "BotServiceError", "BotInvalidLifecycleStateError", "BotNotFoundError", "BotPermissionError",
     "BotLimitExceededError", "BotNameExistsError", "BotNameInvalidError",
