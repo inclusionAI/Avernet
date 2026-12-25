@@ -540,7 +540,7 @@ impl EventAppendTransactionPlan {
             EventRepoError::InvalidInput(format!("serialize Event data: {error}"))
         })?;
 
-        let mut steps = scope_epoch_lock_steps(command, flavor);
+        let mut steps = scope_epoch_shared_lock_steps(command, flavor);
         let causation_param = if let Some(cause_id) = command.event.causation_event_id.as_ref() {
             let cause_query_step = preceding_step_count + steps.len();
             steps.push(DbTransactionStep::Query(DbStatement::with_params(
@@ -708,6 +708,49 @@ fn scope_epoch_lock_steps(
         )));
     }
     steps
+}
+
+/// Event append's scope lock, kept separate from the mutation lock above.
+///
+/// The subscription webhook design (§19.2) linearizes Subscription and Group
+/// mutations against Event appends through the scope epoch row: mutations
+/// take the exclusive lock, while every Event append in the scope chain only
+/// needs a *shared* lock held to the end of its transaction. Appends must
+/// not run the `INSERT ... ON DUPLICATE KEY UPDATE epoch = epoch` upsert here:
+/// the row is created in the group provisioning Unit of Work (§18.3), and on
+/// MySQL-compatible backends the no-op upsert grabs an exclusive row lock on
+/// the very first step, serializing all concurrent appends for the same group
+/// for the whole transaction and surfacing as `Lock wait timeout exceeded`
+/// (HY000 1205) under bursts.
+fn scope_epoch_shared_lock_steps(
+    command: &AppendEventRecord,
+    flavor: DbSqlFlavor,
+) -> Vec<DbTransactionStep> {
+    let mut steps = Vec::new();
+    if let Some(scope_id) = command.event.scope.group_id.as_deref() {
+        steps.push(DbTransactionStep::Query(DbStatement::with_params(
+            scope_epoch_shared_lock_sql(flavor),
+            vec![
+                DbValue::from(command.env.as_str()),
+                DbValue::from("group"),
+                DbValue::from(scope_id),
+            ],
+        )));
+    }
+    steps
+}
+
+fn scope_epoch_shared_lock_sql(flavor: DbSqlFlavor) -> &'static str {
+    match flavor {
+        DbSqlFlavor::Mysql => {
+            "SELECT epoch FROM bcs_event_scope_epochs \
+             WHERE env = ? AND scope_type = ? AND scope_id = ? LOCK IN SHARE MODE"
+        }
+        DbSqlFlavor::Sqlite => {
+            "SELECT epoch FROM bcs_event_scope_epochs \
+             WHERE env = ? AND scope_type = ? AND scope_id = ?"
+        }
+    }
 }
 
 fn scope_epoch_insert_sql(flavor: DbSqlFlavor) -> &'static str {
@@ -961,6 +1004,90 @@ mod tests {
             assert!(plan.event_insert_step > plan.sequence_query_step);
             assert!(plan.target_query_step > plan.event_insert_step);
         }
+    }
+
+    fn step_sql(step: &DbTransactionStep) -> &str {
+        match step {
+            DbTransactionStep::Query(statement)
+            | DbTransactionStep::Execute(statement)
+            | DbTransactionStep::ExecuteChecked { statement, .. } => statement.sql(),
+        }
+    }
+
+    #[test]
+    fn group_append_takes_shared_scope_epoch_lock_without_prelocking_upsert() {
+        // Design §19.2: Event append holds a *shared* scope lock to commit.
+        // The previous shape ran the no-op epoch upsert plus FOR UPDATE as
+        // the first fragment steps, taking an exclusive row lock that
+        // serialized every concurrent append for the same group — the root
+        // cause of OceanBase HY000 1205 lock wait timeouts under bursts.
+        let mysql = EventAppendTransactionPlan::build(&command(), DbSqlFlavor::Mysql, 3)
+            .expect("build mysql append plan");
+        let epoch_sql: Vec<&str> = mysql
+            .steps
+            .iter()
+            .map(step_sql)
+            .filter(|sql| sql.contains("bcs_event_scope_epochs"))
+            .collect();
+        assert_eq!(
+            epoch_sql.len(),
+            1,
+            "group-scoped append keeps exactly one scope epoch step"
+        );
+        assert!(epoch_sql[0].contains("LOCK IN SHARE MODE"));
+        assert!(!epoch_sql[0].contains("FOR UPDATE"), "{}", epoch_sql[0]);
+        assert!(
+            !epoch_sql[0].contains("ON DUPLICATE KEY UPDATE epoch = epoch"),
+            "{}",
+            epoch_sql[0]
+        );
+
+        let sqlite = EventAppendTransactionPlan::build(&command(), DbSqlFlavor::Sqlite, 3)
+            .expect("build sqlite append plan");
+        let sqlite_epoch_sql: Vec<&str> = sqlite
+            .steps
+            .iter()
+            .map(step_sql)
+            .filter(|sql| sql.contains("bcs_event_scope_epochs"))
+            .collect();
+        assert_eq!(sqlite_epoch_sql.len(), 1);
+        assert!(
+            !sqlite_epoch_sql[0].contains("DO NOTHING"),
+            "{}",
+            sqlite_epoch_sql[0]
+        );
+        assert!(
+            !sqlite_epoch_sql[0].contains("INSERT"),
+            "{}",
+            sqlite_epoch_sql[0]
+        );
+    }
+
+    #[test]
+    fn group_mutations_keep_exclusive_scope_epoch_lock_and_row_creation() {
+        // Negative counterexample: Subscription/Group mutations are the
+        // linearization point (§18.3/§19.2) and must keep the exclusive
+        // epoch lock plus the provisioning-time row creation upsert.
+        let deletion = GroupDeletionEventTransactionPlan::build(
+            "group-contract",
+            "dev",
+            0,
+            DbSqlFlavor::Mysql,
+        )
+        .expect("build deletion plan");
+        let deletion_sql: Vec<&str> = deletion.steps.iter().map(step_sql).collect();
+        assert!(
+            deletion_sql
+                .iter()
+                .any(|sql| sql.contains("ON DUPLICATE KEY UPDATE epoch = epoch")),
+            "deletion must keep the epoch row creation upsert"
+        );
+        assert!(deletion_sql.iter().any(|sql| sql.contains("FOR UPDATE")));
+
+        let helper_steps = scope_epoch_lock_steps(&command(), DbSqlFlavor::Mysql);
+        assert_eq!(helper_steps.len(), 2);
+        assert!(step_sql(&helper_steps[0]).contains("ON DUPLICATE KEY UPDATE epoch = epoch"));
+        assert!(step_sql(&helper_steps[1]).contains("FOR UPDATE"));
     }
 
     #[test]
