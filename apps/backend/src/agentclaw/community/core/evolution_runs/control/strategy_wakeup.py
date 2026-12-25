@@ -2,13 +2,14 @@
 
 import asyncio
 import json
+import re
 import time
 from collections.abc import Awaitable, Callable
 
 WAKE_MESSAGE = "继续完成上述任务"
 IDLE_SECONDS = 120
 POLL_SECONDS = 30
-_DECISIONS = {"candidate", "blocked", "no_change"}
+_DECISIONS = {"candidate", "blocked", "no_change", "候选"}
 
 
 def wakeup_limit(budget: dict) -> int:
@@ -22,9 +23,26 @@ def _decision(text: str) -> bool:
     # Only recognize the envelope. The strategy still owns full validation.
     if not isinstance(text, str):
         return False
-    try:
-        value = json.loads(text.strip().removeprefix("```json").removesuffix("```"))
-    except (ValueError, RecursionError):
+    # Some transports concatenate progress and the final decision. Preserve the
+    # full reply for the strategy, including any preceding progress messages.
+    body = text.strip().removesuffix("```").rstrip()
+    decoder = json.JSONDecoder()
+    end = 0
+    value = None
+    malformed = 0
+    for match in re.finditer(r'\{(?=\s*")', body):
+        if match.start() < end:
+            continue
+        try:
+            value, end = decoder.raw_decode(body, match.start())
+        except (ValueError, RecursionError):
+            malformed += 1
+            if malformed >= 32:
+                # An ambiguous reply belongs to the strategy validator. Avoid
+                # unbounded decoding or sending another message on its behalf.
+                return True
+            continue
+    if end != len(body):
         return False
     return (
         isinstance(value, dict)
@@ -38,7 +56,9 @@ async def _history(rpc, key: str, limit: int) -> list:
     if data.get("sessionKey") != key:
         return []
     messages = data.get("messages")
-    if not isinstance(messages, list) or not all(isinstance(m, dict) for m in messages):
+    if not isinstance(messages, list) or not all(
+        isinstance(m, dict) and m.get("sessionKey", key) == key for m in messages
+    ):
         return []
     return messages
 
@@ -55,11 +75,15 @@ async def inspect_session(rpc, session: str, since_ms: int) -> tuple[str | None,
     if last.get("role") == "assistant" and last.get("stopReason") in (
         "stop",
         "end_turn",
+        "endTurn",
+        "completed",
     ):
         parts = last.get("content")
+        if isinstance(parts, str):
+            parts = [{"type": "text", "text": parts}]
         if not isinstance(parts, list) or any(
             not isinstance(part, dict)
-            or part.get("type") in ("tool_use", "toolCall")
+            or part.get("type") in ("tool_use", "toolCall", "tool_call")
             or (part.get("type") == "text" and not isinstance(part.get("text"), str))
             for part in parts
         ):
@@ -99,11 +123,16 @@ async def inspect_session(rpc, session: str, since_ms: int) -> tuple[str | None,
         children.add(key)
     for key in children:
         child = await _history(rpc, key, 1)
-        if not child or child[-1].get("stopReason") not in (
-            "stop",
-            "end_turn",
-            "length",
-            "completed",
+        if (
+            not child
+            or child[-1].get("role") != "assistant"
+            or child[-1].get("stopReason")
+            not in (
+                "stop",
+                "end_turn",
+                "length",
+                "completed",
+            )
         ):
             return None, False
 

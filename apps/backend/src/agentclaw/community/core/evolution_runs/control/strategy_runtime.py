@@ -15,7 +15,6 @@ from agentclaw.community.plugin_api.object_storage import (
 
 from ..protocols import RunJournal
 from .strategy_bots import StrategyBotError, StrategyBotLease, validate_bot_workspace
-
 from .strategy_resume import NoActiveStrategyRun
 from .strategy_wakeup import inspect_session, run_prompt, wakeup_limit
 

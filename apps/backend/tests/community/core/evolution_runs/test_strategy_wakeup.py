@@ -101,7 +101,12 @@ async def test_freshness_and_active_runs(case):
                 "reason": "unknown" if case == "unknown" else "NO_ACTIVE_RUN",
             }
         if sessionKey == "agent:main:subagent:child":
-            rows = [{"stopReason": "toolUse" if case == "child" else "stop"}]
+            rows = [
+                {
+                    "role": "assistant",
+                    "stopReason": "toolUse" if case == "child" else "stop",
+                }
+            ]
         elif limit == 1:
             rows = [{} if case == "changed" else last]
         else:
@@ -115,3 +120,52 @@ async def test_freshness_and_active_runs(case):
         rpc, "main", now if case == "stale" else now - 180000
     )
     assert result == (reply if case == "final" else None, case in ("idle", "yield"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "reply",
+    [
+        'Progress complete.\n{"status":"candidate","edits":[{"text":"x"}]}',
+        'Progress\n```json\n{"status":"no_change"}\n```',
+        '{"status":"候选"}',
+    ],
+)
+async def test_preserve_complete_terminal_envelopes(monkeypatch, reply):
+    monkeypatch.setattr(wake, "IDLE_SECONDS", 0)
+    send = AsyncMock(return_value=reply)
+    probe = AsyncMock(return_value=(None, True))
+    assert await wake.run_prompt(send, probe, "original", 1) == reply
+    send.assert_awaited_once()
+    probe.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad", ["foreign", "tool_call", "child"])
+async def test_untrusted_idle_evidence_never_wakes(bad):
+    last = {
+        "timestamp": 100,
+        "role": "assistant",
+        "stopReason": "stop",
+        "content": [{"type": "text", "text": "waiting"}],
+    }
+    if bad == "foreign":
+        last["sessionKey"] = "other"
+    if bad == "tool_call":
+        last["content"].append({"type": "tool_call"})
+    spawn = {
+        "role": "toolResult",
+        "toolName": "sessions_spawn",
+        "details": {"status": "accepted", "childSessionKey": "agent:main:subagent:a"},
+    }
+
+    async def rpc(method, sessionKey, limit=None):
+        if method == "chat.resume":
+            return {"resumed": False, "reason": "NO_ACTIVE_RUN"}
+        if sessionKey != "main":
+            rows = [{"role": "user", "stopReason": "stop"}]
+        else:
+            rows = [spawn, last] if bad == "child" and limit != 1 else [last]
+        return {"sessionKey": sessionKey, "messages": rows}
+
+    assert await wake.inspect_session(rpc, "main", 1) == (None, False)
