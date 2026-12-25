@@ -411,7 +411,7 @@ async def test_follow_up_belongs_to_the_original_slot(run, monkeypatch, mode):
     runtime._session_rpc = session_rpc
     monkeypatch.setattr(
         "agentclaw.community.core.evolution_runs.control.strategy_runtime.inspect_session",
-        AsyncMock(return_value=(None, True)),
+        AsyncMock(return_value=(None, strategy_wakeup.SessionState.IDLE)),
     )
     args = row, journal, 0, "digest", REQUEST
     if mode == "cancel":

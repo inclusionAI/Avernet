@@ -317,7 +317,9 @@ replace the original text.
 A session probe has a 30-second timeout. A completed decision takes precedence
 over a pending probe. Transient probe errors cannot authorize a follow-up or
 cancel a running send. Binding and authorization failures still stop the run.
-After five inconclusive observations, or when another poll would risk exceeding
+An active parent run or observed child work resets the inconclusive count.
+While busy, the owner waits within the original deadline without sending a follow-up.
+After five consecutive inconclusive observations, or when another poll would risk exceeding
 the deadline, a nonempty completed reply goes back to the strategy for validation.
 An empty reconnect result still requires verified recovery or idle evidence.
 A lost worker cannot reclaim a started slot to send another message.
