@@ -27,8 +27,8 @@ from secbaas.community.core.service.paas import (
     DeviceFacadeException,
     ErrorCode,
     PaasError,
-    PaasServiceFacade,
 )
+from secbaas.community.core.service.paas._facade import PaasServiceFacade
 
 
 @pytest.fixture
