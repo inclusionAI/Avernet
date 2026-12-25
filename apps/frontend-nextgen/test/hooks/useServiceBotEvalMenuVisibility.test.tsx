@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import { useServiceBotEvalMenuVisibility } from '@/hooks/useServiceBotEvalMenuVisibility';
-import { mapBotDto } from '@/services/botWorkshop/botMapper';
+import { mapBotDto } from '@/services/bots/botMapper';
 import { renderHook } from '@testing-library/react';
 
 const createServiceBot = (

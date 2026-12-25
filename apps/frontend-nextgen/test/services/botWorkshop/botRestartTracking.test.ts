@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import type { BotDomain } from '@/domain/botWorkshop';
-import { mapBotDto } from '@/services/botWorkshop/botMapper';
+import { mapBotDto } from '@/services/bots/botMapper';
 import {
   applyRestartOutcome,
   needsFastInventorySync,

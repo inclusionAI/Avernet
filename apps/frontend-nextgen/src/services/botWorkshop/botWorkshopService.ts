@@ -26,7 +26,7 @@ import { runAfterCreateActions } from './agentCodingAfterCreateService';
 import { agentCodingTemplateService, type AgentCodingTemplate } from './agentCodingTemplateService';
 import { botAvatarService } from './botAvatarService';
 import { personalCreateSpace, toBotCreateRequest, validateBotCreate } from './botCreatePolicy';
-import { mapBotDto, mapBotList } from './botMapper';
+import { mapBotDto, mapBotList } from '@/services/bots/botMapper';
 import type { BotRestartResponse } from './botRestartTracking';
 import { localBotService } from './localBotService';
 import type {

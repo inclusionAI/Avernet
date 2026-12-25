@@ -111,8 +111,6 @@ const botEditorServiceClassification: Record<keyof BotEditorService, EditorServi
   saveEngineConfig: 'mutating',
   loadEngineConfig: 'readonly',
   loadDefaultEngineConfig: 'readonly',
-  loadApproval: 'readonly',
-  saveApproval: 'lifecycle', // 发布审批开关属发布流程(useBotPublishApproval),非详情页配置编辑
 };
 
 // botAdvancedConfigService 分类表(7 项)。

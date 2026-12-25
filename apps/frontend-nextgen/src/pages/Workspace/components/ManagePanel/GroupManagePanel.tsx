@@ -1,7 +1,7 @@
 import { Button, Card, Switch } from '@/components/ui';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import type { GroupUpdatePatch, GroupView, IdentityView } from '@/domain/collaboration';
-import { useParticipantClassifications } from '@/pages/Workspace/hooks/useParticipantClassifications';
+import { getExtensionSlots } from '@/extensions/slots';
 import type { DingTalkBindingState } from '@/services/workspace/channelBindingService';
 import type { PolicyResult } from '@/services/workspace/groupService';
 import type { DomainResult } from '@/services/workspace/identityService';
@@ -68,7 +68,7 @@ export function GroupManagePanel(props: GroupManagePanelProps) {
   const [shareOpen, setShareOpen] = useState(false);
   const shareAnchorRef = useRef<HTMLButtonElement | null>(null);
   // 群成员 bot 的服务类型与实时阶段（阶段徽标数据源；切换群时随成员集合重取）。
-  const classifications = useParticipantClassifications(group.participants);
+  const classifications = getExtensionSlots().participantClassifications?.useParticipantClassifications(group.participants);
 
   const shareDisabledReason = getGroupShareDisabledReason(group, activeIdentity?.id);
 

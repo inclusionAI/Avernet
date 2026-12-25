@@ -1,3 +1,4 @@
+// 完整发现适配器：保留旧导入面，任务实现不进入 collab 的公开发现闭包。
 import { getCapabilities } from '@/capabilities';
 import type { MessageViewScope } from '@/domain/collaboration/types';
 import { mapBcsBotCandidate } from '@/domain/collaborationSquare/bcsBotMapper';

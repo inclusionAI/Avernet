@@ -84,7 +84,7 @@ jest.mock('@/components/BotWorkshop/ContainerInstancesModal', () => {
   return { __esModule: true, ContainerInstancesModal: stub, default: stub };
 });
 
-jest.mock('@/components/BotWorkshop/ExternalBotPanel', () => {
+jest.mock('@/components/ExternalBots/ExternalBotPanel', () => {
   const React = require('react');
   const stub = () => React.createElement('div', { 'data-testid': 'ExternalBotPanel' });
   return { __esModule: true, ExternalBotPanel: stub, default: stub };

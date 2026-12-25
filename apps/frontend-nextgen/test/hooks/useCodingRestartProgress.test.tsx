@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import { useCodingRestartProgress } from '@/hooks/useCodingRestartProgress';
-import { mapBotDto } from '@/services/botWorkshop/botMapper';
+import { mapBotDto } from '@/services/bots/botMapper';
 import { withRestartResponse } from '@/services/botWorkshop/botRestartTracking';
 import { refreshCodingRestartProgress } from '@/services/botWorkshop/codingRestartProgress';
 import { useBotWorkshopStore } from '@/stores/botWorkshopStore';

@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import { getBot, getBotRestartStatus } from '@/services/backendApi/bots/botController';
-import { mapBotDto } from '@/services/botWorkshop/botMapper';
+import { mapBotDto } from '@/services/bots/botMapper';
 import { getBotEntryAvailability } from '@/services/botWorkshop/botPolicy';
 import { reconcileRestartPins, withRestartResponse } from '@/services/botWorkshop/botRestartTracking';
 import { refreshCodingRestartProgress } from '@/services/botWorkshop/codingRestartProgress';
