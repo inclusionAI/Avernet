@@ -77,6 +77,85 @@ result event schema, system identity, thresholds and no-resend semantics. Existi
 claims therefore continue to fence the same action; no database migration is
 needed. Internal Python consumers use the canonical G2 import path.
 
+## Bounded scan, queue and worker pool
+
+The scheduler tick is a **scanner**, not a request loop. Each tick:
+
+1. reads one keyset page of at most `limit` candidate Collet ids in a short SQL
+   read with its own `scan_timeout_seconds` bound;
+2. places each id into a bounded in-process FIFO, deduplicated by
+   `(tenant, environment, Collet)` for the queued *and* in-flight lifetimes;
+3. returns immediately. A fixed set of `workers` tasks owns every remote
+   observation, SQL claim and external send for that page.
+
+Because the scanner never awaits provider IO, one slow history request cannot
+delay the other candidates in the same page or the next minute's scan. The
+worker count and queue capacity are configuration-driven and validated at
+startup; an illegal value refuses to start rather than silently shrinking.
+
+| Environment variable | Default | Bound |
+| --- | --- | --- |
+| `CONTEXT_COLLAB_HARNESS_WORKERS` | 4 | 1..64 and ≤ `min(db_pool_limit, external_api_concurrency_limit)` |
+| `CONTEXT_COLLAB_HARNESS_QUEUE_CAPACITY` | 256 | 1..4096 and ≤ `external_api_queue_limit` |
+| `CONTEXT_COLLAB_HARNESS_OBSERVE_TIMEOUT_SECONDS` | 10 | (0, 300] |
+| `CONTEXT_COLLAB_HARNESS_CLAIM_TIMEOUT_SECONDS` | 5 | (0, 300] |
+| `CONTEXT_COLLAB_HARNESS_SEND_TIMEOUT_SECONDS` | 30 | (0, 300] |
+| `CONTEXT_COLLAB_HARNESS_SCAN_TIMEOUT_SECONDS` | 10 | (0, 300] |
+| `CONTEXT_COLLAB_HARNESS_SCAN_BUDGET_SECONDS` | 15 | ≥ scan timeout, ≤ 300 |
+| `CONTEXT_COLLAB_HARNESS_DRAIN_TIMEOUT_SECONDS` | 20 | (0, 300] |
+| `CONTEXT_COLLAB_HARNESS_DB_POOL_LIMIT` | 10 | ≥ workers |
+| `CONTEXT_COLLAB_HARNESS_EXTERNAL_API_CONCURRENCY_LIMIT` | 16 | ≥ workers |
+| `CONTEXT_COLLAB_HARNESS_EXTERNAL_API_QUEUE_LIMIT` | 1024 | ≥ queue capacity |
+
+Admission and cursor discipline are deliberately tied together. When the queue
+is full, the scan budget is exhausted, or the pool is closed, the scanner stops
+accepting and advances its keyset cursor **only over ids it actually accepted**
+(enqueued or already scheduled). The first unarranged candidate therefore stays
+at the cursor and is re-read on the next tick; no async task is created past the
+queue bound.
+
+Enqueuing does not claim an intervention. A worker re-reads the authoritative
+facts when it starts the item, rechecks environment-wide scheduling ownership,
+and only then reserves the action in the existing short SQL transaction, followed
+by the unchanged pre-send `is_current` check. The SQL claim, not the queue, still
+coordinates multiple replicas and restarts.
+
+Each worker explicitly restores the item's trusted tenant and the harness actor
+scope before touching storage or the provider. A process-environment mismatch
+fails closed instead of guessing a route.
+
+Shutdown revokes scheduler readiness first, then the scheduler cancels the scan
+loop and calls `ColletHarness.shutdown`: acceptance stops at once, already
+scheduled work gets a bounded drain (`drain_timeout_seconds`), and any remaining
+worker task is cancelled with its durable claim left in place (unknown delivery,
+never resent).
+
+Pending-mode recovery and the DSL pump are scheduled on a **separate task** with
+their own capacity (`PlatformAutoService` keeps its `_slots`/`_inflight`
+bounds). They never share the ordinary supervision worker pool, so a burst of
+history reads cannot starve deferred-mode recovery or the pump.
+
+### Timeout and cancellation semantics
+
+| Stage | Timeout | On timeout / cancellation |
+| --- | --- | --- |
+| Read-only history observation | `observe_timeout_seconds` per attempt (four bounded attempts with the existing backoff) | Cancelled and retried within the bound. The final result is explicitly `timeout`/`failed`, **never** "queried successfully with no messages"; it cannot authorize a history-derived intervention. Ordinary idle rules still apply. |
+| SQL claim / `is_current` / `finish` | `claim_timeout_seconds` | The wait is cancelled but the worker thread may still commit. No send follows a claim the worker could not observe; a committed claim remains the durable fence and is never re-claimed. |
+| External send | `send_timeout_seconds` | The action keeps its persisted identity, `product_runtime.harness.result` records `unknown`, and the harness never automatically resends. A task cancellation (`CancelledError`) writes no outcome, leaving the claim as the unknown-delivery fence. |
+
+### Metrics
+
+`ColletHarness.metrics_snapshot()` and the per-tick `harness.tick` log expose:
+
+- `harness.queue.enqueued`, `.deduplicated`, `.full`, `.depth`, `.depth_max`,
+  `.wait.ms`/`.count`/`.max_ms`;
+- `harness.oldest_unobserved_seconds` (age of the least recently scanned scope);
+- `harness.observe.ms`/`.timeouts`/`.failures`, `harness.claim.ms`/`.timeouts`,
+  `harness.send.ms`/`.timeouts`;
+- `harness.unknown_delivery`, `harness.job.sent`/`.skipped`/`.errors`,
+  `harness.scan.ms`/`.timeouts`/`.failures`/`.budget_exhausted`,
+  `harness.mode_recovery.inflight` and `harness.drain.abandoned`.
+
 ## Detection and actions
 
 Each minute, the scheduler processes a page of up to 50 active Product Collets
@@ -144,13 +223,17 @@ This does not expand the provider's own history window or guarantee a full
 session history. Any returned message counts; the harness does not filter by role
 or infer work from message text. Nonempty history consumes no intervention claim
 and remains eligible for inspection on later ticks. A successful empty response
-immediately qualifies for recovery. A failed query is retried at most **three
-times after the initial attempt** (four attempts total), with a one-second wait
-between failures.
+immediately qualifies for recovery. A failed or timed-out query is retried at
+most **three times after the initial attempt** (four attempts total), with a
+one-second wait between failures, and each attempt is bounded by
+`observe_timeout_seconds`.
 A later successful response wins, whether empty or nonempty. If all attempts
-fail, the Stage also qualifies. Cancellation propagates without retry or recovery.
-Missing delivery configuration or an untrustworthy persisted route fails closed
-rather than pretending a history request was made.
+fail or time out, the observation is reported as `failed`/`timeout`: it is **not**
+an empty session and does not authorize the missing-work intervention. Only the
+independent ordinary idle rules can still apply on that tick. Cancellation
+propagates without retry or recovery. Missing delivery configuration or an
+untrustworthy persisted route fails closed rather than pretending a history
+request was made.
 
 After empty history or exhausted query retries, a short SQL transaction reserves
 an intervention only if the exact execution, human-activity epoch and eligibility
@@ -303,6 +386,10 @@ and isolated; scan failures are logged and the lifecycle continues next tick.
 
 Pure timing/identity tests:
 `tests/community/core/task/context_collab/test_harness_policy.py`.
+Work-pool tests (bounded queue/cursor, deduplication, slow-request isolation,
+distinct timeout semantics, tenant/actor rehydration, shutdown ordering and
+independent mode-recovery capacity):
+`tests/community/core/task/context_collab/test_harness_work_pool.py`.
 The dependency gate is
 `tests/community/architecture/test_context_collab_harness_boundaries.py`.
 Offline consumer/SQL/DI tests:

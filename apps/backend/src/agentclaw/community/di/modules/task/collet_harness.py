@@ -1,14 +1,10 @@
 """Shared Product-runtime sidecar composition; no private APIs or identity spoofing."""
 
-from agentclaw.community.core.task.task_config.scheduler_owner import (
-    CollaborationSchedulerOwner,
-)
+from injector import Injector, Module, provider, singleton
+
 from agentclaw.community.core.task.context_collab.collaboration import (
     CollaborationSchedulerReadiness,
 )
-
-from injector import Injector, Module, provider, singleton
-
 from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.contracts import (
     ColletHarnessRepository,
     PendingModeRecovery,
@@ -19,8 +15,14 @@ from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.
 from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.service import (
     ColletHarness,
 )
+from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.settings import (
+    HarnessWorkPoolSettings,
+)
 from agentclaw.community.core.task.context_collab.l1_interoperate_deliver.openapi_bot_delivery import (
     OpenApiBotDeliveryPort,
+)
+from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.service import (
+    DslProductRuntime,
 )
 from agentclaw.community.core.task.context_collab.l6_products.persistence.collet_harness import (
     SqlColletHarnessRepository,
@@ -37,11 +39,15 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.ports import (
     ProductInteractionActivity,
 )
-from agentclaw.community.core.task.task_discovery.frontend_url import ConfigFrontendUrlProvider
 from agentclaw.community.core.task.task_center.collab_sync import CollaborationSync
 from agentclaw.community.core.task.task_center.task_service import TaskService
+from agentclaw.community.core.task.task_config.scheduler_owner import (
+    CollaborationSchedulerOwner,
+)
+from agentclaw.community.core.task.task_discovery.frontend_url import (
+    ConfigFrontendUrlProvider,
+)
 from agentclaw.community.core.task.task_runner.client.ports import OpenApiBotPort
-from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.service import DslProductRuntime
 
 
 class ColletHarnessModule(Module):
@@ -74,10 +80,17 @@ class ColletHarnessModule(Module):
 
     @singleton
     @provider
+    def harness_settings(self) -> HarnessWorkPoolSettings:
+        """Validated capacity/timeout bounds for the supervisor work pool."""
+        return HarnessWorkPoolSettings.from_env()
+
+    @singleton
+    @provider
     def harness(
         self,
         repository: ColletHarnessRepository,
         products: ProductProfileServiceProtocol,
+        settings: HarnessWorkPoolSettings,
         injector: Injector,
     ) -> ColletHarness:
         # Only absence is optional. A configured provider failure must propagate.
@@ -91,6 +104,7 @@ class ColletHarnessModule(Module):
             products,
             delivery,
             mode_recovery=injector.get(PendingModeRecovery),
+            settings=settings,
         )
         harness.can_schedule = injector.get(CollaborationSchedulerOwner).allowed
         return harness

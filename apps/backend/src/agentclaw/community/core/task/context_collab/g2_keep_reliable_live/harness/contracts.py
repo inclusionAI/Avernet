@@ -40,15 +40,22 @@ MESSAGES = {
 class WorkHistory:
     """Result of one remote session-history inspection.
 
-    ``has_messages`` distinguishes "empty/unavailable" from "messages present
-    but the provider reported no usable timestamp": only the former keeps the
+    ``has_messages`` distinguishes "empty" from "messages present but the
+    provider reported no usable timestamp": only the former keeps the
     missing-work rule, while a present-but-undated message must not be treated
     as an empty session. ``last_message_at`` is the newest parsed instant, or
     None when the provider gave no parseable timestamp.
+
+    ``status`` is the explicit observation outcome. ``ok`` means the provider
+    answered (possibly with an empty list). ``timeout`` and ``failed`` mean the
+    observation never produced a trustworthy answer; callers must not convert
+    either into "queried successfully and found no messages", so they never
+    authorize a history-derived intervention from that result.
     """
 
     has_messages: bool
     last_message_at: datetime | None = None
+    status: str = "ok"
 
 
 @dataclass(frozen=True)

@@ -86,7 +86,9 @@ async def test_dispatch_age_is_strictly_over_ten_minutes(supervised, seconds):
     [
         ([[]], 1, True),
         ([[{"role": "user", "content": "task"}]], 1, False),
-        ([TimeoutError("private") for _ in range(4)], 4, True),
+        # An untrustworthy observation (timeout/failure) is not an empty
+        # session: it must not authorize a history-derived intervention.
+        ([TimeoutError("private") for _ in range(4)], 4, False),
         ([TimeoutError("private"), []], 2, True),
         ([TimeoutError("private")] * 3 + [[{"role": "assistant"}]], 4, False),
     ],
@@ -311,19 +313,14 @@ async def test_history_backoff_occurs_only_between_failed_attempts(
     age_state(h, timedelta(minutes=11))
     sleep = AsyncMock()
     monkeypatch.setattr(harness_service, "_HISTORY_RETRY_DELAY", 1.0)
-    monkeypatch.setattr(
-        harness_service,
-        "asyncio",
-        SimpleNamespace(
-            to_thread=asyncio.to_thread,
-            sleep=sleep,
-            CancelledError=asyncio.CancelledError,
-        ),
-    )
+    monkeypatch.setattr(harness_service.asyncio, "sleep", sleep)
     h.bot.get_session_messages.side_effect = TimeoutError("private")
-    assert (await h.harness.run_once())["sent"] == 1
+    # All four failed observations are bounded but never treated as an empty
+    # session; the ordinary idle rule is not due yet at eleven minutes.
+    assert (await h.harness.run_once())["sent"] == 0
     assert sleep.await_count == 3
     assert all(wait.args == (1.0,) for wait in sleep.await_args_list)
+    assert not audit(h, "product_runtime.harness.claimed")
 
 
 @pytest.mark.asyncio

@@ -699,7 +699,7 @@ async def test_scheduler_is_idempotent_survives_bad_tick_and_cleans_up(monkeypat
             gather=asyncio.gather,
         ),
     )
-    worker = SimpleNamespace(run_once=AsyncMock(side_effect=tick))
+    worker = SimpleNamespace(scan_once=AsyncMock(side_effect=tick))
     scheduler = ColletHarnessScheduler(worker)
     await scheduler.startup()
     task = scheduler._task
@@ -710,4 +710,4 @@ async def test_scheduler_is_idempotent_survives_bad_tick_and_cleans_up(monkeypat
     await scheduler.shutdown()
     assert task.done()
     assert scheduler._task is None
-    assert worker.run_once.await_count == 2
+    assert worker.scan_once.await_count == 2
