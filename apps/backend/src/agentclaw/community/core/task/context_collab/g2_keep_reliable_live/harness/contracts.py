@@ -1,6 +1,6 @@
 """G2 intervention values and the durable storage port implemented by L6."""
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from typing import Protocol
@@ -63,6 +63,16 @@ class HarnessAction:
     stage_name: str
     # CREATE interventions have no session; history probes and questions need a route.
     route: SessionRoute | None = None
+    # Committed Stage dispatch instant. Used only to compute the deterministic
+    # probe cooldown in the G2 supervisor; it is not part of the action identity
+    # or of the persisted claim payload (``audit_payload`` keeps that byte form).
+    state_entered_at: datetime | None = field(default=None, compare=False, repr=False)
+
+    def audit_payload(self) -> dict:
+        """Action shape persisted in claim/result events, unchanged by cooldown."""
+        payload = asdict(self)
+        payload.pop("state_entered_at", None)
+        return payload
 
 
 class ColletHarnessRepository(Protocol):
