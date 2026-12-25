@@ -248,8 +248,14 @@ guarantee.
 Normalizing a legacy NULL Bot to its Owner's existing personal-space ID is not
 an entry: the source write emits no task, and retained normalization tasks have
 no grant effect. Entry tasks skip a provider library reported as not found and
-continue other libraries; access denials, conflicts and transient failures still
-propagate to the existing Worker retry. No local policy cleanup is inferred.
+continue other libraries. On a source-space exit, the revoke loop likewise
+tolerates `KNOWLEDGE_REMOTE_NOT_FOUND`: a space without a synchronized ECB
+tenant has no provider-owned libraries to revoke, so the transition continues
+with the destination space instead of remaining pending; every other remote
+failure, access denial, conflict or transient failure still propagates to the
+existing Worker retry. No local policy cleanup is inferred. See [automatic
+authorization
+tests](../../../../../tests/community/knowledge_management/test_auto_authorization.py).
 Owner carryover creates the new subject's missing choice before revoking the old.
 
 `bot_knowledge_lifecycle.capture_enabled` is the only deployment admission flag,

@@ -1890,6 +1890,9 @@ this table is the HTTP surface only.
 | POST | `/todos/{todo_id}/stages/{stage_instance_id}/complete` | Complete the current Human stage as its owner or a Space admin; requires `summary` and `idempotency_key` | `Envelope[Todo]` |
 | POST | `/todos/{todo_id}/resume` | Resume an interrupted or blocked Todo | `Envelope[Todo]` |
 | POST | `/todos/{todo_id}/cancel` | Cancel explicitly as the Todo owner or a Space admin | `Envelope[Todo]` |
+| GET | `/todos/{todo_id}` | Read one Todo and the caller's follower state | `Envelope[TodoDetail]` |
+| POST | `/todos/{todo_id}/follow` | Follow one visible Todo as the signed-in Human | `Envelope[TodoFollowerState]` |
+| DELETE | `/todos/{todo_id}/follow` | Cancel the caller's own follow relation (idempotent) | `Envelope[TodoFollowerState]` |
 
 Template creation creates the identity and its first draft; creating a later
 draft copies the latest version. Published versions are immutable,
@@ -1899,7 +1902,13 @@ complete through the runtime protocol, while only a Human stage bound to its
 owner (or a Space admin) uses the Human completion route. The legacy workbench
 routes (`GET|POST /todos`, `/run`, `/events`, `/interactions`, `/acceptance`,
 `/artifacts`) retain their wire contracts; template Todos never use the legacy
-acceptance-reconciliation path.
+acceptance-reconciliation path. Todo detail includes `follower_state`
+(`is_following`, `is_owner`, `is_related`, `follower_count`); follow and
+unfollow change only the authenticated Human's own relation. List filtering keeps
+`owner_user_id` owner-only and adds `related_user_id` for "owner OR active
+follower"; a Bot viewer of the internal direct module receives an all-false,
+zero-count state. Followers never gain Space access or notification delivery
+after losing membership.
 
 Bot teams, Dima auto-import and single-Todo product-state reconciliation add
 the following public groups. Paths are relative to
