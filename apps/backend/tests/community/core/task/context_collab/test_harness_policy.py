@@ -15,6 +15,7 @@ from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.
     creation_window,
     due_action,
     intervention_id,
+    probe_deferral,
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     StatusEnum as S,
@@ -181,6 +182,58 @@ def test_creation_window_is_inclusive_and_requires_an_aware_clock():
     assert creation_window(NOW) == (NOW - timedelta(hours=12), NOW)
     with pytest.raises(ContextCollabValidationError, match="timezone-aware"):
         creation_window(NOW.replace(tzinfo=None))
+
+
+def test_probe_deferral_takes_the_later_message_or_dispatch_floor():
+    dispatched = NOW - timedelta(minutes=21)
+    # A one-minute-old message makes message+10min the later bound.
+    assert probe_deferral(
+        has_messages=True,
+        last_message_at=NOW - timedelta(minutes=1),
+        dispatched_at=dispatched,
+    ) == NOW + timedelta(minutes=9)
+    # A fifteen-minute-old message is already past message+10min, so the
+    # dispatch+20min floor is the earliest possible stale-work instant.
+    assert probe_deferral(
+        has_messages=True,
+        last_message_at=NOW - timedelta(minutes=15),
+        dispatched_at=dispatched,
+    ) == dispatched + timedelta(minutes=20)
+
+
+def test_probe_deferral_conservatively_falls_back_without_a_timestamp():
+    dispatched = NOW - timedelta(minutes=21)
+    assert probe_deferral(
+        has_messages=True, last_message_at=None, dispatched_at=dispatched
+    ) == dispatched + timedelta(minutes=20)
+
+
+def test_probe_deferral_keeps_the_immediate_claim_path_for_empty_or_failed_history():
+    # Empty history and an exhausted query are both reported as has_messages
+    # false; neither may be deferred away from the existing missing-work claim.
+    assert (
+        probe_deferral(
+            has_messages=False,
+            last_message_at=None,
+            dispatched_at=NOW - timedelta(minutes=11),
+        )
+        is None
+    )
+
+
+def test_probe_deferral_requires_aware_clocks():
+    with pytest.raises(ContextCollabValidationError, match="timezone-aware"):
+        probe_deferral(
+            has_messages=True,
+            last_message_at=NOW,
+            dispatched_at=NOW.replace(tzinfo=None),
+        )
+    with pytest.raises(ContextCollabValidationError, match="timezone-aware"):
+        probe_deferral(
+            has_messages=True,
+            last_message_at=NOW.replace(tzinfo=None),
+            dispatched_at=NOW,
+        )
 
 
 def identity(**changes):

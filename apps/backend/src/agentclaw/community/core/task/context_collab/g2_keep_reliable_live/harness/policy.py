@@ -18,6 +18,34 @@ STALE_WORK_RUN_AGE = timedelta(minutes=20)
 STALE_WORK_MESSAGE_AGE = timedelta(minutes=10)
 
 
+def probe_deferral(
+    *,
+    has_messages: bool,
+    last_message_at: datetime | None,
+    dispatched_at: datetime,
+) -> datetime | None:
+    """Deterministic skip-until for the remote session-history probe.
+
+    Empty history (or an exhausted/failed query, reported as ``has_messages``
+    false) returns ``None`` so the caller keeps the existing immediate claim
+    path. Nonempty history can only authorize stale work at
+    ``max(newest message + 10min, Stage dispatch + 20min)``; before that instant
+    a repeated remote read can only re-confirm "do not intervene", so it is
+    deferred. A nonempty session without a usable timestamp falls back
+    conservatively to the dispatch floor.
+    """
+    if not has_messages:
+        return None
+    if dispatched_at.tzinfo is None:
+        raise Invalid("probe deferral requires a timezone-aware dispatch instant")
+    floor = dispatched_at + STALE_WORK_RUN_AGE
+    if last_message_at is None:
+        return floor
+    if last_message_at.tzinfo is None:
+        raise Invalid("probe deferral requires a timezone-aware message instant")
+    return max(last_message_at + STALE_WORK_MESSAGE_AGE, floor)
+
+
 def creation_window(now: datetime) -> tuple[datetime, datetime]:
     """Inclusive original-creation window; a new execution never renews it."""
     if now.tzinfo is None:
