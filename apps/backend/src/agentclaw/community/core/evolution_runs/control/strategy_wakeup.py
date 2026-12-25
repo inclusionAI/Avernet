@@ -1,0 +1,160 @@
+"""Bounded follow-ups for a dedicated repository strategy session."""
+
+import asyncio
+import json
+import time
+from collections.abc import Awaitable, Callable
+
+WAKE_MESSAGE = "继续完成上述任务"
+IDLE_SECONDS = 120
+POLL_SECONDS = 30
+_DECISIONS = {"candidate", "blocked", "no_change"}
+
+
+def wakeup_limit(budget: dict) -> int:
+    limit = budget.get("max_strategy_wakeups", 1)
+    if type(limit) is not int or not 0 <= limit <= 3:
+        raise ValueError("invalid_budget")
+    return limit
+
+
+def _decision(text: str) -> bool:
+    # Only recognize the envelope. The strategy still owns full validation.
+    if not isinstance(text, str):
+        return False
+    try:
+        value = json.loads(text.strip().removeprefix("```json").removesuffix("```"))
+    except (ValueError, RecursionError):
+        return False
+    return (
+        isinstance(value, dict)
+        and isinstance(value.get("status"), str)
+        and value["status"] in _DECISIONS
+    )
+
+
+async def _history(rpc, key: str, limit: int) -> list:
+    data = await rpc("chat.history", sessionKey=key, limit=limit)
+    if data.get("sessionKey") != key:
+        return []
+    messages = data.get("messages")
+    if not isinstance(messages, list) or not all(isinstance(m, dict) for m in messages):
+        return []
+    return messages
+
+
+async def inspect_session(rpc, session: str, since_ms: int) -> tuple[str | None, bool]:
+    """A missing run alone cannot prove idleness. Require stable terminal history."""
+    messages = await _history(rpc, session, 250)
+    if not messages:
+        return None, False
+    last = messages[-1]
+    stamp = last.get("timestamp")
+    if type(stamp) is not int or stamp < since_ms:
+        return None, False
+    if last.get("role") == "assistant" and last.get("stopReason") in (
+        "stop",
+        "end_turn",
+    ):
+        parts = last.get("content")
+        if not isinstance(parts, list) or any(
+            not isinstance(part, dict)
+            or part.get("type") in ("tool_use", "toolCall")
+            or (part.get("type") == "text" and not isinstance(part.get("text"), str))
+            for part in parts
+        ):
+            return None, False
+        text = "".join(
+            part["text"]
+            for part in parts
+            if isinstance(part, dict) and part.get("type") == "text"
+        )
+        if _decision(text):
+            return text, False
+    elif last.get("role") != "toolResult" or last.get("toolName") != "sessions_yield":
+        return None, False
+    if time.time() - stamp / 1000 < IDLE_SECONDS or len(messages) >= 250:
+        return None, False
+
+    # Inspect engine-issued spawn receipts only, never keys quoted by the model.
+    children = set()
+    for msg in messages:
+        if msg.get("role") != "toolResult" or msg.get("toolName") != "sessions_spawn":
+            continue
+        details = msg.get("details") or {}
+        if msg.get("isError"):
+            continue
+        if not isinstance(details, dict) or not details.get("childSessionKey"):
+            try:
+                details = json.loads(msg["content"][0]["text"])
+            except (KeyError, IndexError, TypeError, ValueError):
+                return None, False
+        key = details.get("childSessionKey") if isinstance(details, dict) else None
+        if (
+            not isinstance(key, str)
+            or ":subagent:" not in key
+            or details.get("status") != "accepted"
+        ):
+            return None, False
+        children.add(key)
+    for key in children:
+        child = await _history(rpc, key, 1)
+        if not child or child[-1].get("stopReason") not in (
+            "stop",
+            "end_turn",
+            "length",
+            "completed",
+        ):
+            return None, False
+
+    status = await rpc("chat.resume", sessionKey=session)
+    if status.get("resumed") is not False or status.get("reason") != "NO_ACTIVE_RUN":
+        return None, False
+    tail = await _history(rpc, session, 1)
+    return None, bool(tail and tail[-1] == last)
+
+
+async def run_prompt(
+    send: Callable[[str, int], Awaitable[str]],
+    probe: Callable[[int], Awaitable[tuple[str | None, bool]]],
+    prompt: str,
+    limit: int,
+) -> str:
+    """One slot owner, one shared outer deadline. Never retry a failed send."""
+    if limit == 0:
+        return await send(prompt, 0)
+    for attempt in range(limit + 1):
+        since_ms = int(time.time() * 1000)
+        task = asyncio.create_task(
+            send(prompt if not attempt else WAKE_MESSAGE, attempt)
+        )
+        try:
+            delay = IDLE_SECONDS
+            while True:
+                next_probe = asyncio.get_running_loop().time() + delay
+                await asyncio.wait({task}, timeout=delay)
+                if task.done():
+                    reply = task.result()
+                    if _decision(reply) or attempt == limit:
+                        return reply
+                    await asyncio.sleep(
+                        max(0, next_probe - asyncio.get_running_loop().time())
+                    )
+                delay = POLL_SECONDS
+                try:
+                    recovered, idle = await probe(since_ms)
+                except OSError:
+                    continue
+                if task.done() and _decision(task.result()):
+                    return task.result()
+                if recovered is not None:
+                    return recovered
+                if idle:
+                    if attempt == limit:
+                        raise ValueError("strategy_wakeups_exhausted")
+                    break
+        finally:
+            if not task.done():
+                task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+    raise AssertionError("unreachable")

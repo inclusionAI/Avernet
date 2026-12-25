@@ -1,4 +1,4 @@
-"""Recover a mounted strategy's dedicated, single-send OpenClaw session."""
+"""Recover a mounted strategy's dedicated OpenClaw session."""
 
 from __future__ import annotations
 
@@ -19,8 +19,12 @@ _BACKOFF = 1.0
 _SETTLE_ATTEMPTS = 7
 _SETTLE_INTERVAL = 15.0
 # The adapter records the start time on a different host. This is a freshness
-# guard in addition to the single-send session and pinned run identity.
+# guard in addition to the dedicated session and pinned run identity.
 _CLOCK_SKEW_MS = 15_000
+
+
+class NoActiveStrategyRun(StrategyBotError):
+    """A fresh history check is still required before any follow-up."""
 
 
 async def resume_strategy_chat(
@@ -198,6 +202,12 @@ def _confirmed_run(
         if reason not in ("NO_ACTIVE_RUN", "CACHE_LIMIT", "AMBIGUOUS_RUN"):
             reason = "UNAVAILABLE"
         logger.warning("RSI strategy resume rejected reason=%s", reason)
+        if (
+            frame.get("ok") is True
+            and payload.get("resumed") is False
+            and reason == "NO_ACTIVE_RUN"
+        ):
+            raise NoActiveStrategyRun("strategy_resume_unavailable")
         raise StrategyBotError("strategy_resume_unavailable")
     run_id = payload.get("runId")
     started = payload.get("startedAt")

@@ -371,3 +371,57 @@ async def test_transient_transport_preserves_slot_and_never_replays_chat(
     else:
         assert result["content"] == "answer"
     runtime.chat.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    "mode", ["idle", "reconnect", "cancel", "legacy", "bot", "disabled"]
+)
+async def test_follow_up_belongs_to_the_original_slot(run, monkeypatch, mode):
+    from contextlib import asynccontextmanager
+    from agentclaw.community.core.evolution_runs.control import strategy_wakeup
+    from agentclaw.community.core.evolution_runs.control.strategy_resume import (
+        NoActiveStrategyRun,
+    )
+
+    runtime = Runtime(run.store)
+    row = run.row
+    if mode != "bot":
+        row["scope"] = "repo"
+    budget = (
+        {}
+        if mode == "legacy"
+        else {"max_strategy_wakeups": 0 if mode == "disabled" else 1}
+    )
+    row["payload"]["spec"]["api"] = {"manifest": [], "request": {"budget": budget}}
+    journal = NS(get=lambda *_: row)
+    result = '{"status":"candidate"}'
+    runtime.chat.side_effect = [
+        NoActiveStrategyRun("offline") if mode == "reconnect" else "waiting",
+        result,
+    ]
+    monkeypatch.setattr(strategy_wakeup, "IDLE_SECONDS", 0.01)
+
+    @asynccontextmanager
+    async def session_rpc(bot):
+        assert bot is runtime.child
+        if mode == "cancel":
+            runtime.stop()
+        yield AsyncMock()
+
+    runtime._session_rpc = session_rpc
+    monkeypatch.setattr(
+        "agentclaw.community.core.evolution_runs.control.strategy_runtime.inspect_session",
+        AsyncMock(return_value=(None, True)),
+    )
+    args = row, journal, 0, "digest", REQUEST
+    if mode == "cancel":
+        with pytest.raises(StrategyBotError, match="strategy_cancelled"):
+            await runtime.run_slot(*args)
+        runtime.chat.assert_awaited_once()
+        return
+    enabled = mode in ("idle", "reconnect")
+    for _ in range(2):
+        assert await runtime.run_slot(*args) == (result if enabled else "waiting")
+    assert [c.args[0] for c in runtime.chat.await_args_list] == [REQUEST["input"]] + (
+        [strategy_wakeup.WAKE_MESSAGE] if enabled else []
+    )

@@ -952,3 +952,30 @@ def test_legacy_journal_rejects_only_automatic_rounds(api, monkeypatch):
     assert response.json()["message"] == "loop_journal_unavailable"
     assert not api.journal
     api.request("POST", "/runs", 202, json=RUN)
+
+
+def test_strategy_wakeup_budget(api):
+    call = api.request
+    call("POST", "/strategies", 201, json=PUBLISH | {"input_schema": {}})
+    for invalid in (-1, 4, True, 1.0, "1", None):
+        call(
+            "POST",
+            "/runs",
+            422,
+            json=RUN | {"budget": {"max_strategy_wakeups": invalid}},
+        )
+    rid = call("POST", "/runs", 202, json=RUN)["run_id"]
+
+    def limit(run_id):
+        return api.journal[run_id]["payload"]["spec"]["api"]["request"]["budget"][
+            "max_strategy_wakeups"
+        ]
+
+    assert limit(rid) == 1
+    for value in (0, 2, 3):
+        body = {"budget": {"max_strategy_wakeups": value}}
+        clone = call("POST", "/runs/" + rid + ":clone", 202, json=body)["run_id"]
+        assert limit(clone) == value
+        call("POST", "/runs/" + clone + ":cancel", 202)
+        retry = call("POST", "/runs/" + clone + ":retry", 202)["run_id"]
+        assert limit(retry) == value

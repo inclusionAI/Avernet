@@ -90,8 +90,8 @@ under the scope lease. A deployment owns its template builder, credentials,
 evaluation notification destination and authorized repository scope.
 
 [Strategy session recovery](strategy_resume.py) is scoped to a mounted
-strategy slot with a fresh, verified session and a single permitted send.
-After a stream disconnect or empty reply, the host can reconnect and
+strategy slot with a fresh, verified session and one initial prompt.
+After a stream disconnect or empty reply, the host can reconnect to the same binding and
 request `chat.resume` by session key. The adapter must confirm the run began
 within the original send window (allowing 15 seconds of clock skew).
 Subsequent attachments must match that run ID and start time. Ignore partial
@@ -299,6 +299,14 @@ seconds. By default a strategy has 3,600 seconds, with an accepted range
 of 180 to 10,800 seconds. Deployments can set a different default and
 maximum in [MountedPolicy](policy.py). Workspace preparation and the Bot
 conversation share the strategy deadline.
+
+For temporary repository prompt Bots with a verified session adapter, `budget.max_strategy_wakeups` is an integer
+from 0 to 3, default 1. Zero disables follow-ups. After 120 seconds of inactivity,
+the slot owner can send `继续完成上述任务` in the same session if the last turn
+stopped or yielded, no decision was delivered, observed children finished,
+the history is unchanged and the adapter reports no active run. Each wakeup
+shares the original deadline. A reconnect does not consume a wakeup.
+A lost worker cannot reclaim a started slot to send another message.
 
 For a combined run, use `evaluation.timeout_s`. For an appended evaluation,
 pass `timeout_s` alongside `profile_ref`. Both accept integers from 60 to
