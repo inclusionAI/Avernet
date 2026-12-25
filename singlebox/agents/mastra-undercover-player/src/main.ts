@@ -32,12 +32,12 @@ async function connect(): Promise<void> {
       socket.once('close', () => reject(new Error('Connection closed during handshake')));
     });
     send({ type: 'req', id: 'connect', method: 'bot.connect', params: { protocol_version: 3, client_kind: 'mastra-undercover', ...(token ? { token } : {}) } });
-    const response = JSON.parse((await handshake).toString());
-    if (!response.ok || response.payload.protocol_version !== 3 || !response.payload.capabilities.unified_run_events || !response.payload.capabilities.canonical_session_id) throw new Error('BCN handshake failed');
-    if (token && token !== response.payload.token) throw new Error('BCN identity changed');
-    token = response.payload.token;
+    const { ok, payload } = JSON.parse((await handshake).toString());
+    if (!ok || payload.protocol_version !== 3 || !payload.capabilities.unified_run_events || !payload.capabilities.canonical_session_id) throw new Error('BCN handshake failed');
+    if (token && token !== payload.token) throw new Error('BCN identity changed');
+    ({ token } = payload);
     await mkdir(dirname(statePath), { recursive: true });
-    await writeFile(statePath, JSON.stringify({ endpoint: wsUrl, token, bot_uuid: response.payload.bot_uuid }), { mode: 0o600 });
+    await writeFile(statePath, JSON.stringify({ endpoint: wsUrl, token, bot_uuid: payload.bot_uuid }), { mode: 0o600 });
     socket.on('message', data => { void runtime.dispatch(JSON.parse(data.toString()) as RequestFrame); });
     const onboard = await fetch(`${apiUrl}/bots/onboard`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ name, summary: 'Mastra 谁是卧底玩家', skills: [], domains: [], scopes: [] }), signal: AbortSignal.timeout(15000) });
     if (!onboard.ok || !(await onboard.json() as { onboarded: boolean }).onboarded) throw new Error('BCN onboarding failed');

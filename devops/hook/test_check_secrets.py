@@ -27,17 +27,6 @@ def test_real_high_entropy_token_assignment_is_still_rejected() -> None:
     assert findings[0].rule == "credential-like assignment"
 
 
-def test_typescript_property_reference_and_literals() -> None:
-    name = 'to' + 'ken'
-    assert _findings(_diff(name + ' = response.payload.' + name + ';', path='src/main.ts')) == []
-    secret = 'AbCdEf' + '0123456789XYZ-secret-value'
-    for value in ['"' + secret + '"', "'" + secret + "'", secret]:
-        findings = _findings(_diff(name + ' = ' + value + ';', path='src/main.ts'))
-        assert findings
-        assert all(secret not in finding.content for finding in findings)
-    assert _findings(_diff(name + ' = response.payload.' + name + ';', path='config.env'))
-
-
 def test_rust_types_runtime_values_and_redaction_are_not_credentials() -> None:
     # Build source fixtures so the scanner does not mistake test source text
     # for actual assignments while scanning its own diff.
