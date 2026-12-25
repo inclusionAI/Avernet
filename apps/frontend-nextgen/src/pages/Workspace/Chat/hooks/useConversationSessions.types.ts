@@ -3,7 +3,10 @@ import type { ConversationFavoritesModel } from './useConversationFavorites';
 import type { ConversationSessionArchivesModel } from './useConversationSessionArchives';
 import type { ConversationSessionActionsModel } from './useConversationSessionActions';
 
+import type { CallerConversationRuntime } from './useCallerConversationRuntime';
+
 export interface ConversationSessionsModel {
+  callerRuntime?: CallerConversationRuntime;
   favorites: ConversationFavoritesModel;
   archives: ConversationSessionArchivesModel;
   actions: ConversationSessionActionsModel;

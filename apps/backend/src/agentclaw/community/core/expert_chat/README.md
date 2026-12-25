@@ -188,3 +188,23 @@ runtime result. Default-session get/create retain their original lifecycle, curr
 and ownership registration; independent Caller queries and operations do not
 consume that index. Shared runtimes,
 including Teclaw, retain existing ownership and lifecycle rules.
+
+### Conversation-scoped Caller observation and recovery
+
+`GET /openapi/v1/bots/{bot_id}/caller-instance/conversation-status` uses the
+conversation operator-first / BCN friendship permission predicate for the
+verified Human. It returns only `exists`, `alive` and `preparing`; a missing
+UUID has no allocation, an init ledger row with a UUID is preparing, and
+provider failures remain errors. It never creates a chat projection, allocates
+an instance, or reconciles publication state. The older Caller health routes
+retain their existing contracts.
+
+`POST /openapi/v1/bots/{bot_id}/caller-instance/restart` verifies the same
+relation and selects only the authenticated Human's existing Caller, resolved
+against the current Bot Owner. It requires an active published independent
+Caller, reuses the existing authorized recovery/upgrade flow and returns
+`ready`. An already healthy successful instance is acknowledged without
+restarting it. `poll=true` only reconciles an existing publication and observes
+health, never submits another upgrade. Neither route returns provider IDs,
+connections or credentials. Ordinary shared runtimes (including Teclaw) and
+other users' instances are outside this recovery boundary.
