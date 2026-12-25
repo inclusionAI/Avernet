@@ -104,6 +104,7 @@ async def test_freshness_and_active_runs(case):
             rows = [
                 {
                     "role": "assistant",
+                    "timestamp": now - 121000,
                     "stopReason": "toolUse" if case == "child" else "stop",
                 }
             ]
@@ -369,7 +370,7 @@ async def test_yield_waits_for_last_of_three_children_before_one_wakeup(monkeypa
             return {"resumed": False, "reason": "NO_ACTIVE_RUN"}
         if sessionKey in children:
             stop = "toolUse" if polls <= children[sessionKey] else "stop"
-            rows = [{"role": "assistant", "stopReason": stop}]
+            rows = [{"role": "assistant", "stopReason": stop, "timestamp": 100}]
         else:
             rows = [last] if limit == 1 else [*spawns, last]
         return {"sessionKey": sessionKey, "messages": rows}
@@ -387,3 +388,145 @@ async def test_yield_waits_for_last_of_three_children_before_one_wakeup(monkeypa
     result = await asyncio.wait_for(wake.run_prompt(send, probe, "original", 1), 2)
     assert result == decision
     assert sends == [("original", 0), (wake.WAKE_MESSAGE, 10)]
+
+
+@pytest.mark.asyncio
+async def test_stuck_child_preserves_reply_at_last_poll_window(monkeypatch):
+    monkeypatch.setattr(wake, "IDLE_SECONDS", 0)
+    monkeypatch.setattr(wake, "POLL_SECONDS", 0)
+    send = AsyncMock(return_value="saved report")
+    polls = 0
+
+    async def probe(since_ms):
+        nonlocal polls
+        polls += 1
+        # Simulate a remaining budget smaller than one more probe.
+        monkeypatch.setattr(wake, "PROBE_TIMEOUT_SECONDS", 90)
+        return None, wake.SessionState.BUSY
+
+    deadline = asyncio.get_running_loop().time() + 60
+    result = await asyncio.wait_for(
+        wake.run_prompt(send, probe, "original", 1, deadline=deadline), 0.5
+    )
+    assert result == "saved report"
+    assert polls == 1
+    send.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tail", ["full", "recent", "user", "toolResult"])
+@pytest.mark.parametrize("active", ["parent", "child", "neither"])
+async def test_ineligible_history_can_still_show_busy_work(tail, active):
+    key = "agent:main:subagent:working"
+    spawn = {
+        "role": "toolResult",
+        "toolName": "sessions_spawn",
+        "details": {"status": "accepted", "childSessionKey": key},
+    }
+    last = {
+        "role": "assistant" if tail in ("full", "recent") else tail,
+        "timestamp": int(time.time() * 1000) if tail == "recent" else 100,
+        "stopReason": "stop",
+        "content": "waiting",
+    }
+
+    async def rpc(method, sessionKey, limit=None):
+        if method == "chat.resume":
+            return {"resumed": active == "parent", "reason": "NO_ACTIVE_RUN"}
+        if sessionKey == key:
+            stop = "toolUse" if active == "child" else "stop"
+            rows = [{"role": "assistant", "stopReason": stop, "timestamp": 100}]
+        else:
+            rows = ([{}] * 248 if tail == "full" else []) + [spawn, last]
+        return {"sessionKey": sessionKey, "messages": rows[-limit:]}
+
+    expected = (
+        wake.SessionState.UNKNOWN if active == "neither" else wake.SessionState.BUSY
+    )
+    assert await wake.inspect_session(rpc, "main", 1) == (None, expected)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure",
+    [
+        "",
+        "   ",
+        ConnectionError(),
+        RuntimeError(),
+        TimeoutError(),
+        "stalled",
+        "exhausted",
+    ],
+)
+async def test_optional_followup_preserves_prior_reply(monkeypatch, failure):
+    monkeypatch.setattr(wake, "IDLE_SECONDS", 0)
+    monkeypatch.setattr(wake, "POLL_SECONDS", 0)
+    monkeypatch.setattr(wake, "PROBE_TIMEOUT_SECONDS", 0.01)
+    calls = []
+
+    async def send(message, attempt):
+        calls.append(attempt)
+        if not attempt:
+            return "prior answer"
+        if isinstance(failure, Exception):
+            raise failure
+        if failure in ("stalled", "exhausted"):
+            await asyncio.Future()
+        return failure
+
+    async def probe(since_ms):
+        if failure == "stalled" and len(calls) > 1:
+            return None, wake.SessionState.UNKNOWN
+        return None, wake.SessionState.IDLE
+
+    result = await asyncio.wait_for(
+        wake.run_prompt(
+            send, probe, "original", 1, deadline=asyncio.get_running_loop().time() + 0.2
+        ),
+        0.6,
+    )
+    assert result == "prior answer"
+    assert calls == [0, 1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error",
+    ["strategy_binding_mismatch", "strategy_cancelled", "strategy_resume_denied"],
+)
+async def test_prior_reply_never_masks_hard_failure(monkeypatch, error):
+    monkeypatch.setattr(wake, "IDLE_SECONDS", 0)
+    send = AsyncMock(side_effect=["prior", wake.StrategyBotError(error)])
+    probe = AsyncMock(return_value=(None, wake.SessionState.IDLE))
+    with pytest.raises(wake.StrategyBotError, match=error):
+        await wake.run_prompt(send, probe, "original", 1)
+
+
+@pytest.mark.asyncio
+async def test_child_completion_starts_quiet_period(monkeypatch):
+    from types import SimpleNamespace
+
+    now = 500
+    monkeypatch.setattr(wake, "time", SimpleNamespace(time=lambda: now))
+    key = "agent:main:subagent:recent"
+    spawn = {
+        "role": "toolResult",
+        "toolName": "sessions_spawn",
+        "details": {"status": "accepted", "childSessionKey": key},
+    }
+    last = {"role": "toolResult", "toolName": "sessions_yield", "timestamp": 100000}
+
+    async def rpc(method, sessionKey, limit=None):
+        if method == "chat.resume":
+            return {"resumed": False, "reason": "NO_ACTIVE_RUN"}
+        rows = (
+            [spawn, last]
+            if sessionKey == "main"
+            else [{"role": "assistant", "stopReason": "stop", "timestamp": 499000}]
+        )
+        return {"sessionKey": sessionKey, "messages": rows[-limit:]}
+
+    assert await wake.inspect_session(rpc, "main", 1) == (None, wake.SessionState.BUSY)
+    now = 619
+    assert await wake.inspect_session(rpc, "main", 1) == (None, wake.SessionState.IDLE)

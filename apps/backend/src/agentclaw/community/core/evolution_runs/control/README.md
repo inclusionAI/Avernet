@@ -304,7 +304,9 @@ For temporary repository prompt Bots with a verified session adapter, `budget.ma
 from 0 to 3, default 1. Zero disables follow-ups. After 120 seconds of inactivity,
 the slot owner can send `继续完成上述任务` in the same session if the last turn
 stopped or yielded, no decision was delivered, observed children finished,
-the history is unchanged and the adapter reports no active run. Each wakeup
+the history is unchanged and the adapter reports no active run. The quiet
+period starts at the latest parent or child event. Missing child timestamps
+prevent a follow-up. Each wakeup
 shares the original deadline. A reconnect does not consume a wakeup.
 
 The wakeup check recognizes a final JSON object with a top-level `status` of
@@ -321,7 +323,12 @@ An active parent run or observed child work resets the inconclusive count.
 While busy, the owner waits within the original deadline without sending a follow-up.
 After five consecutive inconclusive observations, or when another poll would risk exceeding
 the deadline, a nonempty completed reply goes back to the strategy for validation.
-An empty reconnect result still requires verified recovery or idle evidence.
+Truncated or nonterminal parent history prevents a wakeup but still permits
+busy detection. If an optional follow-up fails, times out, exhausts its budget
+or returns no text, the last nonempty reply remains available for strategy
+validation. Cancellation, access denial and binding failures still stop the run.
+With no prior reply an empty reconnect result still requires verified recovery
+or idle evidence.
 A lost worker cannot reclaim a started slot to send another message.
 
 For a combined run, use `evaluation.timeout_s`. For an appended evaluation,

@@ -10,6 +10,7 @@ from enum import Enum, auto
 from agentclaw.community.log import get_logger
 
 from .strategy_bots import StrategyBotError
+from .strategy_resume import NoActiveStrategyRun
 
 logger = get_logger()
 WAKE_MESSAGE = "继续完成上述任务"
@@ -90,6 +91,7 @@ async def inspect_session(
     stamp = last.get("timestamp")
     if type(stamp) is not int or stamp < since_ms:
         return None, SessionState.UNKNOWN
+    eligible = len(messages) < 250
     if last.get("role") == "assistant" and last.get("stopReason") in (
         "stop",
         "end_turn",
@@ -116,9 +118,7 @@ async def inspect_session(
     elif last.get("role") == "assistant" and last.get("stopReason") in _TOOL_STOPS:
         return None, SessionState.BUSY
     elif last.get("role") != "toolResult" or last.get("toolName") != "sessions_yield":
-        return None, SessionState.UNKNOWN
-    if time.time() - stamp / 1000 < IDLE_SECONDS or len(messages) >= 250:
-        return None, SessionState.UNKNOWN
+        eligible = False
 
     # Inspect engine-issued spawn receipts only, never keys quoted by the model.
     children = set()
@@ -143,6 +143,7 @@ async def inspect_session(
         children.add(key)
     # An unavailable sibling must not mask positive evidence of active work.
     incomplete = False
+    latest = stamp
     for key in children:
         child = await _history(rpc, key, 1)
         if not child:
@@ -161,6 +162,11 @@ async def inspect_session(
             "completed",
         ):
             incomplete = True
+        child_stamp = child[-1].get("timestamp")
+        if type(child_stamp) is int and child_stamp > 0:
+            latest = max(latest, child_stamp)
+        else:
+            incomplete = True
 
     status = await rpc("chat.resume", sessionKey=session)
     if status.get("resumed") is True:
@@ -170,6 +176,11 @@ async def inspect_session(
         or status.get("resumed") is not False
         or status.get("reason") != "NO_ACTIVE_RUN"
     ):
+        return None, SessionState.UNKNOWN
+    if latest > stamp and time.time() - latest / 1000 < IDLE_SECONDS:
+        # Give the completion notification time to reactivate the parent.
+        return None, SessionState.BUSY
+    if not eligible or time.time() - latest / 1000 < IDLE_SECONDS:
         return None, SessionState.UNKNOWN
     tail = await _history(rpc, session, 1)
     if tail and tail[-1] == last:
@@ -218,55 +229,91 @@ async def run_prompt(
     """One slot owner, one shared outer deadline. Never retry a failed send."""
     if limit == 0:
         return await send(prompt, 0)
+    saved = ""
+    loop = asyncio.get_running_loop()
     for attempt in range(limit + 1):
+        # Reserve time to drain an optional send and recheck the run fence.
+        cutoff = None
+        if saved and deadline is not None:
+            remaining = deadline - loop.time()
+            if remaining <= PROBE_TIMEOUT_SECONDS:
+                return saved
+            cutoff = deadline - min(1.0, remaining / 2)
         since_ms = int(time.time() * 1000)
         task = asyncio.create_task(
             send(prompt if not attempt else WAKE_MESSAGE, attempt)
         )
         try:
-            inconclusive = 0
-            state = SessionState.UNKNOWN
-            delay = IDLE_SECONDS
-            while True:
-                next_probe = asyncio.get_running_loop().time() + delay
-                await asyncio.wait({task}, timeout=delay)
-                if task.done():
-                    reply = task.result()
-                    if _decision(reply) or attempt == limit:
-                        return reply
-                    # Preserve a completed reply if another poll could consume
-                    # the rest of the shared strategy deadline.
-                    if (
-                        reply
-                        and state is not SessionState.BUSY
-                        and deadline is not None
-                        and next_probe + PROBE_TIMEOUT_SECONDS >= deadline
-                    ):
-                        return reply
-                    await asyncio.sleep(
-                        max(0, next_probe - asyncio.get_running_loop().time())
-                    )
-                delay = POLL_SECONDS
-                recovered, state = await _observe(task, probe, since_ms)
-                reply = task.result() if task.done() else None
-                if reply is not None and (_decision(reply) or attempt == limit):
-                    return reply
-                if recovered is not None:
-                    return recovered
-                if state is SessionState.BUSY:
-                    inconclusive = 0
-                    continue
-                if state is SessionState.IDLE:
-                    if attempt == limit:
-                        raise ValueError("strategy_wakeups_exhausted")
-                    break
-                # An empty reconnect sentinel still needs positive evidence.
-                if reply:
-                    inconclusive += 1
-                    if inconclusive >= MAX_INCONCLUSIVE_PROBES:
-                        return reply
+            async with asyncio.timeout_at(cutoff):
+                result, follow_up = await _wait_for_turn(
+                    task, probe, since_ms, attempt == limit, deadline
+                )
+        except (TimeoutError, NoActiveStrategyRun):
+            if not saved:
+                raise
+            return saved
+        except (StrategyBotError, PermissionError):
+            raise
+        except Exception as exc:
+            # Only a failed optional send may fall back. Never suppress
+            # failures from observation, cancellation or identity checks.
+            if (
+                not saved
+                or not task.done()
+                or task.cancelled()
+                or task.exception() is not exc
+            ):
+                raise
+            logger.warning("Strategy follow-up failed: %s", type(exc).__name__)
+            return saved
         finally:
             if not task.done():
                 task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+        if result and result.strip():
+            saved = result
+        if not follow_up:
+            return saved
+        if attempt == limit:
+            if saved:
+                return saved
+            raise ValueError("strategy_wakeups_exhausted")
     raise AssertionError("unreachable")
+
+
+async def _wait_for_turn(
+    task, probe, since_ms, last_attempt, deadline
+) -> tuple[str, bool]:
+    """Return the best reply for this turn and whether idle was verified."""
+    inconclusive = 0
+    delay = IDLE_SECONDS
+    loop = asyncio.get_running_loop()
+    while True:
+        next_probe = loop.time() + delay
+        await asyncio.wait({task}, timeout=delay)
+        if task.done():
+            reply = task.result()
+            if _decision(reply) or last_attempt:
+                return reply, False
+            if (
+                reply
+                and deadline is not None
+                and next_probe + PROBE_TIMEOUT_SECONDS >= deadline
+            ):
+                return reply, False
+            await asyncio.sleep(max(0, next_probe - loop.time()))
+        delay = POLL_SECONDS
+        recovered, state = await _observe(task, probe, since_ms)
+        reply = task.result() if task.done() else None
+        if reply is not None and (_decision(reply) or last_attempt):
+            return reply, False
+        if recovered is not None:
+            return recovered, False
+        if state is SessionState.BUSY:
+            inconclusive = 0
+        elif state is SessionState.IDLE:
+            return reply or "", True
+        elif reply:
+            inconclusive += 1
+            if inconclusive >= MAX_INCONCLUSIVE_PROBES:
+                return reply, False
