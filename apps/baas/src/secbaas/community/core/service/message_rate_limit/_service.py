@@ -31,7 +31,9 @@ class BotMessageRateLimitService:
         limiter: the semantic rate limiter (TBase-backed in production).
         policy_provider: resolves the budget per bot; ``None`` when disabled,
             in which case every request is admitted without touching the
-            policy provider or the backend.
+            policy provider or the backend. A provider may also resolve
+            ``None`` for a bot with no configured budget, which admits the
+            request without touching the limiter.
     """
 
     def __init__(
@@ -59,6 +61,12 @@ class BotMessageRateLimitService:
             return _ALLOWED
 
         policy = await self._policy_provider.resolve(bot_id=bot_id)
+        if policy is None:
+            logger.info(
+                "rate_limit decision=allow bot_id=%s policy=unset (unlimited)",
+                bot_id,
+            )
+            return _ALLOWED
         try:
             decision = await self._limiter.try_acquire(bot_id=bot_id, policy=policy)
         except MessageRateLimiterUnavailableError as exc:

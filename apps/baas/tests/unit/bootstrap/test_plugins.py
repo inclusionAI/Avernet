@@ -191,10 +191,7 @@ class TestBotQpmConfigPolicySelector:
         container.config.from_dict(
             {
                 "plugins": {"message_rate_limit_policy": "bot_qpm_config"},
-                "message_rate_limit": {
-                    "enabled": True,
-                    "default": {"rate": 2.0, "burst": 5},
-                },
+                "message_rate_limit": {"enabled": True},
             }
         )
         container.bot_qpm_repository.override(providers.Object(_Repo()))

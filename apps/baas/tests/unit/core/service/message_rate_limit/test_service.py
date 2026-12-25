@@ -15,6 +15,7 @@ from secbaas.community.core.service.message_rate_limit import (
     build_bot_message_rate_limit_service,
 )
 from secbaas.community.plugins.message_rate_limit_policy import (
+    BotQpmConfigMessageRateLimitPolicyProvider,
     ConfigFileMessageRateLimitPolicyProvider,
 )
 from secbaas.community.plugins.message_rate_limiter import NoopMessageRateLimiter
@@ -93,9 +94,43 @@ def _policy_provider(
 # ── configuration ───────────────────────────────────────────────────────────
 
 
-def test_enabled_requires_default_budget() -> None:
-    with pytest.raises(ValidationError, match="default"):
-        MessageRateLimitSettings.model_validate({"enabled": True})
+def test_settings_allows_enabled_without_default_budget() -> None:
+    settings = MessageRateLimitSettings.model_validate({"enabled": True})
+    assert settings.enabled is True
+    assert settings.default is None
+
+
+def test_config_file_provider_requires_default_when_enabled() -> None:
+    with pytest.raises(ConfigError, match="invalid"):
+        ConfigFileMessageRateLimitPolicyProvider(section={"enabled": True})
+
+
+def test_builder_requires_default_for_config_file_provider() -> None:
+    with pytest.raises(ConfigError, match="default"):
+        build_bot_message_rate_limit_service(
+            section={"enabled": True},
+            limiter=_TokenBucketLimiter(),
+            limiter_provider_name="tbase",
+            policy_provider_name="config_file",
+            policy_provider=_policy_provider(),
+        )
+
+
+def test_builder_allows_bot_qpm_config_without_default() -> None:
+    class _Repo:
+        def get_by_bot_id(self, bot_id: str):
+            return None
+
+    service = build_bot_message_rate_limit_service(
+        section={"enabled": True},
+        limiter=_TokenBucketLimiter(),
+        limiter_provider_name="tbase",
+        policy_provider_name="bot_qpm_config",
+        policy_provider=BotQpmConfigMessageRateLimitPolicyProvider(
+            repository=_Repo()
+        ),
+    )
+    assert service.enabled is True
 
 
 @pytest.mark.parametrize("override_key", ["", " bot:1", "bot:1 ", "bot\x001"])
@@ -128,6 +163,7 @@ def test_builder_disabled_keeps_service_off() -> None:
         section={"enabled": False},
         limiter=NoopMessageRateLimiter(),
         limiter_provider_name="noop",
+        policy_provider_name="config_file",
         policy_provider=_policy_provider(),
     )
     assert service.enabled is False
@@ -139,6 +175,7 @@ def test_builder_refuses_enabled_with_noop_provider() -> None:
             section={"enabled": True, "default": {"rate": 1.0, "burst": 1}},
             limiter=NoopMessageRateLimiter(),
             limiter_provider_name="noop",
+            policy_provider_name="config_file",
             policy_provider=_policy_provider(),
         )
 
@@ -152,6 +189,7 @@ def test_builder_parses_default_and_overrides() -> None:
         },
         limiter=_TokenBucketLimiter(),
         limiter_provider_name="tbase",
+        policy_provider_name="config_file",
         policy_provider=ConfigFileMessageRateLimitPolicyProvider(
             section={
                 "enabled": True,
@@ -240,6 +278,24 @@ async def test_allow_and_reject_emit_structured_log_lines(caplog) -> None:
 
 
 @pytest.mark.asyncio
+async def test_unconfigured_bot_policy_allows_without_calling_limiter() -> None:
+    limiter = _TokenBucketLimiter()
+    service = BotMessageRateLimitService(
+        limiter=limiter,
+        policy_provider=BotQpmConfigMessageRateLimitPolicyProvider(
+            repository=type(
+                "_Repo", (), {"get_by_bot_id": lambda self, bot_id: None}
+            )()
+        ),
+    )
+
+    outcome = await service.admit(bot_id="bot-a:1")
+
+    assert outcome.allowed is True
+    assert limiter.calls == []
+
+
+@pytest.mark.asyncio
 async def test_disabled_service_never_calls_backend() -> None:
     limiter = _TokenBucketLimiter()
     service = BotMessageRateLimitService(limiter=limiter, policy_provider=None)
@@ -256,6 +312,7 @@ async def test_disabled_service_never_resolves_a_policy() -> None:
         section={"enabled": False},
         limiter=limiter,
         limiter_provider_name="tbase",
+        policy_provider_name="config_file",
         policy_provider=provider,
     )
 
@@ -281,6 +338,7 @@ def test_builder_rejects_malformed_section() -> None:
             section={"enabled": "not-a-bool"},
             limiter=NoopMessageRateLimiter(),
             limiter_provider_name="tbase",
+            policy_provider_name="config_file",
             policy_provider=_policy_provider(),
         )
 

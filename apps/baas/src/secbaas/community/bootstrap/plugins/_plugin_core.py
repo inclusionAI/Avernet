@@ -210,7 +210,6 @@ class PluginContainer(containers.DeclarativeContainer):
         bot_qpm_config=providers.Singleton(
             BotQpmConfigMessageRateLimitPolicyProvider,
             repository=bot_qpm_repository,
-            section=config.message_rate_limit,
         ),
     )
 

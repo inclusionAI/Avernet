@@ -26,18 +26,9 @@ class _Repo:
         return self._record
 
 
-def _provider(record=None, *, error=None, default=(2.0, 5), overrides=None):
-    section = {
-        "enabled": True,
-        "default": {"rate": default[0], "burst": default[1]},
-        "overrides": {
-            bot_id: {"rate": rate, "burst": burst}
-            for bot_id, (rate, burst) in (overrides or {}).items()
-        },
-    }
+def _provider(record=None, *, error=None):
     return BotQpmConfigMessageRateLimitPolicyProvider(
         repository=_Repo(record, error),
-        section=section,
     )
 
 
@@ -55,43 +46,33 @@ async def test_ingress_qpm_maps_to_token_bucket_policy() -> None:
 
 
 @pytest.mark.asyncio
-async def test_missing_ingress_qpm_falls_back_to_static_default() -> None:
+async def test_missing_ingress_qpm_is_unlimited() -> None:
     provider = _provider(SimpleNamespace(ingress_qpm=None))
 
-    policy = await provider.resolve(bot_id="bot-a")
-
-    assert policy == MessageRateLimitPolicy(rate=2.0, burst=5)
+    assert await provider.resolve(bot_id="bot-a") is None
 
 
 @pytest.mark.asyncio
-async def test_missing_row_falls_back_to_static_default_only() -> None:
-    provider = _provider(
-        None,
-        default=(2.0, 5),
-        overrides={"bot-a": (1.5, 3)},
-    )
+async def test_missing_row_is_unlimited() -> None:
+    provider = _provider(None)
 
-    policy = await provider.resolve(bot_id="bot-a")
-
-    assert policy == MessageRateLimitPolicy(rate=2.0, burst=5)
+    assert await provider.resolve(bot_id="bot-a") is None
 
 
 @pytest.mark.asyncio
-async def test_non_positive_ingress_qpm_falls_back_to_default() -> None:
-    provider = _provider(SimpleNamespace(ingress_qpm=0))
+@pytest.mark.parametrize("ingress_qpm", [0, -1])
+async def test_non_positive_ingress_qpm_is_unlimited(ingress_qpm: int) -> None:
+    provider = _provider(SimpleNamespace(ingress_qpm=ingress_qpm))
 
-    policy = await provider.resolve(bot_id="bot-a")
-
-    assert policy == MessageRateLimitPolicy(rate=2.0, burst=5)
+    assert await provider.resolve(bot_id="bot-a") is None
 
 
 @pytest.mark.asyncio
-async def test_repository_error_falls_back_to_default() -> None:
+async def test_repository_error_is_unlimited(caplog) -> None:
     provider = _provider(error=RuntimeError("db down"))
 
-    policy = await provider.resolve(bot_id="bot-a")
-
-    assert policy == MessageRateLimitPolicy(rate=2.0, burst=5)
+    assert await provider.resolve(bot_id="bot-a") is None
+    assert "bot_qpm_config policy lookup failed for bot-a" in caplog.text
 
 
 @pytest.mark.asyncio

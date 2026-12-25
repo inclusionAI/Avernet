@@ -33,6 +33,12 @@ class ConfigFileMessageRateLimitPolicyProvider:
             settings = MessageRateLimitSettings.model_validate(dict(section or {}))
         except ValidationError as exc:
             raise ConfigError(f"message_rate_limit config is invalid: {exc}") from exc
+        if settings.enabled and settings.default is None:
+            raise ConfigError(
+                "message_rate_limit config is invalid: enabled is true but "
+                "default is unset; configure message_rate_limit.default.rate "
+                "and .burst (no implicit unlimited default is applied)"
+            )
         self._default = (
             _to_policy(settings.default) if settings.default is not None else None
         )

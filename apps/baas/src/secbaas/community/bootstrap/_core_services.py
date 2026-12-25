@@ -320,6 +320,7 @@ class CoreServiceContainer(containers.DeclarativeContainer):
         section=config.message_rate_limit,
         limiter=message_rate_limiter_plugin,
         limiter_provider_name=config.plugins.message_rate_limiter,
+        policy_provider_name=config.plugins.message_rate_limit_policy,
         policy_provider=message_rate_limit_policy_plugin,
     )
 

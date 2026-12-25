@@ -35,8 +35,9 @@ entry:
   authorization **before** consuming budget, and fails **open** on
   `MessageRateLimiterUnavailableError` (a storage outage is never reported as
   quota exhaustion). When `enabled` is false the service admits directly
-  without resolving a policy; when true a default budget is still required and
-  selecting the `noop` limiter is a `ConfigError`.
+  without resolving a policy; when true selecting the `noop` limiter is a
+  `ConfigError`, and a provider may resolve `None` (no configured budget) to
+  admit that bot unlimited.
 - **Adapters** — `deliver_message` and `deliver_message_stream` declare
   `_: None = Depends(check_message_rate_limit)` directly on their handler
   signatures, matching the existing parameter-style injection of
@@ -49,10 +50,11 @@ entry:
 - **Policy provider** — the community
   `plugins/message_rate_limit_policy/config_file/` provider is the default
   (`plugins.message_rate_limit_policy: "config_file"`); it reads
-  `message_rate_limit.default` and `message_rate_limit.overrides` (exact-match
-  per `bot_id`, override wins). Enterprise overlays can register a dynamic
-  policy source through
-  `register_plugin_option("message_rate_limit_policy_plugin", ..., ...)` in
+  `message_rate_limit.default`/`overrides` (exact-match per `bot_id`, override
+  wins) and requires `default` when enabled. `bot_qpm_config` reads
+  `baas_bot_qpm_config.ingress_qpm`; missing row or non-positive value resolves
+  `None` (unlimited). Enterprise overlays can register a dynamic policy source
+  through `register_plugin_option("message_rate_limit_policy_plugin", ...)` in
   OCB's `enterprise/bootstrap/_register.py` without touching core admission
   logic.
 - **Provider** — the community `plugins/message_rate_limiter/` ships only
@@ -73,8 +75,8 @@ entry:
   `plugins.message_rate_limit_policy: "config_file"`. The TBase connection
   section (`message_rate_limit_tbase`) is owned by the OCB enterprise overlay
   alongside its provider; community defines no TBase config schema. Enabling the
-  feature with `noop`, or without a default budget, is a composition-time
-  `ConfigError` — never a silent unlimited fallback.
+  feature with `noop`, or with `config_file` and no default budget, is a
+  composition-time `ConfigError` — never a silent unlimited fallback.
 
 `bot_qpm` is untouched and keeps its queue-concurrency semantics; the two
 mechanisms intentionally share neither keys nor budgets.
@@ -102,8 +104,7 @@ control plane is future work and must preserve this contract.
 - community: `src/secbaas/community/plugins/message_rate_limiter/noop/`
 - community: `src/secbaas/community/plugins/message_rate_limit_policy/config_file/`
 - OCB: `apps/baas/src/secbaas/enterprise/plugins/message_rate_limiter/tbase/`
-- OCB: `apps/baas/src/secbaas/enterprise/bootstrap/_register.py`
-  (`register_plugin_option("message_rate_limiter_plugin", "tbase", ...)`)
+- OCB: `apps/baas/src/secbaas/enterprise/bootstrap/_register.py` (`register_plugin_option("message_rate_limiter_plugin", "tbase", ...)`)
 - OCB: `apps/baas/src/secbaas/enterprise/plugins/cache/real/_real_cache.py`
   (the `CachePlugin` seam this provider mirrors)
 - community: `src/secbaas/community/adapters/web/routers/open_api/dependencies.py`
@@ -113,7 +114,7 @@ control plane is future work and must preserve this contract.
   (the existing `RATELIMITER` mapping this provider mirrors)
 - community tests: `tests/unit/core/service/message_rate_limit/`,
   `tests/unit/plugins/message_rate_limiter/test_noop.py`,
-  `tests/unit/plugins/message_rate_limit_policy/test_config_file.py`,
+  `tests/unit/plugins/message_rate_limit_policy/test_config_file.py`, `tests/unit/plugins/message_rate_limit_policy/test_bot_qpm_config.py`,
   `tests/unit/adapters/web/open_api/test_message_rate_limit_wiring.py`
 - OCB tests: `apps/baas/tests/unit/plugins/message_rate_limiter/`,
   `apps/baas/tests/unit/bootstrap/test_register.py`
