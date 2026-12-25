@@ -102,14 +102,14 @@ const RUN_COLUMNS = `id, bench_run_id, experiment_name, experiment_version, targ
   model, suite, scene, dataset_name, dataset_version, split_name, clawmind_version,
   compiler_version, code_version, config_digest, dataset_digest, random_seed,
   started_at, completed_at, gmt_create, gmt_modified`;
-const CASE_COLUMNS = `id, case_id, bench_run_id, case_index, instance_id, flow_id, workflow_id,
+export const CASE_COLUMNS = `id, case_id, bench_run_id, case_index, instance_id, flow_id, workflow_id,
   status, algorithm_id, algorithm_version, baseline_algorithm_id, split_name, topology,
   schema_pattern, tool_argument_shape, fault_mode, retry_count, budget_tokens,
   input_tokens, output_tokens, saved_tokens, compression_ratio, duration_ms,
   effective_in_prompt, was_compressed, fallback, fallback_reason, skip_reason,
   task_success, next_action_fidelity, tool_argument_accuracy, schema_validity,
   recovery_success, unsafe_replay, restore_latency_ms, started_at, completed_at`;
-const METRIC_COLUMNS = `id, metric_id, bench_run_id, case_id, metric_level, metric_name,
+export const METRIC_COLUMNS = `id, metric_id, bench_run_id, case_id, metric_level, metric_name,
   metric_unit, aggregation, metric_value, sample_count, ci_lower, ci_upper,
   algorithm_id, baseline_algorithm_id, split_name, dimension_key`;
 
@@ -134,7 +134,7 @@ function optionalText(value: unknown, max = 191): string | undefined {
 
 export function isContextCompressionSchemaMissing(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
-  return /cm_context_compression_(?:bench_runs|cases|metrics)/i.test(message)
+  return /cm_context_compression_(?:bench_runs|cases|metrics|worker)/i.test(message)
     && /no such table|doesn't exist|does not exist|unknown table|table .*not found/i.test(message);
 }
 

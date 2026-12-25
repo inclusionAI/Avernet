@@ -1,3 +1,4 @@
+import { localCompressionHost } from "./compression-host.js";
 import { createRunRecoveryRuntime, type RunRecoveryHost } from './run-recovery-runtime.js';
 import { createCallbackCompensationRuntime, type CallbackCompensationHost } from './callback-compensation-runtime.js';
 import express, { type RequestHandler } from "express";
@@ -145,6 +146,8 @@ export function createClawWebBootstrap(options: {
   /** Server-verified browser identity for live overview statistics; never a display cookie. */
   resolveVerifiedWorkflowOverviewPrincipal?: WorkflowOverviewPrincipalResolver;
   auditedRetryCanary?: AuditedRetryCanary;
+  /** Optional deployment-supplied verified administrator and exact public origin for TraceComp writes. */
+  compressionLaunch?: import("@avernet/clawevolve").ClawevolveModuleOptions["compressionLaunch"];
   /** Verify the session and admin role server-side. Without a verifier, todo administration is denied even in dev. */
   resolveVerifiedTodoAdminPrincipal?: (request: express.Request) => Promise<{ userId: string; isAdmin: boolean } | null>;
 } = {}): ClawWebBootstrap {
@@ -158,7 +161,8 @@ export function createClawWebBootstrap(options: {
       const { db } = await initDatabase();
       if (db.dbType === "noop") throw new Error("Public ClawWeb requires an available database");
       const insight = createInsightRuntime(db);
-      const clawevolve = createClawevolveModule({ db });
+      const compressionLaunch = options.compressionLaunch ?? localCompressionHost(context, process.env.TRACECOMP_DEV_ORIGIN);
+      const clawevolve = createClawevolveModule({ db, compressionLaunch });
       await clawevolve.start();
       const adminUserRepo = new AdminUserRepository(db);
       const fallbackAdminConfig = resolveAdminConfigFrom(context.config);
