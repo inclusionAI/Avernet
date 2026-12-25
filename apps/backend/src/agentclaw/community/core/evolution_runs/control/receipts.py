@@ -4,6 +4,11 @@ import json
 import time
 from dataclasses import replace
 
+from avernet_evolution.core.evolution_verify.rsi_gate import (
+    decide_promotion_action,
+    evaluate_conservative_gate,
+)
+
 from . import feedback, scoring
 from .objects import digest, require
 from .protocols import Failure
@@ -103,7 +108,7 @@ def validate_report(report, spec, total, rows):
         "evaluation_identity_mismatch",
     )
     if rows is None:
-        return
+        return report
     require(isinstance(rows, list) and len(rows) == total, "invalid_evaluation_cases")
     seen = set()
     for c in rows:
@@ -122,7 +127,7 @@ def validate_report(report, spec, total, rows):
             and (
                 c.get("error_code") is None
                 or (
-                    c["candidate"] is None
+                    (c["candidate"] is None or c["baseline"] is None)
                     and (
                         c["error_code"] == "unscored" or feedback._code(c["error_code"])
                     )
@@ -134,23 +139,32 @@ def validate_report(report, spec, total, rows):
     pairs = [
         c for c in rows if c["candidate"] is not None and c["baseline"] is not None
     ]
-    require(len(pairs) == report.scored, "evaluation_counts_mismatch")
+    # Some receivers count complete pairs. The bridge counts candidate
+    # scores, and treats an unscored arm as unresolved for the raw delta.
+    candidate_count = sum(c["candidate"] is not None for c in rows)
+    require(
+        report.scored in (len(pairs), candidate_count), "evaluation_counts_mismatch"
+    )
+    normalized = {"scored": len(pairs), "unknown_count": total - len(pairs)}
     if report.scope_mode == "full":
         regressions = {
             c["case_id"] for c in pairs if c["baseline"] and not c["candidate"]
         }
         delta = sum(int(c["candidate"]) - int(c["baseline"]) for c in pairs)
-        if report.in_scope_regression_count != len(regressions):
-            # benchmark_bridge counts a resolved baseline with an unscored
-            # candidate as a loss. Accept that convention only as a whole,
-            # including its delta and confirmation IDs. Unknowns still block.
-            losses = {
-                c["case_id"]
-                for c in rows
-                if c["baseline"] is True and c["candidate"] is None
+        normalized.update(
+            in_scope_regression_count=len(regressions),
+            in_scope_resolved_delta=delta,
+        )
+        if report.scored != len(pairs) or report.in_scope_regression_count != len(
+            regressions
+        ):
+            require(report.scored == candidate_count, "evaluation_counts_mismatch")
+            regressions = {
+                c["case_id"] for c in rows if c["baseline"] and not c["candidate"]
             }
-            regressions |= losses
-            delta -= len(losses)
+            delta = sum(
+                int(c["candidate"] is True) - int(c["baseline"] is True) for c in rows
+            )
         require(
             report.in_scope_regression_count == len(regressions)
             and report.in_scope_resolved_delta == delta,
@@ -178,8 +192,15 @@ def validate_report(report, spec, total, rows):
                 "invalid_confirmation",
             )
 
+    if report.scored == len(pairs):
+        return report
+    # Preserve the immutable receiver artifact. Only the complete pairs
+    # contribute to the host comparison. No confirmation can fill a missing arm.
+    normalized.update(needs_paired_confirmation_ids=[], paired_confirmation=None)
+    return report.model_copy(update=normalized)
 
-def settle(store, spec, state, payload, now, settle_pair):
+
+def settle(store, spec, state, payload, now, settle_pair, *, repo_patches):
     ts = time.time() if now is None else now
     root = spec.run_oss_prefix() + "/eval/"
     api = payload["spec"]["api"]
@@ -233,7 +254,18 @@ def settle(store, spec, state, payload, now, settle_pair):
         rows = source.get("cases")
         require(isinstance(rows, list), "invalid_evaluation_cases")
         rows = [{"attempt": 1, **row} if isinstance(row, dict) else row for row in rows]
-        validate_report(result.comparison, spec, total, rows)
+        report = validate_report(result.comparison, spec, total, rows)
+        if report is not result.comparison:
+            # The raw candidate-only denominator may have produced a PASS
+            # and a pending approval. Re-evaluate both with the paired counts.
+            gate = evaluate_conservative_gate(report)
+            result = replace(
+                result,
+                comparison=report,
+                gate=gate,
+                promotion=decide_promotion_action(spec.ceiling, gate, repo_patches),
+            )
+            next_state = replace(next_state, phase="completed")
         result = replace(
             result,
             final_cases=[
@@ -251,5 +283,12 @@ def settle(store, spec, state, payload, now, settle_pair):
                 for r in rows
             ],
         )
+        # An error on the missing baseline is not a candidate failure.
+        rows = [
+            row | {"error_code": None}
+            if row["baseline"] is None and row["candidate"] is not None
+            else row
+            for row in rows
+        ]
     ref = feedback.archive(store, spec, state, payload, rows, source)
     return next_state, replace(result, feedback=ref, receipt=None)

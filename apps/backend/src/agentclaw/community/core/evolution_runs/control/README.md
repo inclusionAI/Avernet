@@ -553,12 +553,14 @@ attempts and results with neither digest are rejected. Upgrade receivers
 that emit neither digest first. A poll after the deadline can still settle
 a complete, verified pair. Missing output or an unfinished heartbeat times out.
 
-For full-scope paired reports, count regressions and net changes from
-fully scored pairs. The host also accepts the benchmark bridge convention
-that every baseline pass with an unscored candidate adds one regression
-and subtracts one from the net change. Counts, delta and any confirmation
-IDs must agree with the same convention. The original unknown count is
-preserved. The gate returns `BLOCKED` for either incomplete report.
+Paired receivers may count fully scored pairs or follow the benchmark
+bridge, which counts scored candidates and treats unresolved arms as zero
+in the raw full-scope delta. The count, delta and any confirmation IDs must
+follow one convention. The host preserves the original report. When a
+candidate is scored but its baseline is missing, the host counts only
+complete pairs for the gate and excludes that case from the full-scope
+delta. Either missing arm blocks promotion and selection. Candidate feedback
+still reports the actual candidate outcome.
 
 For an older API evaluation already in `eval_queued`, retain the original
 host dispatch marker and request through settlement. Both paired and

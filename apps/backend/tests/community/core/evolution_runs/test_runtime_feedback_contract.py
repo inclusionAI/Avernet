@@ -492,3 +492,50 @@ def test_feedback_write_must_read_back_the_exact_verified_bytes(fault):
         ref = archive()
         assert digest(feedback.read(read, ref)) == ref["sha256"]
     assert len(writes) == 1
+
+
+def test_mixed_missing_arms_accept_only_coherent_denominators():
+    from avernet_evolution.core.evolution_verify.rsi_gate import ComparisonReport
+
+    spec = NS(run_id="first", conditions_sha256="f" * 64)
+    rows = [
+        dict(case_id=key, attempt=1, status="completed", baseline=b, candidate=c)
+        for key, b, c in [
+            ("gain", False, True),
+            ("loss", True, False),
+            ("no_before", None, True),
+            ("no_after", True, None),
+            ("neither", None, None),
+        ]
+    ]
+    paired = ComparisonReport(
+        comparison_id="first",
+        comparison_mode="paired",
+        comparable=True,
+        conditions_sha256=spec.conditions_sha256,
+        scheduled=5,
+        scored=2,
+        unknown_count=3,
+        in_scope_regression_count=1,
+        in_scope_resolved_delta=0,
+    )
+    bridge = paired.model_copy(
+        update={
+            "scored": 3,
+            "unknown_count": 2,
+            "in_scope_regression_count": 2,
+            "needs_paired_confirmation_ids": ["loss", "no_after"],
+        }
+    )
+    assert receipts.validate_report(paired, spec, 5, rows) == paired
+    assert receipts.validate_report(bridge, spec, 5, rows) == paired
+    assert bridge.scored == 3 and bridge.in_scope_regression_count == 2
+    for invalid in (
+        {"scored": 4, "unknown_count": 1},
+        {"scored": 2, "unknown_count": 3},
+        {"in_scope_resolved_delta": 1},
+        {"in_scope_regression_count": 1, "needs_paired_confirmation_ids": ["loss"]},
+        {"needs_paired_confirmation_ids": ["loss", "no_before"]},
+    ):
+        with pytest.raises(Rejected, match="evaluation_counts_mismatch"):
+            receipts.validate_report(bridge.model_copy(update=invalid), spec, 5, rows)

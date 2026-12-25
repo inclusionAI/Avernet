@@ -36,6 +36,8 @@ def publish(storage, rid, stage):
     root = f"rsi/runs/{rid}/eval/"
     raw = storage[root + "request.json"]
     req = json.loads(raw)
+    missing_baseline = stage in ("baseline_unknown_pass", "baseline_unknown_fail")
+    candidate_pass = stage == "baseline_unknown_pass"
     unscored = stage in (
         "bridge_unknown",
         "pairs_unknown",
@@ -59,7 +61,7 @@ def publish(storage, rid, stage):
             in_scope_regression_count=int(bridge),
             in_scope_resolved_delta=-1
             if bridge and stage != "wrong_unknown_delta"
-            else 0,
+            else int(candidate_pass),
             needs_paired_confirmation_ids=[
                 "wrong" if stage == "wrong_unknown_id" else "q"
             ]
@@ -88,9 +90,11 @@ def publish(storage, rid, stage):
             cases=[
                 dict(
                     case_id="q",
-                    baseline=unscored,
-                    candidate=None if unscored else False,
-                    error_code="INFRA_ERROR" if unscored else None,
+                    baseline=None if missing_baseline else unscored,
+                    candidate=None if unscored else candidate_pass,
+                    error_code="INFRA_ERROR"
+                    if unscored or stage == "baseline_unknown_fail"
+                    else None,
                     status="completed",
                     attempt=1,
                 )
@@ -106,6 +110,8 @@ def publish(storage, rid, stage):
         "pairs_unknown",
         "wrong_unknown_delta",
         "wrong_unknown_id",
+        "baseline_unknown_pass",
+        "baseline_unknown_fail",
         "retry",
         "queued",
         "strategy_running",
@@ -305,7 +311,28 @@ def test_legacy_run_reaches_paired_settlement(api, stage):
     assert record["summary"]["request_sha256"] == digest(
         api.storage[root + "request.json"]
     )
-    if stage in ("bridge_unknown", "pairs_unknown"):
+    if stage in ("baseline_unknown_pass", "baseline_unknown_fail"):
+        from agentclaw.community.core.evolution_runs.control.selection import _score
+
+        p = row["payload"]
+        assert p["gate"]["verdict"] == "BLOCKED"
+        assert p["promotion"]["action"] == "do_not_promote"
+        assert not p["promotion"]["auto_merge"] and p["phase"] == "completed"
+        assert _score(row) is None
+        assert p["comparison"]["scored"] == 0
+        assert p["comparison"]["unknown_count"] == 1
+        assert p["comparison"]["in_scope_resolved_delta"] == 0
+        original = json.loads(api.storage[root + "output/evaluation/comparison.json"])
+        assert original["scored"] == 1
+        assert original["in_scope_resolved_delta"] == int(
+            stage == "baseline_unknown_pass"
+        )
+        assert record["summary"]["scored"] == 1
+        assert record["cases"][0]["outcome"] == (
+            "passed" if stage == "baseline_unknown_pass" else "failed"
+        )
+        assert "INFRA_ERROR" not in json.dumps(record)
+    elif stage in ("bridge_unknown", "pairs_unknown"):
         assert row["payload"]["gate"]["verdict"] == "BLOCKED"
         assert record["summary"]["unscored"] == 1
         assert record["summary"]["failed"] == 0

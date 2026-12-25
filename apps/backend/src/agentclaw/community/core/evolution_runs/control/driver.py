@@ -294,6 +294,7 @@ class ApiMountDriver(MountRunDriver):
             payload,
             now,
             lambda: poll(state, spec, repo_patches, now=now),
+            repo_patches=repo_patches,
         )
 
     def reap_failed(self, scope):
