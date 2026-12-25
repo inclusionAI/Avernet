@@ -80,6 +80,12 @@ export function shouldAppendThinking(messages: DebugMessageLike[], isRequesting:
   return !lastMessage || lastMessage.role === 'user';
 }
 
+/** 一轮回复结束的判定：isRequesting 由真翻假（与本文件性能打点的「终态观测」同一口径）。
+ *  只认可「确有请求在跑后结束」这一种转换，历史加载/空闲抖动不触发。 */
+export function notifyAssistantTurnSettled(prevRequesting: boolean, isRequesting: boolean) {
+  return prevRequesting && !isRequesting;
+}
+
 export { getDebugMessageBlocks } from '@/components/BotWorkshop/Editor/DebugChatMessage';
 
 export function DebugChatPanel({
@@ -92,6 +98,7 @@ export function DebugChatPanel({
   composerDisabledPlaceholder,
   onClose,
   onToggleFullscreen,
+  onAssistantTurnSettled,
 }: {
   bot: BotDomain;
   authenticatedUserId: string | null;
@@ -103,6 +110,10 @@ export function DebugChatPanel({
   composerDisabledPlaceholder?: string;
   onClose?: () => void;
   onToggleFullscreen?: () => void;
+  /** 一轮助手回复结束（成功或中止）后的回调。调试对话可能已让 Bot 在自己的
+   *  工作区产出/改动文件，而引擎（如 teclaw）以运行容器为文件源、资源列表
+   *  只在请求时读取——编辑页资源树没有推送通道，靠该信号就地重拉。 */
+  onAssistantTurnSettled?: () => void;
 }) {
   const avatarUrl = bot.avatarUrl || generateBotAvatar(bot.id || bot.name);
   const identityId = authenticatedUserId;
@@ -173,6 +184,16 @@ export function DebugChatPanel({
     chatBot, session, undefined, registerRenderScreenLibraries, identityId,
     { subjectScoped: false },
   );
+  // 一轮回复结束（isRequesting 真转假）时通知外层重拉资源树。回调经 ref 透传：
+  // 依赖只有 isRequesting，避免外层回调身份变化让这个 effect 反复执行。
+  const assistantTurnSettledRef = useRef(onAssistantTurnSettled);
+  assistantTurnSettledRef.current = onAssistantTurnSettled;
+  const wasRequestingRef = useRef(debug.chat.isRequesting);
+  useEffect(() => {
+    const settled = notifyAssistantTurnSettled(wasRequestingRef.current, debug.chat.isRequesting);
+    wasRequestingRef.current = debug.chat.isRequesting;
+    if (settled) assistantTurnSettledRef.current?.();
+  }, [debug.chat.isRequesting]);
   // 全局 aixBridge（卡片沙箱唯一出口）定向当前调试会话：handler 随组件卸载自动注销，
   // 不与 /workspace/chat 的 useChatBridge 注册互扰。buildRequestParams 镜像本面板
   // debug.chat 直发的 chat.onRequest 口径（顶层 content + sessionId + userMessage），
