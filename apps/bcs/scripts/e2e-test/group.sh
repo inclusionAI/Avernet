@@ -37,12 +37,14 @@ E2E_TESTS_GROUP=(
 # ============================================================================
 
 _create_ceo_group() {
+    local rc=0
     _bot_mutating=true
     api_post "/groups" "$1"
     if [[ $HTTP_STATUS == 200 ]]; then
-        group_fixture_track "$(_cli_json_field "$RESPONSE" id)" "$BOT_CEO_UUID"
+        group_fixture_track "$(_cli_json_field "$RESPONSE" id)" "$BOT_CEO_UUID" || rc=1
     fi
     _bot_finish_mutation
+    return "$rc"
 }
 
 test_create_group() {

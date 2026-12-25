@@ -208,6 +208,10 @@ bots_dynamic_preflight_existing_sessions() {
         session_file="$(bcs_bot_profile_dir "$profile")/.bcs/session.json"
         if session_has_token "$session_file"; then
             token_count=$((token_count + 1))
+        elif [ -e "$session_file" ] || [ -L "$session_file" ]; then
+            log_error "${profile}: refusing to overwrite an unusable session at ${session_file}"
+            log_error "Inspect ${session_file} or run $(singlebox_cmd clean bcs_bots) to reset local identities."
+            return 1
         else
             missing_count=$((missing_count + 1))
         fi
@@ -219,7 +223,7 @@ bots_dynamic_preflight_existing_sessions() {
     if [ "$missing_count" -ne 0 ]; then
         log_error "Partial dynamic bot sessions detected: ${token_count} profile(s) have tokens, ${missing_count} do not."
         log_error "Refusing to start because that would create missing bot identities implicitly."
-        log_error "Run $(singlebox_cmd clean bots) --profile-dir ${BOTS_PROFILE_DIR} if you intend to reset this group."
+        log_error "Run $(singlebox_cmd clean bcs_bots) if you intend to reset the local BCS database and bot identities."
         return 1
     fi
 
@@ -395,33 +399,80 @@ bots_dynamic_stop() {
     log_info "Dynamic bots stopped"
 }
 
+bots_dynamic_saved_gateway_port() {
+    local config_file="$1"
+    [ -f "$config_file" ] || return 0
+    jq -r '.gateway.port // empty' "$config_file" 2>/dev/null | awk '/^[1-9][0-9]{0,4}$/ {print; exit}'
+}
+
 bots_dynamic_clean() {
     bots_dynamic_validate_manifest || return 1
+    local specs
+    specs="$(bots_dynamic_specs)" || return 1
     bots_dynamic_stop || return 1
 
-    local name profile port source summary domains skills scopes runtime profile_dir workspace_dir
-    # Verify all configured runtimes are actually stopped and all target paths
-    # are safe before removing any profile or workspace directory.
+    local name profile port source summary domains skills scopes runtime
+    log_info "Cleaning dynamic bot runtime logs from ${BOTS_PROFILE_DIR}..."
+    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime; do
+        if [ "$runtime" = "openclaw" ]; then
+            rm -f -- "$(dirname "$(bots_dynamic_log_file)")/${profile}.log" || return 1
+        fi
+    done <<< "$specs"
+    rm -f -- "$(bots_dynamic_log_file)" "$(bots_dynamic_rule_log_file)" \
+        "$(bots_dynamic_rule_status_file)" "$(bots_dynamic_rule_pid_file)" || return 1
+    log_info "Dynamic bot runtime logs cleaned; profiles, sessions, and workspaces preserved"
+}
+
+bots_dynamic_reset() {
+    bots_dynamic_validate_manifest || return 1
+    local specs
+    specs="$(bots_dynamic_specs)" || return 1
+    bots_dynamic_stop || return 1
+
+    local name profile port source summary domains skills scopes runtime profile_dir workspace_dir saved_port
+    local profile_root workspace_root
+    profile_root="${OPENCLAW_PROFILE_ROOT:-$HOME}"
+    workspace_root="$(bots_dynamic_workspace_root)"
+    if [ -n "${STANDALONE_OPENCLAW_ROOT:-}" ] && [ -L "${STANDALONE_OPENCLAW_ROOT}" ]; then
+        log_error "Refusing to reset symlinked STANDALONE_OPENCLAW_ROOT: ${STANDALONE_OPENCLAW_ROOT}"
+        return 1
+    fi
+    if [ -L "$profile_root" ]; then
+        log_error "Refusing to reset symlinked bot profile root: ${profile_root}"
+        return 1
+    fi
+
+    # Verify all configured runtimes (including any previously persisted gateway
+    # port in openclaw.json) are stopped and all target paths are symlink-free.
     while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime; do
         profile_dir="$(bcs_bot_profile_dir "$profile")"
-        if [ -z "$profile_dir" ] || [ "$profile_dir" = / ] || [ -L "$profile_dir" ]; then
-            log_error "Refusing to clean unsafe bot profile directory: ${profile_dir}"
+        if ! path_is_safe_cleanup_target "$profile_dir" "$profile_root"; then
+            log_error "Refusing to reset unsafe bot profile directory: ${profile_dir}"
             return 1
         fi
         if [ "$runtime" = "openclaw" ]; then
             if port_is_listening "$port"; then
-                log_error "Refusing to clean ${name} (${profile}): port ${port} is still listening"
+                log_error "Refusing to reset ${name} (${profile}): port ${port} is still listening"
+                return 1
+            fi
+            saved_port="$(bots_dynamic_saved_gateway_port "${profile_dir}/openclaw.json")"
+            if [ -n "$saved_port" ] && [ "$saved_port" != "$port" ] && port_is_listening "$saved_port"; then
+                log_error "Refusing to reset ${name} (${profile}): saved gateway port ${saved_port} is still listening"
+                return 1
+            fi
+            if [ -L "$workspace_root" ]; then
+                log_error "Refusing to reset symlinked bot workspace root: ${workspace_root}"
                 return 1
             fi
             workspace_dir="$(bots_dynamic_workspace_dir "$name" "$profile" "$source")"
-            if [ -z "$workspace_dir" ] || [ "$workspace_dir" = / ] || [ -L "$workspace_dir" ]; then
-                log_error "Refusing to clean unsafe bot workspace directory: ${workspace_dir}"
+            if ! path_is_safe_cleanup_target "$workspace_dir" "$workspace_root"; then
+                log_error "Refusing to reset unsafe bot workspace directory: ${workspace_dir}"
                 return 1
             fi
         fi
-    done < <(bots_dynamic_specs)
+    done <<< "$specs"
 
-    log_info "Cleaning dynamic bot runtime data from ${BOTS_PROFILE_DIR}..."
+    log_info "Resetting dynamic bot profiles, sessions, and workspaces from ${BOTS_PROFILE_DIR}..."
     while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime; do
         profile_dir="$(bcs_bot_profile_dir "$profile")"
         if [ "$runtime" = "openclaw" ]; then
@@ -431,10 +482,10 @@ bots_dynamic_clean() {
         else
             rm -rf -- "$profile_dir" || return 1
         fi
-    done < <(bots_dynamic_specs)
+    done <<< "$specs"
     rm -f -- "$(bots_dynamic_log_file)" "$(bots_dynamic_rule_log_file)" \
         "$(bots_dynamic_rule_status_file)" "$(bots_dynamic_rule_pid_file)" || return 1
-    log_info "Dynamic bot runtime data cleaned"
+    log_info "Dynamic bot local state reset"
 }
 
 bots_dynamic_status() {
@@ -863,11 +914,29 @@ bots_clean() {
     mkdir -p "${LOG_DIR}" || return 1
     bcs_load_bot_ports || return 1
 
-    log_info "Cleaning 5 local OpenClaw bot runtime data..."
+    log_info "Cleaning 5 local OpenClaw bot runtime logs..."
     bots_run_stack_script clean-bots >> "${BCS_BOTS_STACK_LOG}" 2>&1 || return 1
     rm -f -- "${BCS_BOTS_STACK_PID_FILE}" || return 1
+    log_info "5 local OpenClaw bot logs cleaned; profiles, sessions, and workspaces preserved"
+}
+
+bots_reset_local_state() {
+    if type -t hybrid_clean_attached_claude_runtime >/dev/null; then
+        hybrid_clean_attached_claude_runtime || return 1
+    fi
+    if bots_dynamic_enabled; then
+        bots_dynamic_reset
+        return
+    fi
+
+    mkdir -p "${LOG_DIR}" || return 1
+    bcs_load_bot_ports || return 1
+
+    log_info "Resetting 5 local OpenClaw bot profiles, sessions, and workspaces..."
+    bots_run_stack_script reset-bots >> "${BCS_BOTS_STACK_LOG}" 2>&1 || return 1
+    rm -f -- "${BCS_BOTS_STACK_PID_FILE}" || return 1
     remove_owned_bcn_plugin_symlink || return 1
-    log_info "5 local OpenClaw bot runtime data cleaned"
+    log_info "5 local OpenClaw bot local state reset"
 }
 
 bots_status() {

@@ -543,6 +543,7 @@ check_prerequisites() {
         local profile_source="${rest#*:}"
         local profile_dir
         profile_dir="$(profile_dir_for "$profile")"
+        check_existing_bot_session "$profile" || return 1
         if [ -f "$profile_dir/openclaw.json" ] && ! bot_config_matches_local "$bot_id" "$profile" "$port" "$profile_source"; then
             if bot_config_base_matches_local "$bot_id" "$profile" "$port" "$profile_source"; then
                 info "$bot_id profile will be refreshed with current BCN plugin path or BCS session bot identity: $profile_dir"
@@ -919,13 +920,21 @@ case "${1:-start}" in
         fi
         ;;
 
-    stop-bots|clean-bots)
+    stop-bots|clean-bots|reset-bots)
         load_bot_ports
         stop_bots false
         if [ "$1" = clean-bots ]; then
             for port in $BOT1_PORT $BOT2_PORT $BOT3_PORT $BOT4_PORT $BOT5_PORT; do
                 if port_is_occupied "$port"; then
-                    fail "Bot port $port is still occupied after stop; refusing to clean local bot profiles"
+                    fail "Bot port $port is still occupied after stop; refusing to clean bot logs"
+                    exit 1
+                fi
+            done
+            clean_bot_logs || exit 1
+        elif [ "$1" = reset-bots ]; then
+            for port in $BOT1_PORT $BOT2_PORT $BOT3_PORT $BOT4_PORT $BOT5_PORT; do
+                if port_is_occupied "$port"; then
+                    fail "Bot port $port is still occupied after stop; refusing to reset local bot profiles"
                     exit 1
                 fi
             done
@@ -974,8 +983,8 @@ case "${1:-start}" in
 
     *)
         echo "Usage: $0 COMMAND"
-        echo "Start, stop, and stop-bots preserve bot profiles, sessions, workspaces, and the BCS database."
-        echo "Use clean-bots or clean to remove local bot profiles, workspaces, and launcher logs."
+        echo "Start, stop, stop-bots, and clean-bots preserve bot profiles, sessions, workspaces, and the BCS database."
+        echo "Use reset-bots (paired with BCS DB cleanup) or clean to remove local bot profiles, workspaces, and logs."
         echo ""
         echo "Commands:"
         echo "  start            - Setup and start BCS + all 5 OpenClaw bots"
@@ -985,7 +994,8 @@ case "${1:-start}" in
         echo "  force-stop       - Force stop all BCS and OpenClaw gateway processes"
         echo "  stop-bots        - Stop only the 5 OpenClaw bot gateways (preserves profiles, sessions, and workspaces)"
         echo "  force-stop-bots  - Force stop bot gateways by port"
-        echo "  clean-bots       - Stop bot gateways and remove local bot profiles, workspaces, and bot logs"
+        echo "  clean-bots       - Stop bot gateways and remove only bot launcher logs (preserves profiles, sessions, and workspaces)"
+        echo "  reset-bots       - Stop bot gateways and remove local bot profiles, workspaces, and bot logs"
         echo "  clean            - Stop all services and remove local bot profiles, workspaces, and launcher logs"
         echo "  status           - Show service status"
         echo "  onboard          - Complete bot onboarding with BCS"

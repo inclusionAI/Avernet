@@ -316,6 +316,10 @@ story_cli_operator_validates_group_and_collaboration_config() {
     assert_not_empty "manager-worker group creation prints its id" "$manager_group_id"
     assert_contains "manager-worker group keeps its manager" "$BCS_CLI_STDOUT" "Driver: $BOT_PM_UUID"
     if [[ -n "$manager_group_id" ]]; then
+        group_fixture_track "$manager_group_id" "$BOT_PM_UUID" || {
+            rm -f "$yaml_file"
+            return 1
+        }
         _cli_story_run "operator verifies manager-worker roles" PM get-group \
             --id "$manager_group_id" || {
             rm -f "$yaml_file"

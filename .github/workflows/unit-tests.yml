@@ -206,6 +206,18 @@ jobs:
             apps/bcs/scripts/test_local_auth_launchers.py
           bash apps/bcs/scripts/test_local_principal_env.sh
 
+      - name: Validate BCS E2E fixture and Singlebox cleanup behavior
+        if: steps.changes.outputs.skip-bcs != 'true'
+        working-directory: ${{ github.workspace }}
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          bash apps/bcs/scripts/ci/tests/test_bot_fixture.sh
+          python3 -m unittest \
+            apps/bcs/scripts/ci/tests/test_e2e_deployment.py \
+            apps/bcs/scripts/ci/tests/test_legacy_bot_cleanup.py \
+            singlebox/verity/test_singlebox_cleanup.py
+
       - name: Cache instrumented Rust dependencies
         if: steps.changes.outputs.skip-bcs != 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2

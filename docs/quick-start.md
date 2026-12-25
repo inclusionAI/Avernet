@@ -236,16 +236,19 @@ Restart:
 ./singlebox/singlebox.sh restart
 ```
 
-Clean intermediate BCS state:
+Clean intermediate state:
 
 ```bash
-./singlebox/singlebox.sh clean bcs
+./singlebox/singlebox.sh clean bots      # Stop bots and clean runtime logs only (preserves sessions & workspaces)
+./singlebox/singlebox.sh clean bcs       # Stop BCS and remove local SQLite DB + generated config
+./singlebox/singlebox.sh clean bcs_bots  # Coordinated reset of local bot profiles/sessions and BCS database
+./singlebox/singlebox.sh clean all       # Full local stack reset (bots, BCS database, BCSFuse runtime)
 ```
 
-`clean bcs` stops only BCS and removes its SQLite database and generated runtime
-configuration. It does not stop bots or remove their identities, workspaces, or
-plugin links. Stop bots separately first if needed. Normal `start` / `restart`
-preserves `bcs.db*` and bot workspaces.
+Normal `start` / `restart` and `clean bots` preserve `bcs.db*`, bot sessions, and
+workspaces. `clean bcs_frontend` and `clean bbs_demo` clean generated BCS config
+only without deleting `bcs.db*`. Use `clean bcs_bots` or `clean all` when you
+want a coordinated full local reset.
 
 ## Troubleshooting
 

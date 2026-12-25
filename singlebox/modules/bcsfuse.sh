@@ -413,7 +413,8 @@ bcsfuse_clean() {
         return 1
     fi
 
-    if [ -L "$BCSFUSE_RUNTIME_DIR" ] || [ -L "${BCSFUSE_RUNTIME_DIR}/pids" ] || [ -L "${STANDALONE_RUNTIME_DIR:-}" ]; then
+    if ! path_is_safe_cleanup_target "$BCSFUSE_RUNTIME_DIR" "${STANDALONE_RUNTIME_DIR:-${BCSFUSE_DIR}}" || \
+       [ -L "${BCSFUSE_RUNTIME_DIR}/pids" ] || [ -L "${STANDALONE_RUNTIME_DIR:-}" ]; then
         log_error "Refusing linked BCSFuse runtime"
         return 1
     fi

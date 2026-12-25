@@ -434,6 +434,7 @@ _story_group_metadata_without_workspace() {
     group_id=$(json_path "$RESPONSE" "id")
     assert_not_empty "incident response group has an id" "$group_id"
     [[ -n "$group_id" ]] || return
+    group_fixture_track "$group_id" "$BOT_CEO_UUID" || return
 
     api_get "/groups/${group_id}"
     require_status "user reads the incident response group" "200" || return
@@ -696,6 +697,7 @@ _story_complete_and_invoke_sessions() {
     group_id=$(json_path "$RESPONSE" "id")
     assert_not_empty "release service group has an id" "$group_id"
     [[ -n "$group_id" ]] || return
+    group_fixture_track "$group_id" "$BOT_PM_UUID" || return
 
     local session_id
     session_id=$(_api_create_session "$group_id" "Release sign-off")

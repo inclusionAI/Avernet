@@ -305,6 +305,30 @@ require_port_available_after_owned_stop() {
     return 1
 }
 
+# Verify that a cleanup target is non-empty, non-root, and has no symlink
+# component at the target or any intermediate parent below trusted_root
+# (or below / when no trusted_root is provided).
+path_is_safe_cleanup_target() {
+    local target="$1"
+    local trusted_root="${2:-}"
+    [ -n "$target" ] && [ "$target" != / ] || return 1
+    local cur="${target%/}"
+    local stop="${trusted_root%/}"
+    [ -n "$cur" ] || return 1
+    while [ -n "$cur" ] && [ "$cur" != / ]; do
+        if [ -L "$cur" ]; then
+            return 1
+        fi
+        if [ -n "$stop" ] && [ "$cur" = "$stop" ]; then
+            break
+        fi
+        local parent="${cur%/*}"
+        [ "$parent" != "$cur" ] || break
+        cur="$parent"
+    done
+    return 0
+}
+
 stop_matching_processes_if_owned() {
     local pattern="$1"
     local owner_dir="$2"
