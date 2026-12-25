@@ -164,6 +164,8 @@ class AgentSwarmOrchestrationConfig:
     # subagent's setup() — llm and bot kind alike — defaulting to zero
     # everywhere that does not configure it (prod/pre never set the key).
     subagent_setup_delay_seconds: float = 0.0
+    # One model-written summary per shortened result, at most a few per turn.
+    result_summary_enabled: bool = True
 
     @classmethod
     def from_block(cls, block: dict) -> "AgentSwarmOrchestrationConfig":
@@ -202,6 +204,8 @@ class AgentSwarmOrchestrationConfig:
                 block, "no_decision_retry_backoff", d.no_decision_retry_backoff),
             subagent_setup_delay_seconds=_as_float(
                 block, "subagent_setup_delay_seconds", d.subagent_setup_delay_seconds),
+            result_summary_enabled=_as_bool(
+                block, "result_summary_enabled", d.result_summary_enabled),
         )
         # A single attempt is setup() then run_task(); if their budgets do
         # not fit inside one slice, the slice cancels the attempt mid-phase,
