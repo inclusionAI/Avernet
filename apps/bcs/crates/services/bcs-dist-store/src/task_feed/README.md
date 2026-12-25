@@ -117,17 +117,21 @@ event IDs cannot establish whether a row was lost.
 
 The default RPC profile allows 128 entries, 1 MiB native page bytes, 32 pages
 and a 2-second total restore deadline.
-Individual I/O is bounded by 2 seconds; each EQ retry episode shares 500 ms,
+Ordinary I/O is bounded by 2 seconds. Each EQ retry episode shares 500 ms,
 at most eight attempts and 5–200 ms backoff. These are reader/provider bounds,
 not measured deployment capacity or the maintenance profile from SPEC §8.2.
 
 ## Live Follow
 
-Live subscriptions use blocking `StreamStorePlugin::read`. The default
-`TaskFeedConfig.follow_block` is one second. Set it to a positive duration
-at most half of `io_timeout`. The provider must support blocking reads and
-have enough independent read capacity. Restore and resume validation
-continue to use range reads.
+Live subscriptions use blocking `StreamStorePlugin::read`. Without an explicit
+`TaskFeedConfig.follow_timeout`, the positive `follow_block` defaults to one
+second and cannot exceed half of `io_timeout`. For a longer server wait, set
+`follow_timeout` above `follow_block` to include checkout and the full response
+budget. Existing exhaustive struct literals need `follow_timeout: None`.
+The provider must support blocking reads and have enough independent capacity.
+Only [the live stream read](storage.rs) uses this deadline. Restore and resume
+validation retain range reads and ordinary I/O bounds. Dropping a subscription
+or reaching a shorter caller deadline can end the wait earlier.
 
 `TaskFeedConfig.max_followers` defaults to 128 and accepts 1 through 8192.
 To share one limit across readers, pass clones of the same `FollowBudget`
@@ -137,7 +141,9 @@ Each subscription reads one session stream, starting after its own cursor.
 A cursor without a position starts after the task's admission baseline, or at
 the oldest retained entry when the task has none. The default native byte bound limits each
 page to seven entries. After subscription setup each iteration issues one
-blocking stream read. An empty response starts the next iteration immediately.
+blocking stream read. A full empty wait starts the next iteration immediately.
+Consecutive early empty replies back off per subscription from 100 ms to
+one second, doubling until a full wait or a nonempty page.
 Nonempty pages can also require cold Session deadline and expiry checks,
 Blob resolution or terminal archive verification. Read failures end the
 subscription without advancing its cursor. `FollowBudget::take_stats` samples

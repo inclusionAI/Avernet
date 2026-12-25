@@ -56,6 +56,9 @@ pub struct TaskFeedConfig {
     pub scan_duration: Duration,
     pub io_timeout: Duration,
     pub follow_block: Duration,
+    /// End-to-end deadline for a blocking read only. None preserves the
+    /// provider's short-read contract (BLOCK <= io_timeout / 2).
+    pub follow_timeout: Option<Duration>,
     pub max_followers: usize,
 }
 impl Default for TaskFeedConfig {
@@ -67,6 +70,7 @@ impl Default for TaskFeedConfig {
             scan_duration: Duration::from_secs(2),
             io_timeout: Duration::from_secs(2),
             follow_block: Duration::from_secs(1),
+            follow_timeout: None,
             max_followers: 128,
         }
     }
@@ -110,7 +114,10 @@ impl StoreTaskFeed {
             || config.io_timeout.is_zero()
             || config.io_timeout > Duration::from_secs(2)
             || config.follow_block.is_zero()
-            || config.follow_block > config.io_timeout / 2
+            || match config.follow_timeout {
+                Some(deadline) => deadline <= config.follow_block || Instant::now().checked_add(deadline).is_none(),
+                None => config.follow_block > config.io_timeout / 2,
+            }
         {
             return Err(invalid("task_feed_config"));
         }

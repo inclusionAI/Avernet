@@ -103,7 +103,8 @@ still require their existing owner fences.
 scan does not serialize renewal or targeted acquisition. It creates no detached
 tasks. Manual `tick` is also available for tests
 and embedding, but its caller must independently drive `heartbeat` during long
-scans. All coordination I/O is bounded by the configured request timeout.
+scans. The request timeout bounds coordination I/O. The disposable wake
+listener can use a [separate deadline](#shard-wake-reads).
 The scan mutex serializes coordination rounds with each other and with exit.
 Both exit paths close admission before waiting for the scan and independently
 registered [SID visits](src/recovery/flight.rs). Drain can then reconcile
@@ -116,6 +117,22 @@ window, clears local session and feed state, and retires the registration
 without offering shards to peers. Durable checkpoints and pending effects remain
 available for the next owner. The host owns shutdown of its processor and
 auxiliary tasks.
+
+### Shard wake reads
+
+Set `WorkerConfig.wake_block` and `wake_timeout` together for a provider with
+dedicated blocking capacity. The first is the server wait. The second must
+exceed it and cover checkout and the full response budget. Omitting both
+retains the half-request wait and ordinary request deadline. Callers using
+exhaustive Rust literals must supply both fields or use struct update syntax.
+
+[Each listener](src/wake.rs) reads up to 64 hints from one owned shard.
+Losing the claim or readiness aborts its read on reconciliation. A page that
+advances the cursor or completes its wait can be followed immediately. An
+early empty page delays only that listener by 100, 200, 400, 800 and then
+1000 ms until progress or a full wait. Durable discovery and lease renewal
+run independently. [Virtual-time tests](src/recovery/tests.rs) exercise idle
+read counts, heartbeats, claim loss and listener restart.
 
 ## Optional observations
 

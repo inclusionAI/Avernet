@@ -125,9 +125,14 @@ impl StoreTaskFeed {
     ) -> Result<FollowItem, StoreError> {
         let (position, replay_through) = self.cursor_position(cursor)?;
         let key = self.layout.ev(&cursor.sid)?;
+        let mut backoff = crate::blocking_read::EmptyReadBackoff::default();
         loop {
+            let started = tokio::time::Instant::now();
             let events = self.followers.observe_page(self.follow_page(&key, position)).await?;
             if events.is_empty() {
+                if let Some(delay) = backoff.observe(true, started.elapsed(), self.config.follow_block) {
+                    tokio::time::sleep(delay).await;
+                }
                 continue;
             }
             let read_at_ms = Some(SystemClock.now().0);

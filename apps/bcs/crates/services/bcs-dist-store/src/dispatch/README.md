@@ -97,6 +97,25 @@ of 4,096 on the first successful append and about every 128 appends per stream
 per producer thereafter. Every notification still appends; trim failure does
 not roll it back.
 
+## Command read lifetime
+
+The Connector's [command feed](../../../bcs-dist-connector-store/src/feed.rs)
+keeps one group read per assigned partition across receive deadlines. The
+host can set `DispatchBoardConfig.read_block` independently of the engine's
+one-second receive timeout. The provider must allow time for the server wait
+and reply. Each read requests up to 64 hints by default. A full empty wait
+can be followed immediately. Early empty replies back off per partition from
+100 ms to one second, doubling until a full wait or progress.
+
+The default idle takeover round remains due every ten seconds and claims
+one page per visited partition after 30 seconds pending. A revoked partition
+starts no new reads. A late delivery from a dispatched read still goes
+through the claim decision before acknowledgement. The ownership proof fences
+the old reader. Worker supervision can post another hint for the same dispatch,
+and the holder check prevents a second start. An uncertain delivery stays
+recoverable through idle takeover. See [feed tests](../../../bcs-dist-connector-store/tests/feed.rs)
+and [partition transfers](../../../bcs-dist-connector/tests/partitions.rs).
+
 ## Dispatch log correlation
 
 In the Worker log, search `tid` (Task ID) for the `did` (Dispatch ID) in

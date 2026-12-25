@@ -20,6 +20,38 @@ fn members(rig: &mut Rig) -> Arc<Members> {
 }
 
 #[tokio::test]
+async fn former_owners_long_read_is_fenced_and_reposts_start_only_once() {
+    let mut rig = Rig::new().await;
+    let members = members(&mut rig);
+    let _events = rig.agent.start_stream();
+    let mut ports = rig.ports();
+    let mut board = rig.board_config();
+    board.read_block = Duration::from_secs(120);
+    board.reclaim_every = Duration::from_secs(10);
+    ports.queue = Arc::new(queue_owned(&rig.store, members.clone(), Arc::new(rig.owners.clone()), board));
+    let engine = bcs_dist_connector::ConnectorEngine::new(rig.config.clone(), ports).unwrap();
+    let old = tokio::spawn(async move { engine.run().await });
+    until("outstanding group read", || async { rig.store.count("stream.read_group") == 1 }).await;
+    use bcs_service_api::port::repo::distributed::ownership::{MembershipPort, RuntimeRole};
+    members.register(instance("conn-07"), RuntimeRole::Connector,
+        "http://conn-07.example.test:8080".into(), Duration::from_secs(3)).await.unwrap();
+    rig.owners.set(0, &instance("conn-07"), 2);
+    settle().await;
+    rig.worker.create().await;
+    rig.worker.notify().await;
+    until("late hint acknowledged", || async { rig.store.count("stream.ack") == 1 }).await;
+    assert_eq!(rig.store.count("stream.read_group"), 1);
+    assert_eq!(rig.agent.count("start"), 0);
+    let _new = rig.start_as("conn-07");
+    rig.worker.notify().await;
+    until("new owner accepted", || async { rig.phase().await == "accepted" }).await;
+    rig.worker.notify().await;
+    until("both reposts acknowledged", || async { rig.store.count("stream.ack") == 3 }).await;
+    assert_eq!(rig.agent.count("start"), 1);
+    old.abort();
+}
+
+#[tokio::test]
 async fn a_lone_connector_owns_the_partition_and_runs_its_calls() {
     let rig = Rig::new().await;
     let _events = rig.agent.start_stream();
