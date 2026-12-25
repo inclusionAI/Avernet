@@ -638,6 +638,15 @@ evaluation has its own journal entry and no successor. Only its own verified
 PASS and complete approved evidence can authorize that decision. This does
 not finalize the interrupted chain or change the automatic winner.
 
+For a Bot, an appended evaluation reads the original candidate revision.
+It verifies the source run and target, parent revision, candidate ref,
+strategy provenance and canonical patch digest before starting a fresh pair.
+It creates no new candidate ref for an already recorded revision. If the
+strategy output has never been registered, its first evaluation records it
+under the producing run. The new evaluation ID only owns the fresh evidence.
+A later strategy run producing identical content cannot take ownership of
+an earlier revision. Re-evaluate the original candidate instead.
+
 ## Automatic Bot rounds and failure analysis
 
 A Bot run with `strategy_and_eval` and `budget.max_rounds` from 2 to 10
