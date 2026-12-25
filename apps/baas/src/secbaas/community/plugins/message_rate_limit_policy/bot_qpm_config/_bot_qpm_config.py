@@ -10,7 +10,7 @@ leaves that bot unlimited.
 
 from __future__ import annotations
 
-from secbaas.community.core.repository.bot_qpm import BotQpmRecord, BotQpmRepository
+from secbaas.community.api.bot_qpm import BotQpmRecord, BotQpmRepository
 from secbaas.community.logger import get_logger
 from secbaas.community.spi.message_rate_limiter import MessageRateLimitPolicy
 

@@ -298,10 +298,7 @@ class CoreServiceContainer(containers.DeclarativeContainer):
 
     # ── Auth service ──────────────────────────────────────────────────────────
 
-    auth_service = providers.Singleton(
-        AuthService,
-        plugin=auth_plugin,
-    )
+    auth_service = providers.Singleton(AuthService, plugin=auth_plugin)
 
     # ── Infrastructure providers ──────────────────────────────────────────────
 

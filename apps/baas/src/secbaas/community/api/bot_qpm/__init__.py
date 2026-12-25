@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from ._models import BotQpmConfigItem, BotQpmConfigListResult
-from ._protocols import BotQpmManageService
+from ._models import BotQpmConfigItem, BotQpmConfigListResult, BotQpmRecord
+from ._protocols import BotQpmManageService, BotQpmRepository
 
 __all__ = [
     "BotQpmConfigItem",
     "BotQpmConfigListResult",
     "BotQpmManageService",
+    "BotQpmRecord",
+    "BotQpmRepository",
 ]

@@ -1,17 +1,5 @@
-"""Bot QPM 配置记录。"""
+"""Bot QPM 配置记录（兼容 re-export，定义已迁至 api.bot_qpm）。"""
 
-from dataclasses import dataclass
-from datetime import datetime
+from secbaas.community.api.bot_qpm import BotQpmRecord
 
-
-@dataclass(slots=True)
-class BotQpmRecord:
-    """每个 bot 的每分钟请求数（QPM）上限配置。"""
-
-    id: int
-    bot_id: str
-    qpm: int
-    env: str | None
-    gmt_create: datetime | None
-    gmt_modified: datetime | None
-    ingress_qpm: int | None = None
+__all__ = ["BotQpmRecord"]
