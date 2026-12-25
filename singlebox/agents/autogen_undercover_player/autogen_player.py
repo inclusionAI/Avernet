@@ -118,26 +118,35 @@ class TaskSpec:
 
 def parse_task_spec(prompt_text: str) -> TaskSpec:
     """Parse task type, seat, private word, char limit, and legal vote targets from referee node text."""
-    if "【投票预备确认】" in prompt_text or VOTE_START_ECHO in prompt_text:
+    # Real BCS state-machine prompts wrap [Input], [Upstream Outputs], and [Instruction].
+    # Always classify using [Instruction] so upstream text (e.g., vote_start echo in [Upstream Outputs]
+    # of vote_N nodes) never misclassifies the current node.
+    instruction_text = (
+        prompt_text.split("[Instruction]", 1)[1] if "[Instruction]" in prompt_text else prompt_text
+    )
+    node_id_match = re.search(r"(?m)^node_id:\s*(\S+)", prompt_text)
+    node_id = node_id_match.group(1).strip() if node_id_match else ""
+
+    if node_id == "vote_start" or "【投票预备确认】" in instruction_text or VOTE_START_ECHO in instruction_text:
         return TaskSpec(kind="vote_start")
 
-    seat_match = re.search(r"你是\s*(\d+)\s*号", prompt_text)
+    seat_match = re.search(r"你是\s*(\d+)\s*号", instruction_text)
     seat = int(seat_match.group(1)) if seat_match else None
 
-    word_match = re.search(r"词(?:是|为)?\s*【([^】]+)】", prompt_text)
+    word_match = re.search(r"词(?:是|为)?\s*【([^】]+)】", instruction_text)
     if not word_match:
-        word_match = re.search(r"【你的词语】\s*([^\s\n]+)", prompt_text)
+        word_match = re.search(r"【你的词语】\s*([^\s\n]+)", instruction_text)
     word = word_match.group(1).strip() if word_match else None
 
-    max_match = re.search(r"不超过\s*(\d+)\s*个?字", prompt_text)
+    max_match = re.search(r"不超过\s*(\d+)\s*个?字", instruction_text)
     max_chars = int(max_match.group(1)) if max_match else SPEECH_MAX_CHARS
 
     # Detect vote vs PK vote
-    if "投票" in prompt_text and ("我投N号" in prompt_text or "可以投" in prompt_text):
-        is_pk = "PK" in prompt_text
-        allow_abstain = not is_pk and ("禁止弃权" not in prompt_text)
+    if "投票" in instruction_text and ("我投N号" in instruction_text or "可以投" in instruction_text):
+        is_pk = "PK" in instruction_text
+        allow_abstain = not is_pk and ("禁止弃权" not in instruction_text)
         targets: list[int] = []
-        m_targets = re.search(r"可以投[：:]\s*([^\n。；;]+)", prompt_text)
+        m_targets = re.search(r"可以投[：:]\s*([^\n。；;]+)", instruction_text)
         if m_targets:
             targets = [int(n) for n in re.findall(r"(\d+)\s*号", m_targets.group(1))]
         if seat is not None:
@@ -152,7 +161,7 @@ def parse_task_spec(prompt_text: str) -> TaskSpec:
         )
 
     # Detect eulogy (遗言)
-    if "遗言" in prompt_text:
+    if "遗言" in instruction_text:
         return TaskSpec(
             kind="eulogy",
             seat=seat,
@@ -161,11 +170,11 @@ def parse_task_spec(prompt_text: str) -> TaskSpec:
         )
 
     # Detect ready check (预备)
-    if ("准备好了" in prompt_text or "预备" in prompt_text) and word is None:
+    if ("准备好了" in instruction_text or "预备" in instruction_text) and word is None:
         return TaskSpec(kind="ready", seat=seat, max_chars=25)
 
     # Default: regular speech or PK speech
-    is_pk = "PK" in prompt_text
+    is_pk = "PK" in instruction_text
     return TaskSpec(
         kind="pk_speech" if is_pk else "speech",
         seat=seat,
@@ -243,9 +252,30 @@ class AutoGenUndercoverPlayer:
     system_prompt: str = XIAOMAN_SYSTEM_PROMPT
     max_retries: int = 2
     audit_log: list[dict[str, Any]] = field(default_factory=list)
+    _session_identity: dict[str, tuple[int | None, str | None]] = field(default_factory=dict)
+
+    def _remember_identity(self, session_key: str, seat: int | None, word: str | None) -> None:
+        if seat is None and word is None:
+            return
+        prev_seat, prev_word = self._session_identity.get(session_key, (None, None))
+        self._session_identity[session_key] = (
+            seat if seat is not None else prev_seat,
+            word if word is not None else prev_word,
+        )
+
+    def _lookup_identity(self, session_key: str) -> tuple[int | None, str | None]:
+        if session_key in self._session_identity:
+            return self._session_identity[session_key]
+        # Fallback if a task arrives on a derived sub-key sharing the canonical session prefix
+        for k, val in self._session_identity.items():
+            if session_key.startswith(k) or k.startswith(session_key):
+                return val
+        return (None, None)
 
     async def handle_message(self, session_key: str, prompt_text: str, params: dict[str, Any]) -> str:
         spec = parse_task_spec(prompt_text)
+        if spec.seat is not None or spec.word is not None:
+            self._remember_identity(session_key, spec.seat, spec.word)
 
         if spec.kind == "vote_start":
             self.audit_log.append(
@@ -262,6 +292,13 @@ class AutoGenUndercoverPlayer:
 
         if spec.kind in ("vote", "pk_vote"):
             return await self._handle_vote(session_key, prompt_text, spec)
+
+        if spec.kind == "eulogy":
+            cached_seat, cached_word = self._lookup_identity(session_key)
+            if spec.seat is None and cached_seat is not None:
+                spec.seat = cached_seat
+            if spec.word is None and cached_word is not None:
+                spec.word = cached_word
 
         return await self._handle_speech_or_eulogy(session_key, prompt_text, spec)
 
@@ -306,6 +343,11 @@ class AutoGenUndercoverPlayer:
     async def _handle_speech_or_eulogy(self, session_key: str, prompt_text: str, spec: TaskSpec) -> str:
         is_eulogy = spec.kind == "eulogy"
         current_prompt = prompt_text
+        if is_eulogy and spec.seat is not None:
+            current_prompt = (
+                f"{prompt_text}\n\n[本局私有记忆提醒] 你本人是 {spec.seat} 号，请务必不要怀疑或指认 {spec.seat} 号自己，"
+                "并且绝不提及或泄露你本局拿到的词。"
+            )
         last_err: str | None = None
         last_candidate = ""
 
@@ -314,6 +356,9 @@ class AutoGenUndercoverPlayer:
             candidate = strip_wrapping(raw)
             last_candidate = candidate
             err = check_speech_violation(candidate, spec.word, spec.max_chars, is_eulogy=is_eulogy)
+            if err is None and is_eulogy and spec.seat is not None:
+                if re.search(rf"(?:怀疑|不放心|可疑|指认)[^，。]{{0,4}}{spec.seat}\s*号", candidate):
+                    err = f"遗言不能怀疑自己({spec.seat}号)"
             if err is None:
                 self.audit_log.append(
                     {

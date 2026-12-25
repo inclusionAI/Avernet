@@ -16,55 +16,78 @@ singlebox/agents/autogen_undercover_player/
 ├── bcn_runtime.py                # 完整 BCN V3 WebSocket 客户端（握手/心跳/abort/session隔离）
 ├── autogen_player.py             # AutoGen AssistantAgent 玩家引擎 + 规则守护层
 ├── main.py                       # 连接本地/远端 BCN 服务的 CLI 启动入口
-├── test_bcn_runtime.py           # BCN V3 协议、chat.abort 与迟到输出屏蔽单测
-├── test_autogen_player.py        # 玩家规则与真实裁判 undercover.py 契约交叉单测
-├── harness_e2e_games.py          # 真实 3 局 6 人混合引擎对局验证脚本（含 BCN V3 WS + 真实裁判脚本）
+├── test_bcn_runtime.py           # BCN V3 协议、/bots/onboard、chat.abort 与迟到输出屏蔽单测
+├── test_autogen_player.py        # 玩家规则、遗言私有记忆与真实裁判 undercover.py 契约交叉单测
+├── harness_e2e_games.py          # 离线本地回归测试脚本（LocalBcnV3Hub + 全 AutoGen 角色 + 真实 undercover.py，非 OpenClaw 联调）
 └── validation/
-    ├── summary.json              # 3 局实测汇总指标
-    ├── game-01.zh-CN.md          # 第 1 局完整日志（牛奶/豆浆，AutoGen 平民）
-    ├── game-02.zh-CN.md          # 第 2 局完整日志（地铁/公交车，AutoGen 卧底，含 5 轮 PK + 遗言）
-    └── game-03.zh-CN.md          # 第 3 局完整日志（吉他/小提琴，AutoGen 平民，含遗言）
+    ├── summary.json              # 真实 BCS + OpenClaw + AutoGen 3 局混合对局实测汇总指标
+    ├── game-01.zh-CN.md          # 第 1 局真实混合对局详细记录
+    ├── game-02.zh-CN.md          # 第 2 局真实混合对局详细记录
+    └── game-03.zh-CN.md          # 第 3 局真实混合对局详细记录
 ```
 
 ---
 
 ## 2. 30 分钟内接入本地「谁是卧底」牌桌
 
-### Step 1：安装依赖（Python 3.10+）
+### Step 1：确认本地 BCS 与原有 OpenClaw 牌桌已就绪
+
+先按 [`docs/undercover-game-tutorial.zh-CN.md`](../../../docs/undercover-game-tutorial.zh-CN.md) 启动本地 BCS 服务（默认端口 **`21000`**）和 `singlebox/agents/6bots_undercover_game_profile` 下的 OpenClaw 主持人与玩家 Bot，并确认 BCS 健康检查通过：
+
+```bash
+curl --noproxy '*' --fail http://127.0.0.1:21000/health
+```
+
+### Step 2：安装 AutoGen 玩家依赖并跑通本地单测（Python 3.10+）
 
 ```bash
 cd singlebox/agents/autogen_undercover_player
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-```
-
-### Step 2：运行本地单元测试（含 `chat.abort`、迟到屏蔽与真实裁判契约校验）
-
-```bash
 pytest -v test_bcn_runtime.py test_autogen_player.py
 ```
 
-预期输出：`7 passed`（所有单测均直接加载仓库内未修改的 `referee/skills/undercover-game-referee/scripts/undercover.py` 校验 `check_text` 与 `parse_vote`）。
+预期输出：`9 passed`（覆盖 V3 握手、`/bots/onboard` + `visibility=public`、`run_id == request_id` 关联、`chat.abort` 精确取消与迟到屏蔽、遗言每会话缓存，并直接导入仓库未修改的 `undercover.py` 校验 `check_text` 与 `parse_vote`）。
 
-### Step 3：连接到本地 Avernet BCN V3 服务端替换一名 OpenClaw 玩家
+### Step 3：启动 AutoGen 玩家并完成自动注册（`POST /bots/onboard`）
 
-先按 [`docs/undercover-game-tutorial.zh-CN.md`](../../../docs/undercover-game-tutorial.zh-CN.md) 启动本地 BCS 服务，将要替换席位（例如 `player-xiaoman`）对应的 OpenClaw 实例停掉或切为空席，然后启动 AutoGen 玩家进程：
+如终端配置了全局代理，请确保本地 BCS 走直连（`NO_PROXY=127.0.0.1,localhost`）：
 
 ```bash
-export OPENAI_API_KEY="your-api-key"
+export NO_PROXY="127.0.0.1,localhost${NO_PROXY:+,$NO_PROXY}"
+export OPENAI_API_KEY="<your-api-key>"
 export OPENAI_BASE_URL="https://api.openai.com/v1"   # 也可指向本地 vLLM/SGLang/DeepSeek/Qwen 兼容端点
-export OPENAI_MODEL="gpt-4o-mini"                    # 或本地模型名如 inclusionAI/Ling-3.0-tiny
+export OPENAI_MODEL="gpt-4o-mini"                    # 或本地模型名
 
 python3 main.py \
-  --bcn-url "ws://127.0.0.1:${BCS_PORT:-30800}/ws/bot" \
+  --bcn-url "ws://127.0.0.1:${BCS_PORT:-21000}/ws/bot" \
+  --bcs-api-url "http://127.0.0.1:${BCS_PORT:-21000}" \
+  --bot-name "AutoGen 玩家" \
   --token-file .autogen_bcn_token
 ```
 
-首次连接成功后会自动打印 `bot_uuid` 并持久化 `token` 至 `.autogen_bcn_token`（断线重连时自动复用并做指数退避）。随后在前端协作群中将新注册的 `bot_uuid` 绑定至对应玩家席位即可直接开局。
+首次连接会自动完成：
+1. BCN V3 WebSocket 握手（`bot.connect`，校验 `unified_run_events` 与 `canonical_session_id`），并将 `token` 持久化到 `.autogen_bcn_token`；
+2. 调用 `POST http://127.0.0.1:21000/bots/onboard` 注册玩家元数据，并调用 `PUT /bots/{bot_uuid}/visibility` 将可见性设为 `public`（确保非好友主持人建群与派发节点不会触发 403）。
 
-### Step 4：（可选）一键重跑 3 局本地混合对局验证
+在另一终端执行以下命令，确认 `AutoGen 玩家` 已与原有 OpenClaw Bot 一同出现在本地网络中：
 
-任意 OpenAI 兼容模型端点均可直接运行 `harness_e2e_games.py` 复现 3 局完整混合对局：
+```bash
+./apps/bcs/target/debug/bcs-cli --url http://127.0.0.1:21000 list
+```
+
+### Step 4：创建混合牌桌并开局
+
+在 Avernet 前端切换到**人类视角**，创建一个任务协作型群（`manager-worker`）：
+- **Manager**：原有 `谁是卧底主持人`（OpenClaw）
+- **Workers**：4 名原有 OpenClaw 玩家 + 刚注册上线的 `AutoGen 玩家`（共 5 名 Bot 玩家）
+- **人类席位**：你（进入会话后点击「加入当前会话」使状态变为 `Present`）
+
+等待主持人发出开场白后发送 `开始`，随后按提示在副屏发言与投票即可完成混合引擎对局。同一身份仅运行一个玩家进程；开新一局直接新建 session 并重新加入即可，无需重启玩家进程。
+
+### Step 5：（可选）离线本地快速回归脚本（不含真实 BCS / OpenClaw）
+
+`harness_e2e_games.py` 使用内置 `LocalBcnV3Hub` + 全 AutoGen 角色驱动未修改的 `undercover.py`，仅用于无 BCS / 无 OpenClaw 环境的快速离线规则回归（真实联调验收结果见第 3 节与 `validation/`）：
 
 ```bash
 python3 harness_e2e_games.py \
@@ -75,13 +98,18 @@ python3 harness_e2e_games.py \
 
 ---
 
-## 3. 实测验证结果汇总（3 局真实 LLM 混合对局）
+## 3. 实测验证结果汇总（真实 BCS + OpenClaw + AutoGen 3 局混合对局）
 
-使用 `autogen-agentchat==0.7.5` + 本地 H100 部署的 `inclusionAI/Ling-3.0-tiny` OpenAI 兼容服务端 + 真实 BCN V3 WebSocket 服务端 + 仓库原版 `undercover.py` 裁判模块完成 3 局完整对局（详见 [`validation/summary.json`](validation/summary.json)）：
+在本地真实 Rust `bcs`（`:21000`，`oss-camp2026` / `8edea025`，源码未修改）+ 真实 OpenClaw `2026.5.12`（仓库 `openclaw-channel-bcn@1.0.26` 源码，1 名主持人 + 4 名 OpenClaw 玩家，原版 `undercover.py` 未修改）+ `autogen-agentchat==0.7.5`（1 名 AutoGen 玩家）+ 1 名人类输入席位（独立模型测试驱动通过真实 `/pending-human-nodes` 与 `/nodes/{id}/respond` 填写，未发任何恢复消息）上，使用 H100 本地 vLLM 部署的 `Qwen3.8-27B`（thinking 关闭）完成 3 局完整混合对局（详见 [`validation/summary.json`](validation/summary.json)）：
 
-| 局次 | 词对（平民 / 卧底） | AutoGen 身份 | 轮数 | 胜方 | 发言次数 / 违规 | 投票次数 / 裁判合法解析率 | 遗言 / 违规 | 人工介入 |
-| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| [game-01](validation/game-01.zh-CN.md) | 牛奶 / 豆浆 | 平民（3号） | 1 | 平民 | 1 / **0** | 1 / **100%** | 0 / 0 | **0** |
-| [game-02](validation/game-02.zh-CN.md) | 地铁 / 公交车 | **卧底（3号）** | 5（含 PK） | 平民 | 5 / **0** | 6 / **100%** | 1 / **0** | **0** |
-| [game-03](validation/game-03.zh-CN.md) | 吉他 / 小提琴 | 平民（3号） | 4 | 卧底 | 1 / **0** | 1 / **100%** | 1 / **0** | **0** |
-| **合计** | — | — | **10 轮** | — | **7 / 0 违规** | **8 / 8（100.0%）** | **2 / 0 违规** | **0 次卡死** |
+| 局次 | BCS Session | AutoGen 座位 | 轮数 / 阶段亮点 | 协作运行 | 终局 | AutoGen 发言 / 违规 | AutoGen `vote_start` | AutoGen 投票 / 合法解析 | 人类恢复消息 |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| [game-01](validation/game-01.zh-CN.md) | `9066cb39` | 1 号 | 2 轮（含第 1 轮遗言） | 4/4 `completed` | 平民胜 | 2 / **0** | 2 / 2 精确回显 | 2 / **2 (100%)** | **0** |
+| [game-02](validation/game-02.zh-CN.md) | `fdd42cc9` | 3 号 | 2 轮（含第 1 轮遗言） | 4/4 `completed` | 平民胜 | 2 / **0** | — | 2 / **2 (100%)** | **0** |
+| [game-03](validation/game-03.zh-CN.md) | `7f647b4e` | 1 号 | 1 轮（含**平票 PK 发言 + PK 投票**） | 4/4 `completed` | 平民胜 | 1 / **0** | 2 / 2 精确回显 | 2 / **2 (100%)** | **0** |
+| **合计** | **3 局全 `completed`** | — | **5 轮（覆盖遗言与 PK）** | **12/12（82 节点）** | **3/3 `FINISHED`** | **5 / 0 违规** | **4 / 4** | **6 / 6（100.0%）** | **0 次卡死** |
+
+### 真实 BCS 协议与 `chat.abort` 关联实测
+
+- **状态机节点 `run_id` 关联**：向真实 BCS `:21000` 提交状态机运行 `sm-43c41ce6-3e13-4f11-aaca-c6533eae74df`，`chat.send` 帧 `id`、ACK `payload.run_id` 与 V3 `chat` 终态事件 `runId` 均为 `smnode-sm-43c41ce6-3e13-4f11-aaca-c6533eae74df-speak_1-0`，节点 181ms 内 `completed`。
+- **真实 Workbench `/ws` `chat.abort` → `/ws/bot` `chat.abort`**：经真实 BCS `/ws` 下发 `chat.abort` 后，BCS 向 `BcnV3Runtime` 推送精确 `params.run_id == chat.send.id`（`d68471d0-bafb-4b41-955c-0fae5057f31c`），协程立即取消、响应 `{"aborted": true, "aborted_run_ids": ["d68471d0-bafb-4b41-955c-0fae5057f31c"]}` 且 **0 条迟到事件**。

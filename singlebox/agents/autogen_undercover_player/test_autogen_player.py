@@ -155,3 +155,48 @@ def test_scattered_char_and_bigram_leak_detection() -> None:
     assert check_speech_violation("超市里买的矿泉真好喝", "矿泉水", 25) is not None  # bigram 矿泉
     assert check_speech_violation("矿石边上的泉眼流出清澈的水", "矿泉水", 25) is not None  # scattered 矿+泉+水
     assert check_speech_violation("出门爬山背包侧兜里常塞一瓶透明解渴的。", "矿泉水", 25) is None
+
+
+@pytest.mark.asyncio
+async def test_eulogy_uses_per_session_cached_seat_and_word() -> None:
+    backend = ScriptedBackend(
+        [
+            "平时早上经常用来配面包。",  # speech caches seat=3, word=牛奶
+            "我最怀疑 3 号，她说的牛奶味道不对劲。",  # violates both own-word leak and self-suspicion
+            "我最不放心 4 号，她说早点摊冒热气，和前面几位不太一路。",  # clean eulogy (26 chars)
+        ]
+    )
+    player = AutoGenUndercoverPlayer(backend=backend, max_retries=2)
+    speak_prompt = "你是 3 号，你的词是【牛奶】。第 1 轮发言。\n输出一句话，不超过 25 字，描述你的词。"
+    await player.handle_message("bcs_grp_test:s1", speak_prompt, {})
+
+    eulogy_prompt = (
+        "你在第 1 轮被投出局了。按规矩你可以留一句遗言，主持人会念给全场听。\n\n"
+        "请说一句遗言，不超过 35 个字，挑一个你最怀疑的座位号。"
+    )
+    out = await player.handle_message("bcs_grp_test:s1", eulogy_prompt, {})
+    assert out == "我最不放心 4 号，她说早点摊冒热气，和前面几位不太一路。"
+    assert "你本人是 3 号" in backend.calls[1][1]
+    assert len(backend.calls) == 3
+
+
+@pytest.mark.asyncio
+async def test_vote_node_ignores_vote_start_echo_in_upstream_outputs() -> None:
+    """Real BCS vote_N nodes carry vote_start's echo inside [Upstream Outputs]; must NOT misclassify as vote_start."""
+    backend = ScriptedBackend(["我投6号"])
+    player = AutoGenUndercoverPlayer(backend=backend, max_retries=2)
+    real_bcs_vote_prompt = (
+        "[from:BCS State Machine][State Machine Task]\n"
+        "node_id: vote_1\n"
+        "display_name: 1号投票\n\n"
+        "[Input]\n{\"game\": \"谁是卧底\", \"round\": 1}\n\n"
+        "[Upstream Outputs]\n"
+        f"- vote_start: {VOTE_START_ECHO}\n\n"
+        "[Instruction]\n"
+        "第 1 轮投票。只输出「我投N号」（阿拉伯数字）或「我弃权」，不超过 10 字，不写理由、解释或前缀。\n"
+        "你是 1 号，词是【指甲钳】。全场：1号 AutoGen 玩家、2号 稳健老陈、3号 戏精阿浪、4号 逻辑控林工、5号 你、6号 和事佬阿和。\n"
+        "可以投：2号、3号、4号、5号、6号；不能投自己。\n"
+    )
+    out = await player.handle_message("bcs_grp_real:s1", real_bcs_vote_prompt, {})
+    assert out == "我投6号"
+    assert len(backend.calls) == 1

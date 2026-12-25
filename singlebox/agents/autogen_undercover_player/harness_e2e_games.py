@@ -77,6 +77,7 @@ class LocalBcnV3Hub:
         raw = await ws.recv()
         req = json.loads(raw)
         assert req["method"] == "bot.connect" and req["params"]["protocol_version"] == 3
+        ephemeral_cred = f"local-hub-placeholder-{uuid4().hex[:8]}"
         await ws.send(
             json.dumps(
                 {
@@ -85,7 +86,7 @@ class LocalBcnV3Hub:
                     "ok": True,
                     "payload": {
                         "is_new": True,
-                        "token": "tok-e2e-autogen-v3",
+                        "token": ephemeral_cred,
                         "bot_uuid": "bot-autogen-seat3",
                         "protocol_version": 3,
                         "min_supported_version": 1,
@@ -94,7 +95,7 @@ class LocalBcnV3Hub:
                             "tool_result_task_intent": False,
                             "canonical_session_id": True,
                         },
-                        "env": {"BCN_BOT_UUID": "bot-autogen-seat3", "BCN_BOT_TOKEN": "tok-e2e-autogen-v3"},
+                        "env": {"BCN_BOT_UUID": "bot-autogen-seat3"},
                     },
                 }
             )
@@ -281,7 +282,7 @@ async def run_one_game(
                 {
                     "seat": seat_num,
                     "display": seat_obj["display"],
-                    "engine": "AutoGen(BCN V3)" if seat_num == autogen_seat else "OpenClaw-Peer",
+                    "engine": "AutoGen(BCN V3)" if seat_num == autogen_seat else "LocalAutoGen-Peer",
                     "run_id": run_id,
                     "text": display_text,
                     "violation": violation,
@@ -326,7 +327,7 @@ async def run_one_game(
                 {
                     "seat": seat_num,
                     "display": seat_obj["display"],
-                    "engine": "AutoGen(BCN V3)" if seat_num == autogen_seat else "OpenClaw-Peer",
+                    "engine": "AutoGen(BCN V3)" if seat_num == autogen_seat else "LocalAutoGen-Peer",
                     "raw_vote": raw_vote,
                     "parsed_target": target,
                     "note": note,

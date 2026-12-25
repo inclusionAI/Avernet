@@ -26,11 +26,52 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 from uuid import uuid4
 
+import httpx
 import websockets
 
 logger = logging.getLogger("autogen_undercover.bcn")
 
 MessageHandler = Callable[[str, str, dict[str, Any]], Awaitable[str]]
+OnboardCallback = Callable[[str, str, str, str], Awaitable[None]]
+
+
+async def default_onboard_bot(bcs_api_url: str, token: str, bot_name: str, bot_summary: str) -> None:
+    """Register bot metadata on BCS via POST /bots/onboard and set visibility=public (idempotent)."""
+    base = bcs_api_url.rstrip("/")
+    url = base + "/bots/onboard"
+    headers = {"Authorization": f"Bearer {token}"}
+    async with httpx.AsyncClient(timeout=15.0, follow_redirects=False, trust_env=False) as client:
+        resp = await client.post(
+            url,
+            headers=headers,
+            json={
+                "name": bot_name,
+                "summary": bot_summary,
+                "skills": [],
+                "domains": [],
+                "scopes": [],
+            },
+        )
+        if not resp.is_success:
+            raise RuntimeError(f"BCN onboarding failed with HTTP {resp.status_code}: {resp.text[:200]}")
+        data = resp.json()
+        if data.get("onboarded") is not True:
+            raise RuntimeError(f"BCN onboarding did not complete: {data}")
+        bot_uuid = data.get("bot_uuid")
+        if bot_uuid:
+            vis_resp = await client.put(
+                f"{base}/bots/{bot_uuid}/visibility",
+                headers=headers,
+                json={"visibility": "public"},
+            )
+            if not vis_resp.is_success:
+                logger.warning(
+                    "Setting visibility=public for %s returned HTTP %s: %s",
+                    bot_uuid,
+                    vis_resp.status_code,
+                    vis_resp.text[:160],
+                )
+    logger.info("Onboarded AutoGen bot %r at %s", bot_name, url)
 
 
 def extract_text_content(message: dict[str, Any]) -> str:
@@ -60,8 +101,12 @@ class RunRecord:
 
 @dataclass
 class BcnV3Runtime:
-    bcn_url: str
-    handler: MessageHandler
+    bcn_url: str = "ws://127.0.0.1:21000/ws/bot"
+    handler: MessageHandler = None  # type: ignore[assignment]
+    bcs_api_url: str | None = "http://127.0.0.1:21000"
+    bot_name: str = "AutoGen 玩家"
+    bot_summary: str = "Microsoft AutoGen (autogen-agentchat) 谁是卧底玩家"
+    onboard_fn: OnboardCallback | None = default_onboard_bot
     client_kind: str = "autogen-agentchat"
     token_file: Path | None = None
     heartbeat_interval_s: float = 60.0
@@ -201,6 +246,8 @@ class BcnV3Runtime:
         }
         if content is not None:
             payload["content"] = content
+        if state == "final":
+            payload["stopReason"] = "complete"
         if error_msg is not None:
             payload["error"] = error_msg
 
@@ -276,12 +323,38 @@ class BcnV3Runtime:
             if err or session_key is None:
                 await self._send_error(ws, req_id, "invalid_request", err or "invalid session")
                 return
+            if not req_id.strip():
+                await self._send_error(ws, req_id, "invalid_request", "chat.send requires non-empty frame id")
+                return
+
+            # Retain BCS's delivery request ID as run_id so ACK, V3 final events, and
+            # exact-run chat.abort correlate on the same BCS state-machine scope.
+            existing = self._runs.get(req_id)
+            if existing is not None:
+                if existing.session_key != session_key:
+                    await self._send_error(
+                        ws,
+                        req_id,
+                        "invalid_request",
+                        f"Delivery id {req_id!r} already bound to another session",
+                    )
+                    return
+                await self._send_json(
+                    ws,
+                    {
+                        "type": "res",
+                        "id": req_id,
+                        "ok": True,
+                        "payload": {"run_id": req_id},
+                    },
+                )
+                return
 
             msg = params.get("message") or {}
             prompt_text = extract_text_content(msg)
             self._append_history(session_key, msg.get("role", "user"), prompt_text, msg.get("timestamp"))
 
-            run_id = f"run-{uuid4().hex[:12]}"
+            run_id = req_id
             record = RunRecord(run_id=run_id, session_key=session_key)
             self._runs[run_id] = record
 
@@ -381,9 +454,12 @@ class BcnV3Runtime:
             await self._send_error(ws, req_id, "unknown_method", f"Unsupported method: {method}")
 
     async def run_once(self) -> None:
-        async with websockets.connect(self.bcn_url) as ws:
+        async with websockets.connect(self.bcn_url, proxy=None, max_size=1_048_576) as ws:
             self._ws = ws
-            await self.handshake(ws)
+            payload = await self.handshake(ws)
+            fresh_token = payload.get("token") or self.token
+            if self.onboard_fn and self.bcs_api_url and fresh_token:
+                await self.onboard_fn(self.bcs_api_url, fresh_token, self.bot_name, self.bot_summary)
             hb_task = asyncio.create_task(self._heartbeat_loop(ws))
             try:
                 async for raw in ws:

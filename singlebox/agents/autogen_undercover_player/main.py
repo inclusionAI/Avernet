@@ -16,7 +16,10 @@ from bcn_runtime import BcnV3Runtime
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="AutoGen (autogen-agentchat) BCN V3 Undercover Player")
-    p.add_argument("--bcn-url", default=os.environ.get("BCN_WS_URL", "ws://127.0.0.1:30800/ws/bot"))
+    p.add_argument("--bcn-url", default=os.environ.get("BCN_WS_URL", "ws://127.0.0.1:21000/ws/bot"))
+    p.add_argument("--bcs-api-url", default=os.environ.get("BCS_API_URL", "http://127.0.0.1:21000"))
+    p.add_argument("--bot-name", default=os.environ.get("AUTOGEN_BOT_NAME", "AutoGen 玩家"))
+    p.add_argument("--skip-onboard", action="store_true", help="Skip POST /bots/onboard after handshake")
     p.add_argument("--token-file", default=os.environ.get("BCN_TOKEN_FILE", ".autogen_bcn_token"))
     p.add_argument("--model", default=os.environ.get("OPENAI_MODEL", "gpt-4o-mini"))
     p.add_argument("--base-url", default=os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1"))
@@ -45,6 +48,8 @@ async def async_main(args: argparse.Namespace) -> int:
     runtime = BcnV3Runtime(
         bcn_url=args.bcn_url,
         handler=player.handle_message,
+        bcs_api_url=None if args.skip_onboard else args.bcs_api_url,
+        bot_name=args.bot_name,
         client_kind="autogen-agentchat",
         token_file=Path(args.token_file) if args.token_file else None,
         heartbeat_interval_s=args.heartbeat_s,

@@ -98,20 +98,29 @@ async def test_bcn_v3_send_inject_history_and_session_isolation(tmp_path: Path) 
             return f"reply:{text}"
 
         token_file = tmp_path / "token.txt"
+        onboarded: list[tuple[str, str, str]] = []
+
+        async def fake_onboard(api_url: str, token: str, name: str, summary: str) -> None:
+            onboarded.append((api_url, token, name))
+
         runtime = BcnV3Runtime(
             bcn_url=f"ws://127.0.0.1:{port}",
             handler=echo_handler,
+            bcs_api_url="http://127.0.0.1:21000",
+            bot_name="AutoGen 玩家",
+            onboard_fn=fake_onboard,
             token_file=token_file,
             heartbeat_interval_s=3600.0,
         )
         run_task = asyncio.create_task(runtime.run_once())
         await asyncio.wait_for(server.connected.wait(), timeout=5.0)
         for _ in range(50):
-            if token_file.exists():
+            if token_file.exists() and onboarded:
                 break
             await asyncio.sleep(0.02)
 
         assert token_file.read_text(encoding="utf-8").strip() == "tok-test-v3-001"
+        assert onboarded == [("http://127.0.0.1:21000", "tok-test-v3-001", "AutoGen 玩家")]
 
         # 1. Missing bcs_session_id must be rejected under V3
         bad_res = await server.send_req("bad-1", "chat.send", {"session_key": "grp-1", "message": {"role": "user", "content": "hi"}})
@@ -132,7 +141,7 @@ async def test_bcn_v3_send_inject_history_and_session_isolation(tmp_path: Path) 
         await asyncio.sleep(0.05)
         assert len(server.events) == 0
 
-        # 3. chat.send ACKs with run_id and emits canonical V3 chat final event
+        # 3. chat.send ACKs with exact delivery request_id as run_id and emits V3 chat final event
         send_res = await server.send_req(
             "send-1",
             "chat.send",
@@ -144,14 +153,42 @@ async def test_bcn_v3_send_inject_history_and_session_isolation(tmp_path: Path) 
         )
         assert send_res["ok"] is True
         run_id = send_res["payload"]["run_id"]
+        assert run_id == "send-1"
         await asyncio.wait_for(server.event_arrived.wait(), timeout=5.0)
         evt = server.events[-1]
         assert evt["event"] == "chat"
         assert evt["seq"] == evt["payload"]["seq"] == 1
-        assert evt["payload"]["runId"] == run_id
+        assert evt["payload"]["runId"] == "send-1"
         assert evt["payload"]["sessionId"] == "grp-1:aaaa1111"
         assert evt["payload"]["state"] == "final"
+        assert evt["payload"]["stopReason"] == "complete"
         assert evt["payload"]["content"] == "reply:轮到你发言"
+
+        # 3b. Duplicate delivery id on same session is idempotent; cross-session reuse is rejected
+        dup_same = await server.send_req(
+            "send-1",
+            "chat.send",
+            {
+                "session_key": "grp-1:aaaa1111",
+                "bcs_session_id": "grp-1:aaaa1111",
+                "message": {"role": "user", "content": [{"type": "text", "text": "轮到你发言"}]},
+            },
+        )
+        assert dup_same["ok"] is True
+        assert dup_same["payload"]["run_id"] == "send-1"
+        assert len(server.events) == 1
+
+        dup_cross = await server.send_req(
+            "send-1",
+            "chat.send",
+            {
+                "session_key": "grp-1:bbbb2222",
+                "bcs_session_id": "grp-1:bbbb2222",
+                "message": {"role": "user", "content": [{"type": "text", "text": "跨会话复用"}]},
+            },
+        )
+        assert dup_cross["ok"] is False
+        assert dup_cross["error"]["code"] == "invalid_request"
 
         # 4. chat.history isolates distinct sessions strictly
         hist_a = await server.send_req("h-a", "chat.history", {"session_key": "grp-1:aaaa1111", "limit": 10})
@@ -184,7 +221,12 @@ async def test_bcn_v3_abort_cancels_and_suppresses_late_output() -> None:
 
     async with websockets.serve(server.handler, "127.0.0.1", 0) as ws_srv:
         port = ws_srv.sockets[0].getsockname()[1]
-        runtime = BcnV3Runtime(bcn_url=f"ws://127.0.0.1:{port}", handler=slow_handler, heartbeat_interval_s=3600.0)
+        runtime = BcnV3Runtime(
+            bcn_url=f"ws://127.0.0.1:{port}",
+            handler=slow_handler,
+            bcs_api_url=None,
+            heartbeat_interval_s=3600.0,
+        )
         run_task = asyncio.create_task(runtime.run_once())
         await asyncio.wait_for(server.connected.wait(), timeout=5.0)
 
@@ -198,6 +240,7 @@ async def test_bcn_v3_abort_cancels_and_suppresses_late_output() -> None:
             },
         )
         run_id = send_res["payload"]["run_id"]
+        assert run_id == "send-slow"
         await asyncio.sleep(0.05)
 
         # Wrong session_key must fail with not_found
@@ -218,3 +261,36 @@ async def test_bcn_v3_abort_cancels_and_suppresses_late_output() -> None:
         runtime.stop()
         await server.ws.close()
         await asyncio.wait_for(run_task, timeout=5.0)
+
+
+@pytest.mark.asyncio
+async def test_default_onboard_bot_registers_and_sets_public_visibility(monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+    from bcn_runtime import default_onboard_bot
+
+    calls: list[tuple[str, str, dict[str, Any], str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        calls.append((request.method, request.url.path, body, request.headers.get("authorization", "")))
+        if request.url.path == "/bots/onboard":
+            return httpx.Response(200, json={"onboarded": True, "bot_uuid": "bot_demo123"})
+        if request.url.path == "/bots/bot_demo123/visibility":
+            return httpx.Response(200, json={"visibility": "public"})
+        return httpx.Response(404)
+
+    transport = httpx.MockTransport(handler)
+    orig_client = httpx.AsyncClient
+
+    def patched_client(*args: Any, **kwargs: Any) -> httpx.AsyncClient:
+        kwargs["transport"] = transport
+        return orig_client(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", patched_client)
+    await default_onboard_bot("http://127.0.0.1:21000", "tok-abc", "AutoGen 玩家", "summary")
+    assert len(calls) == 2
+    assert calls[0][0] == "POST" and calls[0][1] == "/bots/onboard"
+    assert calls[0][2]["name"] == "AutoGen 玩家"
+    assert calls[0][3] == "Bearer tok-abc"
+    assert calls[1][0] == "PUT" and calls[1][1] == "/bots/bot_demo123/visibility"
+    assert calls[1][2] == {"visibility": "public"}
