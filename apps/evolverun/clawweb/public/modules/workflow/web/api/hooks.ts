@@ -431,3 +431,264 @@ export function useCompressionDashboard(paramsOrFrom: CompressionDashboardParams
     staleTime: 30_000,
   })
 }
+
+export type CompressionBenchRun = {
+  runId: string
+  workflowId?: string
+  name?: string | null
+  experimentVersion?: string | null
+  targetType?: string | null
+  status?: string | null
+  model?: string | null
+  suite?: string | null
+  scene?: string | null
+  datasetName?: string | null
+  datasetVersion?: string | null
+  splitName?: string | null
+  description?: string | null
+  startedAt?: string | number | null
+  completedAt?: string | number | null
+  createdAt?: string | number | null
+  caseCount: number | null
+  metricCount: number | null
+  algorithmCount: number | null
+  tokenReduction: number | null
+  taskSuccess: number | null
+  recoverySuccess: number | null
+}
+
+export type CompressionBenchCase = {
+  caseId: string
+  runId?: string
+  caseIndex?: number | null
+  name?: string | null
+  status?: string | null
+  algorithmId?: string | null
+  algorithmVersion?: string | null
+  baselineAlgorithmId?: string | null
+  splitName?: string | null
+  topology?: string | null
+  schemaPattern?: string | null
+  toolArgumentShape?: string | null
+  faultMode?: string | null
+  retryCount?: number | null
+  budgetTokens?: number | null
+  inputTokens: number | null
+  outputTokens: number | null
+  savedTokens: number | null
+  compressionRatio: number | null
+  durationMs: number | null
+  effectiveInPrompt?: boolean | null
+  wasCompressed?: boolean | null
+  fallback?: boolean | null
+  fallbackReason?: string | null
+  skipReason?: string | null
+  taskSuccess?: number | null
+  nextActionFidelity?: number | null
+  toolArgumentAccuracy?: number | null
+  schemaValidity?: number | null
+  recoverySuccess?: number | null
+  unsafeReplay?: number | null
+  restoreLatencyMs?: number | null
+  createdAt?: string | number | null
+}
+
+export type CompressionBenchMetric = {
+  metricId?: string
+  runId?: string
+  caseId?: string
+  metricLevel?: string | null
+  algorithmId?: string | null
+  baselineAlgorithmId?: string | null
+  metricName?: string | null
+  value: number | null
+  unit?: string | null
+  aggregation?: string | null
+  sampleCount?: number | null
+  ciLower?: number | null
+  ciUpper?: number | null
+  splitName?: string | null
+  dimensionKey?: string | null
+  inputTokens: number | null
+  outputTokens: number | null
+  savedTokens: number | null
+  compressionRatio: number | null
+  durationMs: number | null
+  qualityScore: number | null
+  fallback: boolean | null
+  effective: boolean | null
+}
+
+export type CompressionBenchResult = {
+  available: boolean
+  runs: CompressionBenchRun[]
+  cases: CompressionBenchCase[]
+  metrics: CompressionBenchMetric[]
+  reason?: string
+}
+
+function benchRecords(payload: unknown, keys: string[]): unknown[] {
+  const root = asRecord(payload)
+  const data = asRecord(root?.data)
+  const bench = asRecord(root?.bench) ?? asRecord(data?.bench)
+  const experiment = asRecord(root?.experiment) ?? asRecord(data?.experiment)
+  for (const key of keys) {
+    const value = root?.[key] ?? data?.[key] ?? bench?.[key] ?? experiment?.[key]
+    if (Array.isArray(value)) return value
+  }
+  return []
+}
+
+function benchTimestamp(value: unknown): string | number | null {
+  return typeof value === 'string' || typeof value === 'number' ? value : null
+}
+
+function normalizeBenchRun(value: unknown): CompressionBenchRun | null {
+  const raw = asRecord(value)
+  const runId = stringValue(raw?.runId ?? raw?.run_id ?? raw?.benchRunId ?? raw?.bench_run_id ?? raw?.id)
+  if (!runId) return null
+  return {
+    runId,
+    workflowId: stringValue(raw?.workflowId ?? raw?.workflow_id) ?? undefined,
+    name: stringValue(raw?.name ?? raw?.title ?? raw?.experimentName ?? raw?.experiment_name),
+    experimentVersion: stringValue(raw?.experimentVersion ?? raw?.experiment_version),
+    targetType: stringValue(raw?.targetType ?? raw?.target_type),
+    status: stringValue(raw?.status ?? raw?.state),
+    model: stringValue(raw?.model),
+    suite: stringValue(raw?.suite),
+    scene: stringValue(raw?.scene),
+    datasetName: stringValue(raw?.datasetName ?? raw?.dataset_name),
+    datasetVersion: stringValue(raw?.datasetVersion ?? raw?.dataset_version),
+    splitName: stringValue(raw?.splitName ?? raw?.split_name),
+    description: stringValue(raw?.description ?? raw?.remark ?? raw?.notes),
+    startedAt: benchTimestamp(raw?.startedAt ?? raw?.started_at),
+    completedAt: benchTimestamp(raw?.completedAt ?? raw?.completed_at ?? raw?.finishedAt ?? raw?.finished_at),
+    createdAt: benchTimestamp(raw?.createdAt ?? raw?.created_at ?? raw?.gmtCreate ?? raw?.gmt_create ?? raw?.submittedAt ?? raw?.submitted_at),
+    caseCount: numeric(raw?.caseCount ?? raw?.case_count ?? raw?.casesCount ?? raw?.cases_count),
+    metricCount: numeric(raw?.metricCount ?? raw?.metric_count),
+    algorithmCount: numeric(raw?.algorithmCount ?? raw?.algorithm_count ?? raw?.algorithmsCount ?? raw?.algorithms_count),
+    tokenReduction: numeric(raw?.tokenReduction ?? raw?.token_reduction),
+    taskSuccess: numeric(raw?.taskSuccess ?? raw?.task_success),
+    recoverySuccess: numeric(raw?.recoverySuccess ?? raw?.recovery_success),
+  }
+}
+
+function normalizeBenchCase(value: unknown): CompressionBenchCase | null {
+  const raw = asRecord(value)
+  const caseId = stringValue(raw?.caseId ?? raw?.case_id ?? raw?.id)
+  if (!caseId) return null
+  return {
+    caseId,
+    runId: stringValue(raw?.runId ?? raw?.run_id ?? raw?.benchRunId ?? raw?.bench_run_id) ?? undefined,
+    caseIndex: numeric(raw?.caseIndex ?? raw?.case_index),
+    name: stringValue(raw?.name ?? raw?.title ?? raw?.caseName ?? raw?.case_name),
+    status: stringValue(raw?.status ?? raw?.state),
+    algorithmId: stringValue(raw?.algorithmId ?? raw?.algorithm_id ?? raw?.algorithm),
+    algorithmVersion: stringValue(raw?.algorithmVersion ?? raw?.algorithm_version),
+    baselineAlgorithmId: stringValue(raw?.baselineAlgorithmId ?? raw?.baseline_algorithm_id),
+    splitName: stringValue(raw?.splitName ?? raw?.split_name),
+    topology: stringValue(raw?.topology),
+    schemaPattern: stringValue(raw?.schemaPattern ?? raw?.schema_pattern),
+    toolArgumentShape: stringValue(raw?.toolArgumentShape ?? raw?.tool_argument_shape),
+    faultMode: stringValue(raw?.faultMode ?? raw?.fault_mode),
+    retryCount: numeric(raw?.retryCount ?? raw?.retry_count),
+    budgetTokens: numeric(raw?.budgetTokens ?? raw?.budget_tokens),
+    inputTokens: numeric(raw?.inputTokens ?? raw?.input_tokens ?? raw?.tokensBefore ?? raw?.tokens_before),
+    outputTokens: numeric(raw?.outputTokens ?? raw?.output_tokens ?? raw?.tokensAfter ?? raw?.tokens_after),
+    savedTokens: numeric(raw?.savedTokens ?? raw?.saved_tokens ?? raw?.tokensSaved ?? raw?.tokens_saved),
+    compressionRatio: numeric(raw?.compressionRatio ?? raw?.compression_ratio ?? raw?.ratio),
+    durationMs: numeric(raw?.durationMs ?? raw?.duration_ms ?? raw?.latencyMs ?? raw?.latency_ms),
+    effectiveInPrompt: booleanValue(raw?.effectiveInPrompt ?? raw?.effective_in_prompt),
+    wasCompressed: booleanValue(raw?.wasCompressed ?? raw?.was_compressed),
+    fallback: booleanValue(raw?.fallback ?? raw?.isFallback ?? raw?.is_fallback),
+    fallbackReason: stringValue(raw?.fallbackReason ?? raw?.fallback_reason),
+    skipReason: stringValue(raw?.skipReason ?? raw?.skip_reason),
+    taskSuccess: numeric(raw?.taskSuccess ?? raw?.task_success),
+    nextActionFidelity: numeric(raw?.nextActionFidelity ?? raw?.next_action_fidelity),
+    toolArgumentAccuracy: numeric(raw?.toolArgumentAccuracy ?? raw?.tool_argument_accuracy),
+    schemaValidity: numeric(raw?.schemaValidity ?? raw?.schema_validity),
+    recoverySuccess: numeric(raw?.recoverySuccess ?? raw?.recovery_success),
+    unsafeReplay: numeric(raw?.unsafeReplay ?? raw?.unsafe_replay),
+    restoreLatencyMs: numeric(raw?.restoreLatencyMs ?? raw?.restore_latency_ms),
+    createdAt: benchTimestamp(raw?.createdAt ?? raw?.created_at ?? raw?.startedAt ?? raw?.started_at),
+  }
+}
+
+function normalizeBenchMetric(value: unknown): CompressionBenchMetric | null {
+  const raw = asRecord(value)
+  if (!raw) return null
+  const metricName = stringValue(raw.metricName ?? raw.metric_name ?? raw.name ?? raw.key ?? raw.metric)
+  const valueNumber = numeric(raw.value ?? raw.metricValue ?? raw.metric_value ?? raw.metricValueNumber ?? raw.metric_value_number)
+  const hasMetric = metricName || valueNumber != null || raw.inputTokens != null || raw.input_tokens != null || raw.compressionRatio != null || raw.compression_ratio != null
+  if (!hasMetric) return null
+  return {
+    metricId: stringValue(raw.metricId ?? raw.metric_id ?? raw.id) ?? undefined,
+    runId: stringValue(raw.runId ?? raw.run_id ?? raw.benchRunId ?? raw.bench_run_id) ?? undefined,
+    caseId: stringValue(raw.caseId ?? raw.case_id) ?? undefined,
+    metricLevel: stringValue(raw.metricLevel ?? raw.metric_level),
+    algorithmId: stringValue(raw.algorithmId ?? raw.algorithm_id ?? raw.algorithm),
+    baselineAlgorithmId: stringValue(raw.baselineAlgorithmId ?? raw.baseline_algorithm_id),
+    metricName,
+    value: valueNumber,
+    unit: stringValue(raw.unit ?? raw.metricUnit ?? raw.metric_unit),
+    aggregation: stringValue(raw.aggregation),
+    sampleCount: numeric(raw.sampleCount ?? raw.sample_count),
+    ciLower: numeric(raw.ciLower ?? raw.ci_lower),
+    ciUpper: numeric(raw.ciUpper ?? raw.ci_upper),
+    splitName: stringValue(raw.splitName ?? raw.split_name),
+    dimensionKey: stringValue(raw.dimensionKey ?? raw.dimension_key),
+    inputTokens: numeric(raw.inputTokens ?? raw.input_tokens ?? raw.tokensBefore ?? raw.tokens_before),
+    outputTokens: numeric(raw.outputTokens ?? raw.output_tokens ?? raw.tokensAfter ?? raw.tokens_after),
+    savedTokens: numeric(raw.savedTokens ?? raw.saved_tokens ?? raw.tokensSaved ?? raw.tokens_saved),
+    compressionRatio: numeric(raw.compressionRatio ?? raw.compression_ratio ?? raw.ratio),
+    durationMs: numeric(raw.durationMs ?? raw.duration_ms ?? raw.latencyMs ?? raw.latency_ms),
+    qualityScore: numeric(raw.qualityScore ?? raw.quality_score ?? raw.score),
+    fallback: booleanValue(raw.fallback ?? raw.isFallback ?? raw.is_fallback),
+    effective: booleanValue(raw.effective ?? raw.effectiveInPrompt ?? raw.effective_in_prompt),
+  }
+}
+
+function normalizeBenchPayload(payload: unknown): CompressionBenchResult {
+  const root = asRecord(payload)
+  const data = asRecord(root?.data)
+  const detailRun = normalizeBenchRun(root?.run ?? data?.run)
+  return {
+    available: true,
+    runs: detailRun ? [detailRun] : benchRecords(payload, ['runs', 'benchRuns', 'bench_runs', 'experimentRuns', 'experiment_runs']).map(normalizeBenchRun).filter((value): value is CompressionBenchRun => value !== null),
+    cases: benchRecords(payload, ['cases', 'benchCases', 'bench_cases', 'experimentCases', 'experiment_cases']).map(normalizeBenchCase).filter((value): value is CompressionBenchCase => value !== null),
+    metrics: benchRecords(payload, ['metrics', 'benchMetrics', 'bench_metrics', 'experimentMetrics', 'experiment_metrics']).map(normalizeBenchMetric).filter((value): value is CompressionBenchMetric => value !== null),
+  }
+}
+
+export function useCompressionBench(params: CompressionDashboardParams): ReturnType<typeof useQuery<CompressionBenchResult>> {
+  const { from, to } = params
+  return useQuery<CompressionBenchResult>({
+    queryKey: ['compression-bench-runs', params.workflowId ?? null, from, to],
+    queryFn: async () => {
+      const query = new URLSearchParams({ from: String(from), to: String(to), limit: '200' })
+      if (params.workflowId) query.set('workflowId', params.workflowId)
+      const payload = await readCompressionEndpoint(`/api/bench/compression/runs?${query.toString()}`)
+      if (payload && typeof payload === 'object' && (payload as Record<string, unknown>).available === false) {
+        return { available: false, runs: [], cases: [], metrics: [], reason: String((payload as Record<string, unknown>).reason ?? '当前 ClawWeb 未提供上下文压缩实验 API') }
+      }
+      return normalizeBenchPayload(payload)
+    },
+    enabled: Number.isFinite(from) && Number.isFinite(to),
+    staleTime: 30_000,
+  })
+}
+
+export function useCompressionBenchDetail(runId: string | undefined): ReturnType<typeof useQuery<CompressionBenchResult>> {
+  return useQuery<CompressionBenchResult>({
+    queryKey: ['compression-bench-run', runId ?? null],
+    queryFn: async () => {
+      const payload = await readCompressionEndpoint(`/api/bench/compression/runs/${encodeURIComponent(runId as string)}`)
+      if (payload && typeof payload === 'object' && (payload as Record<string, unknown>).available === false) {
+        return { available: false, runs: [], cases: [], metrics: [], reason: String((payload as Record<string, unknown>).reason ?? '当前 ClawWeb 未提供上下文压缩实验详情 API') }
+      }
+      return normalizeBenchPayload(payload)
+    },
+    enabled: Boolean(runId),
+    staleTime: 30_000,
+  })
+}

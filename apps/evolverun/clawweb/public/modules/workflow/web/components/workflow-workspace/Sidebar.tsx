@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-export type WorkspaceView = 'dashboard' | 'workbench' | 'todo-admin' | 'overview' | 'compression' | 'diagnosis' | 'remedies' | 'editor' | 'management'
+export type WorkspaceView = 'dashboard' | 'workbench' | 'todo-admin' | 'overview' | 'compression' | 'compression-experiment' | 'diagnosis' | 'remedies' | 'editor' | 'management'
 
 type WorkspaceIcon = WorkspaceView
 type NavItem = { key: WorkspaceView; label: string; icon: WorkspaceIcon; count?: number }
@@ -9,6 +9,7 @@ interface SidebarProps {
   activeView: WorkspaceView
   onViewChange: (view: WorkspaceView) => void
   isAdmin: boolean
+  isBenchAdmin?: boolean
   hasWorkflow: boolean
   counts?: { diagnosis?: number; remedies?: number }
   compact?: boolean
@@ -21,6 +22,7 @@ function NavIcon({ name }: { name: WorkspaceIcon }) {
     'todo-admin': <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="m6 9 1 1 2-2m2 1h6m-11 6 1 1 2-2m2 1h6" /></>,
     overview: <><path d="M4 17V7" /><path d="M4 17h16" /><path d="m7 13 3-3 3 2 5-6" /><path d="M15 6h3v3" /></>,
     compression: <><path d="M4 6h16" /><path d="M4 12h16" /><path d="M4 18h16" /><circle cx="8" cy="6" r="1.5" /><circle cx="15" cy="12" r="1.5" /><circle cx="11" cy="18" r="1.5" /></>,
+    'compression-experiment': <><path d="M5 4h14v16H5z" /><path d="M8 8h8M8 12h8M8 16h5" /></>,
     diagnosis: <><circle cx="12" cy="12" r="9" /><path d="M12 7v6" /><path d="M12 17h.01" /></>,
     remedies: <><path d="m12 3 8 4.5-8 4.5-8-4.5L12 3Z" /><path d="m4 12 8 4.5 8-4.5" /><path d="m4 16.5 8 4.5 8-4.5" /></>,
     editor: <><path d="m8 9-3 3 3 3" /><path d="m16 9 3 3-3 3" /><path d="m14 5-4 14" /></>,
@@ -39,10 +41,11 @@ function NavButton({ item, active, onClick, compact = false }: { item: NavItem; 
   </button>
 }
 
-export default function Sidebar({ activeView, onViewChange, isAdmin, hasWorkflow, counts, compact = false }: SidebarProps) {
+export default function Sidebar({ activeView, onViewChange, isAdmin, isBenchAdmin = false, hasWorkflow, counts, compact = false }: SidebarProps) {
   const analysisItems: NavItem[] = [
     { key: 'overview', label: '运行概览', icon: 'overview' },
     { key: 'compression', label: '上下文压缩', icon: 'compression' },
+    ...(isAdmin || isBenchAdmin ? [{ key: 'compression-experiment' as const, label: '上下文压缩实验', icon: 'compression-experiment' as const }] : []),
     { key: 'diagnosis', label: '问题与优化', icon: 'diagnosis', count: counts?.diagnosis },
     { key: 'remedies', label: '可复用经验', icon: 'remedies', count: counts?.remedies },
   ]

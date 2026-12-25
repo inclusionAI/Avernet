@@ -9,6 +9,7 @@ import ApprovalTodoAdmin from '../components/workflow-workspace/ApprovalTodoAdmi
 import Sidebar, { type WorkspaceView } from '../components/workflow-workspace/Sidebar'
 import OverviewTab from '../components/workflow-workspace/OverviewTab'
 import WorkflowCompressionView from '../components/workflow-workspace/WorkflowCompressionView'
+import ContextCompressionExperimentView from '../components/workflow-workspace/ContextCompressionExperimentView'
 import EditorTab from '../components/workflow-workspace/EditorTab'
 import ManagementTab from '../components/workflow-workspace/ManagementTab'
 import EvolutionTab from '../components/workflow-workspace/EvolutionTab'
@@ -27,6 +28,7 @@ import type { ClientUser, WorkflowSpec } from '@avernet/clawweb-shared/web/types
 const VIEW_META: Record<Exclude<WorkspaceView, 'dashboard' | 'workbench' | 'todo-admin'>, { title: string; description: string }> = {
   overview: { title: '运行概览', description: '查看当前工作流的运行状态与近期表现' },
   compression: { title: '上下文压缩', description: '查看当前工作流全部运行实例的压缩观测与算法效果' },
+  'compression-experiment': { title: '上下文压缩实验', description: '查看实验运行、算法对比与 case 明细' },
   diagnosis: { title: '问题与优化', description: '从异常证据到建议、应用与效果验证' },
   remedies: { title: '可复用经验', description: '查看经过边界审核、可复用的知识与修法' },
   editor: { title: '编辑器', description: '编辑工作流结构、节点与执行配置' },
@@ -36,7 +38,7 @@ const VIEW_META: Record<Exclude<WorkspaceView, 'dashboard' | 'workbench' | 'todo
 function viewFromSearch(params: URLSearchParams): WorkspaceView {
   const tab = params.get('tab')
   if (tab === 'dashboard' || tab === 'todo-admin') return tab
-  if (tab === 'overview' || tab === 'compression' || tab === 'editor' || tab === 'management' || tab === 'workbench') return tab
+  if (tab === 'overview' || tab === 'compression' || tab === 'compression-experiment' || tab === 'editor' || tab === 'management' || tab === 'workbench') return tab
   if (tab === 'evolution') {
     const section = params.get('evoTab')
     if (section === 'remedies') return section
@@ -46,9 +48,10 @@ function viewFromSearch(params: URLSearchParams): WorkspaceView {
   return 'overview'
 }
 
-function accessibleView(view: WorkspaceView, isAdmin: boolean): WorkspaceView {
+function accessibleView(view: WorkspaceView, isAdmin: boolean, isBenchAdmin: boolean): WorkspaceView {
   if (!isAdmin && view === 'dashboard') return 'diagnosis'
   if (!isAdmin && view === 'todo-admin') return 'workbench'
+  if (!isAdmin && !isBenchAdmin && view === 'compression-experiment') return 'overview'
   return view
 }
 
@@ -117,7 +120,7 @@ function WorkspaceForUser({ user }: { user: ClientUser | null }) {
   // current tab mounted while an upload is active so cleanup cannot abort it
   // before the listener has a chance to reject and restore the traversal.
   const committedView = useRef(requestedView)
-  const activeView = accessibleView(pendingWorkspacePop && hasAnyPackVersionUpload() ? committedView.current : requestedView, isAdmin)
+  const activeView = accessibleView(pendingWorkspacePop && hasAnyPackVersionUpload() ? committedView.current : requestedView, isAdmin, user?.isBenchAdmin === true)
   useLayoutEffect(() => {
     if (!pendingWorkspacePop) committedView.current = requestedView
   }, [pendingWorkspacePop, requestedView])
@@ -433,7 +436,7 @@ function WorkspaceForUser({ user }: { user: ClientUser | null }) {
   }, [handleCloneCreate, handleCreate])
 
   return <WorkspacePopPendingContext.Provider value={pendingWorkspacePop}><div className="flex h-[calc(100vh-3.5rem)] overflow-hidden bg-slate-50">
-    <Sidebar compact={activeView === 'editor'} activeView={activeView} onViewChange={changeView} isAdmin={isAdmin} hasWorkflow={Boolean(selectedWorkflow)} />
+    <Sidebar compact={activeView === 'editor'} activeView={activeView} onViewChange={changeView} isAdmin={isAdmin} isBenchAdmin={user?.isBenchAdmin === true} hasWorkflow={Boolean(selectedWorkflow)} />
 
     <main className="flex min-w-0 flex-1 flex-col bg-slate-50">
       {transitionError && <p role="alert" className="px-4 py-2 text-sm text-destructive">{transitionError}</p>}
@@ -488,6 +491,7 @@ function WorkspaceForUser({ user }: { user: ClientUser | null }) {
           {activeView === 'editor' ? <div className="min-h-0 flex-1 overflow-hidden"><EditorTab workflowId={workflowId} /></div> : <div className="min-h-0 flex-1 overflow-y-auto p-6">
             {activeView === 'overview' && <OverviewTab workflow={selectedWorkflow} />}
             {activeView === 'compression' && <WorkflowCompressionView workflowId={workflowId} />}
+            {activeView === 'compression-experiment' && <ContextCompressionExperimentView workflowId={workflowId} />}
             {activeView === 'management' && <ManagementTab workflowId={workflowId} workflowTitle={selectedWorkflow.workflow_title} onDeleted={handleDeleted} />}
             {(activeView === 'diagnosis' || activeView === 'remedies') && <EvolutionTab
               workflowId={workflowId}

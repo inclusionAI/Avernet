@@ -7,6 +7,10 @@ import {
   digestCanonicalJson,
   validateWorkflowEvolutionAnalysisResult,
 } from "../services/evolution/contracts.js";
+import {
+  isCompressionObservationTableMissing,
+  projectCompressionObservations,
+} from "./context-compression-observation-projector.js";
 
 export type WorkflowRunEvidenceInput = {
   eventId: string;
@@ -130,6 +134,12 @@ export class WorkflowEvolutionRepository {
           if (existing.payload_digest !== event.payloadDigest) {
             throw new WorkflowEvidenceDigestConflictError(`evidence digest conflict for ${event.eventId}`);
           }
+          try {
+            await projectCompressionObservations(tx, event);
+          } catch (error) {
+            if (!isCompressionObservationTableMissing(error)) throw error;
+            console.warn("[evolve] workflow_compression_observations is unavailable; evidence event retained");
+          }
           receipts.push({ eventId: event.eventId, status: "duplicate" });
           continue;
         }
@@ -145,6 +155,12 @@ export class WorkflowEvolutionRepository {
           [event.eventId, event.payloadDigest, event.flowId, event.workflowId, event.nodeId ?? null,
             event.eventType, event.producer, event.eventSeq, event.occurredAtMs, payloadJson, now, now],
         );
+        try {
+          await projectCompressionObservations(tx, event);
+        } catch (error) {
+          if (!isCompressionObservationTableMissing(error)) throw error;
+          console.warn("[evolve] workflow_compression_observations is unavailable; evidence event retained");
+        }
         receipts.push({ eventId: event.eventId, status: "inserted" });
       }
       return receipts;

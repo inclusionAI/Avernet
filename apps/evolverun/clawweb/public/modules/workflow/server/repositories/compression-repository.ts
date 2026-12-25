@@ -100,6 +100,37 @@ export type CompressionListOptions = {
   allowedBotOrigins?: string[];
 };
 
+type CompressionObservationRow = {
+  id: number;
+  observation_id: string;
+  event_id: string | null;
+  event_seq: number | null;
+  flow_id: string;
+  workflow_id: string;
+  node_id: string | null;
+  origin_bot_id: string | null;
+  producer: string;
+  phase: string | null;
+  algorithm_id: string;
+  algorithm_version: string | null;
+  schema_version: string | null;
+  status: string;
+  input_tokens: number | string | null;
+  output_tokens: number | string | null;
+  saved_tokens: number | string | null;
+  compression_ratio: number | string | null;
+  duration_ms: number | string | null;
+  input_messages: number | string | null;
+  output_messages: number | string | null;
+  effective_in_prompt: number | boolean | null;
+  was_compressed: number | boolean | null;
+  fallback: number | boolean | null;
+  fallback_reason: string | null;
+  skip_reason: string | null;
+  steps_applied_json: string | null;
+  occurred_at_ms: number | string;
+};
+
 type CompressionEvidenceRow = {
   id: number;
   event_id: string;
@@ -392,6 +423,81 @@ export function normalizeCompressionEvidence(payload: unknown): NormalizedSource
   return compression ? flattenCompressionSources(compression) : [];
 }
 
+function numericOrUndefined(value: number | string | null | undefined): number | undefined {
+  if (value == null) return undefined;
+  const number = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(number) ? number : undefined;
+}
+
+function booleanOrUndefined(value: number | boolean | null | undefined): boolean | undefined {
+  if (value == null) return undefined;
+  if (typeof value === "boolean") return value;
+  return value !== 0;
+}
+
+function parseSteps(value: string | null): string[] | undefined {
+  if (!value) return undefined;
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return safeStringArray(parsed);
+  } catch {
+    return undefined;
+  }
+}
+
+function toCompressionObservationEvent(row: CompressionObservationRow): CompressionEvent {
+  const inputTokens = numericOrUndefined(row.input_tokens);
+  const outputTokens = numericOrUndefined(row.output_tokens);
+  const explicitSaved = numericOrUndefined(row.saved_tokens);
+  const savedTokens = explicitSaved ?? (inputTokens !== undefined && outputTokens !== undefined
+    ? Math.max(inputTokens - outputTokens, 0)
+    : undefined);
+  const ratio = numericOrUndefined(row.compression_ratio);
+  const compression: CompressionEvidence = {
+    source: "observation",
+    primary: true,
+    algorithmId: String(row.algorithm_id),
+    ...(row.algorithm_version ? { algorithmVersion: String(row.algorithm_version) } : {}),
+    ...(row.schema_version ? { schemaVersion: String(row.schema_version) } : {}),
+    ...(row.phase ? { phase: String(row.phase) } : {}),
+    status: String(row.status),
+    ...(inputTokens !== undefined ? { inputTokens } : {}),
+    ...(outputTokens !== undefined ? { outputTokens } : {}),
+    ...(savedTokens !== undefined ? { savedTokens } : {}),
+    ...(ratio !== undefined ? { ratio, compressionRatio: ratio } : {}),
+    ...(numericOrUndefined(row.duration_ms) !== undefined ? { durationMs: numericOrUndefined(row.duration_ms) } : {}),
+    ...(numericOrUndefined(row.input_messages) !== undefined ? { inputMessages: numericOrUndefined(row.input_messages) } : {}),
+    ...(numericOrUndefined(row.output_messages) !== undefined ? { outputMessages: numericOrUndefined(row.output_messages) } : {}),
+    ...(booleanOrUndefined(row.effective_in_prompt) !== undefined ? { effectiveInPrompt: booleanOrUndefined(row.effective_in_prompt) } : {}),
+    ...(booleanOrUndefined(row.was_compressed) !== undefined ? { wasCompressed: booleanOrUndefined(row.was_compressed) } : {}),
+    ...(booleanOrUndefined(row.fallback) !== undefined ? { fallback: booleanOrUndefined(row.fallback) } : {}),
+    ...(row.fallback_reason ? { fallbackReason: String(row.fallback_reason) } : {}),
+    ...(row.skip_reason ? { skipReason: String(row.skip_reason) } : {}),
+    ...(parseSteps(row.steps_applied_json) ? { stepsApplied: parseSteps(row.steps_applied_json) } : {}),
+  };
+  const eventId = String(row.event_id ?? row.observation_id);
+  const eventSeq = numericOrUndefined(row.event_seq) ?? Number(row.id);
+  const timestamp = numericOrUndefined(row.occurred_at_ms) ?? 0;
+  return {
+    id: Number(row.id),
+    event_id: eventId,
+    flow_id: String(row.flow_id),
+    workflow_id: String(row.workflow_id),
+    node_id: row.node_id == null ? null : String(row.node_id),
+    event_type: "compression.observation",
+    producer: String(row.producer || "clawmind"),
+    event_seq: eventSeq,
+    occurred_at_ms: timestamp,
+    compression,
+    ...compression,
+    eventId,
+    flowId: String(row.flow_id),
+    workflowId: String(row.workflow_id),
+    nodeId: row.node_id == null ? null : String(row.node_id),
+    timestamp,
+  };
+}
+
 function toCompressionEvents(row: CompressionEvidenceRow): CompressionEvent[] {
   let payload: unknown;
   try {
@@ -446,6 +552,28 @@ function addOriginFilter(clauses: string[], params: unknown[], origins: string[]
   const placeholders = origins.map(() => "?").join(", ");
   clauses.push(`(fr.origin_bot_id IS NULL OR fr.origin_bot_id = '' OR fr.origin_bot_id IN (${placeholders}))`);
   params.push(...origins);
+}
+
+function compressionEventKey(event: CompressionEvent): string {
+  const explicitPhase = typeof event.compression.phase === "string" ? event.compression.phase : "";
+  const source = typeof event.compression.source === "string" ? event.compression.source : "";
+  const phase = source === "structuredContext.stats"
+    ? "structured-context"
+    : source === "session.summary"
+      ? "session-summary"
+      : explicitPhase;
+  return `${event.event_id}\u0000${phase}`;
+}
+
+function compareCompressionEvents(a: CompressionEvent, b: CompressionEvent, orderBy: string): number {
+  const descending = /\bDESC\b/i.test(orderBy);
+  const compare = (left: number, right: number): number => left === right ? 0 : left < right ? -1 : 1;
+  const byTime = compare(a.occurred_at_ms, b.occurred_at_ms);
+  if (byTime !== 0) return descending ? -byTime : byTime;
+  const bySequence = compare(a.event_seq, b.event_seq);
+  if (bySequence !== 0) return descending ? -bySequence : bySequence;
+  const byId = compare(a.id, b.id);
+  return descending ? -byId : byId;
 }
 
 function metricEvents(events: CompressionEvent[]): CompressionEvent[] {
@@ -773,6 +901,45 @@ export class CompressionRepository {
     };
   }
 
+  private async queryObservations(
+    clauses: string[],
+    params: unknown[],
+    orderBy: string,
+    limit: number,
+    offset: number,
+  ): Promise<CompressionObservationRow[] | null> {
+    try {
+      const observationClauses = clauses.map((clause) => clause
+        .replace(/\be\.flow_id\b/g, "o.flow_id")
+        .replace(/\be\.workflow_id\b/g, "o.workflow_id")
+        .replace(/\be\.occurred_at_ms\b/g, "o.occurred_at_ms")
+        .replace(/\bfr\.origin_bot_id\b/g, "o.origin_bot_id"));
+      const where = observationClauses.length > 0 ? ` WHERE ${observationClauses.join(" AND ")}` : "";
+      const observationOrder = orderBy
+        .replace(/\be\.occurred_at_ms\b/g, "o.occurred_at_ms")
+        .replace(/\be\.event_seq\b/g, "COALESCE(o.event_seq, o.id)")
+        .replace(/\be\.id\b/g, "o.id");
+      return await this.db.query<CompressionObservationRow>(
+        `SELECT o.id, o.observation_id, o.event_id, o.event_seq, o.flow_id, o.workflow_id, o.node_id,
+                o.origin_bot_id, o.producer, o.phase, o.algorithm_id, o.algorithm_version,
+                o.schema_version, o.status, o.input_tokens, o.output_tokens, o.saved_tokens,
+                o.compression_ratio, o.duration_ms, o.input_messages, o.output_messages,
+                o.effective_in_prompt, o.was_compressed, o.fallback, o.fallback_reason,
+                o.skip_reason, o.steps_applied_json, o.occurred_at_ms
+         FROM workflow_compression_observations o${where}
+         ORDER BY ${observationOrder} LIMIT ? OFFSET ?`,
+        [...params, limit + 1, offset],
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      // Old environments may not have received the already-executed DDL yet.
+      // Treat only missing-table errors as a compatibility fallback; surface
+      // permission/SQL errors instead of silently hiding observability data.
+      if (/no such table|doesn't exist|does not exist|unknown table|table .*not found/i.test(message)) return null;
+      throw error;
+    }
+  }
+
   private async list(
     clauses: string[],
     params: unknown[],
@@ -786,20 +953,57 @@ export class CompressionRepository {
       const queryParams = [...params];
       addOriginFilter(queryClauses, queryParams, allowedBotOrigins);
       const where = queryClauses.length > 0 ? ` WHERE ${queryClauses.join(" AND ")}` : "";
-      const rows = await this.db.query<CompressionEvidenceRow>(
+      const fetchLimit = Math.min(limit + offset + 1, 100_001);
+      const observationRows = await this.queryObservations(queryClauses, queryParams, orderBy, fetchLimit, 0);
+      const hasValidObservationShape = observationRows !== null
+        && observationRows.every((row) => typeof row.observation_id === "string" && row.observation_id.length > 0
+          && typeof row.algorithm_id === "string" && row.algorithm_id.length > 0);
+
+      // If the projection table is unavailable (or returned an unexpected
+      // shape), preserve the original evidence-only behavior. This keeps old
+      // ClawWeb deployments readable while the new table rolls out.
+      if (!hasValidObservationShape) {
+        const rows = await this.db.query<CompressionEvidenceRow>(
+          `SELECT e.id, e.event_id, e.flow_id, e.workflow_id, e.node_id, e.event_type, e.producer,
+                  e.event_seq, e.occurred_at_ms, e.payload_json, fr.origin_bot_id
+           FROM workflow_run_evidence_events e
+           LEFT JOIN flow_runs fr ON fr.flow_id = e.flow_id${where}
+           ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
+          [...queryParams, limit + 1, offset],
+        );
+        return {
+          events: rows.slice(0, limit).flatMap(toCompressionEvents),
+          limit,
+          offset,
+          hasMore: rows.length > limit,
+        };
+      }
+
+      // Read both sources during migration. New observations win for the
+      // same event/phase; legacy evidence remains as a supplement
+      // for history that has not yet been projected into the new table.
+      const observationEvents = observationRows.map(toCompressionObservationEvent);
+      const evidenceRows = await this.db.query<CompressionEvidenceRow>(
         `SELECT e.id, e.event_id, e.flow_id, e.workflow_id, e.node_id, e.event_type, e.producer,
                 e.event_seq, e.occurred_at_ms, e.payload_json, fr.origin_bot_id
          FROM workflow_run_evidence_events e
          LEFT JOIN flow_runs fr ON fr.flow_id = e.flow_id${where}
          ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
-        [...queryParams, limit + 1, offset],
+        [...queryParams, fetchLimit + 1, 0],
       );
-      const hasMore = rows.length > limit;
+      const evidenceEvents = evidenceRows.flatMap(toCompressionEvents);
+      const observationKeys = new Set(observationEvents.map(compressionEventKey));
+      const merged = observationEvents
+        .concat(evidenceEvents.filter((event) => !observationKeys.has(compressionEventKey(event))))
+        .sort((a, b) => compareCompressionEvents(a, b, orderBy));
+      const events = merged.slice(offset, offset + limit);
       return {
-        events: rows.slice(0, limit).flatMap(toCompressionEvents),
+        events,
         limit,
         offset,
-        hasMore,
+        hasMore: observationRows.length > fetchLimit
+          || evidenceRows.length > fetchLimit
+          || merged.length > offset + limit,
       };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

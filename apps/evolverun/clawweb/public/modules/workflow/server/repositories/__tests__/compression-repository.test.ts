@@ -349,6 +349,62 @@ describe("CompressionRepository", () => {
       }),
     ]);
   });
+  it("prefers projected observations and keeps unprojected legacy evidence visible", async () => {
+    const payload = {
+      evidence: {
+        compression: {
+          structuredContext: { stats: { inputTokens: 100, outputTokens: 50, algorithmId: "legacy" } },
+          session: { phases: [{ phase: "before_prompt_build", inputTokens: 80, outputTokens: 40, algorithmId: "legacy-phase" }] },
+        },
+      },
+    };
+    const observation = {
+      id: 9,
+      observation_id: "obs-1",
+      event_id: "EVT-1",
+      event_seq: 1,
+      flow_id: "flow-1",
+      workflow_id: "wf-1",
+      node_id: "agent",
+      origin_bot_id: null,
+      producer: "clawmind",
+      phase: "structured-context",
+      algorithm_id: "projected",
+      algorithm_version: "v1",
+      schema_version: "context-compression/v1",
+      status: "compressed",
+      input_tokens: 120,
+      output_tokens: 60,
+      saved_tokens: 60,
+      compression_ratio: 0.5,
+      duration_ms: 4,
+      input_messages: null,
+      output_messages: null,
+      effective_in_prompt: 1,
+      was_compressed: 1,
+      fallback: 0,
+      fallback_reason: null,
+      skip_reason: null,
+      steps_applied_json: '["dedup"]',
+      occurred_at_ms: 1_700_000_000_009,
+    };
+    const legacy = row(1, "flow-1", payload, "EVT-1");
+    const db = databaseByQuery([legacy], []);
+    vi.mocked(db.query).mockImplementation(async (sql: unknown) => {
+      const text = String(sql);
+      if (text.includes("workflow_compression_observations")) return [observation];
+      return [legacy];
+    });
+
+    const result = await new CompressionRepository(db).listByFlowId("flow-1");
+
+    expect(result.events).toHaveLength(2);
+    expect(result.events).toEqual([
+      expect.objectContaining({ algorithmId: "legacy-phase", phase: "before_prompt_build" }),
+      expect.objectContaining({ algorithmId: "projected", source: "observation", primary: true }),
+    ]);
+  });
+
   it("keeps unobserved workflow runs in coverage and instance rollups", async () => {
     const eventRows = [row(1, "flow-observed", {
       evidence: { compression: { inputTokens: 100, outputTokens: 60, ratio: 0.6, durationMs: 10, algorithmId: "dedup" } },

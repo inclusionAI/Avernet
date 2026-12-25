@@ -13,6 +13,7 @@ import { BenchTemplateVersionRepository } from "./repositories/bench-template-ve
 import { BenchTaskResultRepository } from "./repositories/bench-task-result-repository.js";
 import { BenchArtifactRepository } from "./repositories/bench-artifact-repository.js";
 import { BenchTagRepository } from "./repositories/bench-tag-repository.js";
+import { ContextCompressionBenchRepository } from "./repositories/context-compression-bench-repository.js";
 import { AppConfigRepository } from "./repositories/app-config-repository.js";
 import { createAppConfigRouter } from "./routes/app-config.js";
 import { StageSkillRepository } from "./repositories/stage-skill-repository.js";
@@ -27,6 +28,7 @@ import { createInternalTaskGuardRouter } from "./routes/internal/task-guard.js";
 import { registerGeneratedBenchDomainRoute, type GeneratedBenchBotSpaceResolver } from "./routes/generated-bench-domain.js";
 import { Router as createRouter } from "express";
 import { createBenchRouter } from "./routes/bench.js";
+import { createContextCompressionBenchRouter } from "./routes/context-compression-bench.js";
 import { createStageSkillsRouter } from "./routes/stage-skills.js";
 import { createSkillAssetsRouter } from "./routes/skill-assets.js";
 import { dispatchEvolveCommand, cancelEvolveExecution, dispatchEvolveTaskLogArchive, type EvolveDispatchInput } from "./services/evolve-dispatcher.js";
@@ -95,6 +97,7 @@ export type ClawevolveModule = {
     benchTemplateVersion: BenchTemplateVersionRepository;
     benchRun: BenchRunRepository;
     benchTaskResult: BenchTaskResultRepository;
+  contextCompressionBench: ContextCompressionBenchRepository;
   };
   start(): Promise<void>;
   stop(): Promise<void>;
@@ -122,6 +125,7 @@ export function createClawevolveModule(options: ClawevolveModuleOptions): Clawev
   const benchTaskResult = new BenchTaskResultRepository(db);
   const benchArtifact = new BenchArtifactRepository(db);
   const benchTag = new BenchTagRepository(db);
+  const contextCompressionBench = new ContextCompressionBenchRepository(db);
   const stageSkill = new StageSkillRepository(db);
   const appConfig = new AppConfigRepository(db);
   const skillAsset = new SkillAssetRepository(db, options.botDb);
@@ -205,6 +209,7 @@ export function createClawevolveModule(options: ClawevolveModuleOptions): Clawev
     benchArtifact,
     benchTag,
   ));
+  benchRouter.use(createContextCompressionBenchRouter(contextCompressionBench));
 
   let runAnalysisTimeoutTimer: NodeJS.Timeout | null = null;
   let suggestionApplyTimeoutTimer: NodeJS.Timeout | null = null;
@@ -226,6 +231,7 @@ export function createClawevolveModule(options: ClawevolveModuleOptions): Clawev
       benchTemplateVersion,
       benchRun,
       benchTaskResult,
+      contextCompressionBench,
     },
     async start() {
       if (runAnalysisTimeoutTimer || suggestionApplyTimeoutTimer) return;
