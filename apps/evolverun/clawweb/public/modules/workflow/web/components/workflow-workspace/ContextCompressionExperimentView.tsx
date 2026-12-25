@@ -1,15 +1,14 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
+import CompressionLaunch from './CompressionLaunch'
+import ExperimentResults from './compression-results/ExperimentResults'
 import {
   useCompressionBench,
-  useCompressionBenchCases,
   useCompressionBenchDetail,
-  useCompressionBenchMetrics,
-  type CompressionBenchCase,
-  type CompressionBenchMetric,
-  type CompressionBenchRun,
   type CompressionBenchDetail,
   type CompressionBenchPage,
+  type CompressionBenchRun,
 } from '../../api/hooks'
 
 const DAY_SECONDS = 86_400
@@ -20,25 +19,6 @@ const table = 'w-full whitespace-nowrap text-left text-xs [&_td]:px-3 [&_td]:py-
 const tableHead = 'bg-muted text-muted-foreground'
 const tableBody = 'divide-y divide-border tabular-nums'
 const action = 'rounded-md border border-border px-2 py-1 font-medium text-primary hover:bg-primary/10'
-const columns: {
-  label: string
-  read: (item: CompressionBenchCase) => number | null | undefined
-  format?: (value: number) => string
-}[] = [
-  { label: '输入 token', read: (item) => item.inputTokens },
-  { label: '输出 token', read: (item) => item.outputTokens },
-  { label: '节省 token', read: (item) => item.savedTokens ?? (item.inputTokens != null && item.outputTokens != null ? item.inputTokens - item.outputTokens : null) },
-  { label: 'Token 保留率', read: tokenRetention, format: formatPercent },
-  { label: 'Token 缩减率', read: (item) => { const retention = tokenRetention(item); return retention == null ? null : 1 - retention }, format: formatPercent },
-  { label: '耗时', read: (item) => item.durationMs, format: formatMs },
-  { label: '任务成功', read: (item) => item.taskSuccess },
-  { label: '下一步动作保真度', read: (item) => item.nextActionFidelity },
-  { label: '工具参数准确度', read: (item) => item.toolArgumentAccuracy },
-  { label: 'Schema 有效性', read: (item) => item.schemaValidity },
-  { label: '恢复成功', read: (item) => item.recoverySuccess },
-  { label: '不安全重放', read: (item) => item.unsafeReplay },
-  { label: '恢复耗时', read: (item) => item.restoreLatencyMs, format: formatMs },
-]
 
 type ExperimentDays = 1 | 'yesterday' | 7 | 30
 const benchKeys = ['benchDays', 'benchRunId', 'benchCaseId', 'benchRunOffset', 'benchCaseOffset', 'benchMetricOffset'] as const
@@ -61,22 +41,17 @@ function getWindow(days: ExperimentDays, nowSec: number): { from: number; to: nu
   return { from: nowSec - days * DAY_SECONDS, to: nowSec }
 }
 
-function tokenRetention(item: CompressionBenchCase): number | null {
-  return item.inputTokens != null && item.inputTokens > 0 && item.outputTokens != null
-    ? item.outputTokens / item.inputTokens
-    : null
-}
-
 function formatNumber(value: number | null | undefined): string {
   return value == null ? '—' : value.toLocaleString('zh-CN', { maximumFractionDigits: 6 })
 }
 
-function formatPercent(value: number): string {
-  return `${(value * 100).toFixed(1)}%`
-}
-
-function formatMs(value: number): string {
-  return `${formatNumber(value)} ms`
+function formatStatus(status: string | null | undefined): string {
+  if (!status) return '未标注'
+  const labels: Record<string, string> = {
+    succeeded: '已完成', success: '已完成', completed: '已完成',
+    running: '运行中', pending: '待运行', failed: '失败', cancelled: '已取消',
+  }
+  return labels[status] ?? status
 }
 
 function formatTimestamp(value: string | number | null | undefined): string {
@@ -88,13 +63,8 @@ function formatTimestamp(value: string | number | null | undefined): string {
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('zh-CN', { hour12: false })
 }
 
-function statusLabel(status: string | null | undefined): string {
-  if (!status) return '未标注'
-  const labels: Record<string, string> = {
-    succeeded: '已完成', success: '已完成', completed: '已完成',
-    running: '运行中', pending: '待运行', failed: '失败', cancelled: '已取消',
-  }
-  return labels[status] ?? status
+function isFailed(status: string | null | undefined): boolean {
+  return status === 'failed' || status === 'cancelled'
 }
 
 function State({ title, detail, tone }: { title: string; detail?: string; tone?: 'error' | 'loading' }) {
@@ -139,7 +109,7 @@ function RunList({ runs, partial, selectedRunId, onSelect }: { runs: Compression
                 <td><p className="font-medium">{run.name || run.runId}</p>{run.name && <p className="font-mono text-muted-foreground">{run.runId}</p>}</td>
                 <td>{run.datasetName ?? '—'}{run.datasetVersion && <p className="text-muted-foreground">{run.datasetVersion}</p>}</td>
                 <td>{run.model ?? '—'}</td>
-                <td>{statusLabel(run.status)}</td>
+                <td className={isFailed(run.status) ? 'font-medium text-destructive' : undefined}>{formatStatus(run.status)}</td>
                 <td>{formatNumber(run.caseCount)}</td>
                 <td>{formatNumber(run.algorithmCount)}</td>
                 <td>{formatTimestamp(run.createdAt ?? run.startedAt)}</td>
@@ -153,184 +123,57 @@ function RunList({ runs, partial, selectedRunId, onSelect }: { runs: Compression
   )
 }
 
-function AlgorithmComparison({ cases, partial }: { cases: CompressionBenchCase[]; partial: boolean }) {
-  const groups = useMemo(() => {
-    const byAlgorithm = new Map<string, CompressionBenchCase[]>()
-    for (const item of cases) {
-      if (!item.algorithmId) continue
-      const key = JSON.stringify([item.algorithmId, item.algorithmVersion ?? null, item.splitName ?? null])
-      const group = byAlgorithm.get(key) ?? []
-      group.push(item)
-      byAlgorithm.set(key, group)
-    }
-    return [...byAlgorithm.entries()].sort(([a], [b]) => a.localeCompare(b))
-  }, [cases])
-
+function RunSummary({ run }: { run: Extract<CompressionBenchDetail, { available: true }>['run'] }) {
+  const failed = isFailed(run.status)
   return (
-    <section className={panel} aria-label="算法对比">
-      <h3 className="text-sm font-semibold">算法对比</h3>
-      <p className="my-2 text-xs text-muted-foreground">
-        按算法、版本和 split 汇总当前页的 case。各列为有值 case 的均值，n 为该列样本数。
-        保留率 = 输出 / 输入，缩减率 = 1 − 保留率，仅使用输入大于 0 且输出有值的 case。
-        {partial && '对比仅基于部分 case，不代表整次实验。'}
+    <section className={panel} aria-label="上下文压缩实验运行详情">
+      <p className="text-xs font-medium text-primary">实验运行详情</p>
+      <h2 className="mt-1 font-semibold">{run.name || run.runId}</h2>
+      {run.name && <p className="font-mono text-xs text-muted-foreground">{run.runId}</p>}
+      <p className="mt-2 text-xs">
+        <strong className={failed ? 'font-semibold text-destructive' : 'font-semibold'}>{formatStatus(run.status)}</strong>
+        {!failed && <span className="text-muted-foreground"> · 开始 {formatTimestamp(run.startedAt)} · 完成 {formatTimestamp(run.completedAt)} · 执行位置 {run.scene ?? '—'}</span>}
       </p>
-      {groups.length === 0 ? <State title="暂无可对比的 case" /> : (
-        <div className="overflow-x-auto rounded-md border border-border">
-          <table className={table}>
-            <caption className="sr-only">按算法、版本和 split 汇总的 case 均值</caption>
-            <thead className={tableHead}>
-              <tr>{['算法', '版本', 'Split', '本页 case 数', ...columns.map(({ label }) => label)].map(label => <th key={label} scope="col">{label}</th>)}</tr>
-            </thead>
-            <tbody className={tableBody}>
-              {groups.map(([key, items]) => (
-                <tr key={key}>
-                  <th scope="row" className="font-medium">{items[0].algorithmId}</th>
-                  <td>{items[0].algorithmVersion ?? '—'}</td>
-                  <td>{items[0].splitName ?? '—'}</td>
-                  <td>{items.length}</td>
-                  {columns.map(({ label, read, format = formatNumber }) => {
-                    const values = items.map(read).filter((value): value is number => value != null)
-                    const mean = values.length > 0 ? values.reduce((sum, value) => sum + value, 0) / values.length : null
-                    return <td key={label}>{mean == null ? '—' : <>{format(mean)} <small className="text-muted-foreground">(n={values.length})</small></>}</td>
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      {failed && (
+        <p role="alert" className="mt-2 text-xs text-destructive">
+          实验已结束为「{formatStatus(run.status)}」。运行详情和指标不会保留失败诊断；请由管理员检查 Worker 日志或使用相同配置重新提交复现，未成功的部分不会伪造进度或结果。
+        </p>
       )}
+      <dl className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+        <div><dt className="text-muted-foreground">实验套件</dt><dd className="break-all">{run.suite ?? '—'}</dd></div>
+        <div><dt className="text-muted-foreground">执行位置</dt><dd className="break-all">{run.scene ?? '—'}</dd></div>
+        <div><dt className="text-muted-foreground">数据集</dt><dd className="break-all">{run.datasetName ?? '—'}{run.datasetVersion ? ` (${run.datasetVersion})` : ''}</dd></div>
+        <div><dt className="text-muted-foreground">模型</dt><dd className="break-all">{run.model ?? '—'}</dd></div>
+      </dl>
+      <p className="mt-3 text-xs text-muted-foreground">
+        本实验由离线合成数据执行，不调用真实模型，不运行真实工作流。
+      </p>
     </section>
   )
 }
 
-function CaseDetails({ cases, partial, selectedCaseId, onSelectCase }: {
-  cases: CompressionBenchCase[]; partial: boolean; selectedCaseId?: string; onSelectCase: (caseId: string) => void
-}) {
-  const selected = selectedCaseId ? cases.find(item => item.caseId === selectedCaseId) : cases[0]
+function LaunchSidebar({ onCreated, empty }: { onCreated: (runId: string) => void; empty: boolean }) {
   return (
-    <section className={panel} aria-label="实验 case 明细">
-      <h3 className="text-sm font-semibold">case 明细</h3>
-      <p className="my-2 text-xs text-muted-foreground">本页 {cases.length} 条 case。{partial && 'Case 明细仅显示当前页。'}</p>
-      {cases.length === 0 ? <State title="暂无 case 明细" /> : (
-        <div className="overflow-x-auto rounded-md border border-border">
-          <table className={table}>
-            <caption className="sr-only">实验 case 明细列表</caption>
-            <thead className={tableHead}>
-              <tr>{['Case', '算法', '版本', 'Split', '状态', '输入 → 输出 token', '操作'].map(label => <th key={label} scope="col">{label}</th>)}</tr>
-            </thead>
-            <tbody className={tableBody}>
-              {cases.map((item) => (
-                <tr key={item.caseId} className={item.caseId === selected?.caseId ? 'bg-primary/10' : undefined}>
-                  <td><p className="font-medium">{item.name || item.caseId}</p>{item.name && <p className="font-mono text-muted-foreground">{item.caseId}</p>}</td>
-                  <td>{item.algorithmId ?? '—'}</td>
-                  <td>{item.algorithmVersion ?? '—'}</td>
-                  <td>{item.splitName ?? '—'}</td>
-                  <td>{statusLabel(item.status)}</td>
-                  <td>{formatNumber(item.inputTokens)} → {formatNumber(item.outputTokens)}</td>
-                  <td><button type="button" aria-pressed={item.caseId === selected?.caseId} onClick={() => onSelectCase(item.caseId)} className={action}>查看 case</button></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+    <aside aria-label="上下文压缩实验发起" className="space-y-3">
+      {empty && (
+        <div className={`${panel} border-primary/40 bg-primary/5`}>
+          <h2 className="text-sm font-semibold text-primary">还没有实验</h2>
+          <p className="mt-1 text-xs text-muted-foreground">从这里发起首次实验。运行会使用离线合成数据，不调用真实模型。</p>
         </div>
       )}
-      {selected ? (
-        <div className="mt-3 rounded-md bg-muted p-3" aria-label="选中 case 详情">
-          <h4 className="text-sm font-semibold">{selected.name || selected.caseId}</h4>
-          <dl className="mt-2 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
-            {columns.map(({ label, read, format = formatNumber }) => {
-              const value = read(selected)
-              return <div key={label}><dt className="text-muted-foreground">{label}</dt><dd className="tabular-nums">{value == null ? '—' : format(value)}</dd></div>
-            })}
-          </dl>
-        </div>
-      ) : selectedCaseId && <p className="mt-3 text-xs text-muted-foreground">已加载的 case 中未找到 {selectedCaseId}。</p>}
-    </section>
-  )
-}
-
-function MetricRecords({ metrics, partial }: { metrics: CompressionBenchMetric[]; partial: boolean }) {
-  return (
-    <section className={panel} aria-label="实验指标记录">
-      <h3 className="text-sm font-semibold">指标记录</h3>
-      <p className="my-2 text-xs text-muted-foreground">本页 {metrics.length} 条指标。每条记录按原层级和聚合方式展示，不跨层级汇总。{partial && '指标记录仅显示当前页。'}</p>
-      {metrics.length === 0 ? <State title="暂无指标记录" /> : (
-        <div className="overflow-x-auto rounded-md border border-border">
-          <table className={table}>
-            <caption className="sr-only">实验具名指标记录</caption>
-            <thead className={tableHead}>
-              <tr>{['指标名称', '层级', '值', '单位', '聚合方式', '算法', '基线算法', 'Case', 'Split', '维度', '样本数', '置信区间'].map(label => <th key={label} scope="col">{label}</th>)}</tr>
-            </thead>
-            <tbody className={tableBody}>
-              {metrics.map((metric, index) => (
-                <tr key={metric.metricId ?? index}>
-                  <th scope="row" className="font-medium">{metric.metricName}</th>
-                  <td>{metric.metricLevel ?? '—'}</td>
-                  <td>{metric.value ?? '—'}</td>
-                  <td>{metric.unit ?? '—'}</td>
-                  <td>{metric.aggregation ?? '—'}</td>
-                  <td>{metric.algorithmId ?? '—'}</td>
-                  <td>{metric.baselineAlgorithmId ?? '—'}</td>
-                  <td>{metric.caseId ?? '—'}</td>
-                  <td>{metric.splitName ?? '—'}</td>
-                  <td>{metric.dimensionKey ?? '—'}</td>
-                  <td>{metric.sampleCount ?? '—'}</td>
-                  <td>{metric.ciLower == null && metric.ciUpper == null ? '—' : `[${metric.ciLower ?? '—'}, ${metric.ciUpper ?? '—'}]`}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </section>
-  )
-}
-
-function RunDetail({ data, selectedCaseId, onSelectCase, caseOffset, metricOffset, onCasePageChange, onMetricPageChange }: {
-  data: Extract<CompressionBenchDetail, { available: true }>
-  selectedCaseId?: string
-  onSelectCase: (caseId: string) => void
-  caseOffset: number
-  metricOffset: number
-  onCasePageChange: (offset: number) => void
-  onMetricPageChange: (offset: number) => void
-}) {
-  const { run, casePageSize, metricPageSize } = data
-  const caseQuery = useCompressionBenchCases(run.runId, caseOffset, casePageSize)
-  const metricQuery = useCompressionBenchMetrics(run.runId, metricOffset, metricPageSize)
-  const casePage = caseOffset === 0 ? data.casePage : caseQuery.data
-  const metricPage = metricOffset === 0 ? data.metricPage : metricQuery.data
-  return (
-    <section className="space-y-4" aria-label="上下文压缩实验运行详情">
-      <div className={panel}>
-        <p className="text-xs font-medium text-primary">实验运行详情</p>
-        <h2 className="mt-1 font-semibold">{run.name || run.runId}</h2>
-        {run.name && <p className="font-mono text-xs text-muted-foreground">{run.runId}</p>}
-        <p className="mt-2 text-xs text-muted-foreground">{statusLabel(run.status)} · 开始 {formatTimestamp(run.startedAt)} · 完成 {formatTimestamp(run.completedAt)}</p>
-      </div>
-      <div className="space-y-4">
-        {caseOffset > 0 && caseQuery.isError ? <State title="Case 分页加载失败" detail={caseQuery.error.message} tone="error" />
-          : casePage?.available === false ? <State title="Case 分页暂不可用" detail={casePage.reason} />
-          : casePage?.available ? <>
-            <AlgorithmComparison cases={casePage.rows} partial={caseOffset > 0 || casePage.hasMore} />
-            <CaseDetails cases={casePage.rows} partial={caseOffset > 0 || casePage.hasMore} selectedCaseId={selectedCaseId} onSelectCase={onSelectCase} />
-          </> : <State title="正在加载 case 分页…" tone="loading" />}
-        <Pager label="Case" offset={caseOffset} limit={casePageSize} page={casePage} onChange={onCasePageChange} />
-      </div>
-      <div>
-        {metricOffset > 0 && metricQuery.isError ? <State title="指标分页加载失败" detail={metricQuery.error.message} tone="error" />
-          : metricPage?.available === false ? <State title="指标分页暂不可用" detail={metricPage.reason} />
-          : metricPage?.available ? <MetricRecords metrics={metricPage.rows} partial={metricOffset > 0 || metricPage.hasMore} />
-          : <State title="正在加载指标分页…" tone="loading" />}
-        <Pager label="指标" offset={metricOffset} limit={metricPageSize} page={metricPage} onChange={onMetricPageChange} />
-      </div>
-    </section>
+      <section className={panel}>
+        <h2 className="text-sm font-semibold">发起实验</h2>
+        <p className="mt-1 mb-3 text-xs text-muted-foreground">提交到独立 TraceComp Worker，提交后自动选中新实验。</p>
+        <CompressionLaunch onCreated={onCreated} />
+      </section>
+    </aside>
   )
 }
 
 export default function ContextCompressionExperimentView() {
-  const [nowSec] = useState(() => Math.floor(Date.now() / 1000))
+  const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000))
   const [searchParams, setSearchParams] = useSearchParams()
+  const queryClient = useQueryClient()
   const dayParam = searchParams.get('benchDays')
   const days: ExperimentDays = dayParam === '1' ? 1 : dayParam === '30' ? 30 : dayParam === 'yesterday' ? 'yesterday' : 7
   const runOffset = readOffset(searchParams, 'benchRunOffset')
@@ -341,6 +184,7 @@ export default function ContextCompressionExperimentView() {
   const selectedRunId = searchParams.get('benchRunId') || (query.isError ? undefined : list?.rows[0]?.runId)
   const selectedCaseId = searchParams.get('benchCaseId') ?? undefined
   const detail = useCompressionBenchDetail(selectedRunId)
+  const emptyList = !query.isLoading && !query.isError && query.data?.available === true && list?.rows.length === 0 && !list.hasMore && runOffset === 0
 
   const updateBenchRoute = (changes: BenchParams) => {
     const next = new URLSearchParams({ tab: 'compression-experiment' })
@@ -355,13 +199,28 @@ export default function ContextCompressionExperimentView() {
     if (value === days) return
     setSearchParams(value === 7 ? { tab: 'compression-experiment' } : { tab: 'compression-experiment', benchDays: String(value) })
   }
+  const selectCreatedRun = (runId: string) => {
+    // A fresh run can be created after this view mounted. Move the request upper
+    // bound forward before invalidating so the server includes it immediately.
+    setNowSec(Math.floor(Date.now() / 1000))
+    updateBenchRoute({
+      benchRunId: runId,
+      benchRunOffset: null,
+      benchCaseId: null,
+      benchCaseOffset: null,
+      benchMetricOffset: null,
+    })
+    void queryClient.invalidateQueries({ queryKey: ['compression-bench-runs'] })
+  }
 
   return (
-    <div className="space-y-4" aria-label="上下文压缩实验">
+    <div className="min-w-0 space-y-4" aria-label="上下文压缩实验">
       <header className={`${panel} flex flex-wrap items-center justify-between gap-3`}>
-        <div>
+        <div className="min-w-0">
           <h1 className="text-lg font-semibold">上下文压缩实验</h1>
-          <p className="mt-1 text-xs text-muted-foreground">跨工作流查看实验运行、算法对比、case 明细和指标记录。不展示原始内容。</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            跨工作流查看实验运行、结果指标和 case 明细。实验使用离线合成数据，不调用真实模型，不运行真实工作流。
+          </p>
         </div>
         <div className="flex items-center gap-1" aria-label="上下文压缩实验时间范围">
           {([1, 'yesterday', 7, 30] as const).map((value) => (
@@ -371,26 +230,37 @@ export default function ContextCompressionExperimentView() {
           ))}
         </div>
       </header>
-      {query.isLoading ? <State title="正在加载实验运行列表…" tone="loading" />
-        : query.isError ? <State title="上下文压缩实验加载失败" detail={query.error.message} tone="error" />
-        : query.data?.available === false ? <State title="上下文压缩实验暂不可用" detail={query.data.reason} />
-        : list && (list.rows.length > 0 || list.hasMore) ? <RunList runs={list.rows} partial={list.hasMore || runOffset > 0} selectedRunId={selectedRunId} onSelect={selectRun} />
-        : <State title="暂无上下文压缩实验运行" detail={runOffset === 0 ? '当前时间范围没有实验运行。' : '当前页没有实验运行。'} />}
-      <Pager label="运行列表" offset={runOffset} limit={RUN_PAGE_SIZE} page={query.isError ? undefined : list} onChange={(offset) => updateBenchRoute({
-        benchRunOffset: offset ? String(offset) : null, benchRunId: null, benchCaseId: null, benchCaseOffset: null, benchMetricOffset: null,
-      })} />
-      {selectedRunId && (detail.isLoading ? <State title="正在加载实验运行详情…" tone="loading" />
-        : detail.isError ? <State title="实验运行详情加载失败" detail={detail.error.message} tone="error" />
-        : detail.data?.available === false ? <State title="实验运行详情暂不可用" detail={detail.data.reason} />
-        : detail.data && <RunDetail
-          data={detail.data}
-          selectedCaseId={selectedCaseId}
-          caseOffset={caseOffset}
-          metricOffset={metricOffset}
-          onSelectCase={(caseId) => updateBenchRoute({ benchRunId: selectedRunId, benchCaseId: caseId })}
-          onCasePageChange={(offset) => updateBenchRoute({ benchRunId: selectedRunId, benchCaseId: null, benchCaseOffset: offset ? String(offset) : null })}
-          onMetricPageChange={(offset) => updateBenchRoute({ benchRunId: selectedRunId, benchMetricOffset: offset ? String(offset) : null })}
-        />)}
+      <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_18rem]">
+        <div className="min-w-0 space-y-4">
+          {query.isLoading ? <State title="正在加载实验运行列表…" tone="loading" />
+            : query.isError ? <State title="上下文压缩实验加载失败" detail={query.error.message} tone="error" />
+            : query.data?.available === false ? <State title="上下文压缩实验暂不可用" detail={query.data.reason} />
+            : list && (list.rows.length > 0 || list.hasMore) ? <RunList runs={list.rows} partial={list.hasMore || runOffset > 0} selectedRunId={selectedRunId} onSelect={selectRun} />
+            : <State title="暂无上下文压缩实验运行" detail={runOffset === 0 ? '当前时间范围没有实验运行。' : '当前页没有实验运行。'} />}
+          <Pager label="运行列表" offset={runOffset} limit={RUN_PAGE_SIZE} page={query.isError ? undefined : list} onChange={(offset) => updateBenchRoute({
+            benchRunOffset: offset ? String(offset) : null, benchRunId: null, benchCaseId: null, benchCaseOffset: null, benchMetricOffset: null,
+          })} />
+          {selectedRunId && (detail.isLoading ? <State title="正在加载实验运行详情…" tone="loading" />
+            : detail.isError ? <State title="实验运行详情加载失败" detail={detail.error.message} tone="error" />
+            : detail.data?.available === false ? <State title="实验运行详情暂不可用" detail={detail.data.reason} />
+            : detail.data && (
+              <div className="space-y-4">
+                <RunSummary run={detail.data.run} />
+                <ExperimentResults
+                  key={selectedRunId}
+                  data={detail.data}
+                  selectedCaseId={selectedCaseId}
+                  onSelectCase={(caseId) => updateBenchRoute({ benchRunId: selectedRunId, benchCaseId: caseId })}
+                  caseOffset={caseOffset}
+                  metricOffset={metricOffset}
+                  onCasePageChange={(offset) => updateBenchRoute({ benchRunId: selectedRunId, benchCaseId: null, benchCaseOffset: offset ? String(offset) : null })}
+                  onMetricPageChange={(offset) => updateBenchRoute({ benchRunId: selectedRunId, benchMetricOffset: offset ? String(offset) : null })}
+                />
+              </div>
+            ))}
+        </div>
+        <LaunchSidebar onCreated={selectCreatedRun} empty={emptyList} />
+      </div>
     </div>
   )
 }

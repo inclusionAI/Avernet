@@ -449,7 +449,7 @@ function WorkspaceForUser({ user }: { user: ClientUser | null }) {
   }, [handleCloneCreate, handleCreate])
 
   return <WorkspacePopPendingContext.Provider value={pendingWorkspacePop}><div className="flex h-[calc(100vh-3.5rem)] overflow-hidden bg-slate-50">
-    <Sidebar compact={activeView === 'editor'} activeView={activeView} onViewChange={changeView} isAdmin={isAdmin} isBenchAdmin={isBenchAdmin} hasWorkflow={Boolean(selectedWorkflow)} />
+    <Sidebar compact={activeView === 'editor' || activeView === 'compression-experiment'} activeView={activeView} onViewChange={changeView} isAdmin={isAdmin} isBenchAdmin={isBenchAdmin} hasWorkflow={Boolean(selectedWorkflow)} />
 
     <main className="flex min-w-0 flex-1 flex-col bg-slate-50">
       {transitionError && <p role="alert" className="px-4 py-2 text-sm text-destructive">{transitionError}</p>}
@@ -460,7 +460,7 @@ function WorkspaceForUser({ user }: { user: ClientUser | null }) {
           ? <p role="status" className="p-6 text-sm text-muted-foreground">尚未确认管理员权限。也可从左侧进入工作台。</p>
           : <ApprovalWorkbench isAdmin={isAdmin} userId={user?.userId} />}</div>
       ) : activeView === 'compression-experiment' ? (
-        <div className="min-h-0 flex-1 overflow-y-auto p-6"><ContextCompressionExperimentView /></div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-4"><ContextCompressionExperimentView /></div>
       ) : isError ? (<div className="p-6"><ErrorState message={error instanceof Error ? error.message : '加载工作流失败'} onRetry={() => void refetch()} /></div>) : activeView === 'dashboard' ? (
         <div className="min-h-0 flex-1 overflow-y-auto"><Dashboard embedded /></div>
       ) : selectedWorkflow ? (

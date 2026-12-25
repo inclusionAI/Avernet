@@ -637,6 +637,16 @@ function benchPage<T>(rows: unknown, hasMore: unknown, normalize: (row: unknown)
   return { available: true as const, rows: rows.map(normalize).filter((row): row is T => row !== null), hasMore: hasMore === true, received: rows.length }
 }
 
+const COMPRESSION_BENCH_POLL_INTERVAL = 2_000
+
+function compressionRunIsActive(status: string | null | undefined): boolean {
+  return status === 'pending' || status === 'running'
+}
+
+function compressionListPolls(page: CompressionBenchPage<CompressionBenchRun> | undefined): boolean {
+  return page?.available === true && page.rows.some(run => compressionRunIsActive(run.status))
+}
+
 export function useCompressionBench({ from, to, offset, limit }: Pick<CompressionDashboardParams, 'from' | 'to'> & { offset: number; limit: number }) {
   return useQuery<CompressionBenchPage<CompressionBenchRun>>({
     queryKey: ['compression-bench-runs', from, to, offset, limit],
@@ -648,6 +658,7 @@ export function useCompressionBench({ from, to, offset, limit }: Pick<Compressio
       return benchPage(payload.runs, payload.hasMore, normalizeBenchRun)
     },
     enabled: Number.isFinite(from) && Number.isFinite(to),
+    refetchInterval: query => compressionListPolls(query.state.data) ? COMPRESSION_BENCH_POLL_INTERVAL : false,
     staleTime: 30_000,
   })
 }
@@ -676,6 +687,9 @@ export function useCompressionBenchDetail(runId: string | undefined) {
       }
     },
     enabled: Boolean(runId),
+    refetchInterval: query => query.state.data?.available === true && compressionRunIsActive(query.state.data.run.status)
+      ? COMPRESSION_BENCH_POLL_INTERVAL
+      : false,
     staleTime: 30_000,
   })
 }
