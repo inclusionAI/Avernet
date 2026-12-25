@@ -328,8 +328,8 @@ export class CompressionRepository {
 
     const clauses: string[] = [];
     const params: unknown[] = [];
-    this.addIdentityFilter(clauses, params, "flow_id", safeFlowId);
-    if (options.workflowId?.trim()) this.addIdentityFilter(clauses, params, "workflow_id", options.workflowId.trim());
+    this.addIdentityFilter(clauses, params, "flow_id", safeFlowId, true);
+    if (options.workflowId?.trim()) this.addIdentityFilter(clauses, params, "workflow_id", options.workflowId.trim(), true);
     return this.list(clauses, params, limit, offset, "flow", options.allowedBotOrigins);
   }
 
@@ -339,7 +339,7 @@ export class CompressionRepository {
     const clauses: string[] = [];
     const params: unknown[] = [];
     if (options.workflowId?.trim()) {
-      this.addIdentityFilter(clauses, params, "workflow_id", options.workflowId.trim());
+      this.addIdentityFilter(clauses, params, "workflow_id", options.workflowId.trim(), true);
     }
     if (Number.isFinite(options.fromMs)) {
       clauses.push("e.occurred_at_ms >= ?");
@@ -463,10 +463,16 @@ export class CompressionRepository {
     };
   }
 
-  private addIdentityFilter(clauses: string[], params: unknown[], column: "flow_id" | "workflow_id", value: string): void {
+  private addIdentityFilter(clauses: string[], params: unknown[], column: "flow_id" | "workflow_id", value: string, joinEvidence = false): void {
     // Retain the indexed lookup and also require exact identity on MySQL's non-binary collations.
     clauses.push(`r.${column} = ? AND ${exactText(this.db, `r.${column}`)} = ${exactText(this.db, "?")}`);
     params.push(value, value);
+    if (joinEvidence) {
+      // Let the evidence-side flow/workflow index narrow scoped reads too;
+      // the byte-exact join below still decides which rows can match.
+      clauses.push(`e.${column} = ?`);
+      params.push(value);
+    }
   }
 
   private addOriginFilter(clauses: string[], params: unknown[], origins: string[] | undefined): void {
@@ -497,8 +503,10 @@ export class CompressionRepository {
       const exact = (field: string) => exactText(this.db, field);
       // Both sources must bind to the same trusted run and workflow. In
       // particular, never authorize a projection using its nullable origin.
-      const relation = `JOIN flow_runs r ON r.flow_id = e.flow_id AND r.workflow_id = e.workflow_id
-        AND ${exact("r.flow_id")} = ${exact("e.flow_id")}
+      // Managed observation tables may have a different default collation
+      // than flow_runs. Comparing uncast columns as a second predicate can
+      // fail with ER_CANT_AGGREGATE_2COLLATIONS before exact matching runs.
+      const relation = `JOIN flow_runs r ON ${exact("r.flow_id")} = ${exact("e.flow_id")}
         AND ${exact("r.workflow_id")} = ${exact("e.workflow_id")}
         ${whereClauses.length ? `WHERE ${whereClauses.join(" AND ")}` : ""}`;
       const orderBy = (projection: boolean) => {
