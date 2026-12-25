@@ -187,8 +187,12 @@ deterministic absent-binding state: `BotPublishServiceError` is not raised;
 row missing its `device_id` (BaaS/Teclaw) or `sandbox_id` (other providers)
 remains a `BotPublishServiceError` 500 data-integrity failure. Stage-binding
 lookup returns 404 for a missing Bot (`BotNotFoundError`, WARNING) and for a
-missing publication (`PublishNotFoundError`): the latter logs WARNING when
-`stage=all` probes all stages and ERROR when a specific stage was requested.
+missing publication (`PublishNotFoundError`, WARNING). A missing publication is
+a deterministic caller-decidable state, not a server fault: BaaS
+`get_binding(stage="all")` splits the probe into `online -> verify -> draft`
+HTTP requests client-side and never sends `stage="all"`, and the service layer
+does not accept it either, so a specific `online`/`verify` miss cannot be
+distinguished from an implicit probe and is not logged at ERROR.
 For an eval stage (`eval` or `eval-{task_uuid}`), when both the Quality Task path
 and the `default_tag` (`default`, falling back to `eval`) binding lookup miss —
 an eval environment never built or already auto-destroyed after its TTL — the

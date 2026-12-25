@@ -161,13 +161,16 @@ async def test_get_bot_stage_binding_info_paths(caplog):
             "bot", "owner-1", "verify", publish_service=service,
         )
     assert_error(resp, 404, "No validating publish found for service bot")
+    # 确定性缺失 → 404 + WARNING，不得打 ERROR（BaaS 的 stage="all" 会在客户端
+    # 拆成 online/verify/draft 三次请求，Backend 永不会收到 stage="all"）
     assert any(
-        r.levelno == logging.ERROR
+        r.levelno == logging.WARNING
         and "[get_bot_stage_binding_info]" in r.getMessage()
         and "stage=verify" in r.getMessage()
         and "No validating publish found for service bot" in r.getMessage()
         for r in caplog.records
     )
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
 
     caplog.clear()
     with caplog.at_level(logging.WARNING, logger="start"):
