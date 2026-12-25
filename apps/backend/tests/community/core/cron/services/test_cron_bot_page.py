@@ -41,6 +41,23 @@ async def test_only_selected_page_prepares_and_queries_and_total_counts_bots():
 
 
 @pytest.mark.asyncio
+async def test_page_prefetches_only_selected_bindings_and_keeps_bot_total():
+    svc, _, _, devices, _, transport, _, _ = make_service()
+    devices.get_devices_by_ids.return_value = {
+        key: {'status': 'ACTIVE', 'device_provider': 'local'} for key in (3, 4)
+    }
+
+    result = await svc.list_crons_by_bot_page('actor', 'actor', 2, 2)
+
+    devices.get_devices_by_ids.assert_called_once_with(binding_ids=[3, 4])
+    devices.get_device.assert_not_called()
+    assert transport.invoke.await_count == 2
+    assert {item['bot_id'] for item in result['data']} == {'b-2', 'b-3'}
+    assert len(result['data']) == 4
+    assert result['total'] == 105
+
+
+@pytest.mark.asyncio
 async def test_legacy_still_uses_old_enumeration_and_task_total():
     svc, repo, bots, _, _, transport, _, _ = make_service()
     result = await svc.list_all_crons('actor', 'actor')

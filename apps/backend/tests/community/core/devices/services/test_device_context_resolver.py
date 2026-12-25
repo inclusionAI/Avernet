@@ -333,3 +333,106 @@ def test_resolve_for_binding_handles_missing_bot_gracefully(
     ctx = resolver.resolve_for_binding(3, "user-1", bot_id="bot-orphan")
 
     assert ctx.bot_type == ""
+
+
+def test_resolve_for_binding_invoke_reuses_prefetched_binding_and_bot_with_zero_db_reads(
+    resolver, fake_binding_repo, fake_bot_repo, builders
+):
+    prefetched_binding = _mock_binding(301, "baas")
+    prefetched_bot = {"bot_type": "service", "active_engine": "claude_code"}
+
+    ctx = resolver.resolve_for_binding_invoke(
+        301,
+        "caller-user",
+        bot_id="svc-bot",
+        device_uuid="DEVICE-301",
+        binding=prefetched_binding,
+        bot=prefetched_bot,
+    )
+
+    assert ctx.provider == "baas"
+    assert ctx.binding_id == 301
+    assert ctx.user_id == "caller-user"
+    assert ctx.bot_type == "service"
+    assert ctx.conn_info["device_affinity"] == "caller-user"
+    assert ctx.conn_info["engine_type"] == "claude_code"
+    assert ctx.conn_info["device_uuid"] == "DEVICE-301"
+    fake_binding_repo.get_by_id.assert_not_called()
+    fake_bot_repo.get_by_id_and_owner.assert_not_called()
+    fake_bot_repo.get_by_id_and_entity.assert_not_called()
+    builders["baas"].build.assert_not_called()
+
+
+def test_resolve_for_binding_invoke_rejects_mismatched_binding_and_still_verifies_runtime(
+    resolver, fake_binding_repo, fake_bot_repo, builders
+):
+    from agentclaw.community.core.devices.services.device_context import (
+        RuntimeBindingChangedError,
+        RuntimeBindingTarget,
+        expect_runtime_binding,
+    )
+
+    # Mismatched binding.id must NOT be trusted; resolver must re-read from repo.
+    wrong_binding = _mock_binding(999, "baas")
+    real_binding = _mock_binding(302, "baas")
+    fake_binding_repo.get_by_id.return_value = real_binding
+
+    ctx = resolver.resolve_for_binding_invoke(
+        302,
+        "owner-1",
+        bot_id="svc-bot",
+        binding=wrong_binding,
+        bot={"bot_type": "service", "active_engine": "openclaw"},
+    )
+    assert ctx.binding_id == 302
+    assert ctx.device_id == "device-302"
+    fake_binding_repo.get_by_id.assert_called_once_with(302)
+
+    # Active expect_runtime_binding guard MUST still enforce device_id match even
+    # when a matching prefetched binding is supplied.
+    expected = RuntimeBindingTarget("svc-bot", "owner-1", "entity-1", 302, "device-expected")
+    with expect_runtime_binding(expected):
+        with pytest.raises(RuntimeBindingChangedError):
+            resolver.resolve_for_binding_invoke(
+                302,
+                "owner-1",
+                bot_id="svc-bot",
+                binding=real_binding,
+                bot={"bot_type": "service"},
+            )
+
+
+def test_resolve_for_binding_invoke_with_prefetched_desktop_bot_falls_back_to_full_resolution(
+    resolver, fake_binding_repo, fake_bot_repo, builders
+):
+    prefetched_binding = _mock_binding(303, "baas")
+    fake_binding_repo.get_by_id.return_value = prefetched_binding
+
+    ctx = resolver.resolve_for_binding_invoke(
+        303,
+        "owner-1",
+        bot_id="desktop-bot",
+        binding=prefetched_binding,
+        bot={"bot_type": "desktop"},
+    )
+
+    assert ctx.conn_info["_provider_mark"] == "baas-built"
+    builders["baas"].build.assert_called_once()
+
+
+def test_resolve_for_binding_invoke_with_prefetched_arca_falls_back_to_full_resolution(
+    resolver, fake_binding_repo, builders
+):
+    prefetched_binding = _mock_binding(304, "arca")
+    fake_binding_repo.get_by_id.return_value = prefetched_binding
+
+    ctx = resolver.resolve_for_binding_invoke(
+        304,
+        "owner-1",
+        bot_id="arca-bot",
+        binding=prefetched_binding,
+        bot={"bot_type": "personal"},
+    )
+
+    assert ctx.conn_info["_provider_mark"] == "arca-built"
+    builders["arca"].build.assert_called_once()

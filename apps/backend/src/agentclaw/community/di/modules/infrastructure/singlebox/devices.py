@@ -151,24 +151,41 @@ class SingleboxDevicesModule(Module):
 
     @singleton
     @provider
-    def device_adapter_transport(self) -> DeviceAdapterTransport:
+    @inject
+    def device_adapter_transport(
+        self,
+        baas_service: BaasService | None = None,
+    ) -> DeviceAdapterTransport:
         """Singlebox: the in-memory cron adapter with a proxy fallback URL.
 
         The transport mocks the well-known paths (health, capabilities,
         skills, /api/cron) in memory and proxies everything else to the
-        engine adapter's HTTP origin. A nil default_adapter_url preserves
+        engine adapter's HTTP origin. For opted-in runtime paths whose
+        ``conn_info`` routes by ``bind_id`` (from ``resolve_for_binding_invoke``)
+        without an explicit loopback URL, delegates to
+        ``CommunityDeviceAdapterTransport`` so local BaaS ``/http-info``
+        resolves the live adapter origin. A nil default_adapter_url preserves
         the original test/sentinel behavior (no network).
         """
         from os import environ
 
+        from agentclaw.community.plugins.community.device_adapter_transport import (
+            CommunityDeviceAdapterTransport,
+        )
         from agentclaw.community.plugins.local.device_adapter_transport import (
             InMemoryDeviceAdapterTransport,
         )
 
+        binding_transport = (
+            CommunityDeviceAdapterTransport(baas_service)
+            if baas_service is not None
+            else None
+        )
         return InMemoryDeviceAdapterTransport(
             default_adapter_url=environ.get("SINGLEBOX_ENGINE_ADAPTER_URL"),
             proxy_cron=True,
             proxy_skills=True,
+            binding_transport=binding_transport,
         )
 
     @singleton

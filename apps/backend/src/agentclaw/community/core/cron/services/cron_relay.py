@@ -25,7 +25,6 @@ from agentclaw.community.core.runtime_binding.service import RuntimeBindingResol
 
 from agentclaw.community.core.bot_management.services.bot_service import BotService
 from agentclaw.community.core.repository.protocols.bot import BotRepository, TemplateRepository
-from agentclaw.community.core.cron.services.cron_list_query import CronListQueryMixin, _CRON_UNSUPPORTED_ENGINES
 from agentclaw.community.core.cron.protocols import (
     BotInfoProvider,
     DeviceConnectionProvider,
@@ -38,6 +37,11 @@ from agentclaw.community.core.devices.services.device_service import DeviceServi
 from agentclaw.community.core.cron.errors import CronRelayError
 from agentclaw.community.core.repository.protocols.publishing import BotPublishRepositoryProtocol
 from agentclaw.community.core.service_bot.repository.models import PublishStatus
+from agentclaw.community.core.cron.services.cron_list_pipeline import (
+    CRON_UNSUPPORTED_ENGINES,
+    CronListPipelineMixin,
+    CronListRequestContext,
+)
 from agentclaw.community.core.cron.services.cron_runtime_targets import (
     CronRuntimeTarget,
     CronRuntimeTargetMixin,
@@ -58,9 +62,21 @@ from agentclaw.community.core.cron.cron_relay_service_protocol import CronRelayS
 
 logger = get_logger()
 
+_CRON_UNSUPPORTED_ENGINES = CRON_UNSUPPORTED_ENGINES
+_UNSET = object()
 
-class CronRelayService(CronListQueryMixin, CronTargetedOperationsMixin, CronRuntimeOperationsMixin, CronRuntimeTargetMixin, CronRelayServiceProtocol):
+
+class CronRelayService(
+    CronListPipelineMixin,
+    CronTargetedOperationsMixin,
+    CronRuntimeOperationsMixin,
+    CronRuntimeTargetMixin,
+    CronRelayServiceProtocol,
+):
     """Cron 中继服务 — 转发请求到各 Bot 的 Adapter"""
+
+    def _pipeline_logger(self):
+        return logger
 
     @inject
     def __init__(
@@ -154,8 +170,12 @@ class CronRelayService(CronListQueryMixin, CronTargetedOperationsMixin, CronRunt
         if not bots:
             return {"success": True, "data": [], "total": 0}
 
-        return await self._list_selected_crons(
-            bots, user_id, runtime_stage, authenticated_user_id, logger,
+        return await self._run_list_all_crons_pipeline(
+            bots,
+            user_id=user_id,
+            bot_id=bot_id,
+            runtime_stage=runtime_stage,
+            authenticated_user_id=authenticated_user_id,
         )
 
     async def list_crons_by_bot_page(
@@ -192,8 +212,16 @@ class CronRelayService(CronListQueryMixin, CronTargetedOperationsMixin, CronRunt
         selected = bots[start:start + bot_page_size]
         if not selected:
             return {"success": True, "data": [], "total": len(bots), "failed_targets": []}
-        result = await self._list_selected_crons(
-            selected, user_id, runtime_stage, authenticated_user_id, logger,
+        logger.debug(
+            "cron.list.bot_page page=%s page_size=%s selected=%s total=%s",
+            bot_page, bot_page_size, len(selected), len(bots),
+        )
+        result = await self._run_list_all_crons_pipeline(
+            selected,
+            user_id=user_id,
+            bot_id=None,
+            runtime_stage=runtime_stage,
+            authenticated_user_id=authenticated_user_id,
         )
         return {**result, "total": len(bots)}
 
@@ -529,6 +557,8 @@ class CronRelayService(CronListQueryMixin, CronTargetedOperationsMixin, CronRunt
         *,
         bot_id: str,
         source_bot_pk: int,
+        success_record: Any = _UNSET,
+        request_ctx: CronListRequestContext | None = None,
     ) -> Any | None:
         """返回生产发布单中仍可使用的 verify 运行态。
 
@@ -536,13 +566,16 @@ class CronRelayService(CronListQueryMixin, CronTargetedOperationsMixin, CronRunt
         只有不存在 VALIDATING 发布单时，才检查 Vn 的 SUCCESS 发布单；其中的
         verify binding 仍为 ACTIVE，表示该预发运行态在生产发布后仍被保留。
         """
-        publish_record = (
-            self._publish_repo.get_latest_by_source_bot_and_status(
-                source_bot_pk=source_bot_pk,
-                status=PublishStatus.SUCCESS.value,
-                env=get_current_env(),
+        if success_record is _UNSET:
+            publish_record = (
+                self._publish_repo.get_latest_by_source_bot_and_status(
+                    source_bot_pk=source_bot_pk,
+                    status=PublishStatus.SUCCESS.value,
+                    env=get_current_env(),
+                )
             )
-        )
+        else:
+            publish_record = success_record
         if publish_record is None:
             return None
 
@@ -551,15 +584,28 @@ class CronRelayService(CronListQueryMixin, CronTargetedOperationsMixin, CronRunt
         if not verify_binding_id:
             return None
 
-        try:
-            device = self._device_provider.get_device(binding_id=verify_binding_id)
-        except Exception as e:
-            logger.warning(
-                "Failed to read retained verify binding for bot %s: %s",
-                bot_id,
-                e,
-            )
-            return None
+        device: Any | None = None
+        if request_ctx is not None:
+            known, cached_device, cached_err = request_ctx.get_device(verify_binding_id)
+            if known:
+                if cached_err is not None or cached_device is None:
+                    return None
+                device = cached_device
+
+        if device is None:
+            try:
+                device = self._device_provider.get_device(binding_id=verify_binding_id)
+                if request_ctx is not None:
+                    request_ctx.devices_by_binding[verify_binding_id] = device
+            except Exception as e:
+                if request_ctx is not None:
+                    request_ctx.device_errors_by_binding[verify_binding_id] = e
+                logger.warning(
+                    "Failed to read retained verify binding for bot %s: %s",
+                    bot_id,
+                    e,
+                )
+                return None
 
         if self._read_field(device, "status") != DeviceBindingStatus.ACTIVE:
             return None
@@ -569,6 +615,8 @@ class CronRelayService(CronListQueryMixin, CronTargetedOperationsMixin, CronRunt
         self,
         bot: dict,
         user_id: str,
+        *,
+        request_ctx: CronListRequestContext | None = None,
     ) -> tuple[list[CronRuntimeTarget], list[dict[str, Any]]]:
         """构造 Bot 可用的 draft、verify 和 online 运行态目标。
 
@@ -619,25 +667,60 @@ class CronRelayService(CronListQueryMixin, CronTargetedOperationsMixin, CronRunt
 
         # Owner may change; publications remain attached to the immutable source Bot PK.
         # verify 优先使用验证中版本；online 使用发布成功版本。
+        env = get_current_env()
+        batch_publish = (
+            request_ctx.publish_records
+            if request_ctx is not None and request_ctx.publish_records is not None
+            else None
+        )
+        cached_success_record: Any = _UNSET
+
         for runtime_stage, publish_status, binding_key in (
             (RUNTIME_STAGE_VERIFY, PublishStatus.VALIDATING.value, "verify"),
             (RUNTIME_STAGE_ONLINE, PublishStatus.SUCCESS.value, "online"),
         ):
             try:
-                publish_record = (
-                    self._publish_repo.get_latest_by_source_bot_and_status(
-                        source_bot_pk=bot["id"],
-                        status=publish_status,
-                        env=get_current_env(),
+                if batch_publish is not None:
+                    publish_record = batch_publish.get((bot["id"], publish_status))
+                    if publish_record is None and runtime_stage == RUNTIME_STAGE_VERIFY:
+                        success_rec = batch_publish.get(
+                            (bot["id"], PublishStatus.SUCCESS.value)
+                        )
+                        publish_record = self._get_retained_verify_publish_record(
+                            bot_id=bot_id,
+                            source_bot_pk=bot["id"],
+                            success_record=success_rec,
+                            request_ctx=request_ctx,
+                        )
+                elif (
+                    runtime_stage == RUNTIME_STAGE_ONLINE
+                    and cached_success_record is not _UNSET
+                ):
+                    publish_record = cached_success_record
+                else:
+                    publish_record = (
+                        self._publish_repo.get_latest_by_source_bot_and_status(
+                            source_bot_pk=bot["id"],
+                            status=publish_status,
+                            env=env,
+                        )
                     )
-                )
-                # 没有验证中版本时，生产发布单里仍为 ACTIVE 的 verify binding
-                # 继续代表可用的预发运行态。
-                if publish_record is None and runtime_stage == RUNTIME_STAGE_VERIFY:
-                    publish_record = self._get_retained_verify_publish_record(
-                        bot_id=bot_id,
-                        source_bot_pk=bot["id"],
-                    )
+                    # 没有验证中版本时，生产发布单里仍为 ACTIVE 的 verify binding
+                    # 继续代表可用的预发运行态，同时缓存 SUCCESS 避免后续重复查库。
+                    if publish_record is None and runtime_stage == RUNTIME_STAGE_VERIFY:
+                        cached_success_record = (
+                            self._publish_repo.get_latest_by_source_bot_and_status(
+                                source_bot_pk=bot["id"],
+                                status=PublishStatus.SUCCESS.value,
+                                env=env,
+                            )
+                        )
+                        publish_record = self._get_retained_verify_publish_record(
+                            bot_id=bot_id,
+                            source_bot_pk=bot["id"],
+                            success_record=cached_success_record,
+                            request_ctx=request_ctx,
+                        )
             except Exception as e:
                 failed_targets.append(
                     self._failed_target_from_values(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from time import monotonic
+from typing import Any
 
 from agentclaw.community.core.bot_collaborator.models import PermissionLevel
 from agentclaw.community.core.cron.errors import CronRelayError
@@ -200,6 +201,9 @@ class CronTargetedOperationsMixin:
         params: dict | None = None,
         include_bot_context: bool = False,
         _resolved_target: CronRuntimeTarget | None = None,
+        _prefetched_device: Any | None = None,
+        _prefetched_bot: dict | None = None,
+        _use_invoke_context: bool = False,
     ) -> dict:
         started = monotonic()
         authenticated_user = authenticated_user_id or user_id
@@ -235,7 +239,7 @@ class CronTargetedOperationsMixin:
                 # COSEC: Only the authenticated list's resolved binding and member
                 # snapshot enter here; HTTP target fields cannot supply this value.
                 target = _resolved_target
-                bot = {"bot_name": target.bot_name}
+                bot = _prefetched_bot or {"bot_name": target.bot_name}
             logger.info(
                 "cron.transport.request system=engine direction=out fields=%s binding_id=%s body=%s params=%s",
                 fields,
@@ -250,6 +254,9 @@ class CronTargetedOperationsMixin:
                 path=path,
                 body=body,
                 params=params,
+                device=_prefetched_device if _resolved_target is not None else None,
+                bot=_prefetched_bot if _resolved_target is not None else None,
+                use_invoke_context=_use_invoke_context and _resolved_target is not None,
             )
             self._decorate_single_result(
                 result,

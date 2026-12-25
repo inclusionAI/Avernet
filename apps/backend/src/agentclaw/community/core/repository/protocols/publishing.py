@@ -203,6 +203,23 @@ class BotPublishRepositoryProtocol(Protocol):
         ...
 
     @abstractmethod
+    def get_latest_by_source_bots_and_statuses(
+        self,
+        source_bot_pks: Sequence[int],
+        statuses: Sequence[str],
+        env: str,
+        *,
+        resolve_artifacts: bool = False,
+    ) -> Dict[tuple[int, str], BotPublishRecord]:
+        """Batch read the latest record per ``(source_bot_pk, status)``.
+
+        Ordering matches ``get_latest_by_source_bot_and_status`` (``version DESC,
+        id DESC``). Defaults to ``resolve_artifacts=False`` so list callers do
+        not trigger object-storage artifact fetches.
+        """
+        ...
+
+    @abstractmethod
     def list_by_source_bots(
         self,
         source_bot_pks: Sequence[int],

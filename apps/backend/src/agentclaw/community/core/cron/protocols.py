@@ -3,7 +3,7 @@
 Defines abstract interfaces for external dependencies.
 Implementations are provided in core/bot_management and core/devices.
 """
-from typing import Protocol, Any, Dict, runtime_checkable
+from typing import Protocol, Any, Dict, Sequence, runtime_checkable
 
 
 @runtime_checkable
@@ -74,6 +74,10 @@ class DeviceConnectionProvider(Protocol):
         Returns:
             设备绑定记录，包含 status 等
         """
+        ...
+
+    def get_devices_by_ids(self, *, binding_ids: Sequence[int]) -> Dict[int, Any]:
+        """批量按 binding_id 获取设备绑定记录映射。"""
         ...
 
     def get_device_connection_v2(
