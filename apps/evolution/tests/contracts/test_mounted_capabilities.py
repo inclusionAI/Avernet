@@ -3,8 +3,10 @@
 import asyncio
 import hashlib
 import json
+import sys
 import time
 from pathlib import Path
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
@@ -273,3 +275,73 @@ def test_workspace_usage_rejects_whole_batch_before_writing(tmp_path: Path, monk
     second.write_bytes(b"abcde")
     assert workspace.workspace_usage(sources)["remaining_bytes"] == 0
     assert [entry["size"] for entry in workspace.stage_workspace(target, sources)] == [5, 5]
+
+
+@pytest.mark.parametrize("source", ["injected", "environment", "host-injected", "missing", "host-pin-only"])
+@patch.dict("sys.modules")
+def test_sdk1_model_binding_without_manifest_need(tmp_path: Path, monkeypatch, source: str) -> None:
+    """An existing SDK 1 provider is usable. A pin alone cannot grant the new relay."""
+    from avernet_evolution.core.evolution_strategy import CapabilityNotGranted, Completion
+
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "strategy.json").write_text(
+        json.dumps(
+            {
+                "sdk": 1,
+                "id": "examples/legacy",
+                "version": "1.0.0",
+                "entrypoint": "legacy_model_probe:Strategy",
+                "needs": {"agents.isolated@1": {}},
+            }
+        )
+    )
+    (src / "legacy_model_probe.py").write_text(
+        """from avernet_evolution.strategy_sdk import RunSummary
+class Strategy:
+    async def run(self, ctx):
+        result = await ctx.models.complete(messages=[{"role": "user", "content": "hello"}])
+        ctx.requires("models@1")
+        assert ctx.models is ctx.model
+        return RunSummary(summary=result.text)
+"""
+    )
+    plugin = tmp_path / "plugin"
+    manifest, digest, _ = stage_plugin_bundle(src, plugin)
+    out = tmp_path / "out"
+    host = source.startswith("host-")
+    job = {
+        "io_mode": "mount_v1",
+        "profile": "test",
+        "stage": "strategy",
+        "run_id": "legacy",
+        "ref": manifest.ref,
+        "plugin_sha256": digest,
+        "params": {"agent_backend": "host"} if host else {},
+        "paths": {
+            "shared_dir": str(tmp_path),
+            "run_input_dir": str(tmp_path),
+            "output_dir": str(out),
+            "work_dir": str(tmp_path / "work"),
+            "plugin_dir": str(plugin),
+        },
+    }
+    provider = Mock()
+    provider.complete = AsyncMock(return_value=Completion(text="ok", model="test", cost_usd=0.0))
+    load = Mock(return_value=provider if source == "environment" or host else None)
+    monkeypatch.setattr("avernet_evolution.plugins.mount_step.open_mount_llm_from_env", load)
+    if host:
+        (tmp_path / "strategy-model.json").write_text('{"model":"test"}')
+    injected = provider if source in ("injected", "host-injected") else None
+    if source in ("missing", "host-pin-only"):
+        with pytest.raises(CapabilityNotGranted, match="models@1"):
+            asyncio.run(execute_mounted(job))
+        provider.complete.assert_not_awaited()
+    else:
+        assert asyncio.run(execute_mounted(job, models=injected))["status"] == "ok"
+        assert json.loads((out / "summary.json").read_text())["summary"] == "ok"
+        provider.complete.assert_awaited_once()
+    if host:
+        load.assert_not_called()
+    assert not (out / "model").exists()

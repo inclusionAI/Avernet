@@ -182,6 +182,11 @@ async def execute_mounted(
         if not use_host and (models is None or subagents is None):
             llm_client = open_mount_llm_from_env()
         resolved_models = models if models is not None else llm_client
+        # SDK 1 treated a supplied provider as a model grant even when needs
+        # omitted it. Resolve this before the separate, manifest-gated host relay.
+        grants = set(manifest.needs) | {"candidates@1"}
+        if manifest.sdk == 1 and resolved_models is not None:
+            grants.add("models@1")
         resolved_subagents = subagents if subagents is not None else llm_client
         model_pin = run_input_dir / "strategy-model.json"
         if use_host and "models@1" in manifest.needs and models is None and model_pin.is_file():
@@ -245,7 +250,7 @@ async def execute_mounted(
         dataset = verify_dataset(archive_dir, job.frozen.archive_rel_path, job.frozen.archive_sha)
         if "dataset.files@1" in manifest.needs and dataset is None:
             raise ValueError("dataset_required")
-        granted = sorted(set(manifest.needs) | {"candidates@1"})
+        granted = sorted(grants)
         state = LocalStateStore(input_dir=run_input_dir / "state", output_dir=output_dir / "state")
         artifacts = LocalArtifacts(output_dir=output_dir / "artifacts")
         needs_experience = bool(
