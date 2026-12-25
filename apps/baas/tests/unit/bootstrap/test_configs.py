@@ -279,6 +279,26 @@ class TestSessionFileUrlProjectorPluginConfig:
         assert plugins_defaults["session_file_url_projector"] == "stub"
 
 
+class TestMessageRateLimitPolicyPluginConfig:
+    """PluginConfig.message_rate_limit_policy default and validation."""
+
+    def test_default_is_config_file(self):
+        cfg = PluginConfig()
+        assert cfg.message_rate_limit_policy == "config_file"
+
+    def test_unknown_value_rejected(self):
+        import pydantic
+
+        with pytest.raises(pydantic.ValidationError):
+            PluginConfig(message_rate_limit_policy="Config File")
+
+    def test_seeded_in_schema_defaults(self):
+        from secbaas.community.bootstrap._configs import _schema_defaults
+
+        plugins_defaults = _schema_defaults()["plugins"]
+        assert plugins_defaults["message_rate_limit_policy"] == "config_file"
+
+
 class TestFileTransferOssAliyunConfigSchema:
     """Cloud OSS section inherits FileTransferOssConfigSchema fields (D-07)."""
 
@@ -393,3 +413,20 @@ class TestDeployEnvConfig:
         assert "file_transfer_oss_aliyun" in _CONFIG_SCHEMAS
         assert "session_file_url_proxy" in _CONFIG_SCHEMAS
         assert "env" in _CONFIG_SCHEMAS
+
+
+class TestMessageRateLimitConfigSchema:
+    """Community owns only the admission config, not the TBase connection schema."""
+
+    def test_schema_registered_without_tbase_section(self):
+        from secbaas.community.bootstrap._configs import (
+            _CONFIG_SCHEMAS,
+            _schema_defaults,
+        )
+
+        assert "message_rate_limit" in _CONFIG_SCHEMAS
+        assert "message_rate_limit_tbase" not in _CONFIG_SCHEMAS
+        defaults = _schema_defaults()
+        assert defaults["message_rate_limit"]["enabled"] is False
+        assert defaults["message_rate_limit"]["namespace"] == "default"
+        assert "message_rate_limit_tbase" not in defaults

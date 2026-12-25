@@ -15,6 +15,9 @@ from secbaas.community.adapters.web.routers.open_api import dependencies as mess
 from secbaas.community.adapters.web.routers.open_api.message_router import (
     router as message_router,
 )
+from secbaas.community.api.message_rate_limit import (
+    MessageRateLimitAdmissionOutcome,
+)
 from secbaas.community.api.open_api import OpenAPICode
 
 from .test_message_router import (
@@ -23,6 +26,11 @@ from .test_message_router import (
     _make_eval_session_log,
     _make_run_record,
 )
+
+
+class _AllowAllAdmission:
+    async def admit(self, *, bot_id: str) -> MessageRateLimitAdmissionOutcome:
+        return MessageRateLimitAdmissionOutcome(allowed=True)
 
 
 @pytest.fixture
@@ -36,6 +44,9 @@ def polling_app():
     key_repository.exists_bot_mapping.return_value = True
     app.dependency_overrides[message_deps.validate_api_key] = lambda: api_key
     app.dependency_overrides[message_deps.get_bot_chat_context] = _make_context
+    app.dependency_overrides[message_deps.get_bot_message_rate_limit_service] = (
+        _AllowAllAdmission
+    )
     app.dependency_overrides[gateway_deps.validate_jwt_token] = lambda: (
         gateway_deps.GatewayAuthContext("resource", 1, "t1", "gateway")
     )

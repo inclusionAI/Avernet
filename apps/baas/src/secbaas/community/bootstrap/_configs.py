@@ -8,13 +8,16 @@ Source: application.yaml -> user_config -> container.config.from_pydantic() + fr
 """
 
 from enum import StrEnum
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from secbaas.community.api import (
     ConfigError,  # noqa: F401 — re-exported for historical importers
+)
+from secbaas.community.core.service.message_rate_limit import (
+    MessageRateLimitPolicySettings,
 )
 
 if TYPE_CHECKING:
@@ -36,7 +39,6 @@ class ConfigKey(StrEnum):
     PLUGIN_BOT_TECLAW = "plugins.bot.teclaw"
     PLUGIN_SANDBOX_K8S = "plugins.sandbox.k8s"
     PLUGIN_SANDBOX_DOCKER = "plugins.sandbox.docker"
-
     # Database
     PLUGIN_DATABASE = "plugins.database"
     DATABASE_URL = "database.database_url"
@@ -51,7 +53,6 @@ class ConfigKey(StrEnum):
     BOT_SERVICE_REQUEST_TIMEOUT = "bot_service.request_timeout"
     BOT_SERVICE_WS_PATH = "bot_service.ws_path"
     BOT_SERVICE_CALLER_TOKEN_DOMAINS = "bot_service.caller_token_domains"
-
     # Bot Health Checker
     HEALTH_CHECK_TIMEOUT = "bot_health_checker.health_check.timeout_seconds"
     HEALTH_CHECK_MAX_CONCURRENT = "bot_health_checker.health_check.max_concurrent"
@@ -67,7 +68,6 @@ class ConfigKey(StrEnum):
     CHAT_CLIENT_POOL_SESSION_KEY_TIMEOUT = "chat_client_pool.session_key_timeout"
     CHAT_CLIENT_POOL_MAX_RETRIES = "chat_client_pool.max_retries"
     CHAT_CLIENT_POOL_RETRY_BASE_BACKOFF = "chat_client_pool.retry_base_backoff"
-
     # BotRunner task concurrency
     BOT_RUNNER_SOFTMAX = "bot_runner.softmax"
     BOT_RUNNER_PER_KEY_MAX = "bot_runner.per_key_max"
@@ -144,10 +144,7 @@ _CONFIG_SCHEMAS: dict[str, type[BaseSettings]] = {}
 
 
 class ConfigSchema(BaseSettings):
-    """Base for all DI config schemas — auto-registers into ``_CONFIG_SCHEMAS``.
-
-    Subclass and set ``config_section`` to the YAML key under ``user_config``.
-    """
+    """Base for DI config schemas; set ``config_section`` to auto-register."""
 
     model_config = _CFG
     config_section: ClassVar[str] = ""
@@ -192,14 +189,7 @@ class CacheRedisConfig(ConfigSchema):
 
 
 class ChangeFlowConfig(ConfigSchema):
-    """ChangeFlow observer configuration.
-
-    Only consulted when ``plugins.changeflow`` is ``real`` (enterprise overlay).
-    ``base_url`` is the ChangeFlow external-publish gateway base for the current
-    environment; each deployment configures its own. Empty by default — the
-    OSS schema does not hardcode internal gateway endpoints; enterprise
-    overlays populate it.
-    """
+    """ChangeFlow observer config (enterprise overlay; external-publish gateway)."""
 
     config_section = "changeflow"
     base_url: str = ""
@@ -217,15 +207,17 @@ class PluginConfig(ConfigSchema):
     auth: str = Field(default="stub", pattern=r"^(buservice|oauth|stub)$")
     cache: str = Field(default="stub", pattern=r"^(redis|stub)$")
     bot_service: str = Field(default="stub", pattern=r"^(real|local|stub)$")
-
     changeflow: str = Field(default="stub", pattern=r"^(real|stub)$")
-
     engine_adapter: str = Field(default="stub", pattern=r"^(real|stub)$")
     file_transfer: str = Field(default="stub", pattern=r"^(real|stub)$")
     session_file_url_projector: str = Field(
         default="stub", pattern=r"^(stub|aliyun_ack)$"
     )
     database: str = Field(default="sqlite", pattern=r"^(sqlite|mariadb)$")
+    message_rate_limiter: str = Field("noop", pattern=r"^(noop|tbase|zcache)$")
+    message_rate_limit_policy: str = Field(
+        default="config_file", pattern=r"^[a-z][a-z0-9_]*$"
+    )
     sandbox: SandboxPluginConfig = Field(default_factory=SandboxPluginConfig)
     bot: BotPluginConfig = Field(default_factory=BotPluginConfig)
 
@@ -390,9 +382,7 @@ class BotRunnerConfig(ConfigSchema):
 
     config_section = "bot_runner"
     softmax: int = Field(default=1000, ge=0, description="全局最大并发任务数，0=不限")
-    per_key_max: int = Field(
-        default=2, ge=0, description="每个 bot_id 最大并发任务数，0=不限"
-    )
+    per_key_max: int = Field(default=2, ge=0, description="每个 bot_id 最大并发任务数，0=不限")
     queue_max: int = Field(
         default=0,
         ge=0,
@@ -484,6 +474,16 @@ class BotChatLogRelationConfig(ConfigSchema):
     principal: CallerPrincipalSettings = Field(default_factory=CallerPrincipalSettings)
 
 
+class MessageRateLimitConfig(ConfigSchema):
+    """OpenAPI message admission by target bot; ``default``/``overrides`` budgets."""
+
+    config_section = "message_rate_limit"
+    enabled: bool = False
+    namespace: str = Field(default="default", min_length=1)
+    default: MessageRateLimitPolicySettings | None = None
+    overrides: dict[str, MessageRateLimitPolicySettings] = Field(default_factory=dict)
+
+
 class BotRunQueueConfig(ConfigSchema):
     """BotRun 队列 Worker 配置"""
 
@@ -499,11 +499,9 @@ class BotRunQueueConfig(ConfigSchema):
     heartbeat_interval_seconds: float = Field(default=30.0, gt=0)
 
 
-def _schema_defaults() -> dict:
+def _schema_defaults() -> dict[str, Any]:
     """Build a dict of schema defaults keyed by config section name."""
-    return {
-        section: schema().model_dump() for section, schema in _CONFIG_SCHEMAS.items()
-    }
+    return {s: m().model_dump() for s, m in _CONFIG_SCHEMAS.items()}
 
 
 def load_container_config() -> dict:

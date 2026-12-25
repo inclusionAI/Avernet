@@ -16,12 +16,16 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from secbaas.community.adapters.web.routers.open_api.dependencies import (
+    get_bot_message_rate_limit_service,
     validate_api_key,
 )
 from secbaas.community.api.bot_runtime import (
     BotNotAvailableError,
     BotNotFoundError,
     BotServiceError,
+)
+from secbaas.community.api.message_rate_limit import (
+    MessageRateLimitAdmissionOutcome,
 )
 from tests.unit.adapters.web.conftest import iter_api_routes
 
@@ -32,6 +36,11 @@ API_KEY_PREFIX = "key-abc"
 TENANT = "test-tenant"
 RUN_ID = "run-001"
 MESSAGE_ID = "msg-001"
+
+
+class _AllowAllAdmission:
+    async def admit(self, *, bot_id: str) -> MessageRateLimitAdmissionOutcome:
+        return MessageRateLimitAdmissionOutcome(allowed=True)
 
 
 def _make_api_key_record(app_type="baas", app_id=BOT_UUID, tenant=TENANT):
@@ -120,6 +129,7 @@ def _build_message_app(bot_runner) -> FastAPI:
     api_key_record = _make_api_key_record(app_type="system")
 
     app.dependency_overrides[validate_api_key] = lambda: api_key_record
+    app.dependency_overrides[get_bot_message_rate_limit_service] = _AllowAllAdmission
 
     run_repo = MagicMock(spec=BotRunRepository)
     run_repo.insert_run.return_value = MESSAGE_ID

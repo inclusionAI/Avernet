@@ -80,6 +80,9 @@ from secbaas.community.core.service.health_check.sandbox import (
     SandboxDeviceRouter,
     TableType,
 )
+from secbaas.community.core.service.message_rate_limit import (
+    build_bot_message_rate_limit_service,
+)
 from secbaas.community.core.service.paas import (
     PaasServiceFacade,
     PaasServiceFactory,
@@ -290,6 +293,8 @@ class CoreServiceContainer(containers.DeclarativeContainer):
     # 评测环境 Plugin 依赖（由 ApplicationContainer 注入 real/stub 实现）
     eval_consistency_check = providers.Dependency()
     eval_session_log = providers.Dependency()
+    message_rate_limiter_plugin = providers.Dependency()
+    message_rate_limit_policy_plugin = providers.Dependency()
 
     # ── Auth service ──────────────────────────────────────────────────────────
 
@@ -308,6 +313,14 @@ class CoreServiceContainer(containers.DeclarativeContainer):
     bot_interaction_service = providers.Singleton(
         DefaultBotInteractionService,
         repository=bot_run_interaction_repository,
+    )
+
+    bot_message_rate_limit_service = providers.Singleton(
+        build_bot_message_rate_limit_service,
+        section=config.message_rate_limit,
+        limiter=message_rate_limiter_plugin,
+        limiter_provider_name=config.plugins.message_rate_limiter,
+        policy_provider=message_rate_limit_policy_plugin,
     )
 
     chat_client_pool = providers.Singleton(
@@ -917,6 +930,4 @@ class CoreServiceContainer(containers.DeclarativeContainer):
 
     # ── AppScheduler ─────────────────────────────────────────────────────────
 
-    app_scheduler = providers.Singleton(
-        AppScheduler,
-    )
+    app_scheduler = providers.Singleton(AppScheduler)

@@ -1,7 +1,4 @@
-"""Open API Message Router
-
-Provides Open API endpoints for message delivery.
-"""
+"""Open API Message Router — message delivery endpoints."""
 
 import json
 import time
@@ -14,6 +11,7 @@ from secbaas.community.adapters.web.rate_limit import (
     build_rate_limit_http_exception,
 )
 from secbaas.community.adapters.web.routers.open_api.dependencies import (
+    check_message_rate_limit,
     get_bot_chat_context,
     normalize_bot_id,
     validate_api_key,
@@ -90,6 +88,7 @@ router = APIRouter(prefix="/openapi/v1", tags=["messages"])
 async def deliver_message(
     request: MessageRequest,
     api_key_record: APIKeyRecord = Depends(validate_api_key),
+    _: None = Depends(check_message_rate_limit),
     context: BotChatContext = Depends(get_bot_chat_context),
     bot_runner: BotRunner = Depends(Provide[ApplicationContainer.services.bot_runner]),
     eval_session_log: EvalSessionLog = Depends(
@@ -227,6 +226,7 @@ async def deliver_message(
 async def deliver_message_stream(
     request: StreamMessageRequest,
     api_key_record: APIKeyRecord = Depends(validate_api_key),
+    _: None = Depends(check_message_rate_limit),
     context: BotChatContext = Depends(get_bot_chat_context),
     bot_runner: BotRunner = Depends(Provide[ApplicationContainer.services.bot_runner]),
     converter_factory: SseConverterFactory = Depends(

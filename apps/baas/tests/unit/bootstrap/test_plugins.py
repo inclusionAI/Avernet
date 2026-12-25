@@ -136,6 +136,41 @@ class TestLocalK8sSelector:
         assert plugin._credentials is creds
 
 
+class TestMessageRateLimitPolicySelector:
+    """message_rate_limit_policy Selector: config_file reads the config section."""
+
+    def _container(self):
+        from secbaas.community.bootstrap.plugins import PluginContainer
+
+        container = PluginContainer()
+        container.config.from_dict(
+            {
+                "plugins": {"message_rate_limit_policy": "config_file"},
+                "message_rate_limit": {
+                    "enabled": True,
+                    "default": {"rate": 2.0, "burst": 5},
+                    "overrides": {"bot-x:1": {"rate": 1.0, "burst": 1}},
+                },
+            }
+        )
+        return container
+
+    def test_config_file_selector_wired(self):
+        from secbaas.community.plugins.message_rate_limit_policy import (
+            ConfigFileMessageRateLimitPolicyProvider,
+        )
+
+        provider = self._container().message_rate_limit_policy_plugin()
+        assert isinstance(provider, ConfigFileMessageRateLimitPolicyProvider)
+
+    @pytest.mark.asyncio
+    async def test_config_file_selector_reads_config_section(self):
+        provider = self._container().message_rate_limit_policy_plugin()
+        policy = await provider.resolve(bot_id="bot-x:1")
+        assert policy.rate == 1.0
+        assert policy.burst == 1
+
+
 class TestRedisCacheSelector:
     """The redis cache option resolves to RedisCachePlugin with stub default."""
 

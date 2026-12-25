@@ -47,6 +47,12 @@ from secbaas.community.plugins.file_transfer import (
 from secbaas.community.plugins.file_transfer.aliyun_ack import (
     AliyunAckSessionFileUrlProjector,
 )
+from secbaas.community.plugins.message_rate_limit_policy import (
+    ConfigFileMessageRateLimitPolicyProvider,
+)
+from secbaas.community.plugins.message_rate_limiter import (
+    NoopMessageRateLimiter,
+)
 from secbaas.community.plugins.sandbox.arca import (
     StubArcaSandboxPlugin,
 )
@@ -191,6 +197,19 @@ class PluginContainer(containers.DeclarativeContainer):
         config.plugins.secret,
         env=providers.Singleton(EnvSecretStorePlugin),
         stub=providers.Singleton(StubSecretStorePlugin),
+    )
+
+    message_rate_limit_policy_plugin = providers.Selector(
+        config.plugins.message_rate_limit_policy,
+        config_file=providers.Singleton(
+            ConfigFileMessageRateLimitPolicyProvider,
+            section=config.message_rate_limit,
+        ),
+    )
+
+    message_rate_limiter_plugin = providers.Selector(
+        config.plugins.message_rate_limiter,
+        noop=providers.Singleton(NoopMessageRateLimiter),
     )
 
     arca_utils = providers.Singleton(

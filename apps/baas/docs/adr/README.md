@@ -43,6 +43,7 @@ Scope rules:
 | [0021](0021-a2a-run-identity.md) | A2A task and run identity | accepted | community | One server-assigned ID per task and run; supersedes only the identity decision in ADR-0020 |
 | [0022](0022-queued-destroy-behind-in-flight-publish.md) | Queue a DESTROY behind an in-flight publish | accepted | community | A delete is created `PENDING` with `extra_config["wait_for_publish_id"]` instead of returning `PUBLISH_CONFLICT`; every other type mismatch still conflicts |
 | [0023](0023-reconnect-proxypass-remint.md) | Reconnect re-mints the proxypass credential snapshot | accepted | community | Main reconnect re-mints the snapshot through the injected token minter (bounded, last-known-token fallback); request legs still never mint. App-level numbering here is independent of the root `docs/adr/` set (see scope rules above) |
+| [0024](0024-openapi-message-rate-limiting.md) | OpenAPI message admission by target bot | accepted | community | TBase `RATELIMITER` per-`bot_id` admission at the message entry; independent of `bot_qpm`; fail-open |
 
 **Number collision:** two ADR files use number 0016 —
 `0016-chat-transport-state-ownership.md` (accepted, dated 2026-11-03) and
@@ -53,7 +54,7 @@ a maintainer resolves the numbering.
 
 ## Writing the next ADR
 
-Next number: 0024
+Next number: 0025
 
 1. Run `python3 scripts/check_adr_docs.py`: it reports the next unused number
    and enforces `NNNN-kebab-title.md`, the seven ordered

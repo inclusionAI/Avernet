@@ -37,6 +37,11 @@ user_config:
     bot:
       teclaw: stub # real or stub
 
+    # OpenAPI 消息入口按 bot_id 的源头限流 provider（默认 noop；zcache 由企业 overlay 注册）
+    message_rate_limiter: "noop"
+    # OpenAPI 消息入口按 bot_id 的限流策略 provider（默认 config_file；其他实现由企业 overlay 注册）
+    message_rate_limit_policy: "config_file"
+
   # A2A Gateway 配置
   a2a:
     enabled: false
@@ -175,6 +180,11 @@ user_config:
     candidates_per_bot: 5
     max_concurrent: 50
     heartbeat_interval_seconds: 30.0
+
+  # OpenAPI 消息入口的按 bot_id 源头限流（与 bot_qpm 独立，二者并存）
+  message_rate_limit:
+    enabled: false
+    namespace: "default"
 
   # BCN 下行协议配置
   bcn:
