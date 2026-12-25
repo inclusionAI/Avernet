@@ -15,7 +15,7 @@ use std::{
     collections::BTreeMap,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::Duration,
 };
@@ -51,16 +51,29 @@ struct Remote {
     flight: Flight,
     currents: AtomicUsize,
     claims: AtomicUsize,
+    member_pages: AtomicUsize,
+    member_delay: Duration,
+    fail_members: AtomicBool,
+    fail_current: AtomicBool,
+    unknown_owner: AtomicBool,
     /// Liveness lookups per foreign node.
     lookups: Mutex<BTreeMap<String, usize>>,
 }
 impl Remote {
     fn new(world: &World) -> Arc<Self> {
+        Self::with_member_delay(world, Duration::ZERO)
+    }
+    fn with_member_delay(world: &World, member_delay: Duration) -> Arc<Self> {
         Arc::new(Self {
             store: world.store.clone(),
             flight: Flight::default(),
             currents: AtomicUsize::new(0),
             claims: AtomicUsize::new(0),
+            member_pages: AtomicUsize::new(0),
+            member_delay,
+            fail_members: AtomicBool::default(),
+            fail_current: AtomicBool::default(),
+            unknown_owner: AtomicBool::default(),
             lookups: Mutex::default(),
         })
     }
@@ -90,6 +103,9 @@ impl ShardLeasePort for Remote {
         let _flight = self.flight.enter();
         self.currents.fetch_add(1, Ordering::SeqCst);
         tokio::time::sleep(RTT).await;
+        if self.fail_current.load(Ordering::SeqCst) {
+            return Err(StoreError::NotApplied { code: "owner_read".into() });
+        }
         self.store.current(shard).await
     }
     async fn handoff(&self, request: HandoffRequest) -> Result<HandoffOutcome, StoreError> {
@@ -126,9 +142,20 @@ impl MembershipPort for Remote {
         *self.lookups.lock().unwrap().entry(instance.node.clone()).or_default() += 1;
         let _flight = self.flight.enter();
         tokio::time::sleep(RTT).await;
+        if self.unknown_owner.load(Ordering::SeqCst) {
+            return Ok(Liveness::Unknown);
+        }
         self.store.liveness(instance).await
     }
     async fn members(&self, role: RuntimeRole, page: PageRequest) -> Result<Page<MemberRecord>, StoreError> {
+        let _flight = self.flight.enter();
+        self.member_pages.fetch_add(1, Ordering::SeqCst);
+        if !self.member_delay.is_zero() {
+            tokio::time::sleep(self.member_delay).await;
+        }
+        if self.fail_members.load(Ordering::SeqCst) {
+            return Err(StoreError::NotApplied { code: "member_index".into() });
+        }
         self.store.members(role, page).await
     }
 }
@@ -199,9 +226,69 @@ async fn a_cold_cell_of_128_shards_is_acquired_in_one_tick_within_the_bound() {
     assert_eq!(remote.flight.peak.load(Ordering::SeqCst), 16);
     assert_eq!(remote.currents.load(Ordering::SeqCst), 128);
     assert_eq!(remote.claims.load(Ordering::SeqCst), 128);
+    assert_eq!(remote.member_pages.load(Ordering::SeqCst), 1);
     for shard in 0..128 {
         assert_eq!(remote.owner(shard).await.unwrap().owner.epoch, WorkerEpoch(1));
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn shared_discovery_does_not_spend_the_cold_scan_extension_budget() {
+    let world = World::new();
+    let delay = Duration::from_millis(400);
+    let remote = Remote::with_member_delay(&world, delay);
+    let w = worker(&world, &remote, "a", config(128, 16)).await;
+    ready(&[&w]).await;
+
+    let (ticks, elapsed) = acquire_all(&w, &remote, 128).await;
+    assert_eq!(ticks, 1);
+    assert!(elapsed <= delay + Duration::from_millis(500), "{elapsed:?}");
+    assert_eq!(remote.member_pages.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_claim_waiting_on_discovery_can_extend_a_mixed_round() {
+    let world = World::new();
+    let remote = Remote::with_member_delay(&world, Duration::from_millis(150));
+    let cfg = WorkerConfig { max_shards_per_tick: 4, ..config(8, 2) };
+    let w = worker(&world, &remote, "a", cfg).await;
+    ready(&[&w]).await;
+    // Shards 1..=3 finish before discovery for shard 0 returns.
+    for shard in 1..=3 {
+        let request = ClaimShard {
+            shard: ShardId(shard),
+            me: w.instance().clone(),
+            expected_epoch: None,
+            request_id: RequestId(format!("initial-{shard}")),
+        };
+        assert!(matches!(world.store.claim(request).await.unwrap(), LeaseClaim::Claimed(_)));
+    }
+    w.tick().await.unwrap();
+    assert_eq!(remote.owned_by(w.instance(), 8).await, 8);
+    assert_eq!(remote.member_pages.load(Ordering::SeqCst), 1);
+    assert_eq!(remote.currents.load(Ordering::SeqCst), 8);
+    assert_eq!(remote.flight.peak.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn cancelling_and_draining_during_discovery_leave_no_claims() {
+    let world = World::new();
+    let remote = Remote::with_member_delay(&world, Duration::from_millis(150));
+    let w = worker(&world, &remote, "a", config(32, 16)).await;
+    ready(&[&w]).await;
+
+    assert!(tokio::time::timeout(RTT * 2, w.tick()).await.is_err());
+    assert_eq!(remote.member_pages.load(Ordering::SeqCst), 1);
+    assert_eq!(remote.flight.now.load(Ordering::SeqCst), 0);
+    let (scan, drain) = tokio::join!(w.tick(), async {
+        tokio::time::sleep(RTT * 2).await;
+        assert_eq!(remote.member_pages.load(Ordering::SeqCst), 2);
+        w.drain(Duration::from_secs(2)).await
+    });
+    scan.unwrap();
+    drain.unwrap();
+    assert_eq!(remote.flight.now.load(Ordering::SeqCst), 0);
+    assert_eq!(remote.claims.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test(start_paused = true)]
@@ -246,10 +333,69 @@ async fn healthy_ownership_reads_only_the_per_tick_shard_budget() {
     acquire_all(&w, &remote, 128).await;
 
     let (currents, claims) = (remote.currents.load(Ordering::SeqCst), remote.claims.load(Ordering::SeqCst));
-    tokio::time::advance(Duration::from_millis(500)).await;
-    w.tick().await.unwrap();
-    assert_eq!(remote.currents.load(Ordering::SeqCst) - currents, 32, "no claim, so no extension past the budget");
+    remote.fail_members.store(true, Ordering::SeqCst);
+    for tick in 1..=3 {
+        tokio::time::advance(Duration::from_millis(500)).await;
+        w.tick().await.unwrap();
+        assert_eq!(remote.currents.load(Ordering::SeqCst) - currents, 32 * tick);
+        assert_eq!(remote.member_pages.load(Ordering::SeqCst), 1, "only the cold tick lists members");
+    }
     assert_eq!(remote.claims.load(Ordering::SeqCst), claims);
+}
+
+#[tokio::test(start_paused = true)]
+async fn failed_owner_reads_do_not_trigger_discovery() {
+    let world = World::new();
+    let remote = Remote::new(&world);
+    let w = worker(&world, &remote, "a", config(32, 16)).await;
+    ready(&[&w]).await;
+    remote.fail_current.store(true, Ordering::SeqCst);
+    assert_eq!(w.tick().await.unwrap_err().code, "store_not_applied");
+    assert_eq!(remote.member_pages.load(Ordering::SeqCst), 0);
+    assert_eq!(remote.claims.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn discovery_failure_is_shared_without_blocking_owned_recovery_and_retried_next_tick() {
+    let world = World::new();
+    let remote = Remote::with_member_delay(&world, RTT);
+    let mut cfg = config(24, 16);
+    cfg.shards.push(ShardId(42));
+    let w = worker(&world, &remote, "a", cfg).await;
+    world.claim("a").await;
+    world.pending(&sid()).await;
+    ready(&[&w]).await;
+
+    remote.fail_members.store(true, Ordering::SeqCst);
+    assert_eq!(w.tick().await.unwrap_err().code, "store_not_applied");
+    assert_eq!(remote.member_pages.load(Ordering::SeqCst), 1);
+    assert_eq!(remote.claims.load(Ordering::SeqCst), 0);
+    assert!(w.acquired_sessions().unwrap().iter().any(|s| s.ownership.sid == sid()));
+
+    remote.fail_members.store(false, Ordering::SeqCst);
+    w.tick().await.unwrap();
+    assert_eq!(remote.member_pages.load(Ordering::SeqCst), 2);
+    assert_eq!(remote.owned_by(w.instance(), 24).await, 24);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_empty_candidate_page_is_shared_and_the_next_round_resumes_the_cursor() {
+    let world = World::new();
+    let remote = Remote::new(&world);
+    let lease = world.store.register(
+        instance("a"), RuntimeRole::Worker, "http://a.example.test:8080".into(), Duration::from_secs(60),
+    ).await.unwrap();
+    world.store.set_draining(&lease).await.unwrap();
+    let cfg = WorkerConfig { page_size: 1, max_member_pages: 1, ..config(32, 16) };
+    let w = worker(&world, &remote, "z", cfg).await;
+    ready(&[&w]).await;
+
+    w.tick().await.unwrap();
+    assert_eq!(remote.member_pages.load(Ordering::SeqCst), 1);
+    assert_eq!(remote.claims.load(Ordering::SeqCst), 0);
+    w.tick().await.unwrap();
+    assert_eq!(remote.member_pages.load(Ordering::SeqCst), 2);
+    assert_eq!(remote.owned_by(w.instance(), 32).await, 32);
 }
 
 #[tokio::test(start_paused = true)]
@@ -274,17 +420,27 @@ async fn a_dead_owners_shards_are_taken_over_with_one_liveness_lookup() {
     let w = worker(&world, &remote, "a", config(64, 16)).await;
     ready(&[&w]).await;
 
-    // A live owner is never displaced: one lookup, no claim.
-    w.tick().await.unwrap();
+    // Recheck the live owner each round, without listing candidates.
+    for tick in 1..=2 {
+        w.tick().await.unwrap();
+        assert_eq!(remote.lookups.lock().unwrap()[&old.node], tick);
+        assert_eq!(remote.member_pages.load(Ordering::SeqCst), 0);
+    }
     assert_eq!(remote.claims.load(Ordering::SeqCst), 0);
     assert_eq!(remote.owned_by(&old, 64).await, 64);
-    assert_eq!(remote.lookups.lock().unwrap()[&old.node], 1, "sixteen shards in flight share one lookup");
-
     world.store.retire(&lease).await.unwrap();
+    remote.unknown_owner.store(true, Ordering::SeqCst);
+    w.tick().await.unwrap();
+    assert_eq!(remote.lookups.lock().unwrap()[&old.node], 3);
+    assert_eq!(remote.member_pages.load(Ordering::SeqCst), 0);
+    assert_eq!(remote.claims.load(Ordering::SeqCst), 0);
+
+    remote.unknown_owner.store(false, Ordering::SeqCst);
     tokio::time::advance(Duration::from_millis(500)).await;
     let (ticks, _) = acquire_all(&w, &remote, 64).await;
     assert_eq!(ticks, 1);
-    assert_eq!(remote.lookups.lock().unwrap()[&old.node], 2, "one more lookup for the takeover round");
+    assert_eq!(remote.lookups.lock().unwrap()[&old.node], 4, "one more lookup for the takeover round");
+    assert_eq!(remote.member_pages.load(Ordering::SeqCst), 1);
     for shard in 0..64 {
         // Each takeover is fenced by the epoch it read.
         assert_eq!(remote.owner(shard).await.unwrap().owner.epoch, WorkerEpoch(2));
