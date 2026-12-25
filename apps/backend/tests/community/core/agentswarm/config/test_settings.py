@@ -10,8 +10,6 @@ mean "no LLM configured", the same 400 the missing block always meant.
 """
 from __future__ import annotations
 
-import pytest
-
 from agentclaw.community.core.agentswarm.config.settings import (
     AgentSwarmConfig, AgentSwarmEgressConfig, AgentSwarmOrchestrationConfig,
     LlmConfig,
@@ -120,7 +118,8 @@ class TestDefensiveParsing:
     def test_valid_values_parse(self):
         cfg = AgentSwarmConfig.from_block({
             "orchestration": {"max_turns": 3, "slice_max_seconds": 12.5,
-                              "setup_timeout": 5, "per_attempt_timeout": 5},
+                              "setup_timeout": 5, "per_attempt_timeout": 5,
+                              "result_summary_enabled": False},
             "retention": {"artifact_ttl_days": 30},
             "message_retention_tail": 10,
             "artifact_store_root": "/var/agentswarm",
@@ -128,6 +127,7 @@ class TestDefensiveParsing:
         })
         assert cfg.orchestration.max_turns == 3
         assert cfg.orchestration.slice_max_seconds == 12.5
+        assert cfg.orchestration.result_summary_enabled is False
         assert cfg.retention.artifact_ttl_days == 30
         assert cfg.message_retention_tail == 10
         assert cfg.artifact_store_root == "/var/agentswarm"
