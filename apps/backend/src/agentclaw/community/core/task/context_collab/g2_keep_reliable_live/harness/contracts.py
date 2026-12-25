@@ -1,6 +1,6 @@
 """G2 intervention values and the durable storage port implemented by L6."""
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from enum import StrEnum
 from typing import Protocol
@@ -61,8 +61,18 @@ class HarnessAction:
     stage_id: int
     kind: HarnessActionKind
     stage_name: str
+    # Stage dispatch instant for the process-local probe cooldown; probe-only
+    # metadata that is not part of the durable action identity.
+    state_entered_at: datetime
     # CREATE interventions have no session; history probes and questions need a route.
     route: SessionRoute | None = None
+
+
+def action_audit_payload(action: HarnessAction) -> dict:
+    """Durable ``product-harness@1`` action payload without probe-only metadata."""
+    payload = asdict(action)
+    payload.pop("state_entered_at", None)
+    return payload
 
 
 class ColletHarnessRepository(Protocol):
@@ -83,7 +93,9 @@ class ColletHarnessRepository(Protocol):
         """Read an unclaimed >10-minute RUNNING Stage without reserving an action.
 
         Age uses the dispatch audit, not the human-activity clock. Nonempty
-        history consumes no claim, so future ticks can inspect again.
+        history consumes no claim; the runner defers the next remote read until
+        the pure probe-deferral instant (or an epoch change) instead of
+        re-reading it every tick.
         """
         ...
 

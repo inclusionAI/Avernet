@@ -1,6 +1,5 @@
 """L6 product facts and atomic reservations for the G2 harness; no supervision loop."""
 
-from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 
 from ...errors import ContextCollabValidationError as Invalid
@@ -9,6 +8,7 @@ from ...g2_keep_reliable_live.harness.contracts import (
     HARNESS_ACTOR,
     HarnessAction,
     HarnessActionKind,
+    action_audit_payload,
 )
 from ...g2_keep_reliable_live.harness.policy import (
     STALE_WORK_MESSAGE_AGE,
@@ -239,7 +239,14 @@ class SqlColletHarnessRepository:
             if route is None:
                 raise Invalid("running Stage has no trustworthy delivery route")
         return HarnessAction(
-            action_id, root.id, rollout.id, stage.id, kind, stage.name, route
+            action_id,
+            root.id,
+            rollout.id,
+            stage.id,
+            kind,
+            stage.name,
+            event_instant(state),
+            route,
         )
 
     def _carried_stage_names(self, session, axes, root, rollout):
@@ -335,7 +342,12 @@ class SqlColletHarnessRepository:
             if self.can_claim is not None and not self.can_claim(session):
                 return None
             self._append(
-                session, axes, root, action, "claimed", {"action": asdict(action)}
+                session,
+                axes,
+                root,
+                action,
+                "claimed",
+                {"action": action_audit_payload(action)},
             )
             session.flush()
             return action
@@ -376,7 +388,12 @@ class SqlColletHarnessRepository:
             if self._event(session, axes, root, action.action_id):
                 return None
             self._append(
-                session, axes, root, action, "claimed", {"action": asdict(action)}
+                session,
+                axes,
+                root,
+                action,
+                "claimed",
+                {"action": action_audit_payload(action)},
             )
             session.flush()
             return action
@@ -427,7 +444,10 @@ class SqlColletHarnessRepository:
             if root is None:
                 raise Invalid("harness outcome has no Collet")
             claim = self._event(session, axes, root, action.action_id)
-            expected = {"schema": "product-harness@1", "action": asdict(action)}
+            expected = {
+                "schema": "product-harness@1",
+                "action": action_audit_payload(action),
+            }
             if claim is None or load(claim.payload) != expected:
                 raise Invalid("harness outcome has no matching reservation")
             if (
