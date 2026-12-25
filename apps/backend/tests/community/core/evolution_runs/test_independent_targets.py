@@ -31,6 +31,9 @@ def diff(path):
         "rename",
         "symlink",
         "wrong_base",
+        "empty",
+        "hidden_empty",
+        "outside_empty",
         None,
     ],
 )
@@ -45,6 +48,11 @@ def test_settle_actual_diff(tmp_path, fault):
         "diff_file": "edit.diff",
         "changed_paths": [path],
     }
+    if fault in ("empty", "hidden_empty", "outside_empty"):
+        name = "private/empty" if fault == "outside_empty" else "docs/empty"
+        text += f"diff --git a/{name} b/{name}\nnew file mode 100644\nindex 0000000..e69de29\n"
+        if fault != "hidden_empty":
+            item["changed_paths"].append(name)
     if fault == "undeclared":
         text = diff("private/file")
     if fault == "outside":
@@ -91,11 +99,11 @@ def test_settle_actual_diff(tmp_path, fault):
             repo_scope=SCOPE,
         )
 
-    if fault:
+    if fault not in (None, "empty"):
         with pytest.raises(ValueError):
             verify()
     else:
-        assert verify()["repo_patches"][0].changed_paths == (path,)
+        assert verify()["repo_patches"][0].changed_paths == tuple(item["changed_paths"])
 
 
 def test_scope_segments():
@@ -156,3 +164,28 @@ def test_independent_receipt(fault):
             resolve()
     else:
         assert resolve() == (["alpha=" + "a" * 40], 10)
+
+
+@pytest.mark.parametrize("action", ["new", "deleted"])
+def test_empty_file_diff_counts_each_path_and_rejects_truncated_edits(action):
+    from agentclaw.community.core.evolution_runs.mount_outputs import _diff_paths
+
+    path = "docs/__init__.py"
+    header = f"diff --git a/{path} b/{path}\n{action} file mode 100644\n"
+    index = "0000000..e69de29" if action == "new" else "e69de29..0000000"
+    empty = header + f"index {index}\n"
+    other = diff("docs/other.md")
+    assert (
+        _diff_paths(empty + other)
+        == _diff_paths(other + empty)
+        == {path, "docs/other.md"}
+    )
+    for invalid in (
+        header,
+        empty.replace("e69de29", "abcdef0"),
+        empty + empty,
+        empty + "Binary files differ\n",
+        empty.replace("100644", "120000"),
+    ):
+        with pytest.raises(ValueError):
+            _diff_paths(invalid)

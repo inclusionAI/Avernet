@@ -344,8 +344,11 @@ the SDK job. A strategy requesting task experience must bind a dataset.
 The SDK and host enforce path constraints. A final-component wildcard
 matches one path segment, and a trailing `/**` covers a directory tree.
 The host checks actual Git text hunks against declared paths, frozen base
-commits and scope. This mode skips shared analysis state, appended evaluation
-and PR delivery. A linked target omits every URL.
+commits and scope. Empty file additions and deletions have no text hunks.
+They still count toward the allowlist and must identify the empty Git blob.
+The SDK preserves CRLF in text patches and rejects changes to an existing
+file's executable bit before submission. This mode skips shared analysis
+state, appended evaluation and PR delivery. A linked target omits every URL.
 
 ### Linked repository candidates
 

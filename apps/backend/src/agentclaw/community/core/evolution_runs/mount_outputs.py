@@ -64,6 +64,24 @@ def _sha256_bytes(data: bytes) -> str:
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
+# Git abbreviates the empty blob ID according to the repository's object
+# format and abbreviation settings. No other blob can omit the text hunks.
+_EMPTY_BLOBS = (
+    "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+    "473a0f4c3be8a93681a267e3b1e9a7dcda1185436fe141f7749120a303721813",
+)
+
+
+def _empty_file_index(index: str, *, added: bool) -> bool:
+    match = re.fullmatch(r"index ([0-9a-f]{4,64})\.\.([0-9a-f]{4,64})", index)
+    if not match:
+        return False
+    missing, blob = match.groups() if added else match.groups()[::-1]
+    return missing == "0" * len(missing) and any(
+        oid.startswith(blob) for oid in _EMPTY_BLOBS
+    )
+
+
 def _diff_paths(text: str) -> set[str]:
     """Accept ordinary Git text edits. Account for every hunk and both path headers."""
     if "\0" in text or not text.endswith("\n"):
@@ -86,7 +104,14 @@ def _diff_paths(text: str) -> set[str]:
                 new = "/dev/null"
             line = next(lines, "")
         if re.fullmatch(r"index [0-9a-f]+\.\.[0-9a-f]+(?: 100(?:644|755))?", line):
-            line = next(lines, "")
+            index = line
+            line = next(lines, None)
+            if line is None or line.startswith("diff --git "):
+                if "/dev/null" not in (old, new) or not _empty_file_index(
+                    index, added=old == "/dev/null"
+                ):
+                    raise ValueError("missing text hunks")
+                continue
         if (
             line.removesuffix("\t") != "--- " + old
             or next(lines, "").removesuffix("\t") != "+++ " + new

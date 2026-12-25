@@ -68,6 +68,17 @@ class ModelRelay:
         ):
             # A mount can expose an open request before its final write.
             return
+        # A brace can end a nested message or occur inside the prompt.
+        # Never reserve the immutable slot for a prefix of the request.
+        request = None
+        if len(raw) <= MODEL_REQUEST_BYTES:
+            try:
+                request = json.loads(raw)
+            except json.JSONDecodeError as exc:
+                if exc.pos == len(exc.doc) or exc.msg.startswith("Unterminated string"):
+                    return
+            except (ValueError, RecursionError):
+                pass  # A malformed request gets the usual sanitized failure.
         base = f"{private}/{slot}"
         deadline = min(time.time() + 120, mount["deadline_ts"] - 15)
         claim = encode({"digest": digest(raw), "deadline": deadline})
@@ -76,7 +87,7 @@ class ModelRelay:
         )
         if created == ObjectCreateResult.CREATED:
             task = asyncio.create_task(
-                self._complete(raw, api["strategy_model"], deadline, base)
+                self._complete(raw, request, api["strategy_model"], deadline, base)
             )
             self.tasks[rid] = task
             task.add_done_callback(lambda done: self._finished(rid, done))
@@ -104,13 +115,13 @@ class ModelRelay:
             # A storage failure is resolved by the durable claim timeout.
             task.exception()
 
-    async def _complete(self, raw, pinned, deadline, base):
+    async def _complete(self, raw, request, pinned, deadline, base):
         try:
             if len(raw) > MODEL_REQUEST_BYTES or pinned != self.models.strategy_model:
                 raise ValueError("invalid model request")
-            request = json.loads(raw)
             if (
-                set(request) != {"model", "messages", "max_tokens"}
+                not isinstance(request, dict)
+                or set(request) != {"model", "messages", "max_tokens"}
                 or request["model"] != pinned
             ):
                 raise ValueError("invalid model request")

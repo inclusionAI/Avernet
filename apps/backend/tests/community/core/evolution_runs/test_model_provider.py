@@ -241,7 +241,9 @@ async def test_cancelled_call_cannot_be_reissued_after_restart():
     relay = ModelRelay(store, binding)
     row = run_row()
     key = "rsi/runs/sample/output/model/0"
-    request = dict(model="test", messages=[dict(role="user", content="q")], max_tokens=100)
+    request = dict(
+        model="test", messages=[dict(role="user", content="q")], max_tokens=100
+    )
     storage[key + ".request.json"] = json.dumps(request).encode()
     started = asyncio.Event()
 
@@ -257,8 +259,40 @@ async def test_cancelled_call_cannot_be_reissued_after_restart():
     restarted = ModelRelay(store, binding)
     await restarted.advance(row)
     assert key + ".response.json" not in storage
-    with patch("agentclaw.community.core.evolution_runs.control.model_relay.time") as clock:
+    with patch(
+        "agentclaw.community.core.evolution_runs.control.model_relay.time"
+    ) as clock:
         clock.time.return_value = time.time() + 130
         await restarted.advance(row)
     assert json.loads(storage[key + ".response.json"])["error"] == "unavailable"
+    binding.provider().complete.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_model_waits_for_every_request_prefix_before_claiming():
+    storage = Storage()
+    binding = models()
+    store = MountedRegistry(storage, "local", frozenset())
+    relay = ModelRelay(store, binding)
+    row = run_row()
+    key = "rsi/runs/sample/output/model/0"
+    raw = json.dumps(
+        dict(
+            model="test",
+            messages=[dict(role="user", content="read } 例")],
+            max_tokens=100,
+        ),
+        ensure_ascii=False,
+    ).encode()
+    for end in range(len(raw)):
+        storage[key + ".request.json"] = raw[:end]
+        await relay.advance(row)
+        assert set(storage) == {key + ".request.json"}
+        assert not relay.tasks
+    binding.provider().complete.assert_not_awaited()
+    storage[key + ".request.json"] = raw
+    await relay.advance(row)
+    await asyncio.gather(*relay.tasks.values())
+    await ModelRelay(store, binding).advance(row)
+    assert json.loads(storage[key + ".response.json"])["text"] == "success"
     binding.provider().complete.assert_awaited_once()

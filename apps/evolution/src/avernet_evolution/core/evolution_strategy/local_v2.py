@@ -478,9 +478,9 @@ class LocalRepoWorkspace:
             ["git", "-C", str(self.root), *args],
             check=True,
             capture_output=True,
-            text=True,
         )
-        return proc.stdout
+        # Universal newline translation would change patch context and its digest.
+        return proc.stdout.decode("utf-8")
 
     async def to_patch(self, *, rationale: str, evidence: tuple[str, ...] = ()) -> RepoPatch:
         strict = self._scope is not None and self._scope.independent
@@ -501,6 +501,8 @@ class LocalRepoWorkspace:
                 )
         config = ("-c", "core.quotePath=false") if strict else ()
         diff_text = self._git(*config, "diff", *options, "--no-ext-diff", "--binary", self.base_sha)
+        if strict and "\nold mode " in diff_text:
+            raise ValueError("independent repository patches do not support file mode changes")
         bundle_hash = hashlib.sha256(diff_text.encode("utf-8")).hexdigest()
         return RepoPatch(
             repo=self.name,
