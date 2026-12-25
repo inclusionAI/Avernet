@@ -10,12 +10,16 @@ from __future__ import annotations
 
 import hashlib
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from agentclaw.community.core.evolution_runs.control import bot_feedback, bot_profiles
+from agentclaw.community.core.evolution_runs.control import (
+    bot_feedback,
+    bot_profiles,
+    receipts,
+)
 from agentclaw.community.core.evolution_runs.control.datasets import archive_inputs
 from agentclaw.community.core.evolution_runs.control.rounds import finish_round, is_loop
 from agentclaw.community.core.evolution_runs.experience_exporter import (
@@ -315,8 +319,14 @@ def enqueue_mounted(
 class MountRunLoopService:
     """Control-plane state machine for async ``mount_v1`` runs over ``RunJournal``."""
 
-    def __init__(self, journal: RunJournal) -> None:
+    def __init__(
+        self,
+        journal: RunJournal,
+        *,
+        evaluation_profiles: Mapping[str, dict] | None = None,
+    ) -> None:
         self._journal = journal
+        self._evaluation_profiles = evaluation_profiles or {}
 
     def submit(self, submission: MountRunSubmission, *, request_key: str) -> str:
         """Idempotently enqueue a new ``mount_v1`` run in ``ac_evolution_run``."""
@@ -470,6 +480,9 @@ class MountRunLoopService:
         payload = dict(row["payload"])
         spec_data = dict(payload["spec"])
         try:
+            spec_data = receipts.freeze_paired_total(
+                spec_data, self._evaluation_profiles
+            )
             outbound_rule = (
                 outbound_rule_builder(spec_data)
                 if outbound_rule_builder is not None
@@ -511,6 +524,13 @@ class MountRunLoopService:
         spec = _spec_from_payload(row["id"], dict(payload["spec"]))
         mount_state = MountRunState.from_dict(dict(payload["mount_state"]))
         try:
+            frozen = receipts.freeze_paired_total(
+                payload["spec"], self._evaluation_profiles
+            )
+            if frozen is not payload["spec"]:
+                # The driver reads the journal independently. Persist the upgrade
+                # under the existing fence before polling either side again.
+                return self._journal.move(row, "running", payload | {"spec": frozen})
             if mount_state.phase == "strategy_running":
                 next_state, settlement = driver.poll_strategy(
                     mount_state, spec, now=now

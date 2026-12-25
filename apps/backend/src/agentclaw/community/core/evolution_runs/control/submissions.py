@@ -10,7 +10,15 @@ from agentclaw.community.core.evolution_runs.experience_exporter import (
 )
 
 from ..mount_loop import enqueue_mounted
-from . import bot_catalog, bot_profiles, datasets, feedback, scoring, snapshots
+from . import (
+    bot_catalog,
+    bot_profiles,
+    datasets,
+    feedback,
+    receipts,
+    scoring,
+    snapshots,
+)
 from .cases import conditions, parse_cases
 from .catalog import resolve
 from .deployed_runtime import runtime_dir
@@ -113,8 +121,11 @@ def _bind_evaluation(ctx, kind, config):
     resolved = bot_profiles.resolve(ctx, config)
     ev = evaluation(resolved, kind, ctx.cfg, ctx)
     if resolved is not config:
+        profile = bot_profiles.lookup(
+            ctx, ev | {"api": {"request": {"evaluation": resolved}}}
+        )
         require(
-            config["profile_ref"] == "bp_" + ev["conditions_sha256"],
+            profile and config["profile_ref"] == profile["profile_id"],
             "evaluation_profile_changed",
             Failure.CONFLICT,
         )
@@ -392,6 +403,7 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
 
 
 def enqueue(ctx, spec, seed, fingerprint, extra=None):
+    spec = receipts.freeze_paired_total(spec, ctx.cfg.profiles)
     if spec.get("bot_experience") and spec.get("bot_eval_cases"):
         bot_profiles.check_submission(ctx, spec)
     rid = enqueue_mounted(

@@ -1,0 +1,192 @@
+"""Upgrade queued, running and retried paired runs against a verified final receipt."""
+
+import json
+from types import SimpleNamespace as NS
+from unittest.mock import Mock
+
+import pytest
+from avernet_evolution.core.evolution_strategy.models import RepoPatch
+
+from agentclaw.community.core.evolution_runs.control.objects import digest, encode
+from agentclaw.community.core.evolution_runs.mount_driver import MountRunState
+from agentclaw.community.core.evolution_runs.mount_loop import MountRunLoopService
+from agentclaw.community.core.evolution_runs.mount_run_coordinator import (
+    MountRunCoordinator,
+    StrategySettlement,
+)
+
+from .test_mounted_http import PUBLISH, RUN
+from .test_mounted_http import api as api
+from .test_snapshot_evaluation import Driver
+
+
+def legacy(api):
+    api.request("POST", "/strategies", 201, json=PUBLISH | {"input_schema": {}})
+    body = RUN | {
+        "execution_mode": "strategy_and_eval",
+        "evaluation": {"profile_ref": "smoke"},
+    }
+    rid = api.request("POST", "/runs", 202, json=body)["run_id"]
+    row = api.journal[rid]
+    assert row["payload"]["spec"]["api"].pop("evaluation_total") == 1
+    return row
+
+
+def publish(storage, rid):
+    root = f"rsi/runs/{rid}/eval/"
+    raw = storage[root + "request.json"]
+    req = json.loads(raw)
+    report = encode(
+        dict(
+            comparison_id="rsi-cmp-" + rid,
+            comparison_mode="paired",
+            conditions_sha256=req["conditions_sha256"],
+            comparable=True,
+            scope_mode="full",
+            scheduled=1,
+            scored=1,
+            unknown_count=0,
+            policy_violations=0,
+            in_scope_regression_count=0,
+            in_scope_resolved_delta=0,
+        )
+    )
+    path = "evaluation/comparison.json"
+    storage[root + "output/" + path] = report
+    storage[root + "output/result.json"] = encode(
+        dict(
+            io_mode="mount_v1",
+            stage="evaluate",
+            run_id=rid,
+            ref=req["evaluator_ref"],
+            status="completed",
+            evaluation_kind="comparison",
+            report_file=path,
+            files={path: "sha256:" + digest(report)},
+        )
+    )
+    storage[root + "progress.json"] = encode(
+        dict(
+            request_sha256=digest(raw),
+            status="completed",
+            cases=[
+                dict(
+                    case_id="q",
+                    baseline=False,
+                    candidate=False,
+                    status="completed",
+                    attempt=1,
+                )
+            ],
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "stage", ["retry", "queued", "strategy_running", "eval_queued"]
+)
+def test_legacy_run_reaches_paired_settlement(api, stage):
+    row = legacy(api)
+    if stage == "retry":
+        row["state"] = "failed"
+        rid = api.request("POST", f"/runs/{row['id']}:retry", 202)["run_id"]
+        assert "evaluation_total" not in row["payload"]["spec"]["api"]
+        row = api.journal[rid]
+        assert row["payload"]["spec"]["api"]["evaluation_total"] == 1
+    elif stage != "queued":
+        row["payload"]["spec"]["api"]["evaluation_total"] = 1
+    rid = row["id"]
+    row["state"] = "running"
+
+    def download(prefix, dest):
+        for key, data in api.storage.items():
+            if key.startswith(prefix + "/"):
+                file = dest / key.removeprefix(prefix + "/")
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes(data)
+
+    store = NS(
+        read_bytes=api.storage.get,
+        write_bytes=api.storage.__setitem__,
+        download_prefix=download,
+    )
+    driver = Driver(
+        journal=api.journal,
+        coordinator=MountRunCoordinator(Mock(), Mock()),
+        sandbox=Mock(),
+        store=store,
+    )
+    patch = RepoPatch(
+        "demo",
+        "a" * 40,
+        "patch",
+        ("docs/a.md",),
+        "fix",
+        (),
+        "sha256:" + digest(b"patch"),
+    )
+    driver.start_strategy = Mock(
+        return_value=MountRunState(
+            run_id=rid, phase="strategy_running", deadline_ts=500
+        )
+    )
+
+    def finish(state, spec, *, now):
+        pending = driver._fork(
+            spec,
+            {
+                "spec": row["payload"]["spec"],
+                "source_frozen": {"demo": {"sha": "a" * 40}},
+                "repo_patches": [patch.to_json()],
+            },
+            now,
+        )
+        return pending, StrategySettlement(0, {}, None, (patch,), None)
+
+    driver.poll_strategy = finish
+    loop = MountRunLoopService(api.journal, evaluation_profiles=api.profiles)
+    row = loop._start_claimed(
+        row, driver=driver, outbound_rule_builder=None, prior_evaluation=None, now=1
+    )
+    assert row["payload"]["spec"]["api"]["evaluation_total"] == 1
+    if stage == "strategy_running":
+        row["payload"]["spec"]["api"].pop("evaluation_total")
+    for i in range(2, 7):
+        row = loop.step_scope(row["scope"], driver=driver, store=store, now=i)
+        assert row["state"] != "failed", row["payload"].get("error")
+        if (
+            row["payload"]["phase"] == "eval_queued"
+            and f"rsi/runs/{rid}/eval/progress.json" not in api.storage
+        ):
+            if stage == "eval_queued":
+                row["payload"]["spec"]["api"].pop("evaluation_total")
+            publish(api.storage, rid)
+        if row["state"] == "completed":
+            break
+    assert row["state"] == "completed"
+    assert row["payload"]["comparison"]["scheduled"] == 1
+    assert row["payload"]["gate"]["verdict"]
+    assert api.request("GET", f"/evaluations/{rid}/feedback")["summary"]["failed"] == 1
+    driver.start_strategy.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "field", ["absent", "conditions_sha256", "evaluator_ref", "total"]
+)
+def test_legacy_unresolvable_profile_never_starts(api, field):
+    row = legacy(api)
+    if field == "absent":
+        del api.profiles["smoke"]
+    else:
+        api.profiles["smoke"][field] = 0 if field == "total" else "changed"
+    row["state"] = "expired"
+    api.request("POST", f"/runs/{row['id']}:retry", 409)
+    row["state"] = "running"
+    driver = Mock()
+    loop = MountRunLoopService(api.journal, evaluation_profiles=api.profiles)
+    failed = loop._start_claimed(
+        row, driver=driver, outbound_rule_builder=None, prior_evaluation=None, now=1
+    )
+    assert failed["state"] == "failed"
+    assert "evaluation_profile_unavailable" in failed["payload"]["error"]
+    driver.start_strategy.assert_not_called()

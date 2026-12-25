@@ -506,8 +506,28 @@ the brief to 4096 bytes. Model findings carry `source="model"` and
 enrich a later GET or run binding. The new binding pins another content
 digest and leaves all previously submitted runs intact.
 
-Drain in-flight evaluations from earlier builds before rollout because
-their checkpoints lack the frozen request digest.
+### Upgrading a mounted worker
+
+Pass the submission policy's trusted profile mapping as
+`MountRunLoopService(journal, evaluation_profiles=policy.profiles)` before
+resuming old repository runs. For queued work, retries and running strategies
+without `evaluation_total`, the worker or API freezes the count from the
+original profile only when its evaluator and conditions digest still match.
+A retired or changed profile yields `evaluation_profile_unavailable` before a
+new sandbox starts. Restore the matching definition or submit a new run.
+The worker never infers the intended sample size from a receiver report.
+
+Drain evaluations already dispatched by older workers before rollout.
+Their checkpoints lack the request digest required for verification.
+The local upgrade tests simulate the strategy boundary and receiver,
+then exercise HTTP retry, real paired receipt validation, gate settlement
+and feedback storage. They do not deploy a worker or run a live benchmark.
+
+Keyword approvals are now keyed by profile name, evaluator and case digest.
+Two aliases can share comparison conditions without sharing approval or
+disablement. Keep existing profile IDs opaque. Legacy records remain valid
+for their recorded alias. A mismatched record appears as unregistered in
+run history and cannot authorize review or delivery.
 
 ## Automatic repository rounds
 

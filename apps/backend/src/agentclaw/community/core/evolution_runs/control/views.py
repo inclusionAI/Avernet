@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from . import bot_profiles, feedback
 from .bot_evidence import case_evidence, strategy_output
 from .objects import digest, page, require, segment
-from .protocols import Failure
+from .protocols import Failure, Rejected
 from .repositories import patch_view
 from .selection import selected, selection
 from .submissions import candidate_id
@@ -51,6 +51,7 @@ def _failure_code(payload, state):
     code = str(payload.get("error", "")).split(": ")[-1]
     if code in {
         "evaluation_request_changed",
+        "evaluation_profile_unavailable",
         "invalid_evaluation_receipt",
         "invalid_diagnosis",
         "diagnosis_case_mismatch",
@@ -91,7 +92,14 @@ def summary(ctx, row, lookup=None):
         return result
     result.update(choice)
     if spec.get("bot_experience") and spec.get("bot_eval_cases"):
-        profile = bot_profiles.lookup(ctx, spec)
+        try:
+            profile = bot_profiles.lookup(ctx, spec)
+        except Rejected as exc:
+            if exc.code != "evaluation_profile_changed":
+                raise
+            # An unrelated or stale approval must not hide historical runs.
+            # Submission, execution and delivery still use strict validation.
+            profile = None
         result.update(
             evaluation_profile_id=profile["profile_id"] if profile else None,
             evaluation_profile_status=profile["status"] if profile else "unregistered",
@@ -303,8 +311,11 @@ def progress(ctx, row):
     if p["spec"].get("bot_experience"):
         frozen_cases = p["spec"].get("bot_eval_cases") or config["cases"]
         profile = {"kind": "bot", "total": len(frozen_cases)}
+    elif "evaluation_total" in api:
+        profile = {"kind": "repo", "total": api["evaluation_total"]}
     else:
-        profile = ctx.cfg.profiles[config["profile_ref"]]
+        profile = ctx.cfg.profiles.get(config["profile_ref"])
+        require(profile, "evaluation_profile_unavailable", Failure.CONFLICT)
     total = profile["total"] or len(config["cases"])
     pair = p.get("bot_eval_pair") or {}
     if plan and not pair and row["state"] == "running":

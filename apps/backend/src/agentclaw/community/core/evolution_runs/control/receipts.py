@@ -6,7 +6,36 @@ from dataclasses import replace
 
 from . import feedback, scoring
 from .objects import digest, require
+from .protocols import Failure
 from .repositories import verified_patches
+
+
+def freeze_paired_total(spec, profiles):
+    """Recover pre-upgrade paired runs only from the same trusted profile."""
+    api = spec.get("api") or {}
+    if (
+        api.get("mode") not in ("strategy_and_eval", "evaluation")
+        or spec.get("bot_experience")
+        or api.get("scoring")
+        or "evaluation_total" in api
+    ):
+        return spec
+    config = api.get("request", {}).get("evaluation") or {}
+    profile = profiles.get(config.get("profile_ref"))
+    require(
+        profile
+        and profile.get("kind") == "repo"
+        and profile.get("mode", "paired") == "paired"
+        and spec.get("evaluator_ref")
+        and spec.get("conditions_sha256")
+        and profile.get("evaluator_ref") == spec["evaluator_ref"]
+        and profile.get("conditions_sha256") == spec["conditions_sha256"]
+        and type(profile.get("total")) is int
+        and profile["total"] > 0,
+        "evaluation_profile_unavailable",
+        Failure.CONFLICT,
+    )
+    return spec | {"api": api | {"evaluation_total": profile["total"]}}
 
 
 def validate_request(store, state, spec, payload):
@@ -124,7 +153,8 @@ def settle(store, spec, state, payload, now, settle_pair):
         if result is None:
             return next_state, None
         validate_request(store, state, spec, payload)
-        total = api["evaluation_total"]
+        total = api.get("evaluation_total")
+        require(type(total) is int and total > 0, "evaluation_profile_unavailable")
         validate_report(result.comparison, spec, total, None)
         # The receiver publishes result.json before the final heartbeat. A running
         # heartbeat can still describe an earlier attempt, so never freeze it.

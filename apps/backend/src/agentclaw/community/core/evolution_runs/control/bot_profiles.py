@@ -36,10 +36,49 @@ def _identity(spec):
     return {"profile_ref": config["profile_ref"], "cases": spec["bot_eval_cases"]}
 
 
-def lookup(ctx, spec):
-    return _checked(
-        ctx.objects.read(_key(spec["conditions_sha256"]), optional=True), spec
+def _profile_digest(spec):
+    # Keep comparison fingerprints stable. Keyword case hashes alone do not
+    # identify the profile under which the owner approved those cases.
+    sha = spec["conditions_sha256"]
+    if spec.get("bot_plan"):
+        return sha
+    return digest(
+        encode([sha, _identity(spec)["profile_ref"], spec.get("evaluator_ref")])
     )
+
+
+def _lookup(spec, read):
+    sha = spec["conditions_sha256"]
+    key = _profile_digest(spec)
+    record = read(_key(key))
+    if record is None and key != sha:
+        # Older keyword records were indexed by case hash. They belong
+        # exclusively to the exact alias recorded at registration.
+        key = sha
+        record = read(_key(key))
+        if record is not None:
+            legacy = record.get("evaluation")
+            require(
+                isinstance(legacy, dict) and legacy.get("profile_ref"),
+                "evaluation_profile_changed",
+                Failure.CONFLICT,
+            )
+            if legacy["profile_ref"] != _identity(spec)["profile_ref"]:
+                return None
+    if record is not None:
+        require(
+            record.get("profile_id") == "bp_" + key
+            and record.get("conditions_sha256") == sha
+            and record.get("evaluation") == _identity(spec)
+            and record.get("status") in TRANSITIONS,
+            "evaluation_profile_changed",
+            Failure.CONFLICT,
+        )
+    return record
+
+
+def lookup(ctx, spec):
+    return _lookup(spec, lambda key: ctx.objects.read(key, optional=True))
 
 
 def disabled_at_execution(store, spec):
@@ -49,25 +88,13 @@ def disabled_at_execution(store, spec):
         f"rsi/registry/{segment(api['environment'])}/control/"
         f"{segment(api['tenant'])}/{segment(api['owner'])}/"
     )
-    raw = store.read_bytes(root + _key(spec["conditions_sha256"]))
-    if raw is None:
-        return False
-    record = _checked(json.loads(raw), spec)
-    return record["status"] == "disabled"
 
+    def read(key):
+        raw = store.read_bytes(root + key)
+        return json.loads(raw) if raw is not None else None
 
-def _checked(record, spec):
-    sha = spec["conditions_sha256"]
-    if record is not None:
-        require(
-            record["profile_id"] == "bp_" + sha
-            and record["conditions_sha256"] == sha
-            and record["evaluation"] == _identity(spec)
-            and record["status"] in TRANSITIONS,
-            "evaluation_profile_changed",
-            Failure.CONFLICT,
-        )
-    return record
+    record = _lookup(spec, read)
+    return bool(record and record["status"] == "disabled")
 
 
 def approved(ctx, spec):
@@ -135,12 +162,11 @@ def dispatch(ctx, op, ids, query, body, etag, seed):
     if op == "bot_profiles_create":
         spec = _definition(ctx, body)
         sha = spec["conditions_sha256"]
-        key = _key(sha)
-        require(
-            not objects.read(key, optional=True), "profile_exists", Failure.CONFLICT
-        )
+        identity = _profile_digest(spec)
+        key = _key(identity)
+        require(not lookup(ctx, spec), "profile_exists", Failure.CONFLICT)
         record = {
-            "profile_id": "bp_" + sha,
+            "profile_id": "bp_" + identity,
             "conditions_sha256": sha,
             "evaluation": _identity(spec),
             "status": "draft",
