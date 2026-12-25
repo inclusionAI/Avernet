@@ -169,3 +169,120 @@ async def test_untrusted_idle_evidence_never_wakes(bad):
         return {"sessionKey": sessionKey, "messages": rows}
 
     assert await wake.inspect_session(rpc, "main", 1) == (None, False)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [None, OSError, ValueError])
+async def test_inconclusive_probe_preserves_completed_text(monkeypatch, error):
+    monkeypatch.setattr(wake, "IDLE_SECONDS", 0)
+    monkeypatch.setattr(wake, "POLL_SECONDS", 0)
+    send = AsyncMock(return_value="ordinary report")
+    probe = AsyncMock(return_value=(None, False), side_effect=error)
+    result = await asyncio.wait_for(wake.run_prompt(send, probe, "original", 1), 1)
+    assert result == "ordinary report"
+    assert 1 < probe.await_count <= 5
+    send.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["malformed", "stalled", "timeout"])
+async def test_probe_cannot_interrupt_or_hide_a_decision(monkeypatch, case):
+    monkeypatch.setattr(wake, "IDLE_SECONDS", 0)
+    monkeypatch.setattr(wake, "POLL_SECONDS", 0.01)
+    monkeypatch.setattr(wake, "PROBE_TIMEOUT_SECONDS", 0.02 if case == "timeout" else 5)
+    release = asyncio.Event()
+    closed = asyncio.Event()
+    decision = '{"status":"candidate"}'
+
+    async def send(message, attempt):
+        assert (message, attempt) == ("original", 0)
+        await release.wait()
+        return decision
+
+    async def probe(since_ms):
+        try:
+            if case == "malformed":
+                asyncio.get_running_loop().call_soon(release.set)
+                raise ValueError("invalid RPC payload")
+            if case == "stalled":
+                release.set()
+            await asyncio.Future()
+        finally:
+            closed.set()
+            if case == "timeout":
+                release.set()
+
+    result = await asyncio.wait_for(wake.run_prompt(send, probe, "original", 1), 1)
+    assert result == decision
+    assert closed.is_set()
+
+
+@pytest.mark.asyncio
+async def test_hard_probe_failure_cancels_pending_send(monkeypatch):
+    from agentclaw.community.core.evolution_runs.control.strategy_bots import (
+        StrategyBotError,
+    )
+
+    monkeypatch.setattr(wake, "IDLE_SECONDS", 0)
+    closed = asyncio.Event()
+
+    async def send(message, attempt):
+        try:
+            await asyncio.Future()
+        finally:
+            closed.set()
+
+    probe = AsyncMock(side_effect=StrategyBotError("strategy_binding_mismatch"))
+    with pytest.raises(StrategyBotError, match="strategy_binding_mismatch"):
+        await wake.run_prompt(send, probe, "original", 1)
+    assert closed.is_set()
+
+
+@pytest.mark.asyncio
+async def test_no_active_run_is_not_a_completed_reply(monkeypatch):
+    monkeypatch.setattr(wake, "IDLE_SECONDS", 0)
+    monkeypatch.setattr(wake, "POLL_SECONDS", 0)
+    decision = '{"status":"no_change"}'
+    send = AsyncMock(side_effect=["", decision])
+    probe = AsyncMock(side_effect=[(None, False)] * 6 + [(None, True)])
+    assert await wake.run_prompt(send, probe, "original", 1) == decision
+    assert send.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_short_deadline_preserves_completed_reply():
+    send = AsyncMock(return_value="report")
+    probe = AsyncMock()
+    deadline = asyncio.get_running_loop().time() + 1
+    result = await asyncio.wait_for(
+        wake.run_prompt(send, probe, "original", 1, deadline=deadline), 1
+    )
+    assert result == "report"
+    probe.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_outer_cancellation_drains_send_and_probe(monkeypatch):
+    monkeypatch.setattr(wake, "IDLE_SECONDS", 0)
+    observing = asyncio.Event()
+    closed = set()
+
+    async def send(message, attempt):
+        try:
+            await asyncio.Future()
+        finally:
+            closed.add("send")
+
+    async def probe(since_ms):
+        try:
+            observing.set()
+            await asyncio.Future()
+        finally:
+            closed.add("probe")
+
+    exchange = asyncio.create_task(wake.run_prompt(send, probe, "original", 1))
+    await asyncio.wait_for(observing.wait(), 1)
+    exchange.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await exchange
+    assert closed == {"send", "probe"}

@@ -87,7 +87,7 @@ class StrategyBotRuntime(StrategyBotLease, ABC):
                 return await inspect_session(rpc, session, since_ms)
 
         async with asyncio.timeout(timeout):
-            result = await run_prompt(send, probe, prompt, limit)
+            result = await run_prompt(send, probe, prompt, limit, deadline=deadline)
             await self._active(row, journal)
             if not isinstance(result, str) or not 0 < len(result.encode()) <= 96000:
                 raise StrategyBotError("invalid_result")

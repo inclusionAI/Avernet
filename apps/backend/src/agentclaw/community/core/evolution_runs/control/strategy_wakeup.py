@@ -6,9 +6,17 @@ import re
 import time
 from collections.abc import Awaitable, Callable
 
+from agentclaw.community.log import get_logger
+
+from .strategy_bots import StrategyBotError
+
+logger = get_logger()
 WAKE_MESSAGE = "继续完成上述任务"
 IDLE_SECONDS = 120
 POLL_SECONDS = 30
+PROBE_TIMEOUT_SECONDS = 30
+# Allow a full idle window after a late reply (four more 30s polls).
+MAX_INCONCLUSIVE_PROBES = 5
 _DECISIONS = {"candidate", "blocked", "no_change", "候选"}
 
 
@@ -143,11 +151,43 @@ async def inspect_session(rpc, session: str, since_ms: int) -> tuple[str | None,
     return None, bool(tail and tail[-1] == last)
 
 
+async def _bounded_probe(probe, since_ms):
+    try:
+        async with asyncio.timeout(PROBE_TIMEOUT_SECONDS):
+            return await probe(since_ms)
+    except StrategyBotError:
+        # Revocation, binding changes and denied access must stop the exchange.
+        raise
+    except Exception as exc:
+        # A failed observation never proves idleness. Keep RPC data out of logs.
+        logger.warning("Strategy session probe unavailable: %s", type(exc).__name__)
+        return None, False
+
+
+async def _observe(task, probe, since_ms):
+    """A live send can finish while the auxiliary session socket is stalled."""
+    if task.done():
+        return await _bounded_probe(probe, since_ms)
+    check = asyncio.create_task(_bounded_probe(probe, since_ms))
+    try:
+        await asyncio.wait({task, check}, return_when=asyncio.FIRST_COMPLETED)
+        if check.done():
+            return check.result()
+        # Recheck the send in the caller before considering any follow-up.
+        return None, False
+    finally:
+        if not check.done():
+            check.cancel()
+        await asyncio.gather(check, return_exceptions=True)
+
+
 async def run_prompt(
     send: Callable[[str, int], Awaitable[str]],
     probe: Callable[[int], Awaitable[tuple[str | None, bool]]],
     prompt: str,
     limit: int,
+    *,
+    deadline: float | None = None,
 ) -> str:
     """One slot owner, one shared outer deadline. Never retry a failed send."""
     if limit == 0:
@@ -158,6 +198,7 @@ async def run_prompt(
             send(prompt if not attempt else WAKE_MESSAGE, attempt)
         )
         try:
+            inconclusive = 0
             delay = IDLE_SECONDS
             while True:
                 next_probe = asyncio.get_running_loop().time() + delay
@@ -166,22 +207,33 @@ async def run_prompt(
                     reply = task.result()
                     if _decision(reply) or attempt == limit:
                         return reply
+                    # Preserve a completed reply if another poll could consume
+                    # the rest of the shared strategy deadline.
+                    if (
+                        reply
+                        and deadline is not None
+                        and next_probe + PROBE_TIMEOUT_SECONDS >= deadline
+                    ):
+                        return reply
                     await asyncio.sleep(
                         max(0, next_probe - asyncio.get_running_loop().time())
                     )
                 delay = POLL_SECONDS
-                try:
-                    recovered, idle = await probe(since_ms)
-                except OSError:
-                    continue
-                if task.done() and _decision(task.result()):
-                    return task.result()
+                recovered, idle = await _observe(task, probe, since_ms)
+                reply = task.result() if task.done() else None
+                if reply is not None and (_decision(reply) or attempt == limit):
+                    return reply
                 if recovered is not None:
                     return recovered
                 if idle:
                     if attempt == limit:
                         raise ValueError("strategy_wakeups_exhausted")
                     break
+                # An empty reconnect sentinel still needs positive evidence.
+                if reply:
+                    inconclusive += 1
+                    if inconclusive >= MAX_INCONCLUSIVE_PROBES:
+                        return reply
         finally:
             if not task.done():
                 task.cancel()

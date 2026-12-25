@@ -306,6 +306,20 @@ the slot owner can send `继续完成上述任务` in the same session if the la
 stopped or yielded, no decision was delivered, observed children finished,
 the history is unchanged and the adapter reports no active run. Each wakeup
 shares the original deadline. A reconnect does not consume a wakeup.
+
+The wakeup check recognizes a final JSON object with a top-level `status` of
+`candidate`, `blocked`, `no_change` or `候选`. The strategy validates the full
+reply. For strategies that finish with plain text, another schema or commentary
+after the JSON, set `budget.max_strategy_wakeups` to `0` on creation or clone.
+Otherwise a verified idle session can receive a follow-up and its next reply can
+replace the original text.
+
+A session probe has a 30-second timeout. A completed decision takes precedence
+over a pending probe. Transient probe errors cannot authorize a follow-up or
+cancel a running send. Binding and authorization failures still stop the run.
+After five inconclusive observations, or when another poll would risk exceeding
+the deadline, a nonempty completed reply goes back to the strategy for validation.
+An empty reconnect result still requires verified recovery or idle evidence.
 A lost worker cannot reclaim a started slot to send another message.
 
 For a combined run, use `evaluation.timeout_s`. For an appended evaluation,
