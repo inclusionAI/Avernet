@@ -39,7 +39,9 @@ referee profile together for the new notice; old running graphs are unchanged.
 
 The current viewer's pending HumanInput instruction may append a delimited `UNDERCOVER_UI_CONTEXT_V1` JSON block. The panel parses that authenticated, viewer-private boundary to show the owning player's word, speech limits, round/seat context, or vote action. Unsupported or malformed recognized blocks produce a safe recoverable error. Private values are not placed in public params, storage, URLs, console output, errors, or `onInteraction` records.
 
-Pending speech nodes may also provide ordered `upstream_artifacts`; sanitized cross-round context comes from public params. The word is hidden by default and cleared whenever the run/action identity changes.
+Pending speech nodes may also provide ordered `upstream_artifacts`; sanitized cross-round context comes from public params. The word is hidden by default. An unchanged poll preserves the player's choice to reveal it. Switching themes or replacing the private instruction masks it again. The panel accepts a speech word only for the current viewer and seat, round, run and pending action, with a matching ready or running graph node. The graph attempt distinguishes retries even when the pending response omits its attempt.
+
+Changing the viewer, game, run or action invalidates the previous reveal. A failed refresh keeps the public room visible and removes private controls until a successful refresh. A missing or malformed input, active vote, terminal run, expired deadline, conflicting submission or successful submission cannot reopen the old word. Server validation still determines whether a response is accepted.
 
 ## Player actions
 
