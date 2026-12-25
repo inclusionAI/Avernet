@@ -6,6 +6,10 @@
 - Baseline: `74e2f4d8380bb4e9105543f67ab9876887937ea9`.
 - Status: implemented and verified locally in the working tree; no PR, merge,
   enterprise integration or deployment is asserted.
+- Superseded (2026-12-25): the creation window referenced by item 5 was widened
+  from the 12-hour value in force at this baseline to seven days (168 hours) by
+  [PR #5672](https://github.com/inclusionAI/Avernet/pull/5672); the remaining
+  items stay the historical record of the G2 ownership move.
 - Intent: align the existing runtime supervisor with G2 reliability/liveness
   ownership, without adding another supervisor or changing recovery behavior.
 - Authority: [architecture constitution](../../../../docs/arch/arch.rules.md),

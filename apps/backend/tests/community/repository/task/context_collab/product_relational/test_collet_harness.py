@@ -259,11 +259,19 @@ async def test_harness_automatic_intervention_does_not_renew_creation_window(
             )
 
     before = creation_instant()
-    assert (await h.harness.run_once())["sent"] == 1
+    now = [NOW]
+    harness = ColletHarness(
+        h.store, SimpleNamespace(interactive=h.interactive), h.bot, clock=lambda: now[0]
+    )
+    assert (await harness.run_once())["sent"] == 1
     # The claim/result audits are supervision facts, not a new creation event;
     # the original creation instant (and therefore the 7-day window) is intact.
     assert creation_instant() == before
     assert audit(h, "product_runtime.harness.claimed")
+    # Two seconds later the original creation is 7 days + 1 second old. If the
+    # intervention had renewed the window this scan would still find the Collet.
+    now[0] += timedelta(seconds=2)
+    assert (await harness.run_once())["scanned"] == 0
 
 
 @pytest.mark.asyncio
