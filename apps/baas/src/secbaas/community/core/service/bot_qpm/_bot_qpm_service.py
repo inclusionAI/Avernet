@@ -24,6 +24,7 @@ def _to_item(record: BotQpmRecord) -> BotQpmConfigItem:
         env=record.env,
         gmt_create=record.gmt_create,
         gmt_modified=record.gmt_modified,
+        ingress_qpm=record.ingress_qpm,
     )
 
 
@@ -45,21 +46,43 @@ class DefaultBotQpmManageService(BotQpmManageService):
             return None
         return _to_item(record)
 
-    def upsert_config(self, *, bot_id: str, qpm: int) -> BotQpmConfigItem:
-        self._repository.upsert(bot_id=bot_id, qpm=qpm)
+    def _upsert(
+        self, *, bot_id: str, qpm: int, ingress_qpm: int | None = None
+    ) -> None:
+        if ingress_qpm is None:
+            self._repository.upsert(bot_id=bot_id, qpm=qpm)
+        else:
+            self._repository.upsert(bot_id=bot_id, qpm=qpm, ingress_qpm=ingress_qpm)
+
+    def upsert_config(
+        self, *, bot_id: str, qpm: int, ingress_qpm: int | None = None
+    ) -> BotQpmConfigItem:
+        self._upsert(bot_id=bot_id, qpm=qpm, ingress_qpm=ingress_qpm)
         record = self._repository.get_by_bot_id(bot_id)
         assert record is not None, f"Record not found after upsert: bot_id={bot_id}"
-        logger.info("[bot-qpm:upsert] bot_id=%s qpm=%s", bot_id, qpm)
+        logger.info(
+            "[bot-qpm:upsert] bot_id=%s qpm=%s ingress_qpm=%s",
+            bot_id,
+            qpm,
+            ingress_qpm,
+        )
         return _to_item(record)
 
-    def update_config(self, *, bot_id: str, qpm: int) -> BotQpmConfigItem | None:
+    def update_config(
+        self, *, bot_id: str, qpm: int, ingress_qpm: int | None = None
+    ) -> BotQpmConfigItem | None:
         existing = self._repository.get_by_bot_id(bot_id)
         if existing is None:
             return None
-        self._repository.upsert(bot_id=bot_id, qpm=qpm)
+        self._upsert(bot_id=bot_id, qpm=qpm, ingress_qpm=ingress_qpm)
         record = self._repository.get_by_bot_id(bot_id)
         assert record is not None, f"Record not found after update: bot_id={bot_id}"
-        logger.info("[bot-qpm:update] bot_id=%s qpm=%s", bot_id, qpm)
+        logger.info(
+            "[bot-qpm:update] bot_id=%s qpm=%s ingress_qpm=%s",
+            bot_id,
+            qpm,
+            ingress_qpm,
+        )
         return _to_item(record)
 
     def delete_config(self, bot_id: str) -> bool:

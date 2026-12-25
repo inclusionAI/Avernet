@@ -23,9 +23,10 @@ class MessageRateLimitPolicySettings(BaseModel):
 class MessageRateLimitSettings(BaseModel):
     """``user_config.message_rate_limit`` — disabled by default.
 
-    When ``enabled`` is true a ``default`` budget is required; ``overrides``
-    replaces it for specific bots, keyed by the request's target ``bot_id``
-    (exact string match, after ``normalize_bot_id``).
+    ``default`` and ``overrides`` (keyed by the request's target ``bot_id``,
+    exact string match after ``normalize_bot_id``) apply to the ``config_file``
+    policy provider; that provider requires ``default`` when ``enabled`` is
+    true. Other providers may resolve per-bot budgets without a default.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -52,16 +53,6 @@ class MessageRateLimitSettings(BaseModel):
                     f"got {type(key).__name__}"
                 )
         return cast(object, data)
-
-    @model_validator(mode="after")
-    def _require_default_when_enabled(self) -> MessageRateLimitSettings:
-        if self.enabled and self.default is None:
-            raise ValueError(
-                "message_rate_limit.enabled is true but message_rate_limit.default "
-                "is unset: configure message_rate_limit.default.rate and .burst "
-                "(no implicit unlimited default is applied)."
-            )
-        return self
 
     @model_validator(mode="after")
     def _validate_override_keys(self) -> MessageRateLimitSettings:

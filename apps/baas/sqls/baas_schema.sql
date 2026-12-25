@@ -73,6 +73,7 @@ CREATE TABLE IF NOT EXISTS `baas_bot_qpm_config` (
   `gmt_modified` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '修改时间',
   `bot_id` varchar(128) NOT NULL COMMENT 'Bot ID',
   `qpm` int(11) NOT NULL DEFAULT '60' COMMENT '每分钟请求数上限',
+  `ingress_qpm` int(11) DEFAULT NULL COMMENT 'OpenAPI 入口每分钟请求数上限（NULL=未配置）',
   `env` varchar(32) DEFAULT NULL COMMENT '环境（dev/pre/prod）',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_bot_id_env` (`bot_id`, `env`)

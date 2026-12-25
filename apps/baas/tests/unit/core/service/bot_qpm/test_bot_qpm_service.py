@@ -100,3 +100,22 @@ def test_delete_config_failure(service, mock_repo):
     mock_repo.delete.return_value = False
     result = service.delete_config("bot-001")
     assert result is False
+
+
+def test_upsert_config_with_ingress_qpm(service, mock_repo):
+    mock_repo.get_by_bot_id.return_value = _make_record(qpm=200, ingress_qpm=600)
+    result = service.upsert_config(bot_id="bot-001", qpm=200, ingress_qpm=600)
+    assert result.ingress_qpm == 600
+    mock_repo.upsert.assert_called_once_with(
+        bot_id="bot-001", qpm=200, ingress_qpm=600
+    )
+
+
+def test_update_config_with_ingress_qpm(service, mock_repo):
+    mock_repo.get_by_bot_id.return_value = _make_record(qpm=300, ingress_qpm=600)
+    result = service.update_config(bot_id="bot-001", qpm=300, ingress_qpm=600)
+    assert result is not None
+    assert result.ingress_qpm == 600
+    mock_repo.upsert.assert_called_once_with(
+        bot_id="bot-001", qpm=300, ingress_qpm=600
+    )

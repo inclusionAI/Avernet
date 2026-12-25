@@ -15,6 +15,8 @@ from secbaas.community.spi.message_rate_limit_policy import (
 )
 from secbaas.community.spi.message_rate_limiter import (
     BotMessageRateLimiter,
+    MessageRateLimitDecision,
+    MessageRateLimitPolicy,
     MessageRateLimiterUnavailableError,
 )
 
@@ -31,7 +33,9 @@ class BotMessageRateLimitService:
         limiter: the semantic rate limiter (TBase-backed in production).
         policy_provider: resolves the budget per bot; ``None`` when disabled,
             in which case every request is admitted without touching the
-            policy provider or the backend.
+            policy provider or the backend. A provider may also resolve
+            ``None`` for a bot with no configured budget, which admits the
+            request without touching the limiter.
     """
 
     def __init__(
@@ -59,8 +63,22 @@ class BotMessageRateLimitService:
             return _ALLOWED
 
         policy = await self._policy_provider.resolve(bot_id=bot_id)
+        if policy is None:
+            logger.info(
+                "rate_limit decision=allow bot_id=%s policy=unset (unlimited)",
+                bot_id,
+            )
+            return _ALLOWED
+        decision = await self._try_acquire(bot_id=bot_id, policy=policy)
+        if decision is None:
+            return _ALLOWED
+        return self._outcome(bot_id=bot_id, policy=policy, decision=decision)
+
+    async def _try_acquire(
+        self, *, bot_id: str, policy: MessageRateLimitPolicy
+    ) -> MessageRateLimitDecision | None:
         try:
-            decision = await self._limiter.try_acquire(bot_id=bot_id, policy=policy)
+            return await self._limiter.try_acquire(bot_id=bot_id, policy=policy)
         except MessageRateLimiterUnavailableError as exc:
             # Fail OPEN: a storage failure must never be reported as quota
             # exhaustion. Record it distinctly from a rejection and forward.
@@ -71,8 +89,15 @@ class BotMessageRateLimitService:
                 bot_id,
                 exc,
             )
-            return _ALLOWED
+            return None
 
+    def _outcome(
+        self,
+        *,
+        bot_id: str,
+        policy: MessageRateLimitPolicy,
+        decision: MessageRateLimitDecision,
+    ) -> MessageRateLimitAdmissionOutcome:
         if decision.allowed:
             logger.info(
                 "rate_limit decision=allow bot_id=%s remaining=%.3f burst=%d",

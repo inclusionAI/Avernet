@@ -17,12 +17,14 @@ from secbaas.community.spi.message_rate_limiter import MessageRateLimitPolicy
 class BotMessageRateLimitPolicyProvider(Protocol):
     """Resolves the applicable budget for a target bot id."""
 
-    async def resolve(self, *, bot_id: str) -> MessageRateLimitPolicy:
-        """Return the budget that applies to *bot_id*.
+    async def resolve(self, *, bot_id: str) -> MessageRateLimitPolicy | None:
+        """Return the budget that applies to *bot_id*, or ``None``.
 
-        Called only when message rate limiting is enabled. A provider returns
-        the per-bot override when present and falls back to its default budget
-        otherwise.
+        Called only when message rate limiting is enabled. ``None`` means the
+        bot has no configured budget, so admission skips the limiter and
+        allows the request (unlimited). A provider returns the per-bot budget
+        when configured and falls back to its own default only when it has
+        one.
         """
         ...
 

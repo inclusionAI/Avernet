@@ -40,7 +40,7 @@ user_config:
     # noop = 不接入（默认）；zcache = ZCache Lua 令牌桶（企业 overlay 注册）。
     # enabled=true 时必须选择真实 provider，否则启动期报配置错误，不会静默放开。
     message_rate_limiter: "noop"
-    # OpenAPI 消息入口按 bot_id 的限流策略 provider（默认 config_file；其他实现由企业 overlay 注册）
+    # OpenAPI 消息入口按 bot_id 的限流策略 provider（config_file 默认；bot_qpm_config 从 baas_bot_qpm_config.ingress_qpm 读取）
     message_rate_limit_policy: "config_file"
 
   # A2A Gateway 配置
