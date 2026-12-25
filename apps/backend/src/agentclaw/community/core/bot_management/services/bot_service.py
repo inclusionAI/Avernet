@@ -7038,14 +7038,37 @@ class BotService(BotServiceProtocol):
                             )
                             skipped_targets += 1
                         except Exception as e:
-                            logger.warning(
-                                f"[_hot_update_service_bot_passport_token] Caller binding update failed: "
-                                f"bot_id={bot_id}, user_id={user_id}, binding_id={binding.id}, "
-                                f"device_id={binding.device_id}, error={e}"
-                            )
-                            errors.append(
-                                f"caller(binding_id={binding.id}): {e}"
-                            )
+                            if batch_all_dead_device_failures(e):
+                                # Caller instances routinely outlive their
+                                # sandboxes: a whole failed batch of
+                                # provider-confirmed dead devices (typed 502
+                                # DEVICE_CONNECTION_FAILED or 404
+                                # DEVICE_NOT_FOUND) can never accept the
+                                # update until the sandbox is re-provisioned,
+                                # so failing the whole retryable callback on
+                                # every token wave only produced per-wave
+                                # ERROR noise (the reclaimed-sandbox reopen
+                                # burst). Mirror the verify skip contract on
+                                # the caller fan-out: skip the dead batch,
+                                # keep every other caller failure fatal, and
+                                # keep the lower layers' ERROR lines intact.
+                                logger.warning(
+                                    f"[_hot_update_service_bot_passport_token] Caller binding "
+                                    f"dead-device batch skipped: bot_id={bot_id}, "
+                                    f"user_id={user_id}, binding_id={binding.id}, "
+                                    f"device_id={binding.device_id}, "
+                                    f"error_code={safe_baas_error_code(e)}"
+                                )
+                                skipped_targets += 1
+                            else:
+                                logger.warning(
+                                    f"[_hot_update_service_bot_passport_token] Caller binding update failed: "
+                                    f"bot_id={bot_id}, user_id={user_id}, binding_id={binding.id}, "
+                                    f"device_id={binding.device_id}, error={e}"
+                                )
+                                errors.append(
+                                    f"caller(binding_id={binding.id}): {e}"
+                                )
             except Exception as e:
                 logger.warning(
                     f"[_hot_update_service_bot_passport_token] Caller fan-out failed: "
