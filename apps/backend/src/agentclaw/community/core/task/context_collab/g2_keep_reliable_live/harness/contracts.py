@@ -24,6 +24,23 @@ class HarnessActionKind(StrEnum):
     STALE_WORK_INTERVENTION = "stale_work_intervention"
 
 
+class HarnessClaimStatus(StrEnum):
+    """Why a reservation attempt did or did not produce a sendable action.
+
+    The service must not collapse these into one ``None``: an already claimed
+    action keeps the epoch observable and may still let independent ordinary
+    rules run, while a changed execution/human epoch invalidates the observation
+    and lost scheduler ownership stops this Collet's tick.
+    """
+
+    CLAIMED = "claimed"
+    ALREADY_CLAIMED = "already_claimed"
+    EPOCH_CHANGED = "epoch_changed"
+    NOT_DUE = "not_due"
+    NOT_OWNER = "not_owner"
+    UNKNOWN_DELIVERY = "unknown_delivery"
+
+
 MESSAGES = {
     HarnessActionKind.START_INTERVENTION: "任务一直没有开始运行，请重试",
     HarnessActionKind.ASK_PROGRESS: "任务已运行较长时间，请汇报当前任务进度、已完成内容、阻塞问题以及预计完成时间。",
@@ -65,6 +82,29 @@ class HarnessAction:
     route: SessionRoute | None = None
 
 
+@dataclass(frozen=True)
+class HarnessObservation:
+    """Facts-bound observation of one RUNNING execution epoch, never a claim.
+
+    The probe action's deterministic ID binds the trusted tenant/environment
+    scope, Collet, rollout, Stage, the Stage state-entry audit and the latest
+    human-input audit. ``route`` is the persisted dispatch route of that exact
+    Stage. An observation stays readable after a history recovery was claimed so
+    the same execution can keep being inspected; only a reservation turns it
+    into a sendable action.
+    """
+
+    action: HarnessAction
+
+
+@dataclass(frozen=True)
+class HarnessClaimResult:
+    """Outcome of one reservation attempt against fresh locked product facts."""
+
+    status: HarnessClaimStatus
+    action: HarnessAction | None = None
+
+
 class ColletHarnessRepository(Protocol):
     """Product storage port; claims serialize on the Collet, not over remote IO.
 
@@ -79,43 +119,41 @@ class ColletHarnessRepository(Protocol):
     """
 
     def scan(self, after_id: int, limit: int, now: datetime) -> list[int]: ...
-    def history_candidate(self, collet_id: int, now: datetime) -> HarnessAction | None:
-        """Read an unclaimed >10-minute RUNNING Stage without reserving an action.
+    def observe(self, collet_id: int, now: datetime) -> HarnessObservation | None:
+        """Read a >10-minute RUNNING Stage facts snapshot without claiming.
 
-        Age uses the dispatch audit, not the human-activity clock. Nonempty
-        history consumes no claim, so future ticks can inspect again.
+        Age uses the dispatch audit, not the human-activity clock. Observation
+        eligibility is independent of whether a missing-work or stale-work
+        intervention was already claimed for this epoch, so later history can
+        still reveal new stale-work evidence.
         """
         ...
 
-    def claim_stale(
+    def claim_history(
         self,
         collet_id: int,
         now: datetime,
         *,
-        expected: HarnessAction,
-        last_message_at: datetime,
-    ) -> HarnessAction | None:
-        """Reserve the stale-work action after the remote session read.
+        expected: HarnessObservation,
+        history: WorkHistory,
+    ) -> HarnessClaimResult:
+        """Decide and reserve a history-driven recovery for an observation.
 
-        Re-verifies the pre-read probe under the Collet lock, then claims only
-        when the Stage has run for over twenty minutes and the newest work message
-        is over ten minutes old. Recent sessions return None so the caller keeps
-        the ordinary idle fall-through; a changed execution epoch also returns
-        None rather than authorizing work from stale facts.
+        Re-verifies the pre-read observation under the Collet lock. A changed
+        execution/stage state-entry/human epoch is ``EPOCH_CHANGED`` (the old
+        observation must not authorize anything); an already-reserved action is
+        ``ALREADY_CLAIMED`` (never resent, but independent ordinary rules may
+        still run); an unresolved sibling recovery with unknown delivery is
+        ``UNKNOWN_DELIVERY`` so changing action kind cannot bypass the unknown
+        operation protection. Recent/undated history is ``NOT_DUE``.
         """
         ...
 
-    def claim(
-        self,
-        collet_id: int,
-        now: datetime,
-        *,
-        expected: HarnessAction | None = None,
-    ) -> HarnessAction | None:
-        """Reserve the ordinary idle action, or an unchanged history candidate.
+    def claim(self, collet_id: int, now: datetime) -> HarnessAction | None:
+        """Reserve the ordinary idle action against fresh locked product facts.
 
-        Pass expected only after empty history or exhausted read retries. Under
-        the Collet lock, reject changed execution/human epoch/scope/eligibility.
+        History-driven recovery lives in ``claim_history``; this method never
+        authorizes a missing-work or stale-work action.
         """
         ...
 

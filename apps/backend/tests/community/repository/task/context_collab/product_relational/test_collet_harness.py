@@ -195,9 +195,9 @@ async def test_creation_window_is_rechecked_after_scan_and_before_delivery(
     age_state(h, timedelta(hours=7))
     age_creation(h, timedelta(hours=12) - timedelta(seconds=1))
     times = (
-        [NOW, NOW, NOW, NOW + timedelta(seconds=2)]
+        [NOW, NOW, NOW, NOW, NOW + timedelta(seconds=2)]
         if expire_before_delivery
-        else [NOW, NOW, NOW + timedelta(seconds=2)]
+        else [NOW, NOW, NOW + timedelta(seconds=2), NOW + timedelta(seconds=2)]
     )
     clock = iter(times)
     harness = ColletHarness(
