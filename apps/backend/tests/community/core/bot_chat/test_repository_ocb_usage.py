@@ -30,6 +30,30 @@ class _Db:
             session.close()
 
 
+@pytest.mark.parametrize(
+    "name",
+    [None, "", "a" * 255, "中" * 256, "😀" * 257, "tool " + "x" * 265],
+    ids=["missing", "empty", "below-limit", "at-limit", "emoji-over-limit", "long-tool"],
+)
+def test_otel_upserts_limit_only_long_names(name):
+    db = _Db()
+    repo = BotChatDbRepository(db)
+    metadata = {"attributes": {"detail": "x" * 300}}
+
+    for current in (name, "新" * 270, "short"):
+        span = {"trace_id": "trace-name", "name": current, "metadata": metadata}
+        repo.upsert_ocb_observation({**span, "observation_id": "obs-name"})
+        repo.upsert_ocb_trace(span)
+
+        with db.orm_session() as session:
+            observation = session.query(AcOtelLogObservation).one()
+            trace = session.query(AcOtelLogTrace).one()
+            assert observation.name == (current or "")[:256]
+            assert trace.name == (current or "bot_chat")[:256]
+            assert json.loads(observation.metadata_json) == metadata
+            assert json.loads(trace.metadata_json) == metadata
+
+
 def test_ocb_trace_usage_falls_back_to_observation_usage():
     db = _Db()
     repo = BotChatDbRepository(db)
