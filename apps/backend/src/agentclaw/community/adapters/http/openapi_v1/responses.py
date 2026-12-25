@@ -184,6 +184,7 @@ from agentclaw.community.core.bot_inventory.errors import (
     BotInventoryUpstreamError,
 )
 from agentclaw.community.core.devices.services.device_context import (
+    BotRuntimeUnavailableError,
     ConnInfoBuildError,
     DeviceConnectionUnavailableError,
     DeviceNotBoundError,
@@ -594,14 +595,8 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
         "Operation not supported for this bot",
     ),
     ServicePublicationLockedError: (423, "Edit lock required"),
-    ServicePublicationGateBlockedError: (
-        403,
-        "评测未通过，无法推进发布",
-    ),
-    ServicePublicationGatePendingError: (
-        409,
-        "评测认证处理中，请稍后再试",
-    ),
+    ServicePublicationGateBlockedError: (403, "评测未通过，无法推进发布"),
+    ServicePublicationGatePendingError: (409, "评测认证处理中，请稍后再试"),
     ChannelEditLockedError: (423, "Edit lock required"),
     ClusterMismatchError: (400, "engine and cluster_name do not match"),
     UnsupportedEngineError: (400, "Unsupported engine"),
@@ -617,6 +612,10 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     # The binding row names a device provider the resolver does not know: bad
     # data on our side, never something the caller can correct.
     UnknownProviderError: (500, "Device binding is misconfigured"),
+    # Provider has no bot record at all (released, expired or unpublished) —
+    # expected lifecycle state like DeviceNotBoundError above, not an outage:
+    # 409 the poll can act on. Leaf listed before its 502 base so it wins.
+    BotRuntimeUnavailableError: (409, "Bot runtime is not available"),
     # The provider confirms the downstream device is offline. Keep the
     # upstream-dependency 502 while distinguishing this lifecycle state.
     DeviceOfflineError: (502, "Bot device is offline"),
