@@ -40,6 +40,12 @@ HTTP_STATUS = {
     Failure.UNAVAILABLE: 503,
 }
 ROUTES = {
+    "datasets": "GET /datasets",
+    "dataset_create": "POST /datasets",
+    "dataset": "GET /datasets/{dataset_id}",
+    "dataset_refresh": "POST /datasets/{dataset_id}/versions",
+    "dataset_versions": "GET /datasets/{dataset_id}/versions",
+    "dataset_version": "GET /datasets/{dataset_id}/versions/{version_id}",
     "inputs": "GET /inputs",
     "upload": "POST /inputs",
     "input": "GET /inputs/{input_id}",
@@ -77,17 +83,22 @@ ROUTES = {
     "apply": "POST /runs/{rid}:apply",
     "evaluators": "GET /evaluators",
     "profiles": "GET /evaluation-profiles",
+    "bot_profiles_list": "GET /bot/evaluation-profiles",
+    "bot_profiles_create": "POST /bot/evaluation-profiles",
+    "bot_profiles_show": "GET /bot/evaluation-profiles/{profile_id}",
+    "bot_profiles_transition": "POST /bot/evaluation-profiles/{profile_id}:transition",
     "evaluations": "GET /runs/{rid}/evaluations",
     "append": "POST /runs/{rid}/evaluations",
     "evaluation": "GET /evaluations/{eid}",
     "cases": "GET /evaluations/{eid}/cases",
     "case": "GET /evaluations/{eid}/cases/{case_id}",
     "comparison": "GET /evaluations/{eid}/comparison",
+    "feedback": "GET /evaluations/{eid}/feedback",
     "eval_retry": "POST /evaluations/{eid}:retry",
     "eval_cancel": "POST /evaluations/{eid}:cancel",
 }
-CATALOG_PUBLISH = set()
-CATALOG_ACTIVATE = set()
+CATALOG_PUBLISH = {"bot_profiles_create"}
+CATALOG_ACTIVATE = {"bot_profiles_transition"}
 for kind in ("benchmarks", "evaluators"):
     base = f"/bot/{kind}"
     prefix = f"bot_{kind}_"
@@ -103,6 +114,8 @@ for kind in ("benchmarks", "evaluators"):
     CATALOG_PUBLISH.add(prefix + "publish")
     CATALOG_ACTIVATE.add(prefix + "activate")
 ASYNC = {
+    "dataset_create",
+    "dataset_refresh",
     "run_create",
     "append",
     "retry",
@@ -185,7 +198,14 @@ def endpoint(op):
             if result.get("etag"):
                 response.headers["ETag"] = '"' + result["etag"] + '"'
             if op in ASYNC:
-                if "evaluation_id" in result:
+                if "version_id" in result:
+                    response.headers["Location"] = (
+                        "/openapi/v1/rsi/datasets/"
+                        + result["dataset_id"]
+                        + "/versions/"
+                        + result["version_id"]
+                    )
+                elif "evaluation_id" in result:
                     response.headers["Location"] = (
                         "/openapi/v1/rsi/evaluations/" + result["evaluation_id"]
                     )
@@ -235,8 +255,49 @@ def describe(op, method, path):
                 "schema": {"type": "string"},
             }
         )
+    if op == "feedback":
+        params.append(
+            {
+                "in": "query",
+                "name": "document",
+                "schema": {"type": "string"},
+                "description": "Read one document listed in this evaluation feedback snapshot.",
+            }
+        )
     extra = {"parameters": params}
     content = {}
+    if op == "dataset_create":
+        content["application/json"] = {
+            "schema": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["name", "source"],
+                "properties": {
+                    "name": {"type": "string", "maxLength": 160},
+                    "source": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "required": ["kind", "repository", "ref", "path"],
+                        "properties": {
+                            "kind": {"enum": ["git"]},
+                            "repository": {
+                                "type": "string",
+                                "description": "Approved HTTPS Git clone URL or legacy alias",
+                            },
+                            "ref": {
+                                "type": "string",
+                                "description": "Approved branch name",
+                            },
+                            "path": {
+                                "type": "string",
+                                "description": "Repository-relative dataset directory",
+                                "example": "tasks",
+                            },
+                        },
+                    },
+                },
+            }
+        }
     if op in CATALOG_PUBLISH | CATALOG_ACTIVATE or op in (
         "publish",
         "version_create",
@@ -249,6 +310,91 @@ def describe(op, method, path):
         "rollback",
     ):
         content["application/json"] = {"schema": {"type": "object"}}
+    if op == "bot_profiles_create":
+        content["application/json"]["schema"] = {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "evaluation_id": {"type": "string"},
+                "evaluation": {"type": "object"},
+            },
+            "oneOf": [{"required": ["evaluation_id"]}, {"required": ["evaluation"]}],
+        }
+    if op == "bot_profiles_transition":
+        content["application/json"]["schema"] = {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["status", "reason"],
+            "properties": {
+                "status": {"enum": ["active", "approved", "disabled"]},
+                "reason": {"type": "string", "minLength": 1, "maxLength": 512},
+            },
+        }
+    if op in ("run_create", "clone"):
+        content["application/json"]["schema"]["properties"] = {
+            "budget": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "max_rounds": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 10,
+                        "default": 1,
+                        "description": "Total rounds including the first. Multiple rounds require strategy_and_eval and evaluation.feedback@1. Linked repository strategies also require repos.readonly@1. Bot rounds inherit the previous candidate without publishing it.",
+                    },
+                    "strategy_timeout_s": {
+                        "type": "integer",
+                        "minimum": 180,
+                        "description": "Per-round strategy timeout, subject to the deployment limit.",
+                    },
+                },
+            },
+            "feedback": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["evaluation_id"],
+                "properties": {
+                    "evaluation_id": {
+                        "type": "string",
+                        "description": "One completed evaluation owned by the caller. Requires evaluation.feedback@1.",
+                    }
+                },
+            },
+            "target": {
+                "type": "object",
+                "properties": {
+                    "kind": {"enum": ["bot", "repo"]},
+                    "repos": {
+                        "type": "array",
+                        "description": "Use approved URLs on every entry for independent strategy_only targets. Omit all URLs for linked targets.",
+                        "items": {
+                            "type": "object",
+                            "required": ["name", "ref", "allowlist"],
+                            "properties": {
+                                "name": {
+                                    "type": "string",
+                                    "description": "Unique SDK alias",
+                                },
+                                "repository": {
+                                    "type": "string",
+                                    "description": "Approved HTTPS clone URL",
+                                },
+                                "ref": {
+                                    "type": "string",
+                                    "description": "Approved branch or exact commit",
+                                },
+                                "allowlist": {
+                                    "type": "array",
+                                    "minItems": 1,
+                                    "items": {"type": "string"},
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+        }
     if op in ("upload", "publish", "version_create", "run_create", "clone"):
         name = {
             "upload": "name",

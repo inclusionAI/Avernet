@@ -8,6 +8,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from avernet_evolution.workspace import validate_workspace
 from injector import ProviderOf
 
 from agentclaw.community.core.bot_management.manifest_seam import ManifestCreationSeam
@@ -34,6 +35,20 @@ logger = get_logger()
 
 class StrategyBotError(Exception):
     """Safe error code for a strategy response."""
+
+
+def validate_bot_workspace(spec: dict, request: dict) -> None:
+    """Admit one scoped Genome archive, bound to the same rules as the frozen Bot."""
+    rules = (spec.get("bot_experience") or {}).get("allowed_genes")
+    items = request.get("workspace_v1")
+    validate_workspace(items)
+    if (
+        not rules
+        or (spec.get("params") or {}).get("allowed_genes") != rules
+        or "attachments" in request
+        or [item["name"] for item in items] != ["genome.zip"]
+    ):
+        raise ValueError("invalid Bot workspace")
 
 
 class StrategyBotLease:

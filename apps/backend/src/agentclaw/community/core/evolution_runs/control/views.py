@@ -4,9 +4,12 @@ import json
 import re
 from datetime import UTC, datetime
 
+from . import bot_profiles, feedback
+from .bot_evidence import case_evidence, strategy_output
 from .objects import digest, page, require, segment
-from .protocols import Failure
+from .protocols import Failure, Rejected
 from .repositories import patch_view
+from .selection import selected, selection
 from .submissions import candidate_id
 
 
@@ -47,7 +50,27 @@ def _failure_code(payload, state):
     # Free-form exceptions can contain storage keys or execution details.
     code = str(payload.get("error", "")).split(": ")[-1]
     if code in {
+        "evaluation_request_changed",
+        "evaluation_profile_unavailable",
+        "invalid_evaluation_receipt",
+        "invalid_diagnosis",
+        "diagnosis_case_mismatch",
+        "diagnosis_outcome_mismatch",
+        "unexpected_failure_diagnosis",
+        "invalid_scores",
+        "invalid_installation",
+        "candidate_changed",
+        "feedback_too_large",
+        "invalid_evaluation_cases",
+        "evaluation_counts_mismatch",
+        "evaluation_identity_mismatch",
+        "feedback_changed",
+        "feedback_delivery_failed",
+        "feedback_target_mismatch",
+        "feedback_write_failed",
         "snapshot_timeout",
+        "dataset_changed",
+        "evaluation_snapshot_mismatch",
         "snapshot_unavailable",
         "snapshot_resolution_failed",
         "snapshot_request_mismatch",
@@ -60,19 +83,105 @@ def _failure_code(payload, state):
     return "execution_" + state
 
 
-def summary(row):
+def run_page(ctx, query):
+    # Filter on journal fields first. Only the requested page needs profile
+    # reads, but selection must still see the complete visible chain.
+    visible = {row["id"]: row for row in ctx.rows()}
+    items = []
+    for row in visible.values():
+        if row["payload"]["spec"]["api"].get("parent_run_id"):
+            continue
+        item = _summary(row)
+        if all(
+            query.get(k, item[k]) == item[k] for k in ("strategy_ref", "kind", "status")
+        ) and query.get("since", "") <= item["created_at"] <= query.get(
+            "until", "9999"
+        ):
+            items.append(item)
+    result = page(items, query)
+    result["items"] = [
+        _enrich(ctx, visible[item["run_id"]], visible.get, item)
+        for item in result["items"]
+    ]
+    return result
+
+
+def summary(ctx, row, lookup=None):
+    return _enrich(ctx, row, lookup, _summary(row))
+
+
+def _enrich(ctx, row, lookup, result):
+    choice = selection(row, lookup or ctx.row)
+    p = row["payload"]
+    spec = p["spec"]
+    if not choice and not (spec.get("bot_experience") and spec.get("bot_eval_cases")):
+        return result
+    result.update(choice)
+    if spec.get("bot_experience") and spec.get("bot_eval_cases"):
+        try:
+            profile = bot_profiles.lookup(ctx, spec)
+        except Rejected as exc:
+            if exc.code != "evaluation_profile_changed":
+                raise
+            # An unrelated or stale approval must not hide historical runs.
+            # Submission, execution and delivery still use strict validation.
+            profile = None
+        result.update(
+            evaluation_profile_id=profile["profile_id"] if profile else None,
+            evaluation_profile_status=profile["status"] if profile else "unregistered",
+        )
+    if p.get("review"):
+        return result
+    ready = (
+        (selected(choice, row["id"]) if choice else row["state"] == "completed")
+        and (p.get("gate") or {}).get("verdict") == "PASS"
+        and not spec["api"].get("scoring")
+        and (
+            not spec.get("bot_experience")
+            or result.get("evaluation_profile_status") == "approved"
+        )
+    )
+    result["review_status"] = "pending" if ready else "not_ready"
+    if ready and spec.get("bot_experience"):
+        result["stage"] = "await_human_approval"
+    elif not ready and result["stage"] in (
+        "await_human_approval",
+        "await_human_pr_approval",
+    ):
+        result.update(stage="completed", recommendation="hold")
+    return result
+
+
+def _summary(row):
     p = row["payload"]
     api = p["spec"]["api"]
     mount = p.get("mount_state") or {}
     return {
         "run_id": api.get("parent_run_id", row["id"]),
         "name": api["request"].get("name"),
+        **({"dataset": api["dataset"]} if "dataset" in api else {}),
         "strategy_ref": p["spec"]["strategy_ref"],
         "release_id": api["release_id"],
         "kind": api["request"]["target"]["kind"],
         "status": row["state"],
         "stage": p["phase"],
         "round": p.get("round_index", 1),
+        **(
+            {
+                "loop_root_run_id": p.get("loop_root_run_id", row["id"]),
+                "max_rounds": p["spec"]["max_rounds"],
+                "prior_evaluation_run_id": p.get("prior_evaluation_run_id"),
+                "next_round_run_id": p.get("next_round_run_id"),
+                "loop_status": p.get("loop_status")
+                or (
+                    "stopped:" + row["state"]
+                    if row["state"] in ("failed", "expired", "cancelled")
+                    else row["state"]
+                ),
+            }
+            if p["spec"].get("max_rounds", 1) > 1
+            else {}
+        ),
         "created_at": iso(row["created"]),
         "deadline": iso(row["deadline"]),
         "timeouts": {
@@ -99,7 +208,8 @@ def summary(row):
         "review_status": (p.get("review") or {}).get(
             "decision",
             "not_ready"
-            if (p.get("gate") or {}).get("verdict") != "PASS"
+            if p.get("next_round_run_id")
+            or (p.get("gate") or {}).get("verdict") != "PASS"
             else "pending",
         ),
         "delivery_status": (p.get("delivery") or {}).get("status", "not_started"),
@@ -223,11 +333,15 @@ def progress(ctx, row):
     config = api["request"].get("evaluation")
     require(config, "resource_not_found", Failure.MISSING)
     plan = p["spec"].get("bot_plan")
-    profile = (
-        {"kind": "bot", "total": len(p["spec"]["bot_eval_cases"])}
-        if plan
-        else ctx.cfg.profiles[config["profile_ref"]]
-    )
+    # Historical Bot evidence remains readable after a runtime alias is retired.
+    if p["spec"].get("bot_experience"):
+        frozen_cases = p["spec"].get("bot_eval_cases") or config["cases"]
+        profile = {"kind": "bot", "total": len(frozen_cases)}
+    elif "evaluation_total" in api:
+        profile = {"kind": "repo", "total": api["evaluation_total"]}
+    else:
+        profile = ctx.cfg.profiles.get(config["profile_ref"])
+        require(profile, "evaluation_profile_unavailable", Failure.CONFLICT)
     total = profile["total"] or len(config["cases"])
     pair = p.get("bot_eval_pair") or {}
     if plan and not pair and row["state"] == "running":
@@ -236,7 +350,7 @@ def progress(ctx, row):
             pair = checkpoint.get("arms") or {}
     receipt = (
         read(ctx, row, "eval/progress.json")
-        if profile["kind"] == "repo" and "scores" not in p
+        if profile["kind"] == "repo" and "scores" not in p and "final_cases" not in p
         else {}
     )
     if profile["kind"] == "repo" and row["state"] in ("expired", "cancelled", "failed"):
@@ -249,6 +363,9 @@ def progress(ctx, row):
     }
     cases = []
     raw = p["scores"] if "scores" in p else receipt.get("cases", [])
+    if "final_cases" in p:
+        raw = p["final_cases"]
+        receipt = {"status": "completed"}
     if "scores" in p:
         receipt = {"status": "completed"}
     if pair:
@@ -321,7 +438,7 @@ def progress(ctx, row):
         }
         for side in ("baseline", "candidate")
     }
-    result = summary(row) | {
+    result = summary(ctx, row) | {
         "evaluation_id": row["id"],
         "profile_ref": config["profile_ref"],
         "total": total,
@@ -336,6 +453,16 @@ def progress(ctx, row):
         "conditions_sha256": p["spec"]["conditions_sha256"],
         "baseline_id": config.get("baseline_id"),
     }
+    if "feedback" in p:
+        result["feedback"] = p["feedback"]
+    if api.get("parent_run_id") and (p["spec"].get("bot_experience") or {}).get(
+        "draft_only"
+    ):
+        original = ctx.row(api["parent_run_id"])["payload"]
+        if (original.get("review") or {}).get("evaluation_id") == row["id"]:
+            result["delivery_status"] = (original.get("delivery") or {}).get(
+                "status", "not_started"
+            )
     if plan:
         result.update(
             benchmark_ref=plan["benchmark_ref"], evaluator_ref=plan["evaluator_ref"]
@@ -433,10 +560,17 @@ def query_run(ctx, op, ids, q, row):
     spec = p["spec"]
     api = spec["api"]
     require(
-        int(q.get("round", 1)) == p.get("round_index", 1),
+        int(q.get("round", p.get("round_index", 1))) == p.get("round_index", 1),
         "round_not_found",
         Failure.MISSING,
     )
+    if op == "feedback":
+        record = feedback.fetch(ctx, row)
+        if "document" in q:
+            doc = record["documents"].get(q["document"])
+            require(doc is not None, "resource_not_found", Failure.MISSING)
+            return {"data": doc}
+        return record | {"documents": sorted(record["documents"])}
     if op in ("evaluation", "cases", "case", "comparison"):
         result, cases = progress(ctx, row)
         if api.get("scoring"):
@@ -451,7 +585,7 @@ def query_run(ctx, op, ids, q, row):
             by_id = {item["case_id"]: item for item in cases}
             found = by_id.get(ids["case_id"])
             require(found, "resource_not_found", Failure.MISSING)
-            return found
+            return case_evidence(ctx, row, found) if p.get("bot_eval_pair") else found
         if op == "cases":
             for field in ("status", "change"):
                 if field in q:
@@ -471,17 +605,13 @@ def query_run(ctx, op, ids, q, row):
             "plugin_sha256": spec["plugin_sha256"],
             "runtime_sha256": spec["runtime_overlay_sha256"],
             "repo_pins": spec["repo_pins"],
+            **({"dataset": api["dataset"]} if "dataset" in api else {}),
+            **({"feedback": api["feedback"]} if "feedback" in api else {}),
             "snapshot_request": api.get("snapshot_request"),
             "parent_revision": (spec.get("bot_experience") or {}).get("revision_ref"),
         }
     if op == "strategy_output":
-        receipt = read(ctx, row, "strategy-chat/0.result")
-        return {
-            "final_reply": receipt.get("content"),
-            "error": receipt.get("error"),
-            "summary": p.get("summary"),
-            "candidate_id": candidate_id(row),
-        }
+        return strategy_output(ctx, row) | {"candidate_id": candidate_id(row)}
     if op == "candidates":
         return page([candidate(row)] if candidate_id(row) else [], q)
     if op in ("candidate", "diff"):
@@ -512,9 +642,7 @@ def query_run(ctx, op, ids, q, row):
         require(after >= 0)
         return {"items": events[after:], "next_cursor": len(events)}
     if (spec.get("bot_experience") or {}).get("draft_only"):
-        from .draft_jobs import current_receipt
-
-        receipt = current_receipt(ctx, row["id"])
+        receipt = p.get("delivery")
     else:
         receipt = ctx.objects.read("deliveries/" + row["id"], True)
     if receipt and receipt.get("job_id"):
@@ -531,7 +659,7 @@ def query_run(ctx, op, ids, q, row):
             "delivery": receipt,
             "status": (receipt or {}).get("status", "not_started"),
         }
-    result = summary(row)
+    result = summary(ctx, row)
     if receipt:
         result["delivery_status"] = receipt["status"]
     if op == "run":

@@ -47,6 +47,7 @@ class ContextPart(StrEnum):
 
     CANDIDATES = "candidates"
     MODELS = "models"
+    DATASET = "dataset"
     EXPERIENCE = "experience"
     AGENTS = "agents"
     EVALUATION = "evaluation"
@@ -155,11 +156,23 @@ CAPABILITIES: tuple[Capability, ...] = (
         providers={Engine.OPENCLAW: "engine-adapter/openclaw-session-export"},
     ),
     Capability(
+        name="dataset.files",
+        version=1,
+        context_part=ContextPart.DATASET,
+        always_granted=False,
+        calls=(CapabilityCall("list_files"), CapabilityCall("read_file")),
+        providers={AnyEngine.ANY: "platform/dataset"},
+    ),
+    Capability(
         name="experience.tasks",
         version=1,
         context_part=ContextPart.EXPERIENCE,
         always_granted=False,
-        calls=(CapabilityCall("list_tasks"), CapabilityCall("read_file"), CapabilityCall("task_dir")),
+        calls=(
+            CapabilityCall("list_tasks"),
+            CapabilityCall("read_file"),
+            CapabilityCall("task_dir"),
+        ),
         providers={AnyEngine.ANY: "platform/task-archive"},
     ),
     Capability(
@@ -202,6 +215,24 @@ CAPABILITIES: tuple[Capability, ...] = (
         calls=(CapabilityCall("start", operation=True),),
         arguments_schema=_AGENTS_ARGUMENTS_SCHEMA,
         providers={Engine.OPENCLAW: "agents@1/openclaw"},
+    ),
+    Capability(
+        name="evaluation.feedback",
+        version=1,
+        context_part=ContextPart.EVALUATION,
+        always_granted=False,
+        calls=tuple(
+            CapabilityCall(name)
+            for name in (
+                "root_causes",
+                "summary",
+                "get_case",
+                "list_cases",
+                "list_documents",
+                "read_document",
+            )
+        ),
+        providers={AnyEngine.ANY: "platform/evaluation-feedback"},
     ),
     Capability(
         name="evaluation.train",

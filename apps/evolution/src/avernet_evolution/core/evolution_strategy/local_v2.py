@@ -115,6 +115,8 @@ def compute_evidence_fingerprint(
     sessions_root = task_dir / "sessions"
     for session_id in task_doc.get("sessions") or []:
         sid = str(session_id)
+        if sid in ("", ".", "..") or "/" in sid or "\\" in sid:
+            raise ValueError("invalid task session")
         session_dir = sessions_root / sid
         sess_hash: str | None = None
         missing = []
@@ -272,8 +274,39 @@ def load_parent_genome(parent_dir: Path, *, default_revision: str) -> Any:
         if not resolved.is_relative_to(files_root):
             raise ValueError(f"parent genome file escapes snapshot root: {entry}")
         rel = entry.relative_to(files_root).as_posix()
-        files[rel] = resolved.read_text(encoding="utf-8")
+        # Cumulative diffs must apply to the original bytes, including CRLF.
+        files[rel] = resolved.read_bytes().decode("utf-8")
     return StaticRevision(id=rev_id, seq=seq, spec=spec, files=files)
+
+
+class UnavailableDataset:
+    async def list_files(self) -> list[str]:
+        raise CapabilityNotGranted("dataset.files@1")
+
+    async def read_file(self, path: str) -> bytes:
+        raise CapabilityNotGranted("dataset.files@1")
+
+
+class LocalDatasetFiles:
+    """Immutable inventory of the verified, read-only mount."""
+
+    def __init__(self, root: Path, checksums: dict[str, str]) -> None:
+        self.root = root.resolve()
+        self._checksums = dict(checksums)
+
+    async def list_files(self) -> list[str]:
+        return sorted(self._checksums)
+
+    async def read_file(self, path: str) -> bytes:
+        if _safe_rel(path) != path or path not in self._checksums:
+            raise ValueError("unknown dataset file")
+        target = self.root / path
+        if target.resolve() != target or not target.is_file():
+            raise ValueError("unsafe dataset file")
+        data = target.read_bytes()
+        if hashlib.sha256(data).hexdigest() != self._checksums[path]:
+            raise ValueError("dataset file changed")
+        return data
 
 
 class LocalTaskArchive:
@@ -284,10 +317,14 @@ class LocalTaskArchive:
         root: Path,
         *,
         index_path: Path | None = None,
+        dataset_files: Path | None = None,
         experience_dir: Path | None = None,
     ) -> None:
         self._root = root.resolve()
-        self._tasks_root = (self._root / "tasks") if (self._root / "tasks").is_dir() else self._root
+        self._dataset_files = dataset_files
+        self._tasks_root = dataset_files or (
+            (self._root / "tasks") if (self._root / "tasks").is_dir() else self._root
+        )
         self._index_path = index_path or (self._root / "tasks-index.json")
         self._experience_dir = experience_dir.resolve() if experience_dir is not None else None
 
@@ -327,7 +364,12 @@ class LocalTaskArchive:
         return out
 
     async def list_tasks(self, *, ids: list[str] | None = None) -> list[TaskSummary]:
-        summaries = self._load_from_index() if self._index_path.is_file() else self._scan_tasks()
+        if self._dataset_files is not None:
+            summaries = self._scan_tasks()
+            if not summaries:
+                raise ValueError("dataset has no task archives")
+        else:
+            summaries = self._load_from_index() if self._index_path.is_file() else self._scan_tasks()
         if ids is None:
             return summaries
         wanted = set(ids)
@@ -364,6 +406,12 @@ class LocalTaskArchive:
             app = str(doc["app"])
             space_id = str(doc["space_id"])
             dima_id = str(doc["dima_id"])
+            if self._dataset_files is not None:
+                if (app, space_id, dima_id) != task_dir.relative_to(self._tasks_root).parts:
+                    raise ValueError("task identity mismatch")
+                dima = task_dir / "dima.json"
+                if not dima.is_file() or not isinstance(json.loads(dima.read_bytes()), dict):
+                    raise ValueError("invalid task feedback")
             fingerprint, _ = compute_evidence_fingerprint(task_dir, doc)
             summaries.append(
                 TaskSummary(
@@ -383,7 +431,7 @@ class LocalTaskArchive:
 
     def task_tree(self) -> Path:
         """Expose only the explicit mounted task tree, including unindexed context."""
-        root = self._root / "tasks"
+        root = self._dataset_files or (self._root / "tasks")
         if root.is_symlink() or not root.is_dir() or root.resolve() != root:
             raise ValueError("missing or unsafe task tree")
         return root
@@ -423,30 +471,25 @@ class LocalRepoWorkspace:
         self.base_sha = base_sha
         self.root = root
         self._scope = scope
+        self.archive_tree = base_sha
 
     def _git(self, *args: str) -> str:
         proc = subprocess.run(
             ["git", "-C", str(self.root), *args],
             check=True,
             capture_output=True,
-            text=True,
         )
-        return proc.stdout
+        # Universal newline translation would change patch context and its digest.
+        return proc.stdout.decode("utf-8")
 
     async def to_patch(self, *, rationale: str, evidence: tuple[str, ...] = ()) -> RepoPatch:
-        untracked = [
-            line
-            for line in self._git("ls-files", "--others", "--exclude-standard").splitlines()
-            if line.strip()
-        ]
+        strict = self._scope is not None and self._scope.independent
+        options = ("--no-renames", "--no-textconv") if strict else ()
+        untracked = self._git("ls-files", "-z", "--others", "--exclude-standard").split("\0")[:-1]
         if untracked:
-            self._git("add", "-N", "--", *untracked)
+            self._git("--literal-pathspecs", "add", "-N", "--", *untracked)
         changed = tuple(
-            sorted(
-                line.strip()
-                for line in self._git("diff", "--name-only", self.base_sha).splitlines()
-                if line.strip()
-            )
+            sorted(self._git("diff", *options, "--name-only", "-z", self.base_sha).split("\0")[:-1])
         )
         if not changed:
             raise ValueError(f"repository workspace {self.name!r} unchanged: nothing to turn into a patch")
@@ -456,7 +499,10 @@ class LocalRepoWorkspace:
                 raise ValueError(
                     f"repository edits outside authorized RepoMutationScope for {self.name!r}: {violations}"
                 )
-        diff_text = self._git("diff", "--no-ext-diff", "--binary", self.base_sha)
+        config = ("-c", "core.quotePath=false") if strict else ()
+        diff_text = self._git(*config, "diff", *options, "--no-ext-diff", "--binary", self.base_sha)
+        if strict and "\nold mode " in diff_text:
+            raise ValueError("independent repository patches do not support file mode changes")
         bundle_hash = hashlib.sha256(diff_text.encode("utf-8")).hexdigest()
         return RepoPatch(
             repo=self.name,
@@ -478,7 +524,9 @@ class LocalRepoFactory:
         work_root: Path,
         *,
         scope: RepoMutationScope | None = None,
+        inherited: dict[str, str] | None = None,
     ) -> None:
+        self._inherited = dict(inherited or {})
         self._sources = dict(sources)
         self._work_root = work_root.resolve()
         self._scope = scope
@@ -503,6 +551,21 @@ class LocalRepoFactory:
             text=True,
         )
 
+    @staticmethod
+    def _apply_previous(ws: LocalRepoWorkspace, diff: str) -> None:
+        # Keep HEAD at the frozen commit. The next to_patch() produces a cumulative diff.
+        subprocess.run(
+            ["git", "-C", str(ws.root), "apply", "--index", "--whitespace=nowarn", "-"],
+            input=diff.encode("utf-8"),
+            check=True,
+            capture_output=True,
+        )
+        paths = ws._git("diff", "--cached", "--no-renames", "--name-only", "-z", ws.base_sha).split("\0")[:-1]
+        if not paths or ws._scope is None or any(not ws._scope.permits(ws.name, path) for path in paths):
+            raise ValueError("inherited patch outside repository scope")
+        # Freeze the export before any strategy edits. Keep the patch base unchanged.
+        ws.archive_tree = ws._git("write-tree").strip()
+
     async def checkout(self, name: str, *, key: str) -> LocalRepoWorkspace:
         if name not in self._sources:
             raise KeyError(f"unknown repository: {name!r}")
@@ -516,6 +579,8 @@ class LocalRepoFactory:
             raise ValueError(f"checkout key escapes work_root: {key!r}")
         await asyncio.to_thread(self._clone_and_checkout, source_path, dest, base_sha)
         ws = LocalRepoWorkspace(name, base_sha, dest, scope=self._scope)
+        if name in self._inherited:
+            await asyncio.to_thread(self._apply_previous, ws, self._inherited[name])
         self._workspaces[cache_key] = ws
         return ws
 

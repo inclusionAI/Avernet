@@ -15,6 +15,7 @@ from pathlib import Path
 from avernet_genome.gene_paths import covers
 from avernet_genome.patch_models import GenomePatch
 
+from agentclaw.community.core.bot_genome.canonical import canonicalize, sha256_digest
 from agentclaw.community.core.bot_genome.errors import RevisionNotFound
 from agentclaw.community.core.bot_genome.models import (
     BotRef,
@@ -32,17 +33,67 @@ from ..experience_exporter import (
 )
 from ..protocols import RunConflict
 from .bot_catalog import verified_cases
+from .bot_feedback import save_genome
 from .bot_judge import ConversationJudge
-
-LEGACY_TARGET = "persona/SOUL.md"
-
-
-class EvalParentMismatch(ValueError):
-    """The deployment or Genome differs from the frozen input."""
+from .bot_workspace import LEGACY_TARGET, EvalParentMismatch, asset_paths
 
 
 def _digest(data: bytes) -> str:
     return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def _original_candidate(journal, row, registry, bot, patch):
+    """Resolve an explicit evaluation to the original run's immutable candidate."""
+    from .submissions import candidate_id
+
+    payload = row["payload"]
+    spec = payload["spec"]
+    api = spec["api"]
+    origin = api["parent_run_id"]
+    source = journal.get(row["scope"], origin)
+    if (
+        not source
+        or source["id"] != origin
+        or source["state"] not in ("completed", "failed", "expired")
+        or api["mode"] != "evaluation"
+        or api["candidate_id"] != candidate_id(source)
+    ):
+        raise EvalParentMismatch("candidate source changed")
+    previous = source["payload"]
+    frozen = previous["spec"]
+    if (
+        previous["candidate"] != payload["candidate"]
+        or frozen["api"].get("parent_run_id")
+        or any(
+            frozen[k] != spec[k] for k in ("strategy_ref", "operator", "bot_experience")
+        )
+        or any(
+            frozen["api"].get(k) != api.get(k)
+            for k in ("owner", "tenant", "environment", "release_id")
+        )
+    ):
+        raise EvalParentMismatch("candidate binding changed")
+    revision = previous.get("candidate_revision")
+    if revision is None:
+        # A strategy-only source has no registered candidate yet.
+        return None
+    child = registry.get_revision(bot, revision).revision
+    if (
+        child.id != revision
+        or child.parent != patch.base
+        or previous.get("parent_revision") != patch.base
+        or child.status != RevisionStatus.CANDIDATE
+        or child.created_by.kind != ProvenanceKind.STRATEGY_RUN
+        or child.created_by.run_id != origin
+        or child.created_by.actor != spec["strategy_ref"]
+        or child.patch_digest != sha256_digest(canonicalize(patch.to_json()))
+        or not any(
+            ref.name.startswith(f"candidate/{origin}/") and ref.revision == revision
+            for ref in registry.list_refs(bot)
+        )
+    ):
+        raise EvalParentMismatch("registered candidate changed")
+    return revision
 
 
 def _soul(registry, bot, revision_id):
@@ -300,6 +351,10 @@ class MountedBotEvaluation(ABC):
     ) -> AbstractAsyncContextManager[BotEvalPair]:
         """Stage disposable bindings, verify the release on exit and reclaim all resources."""
 
+    def include_document(self, gene: str, rules: tuple[str, ...]) -> bool:
+        """The generic snapshot exposes text for context. Layouts may restrict visible documents."""
+        return True
+
     def _feedback(self, spec):
         if self.feedback is None or spec.actor_id != spec.owner_id:
             raise PermissionError(
@@ -354,6 +409,9 @@ class MountedBotEvaluation(ABC):
             if spec.draft_only and spec.include_feedback
             else None,
             genome_registry=registry,
+            include_document=lambda gene: self.include_document(
+                gene, frozen.allowed_genes
+            ),
         ).export_to_input_dir(frozen, input_dir)
         if spec.allowed_genes and not counts["genome_files"]:
             raise ValueError("target Genome has no editable text assets")
@@ -454,19 +512,29 @@ class MountedBotEvaluation(ABC):
         if spec["operator"] != snapshot.actor_id:
             raise PermissionError("invalid evaluation operator")
         registry = self.registry.get()
-        record = await registry.commit_patch(
-            bot,
-            patch,
-            created_by=Provenance(
-                ProvenanceKind.STRATEGY_RUN,
-                spec["strategy_ref"],
-                run_id=rid,
-                principal=snapshot.actor_id,
-            ),
-            status=RevisionStatus.CANDIDATE,
-            run=RunScope(rid, spec["strategy_ref"], rules),
-        )
-        candidate_id = record.revision.revision.id
+        origin = (spec.get("api") or {}).get("parent_run_id")
+        candidate_id = None
+        if origin:
+            candidate_id = await asyncio.to_thread(
+                _original_candidate, journal, row, registry, bot, patch
+            )
+        if candidate_id is None:
+            # A first evaluation can register a strategy-only output. Anchor
+            # it to its producer so another evaluation can retry the same patch.
+            origin = origin or rid
+            record = await registry.commit_patch(
+                bot,
+                patch,
+                created_by=Provenance(
+                    ProvenanceKind.STRATEGY_RUN,
+                    spec["strategy_ref"],
+                    run_id=origin,
+                    principal=snapshot.actor_id,
+                ),
+                status=RevisionStatus.CANDIDATE,
+                run=RunScope(origin, spec["strategy_ref"], rules),
+            )
+            candidate_id = record.revision.revision.id
         p = p | {"parent_revision": patch.base, "candidate_revision": candidate_id}
         row = await asyncio.to_thread(journal.move, row, "running", p)
         request = EvalTargetRequest(
@@ -555,6 +623,12 @@ class MountedBotEvaluation(ABC):
             "candidate": child.evidence(after, request.cases),
             "patch_file": f"{root}/output/candidate/genome_patch.json",
         }
+        p = p | await asyncio.to_thread(save_genome, store, root, p, new)
+        from .bot_evidence import store_conversations
+
+        pair["conversation_sha256"] = await store_conversations(
+            store, rid, request.cases, before, after
+        )
         pair_bytes = json.dumps(pair, sort_keys=True).encode()
         pair_path = "evaluation/pair.json"
         data = report.model_dump_json().encode()
@@ -597,3 +671,19 @@ class MountedBotEvaluation(ABC):
             f"{root}/eval/output/result.json",
             json.dumps(result).encode(),
         )
+
+
+class OpenClawBotEvaluation(MountedBotEvaluation):
+    """Share the exact OpenClaw document policy between export and candidate admission."""
+
+    def validate_target(self, gene: str) -> None:
+        asset_paths(gene)
+
+    def include_document(self, gene: str, rules: tuple[str, ...]) -> bool:
+        if not any(covers(rule, gene) for rule in rules):
+            return False
+        try:
+            self.validate_target(gene)
+        except EvalParentMismatch:
+            return False
+        return True

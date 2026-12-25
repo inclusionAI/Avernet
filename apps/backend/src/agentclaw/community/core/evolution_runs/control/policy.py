@@ -4,6 +4,20 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 
+BOT_KEYWORDS = "bot-keywords@1.0.0"
+
+
+def bot_evaluation_profiles(evaluator_ref: str) -> dict[str, dict]:
+    return {
+        BOT_KEYWORDS: {
+            "kind": "bot",
+            "total": None,
+            "timeout_s": 3000,
+            "evaluator_ref": evaluator_ref,
+        }
+    }
+
+
 @dataclass(frozen=True)
 class MountedPolicy:
     enabled: bool
@@ -31,4 +45,14 @@ class MountedPolicy:
     strategy_timeout_s: int = 3600
     max_strategy_timeout_s: int = 10800
     bot_judge_models: frozenset[str] = frozenset()
+    # Deprecated constructor slot only. Approval requires a registered profile.
     bot_review_conditions: frozenset[str] = frozenset()
+    dataset_sources: tuple[tuple[str, str, str], ...] = ()
+    target_sources: tuple[tuple[str, str, tuple[str, ...]], ...] = ()
+    strategy_model: str = ""
+
+    def default_evaluator_ref(self, kind: str) -> str:
+        if kind == "bot" and BOT_KEYWORDS in self.profiles:
+            return self.profiles[BOT_KEYWORDS]["evaluator_ref"]
+        # Older mounts can still supply a custom runtime profile name.
+        return self.profiles[self.approval_profiles[kind]]["evaluator_ref"]

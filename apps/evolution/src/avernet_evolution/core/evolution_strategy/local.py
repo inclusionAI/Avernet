@@ -29,7 +29,9 @@ from avernet_genome.patch_models import GenomePatch
 from avernet_genome.text_diff import unified_diff
 
 from .errors import BudgetExhausted, CapabilityNotGranted
+from .feedback import LocalEvaluation
 from .local_v2 import (
+    UnavailableDataset,
     UnavailableRepoFactory,
     UnavailableStateStore,
     UnavailableSubagents,
@@ -210,13 +212,21 @@ class LocalWorkspace:
 class LocalWorkspaceFactory:
     """``materialise(revision, key)`` idempotent per key, as the platform promises."""
 
-    def __init__(self, base: StaticRevision) -> None:
+    def __init__(self, base: StaticRevision, *, inherited: StaticRevision | None = None) -> None:
         self._base = base
+        self._inherited = inherited
         self._by_key: dict[str, LocalWorkspace] = {}
 
     async def materialise(self, revision: str, *, key: str) -> LocalWorkspace:
         if key not in self._by_key:
-            self._by_key[key] = LocalWorkspace(self._base, workspace_id=f"ws_{key}")
+            ws = LocalWorkspace(self._base, workspace_id=f"ws_{key}")
+            if self._inherited:
+                if revision != self._inherited.id:
+                    raise ValueError("unexpected inherited Genome")
+                for path, text in self._inherited.files.items():
+                    if text != self._base.files[path]:
+                        await ws.write(path, text.encode("utf-8"))
+            self._by_key[key] = ws
         return self._by_key[key]
 
 
@@ -474,6 +484,7 @@ class LocalContext:
     operations: LocalOperations
     candidates: LocalCandidates
     models: Any
+    dataset: Any
     experience: Any
     agents: Any
     evaluation: Any
@@ -483,6 +494,10 @@ class LocalContext:
     repos: Any = None
     storage: Any = None
     subagents: Any = None
+
+    @property
+    def model(self) -> Any:
+        return self.models
 
     def requires(self, capability: str) -> None:
         if capability not in self.granted:
@@ -498,9 +513,11 @@ def build_context(
     granted: list[str] | None = None,
     budget: Budget | None = None,
     models: Any | None = None,
+    dataset: Any | None = None,
     experience: Any | None = None,
     agents: Any | None = None,
     evaluation: Any | None = None,
+    evaluation_feedback: dict[str, Any] | None = None,
     workspace: Any | None = None,
     candidates: Any | None = None,
     operations: Any | None = None,
@@ -515,6 +532,10 @@ def build_context(
 ) -> LocalContext:
     """Assemble a local context; undeclared capabilities refuse on use."""
 
+    # Explicit grants (including an empty list) always win. Legacy local
+    # callers supplied a provider without passing a capability list.
+    if granted is None and models is not None:
+        granted = ["models@1"]
     granted = list(granted or [])
     return LocalContext(
         run_id=run_id,
@@ -531,10 +552,15 @@ def build_context(
         cancelled=LocalCancellation(),
         operations=operations or LocalOperations(),
         candidates=candidates or LocalCandidates(),
-        models=models or _models(granted),
+        models=models if models is not None and "models@1" in granted else _models(granted),
+        dataset=dataset if dataset is not None and "dataset.files@1" in granted else UnavailableDataset(),
         experience=experience or _experience(granted),
         agents=agents or _agents(granted),
-        evaluation=evaluation or _evaluation(granted),
+        evaluation=LocalEvaluation(
+            evaluation or _evaluation(granted),
+            "evaluation.feedback@1" in granted,
+            evaluation_feedback,
+        ),
         state=state or _state(granted),
         repos=repos or _repos(granted),
         storage=storage

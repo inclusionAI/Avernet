@@ -2,7 +2,6 @@
 
 import json
 from dataclasses import replace
-from types import SimpleNamespace as NS
 
 import pytest
 
@@ -133,16 +132,69 @@ def test_bot_registrations_freeze_versions_and_isolate_owners(api):
             "conditions_sha256": spec["conditions_sha256"],
         },
     )
+    assert call("GET", f"/runs/{rid}")["review_status"] == "not_ready"
+    from agentclaw.community.core.evolution_runs.control.protocols import Actor
+
+    ctx = api.service.context(Actor(api.service.tenant, api.caller.user_id))
     with pytest.raises(Rejected):
-        review_evidence(NS(cfg=api.policy), row, row)
-    trusted = replace(
-        api.policy, bot_review_conditions=frozenset({spec["conditions_sha256"]})
+        review_evidence(ctx, row, row)
+    root = "/bot/evaluation-profiles"
+    profile = call("POST", root, 201, json={"evaluation_id": rid})
+    assert profile["status"] == "draft"
+    assert profile["evaluation"]["benchmark_ref"] == "multi@1"
+    assert profile["conditions_sha256"] == spec["conditions_sha256"]
+    path_to_profile = root + "/" + profile["profile_id"]
+    assert call("GET", path_to_profile) == profile
+    assert call("GET", root)["total"] == 1
+    call("POST", root, 422, json={"conditions_sha256": spec["conditions_sha256"]})
+    direct = request | {"evaluation": {"profile_ref": profile["profile_id"]}}
+    call("POST", "/runs", 409, json=direct)
+
+    def change(current, target, status=200):
+        return call(
+            "POST",
+            path_to_profile + ":transition",
+            status,
+            json={"status": target, "reason": "Reviewed the exact versions"},
+            headers={"If-Match": current["etag"]},
+        )
+
+    change(profile, "approved", 409)
+    active = change(profile, "active")
+    change(profile, "active", 412)
+    assert call("GET", f"/runs/{rid}")["review_status"] == "not_ready"
+    again = call("POST", "/runs", 202, json=direct)["run_id"]
+    assert (
+        api.journal[again]["payload"]["spec"]["conditions_sha256"]
+        == spec["conditions_sha256"]
     )
-    assert review_evidence(NS(cfg=trusted), row, row)
+    original = api.service.cfg
+    api.service.cfg = replace(original, publishers=frozenset())
+    change(active, "approved", 403)
+    api.service.cfg = original
+    approved = change(active, "approved")
+    assert review_evidence(ctx, row, row)
+    pending = call("GET", f"/runs/{rid}")
+    assert pending["review_status"] == "pending"
+    assert pending["evaluation_profile_status"] == "approved"
+    assert pending["evaluation_profile_id"] == profile["profile_id"]
+    assert call("GET", f"/runs/{rid2}")["evaluation_profile_status"] == "unregistered"
+    assert call("GET", f"/runs/{rid2}")["review_status"] == "not_ready"
     row["payload"]["comparison"]["unknown_count"] = 1
     with pytest.raises(Rejected):
-        review_evidence(NS(cfg=trusted), row, row)
+        review_evidence(ctx, row, row)
+    row["payload"]["comparison"]["unknown_count"] = 0
+    change(approved, "disabled")
+    assert call("GET", f"/evaluations/{rid}")["evaluation_profile_status"] == "disabled"
+    api.journal[again]["state"] = "failed"
+    call("POST", f"/runs/{again}:retry", 409)
+    assert call("GET", f"/runs/{rid}")["review_status"] == "not_ready"
+    call("POST", "/runs", 409, json=direct)
+    call("POST", "/runs", 409, json=request)
+    with pytest.raises(Rejected):
+        review_evidence(ctx, row, row)
     api.caller.user_id = "other"
+    call("GET", path_to_profile, 404)
     call("GET", path + "/multi", 404)
     spec["bot_plan"]["rule"]["pass_score"] = 1
     with pytest.raises(ValueError):
@@ -205,3 +257,145 @@ def test_bot_append_registered_keywords_pins_retry(api):
         api.journal[retry]["payload"]["spec"]["conditions_sha256"]
         == ev["payload"]["spec"]["conditions_sha256"]
     )
+
+
+def test_inline_profile_registration_and_changed_inputs(api):
+    call = api.request
+    root = "/bot/evaluation-profiles"
+    config = {
+        "profile_ref": "bot-keywords@1.0.0",
+        "cases": [{"prompt": "help", "keywords": ["details"]}],
+    }
+    created = call("POST", root, 201, key="create", json={"evaluation": config})
+    assert call("POST", root, 201, key="create", json={"evaluation": config}) == created
+    call("POST", root, 409, json={"evaluation": config})
+    assert created["status"] == "draft" and created["evaluation"] == config
+    changed = config | {"cases": [{"prompt": "help", "keywords": ["new"]}]}
+    other = call("POST", root, 201, json={"evaluation": changed})
+    assert created["profile_id"] != other["profile_id"]
+    call(
+        "POST",
+        root + "/" + created["profile_id"] + ":transition",
+        409,
+        json={"status": [], "reason": "invalid"},
+        headers={"If-Match": created["etag"]},
+    )
+    assert call("GET", root + "?status=draft")["total"] == 2
+
+
+def test_keyword_aliases_keep_distinct_approvals_and_readable_history(api):
+    call = api.request
+    root = "/bot/evaluation-profiles"
+    name = "bot-keywords@1.0.0"
+    api.profiles["alias"] = dict(api.profiles[name])
+    first = {
+        "profile_ref": name,
+        "cases": [{"prompt": "help", "keywords": ["details"]}],
+    }
+    other = first | {"profile_ref": "alias"}
+
+    def submit(config):
+        return call(
+            "POST",
+            "/runs",
+            202,
+            json={
+                "strategy_ref": "examples/goal@1.0.0",
+                "execution_mode": "strategy_and_eval",
+                "target": {"kind": "bot", "bot_id": "target"},
+                "params": {"goal": "ask"},
+                "evaluation": config,
+            },
+        )["run_id"]
+
+    a, b = submit(first), submit(other)
+    profile = call("POST", root, 201, json={"evaluation": first})
+    assert call("GET", "/runs")["total"] == 2
+    assert call("GET", "/runs/" + b)["evaluation_profile_status"] == "unregistered"
+    for status in ("active", "approved"):
+        profile = call(
+            "POST",
+            root + "/" + profile["profile_id"] + ":transition",
+            json={"status": status, "reason": "test"},
+            headers={"If-Match": profile["etag"]},
+        )
+    assert call("GET", "/runs/" + a)["evaluation_profile_status"] == "approved"
+    assert call("GET", "/runs/" + b)["evaluation_profile_status"] == "unregistered"
+    submit(other)
+    second = call("POST", root, 201, json={"evaluation": other})
+    assert profile["conditions_sha256"] == second["conditions_sha256"]
+    assert profile["profile_id"] != second["profile_id"]
+    call(
+        "POST",
+        root + "/" + profile["profile_id"] + ":transition",
+        json={"status": "disabled", "reason": "test"},
+        headers={"If-Match": profile["etag"]},
+    )
+    submit(other)
+    assert call("GET", "/runs/" + b)["evaluation_profile_status"] == "draft"
+    assert call("GET", "/runs")["total"] == 4
+    from unittest.mock import patch
+
+    from agentclaw.community.core.evolution_runs.control import bot_profiles
+
+    with patch.object(bot_profiles, "lookup", wraps=bot_profiles.lookup) as lookup:
+        page = call("GET", "/runs?limit=1&cursor=1&kind=bot")
+        assert page["total"] == 4 and page["next_cursor"] == "2"
+        assert len(page["items"]) == 1
+        assert lookup.call_count == 1
+        assert call("GET", "/runs?kind=repo")["total"] == 0
+        assert lookup.call_count == 1
+
+
+def test_legacy_approval_is_scoped_and_corrupt_profile_cannot_authorize(api):
+    from agentclaw.community.core.evolution_runs.control import bot_profiles
+    from agentclaw.community.core.evolution_runs.control.protocols import (
+        Actor,
+        Rejected,
+    )
+
+    ctx = api.service.context(Actor(api.service.tenant, api.caller.user_id))
+    name = "bot-keywords@1.0.0"
+    api.profiles["old"] = dict(api.profiles[name])
+    config = {
+        "profile_ref": name,
+        "cases": [{"prompt": "check", "keywords": ["match"]}],
+    }
+    body = {
+        "strategy_ref": "examples/goal@1.0.0",
+        "execution_mode": "strategy_and_eval",
+        "target": {"kind": "bot", "bot_id": "target"},
+        "params": {"goal": "ask"},
+        "evaluation": config,
+    }
+    call = api.request
+    rid = call("POST", "/runs", 202, json=body)["run_id"]
+    spec = api.journal[rid]["payload"]["spec"]
+    sha = spec["conditions_sha256"]
+    key = "bot-profiles/bp_" + sha
+    record = {
+        "profile_id": "bp_" + sha,
+        "conditions_sha256": sha,
+        "evaluation": config,
+        "status": "approved",
+    }
+    ctx.objects.write(key, record)
+    assert bot_profiles.approved(ctx, spec)
+    direct = body | {"evaluation": {"profile_ref": record["profile_id"]}}
+    call("POST", "/runs", 202, json=direct)
+    call("POST", "/bot/evaluation-profiles", 409, json={"evaluation": config})
+    ctx.objects.write(key, record | {"status": "disabled"})
+    call("POST", "/runs", 409, json=body)
+    alias = body | {"evaluation": config | {"profile_ref": "old"}}
+    other = call("POST", "/runs", 202, json=alias)["run_id"]
+    assert call("GET", "/runs/" + other)["evaluation_profile_status"] == "unregistered"
+    assert not bot_profiles.approved(ctx, api.journal[other]["payload"]["spec"])
+    ctx.objects.write(key, record | {"evaluation": None})
+    assert call("GET", "/runs")["total"] == 3
+    call("POST", "/runs", 409, json=body)
+    ctx.objects.write(key, record | {"conditions_sha256": "mismatch"})
+    assert call("GET", "/runs/" + rid)["evaluation_profile_status"] == "unregistered"
+    assert call("GET", "/runs")["total"] == 3
+    with pytest.raises(Rejected, match="evaluation_profile_changed"):
+        bot_profiles.approved(ctx, spec)
+    call("POST", "/runs", 409, json=body)

@@ -184,9 +184,7 @@ def bind(ctx, config):
         "protocol": 1,
     }
     return {
-        "evaluator_ref": ctx.cfg.profiles[ctx.cfg.approval_profiles["bot"]][
-            "evaluator_ref"
-        ],
+        "evaluator_ref": ctx.cfg.default_evaluator_ref("bot"),
         "requested_mode": "paired",
         "eval_timeout_s": timeout,
         "bot_eval_cases": rows,

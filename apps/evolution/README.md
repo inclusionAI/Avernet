@@ -29,6 +29,27 @@ internal_dependencies: []
 
 ## 挂载任务中的宿主 Agent
 
+新挂载策略如需使用宿主模型中继，在 `strategy.json` 的 `needs` 中声明 `"models@1": {}`。
+使用 `agent_backend=host` 时，宿主按运行记录固定模型，并复用 AgentSwarm 的 LLMProvider。
+`ctx.model` 与 `ctx.models` 指向同一接口。模型调用不会启动策略 Bot，也不能访问工具。
+
+```python
+reply = await ctx.model.complete(
+    messages=[{"role": "user", "content": "Summarize the supplied evidence."}],
+    max_tokens=1024,
+)
+```
+
+**SDK 1 升级兼容性**。旧包即使没有声明 `models@1`，只要执行器已注入模型提供方，
+或非 host 模式已配置沙箱模型客户端，仍可直接调用 `ctx.models.complete()`，无需重新打包。
+这条兼容规则不会启动宿主模型中继。使用中继仍需显式声明能力、固定插件版本并由宿主绑定模型。
+host 模式不会读取沙箱模型凭据。直接调用 `build_context` 时，省略 `granted` 可沿用已注入的模型，
+显式传入的授权列表（包括空列表）则限定可用能力。
+
+支持可选的首条 system 消息和以 user 结束的多轮文本。每次运行最多 8 次调用，
+单次最多 64 条消息、96 KiB 请求和 8192 个输出 token。模型不可用时调用失败，
+不会回退到沙箱环境中的密钥。当前 `cost_usd=0.0` 表示没有金额数据。
+
 在策略包的 `strategy.json` 中声明 `agents.isolated@1` 和 `storage@1`，参数 schema 允许 `agent_backend` 和可选的 `max_agent_calls`。发布时将 `skills/<名称>/SKILL.md` 一起打包。两个示例默认继续在本地执行，选择 `agent_backend=host` 后由宿主执行带可选文件附件的独立任务。策略的 `run(ctx)` 决定执行顺序、选取哪些证据、是否修改以及提交什么候选。
 
 ```python

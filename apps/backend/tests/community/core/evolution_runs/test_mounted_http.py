@@ -146,6 +146,10 @@ def api():
     journal = Journal()
     cache = Mock()
     owner = "user"
+    from agentclaw.community.core.evolution_runs.control.policy import (
+        bot_evaluation_profiles,
+    )
+
     base = policy()
     cfg = replace(
         base,
@@ -154,16 +158,8 @@ def api():
         strategy_identity="source:user",
         bot_targets={"target:user": owner},
         template_pins={ref: "sha256:" + "b" * 64 for ref in base.templates.values()},
-        profiles=base.profiles
-        | {
-            "keywords": {
-                "kind": "bot",
-                "total": None,
-                "timeout_s": 3000,
-                "evaluator_ref": "demo/bot-eval@1.0.0",
-            }
-        },
-        approval_profiles={"repo": "full", "bot": "keywords"},
+        profiles=base.profiles | bot_evaluation_profiles("demo/bot-eval@1.0.0"),
+        approval_profiles={"repo": "full"},
         bot_judge_models=frozenset({"test-model"}),
     )
     bots = Mock()
@@ -359,7 +355,7 @@ def test_bot(api):
         "target": {"kind": "bot", "bot_id": "target"},
         "params": {"goal": "ask for details"},
         "evaluation": {
-            "profile_ref": "keywords",
+            "profile_ref": "bot-keywords@1.0.0",
             "cases": [{"prompt": "help", "keywords": ["details"]}],
         },
     }
@@ -741,7 +737,8 @@ def test_real_principal_dependency_for_http_submission(api):
         reset_principal_verifier_config_cache()
 
 
-def test_score_only_run_and_fork(api, monkeypatch):
+@pytest.mark.parametrize("legacy_checkpoint", [False, True])
+def test_score_only_run_and_fork(api, monkeypatch, legacy_checkpoint):
     from agentclaw.community.core.evolution_runs.mount_driver import (
         MountRunDriver,
         MountRunState,
@@ -802,6 +799,10 @@ def test_score_only_run_and_fork(api, monkeypatch):
     state, _ = driver.poll_strategy(state, spec, now=time.time())
     assert state.benchmark_mode == "candidate_only"
     p.update(phase="eval_queued", mount_state=state.to_dict(), repo_patches=[patch])
+    if legacy_checkpoint:
+        p["mount_state"].pop("request_sha256")
+        state = MountRunState.from_dict(p["mount_state"])
+        assert state.request_sha256 is None
     root = f"rsi/runs/{rid}/eval/"
     raw = api.storage[root + "request.json"]
     assert json.loads(raw)["execution"] == {"max_workers": 2}
@@ -829,6 +830,7 @@ def test_score_only_run_and_fork(api, monkeypatch):
     path = root + "output/result.json"
     for invalid in (
         {"request_sha256": "bad"},
+        {"attempt": 2},
         {"cases": []},
         {"cases": [case | {"candidate": 1}]},
     ):
@@ -837,6 +839,17 @@ def test_score_only_run_and_fork(api, monkeypatch):
             driver.poll_evaluation(state, spec, [])
     api.storage[path] = encode(out | {"status": "failed"})
     assert driver.poll_evaluation(state, spec, [])[0].phase == "failed"
+    out["diagnostics"] = {
+        "case-1": {
+            "attempt": 1,
+            "outcome": False,
+            "reason_code": "FAIL_TEST",
+            "failed_tests": [
+                {"test_id": "test_x", "group": "fail_to_pass", "status": "FAIL"}
+            ],
+        }
+    }
+    out["installation"] = {"case-1": {"demo": {"installed": 1, "skipped": 0}}}
     api.storage[path] = encode(out)
     row = MountRunLoopService(api.journal).step_scope(
         "sample-repo", driver=driver, now=time.time()
@@ -847,6 +860,11 @@ def test_score_only_run_and_fork(api, monkeypatch):
     assert (
         res["raw"] == {"candidate": {"passed": 0, "scored": 1}} and "paired" not in res
     )
+    record = call("GET", url + "/feedback")
+    assert record["summary"]["failed"] == 1
+    assert record["root_causes"]["groups"][0]["status"] == "hypothesis"
+    assert record["cases"][0]["root_cause"] is None
+    assert "installation.json" in record["documents"]
     assert call("GET", url + "/cases")["items"] == [case]
     call("GET", url + "/comparison", 404)
     root = "/runs/" + rid
@@ -884,7 +902,7 @@ def test_bot_assets_and_history(api):
         "target": target,
         "params": params,
         "evaluation": {
-            "profile_ref": "keywords",
+            "profile_ref": "bot-keywords@1.0.0",
             "cases": [{"turns": ["remember", "recall"], "keywords": ["ok"]}],
         },
     }
@@ -913,3 +931,24 @@ def test_bot_assets_and_history(api):
             422,
             json=body | {"target": target | {"allowlist": invalid}},
         )
+
+
+def test_legacy_journal_rejects_only_automatic_rounds(api, monkeypatch):
+    from agentclaw.community.core.evolution_runs.control import datasets
+
+    api.request("POST", "/strategies", 201, json=PUBLISH | {"input_schema": {}})
+    monkeypatch.setattr(
+        datasets, "needs", lambda *_: {"repos.readonly@1", "evaluation.feedback@1"}
+    )
+    body = RUN | {
+        "execution_mode": "strategy_and_eval",
+        "evaluation": {"profile_ref": "full"},
+        "budget": {"max_rounds": 2},
+    }
+    response = api.client.post(
+        URL + "/runs", json=body, headers={"Idempotency-Key": "loop"}
+    )
+    assert response.status_code == 503
+    assert response.json()["message"] == "loop_journal_unavailable"
+    assert not api.journal
+    api.request("POST", "/runs", 202, json=RUN)

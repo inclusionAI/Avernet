@@ -183,10 +183,14 @@ async def build():
         "candidate": {"revision": candidate},
         **vars(release),
     }
+    from agentclaw.community.core.evolution_runs.control.cases import conditions
+
+    cases = [{"prompt": "Test", "keywords": ["ok"]}]
+    sha = conditions(cases)
     report = dict(
         comparison_mode="paired",
         comparable=True,
-        conditions_sha256="test",
+        conditions_sha256=sha,
         scheduled=1,
         scored=1,
         unknown_count=0,
@@ -194,9 +198,9 @@ async def build():
     )
     spec = dict(
         bot_experience=asdict(snapshot),
-        api={"request": {"evaluation": {"profile_ref": "approved"}}},
-        bot_eval_cases=[{}],
-        conditions_sha256="test",
+        api={"request": {"evaluation": {"profile_ref": "bot-keywords@1.0.0"}}},
+        bot_eval_cases=cases,
+        conditions_sha256=sha,
     )
     p = dict(
         spec=spec,
@@ -215,11 +219,22 @@ async def build():
         path = "evaluation/" + name + ".json"
         store[root + "eval/output/" + path] = encode(value)
         p["evidence"][path] = "sha256:" + digest(encode(value))
-    objects = {}
+    objects = {
+        "bot-profiles/bp_" + sha: {
+            "profile_id": "bp_" + sha,
+            "conditions_sha256": sha,
+            "status": "approved",
+            "evaluation": {"profile_ref": "bot-keywords@1.0.0", "cases": cases},
+        }
+    }
 
     def write(key, value, immutable=False):
         assert not immutable or key not in objects
         objects[key] = value
+
+    def save(row, receipt):
+        row["payload"]["delivery"] = receipt
+        return row
 
     queue = Mock()
     ctx = NS(
@@ -231,8 +246,9 @@ async def build():
         objects=NS(read=lambda key, optional=False: objects.get(key), write=write),
         registry=NS(read=store.get),
         row=lambda rid: row,
+        journal=NS(record_delivery=save),
         draft_queue=lambda: queue,
-        cfg=NS(approval_profiles={"bot": "approved"}),
+        cfg=NS(),
     )
     p["review"] = dict(
         operator="owner",
@@ -258,6 +274,20 @@ def submit(c, key="key"):
 def run(c, payload):
     assert isinstance(c.worker.handle(payload), Complete)
     return current_receipt(c.ctx, "run")
+
+
+def test_disabled_profile_blocks_queued_draft(case):
+    payload = submit(case)
+    case.objects["bot-profiles/bp_" + case.spec["conditions_sha256"]]["status"] = (
+        "disabled"
+    )
+    result = run(case, payload)
+    assert result["status"] == "failed"
+    assert result["error_code"] == "approval_not_ready"
+    case.registry.move_ref.assert_not_called()
+    case.identity.update_bot_file.assert_not_called()
+    case.skills.upload_local_skill.assert_not_called()
+    case.resources.upload_file.assert_not_called()
 
 
 def test_verified_draft_and_redelivery(case):
@@ -379,15 +409,15 @@ def test_retry_after_unknown_enqueue_and_stale_jobs(case):
 def test_worker_recovers_after_editor_commit_before_receipt(case):
     payload = submit(case)
 
-    def lose_receipt(key, value, immutable=False):
-        if immutable:
+    def lose_receipt(row, value):
+        if value["status"] == "draft":
             raise TimeoutError
-        case.write(key, value)
+        return case.save(row, value)
 
-    case.ctx.objects.write = lose_receipt
+    case.ctx.journal.record_delivery = lose_receipt
     assert isinstance(case.worker.handle(payload), Retry)
     assert current_receipt(case.ctx, "run")["status"] == "applying"
-    case.ctx.objects.write = case.write
+    case.ctx.journal.record_delivery = case.save
     assert run(case, payload)["editor_verified"]
     case.registry.move_ref.assert_called_once()
     case.skills.upload_local_skill.assert_awaited_once()
@@ -395,9 +425,7 @@ def test_worker_recovers_after_editor_commit_before_receipt(case):
 
 def test_partial_crash_requires_inspection(case):
     payload = submit(case)
-    case.objects["draft-results/" + payload["attempt"]] = current_receipt(
-        case.ctx, "run"
-    ) | {"status": "applying"}
+    case.p["delivery"] = current_receipt(case.ctx, "run") | {"status": "applying"}
     case.data["SOUL.md"] = b"new\n"
     assert run(case, payload)["status"] == "recovery_required"
     assert (
@@ -409,6 +437,10 @@ def test_partial_crash_requires_inspection(case):
 
 def test_legacy_receipt_is_not_editor_proof(case):
     case.objects["deliveries/run"] = {"status": "draft", "revision": case.candidate}
+    from agentclaw.community.core.evolution_runs.control.draft_jobs import import_legacy
+
+    import_legacy(case.ctx, case.row)
+    case.objects.pop("deliveries/run")
     assert deliver(case.ctx, case.row, "apply", "key")["status"] == "reference_only"
     assert current_receipt(case.ctx, "run")["status"] == "reference_only"
     case.queue.enqueue.assert_not_called()
@@ -450,18 +482,23 @@ def test_owner_http_review_apply_and_status(api, case):
     service.cfg = replace(
         api.policy,
         operators=frozenset({"owner"}),
-        approval_profiles={"bot": "approved"},
     )
     api.bots.resolve.return_value = case.bot
     api.bots.registry.get.return_value = case.registry
     service.draft_queue = lambda: case.queue
     case.worker.service = lambda: service
     api.storage.update(case.store)
+    from agentclaw.community.core.evolution_runs.control.protocols import Actor
+
+    ctx = service.context(Actor(service.tenant, "owner"))
+    for key, value in case.objects.items():
+        ctx.objects.write(key, value)
     case.spec["api"].update(
         owner="owner", tenant=service.tenant, environment=service.environment
     )
     case.p.pop("review")
     api.journal["run"] = case.row | {"scope": next(iter(service.cfg.scopes.values()))}
+    api.journal.record_delivery = case.save
     api.journal.record_review = lambda row, doc: row["payload"].setdefault(
         "review", doc
     )
@@ -490,3 +527,13 @@ def test_owner_http_review_apply_and_status(api, case):
     assert result["status"] == "draft" and result["delivery"]["editor_verified"]
     assert result["delivery"]["revision"] == case.candidate
     assert case.refs["active"] == case.base
+
+
+def test_queued_draft_waits_for_fenced_journal_after_downgrade(case):
+    payload = submit(case)
+    case.ctx.journal = NS()
+    assert isinstance(case.worker.handle(payload), Retry)
+    case.worker.on_give_up(NS(payload=payload))
+    assert current_receipt(case.ctx, "run")["status"] == "queued"
+    case.identity.update_bot_file.assert_not_called()
+    case.registry.move_ref.assert_not_called()

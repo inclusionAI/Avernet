@@ -101,6 +101,13 @@ class MountRunSpec:
     paired_bot_eval: bool = False
     pinned_snapshot: bool = False
     baseline: dict[str, Any] | None = None
+    archive_inputs: dict[str, str] = field(default_factory=dict)
+
+    repo_sources: dict[str, str] = field(default_factory=dict)
+
+    def pinned_repo(self, name: str, sha: str) -> dict[str, str]:
+        folder = f"targets/{self.repo_sources[name]}" if self.repo_sources else name
+        return {"sha": sha, "bundle": f"repos/{folder}/{sha}.bundle"}
 
     def run_remote_dir(self) -> str:
         return f"{self.runs_remote_root.rstrip('/')}/{self.run_id}"
@@ -121,6 +128,7 @@ class MountRunState:
     ownership: dict[str, str] = field(default_factory=dict)
     eval_deadline_ts: float | None = None
     benchmark_mode: str | None = None
+    request_sha256: str | None = None
     error: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
@@ -133,6 +141,7 @@ class MountRunState:
             "ownership": self.ownership,
             "eval_deadline_ts": self.eval_deadline_ts,
             "benchmark_mode": self.benchmark_mode,
+            "request_sha256": self.request_sha256,
             "error": self.error,
         }
 
@@ -151,6 +160,7 @@ class MountRunState:
                 else None
             ),
             benchmark_mode=data.get("benchmark_mode"),
+            request_sha256=data.get("request_sha256"),
             error=data.get("error"),
         )
 
@@ -202,10 +212,9 @@ class MountRunDriver:
             repo_name, sep, sha = str(pin).partition("=")
             repo_name, sha = repo_name.strip(), sha.strip()
             if sep and repo_name and sha:
-                frozen[repo_name] = {
-                    "sha": sha,
-                    "bundle": f"repos/{repo_name}/{sha}.bundle",
-                }
+                frozen[repo_name] = spec.pinned_repo(repo_name, sha)
+        if spec.repo_sources and set(frozen) != set(spec.repo_sources):
+            raise ValueError("target_changed")
         return frozen
 
     def start_strategy(
@@ -225,8 +234,16 @@ class MountRunDriver:
 
         with tempfile.TemporaryDirectory(prefix=f"rsi-in-{spec.run_id}-") as tmp:
             input_dir = Path(tmp) / "input"
-            self._coordinator.prepare_strategy_input(spec.scope, input_dir)
-            if prior_evaluation is not None:
+            if spec.repo_sources:
+                # Independent repositories never inherit the linked application's state.
+                input_dir.mkdir()
+                (input_dir / "repo-pins.json").write_text(
+                    json.dumps({name: entry["sha"] for name, entry in frozen_repos.items()}, sort_keys=True),
+                    encoding="utf-8",
+                )
+            else:
+                self._coordinator.prepare_strategy_input(spec.scope, input_dir)
+            if prior_evaluation is not None and not spec.repo_sources:
                 eval_state = input_dir / "state/evaluations/latest.json"
                 eval_state.parent.mkdir(parents=True, exist_ok=True)
                 eval_state.write_text(
@@ -283,8 +300,9 @@ class MountRunDriver:
             "attempt": spec.attempt,
             "ref": spec.strategy_ref,
             "paths": paths,
-            "frozen": {"repos": frozen_repos},
+            "frozen": {"repos": frozen_repos, **spec.archive_inputs},
             "mutation_scope": {
+                **({"independent": True} if spec.repo_sources else {}),
                 "repo_allowlist": list(spec.repo_allowlist),
                 "repo_pins": list(spec.repo_pins),
             },
@@ -411,6 +429,7 @@ class MountRunDriver:
             out_dir.mkdir(parents=True, exist_ok=True)
             self._store.download_prefix(f"{run_prefix}/output", out_dir)
             repo_scope = RepoMutationScope(
+                independent=bool(spec.repo_sources),
                 allowlist=spec.repo_allowlist,
                 pins=spec.repo_pins,
             )
@@ -530,13 +549,21 @@ class MountRunDriver:
             eval_dir = Path(tmp) / "eval_output"
             eval_dir.mkdir(parents=True, exist_ok=True)
             self._store.download_prefix(f"{run_prefix}/eval/output", eval_dir)
-            if spec.baseline:
+            if state.request_sha256 or spec.baseline:
                 marker = json.loads((eval_dir / "result.json").read_bytes())
                 if (
                     marker.get("evaluation_kind") != "comparison"
                     or marker.get("report_file") != "evaluation/comparison.json"
                 ):
                     raise ValueError("expected a paired comparison")
+                if state.request_sha256 and (
+                    type(marker.get("attempt", 1)) is not int
+                    or marker.get("attempt", 1) != spec.attempt
+                    or marker.get("request_sha256", state.request_sha256)
+                    != state.request_sha256
+                ):
+                    raise ValueError("invalid_evaluation_receipt")
+            if spec.baseline:
                 report = json.loads(
                     (eval_dir / "evaluation/comparison.json").read_bytes()
                 )

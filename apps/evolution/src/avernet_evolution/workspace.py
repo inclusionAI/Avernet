@@ -109,10 +109,22 @@ async def repository_archives(repos, names: list[str], directory: Path) -> dict[
         sha = pins[name]
         if not re.fullmatch("[0-9a-f]{40}", sha) or checkout.base_sha != sha:
             raise ValueError("workspace repository pin mismatch")
+        tree = getattr(checkout, "archive_tree", sha)
+        if not re.fullmatch("[0-9a-f]{40}", tree):
+            raise ValueError("invalid workspace tree")
         target = directory / (name + ".zip")
         await asyncio.to_thread(
             subprocess.run,
-            ["git", "-C", str(checkout.root), "archive", "--format=zip", "-o", str(target.resolve()), sha],
+            [
+                "git",
+                "-C",
+                str(checkout.root),
+                "archive",
+                "--format=zip",
+                "-o",
+                str(target.resolve()),
+                tree,
+            ],
             check=True,
         )
         result[target.name] = target

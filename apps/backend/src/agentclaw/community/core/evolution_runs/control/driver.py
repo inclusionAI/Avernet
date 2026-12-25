@@ -10,11 +10,11 @@ from agentclaw.community.core.evolution_runs.mount_driver import (
     MountRunState,
 )
 
-from . import scoring
+from . import bot_profiles, datasets, feedback, receipts, scoring
 from .objects import digest, encode, require, safe_path, segment
 from .protocols import Failure
 from .repositories import verified_patches
-from .snapshots import resolve_job
+from .snapshots import check_evaluation_pins, resolve_job
 
 
 class ApiMountDriver(MountRunDriver):
@@ -34,6 +34,12 @@ class ApiMountDriver(MountRunDriver):
             return super().start_strategy(
                 spec, now=now, prior_evaluation=prior_evaluation
             )
+        if p["spec"].get("bot_experience") and p["spec"].get("bot_eval_cases"):
+            require(
+                not bot_profiles.disabled_at_execution(self._store, p["spec"]),
+                "profile_disabled",
+                Failure.CONFLICT,
+            )
         if api.get("parent_run_id"):
             return self._fork(spec, p, time.time() if now is None else now)
         if api.get("snapshot_request") and not spec.repo_pins:
@@ -47,15 +53,23 @@ class ApiMountDriver(MountRunDriver):
                     run_id=spec.run_id, phase="snapshot_pending", deadline_ts=deadline
                 )
             repos = {
-                name: {"sha": sha, "bundle": f"repos/{name}/{sha}.bundle"}
+                name: spec.pinned_repo(name, sha)
                 for name, sha in (pin.split("=") for pin in pins)
             }
+            if api.get("required_pins"):
+                check_evaluation_pins(
+                    api["required_pins"], {k: v["sha"] for k, v in repos.items()}
+                )
             self._check_baseline(spec, repos)
             return MountRunState(
                 run_id=spec.run_id,
                 phase="snapshot_ready",
                 deadline_ts=deadline,
                 frozen_repos=repos,
+            )
+        if api.get("required_pins"):
+            check_evaluation_pins(
+                api["required_pins"], dict(pin.split("=", 1) for pin in spec.repo_pins)
             )
         if spec.baseline:
             self._check_baseline(spec, self._freeze_repos(spec))
@@ -75,6 +89,35 @@ class ApiMountDriver(MountRunDriver):
                 self._store.read_bytes(key) == data,
                 "input_delivery_failed",
                 Failure.UNAVAILABLE,
+            )
+        if model := api.get("strategy_model"):
+            key = spec.run_oss_prefix() + "/input/strategy-model.json"
+            pin = encode({"model": model})
+            self._store.write_bytes(key, pin)
+            require(
+                self._store.read_bytes(key) == pin,
+                "input_delivery_failed",
+                Failure.UNAVAILABLE,
+            )
+        datasets.verify(self._store, api.get("dataset"))
+        if ref := api.get("feedback"):
+            summary = feedback.stage(self._store, spec, ref, journal=self.journal)
+            inputs = {"feedback_sha256": ref["sha256"]}
+            if api.get("inherit_candidate"):
+                name = (
+                    "candidate_genome_sha256"
+                    if spec.bot_experience
+                    else "candidate_diffs_sha256"
+                )
+                inputs[name] = feedback.stage_candidate(
+                    self._store, self.journal, spec, p, summary
+                )
+            spec = replace(
+                spec,
+                archive_inputs={
+                    **spec.archive_inputs,
+                    **inputs,
+                },
             )
         return super().start_strategy(spec, now=now, prior_evaluation=None)
 
@@ -142,8 +185,7 @@ class ApiMountDriver(MountRunDriver):
             benchmark_mode=mode,
             eval_deadline_ts=ts + spec.eval_timeout_s,
         )
-        self._notify(spec, state)
-        return state
+        return self._notify(spec, state)
 
     def _job_key(self, rid):
         raise NotImplementedError(
@@ -164,6 +206,9 @@ class ApiMountDriver(MountRunDriver):
                     }
                 ),
             )
+
+            return replace(state, request_sha256=digest(raw))
+        return state
 
     def poll_strategy(self, state, spec, *, now=None):
         payload = self._payload(spec)
@@ -199,15 +244,10 @@ class ApiMountDriver(MountRunDriver):
                     benchmark_mode=None,
                 ), result[1]
         elif api:
-            self._notify(spec, result[0])
+            return self._notify(spec, result[0]), result[1]
         return result
 
     def poll_evaluation(self, state, spec, repo_patches, *, now=None):
-        if state.benchmark_mode == scoring.MODE:
-            options = self._payload(spec)["spec"]["api"]["scoring"]
-            return scoring.settle(
-                self._store, spec, state, time.time() if now is None else now, options
-            )
         if spec.baseline:
             root = spec.run_oss_prefix() + "/eval/"
             published = self._store.read_bytes(root + "output/result.json")
@@ -233,7 +273,29 @@ class ApiMountDriver(MountRunDriver):
                 return replace(
                     state, phase="failed", error="eval_deadline_exceeded"
                 ), None
-        return super().poll_evaluation(state, spec, repo_patches, now=now)
+        poll = super().poll_evaluation
+        if spec.paired_bot_eval:
+            return poll(state, spec, repo_patches, now=now)
+        payload = self._payload(spec)
+        api = payload["spec"].get("api")
+        if not api:
+            return poll(state, spec, repo_patches, now=now)
+        if state.request_sha256 is None:
+            state = receipts.recover_dispatch(
+                self._store, self._job_key(spec.run_id), state, spec, payload, now
+            )
+            if state.request_sha256 is None:
+                return state, None
+        require(state.request_sha256, "evaluation_request_changed")
+        return receipts.settle(
+            self._store,
+            spec,
+            state,
+            payload,
+            now,
+            lambda: poll(state, spec, repo_patches, now=now),
+            repo_patches=repo_patches,
+        )
 
     def reap_failed(self, scope):
         # When a poll raises before the normal destroy, the loop journals the

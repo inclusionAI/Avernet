@@ -63,6 +63,13 @@ class Models(Protocol):
     ) -> Completion: ...
 
 
+class DatasetFiles(Protocol):
+    """Read only files inventoried in the bound version, relative to its source directory."""
+
+    async def list_files(self) -> list[str]: ...
+    async def read_file(self, path: str) -> bytes: ...
+
+
 class ExperienceQuery(Protocol):
     async def sessions(self, *, days: int, limit: int = 500, revision: str | None = None) -> list[Any]: ...
     async def feedback(self, *, days: int, kinds: list[str] | None = None, limit: int = 500) -> list[Any]: ...
@@ -149,6 +156,21 @@ class TrainEvaluator(Protocol):
     async def start_train(self, workspace: Workspace, *, idempotency_key: str) -> str: ...
 
 
+class EvaluationFeedback(Protocol):
+    """One explicitly bound evaluation of one candidate."""
+
+    async def root_causes(self) -> dict[str, Any] | None: ...
+    async def summary(self) -> dict[str, Any] | None: ...
+    async def list_cases(self, *, outcome: str | None = None) -> list[dict[str, Any]]: ...
+    async def get_case(self, case_id: str) -> dict[str, Any]: ...
+    async def list_documents(self) -> list[str]: ...
+    async def read_document(self, name: str) -> bytes: ...
+
+
+class StrategyEvaluation(TrainEvaluator, EvaluationFeedback, Protocol):
+    """Training and feedback have separate capability grants."""
+
+
 class Operations(Protocol):
     async def get(self, op_id: str) -> Operation: ...
     async def cancel(self, op_id: str) -> None: ...
@@ -190,10 +212,14 @@ class StrategyContext(Protocol):
     operations: Operations
     candidates: Candidates
     models: Models
+    dataset: DatasetFiles
     experience: ExperienceQuery
     agents: AgentRunner
-    evaluation: TrainEvaluator
+    evaluation: StrategyEvaluation
     state: RunStateStore
     repos: RepoFactory
     subagents: StrategySubagents
     storage: StrategyStorage
+
+    @property
+    def model(self) -> Models: ...

@@ -249,7 +249,11 @@ def test_strategy_only_keeps_verified_patch_when_baseline_service_is_unavailable
     patch = Mock()
     verify = Mock(
         return_value=dict(
-            repo_patches=[patch], candidate=candidate, state=None, summary={}
+            repo_patches=[patch],
+            candidate=candidate,
+            state=None,
+            summary={},
+            result={"files": {"artifacts/report.md": "verified-digest"}},
         )
     )
     monkeypatch.setattr(coordinator, "verify_mounted_strategy_output", verify)
@@ -281,6 +285,7 @@ def test_strategy_only_keeps_verified_patch_when_baseline_service_is_unavailable
     verify.assert_called_once()
     assert completed.phase == "completed"
     assert settlement.repo_patches == (patch,) and settlement.candidate == candidate
+    assert settlement.report_sha256 == "verified-digest"
     baselines.get_active.assert_not_called()
     storage.write_bytes.assert_not_called()
 

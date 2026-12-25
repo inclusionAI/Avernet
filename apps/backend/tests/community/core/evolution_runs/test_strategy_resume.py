@@ -178,3 +178,90 @@ async def test_replay_is_selected_by_confirmed_run():
     mixed = Stream([event(runId=str(i)) for i in range(5)])
     with pytest.raises(StrategyBotError, match="mismatch"):
         await mixed.resume()
+
+
+def history(**fields):
+    return {
+        "messages": [
+            dict(
+                {
+                    "role": "assistant",
+                    "timestamp": 101_000,
+                    "stopReason": "stop",
+                    "content": [{"type": "text", "text": "reply"}],
+                },
+                **fields,
+            )
+        ]
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("early", [True, False])
+async def test_empty_final_recovers_only_the_latest_completed_reply(early):
+    end = event(message=None)
+    frames = [end, ack(state="final")] if early else [ack(), end]
+    stream = Stream(frames + [event(text="foreign", runId="other"), history()])
+    assert await stream.resume() == "reply"
+    assert [m["method"] for m in stream.sent] == ["chat.resume", "chat.history"]
+    assert stream.sent[-1]["params"]["sessionKey"] == "isolated"
+
+
+@pytest.mark.asyncio
+async def test_history_cannot_reuse_an_earlier_draft(monkeypatch):
+    from agentclaw.community.core.evolution_runs.control import strategy_resume
+
+    monkeypatch.setattr(strategy_resume, "_SETTLE_INTERVAL", 0)
+    pending = history()
+    pending["messages"].append({"role": "toolResult", "content": "not a decision"})
+    stream = Stream(
+        [ack(state="final"), pending],
+        [ack(), event(text="interim", completed=False), event(text="settled")],
+    )
+    assert await stream.resume() == "settled"
+    assert stream.closed == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"role": "user"},
+        {"runId": "wrong"},
+        {"timestamp": 20},
+        {"timestamp": None},
+        {"stopReason": "toolUse"},
+        {"stopReason": "error"},
+        {"content": []},
+        {"content": [{"type": "text", "text": "draft"}, {"type": "toolCall"}]},
+    ],
+)
+async def test_incomplete_history_never_becomes_a_candidate(monkeypatch, fields):
+    from agentclaw.community.core.evolution_runs.control import strategy_resume
+
+    monkeypatch.setattr(strategy_resume, "_SETTLE_INTERVAL", 0)
+    monkeypatch.setattr(strategy_resume, "_SETTLE_ATTEMPTS", 2)
+    stream = Stream(*[[ack(state="final"), history(**fields)] for _ in range(2)])
+    with pytest.raises(StrategyBotError, match="strategy_terminal_without_reply"):
+        await stream.resume()
+    assert stream.closed == 2
+
+
+@pytest.mark.asyncio
+async def test_late_live_reply_wins_while_waiting_for_history():
+    stream = Stream([ack(state="final"), event(text="late")])
+    assert await stream.resume() == "late"
+
+
+@pytest.mark.asyncio
+async def test_history_rejects_another_session():
+    stream = Stream([ack(state="final"), dict(history(), sessionKey="foreign")])
+    with pytest.raises(StrategyBotError, match="strategy_history_unavailable"):
+        await stream.resume()
+
+
+@pytest.mark.asyncio
+async def test_single_message_history_with_plain_content():
+    stream = Stream([ack(state="completed"), history(content="complete")])
+    assert await stream.resume() == "complete"
+    assert stream.sent[-1]["params"] == {"sessionKey": "isolated", "limit": 1}

@@ -20,14 +20,27 @@ provides:
   - MountedRegistry
   - StrategyBotLease
   - MountedBotEvaluation
+  - OpenClawBotEvaluation
+  - OpenClawWorkspace
+  - validate_bot_workspace
   - BotEvalBinding
   - BotEvalPair
+  - RuntimeDeployment
+  - MountedAgentRelay
+  - StrategyBotRuntime
+  - ServiceDraftEditor
 consumes:
+  - PublicationUpgrade
+  - BotPublishRepositoryProtocol
   - RunJournal
+  - LLMProvider
   - BotPlatform
   - ObjectStoragePlugin
   - GenomePromotionServiceProtocol
 internal_dependencies:
+  - agentclaw.community.core.service_bot.errors
+  - agentclaw.community.core.service_bot.repository.models
+  - agentclaw.community.core.agentswarm.domain.models
   - agentclaw.community.core.bot_genome
   - agentclaw.community.core.bot_management.manifest_seam
   - agentclaw.community.core.content_store
@@ -38,15 +51,36 @@ internal_dependencies:
   - agentclaw.community.kernel.lifecycle
   - agentclaw.community.utils.avernet_tenant
   - agentclaw.community.log
+  - agentclaw.community.plugin_api.agentswarm.llm
   - agentclaw.community.plugin_api.agentswarm.bot
   - agentclaw.community.plugin_api.object_storage
 ```
+
+[RsiModels](model_provider.py) shares one host LLMProvider between the conversation judge
+and strategy calls. The judge uses the evaluator's admitted model and EVAL attribution.
+A mounted strategy needs a server-pinned model, an approved plugin with `models@1`
+and an active run. [ModelRelay](model_relay.py) checks requests on the host, uses
+SUBAGENT attribution and stores claims outside the sandbox. A lost claim expires
+as unavailable instead of dispatching the same slot again. Model input and output
+are run data. Treat the run mount and private results as sensitive.
 
 ## Change impact
 
 A [logical strategy version](catalog.py) can select a new immutable release by
 conditional update. Runs freeze the release, inputs, Bot revision and evaluation conditions at
-submission. A trusted resolver can bind an allowed repository ref before
+submission. Deployments may implement `RuntimeDigest.runtime_digest(fallback)`
+to select the host SDK separately. Older runtimes use `MountRuntime.pin`.
+An error from an installed resolver never falls back to an older pin.
+The deprecated `bot_review_conditions` constructor argument grants no approval.
+Only registered approval profiles authorize Bot delivery.
+
+The base journal still supports single rounds. Automatic rounds require
+`RoundJournal.complete_and_enqueue`. If that capability disappears mid-run,
+the completed result is retained with `stopped:journal_unavailable`.
+Without `DraftJournal.record_delivery`, legacy receipts remain readable and
+new draft writes are disabled until the fenced journal is available.
+
+A trusted resolver can bind an allowed repository ref before
 sandbox startup. Author code executes in the sandbox.
 [Appended evaluations](submissions.py) reuse the frozen candidate. [Reviews](review.py)
 bind exact paired evidence, which [delivery](delivery.py) verifies again.
@@ -57,12 +91,17 @@ evaluation notification destination and authorized repository scope.
 
 [Strategy session recovery](strategy_resume.py) is scoped to a mounted
 strategy slot with a fresh, verified session and a single permitted send.
-After a stream disconnect, the host can reconnect to the same binding and
+After a stream disconnect or empty reply, the host can reconnect and
 request `chat.resume` by session key. The adapter must confirm the run began
 within the original send window (allowing 15 seconds of clock skew).
-Subsequent attachments must match that run ID and start time. Only the matching terminal
-event can settle the slot. An expired cache, ambiguous session or missing
-identity fails closed. Recovery never sends the prompt again. The host keeps
+Subsequent attachments must match that run ID and start time. Ignore partial
+events. If the confirmed run ends without text, request the latest message
+from the same session with `chat.history`. Accept only a stopped assistant
+reply dated at or after the run start, with matching identifiers when present
+and no tool call. Never search past a newer turn. Allow up to seven checks
+15 seconds apart for persistence, subject to the original deadline.
+An expired cache, ambiguous session or missing identity fails closed.
+Recovery never sends the prompt again. The host keeps
 the original deadline, cancellation checks and lease throughout recovery.
 This covers a disconnected worker socket, not a lost worker process.
 
@@ -70,23 +109,106 @@ Run the [control tests](../../../../../../tests/community/core/evolution_runs/)
 and [mounted lifecycle tests](../../../../../../tests/community/contracts/test_mount_v1_e2e_driver.py)
 when changing persistence, dispatch or recovery.
 
+## Versioned file datasets
+
+With a deployment-provided allowlist of (repository, ref, path) triples,
+[dataset control](datasets.py) exposes the following owner-scoped operations
+beneath the mounted API. Writes require an Idempotency-Key.
+
+- POST /datasets accepts a name and a source object with kind `git`,
+  approved HTTPS clone URL or legacy alias, branch `ref` and repository-relative directory `path`.
+  Refresh keeps the branch and directory. Earlier stored sources without
+  a path use `tasks`. It schedules an initial version and returns
+  HTTP 202 with dataset_id, version_id and a Location to poll.
+- GET /datasets and GET /datasets/{dataset_id} return definitions.
+  POST /datasets/{dataset_id}/versions with an empty body requests a fresh
+  snapshot. A new idempotency key creates a new import attempt.
+- GET /datasets/{dataset_id}/versions lists attempts. GET on a specific
+  version returns pending, expired, failed or ready. Only a matching trusted
+  receipt supplies archive_sha, index_sha256 and file_count. Older versions
+  retain task_count and their original task index.
+- POST /runs accepts an optional dataset object containing exactly dataset_id
+  and version_id for a repository strategy declaring `dataset.files@1` or
+  `experience.tasks@1`. A file strategy must bind a version. Its file names are
+  relative to the selected directory. The task adapter validates task metadata
+  on read. File import does not inspect business-specific formats.
+  The run and strategy-input views include the resolved version. Existing
+  runs without a binding retain the legacy archive behavior. Retry retains
+  frozen inputs. Clone retains the version unless explicitly replaced.
+
+Only trusted workers can write the import queue results and shared snapshots.
+The host checks the pinned index before starting a strategy. The SDK verifies
+the full file inventory before exposing the mounted archive. A shared mount
+is suitable only for data approved for all strategies sharing that mount.
+Owner-scoped metadata does not isolate the underlying shared files.
+
+Evaluation profiles may require exact repository revisions. A conflicting
+root ref or frozen candidate is rejected with HTTP 409. Linked revisions
+are checked again at the snapshot checkpoint before sandbox startup.
+
+## Mounted execution
+
+[RuntimeDeployment](deployed_runtime.py) packages the installed SDK, verifies
+the requested protocol or template and pins the digest and directory. The
+completion receipt is written after every immutable file. Each deployment
+supplies its allowed strategies, namespace and release storage.
+Bind new submissions to the installed SDK. For execution, pass the same
+trusted release store to `approved_runtime(spec, enabled, registry=registry)`.
+This verifies the pinned directory and the namespace's matching
+`runtimes/<digest>.ready` receipt without republishing. Keep the immutable
+files and receipt while queued jobs, retries or later rounds can use them.
+Adapters without a registry can verify only their currently installed SDK.
+The sandbox verifies the mounted files against the pinned digest.
+
+[MountedAgentRelay](agent_relay.py) owns request validation, the per-run cursor
+and response checks. [StrategyBotRuntime](strategy_runtime.py) verifies the
+lease and binding, reserves an execution slot and persists the reply outside
+the writable sandbox. An uncertain send is never repeated. Adapters supply
+transport, workspace delivery, file signing and error classification.
+
 ## Bot runs
 
 The [mounted Bot runner](bot_evaluation.py) selects evidence, validates the
 patch against the frozen Genome, records the candidate and runs both arms.
 It owns session continuity, keyword scoring, diffs and journaled results.
-A deployment resolves authorized targets, validates its storage paths and
-supplies a scoped pair of disposable bindings. It must verify the release
-and reclaim both environments before results are published.
+A deployment authorizes the target, provides a trusted release and stage root,
+opens two disposable bindings and routes their file reads and messages.
+Both bindings must be retired before the host publishes results.
 
-A Bot run without `target.allowlist` keeps the single-file strategy. A list of
-canonical gene prefixes such as `persona/**`, `skills/demo/**` and `resources/**`
-enables the [multi-file strategy](../../../../../../../evolution/examples/image-strategies/bot-goal-rsi).
-The list limits edits. It does not filter readable text files. The strategy
-bundle must support `allowed_genes`. Only existing UTF-8 text members are editable.
-The exporter excludes engine configuration, shared skills and binary members.
-A text member larger than 512 KiB, more than 10,000 files
-or over 128 MiB of text fails the snapshot.
+A Bot run without `target.allowlist` keeps the single-file strategy for
+`persona/SOUL.md`. A list of canonical gene prefixes such as `persona/**`,
+`skills/demo/**` and `resources/data/**` enables the
+[multi-file strategy](../../../../../../../evolution/examples/image-strategies/bot-goal-rsi).
+The list replaces the default and can contain up to 64 rules. The bundle
+must support `allowed_genes`. A cumulative patch may edit up to 32 existing
+UTF-8 documents within the frozen rules, subject to Genome policy and pins.
+The generic snapshot can expose other text as context. The OpenClaw runner
+filters document bytes before writing the snapshot and keeps the complete
+text digest inventory for revision checks. Engine configuration, shared skills
+and binary members are excluded. A text member larger than 512 KiB, more than
+10,000 files or over 128 MiB of text fails the snapshot.
+
+### OpenClaw evaluation workspace
+
+[OpenClawBotEvaluation](bot_evaluation.py) uses the same [document mapping](bot_workspace.py)
+for snapshot selection and patch admission. An explicit scope exposes only
+selected persona documents, local Skill documents and resources under `data/`.
+Skill and resource formats are Markdown, plain text, reStructuredText, CSV,
+TSV, JSON, JSON Lines and YAML. Hidden paths and scripts are excluded.
+The [strategy workspace check](strategy_bots.py) binds the single `genome.zip`
+archive to the frozen rules before transfer.
+
+Use `OpenClawWorkspace(release, staging_root).staged(old, new)` as an async
+context manager around both rollouts. It checks the frozen files, preserves
+the platform appendix in `AGENTS.md`, copies the release, replaces the selected
+documents and verifies both trees. Missing, ambiguous or symlinked write targets
+fail the evaluation. Call `verify_runtime` with each binding's logical file reader.
+Pool Skills must match both the stored package and the active path. Cleanup waits
+for outstanding filesystem work on cancellation and removes only the owned stage.
+The [workspace tests](../../../../../../tests/community/core/evolution_runs/test_bot_workspace.py)
+run without an external device.
+
+### Experience selection
 
 The owner can request `params.include_sessions` and `params.include_feedback`
 separately. Both default to false. The window is 1–90 days (default 14), and
@@ -97,6 +219,27 @@ the options used by the request.
 Each keyword case accepts one `prompt` or a list of 1–16 `turns`. Each side has
 a separate session per case. Keywords are checked against the final answer.
 
+## Read Bot evidence
+
+After run authorization, `GET /runs/{rid}/strategy-output` returns `replies`
+in host call order (slot, content and error), `final_reply`, `summary`,
+`candidate_id` and `report_md`. The full Bot report is read from
+`output/artifacts/report.md` using the digest verified at settlement. Legacy
+rows may have only a report preview. A strategy with no host calls has an
+empty replies list. Sandbox agent response files are not host receipts.
+
+`GET /evaluations/{eid}/cases/{case_id}` adds `conversation` to the score
+when archived. Its `prompts`, `baseline` and `candidate` arrays are in turn
+order. Missing replies have no fabricated answer. Older evaluations can
+have scores only. Lists omit conversations. [Evidence storage](bot_evidence.py)
+writes one object per pair at `rsi/runs/{eid}/eval/conversations/{sha256}.json`
+and checks the readback before publishing the comparison. The journal binds
+the digests in the pair. A missing or changed indexed object fails the detail
+read. Treat these objects as restricted, apply run retention, and keep
+credentials, transport metadata and session identifiers out of responses.
+The same principal, operator, tenant, run owner and target checks as the run
+apply. Responses use the existing redaction policy and disable caching.
+
 ## Deliver a reviewed Service Bot draft
 
 Use the original run ID under `/openapi/v1/rsi`. The owner submits
@@ -104,8 +247,23 @@ Use the original run ID under `/openapi/v1/rsi`. The owner submits
 decision and reason. After approval, `POST /runs/{rid}:apply` enqueues
 [delivery](draft_jobs.py). Use an idempotency key for each write. If the
 queue acknowledgement is lost, repeat the same request with the same key.
-Poll `GET /runs/{rid}/delivery` even when a repeated POST returns its cached
-response. The queue carries identifiers and a review digest only.
+Poll `GET /runs/{rid}/delivery`. A replay of the same key reads the current
+receipt for its attempt. A superseded attempt returns a conflict. The queue
+carries identifiers and a review digest only.
+
+Service Bot draft transitions are fenced updates of `ac_evolution_run.payload.delivery`
+on the completed, approved run, independent of the execution deadline. No DDL
+is required. The list, run, result and evaluation views share this receipt.
+An appended evaluation shows the parent delivery only for the reviewed
+evaluation. On first authorized access to an older approved run, import its
+legacy receipt or pending request into SQL. Drain old workers before switching
+writers. An old worker cannot observe the new SQL receipts.
+
+The [service editor](service_draft_editor.py) reuses only a unique upgrade
+draft linked to the evaluated publication. Creating that draft requires a
+restart. A fresh queue attempt rechecks the release and live editor before
+writing. Failed restarts may leave a draft for inspection. Compensation
+does not delete publications or move the active Genome reference.
 
 The [editor](draft_editor.py) checks the current owner, edit permission,
 publication, active and draft refs, paired evidence, patch and captured
@@ -116,11 +274,19 @@ is replaced as a validated package, preserving its other files. A fresh
 capture must match the evaluated revision before moving the Genome draft
 ref by compare-and-swap. The active ref and publication are left alone.
 
-- `queued` and `applying` are in progress. Accept only `draft` with
+- `queued`, `upgrading` and `applying` are in progress. Accept only `draft` with
   `editor_verified: true` as evidence of delivery. Open the editor to try
   the draft. The owner publishes separately.
 - `failed` or `rolled_back` allows a new attempt with a fresh key after
   checking the error and correcting the cause. Re-evaluate changed inputs.
+- `upgrading` means the worker is preparing a publication draft or waiting
+  for the editor to restart. No candidate files have been written. A transient
+  read failure, an expired lock or queue expiry at this stage is retryable
+  with a fresh key. A retry rechecks the draft and its parent before reuse.
+  A changed publication or conflicting editor content needs inspection.
+- `applying` starts immediately before the first editor write. An interrupted
+  worker may already have written files. Older `applying` receipts retain
+  this conservative interpretation during an upgrade.
 - Editor writes span multiple services. On failure only changes still
   matching the attempted writes can be restored. Inspect `recovery_required`
   manually against the evaluated diff before continuing. A legacy
@@ -166,6 +332,26 @@ then publish `eval/baseline-check.json` with the request and score digests.
 Missing evidence cannot promote a result. The driver checks the final report's
 identity again and the review binds the same receipt. Bot evaluations retain
 their own case and revision semantics.
+
+### Independent repository candidates
+
+For a published repository strategy declaring `repos.readonly@1`, use
+`strategy_only` and put an approved HTTPS clone URL in every
+`target.repos[].repository`. Each entry has a unique SDK `name`, an independent
+branch or exact commit `ref`, and a nonempty `allowlist`. The request may
+narrow the deployment's URL/ref path ceiling. The controller rejects mixed
+forms and validates the full receipt before checkpointing the pins. Bundle
+keys use a URL digest and commit. Snapshot URLs and credentials stay outside
+the SDK job. A strategy requesting task experience must bind a dataset.
+
+The SDK and host enforce path constraints. A final-component wildcard
+matches one path segment, and a trailing `/**` covers a directory tree.
+The host checks actual Git text hunks against declared paths, frozen base
+commits and scope. Empty file additions and deletions have no text hunks.
+They still count toward the allowlist and must identify the empty Git blob.
+The SDK preserves CRLF in text patches and rejects changes to an existing
+file's executable bit before submission. This mode skips shared analysis
+state, appended evaluation and PR delivery. A linked target omits every URL.
 
 ### Linked repository candidates
 
@@ -233,7 +419,13 @@ Use the following `evaluation` value for a Bot run or add `candidate_id`
 when appending an evaluation. A bare name resolves to its active version at
 submission. The journal pins both versions, cases, rule and protocol for
 retries. A registered evaluator cannot upload executable code or select an
-endpoint. Only explicitly trusted condition digests qualify for draft review.
+endpoint.
+
+The conditions digest covers the resolved plan and cases. It does not
+hash the host's judge prompt separately. When changing the scoring prompt,
+drain in-flight evaluations first and publish a new evaluator version
+before starting another comparison. Use the model ID returned by the
+provider. A mismatched response model is rejected.
 
 ```json
 {"profile_ref":"bot-registered@1.0.0","benchmark_ref":"memory@1","evaluator_ref":"quality@1","mode":"paired","timeout_s":86400}
@@ -245,3 +437,254 @@ Read `GET /evaluations/{eid}` for pinned references and paired means,
 and `GET /evaluations/{eid}/cases` for scores and reasons. Unknown pairs
 are excluded from both means and block review. The resulting score uses
 this rubric and the whole dialogue. It is not the official FastChat metric.
+
+## Bot evaluation profiles
+
+Use the `/openapi/v1/rsi` prefix. The built-in runtime catalog at
+`GET /evaluation-profiles` is separate from the approved conditions below.
+Profiles are private to the current tenant, environment and owner. Writes
+require operator and publisher access and an `Idempotency-Key`. A publisher
+can approve their own profile. Each transition records the operator, time
+and reason.
+
+1. Send `POST /bot/evaluation-profiles` with `{"evaluation_id":"<completed-id>"}`
+   or `{"evaluation":{...}}` using the same concrete configuration as a Bot run.
+   Avernet pins the versions and computes the condition digest. The resulting
+   `profile_id` starts with `bp_`. The new profile starts in `draft`.
+2. List profiles with `GET /bot/evaluation-profiles` or inspect the pinned
+   definition and current `etag` with `GET /bot/evaluation-profiles/{profile_id}`.
+3. Send `POST /bot/evaluation-profiles/{profile_id}:transition` with the current
+   `etag` in `If-Match` and `{"status":"active","reason":"Checked the cases"}`.
+   Use the new tag and a new idempotency key for the next transition.
+   An active profile can be referenced by `{"profile_ref":"bp_..."}` in runs
+   and appended evaluations. Only mode and timeout may accompany that reference.
+   Run and evaluation details expose `evaluation_profile_id` and
+   `evaluation_profile_status`. Unregistered conditions report `unregistered`.
+4. After inspecting the frozen inputs, transition from `active` to `approved`.
+   Both inline keyword cases and registered evaluators require this approval
+   for candidate review. Existing completed evaluations can use the same process.
+   A change to the cases, evaluator rule, model or pinned versions requires a
+   new approval. Direct configurations can still run experiments and loops.
+5. Transition to `disabled` to block new submissions with these conditions,
+   candidate approval and draft delivery. The draft worker checks again after
+   dequeue. The scheduler preserves the current evaluation and stops with
+   `stopped:profile_disabled` instead of creating another round. A queued
+   successor checks again before launching a sandbox. Reactivation returns the profile to `active` and requires fresh
+   approval before review.
+
+Profile approval alone never applies a candidate. A full paired PASS and,
+for a loop, selection of the winner are still required. Review the exact
+candidate and evaluation, then request draft delivery separately.
+
+## Single-evaluation feedback for repository strategies
+
+The mounted API checks the frozen evaluation request, evaluator, candidate
+patches, repository pins, conditions, expected total, unique case IDs,
+attempts and final outcomes. Candidate-only receipts contain the cases.
+For paired jobs, settlement waits for the final receiver heartbeat bound
+to that request and checks counts against the existing report. Comparison
+and promotion remain control-plane concerns. Neither feeds the analyzer.
+
+The service constructs a candidate-only projection, validates optional analysis and
+archives the result under `rsi/runs/<eid>/eval/feedback/<sha256>.json`.
+The journal pins the verified digest. A changed archive is rejected.
+No raw logs or trajectory files are mounted by this feature.
+
+The 8 MiB budget applies to the encoded feedback snapshot. Oversized feedback
+first loses repeated report content, then per-case Markdown, then all but
+the first failed test per case. Duplicate documents and finally trailing
+case details can be omitted. Check `summary.truncated`, `omitted_cases`,
+`omitted_case_documents` and `omitted_failed_tests` before using detail counts.
+Totals, candidate identity, evaluation scores and gate decisions remain intact.
+Only names returned by the document listing are available.
+
+- `GET /evaluations/{eid}/feedback` returns summary, root_causes, cases and
+  document names. Use `?document=root-causes.json` for the compact view.
+  Additional files include report.md, summary.json, cases.json, a document
+  for each failed or unscored case and optional installation counts.
+- `POST /runs` or clone can include `"feedback":{"evaluation_id":"<eid>"}`.
+  The caller must own the completed evaluation in this environment and tenant.
+  Only a registered repository plugin with `evaluation.feedback@1` can bind
+  it. Repository pins and allowed paths must match. Deferred snapshots are
+  checked again before sandbox dispatch. Independent targets and Bot runs
+  do not consume repository feedback. Older results without a verified
+  snapshot stay unavailable. No automatic latest-run lookup is performed.
+
+A receiver may attach `diagnostics` keyed by case ID. Each entry must repeat
+the selected `attempt` and candidate `outcome` (boolean or null).
+Optional fields include reason_code, reason, root_cause, failure_stage,
+failed_test_count, up to 20 failed_tests, diagnosis and signals. The
+projection uses an allowlist and discards unsafe strings. Missing evidence
+stays unknown. If optional repository diagnostics fail validation, the
+archive drops that block and marks `summary.diagnostics_omitted`. Request,
+score, case and installation checks still apply. The control plane makes
+no model calls.
+
+A receiver can publish `eval/analysis/root-causes.md` followed by
+`eval/analysis/root-causes.json` under the evaluation prefix. Each file
+is limited to 64 KiB. The JSON binds version 1, evaluation_id,
+request_sha256, markdown_sha256 and groups. Each group has a category,
+finding, evidence, next_check and a list of cases with case_id and attempt.
+Only distinct failed cases without an explicit cause are eligible. Invalid,
+missing or late analysis cannot change the score, gate or original archive.
+The server builds the strategy documents from validated fields and limits
+the brief to 4096 bytes. Model findings carry `source="model"` and
+`status="hypothesis"`. Rules cover remaining cases. A successful retry can
+enrich a later GET or run binding. The new binding pins another content
+digest and leaves all previously submitted runs intact.
+
+### Upgrading a mounted worker
+
+Pass the submission policy's trusted profile mapping as
+`MountRunLoopService(journal, evaluation_profiles=policy.profiles)` before
+resuming old repository runs. For queued work, retries and running strategies
+without `evaluation_total`, the worker or API freezes the count from the
+original profile only when its evaluator and conditions digest still match.
+A retired or changed profile yields `evaluation_profile_unavailable` before a
+new sandbox starts. Restore the matching definition or submit a new run.
+The worker never infers the intended sample size from a receiver report.
+
+For paired evaluations, check the receiver before upgrading the worker.
+Publish the SHA-256 digest of the exact request bytes as `request_sha256`
+in the final `eval/progress.json` and a positive integer `attempt` per case.
+A legacy receiver may put the digest in `eval/output/result.json` alone.
+A missing case attempt then defaults to 1. Explicit mismatches, invalid
+attempts and results with neither digest are rejected. Upgrade receivers
+that emit neither digest first. A poll after the deadline can still settle
+a complete, verified pair. Missing output or an unfinished heartbeat times out.
+
+Paired receivers may count fully scored pairs or follow the benchmark
+bridge, which counts scored candidates and treats unresolved arms as zero
+in the raw full-scope delta. The count, delta and any confirmation IDs must
+follow one convention. The host preserves the original report. When a
+candidate is scored but its baseline is missing, the host counts only
+complete pairs for the gate and excludes that case from the full-scope
+delta. Either missing arm blocks promotion and selection. Candidate feedback
+still reports the actual candidate outcome.
+
+For an older API evaluation already in `eval_queued`, retain the original
+host dispatch marker and request through settlement. Both paired and
+candidate-only workers can recover a missing checkpoint digest. The host
+checks the marker’s run ID and deadline, the exact request bytes and the
+frozen evaluation inputs. A pending run saves the verified digest to its
+journal without dispatching again. Receiver output cannot supply the pin
+or replace an existing one. Missing markers are retried until the original
+deadline. Drain evaluations before rollout if the deployment already
+deletes these markers, or restore the original host records first.
+
+The local upgrade tests simulate the strategy boundary and receiver,
+then exercise HTTP retry, real paired receipt validation, gate settlement
+and feedback storage. They do not deploy a worker or run a live benchmark.
+
+Keyword approvals are now keyed by profile name, evaluator and case digest.
+Two aliases can share comparison conditions without sharing approval or
+disablement. Keep existing profile IDs opaque. Legacy records remain valid
+for their recorded alias. A mismatched record appears as unregistered in
+run history and cannot authorize review or delivery.
+
+## Automatic repository rounds
+
+`POST /openapi/v1/rsi/runs` accepts `budget.max_rounds` from 1 through 10
+including the first run. The default is 1. A larger budget requires
+`strategy_and_eval`, linked repositories, a registered strategy with
+`evaluation.feedback@1` and `repos.readonly@1`, and an evaluation profile.
+Each round has its own strategy and evaluation deadlines. Use a runtime
+with support for the frozen `candidate_diffs_sha256` field.
+
+The scheduler verifies the final receipt and archives one evaluation.
+For candidate-only scoring it continues only when at least one case failed.
+Paired evaluation also requires a FAIL verdict. Approval, blocked evaluation,
+pending confirmation, missing candidates, cancellation, errors, all-pass and
+unscored-only results stop the loop. The round limit also stops a loop that
+still has failures. No comparison or gate is passed to the next strategy.
+
+The journal atomically completes the current run and queues one successor.
+A stale scheduler cannot create a second child. The child keeps the frozen
+release, runtime, input manifest, dataset, pins, permissions and profile.
+Only the immediately preceding candidate and archived feedback are bound.
+A later change to the archive or the candidate fails closed. A separate
+manual feedback binding supplies feedback only.
+
+Follow `next_round_run_id` in each run GET. The response also includes
+`loop_root_run_id`, `round`, `max_rounds`, `prior_evaluation_run_id` and
+`loop_status`. A completed run can have a queued successor. Cancel the
+active run ID. Explicit retries repeat one frozen round. An appended
+evaluation only scores that candidate. Neither starts a new chain.
+
+## Best candidate in an automatic loop
+
+Run lists, details, results and evaluation summaries expose the same
+`best_candidate` for all members of the chain. Its original `run_id`,
+`candidate_id`, `evaluation_id` and optional `candidate_revision` identify the
+exact evidence. Each run keeps its own candidate and feedback. To inspect or
+review the winner, use its run ID and its two original candidate and evaluation
+IDs. Do not substitute the last run ID. No candidate means a null selection.
+
+[Selection](selection.py) follows at most ten linked journal entries and
+checks the frozen target, release and evaluation conditions. Existing runs
+need no backfill. Only complete, scored evaluations qualify. Paired PASS
+takes precedence over FAIL, then more passed cases, then a higher Judge mean.
+The first exact tie wins. Candidate-only repository scores can rank patches
+but never authorize delivery. The ranking does not change successor inputs.
+
+`selection_final` is true on a normally stopped chain. A running, failed,
+expired or cancelled chain can show an earlier best for inspection without
+opening review. An untrusted registered evaluator cannot authorize delivery.
+A separate explicit evaluation remains subject to its own approval policy.
+If a later round fails, expires or is cancelled, run a fresh full evaluation
+of the earlier candidate via `POST /runs/{rid}/evaluations`. Review the
+original run with its candidate ID and the new evaluation ID. The new
+evaluation has its own journal entry and no successor. Only its own verified
+PASS and complete approved evidence can authorize that decision. This does
+not finalize the interrupted chain or change the automatic winner.
+
+For a Bot, an appended evaluation reads the original candidate revision.
+It verifies the source run and target, parent revision, candidate ref,
+strategy provenance and canonical patch digest before starting a fresh pair.
+It creates no new candidate ref for an already recorded revision. If the
+strategy output has never been registered, its first evaluation records it
+under the producing run. The new evaluation ID only owns the fresh evidence.
+A later strategy run producing identical content cannot take ownership of
+an earlier revision. Re-evaluate the original candidate instead.
+
+## Automatic Bot rounds and failure analysis
+
+A Bot run with `strategy_and_eval` and `budget.max_rounds` from 2 to 10
+requires a strategy declaring `evaluation.feedback@1`. One round is the
+default. The [judge](bot_judge.py) can return a diagnosis in its existing
+score response. Invalid optional analysis leaves the grade intact. A judge
+failure remains unscored. Keyword grading records the number and positions
+of missing terms without sending the expected terms to the optimizer.
+
+After paired evidence verification, [Bot feedback](bot_feedback.py) projects
+only candidate outcomes into the existing feedback archive. It checks the
+ordered case IDs and recomputes pass criteria from the stored scores or
+matches. For questions with a reference answer, the judge withholds all
+free text. A failing score produces a fixed score/threshold message and
+optionally a validated diagnosis category. The archive enforces the same
+rule against the frozen question when processing older judge receipts.
+For questions without references, a screened model finding can include
+evidence, confidence and a suggested check.
+
+Before upgrading, stop pending rounds that depend on older Bot judge
+archives with references. Re-evaluate those candidates before reusing
+their feedback. Manual binding and queued dispatch reject these old archives
+with `feedback_requires_reevaluation` because they may contain answer fragments.
+Existing archives remain immutable. Keyword and reference-free feedback
+remain reusable.
+
+The archive does not include the prompt, reference, transcript, other arm
+or gate as fields. Output text remains untrusted.
+Manual feedback binding checks ownership, Bot identity, original revision
+and editing scope. It supplies observations only.
+
+In an automatic loop, the host also pins the evaluated changed files by
+digest separately from the observations. Each successor checks the hash
+and inherits the preceding candidate. It generates a cumulative patch
+against the first frozen revision, preserving draft and approval checks.
+A non-regression PASS with failed cases can trigger another round.
+Blocked, incomplete or pending confirmation results, missing candidates,
+all-pass results, cancellation, errors and the budget limit stop scheduling.
+During scheduling no round may be approved. After a normal stop only the
+selected automatic evaluation can be reviewed under the existing policy. No round writes
+a draft or activates a revision automatically.

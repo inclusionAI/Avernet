@@ -7,17 +7,45 @@ from contextlib import contextmanager
 from agentclaw.community.core.evolution_runs.experience_exporter import (
     BotExperienceSnapshotSpec,
 )
+from agentclaw.community.core.evolution_runs.protocols import RunConflict
 from agentclaw.community.core.task_queue.types import Complete, Fail, Retry
 from agentclaw.community.kernel.lifecycle import LifecycleBase
 from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope
 
 from .objects import digest, encode, now, require, segment
-from .protocols import Actor, Failure, Rejected
+from .protocols import Actor, DraftJournal, Failure, Rejected
 
 TASK = "rsi.bot_draft.apply"
 
 
 def current_receipt(ctx, rid):
+    return ctx.row(rid)["payload"].get("delivery")
+
+
+def import_legacy(ctx, row):
+    """Import an approved pre-journal receipt once, before any new attempt."""
+    p = row["payload"]
+    if (
+        "delivery" in p
+        or (p.get("review") or {}).get("decision") != "approve"
+        or not (p["spec"].get("bot_experience") or {}).get("draft_only")
+    ):
+        return row
+    receipt = _legacy_receipt(ctx, row["id"])
+    if not isinstance(ctx.journal, DraftJournal):
+        # Preserve read access during rollout without claiming a durable import.
+        return row | {"payload": p | {"delivery": receipt}}
+    try:
+        return ctx.journal.record_delivery(row, receipt)
+    except RunConflict:
+        latest = ctx.journal.get(row["scope"], row["id"])
+        require(
+            latest and "delivery" in latest["payload"], "run_conflict", Failure.CONFLICT
+        )
+        return latest
+
+
+def _legacy_receipt(ctx, rid):
     receipt = ctx.objects.read("deliveries/" + rid, True)
     if receipt:
         if receipt.get("status") == "draft" and not receipt.get("editor_verified"):
@@ -33,8 +61,13 @@ def submit_draft(ctx, row, review, seed):
     require(
         ctx.draft_queue is not None, "draft_delivery_unavailable", Failure.UNAVAILABLE
     )
+    require(
+        isinstance(ctx.journal, DraftJournal),
+        "draft_journal_unavailable",
+        Failure.UNAVAILABLE,
+    )
     rid = row["id"]
-    previous = current_receipt(ctx, rid)
+    previous = row["payload"].get("delivery")
     review_digest = digest(encode(review))
     if previous and previous["status"] == "queued":
         # Re-submit an unacknowledged request under exactly the same queue key.
@@ -56,7 +89,7 @@ def submit_draft(ctx, row, review, seed):
             "evaluation_id": review["evaluation_id"],
             "review_digest": review_digest,
         }
-        ctx.objects.write("draft-requests/" + rid, job)
+        ctx.journal.record_delivery(row, job)
     payload = ctx.ownership | {
         "run_id": rid,
         "attempt": attempt,
@@ -153,17 +186,18 @@ class DraftWorker(LifecycleBase):
     def _handle(self, ctx, rid, attempt, payload):
         from .delivery import authorized_evaluation
 
-        job = current_receipt(ctx, rid)
+        row = ctx.row(rid)
+        job = row["payload"].get("delivery")
         if (
             not job
             or job.get("attempt") != attempt
-            or job["status"] not in ("queued", "applying")
+            or job["status"] not in ("queued", "upgrading", "applying")
         ):
             return Complete()
-        key = "draft-results/" + attempt
+        if not isinstance(ctx.journal, DraftJournal):
+            return Retry(error="draft_journal_unavailable")
         resume = job["status"] == "applying"
         try:
-            row = ctx.row(rid)
             evaluation, review = authorized_evaluation(ctx, row)
             require(
                 payload["review_digest"]
@@ -185,16 +219,18 @@ class DraftWorker(LifecycleBase):
             raw, pair = evidence(ctx, row, evaluation)
             editor = self.editor()
 
-            def mark_applying():
-                current = current_receipt(ctx, rid)
-                require(
-                    current
-                    and current["attempt"] == attempt
-                    and current["status"] in ("queued", "applying"),
-                    "request_changed",
-                    Failure.CONFLICT,
-                )
-                ctx.objects.write(key, job | {"status": "applying"})
+            def mark_applying(*, upgrading=False):
+                nonlocal row
+                # The upgrade may restart the editor but cannot write candidate files.
+                # Fence each side effect separately. Never repeat a lost upgrade.
+                if upgrading:
+                    require(
+                        job["status"] == "queued",
+                        "draft_publication_conflict",
+                        Failure.CONFLICT,
+                    )
+                status = "upgrading" if upgrading else "applying"
+                row = ctx.journal.record_delivery(row, job | {"status": status})
 
             async def execute():
                 async with asyncio.timeout(900):
@@ -211,6 +247,8 @@ class DraftWorker(LifecycleBase):
                     )
 
             receipt = asyncio.run(execute())
+        except RunConflict:
+            return Retry(error="draft_request_changed")
         except Rejected as exc:
             if exc.code == "apply_busy":
                 return Retry(error="apply_busy")
@@ -218,15 +256,22 @@ class DraftWorker(LifecycleBase):
                 "draft_rolled_back": "rolled_back",
                 "draft_recovery_required": "recovery_required",
             }.get(exc.code, "failed")
-            if resume and status == "failed":
+            # A known publication or content conflict still needs inspection.
+            # A transient pre-write failure can safely start a fresh attempt.
+            drift = job["status"] == "upgrading" and exc.code in (
+                "target_changed",
+                "draft_publication_conflict",
+                "draft_not_ready",
+            )
+            if (resume or drift) and status == "failed":
                 status = "recovery_required"
-            ctx.objects.write(
-                key, job | {"status": status, "error_code": exc.code, "at": now()}
+            ctx.journal.record_delivery(
+                row, job | {"status": status, "error_code": exc.code, "at": now()}
             )
             return Complete()
         except Exception:
-            ctx.objects.write(
-                key,
+            ctx.journal.record_delivery(
+                row,
                 job
                 | {
                     "status": "recovery_required" if resume else "failed",
@@ -235,29 +280,31 @@ class DraftWorker(LifecycleBase):
                 },
             )
             return Complete()
-        ctx.objects.write(
-            "deliveries/" + rid, job | receipt | {"at": now()}, immutable=True
-        )
+        ctx.journal.record_delivery(row, job | receipt | {"at": now()})
         return Complete()
 
     def on_give_up(self, task):
         try:
             self._expire(task.payload)
-        except Rejected:
-            # A revoked operator must not regain access via task expiry.
+        except (Rejected, RunConflict):
+            # A stale task or revoked operator must not regain access via task expiry.
             return
 
     def _expire(self, payload):
         with self.context(payload) as (ctx, rid, attempt):
-            job = current_receipt(ctx, rid)
+            row = ctx.row(rid)
+            job = row["payload"].get("delivery")
             if (
                 job
+                and isinstance(ctx.journal, DraftJournal)
                 and job.get("attempt") == attempt
-                and job["status"] in ("queued", "applying")
+                and job["status"] in ("queued", "upgrading", "applying")
             ):
-                status = "failed" if job["status"] == "queued" else "recovery_required"
-                ctx.objects.write(
-                    "draft-results/" + attempt,
+                status = (
+                    "recovery_required" if job["status"] == "applying" else "failed"
+                )
+                ctx.journal.record_delivery(
+                    row,
                     job
                     | {
                         "status": status,

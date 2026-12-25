@@ -128923,6 +128923,236 @@
         "summary": "Scale Service Bot"
       }
     },
+    "/openapi/v1/rsi/datasets": {
+      "get": {
+        "operationId": "rsi_datasets",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Datasets",
+        "tags": [
+          "RSI"
+        ]
+      },
+      "post": {
+        "operationId": "rsi_dataset_create",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 160,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "maxLength": 160,
+                    "type": "string"
+                  },
+                  "source": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "git"
+                        ]
+                      },
+                      "path": {
+                        "description": "Repository-relative dataset directory",
+                        "example": "tasks",
+                        "type": "string"
+                      },
+                      "ref": {
+                        "description": "Approved branch name",
+                        "type": "string"
+                      },
+                      "repository": {
+                        "description": "Approved HTTPS Git clone URL or legacy alias",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "repository",
+                      "ref",
+                      "path"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "name",
+                  "source"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Dataset Create",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/datasets/{dataset_id}": {
+      "get": {
+        "operationId": "rsi_dataset",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Dataset",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/datasets/{dataset_id}/versions": {
+      "get": {
+        "operationId": "rsi_dataset_versions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Dataset Versions",
+        "tags": [
+          "RSI"
+        ]
+      },
+      "post": {
+        "operationId": "rsi_dataset_refresh",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 160,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Dataset Refresh",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/datasets/{dataset_id}/versions/{version_id}": {
+      "get": {
+        "operationId": "rsi_dataset_version",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Dataset Version",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
     "/openapi/v1/rsi/evaluation-profiles": {
       "get": {
         "operationId": "rsi_profiles",
@@ -129062,6 +129292,43 @@
           }
         },
         "summary": "Rsi Comparison",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/evaluations/{eid}/feedback": {
+      "get": {
+        "operationId": "rsi_feedback",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read one document listed in this evaluation feedback snapshot.",
+            "in": "query",
+            "name": "document",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Feedback",
         "tags": [
           "RSI"
         ]
@@ -129335,6 +129602,83 @@
           "content": {
             "application/json": {
               "schema": {
+                "properties": {
+                  "budget": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "max_rounds": {
+                        "default": 1,
+                        "description": "Total rounds including the first. Multiple rounds require strategy_and_eval and evaluation.feedback@1. Linked repository strategies also require repos.readonly@1. Bot rounds inherit the previous candidate without publishing it.",
+                        "maximum": 10,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "strategy_timeout_s": {
+                        "description": "Per-round strategy timeout, subject to the deployment limit.",
+                        "minimum": 180,
+                        "type": "integer"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "feedback": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "evaluation_id": {
+                        "description": "One completed evaluation owned by the caller. Requires evaluation.feedback@1.",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "evaluation_id"
+                    ],
+                    "type": "object"
+                  },
+                  "target": {
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "bot",
+                          "repo"
+                        ]
+                      },
+                      "repos": {
+                        "description": "Use approved URLs on every entry for independent strategy_only targets. Omit all URLs for linked targets.",
+                        "items": {
+                          "properties": {
+                            "allowlist": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "name": {
+                              "description": "Unique SDK alias",
+                              "type": "string"
+                            },
+                            "ref": {
+                              "description": "Approved branch or exact commit",
+                              "type": "string"
+                            },
+                            "repository": {
+                              "description": "Approved HTTPS clone URL",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "ref",
+                            "allowlist"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "type": "object"
+                  }
+                },
                 "type": "object"
               }
             },
@@ -129971,6 +130315,83 @@
           "content": {
             "application/json": {
               "schema": {
+                "properties": {
+                  "budget": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "max_rounds": {
+                        "default": 1,
+                        "description": "Total rounds including the first. Multiple rounds require strategy_and_eval and evaluation.feedback@1. Linked repository strategies also require repos.readonly@1. Bot rounds inherit the previous candidate without publishing it.",
+                        "maximum": 10,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "strategy_timeout_s": {
+                        "description": "Per-round strategy timeout, subject to the deployment limit.",
+                        "minimum": 180,
+                        "type": "integer"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "feedback": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "evaluation_id": {
+                        "description": "One completed evaluation owned by the caller. Requires evaluation.feedback@1.",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "evaluation_id"
+                    ],
+                    "type": "object"
+                  },
+                  "target": {
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "bot",
+                          "repo"
+                        ]
+                      },
+                      "repos": {
+                        "description": "Use approved URLs on every entry for independent strategy_only targets. Omit all URLs for linked targets.",
+                        "items": {
+                          "properties": {
+                            "allowlist": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "name": {
+                              "description": "Unique SDK alias",
+                              "type": "string"
+                            },
+                            "ref": {
+                              "description": "Approved branch or exact commit",
+                              "type": "string"
+                            },
+                            "repository": {
+                              "description": "Approved HTTPS clone URL",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "ref",
+                            "allowlist"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "type": "object"
+                  }
+                },
                 "type": "object"
               }
             },
@@ -130919,6 +131340,197 @@
             }
           }
         }
+      }
+    },
+    "/openapi/v1/rsi/bot/evaluation-profiles": {
+      "get": {
+        "operationId": "rsi_bot_profiles_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Bot Profiles List",
+        "tags": [
+          "RSI"
+        ]
+      },
+      "post": {
+        "operationId": "rsi_bot_profiles_create",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 160,
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "oneOf": [
+                  {
+                    "required": [
+                      "evaluation_id"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "evaluation"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "evaluation": {
+                    "type": "object"
+                  },
+                  "evaluation_id": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Bot Profiles Create",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/bot/evaluation-profiles/{profile_id}": {
+      "get": {
+        "operationId": "rsi_bot_profiles_show",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Bot Profiles Show",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/bot/evaluation-profiles/{profile_id}:transition": {
+      "post": {
+        "operationId": "rsi_bot_profiles_transition",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 160,
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "reason": {
+                    "maxLength": 512,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "status": {
+                    "enum": [
+                      "active",
+                      "approved",
+                      "disabled"
+                    ]
+                  }
+                },
+                "required": [
+                  "status",
+                  "reason"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Bot Profiles Transition",
+        "tags": [
+          "RSI"
+        ]
       }
     }
   }
