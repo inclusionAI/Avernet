@@ -80,9 +80,9 @@ needed. Internal Python consumers use the canonical G2 import path.
 ## Detection and actions
 
 Each minute, the scheduler processes a page of up to 50 active Product Collets
-**created within the last 12 hours**. Eligibility uses the original
+**created within the last 7 days**. Eligibility uses the original
 `product_runtime.collet.created` audit in the current tenant/environment, with
-an inclusive window `[now - 12 hours, now]`. Older tasks, future creation times
+an inclusive window `[now - 7 days, now]`. Older tasks, future creation times
 and missing creation evidence are excluded. A successor rollout, a new Stage or
 human interaction does not renew the Collet's creation window. This prerequisite
 applies to all four actions below, during SQL scanning, claim reservation and
@@ -312,7 +312,7 @@ The missing-work rule's SQL/consumer tests are in
 Stale-work checks, including prefix-limited multi-message history and message
 ordering, are covered in
 `tests/community/repository/task/context_collab/product_relational/test_harness_stale_work.py`.
-Together they exercise the 12-hour creation window (including expiry before
+Together they exercise the 7-day (168-hour) creation window (including expiry before
 delivery), thresholds, input receipt timing, persisted identity routing,
 concurrent claims, restart behavior, scope isolation, history-query retry bounds,
 state changes during queries, exact Stage feedback and lifecycle discovery.
@@ -329,7 +329,8 @@ admissions without a second prediction. The pure `mode_decision_due` policy is
 shared with the locked claim. Keyset pagination, a bounded process queue and
 persisted 240-second leases/fences keep restarts and replicas safe. This rule
 uses the explicit pending creation instant, not GMT modification/human activity,
-and has no twelve-hour upper cutoff. Exactly five minutes is not yet due.
+and is not bounded by the seven-day eligibility window. Exactly five minutes is
+not yet due.
 
 This recovery is separate from the four legacy intervention kinds: it needs no
 Stage or existing rollout, never calls legacy `interactive`, and cannot dispatch
