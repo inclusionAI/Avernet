@@ -6955,15 +6955,17 @@ class BotService(BotServiceProtocol):
                     # the whole callback with a retryable 500 even though the
                     # live targets rolled out successfully. Mirror the
                     # BaasBotNotFoundError contract one layer down: a batch
-                    # whose every failed device is a confirmed dead-device
-                    # 502 DEVICE_CONNECTION_FAILED is a skip, not a failure.
+                    # whose every failed device is confirmed permanently
+                    # unserviceable (502 DEVICE_CONNECTION_FAILED connection
+                    # loss, or 404 DEVICE_NOT_FOUND confirmed absence after
+                    # physical reclamation) is a skip, not a failure.
                     # Scope is fail-closed: online/caller/draft targets and
                     # any other verify error keep the fatal semantics, and
                     # the lower layers still log their ERROR lines.
                     logger.warning(
                         f"[_hot_update_service_bot_passport_token] {binding_key} binding "
                         f"dead-device batch skipped: bot_id={bot_id}, user_id={user_id}, "
-                        f"binding_id={binding_id}, error_code=DEVICE_CONNECTION_FAILED"
+                        f"binding_id={binding_id}, verdict=confirmed_dead_device(connection_loss_or_absence)"
                     )
                     skipped_targets += 1
                 else:

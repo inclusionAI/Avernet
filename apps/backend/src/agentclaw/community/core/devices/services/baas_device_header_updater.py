@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from agentclaw.community.core.devices.errors import (
     DeviceHeaderUpdateFailure,
     DeviceServiceError,
+    is_absent_device_failure,
     is_dead_device_connection_failure,
     safe_baas_error_code,
 )
@@ -40,18 +41,23 @@ class _BatchDeviceHeaderUpdateFailure(DeviceHeaderUpdateFailure):
 
     Carries the structured per-device failure records and the typed verdict
     ``all_dead_device_connection_failures``: True only when every failed
-    device in the batch was a confirmed BaaS dead-device connection loss
-    (HTTP 502 ``DEVICE_CONNECTION_FAILED``). This verdict drives the caller's
-    skip-or-fail decision for non-critical targets (preview bindings); it
-    never affects log levels — the batch stays ERROR-visible for live
-    sandbox outages.
+    device in the batch was confirmed permanently unserviceable by the
+    provider — either a BaaS dead-device connection loss (HTTP 502
+    ``DEVICE_CONNECTION_FAILED``) or a confirmed device absence (HTTP 404
+    ``DEVICE_NOT_FOUND``: sandbox deleted/reclaimed while the entry stays
+    listed). This verdict drives the caller's skip-or-fail decision for
+    non-critical targets (preview bindings). Log levels are decided per batch
+    shape below: any connection-loss/untyped failure keeps the summary
+    ERROR-visible for live sandbox outages; a batch whose every failure is a
+    confirmed absence is a known-permanent state and logs at WARNING.
     """
 
     def __init__(self, message: str, *, sandbox_id: str, failures: list[dict]) -> None:
         super().__init__(message, sandbox_id=sandbox_id)
         self.failures = failures
         self.all_dead_device_connection_failures = bool(failures) and all(
-            bool(f.get("dead_device_connection")) for f in failures
+            bool(f.get("dead_device_connection")) or bool(f.get("device_absent"))
+            for f in failures
         )
 
 
@@ -281,9 +287,7 @@ class BaasDeviceHeaderUpdater:
                 # still receive this outbound-rule update. The batch still
                 # raises to preserve the caller's retryable failure contract;
                 # per-entry summaries keep only the structured error_code, never
-                # raw exception text or response bodies. The batch summary
-                # stays ERROR: BaaS 502 DEVICE_CONNECTION_FAILED also covers
-                # network loss of a live sandbox and must not be downgraded.
+                # raw exception text or response bodies.
                 if first_failure is None:
                     first_failure = exc
                 failures.append(
@@ -292,6 +296,7 @@ class BaasDeviceHeaderUpdater:
                         "error_type": type(exc).__name__,
                         "error_code": safe_baas_error_code(exc),
                         "dead_device_connection": is_dead_device_connection_failure(exc),
+                        "device_absent": is_absent_device_failure(exc),
                     }
                 )
                 continue
@@ -313,7 +318,16 @@ class BaasDeviceHeaderUpdater:
             f"error_code={f['error_code']}"
             for f in failures
         )
-        logger.error(
+        # A batch whose every failure is a confirmed device absence (HTTP 404
+        # DEVICE_NOT_FOUND: the provider deleted the sandbox while the entry
+        # stays listed) is a known-permanent state re-hit by every refresh
+        # cycle — WARNING keeps it visible without crying outage. Any batch
+        # containing a connection-loss/other failure stays ERROR: BaaS 502
+        # DEVICE_CONNECTION_FAILED also covers network loss of a live sandbox
+        # and must not be downgraded.
+        all_confirmed_absent = all(bool(f.get("device_absent")) for f in failures)
+        batch_summary_log = logger.warning if all_confirmed_absent else logger.error
+        batch_summary_log(
             f"[BaasDeviceHeaderUpdater.update] device_batch_failures: "
             f"device_id={device.device_id}, bot_uuid={bot_uuid}, "
             f"failed={len(failures)}, updated={len(updated_devices)}, "
