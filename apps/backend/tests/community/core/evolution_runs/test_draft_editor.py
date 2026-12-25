@@ -221,6 +221,10 @@ async def build():
         assert not immutable or key not in objects
         objects[key] = value
 
+    def save(row, receipt):
+        row["payload"]["delivery"] = receipt
+        return row
+
     queue = Mock()
     ctx = NS(
         actor=Actor("tenant", "owner"),
@@ -231,6 +235,7 @@ async def build():
         objects=NS(read=lambda key, optional=False: objects.get(key), write=write),
         registry=NS(read=store.get),
         row=lambda rid: row,
+        journal=NS(record_delivery=save),
         draft_queue=lambda: queue,
         cfg=NS(approval_profiles={"bot": "approved"}),
     )
@@ -379,15 +384,15 @@ def test_retry_after_unknown_enqueue_and_stale_jobs(case):
 def test_worker_recovers_after_editor_commit_before_receipt(case):
     payload = submit(case)
 
-    def lose_receipt(key, value, immutable=False):
-        if immutable:
+    def lose_receipt(row, value):
+        if value["status"] == "draft":
             raise TimeoutError
-        case.write(key, value)
+        return case.save(row, value)
 
-    case.ctx.objects.write = lose_receipt
+    case.ctx.journal.record_delivery = lose_receipt
     assert isinstance(case.worker.handle(payload), Retry)
     assert current_receipt(case.ctx, "run")["status"] == "applying"
-    case.ctx.objects.write = case.write
+    case.ctx.journal.record_delivery = case.save
     assert run(case, payload)["editor_verified"]
     case.registry.move_ref.assert_called_once()
     case.skills.upload_local_skill.assert_awaited_once()
@@ -395,9 +400,7 @@ def test_worker_recovers_after_editor_commit_before_receipt(case):
 
 def test_partial_crash_requires_inspection(case):
     payload = submit(case)
-    case.objects["draft-results/" + payload["attempt"]] = current_receipt(
-        case.ctx, "run"
-    ) | {"status": "applying"}
+    case.p["delivery"] = current_receipt(case.ctx, "run") | {"status": "applying"}
     case.data["SOUL.md"] = b"new\n"
     assert run(case, payload)["status"] == "recovery_required"
     assert (
@@ -409,6 +412,10 @@ def test_partial_crash_requires_inspection(case):
 
 def test_legacy_receipt_is_not_editor_proof(case):
     case.objects["deliveries/run"] = {"status": "draft", "revision": case.candidate}
+    from agentclaw.community.core.evolution_runs.control.draft_jobs import import_legacy
+
+    import_legacy(case.ctx, case.row)
+    case.objects.clear()
     assert deliver(case.ctx, case.row, "apply", "key")["status"] == "reference_only"
     assert current_receipt(case.ctx, "run")["status"] == "reference_only"
     case.queue.enqueue.assert_not_called()
@@ -462,6 +469,7 @@ def test_owner_http_review_apply_and_status(api, case):
     )
     case.p.pop("review")
     api.journal["run"] = case.row | {"scope": next(iter(service.cfg.scopes.values()))}
+    api.journal.record_delivery = case.save
     api.journal.record_review = lambda row, doc: row["payload"].setdefault(
         "review", doc
     )

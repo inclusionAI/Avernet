@@ -105,9 +105,13 @@ class SqlRunJournal(RunJournal):
                 scope=row["scope"], id=row["id"], state="completed"
             )
             if "review" not in row["payload"]:
+                payload = row["payload"] | {"review": decision}
+                exp = (payload.get("spec") or {}).get("bot_experience") or {}
+                if exp.get("draft_only"):
+                    payload["delivery"] = None
                 q.filter_by(fence=row["fence"]).update(
                     {
-                        Run.payload: row["payload"] | {"review": decision},
+                        Run.payload: payload,
                         Run.fence: uuid4().hex,
                     },
                     synchronize_session=False,
@@ -116,6 +120,27 @@ class SqlRunJournal(RunJournal):
             if saved is None or "review" not in saved.payload:
                 raise RunConflict
             return saved.payload["review"]
+
+    def record_delivery(self, row, receipt):
+        # The execution deadline does not expire an approved delivery. The
+        # fence changes for every transition, including retries and expiry.
+        if (row["payload"].get("review") or {}).get("decision") != "approve":
+            raise RunConflict
+        change = dict(payload=row["payload"] | {"delivery": receipt}, fence=uuid4().hex)
+        with self.db.transactional_orm_session() as s:
+            updated = (
+                s.query(Run)
+                .filter_by(
+                    id=row["id"],
+                    scope=row["scope"],
+                    state="completed",
+                    fence=row["fence"],
+                )
+                .update(change, synchronize_session=False)
+            )
+            if updated != 1:
+                raise RunConflict
+        return row | change
 
     def move(self, row, state, payload):
         change = dict(state=state, fence=uuid4().hex, payload=payload)
