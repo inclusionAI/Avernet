@@ -152,6 +152,42 @@ def replay(worker, game, label, session):
     return speeches, ballots
 
 
+def verify_stock_host(game):
+    """Check the public timing summary. The private logs are not part of a replay."""
+    host = game["openclawHost"]
+    stock = host["stock"]
+    check(
+        host["deal"] == "random" and not game["discarded"] and not host.get("recoveredTallies")
+        and not host["rejectedActions"] and set(stock["tools"]) == {"read", "exec"},
+        "Unexpected intervention or tool in stock match",
+    )
+    human = str(game["human"])
+    replies = [
+        f"{kind}_{human}" for stage in game["stages"]
+        for kind, field in (("speak", "speeches"), ("vote", "ballots")) if human in stage[field]
+    ]
+    check(stock["humanChat"] == ["开始"] and stock["humanNodes"] == replies, "Unexpected human input")
+    check(
+        0 <= stock["skillReadMs"] <= stock["beginMs"] <= stock["startMs"] <= stock["initMs"],
+        "Invalid stock opening",
+    )
+    check([n["run"] for n in stock["nodes"]] == host["verifiedRuns"], "Missing stock node")
+    previous = stock["initMs"]
+    for i, node in enumerate(stock["nodes"]):
+        expected = ("open-vote", "tally", "votes-set") if i % 2 else ("open-round", "collect", "speeches-set")
+        check((node["open"], node["node"], node["command"]) == expected, "Wrong stock command")
+        check(
+            previous <= node["createdMs"] <= node["startedMs"] <= node["returnedMs"] <= node["completedMs"],
+            "Stock settlement outside its node",
+        )
+        previous = node["completedMs"]
+    last = stock["nodes"][-1]
+    check(
+        last["returnedMs"] <= stock["revealMs"] <= game["durationMs"] <= stock["finishMs"] <= last["completedMs"],
+        "Stock reveal or close outside final tally",
+    )
+
+
 def verify_hosts(games, full_archive):
     hosted = [g for g in games if "openclawHost" in g]
     seen = set()
@@ -169,8 +205,12 @@ def verify_hosts(games, full_archive):
         check(host["verifiedRuns"] == [r for r in runs if r not in recovered], "Host trace out of order")
         check(len(set(runs)) == len(runs) and seen.isdisjoint(runs), "Duplicate host run")
         seen.update(runs)
+        if "stock" in host:
+            verify_stock_host(game)
+            print(f"Stock host {host['stock']['revision'][:8]}  verified nodes {len(runs)}  closed in final tally")
     if full_archive:
-        check(len(games) >= 6 and len(hosted) >= 3, "Missing archived matches")
+        check(len(games) >= 7 and len(hosted) >= 4, "Missing archived matches")
+        check(any("stock" in g["openclawHost"] for g in hosted), "Missing stock host match")
         check(
             any(g["openclawHost"]["deal"] == "random" and not g["openclawHost"].get("recoveredTallies")
                 for g in hosted),

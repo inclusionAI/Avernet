@@ -1,8 +1,38 @@
 # 小派和四位 OpenClaw 玩家的混桌实录
 
-六局均完成揭晓，裁判状态为 `FINISHED`，BCS 会话为 `completed`。**小派的 17 次发言均未超长、泄词或被裁判标记违规。20 张票全部可解析，含 19 张指向有效目标的选票和 1 张明确弃权。** 48 个已完成流程中，四位 OpenClaw 玩家的网关共匹配 167 次终态回传。37 个小派发言及投票节点的耗时中位数为 3262 ms，P95 为 7741 ms。
+七局均完成揭晓，裁判状态为 `FINISHED`，BCS 会话为 `completed`。**小派的 18 次发言均未超长、泄词或被裁判标记违规。21 张票全部可解析，含 20 张指向有效目标的选票和 1 张明确弃权。** 50 个已完成流程中，四位 OpenClaw 玩家的网关共匹配 176 次终态回传。39 个小派发言及投票节点的耗时中位数为 3262 ms，P95 为 7741 ms。
 
-快速核对可先看第五局的自动加赛和第六局的补计。前者展示正常流程，后者说明为什么仅凭 BCS 的完成标记无法确认票已经计入。
+## 第七局原版主持人
+
+[完整实录](game-7.json) · 2026-12-25 15:43:36（北京时间）开局。小派是 3 号平民，发言“天一凉，窝在沙发上总想拽着它。”共 15 字，投出“我投1号”。五名 Bot 都投了 1 号，1 号投 3 号。首轮 1 号卧底以 5 比 1 出局，平民胜。两个流程共 15 个节点全部完成，无重开、补计或人工恢复。
+
+### 开局与推进
+
+在 WSL Ubuntu 上用活动分支 [`0c6815e8`](https://github.com/inclusionAI/Avernet/tree/0c6815e873447865141d0e43bee94a5dee5494ca/singlebox/agents/6bots_undercover_game_profile) 的 BCS、BCN 插件和角色文件。用 `singlebox/modules/bots.sh` 的配置函数准备主持人、稳健老陈、话痨小满、和事佬阿和、逻辑控林工。五个 OpenClaw 2026.5.12 网关各用独立工作区，保留默认 `coding` 工具配置和 BCS 工具。网关在本地隔离运行，关闭管理界面并使用独立随机凭据。小派替换戏精阿浪。六个 Bot 均经 ZenMux 调用 DeepSeek V4.1 Flash。
+
+按[教程](../../../../../docs/undercover-game-tutorial.zh-CN.md)的默认目标组建任务协作群，主持人为 manager。6 席、1 名卧底、中等难度、最多 6 轮、出局不公开身份。测试端通过 `bcs-cli` 代人类席位加入，等开场后只发一次“开始”，随后只用 `collaboration respond` 回答自己的 `speak_1` 和 `vote_1`。没有给主持人注入阶段提示、注册 `referee_move` 或从外部执行裁判命令。未测试网页副屏操作。
+
+| 触发来源 | 主持人实际执行的关键操作 | 距创建会话 |
+| --- | --- | ---: |
+| 入会与开场 | 读取[原版 Skill](https://github.com/inclusionAI/Avernet/blob/0c6815e873447865141d0e43bee94a5dee5494ca/singlebox/agents/6bots_undercover_game_profile/referee/skills/undercover-game-referee/SKILL.md)，查询状态，执行 `begin` | 17.363 s |
+| 人类发送“开始” | `init` 随机发牌，未传种子。`open-round` 创建发言流程 `551e20ca61` | 55.695 s |
+| `collect` 节点 | `speeches-set` 汇总六条原话 | 141.146 s |
+| 汇总稿回灌 | 查询状态，`open-vote` 创建投票流程 `14a5375b5e` | 165.487 s |
+| `tally` 节点 | `votes-set` 处理六张票，`reveal` 发布结算，`finish` 关闭会话 | 317.653 / 323.612 / 336.770 s |
+
+开票预备节点耗时 135.467 秒，自行完成。BCS 在 `finish` 调用期间记录会话关闭，13 毫秒后工具返回，随后 `tally` 于 338.995 秒完成。终局回灌发生在结算之后，没有参与计票。此局首轮判胜，没有触发遗言或 PK。
+
+### 如何核对原版主持人
+
+BCS 记录的 `read` 工具结果与上游 `SKILL.md` 原文逐字节一致。另核对了运行工作区的游戏技能目录、OpenClaw 会话中实际使用的工具（1 次 `read`、15 次 `exec`）、两次流程创建、汇总稿回灌、六席发言与票面、裁判揭晓标记及结算文件 ID。公开的 `openclawHost.stock` 保留版本、工具计数、人类输入范围和关键事件的相对时间。节点的 `returnedMs` 是裁判命令返回时间，`completedMs` 是 BCS 节点完成时间。
+
+在玩家目录执行 `npm run replay -- validation/openclaw/game-7.json` 可核对摘要顺序和局面。以下命令在包含该上游提交的仓库中可复查 `skillBlob`。公开回放无法独立认证私有日志或复现线上模型决策。
+
+~~~sh
+git rev-parse 0c6815e873447865141d0e43bee94a5dee5494ca:singlebox/agents/6bots_undercover_game_profile/referee/skills/undercover-game-referee/SKILL.md
+~~~
+
+**本次补测还有一次未完局**（会话摘要 `e56be549ed`）。首次尝试时，主持人发牌后结束回复，停在 `AWAIT_START`，未提交首轮发言流程。没有催促或代为推进。第七局使用同群新会话 `88bdff1fd5` 重新随机发牌。前一次尝试不计入七局统计。
 
 ## 前三局 · 原版裁判由测试程序驱动
 
@@ -16,7 +46,7 @@
 
 前三局小派均为平民，9 次发言，10 张票全部有效，含 2 张 PK 票。第二、三局从开局到结束均未重开流程或人工干预。前三局其他席位共出现 3 张无效票。
 
-## OpenClaw 主持人补测
+## 第四至六局 · 受限工具主持
 
 第 4–6 局增加第五个 OpenClaw 网关担任主持人。人类席位仍由本地模型应答。三局使用同一份原版裁判和桌规。第 4、5 局未人工催促或重开流程。第 6 局有一次人工协助恢复。20 个流程中，19 次汇总或计票在对应节点内完成，另有 1 次节点结束后补计。
 
@@ -44,9 +74,9 @@
 2. 看 `piSpeechCheck`。实局导出时按 Unicode 码点计算原文长度，用两张实际词牌分别检查整词、连续两字和全部词字分散出现，并单列裁判标记。实录不含原词。离线回放用替代词牌重建局面，无法独立复查原词命中情况。
 3. 看 `openclawFinals`。导出时根据各网关的 Bot 身份，逐项核对已完成流程中的 BCS `delivery_request_id` 和该网关插件实际记录的 `Sent V3 chat final`。按座号统计，包含开票确认。这里只验证投递及回传，内容空洞、无效票或 `NO_REPLY` 也可能是协议上的终态。
 4. 看 `speakMs`、`voteMs`。记录 BCS 节点完成与开始时间之差，含网络、模型推理和校验重试。回放报告中位数及按最近秩计算的 P95，样本量很小。会话、流程 ID 只保留 SHA-256 前 10 位。
-5. 看 `openclawHost`。私有导出时按同机时间戳核对主持人的工具调用、BCS 流程创建时间、汇总及计票节点的交付 ID、工具结果与节点原文，最后核对揭晓标记和会话关闭时间。公开回放逐项核对 `verifiedRuns` 与发言、投票流程顺序。被拒绝的调用列在 `rejectedActions`，没有启动新流程的拒绝不计入 `discarded`。公开摘要不能独立认证私有日志来源。
+5. 看 `openclawHost`。第 4–6 局的私有导出按同机时间戳核对主持人的工具调用、BCS 流程创建时间、汇总及计票节点的交付 ID、工具结果与节点原文，最后核对揭晓标记和会话关闭时间。第七局另用原生工具记录核对，见上文。公开回放逐项核对 `verifiedRuns` 与发言、投票流程顺序。被拒绝的调用列在 `rejectedActions`，没有启动新流程的拒绝不计入 `discarded`。
 
-## 运行环境和范围
+## 前六局运行环境和范围
 
 2026-12-17，默认 6 席、1 名卧底、中等难度、最多 6 轮、出局不公开身份。每局独立 BCS 会话。主持人另计。沿用本地编译的 BCS 和原版裁判，裁判源码与 `oss-camp2026` 的 `e8e22009` 一致。前三局之后补充了公开阶段冲突检查和空候选名单的边界处理，后三局使用更新后的玩家。六局均使用当前代码回放。
 
@@ -73,4 +103,6 @@ npm run replay -- /path/to/public.json
 
 省略 `--gateway-logs` 会跳过网关日志比对，`openclawFinals` 为空。导出器仅处理默认规则的完整对局。原始票面不合规、节点缺失或记录冲突时会报错，请如实保留失败情况。输出前会检查是否出现完整词牌，仍需人工检查公开发言有无个人信息。请勿上传状态文件、原始日志、身份文件或密钥。
 
-主持人核对是可选项，仅适用于上面的本地测试工具格式。常规玩家接入无需安装该工具。若有同机网关日志和单局工具记录，追加 `--host-log /path/to/gateway.log --host-transcript /path/to/session.jsonl --deal random`。定向发牌改用 `seeded`。发牌方式由实验者声明。JSONL 取 OpenClaw 的会话消息，按调用 ID 配对 `referee_move` 的 `arguments.action` 和 `toolResult.details.action`，用毫秒时间戳比对 BCS。网关重启会话时按时间拼接同一局的原始记录，排除重复的 checkpoint。只对确实在 `NO_REPLY` 后按原票补计的流程传入 `--recovered-tally <原始运行ID>`。
+主持人核对参数仅适用于第 4–6 局的本地测试工具格式。原版主持人无需安装该工具，导出时省略这些参数。第七局的 `stock` 摘要在基础导出后单独核对和补充。
+
+若有同机网关日志和单局受限工具记录，追加 `--host-log /path/to/gateway.log --host-transcript /path/to/session.jsonl --deal random`。定向发牌改用 `seeded`。发牌方式由实验者声明。JSONL 取 OpenClaw 的会话消息，按调用 ID 配对 `referee_move` 的 `arguments.action` 和 `toolResult.details.action`，用毫秒时间戳比对 BCS。网关重启会话时按时间拼接同一局的原始记录，排除重复的 checkpoint。只对确实在 `NO_REPLY` 后按原票补计的流程传入 `--recovered-tally <原始运行ID>`。
