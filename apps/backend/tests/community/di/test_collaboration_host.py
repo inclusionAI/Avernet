@@ -81,13 +81,36 @@ def test_di_installs_real_host_not_recording_fallback(semantic):
 
 @pytest.mark.asyncio
 async def test_scheduler_lifecycle_is_actual_readiness_not_just_a_binding():
+    class FakeHarness:
+        running = True
+
+        def __init__(self):
+            self.closed = False
+
+        async def start(self, *, persistent=False):
+            return True
+
+        def stop_accepting(self):
+            return None
+
+        async def drain(self, timeout=None):
+            return True
+
+        async def aclose(self):
+            self.closed = True
+
+        async def scan_once(self, *, limit=50):
+            return {"scanned": 0}
+
     readiness = CollaborationSchedulerReadiness()
-    scheduler = ColletHarnessScheduler(SimpleNamespace(), readiness)
+    harness = FakeHarness()
+    scheduler = ColletHarnessScheduler(harness, readiness)
     assert not readiness.running
     await scheduler.startup()
     assert readiness.running
     await scheduler.shutdown()
     assert not readiness.running
+    assert harness.closed is True
 
 
 def test_bound_but_unconfigured_delivery_still_fails_closed():

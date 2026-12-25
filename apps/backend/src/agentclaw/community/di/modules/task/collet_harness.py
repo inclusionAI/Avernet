@@ -13,11 +13,18 @@ from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.
     ColletHarnessRepository,
     PendingModeRecovery,
 )
+from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.metrics import (
+    HarnessMetrics,
+    LoggingHarnessMetrics,
+)
 from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.scheduler import (
     ColletHarnessScheduler,
 )
 from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.service import (
     ColletHarness,
+)
+from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.settings import (
+    HarnessSettings,
 )
 from agentclaw.community.core.task.context_collab.l1_interoperate_deliver.openapi_bot_delivery import (
     OpenApiBotDeliveryPort,
@@ -74,10 +81,24 @@ class ColletHarnessModule(Module):
 
     @singleton
     @provider
+    def harness_settings(self) -> HarnessSettings:
+        # Deployment overrides are explicit and validated at startup; callers
+        # can also rebind this provider in tests.
+        return HarnessSettings.from_env()
+
+    @singleton
+    @provider
+    def harness_metrics(self) -> HarnessMetrics:
+        return LoggingHarnessMetrics()
+
+    @singleton
+    @provider
     def harness(
         self,
         repository: ColletHarnessRepository,
         products: ProductProfileServiceProtocol,
+        settings: HarnessSettings,
+        metrics: HarnessMetrics,
         injector: Injector,
     ) -> ColletHarness:
         # Only absence is optional. A configured provider failure must propagate.
@@ -91,6 +112,8 @@ class ColletHarnessModule(Module):
             products,
             delivery,
             mode_recovery=injector.get(PendingModeRecovery),
+            settings=settings,
+            metrics=metrics,
         )
         harness.can_schedule = injector.get(CollaborationSchedulerOwner).allowed
         return harness

@@ -89,6 +89,62 @@ applies to all four actions below, during SQL scanning, claim reservation and
 immediately before sending; an action that ages out is skipped.
 Per-tenant/environment keyset pagination prevents already-handled Collets
 from starving later ones. The scan filters the creation window before pagination.
+
+## Bounded scanner and worker pool
+
+The minute loop is a scanner, not a remote-I/O loop. `scan_once()` checks
+environment-wide scheduling ownership, runs the independent pending-mode
+recovery port, reads one keyset page and admits it to a bounded in-process
+queue. A fixed set of worker tasks performs every history read, SQL claim and
+external send; the tick returns as soon as the page is admitted. A slow history
+query or send therefore delays only its own worker, not the rest of the page or
+the next tick.
+
+Capacity is injected through `HarnessSettings` and validated at startup:
+
+| Setting | Default | Bound |
+| --- | --- | --- |
+| `CONTEXT_COLLAB_HARNESS_WORKERS` | 4 | 1..8, below the DB effective pool (15) with margin |
+| `CONTEXT_COLLAB_HARNESS_QUEUE_CAPACITY` | 200 | 1..1000 |
+| `CONTEXT_COLLAB_HARNESS_OBSERVE_TIMEOUT_SECONDS` | 5 | 0..300 |
+| `CONTEXT_COLLAB_HARNESS_CLAIM_TIMEOUT_SECONDS` | 5 | 0..300 |
+| `CONTEXT_COLLAB_HARNESS_DRAIN_TIMEOUT_SECONDS` | 30 | 0..300 |
+| `CONTEXT_COLLAB_HARNESS_SCAN_BUDGET` | 200 | 0..1000 candidates per tick |
+| `CONTEXT_COLLAB_HARNESS_SCAN_BUDGET_SECONDS` | 5 | 0..300 per tick |
+
+The default of four workers stays inside the five base MySQL `QueuePool`
+connections and leaves at least one for ordinary product traffic. External
+concurrency equals the worker count; there is no second unbounded task fan-out.
+
+Admission is page-atomic. A candidate is skipped only when the same
+`(tenant, environment, collet_id)` is already queued or in flight. If the queue
+does not have room for the whole page, the scan budget is exhausted, or the
+scan time budget is spent, the scanner admits nothing from that page and the
+keyset cursor does not move. The candidate therefore remains discoverable on
+the next tick. `run_once()` remains as a compatibility helper that scans and
+awaits that one page; the lifecycle scheduler uses `scan_once()`.
+
+An enqueued item is only `(tenant, environment, collet_id)`. It carries no
+action or eligibility snapshot: the worker re-establishes the trusted tenant
+and harness actor, re-runs `history_candidate` and the locked claim, and
+re-checks the pre-send eligibility. A candidate whose owner/execution/human
+input changed while queued is rejected by that same revalidation and never
+sent.
+
+Workers are separate tasks from `PendingModeRecovery.recover_due` and the DSL
+`PlatformAutoService._pump`; those keep their own `Semaphore(8)`, per-scope
+pump tasks and recovery lock and cannot be starved by ordinary history reads.
+
+Shutdown withdraws `CollaborationSchedulerReadiness` first, then stops
+admitting, cancels the tick task, drains for at most the configured deadline and
+cancels workers that outlive it. The keyset cursor and queue are process-local:
+after restart the scan starts from zero and only the durable SQL claim/Event
+identity still fences old work.
+
+Runtime metrics are emitted on the existing `CONTEXT_COLLAB_METRIC` log channel:
+`queue_wait_seconds`, `queue_depth`, `oldest_unobserved_age_seconds`,
+`external_call_seconds` (labelled `observe`/`send`), `timeout_total`
+(`observe`/`claim`/`send`) and `unknown_delivery_total`.
 `Collet.current_rollout_id` selects the authoritative latest execution, not an
 arbitrary historical rollout. Both Collet and rollout must agree on CREATE or
 RUNNING. The runtime preallocates future CREATE Stages: for RUNNING, the harness
@@ -144,17 +200,24 @@ This does not expand the provider's own history window or guarantee a full
 session history. Any returned message counts; the harness does not filter by role
 or infer work from message text. Nonempty history consumes no intervention claim
 and remains eligible for inspection on later ticks. A successful empty response
-immediately qualifies for recovery. A failed query is retried at most **three
-times after the initial attempt** (four attempts total), with a one-second wait
-between failures.
-A later successful response wins, whether empty or nonempty. If all attempts
-fail, the Stage also qualifies. Cancellation propagates without retry or recovery.
+immediately qualifies for recovery. Each observe call has its own five-second
+deadline (independent of the delay budget), and a failed or timed-out query is
+retried at most **three times after the initial attempt** (four attempts total),
+with a one-second wait between failures.
+A later successful response wins, whether empty or nonempty. If every attempt
+fails or times out, the read is `TIMEOUT_OR_ERROR`, **not** "a successful query
+with no messages": the harness records a timeout metric and defers the
+candidate to a later tick instead of claiming a missing-work intervention.
+Cancellation propagates without retry or recovery.
 Missing delivery configuration or an untrustworthy persisted route fails closed
 rather than pretending a history request was made.
 
-After empty history or exhausted query retries, a short SQL transaction reserves
-an intervention only if the exact execution, human-activity epoch and eligibility
-still match the pre-query candidate. The runner revalidates again before sending.
+After empty history only, a short SQL transaction reserves an intervention only
+if the exact execution, human-activity epoch and eligibility still match the
+pre-query candidate. The claim itself has a bounded deadline; a timeout or
+cancellation before commit leaves no claim row and the candidate can be scanned
+again, while a commit keeps the persisted action identity and its deduplication.
+The runner revalidates again before sending.
 No SQL lock is held over history queries, retry backoff or planner I/O. The
 intervention uses this exact template with the persisted Stage name:
 
