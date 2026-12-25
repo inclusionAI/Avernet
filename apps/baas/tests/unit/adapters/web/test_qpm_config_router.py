@@ -35,6 +35,7 @@ def _make_item(id: int = 1, bot_id: str = "bot-001", qpm: int = 100) -> MagicMoc
     m.id = id
     m.bot_id = bot_id
     m.qpm = qpm
+    m.ingress_qpm = None
     m.env = "dev"
     m.gmt_create = None
     m.gmt_modified = None
@@ -181,3 +182,41 @@ class TestDeleteQpmConfig:
 
         assert exc_info.value.status_code == 404
         assert exc_info.value.detail["error_code"] == "QPM_CONFIG_NOT_FOUND"
+
+
+class TestIngressQpmField:
+    """Tests for the optional ingress_qpm field on bot-qpm routes."""
+
+    @pytest.mark.asyncio
+    async def test_upsert_passes_ingress_qpm(self):
+        mock_svc = MagicMock()
+        item = _make_item(bot_id="new-bot", qpm=200)
+        item.ingress_qpm = 600
+        mock_svc.upsert_config.return_value = item
+        request = BotQpmUpsertRequest(bot_id="new-bot", qpm=200, ingress_qpm=600)
+
+        result = await upsert_qpm_config(
+            request=request, op_ctx=_OP_CTX, service=mock_svc
+        )
+
+        assert result.data.ingress_qpm == 600
+        mock_svc.upsert_config.assert_called_once_with(
+            bot_id="new-bot", qpm=200, ingress_qpm=600
+        )
+
+    @pytest.mark.asyncio
+    async def test_update_passes_ingress_qpm(self):
+        mock_svc = MagicMock()
+        item = _make_item(bot_id="bot-001", qpm=500)
+        item.ingress_qpm = 120
+        mock_svc.update_config.return_value = item
+        request = BotQpmUpdateRequest(qpm=500, ingress_qpm=120)
+
+        result = await update_qpm_config(
+            bot_id="bot-001", request=request, op_ctx=_OP_CTX, service=mock_svc
+        )
+
+        assert result.data.ingress_qpm == 120
+        mock_svc.update_config.assert_called_once_with(
+            bot_id="bot-001", qpm=500, ingress_qpm=120
+        )

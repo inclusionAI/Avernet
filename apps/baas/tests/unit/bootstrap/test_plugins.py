@@ -171,6 +171,39 @@ class TestMessageRateLimitPolicySelector:
         assert policy.burst == 1
 
 
+
+
+class TestBotQpmConfigPolicySelector:
+    """bot_qpm_config selector wires the repository-backed provider."""
+
+    def test_bot_qpm_config_selector_wired(self):
+        from dependency_injector import providers
+
+        from secbaas.community.plugins.message_rate_limit_policy import (
+            BotQpmConfigMessageRateLimitPolicyProvider,
+        )
+
+        class _Repo:
+            def get_by_bot_id(self, bot_id: str):
+                return None
+
+        container = PluginContainer()
+        container.config.from_dict(
+            {
+                "plugins": {"message_rate_limit_policy": "bot_qpm_config"},
+                "message_rate_limit": {
+                    "enabled": True,
+                    "default": {"rate": 2.0, "burst": 5},
+                },
+            }
+        )
+        container.bot_qpm_repository.override(providers.Object(_Repo()))
+
+        provider = container.message_rate_limit_policy_plugin()
+
+        assert isinstance(provider, BotQpmConfigMessageRateLimitPolicyProvider)
+
+
 class TestRedisCacheSelector:
     """The redis cache option resolves to RedisCachePlugin with stub default."""
 

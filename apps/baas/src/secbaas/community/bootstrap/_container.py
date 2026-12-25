@@ -127,6 +127,7 @@ class ApplicationContainer(containers.DeclarativeContainer):
         config=config,
         connection_management=connection_management,
         ws_relay_session_repository=repository.ws_relay_session_repository,
+        bot_qpm_repository=repository.bot_qpm_repository,
     )
 
     services = providers.Container(

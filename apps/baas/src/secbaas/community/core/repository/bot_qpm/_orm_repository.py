@@ -41,23 +41,35 @@ class OrmBotQpmRepository(BotQpmRepository, OrmConnectionMixin):
         return row.to_record() if row else None
 
     @with_orm_session
-    def upsert(self, *, bot_id: str, qpm: int) -> None:
+    def upsert(
+        self, *, bot_id: str, qpm: int, ingress_qpm: int | None = None
+    ) -> None:
         env = get_current_env()
+        values: dict[str, object] = {"qpm": qpm, "gmt_modified": func.now()}
+        if ingress_qpm is not None:
+            values["ingress_qpm"] = ingress_qpm
         updated = (
             self._session.query(BotQpmConfigModel)
             .filter(
                 BotQpmConfigModel.bot_id == bot_id,
                 BotQpmConfigModel.env == env,
             )
-            .update(
-                {"qpm": qpm, "gmt_modified": func.now()},
-                synchronize_session=False,
-            )
+            .update(values, synchronize_session=False)
         )
         if updated == 0:
-            self._session.add(BotQpmConfigModel(bot_id=bot_id, qpm=qpm, env=env))
+            self._session.add(
+                BotQpmConfigModel(
+                    bot_id=bot_id, qpm=qpm, ingress_qpm=ingress_qpm, env=env
+                )
+            )
             self._session.flush()
-        log.info("[bot-qpm:upsert] bot_id=%s qpm=%s env=%s", bot_id, qpm, env)
+        log.info(
+            "[bot-qpm:upsert] bot_id=%s qpm=%s ingress_qpm=%s env=%s",
+            bot_id,
+            qpm,
+            ingress_qpm,
+            env,
+        )
 
     @with_orm_session
     def delete(self, bot_id: str) -> bool:

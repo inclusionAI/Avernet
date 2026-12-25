@@ -14,3 +14,4 @@ class BotQpmRecord:
     env: str | None
     gmt_create: datetime | None
     gmt_modified: datetime | None
+    ingress_qpm: int | None = None
