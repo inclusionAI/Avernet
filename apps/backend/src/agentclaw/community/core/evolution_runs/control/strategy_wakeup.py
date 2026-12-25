@@ -249,7 +249,7 @@ async def run_prompt(
             remaining = deadline - loop.time()
             if remaining <= PROBE_TIMEOUT_SECONDS:
                 return saved
-            cutoff = deadline - min(1.0, remaining / 2)
+            cutoff = deadline - PROBE_TIMEOUT_SECONDS
         since_ms = int(time.time() * 1000)
         task = asyncio.create_task(
             send(prompt if not attempt else WAKE_MESSAGE, attempt)

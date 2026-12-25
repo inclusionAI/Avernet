@@ -23,6 +23,25 @@ _SETTLE_INTERVAL = 15.0
 _CLOCK_SKEW_MS = 15_000
 
 
+_HARD_FAILURES = {
+    "401",
+    "403",
+    "FORBIDDEN",
+    "UNAUTHORIZED",
+    "UNAUTHENTICATED",
+    "AUTH_REQUIRED",
+    "ACCESS_DENIED",
+    "PERMISSION_DENIED",
+    "NOT_LINKED",
+    "NOT_PAIRED",
+    "SESSION_MISMATCH",
+    "IDENTITY_MISMATCH",
+    "BINDING_MISMATCH",
+    "CANCELLED",
+    "CANCELED",
+}
+
+
 class ResumeRejected(StrategyBotError):
     """An access or identity check failed. Never fall back to a prior reply."""
 
@@ -95,6 +114,8 @@ async def resume_strategy_chat(
             if empty_terminals >= _SETTLE_ATTEMPTS:
                 raise StrategyBotError("strategy_terminal_without_reply")
             await asyncio.sleep(_SETTLE_INTERVAL)
+        except PermissionError:
+            raise
         except OSError as exc:
             logger.warning("RSI strategy reconnect pending type=%s", type(exc).__name__)
             await asyncio.sleep(delay)
@@ -132,6 +153,24 @@ def _final_text(payload: dict) -> str:
     return _reply_text(payload.get("message"))
 
 
+def _rpc_payload(frame: dict, unavailable: str) -> dict:
+    """Never read a failed response as a reply or proof of an idle session."""
+    payload = frame.get("payload")
+    error = frame.get("error")
+    # An explicit denial takes precedence over an unavailable reason.
+    codes = [error.get("code") if isinstance(error, dict) else error]
+    if isinstance(payload, dict):
+        codes.extend((payload.get("reason"), payload.get("code")))
+    if any(
+        isinstance(code, (str, int)) and str(code).strip().upper() in _HARD_FAILURES
+        for code in codes
+    ):
+        raise ResumeRejected(unavailable)
+    if frame.get("ok") is not True or not isinstance(payload, dict):
+        raise StrategyBotError(unavailable)
+    return payload
+
+
 async def _history(ws: Any, session: str, identity: tuple[str, int]) -> str:
     request_id = uuid4().hex
     await ws.send(
@@ -153,11 +192,7 @@ async def _history(ws: Any, session: str, identity: tuple[str, int]) -> str:
                 return answer
         if frame.get("type") == "res" and frame.get("id") == request_id:
             break
-    payload = frame.get("payload") or {}
-    if frame.get("ok") is not True:
-        raise ResumeRejected("strategy_history_unavailable")
-    if not isinstance(payload, dict):
-        raise StrategyBotError("strategy_history_unavailable")
+    payload = _rpc_payload(frame, "strategy_history_unavailable")
     if payload.get("sessionKey", session) != session:
         raise ResumeRejected("strategy_history_unavailable")
     messages = payload.get("messages")
@@ -198,20 +233,14 @@ def _terminal(frame: dict, session: str) -> dict | None:
 def _confirmed_run(
     frame: dict, sent_at_ms: int, lost_at_ms: int, previous: tuple[str, int] | None
 ) -> tuple[str, int]:
-    payload = frame.get("payload") or {}
-    if frame.get("ok") is not True:
-        raise ResumeRejected("strategy_resume_unavailable")
-    if not isinstance(payload, dict):
-        raise StrategyBotError("strategy_resume_unavailable")
+    payload = _rpc_payload(frame, "strategy_resume_unavailable")
     if payload.get("resumed") is not True:
-        reason = payload.get("reason") or (frame.get("error") or {}).get("code")
+        reason = payload.get("reason")
         if reason not in ("NO_ACTIVE_RUN", "CACHE_LIMIT", "AMBIGUOUS_RUN"):
             reason = "UNAVAILABLE"
         logger.warning("RSI strategy resume rejected reason=%s", reason)
         if payload.get("resumed") is False and reason == "NO_ACTIVE_RUN":
             raise NoActiveStrategyRun("strategy_resume_unavailable")
-        if reason not in ("CACHE_LIMIT", "AMBIGUOUS_RUN"):
-            raise ResumeRejected("strategy_resume_unavailable")
         raise StrategyBotError("strategy_resume_unavailable")
     run_id = payload.get("runId")
     started = payload.get("startedAt")

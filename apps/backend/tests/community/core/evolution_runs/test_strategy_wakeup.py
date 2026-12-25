@@ -568,3 +568,34 @@ async def test_recoverable_code_from_probe_cannot_mask_failure(monkeypatch):
     )
     with pytest.raises(wake.StrategyBotError, match="strategy_chat_terminated"):
         await wake.run_prompt(send, probe, "original", 2)
+
+
+@pytest.mark.asyncio
+async def test_followup_leaves_room_for_slow_socket_cleanup(monkeypatch):
+    monkeypatch.setattr(wake, "IDLE_SECONDS", 0)
+    monkeypatch.setattr(wake, "POLL_SECONDS", 0.05)
+    monkeypatch.setattr(wake, "PROBE_TIMEOUT_SECONDS", 1.8)
+    closed = asyncio.Event()
+    started = asyncio.Event()
+
+    async def send(message, attempt):
+        if not attempt:
+            return "saved report"
+        started.set()
+        try:
+            await asyncio.Future()
+        finally:
+            await asyncio.sleep(1.15)
+            closed.set()
+
+    async def probe(since_ms):
+        if started.is_set():
+            return None, wake.SessionState.UNKNOWN
+        return None, wake.SessionState.IDLE
+
+    deadline = asyncio.get_running_loop().time() + 2.3
+    async with asyncio.timeout_at(deadline):
+        result = await wake.run_prompt(send, probe, "original", 1, deadline=deadline)
+        await asyncio.sleep(0.05)  # The caller must still verify the binding.
+    assert result == "saved report"
+    assert closed.is_set()
