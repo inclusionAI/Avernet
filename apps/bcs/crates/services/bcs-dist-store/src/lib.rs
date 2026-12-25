@@ -15,6 +15,7 @@
 //! - [`command`]: command-stream partitions shared by the Worker and Connectors.
 
 pub mod archive;
+pub mod blocking_read;
 pub mod capability;
 pub mod cell_generation;
 pub mod codec;

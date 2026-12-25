@@ -54,6 +54,8 @@ pub struct Recorder {
     before_mutate: Mutex<Option<(String, WriteCondition, JsonMutation)>>,
     deny: Mutex<Option<StoreCapability>>,
     missing_group_on_read: std::sync::atomic::AtomicBool,
+    pub early_empty: std::sync::atomic::AtomicBool,
+    pub simulate_idle: std::sync::atomic::AtomicBool,
 }
 
 impl Recorder {
@@ -333,12 +335,20 @@ impl StreamStorePlugin for Recorder {
         options: ReadOptions,
     ) -> StoreResult<Vec<StreamEntry>> {
         self.read("stream.read_group", key);
+        if self.simulate_idle.load(std::sync::atomic::Ordering::SeqCst) {
+            tokio::time::sleep(options.block.unwrap()).await;
+            return Ok(Vec::new());
+        }
+        if self.early_empty.load(std::sync::atomic::Ordering::SeqCst) && key.ends_with(":p0") {
+            return Ok(Vec::new());
+        }
         if self.missing_group_on_read.swap(false, std::sync::atomic::Ordering::SeqCst) {
             return Err(StoreError::GroupMissing);
         }
         self.model.read_group(key, group, consumer, options).await
     }
     async fn ack(&self, key: &str, group: &str, ids: &[StreamId]) -> StoreResult<u64> {
+        self.read("stream.ack", key);
         self.model.ack(key, group, ids).await
     }
     async fn claim_idle(
@@ -350,6 +360,7 @@ impl StreamStorePlugin for Recorder {
         start: Option<StreamId>,
         limit: NonZeroU32,
     ) -> StoreResult<ClaimPage> {
+        self.read("stream.claim_idle", key);
         self.model.claim_idle(key, group, consumer, min_idle, start, limit).await
     }
 }

@@ -228,10 +228,11 @@ impl StoreTaskFeed {
         let count = self.page_count()?;
         let streams = [StreamRead { key: key.to_owned(), after: after.map(stream_id) }];
         let options = ReadOptions { max_entries: count, block: Some(self.config.follow_block) };
-        let batches = self.io(async {
-            self.stores.streams.read(&streams, options).await
-                .map_err(|error| crate::error::from_read(&error))
-        }).await?;
+        let deadline = self.config.follow_timeout.unwrap_or(self.config.io_timeout);
+        let batches = tokio::time::timeout(deadline, self.stores.streams.read(&streams, options))
+            .await
+            .map_err(|_| unavailable("task_feed_read_timeout"))?
+            .map_err(|error| crate::error::from_read(&error))?;
         let [batch]: [StreamBatch; 1] = batches.try_into().map_err(|_| invalid("output_stream_batch"))?;
         if batch.key != key {
             return Err(invalid("output_stream_key"));

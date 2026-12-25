@@ -9,11 +9,12 @@ use bcs_service_api::{
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     sync::Arc,
+    time::Duration,
 };
 use tokio::{
     sync::watch,
     task::{AbortHandle, JoinSet},
-    time::{Instant, sleep_until},
+    time::{Instant, sleep, timeout},
 };
 
 #[derive(Default)]
@@ -138,13 +139,14 @@ impl WorkerRuntime {
     }
     async fn listen_one(&self, claim: ShardClaim) {
         let mut cursor = None;
-        // Use the provider-compatible half-timeout, not a separate polling cadence.
-        let wait = self.config.request_timeout / 2;
+        let (wait, deadline) = self.config.wake_limits();
+        let mut delay = Duration::ZERO;
         loop {
             let started = Instant::now();
-            let page = self
-                .bounded(self.inbox.read_wakes(claim.shard, cursor, wait))
-                .await;
+            let page = timeout(deadline, self.inbox.read_wakes(claim.shard, cursor, wait))
+                .await
+                .map_err(|_| err("wake_read_timeout"))
+                .and_then(|page| page.map_err(crate::runtime::store_error));
             if !self
                 .state()
                 .is_ok_and(|s| self.ready_locked(&s) && s.shards.get(&claim.shard) == Some(&claim))
@@ -153,21 +155,23 @@ impl WorkerRuntime {
             }
             match page {
                 Ok(page) => {
-                    let advanced = page.through != cursor;
+                    let advanced = page.through != cursor || !page.sids.is_empty();
                     cursor = page.through;
                     for sid in page.sids {
                         if self.signal_sid(claim.shard, sid).is_err() {
                             return;
                         }
                     }
-                    // Model or proxy implementations can return early with an empty page.
-                    if !advanced {
-                        sleep_until(started + wait).await;
+                    if advanced || started.elapsed() >= wait {
+                        delay = Duration::ZERO;
+                    } else {
+                        delay = (delay * 2).clamp(Duration::from_millis(100), Duration::from_secs(1));
+                        sleep(delay).await;
                     }
                 }
                 Err(error) => {
                     tracing::warn!(shard=claim.shard.0, code=%error.code, "wake read failed; durable reconciliation remains active");
-                    tokio::time::sleep(self.config.check_interval).await;
+                    sleep(self.config.check_interval).await;
                 }
             }
         }

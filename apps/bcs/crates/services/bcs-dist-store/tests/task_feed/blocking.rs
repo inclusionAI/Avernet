@@ -21,6 +21,61 @@ pub(super) async fn start(fixture: &Fixture) -> TaskCursor {
 }
 
 #[tokio::test]
+async fn independent_follow_budget_does_not_extend_snapshot_io() {
+    let fixture = Fixture::new().await;
+    let config = TaskFeedConfig {
+        follow_block: Duration::from_secs(120), follow_timeout: Some(Duration::from_secs(127)),
+        io_timeout: Duration::from_millis(40), ..Default::default()
+    };
+    for deadline in [Duration::ZERO, config.follow_block, Duration::MAX] {
+        assert!(fixture.try_with_config(TaskFeedConfig {
+            follow_timeout: Some(deadline), ..config.clone()
+        }).is_err());
+    }
+    let feed = fixture.with_config(config);
+    let cursor = start(&fixture).await;
+    let pause = fixture.storage.pause_after("before.stream.read", ":ev:", 1);
+    let mut live = feed.follow(scope(), cursor);
+    assert!(timeout(Duration::from_millis(80), live.next()).await.is_err());
+    let (append, _) = append_and_publish(&fixture).await;
+    pause.resume();
+    let FollowItem::Events { items, .. } = live.next().await.unwrap().unwrap() else { panic!() };
+    assert_eq!(items, append.events[..1]);
+    let _pause = fixture.storage.pause_after("document.read", ":task:", 1);
+    let result = timeout(Duration::from_millis(500), feed.restore(&scope(), &Tid(TID.into()))).await.unwrap();
+    assert!(matches!(result, Err(StoreError::NotApplied { code }) if code == "task_feed_read_timeout"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn early_empty_follow_retries_after_a_short_delay_and_is_cancellable() {
+    let fixture = Fixture::new().await;
+    let cursor = start(&fixture).await;
+    let budget = FollowBudget::new(1).unwrap();
+    let feed = fixture.with_config(TaskFeedConfig {
+        follow_block: Duration::from_secs(120), follow_timeout: Some(Duration::from_secs(127)),
+        ..Default::default()
+    }).with_follow_budget(budget.clone()).unwrap();
+    let key = fixture.layout.ev(&cursor.sid).unwrap();
+    *fixture.storage.output_reply.lock().unwrap() = Some(Ok(vec![StreamBatch {
+        key, page: StreamPage { entries: vec![], recovery: None },
+    }]));
+    let mut follow = feed.follow(scope(), cursor.clone());
+    let _pause = fixture.storage.pause_after("before.stream.read", ":ev:", 1);
+    assert!(timeout(Duration::from_millis(90), follow.next()).await.is_err());
+    assert_eq!(fixture.storage.output_reads.lock().unwrap().len(), 1);
+    assert!(timeout(Duration::from_millis(30), follow.next()).await.is_err());
+    assert_eq!(fixture.storage.output_reads.lock().unwrap().len(), 2);
+    drop(follow);
+    let stats = budget.take_stats();
+    assert_eq!((stats.active, stats.cancelled, stats.empty), (0, 1, 1));
+    let _pause = fixture.storage.pause_after("before.stream.read", ":ev:", 1);
+    let mut stalled = feed.follow(scope(), cursor);
+    let started = tokio::time::Instant::now();
+    assert!(matches!(stalled.next().await, Some(Err(StoreError::NotApplied { code })) if code == "task_feed_read_timeout"));
+    assert_eq!(started.elapsed(), Duration::from_secs(127));
+}
+
+#[tokio::test]
 async fn multiple_readers_resume_independently_after_an_empty_timeout() {
     let fixture = Fixture::new().await;
     let cursor = start(&fixture).await;

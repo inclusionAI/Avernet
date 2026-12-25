@@ -22,6 +22,7 @@ Public BCS owns coordination contracts, services, adapters and reusable plugins;
 - [Chat gateway storage](migrations/README.md#chat-gateway-storage) covers session mapping, task IDs and upgrade prerequisites.
 - [Configured catalog labels](docs/catalog-labels.md): policy, Agent/Group omission, persistence, full publication and compatibility gates.
 - [Distributed coordination contracts](crates/service-api/bcs-service-api/src/port/repo/distributed/README.md) — portable contracts and provider status
+- Distributed blocking reads for [Worker wake signals](crates/services/bcs-dist-worker/README.md#shard-wake-reads), [Connector commands](crates/services/bcs-dist-store/src/dispatch/README.md#command-read-lifetime) and [live TaskFeed output](crates/services/bcs-dist-store/src/task_feed/README.md#live-follow).
 - [Retained membership amendment](specs/2026-11-20-retained-membership-lease/spec.md) — CAS termination, client clocks and 30-day storage retention
 - [Public-group Bot usage policy](specs/2026-12-16-public-group-bot-usage/verification.md) — Owner-only `/bots/{bot_id}/policy`; local acceptance recorded, with MySQL, live cross-service and rollback gaps called out.
 - [Runtime store plugin API](crates/plugin-api/bcs-store-api/README.md) — capability contracts and provider harnesses

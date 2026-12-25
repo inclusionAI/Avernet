@@ -47,6 +47,7 @@
 use crate::shared::Shared;
 use async_trait::async_trait;
 use bcs_dist_model::{Did, Instance, PoolId};
+use bcs_dist_store::blocking_read::EmptyReadBackoff;
 use bcs_dist_store::command::{DID_FIELD, GROUP};
 use bcs_dist_store::error::{from_read, from_write};
 use bcs_service_api::port::repo::distributed::common::StoreError;
@@ -59,10 +60,11 @@ use futures::stream::FuturesUnordered;
 use std::collections::VecDeque;
 use std::num::NonZeroU32;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::Duration;
 use tokio::time::Instant;
 
-type GroupRead = BoxFuture<'static, (usize, Duration, Result<Vec<StreamEntry>, PluginError>)>;
+type GroupRead = BoxFuture<'static, (usize, Duration, Option<Result<Vec<StreamEntry>, PluginError>>)>;
 
 /// The `CommandFeedPort` provider: one per Connector process run, opened by
 /// `StoreDispatchQueue::notifications`. Used by one task at a time (`&mut`).
@@ -88,6 +90,9 @@ pub struct StoreCommandFeed {
     /// `reading[p]` is true while partition `p` has a read in `reads`,
     /// e.g. `[true, true, false, true]` right after partition 2 answered.
     reading: Vec<bool>,
+    // A delayed retry is not an in-flight group read. Recheck assignment
+    // before sending it, without delaying deliveries from other partitions.
+    retry: Vec<(EmptyReadBackoff, Option<Instant>)>,
     /// Deliveries read but not yet returned by `receive` (it returns at most
     /// `max`). They are already pending under this consumer.
     /// E.g. `[CommandDelivery { did: "s0042.7f3a9c.b21e.n2.a1", opaque:
@@ -110,7 +115,7 @@ pub struct StoreCommandFeed {
     /// `assigned[p]`: partition `p` is read (this instance owns it). A read
     /// already in flight on a partition no longer assigned is still
     /// collected; the claim then answers `NotOwner` for its hints.
-    assigned: Vec<bool>,
+    assigned: Arc<[AtomicBool]>,
 }
 
 impl StoreCommandFeed {
@@ -127,7 +132,8 @@ impl StoreCommandFeed {
             pool,
             consumer,
             reading: vec![false; keys.len()],
-            assigned: vec![false; keys.len()],
+            retry: vec![Default::default(); keys.len()],
+            assigned: (0..keys.len()).map(|_| AtomicBool::new(false)).collect(),
             reads: FuturesUnordered::new(),
             buffer: VecDeque::new(),
             reclaimed_at: None,
@@ -145,9 +151,14 @@ impl StoreCommandFeed {
     /// Starts a group read on every assigned partition that has none in flight.
     /// Only queues the futures; they make progress while `receive` polls
     /// `reads`.
-    fn start_reads(&mut self) {
+    fn start_reads(&mut self, deadline: Instant) -> Instant {
+        let mut next = deadline;
         for (partition, key) in self.keys.iter().enumerate() {
-            if self.reading[partition] || !self.assigned[partition] {
+            if self.reading[partition] || !self.assigned[partition].load(Relaxed) {
+                continue;
+            }
+            if let Some(at) = self.retry[partition].1 && at > Instant::now() {
+                next = next.min(at);
                 continue;
             }
             self.reading[partition] = true;
@@ -156,12 +167,19 @@ impl StoreCommandFeed {
                 max_entries: shared.config.read_batch,
                 block: Some(shared.config.read_block),
             };
+            let assigned = self.assigned.clone();
             self.reads.push(Box::pin(async move {
+                // A sibling may have satisfied receive before this future was
+                // first polled. Only already dispatched reads survive revocation.
+                if !assigned[partition].load(Relaxed) {
+                    return (partition, Duration::ZERO, None);
+                }
                 let started = Instant::now();
                 let entries = shared.stream.read_group(&key, GROUP, &consumer, options).await;
-                (partition, started.elapsed(), entries)
+                (partition, started.elapsed(), Some(entries))
             }));
         }
+        next
     }
 
     /// Buffers entries; one without a readable dispatch id is acked and
@@ -220,7 +238,7 @@ impl StoreCommandFeed {
                 break;
             }
             let partition = (self.reclaim_from + step) % partitions;
-            if !self.assigned[partition] {
+            if !self.assigned[partition].load(Relaxed) {
                 continue;
             }
             let page = self
@@ -317,22 +335,26 @@ impl CommandFeedPort for StoreCommandFeed {
             if Instant::now() >= deadline {
                 return Ok(Vec::new());
             }
-            self.start_reads();
+            let next = self.start_reads(deadline);
             if self.reads.is_empty() {
-                // Nothing assigned: wait out the timeout like an empty read.
-                tokio::time::sleep_until(deadline).await;
-                return Ok(Vec::new());
+                tokio::time::sleep_until(next).await;
+                continue;
             }
-            // Deadline passed (`Err`) or no read in flight (`None`): return
-            // empty; the reads stay.
+            // A retry timer or the receive deadline never cancels a group read.
             let Ok(Some((partition, elapsed, result))) =
-                tokio::time::timeout_at(deadline, self.reads.next()).await
+                tokio::time::timeout_at(next, self.reads.next()).await
             else {
-                return Ok(Vec::new());
+                continue;
             };
             self.reading[partition] = false;
+            let Some(result) = result else { continue };
             match result {
-                Ok(entries) => self.accept(partition, entries, false).await,
+                Ok(entries) => {
+                    let (backoff, retry_at) = &mut self.retry[partition];
+                    *retry_at = backoff.observe(entries.is_empty(), elapsed, self.shared.config.read_block)
+                        .map(|delay| Instant::now() + delay);
+                    self.accept(partition, entries, false).await;
+                }
                 Err(PluginError::GroupMissing) => {
                     // The stream was recreated: join again from the beginning.
                     let (shared, key) = (self.shared.clone(), self.keys[partition].clone());
@@ -385,10 +407,15 @@ impl CommandFeedPort for StoreCommandFeed {
 
     /// Reads only `partitions` from now on; numbers out of range are ignored.
     fn assign(&mut self, partitions: &[u32]) {
-        self.assigned.iter_mut().for_each(|assigned| *assigned = false);
+        self.assigned.iter().for_each(|assigned| assigned.store(false, Relaxed));
         for partition in partitions {
-            if let Some(assigned) = self.assigned.get_mut(*partition as usize) {
-                *assigned = true;
+            if let Some(assigned) = self.assigned.get(*partition as usize) {
+                assigned.store(true, Relaxed);
+            }
+        }
+        for (assigned, retry) in self.assigned.iter().zip(&mut self.retry) {
+            if !assigned.load(Relaxed) {
+                *retry = Default::default();
             }
         }
     }

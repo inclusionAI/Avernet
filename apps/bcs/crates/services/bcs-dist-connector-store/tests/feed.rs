@@ -129,6 +129,80 @@ async fn pending_hints_of_a_dead_consumer_are_taken_over() {
     live.ack(&got[0]).await.unwrap();
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_queued_but_unsent_group_read_cannot_start_after_revocation() {
+    let store = Arc::new(Recorder::default());
+    let mut reader = queue_with(&store, Arc::new(FixedLiveness(
+        bcs_service_api::port::repo::distributed::ownership::Liveness::Unknown,
+    )), config(2)).notifications(pool(), instance("conn-a")).await.unwrap();
+    // Partition 0 answers immediately. Partition 1 is queued and still unpolled.
+    WorkerFixture::new(&store).notify().await;
+    reader.assign(&[0, 1]);
+    let delivery = reader.receive(max(1), SHORT).await.unwrap();
+    assert_eq!(delivery[0].did, did());
+    reader.assign(&[]);
+    assert!(reader.receive(max(1), SHORT).await.unwrap().is_empty());
+    assert_eq!(store.count("stream.read_group"), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn retry_wait_is_local_and_a_revoked_partition_does_not_reissue() {
+    let store = Arc::new(Recorder::default());
+    let mut board = config(2);
+    board.read_block = Duration::from_secs(120);
+    let mut reader = queue_with(&store, Arc::new(FixedLiveness(
+        bcs_service_api::port::repo::distributed::ownership::Liveness::Unknown,
+    )), board).notifications(pool(), instance("conn-a")).await.unwrap();
+    reader.assign(&[0, 1]);
+    store.early_empty.store(true, std::sync::atomic::Ordering::SeqCst);
+    for (ms, count) in [(90, 2), (195, 3), (20, 4)] {
+        assert!(reader.receive(max(1), Duration::from_millis(ms)).await.unwrap().is_empty());
+        assert_eq!(store.count("stream.read_group"), count);
+    }
+    reader.assign(&[1]);
+    assert!(reader.receive(max(1), Duration::from_secs(1)).await.unwrap().is_empty());
+    assert_eq!(store.count("stream.read_group"), 4);
+}
+
+#[tokio::test(start_paused = true)]
+async fn idle_partition_read_count_over_thirty_virtual_minutes() {
+    for (seconds, expected) in [(1, 1800), (120, 15)] {
+        let store = Arc::new(Recorder::default());
+        store.simulate_idle.store(true, std::sync::atomic::Ordering::SeqCst);
+        let mut board = config(1);
+        board.read_block = Duration::from_secs(seconds);
+        let mut reader = queue_with(&store, Arc::new(FixedLiveness(
+            bcs_service_api::port::repo::distributed::ownership::Liveness::Unknown,
+        )), board).notifications(pool(), instance("conn-a")).await.unwrap();
+        reader.assign(&[0]);
+        for _ in 0..1800 {
+            assert!(reader.receive(max(1), Duration::from_secs(1)).await.unwrap().is_empty());
+        }
+        assert_eq!(store.count("stream.read_group"), expected);
+        assert_eq!(store.count("stream.claim_idle"), 180);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn long_read_spans_receives_and_idle_takeover_rounds() {
+    let store = Arc::new(Recorder::default());
+    let mut board = config(1);
+    board.read_block = Duration::from_secs(120);
+    let mut feed = queue_with(&store, Arc::new(FixedLiveness(
+        bcs_service_api::port::repo::distributed::ownership::Liveness::Unknown,
+    )), board).notifications(pool(), instance("conn-a")).await.unwrap();
+    feed.assign(&[0]);
+    for _ in 0..21 {
+        assert!(feed.receive(max(1), Duration::from_secs(1)).await.unwrap().is_empty());
+    }
+    assert_eq!(store.count("stream.read_group"), 1);
+    assert_eq!(store.count("stream.claim_idle"), 3);
+    WorkerFixture::new(&store).notify().await;
+    let delivery = feed.receive(max(1), SHORT).await.unwrap();
+    assert_eq!(delivery[0].did, did());
+    feed.ack(&delivery[0]).await.unwrap();
+}
+
 #[tokio::test]
 async fn a_started_read_is_kept_across_receive_calls() {
     let store = Arc::new(Recorder::default());
