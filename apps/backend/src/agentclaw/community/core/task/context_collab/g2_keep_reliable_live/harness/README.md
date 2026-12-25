@@ -311,9 +311,11 @@ exception types, not private provider payloads. Per-Collet failures are counted
 and isolated; scan failures are logged and the lifecycle continues next tick.
 An unknown whole-task redo additionally fences its entire execution/human epoch:
 neither another action id nor the other redo kind (missing-work versus
-stale-work) may initiate another whole-task retry. Only a genuinely new epoch
-does. Ordinary progress questions and the six-hour escalation are not recovery
-resends and remain independent of that fence.
+stale-work) may initiate another whole-task retry. A claim with no result
+(interrupted, cancelled or finish-failed) is treated identically to an unknown
+provider outcome. Only a genuinely new epoch does. Ordinary progress questions
+and the six-hour escalation are not recovery resends and remain independent of
+that fence.
 
 ## Verification
 

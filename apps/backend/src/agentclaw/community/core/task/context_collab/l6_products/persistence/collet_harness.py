@@ -446,7 +446,13 @@ class SqlColletHarnessRepository:
     def _has_unknown_whole_task_redo(
         self, session, axes, root, observation: HarnessObservation
     ) -> bool:
-        """Check both whole-task redo identities for an unknown outcome."""
+        """Check both whole-task redo identities for an unresolved outcome.
+
+        A claim without a result is an interrupted, cancelled or finish-failed
+        delivery: it is indistinguishable from an unknown provider outcome and
+        must fence the other kind in the same execution/human epoch. Changing
+        the action id or kind therefore cannot authorize another whole-task redo.
+        """
         for kind in (
             HarnessActionKind.MISSING_WORK_INTERVENTION,
             HarnessActionKind.STALE_WORK_INTERVENTION,
@@ -462,6 +468,8 @@ class SqlColletHarnessRepository:
             )
             result = self._event(session, axes, root, action_id + ":result")
             if result is None:
+                if self._event(session, axes, root, action_id) is not None:
+                    return True
                 continue
             payload = load(result.payload)
             if type(payload) is dict and payload.get("outcome") == "unknown":

@@ -287,6 +287,46 @@ async def test_unknown_missing_work_fences_stale_kind_in_same_epoch(supervised):
 
 
 @pytest.mark.asyncio
+async def test_interrupted_missing_work_claim_fences_stale_kind_in_same_epoch(
+    supervised,
+):
+    h = supervised
+    age_state(h, timedelta(minutes=21))
+    # Crash/cancel/finish failure: the claim exists but no result ever does.
+    with actor_context_scope(HARNESS_ACTOR):
+        observation = h.store.history_observation(h.collet.id, NOW)
+        assert observation is not None
+        claim = h.store.claim_observed(
+            h.collet.id,
+            NOW,
+            observation=observation,
+            has_messages=False,
+            last_message_at=None,
+        )
+        assert claim.status is ClaimStatus.CLAIMED
+    assert not audit(h, "product_runtime.harness.result")
+
+    # New stale evidence in the same epoch must not become a second whole-task
+    # redo through a different action kind.
+    h.bot.get_session_messages.return_value = [
+        {
+            "role": "assistant",
+            "content": "working",
+            "created_at": (NOW - timedelta(minutes=11)).isoformat(),
+        }
+    ]
+    assert (await h.harness.run_once())["sent"] == 0
+    h.interactive.assert_not_awaited()
+    kinds = [
+        json.loads(payload)["action"]["kind"]
+        for _, payload, _ in audit(h, "product_runtime.harness.claimed")
+    ]
+    assert kinds == [K.MISSING_WORK_INTERVENTION.value]
+    # Observation still continues after the interrupted claim.
+    assert h.bot.get_session_messages.await_count == 1
+
+
+@pytest.mark.asyncio
 async def test_do_nothing_then_new_stale_evidence_is_still_evaluated(supervised):
     h = supervised
     age_state(h, timedelta(minutes=21))
