@@ -29,7 +29,7 @@ from ._ws_failure import (
     WsFrame,
     event_dict,
     event_error_code,
-    event_matches_ack,
+    frame_claim_owners,
 )
 
 logger = get_logger("core-bot-run")
@@ -149,13 +149,16 @@ class AsyncChatEvents:
         state: SessionState,
         *,
         pending: bool = False,
+        withhold_code: bool = False,
     ) -> None:
+        """Deliver a WS terminal error; ``pending`` defers the code, ``withhold_code`` keeps it None."""
+        error_code = None if (pending or withhold_code) else event_error_code(frame)
         raw_code = frame.get("errorCode", "") if source != "error" else ""
         failure = ChatFailure.from_error(
             frame.get("errorMessage", ""),
             source=source,
             raw_error_code=raw_code if isinstance(raw_code, str) else "",
-            error_code=None if pending else event_error_code(frame),
+            error_code=error_code,
         )
         apply_terminal_failure(
             state,
@@ -172,24 +175,36 @@ class AsyncChatEvents:
         source: str,
         legacy: tuple[str, SessionState] | None,
     ) -> bool:
-        # COSEC: prefer proof of the owning run over the legacy (fuzzy) route.
-        # Do not attach a code if more than one live request claims the frame.
-        owner = None
-        for key, state in self._sessions.items():
-            if event_matches_ack(frame, state.ws_ack, key):
-                if owner is not None:
-                    return False
-                owner = state
-        if owner is not None:
+        # COSEC: prefer proof of the owning run over the legacy (fuzzy) route;
+        # never attach a code when more than one live request claims the frame.
+        owner, ambiguous = frame_claim_owners(frame, self._sessions)
+        if owner is not None and not ambiguous:
             self._deliver_ws_error(frame, source, owner)
             return True
 
         if legacy is not None:
             key, state = legacy
-            if key in frame.awaiting_ack:
+            if key in frame.awaiting_ack and not ambiguous:
                 # Deliver now; only the code waits for this session's ACK.
                 self._deliver_ws_error(frame, source, state, pending=True)
                 return True
+            # Withheld (COSEC), decided at delivery: for an ambiguous claim
+            # no session may take the code, and re-running the identical
+            # event_matches_ack predicate at resolve time cannot revive an
+            # unproven settled ACK — a pending frame could only ever match a
+            # later attempt's ACK (cross-run misattribution).
+            logger.warning(
+                "[ws-error] error_code withheld (%s), COSEC: sessionKey=%s, "
+                "source=%s, event_run_id=%s, ack_settled=%s, registry_key=%s",
+                "ambiguous claim" if ambiguous else "not proven vs settled ACK",
+                frame.get("sessionKey", ""),
+                source,
+                frame.get("runId", frame.get("run_id")),
+                state.ws_ack is not None,
+                key,
+            )
+            self._deliver_ws_error(frame, source, state, withhold_code=True)
+            return True
         return False
 
     def _on_ws_send_ack(self, session_key: str, ack: WsFrame) -> None:
@@ -210,8 +225,15 @@ class AsyncChatEvents:
         source: str,
         error_code: str = "",
     ) -> None:
+        """Apply a terminal engine error without fabricating an unverified code.
+
+        Plain (non-WsFrame) payloads carry no ACK provenance, so the raw code
+        only enriches the message; ``_route_ws_error`` decides WS frames' code.
+        """
         failure = ChatFailure.from_error(
-            error_msg, source=source, raw_error_code=error_code
+            error_msg,
+            source=source,
+            raw_error_code=error_code,
         )
         apply_terminal_failure(
             state,

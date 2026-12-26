@@ -41,6 +41,7 @@ from ._run_outcome import resolve_terminal_failure
 from ._session_key_matcher import SessionKeyMatcher
 from ._session_state import SessionState
 from ._stream_disconnect import disconnect_current_stream
+from ._ws_failure import event_matches_ack
 
 logger = get_logger("core-bot-run")
 
@@ -79,6 +80,23 @@ class AsyncChatClient(AsyncChatEvents):
         finally:
             await client.close()
     """
+
+    def _pending_frame_contenders(self, state: SessionState, session_key: str) -> int:
+        """Count other live sessions whose settled ACK also claims the pending frame.
+
+        COSEC: when more than one session's ACK matches the same pending error
+        frame the code is ambiguous and must be withheld at resolution, even
+        if this session's own ACK would prove it.
+        """
+        frame = state.pending_failure_frame
+        if frame is None:
+            return 0
+        return sum(
+            1
+            for other_key, other_state in self._sessions.items()
+            if other_state is not state
+            and event_matches_ack(frame, other_state.ws_ack, other_key)
+        )
 
     def __init__(
         self,
@@ -300,11 +318,18 @@ class AsyncChatClient(AsyncChatEvents):
             else:
                 await state.chat_complete.wait()
 
-            # 解析终态失败（含 pending WS 校验）并通过 ChatResult 返回
+            # 解析终态失败（含 pending WS 校验）并通过 ChatResult 返回；
+            # 若其他会话的已结算 ACK 也认领同一帧，COSEC 拒绝落码
             return ChatResult(
                 state.content,
                 state.agent_payloads,
-                resolve_terminal_failure(state, session_key),
+                resolve_terminal_failure(
+                    state,
+                    session_key,
+                    contending_claims=self._pending_frame_contenders(
+                        state, session_key
+                    ),
+                ),
             )
 
         finally:
@@ -385,7 +410,13 @@ class AsyncChatClient(AsyncChatEvents):
             # 消费 stream_queue，逐 chunk 产出
             async for chunk in self._drain_stream_queue(queue, timeout):
                 if chunk.type == "error" and state.pending_failure_frame is not None:
-                    resolved = resolve_terminal_failure(state, session_key)
+                    resolved = resolve_terminal_failure(
+                        state,
+                        session_key,
+                        contending_claims=self._pending_frame_contenders(
+                            state, session_key
+                        ),
+                    )
                     if resolved is not None:
                         chunk = resolved.to_stream_chunk()
                 yield chunk
