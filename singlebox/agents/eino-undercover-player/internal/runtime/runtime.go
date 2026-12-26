@@ -25,11 +25,14 @@ type run struct {
 type Memory struct {
 	mu        sync.Mutex
 	runs      map[string]*run
+	private   map[string]domain.Private
 	completed []string
 	limit     int
 }
 
-func NewMemory() *Memory { return &Memory{runs: make(map[string]*run), limit: 1024} }
+func NewMemory() *Memory {
+	return &Memory{runs: make(map[string]*run), private: make(map[string]domain.Private), limit: 1024}
+}
 
 type Runtime struct {
 	ctx    context.Context
@@ -76,6 +79,15 @@ func (r *Runtime) Dispatch(f *protocol.Frame) {
 		r.Reject(f.ID, "invalid_request")
 		return
 	}
+	if f.Method == "chat.history" && (p.Canonical == "" || p.Canonical == p.Session) {
+		r.reply(f.ID, Frame{"session_key": p.Session, "session_id": p.Session, "messages": []any{}})
+		return
+	}
+	if f.Method == "chat.inject" && p.Canonical == p.Session {
+		// 群广播仅确认接收，不进入决策上下文。
+		r.reply(f.ID, Frame{})
+		return
+	}
 	if f.Method != "chat.send" || p.Canonical != p.Session {
 		r.Reject(f.ID, "invalid_request")
 		return
@@ -95,18 +107,24 @@ func (r *Runtime) start(f *protocol.Frame) {
 		}
 		return
 	}
+	previous := m.private[s]
 	m.mu.Unlock()
 	text, err := f.Text()
 	if err != nil {
 		r.Reject(id, "invalid_request")
 		return
 	}
-	task, err := protocol.Parse(text, domain.Private{})
+	task, err := protocol.Parse(text, previous)
 	if err != nil {
 		r.Reject(id, "invalid_request")
 		return
 	}
 	m.mu.Lock()
+	if task.Word != "" && ((previous.Word != "" && previous != task.Private) || (previous.Word == "" && len(m.private) >= m.limit)) {
+		m.mu.Unlock()
+		r.Reject(id, "invalid_request")
+		return
+	}
 	if len(m.runs) >= m.limit {
 		// 仅回收完成记录，活动任务不能被挤掉。
 		if len(m.completed) == 0 {
@@ -116,6 +134,9 @@ func (r *Runtime) start(f *protocol.Frame) {
 		}
 		delete(m.runs, m.completed[0])
 		m.completed = m.completed[1:]
+	}
+	if task.Word != "" {
+		m.private[s] = task.Private
 	}
 	ctx, cancel := context.WithTimeout(r.ctx, r.budget)
 	v := &run{id: id, session: s, owner: r, cancel: cancel, done: make(chan struct{})}
