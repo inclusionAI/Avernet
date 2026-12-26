@@ -110,15 +110,29 @@ async def test_history_failure_retries_three_times_but_empty_is_final(
 
 
 @pytest.mark.asyncio
-async def test_existing_messages_are_rechecked_without_consuming_a_claim(supervised):
+async def test_existing_messages_defer_rechecks_until_the_dispatch_gate(supervised):
     h = supervised
     age_state(h, timedelta(minutes=11))
-    assert (await h.harness.run_once())["sent"] == 0
-    assert (await h.harness.run_once())["sent"] == 0
-    assert h.bot.get_session_messages.await_count == 2
+    now = [NOW]
+    harness = ColletHarness(
+        h.store,
+        SimpleNamespace(interactive=h.interactive),
+        h.bot,
+        clock=lambda: now[0],
+    )
+    assert (await harness.run_once())["sent"] == 0
+    # Same execution/human epoch inside the cooldown: no second remote read,
+    # but the ordinary SQL claim still runs.
+    now[0] += timedelta(minutes=1)
+    assert (await harness.run_once())["sent"] == 0
+    assert h.bot.get_session_messages.await_count == 1
     assert not audit(h, "product_runtime.harness.claimed")
+    # Past dispatch + 20 minutes with empty history: the existing missing-work
+    # claim resumes as soon as the cooldown expires.
+    now[0] += timedelta(minutes=9)
     h.bot.get_session_messages.return_value = []
-    assert (await h.harness.run_once())["sent"] == 1
+    assert (await harness.run_once())["sent"] == 1
+    assert h.bot.get_session_messages.await_count == 2
     assert h.interactive.await_args.args[2] == expected_message()
 
 

@@ -143,8 +143,8 @@ requests the supported maximum rather than assuming the first entry is newest.
 This does not expand the provider's own history window or guarantee a full
 session history. Any returned message counts; the harness does not filter by role
 or infer work from message text. Nonempty history consumes no intervention claim
-and remains eligible for inspection on later ticks. A successful empty response
-immediately qualifies for recovery. A failed query is retried at most **three
+and remains eligible for inspection once its deterministic probe cooldown
+expires. A successful empty response immediately qualifies for recovery. A failed query is retried at most **three
 times after the initial attempt** (four attempts total), with a one-second wait
 between failures.
 A later successful response wins, whether empty or nonempty. If all attempts
@@ -216,6 +216,28 @@ progress question, redispatch, force a failure state or bypass planner/budget/
 CAS/cancellation authority. A given execution/human epoch gets at most one
 reserved stale retry, and it is never automatically resent after a timeout or
 crash.
+
+## Probe cooldown for nonempty fresh sessions
+
+While a RUNNING Stage's session is nonempty and fresh, neither history rule can
+fire: missing work is excluded by the nonempty fact, and the stale-work gates
+have not passed. Re-reading the same `limit=1000` history every minute therefore
+only re-confirms "no intervention". The runner records a deterministic
+`skip_until` per execution/human epoch in a bounded process-local table:
+
+```text
+skip_until = max(newest message + 10 minutes, Stage dispatch + 20 minutes)
+```
+
+A nonempty session without a parseable timestamp conservatively uses
+`Stage dispatch + 20 minutes`; an empty session or exhausted history read
+returns no deferral and keeps the immediate claim path. Before `skip_until` the
+remote read is skipped, but the ordinary idle rules are still evaluated with
+pure SQL on every tick. At or after `skip_until`, a new dispatch, or a new human
+message (all of which change the `product-harness-v1:` intervention identity),
+the harness probes again. The table is capped well below 1 MiB, drops expired or
+superseded entries, and is cleared when keyset pagination wraps back to its
+first page.
 
 ## Human activity and trusted identity
 
@@ -312,6 +334,8 @@ The missing-work rule's SQL/consumer tests are in
 Stale-work checks, including prefix-limited multi-message history and message
 ordering, are covered in
 `tests/community/repository/task/context_collab/product_relational/test_harness_stale_work.py`.
+Probe-cooldown policy and process-local table tests are in
+`tests/community/core/task/context_collab/test_harness_probe_cooldown.py`.
 Together they exercise the 12-hour creation window (including expiry before
 delivery), thresholds, input receipt timing, persisted identity routing,
 concurrent claims, restart behavior, scope isolation, history-query retry bounds,
