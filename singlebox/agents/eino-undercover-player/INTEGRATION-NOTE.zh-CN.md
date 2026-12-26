@@ -18,3 +18,22 @@ BCS 的 `build_node_prompt` 按头部、Input JSON、直接父节点产物和最
 | 独立遗言 | 本次正文的原话及同会话本人信息 | 指出怀疑席位，用「」引出该席位至少两个字的原话，遵守指定上限（默认 35 字），不披露身份、不与自己的词比较 |
 
 词牌只供本人决策或本地校验。没有历史查询、工具调用和跨局补全。
+
+## 实际决策图
+
+```text
+START → route → ready → END
+          ├→ speech ─┐
+          ├→ eulogy ─┼→ model → parse → validate → format → END
+          └→ vote ───┘                     ├→ repair → route
+                                           └→ 耗尽时报错
+```
+
+运行 `go test -v -run 'TestRoutes|TestRepair' ./internal/agent` 核对节点顺序。
+预备只有 route 和 ready。非法投票从 validate 经 repair 回到 route，再走 vote。
+每次 Invoke 独立保存任务与反馈，最多三次模型调用，图另设 24 步上限。
+反馈只说明违反的规则，失败草稿不发送。模型调用失败直接返回错误。
+
+首轮描述至少适用于四种事物，第二轮三种，之后两种。提示要求避免谐音和定义，
+静态检查只保证长度、本人整词、连续两字及拆字边界。玩家不知道对家词，
+语义泄露和引用是否构成合理怀疑仍需复核公开发言。
