@@ -41,6 +41,11 @@ internal_dependencies:
   - agentclaw.community.core.service_bot.errors
   - agentclaw.community.core.service_bot.repository.models
   - agentclaw.community.core.agentswarm.domain.models
+  - agentclaw.community.core.bot_collaborator.models
+  - agentclaw.community.core.bot_collaborator.protocols
+  - agentclaw.community.core.bot_management.addressing
+  - agentclaw.community.core.bot_management.errors
+  - agentclaw.community.core.bot_management.owner_handoff.guard
   - agentclaw.community.core.bot_genome
   - agentclaw.community.core.bot_management.manifest_seam
   - agentclaw.community.core.content_store
@@ -256,13 +261,21 @@ Outside self-service, bare IDs require a unique explicit binding and authorized
 admins can target full addresses. Only owners can include history or deliver drafts.
 
 The [experience dataset](experience_dataset.py) freezes at first staging.
-The store must support atomic create-if-absent. Sessions contain bounded
+The mount bridge must implement [SnapshotStore](experience_dataset.py).
+Back `create_once` with atomic create-if-absent and retain the winning bytes
+when another worker wins. A storage failure must raise, and `read_bytes` may
+return `None` only for a missing object. Verify the bridge before enabling
+history. A bridge without this capability fails before any history is read.
+Runs with both options off do not require this capability.
+
+Sessions contain bounded
 turn previews, not observation trees. Feedback comes from the owner's own
 submissions. Common secrets and personal identifiers are masked on a best-effort
 basis. Treat remaining text as private, untrusted input. The strategy reads
 `ctx.experience.sessions()` and `ctx.experience.feedback()` with the selected
 window. Prior evaluator feedback stays separate in `ctx.evaluation`.
-A successor reuses the original snapshot and fails if it is absent or invalid.
+Successors and retries reuse the original snapshot and fail if it is absent
+or invalid. Clone the run to capture a new window of history.
 `GET /runs/{rid}/strategy-input` returns an `experience` summary with root ID,
 counts and digest after capture. It does not return the conversation text.
 
@@ -532,6 +545,8 @@ Profiles are private to the current tenant, environment and owner by default.
 A host can map an exact approved registered profile ID to its publisher with
 `shared_bot_profiles`. Other admitted operators may select that ID and see its
 pinned references. Their run, evidence and review remain scoped to them.
+Clones and evaluation retries use the pinned profile ID, publisher and timeout.
+A revoked or remapped share blocks replay of that configuration.
 Sharing does not grant access to the publisher's other catalog entries.
 Disabling the profile prevents subsequent use and delivery. Writes
 require operator and publisher access and an `Idempotency-Key`. A publisher

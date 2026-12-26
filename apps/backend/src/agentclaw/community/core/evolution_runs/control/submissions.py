@@ -417,6 +417,7 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
             spec["api"]["owner_profile"] = "bp_" + spec["conditions_sha256"]
     if publisher:
         spec["api"]["profile_publisher"] = publisher
+        spec["api"]["shared_profile_ref"] = "bp_" + spec["conditions_sha256"]
     if not is_repo and (exp["include_sessions"] or exp["include_feedback"]):
         spec["api"]["experience_version"] = 1
     if cfg.strategy_model and "models@1" in datasets.needs(ctx, approved):
@@ -495,8 +496,11 @@ def append(ctx, source, body, seed, fingerprint):
     config, ev = _bind_evaluation(ctx, kind, config)
     options = ev.pop("scoring", None)
     api.pop("profile_publisher", None)
+    api.pop("shared_profile_ref", None)
+    api.pop("owner_profile", None)
     if publisher := ev.pop("profile_publisher", None):
         api["profile_publisher"] = publisher
+        api["shared_profile_ref"] = "bp_" + ev["conditions_sha256"]
     spec.pop("bot_plan", None)
     spec.update(ev)
     if "bot_plan" in ev:

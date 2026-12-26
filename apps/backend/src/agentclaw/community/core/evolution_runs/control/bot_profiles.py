@@ -99,6 +99,24 @@ def profile_context(ctx, ref):
     return other
 
 
+def replay_evaluation(ctx, spec):
+    """Rebind a shared alias in its original catalog, even for a failed fork."""
+    api = spec["api"]
+    publisher = api.get("profile_publisher")
+    if not publisher and not api.get("owner_profile"):
+        return api["request"]["evaluation"]
+    ref = "bp_" + _profile_digest(spec)
+    if publisher:
+        require(
+            api.get("shared_profile_ref", ref) == ref
+            and ctx.cfg.shared_bot_profiles.get(ref) == publisher
+            and publisher in ctx.cfg.publishers,
+            "profile_not_active",
+            Failure.CONFLICT,
+        )
+    return {"profile_ref": ref, "timeout_s": spec["eval_timeout_s"]}
+
+
 def lookup(ctx, spec):
     publisher = spec["api"].get("profile_publisher")
     if publisher:

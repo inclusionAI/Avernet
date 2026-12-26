@@ -414,3 +414,153 @@ def test_new_owner_needs_only_target_and_cannot_escalate(api):
     change(profile, "disabled")
     api.caller.user_id = "newcomer"
     call("POST", "/runs", 409, json=body)
+
+
+def test_owner_retry_keeps_experience_and_clone_starts_fresh(api, tmp_path):
+    from agentclaw.community.core.evolution_runs.control.driver import ApiMountDriver
+    from agentclaw.community.core.evolution_runs.mount_loop import _spec_from_payload
+
+    profile, _ = published_profile(api)
+    ref = profile["profile_id"]
+    api.service.cfg = replace(
+        api.policy,
+        dynamic_bot_targets=True,
+        shared_bot_profiles={ref: "user"},
+        self_service_bot_profile=ref,
+    )
+    api.caller.user_id = api.bots.resolve.return_value.owner_id = "newcomer"
+    call = api.request
+    body = {
+        "target": {"kind": "bot", "bot_id": "mine"},
+        "params": {"include_feedback": True},
+    }
+    rid = call("POST", "/runs", 202, json=body)["run_id"]
+    store = Store()
+    loader = Mock(return_value=[{"comment": "original"}])
+    driver = ApiMountDriver(
+        coordinator=Mock(),
+        journal=api.journal,
+        store=store,
+        sandbox=Mock(),
+        experience_exporter=DefaultBotExperienceExporter(feedback_loader=loader),
+    )
+
+    def capture(run_id):
+        row = api.journal[run_id]
+        row["state"] = "running"
+        spec = _spec_from_payload(run_id, row["payload"]["spec"])
+        driver._export_experience(spec, tmp_path / run_id)
+        api.storage.update(store)
+        row["state"] = "failed"
+        return call("GET", f"/runs/{run_id}/strategy-input")["experience"]
+
+    original = capture(rid)
+    loader.return_value = [{"comment": "new"}]
+    from copy import deepcopy
+
+    successor = deepcopy(api.journal[rid])
+    successor["id"] = "successor"
+    successor["payload"].update(loop_root_run_id=rid, round_index=2)
+    api.journal["successor"] = successor
+    retry = call("POST", "/runs/successor:retry", 202, json={})["run_id"]
+    assert capture(retry) == original
+    assert loader.call_count == 1
+    retry_again = call("POST", f"/runs/{retry}:retry", 202, json={})["run_id"]
+    assert capture(retry_again) == original
+    assert loader.call_count == 1
+    clone = call("POST", f"/runs/{rid}:clone", 202, json={})["run_id"]
+    assert capture(clone)["sha256"] != original["sha256"]
+    assert loader.call_count == 2
+
+
+def test_shared_profile_survives_clone_and_both_evaluation_retries(api):
+    profile, _ = published_profile(api)
+    ref = profile["profile_id"]
+    api.service.cfg = replace(
+        api.policy,
+        dynamic_bot_targets=True,
+        shared_bot_profiles={ref: "user"},
+        bot_strategy_sources={"other": "private:other"},
+    )
+    api.caller.user_id = api.bots.resolve.return_value.owner_id = "other"
+    call = api.request
+    body = dict(
+        strategy_ref="examples/goal@1.0.0",
+        execution_mode="strategy_and_eval",
+        target=dict(kind="bot", bot_id="second:other"),
+        params=dict(goal="improve"),
+        evaluation={"profile_ref": ref, "timeout_s": 1200},
+    )
+    rid = call("POST", "/runs", 202, json=body)["run_id"]
+    row = api.journal[rid]
+    row["state"] = "failed"
+    row["payload"].update(
+        mount_state={"phase": "failed"}, candidate={"patch_sha256": "fixed"}
+    )
+    clone = call("POST", f"/runs/{rid}:clone", 202, json={})["run_id"]
+    retry = call("POST", f"/evaluations/{rid}:retry", 202)["evaluation_id"]
+    api.journal[retry]["state"] = "failed"
+    again = call("POST", f"/evaluations/{retry}:retry", 202)["evaluation_id"]
+    for item in (rid, clone, retry, again):
+        spec = api.journal[item]["payload"]["spec"]
+        assert spec["api"]["profile_publisher"] == "user"
+        assert spec["api"]["shared_profile_ref"] == ref
+        assert "bp_" + spec["conditions_sha256"] == ref
+        assert spec["eval_timeout_s"] == 1200
+    api.service.cfg = replace(api.service.cfg, shared_bot_profiles={})
+    call("POST", f"/evaluations/{rid}:retry", 409)
+    call("POST", f"/runs/{rid}:clone", 409, json={})
+
+
+def test_owner_clones_successor_without_inheriting_server_feedback(api):
+    profile, _ = published_profile(api)
+    ref = profile["profile_id"]
+    api.service.cfg = replace(
+        api.policy,
+        dynamic_bot_targets=True,
+        shared_bot_profiles={ref: "user"},
+        self_service_bot_profile=ref,
+    )
+    api.caller.user_id = api.bots.resolve.return_value.owner_id = "newcomer"
+    call = api.request
+    body = {"target": {"kind": "bot", "bot_id": "mine"}}
+    rid = call("POST", "/runs", 202, json=body)["run_id"]
+    p = api.journal[rid]["payload"]
+    p.update(round_index=2, loop_root_run_id="first")
+    original = p["spec"]["api"]
+    original["request"]["feedback"] = {"evaluation_id": "first"}
+    original.update(inherit_candidate=True, feedback={"evaluation_id": "first"})
+    clone = call("POST", f"/runs/{rid}:clone", 202, json={})["run_id"]
+    copied = api.journal[clone]["payload"]["spec"]["api"]
+    assert "feedback" not in copied["request"] and "feedback" not in copied
+    assert copied["profile_publisher"] == "user"
+    assert "feedback" in original["request"]
+    call(
+        "POST", f"/runs/{rid}:clone", 422, json={"feedback": {"evaluation_id": "other"}}
+    )
+
+
+def test_capture_requires_atomic_storage_and_uses_the_winning_write(tmp_path):
+    first = Store()
+    exporter = DefaultBotExperienceExporter(
+        feedback_loader=lambda _: [{"comment": "winner"}]
+    )
+    stage(first, exporter, tmp_path / "first", include_sessions=False)
+    unsupported = NS(read_bytes=lambda _: None, write_bytes=Mock())
+    loader = Mock(return_value=[{"comment": "loser"}])
+    other = DefaultBotExperienceExporter(feedback_loader=loader)
+    with pytest.raises(Rejected, match="immutable_storage_required"):
+        stage(unsupported, other, tmp_path / "unsupported", include_sessions=False)
+    loader.assert_not_called()
+    unsupported.write_bytes.assert_not_called()
+
+    class RacingStore(Store):
+        def create_once(self, key, data):
+            self.setdefault(key, first[key])
+            super().create_once(key, data)
+
+    race = RacingStore()
+    stage(race, other, tmp_path / "other", include_sessions=False)
+    assert race == first
+    feedback = tmp_path / "other/experience/feedback.jsonl"
+    assert json.loads(feedback.read_text())["comment"] == "winner"

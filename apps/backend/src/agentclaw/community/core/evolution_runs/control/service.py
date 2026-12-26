@@ -16,6 +16,7 @@ from agentclaw.community.core.evolution_runs.protocols import RunConflict
 from . import bot_catalog, bot_profiles, catalog, datasets, submissions, views
 from .bot_access import OWNER_OPERATIONS, owner_enabled
 from .delivery import deliver
+from .experience_dataset import experience_root
 from .objects import Objects, digest, encode, now, page, require, segment, unpack
 from .policy import MountedPolicy
 from .protocols import Actor, Failure, MountRuntime, Rejected, ReleaseStore
@@ -455,7 +456,7 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
         return submissions.append(
             ctx,
             source,
-            api["request"]["evaluation"]
+            bot_profiles.replay_evaluation(ctx, spec)
             | {"candidate_id": submissions.candidate_id(source)},
             seed,
             fingerprint,
@@ -486,6 +487,8 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
         # A retry replays only the failed round, with the same frozen inputs.
         frozen["max_rounds"] = 1
         frozen["api"]["origin"] = row["id"]
+        if api.get("experience_version"):
+            frozen["api"]["experience_root"] = experience_root(p, row["id"])
         return submissions.enqueue(ctx, frozen, seed, fingerprint)
     if op == "clone":
         require(
@@ -494,12 +497,12 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
             "resubmit_inline_parts",
         )
         original = api["request"]
-        if api.get("owner_profile"):
+        if api.get("owner_source") and api.get("inherit_candidate"):
+            # A successor carries server-generated feedback, not a user input.
+            original = {k: v for k, v in original.items() if k != "feedback"}
+        if "evaluation" in original and "evaluation" not in body:
             original = original | {
-                "evaluation": {
-                    "profile_ref": api["owner_profile"],
-                    "timeout_s": spec["eval_timeout_s"],
-                }
+                "evaluation": bot_profiles.replay_evaluation(ctx, spec)
             }
         return submissions.submit(
             ctx, original | body, files, seed, fingerprint, origin=row["id"]

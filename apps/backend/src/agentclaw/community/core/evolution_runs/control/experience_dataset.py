@@ -17,6 +17,13 @@ class SnapshotStore(Protocol):
     def read_bytes(self, rel_path: str) -> bytes | None: ...
 
 
+def experience_root(payload, run_id):
+    api = payload["spec"]["api"]
+    return segment(
+        api.get("experience_root") or payload.get("loop_root_run_id") or run_id
+    )
+
+
 def stage_experience(store, exporter, spec, payload, input_dir):
     api = payload["spec"]["api"]
     source = spec.bot_experience
@@ -33,9 +40,10 @@ def stage_experience(store, exporter, spec, payload, input_dir):
         "immutable_storage_required",
         Failure.UNAVAILABLE,
     )
-    root = segment(payload.get("loop_root_run_id") or spec.run_id)
+    loop_root = segment(payload.get("loop_root_run_id") or spec.run_id)
+    root = experience_root(payload, spec.run_id)
     require(
-        (root == spec.run_id) == (payload.get("round_index", 1) == 1),
+        (loop_root == spec.run_id) == (payload.get("round_index", 1) == 1),
         "invalid_experience_root",
     )
     prefix = "/".join(segment(api[k]) for k in ("tenant", "owner"))
@@ -109,7 +117,7 @@ def describe(ctx, row):
     payload = row["payload"]
     if not payload["spec"]["api"].get("experience_version"):
         return {}
-    root = segment(payload.get("loop_root_run_id") or row["id"])
+    root = experience_root(payload, row["id"])
     manifest = ctx.objects.read(f"bot-experience/{root}.json.manifest", optional=True)
     if manifest is None:
         return {"experience": {"root_run_id": root, "status": "pending"}}
