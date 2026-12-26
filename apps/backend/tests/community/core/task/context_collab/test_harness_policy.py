@@ -15,6 +15,7 @@ from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.
     creation_window,
     due_action,
     intervention_id,
+    probe_deferral,
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     StatusEnum as S,
@@ -145,6 +146,66 @@ def test_undated_nonempty_history_never_falls_back_to_missing_work():
         )
         is None
     )
+
+
+@pytest.mark.parametrize(
+    ("dispatch_age", "message_age", "expected_offset"),
+    [
+        # Fresh message dominates: message + 10m is later than dispatch + 20m.
+        (30, 1, 9),
+        (15, 1, 9),
+        # The dispatch gate dominates when the newest message is older.
+        (15, 8, 5),
+        (25, 18, -5),
+        # Strict-threshold boundary: both windows land exactly on now.
+        (20, 10, 0),
+    ],
+)
+def test_probe_deferral_returns_max_of_message_and_dispatch_windows(
+    dispatch_age, message_age, expected_offset
+):
+    assert probe_deferral(
+        dispatched_at=NOW - timedelta(minutes=dispatch_age),
+        has_messages=True,
+        last_message_at=NOW - timedelta(minutes=message_age),
+    ) == NOW + timedelta(minutes=expected_offset)
+
+
+def test_probe_deferral_undated_message_falls_back_to_dispatch_window():
+    dispatched_at = NOW - timedelta(minutes=12)
+    assert probe_deferral(
+        dispatched_at=dispatched_at,
+        has_messages=True,
+        last_message_at=None,
+    ) == dispatched_at + timedelta(minutes=20)
+
+
+def test_probe_deferral_empty_or_unavailable_history_keeps_immediate_claim():
+    # A failed remote read is reported as WorkHistory(False, None) upstream, so
+    # both empty and unavailable history must keep the existing claim path.
+    assert (
+        probe_deferral(
+            dispatched_at=NOW - timedelta(hours=1),
+            has_messages=False,
+            last_message_at=None,
+        )
+        is None
+    )
+
+
+def test_probe_deferral_requires_timezone_aware_clocks():
+    with pytest.raises(ContextCollabValidationError, match="timezone-aware"):
+        probe_deferral(
+            dispatched_at=NOW.replace(tzinfo=None),
+            has_messages=True,
+            last_message_at=NOW,
+        )
+    with pytest.raises(ContextCollabValidationError, match="timezone-aware"):
+        probe_deferral(
+            dispatched_at=NOW,
+            has_messages=True,
+            last_message_at=NOW.replace(tzinfo=None),
+        )
 
 
 @pytest.mark.parametrize("status", [S.CREATE, S.REVIEWING, S.RUN_FINISHED])

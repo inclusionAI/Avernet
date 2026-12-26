@@ -1,6 +1,6 @@
 """G2 intervention values and the durable storage port implemented by L6."""
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from typing import Protocol
@@ -63,6 +63,18 @@ class HarnessAction:
     stage_name: str
     # CREATE interventions have no session; history probes and questions need a route.
     route: SessionRoute | None = None
+    # Transient probe fact: the committed dispatch audit instant, consumed by the
+    # pure probe-deferral policy. It is deliberately excluded from equality and
+    # from ``action_record`` so the durable claim payload, its equality check and
+    # the product-harness-v1 identity bytes stay unchanged.
+    dispatched_at: datetime | None = field(default=None, compare=False, repr=False)
+
+
+def action_record(action: HarnessAction) -> dict:
+    """The persisted claim payload; probe-only transients never enter events."""
+    record = asdict(action)
+    record.pop("dispatched_at", None)
+    return record
 
 
 class ColletHarnessRepository(Protocol):
