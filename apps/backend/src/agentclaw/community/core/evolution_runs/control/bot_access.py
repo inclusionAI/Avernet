@@ -10,6 +10,7 @@ from agentclaw.community.core.bot_management.errors import (
     BotAddressNotFoundError,
     BotLookupAmbiguousError,
 )
+from agentclaw.community.core.bot_management.owner_handoff.contracts import HandoffError
 from agentclaw.community.core.bot_management.owner_handoff.guard import (
     assert_bot_mutable,
 )
@@ -40,6 +41,27 @@ def owner_enabled(cfg):
         and ref.startswith("bp_")
         and cfg.shared_bot_profiles.get(ref) in cfg.publishers
     )
+
+
+def check_owner_capacity(ctx):
+    """Called under the owner write lock after idempotent replay."""
+    limit = ctx.cfg.self_service_max_active_runs
+    require(
+        type(limit) is int and limit > 0,
+        "owner_capacity_unavailable",
+        Failure.UNAVAILABLE,
+    )
+    active = 0
+    index = 1
+    while True:
+        total, rows = ctx.journal.page(ctx.cfg.scopes["bot"], index, 100)
+        for row in rows:
+            if row["state"] in ("queued", "running") and ctx.owned(row):
+                active += 1
+                require(active < limit, "owner_run_limit", Failure.CONFLICT)
+        if not rows or index * 100 >= total:
+            return
+        index += 1
 
 
 def owner_request(cfg, request):
@@ -156,7 +178,10 @@ def resolve_service_bot(
         and spec.actor_id != ctx.current_owner_id
     ):
         raise PermissionError("Bot history requires owner")
-    assert_bot_mutable(ctx.bot)
+    try:
+        assert_bot_mutable(ctx.bot)
+    except HandoffError as exc:
+        raise PermissionError("target Bot unavailable during handoff") from exc
     level = resolve_explicit_permission_level(
         collaborators.get(),
         bot=ctx.bot,
@@ -169,7 +194,7 @@ def resolve_service_bot(
         ctx.bot.get("bot_type") != "service"
         or (ctx.bot.get("active_engine") or ctx.bot.get("engine_type")) != "openclaw"
     ):
-        raise ValueError("Bot evaluation requires an OpenClaw service Bot")
+        raise PermissionError("Bot evaluation requires an OpenClaw service Bot")
     return BotRef(
         bot_id=ctx.bot_id,
         entity_id=ctx.entity_id,

@@ -40,6 +40,22 @@ class MountedRegistry:
             raise RuntimeError("RSI release read failed")
         return result.content
 
+    def read_bytes(self, rel_path: str) -> bytes | None:
+        return self.read(rel_path)
+
+    def create_once(self, rel_path: str, data: bytes) -> None:
+        """Retain a competing snapshot and let the reader validate the winner."""
+        if not rel_path.startswith(self.root + "control/") or ".." in rel_path.split(
+            "/"
+        ):
+            raise ValueError("invalid snapshot namespace")
+        result = self.storage.create_object_if_absent(rel_path, data)
+        if result not in (
+            ObjectCreateResult.CREATED,
+            ObjectCreateResult.ALREADY_EXISTS,
+        ):
+            raise RuntimeError("immutable snapshot write failed")
+
     def create(self, key: str, data: bytes) -> None:
         result = self.storage.create_object_if_absent(key, data)
         if (

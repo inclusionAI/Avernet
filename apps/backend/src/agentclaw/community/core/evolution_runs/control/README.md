@@ -45,6 +45,7 @@ internal_dependencies:
   - agentclaw.community.core.bot_collaborator.protocols
   - agentclaw.community.core.bot_management.addressing
   - agentclaw.community.core.bot_management.errors
+  - agentclaw.community.core.bot_management.owner_handoff.contracts
   - agentclaw.community.core.bot_management.owner_handoff.guard
   - agentclaw.community.core.bot_genome
   - agentclaw.community.core.bot_management.manifest_seam
@@ -254,6 +255,10 @@ the platform identity service to create an isolated temporary child.
 The target needs an eligible identity and a published baseline for evaluation.
 
 Owners can review their own final selection and request guarded draft delivery.
+For non-operators, `self_service_max_active_runs` defaults to three queued or
+running jobs per owner. The service checks capacity under the owner write
+lock after replaying idempotent requests. A full queue returns HTTP 409.
+The run list skips Bots that are in handoff or no longer eligible.
 Repository runs, uploads, custom releases and profile administration retain
 their existing operator or publisher requirements. Operators can still use
 `bot_strategy_sources` with an explicit strategy and an owned source.
@@ -261,12 +266,16 @@ Outside self-service, bare IDs require a unique explicit binding and authorized
 admins can target full addresses. Only owners can include history or deliver drafts.
 
 The [experience dataset](experience_dataset.py) freezes at first staging.
-The mount bridge must implement [SnapshotStore](experience_dataset.py).
-Back `create_once` with atomic create-if-absent and retain the winning bytes
-when another worker wins. A storage failure must raise, and `read_bytes` may
-return `None` only for a missing object. Verify the bridge before enabling
-history. A bridge without this capability fails before any history is read.
-Runs with both options off do not require this capability.
+For dynamic targets, pass the same [MountedRegistry](registry.py) used by
+the API as `snapshot_store` to [ApiMountDriver](driver.py), or supply a mount
+bridge implementing [SnapshotStore](experience_dataset.py). The registry
+uses atomic create-if-absent and reads the winner after concurrent writes.
+Storage errors must raise. Only a missing object reads as `None`.
+
+Static operator deployments with older bridges retain per-run export until
+they supply an atomic store. An existing snapshot or manifest prevents
+fallback. Self-service never falls back. Runs without history require no
+snapshot capability.
 
 Sessions contain bounded
 turn previews, not observation trees. Feedback comes from the owner's own
@@ -274,8 +283,10 @@ submissions. Common secrets and personal identifiers are masked on a best-effort
 basis. Treat remaining text as private, untrusted input. The strategy reads
 `ctx.experience.sessions()` and `ctx.experience.feedback()` with the selected
 window. Prior evaluator feedback stays separate in `ctx.evaluation`.
-Successors and retries reuse the original snapshot and fail if it is absent
-or invalid. Clone the run to capture a new window of history.
+Successors and retries reuse frozen snapshots. If the first round ended
+before capture, its retry can take the first snapshot. Missing evidence for
+a successor or pinned retry returns HTTP 409 before queueing. Cloning starts
+a new history window.
 `GET /runs/{rid}/strategy-input` returns an `experience` summary with root ID,
 counts and digest after capture. It does not return the conversation text.
 

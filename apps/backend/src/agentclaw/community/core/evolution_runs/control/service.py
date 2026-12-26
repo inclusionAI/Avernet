@@ -14,9 +14,9 @@ from agentclaw.community.core.evolution_runs.experience_exporter import (
 from agentclaw.community.core.evolution_runs.protocols import RunConflict
 
 from . import bot_catalog, bot_profiles, catalog, datasets, submissions, views
-from .bot_access import OWNER_OPERATIONS, owner_enabled
+from .bot_access import OWNER_OPERATIONS, check_owner_capacity, owner_enabled
 from .delivery import deliver
-from .experience_dataset import experience_root
+from .experience_dataset import pin_retry
 from .objects import Objects, digest, encode, now, page, require, segment, unpack
 from .policy import MountedPolicy
 from .protocols import Actor, Failure, MountRuntime, Rejected, ReleaseStore
@@ -426,6 +426,8 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
             ],
             q,
         )
+    if ctx.bot_only and op in ("run_create", "clone", "retry"):
+        check_owner_capacity(ctx)
     if op == "run_create":
         return submissions.submit(ctx, body, files, seed, fingerprint)
     if op == "runs":
@@ -488,7 +490,7 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
         frozen["max_rounds"] = 1
         frozen["api"]["origin"] = row["id"]
         if api.get("experience_version"):
-            frozen["api"]["experience_root"] = experience_root(p, row["id"])
+            pin_retry(ctx, row, frozen)
         return submissions.enqueue(ctx, frozen, seed, fingerprint)
     if op == "clone":
         require(

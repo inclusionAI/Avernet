@@ -420,6 +420,8 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
         spec["api"]["shared_profile_ref"] = "bp_" + spec["conditions_sha256"]
     if not is_repo and (exp["include_sessions"] or exp["include_feedback"]):
         spec["api"]["experience_version"] = 1
+        if not automatic and not cfg.dynamic_bot_targets:
+            spec["api"]["legacy_history"] = True
     if cfg.strategy_model and "models@1" in datasets.needs(ctx, approved):
         spec["api"]["strategy_model"] = cfg.strategy_model
     if options:

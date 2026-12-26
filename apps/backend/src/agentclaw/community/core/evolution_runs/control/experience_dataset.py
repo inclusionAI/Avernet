@@ -24,6 +24,28 @@ def experience_root(payload, run_id):
     )
 
 
+def snapshot_key(api, root):
+    prefix = "/".join(segment(api[k]) for k in ("tenant", "owner"))
+    return f"rsi/registry/{segment(api['environment'])}/control/{prefix}/bot-experience/{root}.json"
+
+
+def pin_retry(ctx, row, frozen):
+    payload = row["payload"]
+    root = experience_root(payload, row["id"])
+    key = ctx.objects.root + f"bot-experience/{root}.json"
+    if ctx.registry.read(key) is not None:
+        frozen["api"]["experience_root"] = root
+        return
+    # Only an original first round can have failed before the first capture.
+    require(
+        root == row["id"]
+        and payload.get("round_index", 1) == 1
+        and ctx.registry.read(key + ".manifest") is None,
+        "missing_experience_snapshot",
+        Failure.CONFLICT,
+    )
+
+
 def stage_experience(store, exporter, spec, payload, input_dir):
     api = payload["spec"]["api"]
     source = spec.bot_experience
@@ -46,8 +68,7 @@ def stage_experience(store, exporter, spec, payload, input_dir):
         (loop_root == spec.run_id) == (payload.get("round_index", 1) == 1),
         "invalid_experience_root",
     )
-    prefix = "/".join(segment(api[k]) for k in ("tenant", "owner"))
-    key = f"rsi/registry/{segment(api['environment'])}/control/{prefix}/bot-experience/{root}.json"
+    key = snapshot_key(api, root)
     binding = digest(encode([root, key, asdict(source)]))
     directory = input_dir / "experience"
     require(

@@ -145,7 +145,6 @@ def test_live_resolution_checks_ownership_and_excludes_executors(monkeypatch):
         bot={"bot_type": "service", "engine_type": "openclaw"},
     )
     monkeypatch.setattr(bot_access, "BotAddressResolver", resolver)
-    monkeypatch.setattr(bot_access, "assert_bot_mutable", lambda bot: None)
     permission = Mock(return_value=bot_access.PermissionLevel.ADMIN)
     monkeypatch.setattr(bot_access, "resolve_explicit_permission_level", permission)
     opts = dict(
@@ -173,6 +172,15 @@ def test_live_resolution_checks_ownership_and_excludes_executors(monkeypatch):
     ]:
         with pytest.raises(PermissionError):
             bot_access.resolve_service_bot(replace(s, **changed), **opts)
+    bot = resolver.return_value.resolve.return_value.bot
+    bot["ext"] = {"owner_handoff": {"operation": "pending"}}
+    with pytest.raises(PermissionError, match="handoff"):
+        bot_access.resolve_service_bot(s, **opts)
+    bot.pop("ext")
+    bot["active_engine"] = "other"
+    with pytest.raises(PermissionError, match="OpenClaw"):
+        bot_access.resolve_service_bot(s, **opts)
+    bot.pop("active_engine")
     permission.return_value = 0
     with pytest.raises(PermissionError):
         bot_access.resolve_service_bot(s, **opts)
@@ -564,3 +572,157 @@ def test_capture_requires_atomic_storage_and_uses_the_winning_write(tmp_path):
     assert race == first
     feedback = tmp_path / "other/experience/feedback.jsonl"
     assert json.loads(feedback.read_text())["comment"] == "winner"
+
+
+def test_cancel_before_capture_then_start_and_advance_round(api):
+    from agentclaw.community.core.evolution_runs.control.driver import ApiMountDriver
+    from agentclaw.community.core.evolution_runs.control.rounds import finish_round
+    from agentclaw.community.core.evolution_runs.mount_loop import _spec_from_payload
+
+    profile, _ = published_profile(api)
+    ref = profile["profile_id"]
+    api.service.cfg = replace(
+        api.policy,
+        dynamic_bot_targets=True,
+        shared_bot_profiles={ref: "user"},
+        self_service_bot_profile=ref,
+    )
+    api.caller.user_id = api.bots.resolve.return_value.owner_id = "newcomer"
+    call = api.request
+    body = {
+        "target": {"kind": "bot", "bot_id": "mine"},
+        "params": {"include_feedback": True},
+    }
+    rid = call("POST", "/runs", 202, json=body)["run_id"]
+    call("POST", f"/runs/{rid}:cancel", 202)
+    retry = call("POST", f"/runs/{rid}:retry", 202)["run_id"]
+    row = api.journal[retry]
+    row["state"] = "running"
+    payload = row["payload"]
+    assert "experience_root" not in payload["spec"]["api"]
+    registry = api.service.runtime().registry
+    loader = Mock(return_value=[{"comment": "initial"}])
+    uploaded = []
+    bridge = NS(
+        read_bytes=api.storage.get,
+        write_bytes=api.storage.__setitem__,
+        upload_dir=lambda folder, key: uploaded.append(
+            (folder / "experience/feedback.jsonl").read_bytes()
+        ),
+    )
+    sandbox = Mock()
+    sandbox.start.return_value = {
+        "sandbox": "isolated",
+        "ownership": {"rsi_run": retry},
+    }
+    driver = ApiMountDriver(
+        journal=api.journal,
+        coordinator=Mock(),
+        store=bridge,
+        snapshot_store=registry,
+        sandbox=sandbox,
+        experience_exporter=DefaultBotExperienceExporter(feedback_loader=loader),
+    )
+    state = driver.start_strategy(_spec_from_payload(retry, payload["spec"]))
+    assert (
+        state.phase == "strategy_running"
+        and json.loads(uploaded[0])["comment"] == "initial"
+    )
+    assert (
+        call("GET", f"/runs/{retry}/strategy-input")["experience"]["root_run_id"]
+        == retry
+    )
+    key = next(
+        k for k in api.storage if k.endswith("/bot-experience/" + retry + ".json")
+    )
+    captured = api.storage[key]
+    registry.create_once(key, b"competitor")
+    assert registry.read_bytes(key) == captured
+
+    # Exercise the scheduler's actual successor fields and the HTTP retry boundary.
+    payload["spec"]["max_rounds"] = 2
+    payload.update(
+        gate={"verdict": "FAIL"},
+        bot_eval_pair={"candidate": {"cases": [{"passed": False}]}},
+        feedback={"evaluation_id": retry, "sha256": "digest"},
+    )
+
+    def enqueue(parent, finished, child, seconds):
+        api.journal.move(parent, "completed", finished)
+        return api.journal.submit(parent["scope"], "next", "next", child, seconds)
+
+    api.journal.complete_and_enqueue = enqueue
+    next_id = finish_round(api.journal, row, payload)
+    child = api.journal[next_id]
+    assert child["payload"]["round_index"] == 2
+    child["state"] = "failed"
+    again = call("POST", f"/runs/{next_id}:retry", 202)["run_id"]
+    assert api.journal[again]["payload"]["spec"]["api"]["experience_root"] == retry
+    del api.storage[key]
+    call("POST", f"/runs/{next_id}:retry", 409)
+    api.journal[again]["state"] = "failed"
+    call("POST", f"/runs/{again}:retry", 409)
+    loader.assert_called_once()
+
+
+def test_static_operator_history_remains_usable_on_legacy_bridge(api, tmp_path):
+    from agentclaw.community.core.evolution_runs.control.driver import ApiMountDriver
+    from agentclaw.community.core.evolution_runs.mount_loop import _spec_from_payload
+
+    body = dict(
+        strategy_ref="examples/goal@1.0.0",
+        execution_mode="strategy_only",
+        target={"kind": "bot", "bot_id": "target"},
+        params={"goal": "improve", "include_feedback": True},
+    )
+    rid = api.request("POST", "/runs", 202, json=body)["run_id"]
+    row = api.journal[rid]
+    row["state"] = "running"
+    spec = _spec_from_payload(rid, row["payload"]["spec"])
+    driver = ApiMountDriver(
+        journal=api.journal,
+        coordinator=Mock(),
+        sandbox=Mock(),
+        store=NS(read_bytes=api.storage.get),
+        experience_exporter=DefaultBotExperienceExporter(
+            feedback_loader=lambda _: [{"comment": "original"}]
+        ),
+    )
+    driver._export_experience(spec, tmp_path)
+    assert "original" in (tmp_path / "experience/feedback.jsonl").read_text()
+    row["payload"]["spec"]["api"]["experience_root"] = "pinned"
+    with pytest.raises(Rejected, match="immutable_storage_required"):
+        driver._export_experience(spec, tmp_path / "blocked")
+
+
+def test_owner_quota_replay_and_unavailable_target_isolation(api):
+    profile, _ = published_profile(api)
+    ref = profile["profile_id"]
+    api.service.cfg = replace(
+        api.policy,
+        dynamic_bot_targets=True,
+        shared_bot_profiles={ref: "user"},
+        self_service_bot_profile=ref,
+        self_service_max_active_runs=1,
+    )
+    api.caller.user_id = api.bots.resolve.return_value.owner_id = "newcomer"
+    call = api.request
+    body = {"target": {"kind": "bot", "bot_id": "mine"}}
+    rid = call("POST", "/runs", 202, json=body, key="first")["run_id"]
+    assert call("POST", "/runs", 202, json=body, key="first")["run_id"] == rid
+    call("POST", "/runs", 409, json=body)
+    call("POST", f"/runs/{rid}:clone", 409, json={})
+    call("POST", f"/runs/{rid}:cancel", 202)
+    active = call(
+        "POST", "/runs", 202, json={"target": {"kind": "bot", "bot_id": "second"}}
+    )["run_id"]
+    call("POST", f"/runs/{rid}:retry", 409)
+
+    def resolve(spec):
+        if spec.bot_id == "mine":
+            raise PermissionError("target is being transferred")
+        return NS(owner_id="newcomer")
+
+    api.bots.resolve.side_effect = resolve
+    assert [r["run_id"] for r in call("GET", "/runs")["items"]] == [active]
+    call("GET", f"/runs/{rid}", 403)

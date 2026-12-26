@@ -104,6 +104,7 @@ internal_dependencies:
   - agentclaw.community.core.bot_collaborator.protocols
   - agentclaw.community.core.bot_management.addressing
   - agentclaw.community.core.bot_management.errors
+  - agentclaw.community.core.bot_management.owner_handoff.contracts
   - agentclaw.community.core.bot_management.owner_handoff.guard
   - agentclaw.community.core.service_bot.errors
   - agentclaw.community.core.service_bot.repository.models

@@ -11,6 +11,12 @@ from agentclaw.community.core.evolution_runs.mount_driver import (
 )
 
 from . import bot_profiles, datasets, feedback, receipts, scoring
+from .experience_dataset import (
+    SnapshotStore,
+    experience_root,
+    snapshot_key,
+    stage_experience,
+)
 from .objects import digest, encode, require, safe_path, segment
 from .protocols import Failure
 from .repositories import verified_patches
@@ -18,9 +24,12 @@ from .snapshots import check_evaluation_pins, resolve_job
 
 
 class ApiMountDriver(MountRunDriver):
-    def __init__(self, *, journal, **kwargs):
+    def __init__(
+        self, *, journal, snapshot_store: SnapshotStore | None = None, **kwargs
+    ):
         super().__init__(**kwargs)
         self.journal = journal
+        self._snapshots = self._store if snapshot_store is None else snapshot_store
 
     def _payload(self, spec):
         row = self.journal.get(spec.scope, spec.run_id)
@@ -28,8 +37,6 @@ class ApiMountDriver(MountRunDriver):
         return row["payload"]
 
     def _export_experience(self, spec, input_dir):
-        from .experience_dataset import stage_experience
-
         payload = self._payload(spec)
         api = payload["spec"].get("api") or {}
         if not api.get("experience_version"):
@@ -39,8 +46,21 @@ class ApiMountDriver(MountRunDriver):
             "experience_unavailable",
             Failure.UNAVAILABLE,
         )
+        if api.get("legacy_history") and not isinstance(self._snapshots, SnapshotStore):
+            # Static operator deployments can upgrade their mount bridge separately.
+            # Never downgrade a loop that already froze its inputs.
+            root = experience_root(payload, spec.run_id)
+            key = snapshot_key(api, root)
+            require(
+                not api.get("experience_root")
+                and self._store.read_bytes(key) is None
+                and self._store.read_bytes(key + ".manifest") is None,
+                "immutable_storage_required",
+                Failure.UNAVAILABLE,
+            )
+            return super()._export_experience(spec, input_dir)
         stage_experience(
-            self._store, self._experience_exporter, spec, payload, input_dir
+            self._snapshots, self._experience_exporter, spec, payload, input_dir
         )
 
     def start_strategy(self, spec, *, now=None, prior_evaluation=None):
