@@ -11,6 +11,7 @@ import io.avernet.undercover.player.run.RunRegistry.AbortStatus;
 import io.avernet.undercover.player.support.RecordingFrameSender;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -61,6 +62,35 @@ class BcnDispatcherTest {
         dispatcher.dispatch(chatSend("chat-2", "", "session-1", "hello"));
 
         assertThat(sender.last().path("payload").path("run_id").asText()).isEqualTo("chat-2");
+    }
+
+    @Test
+    void duplicateChatSendInSameSessionAcksWithoutStartingAnotherHandler() {
+        AtomicInteger handledCount = new AtomicInteger();
+        BcnDispatcher counted = new BcnDispatcher(mapper, sender, runs,
+                task -> handledCount.incrementAndGet(), new ChatAbortHandler(mapper, sender, runs));
+
+        counted.dispatch(chatSend("chat-1", "run-1", "session-1", "first"));
+        counted.dispatch(chatSend("chat-2", "run-1", "session-1", "second"));
+
+        assertThat(sender.frames()).hasSize(2);
+        assertThat(sender.frames()).allMatch(frame -> frame.path("ok").asBoolean());
+        assertThat(handledCount.get()).isEqualTo(1);
+        assertThat(runs.abort("run-1", "session-1").status()).isEqualTo(AbortStatus.ABORTED);
+    }
+
+    @Test
+    void chatSendRejectsExplicitIdempotencyKeyConflictAcrossSessions() {
+        assertCrossSessionConflict(
+                chatSend("chat-1", "shared-run", "session-1", "first"),
+                chatSend("chat-2", "shared-run", "session-2", "second"));
+    }
+
+    @Test
+    void chatSendRejectsFallbackRequestIdConflictAcrossSessions() {
+        assertCrossSessionConflict(
+                chatSend("shared-run", "", "session-1", "first"),
+                chatSend("shared-run", "", "session-2", "second"));
     }
 
     @Test
@@ -161,6 +191,31 @@ class BcnDispatcherTest {
         assertThat(payload.path("session_key").asText()).isEqualTo("session-1");
         assertThat(payload.path("messages").isArray()).isTrue();
         assertThat(payload.path("messages")).isEmpty();
+    }
+
+    private void assertCrossSessionConflict(ObjectNode firstRequest, ObjectNode conflictingRequest) {
+        AtomicInteger handledCount = new AtomicInteger();
+        BcnDispatcher conflictDispatcher = new BcnDispatcher(mapper, sender, runs, task -> {
+            handledCount.incrementAndGet();
+            handled.set(task);
+        }, new ChatAbortHandler(mapper, sender, runs));
+
+        conflictDispatcher.dispatch(firstRequest);
+        conflictDispatcher.dispatch(conflictingRequest);
+
+        assertThat(sender.frames()).hasSize(2);
+        assertThat(sender.frames().get(0).path("ok").asBoolean()).isTrue();
+        JsonNode error = sender.last();
+        assertThat(error.path("ok").asBoolean()).isFalse();
+        assertThat(error.path("error").path("code").asText()).isEqualTo("SCOPE_MISMATCH");
+        assertThat(error.path("error").path("retryable").asBoolean()).isFalse();
+        assertThat(error.path("error").path("message").asText())
+                .isEqualTo("run_id belongs to another session_key");
+        assertThat(handledCount.get()).isEqualTo(1);
+        assertThat(handled.get()).isNotNull();
+        assertThat(handled.get().run().isTerminal()).isFalse();
+        assertThat(runs.abort(handled.get().run().runId(), "session-1").status())
+                .isEqualTo(AbortStatus.ABORTED);
     }
 
     private ObjectNode chatSend(String requestId, String idempotencyKey, String sessionId, String text) {

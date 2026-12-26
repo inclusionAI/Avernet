@@ -48,7 +48,9 @@ public final class PlayerRun {
         if (disposable == null) {
             return;
         }
+        // 检查任务是否已经结束：如果 terminal 已经是 true（说明任务生命周期结束：œ被取消、超时或者正常发送完毕）
         if (terminal.get()) {
+            // 中断流式输出，释放网络连接
             disposable.dispose();
             return;
         }

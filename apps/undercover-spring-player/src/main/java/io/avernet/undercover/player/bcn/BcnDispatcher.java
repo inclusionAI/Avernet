@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.avernet.undercover.player.protocol.BcnFrames;
 import io.avernet.undercover.player.run.PlayerRun;
 import io.avernet.undercover.player.run.RunRegistry;
+import io.avernet.undercover.player.run.RunRegistry.RegistrationStatus;
 import io.avernet.undercover.player.run.RunRegistry.RunRegistration;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -61,20 +62,25 @@ public class BcnDispatcher {
             runId = requestId.isEmpty() ? UUID.randomUUID().toString() : requestId;
         }
         RunRegistration registration = runs.register(runId, sessionKey, BcnFrames.text(params, "bcs_session_id"));
+        if (registration.status() == RegistrationStatus.CONFLICT) {
+            sender.send(BcnFrames.error(mapper, requestId, "SCOPE_MISMATCH",
+                    "run_id belongs to another session_key"));
+            return;
+        }
 
         ObjectNode payload = mapper.createObjectNode();
         payload.put("run_id", runId);
         try {
             sender.send(BcnFrames.success(mapper, requestId, payload));
         } catch (RuntimeException e) {
-            if (registration.created()) {
+            if (registration.status() == RegistrationStatus.CREATED) {
                 runs.claimTerminal(registration.run());
                 registration.run().cancel();
             }
             throw e;
         }
 
-        if (registration.created()) {
+        if (registration.status() == RegistrationStatus.CREATED) {
             try {
                 chatSendHandler.handle(new ChatSendHandler.ChatSendTask(registration.run(), text, params));
             } catch (RuntimeException e) {
