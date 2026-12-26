@@ -5,11 +5,14 @@ must pass through ``update`` un-wrapped so token hot-update callers can treat
 it as a non-retryable skip, while every other failure keeps the generic
 ``BaasDeviceHeaderUpdateError`` wrapping.
 
-当逻辑 Bot 名下存在已销毁/断连的物理设备(HTTP 502 ``DEVICE_CONNECTION_FAILED``)时,
+当逻辑 Bot 名下存在已销毁/断连的物理设备(HTTP 502 ``DEVICE_CONNECTION_FAILED``)或
+已被 provider 确认删除的设备(HTTP 404 ``DEVICE_NOT_FOUND``)时,
 单个失联物理设备不应中断整批扇出循环。本文件锁定:
 1. 单设备失败不阻断同 bot 其余存活设备的更新;
 2. 任何批次失败(包括纯 502 ``DEVICE_CONNECTION_FAILED`` 批次)一律保持 ERROR——
    BaaS 的 502 也覆盖存活沙箱的网络断连, 降级会造成监控盲区;
+   唯一例外: 全部失败均为 confirmed 404 ``DEVICE_NOT_FOUND``(设备已被 provider 确认
+   删除, 每轮重放的 known-permanent 状态)的批次降为 WARNING, 混入任何其他失败仍 ERROR;
 3. 失败仍原样抛出(上游 binding 收集 / 响应 500 可重试契约与 cause 链不变);
 4. ``active_only=True`` 只更新 ACTIVE 物理设备, 非活跃历史设备被跳过.
 """
@@ -84,6 +87,38 @@ def _dead_connection_failure(
         raise httpx.HTTPStatusError("502 error", request=request, response=response)
     except httpx.HTTPStatusError as exc:
         failure = BaasServiceError(f"BaaS API error: 502 - {body}")
+        failure.__cause__ = exc
+        return failure
+
+
+def _absent_device_failure(
+    rule_echo: str = "sensitive-test-rule-value",
+) -> BaasServiceError:
+    """Production-shaped confirmed-absence failure: 404 DEVICE_NOT_FOUND.
+
+    Mirrors :func:`_dead_connection_failure` (including the rule-value echo as
+    a COSEC tripwire: nothing derived from ``str(exc)`` may reach the logs).
+    """
+    body = (
+        '{"detail":{"error_code":"DEVICE_NOT_FOUND",'
+        f'"message":"Physical device not found: {rule_echo}"}}'
+    )
+    request = httpx.Request(
+        "PUT", "http://baas.test/api/v1/paas/devices/x/outbound-rule"
+    )
+    response = MagicMock()
+    response.status_code = 404
+    response.text = body
+    response.json.return_value = {
+        "detail": {
+            "error_code": "DEVICE_NOT_FOUND",
+            "message": f"Physical device not found: {rule_echo}",
+        }
+    }
+    try:
+        raise httpx.HTTPStatusError("404 error", request=request, response=response)
+    except httpx.HTTPStatusError as exc:
+        failure = BaasServiceError(f"BaaS API error: 404 - {body}")
         failure.__cause__ = exc
         return failure
 
@@ -649,6 +684,60 @@ class TestDeadDeviceConnectionClassifier:
 
 
 @pytest.mark.unit
+class TestAbsentDeviceClassifier:
+    """Positive-match (fail-closed) classifier for confirmed 404 absences."""
+
+    def test_confirmed_absent_404_matches(self):
+        from agentclaw.community.core.devices.errors import is_absent_device_failure
+
+        assert is_absent_device_failure(_absent_device_failure()) is True
+
+    def test_502_with_absent_code_is_not_absence(self):
+        """状态码与码必须同时匹配: 502 携带 DEVICE_NOT_FOUND 的错位组合不豁免。"""
+        from agentclaw.community.core.devices.errors import is_absent_device_failure
+
+        assert (
+            is_absent_device_failure(_http_status_failure(502, "DEVICE_NOT_FOUND"))
+            is False
+        )
+
+    def test_404_with_routing_code_is_not_absence(self):
+        """routing/BOT 级 404 不是物理设备缺失证明, 必须保持 fatal(fail-closed)。"""
+        from agentclaw.community.core.devices.errors import is_absent_device_failure
+
+        assert (
+            is_absent_device_failure(_http_status_failure(404, "BOT_NOT_FOUND"))
+            is False
+        )
+
+    def test_404_without_json_body_is_not_absence_fail_closed(self):
+        from agentclaw.community.core.devices.errors import is_absent_device_failure
+
+        # A bare 404 page carries no typed provider signal; it must stay
+        # fatal rather than be skipped (fail-closed).
+        assert (
+            is_absent_device_failure(_http_status_failure(404, None, json_body=False))
+            is False
+        )
+
+    def test_transport_error_is_not_absence(self):
+        from agentclaw.community.core.devices.errors import is_absent_device_failure
+
+        try:
+            raise httpx.ConnectError("connection refused")
+        except httpx.ConnectError as exc:
+            assert is_absent_device_failure(exc) is False
+
+    def test_absent_failure_is_not_a_dead_connection(self):
+        """两分类器互斥: 404 缺失不得命中 502 断连分类(既有契约不回归)。"""
+        from agentclaw.community.core.devices.errors import (
+            is_dead_device_connection_failure,
+        )
+
+        assert is_dead_device_connection_failure(_absent_device_failure()) is False
+
+
+@pytest.mark.unit
 class TestDeadDeviceBatchVerdict:
     """Typed batch verdict: every failed device confirmed dead → skippable."""
 
@@ -744,3 +833,119 @@ class TestDeadDeviceBatchVerdict:
             device_service.update_device_headers(device=_device(), agent_pass_token="tok")
 
         assert batch_all_dead_device_connection_failures(excinfo.value) is False
+
+
+@pytest.mark.unit
+class TestAbsentDeviceBatchVerdict:
+    """Confirmed 404-absence batches: verdict 豁免与 WARNING 观测降级 (fail-closed)。"""
+
+    def test_all_absent_batch_carries_verdict_and_logs_warning(self, monkeypatch):
+        """全部失败均为 confirmed 404 DEVICE_NOT_FOUND → verdict True(verify 目标
+        可 skip, 不再每轮 fatal 重试), 批摘要降为 WARNING(known-permanent 状态),
+        且 COSEC 红线保持: 不回显响应体/规则值。"""
+        from agentclaw.community.core.devices.errors import (
+            batch_all_dead_device_connection_failures,
+        )
+
+        test_logger = MagicMock()
+        monkeypatch.setattr(baas_device_header_updater, "logger", test_logger)
+        updater, baas = _updater()
+        baas.list_devices_by_bot_uuid.return_value = _devices("GONE-A@0", "GONE-B@1")
+        baas.update_device_outbound_rule.side_effect = [
+            _absent_device_failure(),
+            _absent_device_failure(),
+        ]
+
+        with pytest.raises(BaasDeviceHeaderUpdateError) as excinfo:
+            updater.update(device=_device())
+
+        assert excinfo.value.all_dead_device_connection_failures is True
+        assert batch_all_dead_device_connection_failures(excinfo.value) is True
+
+        # 纯 confirmed-absent 批次: 摘要走 WARNING, 不再制造每轮 ERROR 巡检签名。
+        test_logger.error.assert_not_called()
+        warnings = [
+            call
+            for call in test_logger.warning.call_args_list
+            if call.args and "device_batch_failures" in str(call.args[0])
+        ]
+        assert len(warnings) == 1
+        logged = " ".join(str(arg) for arg in warnings[0].args)
+        assert "GONE-A@0" in logged and "DEVICE_NOT_FOUND" in logged
+        assert "failed=2" in logged and "updated=0" in logged
+        # COSEC: 只允许结构化 error_code, 不携带响应体/规则值回显。
+        assert "sensitive-test-rule-value" not in logged
+        assert "Physical device not found" not in logged
+
+    def test_absent_and_connection_loss_batch_stays_error(self, monkeypatch):
+        """混合批(1 台 404 confirmed-absent + 1 台 502 断连)保持 ERROR——
+        含断连的批次可能覆盖存活沙箱网络断连, 不得降级; 但两台均为
+        confirmed 死态 → verdict 仍为 True(verify 豁免契约一致)。"""
+        test_logger = MagicMock()
+        monkeypatch.setattr(baas_device_header_updater, "logger", test_logger)
+        updater, baas = _updater()
+        baas.list_devices_by_bot_uuid.return_value = _devices("GONE@0", "DEAD@1")
+        baas.update_device_outbound_rule.side_effect = [
+            _absent_device_failure(),
+            _dead_connection_failure(),
+        ]
+
+        with pytest.raises(BaasDeviceHeaderUpdateError) as excinfo:
+            updater.update(device=_device())
+
+        assert excinfo.value.all_dead_device_connection_failures is True
+        test_logger.warning.assert_not_called()
+        failure_errors = [
+            call
+            for call in test_logger.error.call_args_list
+            if call.args and "device_batch_failures" in str(call.args[0])
+        ]
+        assert len(failure_errors) == 1
+        logged = " ".join(str(arg) for arg in failure_errors[0].args)
+        assert "DEVICE_NOT_FOUND" in logged and "DEVICE_CONNECTION_FAILED" in logged
+
+    def test_absent_and_500_batch_never_gets_verdict(self, monkeypatch):
+        """混合批(1 台 404 + 1 台 500)不得豁免 → verdict False 且 ERROR(fail-closed)。"""
+        test_logger = MagicMock()
+        monkeypatch.setattr(baas_device_header_updater, "logger", test_logger)
+        updater, baas = _updater()
+        baas.list_devices_by_bot_uuid.return_value = _devices("GONE@0", "BROKEN@1")
+        baas.update_device_outbound_rule.side_effect = [
+            _absent_device_failure(),
+            _http_status_failure(500, "INTERNAL_ERROR"),
+        ]
+
+        with pytest.raises(BaasDeviceHeaderUpdateError) as excinfo:
+            updater.update(device=_device())
+
+        assert excinfo.value.all_dead_device_connection_failures is False
+        assert any(
+            call.args
+            and "device_batch_failures" in str(call.args[0])
+            for call in test_logger.error.call_args_list
+        )
+
+    def test_absent_verdict_survives_device_service_rewrap(self, monkeypatch):
+        """端到端: 纯 absent 批次经 baas_device_service 再包层后, bot_service 视角
+        沿 __cause__ 链仍可取到 verdict(自定属性不迁移)。"""
+        from agentclaw.community.core.devices.errors import (
+            batch_all_dead_device_connection_failures,
+        )
+        from agentclaw.community.core.devices.services.baas_device_service import (
+            BaasDeviceService,
+            BaasDeviceServiceError,
+        )
+
+        test_logger = MagicMock()
+        monkeypatch.setattr(baas_device_header_updater, "logger", test_logger)
+        updater, baas = _updater()
+        baas.list_devices_by_bot_uuid.return_value = _devices("GONE@0")
+        baas.update_device_outbound_rule.side_effect = [_absent_device_failure()]
+
+        device_service = BaasDeviceService.__new__(BaasDeviceService)
+        device_service._header_updater = updater
+
+        with pytest.raises(BaasDeviceServiceError) as excinfo:
+            device_service.update_device_headers(device=_device(), agent_pass_token="tok")
+
+        assert batch_all_dead_device_connection_failures(excinfo.value) is True

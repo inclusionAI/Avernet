@@ -42,6 +42,37 @@ def safe_baas_error_code(failure: BaseException) -> str:
 DEAD_DEVICE_ERROR_CODE = "DEVICE_CONNECTION_FAILED"
 
 
+#: The BaaS typed signal that the physical provider confirmed the target
+#: device no longer exists (deleted/reclaimed while the logical Bot's device
+#: entry can still be listed). Matches the provider's own ``detail.error_code``
+#: and the ``404``/``DEVICE_NOT_FOUND`` absence contract already used by
+#: ``BaasService.is_physical_device_destroyed`` and the ARCA probe classifier.
+ABSENT_DEVICE_ERROR_CODE = "DEVICE_NOT_FOUND"
+
+
+def is_absent_device_failure(failure: BaseException) -> bool:
+    """Confirmed BaaS device absence on one physical target.
+
+    Positive-match only (fail-closed): the chain must contain an
+    ``httpx.HTTPStatusError`` with HTTP status 404 whose body carries
+    ``detail.error_code == "DEVICE_NOT_FOUND"``. Missing status, other status
+    codes, transport errors, or unknown/empty error codes all return False so
+    callers keep treating the failure as fatal (a plain 404 — routing,
+    credential, or otherwise — must never be mistaken for a confirmed
+    device absence).
+    """
+    cause: BaseException | None = failure
+    saw_404 = False
+    for _ in range(10):
+        if isinstance(cause, httpx.HTTPStatusError):
+            saw_404 = cause.response.status_code == 404
+            break
+        cause = getattr(cause, "__cause__", None)
+        if cause is None:
+            break
+    return saw_404 and safe_baas_error_code(failure) == ABSENT_DEVICE_ERROR_CODE
+
+
 def is_dead_device_connection_failure(failure: BaseException) -> bool:
     """Confirmed BaaS dead-device connection loss on one physical target.
 
