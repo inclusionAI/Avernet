@@ -80,7 +80,7 @@ class ColletHarnessRepository(Protocol):
     Claimed actions are never automatically resent, even on timeout/crash: the
     provider may already have accepted them. Outcomes are append-only diagnostics.
     Scan uses keyset pagination so already-claimed old tasks cannot starve others.
-    All eligibility checks require original Collet creation in [now - 12h, now];
+    All eligibility checks require original Collet creation in [now - 7d, now];
     successor rollouts and human messages never renew this window.
     """
 

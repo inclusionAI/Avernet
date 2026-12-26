@@ -302,7 +302,7 @@ A 240-second lease and random fence protect concurrent replicas/late replies;
 only the current fence can commit a decision/admission. Process cancellation
 leaves the pending state available for the next harness retry. The G2 harness
 schedules pending Collets strictly older than five minutes, independently of
-legacy twelve-hour idle rules, with keyset pagination. Already-decided admission
+legacy seven-day idle rules, with keyset pagination. Already-decided admission
 failures retry without asking again. The same lifecycle tick pumps committed DSL
 intents in the background with a separate scoped keyset cursor and per-Collet
 error isolation, so long-running earlier rows cannot starve later pages. It never

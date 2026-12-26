@@ -187,7 +187,7 @@ async def test_history_result_is_fenced_when_state_changes_during_query(
     age_state(h, timedelta(minutes=11))
     now = [NOW]
     if change == "aged_out":
-        age_creation(h, timedelta(hours=12) - timedelta(seconds=1))
+        age_creation(h, timedelta(days=7) - timedelta(seconds=1))
     harness = ColletHarness(
         h.store, SimpleNamespace(interactive=h.interactive), h.bot, clock=lambda: now[0]
     )
@@ -330,9 +330,9 @@ async def test_history_backoff_occurs_only_between_failed_attempts(
 @pytest.mark.parametrize(
     ("created_age", "eligible"),
     [
-        (timedelta(hours=12) - timedelta(seconds=1), True),
-        (timedelta(hours=12), True),
-        (timedelta(hours=12, seconds=1), False),
+        (timedelta(days=7) - timedelta(seconds=1), True),
+        (timedelta(days=7), True),
+        (timedelta(days=7, seconds=1), False),
     ],
 )
 async def test_missing_work_keeps_existing_collet_creation_window(
