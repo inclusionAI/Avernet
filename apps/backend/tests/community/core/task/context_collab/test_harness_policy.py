@@ -178,9 +178,28 @@ def test_ordinary_idle_clock_uses_later_dispatch_or_human_input(recent):
 
 
 def test_creation_window_is_inclusive_and_requires_an_aware_clock():
-    assert creation_window(NOW) == (NOW - timedelta(hours=12), NOW)
+    assert creation_window(NOW) == (NOW - timedelta(days=7), NOW)
     with pytest.raises(ContextCollabValidationError, match="timezone-aware"):
         creation_window(NOW.replace(tzinfo=None))
+
+
+@pytest.mark.parametrize(
+    ("created_age", "in_window"),
+    [
+        (timedelta(days=7) - timedelta(seconds=1), True),
+        (timedelta(days=7), True),
+        (timedelta(days=7) + timedelta(seconds=1), False),
+        (timedelta(0), True),
+        (-timedelta(seconds=1), False),
+    ],
+)
+def test_creation_window_is_an_inclusive_seven_day_rolling_window(
+    created_age, in_window
+):
+    """168 hours is a rolling window: both ends are inclusive, future is out."""
+    earliest, latest = creation_window(NOW)
+    created_at = NOW - created_age
+    assert (earliest <= created_at <= latest) is in_window
 
 
 def identity(**changes):
