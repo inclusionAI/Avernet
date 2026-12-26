@@ -96,9 +96,18 @@ class OpenApiBotError(RuntimeError):
     ``collab_reason``; it must follow the same composition rules.
     """
 
-    def __init__(self, message: str, *, collab_reason: str | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        collab_reason: str | None = None,
+        timed_out: bool = False,
+    ) -> None:
         super().__init__(message)
         self.collab_reason = collab_reason if collab_reason is not None else message
+        # Explicit transport-timeout fact for callers that must distinguish a
+        # bounded provider timeout from an arbitrary delivery failure.
+        self.timed_out = bool(timed_out)
 
 
 @runtime_checkable
@@ -233,6 +242,7 @@ class L1OpenApiBotDelivery(OpenApiBotDeliveryPort):
             raise OpenApiBotError(
                 "BaaS Open-API transport failed",
                 collab_reason=f"BaaS Open-API transport failed: {type(exc).__name__}",
+                timed_out=isinstance(exc, httpx.TimeoutException),
             ) from exc
         except Exception as exc:
             # A patched client re-raises transport failures as its own wrapper
@@ -246,6 +256,7 @@ class L1OpenApiBotDelivery(OpenApiBotDeliveryPort):
                     collab_reason=(
                         f"BaaS Open-API transport failed: {type(transport).__name__}"
                     ),
+                    timed_out=isinstance(transport, httpx.TimeoutException),
                 ) from transport
             raise
 

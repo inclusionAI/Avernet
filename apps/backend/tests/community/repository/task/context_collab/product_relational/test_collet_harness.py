@@ -669,7 +669,9 @@ async def test_one_failed_collet_does_not_block_the_rest(online):
 
 @pytest.mark.asyncio
 async def test_scheduler_is_idempotent_survives_bad_tick_and_cleans_up(monkeypatch):
-    from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness import scheduler as module
+    from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness import (
+        scheduler as module,
+    )
 
     invoked = asyncio.Event()
     never = asyncio.Event()
@@ -684,30 +686,51 @@ async def test_scheduler_is_idempotent_survives_bad_tick_and_cleans_up(monkeypat
             await never.wait()
         await real_sleep(0)
 
-    async def tick():
+    async def scan_once(*, limit=50):
         if count == 1:
             raise RuntimeError("temporary failure")
         invoked.set()
-        return {"sent": 0}
+        return {"scanned": 0}
 
-    monkeypatch.setattr(
-        module,
-        "asyncio",
-        SimpleNamespace(
-            sleep=sleep,
-            create_task=asyncio.create_task,
-            gather=asyncio.gather,
-        ),
-    )
-    worker = SimpleNamespace(run_once=AsyncMock(side_effect=tick))
+    class FakeHarness:
+        running = True
+
+        def __init__(self):
+            self.starts = 0
+            self.accepting = True
+            self.drains = 0
+            self.closed = 0
+
+        async def start(self, *, persistent=False):
+            self.starts += 1
+            return True
+
+        def stop_accepting(self):
+            self.accepting = False
+
+        async def drain(self, timeout=None):
+            self.drains += 1
+            return True
+
+        async def aclose(self):
+            self.closed += 1
+
+        async def scan_once(self, *, limit=50):
+            return await scan_once(limit=limit)
+
+    monkeypatch.setattr(module.asyncio, "sleep", sleep)
+    worker = FakeHarness()
     scheduler = ColletHarnessScheduler(worker)
     await scheduler.startup()
     task = scheduler._task
     await scheduler.startup()
     assert scheduler._task is task
+    assert worker.starts == 1
     await asyncio.wait_for(invoked.wait(), timeout=1)
     await scheduler.shutdown()
     await scheduler.shutdown()
     assert task.done()
     assert scheduler._task is None
-    assert worker.run_once.await_count == 2
+    assert worker.accepting is False
+    assert worker.drains >= 1
+    assert worker.closed >= 1
