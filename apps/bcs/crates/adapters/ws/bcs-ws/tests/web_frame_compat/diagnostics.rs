@@ -139,11 +139,23 @@ async fn frontend_socket_malformed_binary_and_abrupt_close_logs_keep_request_id(
         server.abort();
         let _ = server.await;
     }).await;
-    for (message, level) in [("Received unexpected binary frame", "WARN"), ("Frame dispatch error", "WARN"), ("WebSocket error", "ERROR")] {
+    for (message, level) in [
+        ("Received unexpected binary frame", "WARN"),
+        ("Frame dispatch error", "WARN"),
+        // An abrupt TCP drop without a close handshake is an expected client
+        // disconnect: it must be classified like the bot handler does —
+        // debug-level, request-id correlated — and must NOT surface as the
+        // ERROR-level "WebSocket error" alarm-record source.
+        ("WebSocket connection reset without close frame", "DEBUG"),
+    ] {
         let event = logs.iter().find(|event| event["fields"]["message"] == message).expect(message);
         assert_eq!(event["level"], level);
         assert_eq!(event["fields"]["request_id"], "web-socket-diagnostic");
     }
+    assert!(
+        !logs.iter().any(|event| event["fields"]["message"] == "WebSocket error"),
+        "abrupt client drop without close handshake must not log the ERROR-level WebSocket error record"
+    );
 }
 
 #[tokio::test]

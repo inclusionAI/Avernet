@@ -16,6 +16,7 @@ use tokio::sync::mpsc;
 use tracing::{debug, error, info, warn};
 
 use crate::bot::{BotDispatchOutcome, BotDispatchState, BotWsDispatchError, dispatch_frame};
+use crate::shared::is_connection_reset_without_closing_handshake;
 
 /// Handle a WebSocket connection from a bot.
 ///
@@ -440,17 +441,11 @@ mod log_tests {
     }
 }
 
-fn is_connection_reset_without_closing_handshake(error: &impl std::fmt::Display) -> bool {
-    error
-        .to_string()
-        .contains("Connection reset without closing handshake")
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{
-        is_connection_reset_without_closing_handshake, should_close_after_sending_bot_frame,
-    };
+    use crate::shared::is_connection_reset_without_closing_handshake;
+
+    use super::should_close_after_sending_bot_frame;
 
     #[test]
     fn closes_after_bot_kicked_event_frame() {
@@ -474,5 +469,18 @@ mod tests {
     fn treats_connection_reset_without_close_frame_as_client_disconnect() {
         let error = "WebSocket protocol error: Connection reset without closing handshake";
         assert!(is_connection_reset_without_closing_handshake(&error));
+    }
+
+    #[test]
+    fn does_not_classify_other_transport_errors_as_expected_disconnect() {
+        // Negative counterexample: genuine protocol/IO faults must stay on
+        // the ERROR + ProtocolError path, never be downgraded.
+        for error in [
+            "WebSocket protocol error: SendAfterClosing",
+            "IO error: Connection reset by peer",
+            "WebSocket protocol error: InvalidCloseSequence",
+        ] {
+            assert!(!is_connection_reset_without_closing_handshake(&error));
+        }
     }
 }
