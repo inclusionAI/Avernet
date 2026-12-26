@@ -618,7 +618,7 @@ are covered separately by injected test fixtures.
 `/test/undercover-game/visual-preview.html?mode=speech&width=320&height=600#night`。
 将 mode 改为 vote 可检查投票选择。预览使用本地模拟数据，无需启动 Bot。
 
-背景及立绘的来源见 [素材说明](assets/source/night-banquet/README.md)。WebP 图集内嵌到 UMD，无需额外图片服务。生产构建通过 `scripts/pack-styles.mjs` 将静态样式片段合并为压缩数据，模块初始化时同步还原一次。动态样式仍由组件求值。开发预览使用原始样式。运行 `npm run verify` 检查生产包和图集，体积上限分别为 250 KiB 和 120 KiB。
+背景及立绘的来源见 [素材说明](assets/source/night-banquet/README.md)。WebP 图集内嵌到 UMD，无需额外图片服务。生产构建通过 `scripts/pack-styles.mjs` 将静态样式片段与六个 SVG 文件的原文合并压缩，模块初始化时同步还原一次。动态样式仍由组件求值。开发预览使用原始样式。运行 `npm run verify` 检查生产包和图集，体积上限分别为 250 KiB 和 120 KiB。
 
 ### 模拟对局演示
 
