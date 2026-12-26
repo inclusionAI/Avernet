@@ -297,7 +297,7 @@ async def test_list_dir_maps_not_a_directory_400_to_precise_error(caplog):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status_code", (401, 403, 500, 502, 503))
+@pytest.mark.parametrize("status_code", (401, 500, 502, 503))
 async def test_list_dir_preserves_auth_and_server_failures(status_code: int):
     """Only a device-level 404 is absence; auth and service failures propagate."""
     from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
@@ -316,6 +316,44 @@ async def test_list_dir_preserves_auth_and_server_failures(status_code: int):
         await fs.list_dir("/missing")
 
     assert error.value.response.status_code == status_code
+
+
+@pytest.mark.asyncio
+async def test_list_dir_classifies_forbidden_403_to_precise_error(caplog):
+    """The engine's list-of-denied-directory verdict (HTTP 403) is a path verdict.
+
+    The engine's file API maps ``PermissionError`` (for instance an
+    OS-unreadable directory) to 403 and the transparent proxy forwards it
+    through unchanged, so it must surface as the domain error — not as a raw
+    transport status that the public table classes into the 502
+    upstream-outage family with an ERROR-grade alarm per request, which is
+    exactly how every workspace file search on such a bot used to land in the
+    online error-monitoring feed.
+    """
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    from agentclaw.community.core.devices.services.device_filesystem import (
+        DevicePathForbiddenError,
+    )
+
+    response = httpx.Response(
+        status_code=403,
+        json={"detail": "权限不足: /ws/config"},
+        request=httpx.Request("POST", "http://fake/api/file/list"),
+    )
+    transport = _make_transport(response=response)
+    fs = BaasDeviceFileSystem(
+        transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p
+    )
+
+    with pytest.raises(DevicePathForbiddenError) as error:
+        await fs.list_dir("/ws/config")
+
+    assert isinstance(error.value, PermissionError)
+    assert "/ws/config" in str(error.value)
+    assert not [
+        record for record in caplog.records
+        if record.levelname == "ERROR" and "list_dir" in record.getMessage()
+    ]
 
 
 @pytest.mark.asyncio

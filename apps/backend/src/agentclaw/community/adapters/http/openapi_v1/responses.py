@@ -190,7 +190,7 @@ from agentclaw.community.core.devices.services.device_context import (
     DeviceOfflineError,
     UnknownProviderError,
 )
-from agentclaw.community.core.devices.services.device_filesystem import DevicePathIsNotDirectoryError
+from agentclaw.community.core.devices.services.device_filesystem import DevicePathForbiddenError, DevicePathIsNotDirectoryError
 from agentclaw.community.core.cron.errors import (
     CronApiTimeoutError,
     CronRelayError,
@@ -382,7 +382,6 @@ __all__ = [
 # namespace; existing importers (e.g. the task-callback orchestration tests)
 # keep importing them from here, so the split must not drop the re-export.
 __all__ += ["CODE_ACCEPTED", "CODE_CREATED", "CODE_OK", "Deleted", "Page"]
-
 
 
 class SkillCenterMarketplaceUnavailableError(RuntimeError):
@@ -901,6 +900,7 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     ContextCollabValidationError: (422, "Invalid context collab request"),
     ContextCollabParentEventError: (422, "Parent event not found"),
     DevicePathIsNotDirectoryError: (400, "Path is not a directory"),
+    DevicePathForbiddenError: (403, "Path is not accessible"),
     # A raw ``httpx.HTTPStatusError`` is an upstream HTTP call that failed with
     # a non-2xx status no service translated — the identity/resources routes
     # leak exactly this, surfacing upstream outages as 500 [Unhandled

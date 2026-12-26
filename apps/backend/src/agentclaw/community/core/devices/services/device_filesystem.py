@@ -37,6 +37,21 @@ class DevicePathIsNotDirectoryError(NotADirectoryError):
     """
 
 
+class DevicePathForbiddenError(PermissionError):
+    """Raised by ``list_dir`` when the engine refuses to list the path.
+
+    The engines answer that verdict as HTTP 403 — their file API maps a
+    ``PermissionError`` (for instance an OS-unreadable directory) to 403 — and
+    the proxy forwards it through unchanged, so a transport-backed impl that
+    has committed to classifying it re-raises this instead of leaking the raw
+    status (a leaked 403 maps to the 502 "upstream outage" family, which
+    mislabels an authorization verdict the caller can act on). Subclasses the
+    builtin so generic ``OSError``-family handling still sees a familiar shape;
+    the HTTP adapter maps it to 403, mirroring
+    :class:`DevicePathIsNotDirectoryError` (device 400).
+    """
+
+
 @runtime_checkable
 class CheckedDeviceFileSystem(Protocol):
     """Opt-in read capability separating absence from runtime failure."""
