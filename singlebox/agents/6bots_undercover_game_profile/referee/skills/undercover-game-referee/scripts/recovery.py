@@ -187,7 +187,7 @@ class Recovery:
                 # submission. A wrong open-* command must leave the previous
                 # recovery state untouched so the operator can correct the
                 # command immediately.
-                allowed = (("AWAIT_START", "AWAIT_NEXT_ROUND") if kind == "speak"
+                allowed = (("AWAIT_START", "AWAIT_NEXT_ROUND", "AWAIT_PK_SPEAK_START") if kind == "speak"
                            else ("AWAIT_VOTE_START", "AWAIT_PK_VOTE_START"))
                 api.require_phase(state, *allowed)
             busy = None if args.retry else api.self_lock_hint(session, "AWAIT_NEXT_ROUND" if kind == "speak" else "AWAIT_VOTE_START")
