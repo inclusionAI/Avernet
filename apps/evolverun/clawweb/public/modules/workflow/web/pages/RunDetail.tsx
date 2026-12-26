@@ -22,7 +22,7 @@ import AutoHealPanel from '../components/AutoHealPanel'
 import CompressionPanel from '../components/CompressionPanel'
 import ApprovalPanel from '../components/ApprovalPanel'
 import ApprovalSlidePanel from '../components/ApprovalSlidePanel'
-import { useFlowApprovals } from '@avernet/clawweb-shared/web/api/hooks'
+import { useFlowApprovals, useWorkflowAccess } from '@avernet/clawweb-shared/web/api/hooks'
 import type { ApprovalCardSummary } from '@avernet/clawweb-shared/web/api/client'
 import type { SubworkflowGroupRef } from '../api/run-subworkflows'
 
@@ -131,15 +131,24 @@ function RunDetailContent({ flowId, searchParams, ancestors, readOnly = false, h
     ? analyzeMutation.error instanceof Error ? analyzeMutation.error.message : String(analyzeMutation.error)
     : null
 
+  // Evolution knowledge endpoints (diagnoses/suggestions) authorize by
+  // owner-level workflow view permission, while run pages stay reachable via
+  // shared-Bot run grants (bot_owner_id='*' rows). Auto-firing those queries
+  // for run-visible-only users produced guaranteed 403s; gate them fail-closed
+  // on the workflow access probe first.
+  const knowledgeWorkflowId = runDetail?.run?.workflow_id ?? ''
+  const { data: workflowAccessData, isFetched: workflowAccessFetched } = useWorkflowAccess(knowledgeWorkflowId || null)
+  const evolutionKnowledgeEnabled = workflowAccessFetched && (workflowAccessData?.canView ?? false)
   const { data: diagnosesData, isLoading: diagnosesLoading } = useEvolveDiagnoses({
-    workflowId: runDetail?.run?.workflow_id ?? '',
+    workflowId: knowledgeWorkflowId,
     limit: 100,
-    enabled: !!runDetail?.run?.workflow_id,
+    enabled: !!runDetail?.run?.workflow_id && evolutionKnowledgeEnabled,
   })
   const { data: suggestionsData, isLoading: suggestionsLoading } = useEvolveSuggestions({
-    workflowId: runDetail?.run?.workflow_id ?? '',
-    enabled: !!runDetail?.run?.workflow_id,
+    workflowId: knowledgeWorkflowId,
+    enabled: !!runDetail?.run?.workflow_id && evolutionKnowledgeEnabled,
   })
+  const evolutionKnowledgeDenied = workflowAccessFetched && !evolutionKnowledgeEnabled
 
 
   const handleNodeSelect = useCallback((nodeId: string) => {
@@ -304,6 +313,7 @@ function RunDetailContent({ flowId, searchParams, ancestors, readOnly = false, h
               suggestions={suggestionsData?.suggestions ?? []}
               diagnosesLoading={diagnosesLoading}
               suggestionsLoading={suggestionsLoading}
+              knowledgeAccessDenied={evolutionKnowledgeDenied}
               onReanalyze={handleReanalyzeRun}
               onReset={() => resetAnalysisMutation.mutate(run.flow_id)}
               resetting={resetAnalysisMutation.isPending}
@@ -427,6 +437,7 @@ function EvolutionAnalysisPanel({
   suggestions,
   diagnosesLoading,
   suggestionsLoading,
+  knowledgeAccessDenied,
   onReanalyze,
   onReset,
   analyzing,
@@ -447,6 +458,7 @@ function EvolutionAnalysisPanel({
   suggestions: { id: string; evidenceRuns?: string[]; weakNode?: string; kind?: string; description?: string; status?: string }[]
   diagnosesLoading: boolean
   suggestionsLoading: boolean
+  knowledgeAccessDenied?: boolean
   onReanalyze: () => void
   onReset: () => void
   analyzing: boolean
@@ -483,9 +495,11 @@ function EvolutionAnalysisPanel({
           )}</div>
           {!diagnosesLoading && !suggestionsLoading && !analyzing && (
             <p className="mt-1.5 text-xs text-slate-500">
-              {flowDiagnoses.length > 0 || flowSuggestions.length > 0
-                ? `${flowDiagnoses.length} 条诊断 · ${flowSuggestions.length} 条建议`
-                : '当前运行暂无诊断或建议'}
+              {knowledgeAccessDenied
+                ? '当前账号对该工作流的诊断与建议数据无查看权限'
+                : flowDiagnoses.length > 0 || flowSuggestions.length > 0
+                  ? `${flowDiagnoses.length} 条诊断 · ${flowSuggestions.length} 条建议`
+                  : '当前运行暂无诊断或建议'}
             </p>
           )}
         </div>

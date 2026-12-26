@@ -72,7 +72,8 @@ vi.mock('../../components/InterventionPanel', () => ({ default: () => <div>äººå·
 vi.mock('../../components/AnalyzeRunBotModal', () => ({ default: () => null }))
 vi.mock('@avernet/clawweb-shared/web/api/hooks', () => ({
   useFlowApprovals: () => ({ data: { items: [] }, isLoading: false }),
-}))
+
+  useWorkflowAccess: () => ({ data: { workflowId: 'wf-access', canView: true, canEdit: true, canExecute: true, canDeploy: true }, isFetched: true }),}))
 
 import RunDetail from '../RunDetail'
 

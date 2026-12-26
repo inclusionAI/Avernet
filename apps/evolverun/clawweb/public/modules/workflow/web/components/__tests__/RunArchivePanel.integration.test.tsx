@@ -13,6 +13,7 @@ vi.mock('@avernet/workflow/web/api/hooks', () => hooks)
 vi.mock('../../api/hooks', () => hooks)
 vi.mock('@avernet/clawweb-shared/web/api/hooks', () => ({
   useFlowApprovals: () => ({ data: { items: [] }, isLoading: false, refetch: vi.fn() }),
+  useWorkflowAccess: () => ({ data: { workflowId: 'wf-access', canView: true, canEdit: true, canExecute: true, canDeploy: true }, isFetched: true }),
 }))
 
 // Unrelated panes are isolated; RunDetail and RunArchivePanel stay real.
