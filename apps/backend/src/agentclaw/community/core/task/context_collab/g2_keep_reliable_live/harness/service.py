@@ -1,6 +1,7 @@
 """Bounded Collet supervision; ordinary Product APIs retain transition authority."""
 
 import asyncio
+from collections import OrderedDict
 from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
 
@@ -23,11 +24,19 @@ from .contracts import (
     HarnessActionKind,
     WorkHistory,
 )
+from .policy import probe_deferral
 
 logger = get_logger()
 
 _HISTORY_QUERY_RETRIES = 3
 _HISTORY_RETRY_DELAY = 1.0
+
+# Deterministic nonempty-history probe cooldowns. Each entry is keyed by the
+# exact execution/human epoch (the ``product-harness-v1:`` intervention identity
+# plus the concrete collet/rollout/stage ids) and is dropped once ``now`` passes
+# its ``skip_until``. Worst-case a few small tuples per active Collet, far below
+# 1 MiB; the LRU bound makes the ceiling explicit even if a clock lags.
+_MAX_PROBE_COOLDOWNS = 2048
 
 
 def _parse_instant(value) -> datetime | None:
@@ -93,6 +102,7 @@ class ColletHarness:
         self._clock = clock
         self._mode_recovery = mode_recovery
         self._after_ids: dict[tuple[str, str], int] = {}
+        self._probe_cooldowns: OrderedDict[tuple, datetime] = OrderedDict()
         self._tick_lock = asyncio.Lock()
 
     async def run_once(self, *, limit: int = 50) -> dict[str, int]:
@@ -114,15 +124,20 @@ class ColletHarness:
                             type(exc).__name__,
                         )
                 scope = (get_current_avernet_tenant(), get_current_env())
+                scan_now = self._clock()
                 identities = await asyncio.to_thread(
                     self._repository.scan,
                     self._after_ids.get(scope, 0),
                     limit,
-                    self._clock(),
+                    scan_now,
                 )
                 self._after_ids[scope] = (
                     identities[-1] if len(identities) == limit else 0
                 )
+                if len(identities) < limit:
+                    # A keyset page wrap: drop cooldowns whose window already
+                    # closed so a full scan pass cannot accumulate dead epochs.
+                    self._prune_probe_cooldowns(scan_now)
                 result = {
                     "scanned": len(identities),
                     "sent": 0,
@@ -162,10 +177,19 @@ class ColletHarness:
                 return result
 
     async def _next_action(self, collet_id: int) -> HarnessAction | None:
+        now = self._clock()
         probe = await asyncio.to_thread(
-            self._repository.history_candidate, collet_id, self._clock()
+            self._repository.history_candidate, collet_id, now
         )
         if probe is not None:
+            key = self._probe_cooldown_key(probe)
+            if self._probe_is_deferred(key, now):
+                # The earliest instant stale-work could fire is still ahead:
+                # skip only the remote read, and keep evaluating the ordinary
+                # idle clock (pure SQL) exactly as before.
+                return await asyncio.to_thread(
+                    self._repository.claim, collet_id, self._clock()
+                )
             history = await self._read_work_history(probe)
             if not history.has_messages:
                 # Remote reads hold no SQL lock. Reserve only if the exact
@@ -188,7 +212,66 @@ class ColletHarness:
                 )
                 if stale is not None:
                     return stale
+            if probe.state_entered_at is not None:
+                self._defer_probe(
+                    key,
+                    probe_deferral(
+                        has_messages=history.has_messages,
+                        last_message_at=history.last_message_at,
+                        state_entered_at=probe.state_entered_at,
+                    ),
+                    now,
+                )
         return await asyncio.to_thread(self._repository.claim, collet_id, self._clock())
+
+    @staticmethod
+    def _probe_cooldown_key(probe: HarnessAction) -> tuple:
+        """Exact epoch axis shared with ``intervention_id``.
+
+        ``action_id`` is the ``product-harness-v1:`` deterministic identity, so
+        it already encodes scope, state_entry, human_activity and the probe
+        action. Concatenating the concrete ids keeps the key readable in logs
+        and cannot collide across Collets even if a hash did.
+        """
+        return (
+            get_current_avernet_tenant(),
+            get_current_env(),
+            probe.collet_id,
+            probe.rollout_id,
+            probe.stage_id,
+            probe.action_id,
+        )
+
+    def _probe_is_deferred(self, key: tuple, now: datetime) -> bool:
+        skip_until = self._probe_cooldowns.get(key)
+        if skip_until is None:
+            return False
+        if now >= skip_until:
+            self._probe_cooldowns.pop(key, None)
+            return False
+        self._probe_cooldowns.move_to_end(key)
+        return True
+
+    def _defer_probe(
+        self, key: tuple, skip_until: datetime | None, now: datetime
+    ) -> None:
+        if skip_until is None:
+            self._probe_cooldowns.pop(key, None)
+            return
+        self._probe_cooldowns[key] = skip_until
+        self._probe_cooldowns.move_to_end(key)
+        self._prune_probe_cooldowns(now)
+        while len(self._probe_cooldowns) > _MAX_PROBE_COOLDOWNS:
+            self._probe_cooldowns.popitem(last=False)
+
+    def _prune_probe_cooldowns(self, now: datetime) -> None:
+        expired = [
+            key
+            for key, skip_until in self._probe_cooldowns.items()
+            if now >= skip_until
+        ]
+        for key in expired:
+            self._probe_cooldowns.pop(key, None)
 
     async def _read_work_history(self, action: HarnessAction) -> WorkHistory:
         route = action.route

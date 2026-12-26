@@ -84,6 +84,47 @@ def due_action(
     return None
 
 
+def probe_deferral(
+    *,
+    has_messages: bool | None,
+    last_message_at: datetime | None,
+    state_entered_at: datetime,
+) -> datetime | None:
+    """Earliest instant a re-read of a nonempty history could change the verdict.
+
+    Pure policy: no IO, no repository and no provider. The supervisor calls it
+    only after a remote session read and uses the returned instant as a
+    deterministic probe cooldown, so a fresh nonempty session is not re-read
+    every tick while neither ``missing-work`` nor ``stale-work`` can fire.
+
+    ``skip_until`` is exactly the first instant the stale-work rule can become
+    true: the later of "newest message is over ten minutes old" and "the Stage
+    has been RUNNING for over twenty minutes". Before that the remote read is
+    provably a no-op, so skipping it loses no detection sensitivity.
+
+    Returns ``None`` for the empty/unavailable history case (including an
+    exhausted retry) so the caller keeps the existing immediate missing-work
+    claim path unchanged. A nonempty history with no parseable timestamp is
+    conservatively deferred to the dispatch + twenty-minute gate: the message
+    clock cannot be proven past its ten-minute grace, but the Stage clock still
+    bounds when staleness could be decided.
+    """
+    if not has_messages:
+        return None
+    if state_entered_at.tzinfo is None:
+        raise Invalid("probe deferral requires a timezone-aware dispatch instant")
+    earliest_stale_run = state_entered_at + STALE_WORK_RUN_AGE
+    if last_message_at is None:
+        return earliest_stale_run
+    if last_message_at.tzinfo is None:
+        raise Invalid("probe deferral requires a timezone-aware message instant")
+    # STALE_WORK_MESSAGE_AGE is the same ten-minute grace as WORK_MESSAGES_GRACE;
+    # keep the explicit constant so the two independent stale-work clocks stay
+    # visible next to the formula they bound.
+    earliest_quiet_message = last_message_at + STALE_WORK_MESSAGE_AGE
+    return max(earliest_quiet_message, earliest_stale_run)
+
+
 def intervention_id(
     *,
     scope: Mapping[str, str],
