@@ -46,6 +46,30 @@ _PROXY_ROUTING_ERRORS = frozenset({"BOT_NOT_FOUND", "NO_DEVICES_FOUND"})
 # and ``TeclawDeviceFileSystem`` enforce for ``enforce_download_limit=True``).
 _BAAS_DOWNLOAD_SIZE_LIMIT = 100 * 1024 * 1024  # 100 MB
 
+# ``/api/file/rmtree`` and ``/api/file/remove`` are idempotent deletes, and a
+# transient failure says nothing definitive about the target: a live incident
+# (observed in production, 2026-12-24 21:22:02) showed one ``POST /api/file/rmtree``
+# answering HTTP 500 and the same rmtree answering 200 ~11s later on the
+# user's own retry — a single-attempt delete turned that recoverable hiccup
+# into a user-visible 502. Exactly one bounded retry covers the transient
+# class; a server that cannot answer twice in a row still fails with the
+# historical ``False``.
+#
+# Deviation from the teclaw precedent (#5442, ``_remove_idempotent``), which
+# retries only ``httpx.RequestError`` and replays no status answer: the teclaw
+# incident class was a read *timeout*, while this BaaS incident WAS an HTTP 500
+# status — a retry that ignores server-error statuses would leave it unfixed.
+# The repo's write-retry rule permits replaying an already-sent request only
+# under idempotency protection, and a delete has exactly that: the fixed
+# caller-supplied ``target_path`` and the ``DeviceFileSystem`` contract ("True
+# if deleted **or already absent**") make the worst replay semantics a re-run
+# against an already-deleted target, a state the contract itself accepts. 4xx
+# verdicts (400 validation, 401/403 authorization, 404 absence) are still
+# NEVER replayed: a verdict is the device's answer about the request, and
+# replaying it would either re-run a refused mutation or mask its verdict.
+_REMOVE_MAX_ATTEMPTS = 2
+_REMOVE_RETRY_BACKOFF_SECONDS = 1.0
+
 
 def _is_proxy_routing_failure(response: httpx.Response) -> bool:
     """True when a 404 came from the transparent proxy rather than from the device.
@@ -275,40 +299,109 @@ class BaasDeviceFileSystem(DeviceFileSystem):
             raise
 
     async def delete_tree(self, dir_path: str) -> bool:
+        """Remove the complete package tree through one ``/api/file/rmtree``.
+
+        A tree delete is idempotent, so one transient failure (a transport
+        error, or a server-error status — see the module comment) gets
+        exactly one bounded retry (:meth:`_remove_idempotent`); every
+        verdict-class failure keeps the historical single-shot ``False``.
+        """
         dir_path = self._path_mapper(dir_path)
         logger.info(
             "[%s.delete_tree] bot_uuid=%s dir=%s",
             type(self).__name__, self._bot_uuid, dir_path,
         )
-        try:
-            resp = await asyncio.to_thread(
-                self._transport.post,
-                "/api/file/rmtree",
-                json={"target_path": dir_path},
-            )
-            resp.raise_for_status()
-            return True
-        except Exception as e:
-            logger.error("[%s.delete_tree] error: %s", type(self).__name__, e)
-            return False
+        return await self._remove_idempotent(
+            dir_path, op="delete_tree", endpoint="/api/file/rmtree"
+        )
 
     async def delete_file(self, file_path: str) -> bool:
+        """Remove one file through ``/api/file/remove``, idempotently.
+
+        Same bounded-retry split as :meth:`delete_tree`: transient failures
+        retry exactly once, verdict failures stay single-shot ``False``.
+        """
         file_path = self._path_mapper(file_path)
         logger.info(
             "[%s.delete_file] bot_uuid=%s file=%s",
             type(self).__name__, self._bot_uuid, file_path,
         )
-        try:
-            resp = await asyncio.to_thread(
-                self._transport.post,
-                "/api/file/remove",
-                json={"target_path": file_path},
-            )
-            resp.raise_for_status()
-            return True
-        except Exception as e:
-            logger.error("[%s.delete_file] error: %s", type(self).__name__, e)
-            return False
+        return await self._remove_idempotent(
+            file_path, op="delete_file", endpoint="/api/file/remove"
+        )
+
+    async def _remove_idempotent(
+        self, target_path: str, *, op: str, endpoint: str
+    ) -> bool:
+        """One idempotent device remove for ``target_path``, one bounded retry.
+
+        ``delete_tree`` and ``delete_file`` land here: both surface a failed
+        delete to the caller as ``False`` (the HTTP adapters turn that into
+        their failure status). A transient failure — transport-level
+        (:class:`httpx.RequestError`: timeout, reset, unreachable) or a
+        server-error status (>= 500, the class the live incident observed) —
+        is retried exactly once after a short backoff. Retrying stops there:
+        two transient failures in a row surface ``False`` like before.
+
+        Status answers are final on the attempt that produced them, with one
+        nuance: the retry's device-level 404 — a 404 that is not a
+        transparent-proxy routing failure, per the same verified split
+        ``read_file``/``list_dir`` already apply — is the device saying the
+        target is absent, so the first attempt is taken to have landed and
+        the delete's goal is met (``True``). A proxy-routing 404
+        (``BOT_NOT_FOUND`` / ``NO_DEVICES_FOUND``) means the bot/device is
+        gone, not the file: fail closed (``False``). The final failure keeps
+        the historical ERROR line byte-for-byte; the only new line is one
+        WARNING before the retry.
+        """
+        for attempt in range(_REMOVE_MAX_ATTEMPTS):
+            try:
+                resp = await asyncio.to_thread(
+                    self._transport.post, endpoint,
+                    json={"target_path": target_path},
+                )
+                resp.raise_for_status()
+                return True
+            except httpx.HTTPStatusError as e:
+                if (
+                    attempt > 0
+                    and e.response.status_code == 404
+                    and not _is_proxy_routing_failure(e.response)
+                ):
+                    logger.debug(
+                        "[%s.%s] already absent after retry: %s",
+                        type(self).__name__, op, target_path,
+                    )
+                    return True
+                if (
+                    e.response.status_code >= 500
+                    and attempt + 1 < _REMOVE_MAX_ATTEMPTS
+                ):
+                    logger.warning(
+                        "[%s.%s] server failure on attempt %d/%d, "
+                        "retrying once: %s: %s",
+                        type(self).__name__, op, attempt + 1,
+                        _REMOVE_MAX_ATTEMPTS, target_path, e,
+                    )
+                    await asyncio.sleep(_REMOVE_RETRY_BACKOFF_SECONDS)
+                    continue
+                logger.error("[%s.%s] error: %s", type(self).__name__, op, e)
+                return False
+            except httpx.RequestError as e:
+                if attempt + 1 >= _REMOVE_MAX_ATTEMPTS:
+                    logger.error("[%s.%s] error: %s", type(self).__name__, op, e)
+                    return False
+                logger.warning(
+                    "[%s.%s] transport failure on attempt %d/%d, "
+                    "retrying once: %s: %s",
+                    type(self).__name__, op, attempt + 1,
+                    _REMOVE_MAX_ATTEMPTS, target_path, e,
+                )
+                await asyncio.sleep(_REMOVE_RETRY_BACKOFF_SECONDS)
+            except Exception as e:
+                logger.error("[%s.%s] error: %s", type(self).__name__, op, e)
+                return False
+        return False
 
     async def list_dir(
         self, dir_path: str, *, recursive: bool = False

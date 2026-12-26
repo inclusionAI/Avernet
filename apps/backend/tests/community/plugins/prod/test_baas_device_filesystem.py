@@ -573,3 +573,192 @@ async def test_exists_true_when_read_says_too_large():
     transport = _make_transport(response=err_resp)
     fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
     assert await fs.exists("/ws/claude-traces-last24h.tar.gz") is True
+
+
+# ── deletes: one bounded retry for transient device failures ──────────────────
+# Live incident 2026-12-24 21:22:02: POST /api/file/rmtree answered 500 once,
+# the manually retried same rmtree answered 200 in ~11s. The idempotent-delete
+# contract must absorb that transient server-error class instead of surfacing
+# a user-visible 502 after a single attempt.
+
+
+def _no_remove_backoff(monkeypatch):
+    """Retry tests must not pay the real inter-attempt backoff.
+
+    raising=False: the constant only exists once the retry lands; before that
+    the new-behaviour tests are red on dev HEAD, which is exactly the
+    old-red → new-green evidence this suite pins.
+    """
+    import agentclaw.community.core.devices.services.baas_device_filesystem as baas_device_filesystem
+    monkeypatch.setattr(
+        baas_device_filesystem, "_REMOVE_RETRY_BACKOFF_SECONDS", 0,
+        raising=False,
+    )
+
+
+def _status_response(status_code, *, content=b""):
+    return httpx.Response(
+        status_code=status_code, content=content,
+        request=httpx.Request("POST", "http://fake/"),
+    )
+
+
+@pytest.mark.asyncio
+async def test_delete_tree_retries_once_on_transient_500_and_succeeds(monkeypatch):
+    """AC1: the live production sample — 500 once, 2xx on retry → True, 2 calls."""
+    _no_remove_backoff(monkeypatch)
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    transport = _make_transport(
+        side_effect=[_status_response(500), _ok_response()]
+    )
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+    assert await fs.delete_tree("/dir") is True
+    assert transport.post.call_count == 2
+    transport.post.assert_called_with("/api/file/rmtree", json={"target_path": "/dir"})
+
+
+@pytest.mark.asyncio
+async def test_delete_file_retries_once_on_transient_500_and_succeeds(monkeypatch):
+    """AC1 sibling: the same bounded retry covers the single-file remove."""
+    _no_remove_backoff(monkeypatch)
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    transport = _make_transport(
+        side_effect=[_status_response(500), _ok_response()]
+    )
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+    assert await fs.delete_file("/foo.txt") is True
+    assert transport.post.call_count == 2
+    transport.post.assert_called_with("/api/file/remove", json={"target_path": "/foo.txt"})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [400, 401, 403, 404])
+async def test_delete_tree_does_not_replay_4xx_verdicts(monkeypatch, status):
+    """AC2 negative: a 4xx is the device's verdict, never replayed — single call, False.
+
+    404→False here is dev-HEAD-contingent: the in-flight
+    baas-delete-404-idempotency branch maps a first-attempt device-404 to
+    True; when it lands, fold its no-replay 404 branch into the same helper
+    and update this case rather than treating it as a permanent contract.
+    """
+    _no_remove_backoff(monkeypatch)
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    transport = _make_transport(response=_status_response(status))
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+    assert await fs.delete_tree("/dir") is False
+    assert transport.post.call_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [400, 401, 403, 404])
+async def test_delete_file_does_not_replay_4xx_verdicts(monkeypatch, status):
+    """AC2 sibling: authorization/validation/absence verdicts stay single-shot."""
+    _no_remove_backoff(monkeypatch)
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    transport = _make_transport(response=_status_response(status))
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+    assert await fs.delete_file("/foo") is False
+    assert transport.post.call_count == 1
+
+
+@pytest.mark.asyncio
+async def test_delete_tree_stops_after_two_transient_500s(monkeypatch, caplog):
+    """AC3 upper bound: consecutive transients end at exactly two attempts, False.
+
+    Also pins the final-failure ERROR key byte-shape — the online-error
+    patrol keys on the
+    rendered ``[BaasDeviceFileSystem.delete_tree] error: <e>`` line (the prod
+    sample's exact shape), so a future refactor that changes the helper's
+    logging must fail here, not online.
+    """
+    import logging as _logging
+    _no_remove_backoff(monkeypatch)
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    transport = _make_transport(
+        side_effect=[_status_response(500), _status_response(500)]
+    )
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+    with caplog.at_level(_logging.ERROR):
+        assert await fs.delete_tree("/dir") is False
+    assert transport.post.call_count == 2
+    error_messages = [r.getMessage() for r in caplog.records if r.levelno >= _logging.ERROR]
+    assert any(
+        message.startswith("[BaasDeviceFileSystem.delete_tree] error: ")
+        for message in error_messages
+    ), error_messages
+
+
+@pytest.mark.asyncio
+async def test_delete_tree_stops_when_retry_times_out(monkeypatch):
+    """AC3: a 500 followed by a transport timeout still ends bounded, False."""
+    _no_remove_backoff(monkeypatch)
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    transport = _make_transport(
+        side_effect=[_status_response(500), httpx.ConnectError("reset")]
+    )
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+    assert await fs.delete_tree("/dir") is False
+    assert transport.post.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_delete_tree_retries_transport_failure_then_succeeds(monkeypatch):
+    """AC4: an unknown-outcome transport failure (timeout/reset) gets one retry."""
+    _no_remove_backoff(monkeypatch)
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    transport = _make_transport(
+        side_effect=[httpx.ConnectError("connection reset"), _ok_response()]
+    )
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+    assert await fs.delete_tree("/dir") is True
+    assert transport.post.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_delete_tree_transport_failure_twice_stays_false(monkeypatch):
+    """AC4 exhaustion: two transport failures keep the historical False."""
+    _no_remove_backoff(monkeypatch)
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    transport = _make_transport(
+        side_effect=[httpx.ConnectError("reset"), httpx.ConnectError("reset again")]
+    )
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+    assert await fs.delete_tree("/dir") is False
+    assert transport.post.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_delete_tree_retry_device_404_means_goal_met(monkeypatch):
+    """AC5: transient then device-level 404 — the target is already gone → True.
+
+    The is_proxy_routing_failure split is deliberately the file's established
+    one (read_file/list_dir use it), looser than teclaw's body-naming check —
+    a module-consistent choice, not an oversight.
+    """
+    _no_remove_backoff(monkeypatch)
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    transport = _make_transport(
+        side_effect=[_status_response(500), _status_response(404, content=b"not found")]
+    )
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+    assert await fs.delete_tree("/dir") is True
+    assert transport.post.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_delete_tree_retry_proxy_routing_404_stays_false(monkeypatch):
+    """AC5 fail-closed: a proxy-routing 404 is unavailability, not absence."""
+    _no_remove_backoff(monkeypatch)
+    import json as _json
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    proxy_resp = httpx.Response(
+        status_code=404,
+        content=_json.dumps(
+            {"detail": {"error": "BOT_NOT_FOUND", "message": "gone", "bot_uuid": "b1"}}
+        ).encode(),
+        request=httpx.Request("POST", "http://fake/"),
+    )
+    transport = _make_transport(side_effect=[_status_response(500), proxy_resp])
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+    assert await fs.delete_tree("/dir") is False
+    assert transport.post.call_count == 2
