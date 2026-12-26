@@ -180,6 +180,13 @@ const SQLITE_VERSIONED_MIGRATIONS: &[SqliteMigration] = &[
         version: 51,
         name: "bot_policy_profile",
     },
+    // CR fix (1205 rework, blocker): idempotent backfill of the group scope
+    // epoch rows for existing groups; the append shared lock is fail-closed
+    // since this change, so every bcs_groups row needs its epoch row.
+    SqliteMigration {
+        version: 52,
+        name: "event_scope_epoch_backfill",
+    },
 ];
 
 pub fn sqlite_target_version() -> i64 {
@@ -668,6 +675,19 @@ async fn apply_sqlite_migration_body(
             db.transaction(steps).await?;
             Ok(())
         }
+        // CR fix (1205 rework, blocker): backfill the group scope epoch rows
+        // so the fail-closed append shared lock keeps serving existing
+        // groups. Plain Execute steps; re-runs are no-ops by NOT EXISTS.
+        52 => {
+            let steps = bcs_db_api::split_sql_statements(include_str!(
+                "../../../../migrations/sqlite/052_event_scope_epoch_backfill.sql"
+            ))
+            .into_iter()
+            .map(|sql| DbTransactionStep::Execute(DbStatement::new(sql)))
+            .collect::<Vec<_>>();
+            db.transaction(steps).await?;
+            Ok(())
+        }
         _ => Ok(()),
     }
 }
@@ -788,6 +808,11 @@ fn sqlite_migration_checksum(migration: &SqliteMigration) -> String {
     }
     if migration.version == 51 {
         hasher.update(include_bytes!("../../../../migrations/sqlite/051_bot_policy_profile.sql"));
+    }
+    if migration.version == 52 {
+        hasher.update(include_bytes!(
+            "../../../../migrations/sqlite/052_event_scope_epoch_backfill.sql"
+        ));
     }
     hex::encode(hasher.finalize())
 }

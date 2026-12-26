@@ -236,9 +236,12 @@ impl MySqlSessionStore {
             steps.extend(event_plan.steps);
         }
 
-        self.db
-            .transaction(steps)
-            .await
+        bcs_db_api::transaction_with_lock_wait_retry(
+            self.db.as_ref(),
+            steps,
+            bcs_db_api::LockWaitRetryBudget::DEFAULT_GROUP_APPEND,
+        )
+        .await
             .map_err(|e| match e {
                 DbError::ConditionFailed { .. } => ServiceError::Conflict("session_type_conflict".into()),
                 other => ServiceError::InternalError(format!("session insert: {other}")),

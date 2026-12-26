@@ -165,6 +165,19 @@ impl MySqlGroupStore {
             ],
         )));
 
+        // 1.5 CR fix (1205 rework, blocker): create the group-scope epoch row
+        // in the SAME unit of work as the group row (§18.3). The append plan
+        // now takes the shared epoch lock as `QueryRequired`, so a group born
+        // through this path without an epoch row would fail closed on its
+        // first append. The creation-time upsert is idempotent and only takes
+        // the exclusive lock at creation/mutation time — never on the append
+        // path itself.
+        steps.push(bcs_event_store::group_scope_epoch_upsert_step(
+            env.as_str(),
+            g_id.as_str(),
+            self.flavor,
+        ));
+
         steps.push(DbTransactionStep::Execute(DbStatement::with_params(
             // 2. Delete existing participants
             "DELETE FROM bcs_group_participants WHERE group_id = ? AND env = ?",

@@ -126,7 +126,8 @@ impl DbPlugin for RecordingDbPlugin {
 
         for step in steps {
             match step {
-                DbTransactionStep::Query(statement) => {
+                DbTransactionStep::Query(statement)
+                | DbTransactionStep::QueryRequired { statement, .. } => {
                     self.transaction_statements
                         .lock()
                         .expect("transaction statements")

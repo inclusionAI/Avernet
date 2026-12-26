@@ -100,6 +100,53 @@ async fn sqlite_transaction_fragment_rolls_back_business_mutation_and_sequence()
     assert_eq!(db_get_column::<i64>(&rows[0], "target_count").unwrap(), 1);
 }
 
+
+#[tokio::test]
+async fn sqlite_group_append_fails_closed_when_the_scope_epoch_row_is_missing() {
+    // CR fix (1205 rework, blocker) regression: a zero-row shared-lock read
+    // used to commit silently with NO lock (losing the §19.2 append/mutation
+    // linearization for groups without an epoch row); the append must now
+    // roll back with an explicit missing-row error and never reach commit.
+    let db: Arc<dyn DbPlugin> = Arc::new(LocalSqliteDbPlugin::new().expect("SQLite plugin"));
+    bootstrap_migrations::run_sqlite_migrations(db.as_ref())
+        .await
+        .expect("apply SQLite schema");
+    let repo = DbEventStore::sqlite(db.clone());
+    // No group subscription or group row is created: the epoch row is
+    // therefore missing (a state production only reaches through the
+    // creation UoW / the backfill migration).
+    let mut missing = common::append(
+        "evt-epoch-missing-1",
+        "group:epoch-missing",
+        "group.created",
+    );
+    missing.event.stream_key = "group:epoch-missing".to_string();
+    let error = repo
+        .append_event(missing.clone())
+        .await
+        .expect_err("append with no scope epoch row must fail closed");
+    let rendered = error.to_string();
+    assert!(
+        rendered.contains("required at least 1"),
+        "unexpected error for a missing epoch row: {rendered}"
+    );
+    assert!(
+        repo.get_event("evt-epoch-missing-1", common::ENV).await.unwrap().is_none(),
+        "the failed append must not have committed the event"
+    );
+    // After the creation path backfills the row (as group creation now does
+    // in the same UoW), the identical append goes through.
+    db.execute(DbStatement::new(
+        "INSERT INTO bcs_event_scope_epochs (env, scope_type, scope_id, epoch, updated_at) \
+         VALUES ('contract', 'group', 'group-contract', 0, '2026-08-19T00:00:00.000Z')",
+    ))
+    .await
+    .unwrap();
+    repo.append_event(missing)
+        .await
+        .expect("append succeeds once the epoch row exists");
+}
+
 async fn run_contract(repo: &dyn EventRepoPort) {
     event_repo_port_contract_tests(
         repo,

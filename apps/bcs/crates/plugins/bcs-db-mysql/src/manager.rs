@@ -92,7 +92,7 @@ impl MysqlDbManager {
             }
             Err(err) => {
                 log_sql_error(db, "query", sql, duration_ms, &err.to_string());
-                Err(DbError::Backend(format!("mysql query failed: {err}")))
+                Err(mysql_statement_error("mysql query failed", &err))
             }
         }
     }
@@ -128,7 +128,7 @@ impl MysqlDbManager {
             }
             Err(err) => {
                 log_sql_error(db, "execute", sql, duration_ms, &err.to_string());
-                Err(DbError::Backend(format!("mysql execute failed: {err}")))
+                Err(mysql_statement_error("mysql execute failed", &err))
             }
         }
     }
@@ -236,15 +236,33 @@ impl MysqlDbManager {
             }
             Err(err) => {
                 let statements = tx_conn.statement_count();
-                let _ = tx_conn.rollback().await;
-                error!(
-                    db = %db,
-                    duration_ms = start.elapsed().as_millis(),
-                    statements,
-                    error = %err,
-                    "mysql transaction failed"
-                );
-                Err(err)
+                // CR fix: a failed rollback was silently swallowed (`let _`).
+                // It is now logged, and a lock wait timeout is degraded to a
+                // Backend error that omits the retryable wording, so replay
+                // only ever happens after a CONFIRMED rollback.
+                match tx_conn.rollback().await {
+                    Err(rollback_error) => {
+                        error!(db = %db, duration_ms = start.elapsed().as_millis(), statements,
+                            error = %err, rollback_error = %rollback_error,
+                            "mysql transaction failed and rollback also failed; transaction end state unknown");
+                        match err {
+                            DbError::LockWaitTimeout(_) => Err(DbError::Backend(
+                                // Deliberately avoids the retryable wording:
+                                // an unconfirmed rollback must never replay
+                                // (full original error stays in the log).
+                                format!(
+                                    "mysql transaction end state unknown; rollback also failed: {rollback_error}"
+                                )
+                            )),
+                            other => Err(other),
+                        }
+                    }
+                    _ => {
+                        error!(db = %db, duration_ms = start.elapsed().as_millis(), statements,
+                            error = %err, "mysql transaction failed");
+                        Err(err)
+                    }
+                }
             }
         }
     }
@@ -410,7 +428,10 @@ impl MysqlTransaction<'_> {
         self.tx
             .commit()
             .await
-            .map_err(|err| DbError::Backend(format!("commit mysql transaction: {err}")))
+            // Structured on purpose (CR fix): a commit outcome is unknown
+            // and must never be replayed; `DbError::CommitFailed` is rejected
+            // structurally by the retry predicates (no text exclusion).
+            .map_err(|err| DbError::CommitFailed(format!("commit mysql transaction: {err}")))
     }
 
     async fn rollback(self) -> DbResult<()> {
@@ -419,6 +440,19 @@ impl MysqlTransaction<'_> {
             .await
             .map_err(|err| DbError::Backend(format!("rollback mysql transaction: {err}")))
     }
+}
+
+/// Classify a failed statement phase operation (CR fix): a driver-reported
+/// MySQL/OceanBase lock wait timeout becomes `DbError::LockWaitTimeout` (the
+/// only retry-acceptable variant); commit failures never pass through here.
+fn mysql_statement_error(stage: &str, err: &mysql_async::Error) -> DbError {
+    let message = format!("{stage}: {err}");
+    // mysql_async 0.34 surfaces server errors as `Error::Server(ServerError)`
+    // whose `code` is the native MySQL error code (1205 = lock wait timeout).
+    if matches!(err, mysql_async::Error::Server(server_error) if server_error.code == 1205) {
+        return DbError::LockWaitTimeout(message);
+    }
+    DbError::Backend(message)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -502,7 +536,7 @@ impl TextStatementExecutor {
         let rendered = render_sql(sql, &params)?;
         conn.query(rendered)
             .await
-            .map_err(|err| DbError::Backend(format!("mysql query failed: {err}")))
+            .map_err(|err| mysql_statement_error("mysql query failed", &err))
     }
 
     async fn execute_conn(
@@ -518,7 +552,7 @@ impl TextStatementExecutor {
                 affected_rows: conn.affected_rows(),
                 last_insert_id: conn.last_insert_id(),
             })
-            .map_err(|err| DbError::Backend(format!("mysql execute failed: {err}")))
+            .map_err(|err| mysql_statement_error("mysql execute failed", &err))
     }
 
     async fn query_tx(
@@ -530,7 +564,7 @@ impl TextStatementExecutor {
         let rendered = render_sql(sql, &params)?;
         tx.query(rendered)
             .await
-            .map_err(|err| DbError::Backend(format!("mysql transaction query failed: {err}")))
+            .map_err(|err| mysql_statement_error("mysql transaction query failed", &err))
     }
 
     async fn execute_tx(
@@ -546,7 +580,7 @@ impl TextStatementExecutor {
                 affected_rows: tx.affected_rows(),
                 last_insert_id: tx.last_insert_id(),
             })
-            .map_err(|err| DbError::Backend(format!("mysql transaction execute failed: {err}")))
+            .map_err(|err| mysql_statement_error("mysql transaction execute failed", &err))
     }
 }
 
@@ -564,12 +598,12 @@ impl PreparedStatementExecutor {
             return conn
                 .query(sql)
                 .await
-                .map_err(|err| DbError::Backend(format!("mysql query failed: {err}")));
+                .map_err(|err| mysql_statement_error("mysql query failed", &err));
         }
         let stmt = conn
             .prep(sql)
             .await
-            .map_err(|err| DbError::Backend(format!("mysql prepare query failed: {err}")))?;
+            .map_err(|err| mysql_statement_error("mysql prepare query failed", &err))?;
         let exec_result = conn.exec(&stmt, Params::Positional(params)).await;
         let close_result = conn.close(stmt).await;
         match (exec_result, close_result) {
@@ -600,12 +634,12 @@ impl PreparedStatementExecutor {
                     affected_rows: conn.affected_rows(),
                     last_insert_id: conn.last_insert_id(),
                 })
-                .map_err(|err| DbError::Backend(format!("mysql execute failed: {err}")));
+                .map_err(|err| mysql_statement_error("mysql execute failed", &err));
         }
         let stmt = conn
             .prep(sql)
             .await
-            .map_err(|err| DbError::Backend(format!("mysql prepare execute failed: {err}")))?;
+            .map_err(|err| mysql_statement_error("mysql prepare execute failed", &err))?;
         let exec_result = conn.exec_drop(&stmt, Params::Positional(params)).await;
         let result = MysqlExecuteResult {
             affected_rows: conn.affected_rows(),
@@ -636,10 +670,10 @@ impl PreparedStatementExecutor {
             return tx
                 .query(sql)
                 .await
-                .map_err(|err| DbError::Backend(format!("mysql transaction query failed: {err}")));
+                .map_err(|err| mysql_statement_error("mysql transaction query failed", &err));
         }
         let stmt = tx.prep(sql).await.map_err(|err| {
-            DbError::Backend(format!("mysql transaction prepare query failed: {err}"))
+            mysql_statement_error("mysql transaction prepare query failed", &err)
         })?;
         let exec_result = tx.exec(&stmt, Params::Positional(params)).await;
         let close_result = tx.close(stmt).await;
@@ -672,11 +706,11 @@ impl PreparedStatementExecutor {
                     last_insert_id: tx.last_insert_id(),
                 })
                 .map_err(|err| {
-                    DbError::Backend(format!("mysql transaction execute failed: {err}"))
+                    mysql_statement_error("mysql transaction execute failed", &err)
                 });
         }
         let stmt = tx.prep(sql).await.map_err(|err| {
-            DbError::Backend(format!("mysql transaction prepare execute failed: {err}"))
+            mysql_statement_error("mysql transaction prepare execute failed", &err)
         })?;
         let exec_result = tx.exec_drop(&stmt, Params::Positional(params)).await;
         let result = MysqlExecuteResult {

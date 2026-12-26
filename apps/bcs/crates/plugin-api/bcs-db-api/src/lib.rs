@@ -33,8 +33,8 @@ pub use sql_script::split_sql_statements;
 
 mod transaction;
 pub use transaction::{
-    DbExecuteResult, DbStatement, DbTransactionOptions, DbTransactionParam,
-    DbTransactionStep, DbTransactionStepResult,
+    DbExecuteResult, DbStatement, DbTransactionOptions, DbTransactionParam, DbTransactionStep,
+    DbTransactionStepResult, LockWaitRetryBudget, transaction_with_lock_wait_retry,
 };
 
 /// Result type for database plugin operations.
@@ -47,6 +47,26 @@ pub enum DbError {
     /// This error must be returned before committing, with all steps rolled back.
     #[error("transaction condition failed: expected {expected} affected rows, got {actual}")]
     ConditionFailed { expected: u64, actual: u64 },
+    /// A transactional [`DbTransactionStep::QueryRequired`] returned fewer
+    /// rows than its contract requires. The step failed before any later
+    /// step ran and the whole transaction was rolled back; commit was never
+    /// reached. The SQL is included verbatim so the missing row's scope is
+    /// directly readable from logs.
+    #[error("transaction query returned {actual} rows, required at least {min_rows}: {sql}")]
+    QueryRowsMissing { min_rows: usize, actual: usize, sql: String },
+    /// A statement phase MySQL/InnoDB/OceanBase lock wait timeout (1205):
+    /// the failing statement was aborted before it took effect and the
+    /// whole transaction rolled back. Bounded replay of byte-identical
+    /// idempotent steps is safe
+    /// (see [`crate::transaction_with_lock_wait_retry`]); commit phase
+    /// failures never use this variant.
+    #[error("database lock wait timeout: {0}")]
+    LockWaitTimeout(String),
+    /// A transaction failed while committing. The commit outcome is unknown
+    /// and the transaction must never be auto-replayed; callers must
+    /// surface the failure for manual reconciliation.
+    #[error("database commit failed: {0}")]
+    CommitFailed(String),
     /// The caller provided invalid SQL, parameters, or transaction steps.
     #[error("invalid database input: {0}")]
     InvalidInput(String),
@@ -95,8 +115,17 @@ impl DbError {
     /// transaction back, so bounded replay of the same idempotent steps is
     /// safe; every other failure (including ambiguous commit outcomes) must
     /// not be auto-retried.
+    ///
+    /// The bundled MySQL plugin reports statement phase timeouts structurally
+    /// as [`Self::LockWaitTimeout`]; the string fallback below still covers
+    /// foreign access layers that pass the raw backend text through as
+    /// [`Self::Backend`]. Commit phase failures are excluded on purpose in
+    /// both shapes: a failure while committing leaves the outcome unknown
+    /// ([`Self::CommitFailed`]) and must never be replayed.
     pub fn is_lock_wait_timeout(&self) -> bool {
         match self {
+            Self::LockWaitTimeout(_) => true,
+            Self::CommitFailed(_) => false,
             Self::Backend(msg) => {
                 // Matches both the driver-shaped `ERROR 1205 (HY000): ...`
                 // and access-layer-shaped `ERROR HY000 (1205): ...` forms.
@@ -150,6 +179,36 @@ mod lock_wait_tests {
             "commit mysql transaction failed: ERROR 1205 (HY000):              Lock wait timeout exceeded"
                 .to_string()
         )
+        .is_lock_wait_timeout());
+    }
+
+    #[test]
+    fn structured_lock_wait_timeout_variant_matches() {
+        assert!(
+            DbError::LockWaitTimeout(
+                "mysql transaction execute failed: ERROR HY000 (1205): Lock wait timeout exceeded"
+                    .to_string()
+            )
+            .is_lock_wait_timeout()
+        );
+    }
+
+    #[test]
+    fn commit_failed_variant_is_never_retried_even_with_timeout_text() {
+        assert!(!DbError::CommitFailed(
+            "commit mysql transaction: ERROR HY000 (1205): Lock wait timeout exceeded"
+                .to_string()
+        )
+        .is_lock_wait_timeout());
+    }
+
+    #[test]
+    fn query_rows_missing_is_not_a_lock_wait_timeout() {
+        assert!(!DbError::QueryRowsMissing {
+            min_rows: 1,
+            actual: 0,
+            sql: "SELECT epoch FROM bcs_event_scope_epochs".to_string(),
+        }
         .is_lock_wait_timeout());
     }
 }

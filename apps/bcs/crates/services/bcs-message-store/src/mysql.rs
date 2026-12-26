@@ -87,35 +87,25 @@ impl MySqlMessageStore {
     /// error instead of double-writing. Every other failure — including
     /// commit outcomes that are not clearly rolled back — fails closed with
     /// no retry.
+    ///
+    /// CR fix (1205 rework, major): the loop itself now lives in
+    /// `bcs_db_api::transaction_with_lock_wait_retry` so every shared-lock
+    /// append call site shares one retry implementation instead of only this
+    /// store; the budget and fail-closed semantics are unchanged.
     async fn transaction_with_lock_wait_retry(
         &self,
         steps: Vec<DbTransactionStep>,
     ) -> Result<Vec<bcs_db_api::DbTransactionStepResult>, MessageRepoError> {
-        let mut attempt = 0_usize;
-        loop {
-            match self.db.transaction(steps.clone()).await {
-                Ok(results) => return Ok(results),
-                Err(error) => {
-                    if attempt + 1 < GROUP_APPEND_LOCK_WAIT_RETRY_MAX_ATTEMPTS
-                        && error.is_lock_wait_timeout()
-                    {
-                        tracing::warn!(
-                            attempt = attempt,
-                            "group message append hit a scope lock wait timeout, retrying"
-                        );
-                        tokio::time::sleep(std::time::Duration::from_millis(
-                            GROUP_APPEND_LOCK_WAIT_RETRY_BACKOFF_MS[attempt],
-                        ))
-                        .await;
-                        attempt += 1;
-                        continue;
-                    }
-                    return Err(MessageRepoError::StorageError(format!(
-                        "transaction: {error}"
-                    )));
-                }
-            }
-        }
+        bcs_db_api::transaction_with_lock_wait_retry(
+            self.db.as_ref(),
+            steps,
+            bcs_db_api::LockWaitRetryBudget {
+                max_attempts: GROUP_APPEND_LOCK_WAIT_RETRY_MAX_ATTEMPTS,
+                backoff_ms: &GROUP_APPEND_LOCK_WAIT_RETRY_BACKOFF_MS,
+            },
+        )
+        .await
+        .map_err(|error| MessageRepoError::StorageError(format!("transaction: {error}")))
     }
 
     async fn append_with_identity(

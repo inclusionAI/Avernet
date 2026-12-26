@@ -92,6 +92,52 @@ async fn memory_group_metrics_snapshot_port_contract() {
 }
 
 #[tokio::test]
+async fn mysql_group_store_upsert_creates_scope_epoch_row_in_the_same_transaction() {
+    // CR fix (1205 rework, blocker) regression: the group creation/update
+    // UoW must create the group scope epoch row together with the group row
+    // (§18.3 creation-time linearization point), or the append shared lock
+    // would abort every append of the freshly created group.
+    let db = Arc::new(LocalSqliteDbPlugin::new().expect("sqlite db"));
+    bootstrap_migrations::run_sqlite_migrations(db.as_ref())
+        .await
+        .expect("apply sqlite schema");
+    let repo = MySqlGroupStore::sqlite(db.clone(), "contract".to_string());
+
+    let mut normal = GroupBuilder::new("driver").id("epoch-uow-normal").build();
+    normal.visibility = "private".to_string();
+    repo.upsert(normal).await.expect("upsert normal group");
+
+    let mut dm = GroupBuilder::new("driver").id("epoch-uow-dm").build();
+    dm.group_kind = GroupKind::Dm;
+    dm.dm_pair_key = Some("epoch-uow-dm-pair".to_string());
+    dm.participants.push(Participant::bot("bot-a", ParticipantRole::Driver));
+    dm.participants.push(Participant::bot("bot-b", ParticipantRole::Consultant));
+    assert!(
+        repo.insert_dm_group_if_absent(dm).await.expect("dm insert"),
+        "the canonical DM insert must win its pair-key race"
+    );
+
+    let rows = db
+        .query(DbStatement::with_params(
+            "SELECT scope_id FROM bcs_event_scope_epochs \
+             WHERE env = ? AND scope_type = 'group' ORDER BY scope_id",
+            vec![DbValue::from("contract")],
+        ))
+        .await
+        .expect("query scope epoch rows");
+    let scope_ids: Vec<String> = rows
+        .iter()
+        .map(|row| {
+            db_get_column::<String>(row, "scope_id").expect("scope_id column")
+        })
+        .collect::<Vec<_>>();
+    assert!(scope_ids.contains(&"epoch-uow-normal".to_string()),
+        "normal group creation must create its epoch row, got {scope_ids:?}");
+    assert!(scope_ids.contains(&"epoch-uow-dm".to_string()),
+        "dm group creation must create its epoch row, got {scope_ids:?}");
+}
+
+#[tokio::test]
 async fn mysql_group_store_sqlite_smoke_contract() {
     let db = Arc::new(LocalSqliteDbPlugin::new().expect("sqlite db"));
     let repo = MySqlGroupStore::new(db, "contract".to_string());

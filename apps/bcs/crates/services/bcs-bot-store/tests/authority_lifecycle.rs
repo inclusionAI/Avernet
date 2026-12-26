@@ -322,6 +322,7 @@ fn recorded_sql(steps: &[DbTransactionStep]) -> Vec<String> {
         .iter()
         .map(|step| match step {
             DbTransactionStep::Query(statement)
+            | DbTransactionStep::QueryRequired { statement, .. }
             | DbTransactionStep::Execute(statement) => {
                 statement.sql().to_string()
             }

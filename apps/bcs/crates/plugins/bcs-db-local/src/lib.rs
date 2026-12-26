@@ -267,7 +267,9 @@ impl DbPlugin for LocalSqliteDbPlugin {
         // Note: acquiring the write lock is bounded by
         // `PRAGMA busy_timeout`, not by the between-step
         // deadline below.
-        let behavior = if steps.iter().all(|step| matches!(step, DbTransactionStep::Query(_))) {
+        let behavior = if steps.iter().all(|step| {
+            matches!(step, DbTransactionStep::Query(_) | DbTransactionStep::QueryRequired { .. })
+        }) {
             rusqlite::TransactionBehavior::Deferred
         } else {
             rusqlite::TransactionBehavior::Immediate
@@ -286,6 +288,22 @@ impl DbPlugin for LocalSqliteDbPlugin {
                     let params = statement.resolve_transaction_params(&results, step_index)?;
                     let rows = query_with_connection_params(&tx, statement.sql(), &params)?;
                     statement.validate_transaction_u64_columns(&rows)?;
+                    results.push(DbTransactionStepResult::Rows(rows));
+                }
+                DbTransactionStep::QueryRequired { statement, min_rows } => {
+                    let params = statement.resolve_transaction_params(&results, step_index)?;
+                    let rows = query_with_connection_params(&tx, statement.sql(), &params)?;
+                    statement.validate_transaction_u64_columns(&rows)?;
+                    if rows.len() < min_rows {
+                        // Fail-closed before any later step runs; the Err
+                        // path rolls the whole transaction back, commit is
+                        // never reached.
+                        return Err(DbError::QueryRowsMissing {
+                            min_rows,
+                            actual: rows.len(),
+                            sql: statement.sql().to_string(),
+                        });
+                    }
                     results.push(DbTransactionStepResult::Rows(rows));
                 }
                 DbTransactionStep::Execute(statement) => {

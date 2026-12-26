@@ -1,7 +1,76 @@
 //! SQL statements and transaction execution controls.
 
-use crate::{DbError, DbResult, DbRow, DbValue};
+use crate::{DbError, DbPlugin, DbResult, DbRow, DbValue};
 use std::time::Duration;
+
+/// Bounded replay budget for one idempotent transaction after a statement
+/// phase lock wait timeout (MySQL/OceanBase 1205).
+///
+/// A 1205 aborts the failing statement before it takes effect and the runner
+/// rolls the whole transaction back, so replaying byte-identical steps is
+/// safe when the plan's writes are keyed/idempotent. Every other failure —
+/// including any commit outcome — fails closed with no retry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LockWaitRetryBudget {
+    /// Total attempts, including the first (never retried) execution.
+    pub max_attempts: usize,
+    /// Backoff before each retry, indexed by attempt (0 = after the first
+    /// failure). Entries beyond this list are not attempted.
+    pub backoff_ms: &'static [u64],
+}
+
+impl LockWaitRetryBudget {
+    /// Shared default: 3 total attempts with a 100/400 ms backoff that stays
+    /// well under one second, so upstream caller timeouts are not
+    /// meaningfully extended on top of the already-consumed lock waits.
+    pub const DEFAULT_GROUP_APPEND: Self = Self {
+        max_attempts: 3,
+        backoff_ms: &[100, 400],
+    };
+}
+
+/// Run `steps` in one transaction, replaying the identical steps after a
+/// statement phase lock wait timeout as long as `budget` allows.
+///
+/// ## Callers must qualify all three properties before using this helper
+///
+/// 1. **Stable transaction identity** — every write is keyed (unique keys,
+///    CAS-style conditional updates), so a fresh attempt after a confirmed
+///    rollback can never double-write or double-count.
+/// 2. **Lock wait timeout only** — replay happens solely for
+///    [`DbError::is_lock_wait_timeout`] failures, which by contract are
+///    statement phase errors on a fully rolled back transaction; commit
+///    phase failures ([`DbError::CommitFailed`]) and every other error fail
+///    closed with no retry.
+/// 3. **Bounded budget** — attempts never exceed `budget.max_attempts` and
+///    the shared backoff stays small; callers with latency ceilings must
+///    layer their own total deadline on top.
+///
+/// Plans that cannot promise (1) must call [`DbPlugin::transaction`] directly
+/// and document their fail-fast tradeoff at the call site.
+pub async fn transaction_with_lock_wait_retry(
+    db: &dyn DbPlugin,
+    steps: Vec<DbTransactionStep>,
+    budget: LockWaitRetryBudget,
+) -> DbResult<Vec<DbTransactionStepResult>> {
+    let mut attempt = 0_usize;
+    loop {
+        match db.transaction(steps.clone()).await {
+            Ok(results) => return Ok(results),
+            Err(error) => {
+                if attempt + 1 < budget.max_attempts && error.is_lock_wait_timeout() {
+                    let backoff = budget.backoff_ms.get(attempt).copied().unwrap_or_default();
+                    if backoff > 0 {
+                        tokio::time::sleep(Duration::from_millis(backoff)).await;
+                    }
+                    attempt += 1;
+                    continue;
+                }
+                return Err(error);
+            }
+        }
+    }
+}
 
 /// Execution options for [`crate::DbPlugin::transaction_with_options`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -342,6 +411,15 @@ pub enum DbTransactionStep {
     /// Callers must validate cardinality themselves when "no rows" is a
     /// business failure.
     Query(DbStatement),
+    /// Query within a transaction that must return at least `min_rows` row(s)
+    /// before any later step may run. Fewer rows fail the step with
+    /// [`DbError::QueryRowsMissing`] and roll back the entire transaction,
+    /// including earlier writes; commit is never reached.
+    ///
+    /// Use this for locking reads (`SELECT ... LOCK IN SHARE MODE`,
+    /// `SELECT ... FOR UPDATE`) where a zero-row result would silently skip
+    /// the lock and violate a linearization contract.
+    QueryRequired { statement: DbStatement, min_rows: usize },
     Execute(DbStatement),
     /// Execute and require exactly this many affected rows before proceeding.
     /// Mismatch rolls back the entire transaction, including earlier writes.
@@ -367,11 +445,17 @@ impl DbTransactionStep {
                     "stop-on-no-rows requires a transaction Execute step".to_string(),
                 ))
             }
-            Self::Query(statement) if statement.stops_transaction_on_no_rows() => {
+            Self::Query(statement) | Self::QueryRequired { statement, .. }
+                if statement.stops_transaction_on_no_rows() =>
+            {
                 Err(DbError::InvalidInput(
                     "stop-on-no-rows requires a transaction Execute step".to_string(),
                 ))
             }
+            Self::QueryRequired { min_rows, .. } if *min_rows == 0 => Err(DbError::InvalidInput(
+                "QueryRequired needs at least one row; use a plain transaction Query step"
+                    .to_string(),
+            )),
             _ => Ok(()),
         }
     }
@@ -382,4 +466,190 @@ impl DbTransactionStep {
 pub enum DbTransactionStepResult {
     Rows(Vec<DbRow>),
     Executed(DbExecuteResult),
+}
+
+#[cfg(test)]
+mod lock_wait_retry_tests {
+    use super::*;
+    use crate::{DbExecuteResult, DbError, DbPlugin, DbStatement};
+    use async_trait::async_trait;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    /// Counts attempts and replays a configured error until the attempt count
+    /// allows success; used to pin the shared replay budget directly.
+    struct FlakyDb {
+        lock_wait_failures: usize,
+        attempts: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl DbPlugin for FlakyDb {
+        async fn query(&self, _statement: DbStatement) -> DbResult<Vec<DbRow>> {
+            Ok(Vec::new())
+        }
+        async fn execute(&self, _statement: DbStatement) -> DbResult<DbExecuteResult> {
+            Ok(DbExecuteResult::default())
+        }
+        async fn transaction(
+            &self,
+            _steps: Vec<DbTransactionStep>,
+        ) -> DbResult<Vec<DbTransactionStepResult>> {
+            let attempt = self.attempts.fetch_add(1, Ordering::SeqCst);
+            if attempt < self.lock_wait_failures {
+                return Err(DbError::LockWaitTimeout(
+                    "mysql transaction execute failed: ERROR HY000 (1205)".to_string(),
+                ));
+            }
+            Ok(vec![DbTransactionStepResult::Executed(
+                DbExecuteResult::default(),
+            )])
+        }
+        async fn health_check(&self) -> DbResult<crate::DbHealth> {
+            Ok(crate::DbHealth::healthy())
+        }
+    }
+
+    fn steps() -> Vec<DbTransactionStep> {
+        vec![DbTransactionStep::Execute(DbStatement::new(
+            "INSERT INTO probe VALUES (1)",
+        ))]
+    }
+
+    #[tokio::test]
+    async fn replays_structured_lock_wait_timeouts_until_success_within_budget() {
+        let db = FlakyDb {
+            lock_wait_failures: 2,
+            attempts: AtomicUsize::new(0),
+        };
+        let result = transaction_with_lock_wait_retry(
+            &db,
+            steps(),
+            LockWaitRetryBudget {
+                max_attempts: 3,
+                backoff_ms: &[0, 0],
+            },
+        )
+        .await;
+        assert!(result.is_ok(), "two timeouts fit the 3-attempt budget");
+        assert_eq!(db.attempts.load(Ordering::SeqCst), 3);
+    }
+
+    #[tokio::test]
+    async fn fails_closed_once_the_budget_is_exhausted() {
+        let db = FlakyDb {
+            lock_wait_failures: 3,
+            attempts: AtomicUsize::new(0),
+        };
+        let err = transaction_with_lock_wait_retry(
+            &db,
+            steps(),
+            LockWaitRetryBudget {
+                max_attempts: 3,
+                backoff_ms: &[0, 0],
+            },
+        )
+        .await
+        .expect_err("budget must bound the replay");
+        assert!(matches!(err, DbError::LockWaitTimeout(_)));
+        assert_eq!(db.attempts.load(Ordering::SeqCst), 3);
+    }
+
+    #[tokio::test]
+    async fn never_replays_commit_ambiguous_or_other_variants() {
+        // Construct each case text first so the moved error can still be
+        // compared after the single failing attempt.
+        let commit_ambiguous = DbError::CommitFailed(
+            "commit mysql transaction: ERROR HY000 (1205): Lock wait timeout exceeded".to_string(),
+        )
+        .to_string();
+        let duplicate_key =
+            DbError::Backend("ERROR 1062 (23000): Duplicate entry".to_string()).to_string();
+        let deadline = DbError::Timeout.to_string();
+        for (expected, error) in [
+            (
+                commit_ambiguous,
+                DbError::CommitFailed(
+                    "commit mysql transaction: ERROR HY000 (1205): Lock wait timeout exceeded"
+                        .to_string(),
+                ),
+            ),
+            (
+                duplicate_key,
+                DbError::Backend("ERROR 1062 (23000): Duplicate entry".to_string()),
+            ),
+            (deadline, DbError::Timeout),
+        ] {
+            struct SingleShotDb(std::sync::Mutex<Option<DbError>>);
+            #[async_trait]
+            impl DbPlugin for SingleShotDb {
+                async fn query(&self, _statement: DbStatement) -> DbResult<Vec<DbRow>> {
+                    Ok(Vec::new())
+                }
+                async fn execute(&self, _statement: DbStatement) -> DbResult<DbExecuteResult> {
+                    Ok(DbExecuteResult::default())
+                }
+                async fn transaction(
+                    &self,
+                    _steps: Vec<DbTransactionStep>,
+                ) -> DbResult<Vec<DbTransactionStepResult>> {
+                    Err(self
+                        .0
+                        .lock()
+                        .expect("single shot lock")
+                        .take()
+                        .expect("only one attempt happens for non-timeouts"))
+                }
+                async fn health_check(&self) -> DbResult<crate::DbHealth> {
+                    Ok(crate::DbHealth::healthy())
+                }
+            }
+            let db = SingleShotDb(std::sync::Mutex::new(Some(error)));
+            let err = transaction_with_lock_wait_retry(
+                &db,
+                steps(),
+                LockWaitRetryBudget {
+                    max_attempts: 3,
+                    backoff_ms: &[0, 0],
+                },
+            )
+            .await
+            .expect_err("non-timeout failures are returned immediately");
+            assert_eq!(err.to_string(), expected);
+        }
+    }
+
+    #[test]
+    fn query_required_rejects_zero_min_rows_and_stop_on_no_rows() {
+        let statement = DbStatement::new("SELECT epoch FROM probe");
+        assert!(matches!(
+            DbTransactionStep::QueryRequired {
+                statement: statement.clone(),
+                min_rows: 0,
+            }
+            .validate(),
+            Err(DbError::InvalidInput(_))
+        ));
+        let stop_configured = statement.clone().with_transaction_stop_on_no_rows();
+        assert!(matches!(
+            DbTransactionStep::QueryRequired {
+                statement: stop_configured,
+                min_rows: 1,
+            }
+            .validate(),
+            Err(DbError::InvalidInput(_))
+        ));
+        assert!(
+            DbTransactionStep::QueryRequired {
+                statement,
+                min_rows: 1,
+            }
+            .validate()
+            .is_ok()
+        );
+    }
+
+    // Keep Arc in scope for the import lint used by the harness shapes above.
+    #[allow(dead_code)]
+    fn _arc_is_used(_: Arc<()>) {}
 }

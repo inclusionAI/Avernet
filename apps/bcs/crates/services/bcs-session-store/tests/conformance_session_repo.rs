@@ -368,6 +368,16 @@ async fn create_legacy_scope_session(
         .await
         .expect("create session");
     rewrite_participants_as_legacy_bytes(db, &session.id).await;
+    // CR fix (1205 rework, blocker): the append shared lock is fail-closed on
+    // a missing scope epoch row; production creation paths write the row in
+    // the same unit of work as the group row, so seed the fixture group's
+    // epoch row the same way.
+    db.execute(DbStatement::new(
+        "INSERT INTO bcs_event_scope_epochs (env, scope_type, scope_id, epoch) \
+         VALUES ('dev', 'group', 'group-legacy', 0)",
+    ))
+    .await
+    .expect("seed scope epoch row");
     session
 }
 

@@ -24,7 +24,18 @@ impl DbEventStore {
 
         let plan = self.append_transaction_plan(&command, 0)?;
         let target_query_step = plan.target_query_step;
-        match self.db.transaction(plan.steps).await {
+        // CR fix (1205 rework, major): this is the canonical group scope
+        // shared-lock append path, so it shares the db-api bounded replay
+        // budget. The plan's writes are keyed (event_id PK, stream upsert,
+        // CAS sequence) and replay only happens after a statement phase 1205
+        // rolled the whole transaction back.
+        match bcs_db_api::transaction_with_lock_wait_retry(
+            self.db.as_ref(),
+            plan.steps,
+            bcs_db_api::LockWaitRetryBudget::DEFAULT_GROUP_APPEND,
+        )
+        .await
+        {
             Ok(results) => {
                 let target_ids = transaction_target_ids(&results, target_query_step)?;
                 let event = self

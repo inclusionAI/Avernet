@@ -12,3 +12,6 @@ workspace = true
 [dependencies]
 async-trait = { workspace = true }
 thiserror   = { workspace = true }
+# Only used for the shared lock-wait retry backoff in `transaction.rs`;
+# `time` is already part of every workspace tokio build.
+tokio       = { workspace = true }

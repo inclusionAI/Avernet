@@ -285,6 +285,12 @@ pub async fn event_repo_port_contract_tests<T: EventRepoPort + ?Sized>(
     duplicate_event_id.env = "other-env".to_string();
     duplicate_event_id.event.producer_key =
         format!("{}:other-env", duplicate_event_id.event.producer_key);
+    // CR fix (1205 rework): group-scoped appends now require the scope epoch
+    // row to exist (the append shared lock is fail-closed), and no group
+    // exists in "other-env". This duplicate checks the GLOBAL event_id
+    // uniqueness of bcs_events, which is scope-independent, so strip the
+    // scope to keep the duplicate-key path observable.
+    duplicate_event_id.event.scope.group_id = None;
     assert!(matches!(
         repo.append_event(duplicate_event_id).await,
         Err(EventRepoError::Conflict(_))

@@ -684,6 +684,11 @@ impl EventAppendTransactionPlan {
     }
 }
 
+// CR fix (1205 rework, info): only the exclusive-lock mutation plans run in
+// production appends; this helper exists for the plan-shape unit tests below
+// (its historical production caller was removed alongside the prelocking
+// upsert), so scope it to the test build to stop shipping dead code.
+#[cfg(test)]
 fn scope_epoch_lock_steps(
     command: &AppendEventRecord,
     flavor: DbSqlFlavor,
@@ -717,25 +722,36 @@ fn scope_epoch_lock_steps(
 /// take the exclusive lock, while every Event append in the scope chain only
 /// needs a *shared* lock held to the end of its transaction. Appends must
 /// not run the `INSERT ... ON DUPLICATE KEY UPDATE epoch = epoch` upsert here:
-/// the row is created in the group provisioning Unit of Work (§18.3), and on
-/// MySQL-compatible backends the no-op upsert grabs an exclusive row lock on
-/// the very first step, serializing all concurrent appends for the same group
-/// for the whole transaction and surfacing as `Lock wait timeout exceeded`
-/// (HY000 1205) under bursts.
+/// the row is created in the group creation Unit of Work (§18.3, covering the
+/// plain/DM store paths) and backfilled idempotently for existing groups by
+/// the dedicated migration; on MySQL-compatible backends the no-op upsert
+/// grabs an exclusive row lock on the very first step, serializing all
+/// concurrent appends for the same group for the whole transaction and
+/// surfacing as `Lock wait timeout exceeded` (HY000 1205) under bursts.
+///
+/// CR fix (1205 rework, blocker): the shared lock read is `QueryRequired`,
+/// not a plain `Query`. A zero-row read used to silently skip the lock —
+/// dropping the append/mutation linearization for any group without an
+/// epoch row and self-skipping the shared lock under RC — so a missing row
+/// now fails closed with `DbError::QueryRowsMissing` and the whole
+/// transaction rolls back before commit.
 fn scope_epoch_shared_lock_steps(
     command: &AppendEventRecord,
     flavor: DbSqlFlavor,
 ) -> Vec<DbTransactionStep> {
     let mut steps = Vec::new();
     if let Some(scope_id) = command.event.scope.group_id.as_deref() {
-        steps.push(DbTransactionStep::Query(DbStatement::with_params(
-            scope_epoch_shared_lock_sql(flavor),
-            vec![
-                DbValue::from(command.env.as_str()),
-                DbValue::from("group"),
-                DbValue::from(scope_id),
-            ],
-        )));
+        steps.push(DbTransactionStep::QueryRequired {
+            statement: DbStatement::with_params(
+                scope_epoch_shared_lock_sql(flavor),
+                vec![
+                    DbValue::from(command.env.as_str()),
+                    DbValue::from("group"),
+                    DbValue::from(scope_id),
+                ],
+            ),
+            min_rows: 1,
+        });
     }
     steps
 }
@@ -764,6 +780,32 @@ fn scope_epoch_insert_sql(flavor: DbSqlFlavor) -> &'static str {
              VALUES (?, ?, ?, 0) ON CONFLICT(env, scope_type, scope_id) DO NOTHING"
         }
     }
+}
+
+/// Idempotent group-scope epoch row creation, exported for the group-store
+/// creation and update units of work (CR fix, 1205 rework blocker).
+///
+/// G1 closure: every group creation entry point must create the epoch row
+/// in the SAME transaction as the group row itself (§18.3), so the append
+/// shared lock (`QueryRequired`, min one row) can never hit a missing row
+/// for groups born after this change. Existing groups are backfilled by the
+/// dedicated migration; this step keeps the invariant true for new ones.
+/// Unlike the append plan, creation/mutation paths MAY use this row-creation
+/// upsert — the exclusive lock it takes is the intended creation-time
+/// linearization, not a per-append serialization.
+pub fn group_scope_epoch_upsert_step(
+    env: &str,
+    group_id: &str,
+    flavor: DbSqlFlavor,
+) -> DbTransactionStep {
+    DbTransactionStep::Execute(DbStatement::with_params(
+        scope_epoch_insert_sql(flavor),
+        vec![
+            DbValue::from(env),
+            DbValue::from("group"),
+            DbValue::from(group_id),
+        ],
+    ))
 }
 
 fn scope_epoch_lock_sql(flavor: DbSqlFlavor) -> &'static str {
@@ -973,7 +1015,9 @@ mod tests {
             let mut locked_scope_ids = Vec::new();
             for step in &plan.steps {
                 let statement = match step {
-                    DbTransactionStep::Query(statement) | DbTransactionStep::Execute(statement)
+                    DbTransactionStep::Query(statement)
+                    | DbTransactionStep::QueryRequired { statement, .. }
+                    | DbTransactionStep::Execute(statement)
                     | DbTransactionStep::ExecuteChecked { statement, .. } => {
                         statement
                     }
@@ -1009,6 +1053,7 @@ mod tests {
     fn step_sql(step: &DbTransactionStep) -> &str {
         match step {
             DbTransactionStep::Query(statement)
+            | DbTransactionStep::QueryRequired { statement, .. }
             | DbTransactionStep::Execute(statement)
             | DbTransactionStep::ExecuteChecked { statement, .. } => statement.sql(),
         }
@@ -1023,23 +1068,22 @@ mod tests {
         // cause of OceanBase HY000 1205 lock wait timeouts under bursts.
         let mysql = EventAppendTransactionPlan::build(&command(), DbSqlFlavor::Mysql, 3)
             .expect("build mysql append plan");
-        let epoch_sql: Vec<&str> = mysql
+        let epoch_steps: Vec<&DbTransactionStep> = mysql
             .steps
             .iter()
-            .map(step_sql)
-            .filter(|sql| sql.contains("bcs_event_scope_epochs"))
+            .filter(|step| step_sql(step).contains("bcs_event_scope_epochs"))
             .collect();
         assert_eq!(
-            epoch_sql.len(),
+            epoch_steps.len(),
             1,
             "group-scoped append keeps exactly one scope epoch step"
         );
-        assert!(epoch_sql[0].contains("LOCK IN SHARE MODE"));
-        assert!(!epoch_sql[0].contains("FOR UPDATE"), "{}", epoch_sql[0]);
+        assert!(step_sql(epoch_steps[0]).contains("LOCK IN SHARE MODE"));
+        assert!(!step_sql(epoch_steps[0]).contains("FOR UPDATE"), "{}", step_sql(epoch_steps[0]));
         assert!(
-            !epoch_sql[0].contains("ON DUPLICATE KEY UPDATE epoch = epoch"),
+            !step_sql(epoch_steps[0]).contains("ON DUPLICATE KEY UPDATE epoch = epoch"),
             "{}",
-            epoch_sql[0]
+            step_sql(epoch_steps[0])
         );
 
         let sqlite = EventAppendTransactionPlan::build(&command(), DbSqlFlavor::Sqlite, 3)
@@ -1061,6 +1105,35 @@ mod tests {
             "{}",
             sqlite_epoch_sql[0]
         );
+    }
+
+    #[test]
+    fn group_append_shared_lock_fails_closed_when_the_scope_epoch_row_is_missing() {
+        // CR fix (1205 rework, blocker): a zero-row shared-lock read used to
+        // silently take no lock; the step must now be QueryRequired{min_rows: 1}
+        // on both flavors so a missing epoch row rolls the whole append back
+        // instead of self-skipping the §19.2 linearization point.
+        for flavor in [DbSqlFlavor::Mysql, DbSqlFlavor::Sqlite] {
+            let plan = EventAppendTransactionPlan::build(&command(), flavor, 3)
+                .expect("build append plan");
+            let required = plan
+                .steps
+                .iter()
+                .filter_map(|step| match step {
+                    DbTransactionStep::QueryRequired { statement, min_rows } => {
+                        Some((statement.sql().to_string(), *min_rows))
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(
+                required.len(),
+                1,
+                "the shared scope lock must be the only required-query step ({flavor:?})"
+            );
+            assert!(required[0].0.contains("bcs_event_scope_epochs"));
+            assert_eq!(required[0].1, 1, "min_rows must be exactly one ({flavor:?})");
+        }
     }
 
     #[test]

@@ -16,14 +16,17 @@ impl MySqlCollaborationStore {
             run_sql,
             run_insert_params(&self.env, &run)?,
         ))];
-        if let Some((node_sql, node_params)) =
-            build_node_runs_insert(&self.env, &run.run_id, &nodes)
-        {
-            steps.push(DbTransactionStep::Execute(DbStatement::with_params(
-                node_sql,
-                node_params,
-            )));
-        }
+        // CR fix (1205 rework, surfaced by the sqlite branch-skip capacity
+        // contract): the single multi-row node INSERT exceeded SQLite's
+        // 999-variable limit for large runs (and pushed MySQL toward its
+        // 65535 ceiling). Reuse the existing chunked (48 rows) guarded
+        // insert builder; the run row written two steps above satisfies
+        // the per-chunk existence guard inside this same transaction.
+        steps.extend(build_guarded_node_runs_inserts(
+            &self.env,
+            &run.run_id,
+            &nodes,
+        ));
         self.db.transaction(steps).await.map_err(|error| {
             ServiceError::InternalError(format!("state machine run create: {error}"))
         })?;

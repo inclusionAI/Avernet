@@ -108,6 +108,7 @@ mod tests {
                 for step in steps {
                     let statement = match step {
                         DbTransactionStep::Execute(s) | DbTransactionStep::Query(s) => s,
+                        DbTransactionStep::QueryRequired { statement, .. } => statement,
                         DbTransactionStep::ExecuteChecked { statement, .. } => statement,
                     };
                     assert!(statement.params().len() <= 500);

@@ -318,6 +318,7 @@ impl DbPlugin for Probe {
             .iter()
             .map(|step| match step {
                 DbTransactionStep::Query(statement)
+                | DbTransactionStep::QueryRequired { statement, .. }
                 | DbTransactionStep::Execute(statement)
                 | DbTransactionStep::ExecuteChecked { statement, .. } => statement.sql().to_string(),
             })

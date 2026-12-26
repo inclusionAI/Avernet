@@ -165,17 +165,21 @@ enum Retirement<'a> {
 
 impl Retirement<'_> {
     /// New migrations appended after the retirement tail also apply on the
-    /// SQLite chain; MySQL stops at the selected 050 target.
+    /// SQLite chain; MySQL stops at the selected 050 target. Bumped for the
+    /// sqlite 052 event_scope_epoch_backfill CR migration.
     fn tail_applied(&self) -> usize {
         match self {
-            Self::Sqlite => 4,
+            Self::Sqlite => 5,
             Self::Mysql(_) => 1,
         }
     }
 
+    /// Rows appended to bcs_schema_migrations after the interrupted prefix
+    /// also include later sqlite versions; bumped for sqlite 052
+    /// (event_scope_epoch_backfill), which adds a fourth post-tail row.
     fn history_tail(&self) -> usize {
         match self {
-            Self::Sqlite => 3,
+            Self::Sqlite => 4,
             Self::Mysql(_) => 0,
         }
     }

@@ -113,6 +113,28 @@ impl DbPlugin for MysqlDbPlugin {
                                 statement.validate_transaction_u64_columns(&rows)?;
                                 results.push(DbTransactionStepResult::Rows(rows));
                             }
+                            PreparedTransactionStep::QueryRequired(statement, min_rows) => {
+                                let params =
+                                    statement.resolve_transaction_params(&results, step_index)?;
+                                let rows =
+                                    tx.query(statement.sql(), mysql_params(&params)?).await?;
+                                let rows = rows
+                                    .into_iter()
+                                    .map(row_to_db_row)
+                                    .collect::<DbResult<Vec<_>>>()?;
+                                statement.validate_transaction_u64_columns(&rows)?;
+                                if rows.len() < min_rows {
+                                    // Fail-closed before any later step runs;
+                                    // the Err path rolls the whole transaction
+                                    // back, commit is never reached.
+                                    return Err(DbError::QueryRowsMissing {
+                                        min_rows,
+                                        actual: rows.len(),
+                                        sql: statement.sql().to_string(),
+                                    });
+                                }
+                                results.push(DbTransactionStepResult::Rows(rows));
+                            }
                             PreparedTransactionStep::Execute(statement) => {
                                 let params =
                                     statement.resolve_transaction_params(&results, step_index)?;
@@ -180,6 +202,7 @@ impl DbPlugin for MysqlDbPlugin {
 
 enum PreparedTransactionStep {
     Query(DbStatement),
+    QueryRequired(DbStatement, usize),
     Execute(DbStatement),
     ExecuteChecked(DbStatement, u64),
 }
@@ -188,6 +211,9 @@ impl From<DbTransactionStep> for PreparedTransactionStep {
     fn from(step: DbTransactionStep) -> Self {
         match step {
             DbTransactionStep::Query(statement) => Self::Query(statement),
+            DbTransactionStep::QueryRequired { statement, min_rows } => {
+                Self::QueryRequired(statement, min_rows)
+            }
             DbTransactionStep::Execute(statement) => Self::Execute(statement),
             DbTransactionStep::ExecuteChecked { statement, expected_affected_rows } => {
                 Self::ExecuteChecked(statement, expected_affected_rows)

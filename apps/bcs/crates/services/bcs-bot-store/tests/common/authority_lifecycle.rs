@@ -242,6 +242,7 @@ impl DbPlugin for FailInjectDb {
         let hit = steps.iter().any(|step| {
             let sql = match step {
                 DbTransactionStep::Query(statement) => statement.sql(),
+                DbTransactionStep::QueryRequired { statement, .. } => statement.sql(),
                 DbTransactionStep::Execute(statement) => statement.sql(),
                 DbTransactionStep::ExecuteChecked { statement, .. } => statement.sql(),
             };

@@ -13,7 +13,7 @@ pub use memory::MemoryEventStore;
 pub use recorder::EventRecorder;
 pub use transaction_plan::{
     EventAppendTransactionPlan, GroupDeletionEventTransactionPlan,
-    GroupProvisioningEventTransactionPlan,
+    GroupProvisioningEventTransactionPlan, group_scope_epoch_upsert_step,
 };
 
 use bcs_service_api::types::{EventScope, EventSubscriptionScope};

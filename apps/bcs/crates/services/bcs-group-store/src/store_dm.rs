@@ -129,7 +129,7 @@ impl MySqlGroupStore {
             on_conflict = on_conflict_nothing,
         );
 
-        let mut steps = Vec::with_capacity(1 + g_participants.len());
+        let mut steps = Vec::with_capacity(2 + g_participants.len());
         steps.push(DbTransactionStep::Execute(DbStatement::with_params(
             // 3.1 Race-safe insert into `bcs_groups`.
             //
@@ -151,6 +151,19 @@ impl MySqlGroupStore {
                 Value::from(g_notify_mode_str),
             ],
         )));
+
+        // 3.1.1 CR fix (1205 rework, blocker): create the group-scope epoch
+        // row in the same unit of work as the DM group row (§18.3). The
+        // append plan's shared epoch lock is fail-closed (`QueryRequired`),
+        // so without this step a DM's first append would abort. Idempotent:
+        // for a DM that already exists this is a no-op, mirroring the
+        // migration backfill for存量 groups. Step index 1; the participant
+        // row accounting below skips both leading writes.
+        steps.push(bcs_event_store::group_scope_epoch_upsert_step(
+            env.as_str(),
+            g_id.as_str(),
+            self.flavor,
+        ));
 
         // 3.2 Insert the two Bot participants in the same transaction, but
         // only if this caller's group row exists with the requested pair key.
@@ -195,7 +208,9 @@ impl MySqlGroupStore {
                     }
                 };
                 let mut participant_inserted_rows = 0;
-                for result in results.iter().skip(1) {
+                // Skip the group row write (index 0) and the scope epoch
+                // upsert (index 1); only participant inserts are summed.
+                for result in results.iter().skip(2) {
                     match result {
                         DbTransactionStepResult::Executed(result) => {
                             participant_inserted_rows += result.affected_rows;
