@@ -13,7 +13,7 @@ from ...l1_interoperate_deliver.openapi_bot_delivery import OpenApiBotDeliveryPo
 from ...l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
 )
-from ...runtime_logging import runtime_span
+from ...runtime_logging import HARNESS_PREFIX, runtime_span
 from .contracts import (
     PendingModeRecovery,
     HARNESS_ACTOR,
@@ -72,6 +72,26 @@ def _latest_message_instant(messages) -> datetime | None:
         if (instant := _message_instant(message)) is not None
     ]
     return max(instants) if instants else None
+
+
+def _log_harness_event(event: str, action: HarnessAction) -> None:
+    """Emit one engine/rule lifecycle line at the claim/finish call site.
+
+    ``action_id`` is the same deterministic identity persisted as the claimed
+    and result Event ids, so the log line reconciles with the audit ledger
+    (the ledger wins on conflict). Message text and provider exception text are
+    never included.
+    """
+    logger.info(
+        "%s %s %s collet_id=%d rollout_id=%d stage_id=%d action_id=%s",
+        HARNESS_PREFIX,
+        action.kind.value,
+        event,
+        action.collet_id,
+        action.rollout_id,
+        action.stage_id,
+        action.action_id,
+    )
 
 
 class ColletHarness:
@@ -135,6 +155,9 @@ class ColletHarness:
                         if action is None:
                             result["skipped"] += 1
                             continue
+                        # Every non-None _next_action return is a successful
+                        # claim/claim_stale reservation, so this is "rule hit".
+                        _log_harness_event("claimed", action)
                         if not await asyncio.to_thread(
                             self._repository.is_current, action, self._clock()
                         ):
@@ -144,6 +167,7 @@ class ColletHarness:
                                 "skipped",
                                 "stale_before_delivery",
                             )
+                            _log_harness_event("skipped", action)
                             result["skipped"] += 1
                             continue
                         await self._send(action)
@@ -282,12 +306,7 @@ class ColletHarness:
             await asyncio.to_thread(
                 self._repository.finish, action, "unknown", type(exc).__name__
             )
+            _log_harness_event("unknown", action)
             raise
         await asyncio.to_thread(self._repository.finish, action, "sent", detail)
-        logger.info(
-            "CONTEXT_COLLAB harness.sent collet_id=%d rollout_id=%d stage_id=%d kind=%s",
-            action.collet_id,
-            action.rollout_id,
-            action.stage_id,
-            action.kind.value,
-        )
+        _log_harness_event("sent", action)
