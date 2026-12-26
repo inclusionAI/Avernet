@@ -7,6 +7,7 @@ whole-task retry through the existing Product ``interactive`` authority.
 
 import json
 from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
 from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
@@ -18,6 +19,9 @@ from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.
 )
 from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.contracts import (
     HarnessActionKind as K,
+)
+from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.service import (
+    ColletHarness,
 )
 from tests.community.repository.task.context_collab.collet_harness_support import (
     NOW,
@@ -240,3 +244,78 @@ async def test_settled_or_reviewing_stage_never_triggers_stale(supervised, statu
     h.bot.get_session_messages.assert_not_awaited()
     h.interactive.assert_not_awaited()
     assert not audit(h, "product_runtime.harness.claimed")
+
+
+@pytest.mark.asyncio
+async def test_fresh_nonempty_history_cools_down_until_the_stale_gate(supervised):
+    h = supervised
+    age_state(h, timedelta(minutes=11))
+    now = [NOW]
+    harness = ColletHarness(
+        h.store,
+        SimpleNamespace(interactive=h.interactive),
+        h.bot,
+        clock=lambda: now[0],
+    )
+    h.bot.get_session_messages.return_value = messages_aged(timedelta(minutes=1))
+
+    assert (await harness.run_once())["sent"] == 0
+    now[0] += timedelta(minutes=5)
+    assert (await harness.run_once())["sent"] == 0
+    assert h.bot.get_session_messages.await_count == 1
+
+    # skip_until = max(message + 10min, dispatch + 20min) = NOW + 9min. At
+    # NOW + 10min the message is 11 minutes old and the Stage has run 21
+    # minutes, so the first tick after the cooldown triggers stale work.
+    now[0] += timedelta(minutes=5)
+    assert (await harness.run_once())["sent"] == 1
+    assert h.bot.get_session_messages.await_count == 2
+    assert h.interactive.await_args.args[2] == MESSAGES[K.STALE_WORK_INTERVENTION]
+
+
+@pytest.mark.asyncio
+async def test_new_human_message_resumes_probing_inside_the_cooldown(supervised):
+    h = supervised
+    age_state(h, timedelta(minutes=11))
+    now = [NOW]
+    harness = ColletHarness(
+        h.store,
+        SimpleNamespace(interactive=h.interactive),
+        h.bot,
+        clock=lambda: now[0],
+    )
+    h.bot.get_session_messages.return_value = messages_aged(timedelta(minutes=1))
+
+    assert (await harness.run_once())["sent"] == 0
+    assert h.bot.get_session_messages.await_count == 1
+
+    with actor_context_scope(h.owner):
+        await h.products.interactive(h.rollout.rollout_id, "human", "still there?")
+
+    # A new human message changes human_activity_id, hence the
+    # product-harness-v1 identity and the cooldown key.
+    assert (await harness.run_once())["sent"] == 0
+    assert h.bot.get_session_messages.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_ordinary_idle_clock_still_fires_inside_the_cooldown(supervised):
+    h = supervised
+    age_state(h, timedelta(minutes=119))
+    now = [NOW]
+    harness = ColletHarness(
+        h.store,
+        SimpleNamespace(interactive=h.interactive),
+        h.bot,
+        clock=lambda: now[0],
+    )
+    h.bot.get_session_messages.return_value = messages_aged(timedelta(minutes=1))
+
+    assert (await harness.run_once())["sent"] == 0
+    assert h.bot.get_session_messages.await_count == 1
+
+    now[0] += timedelta(minutes=2)
+    assert (await harness.run_once())["sent"] == 1
+    assert h.bot.get_session_messages.await_count == 1
+    claim = json.loads(audit(h, "product_runtime.harness.claimed")[0][1])
+    assert claim["action"]["kind"] == K.ASK_PROGRESS.value

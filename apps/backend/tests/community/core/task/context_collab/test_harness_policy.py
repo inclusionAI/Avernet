@@ -12,9 +12,12 @@ from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.
     HarnessActionKind as K,
 )
 from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.policy import (
+    STALE_WORK_MESSAGE_AGE,
+    STALE_WORK_RUN_AGE,
     creation_window,
     due_action,
     intervention_id,
+    probe_deferral,
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     StatusEnum as S,
@@ -145,6 +148,52 @@ def test_undated_nonempty_history_never_falls_back_to_missing_work():
         )
         is None
     )
+
+
+@pytest.mark.parametrize(
+    ("dispatch_minutes", "message_minutes", "expected_minutes_after_now"),
+    [
+        # Stage runtime gate dominates: dispatch + 20min is later than msg + 10min.
+        (11, 2, 9),
+        # Message gate dominates: dispatch is old enough that only freshness matters.
+        (30, 2, 8),
+        # The later of the two gates wins when they straddle the current instant.
+        (15, 3, 7),
+    ],
+)
+def test_probe_deferral_is_the_later_stale_work_gate(
+    dispatch_minutes, message_minutes, expected_minutes_after_now
+):
+    dispatch = NOW - timedelta(minutes=dispatch_minutes)
+    message = NOW - timedelta(minutes=message_minutes)
+    assert probe_deferral(message, dispatch) == NOW + timedelta(
+        minutes=expected_minutes_after_now
+    )
+    # Same-source constants, never magic numbers.
+    assert probe_deferral(message, dispatch) == max(
+        message + STALE_WORK_MESSAGE_AGE, dispatch + STALE_WORK_RUN_AGE
+    )
+
+
+def test_probe_deferral_without_a_message_timestamp_uses_the_run_gate():
+    dispatch = NOW - timedelta(minutes=11)
+    assert probe_deferral(None, dispatch) == dispatch + STALE_WORK_RUN_AGE
+
+
+def test_probe_deferral_returns_none_for_empty_or_failed_history():
+    dispatch = NOW - timedelta(minutes=11)
+    assert probe_deferral(None, dispatch, has_messages=False) is None
+    assert (
+        probe_deferral(NOW - timedelta(minutes=1), dispatch, has_messages=False)
+        is None
+    )
+
+
+def test_probe_deferral_requires_timezone_aware_clocks():
+    with pytest.raises(ContextCollabValidationError, match="timezone-aware"):
+        probe_deferral(NOW.replace(tzinfo=None), NOW - timedelta(minutes=11))
+    with pytest.raises(ContextCollabValidationError, match="timezone-aware"):
+        probe_deferral(None, NOW.replace(tzinfo=None))
 
 
 @pytest.mark.parametrize("status", [S.CREATE, S.REVIEWING, S.RUN_FINISHED])
