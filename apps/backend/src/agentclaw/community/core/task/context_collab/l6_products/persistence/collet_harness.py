@@ -1,6 +1,6 @@
 """L6 product facts and atomic reservations for the G2 harness; no supervision loop."""
 
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 
 from ...errors import ContextCollabValidationError as Invalid
@@ -9,6 +9,10 @@ from ...g2_keep_reliable_live.harness.contracts import (
     HARNESS_ACTOR,
     HarnessAction,
     HarnessActionKind,
+    HarnessClaimResult,
+    HarnessClaimStatus,
+    HarnessObservation,
+    WorkHistory,
 )
 from ...g2_keep_reliable_live.harness.policy import (
     STALE_WORK_MESSAGE_AGE,
@@ -30,6 +34,19 @@ from .runtime_provider_routes import read_provider_routes
 
 _BEIJING = timezone(timedelta(hours=8))
 _ACTIVITY_KINDS = ("product_runtime.interaction.received", "product_runtime.receipt")
+_RECOVERY_KINDS = (
+    HarnessActionKind.MISSING_WORK_INTERVENTION,
+    HarnessActionKind.STALE_WORK_INTERVENTION,
+)
+
+
+@dataclass(frozen=True)
+class _Candidate:
+    """An action plus the exact epoch identity that authorized it."""
+
+    action: HarnessAction
+    state_entry_id: str
+    human_activity_id: str | None
 
 
 def event_instant(event) -> datetime:
@@ -135,7 +152,7 @@ class SqlColletHarnessRepository:
         history_check=False,
         has_messages=None,
         last_message_at=None,
-    ) -> HarnessAction | None:
+    ) -> _Candidate | None:
         if (
             self._recent_creation(session, axes, root.collab_context_id, now).first()
             is None
@@ -238,8 +255,12 @@ class SqlColletHarnessRepository:
             route = read_provider_routes(session, axes, root, [stage]).get(stage.id)
             if route is None:
                 raise Invalid("running Stage has no trustworthy delivery route")
-        return HarnessAction(
-            action_id, root.id, rollout.id, stage.id, kind, stage.name, route
+        return _Candidate(
+            HarnessAction(
+                action_id, root.id, rollout.id, stage.id, kind, stage.name, route
+            ),
+            state.event_id,
+            activity.event_id if activity is not None else None,
         )
 
     def _carried_stage_names(self, session, axes, root, rollout):
@@ -293,7 +314,8 @@ class SqlColletHarnessRepository:
             )
         )
 
-    def history_candidate(self, collet_id: int, now: datetime) -> HarnessAction | None:
+    def observe(self, collet_id: int, now: datetime) -> HarnessObservation | None:
+        """Read the facts-bound history observation, claim state irrelevant."""
         self._check_actor()
         repo = self._repository
         axes = repo._axes()
@@ -301,17 +323,107 @@ class SqlColletHarnessRepository:
             root = self._root(session, axes, collet_id)
             if root is None:
                 return None
-            action = self._candidate(session, axes, root, now, history_check=True)
-            if action is None or self._event(session, axes, root, action.action_id):
-                return None
-            return action
+            candidate = self._candidate(session, axes, root, now, history_check=True)
+            return HarnessObservation(candidate.action) if candidate else None
+
+    @staticmethod
+    def _recovery_sibling_id(axes, candidate: _Candidate) -> str | None:
+        """Identity of the other recovery kind for the same exact epoch."""
+        kind = candidate.action.kind
+        if kind not in _RECOVERY_KINDS:
+            return None
+        sibling = (
+            HarnessActionKind.STALE_WORK_INTERVENTION
+            if kind is HarnessActionKind.MISSING_WORK_INTERVENTION
+            else HarnessActionKind.MISSING_WORK_INTERVENTION
+        )
+        return intervention_id(
+            scope=axes,
+            collet_id=candidate.action.collet_id,
+            rollout_id=candidate.action.rollout_id,
+            stage_id=candidate.action.stage_id,
+            state_entry_id=candidate.state_entry_id,
+            human_activity_id=candidate.human_activity_id,
+            kind=sibling,
+        )
+
+    def _recovery_delivery_unknown(self, session, axes, root, candidate):
+        """A different recovery kind must not bypass unknown-operation protection."""
+        if candidate.action.kind not in _RECOVERY_KINDS:
+            return False
+        sibling_id = self._recovery_sibling_id(axes, candidate)
+        if sibling_id is None or self._event(session, axes, root, sibling_id) is None:
+            return False
+        result = self._event(session, axes, root, sibling_id + ":result")
+        if result is None:
+            # A reserved recovery with no outcome means delivery is unknown.
+            return True
+        payload = load(result.payload)
+        if type(payload) is not dict:
+            raise Invalid("invalid harness result audit")
+        # Missing or unrecognised outcomes are also unresolved attempts, so the
+        # fence fails closed rather than permitting a sibling recovery.
+        return payload.get("outcome") not in {"sent", "skipped"}
+
+    def claim_history(
+        self,
+        collet_id: int,
+        now: datetime,
+        *,
+        expected: HarnessObservation,
+        history: WorkHistory,
+    ) -> HarnessClaimResult:
+        """Reserve a history recovery only while the exact observation holds."""
+        self._check_actor()
+        repo = self._repository
+        axes = repo._axes()
+        with repo._transaction(write=True) as session:
+            root = self._root(session, axes, collet_id, lock=True)
+            if root is None:
+                return HarnessClaimResult(HarnessClaimStatus.EPOCH_CHANGED)
+            probe = self._candidate(session, axes, root, now, history_check=True)
+            if probe is None or probe.action != expected.action:
+                # A new rollout/Stage/state entry or human-input epoch makes the
+                # pre-read observation stale: discard it instead of acting.
+                return HarnessClaimResult(HarnessClaimStatus.EPOCH_CHANGED)
+            if history.has_messages:
+                if history.last_message_at is None:
+                    # Present-but-undated history cannot prove staleness.
+                    return HarnessClaimResult(HarnessClaimStatus.NOT_DUE)
+                candidate = self._candidate(
+                    session,
+                    axes,
+                    root,
+                    now,
+                    history_check=True,
+                    has_messages=True,
+                    last_message_at=history.last_message_at,
+                )
+                if candidate is None:
+                    return HarnessClaimResult(HarnessClaimStatus.NOT_DUE)
+            else:
+                candidate = probe
+            action = candidate.action
+            if self.can_claim is not None and not self.can_claim(session):
+                # Lost scheduler ownership: stop this Collet's tick even when an
+                # earlier action is already claimed or its delivery is unknown.
+                return HarnessClaimResult(HarnessClaimStatus.NOT_OWNER, action)
+            if self._event(session, axes, root, action.action_id):
+                # This exact action is already claimed: never resend it, but the
+                # caller may still evaluate independent ordinary rules.
+                return HarnessClaimResult(HarnessClaimStatus.ALREADY_CLAIMED, action)
+            if self._recovery_delivery_unknown(session, axes, root, candidate):
+                return HarnessClaimResult(HarnessClaimStatus.UNKNOWN_DELIVERY, action)
+            self._append(
+                session, axes, root, action, "claimed", {"action": asdict(action)}
+            )
+            session.flush()
+            return HarnessClaimResult(HarnessClaimStatus.CLAIMED, action)
 
     def claim(
         self,
         collet_id: int,
         now: datetime,
-        *,
-        expected: HarnessAction | None = None,
     ) -> HarnessAction | None:
         self._check_actor()
         repo = self._repository
@@ -320,60 +432,13 @@ class SqlColletHarnessRepository:
             root = self._root(session, axes, collet_id, lock=True)
             if root is None:
                 return None
-            action = self._candidate(
-                session,
-                axes,
-                root,
-                now,
-                history_check=expected is not None
-                and expected.kind is HarnessActionKind.MISSING_WORK_INTERVENTION,
-            )
-            if expected is not None and action != expected:
+            candidate = self._candidate(session, axes, root, now)
+            if candidate is None:
                 return None
-            if action is None or self._event(session, axes, root, action.action_id):
+            action = candidate.action
+            if self._event(session, axes, root, action.action_id):
                 return None
             if self.can_claim is not None and not self.can_claim(session):
-                return None
-            self._append(
-                session, axes, root, action, "claimed", {"action": asdict(action)}
-            )
-            session.flush()
-            return action
-
-    def claim_stale(
-        self,
-        collet_id: int,
-        now: datetime,
-        *,
-        expected: HarnessAction,
-        last_message_at: datetime,
-    ) -> HarnessAction | None:
-        """Reserve the stale-work action after the remote session read."""
-        self._check_actor()
-        repo = self._repository
-        axes = repo._axes()
-        with repo._transaction(write=True) as session:
-            root = self._root(session, axes, collet_id, lock=True)
-            if root is None:
-                return None
-            probe = self._candidate(session, axes, root, now, history_check=True)
-            if probe != expected:
-                return None
-            action = self._candidate(
-                session,
-                axes,
-                root,
-                now,
-                history_check=True,
-                has_messages=True,
-                last_message_at=last_message_at,
-            )
-            if (
-                action is None
-                or action.kind is not HarnessActionKind.STALE_WORK_INTERVENTION
-            ):
-                return None
-            if self._event(session, axes, root, action.action_id):
                 return None
             self._append(
                 session, axes, root, action, "claimed", {"action": asdict(action)}
@@ -410,7 +475,7 @@ class SqlColletHarnessRepository:
             else:
                 candidate = self._candidate(session, axes, root, now)
             claim = self._event(session, axes, root, action.action_id)
-            if candidate != action or claim is None:
+            if candidate is None or candidate.action != action or claim is None:
                 return False
             return (
                 self._event(session, axes, root, action.action_id + ":result") is None

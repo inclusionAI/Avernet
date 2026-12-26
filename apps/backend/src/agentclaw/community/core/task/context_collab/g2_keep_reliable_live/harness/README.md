@@ -170,6 +170,25 @@ be `DO_NOTHING` or fail. A given execution/human epoch gets at most one reserved
 missing-work intervention, including when the planner call times out or a process
 crashes. Later ordinary idle actions remain independent.
 
+Observation eligibility is deliberately independent of claim state. A claimed
+missing-work action fences that exact deterministic action and is never resent,
+but it does not stop history inspection for the same execution epoch: later
+ticks still read the persisted Stage route's session, so a nonempty-but-stale
+session can be evaluated by the stale-work rule even after the planner returned
+`DO_NOTHING`. The repository returns explicit reservation statuses rather than
+one `None`: `claimed` is sendable; `already_claimed` keeps observing and lets
+the ordinary rules run; `unknown_delivery` blocks the sibling recovery kind but
+still allows ordinary rules; `epoch_changed` discards the pre-read observation;
+`not_due` means recent or undated history; and `not_owner` stops that Collet's
+tick. Scheduler ownership is rechecked before an existing claim is reported, so
+a non-owner replica never falls through to an ordinary claim. The observation
+binds the trusted scope, Collet, rollout, Stage, state-entry audit, latest
+human-input audit and persisted session route; a changed execution or human
+epoch cannot authorize an action from the old read. Continuous observation is
+the intended cost: while a RUNNING Stage is over ten minutes old and inside the
+twelve-hour creation window, every tick may read up to the provider's recent
+history (bounded at 1000 messages and four attempts), even after a claim.
+
 This is an operator-selected **recovery heuristic, not proof that the engine did
 not start**. A history outage, an empty response masking an upstream failure, or
 work that has not appeared in history can cause an unnecessary retry request.
@@ -215,7 +234,8 @@ send. The action kind is `stale_work_intervention`; it does not send a worker
 progress question, redispatch, force a failure state or bypass planner/budget/
 CAS/cancellation authority. A given execution/human epoch gets at most one
 reserved stale retry, and it is never automatically resent after a timeout or
-crash.
+crash. A claimed missing-work action does not suppress this inspection or the
+stale-work decision.
 
 ## Human activity and trusted identity
 
@@ -295,9 +315,14 @@ the provider may already have accepted it. A claim with no result also means
 unknown delivery, not permission to resend. Operators must inspect the provider
 and audit before an explicit new intervention; no automatic claim deletion or
 lease expiry authorizes another message. An independent six-hour escalation is
-still eligible after a failed two-hour question. Logged failures contain only
-exception types, not private provider payloads. Per-Collet failures are counted
-and isolated; scan failures are logged and the lifecycle continues next tick.
+still eligible after a failed two-hour question. Unknown-operation protection
+spans the recovery action kinds: when a missing-work or stale-work claim for the
+same execution/stage/state-entry/human epoch has no result or an `unknown`
+outcome, the sibling recovery kind must not be claimed either. Changing the
+action ID or action kind is not a retry path; only the independent ordinary
+two-hour/six-hour rules remain eligible. Logged failures contain only exception
+types, not private provider payloads. Per-Collet failures are counted and
+isolated; scan failures are logged and the lifecycle continues next tick.
 
 ## Verification
 
