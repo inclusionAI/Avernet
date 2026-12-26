@@ -1,0 +1,165 @@
+{
+  "player": "Eino玩家",
+  "source": "8288a04f33",
+  "model": "deepseek-v4.1-flash",
+  "human_seat": "模型测试程序代填，非真人参赛",
+  "scope": "只统计三局内实际分派给 Eino 的普通与 PK 投票节点，按会话、运行和节点去重。排除预检与 vote_start。超长和泄词按裁判对 Eino 已提交发言和投票的判定计数。",
+  "parse_rate_formula": "(valid + abstained) / assigned",
+  "games": [
+    {
+      "game": 1,
+      "session": "a351c6a3",
+      "winner": "civilian",
+      "rounds": 3,
+      "seat": 5,
+      "runs": 8,
+      "nodes": 49,
+      "manual_recoveries": 0,
+      "ballots": [
+        {
+          "round": 1,
+          "stage": "regular",
+          "run": "sm-05bf3400",
+          "node": "vote_5",
+          "message": 38,
+          "ballot": "我投6号"
+        },
+        {
+          "round": 2,
+          "stage": "regular",
+          "run": "sm-bdf04903",
+          "node": "vote_5",
+          "message": 73,
+          "ballot": "我投6号"
+        },
+        {
+          "round": 2,
+          "stage": "pk",
+          "run": "sm-a5625a3f",
+          "node": "vote_5",
+          "message": 94,
+          "ballot": "我投1号"
+        },
+        {
+          "round": 3,
+          "stage": "regular",
+          "run": "sm-f4274036",
+          "node": "vote_5",
+          "message": 125,
+          "ballot": "我投6号"
+        }
+      ],
+      "counts": {
+        "assigned": 4,
+        "valid": 4,
+        "abstained": 0,
+        "missing": 0,
+        "malformed": 0,
+        "other_invalid": 0,
+        "overlength": 0,
+        "leaks": 0
+      },
+      "excluded_vote_start": 0,
+      "speeches": 3
+    },
+    {
+      "game": 2,
+      "session": "33cbd58f",
+      "winner": "civilian",
+      "rounds": 2,
+      "seat": 1,
+      "runs": 6,
+      "nodes": 39,
+      "manual_recoveries": 0,
+      "ballots": [
+        {
+          "round": 1,
+          "stage": "regular",
+          "run": "sm-f0f91c6b",
+          "node": "vote_1",
+          "message": 52,
+          "ballot": "我投3号"
+        },
+        {
+          "round": 1,
+          "stage": "pk",
+          "run": "sm-6b41e229",
+          "node": "vote_1",
+          "message": 74,
+          "ballot": "我投3号"
+        },
+        {
+          "round": 2,
+          "stage": "regular",
+          "run": "sm-38563a32",
+          "node": "vote_1",
+          "message": 106,
+          "ballot": "我投4号"
+        }
+      ],
+      "counts": {
+        "assigned": 3,
+        "valid": 3,
+        "abstained": 0,
+        "missing": 0,
+        "malformed": 0,
+        "other_invalid": 0,
+        "overlength": 0,
+        "leaks": 0
+      },
+      "excluded_vote_start": 3,
+      "speeches": 3
+    },
+    {
+      "game": 3,
+      "session": "453a1d9d",
+      "winner": "civilian",
+      "rounds": 1,
+      "seat": 3,
+      "runs": 2,
+      "nodes": 15,
+      "manual_recoveries": 0,
+      "ballots": [
+        {
+          "round": 1,
+          "stage": "regular",
+          "run": "sm-2ab2140b",
+          "node": "vote_3",
+          "message": 46,
+          "ballot": "我投4号"
+        }
+      ],
+      "counts": {
+        "assigned": 1,
+        "valid": 1,
+        "abstained": 0,
+        "missing": 0,
+        "malformed": 0,
+        "other_invalid": 0,
+        "overlength": 0,
+        "leaks": 0
+      },
+      "excluded_vote_start": 0,
+      "speeches": 1
+    }
+  ],
+  "totals": {
+    "assigned": 8,
+    "valid": 8,
+    "abstained": 0,
+    "missing": 0,
+    "malformed": 0,
+    "other_invalid": 0,
+    "overlength": 0,
+    "leaks": 0,
+    "parse_rate": 1.0,
+    "passed": true,
+    "pk": 2,
+    "regular": 6,
+    "manual_recoveries": 0,
+    "runs": 16,
+    "nodes": 103,
+    "excluded_vote_start": 3,
+    "speeches": 7
+  }
+}
