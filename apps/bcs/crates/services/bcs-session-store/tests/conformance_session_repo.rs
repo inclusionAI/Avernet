@@ -10,8 +10,8 @@ use bcs_db_api::{
 use bcs_db_local::LocalSqliteDbPlugin;
 use bcs_service_api::port::NewEvent;
 use bcs_service_api::port::repo::{
-    AddSessionParticipantWithEvent, AppendEventRecord, NewSessionParams,
-    RemoveSessionParticipantWithEvent, SessionRepoPort,
+    AddSessionParticipantWithEvent, AppendEventRecord, CreateSessionWithEvent,
+    NewSessionParams, RemoveSessionParticipantWithEvent, SessionRepoPort,
     UpdateSessionParticipantMessageViewScopeWithEvent,
 };
 use bcs_service_api::types::{
@@ -1156,4 +1156,308 @@ async fn sqlite_max_created_at_by_group_ids_never_counts_another_environment() {
 
     assert_eq!(created.len(), 1);
     assert_eq!(created.get("act-shared-g"), Some(&1_700_000_100_000));
+}
+
+// ---------------------------------------------------------------------------
+// Lock-wait retry contract (MySQL 1205 on the session insert transaction)
+// ---------------------------------------------------------------------------
+
+/// Delegates to a real backend but fails the first `leading_failures`
+/// `transaction` calls with the exact backend wording observed online for
+/// the scope-epoch lock anchor (MySQL 1205). Before the first delegated
+/// (non-failing) call it can optionally land a "concurrent writer" session
+/// commit, simulating another instance winning the same session id while
+/// this transaction was blocked on the epoch row lock.
+struct LockWaitTimeoutDb {
+    inner: Arc<dyn DbPlugin>,
+    leading_failures: usize,
+    failure_message: &'static str,
+    transactions: AtomicUsize,
+    concurrent_writer_session: std::sync::Mutex<Option<String>>,
+}
+
+impl LockWaitTimeoutDb {
+    fn new(inner: Arc<dyn DbPlugin>, leading_failures: usize, failure_message: &'static str) -> Self {
+        Self {
+            inner,
+            leading_failures,
+            failure_message,
+            transactions: AtomicUsize::new(0),
+            concurrent_writer_session: std::sync::Mutex::new(None),
+        }
+    }
+
+    fn inject_concurrent_writer(&self, session_id: String) {
+        *self.concurrent_writer_session.lock().expect("writer lock") = Some(session_id);
+    }
+
+    fn transactions(&self) -> usize {
+        self.transactions.load(Ordering::SeqCst)
+    }
+}
+
+#[async_trait]
+impl DbPlugin for LockWaitTimeoutDb {
+    async fn query(&self, statement: DbStatement) -> DbResult<Vec<DbRow>> {
+        self.inner.query(statement).await
+    }
+
+    async fn execute(&self, statement: DbStatement) -> DbResult<DbExecuteResult> {
+        self.inner.execute(statement).await
+    }
+
+    async fn transaction(
+        &self,
+        steps: Vec<DbTransactionStep>,
+    ) -> DbResult<Vec<DbTransactionStepResult>> {
+        let call = self.transactions.fetch_add(1, Ordering::SeqCst);
+        if call < self.leading_failures {
+            return Err(DbError::Backend(self.failure_message.to_string()));
+        }
+        let concurrent_writer = self
+            .concurrent_writer_session
+            .lock()
+            .expect("writer lock")
+            .take();
+        if let Some(session_id) = concurrent_writer {
+            // Another instance committed the identical session id while this
+            // transaction was stuck on the epoch lock: registry claim plus a
+            // visible session row.
+            self.inner
+                .execute(DbStatement::with_params(
+                    "INSERT INTO bcs_session_registry (env, session_id, session_type, current_msg_seq) VALUES (?, ?, 'group', NULL)",
+                    vec![DbValue::from("dev"), DbValue::from(session_id.as_str())],
+                ))
+                .await
+                .expect("concurrent writer registry claim");
+            self.inner
+                .execute(DbStatement::with_params(
+                    "INSERT INTO bcs_group_sessions (session_id, group_id, env, participants) \
+                     VALUES (?, ?, ?, '[]')",
+                    vec![
+                        DbValue::from(session_id.as_str()),
+                        DbValue::from("group-lock-wait"),
+                        DbValue::from("dev"),
+                    ],
+                ))
+                .await
+                .expect("concurrent writer session commit");
+        }
+        self.inner.transaction(steps).await
+    }
+
+    async fn health_check(&self) -> DbResult<DbHealth> {
+        self.inner.health_check().await
+    }
+}
+
+const MYSQL_LOCK_WAIT_MESSAGE: &str =
+    "ZDAS error: Transaction execute failed: Server error: `ERROR HY000 (1205): Lock wait timeout exceeded; try restarting transaction'";
+
+fn lock_wait_create_event(session_id: &str, group_id: &str, suffix: &str) -> AppendEventRecord {
+    AppendEventRecord {
+        event: NewEvent {
+            event_id: format!("evt-lock-wait-{suffix}"),
+            event_type: "session.created".to_string(),
+            schema_version: EVENT_SCHEMA_VERSION_V1.to_string(),
+            producer: "session-store-test".to_string(),
+            producer_key: format!("evt-lock-wait-{suffix}"),
+            occurred_at: "2026-12-24T11:54:12.000Z".to_string(),
+            subject: EventSubject {
+                subject_type: "session".to_string(),
+                id: session_id.to_string(),
+            },
+            scope: EventScope {
+                group_id: Some(group_id.to_string()),
+                session_id: Some(session_id.to_string()),
+                ..EventScope::default()
+            },
+            stream_key: format!("session:{session_id}"),
+            actor: None,
+            correlation_id: None,
+            causation_event_id: None,
+            trace_id: None,
+            data: BTreeMap::new(),
+        },
+        recorded_at: "2026-12-24T11:54:12.001Z".to_string(),
+        retention_until_ms: 2_000_000_000_000,
+        env: "dev".to_string(),
+    }
+}
+
+fn lock_wait_create_params(session_id: &str) -> NewSessionParams {
+    NewSessionParams {
+        id: Some(session_id.to_string()),
+        participants: vec![Participant::bot("bot-1", ParticipantRole::Driver)],
+        ..NewSessionParams::default()
+    }
+}
+
+async fn count_rows(db: &Arc<dyn DbPlugin>, sql: &str, params: Vec<DbValue>) -> i64 {
+    let rows = db
+        .query(DbStatement::with_params(sql, params))
+        .await
+        .expect("count query");
+    bcs_db_api::db_get_column(rows.first().expect("count row"), "c")
+        .expect("count column")
+}
+
+/// AC1: a single transient lock wait timeout on `insert_session`'s scope
+/// epoch anchor is retried once and the session commits exactly once —
+/// before the retry existed this scenario surfaced as a raw InternalError.
+#[tokio::test]
+async fn session_create_with_event_retries_lock_wait_timeout_once() {
+    let inner = sqlite_db().await;
+    let db = Arc::new(LockWaitTimeoutDb::new(inner.clone(), 1, MYSQL_LOCK_WAIT_MESSAGE));
+    let repo = MySqlSessionStore::sqlite(db.clone() as Arc<dyn DbPlugin>, "dev".to_string());
+
+    let session_id = "group-lock-wait:00000001".to_string();
+    let session = repo
+        .create_with_event(CreateSessionWithEvent {
+            group_id: "group-lock-wait".to_string(),
+            params: lock_wait_create_params(&session_id),
+            event: lock_wait_create_event(&session_id, "group-lock-wait", "1"),
+        })
+        .await
+        .expect("transient lock wait must not fail the session create");
+
+    assert_eq!(session.id, session_id);
+    assert_eq!(
+        db.transactions(),
+        2,
+        "exactly one retry after the lock wait failure"
+    );
+    assert_eq!(
+        count_rows(
+            &inner,
+            "SELECT COUNT(*) AS c FROM bcs_events WHERE env = ? AND session_id = ?",
+            vec![DbValue::from("dev"), DbValue::from(session_id.as_str())],
+        )
+        .await,
+        1,
+        "the scope event must be appended exactly once across both attempts"
+    );
+    assert_eq!(
+        count_rows(
+            &inner,
+            "SELECT COUNT(*) AS c FROM bcs_group_sessions WHERE env = ? AND session_id = ?",
+            vec![DbValue::from("dev"), DbValue::from(session_id.as_str())],
+        )
+        .await,
+        1,
+        "only the retried attempt reached the backend"
+    );
+}
+
+/// AC2: the retry is bounded — a second consecutive lock wait timeout
+/// surfaces as the usual internal error instead of looping.
+#[tokio::test]
+async fn session_create_with_event_lock_wait_retry_is_bounded() {
+    let inner = sqlite_db().await;
+    let db = Arc::new(LockWaitTimeoutDb::new(inner, 2, MYSQL_LOCK_WAIT_MESSAGE));
+    let repo = MySqlSessionStore::sqlite(db.clone() as Arc<dyn DbPlugin>, "dev".to_string());
+
+    let session_id = "group-lock-wait:00000002".to_string();
+    let error = repo
+        .create_with_event(CreateSessionWithEvent {
+            group_id: "group-lock-wait".to_string(),
+            params: lock_wait_create_params(&session_id),
+            event: lock_wait_create_event(&session_id, "group-lock-wait", "2"),
+        })
+        .await
+        .expect_err("two lock wait timeouts must exhaust the bounded retry");
+
+    match &error {
+        ServiceError::InternalError(message) => {
+            assert!(message.contains("1205"), "error should carry the db failure: {message}");
+        }
+        other => panic!("expected InternalError, got {other:?}"),
+    }
+    assert_eq!(db.transactions(), 2, "no third attempt after a failed retry");
+}
+
+/// AC3: only lock-wait failures are retried — any other backend error keeps
+/// the single-attempt semantics.
+#[tokio::test]
+async fn session_create_with_event_does_not_retry_other_backend_errors() {
+    let inner = sqlite_db().await;
+    let db = Arc::new(LockWaitTimeoutDb::new(
+        inner,
+        1,
+        "ZDAS error: database backend error: connection reset by peer",
+    ));
+    let repo = MySqlSessionStore::sqlite(db.clone() as Arc<dyn DbPlugin>, "dev".to_string());
+
+    let session_id = "group-lock-wait:00000003".to_string();
+    let error = repo
+        .create_with_event(CreateSessionWithEvent {
+            group_id: "group-lock-wait".to_string(),
+            params: lock_wait_create_params(&session_id),
+            event: lock_wait_create_event(&session_id, "group-lock-wait", "3"),
+        })
+        .await
+        .expect_err("commit-ambiguous failures must not be retried");
+
+    match &error {
+        ServiceError::InternalError(message) => {
+            assert!(
+                message.contains("connection reset by peer"),
+                "error should carry the db failure: {message}"
+            );
+        }
+        other => panic!("expected InternalError, got {other:?}"),
+    }
+    assert_eq!(db.transactions(), 1, "non-lock-wait failures are single attempt");
+}
+
+/// AC4: if a concurrent instance committed the same session id inside the
+/// retry window, the retried attempt re-runs against fresh state and surfaces
+/// the duplicate-key conflict — it neither replays the stale 1205 nor
+/// overwrites the winning writer's row.
+#[tokio::test]
+async fn session_create_with_event_retry_surfaces_concurrent_commit_conflict() {
+    let inner = sqlite_db().await;
+    let db = Arc::new(LockWaitTimeoutDb::new(inner.clone(), 1, MYSQL_LOCK_WAIT_MESSAGE));
+    let session_id = "group-lock-wait:00000004".to_string();
+    db.inject_concurrent_writer(session_id.clone());
+    let repo = MySqlSessionStore::sqlite(db.clone() as Arc<dyn DbPlugin>, "dev".to_string());
+
+    let error = repo
+        .create_with_event(CreateSessionWithEvent {
+            group_id: "group-lock-wait".to_string(),
+            params: lock_wait_create_params(&session_id),
+            event: lock_wait_create_event(&session_id, "group-lock-wait", "4"),
+        })
+        .await
+        .expect_err("a same-id commit during the retry window must fail");
+
+    match &error {
+        ServiceError::InternalError(message) => {
+            assert!(
+                !message.contains("1205"),
+                "the stale lock wait error must not shadow fresh state: {message}"
+            );
+            assert!(
+                message.to_ascii_lowercase().contains("unique"),
+                "the fresh duplicate-key failure must surface: {message}"
+            );
+        }
+        other => panic!("expected InternalError, got {other:?}"),
+    }
+
+    let rows = inner
+        .query(DbStatement::with_params(
+            "SELECT participants FROM bcs_group_sessions WHERE env = ? AND session_id = ?",
+            vec![DbValue::from("dev"), DbValue::from(session_id.as_str())],
+        ))
+        .await
+        .expect("read survived session row");
+    assert!(
+        rows[0]
+            .get_string("participants")
+            .expect("participants column")
+            .expect("participants not null")
+            .contains("[]"),
+        "the winning writer's row must be intact"
+    );
 }

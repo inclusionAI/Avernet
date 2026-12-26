@@ -87,6 +87,23 @@ impl DbError {
             _ => false,
         }
     }
+
+    /// Returns true if this error represents a transient lock contention
+    /// failure: MySQL `1205 Lock wait timeout` or SQLite `database is locked`.
+    /// Both are statement-phase failures reported before COMMIT with the whole
+    /// transaction rolled back by the backend, so callers may safely re-run
+    /// the transaction. Commit-ambiguous failures (deadline, connection loss)
+    /// are never classified through this predicate.
+    pub fn is_lock_wait_timeout(&self) -> bool {
+        match self {
+            Self::Backend(msg) => {
+                msg.contains("1205")
+                    || msg.to_ascii_lowercase().contains("lock wait timeout")
+                    || msg.contains("database is locked")
+            }
+            _ => false,
+        }
+    }
 }
 
 /// Database scalar value used for SQL parameters and row columns.
