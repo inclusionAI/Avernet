@@ -10,11 +10,61 @@ from agentclaw.community.core.workspace.engine_sandbox import (
     EngineBuildPlan,
     ReadOnlyRule,
 )
+from agentclaw.community.core.workspace.skill_sync import FILESYSTEM_SKILL_SYNC
 from agentclaw.community.di import config as cfg
 from agentclaw.community.log import get_logger
 
 logger = get_logger()
 
+
+_DEEPSEEK_HARNESS_RSYNC_EXCLUDES = [
+    # Runtime session state belongs to the running instance, not the
+    # publishable artifact. DSH scans ``<DSH_HOME>/sessions`` for history.
+    "sessions/",
+    # DSH keeps its managed cron state under ``<DSH_HOME>/ocb`` and its
+    # downloaded profile dependencies under ``<DSH_HOME>/profiles``. Both
+    # are rebuilt by the runtime and must not be published.
+    "ocb/",
+    "profiles/",
+    # Platform-provided CLI shims are projected into the sandbox at runtime.
+    "cli/",
+    # Platform-managed MCP projections derive from the live mcporter config.
+    "ocb-mcp.patch.yml",
+    "ocb-mcp-scope.json",
+    # Credentials never leave the source sandbox.
+    ".credentials.yaml",
+    "last_engine",
+    "workspace/memory/",
+    "workspace/config/mcporter.json",
+    "workspace/.git/",
+    "workspace/*/.git/",
+    "workspace/.learnings/",
+    *FILESYSTEM_SKILL_SYNC.runtime_excludes,
+    "skills/*/.git/",
+    "logs/",
+]
+
+def _make_deepseek_harness_build_plan(
+    rsync_excludes: list[str],
+) -> EngineBuildPlan:
+    """Build plan for a personal cloud DSH Bot.
+
+    DSH keeps its workspace under ``<DSH_HOME>/workspace`` (the provider base
+    path) while its active Skills root is ``<DSH_HOME>/skills``. The build
+    therefore snapshots the whole ``.dsh`` home and reuses the shared
+    workspace-relative MCP config convention.
+    """
+
+    return EngineBuildPlan(
+        engine_type="deepseek_harness",
+        source_root_name=".dsh",
+        migration_subpath="deepseek_harness",
+        workspace_subdir="workspace",
+        mcp_config_relpath="workspace/config/mcporter.json",
+        skill_source_relpath="skills",
+        skill_target_relpath="skills",
+        rsync_excludes=rsync_excludes,
+    )
 
 class DeepSeekHarnessSandboxProvider:
     """Describe the DSH workspace and session layout used in an ARCA sandbox."""
@@ -41,8 +91,12 @@ class DeepSeekHarnessSandboxProvider:
         build_rsync_excludes_append: list[str] | None = None,
         bot: dict[str, Any] | None = None,
     ) -> EngineBuildPlan:
-        del build_rsync_excludes_append, bot
-        raise ValueError("DeepSeek Harness service bot builds are not supported yet")
+        del bot
+        excludes = list(_DEEPSEEK_HARNESS_RSYNC_EXCLUDES)
+        for item in build_rsync_excludes_append or ():
+            if item not in excludes:
+                excludes.append(item)
+        return _make_deepseek_harness_build_plan(excludes)
 
     @staticmethod
     def _normalize_sub_path(sub_path: str) -> str:
