@@ -40,3 +40,7 @@ Windows 和 WSL 的默认 BCS 健康端点均无法连接，未能确认原 Bot 
 `singlebox/agents/eino-undercover-player/`。26 个 Go 源文件最长 222 行。
 工作区和提交范围的 `git diff --check` 均通过，仓库明文凭据扫描通过。
 `git check-ignore` 确认排除了本地环境文件、身份文件、原始日志与临时产物。
+
+预推送比较目标为 `upstream/oss-camp2026`。手动执行仓库默认 lint-only 钩子通过。
+本机 Git Bash 的 `python3` 原先指向 Windows Store 占位程序，检查期间临时指向已安装的
+Python 3.14.3。钩子没有为此独立 Go 模块运行 Go 检查，上表结果来自模块内单独执行的命令。
