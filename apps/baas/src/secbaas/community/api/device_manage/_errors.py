@@ -256,6 +256,11 @@ DEVICE_CREATION_ERROR_TO_HTTP_STATUS: dict[str, int] = {
     "COMMAND_FAILED": 500,
     "CONTAINER_LIMIT_EXCEEDED": 429,
     "CONTAINER_NOT_FOUND": 404,
+    # Device-side unavailability observed by mng daemon dynamic errors
+    # (e.g. the desktop AgentPass lic daemon not running). Same 502 family
+    # as MACHINE_OFFLINE / WORKER_OFFLINE: the machine exists but cannot
+    # serve right now. Maps ErrorCode.DEVICE_UNAVAILABLE.
+    "DEVICE_UNAVAILABLE": 502,
     "CREATION_FAILED": 500,
     "DESTROY_FAILED": 500,
     "IMAGE_NOT_FOUND": 404,

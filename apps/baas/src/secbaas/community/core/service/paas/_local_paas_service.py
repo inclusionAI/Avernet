@@ -17,6 +17,7 @@ import asyncio
 import base64
 import os
 import uuid
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -55,32 +56,43 @@ from secbaas.community.core.utils.env_utils import get_current_env
 from secbaas.community.logger import get_logger
 from secbaas.community.spi.sandbox.desktop import SandboxPluginError
 
+from ._command_error import (
+    _normalize_message,
+    raise_command_error,
+)
 from ._paas_service import PaasService
 
 logger = get_logger("core-service")
 
 
-def _normalize_message(raw_message: str | list | Any) -> str:
-    """Normalize message field to string.
+def _raise_uds_route_error(
+    result: Mapping[str, Any],
+    *,
+    machine_id: str,
+    action: str,
+    data: Mapping[str, Any],
+) -> None:
+    """Classify a routed error envelope with UDS sender-side diagnostics.
 
-    Handles cases where message is a list of dicts (from WebSocket error responses)
-    or a plain string.
-
-    Args:
-        raw_message: Raw message from result (str, list, or other)
-
-    Returns:
-        Normalized string message
+    String envelope codes (WORKER_OFFLINE, CONTAINER_NOT_FOUND, ...) keep
+    their taxonomy code; mng dynamic dict errors forwarded back by a
+    sibling worker classify as DEVICE_UNAVAILABLE with the daemon message
+    preserved. Machine-id/action/target-worker diagnostics stay in the
+    DeviceCreationError context exactly as before.
     """
-    if isinstance(raw_message, list):
-        parts = []
-        for item in raw_message:
-            if isinstance(item, dict) and "message" in item:
-                parts.append(str(item["message"]))
-            else:
-                parts.append(str(item))
-        return "; ".join(parts)
-    return str(raw_message)
+    raise_command_error(
+        result,
+        default_code="MACHINE_NOT_CONNECTED",
+        default_message="UDS forward failed",
+        context={
+            "machine_id": machine_id,
+            "action": action,
+            "target_worker_pid": data.get("target_worker_pid"),
+            "socket_path": data.get("socket_path"),
+            "original_error": result.get("error"),
+            "envelope_message": result.get("message"),
+        },
+    )
 
 
 if TYPE_CHECKING:
@@ -629,17 +641,8 @@ class LocalPaasService(PaasService, LocalPaasServiceProtocol):
             # diagnostics (target_worker_pid, socket_path) were merged into
             # result["data"] by dispatch_to_local_connection so the existing
             # DeviceCreationError.context shape stays unchanged.
-            raise DeviceCreationError(
-                error_code=error_code,
-                message=result.get("message", "UDS forward failed"),
-                context={
-                    "machine_id": machine_id,
-                    "action": action,
-                    "target_worker_pid": data.get("target_worker_pid"),
-                    "socket_path": data.get("socket_path"),
-                    "original_error": result.get("error"),
-                    "envelope_message": result.get("message"),
-                },
+            _raise_uds_route_error(
+                result, machine_id=machine_id, action=action, data=data
             )
 
         # Cross-instance: use InstanceRouter with CURRENT instance
@@ -901,13 +904,10 @@ class LocalPaasService(PaasService, LocalPaasServiceProtocol):
                     isinstance(route_result, dict)
                     and route_result.get("status") == "error"
                 ):
-                    error_code = route_result.get("error") or "RELAY_SETUP_FAILED"
-                    raise DeviceCreationError(
-                        error_code=error_code,
-                        message=route_result.get(
-                            "message",
-                            f"open_ws_relay failed for {machine_id}",
-                        ),
+                    raise_command_error(
+                        route_result,
+                        default_code="RELAY_SETUP_FAILED",
+                        default_message=f"open_ws_relay failed for {machine_id}",
                         context={
                             "machine_id": machine_id,
                             "session_id": session_id,
@@ -1546,11 +1546,10 @@ class LocalPaasService(PaasService, LocalPaasServiceProtocol):
 
         # 4. Handle error response
         if result.get("status") == "error":
-            raise DeviceCreationError(
-                error_code=result.get("error") or "QUERY_FAILED",
-                message=_normalize_message(
-                    result.get("message", "Machine info query failed")
-                ),
+            raise_command_error(
+                result,
+                default_code="QUERY_FAILED",
+                default_message="Machine info query failed",
             )
 
         # 5. Return raw dict data (not persisted per D-RO06)
@@ -1729,11 +1728,10 @@ class LocalPaasService(PaasService, LocalPaasServiceProtocol):
 
         # 5. Handle error response from mng
         if result.get("status") == "error":
-            raise DeviceCreationError(
-                error_code=result.get("error") or "QUERY_FAILED",
-                message=_normalize_message(
-                    result.get("message", "Directory query failed")
-                ),
+            raise_command_error(
+                result,
+                default_code="QUERY_FAILED",
+                default_message="Directory query failed",
             )
 
         # 6. Return directory tree data (not persisted)
