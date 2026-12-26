@@ -33,3 +33,10 @@ Windows 和 WSL 的默认 BCS 健康端点均无法连接，未能确认原 Bot 
 未配置玩家专用模型。带 live 标签的测试仅验证编译，未调用真实模型。
 尚无独立开发者计时及三局公开对局记录，无法计算解析率或报告违规数量。
 回环测试和合成局面不计入对局。
+
+## 提交范围核对
+
+以 `git merge-base upstream/oss-camp2026 HEAD` 为基准，33 个新增文件全部位于
+`singlebox/agents/eino-undercover-player/`。26 个 Go 源文件最长 222 行。
+工作区和提交范围的 `git diff --check` 均通过，仓库明文凭据扫描通过。
+`git check-ignore` 确认排除了本地环境文件、身份文件、原始日志与临时产物。
