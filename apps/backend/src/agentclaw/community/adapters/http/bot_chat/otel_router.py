@@ -117,7 +117,11 @@ def _nanos_to_ms(value: str | int | None) -> int | None:
 
 def _payload_digest(value: Any) -> str:
     data = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return f"sha256:{sha256(data.encode('utf-8')).hexdigest()}"
+    # backslashreplace keeps clean payloads byte-identical while lone-surrogate
+    # fragments (upstream surrogateescape content) digest deterministically here
+    # instead of escaping the per-item isolation boundary as an unhandled
+    # UnicodeEncodeError on this route.
+    return f"sha256:{sha256(data.encode('utf-8', 'backslashreplace')).hexdigest()}"
 
 
 def _number(value: Any) -> float | None:

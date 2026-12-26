@@ -6,6 +6,7 @@ from fastapi import HTTPException
 
 from agentclaw.community.adapters.http.bot_chat import otel_router
 from agentclaw.community.adapters.http.bot_chat.otel_router import (
+    _payload_digest,
     _span_to_observation,
     _trace_from_root,
     _value_from_otlp,
@@ -612,3 +613,94 @@ async def test_ingest_rejection_log_is_structured_and_content_free(monkeypatch, 
     assert "gen_ai.session.id" not in message
     assert rejection_logs[0].exc_info is not None, "the stack must be preserved for diagnosis"
     assert logged[0]["status"] == "partial_write"
+
+
+# ── Lone-surrogate content tolerance (unhandled-exception defect fix) ──────
+# Production ingest error: `UnicodeEncodeError: 'utf-8' codec can't encode
+# character '\udce7' ... surrogates not allowed` on POST /api/bot-chat/otel/traces.
+# `_payload_digest` runs outside the per-item isolation boundary (span/root
+# transforms and the request settlement log), so surrogate-pair fragments that
+# upstream decoders embed via surrogateescape failed the whole batch with a
+# 500 and no accounting. The digest itself must tolerate the content; dirty
+# items then settle through the existing per-item rejection contract above.
+
+
+def _surrogate_ingest_payload(trace_id: str = "trace-surrogate"):
+    payload = _ingest_payload(trace_id)
+    payload["resourceSpans"][0]["scopeSpans"][0]["spans"][0]["attributes"].append(
+        _attr("gen_ai.output.frags", "prefix \udce7 suffix")
+    )
+    return payload
+
+
+@pytest.mark.asyncio
+async def test_ingest_isolates_lone_surrogate_payload(monkeypatch):
+    """A lone-surrogate stringValue must route through the normal isolated
+    ingest, not escape as an unhandled UnicodeEncodeError."""
+    logged = []
+    monkeypatch.setattr(otel_router, "_write_otlp_request_log", lambda **kwargs: logged.append(kwargs))
+    persisted = []
+
+    class RecordingRepo:
+        def upsert_ocb_observation(self, observation):
+            persisted.append(observation["observation_id"])
+            return "inserted"
+
+        def upsert_ocb_trace(self, trace, source):
+            persisted.append(trace["trace_id"])
+            return "inserted"
+
+    result = await ingest_otlp_traces(payload=_surrogate_ingest_payload(), repo=RecordingRepo())
+
+    assert result.success is True
+    assert result.data.trace_count == 1
+    assert result.data.observation_count == 2
+    assert persisted == ["llm-1", "chat-1", "trace-surrogate"]
+    assert logged[0]["status"] == "success"
+
+
+@pytest.mark.asyncio
+async def test_ingest_isolates_persistence_surrogate_rejection(monkeypatch):
+    """A persistence layer that rejects surrogate content must hit the
+    per-item rejection accounting with the batch surviving."""
+    logged = []
+    monkeypatch.setattr(otel_router, "_write_otlp_request_log", lambda **kwargs: logged.append(kwargs))
+
+    class SurrogateRejectingRepo:
+        def upsert_ocb_observation(self, observation):
+            if observation.get("observation_id") == "llm-1":
+                raise UnicodeEncodeError("utf-8", "prefix \udce7 suffix", 7, 8, "surrogates not allowed")
+            return "inserted"
+
+        def upsert_ocb_trace(self, trace, source):
+            return "inserted"
+
+    result = await ingest_otlp_traces(payload=_surrogate_ingest_payload(), repo=SurrogateRejectingRepo())
+
+    assert result.success is False
+    assert "rejected 1 of 3 items" in result.message
+    assert result.error_code == 5999
+    assert result.data.trace_count == 1
+    assert result.data.observation_count == 1
+    assert logged[0]["status"] == "partial_write"
+    assert "UnicodeEncodeError x1" in logged[0]["error"]
+
+
+def test_payload_digest_unchanged_for_clean_payload():
+    """Clean payloads keep the byte-exact digest stored since the endpoint
+    shipped — the tolerance must not rehash historical content."""
+    value = {"a": 1, "b": "中文 é", "z": ["x", True, None]}
+    assert (
+        _payload_digest(value)
+        == "sha256:0dc9a0bdfc86afb58e866dbf97fe3b3d8a852aa3c638709e90ab06d8216509ae"
+    )
+
+
+def test_payload_digest_tolerates_lone_surrogates_deterministically():
+    """Lone surrogates digest via backslashreplace — deterministic, and pinned
+    to a precomputed literal rather than the function under test."""
+    value = {"message": "prefix \udce7 suffix \udfff end"}
+    assert (
+        _payload_digest(value)
+        == "sha256:e51244b9363d7c8674efbeade1912dc2235bb59192a92d7ce300f5031749e097"
+    )
