@@ -7,7 +7,7 @@ import { groupService } from '@/services/workspace/groupService';
 import { beforeEach, expect, it, jest } from '@jest/globals';
 import '@testing-library/jest-dom';
 import '@testing-library/jest-dom/jest-globals';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 
@@ -893,4 +893,65 @@ it('shows classification failures, blocks submit, and retries before allowing dy
       }),
     ),
   );
+});
+
+it('clears members and the leader only when the active identity changes', async () => {
+  const props = { open: true, onClose: jest.fn(), onCreated: jest.fn() };
+  const view = render(<CreateGroupModal {...props} activeIdentity={identity} />);
+  fireEvent.click(await screen.findByRole('button', { name: /Alpha/ }));
+  await selectLeader('群主 Bot', /Alpha/);
+  view.rerender(<CreateGroupModal {...props} activeIdentity={{ ...identity, displayName: '新名称' }} />);
+  expect(screen.getByRole('button', { name: '群主 Bot' })).toHaveTextContent('Alpha');
+
+  view.rerender(<CreateGroupModal {...props} activeIdentity={{ ...identity, id: 'actor-2' }} />);
+  await waitFor(() => expect(cs.listFriends).toHaveBeenCalledTimes(2));
+  await within(screen.getByTestId('group-participant-list')).findByRole('button', { name: /Alpha/ });
+  expect(screen.queryByTestId('group-participant-selected')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '群主 Bot' })).toHaveTextContent('选择群主 Bot');
+});
+
+it('ignores a completed submission from the previous group creator', async () => {
+  let finish!: (value: unknown) => void;
+  const pending = new Promise((resolve) => {
+    finish = resolve;
+  });
+  gs.createGroup.mockReturnValueOnce(pending);
+  const props = { open: true, onClose: jest.fn(), onCreated: jest.fn() };
+  const view = render(<CreateGroupModal {...props} activeIdentity={botIdentity} />);
+  await waitFor(() => expect(screen.getByRole('button', { name: '确认创建' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: '确认创建' }));
+  expect(gs.createGroup).toHaveBeenCalledTimes(1);
+  view.rerender(<CreateGroupModal {...props} activeIdentity={identity} />);
+  await act(async () => {
+    finish({ ok: true, data: { groupId: 'g9' } });
+    await pending;
+  });
+  expect(props.onCreated).not.toHaveBeenCalled();
+});
+
+it.each([null, undefined])('waits for the first identity before accepting a group draft (%s)', async (initial) => {
+  const props = { open: true, onClose: jest.fn(), onCreated: jest.fn() };
+  const view = render(<CreateGroupModal {...props} activeIdentity={initial} />);
+  expect(screen.queryByLabelText('协作群名称')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('协作目标')).not.toBeInTheDocument();
+  expect(screen.getByRole('status')).toHaveTextContent('当前身份尚未就绪');
+  expect(cs.listFriends).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: '关闭发起协作弹窗' })).toBeEnabled();
+
+  view.rerender(<CreateGroupModal {...props} activeIdentity={identity} />);
+  await screen.findByRole('button', { name: /Alpha/ });
+  fireEvent.change(screen.getByLabelText('协作群名称'), { target: { value: '我的群' } });
+  fireEvent.change(screen.getByLabelText('协作目标'), { target: { value: '值班' } });
+  view.rerender(<CreateGroupModal {...props} activeIdentity={{ ...identity, displayName: '新名称' }} />);
+  expect(screen.getByLabelText('协作群名称')).toHaveValue('我的群');
+  expect(screen.getByLabelText('协作目标')).toHaveValue('值班');
+  expect(cs.listFriends).toHaveBeenCalledTimes(1);
+});
+
+it('can close the group dialog while the identity is unavailable', () => {
+  const onClose = jest.fn();
+  renderModal({ activeIdentity: null, onClose });
+  fireEvent.click(screen.getByRole('button', { name: '关闭发起协作弹窗' }));
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(gs.createGroup).not.toHaveBeenCalled();
 });
