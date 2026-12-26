@@ -10,6 +10,8 @@ import (
 	"github.com/cloudwego/eino/compose"
 	"github.com/cloudwego/eino/schema"
 	"github.com/inclusionAI/Avernet/singlebox/agents/eino-undercover-player/internal/domain"
+	"strings"
+	"unicode/utf8"
 )
 
 type Graph struct {
@@ -193,9 +195,28 @@ func prompt(a *attempt) []*schema.Message {
 
 func decode(raw string, k domain.Kind) (domain.Answer, error) {
 	var a domain.Answer
-	err := json.Unmarshal([]byte(raw), &a)
+	bad := errors.New("只交指定字段的单个 JSON 对象，票号用整数，明确弃权用 null")
+	if !utf8.ValidString(raw) || !json.Valid([]byte(raw)) {
+		return a, bad
+	}
+	// 顺序读字段，使重复键、缺失 target 与显式 null 可区分。
+	d := json.NewDecoder(strings.NewReader(raw))
+	if tok, err := d.Token(); err != nil || tok != json.Delim('{') {
+		return a, bad
+	}
+	key, err := d.Token()
 	if err != nil {
-		return domain.Answer{}, errors.New("仅输出 JSON")
+		return a, bad
+	}
+	if k == domain.Vote {
+		if key != "target" || d.Decode(&a.Target) != nil {
+			return domain.Answer{}, bad
+		}
+	} else if key != "text" || d.Decode(&a.Text) != nil || a.Text == "" {
+		return domain.Answer{}, bad
+	}
+	if d.More() {
+		return domain.Answer{}, bad
 	}
 	return a, nil
 }
