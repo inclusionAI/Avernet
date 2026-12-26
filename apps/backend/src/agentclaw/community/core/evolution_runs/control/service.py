@@ -14,6 +14,7 @@ from agentclaw.community.core.evolution_runs.experience_exporter import (
 from agentclaw.community.core.evolution_runs.protocols import RunConflict
 
 from . import bot_catalog, bot_profiles, catalog, datasets, submissions, views
+from .bot_access import OWNER_OPERATIONS, owner_enabled
 from .delivery import deliver
 from .objects import Objects, digest, encode, now, page, require, segment, unpack
 from .policy import MountedPolicy
@@ -103,8 +104,22 @@ class Context:
             )
             return frozen.revision.revision.id
 
+    @property
+    def bot_only(self):
+        return self.actor.owner not in self.cfg.operators
+
     def owned(self, row):
         api = (((row or {}).get("payload") or {}).get("spec") or {}).get("api") or {}
+        if self.bot_only:
+            exp = row["payload"]["spec"].get("bot_experience") if api else None
+            if not (
+                api.get("owner_source") is True
+                and exp
+                and exp.get("owner_id") == self.actor.owner
+                and exp.get("actor_id") == self.actor.owner
+                and row["scope"] == self.cfg.scopes.get("bot")
+            ):
+                return False
         return all(api.get(k) == v for k, v in self.ownership.items())
 
     def check(self, row):
@@ -182,7 +197,8 @@ class Service:
         require(
             cfg.enabled
             and actor.tenant == self.tenant
-            and actor.owner in cfg.operators,
+            and bool(actor.owner)
+            and (actor.owner in cfg.operators or owner_enabled(cfg)),
             "access_denied",
             Failure.DENIED,
         )
@@ -209,6 +225,12 @@ class Service:
             "disable",
         }:
             require(actor.owner in cfg.publishers, "access_denied", Failure.DENIED)
+        if actor.owner not in cfg.operators:
+            require(
+                operation in OWNER_OPERATIONS and not files,
+                "access_denied",
+                Failure.DENIED,
+            )
         ctx = self.context(actor)
         for value in ids.values():
             segment(value)
@@ -220,7 +242,9 @@ class Service:
             require(
                 isinstance(key, str) and 0 < len(key) <= 160, "idempotency_key_required"
             )
-            seed = digest(encode([ctx.ownership, operation, ids, key]))
+            # A former operator must not replay cached privileged responses.
+            scope = ctx.ownership | ({"bot_only": True} if ctx.bot_only else {})
+            seed = digest(encode([scope, operation, ids, key]))
             fingerprint = digest(
                 encode(
                     [
@@ -237,6 +261,14 @@ class Service:
             try:
                 saved = ctx.objects.read("requests/" + seed, True)
                 if saved:
+                    if ctx.bot_only:
+                        rid = (
+                            ids.get("rid")
+                            or ids.get("eid")
+                            or saved["response"].get("run_id")
+                        )
+                        require(rid, "resource_not_found", Failure.MISSING)
+                        ctx.row(rid)
                     require(
                         saved["fingerprint"] == fingerprint,
                         "idempotency_conflict",
@@ -461,8 +493,16 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
             or not any("part" in i for i in api["request"].get("inputs", [])),
             "resubmit_inline_parts",
         )
+        original = api["request"]
+        if api.get("owner_profile"):
+            original = original | {
+                "evaluation": {
+                    "profile_ref": api["owner_profile"],
+                    "timeout_s": spec["eval_timeout_s"],
+                }
+            }
         return submissions.submit(
-            ctx, api["request"] | body, files, seed, fingerprint, origin=row["id"]
+            ctx, original | body, files, seed, fingerprint, origin=row["id"]
         )
     if op in ("cancel", "eval_cancel"):
         require(
@@ -481,7 +521,9 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
     if op == "review":
         return review(ctx, row, body)
     if op == "create_pr":
-        require("targets" not in (api.get("snapshot_request") or {}), "target_strategy_only")
+        require(
+            "targets" not in (api.get("snapshot_request") or {}), "target_strategy_only"
+        )
     if op in ("create_pr", "apply"):
         return deliver(ctx, row, op, seed)
     return views.query_run(ctx, op, ids, q, row)

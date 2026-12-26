@@ -399,7 +399,8 @@ class MountedBotEvaluation(ABC):
         )
         if frozen.draft_only and (frozen.include_sessions or frozen.include_feedback):
             if frozen.actor_id != bot.owner_id or (
-                frozen.include_feedback and self.feedback is None
+                (frozen.include_feedback and self.feedback is None)
+                or (frozen.include_sessions and self.chats is None)
             ):
                 raise PermissionError("Bot history unavailable")
         counts = DefaultBotExperienceExporter(

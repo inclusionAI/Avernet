@@ -598,10 +598,13 @@ def query_run(ctx, op, ids, q, row):
     if op == "resources":
         return resources(ctx, row)
     if op == "strategy_input":
+        from .experience_dataset import describe
+
         return {
             k: api.get(k)
             for k in ("request", "inputs", "manifest", "release_id", "template_sha256")
         } | {
+            **describe(ctx, row),
             "plugin_sha256": spec["plugin_sha256"],
             "runtime_sha256": spec["runtime_overlay_sha256"],
             "repo_pins": spec["repo_pins"],

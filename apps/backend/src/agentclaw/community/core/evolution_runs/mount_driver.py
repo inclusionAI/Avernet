@@ -217,6 +217,13 @@ class MountRunDriver:
             raise ValueError("target_changed")
         return frozen
 
+    def _export_experience(self, spec, input_dir):
+        if self._experience_exporter is None:
+            raise ValueError(
+                "bot_experience requires MountRunDriver.experience_exporter"
+            )
+        self._experience_exporter.export_to_input_dir(spec.bot_experience, input_dir)
+
     def start_strategy(
         self,
         spec: MountRunSpec,
@@ -257,13 +264,7 @@ class MountRunDriver:
                     encoding="utf-8",
                 )
             if spec.bot_experience is not None:
-                if self._experience_exporter is None:
-                    raise ValueError(
-                        "bot_experience requires MountRunDriver.experience_exporter"
-                    )
-                self._experience_exporter.export_to_input_dir(
-                    spec.bot_experience, input_dir
-                )
+                self._export_experience(spec, input_dir)
             self._store.upload_dir(input_dir, f"{run_prefix}/input")
 
         paths: dict[str, str] = {

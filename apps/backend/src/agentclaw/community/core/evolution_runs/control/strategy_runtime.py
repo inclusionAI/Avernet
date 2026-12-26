@@ -108,6 +108,8 @@ class StrategyBotRuntime(StrategyBotLease, ABC):
     async def _validate_binding(self, row, journal, bot):
         await self._active(row, journal)
         owner, source, _, child = self._identity(row)
+        if (row["payload"]["spec"].get("api") or {}).get("owner_source"):
+            await asyncio.to_thread(self._check_source, row, source, owner)
         live = await asyncio.to_thread(self._child, owner, source, child)
         if not live or any(
             live[k] != bot[k] for k in ("device_id", "binding_id", "active_engine")

@@ -27,6 +27,22 @@ class ApiMountDriver(MountRunDriver):
         require(row and row["state"] == "running", "stale_run", Failure.CONFLICT)
         return row["payload"]
 
+    def _export_experience(self, spec, input_dir):
+        from .experience_dataset import stage_experience
+
+        payload = self._payload(spec)
+        api = payload["spec"].get("api") or {}
+        if not api.get("experience_version"):
+            return super()._export_experience(spec, input_dir)
+        require(
+            self._experience_exporter is not None,
+            "experience_unavailable",
+            Failure.UNAVAILABLE,
+        )
+        stage_experience(
+            self._store, self._experience_exporter, spec, payload, input_dir
+        )
+
     def start_strategy(self, spec, *, now=None, prior_evaluation=None):
         p = self._payload(spec)
         api = p["spec"].get("api")

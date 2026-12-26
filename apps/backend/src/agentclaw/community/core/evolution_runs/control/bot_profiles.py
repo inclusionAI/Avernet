@@ -1,6 +1,7 @@
 """Owner-scoped approval of immutable Bot evaluation conditions."""
 
 import json
+from dataclasses import replace
 
 from . import bot_catalog
 from .objects import digest, encode, now, page, require, segment
@@ -77,16 +78,48 @@ def _lookup(spec, read):
     return record
 
 
+def profile_context(ctx, ref):
+    """A host may expose exact approved registered conditions, never a whole user's catalog."""
+    require(isinstance(ref, str), "invalid_reference")
+    if not ref.startswith("bp_"):
+        return ctx
+    publisher = ctx.cfg.shared_bot_profiles.get(ref)
+    if publisher is None or publisher == ctx.actor.owner:
+        return ctx
+    require(publisher in ctx.cfg.publishers, "profile_not_active", Failure.CONFLICT)
+    other = replace(ctx, actor=replace(ctx.actor, owner=publisher))
+    record = other.objects.read(ROOT + segment(ref))
+    require(
+        record["profile_id"] == ref
+        and record["status"] == "approved"
+        and record["evaluation"]["profile_ref"] == bot_catalog.PROFILE,
+        "profile_not_active",
+        Failure.CONFLICT,
+    )
+    return other
+
+
 def lookup(ctx, spec):
+    publisher = spec["api"].get("profile_publisher")
+    if publisher:
+        ref = "bp_" + _profile_digest(spec)
+        if (
+            ctx.cfg.shared_bot_profiles.get(ref) != publisher
+            or publisher not in ctx.cfg.publishers
+        ):
+            # Retain the historical run view without granting delivery after revocation.
+            return None
+        ctx = replace(ctx, actor=replace(ctx.actor, owner=publisher))
     return _lookup(spec, lambda key: ctx.objects.read(key, optional=True))
 
 
 def disabled_at_execution(store, spec):
     """Use the submitted identity, never a worker's own identity or a caller-supplied path."""
     api = spec["api"]
+    publisher = api.get("profile_publisher")
     root = (
         f"rsi/registry/{segment(api['environment'])}/control/"
-        f"{segment(api['tenant'])}/{segment(api['owner'])}/"
+        f"{segment(api['tenant'])}/{segment(publisher or api['owner'])}/"
     )
 
     def read(key):
@@ -94,6 +127,8 @@ def disabled_at_execution(store, spec):
         return json.loads(raw) if raw is not None else None
 
     record = _lookup(spec, read)
+    if publisher:
+        return not record or record["status"] != "approved"
     return bool(record and record["status"] == "disabled")
 
 
@@ -118,6 +153,12 @@ def resolve(ctx, config):
 
 def check_submission(ctx, spec):
     record = lookup(ctx, spec)
+    if spec["api"].get("profile_publisher"):
+        require(
+            record and record["status"] == "approved",
+            "profile_not_active",
+            Failure.CONFLICT,
+        )
     require(
         not record or record["status"] != "disabled",
         "profile_disabled",
@@ -151,10 +192,27 @@ def _definition(ctx, body):
 def dispatch(ctx, op, ids, query, body, etag, seed):
     objects = ctx.objects
     if op == "bot_profiles_list":
+        available = {p["profile_id"]: p for p in objects.list(ROOT.rstrip("/"))}
+        for ref, owner in ctx.cfg.shared_bot_profiles.items():
+            if (
+                owner == ctx.actor.owner
+                or owner not in ctx.cfg.publishers
+                or not ref.startswith("bp_")
+            ):
+                continue
+            other = replace(ctx, actor=replace(ctx.actor, owner=owner))
+            p = other.objects.read(ROOT + segment(ref), optional=True)
+            if (
+                p
+                and p["profile_id"] == ref
+                and p["status"] == "approved"
+                and p["evaluation"]["profile_ref"] == bot_catalog.PROFILE
+            ):
+                available[ref] = p
         return page(
             [
                 _summary(p)
-                for p in objects.list(ROOT.rstrip("/"))
+                for p in available.values()
                 if query.get("status", p["status"]) == p["status"]
             ],
             query,
@@ -173,9 +231,9 @@ def dispatch(ctx, op, ids, query, body, etag, seed):
         }
     else:
         key = ROOT + segment(ids["profile_id"])
-        record = objects.read(key)
         if op == "bot_profiles_show":
-            return record
+            return profile_context(ctx, ids["profile_id"]).objects.read(key)
+        record = objects.read(key)
         require(etag == record["etag"], "version_conflict", Failure.STALE)
         require(
             set(body) == {"status", "reason"}
