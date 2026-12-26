@@ -557,7 +557,7 @@ class BaasDeviceService(DeviceService):
 
         bot = self._resolve_bot_by_binding_id(binding_id)
         if bot is None:
-            return False, f"bot not found for binding_id={binding_id}"
+            return False, f"{baas_publish_lifecycle.CREATE_INIT_BOT_UNRESOLVED_PREFIX}{binding_id}"
 
         raw_active_engine = str(bot.get("active_engine") or "").strip() or None
         resolved_engine = raw_active_engine or DEFAULT_ENGINE_TYPE

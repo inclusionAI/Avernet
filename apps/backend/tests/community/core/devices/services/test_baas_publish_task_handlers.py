@@ -630,6 +630,7 @@ def test_create_publish_poll_enqueues_init_when_publish_success():
             bot_id="bot-001",
             owner_id="owner-001",
             publish_id=1001,
+            started_at_epoch_s=123.4,
         ),
         deadline_seconds=86400,
     )
@@ -1379,6 +1380,117 @@ def test_create_init_marks_failed_when_init_fails():
     )
 
 
+def test_create_init_retries_when_bot_association_not_yet_visible():
+    repo = MagicMock()
+    binding = _make_binding(
+        status=DeviceBindingStatus.PENDING.value,
+        device_props={"publish_id": 1001},
+    )
+    repo.get_by_id.return_value = binding
+    baas_device_service = _make_baas_device_service(repo=repo)
+    baas_device_service.run_create_init_once = MagicMock(
+        return_value=(False, "bot not found for binding_id=42")
+    )
+    handler = BaasCreateInitTaskHandler(
+        binding_repository=repo,
+        baas_device_service=baas_device_service,
+        clock=lambda: 500.0,
+    )
+
+    outcome = handler.handle(
+        {
+            "binding_id": 42,
+            "bot_id": "bot-001",
+            "owner_id": "owner-001",
+            "publish_id": 1001,
+            "started_at_epoch_s": 200.0,
+        }
+    )
+
+    assert isinstance(outcome, Retry)
+    repo.update_status.assert_not_called()
+    repo.update_bot_start_status.assert_not_called()
+    repo.update_bot_status_on_device_failed.assert_not_called()
+
+
+def test_create_init_marks_failed_when_bot_missing_beyond_grace():
+    repo = MagicMock()
+    binding = _make_binding(
+        status=DeviceBindingStatus.PENDING.value,
+        device_props={"publish_id": 1001},
+    )
+    repo.get_by_id.return_value = binding
+    baas_device_service = _make_baas_device_service(repo=repo)
+    baas_device_service.run_create_init_once = MagicMock(
+        return_value=(False, "bot not found for binding_id=42")
+    )
+    handler = BaasCreateInitTaskHandler(
+        binding_repository=repo,
+        baas_device_service=baas_device_service,
+        clock=lambda: 801.0,
+    )
+
+    outcome = handler.handle(
+        {
+            "binding_id": 42,
+            "bot_id": "bot-001",
+            "owner_id": "owner-001",
+            "publish_id": 1001,
+            "started_at_epoch_s": 200.0,
+        }
+    )
+
+    assert outcome == Complete()
+    repo.update_status.assert_called_once_with(
+        binding_id=42,
+        status=DeviceBindingStatus.FAILED.value,
+    )
+    repo.update_bot_start_status.assert_called_once_with(
+        binding_id=42,
+        status="FAILED",
+        message="bot not found for binding_id=42",
+    )
+    repo.update_bot_status_on_device_failed.assert_called_once_with(binding_id=42)
+
+
+def test_create_init_marks_failed_when_legacy_payload_has_no_start_time():
+    repo = MagicMock()
+    binding = _make_binding(
+        status=DeviceBindingStatus.PENDING.value,
+        device_props={"publish_id": 1001},
+    )
+    repo.get_by_id.return_value = binding
+    baas_device_service = _make_baas_device_service(repo=repo)
+    baas_device_service.run_create_init_once = MagicMock(
+        return_value=(False, "bot not found for binding_id=42")
+    )
+    handler = BaasCreateInitTaskHandler(
+        binding_repository=repo,
+        baas_device_service=baas_device_service,
+        clock=lambda: 500.0,
+    )
+
+    outcome = handler.handle(
+        {
+            "binding_id": 42,
+            "bot_id": "bot-001",
+            "owner_id": "owner-001",
+            "publish_id": 1001,
+        }
+    )
+
+    assert outcome == Complete()
+    repo.update_status.assert_called_once_with(
+        binding_id=42,
+        status=DeviceBindingStatus.FAILED.value,
+    )
+    repo.update_bot_start_status.assert_called_once_with(
+        binding_id=42,
+        status="FAILED",
+        message="bot not found for binding_id=42",
+    )
+
+
 def test_create_init_completes_when_binding_is_terminal_or_not_baas():
     repo = MagicMock()
     baas_device_service = MagicMock()
@@ -1782,6 +1894,7 @@ def test_create_init_success_publishes_baas_reconciliation_wakeup():
                 bot_id="bot-001",
                 owner_id="owner-001",
                 publish_id=1001,
+                started_at_epoch_s=1000.0,
             )
         )
 
@@ -1821,6 +1934,7 @@ def test_create_init_replay_after_active_reemits_reconciliation_wakeup():
                 bot_id="bot-001",
                 owner_id="owner-001",
                 publish_id=1001,
+                started_at_epoch_s=1000.0,
             )
         )
 
