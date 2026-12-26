@@ -1,6 +1,6 @@
 """G2 intervention values and the durable storage port implemented by L6."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from typing import Protocol
@@ -63,6 +63,10 @@ class HarnessAction:
     stage_name: str
     # CREATE interventions have no session; history probes and questions need a route.
     route: SessionRoute | None = None
+    # Non-persisted fact carried from the authoritative dispatch audit so the
+    # supervisor can derive its probe cooldown. Exclusive of the durable claim
+    # payload and of action equality, which the deterministic action_id fences.
+    dispatched_at: datetime | None = field(default=None, compare=False, repr=False)
 
 
 class ColletHarnessRepository(Protocol):
