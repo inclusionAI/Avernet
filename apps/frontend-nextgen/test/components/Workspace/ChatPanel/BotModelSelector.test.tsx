@@ -75,3 +75,19 @@ it('无 badge 的模型项不渲染徽标与「查看介绍」', async () => {
   expect(screen.queryByText('推荐')).not.toBeInTheDocument();
   expect(screen.queryByText('查看介绍')).not.toBeInTheDocument();
 });
+
+it('多标签模型按 labels 渲染多个能力/阶段徽标', async () => {
+  const multiLabelModels: BotModelView[] = [
+    {
+      modelId: 'kimi-k2.6',
+      name: 'Kimi-K2.6',
+      provider: 'antchat',
+      badge: { labels: ['多模态', '试运行'] },
+    },
+  ];
+  render(<BotModelSelector models={multiLabelModels} activeModelId="kimi-k2.6" onSelect={jest.fn()} />);
+
+  fireEvent.click(screen.getByRole('button', { name: /Kimi-K2.6/ }));
+  expect(await screen.findByText('多模态')).toBeInTheDocument();
+  expect(screen.getByText('试运行')).toBeInTheDocument();
+});

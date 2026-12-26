@@ -640,10 +640,18 @@ export interface ConversationInstanceScopeCapability {
   getSessionRange(bot: ConversationInstanceScopeBot): ConversationSessionRequestRange | null;
 }
 
-/** 会话模型选择器的模型徽标（运营展示增强，如「推荐」）。 */
+/** 会话模型选择器的模型徽标（能力/运营展示增强，如「多模态」「对话」「试运行」「推荐」）。 */
 export interface BotModelBadge {
-  /** 徽标文案，如「推荐」。 */
-  label: string;
+  /**
+   * 单徽标文案，如「推荐」。保留以兼容既有单标签配置；
+   * 多标签场景优先使用 labels。
+   */
+  label?: string;
+  /**
+   * 多徽标文案列表（能力标签 + 阶段标签），如 ['多模态', '试运行']。
+   * 非空时优先于 label 渲染；label + link 的单标签形态仍按原样渲染。
+   */
+  labels?: string[];
   /** 徽标跳转链接（新窗口打开）；缺省时徽标纯展示、不可点击。 */
   link?: string;
 }
