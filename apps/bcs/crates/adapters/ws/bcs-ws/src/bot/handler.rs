@@ -232,7 +232,9 @@ pub async fn handle_connection(
                     .as_deref()
                     .or(registered_bot_id.as_deref());
                 let registered = registered_bot_id.is_some();
-                if is_connection_reset_without_closing_handshake(&e) {
+                if is_connection_reset_without_closing_handshake(&e)
+                    || is_io_connection_reset_by_peer(&e)
+                {
                     close_reason = WsCloseReason::ClientClose;
                     debug!(
                         bot_uuid = bot_uuid.unwrap_or("unknown"),
@@ -446,10 +448,25 @@ fn is_connection_reset_without_closing_handshake(error: &impl std::fmt::Display)
         .contains("Connection reset without closing handshake")
 }
 
+/// True when the transport error is the io-level abrupt peer TCP reset
+/// (ECONNRESET, os error 104) — the same expected client lifecycle event as
+/// `is_connection_reset_without_closing_handshake`, surfacing through the
+/// io layer instead of the websocket protocol layer. Like that signature,
+/// the peer dropped the connection without a close handshake, so the bot
+/// handler treats it as a normal client close rather than a server fault.
+fn is_io_connection_reset_by_peer(error: &impl std::fmt::Display) -> bool {
+    // "Connection reset by peer" is the ECONNRESET strerror on every
+    // supported platform — only the errno number varies (104 on Linux,
+    // 54 on macOS) — so anchor the message plus os-error marker, not the
+    // platform-specific number.
+    error.to_string().contains("Connection reset by peer (os error")
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        is_connection_reset_without_closing_handshake, should_close_after_sending_bot_frame,
+        is_connection_reset_without_closing_handshake, is_io_connection_reset_by_peer,
+        should_close_after_sending_bot_frame,
     };
 
     #[test]
@@ -474,5 +491,33 @@ mod tests {
     fn treats_connection_reset_without_close_frame_as_client_disconnect() {
         let error = "WebSocket protocol error: Connection reset without closing handshake";
         assert!(is_connection_reset_without_closing_handshake(&error));
+    }
+
+    #[test]
+    fn treats_io_level_connection_reset_by_peer_as_client_disconnect() {
+        // Verbatim production signature observed on a registered bot socket:
+        // the peer sent a TCP RST without a close handshake; the server-side
+        // cleanup, token preservation, and same-token reconnect were verified
+        // in prod logs, so this is an expected client lifecycle event.
+        let error = "IO error: Connection reset by peer (os error 104)";
+        assert!(is_io_connection_reset_by_peer(&error));
+        // Same strerror on a different platform's errno is still ECONNRESET.
+        let macos_variant = "IO error: Connection reset by peer (os error 54)";
+        assert!(is_io_connection_reset_by_peer(&macos_variant));
+    }
+
+    #[test]
+    fn does_not_classify_other_transport_errors_as_io_level_disconnect() {
+        // Negative counterexamples: genuine transport faults must stay on the
+        // ERROR + ProtocolError path, never be downgraded.
+        for error in [
+            "IO error: Broken pipe (os error 32)",
+            "IO error: Connection timed out (os error 110)",
+            "IO error: Connection aborted (os error 103)",
+            "WebSocket protocol error: SendAfterClosing",
+            "Connection reset by peer",
+        ] {
+            assert!(!is_io_connection_reset_by_peer(&error));
+        }
     }
 }
