@@ -87,6 +87,71 @@ impl DbError {
             _ => false,
         }
     }
+
+    /// Returns true if this error represents an InnoDB/OceanBase lock wait
+    /// timeout (MySQL error 1205, surfaced through ZDAS as
+    /// `ERROR HY000 (1205): Lock wait timeout exceeded`). Such timeouts abort
+    /// the failing statement before it takes effect and roll the whole
+    /// transaction back, so bounded replay of the same idempotent steps is
+    /// safe; every other failure (including ambiguous commit outcomes) must
+    /// not be auto-retried.
+    pub fn is_lock_wait_timeout(&self) -> bool {
+        match self {
+            Self::Backend(msg) => {
+                // Matches both the driver-shaped `ERROR 1205 (HY000): ...`
+                // and access-layer-shaped `ERROR HY000 (1205): ...` forms.
+                // Commit-path failures are excluded on purpose: a failure
+                // while committing leaves the outcome unknown and must never
+                // be replayed.
+                (msg.contains("1205") || msg.contains("(1205)"))
+                    && (msg.contains("Lock wait timeout")
+                        || msg.contains("lock wait timeout"))
+                    && !msg.contains("commit mysql transaction")
+                    && !msg.contains("commit transaction failed")
+            }
+            _ => false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod lock_wait_tests {
+    use super::DbError;
+
+    #[test]
+    fn matches_both_driver_and_access_layer_timeout_forms() {
+        assert!(
+            DbError::Backend(
+                "tx.error: ERROR HY000 (1205): Lock wait timeout exceeded;                  try restarting transaction"
+                    .to_string()
+            )
+            .is_lock_wait_timeout()
+        );
+        assert!(
+            DbError::Backend(
+                "mysql transaction query failed: ERROR 1205 (HY000):                  Lock wait timeout exceeded; try restarting transaction"
+                    .to_string()
+            )
+            .is_lock_wait_timeout()
+        );
+    }
+
+    #[test]
+    fn never_matches_other_timeouts_duplicate_keys_or_commit_failures() {
+        assert!(!DbError::Backend(
+            "ERROR 1205 (HY000): Some unrelated wait timeout wording".to_string()
+        )
+        .is_lock_wait_timeout());
+        assert!(!DbError::Backend(
+            "ERROR 1062 (23000): Duplicate entry for key 'PRIMARY'".to_string()
+        )
+        .is_lock_wait_timeout());
+        assert!(!DbError::Backend(
+            "commit mysql transaction failed: ERROR 1205 (HY000):              Lock wait timeout exceeded"
+                .to_string()
+        )
+        .is_lock_wait_timeout());
+    }
 }
 
 /// Database scalar value used for SQL parameters and row columns.

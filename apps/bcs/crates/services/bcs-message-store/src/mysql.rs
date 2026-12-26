@@ -49,6 +49,18 @@ fn worker_task_display_condition() -> &'static str {
      AND visibility_domain = 'manager_worker' AND audience_kind = 'full_only')"
 }
 
+/// Total attempts (initial execution plus bounded retries) for replaying a
+/// group message append transaction after a lock wait timeout. Lock waits
+/// already consumed the row-lock budget of the failed attempt, so the
+/// backoff stays small and strictly bounded.
+const GROUP_APPEND_LOCK_WAIT_RETRY_MAX_ATTEMPTS: usize = 3;
+
+/// Fixed backoff before each bounded retry of a group message append
+/// transaction (index 0 = after the first failure, index 1 = after the
+/// second). The shared budget stays well under one second so upstream
+/// caller timeouts are not meaningfully extended.
+const GROUP_APPEND_LOCK_WAIT_RETRY_BACKOFF_MS: [u64; 2] = [100, 400];
+
 // ---------------------------------------------------------------------------
 // Public type
 // ---------------------------------------------------------------------------
@@ -64,6 +76,48 @@ pub struct MySqlMessageStore {
 }
 
 impl MySqlMessageStore {
+    /// Transaction runner for group message appends with a bounded lock-wait
+    /// retry budget.
+    ///
+    /// A MySQL/OceanBase lock wait timeout (1205) through ZDAS aborts the
+    /// failing statement before it takes effect and rolls the whole
+    /// transaction back, so replaying the identical steps is safe: both
+    /// stable keys (`message_id`, `event_id`) are bound per attempt, and an
+    /// attempt that actually committed would surface as a duplicate-key
+    /// error instead of double-writing. Every other failure — including
+    /// commit outcomes that are not clearly rolled back — fails closed with
+    /// no retry.
+    async fn transaction_with_lock_wait_retry(
+        &self,
+        steps: Vec<DbTransactionStep>,
+    ) -> Result<Vec<bcs_db_api::DbTransactionStepResult>, MessageRepoError> {
+        let mut attempt = 0_usize;
+        loop {
+            match self.db.transaction(steps.clone()).await {
+                Ok(results) => return Ok(results),
+                Err(error) => {
+                    if attempt + 1 < GROUP_APPEND_LOCK_WAIT_RETRY_MAX_ATTEMPTS
+                        && error.is_lock_wait_timeout()
+                    {
+                        tracing::warn!(
+                            attempt = attempt,
+                            "group message append hit a scope lock wait timeout, retrying"
+                        );
+                        tokio::time::sleep(std::time::Duration::from_millis(
+                            GROUP_APPEND_LOCK_WAIT_RETRY_BACKOFF_MS[attempt],
+                        ))
+                        .await;
+                        attempt += 1;
+                        continue;
+                    }
+                    return Err(MessageRepoError::StorageError(format!(
+                        "transaction: {error}"
+                    )));
+                }
+            }
+        }
+    }
+
     async fn append_with_identity(
         &self,
         msg: NewMessage,
@@ -485,11 +539,7 @@ impl MessageRepoPort for MySqlMessageStore {
             MessageRepoError::StorageError(format!("prepare message Event append: {error}"))
         })?;
         steps.extend(event_plan.steps);
-        let results = self
-            .db
-            .transaction(steps)
-            .await
-            .map_err(|error| MessageRepoError::StorageError(format!("transaction: {error}")))?;
+        let results = self.transaction_with_lock_wait_retry(steps).await?;
         let session_seq = match results.get(1) {
             Some(bcs_db_api::DbTransactionStepResult::Rows(rows)) => {
                 let row = rows

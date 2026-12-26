@@ -395,3 +395,191 @@
         assert_eq!(queries[0].params().len(), 2, "env + group only, no id binds");
         assert!(queries[0].sql().contains("GROUP BY session_id"));
     }
+
+    /// Counts `transaction` calls and can inject a bounded number of
+    /// ZDAS-style lock wait timeouts (HY000 1205) before letting the call
+    /// succeed.
+    struct FlakyLockWaitDb {
+        transaction_calls: std::sync::atomic::AtomicUsize,
+        lock_wait_failures: usize,
+        hard_failure: Option<String>,
+    }
+
+    impl FlakyLockWaitDb {
+        fn new(lock_wait_failures: usize) -> Self {
+            Self {
+                transaction_calls: std::sync::atomic::AtomicUsize::new(0),
+                lock_wait_failures,
+                hard_failure: None,
+            }
+        }
+
+        fn always_failing(message: &str) -> Self {
+            Self {
+                transaction_calls: std::sync::atomic::AtomicUsize::new(0),
+                lock_wait_failures: 0,
+                hard_failure: Some(message.to_string()),
+            }
+        }
+    }
+
+    #[async_trait]
+    impl DbPlugin for FlakyLockWaitDb {
+        async fn query(&self, _statement: DbStatement) -> DbResult<Vec<DbRow>> {
+            Ok(Vec::new())
+        }
+
+        async fn execute(&self, _statement: DbStatement) -> DbResult<DbExecuteResult> {
+            Ok(DbExecuteResult::default())
+        }
+
+        async fn transaction(
+            &self,
+            _steps: Vec<DbTransactionStep>,
+        ) -> DbResult<Vec<DbTransactionStepResult>> {
+            self.transaction_calls
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if let Some(message) = &self.hard_failure {
+                return Err(DbError::Backend(message.clone()));
+            }
+            let calls = self
+                .transaction_calls
+                .load(std::sync::atomic::Ordering::Relaxed);
+            if calls <= self.lock_wait_failures {
+                return Err(DbError::Backend(
+                    "tx.error: ERROR HY000 (1205): Lock wait timeout exceeded; \
+                     try restarting transaction"
+                        .to_string(),
+                ));
+            }
+            let mut row = BTreeMap::new();
+            row.insert("current_msg_seq".to_string(), DbValue::from(7_i64));
+            Ok(vec![
+                DbTransactionStepResult::Executed(DbExecuteResult {
+                    affected_rows: 1,
+                    last_insert_id: None,
+                }),
+                DbTransactionStepResult::Rows(vec![DbRow::new(row)]),
+                DbTransactionStepResult::Executed(DbExecuteResult {
+                    affected_rows: 1,
+                    last_insert_id: None,
+                }),
+            ])
+        }
+
+        async fn health_check(&self) -> DbResult<DbHealth> {
+            Ok(DbHealth::healthy())
+        }
+    }
+
+    fn append_message_with_event_command(message_id: &str) -> AppendMessageWithEvent {
+        use bcs_service_api::port::NewEvent;
+        use bcs_service_api::port::repo::AppendEventRecord;
+        use bcs_service_api::types::{EVENT_SCHEMA_VERSION_V1, EventScope, EventSubject};
+
+        AppendMessageWithEvent {
+            message_id: message_id.to_string(),
+            message: NewMessage {
+                group_id: "group-1".to_string(),
+                session_id: "group-1:session".to_string(),
+                sender_id: "bot-worker".to_string(),
+                sender_type: SenderType::Bot,
+                message_type: "chat".to_string(),
+                content: serde_json::json!("hello"),
+                client_msg_id: None,
+                owner_bot_id: Some("bot-worker".to_string()),
+                created_at: 1,
+                run_id: "run-1".to_string(),
+                visibility_domain: MessageVisibilityDomain::Chat,
+                audience: None,
+            },
+            event: AppendEventRecord {
+                event: NewEvent {
+                    event_id: format!("evt-{message_id}"),
+                    event_type: "message.created".to_string(),
+                    schema_version: EVENT_SCHEMA_VERSION_V1.to_string(),
+                    producer: "group-flow".to_string(),
+                    producer_key: "message:created".to_string(),
+                    occurred_at: "2026-12-25T00:00:00.000Z".to_string(),
+                    subject: EventSubject {
+                        subject_type: "message".to_string(),
+                        id: message_id.to_string(),
+                    },
+                    scope: EventScope {
+                        group_id: Some("group-1".to_string()),
+                        session_id: Some("group-1:session".to_string()),
+                        ..EventScope::default()
+                    },
+                    stream_key: "group:group-1:session".to_string(),
+                    actor: None,
+                    correlation_id: None,
+                    causation_event_id: None,
+                    trace_id: None,
+                    data: BTreeMap::new(),
+                },
+                recorded_at: "2026-12-25T00:00:01.000Z".to_string(),
+                retention_until_ms: 2_000_000_000_000,
+                env: "dev".to_string(),
+            },
+        }
+    }
+
+    #[tokio::test]
+    async fn append_message_with_event_replays_lock_wait_timeouts_with_bounded_budget() {
+        let db = Arc::new(FlakyLockWaitDb::new(2));
+        let store = MySqlMessageStore::new(db.clone(), "dev".to_string());
+
+        let persisted = store
+            .append_message_with_event(append_message_with_event_command("msg-evt-1"))
+            .await
+            .expect("append should recover from transient lock wait timeouts");
+        assert_eq!(persisted.message_id, "msg-evt-1");
+        assert_eq!(persisted.session_seq, 7);
+        assert_eq!(
+            db.transaction_calls.load(std::sync::atomic::Ordering::Relaxed),
+            3,
+            "two 1205 failures plus one successful replay"
+        );
+    }
+
+    #[tokio::test]
+    async fn append_message_with_event_fails_closed_after_retry_budget_is_exhausted() {
+        let db = Arc::new(FlakyLockWaitDb::new(usize::MAX));
+        let store = MySqlMessageStore::new(db.clone(), "dev".to_string());
+
+        let error = store
+            .append_message_with_event(append_message_with_event_command("msg-evt-2"))
+            .await
+            .expect_err("persistent lock waits must surface as an error");
+        assert!(
+            format!("{error}").contains("1205"),
+            "error should carry the upstream lock wait timeout: {error}"
+        );
+        assert_eq!(
+            db.transaction_calls.load(std::sync::atomic::Ordering::Relaxed),
+            3,
+            "the retry budget must stay bounded even under persistent contention"
+        );
+    }
+
+    #[tokio::test]
+    async fn append_message_with_event_never_replays_non_lock_wait_failures() {
+        // Negative counterexample: an ambiguous outcome such as a duplicate
+        // key violation must not be auto-retried — a replay could hide a
+        // committed attempt or turn a transient error into a data race.
+        let db = Arc::new(FlakyLockWaitDb::always_failing(
+            "ERROR 1062 (23000): Duplicate entry 'msg-evt-3' for key 'PRIMARY'",
+        ));
+        let store = MySqlMessageStore::new(db.clone(), "dev".to_string());
+
+        let error = store
+            .append_message_with_event(append_message_with_event_command("msg-evt-3"))
+            .await
+            .expect_err("duplicate key failures must fail immediately");
+        assert!(format!("{error}").contains("1062"));
+        assert_eq!(
+            db.transaction_calls.load(std::sync::atomic::Ordering::Relaxed),
+            1,
+            "no replay for failures that do not roll back cleanly"
+        );
+    }
