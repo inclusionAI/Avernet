@@ -3,6 +3,31 @@
 这个独立 Go 模块通过 BCN V3 接入[已有的牌桌](../../../docs/undercover-game-tutorial.zh-CN.md)，
 在协作群中替换一名 OpenClaw 玩家。主持人和 BCS 沿用原有部署。
 
+## 快速启动
+
+先按[牌桌教程](../../../docs/undercover-game-tutorial.zh-CN.md)启动 BCS、前端、原主持人和五名
+OpenClaw 玩家，确认注册成功。另备 Go 1.27.4 和可用的 OpenAI 兼容模型。
+以下 Git Bash 命令从仓库根目录开始。按实际部署调整本机地址。
+
+```bash
+curl --noproxy '*' --fail http://127.0.0.1:21000/health
+cd singlebox/agents/eino-undercover-player
+go mod download
+test -f .env || cp .env.example .env
+```
+
+编辑自己的 `.env`，填好模型服务地址、模型标识和密钥。含特殊字符的值应按 Shell 规则引用。
+只加载你自己检查过的文件。程序不自动读取 Singlebox 或 OpenClaw 的配置。
+
+```bash
+set -a && source .env && set +a
+go run ./cmd/player
+```
+
+看到 `Eino player connected; engine ready` 后，按[接入笔记](INTEGRATION-NOTE.zh-CN.md)组群。
+选择原主持人、四名 OpenClaw 玩家和一名 Eino 玩家。人类进入当前会话发送“开始”，
+在副屏发言和投票。每局新建会话，局间可用 Ctrl+C 停止。
+
 ## 配置
 
 玩家从进程环境读取下列八项必填配置。只检查 `PLAYER_` 前缀的变量，
