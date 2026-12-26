@@ -277,7 +277,11 @@ async def process_publish(
         )
 
     except PublishNotFoundError as e:
-        logger.error(f"[process_publish] Order not found: {e}")
+        # A publish order is a caller-named lookup target: an absent order is
+        # a deterministic, caller-decidable state, so classify it with the
+        # 404 envelope at WARNING like get_bot_stage_binding_info; real flow
+        # faults below keep 500 + ERROR.
+        logger.warning(f"[process_publish] Order not found: {e}")
         return ApiResponse(success=False, message=str(e), error_code=404, data=None)
 
     except PublishStatusInvalidError as e:
@@ -697,7 +701,11 @@ async def describe_publish(
         )
 
     except PublishNotFoundError as e:
-        logger.error(f"[describe_publish] Order not found: {e}")
+        # A publish order is a caller-named lookup target: an absent order is
+        # a deterministic, caller-decidable state, so classify it with the
+        # 404 envelope at WARNING like get_bot_stage_binding_info; real flow
+        # faults below keep 500 + ERROR.
+        logger.warning(f"[describe_publish] Order not found: {e}")
         return ApiResponse(success=False, message=str(e), error_code=404, data=None)
 
     except PublishStatusInvalidError as e:
@@ -748,7 +756,11 @@ async def sync_scale_progress(
         )
 
     except PublishNotFoundError as e:
-        logger.error(f"[sync_scale_progress] Order not found: {e}")
+        # A publish order is a caller-named lookup target: an absent order is
+        # a deterministic, caller-decidable state, so classify it with the
+        # 404 envelope at WARNING like get_bot_stage_binding_info; real flow
+        # faults below keep 500 + ERROR.
+        logger.warning(f"[sync_scale_progress] Order not found: {e}")
         return ApiResponse(success=False, message=str(e), error_code=404, data=None)
 
     except PublishStatusInvalidError as e:
@@ -1225,7 +1237,11 @@ async def restart_status(
         )
 
     except PublishNotFoundError as e:
-        logger.error(f"[restart_status] Order not found: {e}")
+        # A publish order is a caller-named lookup target: an absent order is
+        # a deterministic, caller-decidable state, so classify it with the
+        # 404 envelope at WARNING like get_bot_stage_binding_info; real flow
+        # faults below keep 500 + ERROR.
+        logger.warning(f"[restart_status] Order not found: {e}")
         return ApiResponse(success=False, message=str(e), error_code=404, data=None)
 
     except PublishFlowServiceError as e:
