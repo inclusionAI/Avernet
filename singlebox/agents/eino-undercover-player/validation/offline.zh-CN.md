@@ -44,7 +44,7 @@ Eino 完成 V3 握手和注册，停止后复用身份重连。仅在该隔离�
 
 ## 提交范围核对
 
-以 `git merge-base upstream/oss-camp2026 HEAD` 为基准，33 个新增文件全部位于
+以 `git merge-base upstream/oss-camp2026 HEAD` 为基准，计入预检和三局记录后，38 个新增文件全部位于
 `singlebox/agents/eino-undercover-player/`。26 个 Go 源文件最长 222 行。
 工作区和提交范围的 `git diff --check` 均通过，仓库明文凭据扫描通过。
 `git check-ignore` 确认排除了本地环境文件、身份文件、原始日志与临时产物。

@@ -69,3 +69,19 @@ go test -count=1 -tags referee -run TestReferee ./internal/agent
 ```bash
 go test -count=1 -v -tags live -run '^TestLivePlayer$' ./cmd/player
 ```
+
+## 混合对局验收
+
+三局均使用原主持人、四名 OpenClaw 玩家和一名 Eino 玩家。模型测试程序代填人类席位，
+只响应已激活的发言与投票节点。三局各用一个独立会话，全部正常结束，人工恢复 0 次。
+
+| 对局记录 | Eino 座位 | 普通票 | PK 票 | 裁判接受 |
+| --- | ---: | ---: | ---: | ---: |
+| [第一局](validation/game-01.zh-CN.md) | 5 | 3 | 1 | 4/4 |
+| [第二局](validation/game-02.zh-CN.md) | 1 | 2 | 1 | 3/3 |
+| [第三局](validation/game-03.zh-CN.md) | 3 | 1 | 0 | 1/1 |
+
+[统计汇总](validation/summary.json)按实际应投节点计算，排除三次预备播报和
+[真实模型预检](validation/preflight.zh-CN.md)。Eino 的 8 张票均被裁判解析为有效票。
+解析率衡量票面是否符合规则，不衡量是否投中卧底。三局均未触发 Eino 独立遗言，
+该路径由[遗言校验测试](internal/domain/task_test.go)和[会话测试](internal/runtime/session_test.go)覆盖。
