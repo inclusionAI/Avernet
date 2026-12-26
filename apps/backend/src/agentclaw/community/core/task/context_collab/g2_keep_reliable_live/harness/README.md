@@ -114,7 +114,7 @@ Missing state-entry evidence fails closed rather than guessing a historical age.
 | RUNNING / RUNNING | >10 minutes since Stage dispatch, and history empty/unavailable | Request `RE_DO` through `ProductProfileService.interactive` (see below) |
 | RUNNING / RUNNING | >20 minutes since Stage dispatch, and newest history message >10 minutes old | `ProductProfileService.interactive(..., "检测发现任务执行异常，请整体重试RE_DO")` (see below) |
 | RUNNING / RUNNING | >2 hours idle, at most 6 hours | Send a progress question to the Stage's existing working session |
-| RUNNING / RUNNING | >6 hours idle | `ProductProfileService.interactive(..., "任务为什么运行这么久还不结束")` |
+| RUNNING / RUNNING | >6 hours idle | `ProductProfileService.interactive(..., "任务为什么运行这么久还不结束？请尽快完成任务；如果当前遇到异常导致任务无法推进，请整体重新执行。")` |
 
 A qualifying missing-work intervention takes precedence over an ordinary idle
 intervention in the same tick. With nonempty history, the ordinary rules are
