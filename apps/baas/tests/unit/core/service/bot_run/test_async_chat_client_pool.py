@@ -8,8 +8,6 @@ import pytest
 from secbaas.community.bootstrap._chat_transport import build_chat_transport
 from secbaas.community.core.service.bot_run._chat_errors import (
     _LEGACY_CLOSED_UNEXPECTEDLY_MESSAGE,
-)
-from secbaas.community.core.service.bot_run._chat_errors import (
     WebSocketCleanCloseError,
 )
 
@@ -816,7 +814,7 @@ class TestHandshakeRetry:
         factory = MagicMock()
         pool = AsyncChatClientPool(
             transport_factory=factory,
-            handshake_retry_budget_seconds=1.05,
+            handshake_retry_budget_seconds=2.5,
         )
 
         client = await pool.get("sbx-retry", "ws://host/ws")
@@ -874,12 +872,28 @@ class TestHandshakeRetry:
 
     @pytest.mark.asyncio
     async def test_other_connect_failures_never_retried(self, scripted_client_class):
-        """非干净关闭失败（鉴权/网络/超时族）立即上抛，绝不重试。"""
+        """非干净关闭失败（鉴权/网络/超时/握手拒绝族）立即上抛，绝不重试。
+
+        InvalidStatus 覆盖 HTTP 升级期鉴权拒绝（401/403/407），裸
+        RuntimeError("Handshake failed: ...") 覆盖服务端 ok=False 的握手
+        拒绝——两者都不是 WebSocketCleanCloseError，必须首次即上抛，
+        防未来把 except 面放宽成 RuntimeError 时静默回归。
+        """
+        import websockets
+
         from secbaas.community.core.service.bot_run._async_chat_client_pool import (
             AsyncChatClientPool,
         )
 
-        for error in (ValueError("bad target"), TimeoutError("Handshake timeout")):
+        errors = (
+            ValueError("bad target"),
+            TimeoutError("Handshake timeout"),
+            # HTTP 升级期鉴权拒绝（401/403/407）：InvalidStatus 不是
+            # WebSocketCleanCloseError 也不是裸 RuntimeError
+            websockets.exceptions.InvalidStatus(None),
+            RuntimeError("Handshake failed: AUTH_REJECTED - token invalid"),
+        )
+        for error in errors:
             scripted_client_class._connect_outcomes = [error]
             factory = MagicMock()
             pool = AsyncChatClientPool(

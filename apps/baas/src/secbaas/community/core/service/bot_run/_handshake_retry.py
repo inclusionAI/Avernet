@@ -91,8 +91,9 @@ async def remint_proxypass_token(
 ) -> None:
     """握手重试前重铸 proxypass token，语义对齐 transport 层 reconnect。
 
-    mint 异常、超时或空结果（直连/无凭据目标）沿用最近一次有效
-    header，绝不静默清掉已有 token——最终失败由重试预算显式上抛。
+    mint 异常、超时或空结果（直连/无凭据目标）时本次尝试沿用初始
+    header 快照，绝不静默清掉已有 token；≥3 次尝试同样从初始快照
+    重建——最终失败由重试预算显式上抛。
     """
     if token_minter is None:
         return
