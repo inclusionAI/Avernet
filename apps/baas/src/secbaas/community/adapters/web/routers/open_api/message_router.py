@@ -43,6 +43,7 @@ from secbaas.community.api.bot_interaction import (
     InteractionServiceError,
 )
 from secbaas.community.api.bot_runtime import (
+    BotBindingNotFoundError,
     BotChatContext,
     BotNotAvailableError,
     BotNotFoundError,
@@ -189,6 +190,12 @@ async def deliver_message(
             status_code=status.HTTP_409_CONFLICT,
             detail={"code": 60001, "message": str(e)},
         )
+    except BotBindingNotFoundError as e:
+        logger.warning(f"deliver_message binding not found: bot_id={bot_id}, error={e}")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": 60001, "message": str(e)},
+        )
     except BotServiceError as e:
         logger.error(f"deliver_message bot service error: bot_id={bot_id}, error={e}")
         raise HTTPException(
@@ -299,6 +306,11 @@ async def deliver_message_stream(
     except BotNotAvailableError as e:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
+            detail={"code": 60001, "message": str(e)},
+        )
+    except BotBindingNotFoundError as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": 60001, "message": str(e)},
         )
     except BotServiceError as e:
