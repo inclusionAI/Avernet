@@ -12,12 +12,17 @@ fn invalid(message: &str) -> ServiceError {
 }
 fn prefix(value: &str) -> ServiceResult<String> {
     let value = value.strip_prefix("T-").or_else(|| value.strip_prefix("bcs_intent_")).unwrap_or(value);
-    let value = if value.len() == 36 && uuid::Uuid::parse_str(value).is_ok() { value.replace('-', "") } else { value.into() };
+    let value = if value.len() == 36 && uuid::Uuid::parse_str(value).is_ok()
+        || value.to_ascii_lowercase().starts_with("apss_") { value.replace('-', "") } else { value.into() };
+    let value = value.to_ascii_lowercase();
+    let hex = (8..=32).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_hexdigit());
+    let apss = value.starts_with("apss_") && (8..=64).contains(&value.len())
+        && value[5..].bytes().all(|b| b.is_ascii_hexdigit());
     // COSEC: restrict correlation selectors; never accept wildcard patterns.
-    if !(8..=32).contains(&value.len()) || !value.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(invalid("task ref must contain an 8..32 hexadecimal prefix"));
+    if !hex && !apss {
+        return Err(invalid("task ref must contain an 8..32 hexadecimal prefix or apss_ prefix"));
     }
-    Ok(value.to_ascii_lowercase())
+    Ok(value)
 }
 
 enum Task { Uncertain, Rejected, Managed(PersistedMessageDelivery), Legacy(TaskEntry) }
@@ -372,7 +377,11 @@ mod tests {
     #[test]
     fn reference_validation() {
         assert_eq!(prefix("T-ABCDEF12").unwrap(), "abcdef12");
+        assert_eq!(prefix("T-apss_18d").unwrap(), "apss_18d");
+        assert_eq!(prefix("apss_18d").unwrap(), "apss_18d");
+        assert_eq!(prefix(&format!("apss_{}", "a".repeat(32))).unwrap(), format!("apss_{}", "a".repeat(32)));
         assert!(prefix("abc").is_err());
+        assert!(prefix("apss_").is_err());
         assert!(prefix("abcdef12%").is_err());
         assert!(prefix("bcs_intent_0123456789abcdef0123456789abcdef").is_ok());
     }

@@ -6,6 +6,8 @@ use crate::MySqlMessageStore;
 
 pub(crate) fn valid_prefix(prefix: &str) -> bool {
     (8..=32).contains(&prefix.len()) && prefix.bytes().all(|b| b.is_ascii_hexdigit())
+        || prefix.starts_with("apss_") && (8..=64).contains(&prefix.len())
+            && prefix[5..].bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 pub(crate) async fn lookup(repo: &MySqlMessageStore, prefix: &str, cutoff: i64, legacy_intents: &[String]) -> Result<Vec<PersistedMessageDelivery>, Error> {
@@ -14,7 +16,7 @@ pub(crate) async fn lookup(repo: &MySqlMessageStore, prefix: &str, cutoff: i64, 
 
 pub(crate) async fn lookup_batch(repo: &MySqlMessageStore, prefixes: &[String], cutoff: i64, legacy_intents: &[String]) -> Result<Vec<PersistedMessageDelivery>, Error> {
     if prefixes.is_empty() || prefixes.len() > 20 || prefixes.iter().any(|p| !valid_prefix(p)) {
-        return Err(Error::Invalid("task lookup requires 1..20 hex prefixes".into()));
+        return Err(Error::Invalid("task lookup requires 1..20 task prefixes".into()));
     }
     validate_legacy(legacy_intents)?;
     let mut params: Vec<bcs_db_api::DbValue> = Vec::new();
@@ -96,4 +98,18 @@ fn validate_legacy(intents: &[String]) -> Result<(), Error> {
         return Err(Error::Invalid("legacy correlation budget exceeded or invalid".into()));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn apss_prefix_is_valid() {
+        assert!(valid_prefix("apss_18d"));
+        assert!(valid_prefix(&format!("apss_{}", "a".repeat(32))));
+        assert!(!valid_prefix("apss_"));
+        assert!(!valid_prefix("apss_xyz"));
+        assert!(valid_prefix("abcdef12"));
+    }
 }
