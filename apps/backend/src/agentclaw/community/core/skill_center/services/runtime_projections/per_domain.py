@@ -9,7 +9,10 @@ from agentclaw.community.core.devices.services.device_context import (
     DeviceNotBoundError,
     DeviceOfflineError,
 )
-from agentclaw.community.core.skill_center.errors import McpProjectionNotDispatchedError
+from agentclaw.community.core.skill_center.errors import (
+    McpProjectionNotDispatchedError,
+    SkillSetRuntimeReconcileError,
+)
 from agentclaw.community.core.skill_center.runtime_projection_contract import (
     EngineRuntimeProjection,
     ProjectionScope,
@@ -142,6 +145,30 @@ class PerDomainRuntimeProjection(EngineRuntimeProjection):
                     RuntimeProjectionResult.pending(
                         code="SKILL_RUNTIME_UNAVAILABLE",
                         reason="Skill 运行环境当前不可连接，能力状态已保存但尚未同步",
+                    )
+                )
+            except SkillSetRuntimeReconcileError as exc:
+                # The delivery boundary already classified this failure: a
+                # pool publish/verify call went wrong after desired-state
+                # compensation and the caller retries at the next batch with
+                # the same pending outcome below. A full-traceback ERROR here
+                # adds nothing the cause's class name does not, and one poorly
+                # converged nightly batch turns into a fleet-wide ERROR storm
+                # that displaces real faults in the error counters. Unexpected
+                # exceptions keep the ``except Exception`` handler below.
+                logger.warning(
+                    "[PerDomainRuntimeProjection] skill projection reconcile "
+                    "failed, will converge at the next batch "
+                    "bot_id=%s engine=%s cause=%s",
+                    plan.bot_id,
+                    plan.engine,
+                    type(exc.__cause__).__name__ if exc.__cause__ is not None else "unknown",
+                )
+                results.append(
+                    RuntimeProjectionResult.pending(
+                        code="SKILL_RUNTIME_UNAVAILABLE",
+                        reason="Skill 运行环境当前不可连接，能力状态已保存但尚未同步",
+                        delivery_uncertain=True,
                     )
                 )
             except Exception:
