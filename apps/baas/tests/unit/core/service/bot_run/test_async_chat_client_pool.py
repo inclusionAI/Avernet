@@ -6,6 +6,12 @@ from unittest.mock import ANY, AsyncMock, MagicMock, patch
 import pytest
 
 from secbaas.community.bootstrap._chat_transport import build_chat_transport
+from secbaas.community.core.service.bot_run._chat_errors import (
+    _LEGACY_CLOSED_UNEXPECTEDLY_MESSAGE,
+)
+from secbaas.community.core.service.bot_run._chat_errors import (
+    WebSocketCleanCloseError,
+)
 
 from ._async_chat_pool_support import (
     _FakeChatClient,
@@ -33,6 +39,7 @@ class TestConstructor:
         assert pool._session_key_timeout == 30.0
         assert pool._max_retries == 1
         assert pool._retry_base_backoff == 0.5
+        assert pool._handshake_retry_budget_seconds == 180.0
 
     def test_custom_params(self):
         from secbaas.community.core.service.bot_run._async_chat_client_pool import (
@@ -47,6 +54,7 @@ class TestConstructor:
             session_key_timeout=10.0,
             max_retries=2,
             retry_base_backoff=1.0,
+            handshake_retry_budget_seconds=12.5,
         )
         assert pool._max_size == 50
         assert pool._max_conns_per_sandbox == 5
@@ -54,6 +62,7 @@ class TestConstructor:
         assert pool._session_key_timeout == 10.0
         assert pool._max_retries == 2
         assert pool._retry_base_backoff == 1.0
+        assert pool._handshake_retry_budget_seconds == 12.5
 
 
 class TestParamPassthrough:
@@ -726,3 +735,229 @@ class TestEnableProcessInteraction:
         service.get_config.side_effect = RuntimeError("db unavailable")
 
         assert AsyncChatClientPool._enable_process_interaction(service) is False
+
+
+class _ScriptedHandshakeChatClient:
+    """connect() 行为按类级脚本驱动的假客户端。
+
+    每个建连尝试移除 _connect_outcomes 的队首：None=成功，异常=抛出；
+    脚本耗尽后按设备重启窗口语义持续抛干净关闭错。
+    """
+
+    _connect_outcomes: list[BaseException | None] = []
+    _create_count = 0
+
+    def __init__(self, **kwargs):
+        _ScriptedHandshakeChatClient._create_count += 1
+        self._active = 0
+        self._connected = False
+        self.is_reconnecting = False
+
+    @classmethod
+    def reset(cls):
+        cls._connect_outcomes = []
+        cls._create_count = 0
+
+    @property
+    def is_connected(self):
+        return self._connected
+
+    @property
+    def active_session_count(self):
+        return self._active
+
+    @property
+    def has_active_sessions(self):
+        return self._active > 0
+
+    async def connect(self):
+        outcomes = _ScriptedHandshakeChatClient._connect_outcomes
+        if outcomes:
+            outcome = outcomes.pop(0)
+        else:
+            outcome = WebSocketCleanCloseError(_LEGACY_CLOSED_UNEXPECTEDLY_MESSAGE)
+        if outcome is not None:
+            raise outcome
+        self._connected = True
+
+    async def close(self):
+        self._connected = False
+
+
+class TestHandshakeRetry:
+    """握手期连接被对端干净关闭：有界等待重试 + 其余失败快速失败。"""
+
+    @pytest.fixture
+    def scripted_client_class(self):
+        with patch(
+            "secbaas.community.core.service.bot_run._async_chat_client_pool.AsyncChatClient",
+            _ScriptedHandshakeChatClient,
+        ):
+            _ScriptedHandshakeChatClient.reset()
+            yield _ScriptedHandshakeChatClient
+            _ScriptedHandshakeChatClient.reset()
+
+    @staticmethod
+    def _factory_headers(factory: MagicMock) -> list[dict[str, str]]:
+        return [call.kwargs["headers"] for call in factory.call_args_list]
+
+    @pytest.mark.asyncio
+    async def test_retry_recovers_within_budget(self, scripted_client_class):
+        """设备重启窗口内前两次握手被干净关闭，第三次成功且入池复用。"""
+        from secbaas.community.core.service.bot_run._async_chat_client_pool import (
+            AsyncChatClientPool,
+        )
+
+        scripted_client_class._connect_outcomes = [
+            WebSocketCleanCloseError(_LEGACY_CLOSED_UNEXPECTEDLY_MESSAGE),
+            WebSocketCleanCloseError(_LEGACY_CLOSED_UNEXPECTEDLY_MESSAGE),
+            None,
+        ]
+        factory = MagicMock()
+        pool = AsyncChatClientPool(
+            transport_factory=factory,
+            handshake_retry_budget_seconds=1.05,
+        )
+
+        client = await pool.get("sbx-retry", "ws://host/ws")
+
+        assert client.is_connected is True
+        assert scripted_client_class._create_count == 3
+        assert len(pool._clients["sbx-retry"]) == 1
+        await pool.close_all()
+
+    @pytest.mark.asyncio
+    async def test_bounded_budget_exhaustion_raises_typed_error(
+        self, scripted_client_class
+    ):
+        """持续干净关闭直到预算耗尽：恰重试到预算尽，typed 错误上抛。"""
+        from secbaas.community.core.service.bot_run._async_chat_client_pool import (
+            AsyncChatClientPool,
+        )
+
+        scripted_client_class._connect_outcomes = []  # 永远干净关闭
+        factory = MagicMock()
+        pool = AsyncChatClientPool(
+            transport_factory=factory,
+            handshake_retry_budget_seconds=0.3,
+        )
+
+        with pytest.raises(WebSocketCleanCloseError) as exc_info:
+            await pool.get("sbx-exhaust", "ws://host/ws")
+
+        assert str(exc_info.value) == _LEGACY_CLOSED_UNEXPECTEDLY_MESSAGE
+        # 预算 0.3s < 首个退避 1s：sleep=min(1, 0.3) 后第二次失败即耗尽，
+        # 真实时钟下 remaining<=0 → 不再尝试。
+        assert scripted_client_class._create_count == 2
+        assert pool.total_connections == 0
+        await pool.close_all()
+
+    @pytest.mark.asyncio
+    async def test_budget_zero_keeps_oneshot_behavior(self, scripted_client_class):
+        """预算 0 保留一次性建连旧行为：不重试，typed 错误直接上抛。"""
+        from secbaas.community.core.service.bot_run._async_chat_client_pool import (
+            AsyncChatClientPool,
+        )
+
+        scripted_client_class._connect_outcomes = []
+        factory = MagicMock()
+        pool = AsyncChatClientPool(
+            transport_factory=factory,
+            handshake_retry_budget_seconds=0.0,
+        )
+
+        with pytest.raises(WebSocketCleanCloseError):
+            await pool.get("sbx-zero", "ws://host/ws")
+
+        assert scripted_client_class._create_count == 1
+        await pool.close_all()
+
+    @pytest.mark.asyncio
+    async def test_other_connect_failures_never_retried(self, scripted_client_class):
+        """非干净关闭失败（鉴权/网络/超时族）立即上抛，绝不重试。"""
+        from secbaas.community.core.service.bot_run._async_chat_client_pool import (
+            AsyncChatClientPool,
+        )
+
+        for error in (ValueError("bad target"), TimeoutError("Handshake timeout")):
+            scripted_client_class._connect_outcomes = [error]
+            factory = MagicMock()
+            pool = AsyncChatClientPool(
+                transport_factory=factory,
+                handshake_retry_budget_seconds=10.0,
+            )
+
+            with pytest.raises(type(error)):
+                await pool.get("sbx-fastfail", "ws://host/ws")
+
+            assert scripted_client_class._create_count == 1
+            await pool.close_all()
+            scripted_client_class.reset()
+
+    @pytest.mark.asyncio
+    async def test_retry_remints_proxypass_token(self, scripted_client_class):
+        """重试前重铸 token：attempt2 用新 token，且不改调用方原 headers。"""
+        from secbaas.community.core.service.bot_run._async_chat_client_pool import (
+            AsyncChatClientPool,
+        )
+
+        scripted_client_class._connect_outcomes = [
+            WebSocketCleanCloseError(_LEGACY_CLOSED_UNEXPECTEDLY_MESSAGE),
+            None,
+        ]
+        factory = MagicMock()
+        pool = AsyncChatClientPool(
+            transport_factory=factory,
+            handshake_retry_budget_seconds=0.3,
+        )
+        mint_calls = 0
+
+        async def minter():
+            nonlocal mint_calls
+            mint_calls += 1
+            return "fresh-token"
+
+        headers = {"x-proxypass-token": "stale-token"}
+
+        client = await pool.get(
+            "sbx-remint", "ws://host/ws", headers, token_minter=minter
+        )
+
+        assert client.is_connected is True
+        assert mint_calls == 1
+        attempt_headers = self._factory_headers(factory)
+        assert attempt_headers[0]["x-proxypass-token"] == "stale-token"
+        assert attempt_headers[1]["x-proxypass-token"] == "fresh-token"
+        # 调用方传入的 headers dict 不被池修改
+        assert headers["x-proxypass-token"] == "stale-token"
+        await pool.close_all()
+
+    @pytest.mark.asyncio
+    async def test_remint_failure_keeps_last_known_token(self, scripted_client_class):
+        """mint 失败沿用最近一次有效 header，不清空、不上抛 mint 异常。"""
+        from secbaas.community.core.service.bot_run._async_chat_client_pool import (
+            AsyncChatClientPool,
+        )
+
+        scripted_client_class._connect_outcomes = [
+            WebSocketCleanCloseError(_LEGACY_CLOSED_UNEXPECTEDLY_MESSAGE),
+            None,
+        ]
+        factory = MagicMock()
+        pool = AsyncChatClientPool(
+            transport_factory=factory,
+            handshake_retry_budget_seconds=0.3,
+        )
+
+        async def broken_minter():
+            raise RuntimeError("credential service down")
+
+        headers = {"x-proxypass-token": "stale-token"}
+        client = await pool.get(
+            "sbx-mintfail", "ws://host/ws", headers, token_minter=broken_minter
+        )
+
+        assert client.is_connected is True
+        attempt_headers = self._factory_headers(factory)
+        assert attempt_headers[1]["x-proxypass-token"] == "stale-token"
+        await pool.close_all()

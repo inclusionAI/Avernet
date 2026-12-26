@@ -250,6 +250,7 @@ class TestChatClientPoolConfigDataclass:
         assert cfg.session_key_timeout == 30.0
         assert cfg.max_retries == 1
         assert cfg.retry_base_backoff == 0.5
+        assert cfg.handshake_retry_budget_seconds == 180.0
 
     def test_partial_override(self):
         cfg = ChatClientPoolConfig(max_concurrent_per_conn=5, session_key_timeout=10.0)
@@ -265,6 +266,7 @@ class TestChatClientPoolConfigDataclass:
             session_key_timeout=15.0,
             max_retries=3,
             retry_base_backoff=1.0,
+            handshake_retry_budget_seconds=0.0,
         )
         assert cfg.max_size == 50
         assert cfg.max_conns_per_sandbox == 3
@@ -272,6 +274,18 @@ class TestChatClientPoolConfigDataclass:
         assert cfg.session_key_timeout == 15.0
         assert cfg.max_retries == 3
         assert cfg.retry_base_backoff == 1.0
+        assert cfg.handshake_retry_budget_seconds == 0.0
+
+    def test_handshake_retry_budget_zero_allowed(self):
+        """0 合法：关闭握手重试、保留一次性建连旧行为。"""
+        cfg = ChatClientPoolConfig(handshake_retry_budget_seconds=0)
+        assert cfg.handshake_retry_budget_seconds == 0.0
+
+    def test_validation_handshake_retry_budget_non_negative(self):
+        import pydantic
+
+        with pytest.raises(pydantic.ValidationError):
+            ChatClientPoolConfig(handshake_retry_budget_seconds=-1)
 
     def test_validation_max_concurrent_per_conn_non_negative(self):
         import pydantic
