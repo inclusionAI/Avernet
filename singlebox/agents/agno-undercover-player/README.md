@@ -51,3 +51,5 @@ Agno 玩家经真实 Runtime 以 BCN V3 任务信封接收节点；其余座位�
 完整 BCS + OpenClaw 网关牌桌因验证机资源限制（5 个网关各约 0.9GB、主持人
 bot.connect 注册冲突）未在本机组装成功，不冒充 BCS 对局；组桌步骤仍按接入笔记执行。
 模型冒烟（`--check-model`，gemini-flash-lite-latest）3 例通过。
+
+2026-12-26 已补跑真实 BCS + OpenClaw + Agno 混合牌桌 1 局完整终局（Colab 标准 CPU，默认 6 人局、1 卧底，主持人 + 4 名 OpenClaw 玩家 + Agno 玩家 + 人类席位）：第 1 轮平民胜利，卧底首轮投票出局；Agno 玩家为平民，发言 1 条、投票 1 票，主持人判定违规 0，投票成功计入。过程与统计见 validation/game-bcs-01.zh-CN.md。
