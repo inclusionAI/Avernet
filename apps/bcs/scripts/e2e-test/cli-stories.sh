@@ -73,7 +73,8 @@ _cli_story_create_pm_group() {
         --topic "$topic" || return
     CLI_STORY_GROUP_ID=$(printf '%s' "$BCS_CLI_STDOUT" | grep -oE 'ID: [A-Za-z0-9_-]+' | head -1 | sed 's/ID: //')
     assert_not_empty "CLI-created group returns an id" "$CLI_STORY_GROUP_ID"
-    [[ -n "$CLI_STORY_GROUP_ID" ]]
+    [[ -n "$CLI_STORY_GROUP_ID" ]] || return 1
+    group_fixture_track "$CLI_STORY_GROUP_ID" "$BOT_PM_UUID"
 }
 
 _cli_register_and_onboard_fixture() {

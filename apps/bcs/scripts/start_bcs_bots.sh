@@ -233,10 +233,6 @@ singlebox_cmd() {
     echo "./singlebox/singlebox.sh ${action} ${target}"
 }
 
-resident_purge_hint() {
-    echo "Explicit resident deletion (matching Singlebox profile only): $(singlebox_cmd purge bots) --bot-profile NAME --allow-resident"
-}
-
 health_ready() {
     local port="$1"
     curl --noproxy '*' --connect-timeout 1 --max-time 2 -s "http://127.0.0.1:${port}/health" > /dev/null 2>&1
@@ -547,7 +543,7 @@ check_prerequisites() {
         local profile_source="${rest#*:}"
         local profile_dir
         profile_dir="$(profile_dir_for "$profile")"
-        check_resident_session "$profile" || return 1
+        check_existing_bot_session "$profile" || return 1
         if [ -f "$profile_dir/openclaw.json" ] && ! bot_config_matches_local "$bot_id" "$profile" "$port" "$profile_source"; then
             if bot_config_base_matches_local "$bot_id" "$profile" "$port" "$profile_source"; then
                 info "$bot_id profile will be refreshed with current BCN plugin path or BCS session bot identity: $profile_dir"
@@ -734,9 +730,7 @@ case "${1:-start}" in
         # Link BCN plugin to system extensions
         link_bcn_plugin
 
-        if [ "${BCS_BOTS_PRESERVE_FILES:-1}" != "1" ]; then
-            warn "Ignoring BCS_BOTS_PRESERVE_FILES: resident profiles, sessions and workspaces are preserved"
-        fi
+        info "Preserving existing bot profile and workspace files"
         mkdir -p "$LOG_DIR"
 
         prepare_openclaw_model_config
@@ -914,15 +908,39 @@ case "${1:-start}" in
         load_bot_ports
         stop_all false
         if [ "$1" = clean ]; then
-            clean_bot_logs
-            rm -f -- "$BCS_LOG"
+            for port in $BCS_PORT $BOT1_PORT $BOT2_PORT $BOT3_PORT $BOT4_PORT $BOT5_PORT; do
+                if port_is_occupied "$port"; then
+                    fail "Port $port is still occupied after stop; refusing to clean local bot profiles"
+                    exit 1
+                fi
+            done
+            clean_profiles || exit 1
+            clean_bot_logs || exit 1
+            rm -f -- "$BCS_LOG" || exit 1
         fi
         ;;
 
-    stop-bots|clean-bots)
+    stop-bots|clean-bots|reset-bots)
         load_bot_ports
         stop_bots false
-        if [ "$1" = clean-bots ]; then clean_bot_logs; fi
+        if [ "$1" = clean-bots ]; then
+            for port in $BOT1_PORT $BOT2_PORT $BOT3_PORT $BOT4_PORT $BOT5_PORT; do
+                if port_is_occupied "$port"; then
+                    fail "Bot port $port is still occupied after stop; refusing to clean bot logs"
+                    exit 1
+                fi
+            done
+            clean_bot_logs || exit 1
+        elif [ "$1" = reset-bots ]; then
+            for port in $BOT1_PORT $BOT2_PORT $BOT3_PORT $BOT4_PORT $BOT5_PORT; do
+                if port_is_occupied "$port"; then
+                    fail "Bot port $port is still occupied after stop; refusing to reset local bot profiles"
+                    exit 1
+                fi
+            done
+            clean_profiles || exit 1
+            clean_bot_logs || exit 1
+        fi
         ;;
 
     force-stop)
@@ -965,25 +983,26 @@ case "${1:-start}" in
 
     *)
         echo "Usage: $0 COMMAND"
-        echo "All five bots are resident. Start, stop, force-stop and clean preserve profiles, sessions, workspaces and the BCS database."
-        resident_purge_hint
+        echo "Start, stop, stop-bots, and clean-bots preserve bot profiles, sessions, workspaces, and the BCS database."
+        echo "Use reset-bots (paired with BCS DB cleanup) or clean to remove local bot profiles, workspaces, and logs."
         echo ""
         echo "Commands:"
         echo "  start            - Setup and start BCS + all 5 OpenClaw bots"
         echo "  start-bots       - Setup/start 5 bots against an existing BCS"
         echo "  start-bots-onboard, start-bots+onboard - Start bots and run onboarding"
-        echo "  stop             - Stop all services by port"
+        echo "  stop             - Stop all services by port (preserves profiles, sessions, and workspaces)"
         echo "  force-stop       - Force stop all BCS and OpenClaw gateway processes"
-        echo "  stop-bots        - Stop only the 5 OpenClaw bot gateways"
+        echo "  stop-bots        - Stop only the 5 OpenClaw bot gateways (preserves profiles, sessions, and workspaces)"
         echo "  force-stop-bots  - Force stop bot gateways by port"
-        echo "  clean-bots       - Stop bot gateways and remove only their launcher logs"
-        echo "  clean            - Stop all services and remove only bot and BCS launcher logs"
+        echo "  clean-bots       - Stop bot gateways and remove only bot launcher logs (preserves profiles, sessions, and workspaces)"
+        echo "  reset-bots       - Stop bot gateways and remove local bot profiles, workspaces, and bot logs"
+        echo "  clean            - Stop all services and remove local bot profiles, workspaces, and launcher logs"
         echo "  status           - Show service status"
         echo "  onboard          - Complete bot onboarding with BCS"
         echo "  build            - Build BCS, BCS CLI, and BCS Admin binaries"
         echo "  test-friend      - Test friend request flow (requires BCS running)"
         echo "  test-visibility  - Test visibility management (requires BCS running)"
         echo "  test-human-group - Onboard, friend, create 5-bot group, and self-join HUMAN_USER_ID"
-        case "$1" in help|-h|--help) exit 0 ;; *) exit 1 ;; esac
+        case "${1:-}" in help|-h|--help) exit 0 ;; *) exit 1 ;; esac
         ;;
 esac

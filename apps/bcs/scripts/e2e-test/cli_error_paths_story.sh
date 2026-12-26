@@ -316,6 +316,10 @@ story_cli_operator_validates_group_and_collaboration_config() {
     assert_not_empty "manager-worker group creation prints its id" "$manager_group_id"
     assert_contains "manager-worker group keeps its manager" "$BCS_CLI_STDOUT" "Driver: $BOT_PM_UUID"
     if [[ -n "$manager_group_id" ]]; then
+        group_fixture_track "$manager_group_id" "$BOT_PM_UUID" || {
+            rm -f "$yaml_file"
+            return 1
+        }
         _cli_story_run "operator verifies manager-worker roles" PM get-group \
             --id "$manager_group_id" || {
             rm -f "$yaml_file"
@@ -717,19 +721,17 @@ _cli_story_terminal_agents() {
         return 1
     }
     local agent_b_uuid="$BOT_FIXTURE_UUID" agent_b_token="$BOT_FIXTURE_TOKEN"
-    local temp_dir rc=0 cleanup_rc=0
-    if temp_dir="$(mktemp -d)" && [[ -d "$temp_dir" ]]; then
-        _cli_story_check_agents "$temp_dir" "$agent_a_uuid" "$agent_a_token" "$agent_b_uuid" "$agent_b_token" || rc=1
+    local BOT_FIXTURE_SESSION_DIR='' rc=0
+    if bot_fixture_session_dir "$agent_a_uuid" "$agent_b_uuid"; then
+        _cli_story_check_agents "$BOT_FIXTURE_SESSION_DIR" "$agent_a_uuid" "$agent_a_token" "$agent_b_uuid" "$agent_b_token" || rc=1
     else
-        temp_dir=""
         rc=1
     fi
 
-    # Attempt both deletions; keep the local session until both GETs confirm 404.
-    bot_fixture_delete "$agent_a_uuid" || cleanup_rc=1
-    bot_fixture_delete "$agent_b_uuid" || cleanup_rc=1
-    [[ "$cleanup_rc" == 0 ]] || return 1
-    if [[ -n "$temp_dir" ]]; then rm -rf -- "$temp_dir" || return 1; fi
+    # A failed deletion leaves the session queued for case/EXIT cleanup.
+    bot_fixture_delete "$agent_a_uuid" || rc=1
+    bot_fixture_delete "$agent_b_uuid" || rc=1
+    bot_fixture_cleanup_sessions || rc=1
     return "$rc"
 }
 

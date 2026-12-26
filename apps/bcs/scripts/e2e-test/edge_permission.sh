@@ -251,17 +251,8 @@ test_ep_private_bot_rejects_friend_request() {
     target="e2e-private-${run_id}"
     principal=$(_ep_principal "$sender_owner" --bot-id "$sender") || return 1
 
-    api_request_headers POST "/admin/bots/$sender/ensure" \
-        "{\"staff_no\":\"$sender_owner\",\"visibility\":\"protected\"}" "X-BCS-Service-Key: e2e-test-key"
-    require_status "ensure the separately owned requester" 200 || return 1
-    local failures_before=$TESTS_FAILED
-    assert_json_eq "requester was newly created" "$RESPONSE" created true
-    [[ "$TESTS_FAILED" -eq "$failures_before" ]] || return 1
-    api_request_headers POST "/admin/bots/$target/ensure" \
-        "{\"staff_no\":\"$target_owner\",\"visibility\":\"private\"}" "X-BCS-Service-Key: e2e-test-key"
-    require_status "ensure a fresh private target" 200 || return 1
-    assert_json_eq "private target was newly created" "$RESPONSE" created true
-    [[ "$TESTS_FAILED" -eq "$failures_before" ]] || return 1
+    bot_fixture_ensure "$sender" "$sender_owner" protected || return 1
+    bot_fixture_ensure "$target" "$target_owner" private || return 1
 
     api_request_headers POST "/openapi/v1/collaboration/friend-connections/requests" \
         "{\"to_actor\":{\"type\":\"bot\",\"id\":\"$target\"}}" "X-Avernet-Principal: $principal"
@@ -269,15 +260,9 @@ test_ep_private_bot_rejects_friend_request() {
     assert_json_eq "private visibility is the reason for denial" "$RESPONSE" message \
         "Bot is in private mode and cannot initiate collaboration"
 
-    BCS_MOCK_USER_ID="$target_owner" api_delete "/bots/$target"
-    assert_status "remove the temporary private Bot" 200
-    api_get "/bots/$target"
-    assert_status "removed private Bot is invisible" 404
-
-    BCS_MOCK_USER_ID="$sender_owner" api_delete "/bots/$sender"
-    assert_status "remove the temporary requester" 200
-    api_get "/bots/$sender"
-    assert_status "removed requester is invisible" 404
+    # The case runner also drains these on early return or interruption.
+    bot_fixture_delete "$target" || return 1
+    bot_fixture_delete "$sender"
 }
 
 # Discover private/public collaborators and exercise invalid organization queries.

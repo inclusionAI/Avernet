@@ -477,7 +477,8 @@ diagnose_bcs_local_stack_failure() {
             log_error "  ${line}"
         done
         log_error "Solution: prefer an isolated stack: ./singlebox/singlebox.sh --standalone restart all"
-        log_error "  Use a separate STANDALONE_OPENCLAW_ROOT for this stack; clean preserves existing bot identities."
+        log_error "  If those bot profiles are disposable, first clean them with: $(singlebox_cmd clean bots)"
+        log_error "  Then rerun: $(singlebox_cmd restart all)"
         rm -f "$clean_log"
         return 0
     fi
@@ -821,27 +822,58 @@ remove_owned_bcn_plugin_symlink() {
     local current_target
     current_target="$(readlink "$plugin_link")"
     if [ "$current_target" = "$plugin_src" ] || { [ -n "$npm_dir" ] && [ "$current_target" = "$npm_dir" ]; }; then
-        rm -f "$plugin_link"
+        rm -f "$plugin_link" || return 1
         log_info "Removed BCN plugin symlink: ${plugin_link}"
     else
         log_info "BCN plugin symlink points elsewhere, keeping: ${plugin_link} -> ${current_target}"
     fi
 }
 
+bcs_clean_config() {
+    log_info "Cleaning BCS generated runtime config..."
+
+    local dir="${BCS_RUNTIME_CONFIG_DIR:-}"
+    if ! path_is_safe_cleanup_target "$dir" "${STANDALONE_RUNTIME_DIR:-${DEP_DIR:-}}"; then
+        log_error "Refusing to clean unsafe BCS runtime config directory: ${dir}"
+        return 1
+    fi
+
+    bcs_stop || return $?
+    check_command lsof || { log_error "Cannot verify BCS shutdown on port ${BCS_PORT} without lsof"; return 1; }
+    require_port_available_after_owned_stop "${BCS_PORT}" "BCS" "use --bcs-port <port>" || return 1
+
+    rm -f -- "$dir/bcs-config.toml" "$dir/bcs-config-local.toml" "$dir/catalog-labels.toml" || return $?
+    log_info "BCS generated config cleaned; database preserved"
+}
+
 bcs_clean() {
     log_info "Cleaning BCS local runtime data..."
 
-    bcs_stop || return $?
-
-    # The database (including WAL) holds bot identities. Only remove the
-    # generated files from prepare_bcs_runtime_config, never a whole tree.
-    local dir="${BCS_RUNTIME_CONFIG_DIR:-}"
-    if [ -z "$dir" ] || [ "$dir" = / ] || [ -L "$dir" ]; then
-        log_error "Refusing to clean unsafe BCS runtime config directory"
+    if [ -z "${BCS_DATA_DIR:-}" ] && [ -z "${DEP_DIR:-}" ]; then
+        log_error "Refusing to clean unsafe BCS data directory"
         return 1
     fi
+    local bcs_data="${BCS_DATA_DIR:-${DEP_DIR}/bcs_data}"
+    if { [ -z "${BCS_DATA_DIR:-}" ] && [ "${DEP_DIR:-}" = / ]; } || \
+       ! path_is_safe_cleanup_target "$bcs_data" "${STANDALONE_RUNTIME_DIR:-${DEP_DIR:-}}"; then
+        log_error "Refusing to clean unsafe BCS data directory: ${bcs_data}"
+        return 1
+    fi
+
+    local dir="${BCS_RUNTIME_CONFIG_DIR:-}"
+    if ! path_is_safe_cleanup_target "$dir" "${STANDALONE_RUNTIME_DIR:-${DEP_DIR:-}}"; then
+        log_error "Refusing to clean unsafe BCS runtime config directory: ${dir}"
+        return 1
+    fi
+
+    bcs_stop || return $?
+    check_command lsof || { log_error "Cannot verify BCS shutdown on port ${BCS_PORT} without lsof"; return 1; }
+    require_port_available_after_owned_stop "${BCS_PORT}" "BCS" "use --bcs-port <port>" || return 1
+
+    rm -f -- "${bcs_data}/bcs.db" "${bcs_data}/bcs.db-shm" "${bcs_data}/bcs.db-wal" || return $?
     rm -f -- "$dir/bcs-config.toml" "$dir/bcs-config-local.toml" "$dir/catalog-labels.toml" || return $?
-    log_info "BCS generated config cleaned; database and bot identities preserved"
+
+    log_info "BCS local runtime data cleaned"
 }
 
 bcs_status() {

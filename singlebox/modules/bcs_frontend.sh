@@ -85,7 +85,7 @@ bcs_frontend_restart() {
 }
 
 bcs_frontend_clean() {
-    bcs_clean
+    bcs_clean_config
 }
 
 bcs_frontend_status() {

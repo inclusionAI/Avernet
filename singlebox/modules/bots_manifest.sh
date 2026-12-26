@@ -28,18 +28,35 @@ bots_dynamic_profile_dir() {
     local dir="${BOTS_PROFILE_DIR:-}"
     [ -n "$dir" ] || return 1
     case "$dir" in
+        /*) ;;
+        *) dir="$PROJECT_ROOT/$dir" ;;
+    esac
+    # Canonicalize equivalent spellings (trailing slashes, .., symlinks) so
+    # manifest paths, PID keys, and live rule-host matching always agree.
+    if [ -d "$dir" ]; then
+        (CDPATH= cd -P -- "$dir" && pwd -P)
+    else
+        printf '%s\n' "$dir"
+    fi
+}
+
+bots_dynamic_manifest() {
+    local dir
+    dir="$(bots_dynamic_profile_dir)" || return 1
+    printf '%s/bots.json\n' "$dir"
+}
+
+bots_dynamic_raw_profile_dir() {
+    local dir="${BOTS_PROFILE_DIR:-}"
+    [ -n "$dir" ] || return 1
+    case "$dir" in
         /*) printf '%s\n' "$dir" ;;
         *) printf '%s/%s\n' "$PROJECT_ROOT" "$dir" ;;
     esac
 }
 
-bots_dynamic_manifest() {
-    printf '%s/bots.json\n' "$(bots_dynamic_profile_dir)"
-}
-
-bots_dynamic_group_key() {
-    local dir base safe_base hash
-    dir="$(bots_dynamic_profile_dir)"
+bots_dynamic_group_key_for_dir() {
+    local dir="$1" base safe_base hash
     base="$(basename "$dir")"
     safe_base="$(printf '%s' "$base" | tr -c 'A-Za-z0-9_-' '-')"
     if command -v shasum >/dev/null 2>&1; then
@@ -48,6 +65,12 @@ bots_dynamic_group_key() {
         hash="$(printf '%s' "$dir" | cksum | awk '{print $1}')"
     fi
     printf '%s-%s\n' "${safe_base:-bots}" "$hash"
+}
+
+bots_dynamic_group_key() {
+    local dir
+    dir="$(bots_dynamic_profile_dir)" || return 1
+    bots_dynamic_group_key_for_dir "$dir"
 }
 
 bots_dynamic_manifest_version() {
@@ -107,9 +130,10 @@ bots_dynamic_rule_binary() {
     esac
 }
 
-bots_dynamic_rule_process_matches() {
-    local pid_file pid command manifest binary
-    pid_file="$(bots_dynamic_rule_pid_file)"
+bots_dynamic_rule_pid_matches_file() {
+    local pid_file="$1"
+    local expected_manifest="$2"
+    local pid command binary cmd_manifest cmd_dir canon_dir
     [ -f "$pid_file" ] || return 1
     pid="$(cat "$pid_file" 2>/dev/null || true)"
     case "$pid" in
@@ -118,12 +142,45 @@ bots_dynamic_rule_process_matches() {
     kill -0 "$pid" 2>/dev/null || return 1
 
     command="$(ps -p "$pid" -o command= 2>/dev/null || true)"
-    manifest="$(bots_dynamic_manifest)"
     binary="$(bots_dynamic_rule_binary)"
     case "$command" in
-        *"${binary}"*" run "*"--manifest ${manifest}"*) return 0 ;;
+        *"${binary}"*" run "*"--manifest ${expected_manifest}"*) return 0 ;;
+        *"${binary}"*" run "*"--manifest "*)
+            cmd_manifest="$(printf '%s\n' "$command" | sed -n 's/.*--manifest \([^[:space:]]*\).*/\1/p')"
+            if [ -n "$cmd_manifest" ] && [ -f "$cmd_manifest" ]; then
+                cmd_dir="$(dirname "$cmd_manifest")"
+                canon_dir="$(CDPATH= cd -P -- "$cmd_dir" 2>/dev/null && pwd -P)" || return 1
+                [ "${canon_dir}/$(basename "$cmd_manifest")" = "$expected_manifest" ] && return 0
+            fi
+            return 1
+            ;;
         *) return 1 ;;
     esac
+}
+
+bots_dynamic_active_rule_pid_file() {
+    local canon_pid raw_dir canon_dir raw_pid manifest
+    manifest="$(bots_dynamic_manifest)" || return 1
+    canon_pid="$(bots_dynamic_rule_pid_file)"
+    if bots_dynamic_rule_pid_matches_file "$canon_pid" "$manifest"; then
+        printf '%s\n' "$canon_pid"
+        return 0
+    fi
+    # Backward compatibility: check PID file computed from uncanonicalized path spelling.
+    canon_dir="$(bots_dynamic_profile_dir)" || return 1
+    raw_dir="$(bots_dynamic_raw_profile_dir 2>/dev/null || true)"
+    if [ -n "$raw_dir" ] && [ "$raw_dir" != "$canon_dir" ]; then
+        raw_pid="${DEP_DIR}/bots_$(bots_dynamic_group_key_for_dir "$raw_dir")_rule.pid"
+        if bots_dynamic_rule_pid_matches_file "$raw_pid" "$manifest"; then
+            printf '%s\n' "$raw_pid"
+            return 0
+        fi
+    fi
+    return 1
+}
+
+bots_dynamic_rule_process_matches() {
+    bots_dynamic_active_rule_pid_file >/dev/null 2>&1
 }
 
 bots_dynamic_rule_profile_ready() {
@@ -232,9 +289,10 @@ bots_dynamic_start_rule_host() {
 }
 
 bots_dynamic_stop_rule_host() {
-    local pid_file pid waited=0
+    local pid_file active_pid_file pid waited=0 manifest
     pid_file="$(bots_dynamic_rule_pid_file)"
-    if ! bots_dynamic_rule_process_matches; then
+    manifest="$(bots_dynamic_manifest)" || return 1
+    if ! active_pid_file="$(bots_dynamic_active_rule_pid_file)"; then
         if [ -f "$pid_file" ]; then
             log_warn "Removing stale rule bot PID file: ${pid_file}"
         fi
@@ -242,18 +300,23 @@ bots_dynamic_stop_rule_host() {
         return 0
     fi
 
-    pid="$(cat "$pid_file")"
+    pid="$(cat "$active_pid_file")"
     log_info "Stopping rule bot host (PID: ${pid})..."
     kill "$pid" 2>/dev/null || true
     while [ "$waited" -lt 10 ] && kill -0 "$pid" 2>/dev/null; do
         sleep 1
         waited=$((waited + 1))
     done
-    if kill -0 "$pid" 2>/dev/null && bots_dynamic_rule_process_matches; then
+    if kill -0 "$pid" 2>/dev/null && bots_dynamic_rule_pid_matches_file "$active_pid_file" "$manifest"; then
         log_warn "Rule bot host did not stop gracefully; terminating PID ${pid}"
         kill -9 "$pid" 2>/dev/null || true
+        sleep 1
     fi
-    rm -f "$pid_file" "$(bots_dynamic_rule_status_file)"
+    if kill -0 "$pid" 2>/dev/null && bots_dynamic_rule_pid_matches_file "$active_pid_file" "$manifest"; then
+        log_error "Failed to stop rule bot host (PID: ${pid}); preserving PID file"
+        return 1
+    fi
+    rm -f "$active_pid_file" "$pid_file" "$(bots_dynamic_rule_status_file)" || return 1
 }
 
 bots_dynamic_workspace_root() {
@@ -303,8 +366,7 @@ bots_dynamic_specs() {
           $bot.skills,
           # Bash read collapses adjacent tab separators. Keep empty CSVs in column 8.
           ($bot.scopes // $default_scopes | if . == "" then " " else . end),
-          $runtime,
-          ($bot.lifecycle // "resident")
+          $runtime
         ]
       | @tsv
     ' "$manifest"
@@ -401,15 +463,14 @@ bots_dynamic_validate_manifest() {
       ' "$manifest" >/dev/null; then
         log_error "Invalid bot manifest schema: ${manifest}"
         log_error "Supported versions: 1 (OpenClaw only) and 2 (OpenClaw/rule runtimes)."
-        log_error "Optional lifecycle must be resident or ephemeral."
         log_error "Required per-bot fields: profile, name, summary, domains, skills."
         log_error "Runtime profile must match: [A-Za-z0-9_-]"
         return 1
     fi
 
     local seen_profiles="" seen_ports="" has_error=false
-    local name profile port source summary domains skills scopes runtime lifecycle source_dir file
-    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime lifecycle; do
+    local name profile port source summary domains skills scopes runtime source_dir file
+    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime; do
         if [ "$runtime" = "openclaw" ]; then
             case "$source" in
                 ""|"-"|*/*|*..*)

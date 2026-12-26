@@ -146,12 +146,40 @@ cleanup_driver_groups() { echo "cleanup:$1"; }
         self.assertEqual(result.returncode, expected_status, result.stdout + result.stderr)
         return result.stdout.splitlines()
 
-    def test_only_register_skips_driver_group_cleanup(self):
+    def test_no_suite_sweeps_existing_driver_groups(self):
         for suites in ((), ("stories",), ("edge_permission",), ("register",), ("register", "stories")):
             with self.subTest(suites=suites):
                 output = self.run_runner("-t", *suites) if suites else self.run_runner()
-                expected = [] if suites == ("register",) else ["cleanup:ceo", "cleanup:pm"]
-                self.assertCountEqual([line for line in output if line.startswith("cleanup:")], expected)
+                self.assertCountEqual([line for line in output if line.startswith("cleanup:")], [])
+
+    def test_only_new_groups_are_cleaned_and_failures_reach_runner(self):
+        with (self.runner / "common.sh").open("a") as common:
+            common.write(r'''
+wait_for_health() {
+    stub_suite register "${E2E_TESTS_REGISTER[@]}"
+    test_register_full_flow() {
+        local gid
+        _create_ceo_group '{}'
+        _cli_create_group gid
+        assert_eq 'CLI group id' "$gid" new_cli
+    }
+    bcs_cli() { BCS_CLI_STDOUT='  ID: new_cli'; }
+}
+_api_request() {
+    echo "request:$1 $2"
+    case "$1 $2" in
+        'POST /groups') HTTP_STATUS=200; RESPONSE='{"id":"new_api"}' ;;
+        'DELETE /groups/new_api?bot_id=ceo') HTTP_STATUS=200 ;;
+        'GET /groups/new_api') HTTP_STATUS=404 ;;
+        'DELETE /groups/new_cli?bot_id=pm') HTTP_STATUS=500 ;;
+        *) exit 96 ;;
+    esac
+}
+''')
+        output = self.run_runner("-t", "register", expected_status=1)
+        self.assertEqual(output.count("request:DELETE /groups/new_api?bot_id=ceo"), 1)
+        self.assertIn("request:DELETE /groups/new_cli?bot_id=pm", output)
+        self.assertIn("group cleanup failed id=new_cli", "\n".join(output))
 
     def test_fixture_cleanup_failure_reaches_summary_and_exit_status(self):
         # The case succeeds without deleting its Bot. Only runner cleanup can fail it.

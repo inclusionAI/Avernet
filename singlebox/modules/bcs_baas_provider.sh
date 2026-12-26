@@ -84,7 +84,7 @@ bcs_baas_provider_clear_registration() {
     [ -f "$BCS_BAAS_PROVIDER_TOKEN_FILE" ] || return 0
     jq '.provider_id = "" | .provider_admin_token = "" | .bcs_to_provider_token = "" | .provider_bots = {}' \
         "$BCS_BAAS_PROVIDER_TOKEN_FILE" > "${BCS_BAAS_PROVIDER_TOKEN_FILE}.tmp" || return 1
-    mv "${BCS_BAAS_PROVIDER_TOKEN_FILE}.tmp" "$BCS_BAAS_PROVIDER_TOKEN_FILE"
+    mv "${BCS_BAAS_PROVIDER_TOKEN_FILE}.tmp" "$BCS_BAAS_PROVIDER_TOKEN_FILE" || return 1
     chmod 600 "$BCS_BAAS_PROVIDER_TOKEN_FILE"
 }
 
@@ -92,7 +92,7 @@ bcs_baas_provider_clear_bot_tokens() {
     [ -f "$BCS_BAAS_PROVIDER_TOKEN_FILE" ] || return 0
     jq '.provider_bots = {}' \
         "$BCS_BAAS_PROVIDER_TOKEN_FILE" > "${BCS_BAAS_PROVIDER_TOKEN_FILE}.tmp" || return 1
-    mv "${BCS_BAAS_PROVIDER_TOKEN_FILE}.tmp" "$BCS_BAAS_PROVIDER_TOKEN_FILE"
+    mv "${BCS_BAAS_PROVIDER_TOKEN_FILE}.tmp" "$BCS_BAAS_PROVIDER_TOKEN_FILE" || return 1
     chmod 600 "$BCS_BAAS_PROVIDER_TOKEN_FILE"
 }
 
@@ -229,7 +229,7 @@ bcs_baas_provider_cleanup_registration() {
     # the next hybrid start can reuse the same record instead of accumulating
     # orphaned duplicate Providers on every restart.
     bcs_baas_provider_clear_bot_tokens || return 1
-    rm -f "$BCS_BAAS_PROVIDER_STATE_FILE"
+    rm -f "$BCS_BAAS_PROVIDER_STATE_FILE" || return 1
     log_info "Removed the current merchant Claude Provider bot registration"
 }
 
@@ -345,15 +345,16 @@ bcs_baas_provider_clean() {
         pid="$(cat "$BCS_BAAS_PROVIDER_PID_FILE" 2>/dev/null || true)"
         stop_process_if_owned "$pid" "$PROJECT_ROOT" "BCS BaaS Provider bridge" || return 1
     fi
-    stop_port_processes_if_owned "$BCS_BAAS_PROVIDER_PORT" "$PROJECT_ROOT" "BCS BaaS Provider bridge" || true
-    rm -f "$BCS_BAAS_PROVIDER_PID_FILE"
+    stop_port_processes_if_owned "$BCS_BAAS_PROVIDER_PORT" "$PROJECT_ROOT" "BCS BaaS Provider bridge" || return 1
+    require_port_available_after_owned_stop "$BCS_BAAS_PROVIDER_PORT" "BCS BaaS Provider bridge" || return 1
+    rm -f "$BCS_BAAS_PROVIDER_PID_FILE" || return 1
     if [ -f "$BCS_BAAS_PROVIDER_STATE_FILE" ]; then
         if bcs_ready && bcs_baas_provider_registration_valid; then
             bcs_baas_provider_cleanup_registration || return 1
         elif bcs_ready; then
             log_warn "Discarding stale local Provider bot state after BCS data changed"
             bcs_baas_provider_clear_registration || return 1
-            rm -f "$BCS_BAAS_PROVIDER_STATE_FILE"
+            rm -f "$BCS_BAAS_PROVIDER_STATE_FILE" || return 1
         else
             log_warn "BCS is not running; preserving Provider bot state for cleanup on the next hybrid start"
         fi
