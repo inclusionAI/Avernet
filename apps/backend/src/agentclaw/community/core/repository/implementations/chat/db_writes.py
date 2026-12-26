@@ -16,6 +16,11 @@ from agentclaw.community.core.bot_chat.models import (
 )
 
 
+def _otel_name(value: str) -> str:
+    # Both OTEL name columns are VARCHAR(256). Leave the original span intact.
+    return value[:256] if isinstance(value, str) else value
+
+
 def _decimal_for_column_or_none(value: Any, column: Any) -> Decimal | None:
     if value is None:
         return None
@@ -92,7 +97,7 @@ class BotChatDbWriteMixin:
             row.bot_id = bot_id
             row.engine = source.get("engine") or trace.get("engine")
             row.collector = source.get("collector") or trace.get("collector")
-            row.name = trace.get("name") or "bot_chat"
+            row.name = _otel_name(trace.get("name") or "bot_chat")
             row.input = self._json_dumps(trace.get("input"))
             row.output = self._json_dumps(trace.get("output"))
             row.metadata_json = self._json_dumps(metadata)
@@ -171,7 +176,7 @@ class BotChatDbWriteMixin:
             row.session_id = observation.get("session_id")
             row.session_key = observation.get("session_key")
             row.type = observation.get("type") or "SPAN"
-            row.name = observation.get("name") or ""
+            row.name = _otel_name(observation.get("name") or "")
             row.model = observation.get("model")
             row.input = self._json_dumps(observation.get("input"))
             row.output = self._json_dumps(observation.get("output"))
