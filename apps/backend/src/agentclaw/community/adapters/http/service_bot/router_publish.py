@@ -50,6 +50,7 @@ from agentclaw.community.core.bot_collaborator.interceptor import (
     with_interceptors,
 )
 from agentclaw.community.core.bot_collaborator.models import PermissionLevel
+from agentclaw.community.core.devices.services.device_context import DeviceNotBoundError
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.bot_management.services.bot_service import (
     BotNotFoundError as BotManagementNotFoundError,
@@ -467,6 +468,23 @@ async def get_publish_engine_config(
         data = await engine_config_service.read_publish_config(record, engine_type)
         return ApiResponse(success=True, data=data, message="查询成功")
 
+    except DeviceNotBoundError:
+        # A publish with no active-stage device binding — either the record was
+        # never staged/published (draft has no online/verify binding by
+        # definition) or the binding row is missing. This is an expected,
+        # client-actionable lifecycle state, not a server fault: logging it at
+        # ERROR only feeds the alarm/ticket pipeline (same classification the
+        # bot-level engine-config read and the identity router already apply
+        # to this exception → 409 with a stable message, no internal ids).
+        logger.info(
+            f"[get_publish_engine_config] no active-stage binding (publish not staged or binding row missing): publish_id={publish_id}"
+        )
+        return ApiResponse(
+            success=False,
+            message="发布单暂无生效阶段设备绑定",
+            error_code=409,
+            data=None,
+        )
     except json.JSONDecodeError as e:
         logger.error(
             f"[get_publish_engine_config] Invalid JSON: publish_id={publish_id}, error={e}"
