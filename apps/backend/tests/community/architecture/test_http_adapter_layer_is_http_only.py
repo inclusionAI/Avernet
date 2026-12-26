@@ -376,6 +376,10 @@ _CORE_SERVICE_NAMES_OK: frozenset[str] = frozenset({
     "UnknownProviderError",
     "ConnInfoBuildError",
     "DeviceOfflineError",
+    # ``DeviceOfflineError`` subclass for "provider has no bot record"
+    # (released/expired/unpublished) — same exception-class category, raised
+    # by BaasConnInfoBuilder and mapped to a public 409 in responses.py.
+    "BotRuntimeUnavailableError",
     "DeviceConnectionUnavailableError",
     # ── Surfaced by widening the regex to cover ``core/services/<file>`` (R11/F43)
     # Those imports previously matched nothing and skipped this check entirely.
