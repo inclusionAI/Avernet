@@ -25,6 +25,7 @@ ALLOWED_MCP_DELIVERY_REASONS: frozenset[str] = frozenset({
     "NETWORK_ERROR",
     "INVALID_RESPONSE",
     "PAYLOAD_PREPARE_FAILED",
+    "BAAS_API_ERROR",
 })
 
 

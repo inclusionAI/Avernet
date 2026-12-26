@@ -19,6 +19,7 @@ from agentclaw.community.core.devices.services.device_context import (
     is_no_active_devices_response,
     is_structured_offline_response,
 )
+from agentclaw.community.core.service_bot.baas_service_errors import BaasServiceError
 from agentclaw.community.core.devices.services.mcp_device_payload import (
     DeviceMCPConfig,
     McpDeliveryReasonError,
@@ -87,6 +88,16 @@ def _request_with_transient_retry(
     ):
         try:
             response = request()
+        except BaasServiceError as error:
+            # BaaS API 在解析/调用该 bot 的 http-info 时直接报错（bot 级错误
+            # 码，如 bot 未激活/绑定不存在）：既不是传输层瞬时故障，也不是
+            # 设备侧 HTTP 响应封套。0 次重试立即终止，并归一为有界 reason，
+            # 避免 catch-all 只记类名造成不可诊断的逐 MCP ERROR 风暴。
+            raise McpDeliveryReasonError(
+                "BAAS_API_ERROR",
+                f"{operation} MCP failed: BaaS API rejected the request "
+                f"({type(error).__name__})",
+            ) from None
         except HttpClientRequestError as error:
             if delay_seconds is None:
                 safe_reason = (
@@ -269,9 +280,13 @@ def push_single_mcp(
         sc = mcp_data.get("server_code") or mcp_data.get("serverCode")
         raise McpDeliveryReasonError(safe_reason, f"Network error syncing {sc}") from None
     except Exception as e:
+        # 消息前缀与 digest 保持既有签名（线上告警按该前缀聚合）；尾部附
+        # server_code 便于按 MCP 聚合诊断（沿 AC-18：只记 server_code，不记
+        # 完整 config；不落原始异常文本）。
         logger.error(
-            "[mcp_transport] Unexpected error during sync single: %s",
+            "[mcp_transport] Unexpected error during sync single: %s (server_code=%s)",
             format_safe_mcp_error_digest(e),
+            mcp_data.get("server_code") or mcp_data.get("serverCode"),
         )
         raise
 
