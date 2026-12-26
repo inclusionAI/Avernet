@@ -15,8 +15,11 @@ provides:
   - ColletHarness
   - ColletHarnessScheduler
   - ColletHarnessRepository
+  - HarnessObservation
   - HarnessAction
   - HarnessActionKind
+  - ClaimResult
+  - ClaimStatus
   - creation_window
   - due_action
   - intervention_id
@@ -152,11 +155,18 @@ fail, the Stage also qualifies. Cancellation propagates without retry or recover
 Missing delivery configuration or an untrustworthy persisted route fails closed
 rather than pretending a history request was made.
 
-After empty history or exhausted query retries, a short SQL transaction reserves
-an intervention only if the exact execution, human-activity epoch and eligibility
-still match the pre-query candidate. The runner revalidates again before sending.
-No SQL lock is held over history queries, retry backoff or planner I/O. The
-intervention uses this exact template with the persisted Stage name:
+The read is a pure observation snapshot bound to the exact rollout, Stage,
+state-entry audit, latest human-input event and persisted session route. Claim
+state never suppresses it: a claimed missing-work or stale-work action only
+prevents a duplicate delivery, so later ticks still read history and can discover
+new evidence. After the read, a short SQL transaction rebuilds the same snapshot
+and reserves an intervention only if that exact epoch and eligibility still
+match. It distinguishes a successful claim, an already-claimed identity (never
+resent, but ordinary idle rules continue), a changed execution/human epoch (the
+old observation is discarded), no rule due, and lost scheduling ownership (the
+Collet's tick stops). The runner revalidates again before sending. No SQL lock is
+held over history queries, retry backoff or planner I/O. The intervention uses
+this exact template with the persisted Stage name:
 
 ```text
 经检测，当前任务的stage：{stage_name}长时间处于RUNNING状态，但是检测不到实际工作消息，判定为任务异常，总体需要重试，请RE_DO
@@ -208,14 +218,15 @@ message (`created_at`, with legacy `gmt_created`/`timestamp` tolerated) and
 normalized to UTC; an offset-less value is treated as UTC rather than guessing a
 host timezone.
 
-The stale claim reuses the same probe-then-reserve fencing as missing work: a
-short SQL transaction re-checks the exact execution and human-activity epoch
+The stale claim reuses the same observe-then-reserve fencing as missing work: a
+short SQL transaction rebuilds the exact execution and human-activity snapshot
 before reserving, and the runner revalidates eligibility immediately before the
 send. The action kind is `stale_work_intervention`; it does not send a worker
 progress question, redispatch, force a failure state or bypass planner/budget/
 CAS/cancellation authority. A given execution/human epoch gets at most one
 reserved stale retry, and it is never automatically resent after a timeout or
-crash.
+crash. The retry remains discoverable after a `DO_NOTHING` or unknown
+missing-work delivery because observation is no longer tied to the claim.
 
 ## Human activity and trusted identity
 
@@ -298,6 +309,13 @@ lease expiry authorizes another message. An independent six-hour escalation is
 still eligible after a failed two-hour question. Logged failures contain only
 exception types, not private provider payloads. Per-Collet failures are counted
 and isolated; scan failures are logged and the lifecycle continues next tick.
+An unknown whole-task redo additionally fences its entire execution/human epoch:
+neither another action id nor the other redo kind (missing-work versus
+stale-work) may initiate another whole-task retry. A claim with no result
+(interrupted, cancelled or finish-failed) is treated identically to an unknown
+provider outcome. Only a genuinely new epoch does. Ordinary progress questions
+and the six-hour escalation are not recovery resends and remain independent of
+that fence.
 
 ## Verification
 
