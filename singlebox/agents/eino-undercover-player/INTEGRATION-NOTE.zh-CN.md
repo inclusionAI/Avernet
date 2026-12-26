@@ -37,3 +37,20 @@ START → route → ready → END
 首轮描述至少适用于四种事物，第二轮三种，之后两种。提示要求避免谐音和定义，
 静态检查只保证长度、本人整词、连续两字及拆字边界。玩家不知道对家词，
 语义泄露和引用是否构成合理怀疑仍需复核公开发言。
+
+## BCN V3 时序
+
+下表命令从模块目录运行。每个任务先写 ACK（run_id 等于请求 ID），再启动推理。
+唯一的 chat 事件带 runId、sessionId、seq=1、毫秒 ts，不附群 ID。
+
+| 路径 | 可观察结果 | 复现 |
+| --- | --- | --- |
+| 正常 | ACK → final，只含公开答案 | `go test -run TestDelivery ./internal/runtime` |
+| 模型或校验失败 | ACK → error，无草稿和原始错误 | `go test -run TestFailure ./internal/runtime` |
+| 取消 | run_id 与 session_key 同时匹配，任务退出后发 aborted，再返回 aborted_run_ids。已结束则返回空列表 | `go test -run TestAbort ./internal/runtime` |
+| 超时或断线 | 超时发 error。取消两秒仍未确认则返回失败并断开。旧连接没有新连接的发布权限 | `go test -race -run TestLate ./internal/runtime` |
+
+本地时限与正的 timeout_ms 取较小值。进程保留最多 1024 个运行标识，满时仅回收最早完成的记录。
+已登记的相同请求只回 ACK，跨会话复用 ID 会被拒绝。记录回收后无法识别旧投递。
+本人信息按完整会话标识保存，最多 1024 局，满后拒绝新增会话。在局间重启可释放缓存。
+chat.inject 只确认，chat.history 返回空列表。
