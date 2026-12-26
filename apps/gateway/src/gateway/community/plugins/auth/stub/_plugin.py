@@ -2,6 +2,10 @@
 
 Returns a hardcoded user and always-allowed permissions so the
 open-source edition runs without an identity backend.
+
+It checks no credential, so it authenticates nobody. Routes that record the
+login user receive it only where ``SERVER_ENV`` is local, dev or test — see
+``bootstrap/_login.py``.
 """
 
 from __future__ import annotations

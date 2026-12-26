@@ -30,7 +30,15 @@ class AuthPlugin(Protocol):
             AuthenticatedUser with user profile information.
 
         Raises:
-            AuthError: If authentication fails.
+            AuthError: The caller has no valid login — no credential was
+                presented, or the one presented is missing, expired or
+                rejected. Callers answer this as HTTP 401.
+            Exception: Anything else means the lookup itself could not be
+                completed (the identity backend is unreachable, timed out or
+                answered unusably). Callers answer this as HTTP 503. An
+                implementation MUST NOT report such a failure as ``AuthError``:
+                doing so tells a logged-in user to log in again when the fault
+                is the backend's.
         """
         ...
 
