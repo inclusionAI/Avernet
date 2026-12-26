@@ -147,7 +147,8 @@ def test_transports_cannot_access_conversation_owner(module):
 
 
 @pytest.mark.parametrize(
-    "module", ["_async_chat_client_transport", "_async_chat_client_pool"]
+    "module",
+    ["_async_chat_client_transport", "_async_chat_client_pool", "_handshake_retry"],
 )
 def test_contract_and_pool_do_not_select_concrete_transports(module):
     tree = ast.parse((_BOT_RUN / f"{module}.py").read_text())

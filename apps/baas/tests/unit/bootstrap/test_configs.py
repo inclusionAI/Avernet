@@ -112,6 +112,10 @@ class TestConfigKeyConstants:
                 ConfigKey.CHAT_CLIENT_POOL_RETRY_BASE_BACKOFF,
                 "chat_client_pool.retry_base_backoff",
             ),
+            (
+                ConfigKey.CHAT_CLIENT_POOL_HANDSHAKE_RETRY_BUDGET_SECONDS,
+                "chat_client_pool.handshake_retry_budget_seconds",
+            ),
         ],
     )
     def test_config_key_values(self, key, expected):

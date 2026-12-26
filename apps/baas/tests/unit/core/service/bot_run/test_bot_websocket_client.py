@@ -1460,12 +1460,8 @@ class TestRecvLoopDisconnectPayload:
         子类化保证 isinstance(err, RuntimeError) 兼容存量 catch 面，
         线上日志检索依赖的消息文本不随类型收紧而改变。
         """
-        import websockets
-
         from secbaas.community.core.service.bot_run._chat_errors import (
             _LEGACY_CLOSED_UNEXPECTEDLY_MESSAGE,
-        )
-        from secbaas.community.core.service.bot_run._chat_errors import (
             WebSocketCleanCloseError,
         )
 
