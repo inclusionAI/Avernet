@@ -248,6 +248,17 @@ Content-Type: application/json
 
 兼容边界：公共权限及协作锁沿用既有 Owner/entity 地址校验；若同一 Bot ID 的 entity 恰与另一记录的 Owner 重名导致地址歧义，请求会被拒绝且不修改发布单。本接口不迁移通用权限或锁服务。
 
+### 按版本回滚
+
+```http
+GET /openapi/v1/bots/example-bot/lifecycle/7/can-rollback?user_id=example-user&owner_id=example-owner
+POST /openapi/v1/bots/example-bot/lifecycle/7/rollback?user_id=example-user&owner_id=example-owner
+```
+
+回滚把当前版本退回上一个正式版本并重新部署，支持两种回滚形态：当前 `SUCCESS` 的反悔回滚，以及失败前状态为 `online_pub` 的 `FAILED` 失败回滚（覆盖 online 灰度失败与发布后重启失败两种配对；verify/试运行失败请走 retry / reset-to-draft，不在回滚范围）。可回滚条件与 `can-rollback` 读接口同源：状态门槛、存在配对目标版本（current `SUCCESS` → 目标 `UPGRADED`；current `FAILED` → 目标 `SUCCESS`〔灰度在线失败，supersede 未触发〕或目标 `UPGRADED`〔成功发布后重启失败，supersede 已触发〕）、当前版本非回滚恢复而来（无 `rollback_restored_from` 标记）、版本链未延伸、目标有构建产物。
+
+不可回滚时 `POST .../rollback` 返回 HTTP 409：`can-rollback` 判定拒绝（状态门槛、链条件、产物缺失等）或翻转时并发/状态不符的，`message` 携带具体受控原因用于解释与下一步选择；其余查询态竞态冲突（如请求时单据已不存在/状态漂移）仍返回通用冲突文案。需要 ADMIN 及以上权限；不存在或无权访问返回 404。
+
 ### 服务 Bot 扩缩容
 
 ```http

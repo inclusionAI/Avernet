@@ -1864,9 +1864,9 @@ async def can_rollback_publish(
 
     GET /api/service-bot/publish/{publish_id}/can-rollback
 
-    回滚条件：
+    回滚条件（与领域 PublishRollbackMixin.can_rollback 一致）：
     1. 发布单状态必须是 SUCCESS 或 FAILED
-    2. 有上一个版本（last_pub_id > 0）
+    2. 有上一个版本（last_pub_id > 0），且目标版本记录存在
     3. 当前版本无 rollback_restored_from 标记
     4. 无新版本基于当前版本（版本链未延伸）
     5. 目标版本状态与当前配对：SUCCESS → UPGRADED；FAILED → SUCCESS（灰度在线
@@ -1957,7 +1957,7 @@ async def rollback_publish(
 
     POST /api/service-bot/publish/{publish_id}/rollback
 
-    操作流程：
+    操作流程（按当前版本状态分两种形态）：
     1. 校验是否可以回滚
     2. 将当前版本状态改为 DRAFT，记录 ext.rollback
     3. 恢复上一版本状态：曾被顶替（UPGRADED）→ SUCCESS 并标记

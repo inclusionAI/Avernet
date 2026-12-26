@@ -25,6 +25,7 @@ from agentclaw.community.core.service_bot.errors import (
     ServicePublicationConflictError,
     ServicePublicationLockedError,
     ServicePublicationNotFoundError,
+    ServicePublicationRollbackConflictError,
     ServicePublicationStaleVersionError,
     ServicePublicationUnsupportedError,
 )
@@ -525,6 +526,54 @@ async def test_rollback_publish_delegates_failed_publication_to_domain(
     deps.publish_service.rollback_publish.assert_awaited_once_with(
         publish_id=2, operator="admin"
     )
+
+
+@pytest.mark.asyncio
+async def test_rollback_publish_domain_refusal_carries_reason(deps, monkeypatch):
+    """领域 can_rollback 拒绝时,BotPublishServiceError 携带的受控 reason 必须上抛为
+    可透传的回滚冲突(供 openapi 信封透传),而不是被固定文案吞掉。"""
+    from agentclaw.community.core.service_bot.services.publish_exceptions import (
+        BotPublishServiceError,
+    )
+
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    failed = record(2, PublishStatus.FAILED, version=2)
+    deps.collaborator_service.get_permission_level.return_value = PermissionLevel.ADMIN
+    deps.publish_repo.get_by_id.return_value = failed
+    deps.publish_service.rollback_publish = AsyncMock(
+        side_effect=BotPublishServiceError(
+            "无法回滚: 没有可回滚的目标版本（last_pub_id 为空）"
+        )
+    )
+
+    with pytest.raises(ServicePublicationRollbackConflictError) as exc_info:
+        await deps.facade.rollback_publish("bot-1", 2, actor_id="admin", owner_id="owner")
+
+    # 仍是 conflict 族(既有 409 映射的兜底不变),但 message 携带领域 reason。
+    assert isinstance(exc_info.value, ServicePublicationConflictError)
+    assert "last_pub_id" in str(exc_info.value)
+
+
+@pytest.mark.asyncio
+async def test_rollback_publish_whitelist_names_current_status(deps, monkeypatch):
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    draft = record(2, PublishStatus.DRAFT, version=2)
+    deps.collaborator_service.get_permission_level.return_value = PermissionLevel.ADMIN
+    deps.publish_repo.get_by_id.return_value = draft
+    deps.publish_service.rollback_publish = AsyncMock()
+
+    with pytest.raises(ServicePublicationRollbackConflictError) as exc_info:
+        await deps.facade.rollback_publish("bot-1", 2, actor_id="admin", owner_id="owner")
+
+    assert "only SUCCESS or FAILED" in str(exc_info.value)
+    assert "current: draft" in str(exc_info.value)
+    deps.publish_service.rollback_publish.assert_not_awaited()
 
 
 @pytest.mark.asyncio
