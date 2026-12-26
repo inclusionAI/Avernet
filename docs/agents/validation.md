@@ -22,6 +22,9 @@ python3 -I scripts/check_doc_references.py
 for gate in agent_docs adr_docs doc_references openapi_docs; do
   python3 -I "scripts/test_check_${gate}.py" || exit 1
 done
+python3 -I scripts/test_check_adr_evidence.py || exit 1
+python3 -I scripts/test_check_adr_evidence_edges.py || exit 1
+python3 -I scripts/test_check_adr_evidence_paths.py || exit 1
 spec=$(mktemp)
 DEPLOY_PROFILE=test uv run --project apps/backend python apps/backend/scripts/dump_openapi.py "$spec" --contract-prefixes
 python3 -I scripts/check_openapi_docs.py --spec "$spec"

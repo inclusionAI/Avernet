@@ -2,12 +2,13 @@
 """Enforce the structural rules that Backend and BaaS ADRs share.
 
 The app ADR READMEs describe a fixed filename pattern, seven ordered sections,
-a status and applies-to vocabulary, a 120-line limit, a curated index and the
-next available number. Those facts are derived from the ADR files, so this
-gate compares them with the filesystem instead of relying on reviewers to
-notice drift.
+a status and applies-to vocabulary, a 120-line limit, Evidence paths that
+exist in the checkout, a curated index and the next available number. Those
+facts are derived from the ADR files, so this gate compares them with the
+filesystem instead of relying on reviewers to notice drift.
 """
 
+import importlib.util
 import re
 import sys
 from datetime import date
@@ -15,15 +16,29 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def _load_adr_evidence():
+    path = Path(__file__).with_name("adr_evidence.py")
+    spec = importlib.util.spec_from_file_location("adr_evidence", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+ADR_EVIDENCE = _load_adr_evidence()
+fence_mask = ADR_EVIDENCE.fence_mask
+check_evidence = ADR_EVIDENCE.check_evidence
+
+
 ADR_APPS = ("backend", "baas")
 FILENAME = re.compile(r"^(\d{4})-[a-z0-9]+(?:-[a-z0-9]+)*\.md$")
 TITLE = re.compile(r"^# ADR-(\d{4}): \S")
-STATUS = re.compile(r"^(?:accepted|proposed|deprecated|rejected|superseded\b.*)$")
+STATUS = re.compile(r"^(?:accepted|proposed|rejected|superseded\b.*)$")
 APPLIES = re.compile(r"^(?:all|enterprise|community)$")
 DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 SECTIONS = ("Status", "Date", "Applies to", "Context", "Decision", "Consequences", "Evidence")
 MAX_LINES = 120
-FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})(.*)$")
 TABLE_COLUMNS = ["Number", "Title", "Status", "Applies to", "Summary"]
 ROW_NUMBER = re.compile(r"^\[(\d{4})\]\(\s*(?:<([^>\n]+)>|([^)\s]+))\s*\)$")
 STATUS_WORD = re.compile(r"^([a-z]+)\b")
@@ -33,29 +48,8 @@ NEXT_NUMBER = re.compile(
 MD_LINK = re.compile(
     r"(?<!\\)\]\(\s*(?:<([^>\n]+)>|((?:\\.|[^\s()\\]|\([^()\n]*\))+))"
 )
-INLINE_CODE = re.compile(r"`+([^`]+)`+")
+INLINE_CODE = ADR_EVIDENCE.INLINE_CODE
 SEPARATOR_CELL = re.compile(r"^:?-{3,}:?$")
-
-
-def fence_mask(lines):
-    mask = []
-    fence = ""
-    for line in lines:
-        marker = FENCE.match(line)
-        if marker:
-            token = marker[1]
-            if not fence:
-                fence = token
-            elif (
-                token[0] == fence[0]
-                and len(token) >= len(fence)
-                and not marker[2].strip()
-            ):
-                fence = ""
-            mask.append(True)
-        else:
-            mask.append(bool(fence))
-    return mask
 
 
 def iter_unfenced_lines(lines):
@@ -439,6 +433,14 @@ def check_adr(path, lines):
         if marker not in consequences:
             errors.append(f"{name}: Consequences is missing {marker}")
 
+    errors.extend(
+        check_evidence(
+            path.parents[2],
+            name,
+            section_body(lines, headings, "## Evidence"),
+        )
+    )
+
     if len(lines) > MAX_LINES:
         errors.append(f"{name}: {len(lines)} lines exceeds the {MAX_LINES}-line limit")
     return errors
@@ -486,7 +488,8 @@ def main():
     suffix = f"; {', '.join(next_numbers)}" if next_numbers else ""
     print(
         "Checked "
-        f"{checked} ADRs (filename, sections, vocabulary, size, README index)"
+        f"{checked} ADRs (filename, sections, vocabulary, size, evidence paths, "
+        "README index)"
         f"{suffix}."
     )
     return 0

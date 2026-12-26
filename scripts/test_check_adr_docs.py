@@ -60,9 +60,12 @@ class CheckAdrDocsTest(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         (self.root / "scripts").mkdir()
-        shutil.copy(
-            Path(__file__).with_name("check_adr_docs.py"), self.root / "scripts"
-        )
+        for script in ("check_adr_docs.py", "adr_evidence.py"):
+            shutil.copy(Path(__file__).with_name(script), self.root / "scripts")
+        for app in ("backend", "baas"):
+            (
+                self.root / "apps" / app / "src" / "secbaas" / "community"
+            ).mkdir(parents=True)
 
     def write(self, filename, content):
         path = self.root / filename
@@ -96,6 +99,7 @@ class CheckAdrDocsTest(unittest.TestCase):
             capture_output=True,
             text=True,
             check=False,
+            timeout=20,
         )
 
     def test_valid_adr_passes(self):
@@ -143,6 +147,15 @@ class CheckAdrDocsTest(unittest.TestCase):
         result = self.run_gate()
         self.assertEqual(result.returncode, 1)
         self.assertIn("status 'done'", result.stderr)
+
+    def test_deprecated_status_is_rejected(self):
+        self.write(
+            "apps/baas/docs/adr/0001-durable-decision.md",
+            VALID.replace("\naccepted\n", "\ndeprecated\n"),
+        )
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("status 'deprecated'", result.stderr)
 
     def test_invalid_date_fails(self):
         self.write(
@@ -393,7 +406,6 @@ class CheckAdrDocsTest(unittest.TestCase):
         result = self.run_gate()
         self.assertEqual(result.returncode, 0, result.stderr)
 
-
     def test_missing_readme_fails_when_adr_exists(self):
         self.write("apps/baas/docs/adr/0001-durable-decision.md", VALID)
         result = self.run_gate()
@@ -589,7 +601,6 @@ class CheckAdrDocsTest(unittest.TestCase):
             "Number collision note does not mention 0001-other-decision.md",
             result.stderr,
         )
-
 
     def test_fenced_and_inline_next_number_examples_are_ignored(self):
         self.write(
