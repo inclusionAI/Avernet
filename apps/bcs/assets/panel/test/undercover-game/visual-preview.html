@@ -1,17 +1,22 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta charset="UTF-8">
+  <link rel="icon" href="data:,">
   <title>Undercover Room Preview</title>
   <style>
     html, body, #root { margin: 0; width: 100%; height: 100%; background: #eef1f5 }
     #root { display: grid; place-items: start center; padding: 20px; box-sizing: border-box }
     .frame { width: min(760px, 100%); height: 900px }
     nav { padding: 8px 20px 0; text-align: center }
+    body.line nav { font: 14px system-ui; color: #344568; padding: 8px; }
+    body.line #root { padding: 0; }
+    body.line .frame { max-width: 100vw; }
   </style>
 </head>
 <body>
-  <nav aria-label="主题预览"><a href="./notebook-preview.html">夹页手记 · 五种对局状态</a> · <a href="./accessible-preview.html">无障碍高对比大字版 · 五种对局状态</a></nav>
+  <nav aria-label="主题预览"><a href="./notebook-preview.html">夹页手记 · 五种对局状态</a>　<a href="./visual-preview.html?theme=line&width=760&height=900">回到现场 · 离席演练</a>　<a href="./accessible-preview.html">无障碍高对比大字版 · 五种对局状态</a></nav>
   <div id="root"></div>
   <script type="module" src="/test/undercover-game/visual-preview.tsx"></script>
 </body>

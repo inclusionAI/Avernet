@@ -1,0 +1,104 @@
+{
+  "session": "88bdff1fd5",
+  "started": "2026-12-25T07:43:36+00:00",
+  "durationMs": 336770,
+  "pi": 3,
+  "human": 1,
+  "undercover": 1,
+  "winner": "civilian",
+  "openclawFinals": {
+    "2": 3,
+    "4": 2,
+    "5": 2,
+    "6": 2
+  },
+  "discarded": [],
+  "stages": [
+    {
+      "round": 1,
+      "pk": false,
+      "speakRun": "551e20ca61",
+      "speeches": {
+        "1": "天气热起来我才会把它翻出来",
+        "2": "摸着软和，叠起来一小摞，塞柜子里",
+        "3": "天一凉，窝在沙发上总想拽着它。",
+        "4": "长方形，展开有一人宽，不用时卷起来收好。",
+        "5": "晾在阳台一整天都干不透",
+        "6": "抱起来有些分量，边上一圈粗缝线"
+      },
+      "speakMs": 4911,
+      "piSpeechCheck": {
+        "chars": 15,
+        "overLimit": false,
+        "leak": false,
+        "flagged": false
+      },
+      "voteRun": "14a5375b5e",
+      "ballots": {
+        "1": "我投3号",
+        "2": "我投1号",
+        "3": "我投1号",
+        "4": "我投1号",
+        "5": "我投1号",
+        "6": "我投1号"
+      },
+      "voteMs": 3065,
+      "counts": {
+        "3": 1,
+        "1": 5
+      },
+      "eliminated": 1
+    }
+  ],
+  "openclawHost": {
+    "deal": "random",
+    "verifiedRuns": [
+      "551e20ca61",
+      "14a5375b5e"
+    ],
+    "rejectedActions": [],
+    "stock": {
+      "revision": "0c6815e873447865141d0e43bee94a5dee5494ca",
+      "skillBlob": "d36a262e89e6cad1ef16b8ff4c86dcdde2c802df",
+      "tools": {
+        "exec": 15,
+        "read": 1
+      },
+      "humanChat": [
+        "开始"
+      ],
+      "humanNodes": [
+        "speak_1",
+        "vote_1"
+      ],
+      "skillReadMs": 3902,
+      "beginMs": 17363,
+      "startMs": 37727,
+      "initMs": 47759,
+      "nodes": [
+        {
+          "run": "551e20ca61",
+          "open": "open-round",
+          "createdMs": 55695,
+          "node": "collect",
+          "startedMs": 120987,
+          "command": "speeches-set",
+          "returnedMs": 141146,
+          "completedMs": 150051
+        },
+        {
+          "run": "14a5375b5e",
+          "open": "open-vote",
+          "createdMs": 165487,
+          "node": "tally",
+          "startedMs": 313053,
+          "command": "votes-set",
+          "returnedMs": 317653,
+          "completedMs": 338995
+        }
+      ],
+      "revealMs": 323612,
+      "finishMs": 336783
+    }
+  }
+}

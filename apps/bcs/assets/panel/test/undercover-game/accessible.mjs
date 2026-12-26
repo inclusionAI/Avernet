@@ -13,6 +13,7 @@ Object.assign(globalThis, {
 dom.window.HTMLElement.prototype.attachEvent = () => {};
 dom.window.HTMLElement.prototype.detachEvent = () => {};
 Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: window.localStorage });
+Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: window.sessionStorage });
 Object.assign(globalThis, { location: window.location, history: window.history });
 window.console = console;
 
@@ -41,13 +42,13 @@ const requestUrls = [];
 function assertNoPrivateWordLeak() {
   const secret = /雨伞|%e9%9b%a8%e4%bc%9e/i;
   const calls = spy => spy.mock.calls.map(call => formatWithOptions({ depth: null }, ...call.arguments));
-  assert.doesNotMatch([JSON.stringify(window.localStorage), ...calls(storageWrites)].join('\n'), secret, 'localStorage leak');
+  assert.doesNotMatch([JSON.stringify(window.localStorage), JSON.stringify(window.sessionStorage), ...calls(storageWrites)].join('\n'), secret, 'storage leak');
   assert.doesNotMatch([window.location.href, ...addressChanges.flatMap(calls), ...requestUrls].join('\n'), secret, 'URL leak');
   assert.doesNotMatch(consoleWrites.flatMap(calls).join('\n'), secret, 'console leak');
 }
 
 const room = () => frame.querySelector('[data-region="accessible-room"]');
-const workflow = () => room().querySelector('[data-region="accessible-workflow"]');
+const workflow = () => room().querySelector('[data-region="workflow"]');
 const panelRoot = () => frame.querySelector('[data-panel-viewport]');
 
 async function scene(mode, transformResponse) {
@@ -59,18 +60,20 @@ async function scene(mode, transformResponse) {
     return transformResponse ? transformResponse(url, response) : response;
   };
   globalThis.fetch = fixture.fetch;
-  await act(() => root.render(createElement(UndercoverGamePanel, fixture.params)));
+  await act(async () => root.render(createElement(UndercoverGamePanel, fixture.params)));
   return fixture;
 }
 
 async function submitForm() {
-  await act(() => frame.querySelector('form').dispatchEvent(
+  await act(async () => frame.querySelector('form').dispatchEvent(
     new window.Event('submit', { bubbles: true, cancelable: true })));
 }
 
+const findBtn = (label) => [...frame.querySelectorAll('button')].find(b => b.textContent === label);
+
 try {
-  // 1. Speech state: activate accessible-high-contrast theme, verify workflow serial order, 0-based retry,
-  //    dual-coded badges, arrow-key seat navigation, Enter detail + Esc focus restoration, narrow/wide layouts, privacy.
+  // 1. Speech state: activate accessible-high-contrast theme, verify shared Workflow serial order,
+  //    coexistence with existing themes, 0-based retry, dual-coded badges, keyboard navigation, narrow/wide, privacy.
   let graphAttempt = 0, detailAttempt = 0, nodeStatus = 'completed';
   const speech = await scene('speech', async (url, response) => {
     if (!url.endsWith('/graph') && !url.endsWith('/nodes/speak_2')) return response;
@@ -85,20 +88,27 @@ try {
   });
 
   assert.equal(room(), null, 'default theme remains pixel room');
-  const toggle = [...frame.querySelectorAll('button')].find(b => b.textContent === '无障碍大字');
-  assert.ok(toggle);
-  await act(() => toggle.click());
-  assert.equal(toggle.getAttribute('aria-pressed'), 'true');
+  // Existing themes remain available alongside accessible-high-contrast
+  for (const label of ['夹页手记', '裁决台账', '回到现场', '无障碍大字']) {
+    assert.ok(findBtn(label), `toolbar button ${label} must exist`);
+  }
+  await act(async () => findBtn('夹页手记').click());
+  assert.ok(frame.querySelector('[data-region="notebook"]'));
+  await act(async () => findBtn('裁决台账').click());
+  assert.ok(frame.querySelector('[data-region="tribunal-ledger"]'));
+  await act(async () => findBtn('回到现场').click());
+  assert.ok(frame.querySelector('[data-region="return-line"]'));
+  await act(async () => findBtn('无障碍大字').click());
+  assert.equal(findBtn('无障碍大字').getAttribute('aria-pressed'), 'true');
   assert.equal(panelRoot().getAttribute('data-panel-theme'), 'accessible-high-contrast');
   assert.ok(room());
 
-  // Dual-coded badges + verified live speech + serial workflow with 7 steps and transitive closure dependencies
+  // Dual-coded badges + verified live speech + shared Workflow with 7 steps and transitive closure dependencies
   assert.match(room().textContent, /✓ 已发言/);
   assert.match(room().textContent, /★ 轮到你/);
   assert.match(room().textContent, /我会记得把它带回来/);
   assert.equal(workflow().querySelectorAll('.step').length, 7);
   assert.match(workflow().textContent, /按顺序发言/);
-  assert.match(workflow().querySelector('.dependencies').textContent, /查看先后顺序/);
   assert.match(workflow().querySelector('.dependencies').textContent, /1号、2号、3号、4号、5号、6号 → 主持人汇总/);
   assert.ok(workflow().querySelector('.step[aria-current="step"]'));
 
@@ -109,7 +119,7 @@ try {
   assertNoPrivateWordLeak();
 
   // Retry & zero-based attempt consistency
-  const refresh = () => act(() => frame.querySelector('button[aria-label="刷新游戏状态"]').click());
+  const refresh = () => act(async () => frame.querySelector('button[aria-label="刷新游戏状态"]').click());
   graphAttempt = 1;
   nodeStatus = 'running';
   await refresh();
@@ -137,7 +147,7 @@ try {
   await act(() => seatButtons[5].dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true })));
   assert.equal(document.activeElement, seatButtons[0]);
 
-  await act(() => seatButtons[1].click());
+  await act(async () => seatButtons[1].click());
   assert.ok(frame.querySelector('[data-region="panel-overlay"]'));
   await act(() => window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
   await new Promise(r => setTimeout(r, 10));
@@ -153,7 +163,7 @@ try {
   assert.match(room().textContent, /用完要晾一下/);
 
   // Narrow (<=360px) and wide responsiveness preserve draft & theme
-  const revealBtn = [...frame.querySelectorAll('button')].find(b => b.textContent === '显示');
+  const revealBtn = findBtn('显示');
   await act(() => revealBtn.click());
   assert.match(frame.querySelector('[data-region="action-dock"]').textContent, /雨伞/);
   assert.doesNotMatch(room().textContent, /雨伞/);
@@ -164,17 +174,17 @@ try {
     const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
     setter.call(textarea, '雨天需要它。');
     textarea.dispatchEvent(new window.Event('input', { bubbles: true }));
-    resizeCallback([{ contentRect: { width: 360 } }]);
+    resizeCallback([{ borderBoxSize: [{ inlineSize: 360 }], contentRect: { width: 360 } }]);
   });
   assert.equal(panelRoot().getAttribute('data-layout'), 'narrow');
   assert.equal(frame.querySelector('textarea').value, '雨天需要它。');
-  await act(() => resizeCallback([{ contentRect: { width: 320 } }]));
+  await act(() => resizeCallback([{ borderBoxSize: [{ inlineSize: 320 }], contentRect: { width: 320 } }]));
   assert.equal(panelRoot().getAttribute('data-layout'), 'narrow');
-  await act(() => resizeCallback([{ contentRect: { width: 760 } }]));
+  await act(() => resizeCallback([{ borderBoxSize: [{ inlineSize: 760 }], contentRect: { width: 760 } }]));
   assert.equal(panelRoot().getAttribute('data-layout'), 'wide');
 
   // 2. Late speech submission -> Voting transition: zero leakage of private word, raw speech, or vote targets;
-  //    parallel workflow verified; Esc cancels selection; abstain requires two-step confirmation.
+  //    shared parallel workflow verified; Esc cancels selection; abstain requires two-step confirmation.
   const lateArrival = Promise.withResolvers();
   globalThis.fetch = async (url, init) => {
     const response = await speech.fetch(url, init);
@@ -195,9 +205,10 @@ try {
   assertNoPrivateWordLeak();
   assert.deepEqual(staleRequests, [], 'late speech completion must not poll previous run');
 
-  // Workflow shows vote_start -> parallel vote_N fan-out -> tally convergence
-  assert.match(workflow().textContent, /开启投票.*同时投票（6人）.*主持人计票/);
+  // Shared Workflow shows vote_start -> parallel vote_N fan-out -> tally convergence
+  assert.match(workflow().textContent, /开票准备.*并行.*主持人计票/);
   assert.equal(workflow().querySelectorAll('[data-parallel="true"]').length, 1);
+  assert.equal(workflow().querySelectorAll('[data-parallel="true"] .node').length, 6);
   assert.equal(workflow().querySelector('[data-node-id="tally"]').getAttribute('data-node-status'), 'pending');
 
   // Strict voting privacy: room and workflow never leak vote targets, unredacted speeches, or secret word
@@ -265,7 +276,7 @@ try {
   assert.ok([...workflow().querySelectorAll('.node')].every(n => n.getAttribute('data-node-status') === 'completed'));
 
   assertNoPrivateWordLeak();
-  console.log('Accessible High Contrast passed: 5 states, WCAG AAA theme, workflow DAG, arrow/Enter/Esc keyboard nav, narrow/wide layout, abstain confirmation, and strict privacy.');
+  console.log('Accessible High Contrast passed: 5 states, shared Workflow, theme coexistence, keyboard nav, narrow/wide, abstain confirmation, and strict privacy.');
 } finally {
   await act(() => root.unmount());
   globalThis.fetch = originalFetch;

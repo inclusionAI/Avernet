@@ -1,6 +1,8 @@
 import React, { useRef, useState, type KeyboardEvent } from 'react';
-import { WorkflowView, historyKey, roundData, roundLabel, seatName, seatSpeech } from './workflowView';
-import type { PlayerState, StateMachineRunGraph, UndercoverGameViewModel } from './types';
+import { Workflow, liveSpeech } from './Workflow';
+import type { ActorViewModel, PlayerActor, PlayerState, StateMachineRunGraph, UndercoverGameViewModel } from './types';
+
+type Seat = ActorViewModel & { actor: PlayerActor };
 
 const ST: Record<PlayerState, [string, string]> = {
   waiting: ['○ 等待发言', ''], action_required: ['★ 轮到你', 'y'], active_speech: ['▶ 发言中', 'c'],
@@ -8,16 +10,28 @@ const ST: Record<PlayerState, [string, string]> = {
   eliminated: ['✕ 已出局', 'r'], retrying: ['↻ 待重试', 'y'], error: ['▲ 异常', 'r'],
 };
 
+const roundLabel = (r: number, pk: boolean) => `第 ${r} 轮${pk ? ' · 平票加赛' : ''}`;
+const historyKey = (r: { round: number; stage?: string }) => `${r.round}-${r.stage ?? 'regular'}`;
+const seatName = (s: Seat) => `${s.actor.seatNumber}号 · ${s.actor.displayName}`;
+
 export function AccessibleScene({ model, graph, finished, showHostOutput, onOpen }: {
   model: UndercoverGameViewModel; graph?: StateMachineRunGraph; finished: boolean; showHostOutput: boolean;
   onOpen: (actorId: string, type: 'select-actor' | 'select-bubble', element: HTMLElement) => void;
 }) {
   const { params } = model;
+  const seats = model.actors.filter((a): a is Seat => a.kind === 'player' && 'seatNumber' in a.actor);
   const host = model.actors.find(a => a.kind === 'host');
   const [saved, setSaved] = useState('');
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
-  const { seats, pk, past, sel, hist, label, out, pkSeats } = roundData(model, saved);
+  const pk = params.phase.startsWith('pk_');
   const voting = params.phase.toLowerCase().includes('vot');
+  const cur = `${params.round}-${pk ? 'pk' : 'regular'}`;
+  const past = params.publicHistory.filter(r => historyKey(r) !== cur);
+  const sel = past.find(r => historyKey(r) === saved);
+  const hist = sel ?? params.publicHistory.find(r => historyKey(r) === cur);
+  const label = sel ? roundLabel(sel.round, sel.stage === 'pk') : roundLabel(params.round, pk);
+  const out = seats.filter(s => s.state === 'eliminated');
+  const pkSeats = seats.filter(s => params.pkCandidates?.includes(s.actor.actorId));
   const compactVote = voting && !sel && !finished;
   const meOut = out.some(s => s.actor.actorId === params.currentViewerActorId);
 
@@ -39,7 +53,9 @@ export function AccessibleScene({ model, graph, finished, showHostOutput, onOpen
         <b>📣 主持人公开播报</b><span>{host.latestOutput.text}</span>
       </button>
     )}
-    <WorkflowView model={model} graph={graph} a11y />
+    <Workflow model={model} graph={graph} timeline>
+      {graph?.nodes.length ? <span className="tag" data-t={voting ? 'c' : undefined}>{voting ? '同时投票 → 主持人计票' : '按顺序发言'}</span> : null}
+    </Workflow>
     <section role="region" aria-label="玩家座位与公开发言">
       <div className="bar">
         <div>
@@ -56,11 +72,10 @@ export function AccessibleScene({ model, graph, finished, showHostOutput, onOpen
           const p = s.actor;
           const me = p.actorId === params.currentViewerActorId;
           const isPk = Boolean(params.pkCandidates?.includes(p.actorId));
-          const [bg, tone] = voting && s.state === 'active_speech'
-            ? ['▶ 投票中', 'c']
-            : ST[s.state as PlayerState] ?? ST.waiting;
+          const votingNow = voting && !finished && s.state === 'waiting_for_vote' && s.node?.status === 'running';
+          const [bg, tone] = votingNow ? ['▶ 投票中', 'c'] : ST[s.state as PlayerState] ?? ST.waiting;
           const entry = hist?.speeches.find(x => x.actorId === p.actorId);
-          const live = seatSpeech(s, params, graph, finished, Boolean(sel));
+          const live = !finished && !sel && !voting && params.phase.includes('speak') && graph ? liveSpeech(s, params.runId) : undefined;
           const clue = entry?.text ?? live;
           const hint = s.state === 'eliminated' ? '已出局，保留原座位。'
             : !sel && !finished && params.turnOrder.includes(p.actorId) ? '等待发言…' : '本轮暂无公开记录。';
