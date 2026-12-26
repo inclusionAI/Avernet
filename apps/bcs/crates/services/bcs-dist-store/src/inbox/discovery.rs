@@ -22,40 +22,46 @@ fn decode(entry: &ZSetEntry) -> Option<(Sid, u64, TimestampMillis)> {
 
 impl StoreInboxProducer {
     /// One bounded publication episode, entered only for durable scheduling
-    /// state. Conflict/failure returns immediately, never restarting its budget.
+    /// state. A lost schedule CAS is an ordinary conflict: reread and confirm
+    /// the then-current revision under the same budget, which never restarts.
+    /// IO failure returns immediately.
     pub(super) async fn ensure_publication(&self, sid: &Sid) -> Result<(), StoreError> {
         let key = self.inner.layout.schedule(sid)?;
         let mut budget = EqBudget::new();
-        budget.attempt("active_publication").await?;
-        let (version, mut schedule) = budget.io("active_publication", self.schedule(sid)).await?;
-        if schedule.retire_before > schedule.activation {
-            return Err(invalid("active_watermark"));
+        loop {
+            budget.attempt("active_publication").await?;
+            let (version, mut schedule) = budget.io("active_publication", self.schedule(sid)).await?;
+            if schedule.retire_before > schedule.activation {
+                return Err(invalid("active_watermark"));
+            }
+            self.certify_retired(sid, &schedule)?;
+            if schedule.retire_before == schedule.activation {
+                // Also reached after a conflict: the writer that won already
+                // confirmed coverage of the revision this caller depends on.
+                return Ok(());
+            }
+            let due = schedule.next_check.ok_or_else(|| invalid("unconfirmed_idle_schedule"))?;
+            let entry = ZSetEntry {
+                member: member(sid, schedule.activation, schedule.expires_at_ms)?, score: due.0 as f64,
+            };
+            let publish = async {
+                let _permit = self.write_permit().await?;
+                self.inner.zset.add(&self.inner.layout.active(crate::layout::KeyLayout::shard_of(sid)?),
+                    &[entry], ZAddMode::InsertOnly).await
+                    .map_err(|e| crate::error::from_write(&e, "active_publication"))?;
+                Ok(())
+            };
+            budget.io("active_publication", publish).await?;
+            let previous = schedule.retire_before;
+            schedule.retire_before = schedule.activation;
+            if budget.io("active_publication", self.save(&key, version, &schedule, "active_publication")).await? {
+                self.stage_predecessors(sid, previous, &schedule)?;
+                return Ok(());
+            }
+            // Another writer replaced the schedule. The member just written
+            // cannot alter a newer revision's member and stays below a later
+            // `retire_before`; nothing is confirmed until a reread or CAS is.
         }
-        self.certify_retired(sid, &schedule)?;
-        if schedule.retire_before == schedule.activation {
-            return Ok(());
-        }
-        let due = schedule.next_check.ok_or_else(|| invalid("unconfirmed_idle_schedule"))?;
-        let entry = ZSetEntry {
-            member: member(sid, schedule.activation, schedule.expires_at_ms)?, score: due.0 as f64,
-        };
-        let publish = async {
-            let _permit = self.write_permit().await?;
-            self.inner.zset.add(&self.inner.layout.active(crate::layout::KeyLayout::shard_of(sid)?),
-                &[entry], ZAddMode::InsertOnly).await
-                .map_err(|e| crate::error::from_write(&e, "active_publication"))?;
-            Ok(())
-        };
-        budget.io("active_publication", publish).await?;
-        let previous = schedule.retire_before;
-        schedule.retire_before = schedule.activation;
-        if !budget.io("active_publication", self.save(&key, version, &schedule, "active_publication")).await? {
-            // A newer decision won. Its caller or a same-input retry confirms
-            // that revision; this late publication cannot alter its member.
-            return Err(unknown("active_publication"));
-        }
-        self.stage_predecessors(sid, previous, &schedule)?;
-        Ok(())
     }
 
     pub(super) fn discovery_items(&self, shard: ShardId, entries: &[ZSetEntry]) -> Result<Vec<Sid>, StoreError> {

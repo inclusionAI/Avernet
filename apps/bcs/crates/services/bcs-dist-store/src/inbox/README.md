@@ -133,12 +133,33 @@ cover these counts, races, timeout recovery, scope isolation and expiry.
    Confirmed idle settlement already covers that input; Duplicate never revives
    completed work. Reading a durable decision ends its transition episode:
    publication and slot release then each have an independent 500ms EQ episode,
-   not shortened by the preceding admission read. Failure/conflict exits rather
-   than refreshing these budgets. Slot-pressure helping retains its one-foreign-
-   admission, twelve-visit/500ms transition bound, followed only for a durable
-   decision by those two bounded completion operations.
-   An unconfirmed publication returns `OutcomeUnknown`; the wake stream remains
-   an optional accelerator whose failure does not revoke confirmed discovery.
+   not shortened by the preceding admission read. Slot-pressure helping retains
+   its one-foreign-admission, twelve-visit/500ms transition bound, followed only
+   for a durable decision by those two bounded completion operations.
+
+   Publication reads the schedule, adds the `(sid, activation, expires_at_ms)`
+   member to `active`, then replaces the schedule with `retire_before =
+   activation`. Another writer can replace the schedule in between: a second
+   admission on the Session, an intermediate agent event, or the Worker's
+   observation or settlement. That lost replace is an ordinary conflict. The
+   publisher backs off and reads the schedule again inside the same episode.
+   If `retire_before == activation`, the newer writer already confirmed
+   coverage and publication succeeds. Otherwise it publishes the revision it
+   now reads and replaces again. The episode keeps its limit of eight attempts
+   and 500ms and is never refreshed, so one publication costs at most eight
+   schedule reads, eight index writes and eight schedule replaces. A retry
+   neither appends to the Inbox nor activates the schedule, and success is
+   returned only after the revision read last is covered. An index member
+   written for an overtaken revision stays below `retire_before`, and a
+   discovery scan retires it by exact value. Intermediate appends and
+   future-check settlement publish through the same step.
+
+   An accepted admission is still answered `OutcomeUnknown` when the episode's
+   attempts or time are used up, or when a schedule read, the index write or
+   the schedule replace fails or times out. Those failures end the episode at
+   once. Retrying the same input resumes at this step and returns `Duplicate`.
+   The wake stream remains an optional accelerator whose failure does not
+   revoke confirmed discovery.
 
 An unconfirmed request can still execute. Retrying the same scoped InputId
 resumes its original admission; creating the document alone does not guarantee
