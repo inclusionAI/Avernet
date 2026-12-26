@@ -46,19 +46,17 @@ class ApiMountDriver(MountRunDriver):
             "experience_unavailable",
             Failure.UNAVAILABLE,
         )
-        if api.get("legacy_history") and not isinstance(self._snapshots, SnapshotStore):
-            # Static operator deployments can upgrade their mount bridge separately.
-            # Never downgrade a loop that already froze its inputs.
+        if api.get("legacy_history") and not api.get("experience_root"):
             root = experience_root(payload, spec.run_id)
-            key = snapshot_key(api, root)
-            require(
-                not api.get("experience_root")
-                and self._store.read_bytes(key) is None
-                and self._store.read_bytes(key + ".manifest") is None,
-                "immutable_storage_required",
-                Failure.UNAVAILABLE,
-            )
-            return super()._export_experience(spec, input_dir)
+            # A successor that started on a legacy bridge must continue per-run
+            # export even if this worker now has atomic storage.
+            if root != spec.run_id or not isinstance(self._snapshots, SnapshotStore):
+                key = snapshot_key(api, root)
+                if (
+                    self._snapshots.read_bytes(key) is None
+                    and self._snapshots.read_bytes(key + ".manifest") is None
+                ):
+                    return super()._export_experience(spec, input_dir)
         stage_experience(
             self._snapshots, self._experience_exporter, spec, payload, input_dir
         )

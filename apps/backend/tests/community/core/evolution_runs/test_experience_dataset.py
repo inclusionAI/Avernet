@@ -690,6 +690,50 @@ def test_static_operator_history_remains_usable_on_legacy_bridge(api, tmp_path):
     )
     driver._export_experience(spec, tmp_path)
     assert "original" in (tmp_path / "experience/feedback.jsonl").read_text()
+    from copy import deepcopy
+
+    successor = deepcopy(row)
+    successor["id"] = "later"
+    successor["payload"].update(loop_root_run_id=rid, round_index=2)
+    api.journal["later"] = successor
+    later = _spec_from_payload("later", successor["payload"]["spec"])
+    driver._export_experience(later, tmp_path / "before")
+    successor["state"] = "failed"
+    retry = api.request("POST", "/runs/later:retry", 202)["run_id"]
+    retried = api.journal[retry]
+    retried["state"] = "running"
+    retry_spec = _spec_from_payload(retry, retried["payload"]["spec"])
+    assert "experience_root" not in retried["payload"]["spec"]["api"]
+    driver._export_experience(retry_spec, tmp_path / "retry-old")
+
+    upgraded = ApiMountDriver(
+        journal=api.journal,
+        coordinator=Mock(),
+        sandbox=Mock(),
+        store=NS(read_bytes=api.storage.get),
+        snapshot_store=api.service.runtime().registry,
+        experience_exporter=DefaultBotExperienceExporter(
+            feedback_loader=lambda _: [{"comment": "new export"}]
+        ),
+    )
+    successor["state"] = "running"
+    upgraded._export_experience(later, tmp_path / "after")
+    upgraded._export_experience(retry_spec, tmp_path / "retry-new")
+    for path in ("after", "retry-new"):
+        folder = tmp_path / path / "experience"
+        assert "new export" in (folder / "feedback.jsonl").read_text()
+        assert not (folder / "manifest.json").exists()
+
+    key = (
+        api.service.runtime().registry.root
+        + f"control/{api.caller.tenant}/user/bot-experience/{rid}.json"
+    )
+    api.storage[key + ".manifest"] = b"{}"
+    successor["state"] = "failed"
+    api.request("POST", "/runs/later:retry", 409)
+    successor["state"] = "running"
+    with pytest.raises(Rejected, match="missing_experience_snapshot"):
+        upgraded._export_experience(later, tmp_path / "lost")
     row["payload"]["spec"]["api"]["experience_root"] = "pinned"
     with pytest.raises(Rejected, match="immutable_storage_required"):
         driver._export_experience(spec, tmp_path / "blocked")

@@ -36,6 +36,17 @@ def pin_retry(ctx, row, frozen):
     if ctx.registry.read(key) is not None:
         frozen["api"]["experience_root"] = root
         return
+    api = frozen["api"]
+    if (
+        api.get("legacy_history")
+        and payload.get("round_index", 1) > 1
+        and not api.get("experience_root")
+        and ctx.registry.read(key + ".manifest") is None
+    ):
+        # An unfrozen operator loop may outlive a bridge upgrade. Its retry
+        # is a new one-round job and must keep the original export contract.
+        api.pop("experience_version")
+        return
     # Only an original first round can have failed before the first capture.
     require(
         root == row["id"]

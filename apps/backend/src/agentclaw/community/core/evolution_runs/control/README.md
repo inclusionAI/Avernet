@@ -272,8 +272,9 @@ bridge implementing [SnapshotStore](experience_dataset.py). The registry
 uses atomic create-if-absent and reads the winner after concurrent writes.
 Storage errors must raise. Only a missing object reads as `None`.
 
-Static operator deployments with older bridges retain per-run export until
-they supply an atomic store. An existing snapshot or manifest prevents
+Static operator loops started on older bridges keep per-run export for
+successors and retries, even after an upgrade. New loops on an atomic store
+freeze their history. An existing snapshot, manifest or retry pin prevents
 fallback. Self-service never falls back. Runs without history require no
 snapshot capability.
 
