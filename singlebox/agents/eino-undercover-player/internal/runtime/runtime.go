@@ -20,6 +20,7 @@ type run struct {
 	owner              *Runtime
 	cancel             context.CancelFunc
 	done               chan struct{}
+	confirmed          chan struct{}
 	terminal, aborting bool
 }
 type Memory struct {
@@ -35,17 +36,18 @@ func NewMemory() *Memory {
 }
 
 type Runtime struct {
-	ctx    context.Context
-	cancel context.CancelFunc
-	player Player
-	send   Sender
-	mem    *Memory
-	budget time.Duration
+	ctx       context.Context
+	cancel    context.CancelFunc
+	player    Player
+	send      Sender
+	mem       *Memory
+	budget    time.Duration
+	abortWait time.Duration
 }
 
 func New(ctx context.Context, p Player, send Sender, m *Memory, budget time.Duration) *Runtime {
 	ctx, cancel := context.WithCancel(ctx)
-	return &Runtime{ctx: ctx, cancel: cancel, player: p, send: send, mem: m, budget: budget}
+	return &Runtime{ctx: ctx, cancel: cancel, player: p, send: send, mem: m, budget: budget, abortWait: 2 * time.Second}
 }
 func (r *Runtime) Close() {
 	r.cancel()
@@ -77,6 +79,10 @@ func (r *Runtime) Dispatch(f *protocol.Frame) {
 	p := &f.Params
 	if strings.TrimSpace(f.ID) == "" || strings.TrimSpace(p.Session) == "" {
 		r.Reject(f.ID, "invalid_request")
+		return
+	}
+	if f.Method == "chat.abort" && (p.Canonical == "" || p.Canonical == p.Session) {
+		r.abort(f.ID, p.Session, p.RunID)
 		return
 	}
 	if f.Method == "chat.history" && (p.Canonical == "" || p.Canonical == p.Session) {
