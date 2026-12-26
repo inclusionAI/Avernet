@@ -2,7 +2,10 @@ module github.com/inclusionAI/Avernet/singlebox/agents/eino-undercover-player
 
 go 1.27.4
 
-require github.com/cloudwego/eino v0.9.24
+require (
+	github.com/cloudwego/eino v0.9.24
+	github.com/coder/websocket v1.8.17
+)
 
 require (
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
