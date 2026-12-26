@@ -13,6 +13,9 @@ import threading
 import time
 from typing import TYPE_CHECKING, Callable
 
+from agentclaw.community.core.devices.services.baas_publish_lifecycle import (
+    publish_success_stage_is_unfinished,
+)
 from agentclaw.community.log import get_logger
 from agentclaw.community.utils.avernet_tenant import bind_current_avernet_tenant
 
@@ -118,6 +121,18 @@ class BaasPublishPoller:
                 if self._stop_event.is_set():
                     return
                 if status == "SUCCESS":
+                    progress_dict = progress if isinstance(progress, dict) else {}
+                    if publish_success_stage_is_unfinished(progress_dict):
+                        # A SUCCESS whose own stage view is unfinished proves
+                        # nothing was delivered; do not report the device
+                        # alive on it. Keep polling - the loop timeout marks
+                        # the start failed explicitly.
+                        logger.warning(
+                            "[BaasPublishPoller] BaaS SUCCESS arrives with "
+                            "unfinished stages; holding poll: "
+                            f"publish_id={publish_id}"
+                        )
+                        continue
                     try:
                         device_service.report_device_alive(
                             device_id=device_id, token="", skip_token_check=True
