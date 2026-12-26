@@ -95,6 +95,20 @@ class ColletHarness:
         self._after_ids: dict[tuple[str, str], int] = {}
         self._tick_lock = asyncio.Lock()
 
+    @staticmethod
+    def _log_harness_action(action: HarnessAction, event: str) -> None:
+        """One stable, greppable line per reserved action and recorded outcome."""
+        logger.info(
+            "CONTEXT_COLLAB_HARNESS %s %s collet_id=%d rollout_id=%d "
+            "stage_id=%d action_id=%s",
+            action.kind.value,
+            event,
+            action.collet_id,
+            action.rollout_id,
+            action.stage_id,
+            action.action_id,
+        )
+
     async def run_once(self, *, limit: int = 50) -> dict[str, int]:
         """One bounded page, in the caller's trusted tenant/environment scope."""
         if type(limit) is not int or not 1 <= limit <= 1000:
@@ -144,6 +158,7 @@ class ColletHarness:
                                 "skipped",
                                 "stale_before_delivery",
                             )
+                            self._log_harness_action(action, "skipped")
                             result["skipped"] += 1
                             continue
                         await self._send(action)
@@ -170,12 +185,15 @@ class ColletHarness:
             if not history.has_messages:
                 # Remote reads hold no SQL lock. Reserve only if the exact
                 # execution and human-activity epoch still match.
-                return await asyncio.to_thread(
+                action = await asyncio.to_thread(
                     self._repository.claim,
                     collet_id,
                     self._clock(),
                     expected=probe,
                 )
+                if action is not None:
+                    self._log_harness_action(action, "claimed")
+                return action
             if history.last_message_at is not None:
                 # Nonempty session: try the stale-work rule first, then fall
                 # through to the ordinary idle rules when the messages are fresh.
@@ -187,8 +205,14 @@ class ColletHarness:
                     last_message_at=history.last_message_at,
                 )
                 if stale is not None:
+                    self._log_harness_action(stale, "claimed")
                     return stale
-        return await asyncio.to_thread(self._repository.claim, collet_id, self._clock())
+        action = await asyncio.to_thread(
+            self._repository.claim, collet_id, self._clock()
+        )
+        if action is not None:
+            self._log_harness_action(action, "claimed")
+        return action
 
     async def _read_work_history(self, action: HarnessAction) -> WorkHistory:
         route = action.route
@@ -282,12 +306,7 @@ class ColletHarness:
             await asyncio.to_thread(
                 self._repository.finish, action, "unknown", type(exc).__name__
             )
+            self._log_harness_action(action, "unknown")
             raise
         await asyncio.to_thread(self._repository.finish, action, "sent", detail)
-        logger.info(
-            "CONTEXT_COLLAB harness.sent collet_id=%d rollout_id=%d stage_id=%d kind=%s",
-            action.collet_id,
-            action.rollout_id,
-            action.stage_id,
-            action.kind.value,
-        )
+        self._log_harness_action(action, "sent")
