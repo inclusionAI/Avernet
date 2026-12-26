@@ -226,15 +226,14 @@ adapter first maps bounded Todo events to the existing WorkOrder/Inbox infrastru
 which is the authoritative notification record, and uses `delivery_key` (hashed as
 the inbox group ID) for idempotency. One fact fans out per recipient: the Todo
 owner first (creator fallback for rows that predate owner bindings), then active
-followers that still pass Space membership. Duplicate recipients collapse,
-out-of-Space followers are skipped and never gain access, and each recipient's
-event appends `:<recipient>` to the base delivery key so inbox deduplication,
-external card identity and retries stay per receiver; the first scheduler pass
-after deploying fan-out can therefore publish one more event to the owner of an
-existing pending or interrupted Todo. One recipient's publish exception is
-isolated and logged; the aggregate result is FAILED if any recipient failed,
-else PUBLISHED if any published, else SKIPPED if all skipped, else
-ALREADY_PUBLISHED. Each attempt logs INFO
+followers that still pass Space membership. Duplicate recipients collapse and
+out-of-Space followers are skipped and never gain access. The owner uses the
+historical base key so existing Inbox records remain idempotent across the
+follower rollout; each follower event adds `:<recipient>` to that base key so
+inbox deduplication, external card identity and retries stay per receiver. One
+recipient's publish exception is isolated and logged; the aggregate result is
+FAILED if any recipient failed, else PUBLISHED if any published, else SKIPPED if
+all skipped, else ALREADY_PUBLISHED. Each attempt logs INFO
 `[todo][state-sync] notify todo_id=... recipient_id=... notification_type=...
 status=... reason=...`. A missing recipient set is recorded as skipped. Inbox
 content and the external card render the
@@ -254,9 +253,11 @@ compare-and-set semantics, and then publishes the bounded notification facts.
 The configured batch size is only a repository page size: each tick pages through
 every active Product Todo with tick-local exclusions, so a larger active count
 cannot strand newer Todos behind the oldest page.
-Stable delivery keys make repeated Inbox notification retries idempotent. A failed
-Inbox write does not roll back the persisted Todo fact and the next synchronization
-tick retries the same delivery key.
+Stable delivery keys make repeated Inbox notification retries idempotent. The owner
+key is intentionally unchanged when follower delivery is enabled, while each follower
+key adds the recipient suffix only for that receiver. A failed Inbox write does not
+roll back a persisted Todo fact and the next synchronization tick retries the same
+delivery key.
 
 A template Todo is pinned to an immutable published template version. Its
 ordered stage instances are the product workflow:
@@ -277,16 +278,15 @@ ordered stage instances are the product workflow:
   recovery may retry it while the Todo remains `in_progress`; after recovery is
   exhausted, the runtime/domain integration may project `interrupted`, which is
   explicitly resumable.
-- A Human stage is completed only by its bound Human or a Space administrator.
-  A planned Human stage cannot be bypassed by the generic resume operation.
-  A hidden BotTeam approval stage is completed through the same
-  `/stages/{stage_instance_id}/complete` Todo route; Backend derives the visible
-  Product node, verifies its runtime stage is `RUN_FINISHED`, and reports the
-  human verdict to the protocol. `result.approved` selects
-  `ACCEPTANCE_SUCCEED`/`ACCEPTANCE_FAILED` after the same Todo owner/Space-admin
-  checks; supporting artifacts and the stable request ID are carried by the event
-  wrapper. The route never applies a local Todo stage outcome for hidden approval
-  stages.
+- A planned Human stage requires its bound Human or a Space administrator.
+  The generic resume operation cannot bypass it.
+- Any current member of the Todo's Space can approve a hidden BotTeam review
+  stage via `/stages/{stage_instance_id}/complete` with `result.approved=true`.
+  Rejection or an omitted verdict still requires the stage owner or a Space
+  administrator. Backend verifies the visible Product node is `RUN_FINISHED`
+  and reports `ACCEPTANCE_SUCCEED` or `ACCEPTANCE_FAILED` with the supporting
+  artifacts and stable request ID. It never applies a local stage outcome for
+  hidden approvals. See the [review permission tests](../../../../../../tests/community/core/task/todos/test_todo_stage_review.py).
 - Explicit cancel enters `cancelled` immediately; completed and cancelled Todos
   cannot be resumed. The API never exposes an intermediate `cancelling` state. For
   a Todo bound to a Product Collet, cancel first persists one durable whole-Todo

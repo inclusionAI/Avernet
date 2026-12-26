@@ -1887,7 +1887,7 @@ this table is the HTTP surface only.
 | POST | `/todo-templates/{template_id}/activate` | Reactivate a previously archived template (Admin) | `Envelope[TodoTemplateRecord]` |
 | POST | `/todos/from-template` | Expand a published template version into a Todo (Space member) | `201 Envelope[Todo]` |
 | GET | `/todos/{todo_id}/stages` | Immutable expanded stage timeline | `Envelope[list[TodoStage]]` |
-| POST | `/todos/{todo_id}/stages/{stage_instance_id}/complete` | Complete the current Human stage as its owner or a Space admin; requires `summary` and `idempotency_key` | `Envelope[Todo]` |
+| POST | `/todos/{todo_id}/stages/{stage_instance_id}/complete` | Complete a Human stage or approve a BotTeam review; requires `summary` and `idempotency_key` | `Envelope[Todo]` |
 | POST | `/todos/{todo_id}/resume` | Resume an interrupted or blocked Todo | `Envelope[Todo]` |
 | POST | `/todos/{todo_id}/cancel` | Cancel explicitly as the Todo owner or a Space admin | `Envelope[Todo]` |
 | GET | `/todos/{todo_id}` | Read one Todo and the caller's follower state | `Envelope[TodoDetail]` |
@@ -1898,8 +1898,10 @@ Template creation creates the identity and its first draft; creating a later
 draft copies the latest version. Published versions are immutable,
 and a template identity may be archived and reactivated. Template Todos pin one
 published version and advance through the ordered stages; Bot stages report and
-complete through the runtime protocol, while only a Human stage bound to its
-owner (or a Space admin) uses the Human completion route. The legacy workbench
+complete through the runtime protocol. Any member of the Todo's Space can submit
+`result.approved=true` for a BotTeam review using its `review_stage_instance_id`.
+Other Human stage completions, including a negative verdict, require the stage
+owner or a Space admin. The legacy workbench
 routes (`GET|POST /todos`, `/run`, `/events`, `/interactions`, `/acceptance`,
 `/artifacts`) retain their wire contracts; template Todos never use the legacy
 acceptance-reconciliation path. Todo detail includes `follower_state`

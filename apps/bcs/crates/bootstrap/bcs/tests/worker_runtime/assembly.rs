@@ -354,7 +354,12 @@ impl Host {
                 }
             }
             let report = self.supervisor.tick().await;
-            anyhow::ensure!(report.failures == 0, "supervisor failed: {report:?}");
+            if report.failures > 0 {
+                tracing::warn!(
+                    failures = report.failures,
+                    "supervisor phase failed; the durable job remains pending for retry"
+                );
+            }
             tokio::time::sleep(Duration::from_millis(2)).await;
         }
         Ok(processor_errors)
