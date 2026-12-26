@@ -1318,7 +1318,8 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
                 - message: 结果消息
 
         Raises:
-            BotPublishServiceError: 状态不支持下线
+            PublishStatusInvalidError: 发布单状态不支持下线（含 UPGRADED 历史版本的预期拒绝；
+                为 BotPublishServiceError 子类，真实服务故障仍以 BotPublishServiceError 抛出）
             PublishNotFoundError: 发布单不存在
         """
         logger.info(f"[BotPublishService.offline_publish] called: publish_id={publish_id}")
@@ -1427,12 +1428,25 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
         """Map an offline-able publish status to its destroy stage.
 
         SUCCESS (online) → ONLINE; VALIDATING (verify) → VERIFY; anything else is
-        not offline-able and raises."""
+        not offline-able and raises.
+
+        UPGRADED (terminal superseded historical version, product rule
+        8e3b6d) never reaches the router as a service fault: the rejection on
+        it is an expected business outcome, so it is raised as
+        PublishStatusInvalidError for the router to log at warning level
+        (keeps the error-monitoring feed clean). RELEASED records never get here —
+        they are intercepted by the idempotent no-op in offline_publish."""
         if current_status == PublishStatus.SUCCESS:
             return PublishStage.ONLINE
         if current_status == PublishStatus.VALIDATING:
             return PublishStage.VERIFY
-        raise BotPublishServiceError(
+        if current_status == PublishStatus.UPGRADED:
+            raise PublishStatusInvalidError(
+                f"发布单状态不支持下线: publish_id={publish_id}, status={current_status}，"
+                f"该发布单已被新版本顶替（历史版本不可下线），"
+                f"请对当前生效记录发起下线；仅支持状态: {PublishStatus.SUCCESS}, {PublishStatus.VALIDATING}"
+            )
+        raise PublishStatusInvalidError(
             f"发布单状态不支持下线: publish_id={publish_id}, status={current_status}，"
             f"仅支持状态: {PublishStatus.SUCCESS}, {PublishStatus.VALIDATING}"
         )

@@ -501,6 +501,7 @@ async def test_offline_publish_success_and_errors():
 
     for exc, code in [
         (PublishNotFoundError("missing"), 404),
+        (PublishStatusInvalidError("发布单状态不支持下线: status=upgraded"), 400),
         (BotPublishServiceError("service"), 400),
         (RuntimeError("boom"), 500),
     ]:
@@ -508,6 +509,40 @@ async def test_offline_publish_success_and_errors():
         resp = await router_publish.offline_publish(1, user=_USER, publish_service=service)
         assert resp.error_code == code
         assert resp.success is False
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_offline_publish_status_invalid_logged_as_warning(caplog):
+    """下线被顶替历史记录(UPGRADED)的预期业务拒绝必须是 warning 而非 error。
+
+    回归线上监控噪音单：旧实现把该拒绝按 ERROR 记录，被错误监控采集为
+    线上错误条目。与 upgrade_publish 兄弟分支的 PublishStatusInvalidError
+    处理方式保持一致。
+    """
+    service = MagicMock()
+    service.offline_publish = AsyncMock(
+        side_effect=PublishStatusInvalidError(
+            "发布单状态不支持下线: publish_id=1, status=upgraded，该发布单已被新版本顶替（历史版本不可下线）"
+        )
+    )
+    with caplog.at_level(logging.DEBUG, logger="start"):
+        resp = await router_publish.offline_publish(1, user=_USER, publish_service=service)
+
+    assert resp.success is False
+    assert resp.error_code == 400
+    assert "已被新版本顶替" in resp.message
+    records = [r for r in caplog.records if "[offline_publish]" in r.getMessage()]
+    assert records, "expected an [offline_publish] log record"
+    assert all(r.levelname != "ERROR" for r in records), (
+        "expected no ERROR-level [offline_publish] record for a business rejection, got "
+        f"{[(r.levelname, r.getMessage()) for r in records]}"
+    )
+    rejection = [r for r in records if "Invalid status" in r.getMessage()]
+    assert rejection and all(r.levelname == "WARNING" for r in rejection), (
+        "expected the business rejection to be logged at WARNING, got "
+        f"{[(r.levelname, r.getMessage()) for r in rejection]}"
+    )
 
 
 @pytest.mark.unit
