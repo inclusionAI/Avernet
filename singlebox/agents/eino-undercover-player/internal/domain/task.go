@@ -70,16 +70,31 @@ func (t *Task) CheckText(s string) error {
 	if all {
 		return errors.New("避免整词或拆字泄词")
 	}
+	// 引文里的标点属于原话，不能据此把整条遗言当成多句。
+	outside := s
 	if t.Kind == Eulogy {
-		seat, q := citedSeat.FindStringSubmatch(s), citation.FindStringSubmatch(s)
-		if seat != nil && q != nil && strings.TrimSpace(q[1]) != "" {
+		outside = citation.ReplaceAllString(s, "引用")
+	}
+	if strings.ContainsAny(strings.TrimRight(outside, "。！？!?"), "。！？!?") {
+		return errors.New("只能输出一句话")
+	}
+	if t.Kind == Eulogy {
+		seat, quotes := citedSeat.FindStringSubmatch(outside), citation.FindAllStringSubmatch(s, -1)
+		if seat == nil || len(quotes) == 0 {
+			return errors.New("指出怀疑的他人座位，用「」引用该座位至少两字原话")
+		}
+		for _, q := range quotes {
+			found := false
 			for _, line := range t.History {
 				if line.Seat != t.Seat && strconv.Itoa(line.Seat) == seat[1] && strings.Contains(line.Text, q[1]) {
-					return nil
+					found = true
+					break
 				}
 			}
+			if !found || utf8.RuneCountInString(strings.TrimSpace(q[1])) < 2 {
+				return errors.New("每段引文必须来自该座位的真实发言")
+			}
 		}
-		return errors.New("指出怀疑的他人座位，用「」引用该座位至少两字原话")
 	}
 	return nil
 }

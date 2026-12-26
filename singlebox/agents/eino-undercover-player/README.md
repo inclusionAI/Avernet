@@ -58,3 +58,14 @@ go test -count=1 -tags referee -run TestReferee ./internal/agent
 ```
 
 测试用原脚本渲染普通和 PK 节点，让 Go 解析并执行 Eino 图，再由原脚本检查发言和票面。模型节点使用合成答案。
+
+若上游裁判依赖 Unix 的 `fcntl`，请在 Linux、WSL 或 macOS 下运行原裁判测试。
+
+## 真实模型预检
+
+确认 BCS 和原 Bot 已就绪，并按上文载入自己的模型配置。以下命令会产生模型请求和可能的费用。
+测试仅使用合成数据，分别检查发言、普通投票和 PK 投票，不发布消息，不计入三局统计。
+
+```bash
+go test -count=1 -v -tags live -run '^TestLivePlayer$' ./cmd/player
+```

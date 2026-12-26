@@ -1,0 +1,35 @@
+# 离线验证记录
+
+基于活动分支共同祖先 `e8e220099e`，独立玩家模块在 Windows amd64、Go 1.27.4 上运行。
+使用 Eino v0.9.24、OpenAI 兼容适配器 v0.1.13、coder/websocket v1.8.17。
+竞态测试使用 CGO_ENABLED=1 与 MinGW GCC 13.1.0。Sonic 在此 Go 版本回退到标准库 JSON。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| `gofmt -l .` | 无输出 |
+| `go vet ./...`、`go build ./...`、`go mod verify` | 通过 |
+| `go test -count=1 -cover ./...` | 全部通过。语句覆盖率见下表 |
+| `go test -race -count=1 ./...` | 七个包通过，无竞态报告 |
+| `go test -count=1 -tags referee -run TestReferee ./internal/agent` | 普通与 PK 的渲染、发言校验和票面解析通过。Python 3.14.3、PyYAML 6.0.3 |
+| `go test -count=1 -run TestLocalPlayer ./cmd/player` | 本机模拟 BCN 和模型 HTTP，握手、注册、ACK、最终 PK 票面、停止通过 |
+
+| 包 | 语句覆盖率 |
+| --- | ---: |
+| cmd/player | 41.2% |
+| internal/agent | 88.4% |
+| internal/config | 100.0% |
+| internal/domain | 96.2% |
+| internal/protocol | 85.4% |
+| internal/runtime | 90.3% |
+| internal/transport | 84.8% |
+
+额外核对了上游 `40504888c9` 的原裁判。该版本的 recovery.py 依赖 fcntl，
+原生 Windows Python 无法加载。临时目录使用该版本的原脚本和同一组 Go 断言，
+将解释器切换为 Ubuntu 24.04 WSL 的 Python 3.12.3、PyYAML 6.0.3 后通过。
+
+## 实机验收状态
+
+Windows 和 WSL 的默认 BCS 健康端点均无法连接，未能确认原 Bot 注册情况。
+未配置玩家专用模型。带 live 标签的测试仅验证编译，未调用真实模型。
+尚无独立开发者计时及三局公开对局记录，无法计算解析率或报告违规数量。
+回环测试和合成局面不计入对局。
