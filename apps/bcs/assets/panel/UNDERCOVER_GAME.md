@@ -603,3 +603,41 @@ unsent. The player saw all five replacement clues in the next vote as a
 spectator. Both new runs used referee attempt 2. The tie-break was a
 separate phase and no node needed an execution retry. HTTP 409 responses
 are covered separately by injected test fixtures.
+
+## 无障碍高对比大字版 / Accessible High Contrast
+
+In a running Undercover game, open the side panel and select **无障碍大字** in the top toolbar (`data-panel-theme="accessible-high-contrast"`). The theme reuses the existing `api.ts`, `viewModel.ts`, `actionContext.ts`, the shared `Workflow.tsx` component, and the persistent Action Dock without altering data contracts, referee scripts, or BCS APIs, while preserving the default pixel room and all existing themes (**夹页手记**, **裁决台账**, **回到现场**).
+
+### Accessibility and interaction highlights
+
+- **WCAG AAA Swiss-signage high-contrast palette & large typography**: warm-ivory `#F6F5F0` canvas and crisp `#FFFFFF` cards with `#111111` deep-ink text (18.8:1), `#333333` secondary ink (12.6:1), restrained AAA semantic accents (`#0033AA` cobalt, `#005566` deep teal, `#006633` forest green, `#991111` crimson), `16px–24px` typography, `44px` minimum interactive target height, 5px left semantic stripes, and a GOV.UK-style dual focus ring (`3px solid #111111` + `#FFBB00` outer halo) that avoids dark-mode halation. Respects `prefers-reduced-motion: reduce`.
+- **Dual-coded icon + text badges**: every seat status (`★ 轮到你`, `▶ 发言中` / `▶ 投票中`, `✓ 已发言`, `○ 等待发言`, `◇ 待投票`, `■ 已投票`, `✕ 已出局`, `↻ 待重试`, `▲ 异常`, `⚡ PK`) and shared workflow node status pairs an explicit symbol with readable Chinese text and distinct border styles (solid vs. dashed) so states remain clear without color.
+- **Full keyboard navigation & ARIA semantics**:
+  - `Tab` / `Shift+Tab`: move across toolbar, workflow, seat grid, and Action Dock;
+  - `ArrowUp` / `ArrowDown` / `ArrowLeft` / `ArrowRight` / `Home` / `End`: move focus directly across player seat cards;
+  - `Enter` / `Space`: open a seat's public detail dialog or confirm focused controls;
+  - `Esc`: close open detail or game-over dialogs (restoring focus to the trigger) or cancel an unsubmitted vote/abstain choice with an `aria-live="polite"` announcement.
+- **Shared real-running workflow & strict privacy**: reuses the shared `Workflow` component (`src/undercover-game/Workflow.tsx`) directly above the seat grid to reflect the active BCS run's actual `nodes` and `edges` via `nodeActorMap` (serial speaking progression, parallel voting fan-out after `vote_start`, and terminal host convergence, with expandable dependencies and retry/interruption markers). Private words stay strictly inside the viewer's own HumanInput Action Dock (masked as `••••` by default and never written to storage, URLs, or `console`); during active voting, neither seat cards nor the workflow display vote targets or unredacted speeches. Abstaining requires explicit two-step confirmation (`弃权` + `确认：本轮弃权`), and PK voting disables abstention.
+- **Responsive layout**: renders a 2-column seat grid and 3-column ballot grid on wide screens, and automatically stacks into a single-column zero-overflow layout on narrow panels (`≤360px`).
+
+### Try all five states locally (under 15 minutes)
+
+From the repository root, with Node.js 22.12+ and npm installed:
+
+```sh
+cd apps/bcs/assets/panel
+npm ci
+npm exec vite -- --host 127.0.0.1 --port 4178
+```
+
+Open <http://127.0.0.1:4178/test/undercover-game/accessible-preview.html> (also linked from `visual-preview.html`). The preview automatically activates **无障碍大字** with synthetic data and lets you switch across all five states (**发言** / **投票** / **平票加赛** / **加赛投票** / **出局** / **终局**) via the top selector. Append `?width=360&height=800&mode=vote` to inspect the narrow layout. Run `npm run verify` in `apps/bcs/assets/panel` to execute `typecheck`, `build`, UMD contract, focused (including `test/undercover-game/accessible.mjs`), integration, visual regression, and public/asset scans.
+
+[Speech](test/undercover-game/screenshots/accessible-high-contrast/speech.png) ·
+[Voting](test/undercover-game/screenshots/accessible-high-contrast/vote.png) ·
+[Tie-break PK](test/undercover-game/screenshots/accessible-high-contrast/pk.png) ·
+[Eliminated](test/undercover-game/screenshots/accessible-high-contrast/out.png) ·
+[Game Over](test/undercover-game/screenshots/accessible-high-contrast/finished.png)
+
+### Recorded game
+
+The [111-second game recording](test/undercover-game/recordings/accessible-high-contrast.mp4) follows a full six-player live session (1 referee Bot + 5 LLM player Bots + 1 human player at seat 1) running in the local Avernet client against a standalone BCS server. After switching the side panel to **无障碍大字**, all 15 node states across the speech run (7 nodes) and voting run (8 nodes) matched the BCS server: seats 1–6 spoke strictly in serial order before `collect`, all six `vote_N` nodes fanned out concurrently within 70 ms after `vote_start` while keeping ballots hidden, and `tally` started 4 ms after the final ballot to publish the civilian victory (`undercover-result-v1-r1-a1.json`) in the high-contrast finale dialog.

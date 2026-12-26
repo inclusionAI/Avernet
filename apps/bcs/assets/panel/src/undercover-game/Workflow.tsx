@@ -40,7 +40,7 @@ export function Workflow({ model, graph, timeline, children }: { model: Undercov
   return <section className="workflow" tabIndex={timeline ? -1 : undefined} data-region={timeline ? 'workflow' : 'notebook-workflow'} aria-label="本轮协作流程">
     <h3>{timeline ? '本轮协作' : '本轮进度'}{model.terminal && model.status !== 'completed' && ' · 中断时快照'}{children}</h3>
     {graph?.nodes.length ? <ol className="flow">
-      {(steps ?? [graph.nodes]).map(step => <li className="step" key={step[0].node_id}>
+      {(steps ?? [graph.nodes]).map(step => <li className="step" key={step[0].node_id} data-parallel={steps && step.length > 1 || undefined} aria-current={timeline && step.some(n => n.status === 'running' || n.status === 'ready') ? 'step' : undefined}>
         {steps && step.length > 1 && <small>并行</small>}
         <ul>{step.map(node => <li className="node" data-node-id={timeline ? node.node_id : undefined} data-node-status={node.status ?? 'pending'} key={node.node_id}>
           <b>{nodeLabel(node)}</b>
