@@ -86,6 +86,19 @@ class BcnRuntimeTest {
             assertEquals(1, calls.get());
             assertEquals(2, sent.stream().filter(frame -> frame.path("id").asText().equals("ready-1")).count());
             assertEquals(1, sent.stream().filter(frame -> frame.path("event").asText().equals("chat")).count());
+
+            List<ObjectNode> frames = List.copyOf(sent);
+            ObjectNode ack = frames.get(0);
+            assertEquals("res", ack.path("type").asText());
+            assertEquals("ready-1", ack.path("id").asText());
+            assertTrue(ack.path("ok").asBoolean());
+            assertEquals("ready-1", ack.path("payload").path("run_id").asText());
+            ObjectNode finalEvent = frames.stream()
+                    .filter(frame -> frame.path("payload").path("state").asText().equals("final"))
+                    .findFirst().orElseThrow();
+            assertEquals("ready-1", finalEvent.path("payload").path("runId").asText());
+            assertTrue(frames.indexOf(ack) < frames.indexOf(finalEvent),
+                    "The initial ACK must precede final even when the player returns immediately");
         }
     }
 
