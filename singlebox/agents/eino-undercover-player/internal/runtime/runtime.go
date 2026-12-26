@@ -49,6 +49,7 @@ func New(ctx context.Context, p Player, send Sender, m *Memory, budget time.Dura
 	ctx, cancel := context.WithCancel(ctx)
 	return &Runtime{ctx: ctx, cancel: cancel, player: p, send: send, mem: m, budget: budget, abortWait: 2 * time.Second}
 }
+func (r *Runtime) Done() <-chan struct{} { return r.ctx.Done() }
 func (r *Runtime) Close() {
 	r.cancel()
 	r.mem.mu.Lock()
@@ -102,6 +103,17 @@ func (r *Runtime) Dispatch(f *protocol.Frame) {
 }
 func (r *Runtime) start(f *protocol.Frame) {
 	id, s := f.ID, f.Params.Session
+	budget := r.budget
+	if ms := f.Params.Timeout; ms != nil {
+		if *ms <= 0 {
+			r.Reject(id, "invalid_request")
+			return
+		}
+		// 先比较毫秒数，避免不受信任的大数在转换时溢出。
+		if *ms <= budget.Milliseconds() {
+			budget = time.Duration(*ms) * time.Millisecond
+		}
+	}
 	m := r.mem
 	m.mu.Lock()
 	if v := m.runs[id]; v != nil {
@@ -144,7 +156,11 @@ func (r *Runtime) start(f *protocol.Frame) {
 	if task.Word != "" {
 		m.private[s] = task.Private
 	}
-	ctx, cancel := context.WithTimeout(r.ctx, r.budget)
+	if r.ctx.Err() != nil {
+		m.mu.Unlock()
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.ctx, budget)
 	v := &run{id: id, session: s, owner: r, cancel: cancel, done: make(chan struct{})}
 	m.runs[id] = v
 	m.mu.Unlock()
@@ -153,7 +169,15 @@ func (r *Runtime) start(f *protocol.Frame) {
 		cancel()
 		return
 	}
+	// 即使模型忽略取消，截止时间也能独立交付 error。
+	stop := context.AfterFunc(ctx, func() { r.finish(v, ctx, "", ctx.Err()) })
 	go func() {
+		defer stop()
+		if ctx.Err() != nil {
+			close(v.done)
+			r.finish(v, ctx, "", ctx.Err())
+			return
+		}
 		out, err := r.player.Answer(ctx, task)
 		close(v.done)
 		r.finish(v, ctx, out, err)
@@ -174,10 +198,12 @@ func (r *Runtime) finish(v *run, ctx context.Context, out string, err error) {
 		return
 	}
 	cancel := v.cancel
+	deadline, _ := ctx.Deadline()
+	expired := ctx.Err() != nil || !time.Now().Before(deadline)
 	r.complete(v)
 	r.mem.mu.Unlock()
 	defer cancel()
-	if err != nil || out == "" || ctx.Err() != nil {
+	if err != nil || out == "" || expired {
 		r.emit(v, Frame{"state": "error", "errorCode": "PLAYER_EXECUTION_FAILED", "errorMessage": "Player task failed"})
 		return
 	}

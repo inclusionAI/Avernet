@@ -15,10 +15,12 @@ func abortFrame(id, s, run string) *protocol.Frame {
 	return f
 }
 func TestAbort(t *testing.T) {
+	started := make(chan struct{})
 	stopped := make(chan struct{})
 	release := make(chan struct{})
 	r, ch := setup(t, func(ctx context.Context, d *domain.Task) (string, error) {
 		if d.Word == "松树" {
+			close(started)
 			<-ctx.Done()
 			close(stopped)
 			<-release
@@ -27,6 +29,7 @@ func TestAbort(t *testing.T) {
 	})
 	r.Dispatch(req("a", "g:a"))
 	next(t, ch)
+	<-started
 	for _, f := range []*protocol.Frame{abortFrame("x", "g:a", "z"), abortFrame("x", "g:b", "a")} {
 		r.Dispatch(f)
 		if next(t, ch)["ok"] != false {
