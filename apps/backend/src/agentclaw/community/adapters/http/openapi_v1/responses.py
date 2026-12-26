@@ -910,9 +910,8 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     # returns ``None`` first — absence is empty content, not an error).
     httpx.HTTPStatusError: (502, "Upstream service error"),
 }
-# Most public categories retain the ordinary ``xxx000`` business code.  A
-# small, explicit override table lets a category expose a stable actionable
-# subcode without changing any existing public response.
+# Most public categories retain the ordinary ``xxx000`` business code; the
+# explicit overrides below expose a stable actionable subcode instead.
 ENVELOPE_ERROR_CODES: dict[type[Exception], int] = {
     EngineCallerRuntimePreparingError: 409113,
     PersonalSpaceDeletionError: SpaceErrorCode.PERSONAL_SPACE_NOT_DELETABLE,
@@ -935,6 +934,7 @@ ENVELOPE_ERROR_CODES: dict[type[Exception], int] = {
     **GENOME_ENVELOPE_ERROR_CODES,
     CliToolConflictError: 409110,
     CliToolUnsupportedError: 409111,
+    AcliEngineUnsupportedError: 501001,
     CliToolRefusedError: 422110,
     CliToolTooLargeError: 413110,
     LocalSkillRuntimeSyncError: 502102,
