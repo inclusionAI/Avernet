@@ -11,6 +11,15 @@ ChatFailureCategory = Literal["error", "rate_limit", "aborted"]
 
 LLM_RATE_LIMIT_ERROR_CODE = "LLM_CALL_RATE_LIMIT_EXCEEDED"
 BOT_RUN_ABORTED_ERROR_CODE = "BOT_RUN_ABORTED"
+BOT_SESSION_CONNECTION_LOST_ERROR_CODE = "BOT_SESSION_CONNECTION_LOST"
+
+# Transport-level disconnect sources (WS recv-loop close, a2a fallback leg
+# loss) share one machine-readable code so availability failures stay
+# distinguishable from engine business errors in baas_bot_run.error_code.
+TRANSPORT_DISCONNECT_ERROR_CODES: dict[str, str] = {
+    "disconnect": BOT_SESSION_CONNECTION_LOST_ERROR_CODE,
+    "fallback_disconnect": BOT_SESSION_CONNECTION_LOST_ERROR_CODE,
+}
 
 RATE_LIMIT_ERROR_CODES: frozenset[str] = frozenset(
     {
