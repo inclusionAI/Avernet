@@ -125,8 +125,11 @@ _OWNER_ADDRESSED_ELSEWHERE = {
     ("get", "/openapi/v1/bots/{bot_id}/channels/bcn-bindings"),
     ("post", "/openapi/v1/bots/{bot_id}/channels/bcn-bindings"),
     ("delete", "/openapi/v1/bots/{bot_id}/channels/bcn-bindings/{binding_id}"),
-    # Caller status names the source owner and has no stage-selection input.
+    # Caller status and recovery name the source owner; recovery is fixed to
+    # the authenticated subject's published runtime, without stage selection.
     ("get", "/openapi/v1/bots/{bot_id}/caller-instance/status"),
+    ("get", "/openapi/v1/bots/{bot_id}/caller-instance/conversation-status"),
+    ("post", "/openapi/v1/bots/{bot_id}/caller-instance/restart"),
     # Service-Bot evaluation addresses a bot by (owner, bot_id), but takes no
     # runtime stage: its records, tasks, and Eval-zone environments are
     # bot/version scoped, not runtime scoped. Every evaluation route

@@ -198,7 +198,9 @@ export function useCallerConversationRuntime(
             return;
           }
           poll = true;
-          await new Promise((resolve) => window.setTimeout(resolve, 3000));
+          await new Promise((resolve) => {
+            window.setTimeout(resolve, 3000);
+          });
         } while (!signal.aborted && Date.now() - started < 150_000);
         throw new Error('Caller recovery timed out');
       } catch {

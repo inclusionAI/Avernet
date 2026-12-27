@@ -82,7 +82,9 @@ it('does not mark a failed health request abnormal', async () => {
 
 it('bounds background observations across independently arriving directory groups', async () => {
   const completions: Array<(value: { data: { exists: boolean; alive: boolean; preparing: boolean } }) => void> = [];
-  observe.mockImplementation(() => new Promise((resolve) => completions.push(resolve)));
+  observe.mockImplementation(() => new Promise((resolve) => {
+    completions.push(resolve);
+  }));
   const initial = directory(view('a'), view('b'));
   const { rerender } = renderHook(({ bots }) => useCallerConversationRuntime('user', bots), {
     initialProps: { bots: initial },
@@ -95,7 +97,7 @@ it('bounds background observations across independently arriving directory group
 });
 
 it('uses generic creation feedback until the server confirms Caller preparation', () => {
-  observe.mockImplementation(() => new Promise(() => undefined));
+  observe.mockImplementation(() => new Promise(() => {}));
   const bot = view('unknown');
   const bots = directory(bot);
   const { result } = renderHook(() => useCallerConversationRuntime('user', bots));
