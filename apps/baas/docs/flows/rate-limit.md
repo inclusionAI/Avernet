@@ -1,13 +1,62 @@
-# Run rate-limit boundary
+# Run and message-admission rate-limit boundaries
 
 ## Scope and ownership
 
-Upstream TEClaw rejects session admission or an LLM call when a Bot exceeds its
-active-session or call limit. BaaS turns that rejection into a terminal run
-outcome instead of a generic failure: the engine adapter owns the upstream
-translation, the run-outcome helpers persist `RATE_LIMIT`, and the delivery
-routers expose HTTP 429. BaaS does not retry a rate-limited run on its own; the
-caller decides whether to deliver again.
+BaaS has two independent rate-limit boundaries at the OpenAPI message entry:
+
+- **Message admission (before delivery).** `POST /openapi/v1/messages` and
+  `POST /openapi/v1/messages/stream` check a per-target-Bot request budget
+  before the handler runs. A confirmed rejection returns HTTP 429 with
+  `error_code="MESSAGE_RATE_LIMITED"` before any run is created; the request
+  never reaches `BotRunner` and has no run record to poll. This admission is
+  independent of `bot_qpm`, which limits how many runs a Bot may have active in
+  the run queue.
+- **Run rate limit (after delivery).** Upstream TEClaw rejects session
+  admission or an LLM call when a Bot exceeds its active-session or call
+  limit. BaaS turns that rejection into a terminal run outcome instead of a
+  generic failure: the engine adapter owns the upstream translation, the
+  run-outcome helpers persist `RATE_LIMIT`, and the delivery routers expose
+  HTTP 429. BaaS does not retry a rate-limited run on its own; the caller
+  decides whether to deliver again.
+
+## Message admission boundary
+
+1. **Configuration.** `user_config.message_rate_limit` holds `enabled`
+   (default `false`), `namespace` (default `"default"`), a `default` budget and
+   exact-match `overrides` keyed by normalized `bot_id`; a budget is `rate`
+   (per second) plus `burst`. `plugins.message_rate_limit_policy` selects the
+   policy provider (`config_file` by default, or `bot_qpm_config`), and
+   `plugins.message_rate_limiter` selects the limiter provider (community ships
+   only `noop`; an enterprise overlay registers the real limiter). Enabling
+   admission with `noop`, or with `config_file` and no `default`, is a
+   `ConfigError` at composition time. When disabled, the service admits
+   directly without resolving a policy.
+2. **Policy resolution.** `config_file` returns the override for an exact
+   normalized `bot_id`, otherwise `default`. `bot_qpm_config` reads
+   `baas_bot_qpm_config.ingress_qpm` and maps it to `rate = ingress_qpm / 60`,
+   `burst = ingress_qpm`; a missing row, non-positive value or lookup failure
+   resolves `None` (unlimited). Any provider may resolve `None` to leave that
+   Bot unlimited.
+3. **Request admission.** The dependency is attached only to the two message
+   delivery handlers and runs after API-key validation. It parses the JSON
+   body's `bot_id`, normalizes zero-padded entity IDs, authorizes the target
+   through the existing Bot policy check, then calls `admit(bot_id=...)` with
+   the canonical `bot_id` returned by that check (so aliases share one bucket)
+   once per HTTP request, including SSE. Authorization happens before budget
+   consumption, so an unauthorized target never consumes a token. Malformed or
+   botless bodies are left to the handler validation.
+4. **Decision.** A confirmed rejection becomes the shared 429 envelope:
+   `{"code": 42901, "error_code": "MESSAGE_RATE_LIMITED", "message": ...}`
+   with `Retry-After` set to at least one second; the handler and `BotRunner`
+   do not run. An allowed request continues unchanged. Because the dependency
+   runs before the response starts, a rejected streaming request also receives
+   HTTP 429 rather than HTTP 200.
+5. **Fail-open.** A limiter backend failure
+   (`MessageRateLimiterUnavailableError`, including an ambiguous timeout) logs
+   `message rate limit dependency failure (ambiguous=...)` and admits the
+   request instead of returning 429. A deployment that enables admission
+   without a reachable backend therefore forwards traffic; that dependency
+   failure log line, not 429 rates, is the alerting signal.
 
 ## Ordered path
 
@@ -43,16 +92,21 @@ caller decides whether to deliver again.
 
 ## Failure boundaries
 
-- **HTTP 429 vs. mid-stream SSE HTTP 200.** HTTP 429 is returned only when
-  `BotRateLimitError` (or `TooManyRequestsError`) is raised before the response
-  starts—covering session admission and synchronous delivery rejections. On the
-  Open API and Gateway SSE streaming routes, chunk consumption happens inside
-  `StreamingResponse` after the HTTP 200 headers are sent, so a mid-stream
-  LLM-call limit cannot return HTTP 429; it retains **HTTP 200** and reports the
-  terminal rejection through an SSE `chat` event with `state="rate_limit"`.
-  Streaming clients must check for `chat` events with `state="rate_limit"`
-  rather than relying solely on HTTP 429, and use `error_code` and the transport
-  stage to distinguish admission rejections from mid-stream LLM-call limits.
+- **HTTP 429 vs. mid-stream SSE HTTP 200.** HTTP 429 is returned only before
+  the response starts: message admission (`MESSAGE_RATE_LIMITED`), session
+  admission (`BotRateLimitError`), and the local task-concurrency rejection
+  (`TooManyRequestsError`). On the Open API and Gateway SSE streaming routes,
+  chunk consumption happens inside `StreamingResponse` after the HTTP 200
+  headers are sent, so a mid-stream LLM-call limit cannot return HTTP 429; it
+  retains **HTTP 200** and reports the terminal rejection through an SSE `chat`
+  event with `state="rate_limit"`. Streaming clients must check for `chat`
+  events with `state="rate_limit"` rather than relying solely on HTTP 429, and
+  use `error_code` and the transport stage to distinguish message admission,
+  session admission and mid-stream LLM-call limits.
+- Message admission is per request, not per run: it rejects before a run record
+  exists and does not write `RATE_LIMIT` run status. Its `Retry-After` comes
+  from the limiter provider; for a fixed-window backend it is window-granular
+  and a window boundary can admit up to about twice the burst.
 - A rate-limited run is terminal. Polling
   `GET /openapi/v1/messages/{message_id}` returns `status=RATE_LIMIT` and the
   stored code, falling back to `"DEFAULT"` when none was stored. `FAILED`
@@ -63,6 +117,12 @@ caller decides whether to deliver again.
 
 ## Contracts and evidence
 
+- Message admission: [ADR-0024](../adr/0024-openapi-message-rate-limiting.md),
+  [OpenAPI dependency](../../src/secbaas/community/adapters/web/routers/open_api/dependencies.py),
+  [service](../../src/secbaas/community/core/service/message_rate_limit/_service.py),
+  [composition](../../src/secbaas/community/core/service/message_rate_limit/_builder.py),
+  [policy providers](../../src/secbaas/community/plugins/message_rate_limit_policy/)
+  and the [message router](../../src/secbaas/community/adapters/web/routers/open_api/message_router.py)
 - [Error types](../../src/secbaas/community/api/bot_runtime/_exceptions.py)
   and the [shared 429 builder](../../src/secbaas/community/adapters/web/rate_limit.py)
 - [TEClaw adapter translation](../../src/secbaas/community/plugins/bot/engine_adapter/teclaw/real/_real_teclaw.py)
@@ -72,8 +132,12 @@ caller decides whether to deliver again.
 - Routers: [Open API messages](../../src/secbaas/community/adapters/web/routers/open_api/message_router.py)
   and [Gateway messages](../../src/secbaas/community/adapters/web/routers/gateway/message_router.py)
 - Tests: `tests/unit/core/service/bot_run/test_teclaw_rate_limit.py`; polling
-  contract in `tests/unit/adapters/web/open_api/test_message_polling_contract.py`.
+  contract in `tests/unit/adapters/web/open_api/test_message_polling_contract.py`;
+  admission in `tests/unit/adapters/web/open_api/test_message_rate_limit_wiring.py`,
+  `tests/unit/core/service/message_rate_limit/`,
+  `tests/unit/plugins/message_rate_limit_policy/test_config_file.py` and
+  `tests/unit/plugins/message_rate_limit_policy/test_bot_qpm_config.py`.
 
-Verified against Avernet dev `260d8942`. Source and tests at the target
+Verified against Avernet dev `b694f177`. Source and tests at the target
 revision are authoritative; deployed upstream limits and runtime observations
 must be checked separately.
