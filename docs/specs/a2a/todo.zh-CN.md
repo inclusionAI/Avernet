@@ -104,15 +104,15 @@ BCN 调用 Agent 时，需要传递 userId 等业务上下文，供 Agent 或 Mo
 
 - 网关宿主把调用方的 `SendMessageRequest.metadata` 存入内联 payload 的顶层键 `requestMetadata`（JSON 对象，与 `parts`、消息级 `metadata` 并列）。Connector 把非空对象原样作为下行 `SendMessageRequest.metadata` 发出，包含嵌套值；首次发送、任务续交、重发、流式和非流式一致，无需开关。
 - 缺失或为空对象时，下行请求不带 `metadata`，与此前一致。
-- 值不是对象，或顶层键为 `bcn`、以 `bcn_` 开头时，以 `request_invalid` 拒绝，不发起调用。这些键名由平台保留，不接受调用方传入。
-- 这些字段由调用方提供，平台不校验其含义，不代表已验证的身份，也不授予任何权限。Connector 不把内容写入日志或错误码。
+- 值不是对象时，以 `request_invalid` 拒绝，不发起调用。
+- Connector 不检查键名，键名规则由发出请求的 A2A 客户端负责。因此其中所有键（包括 `bcn` 和 `bcn_*`）都由调用方提供，平台不校验其含义，不能当作可信身份，也不授予任何权限。Connector 不把内容写入日志或错误码。
 - 消息级 `message.metadata` 不受影响：`tags` 仍需宿主显式开启才转发，其他键仍不下发。
 
 实现及验证见 [Connector 说明](../../../apps/bcs/crates/application/bcs-app-a2a-delivery/CONTEXT.md#distributed-connector)。
 
 ### 实施范围
 
-1. **字段规范**：确定扩展 URI 和版本，在请求 metadata 的 URI 命名空间下传递 `userId`。调用方自带的业务字段已按“当前进展”原样透传；由平台生成的可信字段仍需逐项确认，明确类型、必填条件、长度、缺省行为及字段含义，并使用平台保留的键名，不与调用方字段混用。
+1. **字段规范**：确定扩展 URI 和版本，在请求 metadata 的 URI 命名空间下传递 `userId`。调用方自带的业务字段已按“当前进展”原样透传；由平台生成的可信字段仍需逐项确认，明确类型、必填条件、长度、缺省行为及字段含义，以及接收方如何将其与调用方自带字段区分。
 2. **声明与协商**：AgentCard 声明支持的上下文扩展，调用时通过 A2A-Extensions 协商。对依赖用户身份才能执行的业务，缺少必需上下文或不支持扩展时明确拒绝，不回退为共享或默认用户。
 3. **可信来源**：BCN 从已认证并获授权的调用上下文生成字段，不直接信任用户消息、模型生成参数或任意外部 metadata。确认是否复用公司网关/RPC 的可信身份机制，或采用可验证的短期断言；本待办不预先指定 JWT 或另建签名体系。
 4. **接收与映射**：Java SDK 提供上下文解析及验证扩展点。验证成功后，MobileAgentBase adapter 将 userId 映射至其私有 `SendMessageRequest.userId`，其他宿主按自身业务上下文接口接入。

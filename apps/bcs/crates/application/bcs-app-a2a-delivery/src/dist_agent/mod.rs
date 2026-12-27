@@ -507,15 +507,14 @@ fn message_tags(payload: &Value) -> Option<&[Value]> {
 }
 
 /// The caller's request-level metadata, which a gateway host stores in the
-/// inline payload under `requestMetadata`. Absent or empty means none. A
-/// value that is not an object, or that has a top-level key reserved for the
-/// platform (`bcn`, or starting with `bcn_`), is an error: a caller must not
-/// be able to supply a field the platform may later issue itself. The
-/// content is business data: it is neither logged nor put into an error.
+/// inline payload under `requestMetadata`. Absent or empty means none; a
+/// value that is not an object is an error. Key names are not checked here:
+/// every key, whatever its name, is supplied by the caller, and rules about
+/// names belong to the A2A client that sends the request. The content is
+/// business data: it is neither logged nor put into an error.
 fn request_metadata(payload: &Value) -> Result<Option<&serde_json::Map<String, Value>>, ()> {
     match payload.get("requestMetadata") {
         None => Ok(None),
-        Some(Value::Object(fields)) if fields.keys().any(|key| key == "bcn" || key.starts_with("bcn_")) => Err(()),
         Some(Value::Object(fields)) => Ok(Some(fields).filter(|fields| !fields.is_empty())),
         Some(_) => Err(()),
     }

@@ -136,7 +136,7 @@ async fn request_and_message_metadata_stay_apart() {
 }
 
 #[tokio::test]
-async fn request_metadata_that_is_not_an_object_or_has_a_reserved_key_is_rejected_without_a_call() {
+async fn request_metadata_that_is_not_an_object_is_rejected_without_a_call() {
     let (client, agent) = fixture().await;
     let unary_agent = Arc::new(Agent::default());
     let unary = unary_client(&unary_agent);
@@ -146,10 +146,6 @@ async fn request_metadata_that_is_not_an_object_or_has_a_reserved_key_is_rejecte
         json!(7),
         json!(true),
         json!([{"orderId": "order-7781"}]),
-        json!({"bcn": {"caller": "someone"}}),
-        json!({"orderId": "order-7781", "bcn": true}),
-        json!({"bcn_caller": "someone"}),
-        json!({"orderId": "order-7781", "bcn_": 1}),
     ];
     for (index, metadata) in cases.into_iter().enumerate() {
         let extra = json!({"requestMetadata": metadata});
@@ -161,13 +157,16 @@ async fn request_metadata_that_is_not_an_object_or_has_a_reserved_key_is_rejecte
         assert_eq!(name(&outcome), "rejected:request_invalid", "unary case {index}");
     }
     assert_eq!(agent.count() + unary_agent.count(), 0);
+}
 
-    // Only the top level is reserved, and only the exact name or prefix.
-    let allowed = json!({"BCN": 1, "bcnx": 2, "x_bcn_y": 3, "nested": {"bcn": 4, "bcn_caller": 5}});
+#[tokio::test]
+async fn key_names_are_not_checked() {
+    let (client, agent) = fixture().await;
+    let any = json!({"bcn": {"caller": "someone"}, "bcn_caller": "someone", "bcn_": 1, "": 2, "orderId": "order-7781"});
     agent.on("SendStreamingMessage", direct_answer());
-    let send = request_with("r", json!({"requestMetadata": allowed.clone()}));
+    let send = request_with("r", json!({"requestMetadata": any.clone()}));
     assert_eq!(name(&client.start(&target(), send).await), "completed");
-    assert_eq!(agent.call(0)["params"]["metadata"], allowed);
+    assert_eq!(agent.call(0)["params"]["metadata"], any);
 }
 
 #[tokio::test]
@@ -177,8 +176,8 @@ async fn request_metadata_is_not_logged_when_sent_or_rejected() {
     agent.on("SendStreamingMessage", direct_answer());
     let send = request_with("d-meta:start", json!({"requestMetadata": {"orderId": "order-7781"}}));
     assert_eq!(name(&client.start(&target(), send).await), "completed");
-    let refused = request_with("d-bad:start", json!({"requestMetadata": {"bcn_caller": "someone-7781"}}));
-    // The refusal is the fixed code alone: it names no key and no value.
+    let refused = request_with("d-bad:start", json!({"requestMetadata": "caller=someone-7781"}));
+    // The refusal is the fixed code alone: it carries no part of the value.
     let outcome = client.start(&target(), refused).await;
     assert!(matches!(&outcome, SendOutcome::Rejected { code } if code == "request_invalid"), "{}", name(&outcome));
 
@@ -186,7 +185,7 @@ async fn request_metadata_is_not_logged_when_sent_or_rejected() {
     assert_eq!(lines.len(), 3, "two lines for the send, one for the refusal");
     assert!(lines[2].contains("A2A send not attempted") && lines[2].contains("request_invalid"), "{}", lines[2]);
     for line in &lines {
-        for (n, forbidden) in ["orderId", "order-7781", "bcn_caller", "someone-7781", "requestMetadata", "metadata"].iter().enumerate() {
+        for (n, forbidden) in ["orderId", "order-7781", "caller", "someone-7781", "requestMetadata", "metadata"].iter().enumerate() {
             assert!(!line.contains(forbidden), "forbidden text #{n} in a log line");
         }
     }
