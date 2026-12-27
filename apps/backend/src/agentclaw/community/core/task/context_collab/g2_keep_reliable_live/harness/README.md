@@ -143,7 +143,8 @@ requests the supported maximum rather than assuming the first entry is newest.
 This does not expand the provider's own history window or guarantee a full
 session history. Any returned message counts; the harness does not filter by role
 or infer work from message text. Nonempty history consumes no intervention claim
-and remains eligible for inspection on later ticks. A successful empty response
+and remains eligible for inspection, but a deterministic cooldown keeps it from
+being re-read on every tick. A successful empty response
 immediately qualifies for recovery. A failed query is retried at most **three
 times after the initial attempt** (four attempts total), with a one-second wait
 between failures.
@@ -151,6 +152,18 @@ A later successful response wins, whether empty or nonempty. If all attempts
 fail, the Stage also qualifies. Cancellation propagates without retry or recovery.
 Missing delivery configuration or an untrustworthy persisted route fails closed
 rather than pretending a history request was made.
+
+A nonempty probe records a deterministic
+`skip_until = max(newest message + 10 minutes, Stage dispatch + 20 minutes)` in a
+small in-process table keyed by the action id — the same scope/Collet/rollout/
+Stage/state-entry/human-activity epoch as `intervention_id`. Until that instant
+the harness skips the remote read: stale work cannot fire earlier, and the
+ordinary idle rules still run their pure-SQL evaluation every tick. A new
+dispatch or a new human message opens a new epoch key and probes immediately;
+expired rows are dropped on access, the table is cleared when the keyset scan
+wraps, and a capacity bound keeps it well under 1 MiB. A nonempty session without
+a parseable timestamp falls back to the dispatch floor, and empty or failed
+history still takes the immediate missing-work claim path.
 
 After empty history or exhausted query retries, a short SQL transaction reserves
 an intervention only if the exact execution, human-activity epoch and eligibility

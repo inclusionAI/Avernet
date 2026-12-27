@@ -23,11 +23,60 @@ from .contracts import (
     HarnessActionKind,
     WorkHistory,
 )
+from .policy import probe_deferral
 
 logger = get_logger()
 
 _HISTORY_QUERY_RETRIES = 3
 _HISTORY_RETRY_DELAY = 1.0
+# Upper bound for the in-process probe cooldown table. Each row is one epoch
+# key plus an instant, so the default keeps the table well under 1 MiB.
+_MAX_PROBE_DEFERRALS = 1024
+
+
+class _ProbeDeferrals:
+    """Bounded skip-until table keyed by the deterministic harness epoch.
+
+    The key is ``HarnessAction.action_id``: it already spans scope, Collet,
+    rollout, Stage, state entry and human activity, so a new dispatch or a new
+    human message opens a new key and probes immediately without any explicit
+    invalidation. Entries expire on their own and ``clear`` bounds a scan cycle.
+    """
+
+    def __init__(self, capacity: int = _MAX_PROBE_DEFERRALS) -> None:
+        if type(capacity) is not int or capacity < 1:
+            raise ValueError("probe deferral capacity must be a positive integer")
+        self._capacity = capacity
+        self._skip_until: dict[str, datetime] = {}
+
+    def __len__(self) -> int:
+        return len(self._skip_until)
+
+    def defer(self, action_id: str, skip_until: datetime, now: datetime) -> None:
+        self.prune(now)
+        if action_id not in self._skip_until and len(self._skip_until) >= self._capacity:
+            # Bound memory: drop the entry closest to expiring first. Losing a
+            # live row costs one redundant read, never a missed intervention.
+            del self._skip_until[min(self._skip_until, key=self._skip_until.get)]
+        self._skip_until[action_id] = skip_until
+
+    def deferred(self, action_id: str, now: datetime) -> bool:
+        skip_until = self._skip_until.get(action_id)
+        if skip_until is None:
+            return False
+        if now >= skip_until:
+            del self._skip_until[action_id]
+            return False
+        return True
+
+    def prune(self, now: datetime) -> None:
+        for action_id in [
+            key for key, until in self._skip_until.items() if now >= until
+        ]:
+            del self._skip_until[action_id]
+
+    def clear(self) -> None:
+        self._skip_until.clear()
 
 
 def _parse_instant(value) -> datetime | None:
@@ -93,6 +142,8 @@ class ColletHarness:
         self._clock = clock
         self._mode_recovery = mode_recovery
         self._after_ids: dict[tuple[str, str], int] = {}
+        self._page_full: dict[tuple[str, str], bool] = {}
+        self._probe_deferrals = _ProbeDeferrals()
         self._tick_lock = asyncio.Lock()
 
     async def run_once(self, *, limit: int = 50) -> dict[str, int]:
@@ -114,15 +165,21 @@ class ColletHarness:
                             type(exc).__name__,
                         )
                 scope = (get_current_avernet_tenant(), get_current_env())
+                now = self._clock()
                 identities = await asyncio.to_thread(
                     self._repository.scan,
                     self._after_ids.get(scope, 0),
                     limit,
-                    self._clock(),
+                    now,
                 )
-                self._after_ids[scope] = (
-                    identities[-1] if len(identities) == limit else 0
-                )
+                self._probe_deferrals.prune(now)
+                full = len(identities) == limit
+                if not full and self._page_full.get(scope):
+                    # The keyset scan just wrapped past its last page; drop the
+                    # finished cycle's cooldowns so the table stays bounded.
+                    self._probe_deferrals.clear()
+                self._page_full[scope] = full
+                self._after_ids[scope] = identities[-1] if full else 0
                 result = {
                     "scanned": len(identities),
                     "sent": 0,
@@ -162,10 +219,18 @@ class ColletHarness:
                 return result
 
     async def _next_action(self, collet_id: int) -> HarnessAction | None:
+        now = self._clock()
         probe = await asyncio.to_thread(
-            self._repository.history_candidate, collet_id, self._clock()
+            self._repository.history_candidate, collet_id, now
         )
         if probe is not None:
+            if self._probe_deferrals.deferred(probe.action_id, now):
+                # A recent nonempty-history read already proved no history rule
+                # can fire before skip_until. Ordinary idle rules are pure SQL
+                # and still run on every tick.
+                return await asyncio.to_thread(
+                    self._repository.claim, collet_id, self._clock()
+                )
             history = await self._read_work_history(probe)
             if not history.has_messages:
                 # Remote reads hold no SQL lock. Reserve only if the exact
@@ -176,6 +241,16 @@ class ColletHarness:
                     self._clock(),
                     expected=probe,
                 )
+            if probe.dispatched_at is not None:
+                skip_until = probe_deferral(
+                    has_messages=True,
+                    last_message_at=history.last_message_at,
+                    dispatched_at=probe.dispatched_at,
+                )
+                if skip_until is not None:
+                    self._probe_deferrals.defer(
+                        probe.action_id, skip_until, now
+                    )
             if history.last_message_at is not None:
                 # Nonempty session: try the stale-work rule first, then fall
                 # through to the ordinary idle rules when the messages are fresh.

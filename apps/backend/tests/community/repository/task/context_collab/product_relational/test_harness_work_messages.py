@@ -110,15 +110,27 @@ async def test_history_failure_retries_three_times_but_empty_is_final(
 
 
 @pytest.mark.asyncio
-async def test_existing_messages_are_rechecked_without_consuming_a_claim(supervised):
+async def test_existing_messages_are_rechecked_after_the_probe_cooldown(supervised):
     h = supervised
     age_state(h, timedelta(minutes=11))
-    assert (await h.harness.run_once())["sent"] == 0
-    assert (await h.harness.run_once())["sent"] == 0
-    assert h.bot.get_session_messages.await_count == 2
+    now = [NOW]
+    harness = ColletHarness(
+        h.store,
+        SimpleNamespace(interactive=h.interactive),
+        h.bot,
+        clock=lambda: now[0],
+    )
+    assert (await harness.run_once())["sent"] == 0
+    # The nonempty, undated history defers the next read to dispatch+20min.
+    assert (await harness.run_once())["sent"] == 0
+    assert h.bot.get_session_messages.await_count == 1
     assert not audit(h, "product_runtime.harness.claimed")
+    # Once the cooldown expires the probe resumes; empty history then reaches
+    # the existing missing-work claim path.
+    now[0] = NOW + timedelta(minutes=9, seconds=1)
     h.bot.get_session_messages.return_value = []
-    assert (await h.harness.run_once())["sent"] == 1
+    assert (await harness.run_once())["sent"] == 1
+    assert h.bot.get_session_messages.await_count == 2
     assert h.interactive.await_args.args[2] == expected_message()
 
 

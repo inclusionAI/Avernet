@@ -40,6 +40,13 @@ def event_instant(event) -> datetime:
     return value.astimezone(timezone.utc)
 
 
+def action_payload(action: HarnessAction) -> dict:
+    """Durable claim shape; drop supervisor-only facts like the dispatch instant."""
+    payload = asdict(action)
+    payload.pop("dispatched_at", None)
+    return payload
+
+
 def latest_human_event(events):
     """Received messages count even if planning fails; legacy receipts still count.
 
@@ -210,10 +217,11 @@ class SqlColletHarnessRepository:
         )
         # G2 owns thresholds and identity. Reuse it here for both the initial
         # read and the locked claim check; never authorize a claim from old facts.
+        state_entered_at = event_instant(state)
         kind = due_action(
             S(rollout.status),
             now=now,
-            state_entered_at=event_instant(state),
+            state_entered_at=state_entered_at,
             last_human_at=event_instant(activity) if activity is not None else None,
             history_check=history_check,
             has_messages=has_messages,
@@ -239,7 +247,14 @@ class SqlColletHarnessRepository:
             if route is None:
                 raise Invalid("running Stage has no trustworthy delivery route")
         return HarnessAction(
-            action_id, root.id, rollout.id, stage.id, kind, stage.name, route
+            action_id,
+            root.id,
+            rollout.id,
+            stage.id,
+            kind,
+            stage.name,
+            route,
+            dispatched_at=state_entered_at,
         )
 
     def _carried_stage_names(self, session, axes, root, rollout):
@@ -335,7 +350,7 @@ class SqlColletHarnessRepository:
             if self.can_claim is not None and not self.can_claim(session):
                 return None
             self._append(
-                session, axes, root, action, "claimed", {"action": asdict(action)}
+                session, axes, root, action, "claimed", {"action": action_payload(action)}
             )
             session.flush()
             return action
@@ -376,7 +391,7 @@ class SqlColletHarnessRepository:
             if self._event(session, axes, root, action.action_id):
                 return None
             self._append(
-                session, axes, root, action, "claimed", {"action": asdict(action)}
+                session, axes, root, action, "claimed", {"action": action_payload(action)}
             )
             session.flush()
             return action
@@ -427,7 +442,7 @@ class SqlColletHarnessRepository:
             if root is None:
                 raise Invalid("harness outcome has no Collet")
             claim = self._event(session, axes, root, action.action_id)
-            expected = {"schema": "product-harness@1", "action": asdict(action)}
+            expected = {"schema": "product-harness@1", "action": action_payload(action)}
             if claim is None or load(claim.payload) != expected:
                 raise Invalid("harness outcome has no matching reservation")
             if (
