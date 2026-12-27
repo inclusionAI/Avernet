@@ -13,10 +13,10 @@ class CallerInstanceStatus(BaseModel):
 class CallerRecoveryStatus(BaseModel):
     """Whether the existing Caller has completed recovery and is healthy."""
 
-    ready: bool
+    ready: bool = Field(description="Whether the Caller recovery is complete and the runtime is healthy. False means recovery is still in progress.")
 
 
 class ConversationCallerStatus(CallerInstanceStatus):
     """Conversation-scoped observation also distinguishes an in-flight publication."""
 
-    preparing: bool
+    preparing: bool = Field(description="Whether the registered Caller has a publication in progress. False also covers an unallocated Caller.")
