@@ -14,9 +14,13 @@ class BotMessageFeedbackRepositoryProtocol(Protocol):
 
     @abstractmethod
     def recent_for_user(
-        self, *, bot_id: str, user_id: str, days: int, limit: int
+        self, *, bot_id: str, user_id: str, days: int, limit: int, entity_id: str = ""
     ) -> list["BotMessageFeedbackRecord"]:
-        """Read this user's feedback for a single Bot in the current environment."""
+        """Read the current owner's own feedback in this environment.
+
+        Pass the bare Bot ID and its verified entity locator. Web records can
+        use the stable entity address even after ownership changes.
+        """
         ...
 
     @abstractmethod

@@ -36,6 +36,14 @@ def test_scope_and_order_of_feedback(monkeypatch):
                 ("dev", "other", "target", 1),
                 ("dev", "me", "target", 10),
                 ("dev", "me", "other", 1),
+                ("dev", "me", "target:me", 1),
+                ("dev", "me", "target:other", 1),
+                ("dev", "other", "target:me", 1),
+                ("pre", "me", "target:me", 1),
+                ("dev", "me", "target:me", 10),
+                ("dev", "me", "target:me-too", 1),
+                ("dev", "me", "target:former", 0),
+                ("dev", "former", "target:former", 0),
             ],
             1,
         ):
@@ -55,8 +63,12 @@ def test_scope_and_order_of_feedback(monkeypatch):
             )
     reader = repo.BotMessageFeedbackRepository(NS(orm_session=sessions))
     opts = dict(bot_id="target", user_id="me", days=7)
-    assert [r.id for r in reader.recent_for_user(**opts, limit=20)] == [2, 1]
-    assert [r.id for r in reader.recent_for_user(**opts, limit=1)] == [2]
+    assert [r.id for r in reader.recent_for_user(**opts, limit=20)] == [7, 2, 1]
+    assert [r.id for r in reader.recent_for_user(**opts, limit=2)] == [7, 2]
+    assert [r.id for r in reader.recent_for_user(**opts, limit=1)] == [7]
+    moved = reader.recent_for_user(**opts, entity_id="former", limit=20)
+    assert [r.id for r in moved] == [13, 7, 2, 1]
+    assert [r.id for r in reader.recent_for_user(**opts, entity_id="former", limit=2)] == [13, 7]
 
 
 def test_text_snapshot_provenance_and_member_names():

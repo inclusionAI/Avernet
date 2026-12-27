@@ -3,11 +3,12 @@
 import hashlib
 import json
 from contextlib import asynccontextmanager
-from datetime import datetime
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 from avernet_evolution.core.evolution_strategy.local import (
     LocalWorkspace,
     StaticRevision,
@@ -19,6 +20,8 @@ from agentclaw.community.core.bot_genome.spec_models import (
     ToolsSpec,
 )
 
+from agentclaw.community.core.bot_message_feedback.models import AcBotMessageFeedback
+from agentclaw.community.core.repository.implementations.bot_message_feedback import repo
 from agentclaw.community.core.evolution_runs.control.bot_evaluation import (
     BotEvalBinding,
     BotEvalPair,
@@ -90,8 +93,33 @@ def test_verify_patch_on_host():
             check_edits(NS(base="base", ops=bad), manifest, snapshot)
 
 
-@pytest.mark.parametrize("new_run", [False, True])
-def test_feedback_is_opt_in_on_upgrade(tmp_path, new_run):
+@pytest.mark.parametrize(
+    "new_run, entity_id, stored_key",
+    [
+        (False, "", "target:owner"),
+        (True, "", "target:owner"),
+        (True, "owner", "target:owner"),
+        (True, "original", "target:original"),
+        (True, "original", "target:owner"),
+        (True, "original", "target"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_feedback_is_opt_in_on_upgrade(tmp_path, new_run, entity_id, stored_key, monkeypatch):
+    engine = create_engine("sqlite://")
+    AcBotMessageFeedback.__table__.create(engine)
+    sessions = sessionmaker(bind=engine)
+    monkeypatch.setattr(repo, "get_current_env", lambda: "dev")
+    feedback = repo.BotMessageFeedbackRepository(NS(orm_session=sessions.begin))
+    await feedback.upsert(
+        message_id="answer",
+        user_id="owner",
+        feedback_type="like",
+        message_content="a",
+        user_message_id="question",
+        user_message_content="q",
+        bot_id=stored_key,
+    )
     ports = Mock()
     evaluation = LocalEvaluation(
         registry=ports,
@@ -110,21 +138,11 @@ def test_feedback_is_opt_in_on_upgrade(tmp_path, new_run):
     )
     reader.get_revision.return_value = NS(spec=genome, revision=NS(id="parent", seq=1))
     reader.read_content.return_value = data
-    reader.recent_for_user.return_value = [
-        NS(
-            id=1,
-            user_id="secret",
-            feedback_type="like",
-            reason=None,
-            comment=None,
-            user_message_content="q",
-            message_content="a",
-            updated_at=datetime.now(),
-        )
-    ]
+    reader.recent_for_user.side_effect = feedback.recent_for_user
     options = {"include_feedback": True, "draft_only": True} if new_run else {}
     spec = BotExperienceSnapshotSpec(
         bot_id="target",
+        entity_id=entity_id,
         owner_id="owner",
         actor_id="owner",
         include_sessions=False,
@@ -137,6 +155,7 @@ def test_feedback_is_opt_in_on_upgrade(tmp_path, new_run):
         assert evidence["message_content"] == "a" and "user_id" not in evidence
     else:
         reader.recent_for_user.assert_not_called()
+    engine.dispose()
 
 
 def test_multi_asset_diff():
