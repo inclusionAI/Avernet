@@ -51,6 +51,24 @@ A2A client that sends the request. Every key, including `bcn` and `bcn_*`, is
 therefore supplied by the caller: none carries verified identity or grants
 permission. The Connector does not log the content or put it in error codes. See the [request metadata tests](tests/support/dist_request_metadata.rs).
 
+The caller context travels the same way. A gateway host stores it in the
+inline payload under the top-level key `caller`, a JSON object such as
+`{"userId": "...", "agentId": "..."}`, next to `parts`, `metadata` and the
+stored request-level metadata above. A nonempty object is written unchanged
+to the outgoing request's `metadata.bcn_caller`, together with those
+request-level fields, on starts, replies and resends, streaming and unary.
+The top-level `caller` replaces a `bcn_caller` key among those fields. With
+`caller` missing or empty, the request is as it is with those fields alone,
+and a `bcn_caller` key among them passes through like any other key. A
+`caller` that is not an object, `null` included, rejects the send as
+`request_invalid` before any call. The caller context is supplied by the
+client and passed on as received. BCS does not verify it, so `bcn_caller`
+proves no identity and an agent must not use it for permission decisions. The
+Connector does not log it or put it in error codes. Only this distributed
+client reads `caller`. No code in this repository writes it: the standalone
+HTTP gateway stores only the message, and the chat delivery driver does not
+build its requests from this payload. See the [caller context tests](tests/support/dist_caller_context.rs).
+
 Start and input use the stable request ID as the message ID. An unbound Start
 omits `contextId`. Input carries the stored Task ID and any known context.
 The client returns context separately on the Task reference or direct Message

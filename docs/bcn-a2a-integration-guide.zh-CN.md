@@ -24,7 +24,7 @@ BCN 与 Agent 使用 A2A 通信，用户仍然通过 BCN 工作台或 BCN API �
 | gRPC | 普通操作使用 Unary，流式输出使用 Server streaming；接入时与 BCN 平台确认 MOSN 路由及服务地址 |
 | JSON-RPC | 在 Card 中声明 A2A 1.0 的 JSON-RPC 接口，流式输出使用 SSE |
 | Agent 业务属性 | 通过 Card 中的 Data-only Extension 描述分类、标签等信息 |
-| 用户调用上下文 | 分布式 Direct A2A 链路中，网关宿主保存了调用方请求 metadata 时，Connector 把其中的业务字段原样传给 Agent；本仓库自带的独立 HTTP 网关目前不保存该字段。这些字段由调用方提供，不是已验证的身份。可信调用方身份尚未提供 |
+| 用户调用上下文 | 分布式 Direct A2A 链路中，网关宿主保存了调用方请求 metadata 时，Connector 把其中的业务字段原样传给 Agent；本仓库自带的独立 HTTP 网关目前不保存该字段。网关宿主保存了调用方上下文时，Connector 把它原样放在请求 `metadata.bcn_caller` 中传给 Agent。业务字段和调用方上下文都由调用方提供，BCN 不校验，不是已验证的身份，Agent 不得据此做权限判断。调用方上下文的校验尚未提供 |
 
 BCN 使用的 A2A 方法、请求格式及流式处理要求见第 5 节。
 
@@ -319,7 +319,7 @@ SendStreamingMessage 和 SendMessage 使用相同的消息结构：
 | message.taskId | 续交已有任务时填写，例如工具审批回复；普通新一轮对话不自动复用旧 Task |
 | message.role / parts | 用户输入使用 ROLE_USER，文本放在 parts[].text；role 不代表已验证的用户身份 |
 | configuration.returnImmediately | SendMessage 设置 true 时，接受任务后立即返回，后续跟踪 Task；非流式 Agent 只查询，不订阅 |
-| metadata | 请求级业务字段。分布式 Direct A2A 链路中，网关宿主保存了调用方的 `SendMessageRequest.metadata` 时，其中的键值（含嵌套值）原样到达 Agent，首次发送、任务续交、流式和非流式一致；调用方未提供、为空或网关宿主未保存时不带此字段。本仓库自带的独立 HTTP 网关目前不保存该字段，经它发起的调用不带请求级 metadata。该链路不检查键名，其中所有键（包括 `bcn` 和 `bcn_*`）都由调用方提供，BCN 不校验其含义，Agent 不能据此认定用户身份或授予权限；可信调用方身份尚未提供。消息级 `message.metadata` 不随之透传 |
+| metadata | 请求级业务字段。分布式 Direct A2A 链路中，网关宿主保存了调用方的 `SendMessageRequest.metadata` 时，其中的键值（含嵌套值）原样到达 Agent，首次发送、任务续交、流式和非流式一致；调用方未提供、为空或网关宿主未保存时不带此字段。本仓库自带的独立 HTTP 网关目前不保存该字段，经它发起的调用不带请求级 metadata。该链路不检查键名，其中所有键（包括 `bcn` 和 `bcn_*`）都由调用方提供，BCN 不校验其含义，Agent 不能据此认定用户身份或授予权限。网关宿主保存了调用方上下文（JSON 对象，例如 `{"userId": "...", "agentId": "..."}`）时，它原样出现在 `metadata.bcn_caller`，与业务字段并列，并覆盖调用方在请求 metadata 中自带的 `bcn_caller`；宿主未保存时，调用方自带的 `bcn_caller` 与其他键一样原样到达。`bcn_caller` 由调用方客户端提供，BCN 按收到的内容传递、不做校验，Agent 不得用它做权限判断；校验尚未提供。本仓库自带的独立 HTTP 网关目前也不保存调用方上下文。消息级 `message.metadata` 不随之透传 |
 
 JSON-RPC 的流式发送示例：
 
