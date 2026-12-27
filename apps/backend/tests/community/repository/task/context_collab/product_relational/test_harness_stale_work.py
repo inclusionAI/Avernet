@@ -6,7 +6,9 @@ whole-task retry through the existing Product ``interactive`` authority.
 """
 
 import json
+import asyncio
 from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
 from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
@@ -18,6 +20,12 @@ from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.
 )
 from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.contracts import (
     HarnessActionKind as K,
+)
+from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.service import (
+    ColletHarness,
+)
+from agentclaw.community.core.task.context_collab.l6_products.persistence.collet_harness import (
+    SqlColletHarnessRepository,
 )
 from tests.community.repository.task.context_collab.collet_harness_support import (
     NOW,
@@ -240,3 +248,100 @@ async def test_settled_or_reviewing_stage_never_triggers_stale(supervised, statu
     h.bot.get_session_messages.assert_not_awaited()
     h.interactive.assert_not_awaited()
     assert not audit(h, "product_runtime.harness.claimed")
+
+
+@pytest.mark.asyncio
+async def test_stale_claim_rechecks_scheduler_owner_after_history_read(supervised):
+    """Losing the scheduler lease during the remote read must fence the claim."""
+    h = supervised
+    age_state(h, timedelta(minutes=21))
+    allowed = [True]
+    h.store.can_claim = lambda session: allowed[0]
+
+    async def read_history(*args, **kwargs):
+        # A handover happens while the remote read holds no SQL transaction.
+        allowed[0] = False
+        return messages_aged(timedelta(minutes=11))
+
+    h.bot.get_session_messages.side_effect = read_history
+
+    assert await h.harness.run_once() == {
+        "scanned": 1,
+        "sent": 0,
+        "skipped": 1,
+        "errors": 0,
+    }
+    h.interactive.assert_not_awaited()
+    assert not audit(h, "product_runtime.harness.claimed")
+
+
+@pytest.mark.asyncio
+async def test_stale_claim_reserves_only_after_owner_recheck(supervised):
+    """Owner unchanged: the stale reservation still reads ownership in-transaction."""
+    h = supervised
+    age_state(h, timedelta(minutes=21))
+    checks = []
+
+    def can_claim(session):
+        checks.append(session)
+        return True
+
+    h.store.can_claim = can_claim
+    h.bot.get_session_messages.return_value = messages_aged(timedelta(minutes=11))
+
+    assert (await h.harness.run_once())["sent"] == 1
+    claim = json.loads(audit(h, "product_runtime.harness.claimed")[0][1])
+    assert claim["action"]["kind"] == K.STALE_WORK_INTERVENTION.value
+    assert checks  # ownership is re-read even when it has not changed
+
+
+@pytest.mark.asyncio
+async def test_ownership_switch_after_claim_keeps_existing_settlement(supervised):
+    """A committed reservation settles under its original rules after a handover."""
+    h = supervised
+    age_state(h, timedelta(minutes=21))
+    allowed = [True]
+    h.store.can_claim = lambda session: allowed[0]
+
+    with actor_context_scope(HARNESS_ACTOR):
+        probe = h.store.history_candidate(h.collet.id, NOW)
+        action = h.store.claim_stale(
+            h.collet.id,
+            NOW,
+            expected=probe,
+            last_message_at=NOW - timedelta(minutes=11),
+        )
+    assert action is not None
+    assert action.kind is K.STALE_WORK_INTERVENTION
+
+    allowed[0] = False  # handover after the reservation committed
+    with actor_context_scope(HARNESS_ACTOR):
+        h.store.finish(action, "sent", "run-1")
+    assert '"outcome":"sent"' in audit(h, "product_runtime.harness.result")[0][1]
+
+
+@pytest.mark.asyncio
+async def test_concurrent_stale_replicas_claim_once_with_owner_check(supervised):
+    h = supervised
+    age_state(h, timedelta(minutes=21))
+    h.bot.get_session_messages.return_value = messages_aged(timedelta(minutes=11))
+
+    def owner(session):
+        return True
+
+    h.store.can_claim = owner
+    replica_repo = SqlColletHarnessRepository(h.repo)
+    replica_repo.can_claim = owner
+    replica = ColletHarness(
+        replica_repo,
+        SimpleNamespace(interactive=h.interactive),
+        h.bot,
+        clock=lambda: NOW,
+    )
+
+    results = await asyncio.gather(h.harness.run_once(), replica.run_once())
+
+    assert sum(result["sent"] for result in results) == 1
+    assert h.interactive.await_count == 1
+    assert len(audit(h, "product_runtime.harness.claimed")) == 1
+    assert (await replica.run_once())["sent"] == 0
