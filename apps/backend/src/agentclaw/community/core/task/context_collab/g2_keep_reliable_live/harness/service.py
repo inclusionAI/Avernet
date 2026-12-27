@@ -16,11 +16,13 @@ from ...l6_products.product_profile_service.contracts import (
 from ...runtime_logging import runtime_span
 from .contracts import (
     PendingModeRecovery,
+    ClaimStatus,
     HARNESS_ACTOR,
     MESSAGES,
     ColletHarnessRepository,
     HarnessAction,
     HarnessActionKind,
+    HarnessObservation,
     WorkHistory,
 )
 
@@ -162,36 +164,43 @@ class ColletHarness:
                 return result
 
     async def _next_action(self, collet_id: int) -> HarnessAction | None:
-        probe = await asyncio.to_thread(
-            self._repository.history_candidate, collet_id, self._clock()
+        now = self._clock()
+        claim_at = now
+        # Observe first. A claimed intervention must not stop later reads: the
+        # snapshot is what lets a new stale/missing-work epoch be noticed.
+        observation = await asyncio.to_thread(
+            self._repository.history_observation, collet_id, now
         )
-        if probe is not None:
-            history = await self._read_work_history(probe)
-            if not history.has_messages:
-                # Remote reads hold no SQL lock. Reserve only if the exact
-                # execution and human-activity epoch still match.
-                return await asyncio.to_thread(
-                    self._repository.claim,
-                    collet_id,
-                    self._clock(),
-                    expected=probe,
-                )
-            if history.last_message_at is not None:
-                # Nonempty session: try the stale-work rule first, then fall
-                # through to the ordinary idle rules when the messages are fresh.
-                stale = await asyncio.to_thread(
-                    self._repository.claim_stale,
-                    collet_id,
-                    self._clock(),
-                    expected=probe,
-                    last_message_at=history.last_message_at,
-                )
-                if stale is not None:
-                    return stale
-        return await asyncio.to_thread(self._repository.claim, collet_id, self._clock())
+        if observation is not None:
+            history = await self._read_work_history(observation)
+            # Revalidate the snapshot with the clock read after the remote call:
+            # a query crossing the creation window must not authorize work.
+            claim_at = self._clock()
+            # Remote reads hold no SQL lock. Reserve only if the exact execution
+            # and human-activity epoch still matches the observation.
+            claim = await asyncio.to_thread(
+                self._repository.claim_observed,
+                collet_id,
+                claim_at,
+                observation=observation,
+                has_messages=history.has_messages,
+                last_message_at=history.last_message_at,
+            )
+            if claim.status is ClaimStatus.CLAIMED:
+                return claim.action
+            if claim.status is ClaimStatus.EPOCH_CHANGED:
+                # Execution or human input moved during the read: the old
+                # observation can never authorize a new action.
+                return None
+            if claim.status is ClaimStatus.LOST_OWNERSHIP:
+                # The Collet left our scheduling ownership; stop this tick.
+                return None
+            # ALREADY_CLAIMED / NOT_ELIGIBLE: the history rule has nothing to
+            # deliver, but ordinary 2h/6h rules remain independent.
+        return await asyncio.to_thread(self._repository.claim, collet_id, claim_at)
 
-    async def _read_work_history(self, action: HarnessAction) -> WorkHistory:
-        route = action.route
+    async def _read_work_history(self, observation: HarnessObservation) -> WorkHistory:
+        route = observation.route
         if self._delivery is None or route is None or route.provider != "openapi_bot":
             raise RuntimeError("harness history delivery is unavailable")
         attempts = _HISTORY_QUERY_RETRIES + 1
@@ -210,9 +219,9 @@ class ColletHarness:
                     "CONTEXT_COLLAB_ERROR, harness.history_query_failed "
                     "collet_id=%d rollout_id=%d stage_id=%d attempt=%d "
                     "max_attempts=%d error_type=%s",
-                    action.collet_id,
-                    action.rollout_id,
-                    action.stage_id,
+                    observation.collet_id,
+                    observation.rollout_id,
+                    observation.stage_id,
                     attempt,
                     attempts,
                     type(exc).__name__,
@@ -225,9 +234,9 @@ class ColletHarness:
                     "CONTEXT_COLLAB harness.history_checked collet_id=%d "
                     "rollout_id=%d stage_id=%d has_messages=%s "
                     "has_timestamp=%s attempts=%d",
-                    action.collet_id,
-                    action.rollout_id,
-                    action.stage_id,
+                    observation.collet_id,
+                    observation.rollout_id,
+                    observation.stage_id,
                     bool(messages),
                     last_message_at is not None,
                     attempt,
