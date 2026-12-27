@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | A2A-001 | BCN 下行 A2A Client 支持 JSON-RPC 绑定 | 已实现，通过本地合同验证 |
 | A2A-002 | AgentCard 支持 Data-only Extension 的规范化接入与使用 | 已实现原始数据保留及来源扩展消费，通过本地验证 |
-| A2A-003 | 基于请求 metadata 传递 userId 等调用上下文 | 分布式 Direct A2A 已支持调用方业务字段原样透传；可信调用方身份待定义字段与信任规则、待实施 |
+| A2A-003 | 基于请求 metadata 传递 userId 等调用上下文 | 分布式 Connector 已支持原样下发网关宿主保存的调用方业务字段；自带独立 HTTP 网关保存该字段、可信调用方身份的字段与信任规则待实施 |
 | A2A-004 | A2A 管理接口按路径 bot_id 选择对象，支持 source_agent_id 找回身份 | 已实现，通过本地合同验证 |
 | A2A-005 | 解除固定下行 token 依赖，本期支持无应用层凭据调用 | 已实现新入口匿名准入，兼容入口保留 Bearer；本地验证通过 |
 | A2A-006 | Card 更新不再要求 expected_revision | 已实现，通过本地合同验证 |
@@ -100,8 +100,9 @@ BCN 调用 Agent 时，需要传递 userId 等业务上下文，供 Agent 或 Mo
 
 ### 当前进展
 
-分布式 Direct A2A 链路已支持请求级业务字段透传，可信调用方身份仍未实现：
+分布式 Connector 已支持下发请求级业务字段，可信调用方身份仍未实现：
 
+- 本仓库自带的独立 HTTP 网关目前只保存消息本身，不写入 `requestMetadata`，经它发起的调用不带请求级 metadata。若要让它保存，需先去掉网关自用的控制键（如 `contextMode`）。
 - 网关宿主把调用方的 `SendMessageRequest.metadata` 存入内联 payload 的顶层键 `requestMetadata`（JSON 对象，与 `parts`、消息级 `metadata` 并列）。Connector 把非空对象原样作为下行 `SendMessageRequest.metadata` 发出，包含嵌套值；首次发送、任务续交、重发、流式和非流式一致，无需开关。
 - 缺失或为空对象时，下行请求不带 `metadata`，与此前一致。
 - 值不是对象时，以 `request_invalid` 拒绝，不发起调用。

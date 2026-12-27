@@ -542,7 +542,7 @@ gRPC 使用对应 metadata（如 `authorization`、`a2a-version`、`a2a-extensio
 | `tenant` | string，可选 | Card 接口声明的租户路由参数 |
 | `message` | Message，必填 | 本次输入；普通聊天统一 ROLE_USER，不据此推断真实终端用户身份 |
 | `configuration` | object，可选 | 本次调用配置 |
-| `metadata` | object，可选 | 请求级元数据。分布式 Direct A2A 链路把调用方提供的业务键值原样下发（含嵌套值），未提供或为空时省略。该链路不检查键名：所有键（包括 `bcn` 和 `bcn_*`）都由调用方提供，不是已验证的身份，不能授予权限 |
+| `metadata` | object，可选 | 请求级元数据。分布式 Direct A2A 链路中，网关宿主保存了调用方请求 metadata 时，Connector 把其中的业务键值原样下发（含嵌套值）；未提供、为空或网关宿主未保存时省略。本仓库自带的独立 HTTP 网关目前不保存该字段。该链路不检查键名：所有键（包括 `bcn` 和 `bcn_*`）都由调用方提供，不是已验证的身份，不能授予权限 |
 | `configuration.acceptedOutputModes` | string[] | BCN 当前请求 text/plain |
 | `configuration.returnImmediately` | boolean | true：SendMessage 创建/接受任务后立即返回；false/省略：按协议等待终态或中断态。非流式初始聊天传 true；流式请求不使用此字段，不靠此字段启动 Push |
 | `configuration.historyLength` | integer，可选 | 请求返回的 Task 历史条数上限；0 表示不含历史，省略不指定上限；BCN 不将 history 当成工具事件回放日志 |

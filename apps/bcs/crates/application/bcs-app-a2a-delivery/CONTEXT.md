@@ -41,7 +41,8 @@ cover streaming and unary sends.
 Request-level metadata is separate from message metadata and needs no opt-in.
 A gateway host stores the caller's `SendMessageRequest.metadata` in the inline
 payload under the top-level key `requestMetadata`, next to `parts` and
-`metadata`. A nonempty object becomes the outgoing request's `metadata`
+`metadata`. The [standalone HTTP gateway](../../adapters/http/bcs-dist-gateway-http/README.md)
+stores only the message and does not write this key. A nonempty object becomes the outgoing request's `metadata`
 unchanged, nested values included, on starts, replies and resends, streaming
 and unary. A missing or empty value leaves the request without `metadata`.
 A value that is not an object rejects the send as `request_invalid` before any
