@@ -542,7 +542,7 @@ gRPC 使用对应 metadata（如 `authorization`、`a2a-version`、`a2a-extensio
 | `tenant` | string，可选 | Card 接口声明的租户路由参数 |
 | `message` | Message，必填 | 本次输入；普通聊天统一 ROLE_USER，不据此推断真实终端用户身份 |
 | `configuration` | object，可选 | 本次调用配置 |
-| `metadata` | object，可选 | 请求扩展元数据；未知数据不能授予权限 |
+| `metadata` | object，可选 | 请求级元数据。分布式 Direct A2A 链路把调用方提供的业务键值原样下发（含嵌套值），未提供或为空时省略；顶层键 `bcn` 及 `bcn_` 前缀由平台保留，调用方传入时请求被拒绝。内容由调用方提供，不是已验证的身份，不能授予权限 |
 | `configuration.acceptedOutputModes` | string[] | BCN 当前请求 text/plain |
 | `configuration.returnImmediately` | boolean | true：SendMessage 创建/接受任务后立即返回；false/省略：按协议等待终态或中断态。非流式初始聊天传 true；流式请求不使用此字段，不靠此字段启动 Push |
 | `configuration.historyLength` | integer，可选 | 请求返回的 Task 历史条数上限；0 表示不含历史，省略不指定上限；BCN 不将 history 当成工具事件回放日志 |
@@ -887,7 +887,7 @@ Agent 接受请求后，尽早输出含有效 id 的 Task，再继续长时间�
 
 如果采用内存 TaskStore，进程重启会丢失状态，多实例也不会自动共享 Task 或执行归属。需要高可用时，宿主应集成共享存储、事件队列和执行协调；仅把内存 Map 换成 Redis 不等于完成多实例支持。BCN 不强制接入方创建 H2 数据库或去重表。
 
-业务工具的数据隔离不能依赖普通 ROLE_USER 或客户端任意 metadata。当前链路没有向 Agent 提供可验证的最终用户业务身份；需要查询个人数据时，先与平台约定可信身份与授权接入，不能把 Provider Bearer 当作个人身份。
+业务工具的数据隔离不能依赖普通 ROLE_USER 或客户端任意 metadata。请求 `metadata` 中透传的业务字段同样由调用方自行填写，只能当作业务参数使用。当前链路没有向 Agent 提供可验证的最终用户业务身份；需要查询个人数据时，先与平台约定可信身份与授权接入，不能把 Provider Bearer 当作个人身份。
 
 ## 10. 接入验收清单
 

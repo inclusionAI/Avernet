@@ -1,6 +1,6 @@
 # BCN A2A 适配待办
 
-更新日期：2026-11-04。
+更新日期：2026-12-27。
 
 本文持续记录已确认的后续适配需求，供范围讨论、排期和实施验收使用。待办不代表当前已支持的能力；对客接入约定见 [BCN A2A 注册与调用指南](../../bcn-a2a-integration-guide.zh-CN.md)，实现范围及限制见 [接口参考](../../bcn-a2a-api-reference.zh-CN.md)。后续需求按编号追加。
 
@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | A2A-001 | BCN 下行 A2A Client 支持 JSON-RPC 绑定 | 已实现，通过本地合同验证 |
 | A2A-002 | AgentCard 支持 Data-only Extension 的规范化接入与使用 | 已实现原始数据保留及来源扩展消费，通过本地验证 |
-| A2A-003 | 基于请求 metadata 传递 userId 等调用上下文 | 待定义字段与信任规则、待实施 |
+| A2A-003 | 基于请求 metadata 传递 userId 等调用上下文 | 分布式 Direct A2A 已支持调用方业务字段原样透传；可信调用方身份待定义字段与信任规则、待实施 |
 | A2A-004 | A2A 管理接口按路径 bot_id 选择对象，支持 source_agent_id 找回身份 | 已实现，通过本地合同验证 |
 | A2A-005 | 解除固定下行 token 依赖，本期支持无应用层凭据调用 | 已实现新入口匿名准入，兼容入口保留 Bearer；本地验证通过 |
 | A2A-006 | Card 更新不再要求 expected_revision | 已实现，通过本地合同验证 |
@@ -98,9 +98,21 @@ BCN 调用 Agent 时，需要传递 userId 等业务上下文，供 Agent 或 Mo
 
 这属于每次调用的上下文扩展，与 A2A-002 的 Card 纯描述数据不同。字段可传递不代表身份已可信；身份来源和授权规则需与字段协议一起确定。
 
+### 当前进展
+
+分布式 Direct A2A 链路已支持请求级业务字段透传，可信调用方身份仍未实现：
+
+- 网关宿主把调用方的 `SendMessageRequest.metadata` 存入内联 payload 的顶层键 `requestMetadata`（JSON 对象，与 `parts`、消息级 `metadata` 并列）。Connector 把非空对象原样作为下行 `SendMessageRequest.metadata` 发出，包含嵌套值；首次发送、任务续交、重发、流式和非流式一致，无需开关。
+- 缺失或为空对象时，下行请求不带 `metadata`，与此前一致。
+- 值不是对象，或顶层键为 `bcn`、以 `bcn_` 开头时，以 `request_invalid` 拒绝，不发起调用。这些键名由平台保留，不接受调用方传入。
+- 这些字段由调用方提供，平台不校验其含义，不代表已验证的身份，也不授予任何权限。Connector 不把内容写入日志或错误码。
+- 消息级 `message.metadata` 不受影响：`tags` 仍需宿主显式开启才转发，其他键仍不下发。
+
+实现及验证见 [Connector 说明](../../../apps/bcs/crates/application/bcs-app-a2a-delivery/CONTEXT.md#distributed-connector)。
+
 ### 实施范围
 
-1. **字段规范**：确定扩展 URI 和版本，在请求 metadata 的 URI 命名空间下传递 `userId`。其他字段按实际需求确认，不预先承诺整包透传；明确类型、必填条件、长度、缺省行为及字段含义。
+1. **字段规范**：确定扩展 URI 和版本，在请求 metadata 的 URI 命名空间下传递 `userId`。调用方自带的业务字段已按“当前进展”原样透传；由平台生成的可信字段仍需逐项确认，明确类型、必填条件、长度、缺省行为及字段含义，并使用平台保留的键名，不与调用方字段混用。
 2. **声明与协商**：AgentCard 声明支持的上下文扩展，调用时通过 A2A-Extensions 协商。对依赖用户身份才能执行的业务，缺少必需上下文或不支持扩展时明确拒绝，不回退为共享或默认用户。
 3. **可信来源**：BCN 从已认证并获授权的调用上下文生成字段，不直接信任用户消息、模型生成参数或任意外部 metadata。确认是否复用公司网关/RPC 的可信身份机制，或采用可验证的短期断言；本待办不预先指定 JWT 或另建签名体系。
 4. **接收与映射**：Java SDK 提供上下文解析及验证扩展点。验证成功后，MobileAgentBase adapter 将 userId 映射至其私有 `SendMessageRequest.userId`，其他宿主按自身业务上下文接口接入。

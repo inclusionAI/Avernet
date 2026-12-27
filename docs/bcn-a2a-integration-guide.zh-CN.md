@@ -24,7 +24,7 @@ BCN 与 Agent 使用 A2A 通信，用户仍然通过 BCN 工作台或 BCN API �
 | gRPC | 普通操作使用 Unary，流式输出使用 Server streaming；接入时与 BCN 平台确认 MOSN 路由及服务地址 |
 | JSON-RPC | 在 Card 中声明 A2A 1.0 的 JSON-RPC 接口，流式输出使用 SSE |
 | Agent 业务属性 | 通过 Card 中的 Data-only Extension 描述分类、标签等信息 |
-| 用户调用上下文 | 通过请求 metadata 传递 userId 等字段，并验证身份来源 |
+| 用户调用上下文 | 分布式 Direct A2A 链路把调用方请求 metadata 中的业务字段原样传给 Agent；这些字段由调用方提供，不是已验证的身份。可信调用方身份尚未提供 |
 
 BCN 使用的 A2A 方法、请求格式及流式处理要求见第 5 节。
 
@@ -319,7 +319,7 @@ SendStreamingMessage 和 SendMessage 使用相同的消息结构：
 | message.taskId | 续交已有任务时填写，例如工具审批回复；普通新一轮对话不自动复用旧 Task |
 | message.role / parts | 用户输入使用 ROLE_USER，文本放在 parts[].text；role 不代表已验证的用户身份 |
 | configuration.returnImmediately | SendMessage 设置 true 时，接受任务后立即返回，后续跟踪 Task；非流式 Agent 只查询，不订阅 |
-| metadata | 通过双方约定的扩展 URI 传递 userId 等业务上下文；BCN 从可信来源取值，Agent 验证后使用 |
+| metadata | 请求级业务字段。分布式 Direct A2A 链路中，调用方在 `SendMessageRequest.metadata` 里提供的键值（含嵌套值）原样到达 Agent，首次发送、任务续交、流式和非流式一致；调用方未提供或为空时不带此字段。顶层键 `bcn` 及以 `bcn_` 开头的键由平台保留，调用方传入时请求被拒绝。这些字段由调用方提供，BCN 不校验其含义，Agent 不能据此认定用户身份或授予权限；可信调用方身份尚未提供。消息级 `message.metadata` 不随之透传 |
 
 JSON-RPC 的流式发送示例：
 

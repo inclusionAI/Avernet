@@ -38,6 +38,19 @@ on starts and replies. A nonempty array of nonblank strings keeps its order and 
 Missing or invalid tags leave the message metadata absent. The [wire tests](tests/dist_agent.rs)
 cover streaming and unary sends.
 
+Request-level metadata is separate from message metadata and needs no opt-in.
+A gateway host stores the caller's `SendMessageRequest.metadata` in the inline
+payload under the top-level key `requestMetadata`, next to `parts` and
+`metadata`. A nonempty object becomes the outgoing request's `metadata`
+unchanged, nested values included, on starts, replies and resends, streaming
+and unary. A missing or empty value leaves the request without `metadata`.
+A value that is not an object, or that has a top-level key `bcn` or one
+starting with `bcn_`, rejects the send as `request_invalid` before any call.
+Those names are reserved for the platform and are never taken from a caller.
+The keys are business data supplied by the caller: they carry no verified
+identity and grant no permission. The Connector does not log them or put them
+in error codes. See the [request metadata tests](tests/support/dist_request_metadata.rs).
+
 Start and input use the stable request ID as the message ID. An unbound Start
 omits `contextId`. Input carries the stored Task ID and any known context.
 The client returns context separately on the Task reference or direct Message
