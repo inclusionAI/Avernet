@@ -8,6 +8,16 @@ All notable BCS changes are documented here. Items follow
 
 ### Added
 
+- **Request-level A2A metadata through the distributed Connector.** A gateway
+  host can store the caller's `SendMessageRequest.metadata` in the inline
+  payload under the top-level key `requestMetadata`. `A2aDistAgentClient`
+  sends a nonempty object unchanged as the outgoing request's `metadata` on
+  starts, replies and resends, for streaming and unary sends. A missing or
+  empty value leaves the request as before. A value that is not an object
+  rejects the send as `request_invalid`. Key names are not checked: every key,
+  including `bcn` and `bcn_*`, is caller-supplied business data and carries no
+  trusted identity or permission. Message metadata is unchanged: `tags` forwarding stays opt-in.
+
 - **Shared Gateway Cell dispatch.** `bcs-cell-runtime` now provides
   `CellDispatcher`, the protocol-neutral Cell routing of a distributed Gateway:
   Cell choice from A2A identities, the per-`(cell, CellGrant)` service cache,

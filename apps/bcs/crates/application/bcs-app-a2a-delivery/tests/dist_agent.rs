@@ -20,6 +20,8 @@ use std::sync::{Arc, Mutex};
 
 #[path = "support/dist_context.rs"]
 mod dist_context;
+#[path = "support/dist_request_metadata.rs"]
+mod dist_request_metadata;
 #[path = "support/dist_tools.rs"]
 mod dist_tools;
 

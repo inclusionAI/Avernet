@@ -506,6 +506,20 @@ fn message_tags(payload: &Value) -> Option<&[Value]> {
     Some(tags)
 }
 
+/// The caller's request-level metadata, which a gateway host stores in the
+/// inline payload under `requestMetadata`. Absent or empty means none; a
+/// value that is not an object is an error. Key names are not checked here:
+/// every key, whatever its name, is supplied by the caller, and rules about
+/// names belong to the A2A client that sends the request. The content is
+/// business data: it is neither logged nor put into an error.
+fn request_metadata(payload: &Value) -> Result<Option<&serde_json::Map<String, Value>>, ()> {
+    match payload.get("requestMetadata") {
+        None => Ok(None),
+        Some(Value::Object(fields)) => Ok(Some(fields).filter(|fields| !fields.is_empty())),
+        Some(_) => Err(()),
+    }
+}
+
 /// The A2A message of a send: the request id is the message id, so a resend
 /// is recognisable by an agent that de-duplicates.
 ///
@@ -518,6 +532,11 @@ fn message_tags(payload: &Value) -> Option<&[Value]> {
 /// {"parts": [{"text": "hello"}]}    A2A parts, used as they are
 /// "hello"                            one text part
 /// ```
+///
+/// A non-empty `requestMetadata` object in the payload becomes the request's
+/// own `metadata`, unchanged, on every send (see `request_metadata`). It is
+/// separate from the message's `metadata`, of which only `tags` can be
+/// forwarded, and only when the host opted in.
 ///
 /// The context id is the request's, else the stored remote task's; a reply
 /// also names the remote task (`taskId`). `return_immediately` asks a unary
@@ -562,8 +581,11 @@ fn build_message(
     if return_immediately {
         configuration["returnImmediately"] = json!(true);
     }
-    serde_json::from_value(json!({ "message": message, "configuration": configuration }))
-    .map_err(|_| "request_invalid")
+    let mut send = json!({ "message": message, "configuration": configuration });
+    if let Some(metadata) = request_metadata(payload).map_err(|()| "request_invalid")? {
+        send["metadata"] = Value::Object(metadata.clone());
+    }
+    serde_json::from_value(send).map_err(|_| "request_invalid")
 }
 
 /// Maps a response stream into remote events; a read failure carries a code only.
