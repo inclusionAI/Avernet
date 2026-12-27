@@ -178,8 +178,17 @@ new engine execution fact or a guarantee that the original run has stopped.
 
 Diagnostics include `harness.history_checked` (message presence and attempt
 count) and `harness.history_query_failed` (attempt, maximum attempts and exception
-type), in addition to the existing claim/result audit and send/failure logs.
-Neither message bodies nor provider exception text are logged or persisted.
+type). The claim and outcome audit is mirrored by one stable INFO line per
+reserved action and recorded outcome:
+
+```text
+CONTEXT_COLLAB_HARNESS {kind} {claimed|sent|skipped|unknown} collet_id=... rollout_id=... stage_id=... action_id=...
+```
+
+The `{kind}` token is the `HarnessActionKind` value, and `action_id` is the ledger
+claimed `event_id` (the result event's `parent_event`); the ledger remains the
+authority if they ever disagree. Neither message bodies nor provider exception
+text are logged or persisted.
 
 ## Stale nonempty-session retry
 
