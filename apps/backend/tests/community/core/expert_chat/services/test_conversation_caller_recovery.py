@@ -75,3 +75,74 @@ async def test_failed_ledger_is_abnormal_without_provider_call():
         "exists": True, "alive": False, "preparing": False,
     }
     service._instance_service.get_caller_instance_status.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("alive", [True, False])
+async def test_observe_existing_instance_reports_actual_health(alive):
+    service = make_service(alive=alive)
+    assert await service.observe_conversation_caller(**ARGS) == {
+        "exists": True, "alive": alive, "preparing": False,
+    }
+    service._instance_service.get_caller_instance_status.assert_awaited_once_with(
+        user_id="human", bot_id="bot", owner_id="owner",
+    )
+    service._instance_service.refresh_existing_caller_instance.assert_not_awaited()
+    service._instance_service.get_authorized_caller_connection.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_shared_runtime_observation_refused():
+    service = make_service()
+    service._is_independent_caller.return_value = False
+    with pytest.raises(BotNotFoundError):
+        await service.observe_conversation_caller(**ARGS)
+    service._instance_service.get_existing_caller_instance.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("instance", [None, {"ext": {"bot_uuid": ""}}])
+async def test_recovery_without_existing_uuid_refuses_allocation(instance):
+    service = make_service()
+    service._instance_service.get_existing_caller_instance.return_value = instance
+    with pytest.raises(BotNotFoundError):
+        await service.recover_caller_instance(**ARGS, poll=False)
+    service._instance_service.get_authorized_caller_connection.assert_not_awaited()
+    service._instance_service.refresh_existing_caller_instance.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("instance", [None, {"status": "failed"}])
+async def test_failed_recovery_poll_does_not_restart(instance):
+    from agentclaw.community.core.expert_chat.errors import ConnectionError
+
+    service = make_service("init")
+    service._instance_service.refresh_existing_caller_instance.return_value = instance
+    with pytest.raises(ConnectionError, match="Caller recovery failed"):
+        await service.recover_caller_instance(**ARGS, poll=True)
+    service._instance_service.get_authorized_caller_connection.assert_not_awaited()
+    service._instance_service.get_caller_instance_status.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("alive", [True, False])
+async def test_completed_publication_requires_healthy_runtime(alive):
+    service = make_service("init", alive=alive)
+    service._instance_service.refresh_existing_caller_instance.return_value = {"status": "success"}
+    assert await service.recover_caller_instance(**ARGS, poll=True) is alive
+    service._instance_service.get_caller_instance_status.assert_awaited_once_with(
+        user_id="human", bot_id="bot", owner_id="owner",
+    )
+    service._instance_service.get_authorized_caller_connection.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_immediate_restart_completion_rechecks_health():
+    service = make_service()
+    service._instance_service.get_authorized_caller_connection.return_value = {"need_poll": False}
+    service._instance_service.get_caller_instance_status.side_effect = [
+        {"exists": True, "alive": False},
+        {"exists": True, "alive": True},
+    ]
+    assert await service.recover_caller_instance(**ARGS, poll=False)
+    assert service._instance_service.get_caller_instance_status.await_count == 2
