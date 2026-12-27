@@ -361,7 +361,11 @@ class MountedBotEvaluation(ABC):
                 "feedback requires the Bot owner and a feedback provider"
             )
         rows = self.feedback.get().recent_for_user(
-            bot_id=spec.bot_id, user_id=spec.owner_id, days=spec.days, limit=spec.limit
+            bot_id=spec.bot_id,
+            entity_id=spec.entity_id,
+            user_id=spec.owner_id,
+            days=spec.days,
+            limit=spec.limit,
         )
         return [
             {

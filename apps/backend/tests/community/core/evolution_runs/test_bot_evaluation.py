@@ -93,9 +93,19 @@ def test_verify_patch_on_host():
             check_edits(NS(base="base", ops=bad), manifest, snapshot)
 
 
-@pytest.mark.parametrize("new_run", [False, True])
+@pytest.mark.parametrize(
+    "new_run, entity_id, stored_key",
+    [
+        (False, "", "target:owner"),
+        (True, "", "target:owner"),
+        (True, "owner", "target:owner"),
+        (True, "original", "target:original"),
+        (True, "original", "target:owner"),
+        (True, "original", "target"),
+    ],
+)
 @pytest.mark.asyncio
-async def test_feedback_is_opt_in_on_upgrade(tmp_path, new_run, monkeypatch):
+async def test_feedback_is_opt_in_on_upgrade(tmp_path, new_run, entity_id, stored_key, monkeypatch):
     engine = create_engine("sqlite://")
     AcBotMessageFeedback.__table__.create(engine)
     sessions = sessionmaker(bind=engine)
@@ -108,7 +118,7 @@ async def test_feedback_is_opt_in_on_upgrade(tmp_path, new_run, monkeypatch):
         message_content="a",
         user_message_id="question",
         user_message_content="q",
-        bot_id="target:owner",
+        bot_id=stored_key,
     )
     ports = Mock()
     evaluation = LocalEvaluation(
@@ -132,6 +142,7 @@ async def test_feedback_is_opt_in_on_upgrade(tmp_path, new_run, monkeypatch):
     options = {"include_feedback": True, "draft_only": True} if new_run else {}
     spec = BotExperienceSnapshotSpec(
         bot_id="target",
+        entity_id=entity_id,
         owner_id="owner",
         actor_id="owner",
         include_sessions=False,
