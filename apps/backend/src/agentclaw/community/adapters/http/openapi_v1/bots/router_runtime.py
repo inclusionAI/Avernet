@@ -533,6 +533,7 @@ async def recover_caller_instance(
         await _authorize_caller_observation(request, relay, friendships, bot_id, user_id, owner_id)
         ready = await expert.recover_caller_instance(
             user_id=user_id, bot_id=bot_id, owner_id=owner_id, poll=poll,
+            iam_token=request.cookies.get("IAM_TOKEN") or None,
         )
     except (ChatBotNotFoundError, ChatPermissionError, BotNotActiveError, BotNotPublishedError):
         raise EngineResourceNotFoundError("Independent Caller runtime not found") from None

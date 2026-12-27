@@ -205,6 +205,13 @@ against the current Bot Owner. It requires an active published independent
 Caller, reuses the existing authorized recovery/upgrade flow and returns
 `ready`. An already healthy successful instance is acknowledged without
 restarting it. `poll=true` only reconciles an existing publication and observes
-health, never submits another upgrade. Neither route returns provider IDs,
+health, never submits another upgrade. Both requests forward the authenticated
+Human's IAM cookie to publication completion for a forced runtime credential
+refresh when supplied. Caller lifecycle mutations share a database-backed
+lease keyed by environment, immutable Bot entity, Bot ID and Caller. Concurrent
+requests return a pending result instead of submitting a second publication;
+the accepted publication is recorded before polling. The lease is renewed
+at write boundaries and released after each request, with stale reclamation
+and token-checked release. Neither route returns provider IDs,
 connections or credentials. Ordinary shared runtimes (including Teclaw) and
 other users' instances are outside this recovery boundary.

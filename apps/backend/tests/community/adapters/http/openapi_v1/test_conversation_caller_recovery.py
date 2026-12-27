@@ -85,7 +85,7 @@ def test_friend_fallback_targets_authenticated_subject(recovery_client, method, 
         expert.recover_caller_instance.assert_not_awaited()
     else:
         assert response.json()["data"] == {"ready": True}
-        expert.recover_caller_instance.assert_awaited_once_with(user_id=HUMAN, bot_id=BOT, owner_id=OWNER, poll=False)
+        expert.recover_caller_instance.assert_awaited_once_with(user_id=HUMAN, bot_id=BOT, owner_id=OWNER, poll=False, iam_token=None)
         expert.observe_conversation_caller.assert_not_awaited()
 
 
@@ -148,3 +148,15 @@ def test_observation_errors_are_mapped_without_leaking_provider_details(recovery
     assert response.status_code == status, response.text
     assert "sentinel provider detail" not in response.text
     friendships.is_friend.assert_not_called()
+
+
+@pytest.mark.parametrize("poll", [False, True])
+def test_recovery_forwards_authenticated_iam_cookie(recovery_client, poll):
+    client, _, _, expert = recovery_client
+    client.cookies.set("IAM_TOKEN", "caller-credential")
+    response = request(client, "POST", RESTART, poll=poll)
+    assert response.status_code == 200
+    expert.recover_caller_instance.assert_awaited_once_with(
+        user_id=HUMAN, bot_id=BOT, owner_id=OWNER, poll=poll,
+        iam_token=client.cookies.get("IAM_TOKEN"),
+    )

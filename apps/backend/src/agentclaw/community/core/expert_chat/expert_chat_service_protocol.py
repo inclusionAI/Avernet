@@ -33,6 +33,7 @@ class ExpertChatServiceProtocol(Protocol):
 
     async def recover_caller_instance(
         self, *, user_id: str, bot_id: str, owner_id: str, poll: bool,
+        iam_token: str | None = None,
     ) -> bool:
         """After conversation authorization, recover or reconcile only the subject's existing Caller."""
         ...
