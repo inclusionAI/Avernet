@@ -9,6 +9,7 @@ database credentials or querying live production stores.
 from __future__ import annotations
 
 import hashlib
+import re
 import json
 import time
 from collections.abc import Callable
@@ -18,6 +19,7 @@ from typing import Any, Protocol, runtime_checkable
 
 from avernet_genome.gene_paths import persona_path, resource_path, skill_path
 
+from agentclaw.community.core.agentswarm.runtime.security import redact_pii
 from agentclaw.community.core.bot_chat.log_database import log_operation
 from agentclaw.community.core.bot_genome.genome_registry_protocol import (
     GenomeRegistryProtocol,
@@ -83,6 +85,21 @@ def _serialize_model(obj: Any) -> dict[str, Any]:
     if hasattr(obj, "__dict__"):
         return {k: v for k, v in obj.__dict__.items() if not k.startswith("_")}
     return {"value": str(obj)}
+
+
+# Never send trace metadata, device details or tool payloads to a strategy.
+_PRIVATE = re.compile(
+    r"(?i)(?:bearer\s+\S+|(?:authorization|cookie|password|secret|token|api[_-]?key)"
+    r"""["']?\s*[:=]\s*[^\r\n]+|sk-[a-z0-9_-]{12,}|[\w.+-]+@[\w.-]+\.\w+|1[3-9]\d{9})"""
+)
+
+
+def _project(item, fields):
+    return {
+        key: redact_pii(_PRIVATE.sub("[redacted]", str(item[key])[:4096]))[:2048]
+        for key in fields
+        if item.get(key) is not None
+    }
 
 
 def _write_jsonl(path: Path, records: list[dict[str, Any]]) -> None:
@@ -194,6 +211,16 @@ class DefaultBotExperienceExporter:
         for row in rows[: max(0, spec.limit)]:
             entry = _serialize_model(row)
             trace_id = str(entry.get("trace_id") or entry.get("id") or "").strip()
+            if spec.draft_only:
+                if entry.get("bot_id") != spec.bot_id:
+                    raise PermissionError("unbound Bot trace")
+                records.append(
+                    {
+                        "id": hashlib.sha256(trace_id.encode()).hexdigest()[:24],
+                        **_project(entry, ("input", "output_preview", "status")),
+                    }
+                )
+                continue
             if trace_id:
                 obs_list = (
                     self._chat_repo.list_ocb_observations(trace_id)
@@ -218,6 +245,16 @@ class DefaultBotExperienceExporter:
             _serialize_model(item)
             for item in self._feedback_loader(spec)[: max(0, spec.limit)]
         ]
+        if spec.draft_only:
+            fields = (
+                "id",
+                "feedback_type",
+                "reason",
+                "comment",
+                "user_message_content",
+                "message_content",
+            )
+            records = [_project(item, fields) for item in records]
         _write_jsonl(experience_dir / "feedback.jsonl", records)
         return len(records)
 

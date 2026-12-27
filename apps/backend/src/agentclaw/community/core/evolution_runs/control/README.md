@@ -2,7 +2,7 @@
 
 The [HTTP adapter](../../../adapters/http/rsi.py) authenticates the caller under
 `/openapi/v1/rsi`. The [service](service.py) checks the configured tenant,
-operator and publisher before opening any storage or runtime. The default
+caller role and operation before opening storage or runtime. The default
 [composition](../../../di/modules/evolution_catalog_module.py) returns
 `resource_not_found` for authenticated requests until a deployment binds
 `RsiControl` with a trusted [policy](policy.py), runtime, journal and cache.
@@ -41,6 +41,12 @@ internal_dependencies:
   - agentclaw.community.core.service_bot.errors
   - agentclaw.community.core.service_bot.repository.models
   - agentclaw.community.core.agentswarm.domain.models
+  - agentclaw.community.core.bot_collaborator.models
+  - agentclaw.community.core.bot_collaborator.protocols
+  - agentclaw.community.core.bot_management.addressing
+  - agentclaw.community.core.bot_management.errors
+  - agentclaw.community.core.bot_management.owner_handoff.contracts
+  - agentclaw.community.core.bot_management.owner_handoff.guard
   - agentclaw.community.core.bot_genome
   - agentclaw.community.core.bot_management.manifest_seam
   - agentclaw.community.core.content_store
@@ -213,8 +219,77 @@ run without an external device.
 The owner can request `params.include_sessions` and `params.include_feedback`
 separately. Both default to false. The window is 1–90 days (default 14), and
 `limit` is 1–500 per source (default 50). Feedback is scoped to the current
-environment, target Bot and owner. Registered parameter schemas must declare
-the options used by the request.
+environment, target Bot and owner. Declare the two switches in registered
+strategies. Existing Bot registrations with switches may also set the window
+when a source is enabled. The host validates both bounds.
+
+```json
+{
+  "params": {
+    "goal": "Ask for the missing incident time before diagnosing",
+    "include_sessions": true,
+    "include_feedback": true,
+    "days": 14,
+    "limit": 50
+  }
+}
+```
+
+### Self-service Bot runs
+
+With dynamic targets, temporary Bots, a trusted Bot template and an approved
+shared `self_service_bot_profile` enabled, authenticated owners in the configured
+tenant can send `POST /openapi/v1/rsi/runs` with an `Idempotency-Key` and this body.
+
+```json
+{"target":{"kind":"bot","bot_id":"my-bot"}}
+```
+
+The service defaults to one strategy and evaluation round, the shared profile,
+a role-preserving accuracy goal and edits to `persona/AGENTS.md`. History and
+feedback are opt-in. A bare ID uses the caller's entity for this path.
+[Live authorization](bot_access.py) checks the unique editable OpenClaw
+service Bot, its owner and explicit address restrictions. The worker rechecks
+the source identity before using the target's existing credentials through
+the platform identity service to create an isolated temporary child.
+The target needs an eligible identity and a published baseline for evaluation.
+
+Owners can review their own final selection and request guarded draft delivery.
+For non-operators, `self_service_max_active_runs` defaults to three queued or
+running jobs per owner. The service checks capacity under the owner write
+lock after replaying idempotent requests. A full queue returns HTTP 409.
+The run list skips Bots that are in handoff or no longer eligible.
+Repository runs, uploads, custom releases and profile administration retain
+their existing operator or publisher requirements. Operators can still use
+`bot_strategy_sources` with an explicit strategy and an owned source.
+Outside self-service, bare IDs require a unique explicit binding and authorized
+admins can target full addresses. Only owners can include history or deliver drafts.
+
+The [experience dataset](experience_dataset.py) freezes at first staging.
+For dynamic targets, pass the same [MountedRegistry](registry.py) used by
+the API as `snapshot_store` to [ApiMountDriver](driver.py), or supply a mount
+bridge implementing [SnapshotStore](experience_dataset.py). The registry
+uses atomic create-if-absent and reads the winner after concurrent writes.
+Storage errors must raise. Only a missing object reads as `None`.
+
+Static operator loops started on older bridges keep per-run export for
+successors and retries, even after an upgrade. New loops on an atomic store
+freeze their history. An existing snapshot, manifest or retry pin prevents
+fallback. Self-service never falls back. Runs without history require no
+snapshot capability.
+
+Sessions contain bounded
+turn previews, not observation trees. Feedback comes from the owner's own
+submissions. Common secrets and personal identifiers are masked on a best-effort
+basis. Treat remaining text as private, untrusted input. The strategy reads
+`ctx.experience.sessions()` and `ctx.experience.feedback()` with the selected
+window. Prior evaluator feedback stays separate in `ctx.evaluation`.
+Successors and retries reuse frozen snapshots. If the first round ended
+before capture, its retry can take the first snapshot. Missing evidence for
+a successor or pinned retry returns HTTP 409 before queueing. Cloning starts
+a new history window.
+`GET /runs/{rid}/strategy-input` returns an `experience` summary with root ID,
+counts and digest after capture. It does not return the conversation text.
 
 Each keyword case accepts one `prompt` or a list of 1–16 `turns`. Each side has
 a separate session per case. Keywords are checked against the final answer.
@@ -478,7 +553,14 @@ this rubric and the whole dialogue. It is not the official FastChat metric.
 
 Use the `/openapi/v1/rsi` prefix. The built-in runtime catalog at
 `GET /evaluation-profiles` is separate from the approved conditions below.
-Profiles are private to the current tenant, environment and owner. Writes
+Profiles are private to the current tenant, environment and owner by default.
+A host can map an exact approved registered profile ID to its publisher with
+`shared_bot_profiles`. Other admitted operators may select that ID and see its
+pinned references. Their run, evidence and review remain scoped to them.
+Clones and evaluation retries use the pinned profile ID, publisher and timeout.
+A revoked or remapped share blocks replay of that configuration.
+Sharing does not grant access to the publisher's other catalog entries.
+Disabling the profile prevents subsequent use and delivery. Writes
 require operator and publisher access and an `Idempotency-Key`. A publisher
 can approve their own profile. Each transition records the operator, time
 and reason.

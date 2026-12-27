@@ -99,6 +99,13 @@ consumed_by:
   - "Bot-facing RSI handler and Backend lifecycle dispatcher"
 internal_dependencies:
   - agentclaw.community.core.agentswarm.domain.models
+  - agentclaw.community.core.agentswarm.runtime.security
+  - agentclaw.community.core.bot_collaborator.models
+  - agentclaw.community.core.bot_collaborator.protocols
+  - agentclaw.community.core.bot_management.addressing
+  - agentclaw.community.core.bot_management.errors
+  - agentclaw.community.core.bot_management.owner_handoff.contracts
+  - agentclaw.community.core.bot_management.owner_handoff.guard
   - agentclaw.community.core.service_bot.errors
   - agentclaw.community.core.service_bot.repository.models
   - agentclaw.community.core.workspace.skill_sync

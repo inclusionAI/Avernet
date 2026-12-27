@@ -1,7 +1,7 @@
 """Server-supplied admission, target and evaluation settings for mounted runs."""
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 BOT_KEYWORDS = "bot-keywords@1.0.0"
@@ -50,6 +50,11 @@ class MountedPolicy:
     dataset_sources: tuple[tuple[str, str, str], ...] = ()
     target_sources: tuple[tuple[str, str, tuple[str, ...]], ...] = ()
     strategy_model: str = ""
+    shared_bot_profiles: Mapping[str, str] = field(default_factory=dict)
+    dynamic_bot_targets: bool = False
+    self_service_bot_profile: str = ""
+    self_service_max_active_runs: int = 3
+    bot_strategy_sources: Mapping[str, str] = field(default_factory=dict)
 
     def default_evaluator_ref(self, kind: str) -> str:
         if kind == "bot" and BOT_KEYWORDS in self.profiles:

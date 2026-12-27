@@ -25,6 +25,7 @@ from .deployed_runtime import runtime_dir
 from .objects import digest, encode, require
 from .policy import MountedPolicy
 from .protocols import Failure, MountRuntime, Rejected, RoundJournal, RuntimeDigest
+from .bot_access import owner_enabled, owner_request, target_address
 from .releases import identity_owner
 from .repositories import independent, resolve_independent, resolve_targets
 from .strategy_wakeup import wakeup_limit
@@ -119,11 +120,14 @@ def _bind_evaluation(ctx, kind, config):
     require(isinstance(config, dict))
     if kind != "bot":
         return config, evaluation(config, kind, ctx.cfg, ctx)
-    resolved = bot_profiles.resolve(ctx, config)
-    ev = evaluation(resolved, kind, ctx.cfg, ctx)
+    catalog_ctx = bot_profiles.profile_context(ctx, config.get("profile_ref"))
+    resolved = bot_profiles.resolve(catalog_ctx, config)
+    ev = evaluation(resolved, kind, ctx.cfg, catalog_ctx)
+    if catalog_ctx is not ctx:
+        ev["profile_publisher"] = catalog_ctx.actor.owner
     if resolved is not config:
         profile = bot_profiles.lookup(
-            ctx, ev | {"api": {"request": {"evaluation": resolved}}}
+            catalog_ctx, ev | {"api": {"request": {"evaluation": resolved}}}
         )
         require(
             profile and config["profile_ref"] == profile["profile_id"],
@@ -160,6 +164,20 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
             "name strategy_ref release_id execution_mode target inputs dataset feedback params budget evaluation".split()
         )
     )
+    owner = ctx.actor.owner
+    configured = cfg.bot_strategy_sources.get(owner, cfg.strategy_identity)
+    automatic = ctx.bot_only or (
+        owner_enabled(cfg)
+        and isinstance(request.get("target"), dict)
+        and request["target"].get("kind") == "bot"
+        and (
+            "strategy_ref" not in request
+            or not configured
+            or configured.partition(":")[2] != owner
+        )
+    )
+    if automatic:
+        request = owner_request(cfg, request)
     target = request["target"]
     kind = target["kind"]
     require(kind in ("repo", "bot"))
@@ -195,7 +213,22 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
     args = request.get("params", {})
     require(isinstance(args, dict) and len(encode(args)) <= 32768)
     if "params_schema" in info:
-        require(not validate(args, info["params_schema"]), "invalid_parameters")
+        schema = info["params_schema"]
+        # The host bounds these two selectors. Existing Bot releases may declare
+        # the opt-ins without exposing the window in their immutable registration.
+        if not is_repo and (
+            args.get("include_sessions") or args.get("include_feedback")
+        ):
+            props = schema.get("properties", {})
+            if "include_sessions" in props or "include_feedback" in props:
+                schema = schema | {
+                    "properties": {
+                        "days": {"type": "integer"},
+                        "limit": {"type": "integer"},
+                        **props,
+                    }
+                }
+        require(not validate(args, schema), "invalid_parameters")
     refs, manifest = ctx.objects.bindings(
         request.get("inputs", []),
         files,
@@ -233,8 +266,9 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
             "loop_journal_unavailable",
             Failure.UNAVAILABLE,
         )
-    owner = ctx.actor.owner
-    identity_owner(cfg.strategy_identity, owner)
+    source = cfg.strategy_identity if is_repo else configured
+    if not automatic:
+        identity_owner(source, owner)
     runtime = runtime_pin(ctx.runtime, cfg.runtime_pin)
     require(
         runtime and cfg.mount_id and cfg.temporary_bots,
@@ -279,13 +313,14 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
                 )
     else:
         options = bot_options(target, args)
-        addresses = [
-            a
-            for a, o in cfg.bot_targets.items()
-            if o == owner and target["bot_id"] in (a, a.split(":")[0])
-        ]
-        require(len(addresses) == 1, "access_denied", Failure.DENIED)
-        bid, entity = addresses[0].split(":")
+        requested = target["bot_id"]
+        if automatic and isinstance(requested, str) and ":" not in requested:
+            requested = f"{requested}:{owner}"
+        bid, entity = target_address(cfg, requested, owner)
+        if automatic:
+            require(entity == owner, "owner_required", Failure.DENIED)
+            source = f"{bid}:{entity}"
+            identity_owner(source, owner)
         exp = {
             "bot_id": bid,
             "entity_id": entity,
@@ -295,7 +330,7 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
             **options,
         }
         bot = ctx.resolve_bot(BotExperienceSnapshotSpec(**exp))
-        if options["include_sessions"] or options["include_feedback"]:
+        if automatic or options["include_sessions"] or options["include_feedback"]:
             require(bot.owner_id == owner, "owner_required", Failure.DENIED)
         exp.update(owner_id=bot.owner_id, revision_ref=ctx.parent(bot))
         refs = {
@@ -340,9 +375,10 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
         }
     options = ev.pop("scoring", None)
     baseline = snapshots.bind_baseline(ctx, config, kwargs.get("repo_pins"))
+    publisher = ev.pop("profile_publisher", None)
     plan = ev.pop("bot_plan", None)
     spec = ctx.runtime.payload(
-        strategy_identity=cfg.strategy_identity,
+        strategy_identity=source,
         release_protocol=protocol if ctx.registry.resolve(ref) else "",
         scope=scope,
         profile=cfg.mount_profiles[kind],
@@ -375,6 +411,17 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
         "origin": origin,
         "mode": mode,
     }
+    if automatic:
+        spec["api"]["owner_source"] = True
+        if config:
+            spec["api"]["owner_profile"] = "bp_" + spec["conditions_sha256"]
+    if publisher:
+        spec["api"]["profile_publisher"] = publisher
+        spec["api"]["shared_profile_ref"] = "bp_" + spec["conditions_sha256"]
+    if not is_repo and (exp["include_sessions"] or exp["include_feedback"]):
+        spec["api"]["experience_version"] = 1
+        if not automatic and not cfg.dynamic_bot_targets:
+            spec["api"]["legacy_history"] = True
     if cfg.strategy_model and "models@1" in datasets.needs(ctx, approved):
         spec["api"]["strategy_model"] = cfg.strategy_model
     if options:
@@ -450,6 +497,12 @@ def append(ctx, source, body, seed, fingerprint):
     kind = api["request"]["target"]["kind"]
     config, ev = _bind_evaluation(ctx, kind, config)
     options = ev.pop("scoring", None)
+    api.pop("profile_publisher", None)
+    api.pop("shared_profile_ref", None)
+    api.pop("owner_profile", None)
+    if publisher := ev.pop("profile_publisher", None):
+        api["profile_publisher"] = publisher
+        api["shared_profile_ref"] = "bp_" + ev["conditions_sha256"]
     spec.pop("bot_plan", None)
     spec.update(ev)
     if "bot_plan" in ev:
