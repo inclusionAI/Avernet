@@ -28,7 +28,6 @@ resolver 查 `binding.device_provider` 拿 provider，委托对应
         Baas / Arca / Teclaw / Local Plugin → 拨号
 ```
 
-详见 spec §6.1 `docs/superpowers/specs/2026-06-15-device-context-resolver-design.md`。
 
 ## 入参规范
 
@@ -128,22 +127,13 @@ caller 必须走 `resolver.resolve_for_bot + dispatcher.dispatch(ctx)`
 
 ## 已知限制（本期边界）
 
-- **`DeviceFilesystemDispatcher.for_bot` 残留 3 处 caller** —
-  `core/skill_center/factories.py` 通过 `SkillService` 消费
-  `device_fs_factory` callable + `adapters/http/bot_management/router.py`
-  2 处 endpoint，本期范围内未迁；handoff 续期跟进，见
-  `docs/superpowers/handoffs/2026-06-15-device-sync-supplier-for-bot-cleanup-handoff.md`。
+- **`DeviceFilesystemDispatcher.for_bot` legacy callers** —
+  `core/skill_center/services/skill_symlink_verify_service.py` 和
+  `adapters/http/service_bot/router_build.py` 仍调用该兼容入口；新增代码必须
+  使用 `resolver.resolve_for_bot + dispatcher.dispatch(ctx)`。
 - **desktop `url` 字段语义历史债** — `conn_info["url"]` 在 desktop
-  bot 链路上语义与其它 provider 不一致（历史延续），单独 handoff
-  跟进（待写）。
+  bot 链路上语义与其它 provider 不一致（历史延续），待独立 task 跟进。
 - **`bind_id` ↔ `binding_id` alias** — `BaasConnInfoBuilder` 输出
   `bind_id`，v2 desktop/local 出 `binding_id`。resolver 在
   `_normalize_schema` 加 alias 让两端 caller 都生效；终态应让
   baas_builder 直接写 `binding_id`，但涉及多处 plugin 测试，留独立 task。
-
-## 链接
-
-- Spec: [`docs/superpowers/specs/2026-06-15-device-context-resolver-design.md`](../../../../../../docs/superpowers/specs/2026-06-15-device-context-resolver-design.md)
-- Plan: [`docs/superpowers/plans/2026-06-15-device-context-resolver.md`](../../../../../../docs/superpowers/plans/2026-06-15-device-context-resolver.md)
-- 上游 spec（六边形）: [`docs/superpowers/specs/2026-06-14-baas-hexagonal-container-access-design.md`](../../../../../../docs/superpowers/specs/2026-06-14-baas-hexagonal-container-access-design.md)
-- Handoff（for_bot 38 caller 治理）: [`docs/superpowers/handoffs/2026-06-15-device-sync-supplier-for-bot-cleanup-handoff.md`](../../../../../../docs/superpowers/handoffs/2026-06-15-device-sync-supplier-for-bot-cleanup-handoff.md)
