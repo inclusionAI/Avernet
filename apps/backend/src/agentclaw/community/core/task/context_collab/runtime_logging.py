@@ -17,6 +17,10 @@ NORMAL_PREFIX = "CONTEXT_COLLAB， "
 NEW_NORMAL_PREFIX = "CONTEXT_COLLAB_NEW， "
 ERROR_PREFIX = "CONTEXT_COLLAB_ERROR, "
 NEW_ERROR_PREFIX = "CONTEXT_COLLAB_NEW_ERROR, "
+# Stable engine/rule axis for G2 harness lifecycle logs: the line carries the
+# rule kind and lifecycle event as positional tokens so operators can grep by
+# engine and rule without parsing a background field.
+HARNESS_PREFIX = "CONTEXT_COLLAB_HARNESS"
 _context = ContextVar("context_collab_log_fields", default={})
 _new_runtime = ContextVar("context_collab_new_runtime_mode", default=False)
 
