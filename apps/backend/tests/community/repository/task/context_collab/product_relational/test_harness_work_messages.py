@@ -15,6 +15,8 @@ from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness 
 )
 from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.contracts import (
     HARNESS_ACTOR,
+    HarnessClaimStatus,
+    WorkHistory,
 )
 from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.contracts import (
     HarnessActionKind as K,
@@ -239,7 +241,9 @@ async def test_parallel_ticks_and_restart_do_not_duplicate_missing_work_interven
     assert h.interactive.await_count == 1
     queries = h.bot.get_session_messages.await_count
     assert (await replica.run_once())["sent"] == 0
-    assert h.bot.get_session_messages.await_count == queries
+    # A claimed action stays observable: the restart still inspects history so a
+    # later stale-work signal can be noticed, but it never resends the claim.
+    assert h.bot.get_session_messages.await_count == queries + 1
     assert len(audit(h, "product_runtime.harness.claimed")) == 1
     assert len(audit(h, "product_runtime.harness.result")) == 1
 
@@ -290,17 +294,173 @@ async def test_intervention_uses_existing_governed_redo_path(supervised):
 
 
 @pytest.mark.asyncio
-async def test_crashed_missing_work_claim_is_not_automatically_reissued(supervised):
+async def test_crashed_missing_work_claim_keeps_observing_but_is_not_reissued(
+    supervised,
+):
     h = supervised
     age_state(h, timedelta(minutes=11))
     with actor_context_scope(HARNESS_ACTOR):
-        candidate = h.store.history_candidate(h.collet.id, NOW)
-        assert candidate is not None
-        assert h.store.claim(h.collet.id, NOW, expected=candidate) == candidate
+        observation = h.store.observe(h.collet.id, NOW)
+        assert observation is not None
+        claimed = h.store.claim_history(
+            h.collet.id,
+            NOW,
+            expected=observation,
+            history=WorkHistory(False, None),
+        )
+        assert claimed.status is HarnessClaimStatus.CLAIMED
     assert (await h.harness.run_once())["sent"] == 0
-    h.bot.get_session_messages.assert_not_awaited()
+    # The unresolved claim is never reissued, yet observation continues.
+    h.bot.get_session_messages.assert_awaited_once()
     h.interactive.assert_not_awaited()
     assert not audit(h, "product_runtime.harness.result")
+
+
+@pytest.mark.asyncio
+async def test_claimed_missing_work_keeps_observing_stale_evidence(supervised):
+    h = supervised
+    age_state(h, timedelta(minutes=21))
+    h.bot.get_session_messages.return_value = []
+    assert (await h.harness.run_once())["sent"] == 1
+
+    # The planner returned DO_NOTHING. Later the same execution shows a
+    # nonempty-but-stale session; observation must still find it and the
+    # independent stale-work rule must be evaluated.
+    h.bot.get_session_messages.return_value = [
+        {
+            "role": "assistant",
+            "content": "working",
+            "created_at": (NOW - timedelta(minutes=11)).isoformat(),
+        }
+    ]
+    assert (await h.harness.run_once())["sent"] == 1
+
+    kinds = [
+        json.loads(payload)["action"]["kind"]
+        for _event_id, payload, _gmt in audit(h, "product_runtime.harness.claimed")
+    ]
+    assert kinds == [
+        K.MISSING_WORK_INTERVENTION.value,
+        K.STALE_WORK_INTERVENTION.value,
+    ]
+    assert h.bot.get_session_messages.await_count == 2
+    assert h.interactive.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_missing_work_claim_does_not_block_two_hour_or_six_hour_rules(
+    supervised,
+):
+    h = supervised
+    age_state(h, timedelta(minutes=11))
+    h.bot.get_session_messages.return_value = []
+    assert (await h.harness.run_once())["sent"] == 1
+
+    # A claimed missing-work action must not swallow the ordinary two-hour
+    # progress question for the same still-running execution.
+    age_state(h, timedelta(hours=3))
+    h.bot.send_message.reset_mock()
+    assert (await h.harness.run_once())["sent"] == 1
+    worker_messages = [
+        call.kwargs["message"]
+        for call in h.bot.send_message.await_args_list
+        if call.kwargs.get("metadata", {}).get("product_capability")
+        == "context-collab-harness@1"
+    ]
+    assert worker_messages == [
+        "任务已运行较长时间，请汇报当前任务进度、已完成内容、阻塞问题以及预计完成时间。"
+    ]
+
+    # The six-hour escalation remains independently eligible as well.
+    age_state(h, timedelta(hours=7))
+    assert (await h.harness.run_once())["sent"] == 1
+    assert h.interactive.await_count == 2
+    assert h.calls[-1][0][2] == "任务为什么运行这么久还不结束"
+
+
+@pytest.mark.asyncio
+async def test_unknown_missing_work_blocks_stale_retry_by_changing_kind(supervised):
+    h = supervised
+    age_state(h, timedelta(minutes=21))
+    h.bot.get_session_messages.return_value = []
+    h.interactive.side_effect = TimeoutError("private")
+    assert (await h.harness.run_once())["errors"] == 1
+
+    h.bot.get_session_messages.return_value = [
+        {
+            "role": "assistant",
+            "content": "working",
+            "created_at": (NOW - timedelta(minutes=11)).isoformat(),
+        }
+    ]
+    h.bot.get_session_messages.reset_mock()
+    result = await h.harness.run_once()
+    assert result["sent"] == 0
+    assert result["errors"] == 0
+    assert h.bot.get_session_messages.await_count == 1
+    assert h.interactive.await_count == 1
+    assert len(audit(h, "product_runtime.harness.claimed")) == 1
+
+
+@pytest.mark.asyncio
+async def test_unknown_stale_work_blocks_missing_work_retry(supervised):
+    h = supervised
+    age_state(h, timedelta(minutes=21))
+    h.bot.get_session_messages.return_value = [
+        {
+            "role": "assistant",
+            "content": "working",
+            "created_at": (NOW - timedelta(minutes=11)).isoformat(),
+        }
+    ]
+    h.interactive.side_effect = TimeoutError("private")
+    assert (await h.harness.run_once())["errors"] == 1
+
+    h.bot.get_session_messages.return_value = []
+    h.bot.get_session_messages.reset_mock()
+    result = await h.harness.run_once()
+    assert result["sent"] == 0
+    assert result["errors"] == 0
+    assert h.bot.get_session_messages.await_count == 1
+    assert h.interactive.await_count == 1
+    assert len(audit(h, "product_runtime.harness.claimed")) == 1
+
+
+@pytest.mark.asyncio
+async def test_human_epoch_change_during_history_read_discards_observation(
+    supervised,
+):
+    h = supervised
+    age_state(h, timedelta(minutes=11))
+    h.bot.get_session_messages.return_value = []
+    # First tick claims missing work; the human epoch now exists in the claim.
+    assert (await h.harness.run_once())["sent"] == 1
+
+    harness = ColletHarness(
+        h.store,
+        SimpleNamespace(interactive=h.interactive),
+        h.bot,
+        clock=lambda: NOW,
+    )
+
+    async def read_history(*_args, **_kwargs):
+        with actor_context_scope(h.owner):
+            await h.products.interactive(
+                h.rollout.rollout_id, "concurrent", "retry or check"
+            )
+        return []
+
+    h.bot.get_session_messages.side_effect = read_history
+    assert await harness.run_once() == {
+        "scanned": 1,
+        "sent": 0,
+        "skipped": 1,
+        "errors": 0,
+    }
+    # Only the first missing-work send happened; the observed epoch changed
+    # during the read, so it cannot authorize a new missing/stale action.
+    assert h.interactive.await_count == 1
+    assert len(audit(h, "product_runtime.harness.claimed")) == 1
 
 
 @pytest.mark.asyncio

@@ -191,13 +191,19 @@ async def test_undated_message_does_not_trigger_stale_or_missing(supervised):
 
 
 @pytest.mark.asyncio
-async def test_stale_work_is_not_resent_on_the_next_tick(supervised):
+async def test_stale_work_keeps_observing_but_is_not_resent_on_the_next_tick(
+    supervised,
+):
     h = supervised
     age_state(h, timedelta(minutes=21))
     h.bot.get_session_messages.return_value = messages_aged(timedelta(minutes=11))
 
     assert (await h.harness.run_once())["sent"] == 1
+    h.bot.get_session_messages.reset_mock()
     assert (await h.harness.run_once())["sent"] == 0
+    # The claim is fenced, not an observation stop: history is still inspected.
+    h.bot.get_session_messages.assert_awaited_once()
+    assert len(audit(h, "product_runtime.harness.claimed")) == 1
 
     assert h.interactive.await_count == 1
     assert len(audit(h, "product_runtime.harness.claimed")) == 1

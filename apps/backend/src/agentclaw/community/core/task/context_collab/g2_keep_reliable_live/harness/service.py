@@ -21,6 +21,7 @@ from .contracts import (
     ColletHarnessRepository,
     HarnessAction,
     HarnessActionKind,
+    HarnessClaimStatus,
     WorkHistory,
 )
 
@@ -162,32 +163,42 @@ class ColletHarness:
                 return result
 
     async def _next_action(self, collet_id: int) -> HarnessAction | None:
-        probe = await asyncio.to_thread(
-            self._repository.history_candidate, collet_id, self._clock()
+        # Observation and intervention are deliberately separate. A claimed
+        # missing-work action keeps this exact execution observable so a later
+        # stale-work signal can still be evaluated; only an unclaimed action can
+        # be sent.
+        observed_at = self._clock()
+        observation = await asyncio.to_thread(
+            self._repository.observe, collet_id, observed_at
         )
-        if probe is not None:
-            history = await self._read_work_history(probe)
-            if not history.has_messages:
-                # Remote reads hold no SQL lock. Reserve only if the exact
-                # execution and human-activity epoch still match.
-                return await asyncio.to_thread(
-                    self._repository.claim,
-                    collet_id,
-                    self._clock(),
-                    expected=probe,
-                )
-            if history.last_message_at is not None:
-                # Nonempty session: try the stale-work rule first, then fall
-                # through to the ordinary idle rules when the messages are fresh.
-                stale = await asyncio.to_thread(
-                    self._repository.claim_stale,
-                    collet_id,
-                    self._clock(),
-                    expected=probe,
-                    last_message_at=history.last_message_at,
-                )
-                if stale is not None:
-                    return stale
+        if observation is not None:
+            history = await self._read_work_history(observation.action)
+            # Remote reads hold no SQL lock. The repository revalidates the
+            # observation under the Collet lock before reserving anything.
+            claim = await asyncio.to_thread(
+                self._repository.claim_history,
+                collet_id,
+                # Revalidate against the post-read clock, not the pre-read
+                # observation instant: creation windows and dispatch age may
+                # have moved while the remote history call was in flight.
+                self._clock(),
+                expected=observation,
+                history=history,
+            )
+            if claim.status is HarnessClaimStatus.CLAIMED:
+                return claim.action
+            if claim.status is HarnessClaimStatus.NOT_OWNER:
+                # Another application owns scheduling; stop this Collet's tick
+                # instead of evaluating an ordinary action it cannot reserve.
+                return None
+            # ALREADY_CLAIMED: never resend, but keep evaluating independent
+            # ordinary rules (two-hour question / six-hour escalation).
+            # UNKNOWN_DELIVERY: never bypass unknown-operation protection with a
+            # different recovery action kind, while ordinary rules stay eligible.
+            # EPOCH_CHANGED: discard the old observation; the ordinary claim below
+            # re-reads fresh facts in its own locked transaction.
+            # NOT_DUE: recent or undated history falls through as before.
+        # Re-read exact product facts before reserving an ordinary idle action.
         return await asyncio.to_thread(self._repository.claim, collet_id, self._clock())
 
     async def _read_work_history(self, action: HarnessAction) -> WorkHistory:
