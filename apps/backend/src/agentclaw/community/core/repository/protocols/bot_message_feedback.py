@@ -16,7 +16,7 @@ class BotMessageFeedbackRepositoryProtocol(Protocol):
     def recent_for_user(
         self, *, bot_id: str, user_id: str, days: int, limit: int
     ) -> list["BotMessageFeedbackRecord"]:
-        """Read this user's feedback for a single Bot in the current environment."""
+        """Read the owner's feedback for a bare Bot ID, including owner-qualified web records."""
         ...
 
     @abstractmethod

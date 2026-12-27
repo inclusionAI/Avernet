@@ -219,9 +219,11 @@ run without an external device.
 The owner can request `params.include_sessions` and `params.include_feedback`
 separately. Both default to false. The window is 1–90 days (default 14), and
 `limit` is 1–500 per source (default 50). Feedback is scoped to the current
-environment, target Bot and owner. Declare the two switches in registered
-strategies. Existing Bot registrations with switches may also set the window
-when a source is enabled. The host validates both bounds.
+environment, target Bot and owner. Web records keyed by `bot_id:owner_id` and
+legacy records keyed by `bot_id` share one time window and result limit.
+Declare the two switches in registered strategies. Existing Bot registrations
+with switches may also set the window when a source is enabled. The host
+validates both bounds.
 
 ```json
 {

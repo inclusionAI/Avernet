@@ -52,7 +52,8 @@ class BotMessageFeedbackRepository(BotMessageFeedbackRepositoryProtocol):
                 session.query(m)
                 .filter(
                     m.env == get_current_env(),
-                    m.bot_id == bot_id,
+                    # Web feedback uses the owner's address. Older clients saved the bare ID.
+                    m.bot_id.in_((bot_id, f"{bot_id}:{user_id}")),
                     m.user_id == user_id,
                     m.gmt_modified.between(now - timedelta(days=days), now),
                 )
