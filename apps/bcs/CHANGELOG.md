@@ -18,6 +18,19 @@ All notable BCS changes are documented here. Items follow
   including `bcn` and `bcn_*`, is caller-supplied business data and carries no
   trusted identity or permission. Message metadata is unchanged: `tags` forwarding stays opt-in.
 
+- **Caller context through the distributed Connector.** A gateway host can
+  store the caller context in the inline payload under the top-level key
+  `caller`, a JSON object such as `{"userId": "...", "agentId": "..."}`.
+  `A2aDistAgentClient` writes a nonempty object unchanged to the outgoing
+  request's `metadata.bcn_caller`, next to the stored request-level metadata
+  fields, on starts, replies and resends, for streaming and unary sends. The
+  top-level `caller` replaces a `bcn_caller` key among those fields. A missing
+  or empty `caller` leaves the request as it is with those fields alone, and
+  a value that is not an object rejects the send as `request_invalid`. The
+  caller context is supplied by the client and passed on as received: BCS does
+  not verify it, so an agent must not use `bcn_caller` for permission
+  decisions. No code in this repository writes `caller` yet.
+
 - **Shared Gateway Cell dispatch.** `bcs-cell-runtime` now provides
   `CellDispatcher`, the protocol-neutral Cell routing of a distributed Gateway:
   Cell choice from A2A identities, the per-`(cell, CellGrant)` service cache,

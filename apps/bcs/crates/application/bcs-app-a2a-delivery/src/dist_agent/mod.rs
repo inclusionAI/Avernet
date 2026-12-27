@@ -86,6 +86,8 @@ use std::time::{Duration, Instant};
 /// request is already with the transport, so the send is `OutcomeUnknown`.
 /// Later events of a stream have no timeout here.
 const FIRST_EVENT_TIMEOUT: Duration = Duration::from_secs(120);
+/// The request `metadata` key that carries the caller context to the agent.
+const CALLER_KEY: &str = "bcn_caller";
 
 /// The `DistAgentClientPort` provider. Holds no per-call state: every
 /// operation resolves the target. Clients are shared only for matching routes and credentials.
@@ -513,11 +515,38 @@ fn message_tags(payload: &Value) -> Option<&[Value]> {
 /// names belong to the A2A client that sends the request. The content is
 /// business data: it is neither logged nor put into an error.
 fn request_metadata(payload: &Value) -> Result<Option<&serde_json::Map<String, Value>>, ()> {
-    match payload.get("requestMetadata") {
+    payload_object(payload, "requestMetadata")
+}
+
+/// The caller context, which a gateway host stores in the inline payload
+/// under `caller`, for example `{"userId": "...", "agentId": "..."}`. Absent
+/// or empty means none; a value that is not an object is an error. It is
+/// supplied by the client and passed on as received: nothing here verifies
+/// it, so it proves no identity and grants no permission. Like the request
+/// metadata, it is neither logged nor put into an error.
+fn caller_context(payload: &Value) -> Result<Option<&serde_json::Map<String, Value>>, ()> {
+    payload_object(payload, "caller")
+}
+
+fn payload_object<'a>(payload: &'a Value, key: &str) -> Result<Option<&'a serde_json::Map<String, Value>>, ()> {
+    match payload.get(key) {
         None => Ok(None),
         Some(Value::Object(fields)) => Ok(Some(fields).filter(|fields| !fields.is_empty())),
         Some(_) => Err(()),
     }
+}
+
+/// The outgoing request's own `metadata`: the fields of the stored request
+/// metadata (see `request_metadata`), plus the caller context under
+/// `bcn_caller`. The top-level `caller` replaces a `bcn_caller` key among
+/// those fields; without a `caller` that key passes through like any other.
+/// `None` when both are absent or empty.
+fn outgoing_metadata(payload: &Value) -> Result<Option<serde_json::Map<String, Value>>, ()> {
+    let mut metadata = request_metadata(payload)?.cloned();
+    if let Some(caller) = caller_context(payload)? {
+        metadata.get_or_insert_default().insert(CALLER_KEY.into(), Value::Object(caller.clone()));
+    }
+    Ok(metadata)
 }
 
 /// The A2A message of a send: the request id is the message id, so a resend
@@ -536,7 +565,9 @@ fn request_metadata(payload: &Value) -> Result<Option<&serde_json::Map<String, V
 /// A non-empty `requestMetadata` object in the payload becomes the request's
 /// own `metadata`, unchanged, on every send (see `request_metadata`). It is
 /// separate from the message's `metadata`, of which only `tags` can be
-/// forwarded, and only when the host opted in.
+/// forwarded, and only when the host opted in. A non-empty `caller` object in
+/// the payload is written unchanged to that request `metadata` under
+/// `bcn_caller` (see `outgoing_metadata`).
 ///
 /// The context id is the request's, else the stored remote task's; a reply
 /// also names the remote task (`taskId`). `return_immediately` asks a unary
@@ -582,8 +613,8 @@ fn build_message(
         configuration["returnImmediately"] = json!(true);
     }
     let mut send = json!({ "message": message, "configuration": configuration });
-    if let Some(metadata) = request_metadata(payload).map_err(|()| "request_invalid")? {
-        send["metadata"] = Value::Object(metadata.clone());
+    if let Some(metadata) = outgoing_metadata(payload).map_err(|()| "request_invalid")? {
+        send["metadata"] = Value::Object(metadata);
     }
     serde_json::from_value(send).map_err(|_| "request_invalid")
 }

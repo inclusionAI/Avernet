@@ -18,6 +18,8 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
+#[path = "support/dist_caller_context.rs"]
+mod dist_caller_context;
 #[path = "support/dist_context.rs"]
 mod dist_context;
 #[path = "support/dist_request_metadata.rs"]

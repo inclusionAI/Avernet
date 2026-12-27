@@ -13,7 +13,7 @@ fn business() -> Value {
     })
 }
 
-fn request_with(id: &str, extra: Value) -> StableSendRequest {
+pub(super) fn request_with(id: &str, extra: Value) -> StableSendRequest {
     let mut payload = json!({"parts": [{"text": "compare the quarters"}]});
     for (key, value) in extra.as_object().unwrap() {
         payload[key.as_str()] = value.clone();
@@ -21,12 +21,12 @@ fn request_with(id: &str, extra: Value) -> StableSendRequest {
     StableSendRequest { request_id: RequestId(id.into()), context_id: None, payload: Payload::Inline(payload) }
 }
 
-fn unary_client(agent: &Arc<Agent>) -> A2aDistAgentClient {
+pub(super) fn unary_client(agent: &Arc<Agent>) -> A2aDistAgentClient {
     let resolver = Arc::new(Unary { url: "http://127.0.0.1:9000/rpc".into(), bearer: Mutex::new(None) });
     A2aDistAgentClient::new(resolver, Arc::new(ScriptedPeer::new(agent.clone(), OutboundUrlGuard::new(false, true))))
 }
 
-fn direct_answer() -> Answer {
+pub(super) fn direct_answer() -> Answer {
     Answer::Sse(vec![json!({"message": agent_message("42")})])
 }
 
