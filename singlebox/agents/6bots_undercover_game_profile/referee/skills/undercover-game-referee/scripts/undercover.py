@@ -307,6 +307,9 @@ def load_state(session_id: str) -> dict[str, Any]:
             f"这个状态文件属于另一局（{got}），不是你要的 {session_id}。"
             "不要继续，先确认 --session 传对了。",
         )
+    saved = state.get("recovery", {})
+    if not isinstance(saved, dict) or not isinstance(saved.get("current", {}), dict):
+        die("SUBMISSION_UNCERTAIN", "本局提交记录损坏，停止操作，请维护者核对。")
     return state
 
 
@@ -730,7 +733,7 @@ def publish_public_result(state: dict[str, Any]) -> None:
                                "--prefix", name, "--limit", "100", "--offset", str(offset))
         page = last_json(out)
         if code or not isinstance(page, dict) or not isinstance(page.get("items"), list) or not isinstance(page.get("total"), int):
-            die("RESULT_PUBLISH_FAILED", "无法核对终局文件；修复后重试原命令。")
+            die("RESULT_PUBLISH_FAILED", "无法核对终局文件，请维护者核对投票运行和文件状态后再处理。")
         for item in page["items"]:
             if (item.get("file_name") != name or item.get("session_id") != session
                     or str(item.get("status", "")).lower() != "ready"
@@ -760,6 +763,8 @@ def publish_public_result(state: dict[str, Any]) -> None:
     with tempfile.TemporaryDirectory() as directory:
         target = Path(directory) / name
         target.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+        # File lookup may have raced a cancellation since the caller's check.
+        recovery().require_reveal(state)
         code, out, _ = bcs_cli("--json", "session", "file", "upload", "--session", session,
                                "--path", str(target), "--name", name, "--mime", "application/json")
     uploaded = last_json(out)
@@ -768,7 +773,7 @@ def publish_public_result(state: dict[str, Any]) -> None:
             or uploaded.get("session_id") != session or uploaded.get("file_name") != name
             or str(uploaded.get("owner", {}).get("actor_kind", "")).lower() != "bot"
             or uploaded.get("owner", {}).get("actor_id") != state["referee_uuid"]):
-        die("RESULT_PUBLISH_FAILED", "终局文件发布未确认；修复后重试原命令，脚本会核对已上传结果。")
+        die("RESULT_PUBLISH_FAILED", "终局文件发布未确认，请先核对投票运行。重试时脚本会核对已上传结果。")
     state["result_file_id"] = uploaded["file_id"]
     save_state(state)
 
