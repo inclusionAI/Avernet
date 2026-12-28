@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import stat
 from pathlib import Path
 from typing import Any
 
@@ -120,6 +122,8 @@ async def test_bcn_v3_send_inject_history_and_session_isolation(tmp_path: Path) 
             await asyncio.sleep(0.02)
 
         assert token_file.read_text(encoding="utf-8").strip() == "tok-test-v3-001"
+        if os.name == "posix":
+            assert stat.S_IMODE(token_file.stat().st_mode) == 0o600
         assert onboarded == [("http://127.0.0.1:21000", "tok-test-v3-001", "AutoGen 玩家")]
 
         # 1. Missing bcs_session_id must be rejected under V3
@@ -294,3 +298,19 @@ async def test_default_onboard_bot_registers_and_sets_public_visibility(monkeypa
     assert calls[0][3] == "Bearer tok-abc"
     assert calls[1][0] == "PUT" and calls[1][1] == "/bots/bot_demo123/visibility"
     assert calls[1][2] == {"visibility": "public"}
+
+
+def test_token_file_created_and_tightened_to_0600(tmp_path: Path) -> None:
+    token_file = tmp_path / ".autogen_bcn_token"
+    runtime = BcnV3Runtime(token_file=token_file)
+
+    runtime._save_token("tok-secret-1")
+    assert token_file.read_text(encoding="utf-8").strip() == "tok-secret-1"
+    if os.name == "posix":
+        assert stat.S_IMODE(token_file.stat().st_mode) == 0o600
+
+        # Pre-existing looser permissions must also be tightened to 0600 on save.
+        os.chmod(token_file, 0o644)
+        runtime._save_token("tok-secret-2")
+        assert token_file.read_text(encoding="utf-8").strip() == "tok-secret-2"
+        assert stat.S_IMODE(token_file.stat().st_mode) == 0o600

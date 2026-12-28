@@ -13,6 +13,8 @@ from pathlib import Path
 from autogen_player import AutoGenAssistantBackend, AutoGenUndercoverPlayer
 from bcn_runtime import BcnV3Runtime
 
+DEFAULT_TOKEN_FILE = Path(__file__).resolve().parent / ".autogen_bcn_token"
+
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="AutoGen (autogen-agentchat) BCN V3 Undercover Player")
@@ -20,7 +22,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--bcs-api-url", default=os.environ.get("BCS_API_URL", "http://127.0.0.1:21000"))
     p.add_argument("--bot-name", default=os.environ.get("AUTOGEN_BOT_NAME", "AutoGen 玩家"))
     p.add_argument("--skip-onboard", action="store_true", help="Skip POST /bots/onboard after handshake")
-    p.add_argument("--token-file", default=os.environ.get("BCN_TOKEN_FILE", ".autogen_bcn_token"))
+    p.add_argument("--token-file", default=os.environ.get("BCN_TOKEN_FILE", str(DEFAULT_TOKEN_FILE)))
     p.add_argument("--model", default=os.environ.get("OPENAI_MODEL", "gpt-4o-mini"))
     p.add_argument("--base-url", default=os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1"))
     p.add_argument("--api-key", default=os.environ.get("OPENAI_API_KEY", ""))

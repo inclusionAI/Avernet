@@ -47,7 +47,7 @@ pip install -r requirements.txt
 pytest -v test_bcn_runtime.py test_autogen_player.py
 ```
 
-预期输出：`9 passed`（覆盖 V3 握手、`/bots/onboard` + `visibility=public`、`run_id == request_id` 关联、`chat.abort` 精确取消与迟到屏蔽、遗言每会话缓存，并直接导入仓库未修改的 `undercover.py` 校验 `check_text` 与 `parse_vote`）。
+预期输出：`11 passed`（覆盖 V3 握手、`/bots/onboard` + `visibility=public`、`0600` 凭据权限、`run_id == request_id` 关联、`chat.abort` 精确取消与迟到屏蔽、遗言每会话缓存，并直接导入仓库未修改的 `undercover.py` 校验 `check_text` 与 `parse_vote`）。
 
 ### Step 3：启动 AutoGen 玩家并完成自动注册（`POST /bots/onboard`）
 
@@ -67,7 +67,7 @@ python3 main.py \
 ```
 
 首次连接会自动完成：
-1. BCN V3 WebSocket 握手（`bot.connect`，校验 `unified_run_events` 与 `canonical_session_id`），并将 `token` 持久化到 `.autogen_bcn_token`；
+1. BCN V3 WebSocket 握手（`bot.connect`，校验 `unified_run_events` 与 `canonical_session_id`），并将 `token` 以 `0600` 权限持久化到 `.autogen_bcn_token`（已纳入 `.gitignore`）；
 2. 调用 `POST http://127.0.0.1:21000/bots/onboard` 注册玩家元数据，并调用 `PUT /bots/{bot_uuid}/visibility` 将可见性设为 `public`（确保非好友主持人建群与派发节点不会触发 403）。
 
 在另一终端执行以下命令，确认 `AutoGen 玩家` 已与原有 OpenClaw Bot 一同出现在本地网络中：

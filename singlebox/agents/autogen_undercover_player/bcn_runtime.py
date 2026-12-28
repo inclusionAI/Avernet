@@ -132,7 +132,19 @@ class BcnV3Runtime:
         self.token = token
         if self.token_file:
             self.token_file.parent.mkdir(parents=True, exist_ok=True)
-            self.token_file.write_text(token + "\n", encoding="utf-8")
+            flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+            if hasattr(os, "O_NOFOLLOW"):
+                flags |= os.O_NOFOLLOW
+            fd = os.open(self.token_file, flags, 0o600)
+            try:
+                if hasattr(os, "fchmod"):
+                    os.fchmod(fd, 0o600)
+                fh = os.fdopen(fd, "w", encoding="utf-8")
+            except BaseException:
+                os.close(fd)
+                raise
+            with fh:
+                fh.write(token + "\n")
 
     async def _send_json(self, ws: Any, payload: dict[str, Any]) -> None:
         async with self._send_lock:
