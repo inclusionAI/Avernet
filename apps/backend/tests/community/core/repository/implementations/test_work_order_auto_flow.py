@@ -18,6 +18,7 @@ from agentclaw.community.core.repository.implementations.skill_center.skill_edit
 from agentclaw.community.core.repository.implementations.spaces.space import (
     SpaceRepository,
 )
+from agentclaw.community.core.repository.implementations.work_orders import bot_editor
 from agentclaw.community.core.repository.implementations.work_orders.work_order import (
     WorkOrderRepository,
 )
@@ -232,6 +233,10 @@ def test_auto_bot_completion_requires_policy_and_commits_result(setup, existing_
         assert order.status == WorkOrderStatus.APPROVED.value
         assert collaborator.role == (existing_role or "admin")
         assert collaborator.operator_id == ("owner" if existing_role else "SYSTEM")
+        # No applicant_name persisted on this synthetic event: the grant keeps
+        # today's fallback (the raw work number) instead of failing; the
+        # pre-existing roles keep whatever name their rows already carry.
+        assert collaborator.user_name == ("Alice" if existing_role else "alice")
         member = (
             session.query(SpaceMemberModel)
             .filter_by(space_id=space_id, user_id="alice", env="dev")
@@ -242,6 +247,48 @@ def test_auto_bot_completion_requires_policy_and_commits_result(setup, existing_
             session.get(WorkOrderNotificationModel, notice_ids[0]).recipient_user_id
             == "alice"
         )
+
+
+def test_auto_bot_completion_grant_keeps_applicant_nickname(setup):
+    """The AUTO finalize grant shows the nickname persisted in biz_data."""
+    db, repo, space_id, bot_pk, _ = setup
+    with db.orm_session() as session:
+        session.get(BotModel, bot_pk).ext = json.dumps(
+            {"editor_request_auto_approve": True}
+        )
+    result = _auto_order(
+        repo,
+        WorkOrderBizType.BOT_COLLABORATOR.value,
+        "auto-bot",
+        {
+            "bot_pk": bot_pk,
+            "bot_id": "auto-bot",
+            "owner_id": "owner",
+            "space_id": space_id,
+            "applicant_name": "花花",
+        },
+    )
+    repo.complete_auto_approval(
+        work_order_id=result.work_order_id,
+        recipient_user_ids=["alice"],
+        source_event_type=WorkOrderEventType.BOT_COLLABORATOR_APPLIED.value,
+        env="dev",
+    )
+    with db.orm_session() as session:
+        collaborator = (
+            session.query(BotCollaboratorModel)
+            .filter_by(bot_pk=bot_pk, user_id="alice", env="dev")
+            .one()
+        )
+        assert collaborator.user_name == "花花"
+
+
+def test_auto_bot_finalize_helper_keeps_fallback_for_nameless_events():
+    """AUTO events created without an applicant_name (e.g. the generic event
+    flow) grant the raw work number: the helper has no name to reuse."""
+    display_name = bot_editor._BotEditorWorkOrderRepository._applicant_display_name
+    assert display_name({}, "103892") == "103892"
+    assert display_name({"applicant_name": None}, "103892") == "103892"
 
 
 def test_auto_bot_notice_failure_rolls_back_collaborator_grant(setup):
