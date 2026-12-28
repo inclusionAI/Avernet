@@ -78,6 +78,7 @@ class BotInventoryService(BotInventoryServiceProtocol):
         deploy_mode: DeployMode | None,
         is_service: bool | None = None,
         bot_ids: list[str] | None = None,
+        pinned_bot_ids: list[str] | None = None,
         page: int,
         page_size: int,
     ) -> tuple[list[BotInventoryItem], int]:
@@ -195,6 +196,13 @@ class BotInventoryService(BotInventoryServiceProtocol):
         # order and give equally old Bots a repeatable order across pages.
         cards.sort(key=lambda c: (c.bot_id, c.owner_entity_id, c.deploy_mode.value))
         cards.sort(key=lambda c: c.bot_created_at, reverse=True)
+        # Pins lead the whole result, not just the current page: sort before
+        # slicing so a pin on page 2 still surfaces at the top of page 1.
+        # Python's stable sort preserves the backend's update-time order for
+        # everything that is not pinned.
+        if pinned_bot_ids:
+            pin_rank = {bot_id: index for index, bot_id in enumerate(pinned_bot_ids)}
+            cards.sort(key=lambda card: pin_rank.get(card.bot_id, len(pin_rank)))
         total = len(cards)
         start = (page - 1) * page_size
         page_cards = cards[start : start + page_size]

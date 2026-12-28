@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from agentclaw.community.core.bot_pins.errors import (
+    BotPinBotInvalidError,
     BotPinLimitExceededError,
     BotPinScopeInvalidError,
 )
@@ -157,7 +158,7 @@ def test_pin_and_unpin_are_idempotent():
 
 
 def test_blank_bot_id_is_rejected():
-    with pytest.raises(BotPinScopeInvalidError):
+    with pytest.raises(BotPinBotInvalidError):
         _service(_Repo()).set_pin(
             user_id="u1", scope="space:7", bot_id="  ", pinned=True
         )

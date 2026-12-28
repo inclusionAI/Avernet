@@ -252,6 +252,7 @@ from agentclaw.community.core.market_favorites.errors import (
     FavoriteTargetInvalidError,
 )
 from agentclaw.community.core.bot_pins.errors import (
+    BotPinBotInvalidError,
     BotPinBotNotFoundError,
     BotPinLimitExceededError,
     BotPinScopeInvalidError,
@@ -463,6 +464,7 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     FavoriteTargetInvalidError: (400, "Invalid favorite target"),
     FavoriteNotFoundError: (404, "Not found"),
     BotPinBotNotFoundError: (404, "Not found"),
+    BotPinBotInvalidError: (400, "Invalid Bot pin target"),
     BotPinScopeInvalidError: (400, "Invalid Bot pin scope"),
     BotPinLimitExceededError: (409, "Bot pin limit reached"),
     SpaceAlreadyExistsError: (409, "Space already exists"),

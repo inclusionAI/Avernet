@@ -19,7 +19,7 @@ class BotPinModel(Base):
     scope = Column(String(64), nullable=False)
     bot_id = Column(String(128), nullable=False)
     sort_order = Column(Integer, nullable=False, default=0)
-    env = Column(String(20), nullable=True, default=get_current_env)
+    env = Column(String(20), nullable=False, default=get_current_env)
     gmt_created = Column(DateTime, nullable=False, server_default=func.now())
     gmt_modified = Column(
         DateTime, nullable=False, server_default=func.now(), onupdate=func.now()

@@ -118,17 +118,34 @@ async def list_bot_pins(
         ),
     ],
     pins: BotPinServiceProtocol = Injected(BotPinServiceProtocol),
+    bot_repo: BotRepository = Injected(BotRepository),
 ) -> Envelope[BotPinList]:
     """Return the caller's pins for one independent list, in display order."""
     normalized_scope = normalize_bot_pin_scope(scope)
     records = await asyncio.to_thread(
         pins.list_pins, user_id=user_id, scope=normalized_scope
     )
+    # Self-heal pins for Bots that no longer exist/are no longer visible: they
+    # would otherwise occupy the five-entry ceiling with no row to click.
+    visible_records: list[BotPinRecord] = []
+    for record in records:
+        if await _bot_is_visible(
+            bot_repo, user_id=user_id, bot_id=record.bot_id, scope=normalized_scope
+        ):
+            visible_records.append(record)
+        else:
+            await asyncio.to_thread(
+                pins.set_pin,
+                user_id=user_id,
+                scope=normalized_scope,
+                bot_id=record.bot_id,
+                pinned=False,
+            )
     return envelope(
         BotPinList(
             scope=normalized_scope,
             max_pins=MAX_BOT_PINS_PER_SCOPE,
-            items=[_to_item(record) for record in records],
+            items=[_to_item(record) for record in visible_records],
         ),
         request,
     )
@@ -151,7 +168,13 @@ async def set_bot_pin(
     sixth raises ``409`` until the caller removes an existing pin.
     """
     normalized_scope = normalize_bot_pin_scope(body.scope)
-    await _assert_visible_bot(bot_repo, user_id=user_id, bot_id=bot_id, scope=normalized_scope)
+    # Unpin is always allowed: deleting a preference must remain possible even
+    # after the Bot was deleted or lost visibility, or its stale row would keep
+    # consuming the caller's five-entry ceiling forever.
+    if body.pinned:
+        await _assert_visible_bot(
+            bot_repo, user_id=user_id, bot_id=bot_id, scope=normalized_scope
+        )
     record = await asyncio.to_thread(
         pins.set_pin,
         user_id=user_id,
@@ -180,11 +203,19 @@ async def _assert_visible_bot(
     pin their own Bot there. Team/friend lists legitimately pin Bots the caller
     does not own, so those only require the Bot to be visible in the tenant.
     """
+    if not await _bot_is_visible(
+        bot_repo, user_id=user_id, bot_id=bot_id, scope=scope
+    ):
+        raise BotPinBotNotFoundError(bot_id)
+
+
+async def _bot_is_visible(
+    bot_repo: BotRepository, *, user_id: str, bot_id: str, scope: str
+) -> bool:
     if scope == "conversation:managed":
         row = await asyncio.to_thread(
             bot_repo.get_by_id_and_owner, bot_id, user_id
         )
     else:
         row = await asyncio.to_thread(bot_repo.get_by_id, bot_id)
-    if row is None:
-        raise BotPinBotNotFoundError(bot_id)
+    return row is not None

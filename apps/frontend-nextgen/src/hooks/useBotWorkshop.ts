@@ -59,9 +59,9 @@ export function useBotWorkshop() {
   const pinPendingBotIds = useMemo(
     () =>
       new Set(
-        state.items
-          .filter((bot: BotDomain) => pins.isPending(pinScope, bot.id))
-          .map((bot: BotDomain) => bot.id),
+        (pins.loading ? state.items : state.items.filter((bot: BotDomain) => pins.isPending(pinScope, bot.id))).map(
+          (bot: BotDomain) => bot.id,
+        ),
       ),
     [state.items, pinScope, pins],
   );

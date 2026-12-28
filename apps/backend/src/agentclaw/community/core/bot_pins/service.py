@@ -6,7 +6,10 @@ import re
 
 from injector import inject
 
-from agentclaw.community.core.bot_pins.errors import BotPinScopeInvalidError
+from agentclaw.community.core.bot_pins.errors import (
+    BotPinBotInvalidError,
+    BotPinScopeInvalidError,
+)
 from agentclaw.community.core.bot_pins.models import BotPinRecord
 from agentclaw.community.core.bot_pins.repository.protocol import (
     BotPinRepositoryProtocol,
@@ -48,7 +51,7 @@ class BotPinService:
         normalized_scope = normalize_bot_pin_scope(scope)
         normalized_bot_id = (bot_id or "").strip()
         if not normalized_bot_id:
-            raise BotPinScopeInvalidError(scope)
+            raise BotPinBotInvalidError(bot_id)
         return self._repository.set_pin(
             user_id=user_id,
             scope=normalized_scope,

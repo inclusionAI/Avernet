@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from injector import inject
-from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 
 from agentclaw.community.core.bot_pins.errors import BotPinLimitExceededError
@@ -53,19 +52,25 @@ class BotPinRepository(BotPinRepositoryProtocol):
         max_pins: int,
     ) -> BotPinRecord | None:
         try:
-            with self._db.orm_session() as db:
+            # One transaction for count + insert so two concurrent pins cannot
+            # both observe "four rows" and land a sixth. The row/gap lock on
+            # the (user, scope, env) prefix serialises writers of one list.
+            with self._db.transactional_orm_session() as db:
                 query = self._query(db, user_id=user_id, scope=scope, env=env)
-                existing = query.filter(self._Pin.bot_id == bot_id).one_or_none()
+                locked = query.with_for_update().all()
+                existing = next(
+                    (row for row in locked if row.bot_id == bot_id), None
+                )
                 if not pinned:
                     if existing is not None:
                         db.delete(existing)
                     return None
                 if existing is not None:
                     return existing.to_record()
-                if query.count() >= max_pins:
+                if len(locked) >= max_pins:
                     raise BotPinLimitExceededError(scope, max_pins)
                 current_max = (
-                    query.with_entities(func.max(self._Pin.sort_order)).scalar() or 0
+                    max((row.sort_order for row in locked), default=0)
                 )
                 row = self._Pin(
                     user_id=user_id,

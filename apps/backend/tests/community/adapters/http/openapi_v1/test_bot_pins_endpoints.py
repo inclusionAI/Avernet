@@ -18,7 +18,9 @@ from agentclaw.community.core.repository.protocols.bot import BotRepository
 
 class _Bots:
     def get_by_id_and_owner(self, bot_id: str, owner_id: str):
-        return {"bot_id": bot_id, "owner_id": owner_id} if bot_id != "missing" else None
+        if bot_id in {"missing", "foreign"}:
+            return None
+        return {"bot_id": bot_id, "owner_id": owner_id}
 
     def get_by_id(self, bot_id: str):
         return {"bot_id": bot_id} if bot_id != "missing" else None
@@ -163,3 +165,52 @@ def test_unknown_scope_is_rejected():
         params={"scope": "other:x"},
     )
     assert response.status_code == 400, response.text
+
+
+def test_managed_list_rejects_a_bot_the_caller_does_not_own():
+    response = _call(
+        _client(_Pins()),
+        "PUT",
+        "/openapi/v1/bots/pins/foreign",
+        json={"scope": "conversation:managed", "pinned": True},
+    )
+    assert response.status_code == 404, response.text
+
+
+def test_lists_are_isolated_per_user():
+    pins = _Pins()
+    pins.rows[("u2", "conversation:managed")] = ["other-user-bot"]
+    response = _call(
+        _client(pins),
+        "GET",
+        "/openapi/v1/bots/pins",
+        params={"scope": "conversation:managed"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["items"] == []
+
+
+def test_unpin_works_for_a_bot_that_no_longer_exists_and_get_self_heals():
+    pins = _Pins()
+    pins.rows[("u1", "space:12")] = ["missing"]
+    client = _client(pins)
+
+    unpinned = _call(
+        client,
+        "PUT",
+        "/openapi/v1/bots/pins/missing",
+        json={"scope": "space:12", "pinned": False},
+    )
+    assert unpinned.status_code == 200, unpinned.text
+    assert pins.rows[("u1", "space:12")] == []
+
+    pins.rows[("u1", "space:12")] = ["missing"]
+    listed = _call(
+        client,
+        "GET",
+        "/openapi/v1/bots/pins",
+        params={"scope": "space:12"},
+    )
+    assert listed.status_code == 200, listed.text
+    assert listed.json()["data"]["items"] == []
+    assert pins.rows[("u1", "space:12")] == []

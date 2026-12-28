@@ -25,6 +25,7 @@ class BotInventoryServiceProtocol(Protocol):
         deploy_mode: DeployMode | None,
         is_service: bool | None = None,
         bot_ids: list[str] | None = None,
+        pinned_bot_ids: list[str] | None = None,
         page: int,
         page_size: int,
     ) -> tuple[list[BotInventoryItem], int]: ...

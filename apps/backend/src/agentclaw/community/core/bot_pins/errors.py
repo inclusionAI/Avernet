@@ -26,3 +26,11 @@ class BotPinBotNotFoundError(LookupError):
     def __init__(self, bot_id: str) -> None:
         self.bot_id = bot_id
         super().__init__(f"bot not found: {bot_id!r}")
+
+
+class BotPinBotInvalidError(ValueError):
+    """The Bot identifier to pin is empty or malformed."""
+
+    def __init__(self, bot_id: str) -> None:
+        self.bot_id = bot_id
+        super().__init__(f"invalid bot id for pin: {bot_id!r}")

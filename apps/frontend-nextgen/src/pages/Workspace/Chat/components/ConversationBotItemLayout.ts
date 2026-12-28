@@ -97,7 +97,9 @@ export function resolveBotRowLayout(inputs: BotRowLayoutInputs): BotRowLayout {
   // → 让位同步常显),展开态不再整组钉住;激活 icon 让位见 pinnedMarkPadding。
   // 展开+菜单达 5 按钮时 hover 让位需 138px(原 pinned 独有档位下沉到 hover 变体)。
   const hoverActionsPadding =
-    actionButtonCount >= 5
+    actionButtonCount >= 6
+      ? 'group-hover:pr-[164px] group-focus-within:pr-[164px] group-has-[[data-state=open]]:pr-[164px] [@media(hover:none)]:pr-[164px]'
+      : actionButtonCount >= 5
       ? 'group-hover:pr-[138px] group-focus-within:pr-[138px] group-has-[[data-state=open]]:pr-[138px] [@media(hover:none)]:pr-[138px]'
       : actionButtonCount >= 4
         ? 'group-hover:pr-[112px] group-focus-within:pr-[112px] group-has-[[data-state=open]]:pr-[112px] [@media(hover:none)]:pr-[112px]'
@@ -105,7 +107,13 @@ export function resolveBotRowLayout(inputs: BotRowLayoutInputs): BotRowLayout {
   // 选中行常驻让位(2026-12-21):与 hover 三档同宽的静态 pr——非 hover 态也保留,
   // 否则常显操作组与名称/常显标记重叠。仅选中行使用,空位代价收敛到唯一一行。
   const pinnedActionsPadding =
-    actionButtonCount >= 5 ? 'pr-[138px]' : actionButtonCount >= 4 ? 'pr-[112px]' : 'pr-[86px]';
+    actionButtonCount >= 6
+      ? 'pr-[164px]'
+      : actionButtonCount >= 5
+        ? 'pr-[138px]'
+        : actionButtonCount >= 4
+          ? 'pr-[112px]'
+          : 'pr-[86px]';
   // 常显 icon 让位只保留真正常驻的激活标记(🔍 检索/实例、归属/范围筛选非默认项)。
   // 2026-11-05 回归修正:展开态收起按钮是 hover 操作,不再计入静态让位;若仍常驻会让
   // Bot 行静默态保留一块右侧空位,并连带隐藏徽章。
