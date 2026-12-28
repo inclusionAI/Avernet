@@ -10,7 +10,9 @@ const response = (data: unknown = null) =>
   } as Response);
 
 describe('bot pin contract', () => {
-  afterEach(() => jest.restoreAllMocks());
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
 
   test('reads one independent pin list for the scoped user', async () => {
     const spy = jest.spyOn(globalThis, 'fetch').mockImplementation(() =>
