@@ -208,6 +208,19 @@ class BotHttpConnInfoDispatcher(Protocol):
         device_uuid: str | None = None,
     ) -> HttpConnectionInfo: ...
 
+    async def dispatch_paas_device_http_conn_info(
+        self,
+        paas_device_id: str,
+        port: int,
+        path: str,
+    ) -> HttpConnectionInfo:
+        """Resolve HTTP connection info directly for a PaaS device ID.
+
+        Bypasses BaaS bot/device lookup when the caller already holds the
+        provider device ID, such as a legacy ARCA binding.
+        """
+        ...
+
 
 @runtime_checkable
 class BotRunAbortService(Protocol):

@@ -37,6 +37,7 @@ class _HttpResolver:
     def __init__(self, conn_info: HttpConnectionInfo) -> None:
         self.conn_info = conn_info
         self.calls: list[dict] = []
+        self.paas_device_calls: list[dict] = []
 
     async def dispatch_bot_http_conn_info(
         self,
@@ -59,13 +60,34 @@ class _HttpResolver:
         )
         return self.conn_info
 
+    async def dispatch_paas_device_http_conn_info(
+        self,
+        *,
+        paas_device_id: str,
+        port: int,
+        path: str,
+    ):
+        self.paas_device_calls.append(
+            {
+                "paas_device_id": paas_device_id,
+                "port": port,
+                "path": path,
+            }
+        )
+        return self.conn_info
 
-def _binding(*, device_props: dict | None = None) -> BotBindingInfo:
+
+def _binding(
+    *,
+    device_props: dict | None = None,
+    device_provider: str = "baas",
+    device_id: str = "device-123",
+) -> BotBindingInfo:
     return BotBindingInfo(
         bot_id="bot-123",
         entity_id="",
-        device_id="device-123",
-        device_provider="baas",
+        device_id=device_id,
+        device_provider=device_provider,
         binding_id=1,
         device_props=device_props or {},
         engine_type="openclaw",
@@ -114,6 +136,68 @@ async def test_target_resolver_uses_http_connection() -> None:
             "device_affinity": "ctx-123",
         }
     ]
+    assert http_resolver.paas_device_calls == []
+
+
+@pytest.mark.asyncio
+async def test_target_resolver_uses_arca_binding_device_id_directly() -> None:
+    http_resolver = _HttpResolver(
+        HttpConnectionInfo(
+            http_url=(
+                "http://proxy.example.com/proxypass/ARCA_ARCA-SANDBOX-test-001@0:20003/"
+            ),
+            token="token",
+            device_id="ARCA-SANDBOX-test-001@0",
+        )
+    )
+    resolver = BotHttpA2aTargetResolver(
+        binding_resolver=_BindingResolver(
+            _binding(
+                device_provider="arca",
+                device_id="ARCA-SANDBOX-test-001@0",
+            )
+        ),
+        http_resolver=http_resolver,
+        config=BaasBotServiceConfig(),
+    )
+
+    target = await resolver.resolve(
+        "bot-123",
+        metadata={"tenant": "tenant-123"},
+    )
+
+    assert target.base_url == (
+        "http://proxy.example.com/proxypass/ARCA_ARCA-SANDBOX-test-001@0:20003/"
+    )
+    assert target.metadata["device_id"] == "ARCA-SANDBOX-test-001@0"
+    assert http_resolver.calls == []
+    assert http_resolver.paas_device_calls == [
+        {
+            "paas_device_id": "ARCA-SANDBOX-test-001@0",
+            "port": 20003,
+            "path": "/",
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_target_resolver_rejects_arca_binding_without_device_id() -> None:
+    http_resolver = _HttpResolver(
+        HttpConnectionInfo(http_url="http://example.com/", token="token")
+    )
+    resolver = BotHttpA2aTargetResolver(
+        binding_resolver=_BindingResolver(
+            _binding(device_provider="arca", device_id="")
+        ),
+        http_resolver=http_resolver,
+        config=BaasBotServiceConfig(),
+    )
+
+    with pytest.raises(BotNotAvailableError):
+        await resolver.resolve("bot-123")
+
+    assert http_resolver.calls == []
+    assert http_resolver.paas_device_calls == []
 
 
 @pytest.mark.asyncio
