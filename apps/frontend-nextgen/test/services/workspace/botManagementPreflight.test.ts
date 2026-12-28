@@ -30,3 +30,12 @@ it('request failure does not claim lack of permission', async () => {
   list.mockResolvedValue({ error: { message: 'network' } });
   expect(await preflightBotManagement(bot)).toEqual({ message: expect.stringContaining('稍后重试') });
 });
+
+it('missing space shows current Owner rather than the stable entity ID', async () => {
+  const result = await preflightBotManagement({
+    ...bot, spaceId: undefined, ownerId: 'old-entity', engineOwnerId: 'current-owner', ownerName: '负责人甲',
+  });
+  expect(result.message).toContain('负责人甲（current-owner）');
+  expect(result.message).not.toContain('old-entity');
+  expect(list).not.toHaveBeenCalled();
+});

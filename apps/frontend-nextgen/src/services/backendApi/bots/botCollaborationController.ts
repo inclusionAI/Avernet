@@ -40,6 +40,11 @@ export const botCollaborationController = {
       params: userScopedParams(),
       data: { role },
     }),
+  leave: (botId: string, ownerId: string) =>
+    backendRequest<BackendApiEnvelope<{ deleted: boolean }>>(`${path(botId)}/me`, {
+      method: 'DELETE',
+      params: userScopedParams({ owner_id: ownerId }),
+    }),
   remove: (botId: string, editorId: number) =>
     backendRequest(`${path(botId)}/${editorId}`, { method: 'DELETE', params: userScopedParams() }),
   requestAccess: (botId: string, ownerId: string, reason: string) =>
