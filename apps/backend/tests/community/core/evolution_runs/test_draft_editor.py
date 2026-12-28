@@ -165,7 +165,9 @@ async def build():
     )
     locks, edit_locks = Mock(), Mock()
     locks.acquire.return_value = locks.get.return_value = NS(lock_token="token")
-    edit_locks.get_lock.return_value = NS(is_owner=True, can_edit=True, need_lock=False)
+    edit_locks.get_lock.return_value = NS(
+        is_owner=False, can_edit=True, need_lock=False, lock=None
+    )
     release = NS(publish_id=12, version=7)
     editor = DraftEditor(
         identity=identity,

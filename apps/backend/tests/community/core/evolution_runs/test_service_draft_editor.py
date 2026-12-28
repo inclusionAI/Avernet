@@ -1,6 +1,7 @@
 """Run the public queue, evidence checks, real patch/capture codecs and publication editor together."""
 
 import asyncio
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -77,7 +78,15 @@ def case():
     return c
 
 
-def test_create_restart_recheck_and_deliver_once(case):
+@pytest.mark.parametrize("collaborative", [False, True])
+def test_create_restart_recheck_and_deliver_once(case, collaborative):
+    if collaborative:
+        case.edit_locks.get_lock.return_value = SimpleNamespace(
+            is_owner=True,
+            can_edit=True,
+            need_lock=True,
+            lock=SimpleNamespace(holder_user_id=case.bot.owner_id),
+        )
     payload = submit(case)
     assert isinstance(case.worker.handle(payload), Retry)
     case.upgrade.assert_called_once_with("bot", 12, actor_id="owner", owner_id="owner")
@@ -97,6 +106,22 @@ def test_create_restart_recheck_and_deliver_once(case):
     assert run(case, payload) == receipt
     case.upgrade.assert_called_once()
     case.registry.move_ref.assert_called_once()
+
+
+@pytest.mark.parametrize("holder", [None, "other"])
+def test_collaboration_requires_owner_lock_before_upgrade(case, holder):
+    case.edit_locks.get_lock.return_value = SimpleNamespace(
+        is_owner=False,
+        can_edit=True,
+        need_lock=True,
+        lock=SimpleNamespace(holder_user_id=holder) if holder else None,
+    )
+    receipt = run(case, submit(case))
+    assert receipt["status"] == "failed"
+    assert receipt["error_code"] == "edit_lock_required"
+    case.upgrade.assert_not_called()
+    case.registry.move_ref.assert_not_called()
+    case.identity.update_bot_file.assert_not_awaited()
 
 
 def test_reuse_only_matching_workshop_draft(case):
