@@ -52,6 +52,27 @@ from tests.community.api.bot_management._bot_router_test_support import (
     whitelist_client as whitelist_client,
 )
 
+from agentclaw.community.core.mcp.services._defaults import (
+    clear_registered_default_capabilities,
+    register_default_cli_items,
+)
+
+
+_ROUTER_AICODING_CLI_ITEMS = (
+    {"cli_code": "antcode-cli", "cli_name": "antcode-cli", "cli_desc": "AntCode CLI"},
+    {"cli_code": "adev-cli", "cli_name": "adev-cli", "cli_desc": "Adev CLI"},
+)
+
+
+@pytest.fixture
+def injected_aicoding_cli_defaults():
+    clear_registered_default_capabilities()
+    register_default_cli_items("aicoding", _ROUTER_AICODING_CLI_ITEMS)
+    try:
+        yield
+    finally:
+        clear_registered_default_capabilities()
+
 
 class TestCreateForOthers:
     def test_permission_denied(self, client):
@@ -424,13 +445,13 @@ class TestCreateBot:
         assert passport_kwargs["cli_items"] == []
 
     def test_create_passport_carries_aicoding_cli_items_for_form_marked_template(
-        self, mock_bot_service, mock_passport
+        self, injected_aicoding_cli_defaults, mock_bot_service, mock_passport
     ):
-        """Template-backed engine_type=aicoding keeps the 9 default CLI items.
+        """Template-backed engine_type=aicoding keeps registered default CLI items.
 
         The fold records the server-managed engine_form marker in the template
         snapshot and the default-capability bucket resolution reads it, so the
-        passport still authorizes the full aicoding CLI set — end-to-end
+        passport still authorizes the registered aicoding CLI set — end-to-end
         through the router, not just the _defaults getter in isolation.
         """
         from agentclaw.community.adapters.http.bot_management.router import router
@@ -478,20 +499,10 @@ class TestCreateBot:
         assert passport_kwargs["engine_type"] == "claude_code"  # folded alias
         # The aicoding form (marker in the template snapshot) keeps the CLI set.
         cli_codes = [c["cli_code"] for c in passport_kwargs["cli_items"]]
-        assert len(cli_codes) == 15
-        assert "antcode-cli" in cli_codes
-        assert "adev-cli" in cli_codes
-        assert "derisk-cli" in cli_codes
-        assert "yuque-cli" in cli_codes
-        assert "aixdev-cli" in cli_codes
-        assert "fastcheck-cli" in cli_codes
-        assert "dima-cli" in cli_codes
-        assert "skybase" in cli_codes
-        assert "fab-knowledge" in cli_codes
-        assert "antcode" in cli_codes
+        assert cli_codes == ["antcode-cli", "adev-cli"]
 
     def test_create_passport_carries_default_cli_items_for_claude_code_coding_templates(
-        self, mock_bot_service, mock_passport
+        self, injected_aicoding_cli_defaults, mock_bot_service, mock_passport
     ):
         """claude_code engine + personalCoding/applicationCoding templates share
         the aicoding default-CLI link (end-to-end router wiring).
@@ -543,8 +554,7 @@ class TestCreateBot:
         kwargs = mock_passport.apply_first_agent_passport.call_args.kwargs
         assert kwargs["engine_type"] == "claude_code"
         cli_codes = [c["cli_code"] for c in kwargs["cli_items"]]
-        assert len(cli_codes) == 15
-        assert {"antcode-cli", "adev-cli", "derisk-cli", "yuque-cli", "aixdev-cli"} <= set(cli_codes)
+        assert cli_codes == ["antcode-cli", "adev-cli"]
 
         # applicationCoding → 同样走 aicoding CLI 链路。
         mock_passport.apply_first_agent_passport.reset_mock()
@@ -563,7 +573,7 @@ class TestCreateBot:
             )
         kwargs = mock_passport.apply_first_agent_passport.call_args.kwargs
         assert kwargs["engine_type"] == "claude_code"
-        assert len(kwargs["cli_items"]) == 15
+        assert [c["cli_code"] for c in kwargs["cli_items"]] == ["antcode-cli", "adev-cli"]
 
         # claude_code 不带 template_type / 带 service 等非研发模板 → fail-closed 空。
         mock_passport.apply_first_agent_passport.reset_mock()

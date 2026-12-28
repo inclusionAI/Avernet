@@ -1,13 +1,48 @@
+import pytest
+
 from agentclaw.community.core.mcp.services._defaults import (
     _UCT_SERVER_CODE,
+    clear_registered_default_capabilities,
     get_default_cli_items,
+    get_default_mcp_config,
     get_default_mcp_server_codes,
     get_default_mcp_servers,
+    register_default_cli_items,
+    register_default_mcp_servers,
 )
 
 
 BCS_MCP_SERVER_CODE = "mcp.ant.agentclawscs.bcs_mcp"
 ECB_KNOWLEDGE_MCP_SERVER_CODE = "mcp.ant.ecb.ecb-knowledge-mcp-service"
+
+_INJECTED_AICODING_MCP_SERVERS = (
+    {"server_code": "mcp.injected.alpha", "name": "Injected Alpha", "description": "injected alpha"},
+    {"server_code": "mcp.injected.beta"},
+    {"server_code": BCS_MCP_SERVER_CODE, "name": "BCN协作服务", "description": "用于BCN群聊中bot间协作"},
+    {"server_code": ECB_KNOWLEDGE_MCP_SERVER_CODE, "name": "TeamClaw知识库MCP", "description": "TeamClaw知识库MCP，覆盖知识库的查询等服务"},
+    {"server_code": _UCT_SERVER_CODE},
+    {"server_code": "hitl"},
+    {"server_code": "clawmind"},
+)
+_INJECTED_AICODING_MCP_CODES = tuple(s["server_code"] for s in _INJECTED_AICODING_MCP_SERVERS)
+_INJECTED_AICODING_CLI_ITEMS = (
+    {"cli_code": "injected-cli", "cli_name": "injected-cli", "cli_desc": "Injected CLI"},
+    {"cli_code": "injected-cli-2", "cli_name": "injected-cli-2", "cli_desc": "Injected CLI 2"},
+)
+_INJECTED_AICODING_CLI_CODES = tuple(it["cli_code"] for it in _INJECTED_AICODING_CLI_ITEMS)
+
+
+@pytest.fixture(autouse=True)
+def _clean_registered_defaults():
+    clear_registered_default_capabilities()
+    yield
+    clear_registered_default_capabilities()
+
+
+@pytest.fixture
+def injected_aicoding_defaults():
+    register_default_mcp_servers("aicoding", _INJECTED_AICODING_MCP_SERVERS)
+    register_default_cli_items("aicoding", _INJECTED_AICODING_CLI_ITEMS)
 
 
 def test_openclaw_defaults_preserved():
@@ -63,32 +98,29 @@ def test_claude_code_merges_aicoding_research_mcps():
     assert len(codes) == 22
 
 
-def test_aicoding_has_its_own_list():
+def test_aicoding_defaults_are_fail_closed_without_registration():
+    assert get_default_mcp_servers("aicoding") == []
+    assert get_default_mcp_server_codes("aicoding") == []
+    assert get_default_cli_items("aicoding") == []
+    assert get_default_mcp_config("aicoding", "mcp.injected.alpha") is None
+
+
+def test_aicoding_uses_registered_default_mcp_servers(injected_aicoding_defaults):
     servers = get_default_mcp_servers("aicoding")
     codes = [s["server_code"] for s in servers]
     assert isinstance(servers, list)
-    assert len(servers) == 24
-    assert "mcp.ant.arkai.assistantmcpserver" in codes
-    assert "mcp.ant.arkai.dimamcpserver" in codes
-    assert "mcp.ant.faas.aixjiter.AixCodingMemoryMCP" in codes
-    assert "mcp.ant.faas.aixjiter.CodeUserMCP" in codes
-    assert "mcp.ant.rgmcpserver.rgfastcheckmcpserver" in codes
-    assert "mcp.ant.antcodemcp.code.mcpserver" in codes
-    assert "mcp.ant.antprocessai.anttaskmcp" in codes
-    assert "mcp.ant.faas.apicapture.apicapture" in codes
-    assert "mcp.ant.observmcp.antmonitor" in codes
-    assert BCS_MCP_SERVER_CODE in codes
-    assert "hitl" in codes
-    assert "clawmind" in codes
-    # Removed legacy server must no longer be in the aicoding defaults.
-    assert "mcp.ant.secaibase.secknowledgemcpserver" not in codes
-    # No duplicate entries (dimamcpserver was previously listed twice).
+    assert codes == list(_INJECTED_AICODING_MCP_CODES)
     assert len(codes) == len(set(codes))
     # Different list object from openclaw — no accidental sharing.
     assert servers is not get_default_mcp_servers("openclaw")
+    assert get_default_mcp_config("aicoding", "mcp.injected.alpha") == {
+        "server_code": "mcp.injected.alpha",
+        "name": "Injected Alpha",
+        "description": "injected alpha",
+    }
 
 
-def test_hitl_is_default_for_mcp_enabled_engines():
+def test_hitl_is_default_for_mcp_enabled_engines(injected_aicoding_defaults):
     assert "hitl" in get_default_mcp_server_codes("openclaw")
     assert "hitl" in get_default_mcp_server_codes("claude_code")
     assert "hitl" in get_default_mcp_server_codes("hermes")
@@ -96,14 +128,14 @@ def test_hitl_is_default_for_mcp_enabled_engines():
     assert "hitl" not in get_default_mcp_server_codes("moltis")
 
 
-def test_clawmind_is_default_for_coding_engines():
+def test_clawmind_is_default_for_coding_engines(injected_aicoding_defaults):
     assert "clawmind" in get_default_mcp_server_codes("claude_code")
     assert "clawmind" in get_default_mcp_server_codes("aicoding")
     assert "clawmind" not in get_default_mcp_server_codes("openclaw")
     assert "clawmind" not in get_default_mcp_server_codes("hermes")
 
 
-def test_bcs_mcp_is_default_for_mcp_enabled_engines():
+def test_bcs_mcp_is_default_for_mcp_enabled_engines(injected_aicoding_defaults):
     assert BCS_MCP_SERVER_CODE in get_default_mcp_server_codes("openclaw")
     assert BCS_MCP_SERVER_CODE in get_default_mcp_server_codes("claude_code")
     assert BCS_MCP_SERVER_CODE in get_default_mcp_server_codes("hermes")
@@ -111,13 +143,13 @@ def test_bcs_mcp_is_default_for_mcp_enabled_engines():
     assert BCS_MCP_SERVER_CODE not in get_default_mcp_server_codes("moltis")
 
 
-def test_ecb_knowledge_mcp_is_default_for_mcp_enabled_engines():
+def test_ecb_knowledge_mcp_is_default_for_mcp_enabled_engines(injected_aicoding_defaults):
     for engine in ("openclaw", "teclaw", "claude_code", "hermes", "aicoding"):
         assert ECB_KNOWLEDGE_MCP_SERVER_CODE in get_default_mcp_server_codes(engine)
     assert ECB_KNOWLEDGE_MCP_SERVER_CODE not in get_default_mcp_server_codes("moltis")
 
 
-def test_ecb_knowledge_mcp_default_carries_display_name():
+def test_ecb_knowledge_mcp_default_carries_display_name(injected_aicoding_defaults):
     """Every engine's default entry must carry a real display name.
 
     The Bot MCP list synthesises an entry for a default code that has no
@@ -139,7 +171,7 @@ def test_unknown_engine_returns_empty():
     assert get_default_mcp_servers("does-not-exist") == []
 
 
-def test_codes_helper_uses_engine():
+def test_codes_helper_uses_engine(injected_aicoding_defaults):
     openclaw_codes = get_default_mcp_server_codes("openclaw")
     claude_codes = get_default_mcp_server_codes("claude-code")
     assert openclaw_codes != claude_codes or openclaw_codes == [] == claude_codes
@@ -158,7 +190,7 @@ def _uct_entry(servers):
     return next(s for s in servers if s["server_code"] == _UCT_SERVER_CODE)
 
 
-def test_uct_is_a_header_free_default_for_supported_engines():
+def test_uct_is_a_header_free_default_for_supported_engines(injected_aicoding_defaults):
     for engine in ("openclaw", "claude_code", "hermes", "aicoding"):
         assert "headers" not in _uct_entry(get_default_mcp_servers(engine))
 
@@ -171,18 +203,11 @@ def test_uct_is_not_a_default_for_other_engines():
 
 # ── 默认 CLI 列表（aicoding 链路：aicoding 引擎 / claude_code 研发模板）──
 
-_EXPECTED_CLI_CODES = (
-    "adev-cli", "acli", "antcode-cli", "linke-cli",
-    "linkw-cli", "qmx-invoke-cli", "serverless", "derisk-cli",
-    "yuque-cli", "aixdev-cli",
-    "fastcheck-cli", "antcode", "dima-cli", "skybase", "fab-knowledge",
-)
-
 
 def _assert_default_clis(items):
     codes = [it["cli_code"] for it in items]
-    assert len(items) == len(_EXPECTED_CLI_CODES)
-    for code in _EXPECTED_CLI_CODES:
+    assert len(items) == len(_INJECTED_AICODING_CLI_CODES)
+    for code in _INJECTED_AICODING_CLI_CODES:
         assert code in codes
     for it in items:
         assert "cli_code" in it
@@ -191,28 +216,28 @@ def _assert_default_clis(items):
     assert len(codes) == len(set(codes))
 
 
-def test_aicoding_engine_has_default_cli_items():
+def test_aicoding_engine_uses_registered_default_cli_items(injected_aicoding_defaults):
     items = get_default_cli_items("aicoding")
     _assert_default_clis(items)
 
 
-def test_claude_code_personal_coding_uses_aicoding_link():
+def test_claude_code_personal_coding_uses_aicoding_link(injected_aicoding_defaults):
     items = get_default_cli_items("claude_code", "personalCoding")
     _assert_default_clis(items)
 
 
-def test_claude_code_application_coding_uses_aicoding_link():
+def test_claude_code_application_coding_uses_aicoding_link(injected_aicoding_defaults):
     items = get_default_cli_items("claude_code", "applicationCoding")
     _assert_default_clis(items)
 
 
-def test_claude_code_non_normal_template_uses_aicoding_link():
+def test_claude_code_non_normal_template_uses_aicoding_link(injected_aicoding_defaults):
     for template_type in ("personalCoding", "applicationCoding", "generalCC", "service", "other"):
         items = get_default_cli_items("claude_code", template_type)
         _assert_default_clis(items)
 
 
-def test_claude_code_without_template_or_normal_template_returns_empty():
+def test_claude_code_without_template_or_normal_template_returns_empty(injected_aicoding_defaults):
     # claude_code 不带 template_type → 不走 aicoding 链路（返回空）
     assert get_default_cli_items("claude_code") == []
     # 与 BaaS 分桶规则一致：normalCC 不走 aicoding 默认能力桶。
@@ -220,8 +245,14 @@ def test_claude_code_without_template_or_normal_template_returns_empty():
     # 非字符串且不可哈希的 template_type（来自用户 JSON）→ 不抛 TypeError，空（fail-closed）
     assert get_default_cli_items("claude_code", []) == []
     assert get_default_cli_items("claude_code", {}) == []
-    # aicoding 引擎不依赖 template_type，始终返回默认 CLI 项
-    assert len(get_default_cli_items("aicoding", [])) == len(_EXPECTED_CLI_CODES)
+    # aicoding 引擎不依赖 template_type，始终返回注入的默认 CLI 项
+    assert len(get_default_cli_items("aicoding", [])) == len(_INJECTED_AICODING_CLI_CODES)
+
+
+def test_aicoding_default_cli_items_are_empty_without_registration():
+    assert get_default_cli_items("aicoding") == []
+    assert get_default_cli_items("claude_code", "personalCoding") == []
+    assert get_default_cli_items("claude_code", "applicationCoding") == []
 
 
 def test_non_aicoding_engines_return_empty_regardless_of_template():
@@ -237,105 +268,41 @@ def test_default_cli_items_none_engine_returns_empty():
     assert get_default_cli_items("") == []
 
 
-def test_yuque_cli_is_default_entry():
-    """yuque-cli keeps its full shape and flows through the shared aicoding link."""
+def test_registered_cli_items_keep_their_shape_and_flow_through_aicoding_link(
+    injected_aicoding_defaults,
+):
     items = get_default_cli_items("aicoding")
-    yuque = [it for it in items if it["cli_code"] == "yuque-cli"]
-    assert len(yuque) == 1
-    assert yuque[0] == {
-        "cli_code": "yuque-cli",
-        "cli_name": "yuque-cli",
-        "cli_desc": "yuque cli",
-    }
+    assert items[0] == _INJECTED_AICODING_CLI_ITEMS[0]
     codes = [it["cli_code"] for it in items]
     assert len(codes) == len(set(codes))
     # the claude_code coding templates share the same aicoding link, so the
-    # entry flows through that path too.
+    # injected entries flow through that path too.
     codes_cc = [it["cli_code"] for it in get_default_cli_items("claude_code", "applicationCoding")]
-    assert "yuque-cli" in codes_cc
+    assert set(_INJECTED_AICODING_CLI_CODES) <= set(codes_cc)
 
 
-def test_aixdev_cli_is_default_entry():
-    """aixdev-cli keeps its full shape and flows through the shared aicoding link."""
-    items = get_default_cli_items("aicoding")
-    aixdev = [it for it in items if it["cli_code"] == "aixdev-cli"]
-    assert len(aixdev) == 1
-    assert aixdev[0] == {
-        "cli_code": "aixdev-cli",
-        "cli_name": "aixdev-cli",
-        "cli_desc": "Aix 研发能力管理命令行工具",
-    }
-    codes = [it["cli_code"] for it in items]
-    assert len(codes) == len(set(codes))
-    # the claude_code coding templates share the same aicoding link, so the
-    # entry flows through that path too.
-    codes_cc = [it["cli_code"] for it in get_default_cli_items("claude_code", "applicationCoding")]
-    assert "aixdev-cli" in codes_cc
-
-
-MASA_UI_TEST_DEFAULT_MCP_CODES = (
-    "mcp.ant.faas.apicapture.apicapture",
-    "mcp.ant.observmcp.antmonitor",
-)
-MASA_UI_TEST_DEFAULT_CLI_CODES = (
-    "fastcheck-cli", "antcode", "dima-cli", "skybase", "fab-knowledge",
-)
-
-
-def test_aicoding_includes_masa_ui_test_mcp_defaults():
-    """MASA UI test dependencies are default only for the aicoding bucket."""
-    servers = get_default_mcp_servers("aicoding")
-    by_code = {s["server_code"]: s for s in servers}
-    names = {
-        "mcp.ant.faas.apicapture.apicapture": "OneAPI 开放服务MCP",
-        "mcp.ant.observmcp.antmonitor": "蚂蚁可观测MCP（Antmonitor）",
-    }
-    for code in MASA_UI_TEST_DEFAULT_MCP_CODES:
-        assert code in by_code
-        assert by_code[code].get("name") == names[code]
-        assert by_code[code].get("description")
-    for engine in ("openclaw", "teclaw", "claude_code", "hermes", "moltis"):
-        engine_codes = get_default_mcp_server_codes(engine)
-        for code in MASA_UI_TEST_DEFAULT_MCP_CODES:
-            assert code not in engine_codes, f"{code} leaked into {engine} defaults"
-
-
-def test_aicoding_appends_masa_ui_test_cli_defaults():
-    """The MASA UI test CLIs are appended after the existing roster."""
-    items = get_default_cli_items("aicoding")
-    codes = [it["cli_code"] for it in items]
-    assert tuple(codes[-len(MASA_UI_TEST_DEFAULT_CLI_CODES):]) == MASA_UI_TEST_DEFAULT_CLI_CODES
-    for code in MASA_UI_TEST_DEFAULT_CLI_CODES:
-        entry = next(it for it in items if it["cli_code"] == code)
-        assert entry["cli_name"] == code
-        assert entry["cli_desc"]
-    codes_cc = [
-        it["cli_code"]
-        for it in get_default_cli_items("claude_code", "applicationCoding")
-    ]
-    for code in MASA_UI_TEST_DEFAULT_CLI_CODES:
-        assert code in codes_cc
-
-
-def test_default_cli_items_returns_copy():
+def test_default_cli_items_returns_copy(injected_aicoding_defaults):
     items = get_default_cli_items("aicoding")
     items[0]["cli_code"] = "mutated"
     # 再次取不应被污染
-    assert get_default_cli_items("aicoding")[0]["cli_code"] == "adev-cli"
+    assert get_default_cli_items("aicoding")[0]["cli_code"] == _INJECTED_AICODING_CLI_CODES[0]
     # claude_code 研发模板同样返还副本
     items2 = get_default_cli_items("claude_code", "personalCoding")
     items2[0]["cli_code"] = "mutated"
-    assert get_default_cli_items("claude_code", "personalCoding")[0]["cli_code"] == "adev-cli"
+    assert (
+        get_default_cli_items("claude_code", "personalCoding")[0]["cli_code"]
+        == _INJECTED_AICODING_CLI_CODES[0]
+    )
 
 
-def test_template_config_mcps_append_and_override_defaults():
+def test_template_config_mcps_append_and_override_defaults(injected_aicoding_defaults):
     template_config = {
         "bot_template_config": {
             "preset_capabilities": {
                 "mcp": [
                     {
-                        "server_code": "mcp.ant.arkai.dimamcpserver",
-                        "name": "Template Dima",
+                        "server_code": "mcp.injected.alpha",
+                        "name": "Template Injected",
                         "description": "template override",
                     },
                     {
@@ -352,10 +319,10 @@ def test_template_config_mcps_append_and_override_defaults():
     servers = get_default_mcp_servers("aicoding", ext_info=ext_info)
     codes = [s["server_code"] for s in servers]
 
-    assert codes.count("mcp.ant.arkai.dimamcpserver") == 1
+    assert codes.count("mcp.injected.alpha") == 1
     assert "mcp.ant.custom.template.server" in codes
-    overridden = next(s for s in servers if s["server_code"] == "mcp.ant.arkai.dimamcpserver")
-    assert overridden["name"] == "Template Dima"
+    overridden = next(s for s in servers if s["server_code"] == "mcp.injected.alpha")
+    assert overridden["name"] == "Template Injected"
     assert overridden["description"] == "template override"
     appended = next(s for s in servers if s["server_code"] == "mcp.ant.custom.template.server")
     assert appended["name"] == "Template Custom"
@@ -453,7 +420,7 @@ def test_template_config_mcp_presets_are_aicoding_specific():
     )
 
 
-def test_claude_code_coding_template_uses_aicoding_mcp_bucket():
+def test_claude_code_coding_template_uses_aicoding_mcp_bucket(injected_aicoding_defaults):
     template_config = {
         "bot_template_config": {
             "preset_capabilities": {
@@ -474,12 +441,14 @@ def test_claude_code_coding_template_uses_aicoding_mcp_bucket():
         ext_info=ext_info,
     )
 
-    assert "mcp.ant.antcodemcp.code.mcpserver" in codes
+    assert "mcp.injected.alpha" in codes
     assert "mcp.ant.custom.template.server" in codes
-    assert "clawmind" in codes
+    assert codes.count("mcp.injected.alpha") == 1
 
 
-def test_claude_code_template_factory_non_normal_uses_aicoding_mcp_bucket():
+def test_claude_code_template_factory_non_normal_uses_aicoding_mcp_bucket(
+    injected_aicoding_defaults,
+):
     template_config = {
         "bot_template_config": {
             "preset_capabilities": {
@@ -500,9 +469,9 @@ def test_claude_code_template_factory_non_normal_uses_aicoding_mcp_bucket():
         ext_info=ext_info,
     )
 
-    assert "mcp.ant.antcodemcp.code.mcpserver" in codes
+    assert "mcp.injected.alpha" in codes
     assert "mcp.ant.custom.template.server" in codes
-    assert "clawmind" in codes
+    assert codes.count("mcp.injected.alpha") == 1
 
 
 def test_claude_code_normal_template_keeps_claude_mcp_bucket():
@@ -515,14 +484,14 @@ def test_claude_code_normal_template_keeps_claude_mcp_bucket():
     assert "mcp.ant.agentix.112858.aixAicoding" not in codes
 
 
-def test_template_config_clis_append_and_override_defaults():
+def test_template_config_clis_append_and_override_defaults(injected_aicoding_defaults):
     template_config = {
         "bot_template_config": {
             "preset_capabilities": {
                 "cli": [
                     {
-                        "cli_code": "antcode-cli",
-                        "cli_name": "Template AntCode",
+                        "cli_code": "injected-cli",
+                        "cli_name": "Template Injected",
                         "cli_desc": "template override",
                     },
                     {
@@ -541,10 +510,10 @@ def test_template_config_clis_append_and_override_defaults():
     )
     codes = [it["cli_code"] for it in items]
 
-    assert codes.count("antcode-cli") == 1
+    assert codes.count("injected-cli") == 1
     assert "custom-cli" in codes
-    overridden = next(it for it in items if it["cli_code"] == "antcode-cli")
-    assert overridden["cli_name"] == "Template AntCode"
+    overridden = next(it for it in items if it["cli_code"] == "injected-cli")
+    assert overridden["cli_name"] == "Template Injected"
     assert overridden["cli_desc"] == "template override"
     appended = next(it for it in items if it["cli_code"] == "custom-cli")
     assert appended["cli_name"] == "Custom CLI"
@@ -655,9 +624,8 @@ def test_teclaw_roster_is_its_own_bucket():
     assert "mcp.ant.lwawchat.cogmessagemcp" not in openclaw_codes
 
 
-def test_aix_archbot_is_default_only_for_coding_engines():
+def test_aix_archbot_is_default_only_for_claude_code_bucket():
     code = "mcp.ant.faas.aixjiter.AixArchBotMCP"
-    for engine in ("claude_code", "aicoding"):
-        assert get_default_mcp_server_codes(engine).count(code) == 1
+    assert get_default_mcp_server_codes("claude_code").count(code) == 1
     for engine in ("openclaw", "hermes", "teclaw", "moltis"):
         assert code not in get_default_mcp_server_codes(engine)

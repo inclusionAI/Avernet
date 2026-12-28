@@ -23,7 +23,27 @@ from agentclaw.community.core.devices.services.device_context import (
     DeviceOfflineError,
 )
 from agentclaw.community.core.caller_identity.models import McpCallType
+from agentclaw.community.core.mcp.services._defaults import (
+    clear_registered_default_capabilities,
+    register_default_cli_items,
+)
 from agentclaw.community.core.mcp.services.sync_service import MCPSyncService
+
+
+_TEST_AICODING_CLI_ITEMS = (
+    {"cli_code": "adev-cli", "cli_name": "adev-cli", "cli_desc": "Test Adev CLI"},
+    {"cli_code": "antcode-cli", "cli_name": "antcode-cli", "cli_desc": "AntCode CLI"},
+)
+
+
+@pytest.fixture
+def injected_aicoding_cli_defaults():
+    clear_registered_default_capabilities()
+    register_default_cli_items("aicoding", _TEST_AICODING_CLI_ITEMS)
+    try:
+        yield
+    finally:
+        clear_registered_default_capabilities()
 
 
 def _make_mcp_provider(mcps=None, all_mcps=None, summary=None):
@@ -455,7 +475,9 @@ class TestRefreshMcpScope:
         assert resource_scope["mcp_codes"] == ["mcp.remote.1"]
 
     @pytest.mark.asyncio
-    async def test_merges_default_cli_items_when_syncing_aicoding_scope(self):
+    async def test_merges_default_cli_items_when_syncing_aicoding_scope(
+        self, injected_aicoding_cli_defaults
+    ):
         """MCP scope refresh should not clear engine default CLI grants."""
         passport_update = MagicMock()
         passport_update.query_passport_clis.return_value = []
@@ -484,26 +506,12 @@ class TestRefreshMcpScope:
             "resource_scope"
         ]
         cli_codes = [item["cli_code"] for item in resource_scope["cli_items"]]
-        assert cli_codes == [
-            "adev-cli",
-            "acli",
-            "antcode-cli",
-            "linke-cli",
-            "linkw-cli",
-            "qmx-invoke-cli",
-            "serverless",
-            "derisk-cli",
-            "yuque-cli",
-            "aixdev-cli",
-            "fastcheck-cli",
-            "antcode",
-            "dima-cli",
-            "skybase",
-            "fab-knowledge",
-        ]
+        assert cli_codes == ["adev-cli", "antcode-cli"]
 
     @pytest.mark.asyncio
-    async def test_merges_current_cli_items_before_default_cli_items(self):
+    async def test_merges_current_cli_items_before_default_cli_items(
+        self, injected_aicoding_cli_defaults
+    ):
         """Existing passport CLI metadata wins; defaults fill only missing codes."""
         passport_update = MagicMock()
         passport_update.query_passport_clis.return_value = [
@@ -545,7 +553,7 @@ class TestRefreshMcpScope:
 
     @pytest.mark.asyncio
     async def test_bot_active_engine_wins_over_default_refresh_engine_for_cli_scope(
-        self,
+        self, injected_aicoding_cli_defaults
     ):
         """Background refresh defaults MCP routing but uses bot engine for CLI."""
         passport_update = MagicMock()
@@ -573,7 +581,7 @@ class TestRefreshMcpScope:
         ]
         cli_codes = [item["cli_code"] for item in resource_scope["cli_items"]]
         assert "antcode-cli" in cli_codes
-        assert len(cli_codes) == 15
+        assert cli_codes == ["adev-cli", "antcode-cli"]
 
     @pytest.mark.asyncio
     async def test_does_not_update_passport_when_bot_metadata_query_fails(self, caplog):
