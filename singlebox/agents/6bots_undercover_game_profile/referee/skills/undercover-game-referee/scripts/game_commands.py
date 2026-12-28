@@ -743,11 +743,11 @@ def cmd_finish(api, args: argparse.Namespace) -> None:
             api.publish_public_result(state)
     # The server accepts repeated completion, including after a lost response.
     # Keep the reveal record intact so closing can be retried independently.
-    code, out, err = api.bcs_cli("--json", "session", "complete", args.session)
+    code, out, _ = api.bcs_cli("--json", "session", "complete", args.session)
     if code != 0 or api.last_json(out) is None:
         api.die(
             "FINISH_FAILED",
-            f"关闭会话失败（exit={code}）：{(err or out)[:300]}。"
+            f"关闭会话失败（exit={code}）。"
             "本局结果已公布，但尚未确认 BCS 会话关闭。请维护者排障后仅重试 finish --session，勿重复 reveal。",
         )
     api.emit({"ok": True, "session_id": args.session, "completed": True})
