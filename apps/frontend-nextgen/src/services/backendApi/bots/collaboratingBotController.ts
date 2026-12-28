@@ -10,6 +10,7 @@ export interface CollaboratingBotDto {
   bcn_bot_id?: string;
   entity_id: string;
   owner_id: string;
+  owner_name?: string | null;
   engine: string;
   template_name?: string | null;
   cluster_name: string;

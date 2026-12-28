@@ -1105,3 +1105,11 @@ Both new endpoints must be deployed before the frontend.
 - `POST /openapi/v1/bots/{bot_id}/caller-instance/restart?poll=false|true`
 
 Regression coverage: [runtime hook](test/pages/Workspace/Chat/hooks/useCallerConversationRuntime.test.tsx).
+
+
+Bot management's Space migration dialog shows the current Space, Owner and
+editor roster before selection. Team Space collaborators can leave through
+the existing editor self-delete operation. The inventory reloads after
+success, so Space membership and the Bot's remaining use permissions govern
+the row. Collaboration navigation shows the current Owner name and user ID
+from the collaboration directory when Space access is unavailable.

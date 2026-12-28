@@ -1,4 +1,5 @@
 import type { BotManagementVerb } from '@/domain/botWorkshop';
+import { botManagementService } from './botManagementService';
 import { botWorkshopService } from './botWorkshopService';
 import type { BotRestartResponse } from './botRestartTracking';
 import { localBotService } from './localBotService';
@@ -23,6 +24,7 @@ const runners: Record<
       : bot.deployment === 'local'
       ? botWorkshopService.restart(bot)
       : botWorkshopService.restartEngine(bot.id),
+  leave_collaboration: (bot) => botManagementService.leaveCollaboration(bot),
   upgrade: (bot) => botWorkshopService.enableService(bot.id),
 };
 
@@ -33,6 +35,7 @@ const successMessages: Record<BotManagementVerb, string> = {
   restart: '重启请求已提交',
   engine_restart: '重启请求已提交',
   upgrade: '已开启服务化',
+  leave_collaboration: '已退出 Bot 协作',
 };
 
 export const botManagementActionService = {

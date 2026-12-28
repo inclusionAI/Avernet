@@ -14,6 +14,7 @@ jest.mock('@/services/backendApi/admin/spaceController', () => ({
 jest.mock('@/services/backendApi/bots/botCollaborationController', () => ({
   botCollaborationController: {
     add: jest.fn(),
+    leave: jest.fn(),
     update: jest.fn(),
     requestAccess: jest.fn(),
     getEditorRequestPolicy: jest.fn(),
@@ -124,4 +125,14 @@ test('团队空间 Bot Owner 名称从空间成员补齐，缺失时由 UI 回�
   }).item;
   const items = await botManagementService.fillOwnerNames([bot], '149608');
   expect(items[0].ownerName).toBe('小华');
+});
+
+test('退出协作显式使用当前 Owner 并检查删除结果', async () => {
+  const leave = jest.mocked(botCollaborationController.leave);
+  const bot = mapBotDto({ bot_id: 'shared', owner_entity_id: 'new-owner', entity_id: 'old-entity' }).item;
+  leave.mockResolvedValueOnce({ code: 200000, data: { deleted: true } });
+  await botManagementService.leaveCollaboration(bot);
+  expect(leave).toHaveBeenCalledWith('shared', 'new-owner');
+  leave.mockResolvedValueOnce({ code: 200000, data: { deleted: false } });
+  await expect(botManagementService.leaveCollaboration(bot)).rejects.toThrow('退出协作失败');
 });
