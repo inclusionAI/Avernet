@@ -215,6 +215,11 @@ SINGLEBOX_E2E_EXEMPT: dict[str, str] = {
         "service conformance, and architecture tests in this change; drain when "
         "singlebox has a signed /openapi/v1 principal flow for the new routes."
     ),
+    "bot_pins": (
+        "New user-level Bot pin preference module. Covered by the BACKEND-BOT-PIN-001 "
+        "service-api E2E case (real signed /openapi/v1 roundtrip), endpoint, service "
+        "and repository tests; drain when singlebox drives the same flow through a UI."
+    ),
     "bot_overview": (
         "New non-user Bot overview on /openapi/v1, which needs a gateway-signed "
         "principal singlebox cannot mint (see _GATEWAY_PRINCIPAL_EXEMPT_REASON); "
