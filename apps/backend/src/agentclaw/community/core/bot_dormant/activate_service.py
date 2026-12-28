@@ -12,6 +12,7 @@ Flow:
 from __future__ import annotations
 
 import threading
+import time
 
 from injector import inject
 
@@ -31,6 +32,11 @@ from agentclaw.community.utils.avernet_tenant import bind_current_avernet_tenant
 
 
 logger = get_logger()
+
+# Bounded backoff between unfreeze retries after a transient plugin failure.
+# Unfreeze is an idempotent state-set (bring the credential online), and the
+# REACTIVATING claim lease (15 min) tolerates the few seconds this adds.
+_UNFREEZE_RETRY_DELAYS = (1.0, 2.0)
 
 
 def validate_activation(bot, is_teclaw):
@@ -173,6 +179,43 @@ class ActivateBotService:
             bot_id, user_id, claim_id
         )
 
+    def _unfreeze_passport_with_retry(
+        self,
+        bot_id: str,
+        user_id: str,
+    ) -> None:
+        """Unfreeze the Bot passport, retrying bounded transient failures.
+
+        The credential-online RPC behind ``unfreeze_agent_passport`` can time
+        out transiently (a single ~3 s timeout was observed in prod while every
+        other call that week succeeded). Unfreeze is an idempotent state-set,
+        so a bounded backoff degrades such a blip gracefully instead of failing
+        the whole reactivation. Only the plugin contract failure
+        (``PassportError``) is retried; anything else is a code defect and
+        fails fast to the existing rollback.
+        """
+        attempts = 1 + len(_UNFREEZE_RETRY_DELAYS)
+        last_error: PassportError | None = None
+        for attempt in range(attempts):
+            if attempt:
+                time.sleep(_UNFREEZE_RETRY_DELAYS[attempt - 1])
+            try:
+                self._passport.unfreeze_agent_passport(
+                    bot_id=bot_id,
+                    owner_workno=user_id,
+                    reason="manual reactivate",
+                )
+                return
+            except PassportError as e:
+                last_error = e
+                logger.warning(
+                    "[activate] passport unfreeze attempt failed "
+                    "attempt=%s bot_id=%s user_id=%s: %s",
+                    attempt, bot_id, user_id, e,
+                )
+        assert last_error is not None
+        raise last_error
+
     def _reactivate_async(
         self,
         bot_id: str,
@@ -194,11 +237,7 @@ class ActivateBotService:
                 "[activate] passport unfreeze start bot_id=%s user_id=%s",
                 bot_id, user_id,
             )
-            self._passport.unfreeze_agent_passport(
-                bot_id=bot_id,
-                owner_workno=user_id,
-                reason="manual reactivate",
-            )
+            self._unfreeze_passport_with_retry(bot_id, user_id)
             logger.info(
                 "[activate] passport unfreeze success bot_id=%s user_id=%s",
                 bot_id, user_id,

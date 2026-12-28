@@ -1,12 +1,15 @@
 """Behavior tests for the shared personal Bot activation service."""
+
 from unittest.mock import MagicMock
 
 import pytest
 
 from agentclaw.community.core.bot_dormant.activate_service import (
+    _UNFREEZE_RETRY_DELAYS,
     ActivateBotService,
 )
 from agentclaw.community.core.bot_dormant.types import BotLifecycleResult
+from agentclaw.community.plugin_api.passport import PassportError
 from agentclaw.community.core.bot_management.services.bot_service import (
     BotInvalidLifecycleStateError,
     BotNotFoundError,
@@ -189,8 +192,10 @@ def test_activate_recycled_kicks_async(monkeypatch):
 # Rollback path helpers
 # ---------------------------------------------------------------------------
 
+
 class _SyncThread:
     """Replaces threading.Thread so the async target runs synchronously in tests."""
+
     def __init__(self, target, args=(), daemon=False, **kw):
         self._target = target
         self._args = args
@@ -210,12 +215,15 @@ def _make_svc_with_passport(bot_status: str, passport_mock: MagicMock):
         "status": bot_status,
     }
     bot_service.is_teclaw_bot.return_value = False
-    return ActivateBotService(bot_service=bot_service, passport_plugin=passport_mock), bot_service
+    return ActivateBotService(
+        bot_service=bot_service, passport_plugin=passport_mock
+    ), bot_service
 
 
 # ---------------------------------------------------------------------------
 # Rollback test 1: passport unfreeze fails → status rolled back, start_bot skipped
 # ---------------------------------------------------------------------------
+
 
 def test_rollback_on_passport_error(monkeypatch):
     """passport unfreeze raises → update_status(RECYCLED), start_bot NOT called."""
@@ -230,6 +238,13 @@ def test_rollback_on_passport_error(monkeypatch):
     )
 
     result = svc.activate(bot_id="b1", owner_id="u1")
+
+    # Non-plugin failures (programming errors) fail fast: exactly one attempt
+    passport_mock.unfreeze_agent_passport.assert_called_once_with(
+        bot_id="b1",
+        owner_workno="u1",
+        reason="manual reactivate",
+    )
 
     # Synchronous step: status must have been set to REACTIVATING first
     bot_service.update_status.assert_any_call(
@@ -248,6 +263,7 @@ def test_rollback_on_passport_error(monkeypatch):
 # ---------------------------------------------------------------------------
 # Rollback test 2: start_bot fails → passport freeze called + status rolled back
 # ---------------------------------------------------------------------------
+
 
 def test_rollback_on_start_bot_failure(monkeypatch):
     """start_bot raises → passport freeze (rollback) + update_status(RECYCLED)."""
@@ -315,3 +331,106 @@ def test_missing_token_after_unfreeze_rolls_back_before_start(monkeypatch):
         bot_id="b1", user_id="u1", status="RECYCLED"
     )
     assert result.status == "REACTIVATING"
+
+
+# ---------------------------------------------------------------------------
+# Unfreeze retry: transient plugin failures are degraded gracefully
+# ---------------------------------------------------------------------------
+
+
+def _patch_sleep(monkeypatch):
+    """Replace time.sleep in the service module with a call recorder."""
+    sleeps: list[float] = []
+    monkeypatch.setattr(
+        "agentclaw.community.core.bot_dormant.activate_service.time.sleep",
+        lambda delay: sleeps.append(delay),
+    )
+    return sleeps
+
+
+def test_transient_unfreeze_failure_retries_then_succeeds(monkeypatch):
+    """One transient RPC timeout must not kill the whole reactivation.
+
+    Regression shape of the prod incident: the credential-online RPC timed
+    out once (~3 s budget), the old code failed the activation on the first
+    attempt and the Bot stayed RECYCLED; every other call that week
+    succeeded. The retry must mask the blip and complete the activation.
+    """
+    passport_mock = MagicMock()
+    passport_mock.unfreeze_agent_passport.side_effect = [
+        PassportError(
+            "身份凭据上线失败: RPCException (Error Code: 7, Details: Request Timeout)"
+        ),
+        None,
+    ]
+    passport_mock.query_token.return_value = "token-b1"
+
+    svc, bot_service = _make_svc_with_passport("RECYCLED", passport_mock)
+    monkeypatch.setattr(
+        "agentclaw.community.core.bot_dormant.activate_service.threading.Thread",
+        _SyncThread,
+    )
+    sleeps = _patch_sleep(monkeypatch)
+
+    result = svc.activate(bot_id="b1", owner_id="u1")
+
+    # First attempt failed transiently, second attempt succeeded
+    assert passport_mock.unfreeze_agent_passport.call_count == 2
+    assert sleeps == [1.0]
+    # Activation proceeded: token verified, bot started, no rollback
+    bot_service.start_bot.assert_called_once()
+    bot_service.update_status.assert_called_once_with(
+        bot_id="b1", user_id="u1", status="REACTIVATING"
+    )
+    assert result.status == "REACTIVATING"
+
+
+def test_persistent_unfreeze_failure_rolls_back_after_bounded_retries(monkeypatch):
+    """A persistent plugin failure still rolls back after the bounded budget."""
+    passport_mock = MagicMock()
+    passport_mock.unfreeze_agent_passport.side_effect = PassportError(
+        "身份凭据上线失败: RPCException (Error Code: 7, Details: Request Timeout)"
+    )
+
+    svc, bot_service = _make_svc_with_passport("RECYCLED", passport_mock)
+    monkeypatch.setattr(
+        "agentclaw.community.core.bot_dormant.activate_service.threading.Thread",
+        _SyncThread,
+    )
+    sleeps = _patch_sleep(monkeypatch)
+
+    result = svc.activate(bot_id="b1", owner_id="u1")
+
+    # Exactly 1 + len(delays) attempts, then the existing rollback path
+    assert passport_mock.unfreeze_agent_passport.call_count == 1 + len(
+        _UNFREEZE_RETRY_DELAYS
+    )
+    # Budget still bounded: one sleep per retry, none after the final failure
+    assert sleeps == list(_UNFREEZE_RETRY_DELAYS)
+    bot_service.update_status.assert_called_with(
+        bot_id="b1", user_id="u1", status="RECYCLED"
+    )
+    bot_service.start_bot.assert_not_called()
+    # Unfreeze never confirmed → rollback must not freeze the passport
+    passport_mock.freeze_agent_passport.assert_not_called()
+    assert result.status == "REACTIVATING"
+
+
+def test_retry_budget_is_bounded(monkeypatch):
+    """Retries sleep only between attempts, never after the final failure."""
+    passport_mock = MagicMock()
+    passport_mock.unfreeze_agent_passport.side_effect = PassportError(
+        "身份凭据上线失败: RPCException (Error Code: 7, Details: Request Timeout)"
+    )
+
+    svc, _ = _make_svc_with_passport("RECYCLED", passport_mock)
+    sleeps = _patch_sleep(monkeypatch)
+
+    with pytest.raises(PassportError):
+        svc._unfreeze_passport_with_retry(bot_id="b1", user_id="u1")
+
+    # Bounded budget: one sleep per retry, none after the last attempt
+    assert sleeps == list(_UNFREEZE_RETRY_DELAYS)
+    assert passport_mock.unfreeze_agent_passport.call_count == 1 + len(
+        _UNFREEZE_RETRY_DELAYS
+    )
