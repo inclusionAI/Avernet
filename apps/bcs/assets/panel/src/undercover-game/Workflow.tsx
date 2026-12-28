@@ -27,7 +27,7 @@ function workflowSteps(graph: StateMachineRunGraph): StateMachineNode[][] | unde
   return steps;
 }
 
-export function Workflow({ model, graph, timeline, children }: { model: UndercoverGameViewModel; graph?: StateMachineRunGraph; timeline?: boolean; children?: React.ReactNode }) {
+export function Workflow({ model, graph, timeline, heading, region, children }: { model: UndercoverGameViewModel; graph?: StateMachineRunGraph; timeline?: boolean; heading?: string; region?: string; children?: React.ReactNode }) {
   const steps = graph && workflowSteps(graph);
   const { params } = model;
   const nodeLabel = (node: StateMachineNode) => {
@@ -37,12 +37,12 @@ export function Workflow({ model, graph, timeline, children }: { model: Undercov
     const actor = params.players.find(player => player.actorId === actorId);
     return actor ? actor.seatNumber + '号' : '协作节点';
   };
-  return <section className="workflow" tabIndex={timeline ? -1 : undefined} data-region={timeline ? 'workflow' : 'notebook-workflow'} aria-label="本轮协作流程">
-    <h3>{timeline ? '本轮协作' : '本轮进度'}{model.terminal && model.status !== 'completed' && ' · 中断时快照'}{children}</h3>
+  return <section className="workflow" tabIndex={timeline ? -1 : undefined} data-region={region ?? (timeline ? 'workflow' : 'notebook-workflow')} aria-label="本轮协作流程">
+    <h3>{heading ?? (timeline ? '本轮协作' : '本轮进度')}{model.terminal && model.status !== 'completed' && ' · 中断时快照'}{children}</h3>
     {graph?.nodes.length ? <ol className="flow">
       {(steps ?? [graph.nodes]).map(step => <li className="step" key={step[0].node_id}>
         {steps && step.length > 1 && <small>并行</small>}
-        <ul>{step.map(node => <li className="node" data-node-id={timeline ? node.node_id : undefined} data-node-status={node.status ?? 'pending'} key={node.node_id}>
+        <ul>{step.map(node => <li className="node" data-node-id={node.node_id} data-node-status={node.status ?? 'pending'} key={node.node_id}>
           <b>{nodeLabel(node)}</b>
           <span>{statusText[node.status ?? 'pending'] ?? '未知状态'}</span>
           {timeline && node.attempt != null && node.attempt > 0 && <small>重试 {node.attempt}</small>}

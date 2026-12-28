@@ -144,6 +144,31 @@ class RunRecoveryTest(unittest.TestCase):
         explicit, _ = self.status("old-run")
         self.assertEqual(explicit["run_result_action"]["action"], "stale")
 
+    def test_open_round_after_tie_starts_pk_with_independent_retries(self):
+        self.prepare("vote")
+        ballot = self.invoke("vote", "old-run")
+        votes = {str(seat): f"我投{target}号" for seat, target in enumerate([3, 3, 1, 1, 3, 1], 1)}
+        with patch.object(uc, "emit"):
+            uc.cmd_votes_set(argparse.Namespace(session=self.session, round=1, stage="regular",
+                                               attempt=ballot["attempt"], json=json.dumps(votes)))
+        self.assertEqual(uc.load_state(self.session)["phase"], "AWAIT_PK_SPEAK_START")
+
+        speech = self.invoke("speak", None, retry=False)
+        self.assertTrue(speech["submitted"])
+        self.assertEqual((speech["phase"], speech["round"], speech["attempt"]), ("PK_SPEAK_RUNNING", 1, 1))
+        state = uc.load_state(self.session)
+        self.assertEqual(uc.current_stage(state)["order"], [1, 3])
+        self.assertEqual(state["recovery"]["current"]["scope"], "1:pk:speak")
+        self.assertEqual(state["recovery"]["retries"], {"1:regular:vote": 1})
+
+        with self.assertRaises(SystemExit):
+            self.invoke("speak", None, retry=False)
+        self.assertEqual(uc.load_state(self.session), state)
+        self.assertEqual(self.submissions, [ballot["run_id"], speech["run_id"]])
+
+        self.invoke("speak", speech["run_id"])
+        self.assertEqual(uc.load_state(self.session)["recovery"]["retries"], {"1:regular:vote": 1, "1:pk:speak": 1})
+
     def test_stale_collect_and_tally_cannot_overwrite_current_attempt(self):
         for kind, command in (("speak", uc.cmd_speeches_set), ("vote", uc.cmd_votes_set)):
             with self.subTest(kind=kind):

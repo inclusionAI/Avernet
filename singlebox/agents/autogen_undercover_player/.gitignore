@@ -1,0 +1,7 @@
+.autogen_bcn_token
+.venv/
+.pytest_cache/
+.ruff_cache/
+__pycache__/
+*.pyc
+.env
