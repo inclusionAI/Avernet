@@ -1258,9 +1258,12 @@ class TestExpertOriginProtection(TestBotServicePassportIntegration):
 
 def _dead_device_batch_error() -> Exception:
     """Production-shaped verify-binding failure whose every failed device is a
-    confirmed BaaS dead-device 502: the typed batch verdict the device-service
+    confirmed BaaS dead-device 502: the typed batch verdicts the device-service
     chain attaches (built end-to-end by real updater code in
-    test_baas_device_header_updater.py::TestDeadDeviceBatchVerdict)."""
+    test_baas_device_header_updater.py::TestDeadDeviceBatchVerdict). Carries
+    both the narrow (502-only) and broad (502/404) verdicts the updater
+    attaches on the summary exception."""
+    from agentclaw.community.core.devices.errors import DEAD_DEVICE_ERROR_CODE
     from agentclaw.community.core.devices.services.baas_device_header_updater import (
         BaasDeviceHeaderUpdateError,
     )
@@ -1268,9 +1271,55 @@ def _dead_device_batch_error() -> Exception:
     exc = BaasDeviceHeaderUpdateError(
         "BaaS 设备 header 更新失败: 全部设备 header 更新失败(1/1): "
         "paas_device_id=SANDBOX-DEAD@0 error_type=DeviceHeaderUpdateFailure "
-        "error_code=DEVICE_CONNECTION_FAILED"
+        f"error_code={DEAD_DEVICE_ERROR_CODE}"
     )
     exc.all_dead_device_connection_failures = True
+    exc.all_dead_device_failures = True
+    return exc
+
+
+def _dead_device_mixed_batch_error() -> Exception:
+    """Production-shaped all-dead batch mixing both provider-confirmed signals
+    (one 502 DEVICE_CONNECTION_FAILED + one 404 DEVICE_NOT_FOUND): broad
+    verdict True while the narrow 502-only verdict stays False, so a skip
+    keyed on the broad verdict proves the new classifier really fired."""
+    from agentclaw.community.core.devices.errors import (
+        DEAD_DEVICE_ERROR_CODE,
+        DEAD_DEVICE_NOT_FOUND_ERROR_CODE,
+    )
+    from agentclaw.community.core.devices.services.baas_device_header_updater import (
+        BaasDeviceHeaderUpdateError,
+    )
+
+    exc = BaasDeviceHeaderUpdateError(
+        "BaaS 设备 header 更新失败: 全部设备 header 更新失败(2/2): "
+        f"paas_device_id=SANDBOX-A@0 error_type=DeviceHeaderUpdateFailure "
+        f"error_code={DEAD_DEVICE_ERROR_CODE}; "
+        f"paas_device_id=SANDBOX-B@0 error_type=DeviceHeaderUpdateFailure "
+        f"error_code={DEAD_DEVICE_NOT_FOUND_ERROR_CODE}"
+    )
+    exc.all_dead_device_connection_failures = False
+    exc.all_dead_device_failures = True
+    return exc
+
+
+def _dead_device_404_batch_error() -> Exception:
+    """Production-shaped all-dead 404 batch: provider-confirmed
+    DEVICE_NOT_FOUND dead failures only — narrow 502-only verdict False."""
+    from agentclaw.community.core.devices.errors import (
+        DEAD_DEVICE_NOT_FOUND_ERROR_CODE,
+    )
+    from agentclaw.community.core.devices.services.baas_device_header_updater import (
+        BaasDeviceHeaderUpdateError,
+    )
+
+    exc = BaasDeviceHeaderUpdateError(
+        "BaaS 设备 header 更新失败: 全部设备 header 更新失败(1/1): "
+        "paas_device_id=SANDBOX-GONE@0 error_type=DeviceHeaderUpdateFailure "
+        f"error_code={DEAD_DEVICE_NOT_FOUND_ERROR_CODE}"
+    )
+    exc.all_dead_device_connection_failures = False
+    exc.all_dead_device_failures = True
     return exc
 
 
@@ -1372,3 +1421,106 @@ class TestPublishVerifyDeadDeviceSkip(TestServiceBotPassportRefresh):
 
         assert "部分设备热更新失败" in str(excinfo.value)
         assert "online" in str(excinfo.value)
+
+    def test_publish_verify_all_dead_404_skipped_not_fatal(self, bot_service):
+        """verify 绑定全失败为 provider 证实 404 DEVICE_NOT_FOUND → 同一 broad
+        判定器豁免(skip)；narrow 502-only verdict 为 False，证明 404 真被纳入。"""
+        self._set_publish_records(bot_service, online_id=21, verify_id=22)
+        bot_service._hot_update_by_publish_binding = MagicMock(
+            side_effect=[
+                {"binding_id": 21, "devices": [{"device_uuid": "online"}]},
+                _dead_device_404_batch_error(),
+            ]
+        )
+        bot_service._device_binding_repo.list_active_caller_instance_bindings.return_value = []
+
+        with patch(
+            "agentclaw.community.core.bot_management.services.bot_service.get_current_env",
+            return_value="prod",
+        ):
+            result = bot_service._hot_update_service_bot_passport_token(
+                bot_id="service-bot-1",
+                user_id="owner-1",
+                token="test-token",
+                bot={},
+            )
+
+        assert {item["type"] for item in result} == {"online"}
+
+    def test_publish_verify_all_dead_mixed_502_404_skipped_not_fatal(self, bot_service):
+        """verify 全死批混合 502+404 两类证实信号(narrow verdict=False) →
+        broad 判定器仍豁免; online 兄弟绑定照常完成热更。"""
+        self._set_publish_records(bot_service, online_id=21, verify_id=22)
+        bot_service._hot_update_by_publish_binding = MagicMock(
+            side_effect=[
+                {"binding_id": 21, "devices": [{"device_uuid": "online"}]},
+                _dead_device_mixed_batch_error(),
+            ]
+        )
+        bot_service._device_binding_repo.list_active_caller_instance_bindings.return_value = []
+
+        with patch(
+            "agentclaw.community.core.bot_management.services.bot_service.get_current_env",
+            return_value="prod",
+        ):
+            result = bot_service._hot_update_service_bot_passport_token(
+                bot_id="service-bot-1",
+                user_id="owner-1",
+                token="test-token",
+                bot={},
+            )
+
+        assert {item["type"] for item in result} == {"online"}
+
+    def test_publish_online_all_dead_404_still_fails(self, bot_service):
+        """负例：豁免只收口在 verify —— online(SUCCESS) 即便全失败为
+        provider 证实 404 死批也仍失败(生产监控不弱化); 证明 broad 判定器
+        也无法为 online 目标打开 skip。"""
+        self._set_publish_records(bot_service, online_id=21, verify_id=None)
+        bot_service._hot_update_by_publish_binding = MagicMock(
+            side_effect=[_dead_device_404_batch_error()],
+        )
+        bot_service._device_binding_repo.list_active_caller_instance_bindings.return_value = []
+
+        with patch(
+            "agentclaw.community.core.bot_management.services.bot_service.get_current_env",
+            return_value="prod",
+        ), pytest.raises(BotServiceError) as excinfo:
+            bot_service._hot_update_service_bot_passport_token(
+                bot_id="service-bot-1",
+                user_id="owner-1",
+                token="test-token",
+                bot={},
+            )
+
+        assert "部分设备热更新失败" in str(excinfo.value)
+        assert "online" in str(excinfo.value)
+
+    def test_draft_all_dead_404_still_fails(self, bot_service):
+        """负例：draft(草稿态)目标即便全失败为 provider 证实 404 死批也保持
+        fatal(豁免范围严格限定 binding_key == "verify")。"""
+        self._set_publish_records(bot_service, online_id=21, verify_id=22)
+        bot_service._hot_update_by_device_binding = MagicMock(
+            side_effect=[_dead_device_404_batch_error()],
+        )
+        bot_service._hot_update_by_publish_binding = MagicMock(
+            side_effect=[
+                {"binding_id": 21, "devices": [{"device_uuid": "online"}]},
+                {"binding_id": 22, "devices": [{"device_uuid": "verify"}]},
+            ]
+        )
+        bot_service._device_binding_repo.list_active_caller_instance_bindings.return_value = []
+
+        with patch(
+            "agentclaw.community.core.bot_management.services.bot_service.get_current_env",
+            return_value="prod",
+        ), pytest.raises(BotServiceError) as excinfo:
+            bot_service._hot_update_service_bot_passport_token(
+                bot_id="service-bot-1",
+                user_id="owner-1",
+                token="test-token",
+                bot={"binding_id": 20},
+            )
+
+        assert "部分设备热更新失败" in str(excinfo.value)
+        assert "草稿态" in str(excinfo.value)
