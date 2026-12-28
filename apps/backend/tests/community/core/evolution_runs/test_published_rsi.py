@@ -436,7 +436,9 @@ def test_pinned_documents_outside_the_patch_are_never_rewritten(case, tmp_path):
     assert world.registry.list_refs(case.bot) == []
 
 
-@pytest.mark.parametrize("manual", [None, "notes.md", "SOUL.md", "restore"])
+@pytest.mark.parametrize(
+    "manual", [None, "notes.md", "SOUL.md", "restore", "added.md", "guide.md"]
+)
 @pytest.mark.parametrize("narrow", [False, True])
 @pytest.mark.parametrize("mode", ["strategy_and_eval", "strategy_only", "reevaluate"])
 def test_three_deliveries_replace_only_an_intact_draft(
@@ -477,7 +479,7 @@ def test_three_deliveries_replace_only_an_intact_draft(
             return 12, 7, 13, root
 
         def include_document(self, gene, rules):
-            return gene in (notes, soul) and gene in rules
+            return gene in rules
 
     c.ctx.bots = Ports()
     c.ctx.bots.registry = NS(get=lambda: registry)
@@ -494,6 +496,10 @@ def test_three_deliveries_replace_only_an_intact_draft(
     for index, gene, text in steps:
         if index == 3 and manual == "restore":
             c.data.update({"notes.md": c.files[notes], "SOUL.md": c.files[soul]})
+        elif index == 3 and manual in ("added.md", "guide.md"):
+            # Published documents now look clean, but the local skill was edited.
+            c.data.update({"notes.md": c.files[notes], "SOUL.md": c.files[soul]})
+            c.skill[manual] = b"manual\n"
         elif index == 3 and manual:
             c.data[manual] = b"manual\n"
         rules = (gene,) if narrow and index else (notes, soul)
@@ -506,7 +512,7 @@ def test_three_deliveries_replace_only_an_intact_draft(
             with pytest.raises(Rejected) as err:
                 guard_draft(c.ctx, c.bot, exp)
             assert err.value.code == "draft_edit_conflict"
-            assert c.data[manual] == b"manual\n"
+            assert (c.data | c.skill)[manual] == b"manual\n"
             assert registry.get_revision(c.bot, "draft").revision.id == current
             return
         guard_draft(c.ctx, c.bot, exp)
@@ -588,6 +594,9 @@ def test_three_deliveries_replace_only_an_intact_draft(
         job = asyncio.run(delivery) | {"draft_publication_id": 13}
         current = registry.get_revision(c.bot, "draft").revision.id
         assert current == candidate == job["revision"]
+        assert c.skill["guide.md"] == b"old\n"
+        c.skills.upload_local_skill.assert_not_awaited()
+        assert set(pin["documents"]) == set(rules)
         assert "draft_revision" not in job and "managed_documents" not in job
         if index == 2:
             assert c.data["notes.md"] == (b"first\n" if narrow else c.files[notes])
@@ -673,3 +682,80 @@ def test_separate_delivery_rejects_unbound_or_unowned_evidence(case, anchor):
         assert resolve() is None
         record[key] = old
     assert resolve() is c.p
+
+
+def test_unpublished_local_assets_are_not_strategy_inputs_or_targets(case, tmp_path):
+    from agentclaw.community.core.evolution_runs.control.bot_evaluation import (
+        OpenClawBotEvaluation,
+    )
+    from agentclaw.community.core.evolution_runs.control.publication import (
+        freeze,
+        guard_draft,
+    )
+    from agentclaw.community.core.evolution_runs.control.protocols import Rejected
+    from tests.community.core.bot_genome.service_fixtures import World
+
+    world = World(tmp_path)
+    world.reader = case.reader
+    root = tmp_path / "release"
+    (root / "workspace").mkdir(parents=True)
+    (root / "workspace/SOUL.md").write_bytes(case.data["SOUL.md"])
+
+    class Ports(OpenClawBotEvaluation):
+        def resolve(self, spec):
+            return case.bot
+
+        def open_pair(self, *args):
+            raise AssertionError
+
+        def published_workspace(self, bot):
+            return 12, 7, 13, root
+
+    case.ctx.bots = Ports(
+        registry=NS(get=lambda: world.registry),
+        chats=None,
+        feedback=None,
+        evaluator_ref="test@1",
+        ttl_minutes=10,
+        max_duration_s=600,
+    )
+    result = freeze(case.ctx, case.bot, dict(allowed_genes=["persona/SOUL.md"]))
+    guard_draft(case.ctx, case.bot, result | {"draft_base": None})
+    assert result["publication"]["documents"] == ["persona/SOUL.md"]
+    from dataclasses import replace
+    from agentclaw.community.core.evolution_runs.control.bot_workspace import (
+        asset_paths,
+    )
+    from agentclaw.community.core.evolution_runs.control.bot_evaluation import (
+        check_edits,
+    )
+
+    # Only one member of the local skill has a published counterpart.
+    path = root / asset_paths("skills/demo/SKILL.md")[0]
+    path.parent.mkdir(parents=True)
+    path.write_bytes(case.skill["SKILL.md"])
+    rules = ("persona/SOUL.md", "skills/demo")
+    wide = freeze(case.ctx, case.bot, dict(allowed_genes=rules))
+    guard_draft(case.ctx, case.bot, wide | {"draft_base": None})
+    snapshot = replace(
+        case.snapshot,
+        **wide,
+        allowed_genes=rules,
+        include_sessions=False,
+        include_feedback=False,
+    )
+    case.ctx.bots.export_to_input_dir(snapshot, tmp_path / "input")
+    exported = tmp_path / "input/parent_genome/files"
+    assert (exported / "skills/demo/SKILL.md").read_bytes() == case.skill["SKILL.md"]
+    assert not (exported / "skills/demo/guide.md").exists()
+    local = next(op for op in case.patch.ops if op.target == "skills/demo/guide.md")
+    with pytest.raises(ValueError, match="outside frozen Bot scope"):
+        check_edits(
+            case.patch.model_copy(update={"ops": [local]}),
+            {"id": case.base, "text_files": case.files},
+            snapshot,
+        )
+    for target in ("resources/data/notes.md", "skills/demo/guide.md"):
+        with pytest.raises(Rejected) as err:
+            freeze(case.ctx, case.bot, dict(allowed_genes=[target]))
+        assert err.value.code == "no_published_documents"

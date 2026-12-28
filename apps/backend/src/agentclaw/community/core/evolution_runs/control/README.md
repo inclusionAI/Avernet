@@ -223,7 +223,12 @@ supported documents in scope that have an editable counterpart. A draft-only
 file or a policy-pinned document is excluded. If a requested scope has no such document, submission fails
 closed. Capturing content-addressed revisions never moves a ref.
 
-A draft must match the current publication across all editable documents
+Local files absent from the published workspace are never strategy inputs
+or write targets. They stay in the captured editor revision, so a later
+addition or edit still triggers the whole-draft guard. A scope with no
+published target returns `no_published_documents`.
+
+A draft must match the current publication across all shared editable documents
 or match a verified RSI candidate that started from a clean publication.
 The whole-draft check does not expand the strategy's read or write scope.
 An older merged draft can contain manual work, so restore or publish it first.

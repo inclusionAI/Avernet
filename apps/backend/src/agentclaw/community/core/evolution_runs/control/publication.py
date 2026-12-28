@@ -46,7 +46,6 @@ def _freeze(ctx, bot, exp):
     # A strategy sees only its authorized subset. Establish the clean base
     # independently over every editable document, including those out of scope.
     released, full = {}, {}
-    complete = True
     for gene in files:
         if not ctx.bots.include_document(gene, (gene,)) or any(
             overlaps(gene, pin) for pin in editor.policy.pins
@@ -54,7 +53,8 @@ def _freeze(ctx, bot, exp):
             continue
         data = published_document(root, gene, optional=True)
         if data is None:
-            complete = False
+            # A local-only asset stays in the captured revision, never in the
+            # strategy input. Adding or editing one still changes that revision.
             continue
         full[gene] = data
         if ctx.bots.include_document(gene, rules):
@@ -84,9 +84,7 @@ def _freeze(ctx, bot, exp):
         return result
 
     parent = capture(released)
-    published_base = None
-    if complete:
-        published_base = (parent if full == released else capture(full)).revision.id
+    published_base = (parent if full == released else capture(full)).revision.id
     require(resolve(bot) == source, "target_changed", Failure.CONFLICT)
     return {
         "revision_ref": parent.revision.id,
