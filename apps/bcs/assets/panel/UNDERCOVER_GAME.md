@@ -372,6 +372,66 @@ A failed read or a graph for another run keeps the mark and the form
 closed. Retry with the same key after reconnecting. On success the mark
 clears and an available input gets focus.
 
+## 证据拼图 / Evidence Mosaic
+
+In a running Undercover game, open the side panel and select **证据拼图**. The
+six evidence tiles turn the public record into a readable mosaic. Each tile
+shows only a published clue or a completed, attempt-matched speech from the
+current speech run. A three-step strip and the shared workflow graph make the
+current phase explicit: transitive-closure speech, parallel ballots, and the
+referee's final tally.
+
+- **Keyboard-first reading**: Focus a tile and use arrow keys to move between
+  seats. `Enter` or `Space` cycles a read-only marker (`留白` → `待核` → `已核`)
+  and `Escape` returns focus to the first seat. Markers are React state only,
+  so they never reach localStorage, the URL, console output, or vote controls.
+- **Privacy during collection**: Voting shows only sanitized public history and
+  never renders current-run raw speech or ballot text. The private word remains
+  in the authenticated HumanInput action context and is not consumed by this
+  view.
+- **Tie-break clarity**: `pk_speaking` identifies only the tied speakers,
+  while `pk_voting` keeps every living voter in the workflow and limits targets
+  to the tied candidates. Eliminated seats stay in their original tile.
+
+### Try Evidence Mosaic locally
+
+```sh
+cd apps/bcs/assets/panel
+npm ci
+npm exec vite -- --host 127.0.0.1 --port 4178
+```
+
+Open <http://127.0.0.1:4178/test/undercover-game/evidence-mosaic-preview.html>,
+select **证据拼图**, and switch the synthetic scene selector through speech,
+vote, PK, elimination, and finale. Append `?width=320&height=730` to inspect
+the one-column layout. Run `npm run verify` to check type safety, the bundle,
+privacy tests, integration tests, visual checks, and public-asset scans.
+
+[Speech](test/undercover-game/screenshots/evidence-mosaic/speech.png) ·
+[Voting](test/undercover-game/screenshots/evidence-mosaic/vote.png) ·
+[Tie-break](test/undercover-game/screenshots/evidence-mosaic/pk.png) ·
+[Elimination](test/undercover-game/screenshots/evidence-mosaic/out.png) ·
+[Final verdict](test/undercover-game/screenshots/evidence-mosaic/finished.png)
+
+The [Evidence Mosaic preview recording](test/undercover-game/recordings/evidence-mosaic.mp4)
+shows the five synthetic states and the keyboard marker interaction in under
+two minutes. The Edge walkthrough is at
+[test/undercover-game/recordings/evidence-mosaic-real.webm](test/undercover-game/recordings/evidence-mosaic-real.webm).
+It is a local visual-preview recording and does not send a real vote.
+
+Choose **回到现场** in the room toolbar. Mark **标记离席** before
+stepping away. The input closes, the clock keeps running and the timeline
+shows newly observed public items. The numbered seats stay in place even
+after elimination. Use **看全部** to check earlier clues and **只看新增**
+to return to the changes. Leave the recap with **回到当前**, **夹页手记**,
+**裁决台账** or **返回圆桌**. For a live stage or a failed refresh, each action
+checks the graph and the pending input before opening the form. This is
+one explicit check even in manual mode. It does not start polling.
+While waiting, pressing the buttons again cannot send a second check.
+A failed read or a graph for another run keeps the mark and the form
+closed. Retry with the same key after reconnecting. On success the mark
+clears and an available input gets focus.
+
 Use **回看新增** to reread those clues while choosing a vote. **看全部**
 restores context. Both keep your draft and confirmation in the form.
 This second look uses only the read position in memory for the same
