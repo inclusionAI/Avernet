@@ -272,6 +272,35 @@ async fn driver_capacity_rejection_keeps_other_bots_initial_context() {
 }
 
 #[tokio::test]
+async fn human_rerun_in_the_same_session_never_targets_the_parent_bot() {
+    use bcs_service_api::{ActorKind, BotRegistryCoreService, StateMachineResultPublishCommand};
+    let (support, flow, _, _, _) = fixture().await;
+    // The fixture registers both session members. An unknown target would
+    // exercise the registry miss instead of the Human/Bot distinction.
+    let group = support.group.get("group-1").await.unwrap();
+    assert!(group.participants.iter().any(|p| p.bot_uuid == "human_1" && p.actor_kind == ActorKind::Human));
+    assert_eq!(support.registry.get("human_1").await.unwrap().actor_kind, ActorKind::Human);
+
+    let result = |run: &str, creator: &str, status: &str| StateMachineResultPublishCommand {
+        group_id: group.id.clone(), session_id: "group-1:system".into(),
+        run_id: run.into(), sender_bot_id: creator.into(), created_at_ms: 100,
+        content: format!("[State Machine Run Result]\n{}", serde_json::json!({
+            "schema_version": 1, "run_id": run, "status": status,
+        })),
+    };
+    let parent = result("parent", "bot-driver", "failed");
+    let child = result("child", "human_1", "aborted");
+    let admission = flow.prepare_state_machine_run_result(parent).await.unwrap().unwrap();
+    assert_eq!(admission.message_id, "run-result:parent");
+    assert_eq!(admission.message.owner_bot_id.as_deref(), Some("bot-driver"));
+    assert_eq!(admission.message.audience, Some(MessageAudience::directed(["bot-driver"]).unwrap()));
+    let [send] = admission.targets.as_slice() else { panic!("expected only the creator Send") };
+    assert_eq!(send.kind, DeliveryType::Send);
+    assert_eq!(send.target_bot_id, "bot-driver");
+    assert!(flow.prepare_state_machine_run_result(child).await.unwrap().is_none());
+}
+
+#[tokio::test]
 async fn abnormal_run_result_is_private_and_rechecks_scope_before_send() {
     use bcs_service_api::{SessionKind, SessionStatus, StateMachineResultPublishCommand};
     use bcs_service_api::port::repo::message_delivery::{DeliveryLookup, MessageDeliveryRepoPort};

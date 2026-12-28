@@ -28,6 +28,7 @@ fn validate(run: &StateMachineRun, c: &Command) -> ServiceResult<()> {
     }
     if let Some(a) = &c.admission {
         if a.message_id != r.message_id() || a.message.client_msg_id.as_deref() != Some(a.message_id.as_str())
+            || a.message.run_id != run.run_id
             || a.message.group_id != run.group_id || a.message.session_id != run.session_id
             || a.message.sender_id != "system" || a.message.sender_type != bcs_domain::SenderType::System
             || a.targets.len() != 1 || run.created_by.as_deref() != Some(a.targets[0].target_bot_id.as_str())

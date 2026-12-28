@@ -32,6 +32,33 @@ fn command(run: &StateMachineRun, capacity: u32, status: StateMachineRunStatus) 
 
 pub(super) async fn contract(store: &dyn StateMachineRunRepoPort, messages: &dyn MessageRepoPort,
     deliveries: &dyn MessageDeliveryRepoPort, events: &dyn EventRepoPort) {
+    // Keep the same terminal key throughout. Only the valid command may win
+    // the Run CAS, even when candidate Send metadata is internally inconsistent.
+    let mut run = test_run();
+    run.run_id = "terminal-identity".into();
+    store.create_run(run.clone(), vec![]).await.unwrap();
+    let original = command(&run, 100, StateMachineRunStatus::Failed);
+    for field in ["client_msg_id", "target", "audience", "body", "extra_send", "source_run", "owner"] {
+        let mut candidate = original.clone();
+        let admission = candidate.admission.as_mut().unwrap();
+        match field {
+            "client_msg_id" => admission.message.client_msg_id = Some("run-result:another".into()),
+            "target" => admission.targets[0].target_bot_id = "another".into(),
+            "audience" => admission.message.audience = Some(MessageAudience::directed(["another"]).unwrap()),
+            "body" => admission.message.content["text"] = json!("unrelated result"),
+            "extra_send" => admission.targets.push(admission.targets[0].clone()),
+            "source_run" => admission.message.run_id = "another".into(),
+            "owner" => admission.message.owner_bot_id = Some("another".into()),
+            _ => unreachable!(),
+        }
+        assert!(store.commit_terminal(candidate).await.is_err(), "accepted conflicting {field}");
+    }
+    let id = original.result.message_id();
+    assert!(store.get_terminal_result(&run.run_id).await.unwrap().is_none());
+    assert!(messages.get_message_by_id(&run.session_id, &id).await.unwrap().is_none());
+    assert!(deliveries.lookup(DeliveryLookup::Message(id)).await.unwrap().is_empty());
+    assert!(store.commit_terminal(original).await.unwrap());
+
     for capacity in [0, 100] {
         let mut run = test_run(); run.run_id = format!("terminal-capacity-{capacity}");
         store.create_run(run.clone(), vec![]).await.unwrap();
@@ -113,6 +140,98 @@ async fn sqlite_terminal_result_rollback_race_replay_and_restart() {
         db.execute(DbStatement::new("DROP TRIGGER reject_terminal")).await.unwrap();
         assert!(store.commit_terminal(c).await.unwrap());
     }
+}
+
+#[tokio::test]
+async fn sqlite_terminal_replay_preserves_the_original_send_after_lost_commit_ack() {
+    // Install only for commit_terminal. The sequence read must succeed, and
+    // the caller must see an error only after SQLite commits the writes.
+    struct LostCommitAck(Arc<LocalSqliteDbPlugin>);
+    #[async_trait]
+    impl DbPlugin for LostCommitAck {
+        async fn query(&self, statement: DbStatement) -> DbResult<Vec<DbRow>> {
+            self.0.query(statement).await
+        }
+        async fn execute(&self, statement: DbStatement) -> DbResult<DbExecuteResult> {
+            self.0.execute(statement).await
+        }
+        async fn transaction(&self, steps: Vec<DbTransactionStep>) -> DbResult<Vec<DbTransactionStepResult>> {
+            let writes = steps.iter().any(|step| !matches!(step, DbTransactionStep::Query(_)));
+            let result = self.0.transaction(steps).await?;
+            if writes { return Err(DbError::Backend("lost terminal commit acknowledgement".into())); }
+            Ok(result)
+        }
+        async fn health_check(&self) -> DbResult<DbHealth> {
+            self.0.health_check().await
+        }
+    }
+
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let dir = std::env::temp_dir().join(format!("bcs-terminal-replay-{}-{stamp}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("terminal.sqlite");
+    let run = test_run();
+    let cmd = command(&run, 1, StateMachineRunStatus::Failed);
+    let receipt = async |db: Arc<LocalSqliteDbPlugin>| {
+        let store = MySqlCollaborationStore::sqlite(db.clone(), "test".into());
+        let messages = MySqlMessageStore::sqlite(db.clone(), "test".into());
+        let result = store.get_terminal_result(&run.run_id).await.unwrap().unwrap();
+        assert_eq!(result, cmd.result);
+        let checkpoints = db.query(DbStatement::with_params(
+            "SELECT operation_key FROM bcs_collaboration_delivery_checkpoints WHERE env = 'test' AND aggregate_id = ? AND operation_kind = 'terminal_result' LIMIT 2",
+            vec![run.run_id.as_str().into()],
+        )).await.unwrap();
+        assert_eq!(checkpoints.len(), 1);
+        assert_eq!(bcs_db_api::db_get_column::<String>(&checkpoints[0], "operation_key").unwrap(),
+            format!("smrun:{}:terminal-result", run.run_id));
+        assert_eq!(store.get_run(&run.run_id).await.unwrap().unwrap().status, result.status);
+        let msg = messages.get_message_by_id(&run.session_id, &result.message_id()).await.unwrap().unwrap();
+        assert_eq!(msg.message_id, format!("run-result:{}", run.run_id));
+        assert_eq!(msg.run_id, run.run_id);
+        assert_eq!(msg.client_msg_id.as_ref(), Some(&msg.message_id));
+        assert_eq!(msg.content["text"], result.text().unwrap());
+        assert_eq!(msg.owner_bot_id, run.created_by);
+        assert_eq!(msg.audience, Some(MessageAudience::directed(run.created_by.iter()).unwrap()));
+        assert_eq!(messages.get_current_seq(&run.session_id).await.unwrap(), msg.session_seq);
+        let rows = messages.lookup(DeliveryLookup::Message(msg.message_id.clone())).await.unwrap();
+        let [send] = rows.as_slice() else { panic!("expected exactly one terminal Send") };
+        assert_eq!(send.source_message_id, msg.message_id);
+        assert_eq!(send.flow_kind, DeliveryFlowKind::System);
+        assert_eq!(send.session_id, run.session_id);
+        let logical_run = send.run_id.as_deref().unwrap();
+        assert!(!logical_run.is_empty());
+        assert_ne!(logical_run, run.run_id);
+        assert_eq!(send.idempotency_key, send.run_id);
+        assert_eq!(send.attempt_no, 0);
+        assert!(send.request_id.is_none());
+        assert_eq!(send.state.kind, DeliveryType::Send);
+        assert_eq!(send.state.status, MessageDeliveryStatus::Queued);
+        assert_eq!(send.source_session_seq, msg.session_seq);
+        assert_eq!(Some(&send.target_bot_id), run.created_by.as_ref());
+        let events = db.query(DbStatement::new("SELECT event_id FROM bcs_events WHERE env = 'test' LIMIT 2")).await.unwrap();
+        assert_eq!(events.len(), 1);
+        let event_id = &cmd.event.as_ref().unwrap().event.event_id;
+        let event = DbEventStore::sqlite(db).get_event(event_id, "test").await.unwrap().unwrap();
+        (msg.session_seq, serde_json::to_value(send).unwrap(), event.envelope)
+    };
+    let original = {
+        let db = Arc::new(LocalSqliteDbPlugin::new_file(&path).unwrap());
+        bootstrap_migrations::run_sqlite_migrations(db.as_ref()).await.unwrap();
+        db.execute(DbStatement::new("INSERT INTO bcs_group_sessions (env, group_id, session_id, session_kind, status, participants) VALUES ('test','group-1','group-1:abcdef12','chat','running','[]')")).await.unwrap();
+        MySqlCollaborationStore::sqlite(db.clone(), "test".into()).create_run(run.clone(), vec![]).await.unwrap();
+        let store = MySqlCollaborationStore::sqlite(Arc::new(LostCommitAck(db.clone())), "test".into());
+        assert!(store.commit_terminal(cmd.clone()).await.is_err());
+        receipt(db).await
+    };
+    {
+        let db = Arc::new(LocalSqliteDbPlugin::new_file(&path).unwrap());
+        let restarted = MySqlCollaborationStore::sqlite(db.clone(), "test".into());
+        let mut replay = cmd.clone();
+        replay.event.as_mut().unwrap().event.event_id = "retry-with-same-producer-key".into();
+        assert!(!restarted.commit_terminal(replay).await.unwrap());
+        assert_eq!(receipt(db).await, original);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[tokio::test]

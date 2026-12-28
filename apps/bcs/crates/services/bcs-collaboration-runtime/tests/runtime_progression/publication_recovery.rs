@@ -143,6 +143,72 @@ async fn bot_result_query_authorizes_only_creator_and_excludes_private_run_data(
 }
 
 #[tokio::test]
+async fn cancelled_human_rerun_does_not_notify_or_authorize_the_parent_bot() {
+    use bcs_service_api::port::repo::message_delivery::AdmitMessageDeliveries;
+
+    #[derive(Default)]
+    struct PreparedResults(Mutex<Vec<StateMachineResultPublishCommand>>);
+
+    #[async_trait]
+    impl StateMachineResultPublisherPort for PreparedResults {
+        async fn prepare_run_result(&self, cmd: StateMachineResultPublishCommand) -> ServiceResult<Option<AdmitMessageDeliveries>> {
+            self.0.lock().await.push(cmd);
+            Ok(None)
+        }
+
+        async fn publish_state_machine_result(&self, _: StateMachineResultPublishCommand) -> ServiceResult<()> {
+            panic!("a failed or cancelled run must not publish a successful result")
+        }
+    }
+
+    let mut h = Harness::new(&[]).await;
+    let prepared = Arc::new(PreparedResults::default());
+    h.runtime = h.runtime.with_result_publisher(prepared.clone());
+    let parent = start_chat(&h, loop_yaml(1, false, false, 1)).await;
+    h.fail(0, &parent).await;
+    let before = h.runtime.get_state_machine_run_result_for_bot(&parent.run_id, "driver-bot").await.unwrap().unwrap();
+    assert_eq!(before.status, StateMachineRunStatus::Failed);
+
+    let mut human = Participant::human("human_1001", ParticipantRole::Observer);
+    human.mode = Some(ParticipantMode::Present);
+    h.sessions.add_participant(&parent.session_id, human).await.unwrap();
+    let rerun = RerunStateMachineCommand {
+        source_run_id: parent.run_id.clone(),
+        authenticated_human: Some(AuthenticatedHumanCaller { actor_id: "human_1001".into(), display_name: None }),
+    };
+    let created = h.runtime.rerun_state_machine_run(rerun.clone()).await.unwrap();
+    assert!(created.created);
+    let child = created.view.run;
+    assert_eq!(child.rerun_of.as_ref(), Some(&parent.run_id));
+    assert_eq!(child.session_id, parent.session_id);
+    assert_eq!(child.created_by.as_deref(), Some("human_1001"));
+    let cancelled = h.runtime.cancel_state_machine_run_for_human(
+        HumanRunAccessCommand { run_id: child.run_id.clone(), caller_actor_id: "human_1001".into() },
+        Some("private cancellation details".into()),
+    ).await.unwrap();
+    assert_eq!(cancelled.run.status, StateMachineRunStatus::Aborted);
+
+    h.finish(1, &child, "late child output").await;
+    let replay = h.runtime.rerun_state_machine_run(rerun).await.unwrap();
+    assert!(!replay.created);
+    assert_eq!(replay.view.run.run_id, child.run_id);
+    assert_eq!(replay.view.run.status, StateMachineRunStatus::Aborted);
+    assert!(replay.view.run.output.is_none());
+    assert_eq!(h.delivery.commands.lock().await.len(), 2);
+    assert!(matches!(h.runtime.get_state_machine_run_result_for_bot(&child.run_id, "driver-bot").await,
+        Err(CollaborationRuntimeError::Forbidden(_))));
+    let after = h.runtime.get_state_machine_run_result_for_bot(&parent.run_id, "driver-bot").await.unwrap().unwrap();
+    assert_eq!(after.terminal_result, before.terminal_result);
+    let summary = h.store.get_terminal_result(&child.run_id).await.unwrap().unwrap();
+    assert_eq!(summary.reason_category, Some(bcs_service_api::port::repo::StateMachineRunReason::UserAborted));
+    assert!(!summary.text().unwrap().contains("private cancellation details"));
+    let commands = prepared.0.lock().await;
+    let bot_results: Vec<_> = commands.iter().filter(|cmd| cmd.sender_bot_id == "driver-bot")
+        .map(|cmd| &cmd.run_id).collect();
+    assert_eq!(bot_results, [&parent.run_id]);
+}
+
+#[tokio::test]
 async fn session_cleanup_is_not_a_user_abort_even_before_session_is_deleted() {
     let (h, _) = harness(&[]).await;
     let run = start_chat(&h, single_node_yaml()).await;

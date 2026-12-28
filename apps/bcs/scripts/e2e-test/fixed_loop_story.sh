@@ -9,13 +9,13 @@ if [[ -n "$(mock_view_base_url)" ]]; then
 fi
 
 story_state_machine_failure_results() {
-    info "Story: abnormal Runs publish private results and deleted Sessions suppress delivery"
+    info "Story: abnormal Run results stay private across Human reruns and Session deletion"
     local result=0
     python3 "$SCRIPT_DIR/run_failure_story.py" \
         --base-url "$BCS_API_BASE_URL" --mock-url "$(mock_view_base_url)" \
         --mock-sink-url "$(mock_sink_base_url)" \
         --human "$BCS_MOCK_USER_ID" || result=$?
-    assert_eq "Abnormal Run results preserve privacy, typed reasons, scope and delivery with queues off/on" "$result" "0"
+    assert_eq "Abnormal Run results preserve creator isolation, replay, typed reasons and delivery with queues off/on" "$result" "0"
 }
 
 story_state_machine_result_queue() {
