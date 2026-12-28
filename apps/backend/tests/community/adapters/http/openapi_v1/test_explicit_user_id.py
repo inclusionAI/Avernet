@@ -488,7 +488,9 @@ _LOGS_PREFIX = f"{PUBLIC_API_PREFIX}/bots/logs"
 # by path and derive the actor from the principal; neither names a Bot at all,
 # so they join ``none``: 207 -> 209.
 # Caller conversation-status and restart both address the Bot by path: 270 -> 272.
-_BOT_ID_PLACEMENT = {"path": 272, "query": 2, "none": 209}
+# Bot pins add one Bot-addressed PUT (path 272 -> 273) and one list-level GET
+# that names no Bot (none 209 -> 210).
+_BOT_ID_PLACEMENT = {"path": 273, "query": 2, "none": 210}
 
 
 def _schema() -> dict:

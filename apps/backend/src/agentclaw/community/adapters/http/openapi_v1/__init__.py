@@ -739,7 +739,9 @@ def build_public_router() -> APIRouter:
     # as a Bot id. It carries no Bot grant: a pin is a display preference for
     # the caller, not an authority over the named Bot.
     public.include_router(
-        bot_pins_router, responses=ERROR_RESPONSES, dependencies=_PUBLIC_AUTH
+        bot_pins_router,
+        responses=USER_SCOPED_ERROR_RESPONSES,
+        dependencies=_PUBLIC_AUTH,
     )
     # `bots` is mixed too, but stays last for the wildcard-ordering rule above.
     public.include_router(
