@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 
-from avernet_genome.gene_paths import split
+from avernet_genome.gene_paths import covers, split
 from avernet_genome.patch_models import GenomePatch
 
 from agentclaw.community.core.bot_genome.canonical import revision_id
@@ -20,8 +20,9 @@ from agentclaw.community.core.workspace.protected_entries import protected_entry
 
 from ..experience_exporter import genome_text_files
 from .bot_evaluation import check_edits
+from .bot_workspace import LEGACY_TARGET
 from .objects import digest, require, safe_path
-from .publication import documents, overlay
+from .publication import documents
 from .protocols import Failure, Rejected
 
 
@@ -77,47 +78,50 @@ def plan_edits(registry, bot, snapshot, candidate, patch, validator):
     return parent, child, result
 
 
-async def prepare_edits(registry, bot, snapshot, candidate, patch, validator, review):
+def prepare_edits(registry, bot, snapshot, candidate, patch, validator):
     parent, child, result = plan_edits(
         registry, bot, snapshot, candidate, patch, validator
     )
-    editor, merged = parent, child
+    editor = parent
     content = Content(registry, bot)
     pin = snapshot.publication
+    changes = {}
+    for op in patch.ops:
+        change = result.changed_files[op.target]
+        unchanged(
+            change.text
+            and change.before is not None
+            and change.after is not None
+            and change.before != change.after
+        )
+        changes[op.target] = (change.before, change.after)
     if pin and pin["editor_revision"] != parent.revision.id:
+        require(
+            pin["draft_id"]
+            and pin.get("intact_draft")
+            == snapshot.draft_base
+            == pin["editor_revision"],
+            "draft_edit_conflict",
+            Failure.CONFLICT,
+        )
         editor = registry.get_revision(bot, pin["editor_revision"])
         unchanged(
             editor.policy == parent.policy
             and revision_id(editor.spec, editor.policy) == pin["editor_revision"]
         )
+        # Deliver the evaluated candidate itself. An earlier winning edit
+        # absent from this winner returns to its in-scope published value.
         original = documents(registry, bot, editor)
-        baseline = documents(registry, bot, parent)
-        changed = set(result.changed_files)
-        unchanged(changed <= original.keys())
-        # A manual edit predating submission is still private. Combining it
-        # with a winning file would create an unevaluated result.
-        require(
-            all(
-                original[k] in (baseline[k], result.changed_files[k].after)
-                or k in pin.get("replaceable", ())
-                for k in changed
-            ),
-            "draft_edit_conflict",
-            Failure.CONFLICT,
-        )
-        # Keep unpublished edits even on permitted documents outside the winning patch.
-        if any(original.get(k) != v for k, v in baseline.items() if k not in changed):
-            merged = await overlay(
-                registry,
-                bot,
-                editor,
-                original,
-                {k: result.changed_files[k].after for k in changed},
-                bot.owner_id,
-                "eval:" + review["evaluation_id"],
-            )
-    else:
-        original = {}
+        winner = documents(registry, bot, child)
+        unchanged(original.keys() == winner.keys())
+        rules = snapshot.allowed_genes or (LEGACY_TARGET,)
+        for gene, data in winner.items():
+            if original[gene] != data or gene in changes:
+                unchanged(
+                    gene in pin["documents"]
+                    and any(covers(rule, gene) for rule in rules)
+                )
+                changes[gene] = (original[gene], data)
     replacements = []
     skills = set()
 
@@ -130,15 +134,8 @@ async def prepare_edits(registry, bot, snapshot, candidate, patch, validator, re
         unchanged(value.name == name and dict(value.files) == dict(files))
         return value.canonical_zip
 
-    for op in patch.ops:
-        change = result.changed_files[op.target]
-        unchanged(
-            change.text
-            and change.before is not None
-            and change.after is not None
-            and change.before != change.after
-        )
-        kind, parts = split(op.target)
+    for gene, (before, after) in changes.items():
+        kind, parts = split(gene)
         unchanged(
             parts
             and all(
@@ -155,7 +152,7 @@ async def prepare_edits(registry, bot, snapshot, candidate, patch, validator, re
                         kind,
                         name,
                         package(editor.spec, name),
-                        package(merged.spec, name),
+                        package(child.spec, name),
                     )
                 )
                 skills.add(name)
@@ -168,22 +165,8 @@ async def prepare_edits(registry, bot, snapshot, candidate, patch, validator, re
                     and not protected_entry_refusal(path)
                 )
             )
-            replacements.append(
-                Replacement(
-                    kind, path, original.get(op.target, change.before), change.after
-                )
-            )
-    managed = {}
-    if pin:
-        # A replacement is authoritative only after the full editor and draft
-        # ref have been verified. Unchanged, unmanaged manual bytes stay private.
-        genes = set(pin.get("replaceable", ()))
-        for gene, change in result.changed_files.items():
-            if original.get(gene, change.before) != change.after:
-                genes.add(gene)
-        final_files = documents(registry, bot, merged)
-        managed = {digest(gene.encode()): digest(final_files[gene]) for gene in genes}
-    return editor, child, merged.revision.id, replacements, managed
+            replacements.append(Replacement(kind, path, before, after))
+    return editor, child, replacements
 
 
 class DraftEditor:
@@ -330,15 +313,15 @@ class DraftEditor:
                 (pair["publish_id"], pair["version"])
                 == (pin["publish_id"], pin["version"])
             )
-        parent, child, target, edits, managed = await prepare_edits(
+        parent, child, edits = prepare_edits(
             registry,
             bot,
             snapshot,
             revision,
             GenomePatch.model_validate_json(raw),
             self.validator,
-            review,
         )
+        target = child.revision.id
         axes = dict(env=ctx.environment, bot_id=bot.bot_id, entity_id=bot.entity_id)
         lock = self.locks.acquire(**axes, holder_user_id=bot.owner_id)
         require(lock is not None, "apply_busy", Failure.CONFLICT)
@@ -372,8 +355,11 @@ class DraftEditor:
             ):
                 unchanged(guard() == previous)
             else:
-                unchanged(
-                    previous == snapshot.draft_base and current == parent.revision.id
+                unchanged(previous == snapshot.draft_base)
+                require(
+                    current == parent.revision.id,
+                    "draft_edit_conflict" if pin else "target_changed",
+                    Failure.CONFLICT,
                 )
                 for edit in edits:
                     if (
@@ -395,11 +381,8 @@ class DraftEditor:
                 check()
             final = registry.get_revision(bot, revision).revision
             unchanged(final == child.revision)
-            receipt = save_draft(
-                registry, bot, final, snapshot, review, editor_revision=target
-            )
+            receipt = save_draft(registry, bot, final, snapshot, review)
             return receipt | {
-                **({"managed_documents": managed} if pin else {}),
                 "editor_verified": True,
                 "assets": len(edits),
                 "publish_id": pair["publish_id"],
