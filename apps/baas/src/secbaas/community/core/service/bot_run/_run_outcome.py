@@ -64,11 +64,17 @@ def apply_terminal_failure(
 
 
 def resolve_terminal_failure(
-    state: SessionState, session_key: str
+    state: SessionState,
+    session_key: str,
+    *,
+    contending_claims: int = 0,
 ) -> ChatFailure | None:
     """Resolve SessionState.terminal_failure, validating any pending WS error frame.
 
     Never fabricates a default error_code; COSEC attribution stripping stays intact.
+    ``contending_claims`` is the number of OTHER live sessions whose settled ACK
+    also matches the pending frame; when more than one session claims the frame
+    the code is withheld (delivery-side ambiguity must survive resolution too).
     """
     failure = state.terminal_failure
     if failure is None:
@@ -77,6 +83,7 @@ def resolve_terminal_failure(
         resolved_code = (
             event_error_code(state.pending_failure_frame)
             if event_matches_ack(state.pending_failure_frame, state.ws_ack, session_key)
+            and contending_claims == 0
             else None
         )
         failure = failure.with_error_code(resolved_code)

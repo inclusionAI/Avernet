@@ -66,7 +66,7 @@
     "core/service/bot_manage/_bot_service.py": 741,
     "core/service/bot_run/_async_chat_client.py": 841,
     "core/service/bot_run/_async_chat_client_pool.py": 639,
-    "core/service/bot_run/_async_chat_events.py": 759,
+    "core/service/bot_run/_async_chat_events.py": 773,
     "core/service/bot_run/_baas_service.py": 1322,
     "core/service/bot_run/_bot_a2a_client.py": 978,
     "core/service/bot_run/_bot_websocket_client.py": 566,
