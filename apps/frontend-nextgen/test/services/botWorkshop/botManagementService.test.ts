@@ -1,6 +1,7 @@
+import { BackendRequestError } from '@/services/backendApi/httpClient';
 import { createSpace, listSpaceMembers, listSpaces } from '@/services/backendApi/admin/spaceController';
 import { botCollaborationController } from '@/services/backendApi/bots/botCollaborationController';
-import { botManagementService } from '@/services/botWorkshop/botManagementService';
+import { botManagementService, BotEditorRequestPendingError } from '@/services/botWorkshop/botManagementService';
 import { mapBotDto } from '@/services/botWorkshop/botMapper';
 
 jest.mock('@/services/backendApi/bots/botEditorController', () => ({
@@ -135,4 +136,16 @@ test('退出协作显式使用当前 Owner 并检查删除结果', async () => {
   expect(leave).toHaveBeenCalledWith('shared', 'new-owner');
   leave.mockResolvedValueOnce({ code: 200000, data: { deleted: false } });
   await expect(botManagementService.leaveCollaboration(bot)).rejects.toThrow('退出协作失败');
+});
+
+test('only the exact pending-request conflict becomes a business pending outcome', async () => {
+  const target = { id: 'bot-1', ownerId: 'owner-1' } as ReturnType<typeof mapBotDto>['item'];
+  const request = jest.mocked(botCollaborationController.requestAccess);
+  request.mockRejectedValueOnce(new BackendRequestError('pending', {
+    status: 409, data: { code: 409201 }, apiPath: '/requests',
+  }));
+  await expect(botManagementService.requestAccess(target, 'edit')).rejects.toBeInstanceOf(BotEditorRequestPendingError);
+  const failure = new BackendRequestError('forbidden', { status: 403, apiPath: '/requests' });
+  request.mockRejectedValueOnce(failure);
+  await expect(botManagementService.requestAccess(target, 'edit')).rejects.toBe(failure);
 });
