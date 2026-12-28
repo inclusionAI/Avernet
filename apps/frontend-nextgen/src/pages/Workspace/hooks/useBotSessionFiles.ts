@@ -97,44 +97,52 @@ export function useBotSessionFiles(
   const downloadFile = useCallback(
     async (file: BotSessionFileView) => {
       if (!botId || !sessionId || !userId) return;
-      let url: string;
-      try {
-        url = isLargeBotSessionFile(file.sizeBytes)
-          ? await botSessionFileService.resolveExternalDownloadUrl(
-              botId,
-              sessionId,
-              file.resourceId,
-              userId,
-              ownerId,
-              stage,
-              deviceUuid,
-              friendUserId,
-            )
-          : await botSessionFileService.resolveContentUrl(
-              botId,
-              sessionId,
-              file.resourceId,
-              userId,
-              ownerId,
-              'attachment',
-              stage,
-              deviceUuid,
-              friendUserId,
-            );
-      } catch (err) {
-        toast.error(err instanceof Error ? err.message : '下载失败');
-        return;
-      }
+      // 大文件走引擎 data-plane 的 external_url 直下：服务端已带 attachment 响应头，
+      // window.open 即触发下载，不经前端转存。
       if (isLargeBotSessionFile(file.sizeBytes)) {
-        window.open(url, '_blank', 'noopener,noreferrer');
+        try {
+          const url = await botSessionFileService.resolveExternalDownloadUrl(
+            botId,
+            sessionId,
+            file.resourceId,
+            userId,
+            ownerId,
+            stage,
+            deviceUuid,
+            friendUserId,
+          );
+          window.open(url, '_blank', 'noopener,noreferrer');
+        } catch (err) {
+          toast.error(err instanceof Error ? err.message : '下载失败');
+        }
         return;
       }
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = file.displayName;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
+      // 小文件改走 blob 下载：内容接口（attachment）会 302 到跨域签名外链，浏览器对
+      // 跨域目标忽略锚点 download 属性——直跳变成页面导航；先取 blob 再经 objectURL
+      // 触发，文件名与下载语义均由本地锚点保底。
+      const res = await botSessionFileService.fetchBlob(
+        botId,
+        sessionId,
+        file.resourceId,
+        userId,
+        ownerId,
+        'attachment',
+        stage,
+        deviceUuid,
+        friendUserId,
+      );
+      if (!res.ok) {
+        toast.error(res.error.friendlyMessage);
+        return;
+      }
+      const objectUrl = URL.createObjectURL(res.data);
+      const anchor = document.createElement('a');
+      anchor.href = objectUrl;
+      anchor.download = file.displayName;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(objectUrl);
     },
     [botId, sessionId, userId, ownerId, friendUserId, stage, deviceUuid],
   );
