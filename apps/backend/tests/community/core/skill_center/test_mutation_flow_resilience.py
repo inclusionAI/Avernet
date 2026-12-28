@@ -23,6 +23,7 @@ from agentclaw.community.core.skill_center.capability_state_contract import (
 )
 from agentclaw.community.core.skill_center.runtime_projection_contract import (
     ProjectionScope,
+    RuntimeProjectionIssue,
     RuntimeProjectionResult,
     RuntimeProjectionStatus,
 )
@@ -43,7 +44,10 @@ from agentclaw.community.core.skill_center.services.runtime_projections.per_doma
 from agentclaw.community.core.skill_center.version_resolution_contract import (
     SkillVersionResolutionError,
 )
-from agentclaw.community.core.skills_pool.models import RegisteredSkillAsset
+from agentclaw.community.core.skills_pool.models import (
+    PoolSkillMapping,
+    RegisteredSkillAsset,
+)
 
 
 def _duplicate_local_skills() -> tuple[RegisteredSkillAsset, ...]:
@@ -280,12 +284,454 @@ async def test_corrective_mutation_resolving_pre_snapshot_conflict_applies_post_
     harness.skill_delivery.deliver.assert_awaited_once()
     delivered_plan = harness.skill_delivery.deliver.call_args.kwargs["plan"]
     assert [m.link_name for m in delivered_plan.projection.skill_mappings] == ["dup-skill"]
+    assert harness.skill_delivery.deliver.call_args.kwargs["retired_mappings"] == []
     recovery.ensure.assert_not_called()
     assert any(
         "stage=snapshot_before failed" in record.getMessage()
         and "error_type=RuntimeNameConflictError" in record.getMessage()
         for record in caplog.records
     )
+
+
+@pytest.mark.asyncio
+async def test_deactivating_conflicting_skillset_retires_co_located_local_skill() -> None:
+    """Deactivating SkillSet S ({B2, C}) to clear conflict with B1 must explicitly retire C."""
+    skill_b1 = RegisteredSkillAsset(
+        skill_id=101,
+        name="dup-skill",
+        git_path="local:///workspace/skills-local/dup-a",
+        mcp_dependencies=(),
+    )
+    skill_b2 = RegisteredSkillAsset(
+        skill_id=102,
+        name="dup-skill",
+        git_path="local:///workspace/skills-local/dup-b",
+        mcp_dependencies=(),
+    )
+    skill_c = RegisteredSkillAsset(
+        skill_id=103,
+        name="co-located-local-c",
+        git_path="local:///workspace/skills-local/skill-c",
+        mcp_dependencies=(),
+    )
+    current_skills: list[RegisteredSkillAsset] = [skill_b1, skill_b2, skill_c]
+    harness = _DuplicateSkillProjectorHarness(installed_mcps=frozenset())
+    harness.skill_delivery.deliver = AsyncMock(
+        return_value=RuntimeProjectionResult.converged(
+            components={"skills": RuntimeProjectionStatus.CONVERGED}
+        )
+    )
+
+    class _MutableReader:
+        def active_capabilities(self, **kwargs):
+            return BotCapabilitySnapshot(
+                bot_id=kwargs["bot_id"],
+                owner_id=kwargs["owner_id"],
+                skills=tuple(current_skills),
+                installed_mcp_server_codes=frozenset(),
+            )
+
+        def active_skill_assets(self, **_kwargs):
+            return list(current_skills)
+
+    harness.projector._reader = _MutableReader()
+    recovery = MagicMock()
+    flow = MutationProjectionFlow(
+        repository=_RepoStub(),
+        runtime=harness.projector,
+        recovery=recovery,
+    )
+
+    def deactivate_skillset_s() -> DesiredStateMutation:
+        current_skills[:] = [skill_b1]
+        return DesiredStateMutation(
+            item={"id": "set-s"},
+            changed=True,
+            previous_state=CapabilityDesiredState(set(), {}, {}),
+        )
+
+    result = await flow.apply(
+        bot=harness.bot,
+        bot_id="bot-dup",
+        engine_type="openclaw",
+        scope=ProjectionScope(skills=True),
+        mutation=deactivate_skillset_s,
+    )
+
+    assert result["runtime_projection"]["status"] == "CONVERGED"
+    harness.skill_delivery.deliver.assert_awaited_once()
+    delivered_plan = harness.skill_delivery.deliver.call_args.kwargs["plan"]
+    delivered_retired = harness.skill_delivery.deliver.call_args.kwargs["retired_mappings"]
+    assert delivered_plan.projection.skill_mappings == (
+        PoolSkillMapping(corpus="local", relative_path="dup-a", link_name="dup-skill"),
+    )
+    assert list(delivered_retired) == [
+        PoolSkillMapping(
+            corpus="local",
+            relative_path="skill-c",
+            link_name="co-located-local-c",
+        )
+    ]
+    recovery.ensure.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_removing_both_conflicting_sources_and_third_skill_avoids_ambiguous_target_and_retries_alternative() -> None:
+    """When both B1 and B2 are removed alongside C, send one identity per target and retry B2 on mismatch."""
+    skill_b1 = RegisteredSkillAsset(
+        skill_id=101,
+        name="dup-skill",
+        git_path="local:///workspace/skills-local/dup-a",
+        mcp_dependencies=(),
+    )
+    skill_b2 = RegisteredSkillAsset(
+        skill_id=102,
+        name="dup-skill",
+        git_path="local:///workspace/skills-local/dup-b",
+        mcp_dependencies=(),
+    )
+    skill_c = RegisteredSkillAsset(
+        skill_id=103,
+        name="co-located-local-c",
+        git_path="local:///workspace/skills-local/skill-c",
+        mcp_dependencies=(),
+    )
+    current_skills: list[RegisteredSkillAsset] = [skill_b1, skill_b2, skill_c]
+    harness = _DuplicateSkillProjectorHarness(installed_mcps=frozenset())
+
+    observed_retired: list[list[PoolSkillMapping]] = []
+
+    async def fake_deliver(*, plan, retired_mappings, service_factory):
+        del plan, service_factory
+        retired = list(retired_mappings)
+        observed_retired.append(retired)
+        # Never send duplicate link_names in one request (would trigger retired_target_ambiguous).
+        link_names = [m.link_name for m in retired]
+        assert len(link_names) == len(set(link_names))
+        if any(m.relative_path == "dup-a" for m in retired):
+            return RuntimeProjectionResult(
+                status=RuntimeProjectionStatus.DEGRADED,
+                components={"skills": RuntimeProjectionStatus.DEGRADED},
+                issues=(
+                    RuntimeProjectionIssue(
+                        resource_type="SKILL",
+                        name="dup-skill",
+                        requested_action="RETIRE",
+                        code="RETIRED_TARGET_IDENTITY_MISMATCH",
+                        reason="Active link points to dup-b instead of dup-a",
+                        status=RuntimeProjectionStatus.DEGRADED,
+                        retryable=False,
+                    ),
+                ),
+            )
+        return RuntimeProjectionResult.converged(
+            components={"skills": RuntimeProjectionStatus.CONVERGED}
+        )
+
+    harness.skill_delivery.deliver = AsyncMock(side_effect=fake_deliver)
+
+    class _MutableReader:
+        def active_capabilities(self, **kwargs):
+            return BotCapabilitySnapshot(
+                bot_id=kwargs["bot_id"],
+                owner_id=kwargs["owner_id"],
+                skills=tuple(current_skills),
+                installed_mcp_server_codes=frozenset(),
+            )
+
+        def active_skill_assets(self, **_kwargs):
+            return list(current_skills)
+
+    harness.projector._reader = _MutableReader()
+    recovery = MagicMock()
+    flow = MutationProjectionFlow(
+        repository=_RepoStub(),
+        runtime=harness.projector,
+        recovery=recovery,
+    )
+
+    def remove_all_skills() -> DesiredStateMutation:
+        current_skills.clear()
+        return DesiredStateMutation(
+            item={"id": "set-all"},
+            changed=True,
+            previous_state=CapabilityDesiredState(set(), {}, {}),
+        )
+
+    result = await flow.apply(
+        bot=harness.bot,
+        bot_id="bot-dup",
+        engine_type="openclaw",
+        scope=ProjectionScope(skills=True, mcp=True),
+        mutation=remove_all_skills,
+    )
+
+    assert result["runtime_projection"]["status"] == "CONVERGED"
+    assert result["runtime_projection"]["components"] == {
+        "skills": "CONVERGED",
+        "mcp": "CONVERGED",
+    }
+    assert observed_retired == [
+        [
+            PoolSkillMapping(corpus="local", relative_path="dup-a", link_name="dup-skill"),
+            PoolSkillMapping(corpus="local", relative_path="skill-c", link_name="co-located-local-c"),
+        ],
+        [
+            PoolSkillMapping(corpus="local", relative_path="dup-b", link_name="dup-skill"),
+            PoolSkillMapping(corpus="local", relative_path="skill-c", link_name="co-located-local-c"),
+        ],
+    ]
+    # MCP / Passport should only be applied once on the initial full-scope call.
+    assert len(harness.project_mcps_calls) == 1
+    harness.passport.update_passport.assert_called_once()
+    recovery.ensure.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_ambiguous_unclaimed_retirement_terminates_degraded_when_no_candidate_matches() -> None:
+    """If neither conflicting candidate matches the device link, fail closed as DEGRADED."""
+    current_skills: list[RegisteredSkillAsset] = list(_duplicate_local_skills())
+    harness = _DuplicateSkillProjectorHarness(installed_mcps=frozenset())
+    mismatch = RuntimeProjectionResult(
+        status=RuntimeProjectionStatus.DEGRADED,
+        components={"skills": RuntimeProjectionStatus.DEGRADED},
+        issues=(
+            RuntimeProjectionIssue(
+                resource_type="SKILL",
+                name="dup-skill",
+                requested_action="RETIRE",
+                code="RETIRED_TARGET_IDENTITY_MISMATCH",
+                reason="Active link points to an unknown managed source",
+                status=RuntimeProjectionStatus.DEGRADED,
+                retryable=False,
+            ),
+        ),
+    )
+    harness.skill_delivery.deliver = AsyncMock(return_value=mismatch)
+
+    class _MutableReader:
+        def active_capabilities(self, **kwargs):
+            return BotCapabilitySnapshot(
+                bot_id=kwargs["bot_id"],
+                owner_id=kwargs["owner_id"],
+                skills=tuple(current_skills),
+                installed_mcp_server_codes=frozenset(),
+            )
+
+        def active_skill_assets(self, **_kwargs):
+            return list(current_skills)
+
+    harness.projector._reader = _MutableReader()
+    flow = MutationProjectionFlow(
+        repository=_RepoStub(),
+        runtime=harness.projector,
+        recovery=MagicMock(),
+    )
+
+    def remove_all() -> DesiredStateMutation:
+        current_skills.clear()
+        return DesiredStateMutation(
+            item={"id": "set-all"},
+            changed=True,
+            previous_state=CapabilityDesiredState(set(), {}, {}),
+        )
+
+    result = await flow.apply(
+        bot=harness.bot,
+        bot_id="bot-dup",
+        engine_type="openclaw",
+        scope=ProjectionScope(skills=True),
+        mutation=remove_all,
+    )
+
+    assert result["runtime_projection"]["status"] == "DEGRADED"
+    assert result["runtime_projection"]["issues"][0]["code"] == "RETIRED_TARGET_IDENTITY_MISMATCH"
+    assert harness.skill_delivery.deliver.await_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "pre_snapshot_error",
+    [
+        RuntimeNameConflictError("dup without candidates"),
+        ValueError("invalid ac_skill.name for runtime projection"),
+        SkillVersionResolutionError("missing published version"),
+    ],
+)
+async def test_incomplete_pre_snapshot_candidates_never_return_converged(
+    caplog,
+    pre_snapshot_error: Exception,
+) -> None:
+    """When complete pre-mutation retirement candidates are unavailable, fail closed as DEGRADED."""
+    plan = SimpleNamespace(
+        bot_id="bot-1",
+        owner_id="owner-1",
+        projection=SimpleNamespace(skill_mappings=()),
+    )
+    runtime = SimpleNamespace(
+        snapshot_skill_mappings=AsyncMock(side_effect=pre_snapshot_error),
+        resolve_plan=MagicMock(return_value=plan),
+        apply_plan=AsyncMock(
+            return_value=RuntimeProjectionResult.converged(
+                components={"skills": RuntimeProjectionStatus.CONVERGED}
+            )
+        ),
+    )
+    recovery = MagicMock()
+    flow = MutationProjectionFlow(
+        repository=_RepoStub(),
+        runtime=runtime,
+        recovery=recovery,
+    )
+    caplog.set_level(logging.WARNING)
+
+    result = await flow.apply(
+        bot={"owner_id": "owner-1", "status": "ACTIVE"},
+        bot_id="bot-1",
+        engine_type="openclaw",
+        scope=ProjectionScope(skills=True),
+        mutation=lambda: DesiredStateMutation(
+            item={"id": "set-1"},
+            changed=True,
+            previous_state=CapabilityDesiredState(set(), {}, {}),
+        ),
+    )
+
+    projection = result["runtime_projection"]
+    assert projection["status"] == "DEGRADED"
+    assert projection["issues"][0]["code"] == "SKILL_RETIREMENT_SNAPSHOT_UNAVAILABLE"
+    assert projection["issues"][0]["retryable"] is False
+    runtime.apply_plan.assert_awaited_once_with(
+        plan=plan,
+        retired_mappings=[],
+        scope=ProjectionScope(skills=True),
+    )
+    recovery.ensure.assert_not_called()
+    assert any(
+        "stage=retire_candidates_unavailable" in record.getMessage()
+        and "bot_id=bot-1" in record.getMessage()
+        for record in caplog.records
+    )
+
+
+@pytest.mark.asyncio
+async def test_incomplete_pre_snapshot_with_malformed_third_asset_fails_closed() -> None:
+    """If conflict resolution encounters another invalid asset, candidates are incomplete -> DEGRADED."""
+    good_a = RegisteredSkillAsset(
+        skill_id=101,
+        name="dup-skill",
+        git_path="local:///workspace/skills-local/dup-a",
+        mcp_dependencies=(),
+    )
+    good_b = RegisteredSkillAsset(
+        skill_id=102,
+        name="dup-skill",
+        git_path="local:///workspace/skills-local/dup-b",
+        mcp_dependencies=(),
+    )
+    broken_c = RegisteredSkillAsset(
+        skill_id=103,
+        name="broken-c",
+        git_path="git://../escape",
+        mcp_dependencies=(),
+    )
+    current_skills: list[RegisteredSkillAsset] = [good_a, good_b, broken_c]
+    harness = _DuplicateSkillProjectorHarness(installed_mcps=frozenset())
+    harness.skill_delivery.deliver = AsyncMock(
+        return_value=RuntimeProjectionResult.converged(
+            components={"skills": RuntimeProjectionStatus.CONVERGED}
+        )
+    )
+
+    class _MutableReader:
+        def active_capabilities(self, **kwargs):
+            return BotCapabilitySnapshot(
+                bot_id=kwargs["bot_id"],
+                owner_id=kwargs["owner_id"],
+                skills=tuple(current_skills),
+                installed_mcp_server_codes=frozenset(),
+            )
+
+        def active_skill_assets(self, **_kwargs):
+            return list(current_skills)
+
+    harness.projector._reader = _MutableReader()
+    flow = MutationProjectionFlow(
+        repository=_RepoStub(),
+        runtime=harness.projector,
+        recovery=MagicMock(),
+    )
+
+    def remove_broken_and_dup() -> DesiredStateMutation:
+        current_skills[:] = [good_a]
+        return DesiredStateMutation(
+            item={"id": "set-s"},
+            changed=True,
+            previous_state=CapabilityDesiredState(set(), {}, {}),
+        )
+
+    result = await flow.apply(
+        bot=harness.bot,
+        bot_id="bot-dup",
+        engine_type="openclaw",
+        scope=ProjectionScope(skills=True),
+        mutation=remove_broken_and_dup,
+    )
+
+    assert result["runtime_projection"]["status"] == "DEGRADED"
+    assert (
+        result["runtime_projection"]["issues"][0]["code"]
+        == "SKILL_RETIREMENT_SNAPSHOT_UNAVAILABLE"
+    )
+
+
+@pytest.mark.asyncio
+async def test_incomplete_pre_snapshot_still_schedules_recovery_when_device_is_offline() -> None:
+    """When pre-snapshot candidates are incomplete and delivery is offline, keep recovery scheduled."""
+    plan = SimpleNamespace(
+        bot_id="bot-1",
+        owner_id="owner-1",
+        projection=SimpleNamespace(skill_mappings=()),
+    )
+    runtime = SimpleNamespace(
+        snapshot_skill_mappings=AsyncMock(
+            side_effect=ValueError("invalid ac_skill.name for runtime projection")
+        ),
+        resolve_plan=MagicMock(return_value=plan),
+        apply_plan=AsyncMock(
+            return_value=RuntimeProjectionResult.pending(
+                code="DESKTOP_DEVICE_OFFLINE",
+                reason="Desktop 设备当前离线",
+            )
+        ),
+    )
+    recovery = MagicMock()
+    flow = MutationProjectionFlow(
+        repository=_RepoStub(),
+        runtime=runtime,
+        recovery=recovery,
+    )
+
+    result = await flow.apply(
+        bot={"owner_id": "owner-1", "status": "ACTIVE"},
+        bot_id="bot-1",
+        engine_type="openclaw",
+        scope=ProjectionScope(skills=True),
+        mutation=lambda: DesiredStateMutation(
+            item={"id": "set-1"},
+            changed=True,
+            previous_state=CapabilityDesiredState(set(), {}, {}),
+        ),
+    )
+
+    projection = result["runtime_projection"]
+    assert projection["status"] == "DEGRADED"
+    issue_codes = {issue["code"] for issue in projection["issues"]}
+    assert issue_codes == {
+        "DESKTOP_DEVICE_OFFLINE",
+        "SKILL_RETIREMENT_SNAPSHOT_UNAVAILABLE",
+    }
+    recovery.ensure.assert_called_once_with(owner_id="owner-1", bot_id="bot-1")
 
 
 @pytest.mark.asyncio

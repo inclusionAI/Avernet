@@ -68,6 +68,36 @@ def build_logical_skill_mappings(
     return mappings
 
 
+def build_retirement_skill_mappings(
+    assets: Sequence[RegisteredSkillAsset],
+) -> list[PoolSkillMapping]:
+    """Build per-asset mapping candidates without rejecting duplicate link names.
+
+    Used as retirement candidates when a pre-mutation snapshot has conflicting
+    active assets targeting one runtime entry name. Every asset must still have
+    a valid source locator so callers fail closed rather than silently dropping
+    potential retirements.
+    """
+    mappings: list[PoolSkillMapping] = []
+    seen: set[PoolSkillMapping] = set()
+    for asset in assets:
+        corpus, relative, _identity = mapping_source(
+            asset.git_path, asset.skill_uuid, asset.sc_version_number
+        )
+        mapping = PoolSkillMapping(
+            corpus=corpus,
+            relative_path=None if relative is None else relative.as_posix(),
+            link_name=asset.name,
+            skill_uuid=asset.skill_uuid if corpus == "center" else None,
+            sc_version_number=(asset.sc_version_number if corpus == "center" else None),
+        )
+        if mapping in seen:
+            continue
+        seen.add(mapping)
+        mappings.append(mapping)
+    return mappings
+
+
 def retired_logical_skill_mappings(
     previous: list[PoolSkillMapping],
     current: list[PoolSkillMapping],
@@ -235,11 +265,13 @@ def local_locators_from_evidence(
 
 __all__ = [
     "build_logical_skill_mappings",
+    "build_retirement_skill_mappings",
     "logical_skill_mappings_from_evidence",
     "local_locators_from_evidence",
     "local_skill_name",
     "mapping_contract_for",
     "merge_retired_logical_skill_mappings",
     "retired_logical_skill_mappings",
+    "retirement_request",
     "RuntimeMappingNameConflictError",
 ]

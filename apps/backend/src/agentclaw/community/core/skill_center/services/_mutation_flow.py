@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import replace
 
 from agentclaw.community.core.bot_management.addressing import stable_resource_owner_id
 from agentclaw.community.core.bot_management.readiness import is_bot_ready
@@ -27,6 +28,7 @@ from agentclaw.community.core.skill_center.errors import (
 from agentclaw.community.core.skill_center.runtime_projection_contract import (
     BotRuntimeProjectorProtocol,
     ProjectionScope,
+    ResolvedSkillPlan,
     RuntimeProjectionIssue,
     RuntimeProjectionResult,
     RuntimeProjectionStatus,
@@ -43,6 +45,7 @@ from agentclaw.community.core.skill_center.desktop_skill_recovery_protocol impor
 from agentclaw.community.core.skills_pool.mapping_intent import (
     RuntimeMappingNameConflictError,
     retired_logical_skill_mappings,
+    retirement_request,
 )
 from agentclaw.community.core.skills_pool.models import PoolSkillMapping
 from agentclaw.community.log import get_logger
@@ -62,6 +65,65 @@ _SKILL_VERSION_RESOLUTION_ACTION = (
 _RUNTIME_PLAN_INVALID_ACTION = (
     "请检查该 Bot 的技能或 MCP 配置数据后重试同步。"
 )
+_SKILL_RETIREMENT_SNAPSHOT_UNAVAILABLE_ACTION = (
+    "变更前技能快照不完整，请核对 Bot 设备上是否残留已停用的本地技能并重新保存能力集。"
+)
+
+
+def _incomplete_retirement_snapshot_result() -> RuntimeProjectionResult:
+    return RuntimeProjectionResult(
+        status=RuntimeProjectionStatus.DEGRADED,
+        components={"skills": RuntimeProjectionStatus.DEGRADED},
+        issues=(
+            RuntimeProjectionIssue(
+                resource_type="SKILL",
+                code="SKILL_RETIREMENT_SNAPSHOT_UNAVAILABLE",
+                reason="变更前技能快照不完整，无法确认已停用的本地技能是否已从设备清理",
+                status=RuntimeProjectionStatus.DEGRADED,
+                retryable=False,
+                suggested_action=_SKILL_RETIREMENT_SNAPSHOT_UNAVAILABLE_ACTION,
+            ),
+        ),
+    )
+
+
+def _merge_skill_retry_result(
+    first: RuntimeProjectionResult,
+    retried: RuntimeProjectionResult,
+) -> RuntimeProjectionResult:
+    """Merge a Skill-only retirement retry onto the initial full-scope result."""
+    non_skill_issues = tuple(
+        issue for issue in first.issues if issue.resource_type != "SKILL"
+    )
+    merged_components = dict(first.components)
+    if "skills" in retried.components:
+        merged_components["skills"] = retried.components["skills"]
+    elif "skills" in merged_components or retried.status is not RuntimeProjectionStatus.SKIPPED:
+        merged_components["skills"] = retried.status
+    merged_issues = (*non_skill_issues, *retried.issues)
+    statuses = [
+        retried.status,
+        *(status for name, status in merged_components.items() if name != "skills"),
+        *(issue.status for issue in non_skill_issues),
+    ]
+    if RuntimeProjectionStatus.DEGRADED in statuses:
+        status = RuntimeProjectionStatus.DEGRADED
+    elif RuntimeProjectionStatus.PENDING in statuses:
+        status = RuntimeProjectionStatus.PENDING
+    elif RuntimeProjectionStatus.CONVERGED in statuses:
+        status = RuntimeProjectionStatus.CONVERGED
+    else:
+        status = RuntimeProjectionStatus.SKIPPED
+    return replace(
+        retried,
+        status=status,
+        components=merged_components,
+        issues=merged_issues,
+        delivery_uncertain=first.delivery_uncertain or retried.delivery_uncertain,
+        passport_updated=first.passport_updated,
+        passport_mcp_codes=first.passport_mcp_codes,
+        delivered_mcp_codes=first.delivered_mcp_codes | retried.delivered_mcp_codes,
+    )
 
 
 def _is_deterministic_plan_error(exc: Exception) -> bool:
@@ -364,6 +426,7 @@ class MutationProjectionFlow:
         )
         previous_mappings: Sequence[PoolSkillMapping] = ()
         previous_snapshot_error: Exception | None = None
+        previous_candidates_complete = True
         if not skip_pre_snapshot:
             snapshot_started_at = time.perf_counter()
             try:
@@ -381,7 +444,15 @@ class MutationProjectionFlow:
                     exc,
                     exc_info=True,
                 )
-                previous_mappings = ()
+                if (
+                    isinstance(exc, RuntimeNameConflictError)
+                    and exc.retirement_candidates is not None
+                ):
+                    previous_mappings = exc.retirement_candidates
+                    previous_candidates_complete = True
+                else:
+                    previous_mappings = ()
+                    previous_candidates_complete = False
                 previous_snapshot_error = exc
             else:
                 self._log_timing(
@@ -430,6 +501,9 @@ class MutationProjectionFlow:
             scope=selected_scope,
             previous_snapshot_error=(
                 previous_snapshot_error if selected_scope.skills else None
+            ),
+            previous_candidates_complete=(
+                previous_candidates_complete if selected_scope.skills else True
             ),
         )
         if on_projection is not None:
@@ -509,6 +583,7 @@ class MutationProjectionFlow:
         candidate_device_id: str | None,
         scope: ProjectionScope,
         previous_snapshot_error: Exception | None,
+        previous_candidates_complete: bool = True,
     ) -> RuntimeProjectionResult:
         if previous_snapshot_error is not None and not _is_deterministic_plan_error(
             previous_snapshot_error
@@ -523,10 +598,12 @@ class MutationProjectionFlow:
             logger.info(
                 "[MutationProjectionFlow] proceeding to post-commit plan resolution "
                 "after deterministic pre-snapshot error bot_id=%s engine_type=%s "
-                "error_type=%s",
+                "error_type=%s candidates_complete=%s candidate_count=%s",
                 bot_id,
                 engine_type,
                 type(previous_snapshot_error).__name__,
+                previous_candidates_complete,
+                len(previous_mappings),
             )
         try:
             snapshot_started_at = time.perf_counter()
@@ -566,6 +643,41 @@ class MutationProjectionFlow:
             scope=scope,
         )
         try:
+            if scope.skills and previous_snapshot_error is not None:
+                if not previous_candidates_complete:
+                    logger.warning(
+                        "[MutationProjectionFlow] stage=retire_candidates_unavailable "
+                        "bot_id=%s engine_type=%s error_type=%s",
+                        bot_id,
+                        engine_type,
+                        type(previous_snapshot_error).__name__,
+                    )
+                    projected = await self._runtime.apply_plan(
+                        plan=plan,
+                        retired_mappings=[],
+                        scope=scope,
+                    )
+                    if projected is None:
+                        projected = RuntimeProjectionResult.converged()
+                    combined = RuntimeProjectionResult.combine(
+                        projected,
+                        _incomplete_retirement_snapshot_result(),
+                    )
+                    if projected.passport_mcp_codes is not None:
+                        combined = replace(
+                            combined,
+                            passport_mcp_codes=projected.passport_mcp_codes,
+                        )
+                    return combined
+                return await self._apply_plan_with_retirement_candidates(
+                    plan=plan,
+                    scope=scope,
+                    current_mappings=current_mappings,
+                    previous_candidates=previous_mappings,
+                    bot_id=bot_id,
+                    entity_id=entity_id,
+                    candidate_device_id=candidate_device_id,
+                )
             retired_mappings = (
                 retired_logical_skill_mappings(
                     list(previous_mappings),
@@ -603,6 +715,94 @@ class MutationProjectionFlow:
                 fallback_code="RUNTIME_PROJECTION_UNAVAILABLE",
                 include_unavailable_action=False,
             )
+
+    async def _apply_plan_with_retirement_candidates(
+        self,
+        *,
+        plan: ResolvedSkillPlan,
+        scope: ProjectionScope,
+        current_mappings: Sequence[PoolSkillMapping],
+        previous_candidates: Sequence[PoolSkillMapping],
+        bot_id: str,
+        entity_id: str | None,
+        candidate_device_id: str | None,
+    ) -> RuntimeProjectionResult:
+        supplied = {mapping.link_name for mapping in current_mappings}
+        remaining_candidates = tuple(
+            mapping
+            for mapping in previous_candidates
+            if mapping.link_name not in supplied
+        )
+        attempted = retirement_request(remaining_candidates, current_mappings)
+        projected = await self._runtime.apply_plan(
+            plan=plan,
+            retired_mappings=attempted,
+            scope=scope,
+        )
+        if projected is None:
+            return RuntimeProjectionResult.converged()
+
+        # When multiple distinct pre-mutation sources shared an unclaimed
+        # link_name, retirement_request emits one identity per target so the
+        # engine never sees retired_target_ambiguous. If the engine reports
+        # RETIRED_TARGET_IDENTITY_MISMATCH and another pre-mutation candidate
+        # exists for that target, retry Skill retirement with the next
+        # candidate without re-applying MCP/Passport.
+        while projected.status is RuntimeProjectionStatus.DEGRADED:
+            mismatched_names = {
+                issue.name
+                for issue in projected.issues
+                if issue.code == "RETIRED_TARGET_IDENTITY_MISMATCH"
+                and issue.requested_action in (None, "RETIRE")
+                and issue.name
+            }
+            if not mismatched_names:
+                break
+            attempted_set = set(attempted)
+            next_candidates = tuple(
+                mapping
+                for mapping in remaining_candidates
+                if not (
+                    mapping in attempted_set
+                    and mapping.link_name in mismatched_names
+                    and any(
+                        other.link_name == mapping.link_name and other != mapping
+                        for other in remaining_candidates
+                    )
+                )
+            )
+            if next_candidates == remaining_candidates:
+                break
+            remaining_candidates = next_candidates
+            attempted = retirement_request(remaining_candidates, current_mappings)
+            retried = await self._runtime.apply_plan(
+                plan=plan,
+                retired_mappings=attempted,
+                scope=ProjectionScope(skills=True),
+            )
+            if retried is None:
+                retried = RuntimeProjectionResult.converged(
+                    components={"skills": RuntimeProjectionStatus.CONVERGED}
+                )
+            projected = _merge_skill_retry_result(projected, retried)
+
+        if (
+            projected.status is not RuntimeProjectionStatus.CONVERGED
+            and remaining_candidates
+        ):
+            remember_scope = (
+                replace(scope, released_mcp=frozenset())
+                if projected.components.get("mcp") is RuntimeProjectionStatus.CONVERGED
+                else scope
+            )
+            await self._remember_release_candidates(
+                bot_id,
+                entity_id,
+                remember_scope,
+                remaining_candidates,
+                candidate_device_id,
+            )
+        return projected
 
     @staticmethod
     def _log_timing(

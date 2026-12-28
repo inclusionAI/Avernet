@@ -2,9 +2,11 @@ import pytest
 
 from agentclaw.community.core.skills_pool.mapping_intent import (
     build_logical_skill_mappings,
+    build_retirement_skill_mappings,
     logical_skill_mappings_from_evidence,
     local_locators_from_evidence,
     mapping_contract_for,
+    retirement_request,
 )
 from agentclaw.community.core.skills_pool.models import (
     PoolSkillMapping,
@@ -160,6 +162,67 @@ def test_rejects_duplicate_active_target() -> None:
                     skill_id=2,
                     name="writer",
                     git_path="git://business/writer",
+                ),
+            ]
+        )
+
+
+def test_build_retirement_skill_mappings_preserves_duplicate_targets_and_filters_via_retirement_request() -> None:
+    candidates = build_retirement_skill_mappings(
+        [
+            RegisteredSkillAsset(
+                skill_id=1,
+                name="shared-name",
+                git_path="local:///workspace/skills-local/dup-a",
+            ),
+            RegisteredSkillAsset(
+                skill_id=2,
+                name="shared-name",
+                git_path="local:///workspace/skills-local/dup-b",
+            ),
+            RegisteredSkillAsset(
+                skill_id=3,
+                name="shared-name",
+                git_path="local:///workspace/skills-local/dup-a",
+            ),
+            RegisteredSkillAsset(
+                skill_id=4,
+                name="retired-local",
+                git_path="local:///workspace/skills-local/skill-c",
+            ),
+        ]
+    )
+
+    assert candidates == [
+        PoolSkillMapping(corpus="local", relative_path="dup-a", link_name="shared-name"),
+        PoolSkillMapping(corpus="local", relative_path="dup-b", link_name="shared-name"),
+        PoolSkillMapping(corpus="local", relative_path="skill-c", link_name="retired-local"),
+    ]
+    assert retirement_request(
+        candidates,
+        [PoolSkillMapping(corpus="local", relative_path="dup-a", link_name="shared-name")],
+    ) == [
+        PoolSkillMapping(corpus="local", relative_path="skill-c", link_name="retired-local"),
+    ]
+    assert retirement_request(candidates, []) == [
+        PoolSkillMapping(corpus="local", relative_path="dup-a", link_name="shared-name"),
+        PoolSkillMapping(corpus="local", relative_path="skill-c", link_name="retired-local"),
+    ]
+
+
+def test_build_retirement_skill_mappings_rejects_invalid_locator() -> None:
+    with pytest.raises(ValueError, match="invalid skill locator"):
+        build_retirement_skill_mappings(
+            [
+                RegisteredSkillAsset(
+                    skill_id=1,
+                    name="good",
+                    git_path="local:///workspace/skills-local/good",
+                ),
+                RegisteredSkillAsset(
+                    skill_id=2,
+                    name="bad",
+                    git_path="git://../escape",
                 ),
             ]
         )

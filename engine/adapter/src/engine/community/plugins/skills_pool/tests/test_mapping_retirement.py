@@ -656,3 +656,75 @@ def test_claude_code_historical_retirement_is_idempotent_when_absent(
     assert published.published
     assert published.evidence["retired_absent"] == [str(target)]
     assert verified.valid
+
+
+def test_duplicate_retired_target_is_rejected_in_strict_and_sequential_candidates_retire_cleanly(
+    tmp_path: Path,
+) -> None:
+    """Confirm strict mode flags retired_target_ambiguous and single-target requests converge cleanly."""
+    home = tmp_path / "home/admin"
+    layout = _Layout.for_engine("openclaw", home)
+    layout.active_root.mkdir(parents=True)
+
+    source_b1 = layout.pool_local / "dup-a"
+    source_b2 = layout.pool_local / "dup-b"
+    source_c = layout.pool_local / "skill-c"
+    for source in (source_b1, source_b2, source_c):
+        source.mkdir(parents=True)
+        (source / "SKILL.md").write_text(source.name)
+
+    target_b = layout.active_root / "dup-skill"
+    target_c = layout.active_root / "skill-c"
+    target_b.symlink_to(source_b2, target_is_directory=True)
+    target_c.symlink_to(source_c, target_is_directory=True)
+
+    # Passing two distinct sources for the same retired target is ambiguous in STRICT mode.
+    ambiguous = publish_pool_mappings(
+        mappings=[],
+        retired_mappings=[
+            SkillMapping(str(source_b1), str(target_b)),
+            SkillMapping(str(source_b2), str(target_b)),
+            SkillMapping(str(source_c), str(target_c)),
+        ],
+        home=home,
+        engine="openclaw",
+    )
+    assert not ambiguous.published
+    assert ambiguous.evidence["reason"] == "retired_mapping_invalid"
+    assert any(
+        failure["reason"] == "retired_target_ambiguous"
+        for failure in ambiguous.evidence["failures"]
+    )
+    assert target_b.is_symlink()
+    assert target_c.is_symlink()
+
+    # In BEST_EFFORT mode, one identity per target removes C and surfaces mismatch on B1 (never CONVERGED).
+    first_attempt = publish_pool_mappings(
+        mappings=[],
+        retired_mappings=[
+            SkillMapping(str(source_b1), str(target_b)),
+            SkillMapping(str(source_c), str(target_c)),
+        ],
+        home=home,
+        engine="openclaw",
+        apply_mode=MappingApplyMode.BEST_EFFORT,
+    )
+    assert first_attempt.status == "DEGRADED"
+    assert not target_c.is_symlink()
+    assert target_b.is_symlink()
+    assert first_attempt.item_for(target=target_b).code == "RETIRED_TARGET_IDENTITY_MISMATCH"
+
+    # Retrying with the alternative candidate B2 removes B and converges cleanly.
+    second_attempt = publish_pool_mappings(
+        mappings=[],
+        retired_mappings=[
+            SkillMapping(str(source_b2), str(target_b)),
+            SkillMapping(str(source_c), str(target_c)),
+        ],
+        home=home,
+        engine="openclaw",
+        apply_mode=MappingApplyMode.BEST_EFFORT,
+    )
+    assert second_attempt.status == "CONVERGED"
+    assert not target_b.is_symlink()
+    assert not target_c.is_symlink()
