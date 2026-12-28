@@ -46,6 +46,9 @@ export interface UseBotSessionFilesFeatureResult {
 interface BotSessionFilesFeatureOptions {
   /** 对话会话传 true；编辑调试传 false，保持运维请求不携带 f_user_id。 */
   subjectScoped?: boolean;
+  /** 「Bot 资源目录」只读 Tab 露出裁决（缺省露出）；Bot 编辑调试抽屉传 false 收起——
+   *  目录已在 Bot 详情「资源」tab，调试抽屉只保留会话文件单视图。 */
+  botResourceTab?: boolean;
 }
 
 export function useBotSessionFilesFeature(
@@ -182,7 +185,8 @@ export function useBotSessionFilesFeature(
   // 「Bot 资源目录」只读 Tab（openspec add-chat-drawer-bot-resource-tab）：可见性与跳转图标
   // 同口径（好友 Bot 不露出）；寻址对齐当前会话（stage/deviceUuid 同源）；首拉 404 的
   // masked 回答由数据源给出 hidden 信号，整 Tab 收起（真实防线在后端，隐藏只是不诱导）。
-  const botResourceTabVisible = filesSupported && !bot?.isFriendBot;
+  // Bot 编辑调试抽屉显式收起（botResourceTab:false）——目录能力已在同页「资源」tab 重复露出。
+  const botResourceTabVisible = filesSupported && !bot?.isFriendBot && options.botResourceTab !== false;
   const botResources = useBotSessionBotResources({
     botId,
     ownerId,

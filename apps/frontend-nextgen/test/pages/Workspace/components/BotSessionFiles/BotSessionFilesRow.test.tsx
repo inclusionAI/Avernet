@@ -11,7 +11,7 @@ import { TooltipProvider } from '@/components/ui/Tooltip';
 import { describe, expect, it, jest } from '@jest/globals';
 import '@testing-library/jest-dom';
 import '@testing-library/jest-dom/jest-globals';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 
 /** 独立按运行进程的当前时区计算期望值，避免在 Jest 启动后修改 TZ。 */
 function expectedLocalTime(iso: string): string {
@@ -97,5 +97,15 @@ describe('BotSessionFilesRow 元数据行 - 创建者信息三段展示', () => 
     // 可预览类型行操作照常可用（创建者信息仅展示，不做门控）。
     expect(screen.getByRole('button', { name: '预览文件 a.png' })).toBeEnabled();
     expect(screen.getByRole('button', { name: '删除文件' })).toBeEnabled();
+  });
+
+  it('删除确认弹窗标题支持长文件名换行（不再溢出弹窗）', async () => {
+    const longName = `超长文件名${'一'.repeat(80)}.pdf`;
+    renderRow(view({ displayName: longName }));
+    fireEvent.click(screen.getByRole('button', { name: '删除文件' }));
+    const title = await screen.findByText(`删除文件 ${longName}`);
+    // AlertDialogTitle 基类挂 [overflow-wrap:anywhere]：jsdom 无 tailwind 样式表，
+    // 以 class 落点断言（生成样式为 overflow-wrap:anywhere）。
+    expect(title.className).toContain('[overflow-wrap:anywhere]');
   });
 });

@@ -1,0 +1,17 @@
+/*
+ * 调试列副屏分割线——对齐 workspace ChatPanel.css 的既有方案（workspace-chat-panel-layout）：
+ * SDK ResizeHandle 默认占 12px 且透明，主/副屏之间成大空隙；这里同样回正为
+ * 1px border token 分隔线（flex 布局里 width+flex-basis 双写），并隐藏把手上随
+ * hover 出现的蓝色 pill，只与 workspace 单聊/协作群共用的观感一致（1px 实线的代价：
+ * 拖宽命中区收窄到 1px，与 workspace 同一取舍）。选择器按 LayoutRoot 子序定位
+ * gutter（[ChatArea, ResizeGutter, PanelArea] 的第 2 个），不依赖 styled-components
+ * 内部类名，SDK 升级不脆断。
+ */
+.debug-chat-layout > div:nth-child(2) {
+  flex-basis: 1px;
+  width: 1px;
+  background: hsl(var(--border));
+}
+.debug-chat-layout > div:nth-child(2) > div {
+  display: none;
+}
