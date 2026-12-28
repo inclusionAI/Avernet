@@ -57,7 +57,6 @@ from agentclaw.community.log import get_logger
 from agentclaw.community.api.bot_inventory_service import (
     BotInventoryServiceProtocol,
 )
-from agentclaw.community.api.bot_pin_service import BotPinServiceProtocol
 from agentclaw.community.core.bot_inventory.protocols import (
     BusinessSpaceContextProtocol,
 )
@@ -378,8 +377,17 @@ async def list_inventory(
             )
         ),
     ] = None,
+    pinned_bot_ids: Annotated[
+        str | None,
+        Query(
+            description=(
+                "Comma-separated Bots to sort first, in pin order. The service "
+                "matches them against the caller's already-authorized inventory; "
+                "unknown ids do not widen the result."
+            )
+        ),
+    ] = None,
     service: BotInventoryServiceProtocol = Injected(BotInventoryServiceProtocol),
-    pins: BotPinServiceProtocol = Injected(BotPinServiceProtocol),
     space_context: BusinessSpaceContextProtocol = Injected(
         BusinessSpaceContextProtocol
     ),
@@ -401,10 +409,10 @@ async def list_inventory(
         owner_id=owner_id,
         header_space_id=x_space_id,
     )
-    pinned_records = await asyncio.to_thread(
-        pins.list_pins,
-        user_id=owner_id,
-        scope=f"space:{current_space.space_id}",
+    ordered_pins = (
+        [bot_id.strip() for bot_id in pinned_bot_ids.split(",") if bot_id.strip()]
+        if pinned_bot_ids
+        else None
     )
     items, total = service.list_items(
         owner_id=owner_id,
@@ -414,7 +422,7 @@ async def list_inventory(
         deploy_mode=CoreDeployMode(deploy_mode) if deploy_mode is not None else None,
         is_service=is_service,
         bot_ids=sorted(granted) if granted is not None else None,
-        pinned_bot_ids=[record.bot_id for record in pinned_records] or None,
+        pinned_bot_ids=ordered_pins,
         page=page_params.page,
         page_size=page_params.page_size,
     )

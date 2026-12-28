@@ -145,6 +145,8 @@ export interface BotListQuery {
   serviceMode?: BotServiceMode;
   page?: number;
   pageSize?: number;
+  /** Bots to sort first (pin order); the server still filters to the caller's inventory. */
+  pinnedBotIds?: string[];
 }
 
 export interface BotListResult {

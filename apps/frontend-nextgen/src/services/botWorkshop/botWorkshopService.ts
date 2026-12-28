@@ -82,6 +82,7 @@ export const botWorkshopService = {
         is_service: query.serviceMode === undefined ? undefined : query.serviceMode === 'service',
         page: query.page ?? 1,
         page_size: query.pageSize ?? 20,
+        pinned_bot_ids: query.pinnedBotIds?.length ? query.pinnedBotIds.join(',') : undefined,
       },
       query.spaceId || undefined,
     );

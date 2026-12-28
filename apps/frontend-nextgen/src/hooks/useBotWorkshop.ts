@@ -65,6 +65,7 @@ export function useBotWorkshop() {
       ),
     [state.items, pinScope, pins],
   );
+  const pinKey = pinScope ? pins.pinnedIds(pinScope).join(',') : '';
   const loadSequence = useRef(0);
   const { keyword, engine, deployment, serviceMode, page, pageSize } = state;
   // 列表筛选打点（perf-rum-ledger-completion，台账"列表筛选条件选择 ≤1s"）：筛选变化起
@@ -109,6 +110,7 @@ export function useBotWorkshop() {
           serviceMode,
           page,
           pageSize,
+          pinnedBotIds: pinKey ? pinKey.split(',') : undefined,
         });
         result.items = await botManagementService.fillOwnerNames(result.items, currentOpenApiUserId);
         if (sequence !== loadSequence.current) return;
@@ -155,6 +157,7 @@ export function useBotWorkshop() {
       keyword,
       page,
       pageSize,
+      pinKey,
       requestIdentity.ready,
       serviceMode,
       spaceId,
