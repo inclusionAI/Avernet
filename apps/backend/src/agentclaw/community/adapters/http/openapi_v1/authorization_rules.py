@@ -6,6 +6,7 @@ from .authorization_rules_catalog import CATALOG_AUTHORIZATION
 from .authorization_rules_config_manifest import CONFIG_MANIFEST_AUTHORIZATION
 from .authorization_rules_genome import GENOME_AUTHORIZATION
 from .authorization_rules_metadata import METADATA_AUTHORIZATION
+from .authorization_rules_bot_pins import BOT_PIN_AUTHORIZATION
 from .authorization_rules_retiring import RETIRING_AUTHORIZATION
 from .authorization_rules_service_eval import SERVICE_EVAL_AUTHORIZATION
 from .authorization_rules_task import (
@@ -36,9 +37,7 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ),
     **{(method, DWS_PATH + suffix): OWNER_SCOPED for method, suffix in DWS_OPERATIONS},
     **SERVICE_EVAL_AUTHORIZATION,
-    ("GET", "/openapi/v1/bots/{bot_id}/classification"): NoCheck(
-        "authenticated minimal classification before establishing Bot collaboration"
-    ),
+    ("GET", "/openapi/v1/bots/{bot_id}/classification"): NoCheck("authenticated minimal classification before establishing Bot collaboration"),
     ("POST", "/openapi/v1/bots/classifications/queries"): NoCheck(
         "authenticated bounded batch classification on the single endpoint's allowlist"
     ),
@@ -109,16 +108,7 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ("DELETE", "/openapi/v1/bots/authorized-apps/{app_id}"): NoCheck(
         "the caller's own account-level delegation, not a bot; app-only callers are REFUSED (admission.py)"
     ),
-    # Bot pins are the caller's own display preference, not an authority over
-    # the named Bot: the row is keyed to the verified user and a Bot grant
-    # would add nothing. Managed-list writes additionally require ownership at
-    # the handler; app-only callers are REFUSED (admission.py).
-    ("GET", "/openapi/v1/bots/pins"): NoCheck(
-        "the caller's own persisted Bot pin list; app-only callers are REFUSED (admission.py)"
-    ),
-    ("PUT", "/openapi/v1/bots/pins/{bot_id}"): NoCheck(
-        "the caller's own Bot pin preference; app-only callers are REFUSED and the managed list checks ownership"
-    ),
+    **BOT_PIN_AUTHORIZATION,
     # Explicit friend mode additionally verifies BCN friendship, owned session,
     # and the resolved published stage before updating only the subject's IAM.
     ("POST", "/openapi/v1/bots/{bot_id}/iam-token"): ServiceChecked(
