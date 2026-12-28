@@ -110,6 +110,8 @@ def test_bot_goal_rsi_mounted_roundtrip_and_analysis_only(tmp_path: Path) -> Non
         "params": job["params"] | {"agent_backend": "host"},
     }
 
+    history = {"candidate_id": "cand_prior", "round": 2, "passed": 4, "total": 5}
+    (exp_dir / "candidates.jsonl").write_text(json.dumps(history) + "\n", encoding="utf-8")
     # A large session must not suppress feedback or overflow the host request.
     (exp_dir / "sessions.jsonl").write_text(
         json.dumps({"trace_id": "tr-1", "timestamp": ts, "user_input": "超长" * 100000}) + "\n"
@@ -132,6 +134,7 @@ def test_bot_goal_rsi_mounted_roundtrip_and_analysis_only(tmp_path: Path) -> Non
             }
             assert json.loads(files["sessions.jsonl"])["trace_id"] == "tr-1"
             assert json.loads(files["sessions.jsonl"])["user_input"] == "超长" * 100000
+            assert json.loads(files["candidates.jsonl"]) == history
             assert json.loads(files["feedback.jsonl"])["id"] == "fb-1"
             assert files["current.txt"] == "You are a helpful assistant.\n"
             response = await _StubModel().complete(messages=[])
@@ -177,6 +180,7 @@ def test_bot_goal_rsi_mounted_roundtrip_and_analysis_only(tmp_path: Path) -> Non
             with zipfile.ZipFile(multi / "agent/0.workspace/0/0") as archive:
                 for asset, value in assets.items():
                     assert archive.read("genome/" + asset).decode() == value + "\n"
+                assert json.loads(archive.read("evidence/candidates.jsonl")) == history
                 assert json.loads(archive.read("evidence/feedback.jsonl"))["id"] == "fb-1"
             decision = {
                 "should_change": True,

@@ -254,7 +254,13 @@ async def execute_mounted(
         state = LocalStateStore(input_dir=run_input_dir / "state", output_dir=output_dir / "state")
         artifacts = LocalArtifacts(output_dir=output_dir / "artifacts")
         needs_experience = bool(
-            {"experience.tasks@1", "experience.sessions@1", "experience.feedback@1"} & set(granted)
+            {
+                "experience.tasks@1",
+                "experience.candidates@1",
+                "experience.sessions@1",
+                "experience.feedback@1",
+            }
+            & set(granted)
         )
         experience = (
             LocalTaskArchive(

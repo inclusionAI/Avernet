@@ -165,3 +165,11 @@ def test_parent_operation_cannot_bypass_a_descendant_pin(op, allowed, pin) -> No
         }
     )
     assert check_allowed_genes(patch, [allowed], [pin])
+
+
+def test_candidate_history_requires_opt_in_on_openclaw() -> None:
+    capability = "experience.candidates@1"
+    assert DEFAULT_CATALOG.provider(capability, Engine.OPENCLAW)
+    assert DEFAULT_CATALOG.provider(capability, Engine.HERMES) is None
+    assert capability not in DEFAULT_CATALOG.granted_for({})
+    assert validate_registration(registration(needs={capability: {}})) == []

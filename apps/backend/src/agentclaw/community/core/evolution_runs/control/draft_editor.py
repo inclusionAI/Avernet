@@ -21,6 +21,7 @@ from agentclaw.community.core.workspace.protected_entries import protected_entry
 from ..experience_exporter import genome_text_files
 from .bot_evaluation import check_edits
 from .objects import digest, require, safe_path
+from .publication import documents, overlay
 from .protocols import Failure, Rejected
 
 
@@ -54,7 +55,7 @@ def plan_edits(registry, bot, snapshot, candidate, patch, validator):
         parent.revision.id == snapshot.revision_ref == child.revision.parent
         and child.revision.id == candidate
         and child.revision.status == RevisionStatus.CANDIDATE
-        and snapshot.draft_base in (None, parent.revision.id)
+        and (snapshot.publication or snapshot.draft_base in (None, parent.revision.id))
         and parent.policy == child.policy
         and revision_id(parent.spec, parent.policy) == parent.revision.id
         and revision_id(child.spec, child.policy) == candidate
@@ -73,6 +74,39 @@ def plan_edits(registry, bot, snapshot, candidate, patch, validator):
         result.spec == child.spec
         and set(result.changed_files) == {op.target for op in patch.ops}
     )
+    return parent, child, result
+
+
+async def prepare_edits(registry, bot, snapshot, candidate, patch, validator, review):
+    parent, child, result = plan_edits(
+        registry, bot, snapshot, candidate, patch, validator
+    )
+    editor, merged = parent, child
+    content = Content(registry, bot)
+    pin = snapshot.publication
+    if pin and pin["editor_revision"] != parent.revision.id:
+        editor = registry.get_revision(bot, pin["editor_revision"])
+        unchanged(
+            editor.policy == parent.policy
+            and revision_id(editor.spec, editor.policy) == pin["editor_revision"]
+        )
+        original = documents(registry, bot, editor)
+        baseline = documents(registry, bot, parent)
+        changed = set(result.changed_files)
+        unchanged(changed <= original.keys())
+        # Keep unpublished edits even on permitted documents outside the winning patch.
+        if any(original.get(k) != v for k, v in baseline.items() if k not in changed):
+            merged = await overlay(
+                registry,
+                bot,
+                editor,
+                original,
+                {k: result.changed_files[k].after for k in changed},
+                bot.owner_id,
+                "eval:" + review["evaluation_id"],
+            )
+    else:
+        original = {}
     replacements = []
     skills = set()
 
@@ -109,8 +143,8 @@ def plan_edits(registry, bot, snapshot, candidate, patch, validator):
                     Replacement(
                         kind,
                         name,
-                        package(parent.spec, name),
-                        package(child.spec, name),
+                        package(editor.spec, name),
+                        package(merged.spec, name),
                     )
                 )
                 skills.add(name)
@@ -123,8 +157,12 @@ def plan_edits(registry, bot, snapshot, candidate, patch, validator):
                     and not protected_entry_refusal(path)
                 )
             )
-            replacements.append(Replacement(kind, path, change.before, change.after))
-    return parent, child, replacements
+            replacements.append(
+                Replacement(
+                    kind, path, original.get(op.target, change.before), change.after
+                )
+            )
+    return editor, child, merged.revision.id, replacements
 
 
 class DraftEditor:
@@ -249,18 +287,36 @@ class DraftEditor:
         return failed
 
     async def apply(
-        self, ctx, bot, snapshot, review, pair, revision, raw, *, resume, mark_applying
+        self,
+        ctx,
+        bot,
+        snapshot,
+        review,
+        pair,
+        revision,
+        raw,
+        *,
+        resume,
+        mark_applying,
+        delivery=None,
     ):
         from .delivery import save_draft
 
         registry = ctx.bots.registry.get()
-        parent, child, edits = plan_edits(
+        pin = snapshot.publication
+        if pin:
+            unchanged(
+                (pair["publish_id"], pair["version"])
+                == (pin["publish_id"], pin["version"])
+            )
+        parent, child, target, edits = await prepare_edits(
             registry,
             bot,
             snapshot,
             revision,
             GenomePatch.model_validate_json(raw),
             self.validator,
+            review,
         )
         axes = dict(env=ctx.environment, bot_id=bot.bot_id, entity_id=bot.entity_id)
         lock = self.locks.acquire(**axes, holder_user_id=bot.owner_id)
@@ -290,8 +346,8 @@ class DraftEditor:
             current = await self.snapshot(bot, parent.policy)
             if (
                 resume
-                and current == revision
-                and previous in (snapshot.draft_base, revision)
+                and current == target
+                and previous in (snapshot.draft_base, target)
             ):
                 unchanged(guard() == previous)
             else:
@@ -299,6 +355,12 @@ class DraftEditor:
                     previous == snapshot.draft_base and current == parent.revision.id
                 )
                 for edit in edits:
+                    if (
+                        edit.before == edit.after
+                        and pin
+                        and pin["draft_id"] is not None
+                    ):
+                        continue
                     check()
                     unchanged(await self.read(bot, edit) == edit.before)
                     check()
@@ -308,11 +370,13 @@ class DraftEditor:
                     written.append(edit)
                     await self.write(bot, edit, edit.after)
                     unchanged(await self.read(bot, edit) == edit.after)
-                unchanged(await self.snapshot(bot, parent.policy) == revision)
+                unchanged(await self.snapshot(bot, parent.policy) == target)
                 check()
             final = registry.get_revision(bot, revision).revision
             unchanged(final == child.revision)
-            receipt = save_draft(registry, bot, final, snapshot, review)
+            receipt = save_draft(
+                registry, bot, final, snapshot, review, editor_revision=target
+            )
             return receipt | {
                 "editor_verified": True,
                 "assets": len(edits),

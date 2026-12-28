@@ -1,0 +1,297 @@
+"""Published inputs and repeat delivery with the previous editor content intact."""
+
+import asyncio
+from types import SimpleNamespace as NS
+
+import pytest
+
+from agentclaw.community.core.bot_genome.canonical import revision_id
+from agentclaw.community.core.bot_genome.capture import capture_spec
+from agentclaw.community.core.bot_genome.registry import DEFAULT_POLICY
+from agentclaw.community.core.evolution_runs.control.review import review_evidence
+from .test_draft_editor import case as case, run, submit
+
+
+def existing(c):
+    c.data["SOUL.md"] = b"unpublished\n"
+    captured = asyncio.run(capture_spec(c.reader, c.bot, validator=c.validator))
+    c.blobs.update(captured.writes)
+    current = revision_id(captured.spec, DEFAULT_POLICY)
+    c.revisions[current] = NS(
+        spec=captured.spec, policy=DEFAULT_POLICY, revision=NS(id=current)
+    )
+    c.refs["draft"] = current
+    c.spec["bot_experience"].update(
+        draft_base=current,
+        publication=dict(
+            publish_id=12, version=7, editor_revision=current, draft_id=13
+        ),
+    )
+    c.p["review"]["evidence_sha256"] = review_evidence(c.ctx, c.row, c.row)
+    return current
+
+
+@pytest.mark.parametrize("mode", ["success", "failure", "edit", "release"])
+def test_previous_draft(case, mode):
+    c = case
+    current = existing(c)
+    payload = submit(c)
+    if mode == "edit":
+        c.data["SOUL.md"] = b"manual"
+    if mode == "failure":
+        c.resources.upload_file.side_effect = RuntimeError("offline")
+    if mode == "release":
+        c.release.version += 1
+    receipt = run(c, payload)
+    if mode == "success":
+        assert receipt["status"] == "draft" and receipt["editor_verified"]
+        assert c.data["SOUL.md"] == b"new\n" and c.refs["draft"] == c.candidate
+    else:
+        assert receipt["status"] == ("rolled_back" if mode == "failure" else "failed")
+        assert c.data["SOUL.md"] == (b"manual" if mode == "edit" else b"unpublished\n")
+        assert c.refs["draft"] == current
+    assert c.refs["active"] == c.base
+
+
+def test_published_input_sqlite_without_moving_draft(case, tmp_path):
+    from agentclaw.community.core.bot_genome.models import (
+        Provenance,
+        ProvenanceKind,
+        RefMover,
+        RefUpdate,
+    )
+    from agentclaw.community.core.evolution_runs.control.publication import (
+        freeze,
+        documents,
+    )
+    from tests.community.core.bot_genome.service_fixtures import World
+
+    c = case
+    world = World(tmp_path)
+    world.reader = c.reader
+    registry = world.registry
+    actor = Provenance(ProvenanceKind.USER, c.bot.owner_id)
+    old = asyncio.run(registry.capture(c.bot, created_by=actor)).revision
+    c.data["SOUL.md"] = b"private draft\n"
+    draft = asyncio.run(registry.capture(c.bot, created_by=actor)).revision
+    registry.move_ref(
+        c.bot,
+        RefUpdate("draft", draft.revision.id, None, reason="edit"),
+        actor=actor,
+        mover=RefMover.OWNER,
+    )
+    release = tmp_path / "release"
+    (release / "workspace").mkdir(parents=True)
+    (release / "workspace/SOUL.md").write_bytes(b"old\n")
+
+    class Ports:
+        def published_workspace(self, bot):
+            return 12, 7, 13, release
+
+        def include_document(self, gene, rules):
+            return gene in rules
+
+    ports = Ports()
+    ports.registry = NS(get=lambda: registry)
+    c.ctx.bots = ports
+    captured = freeze(c.ctx, c.bot, dict(allowed_genes=["persona/SOUL.md"]))
+    assert captured["revision_ref"] == old.revision.id
+    assert captured["publication"]["editor_revision"] == draft.revision.id
+    assert (
+        documents(registry, c.bot, registry.get_revision(c.bot, "draft"))[
+            "persona/SOUL.md"
+        ]
+        == b"private draft\n"
+    )
+    assert c.data["SOUL.md"] == b"private draft\n"
+    assert [r.name for r in registry.list_refs(c.bot)] == ["draft"]
+    c.identity.update_bot_file.assert_not_awaited()
+
+
+def test_unsafe_publication_does_not_fall_back_to_draft(tmp_path):
+    from agentclaw.community.core.evolution_runs.control.bot_workspace import (
+        EvalParentMismatch,
+        published_document,
+    )
+
+    (tmp_path / "workspace").mkdir()
+    unsafe = tmp_path / "workspace/SOUL.md"
+    with pytest.raises(EvalParentMismatch):
+        published_document(tmp_path, "persona/SOUL.md")
+    unsafe.symlink_to(tmp_path / "missing")
+    with pytest.raises(EvalParentMismatch):
+        published_document(tmp_path, "persona/SOUL.md")
+
+
+def test_repeat_candidate_is_re_evaluated_without_claiming_another_run(case, tmp_path):
+    from agentclaw.community.core.bot_genome.models import (
+        Provenance,
+        ProvenanceKind,
+        RunScope,
+        RevisionStatus,
+    )
+    from agentclaw.community.core.bot_genome.errors import PatchRejected
+    from agentclaw.community.core.evolution_runs.control.publication import (
+        repeated_candidate,
+    )
+    from agentclaw.community.core.evolution_runs.control.bot_workspace import (
+        EvalParentMismatch,
+    )
+    from tests.community.core.bot_genome.service_fixtures import World
+
+    c = case
+    world = World(tmp_path)
+    world.reader = c.reader
+    registry = world.registry
+    asyncio.run(
+        registry.capture(c.bot, created_by=Provenance(ProvenanceKind.USER, "owner"))
+    )
+
+    def record(rid):
+        return asyncio.run(
+            registry.commit_patch(
+                c.bot,
+                c.patch,
+                created_by=Provenance(
+                    ProvenanceKind.STRATEGY_RUN,
+                    "test@1.0.0",
+                    run_id=rid,
+                    principal="owner",
+                ),
+                run=RunScope(rid, "test@1.0.0", tuple(c.files)),
+                status=RevisionStatus.CANDIDATE,
+            )
+        )
+
+    record("prior")
+    with pytest.raises(PatchRejected) as err:
+        record("current")
+    assert err.value.reasons[0].code == "already_recorded"
+    assert (
+        repeated_candidate(registry, c.bot, c.patch, {"editor_revision": c.candidate})
+        == c.candidate
+    )
+    with pytest.raises(EvalParentMismatch):
+        repeated_candidate(registry, c.bot, c.patch, {"editor_revision": c.base})
+    assert len(registry.list_refs(c.bot)) == 1
+
+
+def test_merge_only_changed_documents_into_private_draft(case, tmp_path):
+    from agentclaw.community.core.bot_genome.models import (
+        Provenance,
+        ProvenanceKind,
+        RefMover,
+        RefUpdate,
+        RevisionStatus,
+        RunScope,
+    )
+    from agentclaw.community.core.evolution_runs.control.publication import (
+        freeze,
+        documents,
+    )
+    from agentclaw.community.core.evolution_runs.experience_exporter import (
+        BotExperienceSnapshotSpec,
+    )
+    from agentclaw.community.core.evolution_runs.control.bot_evaluation import (
+        OpenClawBotEvaluation,
+    )
+    from tests.community.core.bot_genome.service_fixtures import World
+
+    c = case
+    world = World(tmp_path)
+    world.reader = c.reader
+    registry = world.registry
+    actor = Provenance(ProvenanceKind.USER, c.bot.owner_id)
+    release = tmp_path / "release"
+    folder = release / "workspace"
+    (folder / "data").mkdir(parents=True)
+    (folder / "SOUL.md").write_bytes(c.data["SOUL.md"])
+    (folder / "data/notes.md").write_bytes(c.data["notes.md"])
+    c.data.update({"SOUL.md": b"private draft\n", "notes.md": b"unfinished work\n"})
+    draft = asyncio.run(registry.capture(c.bot, created_by=actor)).revision
+    registry.move_ref(
+        c.bot,
+        RefUpdate("draft", draft.revision.id, None, reason="user edit"),
+        actor=actor,
+        mover=RefMover.OWNER,
+    )
+
+    class Ports(OpenClawBotEvaluation):
+        def resolve(self, spec):
+            return c.bot
+
+        def open_pair(self, *args):
+            raise AssertionError
+
+        def published_workspace(self, bot):
+            return 12, 7, 13, release
+
+    ports = Ports(
+        registry=NS(get=lambda: registry),
+        chats=None,
+        feedback=None,
+        evaluator_ref="test@1",
+        ttl_minutes=10,
+        max_duration_s=600,
+    )
+    c.ctx.bots = ports
+    rules = ["persona/SOUL.md", "resources/data"]
+    pin = freeze(c.ctx, c.bot, dict(allowed_genes=rules))
+    assert pin["revision_ref"] == c.base
+    patch = c.patch.model_copy(
+        update={"ops": [op for op in c.patch.ops if op.target == "persona/SOUL.md"]}
+    )
+    record = asyncio.run(
+        registry.commit_patch(
+            c.bot,
+            patch,
+            created_by=Provenance(
+                ProvenanceKind.STRATEGY_RUN,
+                "test@1.0.0",
+                run_id="current",
+                principal="owner",
+            ),
+            run=RunScope("current", "test@1.0.0", tuple(rules)),
+            status=RevisionStatus.CANDIDATE,
+        )
+    )
+    snapshot = BotExperienceSnapshotSpec(
+        **pin,
+        bot_id="bot",
+        entity_id=c.bot.entity_id,
+        bot_type="service",
+        owner_id="owner",
+        actor_id="owner",
+        draft_only=True,
+        draft_base=draft.revision.id,
+        allowed_genes=tuple(rules),
+        include_sessions=False,
+        include_feedback=False,
+    )
+    ports.export_to_input_dir(snapshot, tmp_path / "input")
+    assert (
+        tmp_path / "input/parent_genome/files/persona/SOUL.md"
+    ).read_bytes() == b"old\n"
+    assert c.data["SOUL.md"] == b"private draft\n"
+    receipt = asyncio.run(
+        c.editor.apply(
+            c.ctx,
+            c.bot,
+            snapshot,
+            c.p["review"],
+            c.pair,
+            record.revision.revision.id,
+            patch.model_dump_json().encode(),
+            resume=False,
+            mark_applying=lambda: None,
+        )
+    )
+    assert receipt["revision"] != receipt["draft_revision"]
+    final = registry.get_revision(c.bot, "draft")
+    assert final.revision.id == receipt["draft_revision"]
+    assert (
+        documents(registry, c.bot, final)["resources/data/notes.md"]
+        == b"unfinished work\n"
+    )
+    assert c.data == {"SOUL.md": b"new\n", "notes.md": b"unfinished work\n"}
+    assert (folder / "SOUL.md").read_bytes() == b"old\n"

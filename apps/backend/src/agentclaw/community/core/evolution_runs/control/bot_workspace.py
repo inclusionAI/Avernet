@@ -225,3 +225,30 @@ async def _run_io(action, *args) -> None:
     except asyncio.CancelledError:
         await task
         raise
+
+
+def published_document(root: Path, gene: str, *, optional=False) -> bytes | None:
+    """Use the same trusted roots, unique paths and managed suffix as paired staging."""
+    matches = []
+    if root.is_symlink() or root.parent.is_symlink() or not root.is_dir():
+        raise EvalParentMismatch("unsafe publication root")
+    for path in asset_paths(gene):
+        current = root
+        for part in path.parts:
+            current = current / part
+            if current.is_symlink():
+                raise EvalParentMismatch("unsafe publication member")
+        if current.is_file():
+            matches.append(current)
+    if optional and not matches:
+        return None
+    if len(matches) != 1:
+        raise EvalParentMismatch("absent or ambiguous release document")
+    with matches[0].open("rb") as stream:
+        data = stream.read(512 * 1024 + 1)
+    if len(data) > 512 * 1024 or b"\0" in data:
+        raise EvalParentMismatch("invalid release document")
+    text = data.decode("utf-8")
+    if gene == "persona/AGENTS.md":
+        return agents_md_text(text).encode()
+    return data

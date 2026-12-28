@@ -214,7 +214,51 @@ for outstanding filesystem work on cancellation and removes only the owned stage
 The [workspace tests](../../../../../../tests/community/core/evolution_runs/test_bot_workspace.py)
 run without an external device.
 
+### Repeat evolution from a publication
+
+With a publication resolver, each submission binds the successful publication
+ID and version, the existing upgrade draft ID (if any), both Genome refs and
+a separate capture of the editor. The strategy sees published bytes only for
+supported documents in scope that have an editable counterpart. A draft-only
+file is excluded. If a requested scope has no such document, submission fails
+closed. Capturing content-addressed revisions never moves a ref.
+
+Only the approved, passing winner can replace its edited files. The worker
+rechecks the publication, edit permissions, editor capture and refs. A new
+draft created by this job is pinned across restart. Unrelated draft edits
+are retained, so the receipt can include a distinct `draft_revision`.
+Failed writes are compensated from the original draft while the guards hold.
+A competing edit stops compensation and requires manual recovery. Publishing
+the result remains a separate owner action.
+
 ### Experience selection
+
+Optionally set `params.include_candidates` to true for a paired Bot run with
+a strategy declaring `experience.candidates@1`. The host freezes sanitized
+prior changes and candidate scores at submission. The strategy reads them
+through `await ctx.experience.candidates(limit=5)`. These observations cannot
+select a starting revision. The switch defaults to false.
+
+```json
+{
+  "params": {
+    "goal": "Ask for missing details before diagnosing a problem",
+    "include_candidates": true,
+    "candidate_history": {"selection": "best_and_recent", "days": 30, "limit": 5}
+  }
+}
+```
+
+The example shows the defaults. The host examines up to 1,000 recent runs
+in the Bot scope. Only completed, comparable results for the same tenant,
+environment, owner, Bot, document scope and evaluation conditions qualify.
+Choose 1–90 days and 1–10 records. `recent` follows creation order, `best`
+ranks by the paired gate and score, and `best_and_recent` places the winner
+first. For `explicit`, supply a unique ordered `candidate_ids` list within
+the limit. An unavailable ID fails the request. With automatic selection,
+an empty history is valid. Retries and subsequent rounds use the same
+snapshot. A clone makes a fresh selection.
+
 
 The owner can request `params.include_sessions` and `params.include_feedback`
 separately. Both default to false. The window is 1–90 days (default 14), and

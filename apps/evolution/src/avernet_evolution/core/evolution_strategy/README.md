@@ -7,7 +7,7 @@ purpose: "The one plugin port a bot evolution strategy implements, plus the capa
 provides:
   - EvolutionStrategy (run(ctx) -> RunSummary), StrategyContext and every capability part
   - Capability catalog (§2.3, §4): candidates@1, models@1, experience.sessions@1,
-    experience.feedback@1, experience.tasks@1, dataset.files@1, agents@1, evaluation.train@1, evaluation.feedback@1, ledger.read@1
+    experience.feedback@1, experience.candidates@1, experience.tasks@1, dataset.files@1, agents@1, evaluation.train@1, evaluation.feedback@1, ledger.read@1
   - RunSummary, Candidate, Verdict, Operation, Budget, Message/Completion
   - StrategyRegistration, Runtime, AgentDefinition, RegisteredStrategy (§2.2)
   - ConformanceState/Status and run_conformance (§8.4)

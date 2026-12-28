@@ -219,10 +219,20 @@ class DraftWorker(LifecycleBase):
             raw, pair = evidence(ctx, row, evaluation)
             editor = self.editor()
 
-            def mark_applying(*, upgrading=False):
+            def mark_applying(*, upgrading=False, successor=None):
                 nonlocal row
                 # The upgrade may restart the editor but cannot write candidate files.
                 # Fence each side effect separately. Never repeat a lost upgrade.
+                if successor is not None:
+                    require(
+                        row["payload"]["delivery"]["status"] == "upgrading",
+                        "draft_publication_conflict",
+                        Failure.CONFLICT,
+                    )
+                    row = ctx.journal.record_delivery(
+                        row, row["payload"]["delivery"] | {"successor": list(successor)}
+                    )
+                    return
                 if upgrading:
                     require(
                         job["status"] == "queued",
@@ -243,6 +253,7 @@ class DraftWorker(LifecycleBase):
                         p["candidate_revision"],
                         raw,
                         resume=resume,
+                        delivery=job,
                         mark_applying=mark_applying,
                     )
 

@@ -28,18 +28,22 @@ from .review import review_evidence
 from .submissions import candidate_id
 
 
-def save_draft(registry, bot, rev, snapshot, review):
+def save_draft(registry, bot, rev, snapshot, review, *, editor_revision=None):
     """Keep publication separate. A competing edit must never be overwritten."""
     refs = {ref.name: ref.revision for ref in registry.list_refs(bot)}
     require(
         rev.status == RevisionStatus.CANDIDATE
         and rev.parent == snapshot.revision_ref
         and refs.get("active") == snapshot.active_base
-        and snapshot.draft_base in (None, rev.parent),
+        and (
+            (editor_revision and snapshot.publication)
+            or snapshot.draft_base in (None, rev.parent)
+        ),
         "target_changed",
         Failure.CONFLICT,
     )
-    if refs.get("draft") != rev.id:
+    target = editor_revision or rev.id
+    if refs.get("draft") != target:
         require(
             refs.get("draft") == snapshot.draft_base, "target_changed", Failure.CONFLICT
         )
@@ -47,14 +51,19 @@ def save_draft(registry, bot, rev, snapshot, review):
             registry.move_ref(
                 bot,
                 RefUpdate(
-                    "draft", rev.id, snapshot.draft_base, reason=review["reason"]
+                    "draft", target, snapshot.draft_base, reason=review["reason"]
                 ),
                 actor=Provenance(ProvenanceKind.USER, review["operator"]),
                 mover=RefMover.OWNER,
             )
         except RefConflict as exc:
             raise Rejected(Failure.CONFLICT, "target_changed") from exc
-    return {"status": "draft", "revision": rev.id, "parent_revision": rev.parent}
+    return {
+        "status": "draft",
+        "revision": rev.id,
+        "parent_revision": rev.parent,
+        **({"draft_revision": target} if target != rev.id else {}),
+    }
 
 
 def authorized_evaluation(ctx, row):

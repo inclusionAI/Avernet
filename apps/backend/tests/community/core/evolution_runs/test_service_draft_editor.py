@@ -288,3 +288,44 @@ def test_concurrent_draft_during_upgrade_fence_is_rechecked(case, monkeypatch):
     case.identity.update_bot_file.assert_not_awaited()
     assert run(case, payload)["editor_verified"]
     case.upgrade.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "initial,actual", [(None, 13), (14, 13), (13, None), (13, 13), (None, None)]
+)
+def test_pinned_successor(case, initial, actual):
+    from agentclaw.community.core.evolution_runs.control.review import review_evidence
+
+    case.spec["bot_experience"]["publication"] = dict(
+        publish_id=12, version=7, draft_id=initial, editor_revision=case.base
+    )
+    case.p["review"]["evidence_sha256"] = review_evidence(case.ctx, case.row, case.row)
+    if actual:
+        case.rows.append(case.draft)
+    payload = submit(case)
+    if initial is actual is None:
+        assert isinstance(case.worker.handle(payload), Retry)
+        case.source["status"] = "ACTIVE"
+    receipt = run(case, payload)
+    if initial == actual:
+        assert receipt["status"] == "draft"
+    else:
+        assert receipt["status"] == "failed"
+        case.identity.update_bot_file.assert_not_awaited()
+        case.upgrade.assert_not_called()
+
+
+def test_successor_changed_while_restarting(case):
+    from agentclaw.community.core.evolution_runs.control.review import review_evidence
+
+    case.spec["bot_experience"]["publication"] = dict(
+        publish_id=12, version=7, draft_id=None, editor_revision=case.base
+    )
+    case.p["review"]["evidence_sha256"] = review_evidence(case.ctx, case.row, case.row)
+    payload = submit(case)
+    assert isinstance(case.worker.handle(payload), Retry)
+    assert current_receipt(case.ctx, "run")["successor"] == [13, 8]
+    case.draft.id = 14
+    case.source["status"] = "ACTIVE"
+    assert run(case, payload)["status"] == "recovery_required"
+    case.identity.update_bot_file.assert_not_awaited()
