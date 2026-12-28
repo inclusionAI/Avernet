@@ -2,7 +2,7 @@ from contextlib import contextmanager
 import json
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 
 from agentclaw.community.core.bot_chat.models import AcOtelLogObservation, AcOtelLogTrace, AwLangfuseTrace
@@ -404,3 +404,78 @@ def test_upsert_ocb_observation_updates_existing_row():
         assert row.usage_input_tokens == 3
         assert metadata["attributes"]["usage_details"]["total"] == 2
         assert metadata["attributes"]["cost_details"]["total"] == 0.02
+
+
+@pytest.fixture
+def mysql_text_db(monkeypatch):
+    db = _Db()
+    with db._engine.connect() as conn:
+        conn.connection.driver_connection.create_function("concat", -1, lambda *parts: "".join(parts))
+    monkeypatch.setattr(db._engine.dialect, "name", "mysql")
+    monkeypatch.setattr(db._engine.dialect, "driver", "mysqlconnector")
+    return db
+
+
+@pytest.mark.parametrize("kind", ["trace", "observation"])
+def test_mysqlconnector_splits_only_changed_otel_text(mysql_text_db, kind):
+    db = mysql_text_db
+    repo = BotChatDbRepository(db)
+    statements = []
+
+    @event.listens_for(db._engine, "before_cursor_execute")
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement.lower())
+        if statement.lower().startswith(("insert", "update")):
+            for param in parameters:
+                if isinstance(param, str):
+                    assert "delimiter " not in param.lower()
+                    assert "delimiter\t" not in param.lower()
+
+    value = "前缀😀 ' \\ DeLiMiTeR $$ delimiter\tEND"
+    data = dict(trace_id="t", name=value, input=[value], output=value, metadata={"k": value})
+    if kind == "trace":
+        write, model = repo.upsert_ocb_trace, AcOtelLogTrace
+    else:
+        write, model = repo.upsert_ocb_observation, AcOtelLogObservation
+        data.update(observation_id="o", status_message=value)
+
+    assert write(data) == "inserted"
+    insert = next(sql for sql in statements if sql.startswith("insert"))
+    assert insert.count("concat(") == (4 if kind == "trace" else 5)
+    with db.orm_session() as session:
+        row = session.query(model).one()
+        assert row.name == row.output == value
+        assert json.loads(row.input) == [value]
+        assert json.loads(row.metadata_json) == {"k": value}
+        if kind == "observation":
+            assert row.status_message == value
+
+    statements.clear()
+    assert write(data) == "updated"
+    assert not any(sql.startswith("update") for sql in statements)
+    data["output"] = "delimiter. delimiter"
+    write(data)
+    assert "concat(" not in next(sql for sql in statements if sql.startswith("update"))
+    data["output"] = value
+    write(data)
+    with db.orm_session() as session:
+        assert session.query(model).one().output == value
+
+
+def test_otel_split_limit_is_per_write_and_driver_specific(mysql_text_db, monkeypatch):
+    db = mysql_text_db
+    repo = BotChatDbRepository(db)
+    data = dict(trace_id="t", observation_id="o", input="delimiter " * 9, output="delimiter " * 8)
+    monkeypatch.setattr(db._engine.dialect, "driver", "pymysql")
+    assert repo.upsert_ocb_observation(data) == "inserted"
+    monkeypatch.setattr(db._engine.dialect, "driver", "mysqlconnector")
+    data["observation_id"] = "next"
+    with pytest.raises(RuntimeError, match="OTEL delimiter split limit"):
+        repo.upsert_ocb_observation(data)
+    data["input"] = "delimiter " * 8
+    assert repo.upsert_ocb_observation(data) == "inserted"
+    with pytest.raises(RuntimeError, match="OTEL delimiter split limit"):
+        repo.upsert_ocb_observation(dict(data, input="delimiter " * 17))
+    with db.orm_session() as session:
+        row = session.query(AcOtelLogObservation).filter_by(observation_id="next").one()
+        assert row.input == data["input"]

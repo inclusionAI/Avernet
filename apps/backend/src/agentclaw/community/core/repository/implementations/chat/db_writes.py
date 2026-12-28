@@ -5,15 +5,52 @@ from __future__ import annotations
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from hashlib import sha256
 import json
+import re
 from typing import Any
 
-from sqlalchemy import func
+from sqlalchemy import func, inspect
+from sqlalchemy.orm import Session
 
 from agentclaw.community.core.bot_chat.models import (
     AcOtelLogBizRef,
     AcOtelLogObservation,
     AcOtelLogTrace,
 )
+
+
+_DELIMITER = re.compile(r"delimiter(?=\s)", re.ASCII | re.IGNORECASE)
+_MAX_OTEL_SPLITS = 16
+
+
+def _protect_otel_text(session: Session, row: AcOtelLogTrace | AcOtelLogObservation) -> None:
+    """Keep mysql-connector's script parser from treating span text as DELIMITER commands."""
+    dialect = session.get_bind().dialect
+    if dialect.name != "mysql" or dialect.driver != "mysqlconnector":
+        return
+
+    fields = ("name", "input", "output", "metadata_json")
+    if isinstance(row, AcOtelLogObservation):
+        fields += ("status_message",)
+    state = inspect(row)
+    remaining = _MAX_OTEL_SPLITS
+    for field in fields:
+        # History excludes unchanged values without loading expired columns.
+        added = state.attrs[field].history.added
+        if not added or not isinstance(added[0], str):
+            continue
+        value = added[0]
+        parts = []
+        start = 0
+        for match in _DELIMITER.finditer(value):
+            if remaining == 0:
+                # RuntimeError is isolated per item by the OTLP ingest route.
+                raise RuntimeError("OTEL delimiter split limit exceeded")
+            remaining -= 1
+            cut = match.start() + 4  # DELI | MITER, preserving the original case.
+            parts.append(value[start:cut])
+            start = cut
+        if parts:
+            setattr(row, field, func.concat(*parts, value[start:]))
 
 
 def _decimal_for_column_or_none(value: Any, column: Any) -> Decimal | None:
@@ -132,6 +169,7 @@ class BotChatDbWriteMixin:
                 row.usage_output_tokens = None
                 row.usage_total_tokens = None
                 row.total_cost = None
+            _protect_otel_text(session, row)
             self._fill_ocb_trace_usage_from_observations(session, row)
             row.payload_digest = trace.get("payload_digest")
             return status
@@ -185,6 +223,7 @@ class BotChatDbWriteMixin:
             row.usage_output_tokens = usage.get("output_tokens")
             row.usage_total_tokens = usage.get("total_tokens")
             row.total_cost = _decimal_for_column_or_none(observation.get("total_cost"), AcOtelLogObservation.total_cost)
+            _protect_otel_text(session, row)
             row.payload_digest = observation.get("payload_digest")
             return status
 
