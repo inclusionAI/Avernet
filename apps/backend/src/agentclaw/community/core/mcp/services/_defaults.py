@@ -6,7 +6,7 @@ be present in that engine's default skill set.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from agentclaw.community.core.default_capabilities import (
     resolve_default_capabilities_engine_type,
@@ -20,8 +20,9 @@ _UCT_SERVER_CODE = "mcp.ant.agentix.150490.uctmcptools"
 _ECB_KNOWLEDGE_MCP_SERVER_CODE = "mcp.ant.ecb.ecb-knowledge-mcp-service"
 
 
-# Per-engine default MCP server lists. Keep engine keys in sync with
-# agentclaw.community.plugin_api.models.SUPPORTED_ENGINE_TYPES.
+# Per-engine built-in default MCP server lists. Deployment-owned rosters
+# (e.g. aicoding) are supplied via ``register_default_mcp_servers`` and take
+# precedence for their engine bucket.
 _DEFAULT_MCP_SERVERS_BY_ENGINE: Dict[str, List[dict]] = {
     "openclaw": [
         {"server_code": "mcp.ant.antprocessai.anttaskmcp"},
@@ -101,31 +102,57 @@ _DEFAULT_MCP_SERVERS_BY_ENGINE: Dict[str, List[dict]] = {
         {"server_code": _ECB_KNOWLEDGE_MCP_SERVER_CODE, "name": "TeamClaw知识库MCP", "description": "TeamClaw知识库MCP，覆盖知识库的查询等服务"},
         {"server_code": "hitl"},
     ],
-    "aicoding": [
-         {"server_code": "mcp.ant.antprocessai.anttaskmcp", "name": "任务中心MCP", "description": "任务中心待办任务，已办任务等相关任务查询MCP"},
-                {"server_code": "mcp.ant.arkai.dimamcpserver", "name": "Dima MCP", "description": "Dima MCP"},
-                {"server_code": "mcp.ant.homistudio.meetmcp", "name": "会议信息服务", "description": "会议信息相关mcp，提供查询分享给我的会议列表、我创建的会议列表、单个会议的纪要、会议发言信息以及待办查询等功能"},
-                {"server_code": _UCT_SERVER_CODE},
-                {"server_code": "mcp.ant.antdingopenapi.antdingeventmcpserver", "name": "蚂蚁钉日程相关-MCP服务", "description": "蚂蚁钉日程相关-MCP服务"},
-                {"server_code": "mcp.ant.antdingopenapi.antdingtodomcpserver", "name": "蚂蚁钉待办服务", "description": "蚂蚁钉待办服务"},
-                {"server_code": "mcp.ant.antdingopenapi.antdingmessagemcpserver", "name": "蚂蚁钉消息相关-MCP服务", "description": "蚂蚁钉消息相关-MCP服务"},
-                {"server_code": "mcp.ant.faas.skylarkmcpserver.skylarkmcpserver", "name": "语雀 MCP", "description": "语雀 MCP 服务，覆盖文档读写、知识库管理、目录操作、团队协作、互动分析全流程。"},
-                {"server_code": "mcp.ant.antcodemcp.code.mcpserver", "name": "AntCodeMCP", "description": "AntCode提供的 MCP 服务"},
-                {"server_code": "mcp.ant.archassistant-mcp.appmcp", "name": "应用信息服务", "description": "架构工作台提供的应用元信息查询服务"},
-                {"server_code": "mcp.ant.brwithub.worksummaryserver", "name": "工作报告撰写", "description": "基于用户输入的结构化数据或非结构化文本，智能生成专业、规范的职场汇报文档（如周报、月报、项目总结等）的 MCP 服务。"},
-                {"server_code": "mcp.ant.agentclawscs.bcs_mcp", "name": "BCN协作服务", "description": "用于BCN群聊中bot间协作"},
-                {"server_code": "mcp.ant.zlatan.yuntumcpserver", "name": "云图 mcp 服务", "description": "云图官方mcp服务，支持链路环境自动检测，链路树状与数组形式详情查询"},
-                {"server_code": "mcp.ant.alipaybase-antlogsmcp.mcp-server", "name": "antlogs mcp 服务", "description": "antlogs mcp 服务"},
-                {"server_code": "mcp.ant.arkai.assistantmcpserver", "name": "Skybase - 知识问答", "description": "Skybase 是蚂蚁的研发 AI 知识库。当前 MCP 主要用于两个方面：1) 知识库的检索、2) 研发通用问答、前端问答、中间件问答。"},
-                {"server_code": "mcp.ant.faas.aixjiter.AixCodingMemoryMCP", "name": "AixCodingMemoryMCP", "description": "用于aixcoding memoryOS知识库查询"},
-                {"server_code": "mcp.ant.faas.aixjiter.CodeUserMCP", "name": "CodeUserMCP", "description": "aixjiter CodeUser MCP 服务"},
-                {"server_code": "mcp.ant.faas.aixjiter.AixArchBotMCP", "name": "AixArchBotMCP", "description": "aixjiter AixArchBot MCP 服务"},
-                {"server_code": "mcp.ant.rgmcpserver.rgfastcheckmcpserver", "name": "星海MCP服务", "description": "星海MCP服务"},
-                {"server_code": _ECB_KNOWLEDGE_MCP_SERVER_CODE, "name": "TeamClaw知识库MCP", "description": "TeamClaw知识库MCP，覆盖知识库的查询等服务"},
-                {"server_code": "hitl"},
-                {"server_code": "clawmind"},
-    ],
 }
+
+# Deployment-owned default capability rosters, keyed by engine bucket.
+# A registered roster replaces the community built-in list for that bucket
+# (including an empty roster). Community builds leave this empty; corp
+# registers its internal lists at startup so they never live in community source.
+_REGISTERED_DEFAULT_MCP_SERVERS_BY_ENGINE: Dict[str, List[dict]] = {}
+_REGISTERED_DEFAULT_CLI_ITEMS_BY_ENGINE: Dict[str, List[dict]] = {}
+
+
+def _normalize_registered_engine_type(engine_type: str) -> str:
+    key = (engine_type or "").strip().lower().replace("-", "_")
+    if not key:
+        raise ValueError("engine_type must not be empty")
+    return key
+
+
+def register_default_mcp_servers(
+    engine_type: str,
+    servers: Sequence[Mapping[str, Any]],
+) -> None:
+    """Register the deployment-owned default MCP roster for ``engine_type``."""
+    key = _normalize_registered_engine_type(engine_type)
+    _REGISTERED_DEFAULT_MCP_SERVERS_BY_ENGINE[key] = [dict(cfg) for cfg in servers]
+
+
+def register_default_cli_items(
+    engine_type: str,
+    items: Sequence[Mapping[str, Any]],
+) -> None:
+    """Register the deployment-owned default CLI roster for ``engine_type``."""
+    key = _normalize_registered_engine_type(engine_type)
+    _REGISTERED_DEFAULT_CLI_ITEMS_BY_ENGINE[key] = [dict(item) for item in items]
+
+
+def clear_registered_default_capabilities() -> None:
+    """Clear deployment-registered defaults (test/bootstrap reset helper)."""
+    _REGISTERED_DEFAULT_MCP_SERVERS_BY_ENGINE.clear()
+    _REGISTERED_DEFAULT_CLI_ITEMS_BY_ENGINE.clear()
+
+
+def _default_mcp_servers_base(engine_bucket: str) -> List[dict]:
+    if engine_bucket in _REGISTERED_DEFAULT_MCP_SERVERS_BY_ENGINE:
+        return _REGISTERED_DEFAULT_MCP_SERVERS_BY_ENGINE[engine_bucket]
+    return _DEFAULT_MCP_SERVERS_BY_ENGINE.get(engine_bucket, [])
+
+
+def _default_cli_items_base(engine_bucket: str) -> List[dict]:
+    if engine_bucket in _REGISTERED_DEFAULT_CLI_ITEMS_BY_ENGINE:
+        return _REGISTERED_DEFAULT_CLI_ITEMS_BY_ENGINE[engine_bucket]
+    return _DEFAULT_CLI_ITEMS_BY_ENGINE.get(engine_bucket, [])
 
 
 class _EngineMcpDefaultsResolver:
@@ -212,7 +239,7 @@ def get_default_mcp_servers(
     )
     resolver = _mcp_defaults_resolver(engine_bucket)
     servers = resolver.resolve(
-        _DEFAULT_MCP_SERVERS_BY_ENGINE.get(engine_bucket, []),
+        _default_mcp_servers_base(engine_bucket),
         ext_info,
     )
     return servers
@@ -263,20 +290,9 @@ def get_default_mcp_config(
 # ============ 默认 CLI 列表（按 engine 分桶）============
 # 仿 _DEFAULT_MCP_SERVERS_BY_ENGINE：创建时读常量 → 传 apply_agent_passport(cli_items=)。
 # CLI 无需 MCP Center 元信息拉取，其"执行内容"由 passport 授权侧据 cli_code 关联 Skill。
-_DEFAULT_CLI_ITEMS_BY_ENGINE: Dict[str, List[dict]] = {
-    "aicoding": [
-        {"cli_code": "adev-cli",           "cli_name": "adev-cli",           "cli_desc": "Ant Adev 研发命令行工具"},
-        {"cli_code": "acli",           "cli_name": "acli",           "cli_desc": "Ant Acli 命令行工具"},
-        {"cli_code": "antcode-cli",        "cli_name": "antcode-cli",        "cli_desc": "AntCode 代码托管平台命令行工具"},
-        {"cli_code": "linke-cli",          "cli_name": "linke-cli",          "cli_desc": "Linke CLI 命令行工具"},
-        {"cli_code": "linkw-cli",          "cli_name": "linkw-cli",          "cli_desc": "Linkw CLI 命令行工具"},
-        {"cli_code": "qmx-invoke-cli",     "cli_name": "qmx-invoke-cli",     "cli_desc": "QMX Invoke CLI 命令行工具"},
-        {"cli_code": "serverless",         "cli_name": "serverless",         "cli_desc": "Serverless 命令行工具"},
-        {"cli_code": "derisk-cli",         "cli_name": "derisk-cli",         "cli_desc": "Derisk 风控命令行工具"},
-        {"cli_code": "yuque-cli",         "cli_name": "yuque-cli",         "cli_desc": "yuque cli"},
-        {"cli_code": "aixdev-cli",        "cli_name": "aixdev-cli",        "cli_desc": "Aix 研发能力管理命令行工具"},
-    ],
-}
+# aicoding 等内部引擎的名单由部署侧通过 register_default_cli_items 注入，
+# 未注册时该桶为空（fail-closed）。
+_DEFAULT_CLI_ITEMS_BY_ENGINE: Dict[str, List[dict]] = {}
 
 
 def _cli_defaults_resolver(engine_bucket: str):
@@ -305,6 +321,6 @@ def get_default_cli_items(
     )
     resolver = _cli_defaults_resolver(key)
     return resolver.resolve(
-        _DEFAULT_CLI_ITEMS_BY_ENGINE.get(key, []),
+        _default_cli_items_base(key),
         ext_info,
     )

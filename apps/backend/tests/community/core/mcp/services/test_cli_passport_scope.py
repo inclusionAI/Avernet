@@ -12,11 +12,34 @@ from agentclaw.community.core.mcp.services.cli_passport_scope import (
     build_passport_resource_scope,
     passport_grants_match,
 )
-from agentclaw.community.core.mcp.services._defaults import get_default_cli_items
+from agentclaw.community.core.mcp.services._defaults import (
+    clear_registered_default_capabilities,
+    get_default_cli_items,
+    register_default_cli_items,
+)
 
 from agentclaw.community.plugins.community.passport import SelfIssuedPassportPlugin
 from agentclaw.community.plugins.local.passport import LocalPassportPlugin
 from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope
+
+
+@pytest.fixture
+def injected_aicoding_cli_defaults():
+    clear_registered_default_capabilities()
+    register_default_cli_items(
+        "aicoding",
+        (
+            {
+                "cli_code": "injected-legacy-cli",
+                "cli_name": "injected-legacy-cli",
+                "cli_desc": "Legacy CLI",
+            },
+        ),
+    )
+    try:
+        yield
+    finally:
+        clear_registered_default_capabilities()
 
 
 class _Passport:
@@ -91,7 +114,9 @@ def test_bootstrap_merges_history_default_and_sparse_override_into_one_scope() -
     }
 
 
-def test_generalcc_bootstrap_retains_legacy_creation_clis_and_adds_yaml_clis() -> None:
+def test_generalcc_bootstrap_retains_legacy_creation_clis_and_adds_yaml_clis(
+    injected_aicoding_cli_defaults,
+) -> None:
     """YAML defaults supplement the original generalCC creation scope."""
 
     class _GeneralCCIdentityRepository:

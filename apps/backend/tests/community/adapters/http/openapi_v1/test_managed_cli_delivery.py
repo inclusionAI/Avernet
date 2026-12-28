@@ -58,6 +58,10 @@ from agentclaw.community.core.mcp.services.cli_capabilities import (
 from agentclaw.community.core.mcp.services.cli_passport_scope import (
     CliPassportScopeReconciler,
 )
+from agentclaw.community.core.mcp.services._defaults import (
+    clear_registered_default_capabilities,
+    register_default_cli_items,
+)
 from agentclaw.community.core.models.skill import SkillSet
 from agentclaw.community.core.repository.implementations.bot.bot import BotRepository
 from agentclaw.community.core.repository.implementations.identity.caller_identity import (
@@ -105,6 +109,9 @@ from tests.community.repository.skill_center.capability_desired_state_support im
 BOT = "/openapi/v1/bots/bot"
 CLIS = f"{BOT}/clis"
 SETS = f"{BOT}/skill-sets"
+_TEST_AICODING_CLI_ITEMS = (
+    {"cli_code": "adev-cli", "cli_name": "adev-cli", "cli_desc": "Test Adev CLI"},
+)
 
 
 class _Passport:
@@ -393,6 +400,8 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(tasks, "POLL_SECONDS", 0)
     monkeypatch.setattr(service, "SYNC_WAIT_SECONDS", 0.02)
     monkeypatch.setattr(service, "WAIT_POLL_SECONDS", 0.005)
+    clear_registered_default_capabilities()
+    register_default_cli_items("aicoding", _TEST_AICODING_CLI_ITEMS)
 
     worlds = []
 
@@ -401,9 +410,12 @@ def world(tmp_path, monkeypatch):
         worlds.append(app)
         return app
 
-    yield build
-    for app in worlds:
-        app.runner.close()
+    try:
+        yield build
+    finally:
+        for app in worlds:
+            app.runner.close()
+        clear_registered_default_capabilities()
 
 
 def test_inactive_set_keeps_the_claim_until_membership_or_set_is_removed(world):
