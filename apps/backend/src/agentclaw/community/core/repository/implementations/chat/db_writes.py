@@ -25,8 +25,9 @@ from agentclaw.community.plugin_api.database import DatabasePlugin
 
 _logger = logging.getLogger(__name__)
 
-# Quotes and backslashes in the next token produce a backslash in the bound SQL.
-_DELIMITER = re.compile(r"""\b(deli)m(iter)(?= +[^\s]*['"\\])""", re.ASCII | re.IGNORECASE)
+# The connector recognizes embedded directives and ASCII whitespace. On retry
+# protect every match, since a second directive can silently split the statement.
+_DELIMITER = re.compile(r"(deli)m(iter)(?=\s)", re.ASCII | re.IGNORECASE)
 
 
 def _otel_name(value: str) -> str:
@@ -68,7 +69,7 @@ def _otel_retry_values(error: InterfaceError, table: str) -> dict[str, str]:
 
 
 def _check_otel_keys(pairs: list[tuple[str, Any]]) -> None:
-    if any("delimiter " in key.lower() for key, _ in pairs):
+    if any(_DELIMITER.search(key) for key, _ in pairs):
         raise ValueError("ambiguous delimiter in JSON key")
 
 
@@ -77,15 +78,13 @@ def _write_otel(
     table: str,
     write: Callable[[Session, dict[str, str]], str],
 ) -> str:
-    session = None
+    dialect = None
     try:
         with db.orm_session() as session:
+            dialect = session.get_bind().dialect
             return write(session, {})
     except InterfaceError as error:
-        if session is None:
-            raise
-        dialect = session.get_bind().dialect
-        if dialect.name != "mysql" or dialect.driver != "mysqlconnector":
+        if dialect is None or dialect.name != "mysql" or dialect.driver != "mysqlconnector":
             raise
         started = monotonic()
         replacements = _otel_retry_values(error, table)

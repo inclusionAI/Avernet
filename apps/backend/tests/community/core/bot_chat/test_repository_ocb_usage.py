@@ -441,10 +441,11 @@ def connector_db(monkeypatch):
 
 
 @pytest.mark.parametrize("kind", ["trace", "observation"])
-def test_otel_mysqlconnector_preserves_successful_text(connector_db, kind):
+def test_otel_repository_does_not_preprocess_first_attempt(connector_db, kind):
     db = connector_db
     repo = BotChatDbRepository(db)
-    text = "Use delimiter to split Bob's CSV. " * 1600
+    # SQLite verifies repository bindings only, not the MySQL script parser.
+    text = "Use delimiter to split CSV. " * 2000
     metadata = {"delimiter key": 1, "deli_iter key": 2}
     data = dict(trace_id="t", name="DELIMITER $$", input=text, output=text, metadata=metadata)
     if kind == "trace":
@@ -473,10 +474,16 @@ def _delimiter_error(statement, value):
 
 
 @pytest.mark.parametrize("kind", ["trace", "observation"])
-def test_otel_retries_only_failed_insert_on_fresh_session(monkeypatch, connector_db, kind):
+@pytest.mark.parametrize("value, expected", [
+    ("Use delimiter Bob's CSV", "Use deli_iter Bob's CSV"),
+    ("csv_delimiter Bob's CSV", "csv_deli_iter Bob's CSV"),
+    ("myDelimiter Bob's CSV", "myDeli_iter Bob's CSV"),
+    ("Use DELIMITER\tBob's CSV", "Use DELI_ITER\tBob's CSV"),
+    ("Use delimiter to split CSV, and delimiter Bob's", "Use deli_iter to split CSV, and deli_iter Bob's"),
+])
+def test_otel_retries_only_failed_insert_on_fresh_session(monkeypatch, connector_db, kind, value, expected):
     db = connector_db
     repo = BotChatDbRepository(db)
-    value = "Use delimiter Bob's CSV"
     data = dict(trace_id="t", input=value, payload_digest="original")
     if kind == "trace":
         write, model = repo.upsert_ocb_trace, AcOtelLogTrace
@@ -500,13 +507,14 @@ def test_otel_retries_only_failed_insert_on_fresh_session(monkeypatch, connector
     assert data["input"] == value
     with db.orm_session() as session:
         row = session.query(model).one()
-        assert row.input == "Use deli_iter Bob's CSV"
+        assert row.input == expected
         assert row.payload_digest == "original"
 
 
 @pytest.mark.parametrize("value, attempts", [
     ("Use delimiter Bob's CSV", 2),
-    ("Use delimiter to split CSV", 1),
+    ("Use delimiter to split CSV", 2),
+    ("No directive here", 1),
     ('{"delimiter Bob\'s key": 1}', 1),
 ])
 def test_otel_delimiter_retry_is_bounded(connector_db, value, attempts):
