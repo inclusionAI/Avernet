@@ -121,6 +121,8 @@ _DEFAULT_MCP_SERVERS_BY_ENGINE: Dict[str, List[dict]] = {
                 {"server_code": "mcp.ant.faas.aixjiter.CodeUserMCP", "name": "CodeUserMCP", "description": "aixjiter CodeUser MCP 服务"},
                 {"server_code": "mcp.ant.faas.aixjiter.AixArchBotMCP", "name": "AixArchBotMCP", "description": "aixjiter AixArchBot MCP 服务"},
                 {"server_code": "mcp.ant.rgmcpserver.rgfastcheckmcpserver", "name": "星海MCP服务", "description": "星海MCP服务"},
+                {"server_code": "mcp.ant.faas.apicapture.apicapture", "name": "OneAPI 开放服务MCP", "description": "OneAPI MCP 是对接蚂蚁 OneAPI（API 元数据中心）的 MCP 工具，提供接口元数据检索、API Mock 智能生成、应用与依赖关系查询等能力。"},
+                {"server_code": "mcp.ant.observmcp.antmonitor", "name": "蚂蚁可观测MCP（Antmonitor）", "description": "Antmonitor 官方 MCP 服务，提供可观测数据的多模态访问、分析及运维动作能力。"},
                 {"server_code": _ECB_KNOWLEDGE_MCP_SERVER_CODE, "name": "TeamClaw知识库MCP", "description": "TeamClaw知识库MCP，覆盖知识库的查询等服务"},
                 {"server_code": "hitl"},
                 {"server_code": "clawmind"},
@@ -275,6 +277,11 @@ _DEFAULT_CLI_ITEMS_BY_ENGINE: Dict[str, List[dict]] = {
         {"cli_code": "derisk-cli",         "cli_name": "derisk-cli",         "cli_desc": "Derisk 风控命令行工具"},
         {"cli_code": "yuque-cli",         "cli_name": "yuque-cli",         "cli_desc": "yuque cli"},
         {"cli_code": "aixdev-cli",        "cli_name": "aixdev-cli",        "cli_desc": "Aix 研发能力管理命令行工具"},
+        {"cli_code": "fastcheck-cli",     "cli_name": "fastcheck-cli",     "cli_desc": "星海（FastCheck）测试平台命令行工具"},
+        {"cli_code": "antcode",           "cli_name": "antcode",           "cli_desc": "AntCode 代码托管平台命令行工具"},
+        {"cli_code": "dima-cli",          "cli_name": "dima-cli",          "cli_desc": "Dima 研发工作项命令行工具"},
+        {"cli_code": "skybase",           "cli_name": "skybase",           "cli_desc": "Skybase 知识库检索命令行工具"},
+        {"cli_code": "fab-knowledge",     "cli_name": "fab-knowledge",     "cli_desc": "fab-knowledge 造数先验知识检索命令行工具"},
     ],
 }
 

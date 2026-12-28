@@ -67,7 +67,7 @@ def test_aicoding_has_its_own_list():
     servers = get_default_mcp_servers("aicoding")
     codes = [s["server_code"] for s in servers]
     assert isinstance(servers, list)
-    assert len(servers) == 22
+    assert len(servers) == 24
     assert "mcp.ant.arkai.assistantmcpserver" in codes
     assert "mcp.ant.arkai.dimamcpserver" in codes
     assert "mcp.ant.faas.aixjiter.AixCodingMemoryMCP" in codes
@@ -75,6 +75,8 @@ def test_aicoding_has_its_own_list():
     assert "mcp.ant.rgmcpserver.rgfastcheckmcpserver" in codes
     assert "mcp.ant.antcodemcp.code.mcpserver" in codes
     assert "mcp.ant.antprocessai.anttaskmcp" in codes
+    assert "mcp.ant.faas.apicapture.apicapture" in codes
+    assert "mcp.ant.observmcp.antmonitor" in codes
     assert BCS_MCP_SERVER_CODE in codes
     assert "hitl" in codes
     assert "clawmind" in codes
@@ -173,6 +175,7 @@ _EXPECTED_CLI_CODES = (
     "adev-cli", "acli", "antcode-cli", "linke-cli",
     "linkw-cli", "qmx-invoke-cli", "serverless", "derisk-cli",
     "yuque-cli", "aixdev-cli",
+    "fastcheck-cli", "antcode", "dima-cli", "skybase", "fab-knowledge",
 )
 
 
@@ -252,8 +255,8 @@ def test_yuque_cli_is_default_entry():
     assert "yuque-cli" in codes_cc
 
 
-def test_aixdev_cli_is_newest_default_entry():
-    """aixdev-cli is appended last: full shape, no dupes, shared aicoding link."""
+def test_aixdev_cli_is_default_entry():
+    """aixdev-cli keeps its full shape and flows through the shared aicoding link."""
     items = get_default_cli_items("aicoding")
     aixdev = [it for it in items if it["cli_code"] == "aixdev-cli"]
     assert len(aixdev) == 1
@@ -263,13 +266,55 @@ def test_aixdev_cli_is_newest_default_entry():
         "cli_desc": "Aix 研发能力管理命令行工具",
     }
     codes = [it["cli_code"] for it in items]
-    # appended last (stable ordering matters for downstream passport merge).
-    assert codes[-1] == "aixdev-cli"
     assert len(codes) == len(set(codes))
     # the claude_code coding templates share the same aicoding link, so the
-    # new entry flows through that path too.
+    # entry flows through that path too.
     codes_cc = [it["cli_code"] for it in get_default_cli_items("claude_code", "applicationCoding")]
-    assert codes_cc[-1] == "aixdev-cli"
+    assert "aixdev-cli" in codes_cc
+
+
+MASA_UI_TEST_DEFAULT_MCP_CODES = (
+    "mcp.ant.faas.apicapture.apicapture",
+    "mcp.ant.observmcp.antmonitor",
+)
+MASA_UI_TEST_DEFAULT_CLI_CODES = (
+    "fastcheck-cli", "antcode", "dima-cli", "skybase", "fab-knowledge",
+)
+
+
+def test_aicoding_includes_masa_ui_test_mcp_defaults():
+    """MASA UI test dependencies are default only for the aicoding bucket."""
+    servers = get_default_mcp_servers("aicoding")
+    by_code = {s["server_code"]: s for s in servers}
+    names = {
+        "mcp.ant.faas.apicapture.apicapture": "OneAPI 开放服务MCP",
+        "mcp.ant.observmcp.antmonitor": "蚂蚁可观测MCP（Antmonitor）",
+    }
+    for code in MASA_UI_TEST_DEFAULT_MCP_CODES:
+        assert code in by_code
+        assert by_code[code].get("name") == names[code]
+        assert by_code[code].get("description")
+    for engine in ("openclaw", "teclaw", "claude_code", "hermes", "moltis"):
+        engine_codes = get_default_mcp_server_codes(engine)
+        for code in MASA_UI_TEST_DEFAULT_MCP_CODES:
+            assert code not in engine_codes, f"{code} leaked into {engine} defaults"
+
+
+def test_aicoding_appends_masa_ui_test_cli_defaults():
+    """The MASA UI test CLIs are appended after the existing roster."""
+    items = get_default_cli_items("aicoding")
+    codes = [it["cli_code"] for it in items]
+    assert tuple(codes[-len(MASA_UI_TEST_DEFAULT_CLI_CODES):]) == MASA_UI_TEST_DEFAULT_CLI_CODES
+    for code in MASA_UI_TEST_DEFAULT_CLI_CODES:
+        entry = next(it for it in items if it["cli_code"] == code)
+        assert entry["cli_name"] == code
+        assert entry["cli_desc"]
+    codes_cc = [
+        it["cli_code"]
+        for it in get_default_cli_items("claude_code", "applicationCoding")
+    ]
+    for code in MASA_UI_TEST_DEFAULT_CLI_CODES:
+        assert code in codes_cc
 
 
 def test_default_cli_items_returns_copy():

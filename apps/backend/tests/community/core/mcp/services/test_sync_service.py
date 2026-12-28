@@ -495,6 +495,11 @@ class TestRefreshMcpScope:
             "derisk-cli",
             "yuque-cli",
             "aixdev-cli",
+            "fastcheck-cli",
+            "antcode",
+            "dima-cli",
+            "skybase",
+            "fab-knowledge",
         ]
 
     @pytest.mark.asyncio
@@ -568,7 +573,7 @@ class TestRefreshMcpScope:
         ]
         cli_codes = [item["cli_code"] for item in resource_scope["cli_items"]]
         assert "antcode-cli" in cli_codes
-        assert len(cli_codes) == 10
+        assert len(cli_codes) == 15
 
     @pytest.mark.asyncio
     async def test_does_not_update_passport_when_bot_metadata_query_fails(self, caplog):
