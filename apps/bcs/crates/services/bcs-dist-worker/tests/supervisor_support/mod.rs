@@ -92,7 +92,6 @@ pub struct Board {
     pub notify_calls: Mutex<Vec<Did>>,
     pub old_revision: AtomicBool,
     pub always_old_revision: AtomicBool,
-    pub notify_error: AtomicBool,
     pub reschedule_calls: Mutex<Vec<Revision>>,
     pub fake_evidence: AtomicBool,
     pub scan_calls: Mutex<Vec<ShardId>>,
@@ -117,11 +116,6 @@ impl DispatchControlPort for Board {
     }
     async fn notify(&self, p: &PoolId, d: &Did) -> Result<(), StoreError> {
         self.notify_calls.lock().unwrap().push(d.clone());
-        if self.notify_error.swap(false, Ordering::SeqCst) {
-            return Err(StoreError::NotApplied {
-                code: "notify_error".into(),
-            });
-        }
         self.inner.notify(p, d).await
     }
     async fn get(&self, d: &Did) -> Result<Option<DispatchRecord>, StoreError> {
@@ -308,7 +302,6 @@ impl Harness {
             notify_calls: Mutex::new(vec![]),
             old_revision: AtomicBool::new(false),
             always_old_revision: AtomicBool::new(false),
-            notify_error: AtomicBool::new(false),
             reschedule_calls: Mutex::new(vec![]),
             fake_evidence: AtomicBool::new(false),
             scan_calls: Mutex::new(vec![]),
