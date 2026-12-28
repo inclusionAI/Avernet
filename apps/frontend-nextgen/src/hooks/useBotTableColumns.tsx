@@ -173,6 +173,7 @@ export function useBotTableColumns(options: BotTableColumnOptions): DataTableCol
             <div className="flex items-center justify-end gap-0.5" onClick={(event) => event.stopPropagation()}>
               {primaryCell}
               <BotManagementMenu
+                currentUserId={currentUserId}
                 bot={bot}
                 open={openMenuKey === menuKey}
                 onOpenChange={(open) =>

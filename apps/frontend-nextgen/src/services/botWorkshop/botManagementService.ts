@@ -132,6 +132,13 @@ export const botManagementService = {
     if (!response.data) throw new Error('角色更新接口未返回成员信息');
     return mapCollaborator(response.data);
   },
+  async leaveCollaboration(bot: BotDomain) {
+    if (!bot.ownerId) throw new Error('缺少 Bot Owner 信息');
+    const response = await botCollaborationController.leave(bot.id, bot.ownerId);
+    if (isEnvelopeFailure(response) || response.data?.deleted !== true) {
+      throw new Error(response.message || '退出协作失败');
+    }
+  },
   removeCollaborator: (botId: string, id: number) => botCollaborationController.remove(botId, id),
   requestAccess: async (bot: BotDomain, reason: string): Promise<BotEditorRequestResult> => {
     if (!bot.ownerId) throw new Error('缺少 Bot Owner 信息，无法提交申请');

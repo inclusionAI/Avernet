@@ -319,3 +319,35 @@ def test_assembled_app_resolves_editor_service_and_space_access_protocol(
 
     assert response.status_code == 200, response.json()
     assert response.json()["data"]["items"][0]["user_id"] == "member-1"
+
+
+@pytest.mark.asyncio
+async def test_leave_failed_delete_does_not_report_success_or_release_lock():
+    service = Mock()
+    service.list_editors.return_value = [_record()]
+    service.leave_editors.return_value = False
+    locks = Mock()
+    response = await leave_editors(
+        bot_id="bot-1",
+        request=_request("DELETE"),
+        actor_id="member-1",
+        owner_id="owner-1",
+        service=service,
+        locks=locks,
+    )
+    assert response.status_code == 404
+    locks.release_lock.assert_not_called()
+
+@pytest.mark.asyncio
+async def test_leaving_editor_releases_own_lock():
+    service = Mock()
+    service.list_editors.return_value = [_record()]
+    service.leave_editors.return_value = True
+    locks = Mock()
+    locks.get_lock_info.return_value = SimpleNamespace(lock=SimpleNamespace(holder_user_id="member-1"))
+    response = await leave_editors(
+        bot_id="bot-1", request=_request("DELETE"),
+        actor_id="member-1", owner_id="owner-1", service=service, locks=locks,
+    )
+    assert response.data.deleted is True
+    locks.release_lock.assert_called_once_with("bot-1", "owner-1", "member-1", True)
