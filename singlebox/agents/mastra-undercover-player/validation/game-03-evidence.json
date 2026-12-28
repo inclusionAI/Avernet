@@ -1,0 +1,106 @@
+{
+  "phase": "FINISHED",
+  "seats": {
+    "1": {
+      "display": "你",
+      "kind": "human"
+    },
+    "2": {
+      "display": "戏精阿浪",
+      "kind": "bot"
+    },
+    "3": {
+      "display": "稳健老陈",
+      "kind": "bot"
+    },
+    "4": {
+      "display": "和事佬阿和",
+      "kind": "bot"
+    },
+    "5": {
+      "display": "话痨小满",
+      "kind": "bot"
+    },
+    "6": {
+      "display": "Mastra卧底玩家",
+      "kind": "bot"
+    }
+  },
+  "rounds": [
+    {
+      "round": 1,
+      "speeches": {
+        "1": {
+          "text": "属于电子设备",
+          "violation": null
+        },
+        "2": {
+          "text": "用完就合上，然后放回包里",
+          "violation": null
+        },
+        "3": {
+          "text": "摸上去是软的，翻开有纸页声",
+          "violation": null
+        },
+        "4": {
+          "text": "一般搁在桌角，伸手就能拿到",
+          "violation": null
+        },
+        "5": {
+          "text": "睡前摊在床头，边角翻得起了毛",
+          "violation": null
+        },
+        "6": {
+          "text": "写完最后一页会有点舍不得。",
+          "violation": null
+        }
+      },
+      "votes": {
+        "1": {
+          "text": "我投2号",
+          "target": 2,
+          "violation": "超过 10 字",
+          "note": null
+        },
+        "2": {
+          "text": "我投1号",
+          "target": 1,
+          "violation": null,
+          "note": null
+        },
+        "3": {
+          "text": "我投1号",
+          "target": 1,
+          "violation": null,
+          "note": null
+        },
+        "4": {
+          "text": "我投1号",
+          "target": 1,
+          "violation": null,
+          "note": null
+        },
+        "5": {
+          "text": "我投1号",
+          "target": 1,
+          "violation": null,
+          "note": null
+        },
+        "6": {
+          "text": "我投1号",
+          "target": 1,
+          "violation": null,
+          "note": null
+        }
+      },
+      "counts": {
+        "2": 1,
+        "1": 5
+      },
+      "eliminated": 1,
+      "tie": false,
+      "tallied": true
+    }
+  ],
+  "source": "referee state; session identifiers and private words omitted"
+}
