@@ -1,0 +1,106 @@
+{
+  "phase": "FINISHED",
+  "seats": {
+    "1": {
+      "display": "和事佬阿和",
+      "kind": "bot"
+    },
+    "2": {
+      "display": "Mastra卧底玩家",
+      "kind": "bot"
+    },
+    "3": {
+      "display": "你",
+      "kind": "human"
+    },
+    "4": {
+      "display": "稳健老陈",
+      "kind": "bot"
+    },
+    "5": {
+      "display": "话痨小满",
+      "kind": "bot"
+    },
+    "6": {
+      "display": "戏精阿浪",
+      "kind": "bot"
+    }
+  },
+  "rounds": [
+    {
+      "round": 1,
+      "speeches": {
+        "1": {
+          "text": "平时用完多半就靠在墙角边上",
+          "violation": null
+        },
+        "2": {
+          "text": "握柄细长，用完常搁在卫生间门后。",
+          "violation": null
+        },
+        "3": {
+          "text": "家家户户都需要",
+          "violation": null
+        },
+        "4": {
+          "text": "一天总得碰上几回，屋里屋外都有。",
+          "violation": null
+        },
+        "5": {
+          "text": "拎起来沉手，搁下还在滴水",
+          "violation": null
+        },
+        "6": {
+          "text": "说真的，长杆子一头软、一头硬",
+          "violation": null
+        }
+      },
+      "votes": {
+        "1": {
+          "text": "我投4号",
+          "target": 4,
+          "violation": null,
+          "note": null
+        },
+        "2": {
+          "text": "我投4号",
+          "target": 4,
+          "violation": null,
+          "note": null
+        },
+        "3": {
+          "text": "我投4号",
+          "target": 4,
+          "violation": "超过 10 字",
+          "note": null
+        },
+        "4": {
+          "text": "我投5号",
+          "target": 5,
+          "violation": null,
+          "note": null
+        },
+        "5": {
+          "text": "我投4号",
+          "target": 4,
+          "violation": null,
+          "note": null
+        },
+        "6": {
+          "text": "我投4号",
+          "target": 4,
+          "violation": null,
+          "note": null
+        }
+      },
+      "counts": {
+        "4": 5,
+        "5": 1
+      },
+      "eliminated": 4,
+      "tie": false,
+      "tallied": true
+    }
+  ],
+  "source": "referee state; session identifiers and private words omitted"
+}

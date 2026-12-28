@@ -89,13 +89,15 @@ try {
 
   assert.equal(room(), null, 'default theme remains pixel room');
   // Existing themes remain available alongside accessible-high-contrast
-  for (const label of ['夹页手记', '裁决台账', '回到现场', '无障碍大字']) {
+  for (const label of ['夹页手记', '裁决台账', '夜航电台', '回到现场', '无障碍大字']) {
     assert.ok(findBtn(label), `toolbar button ${label} must exist`);
   }
   await act(async () => findBtn('夹页手记').click());
   assert.ok(frame.querySelector('[data-region="notebook"]'));
   await act(async () => findBtn('裁决台账').click());
   assert.ok(frame.querySelector('[data-region="tribunal-ledger"]'));
+  await act(async () => findBtn('夜航电台').click());
+  assert.ok(frame.querySelector('[data-region="radio"]'));
   await act(async () => findBtn('回到现场').click());
   assert.ok(frame.querySelector('[data-region="return-line"]'));
   await act(async () => findBtn('无障碍大字').click());
@@ -230,10 +232,12 @@ try {
   assert.equal(frame.querySelector('input[type="checkbox"]').checked, false);
   assert.match(frame.querySelector('[aria-live="polite"]').textContent, /已取消当前投票选择/);
 
-  // Abstain two-step confirmation
+  // Abstain two-step confirmation (selecting another option also resets the cancel notice)
   const abstainRadio = [...frame.querySelectorAll('input[type="radio"]')].find(el => el.value === '__abstain__');
   assert.ok(abstainRadio);
   await act(() => abstainRadio.click());
+  assert.doesNotMatch(frame.querySelector('[aria-live="polite"]').textContent, /已取消当前投票选择/);
+  assert.match(frame.querySelector('[aria-live="polite"]').textContent, /轮到你投票/);
   assert.equal(frame.querySelector('button[type="submit"]').disabled, true, 'abstain requires explicit confirmation');
   assert.equal(vote.submissions.length, 0);
   await act(() => frame.querySelector('input[type="checkbox"]').click());
@@ -241,7 +245,7 @@ try {
   await submitForm();
   assert.deepEqual(JSON.parse(vote.submissions[0].content), { kind: 'vote', abstain: true });
 
-  // 3. Tie-break PK speaking & voting
+  // 3. Tie-break PK speaking & voting + regression test: Esc cancel notice resets on next phase without re-selecting
   await scene('pk');
   assert.match(room().textContent, /平票加赛 PK/);
   assert.equal(room().querySelectorAll('[data-pk-candidate="true"]').length, 2);
@@ -249,11 +253,28 @@ try {
 
   await scene('pk-vote');
   assert.match(room().textContent, /平票加赛 PK/);
-  assert.ok(frame.querySelector('input[type="radio"]'));
+  const pkRadio = frame.querySelector('input[type="radio"]');
+  assert.ok(pkRadio);
   assert.equal(frame.querySelector('input[value="__abstain__"]'), null, 'PK vote forbids abstention');
+  await act(() => pkRadio.click());
+  await act(() => panelRoot().dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+  assert.match(frame.querySelector('[aria-live="polite"]').textContent, /已取消当前投票选择/);
+
+  // Entering another active phase directly after Esc clears the stale cancel notice
+  await scene('speech');
+  assert.doesNotMatch(frame.querySelector('[aria-live="polite"]').textContent, /已取消当前投票选择/);
+  assert.match(frame.querySelector('[aria-live="polite"]').textContent, /轮到你发言/);
+
+  // Re-trigger Esc cancel in pk-vote, then transition directly into spectator (out) phase
+  await scene('pk-vote');
+  await act(() => frame.querySelector('input[type="radio"]').click());
+  await act(() => panelRoot().dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+  assert.match(frame.querySelector('[aria-live="polite"]').textContent, /已取消当前投票选择/);
 
   // 4. Eliminated viewer (out)
   await scene('out');
+  assert.doesNotMatch(frame.querySelector('[aria-live="polite"]').textContent, /已取消当前投票选择/);
+  assert.match(frame.querySelector('[aria-live="polite"]').textContent, /位玩家已完成/);
   assert.match(room().textContent, /你已出局 · 观战模式/);
   const eliminatedSeat = room().querySelector('[data-actor-id="human"]');
   assert.equal(eliminatedSeat.getAttribute('data-player-state'), 'eliminated');

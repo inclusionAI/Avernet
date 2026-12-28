@@ -234,7 +234,8 @@ def _python_reference_is_safe(content: str, assignment: re.Match[str]) -> bool:
         if isinstance(value, ast.Attribute):
             return safe(value.value)
         if isinstance(value, ast.Subscript):
-            return safe(value.value) and safe(value.slice)
+            return (safe(value.value) and isinstance(value.slice, ast.Constant)
+                    and isinstance(value.slice.value, str) and safe(value.slice))
         if isinstance(value, ast.BoolOp):
             return all(safe(item) for item in value.values)
         if isinstance(value, ast.JoinedStr):
@@ -322,7 +323,22 @@ def _rust_assignment(content: str, assignment: re.Match[str]) -> tuple[bool, boo
     return bool(runtime and supported), False
 
 
-def _findings(diff: str) -> list[Finding]:
+def _first_backtick_line(head: str, path: str) -> int:
+    # A zero-context diff can omit the opening delimiter of a template.
+    # Read the reviewed blob, never the working tree. Without a JS parser,
+    # only exempt lines before the first possible template delimiter.
+    blob = subprocess.run(
+        ["git", "cat-file", "blob", f"{head}:{path}"],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False,
+    )
+    if blob.returncode:
+        return 0
+    offset = blob.stdout.find(b"`")
+    return sys.maxsize if offset < 0 else blob.stdout.count(b"\n", 0, offset) + 1
+
+
+def _findings(diff: str, *, head: str | None = None) -> list[Finding]:
+    first_backticks: dict[str, int] = {}
     findings: list[Finding] = []
     for path, line, content in _added_lines(diff):
         for rule, pattern in (("private key", PRIVATE_KEY_RE), *KNOWN_SECRET_RES):
@@ -344,6 +360,18 @@ def _findings(diff: str) -> list[Finding]:
                             and PYTHON_ATTRIBUTE_RE.fullmatch(value))
                     ):
                         continue
+                    if path.endswith((".ts", ".tsx", ".js", ".jsx")) and re.fullmatch(
+                        r"\s*(?:(?:const|let|var)\s+)?[A-Za-z_$][\w$]*\s*=\s*"
+                        r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+\s*;\s*",
+                        content,
+                    ):
+                        if line == 1:
+                            continue
+                        if head is not None:
+                            if path not in first_backticks:
+                                first_backticks[path] = _first_backtick_line(head, path)
+                            if line < first_backticks[path]:
+                                continue
                     rust_safe, rust_literal = (
                         _rust_assignment(content, assignment)
                         if path.endswith(".rs") else (False, False)
@@ -400,7 +428,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        findings = _findings(_git_diff(args.base, args.head))
+        findings = _findings(_git_diff(args.base, args.head), head=args.head)
     except RuntimeError as error:
         print(f"error: plaintext secret scan could not inspect Git range: {error}", file=sys.stderr)
         return 2
