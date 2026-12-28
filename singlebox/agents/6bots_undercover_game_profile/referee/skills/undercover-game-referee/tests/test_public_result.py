@@ -58,11 +58,11 @@ class PublicResultTest(unittest.TestCase):
             return 0, "{}", ""
         self.fail(f"unexpected CLI action {action}")
 
-    def invoke(self, command):
+    def invoke(self, command, *, session=None, full=False):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             try:
-                command(argparse.Namespace(session=self.state["session_id"], full=False))
+                command(argparse.Namespace(session=session or self.state["session_id"], full=full))
             except SystemExit as exc:
                 self.assertEqual(exc.code, 2)
         return json.loads(out.getvalue())
@@ -90,6 +90,58 @@ class PublicResultTest(unittest.TestCase):
         self.assertNotIn("secret-undercover-word", json.dumps(status))
         self.assertEqual(self.invoke(uc.cmd_reveal)["winner"], "civilian")
         self.assertEqual(self.uploads, 1)
+
+    def test_unconfirmed_result_stays_out_of_status_and_retry_receipts(self):
+        self.lose_response = True
+        failure = self.invoke(uc.cmd_reveal)
+        self.assertEqual(failure["error"], "RESULT_PUBLISH_FAILED")
+        cached = uc.load_state(self.state["session_id"])["public_result"]
+        self.assertIn("secret-undercover-word", cached["summary"])
+
+        compact = self.invoke(uc.cmd_status)
+        full = self.invoke(uc.cmd_status, full=True)
+        self.assertEqual(compact["phase"], "FINISHED")
+        self.assertEqual(full["round_no"], self.state["round"])
+        receipt = self.invoke(uc.cmd_publish_result)
+        self.assertTrue(receipt["published"])
+        self.assertEqual(self.uploads, 1)
+        self.assertNotIn("revealed_at", uc.load_state(self.state["session_id"]))
+        for response in (failure, compact, full, receipt):
+            serialized = json.dumps(response)
+            for private in ("public_result", *self.state["words"].values(), "private raw", "raw vote"):
+                self.assertNotIn(private, serialized)
+
+    def test_colliding_session_filename_cannot_expose_or_publish_previous_result(self):
+        self.lose_response = True
+        self.assertEqual(self.invoke(uc.cmd_reveal)["error"], "RESULT_PUBLISH_FAILED")
+        first = self.state["session_id"]
+        other = first.replace(":", "_")
+        self.assertNotEqual(first, other)
+        # The two IDs currently resolve to the same sanitized filename.
+        path = uc.state_path(first)
+        self.assertEqual(path, uc.state_path(other))
+        original = path.read_bytes()
+        with patch.object(uc, "bcs_cli", return_value=(1, "", "")) as cli:
+            for command in (uc.cmd_status, uc.cmd_reveal, uc.cmd_publish_result, uc.cmd_finish):
+                with self.subTest(command=command):
+                    response = self.invoke(command, session=other, full=True)
+                    self.assertEqual(response.get("error"), "STATE_SESSION_MISMATCH")
+                    for word in self.state["words"].values():
+                        self.assertNotIn(word, json.dumps(response))
+                    self.assertEqual(path.read_bytes(), original)
+            cli.assert_not_called()
+
+    def test_fresh_session_status_does_not_resume_previous_reveal(self):
+        self.assertEqual(self.invoke(uc.cmd_reveal)["winner"], "civilian")
+        fresh = "group-game:session-2"
+        with patch.object(uc, "bcs_cli") as cli:
+            status = self.invoke(uc.cmd_status, session=fresh, full=True)
+            cli.assert_not_called()
+        self.assertEqual(status["phase"], "NO_GAME")
+        self.assertIn(fresh, status["command"])
+        self.assertFalse(uc.state_path(fresh).exists())
+        for stale in (self.state["session_id"], "winner", *self.state["words"].values()):
+            self.assertNotIn(stale, json.dumps(status))
 
     def test_same_group_rematch_ignores_previous_session_file_after_seat_change(self):
         # Both games finish on the same round and attempt, with the same host.
