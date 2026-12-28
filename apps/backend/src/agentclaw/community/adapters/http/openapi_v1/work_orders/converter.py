@@ -200,6 +200,8 @@ def bot_editor_summary(work_order: WorkOrderRecord, actor_id: str | None) -> str
     if (work_order.biz_type != WorkOrderBizType.BOT_COLLABORATOR.value
         or actor_id != work_order.applicant_user_id):
         return None
+    if work_order.status == WorkOrderStatus.REJECTED:
+        return None  # Preserve the original rejection text and reason.
     data = json_object(work_order.biz_data) or {}
     name = data.get("bot_name") or data.get("bot_id") or work_order.biz_id
     if not isinstance(name, str) or not name.strip():
@@ -213,8 +215,7 @@ def bot_editor_summary(work_order: WorkOrderRecord, actor_id: str | None) -> str
         return f"{applicant} 申请 {subject}，请审批。"
     outcome = {
         WorkOrderStatus.APPROVED: "已通过",
-        WorkOrderStatus.REJECTED: "已结束，详情请查看处理意见",
         WorkOrderStatus.PROCESSING: "处理中",
         WorkOrderStatus.FAILED: "处理失败",
     }.get(work_order.status)
-    return f"{'你的 ' if mine else ''}{subject}{outcome}。" if outcome else None
+    return f"{'你提交的 ' if mine else ''}{subject}{outcome}。" if outcome else None
