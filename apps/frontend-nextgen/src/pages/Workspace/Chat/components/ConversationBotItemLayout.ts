@@ -17,7 +17,6 @@ export interface BotRowLayoutInputs {
   scope: ConversationSessionScope;
   /** 已生效的会话检索条件（空串 = 未生效）。 */
   sessionKey: string;
-  expanded: boolean;
   unavailable: boolean;
   hasSessionControls: boolean;
   /** Coding Bot 归档能力可用时，已归档范围也继续暴露 Bot 行的 sessionID 检索入口。 */
@@ -58,7 +57,6 @@ export function resolveBotRowLayout(inputs: BotRowLayoutInputs): BotRowLayout {
     origin,
     scope,
     sessionKey,
-    expanded,
     unavailable,
     hasSessionControls,
     supportsArchives,
@@ -80,10 +78,8 @@ export function resolveBotRowLayout(inputs: BotRowLayoutInputs): BotRowLayout {
   // 操作区渲染门控:可用行走既有会话入口;不可用 Bot 仅保留常驻可达入口(「Bot 管理」
   // 运维直达 / 好友行「移除好友」——移除只作用于好友关系维度,不依赖 Bot 服务可用性)。
   const stripVisible = (hasSessionControls && !unavailable) || (unavailable && showMenu) || showRemoveFriend;
-  // 展开态的收起入口并入右侧操作组。发布分支已将渐隐区收紧 10px：
-  // 3/4/5 个按钮分别预留 86/112/138px（按钮 24px + 间隙 2px）。
+  // 展开箭头在头像左侧，不计入右侧操作组。右侧渐隐区保持 10px。
   const actionButtonCount =
-    (expanded ? 1 : 0) +
     (!isOthers ? 1 : 0) +
     (searchVisible ? 1 : 0) +
     (showFilter ? 1 : 0) +
@@ -91,7 +87,7 @@ export function resolveBotRowLayout(inputs: BotRowLayoutInputs): BotRowLayout {
     (showRemoveFriend ? 1 : 0);
   // hover 让位(2026-11-04 显隐重构):操作组仅 hover/键盘/菜单打开/触屏显示(触屏常显
   // → 让位同步常显),展开态不再整组钉住;激活 icon 让位见 pinnedMarkPadding。
-  // 展开+菜单达 5 按钮时 hover 让位需 138px(原 pinned 独有档位下沉到 hover 变体)。
+  // 右侧预留宽度随实际操作数量计算，不受展开状态影响。
   const hoverActionsPadding =
     actionButtonCount >= 5
       ? 'group-hover:pr-[138px] group-focus-within:pr-[138px] group-has-[[data-state=open]]:pr-[138px] [@media(hover:none)]:pr-[138px]'
@@ -103,8 +99,7 @@ export function resolveBotRowLayout(inputs: BotRowLayoutInputs): BotRowLayout {
   const pinnedActionsPadding =
     actionButtonCount >= 5 ? 'pr-[138px]' : actionButtonCount >= 4 ? 'pr-[112px]' : 'pr-[86px]';
   // 常显 icon 让位只保留真正常驻的激活标记(🔍 检索/实例、归属/范围筛选非默认项)。
-  // 2026-11-05 回归修正:展开态收起按钮是 hover 操作,不再计入静态让位;若仍常驻会让
-  // Bot 行静默态保留一块右侧空位,并连带隐藏徽章。
+  // 展开箭头由左侧槽位承载，不计入静态让位。
   const pinnedMarkCount = (searchMarked && searchVisible ? 1 : 0) + (filterActive ? 1 : 0);
   const pinnedMarked = !unavailable && pinnedMarkCount > 0;
   const pinnedMarkPadding = pinnedMarkCount >= 3 ? 'pr-[86px]' : pinnedMarkCount >= 2 ? 'pr-[60px]' : 'pr-9';

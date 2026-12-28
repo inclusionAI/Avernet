@@ -1077,8 +1077,11 @@ before changing the Bot's assignment.
 
 ## Caller conversation preparation and recovery
 
-The conversation directory uses its existing `call_type` metadata for the Caller
-badge. An online independent Caller (service Bot, excluding Teclaw's shared
+The conversation directory uses its existing `call_type` metadata for the
+brand-colored Caller badge. The Bot row's expansion chevron precedes the
+avatar in all Bot sections and toggles with the row; the right action group
+reserves space only for its actual operations. In narrow rows the engine badge
+yields space while the Caller identity remains visible. An online independent Caller (service Bot, excluding Teclaw's shared
 runtime and Coding Bot hosts) receives a background status observation. The
 page renders without waiting for these reads, with at most two queued health
 checks in flight and no continuous polling of idle Bots. Expanding a row can
