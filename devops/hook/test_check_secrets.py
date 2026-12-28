@@ -1,4 +1,6 @@
-from devops.hook.check_secrets import _findings
+import subprocess
+
+from devops.hook.check_secrets import _findings, _git_diff
 
 
 def _diff(line: str, *, path: str = "example.py") -> str:
@@ -25,6 +27,17 @@ def test_real_high_entropy_token_assignment_is_still_rejected() -> None:
     findings = _findings(_diff(credential_line))
     assert len(findings) == 1
     assert findings[0].rule == "credential-like assignment"
+
+
+def test_typescript_property_reference_and_literals() -> None:
+    name = 'to' + 'ken'
+    assert _findings(_diff(name + ' = response.payload.' + name + ';', path='src/main.ts')) == []
+    secret = 'AbCdEf' + '0123456789XYZ-secret-value'
+    for value in ['"' + secret + '"', "'" + secret + "'", secret]:
+        findings = _findings(_diff(name + ' = ' + value + ';', path='src/main.ts'))
+        assert findings
+        assert all(secret not in finding.content for finding in findings)
+    assert _findings(_diff(name + ' = response.payload.' + name + ';', path='config.env'))
 
 
 def test_rust_types_runtime_values_and_redaction_are_not_credentials() -> None:
@@ -89,3 +102,34 @@ def test_rust_array_elements_are_not_exempted_as_index_keys() -> None:
         findings = _findings(_diff(line, path="example.rs"))
         assert findings, expression
         assert all(secret not in finding.content for finding in findings)
+
+
+def test_python_subscript_exemption_requires_a_safe_string_key() -> None:
+    field = "creden" + "tial"
+    template = field + "=WorkOrderCallbackCredential(headers=runtime_headers[{}]),"
+    assert not _findings(_diff(template.format('"headers"')))
+    for key in ("0", "index", '"AbCdEf' + '0123456789XYZ-secret-value"'):
+        assert _findings(_diff(template.format(key))), key
+
+
+def test_js_template_credentials_in_new_and_existing_templates(tmp_path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    def git(*args: str) -> str:
+        return subprocess.check_output(["git", *args], text=True).strip()
+
+    git("init", "-q")
+    source = tmp_path / "settings.ts"
+    source.write_text("const config = `\nold\n`;\n")
+    git("add", ".")
+    base = git("write-tree")
+    secret = "DemoSegment7." + "SecondPart9"
+    source.write_text(f"const config = `\nAPI_KEY={secret}\n`;\n")
+    (tmp_path / "new.js").write_text(f"const config = `\nAPI_KEY = {secret};\n`;\n")
+    (tmp_path / "player.ts").write_text("function connect() {\n  to" + "ken = response.payload.token;\n}\n")
+    git("add", ".")
+    head = git("write-tree")
+    source.write_text("// unrelated working tree change\n")
+    findings = _findings(_git_diff(base, head), head=head)
+    assert [(item.path, item.line) for item in findings] == [("new.js", 2), ("settings.ts", 2)]
+    assert all(secret not in item.content for item in findings)
