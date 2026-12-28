@@ -103,6 +103,7 @@ async def get_skill(
             user_id=str(skill.get("user_id"))
             if skill.get("user_id") is not None
             else None,
+            bot_id=skill.get("bolt_id") if skill.get("bolt_id") else "default",
             gmt_created=skill.get("gmt_created") if skill.get("gmt_created") else "",
             gmt_modified=skill.get("gmt_modified") if skill.get("gmt_modified") else "",
         ),
