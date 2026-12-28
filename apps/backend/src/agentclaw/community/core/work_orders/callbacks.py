@@ -11,6 +11,7 @@ from urllib.parse import quote
 
 from agentclaw.community.core.work_orders.errors import (
     WorkOrderCallbackError,
+    WorkOrderFriendApplicantRemovedError,
     WorkOrderFriendRequestTerminalError,
     WorkOrderInvalidEventError,
 )
@@ -26,6 +27,14 @@ from agentclaw.community.plugin_api.http_client import HttpClient
 
 
 logger = get_logger()
+
+# BCN business code observed on the pre-production environment when a friend
+# request's sending bot has been deleted before the receiving side processes
+# the approval: the accept/reject callback is answered with this code instead
+# of a success envelope, and the reporter's UI surfaces the raw code. Matching
+# is positive on the parsed envelope code (any HTTP status), everything else
+# keeps the generic upstream-callback failure semantics.
+_BCN_FRIEND_APPLICANT_REMOVED_CODE = 99011004
 
 # The forwarded identity header, lowercased for the case-insensitive comparisons
 # below — HTTP header names are case-insensitive and the inbound spelling is
@@ -349,6 +358,14 @@ class FriendDecisionCallbackHandler:
             ):
                 raise WorkOrderFriendRequestTerminalError(
                     "friend request is no longer pending"
+                ) from exc
+            if (
+                response is not None
+                and response_payload is not None
+                and response_payload.get("code") == _BCN_FRIEND_APPLICANT_REMOVED_CODE
+            ):
+                raise WorkOrderFriendApplicantRemovedError(
+                    "friend request sender is no longer available"
                 ) from exc
             raise WorkOrderCallbackError("BCN callback failed") from exc
 

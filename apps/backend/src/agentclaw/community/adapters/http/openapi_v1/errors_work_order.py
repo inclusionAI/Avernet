@@ -7,6 +7,7 @@ from agentclaw.community.core.work_orders.errors import (
     WorkOrderAlreadyPendingError,
     WorkOrderAlreadyProcessedError,
     WorkOrderCallbackError,
+    WorkOrderFriendApplicantRemovedError,
     WorkOrderLocalFinalizeError,
     WorkOrderApplicantAlreadyEditorError,
     WorkOrderApplicantAlreadyMemberError,
@@ -38,6 +39,7 @@ class WorkOrderErrorCode(IntEnum):
     BOT_EDITOR_REQUEST_NOT_ALLOWED = 409207
     SKILL_EDITOR_REQUEST_NOT_ALLOWED = 409208
     SKILL_APPLICANT_ALREADY_EDITOR = 409209
+    FRIEND_APPLICANT_REMOVED = 409210
     CALLBACK_FAILED = 502201
     LOCAL_FINALIZE_FAILED = 500201
 
@@ -56,6 +58,10 @@ class WorkOrderPublicErrorMessage(StrEnum):
     BOT_EDITOR_REQUEST_NOT_ALLOWED = "The Bot does not accept editor requests"
     SKILL_EDITOR_REQUEST_NOT_ALLOWED = "The Skill does not accept editor requests"
     SKILL_APPLICANT_ALREADY_EDITOR = "Applicant already has Skill editor access"
+    FRIEND_APPLICANT_REMOVED = (
+        "The friend request sender is no longer available; "
+        "the request cannot be completed. Please refresh the list."
+    )
     CALLBACK_FAILED = "Upstream work-order callback failed"
     LOCAL_FINALIZE_FAILED = (
         "External decision completed; local result persistence failed. "
@@ -88,6 +94,10 @@ WORK_ORDER_ERROR_STATUS = {
         WorkOrderPublicErrorMessage.ALREADY_PROCESSED,
     ),
     WorkOrderCallbackError: (502, WorkOrderPublicErrorMessage.CALLBACK_FAILED),
+    WorkOrderFriendApplicantRemovedError: (
+        409,
+        WorkOrderPublicErrorMessage.FRIEND_APPLICANT_REMOVED,
+    ),
     WorkOrderApplicantAlreadyMemberError: (
         409,
         WorkOrderPublicErrorMessage.APPLICANT_ALREADY_MEMBER,
@@ -132,6 +142,7 @@ WORK_ORDER_ERROR_CODES = {
     WorkOrderAlreadyPendingError: WorkOrderErrorCode.ALREADY_PENDING,
     WorkOrderAlreadyProcessedError: WorkOrderErrorCode.ALREADY_PROCESSED,
     WorkOrderCallbackError: WorkOrderErrorCode.CALLBACK_FAILED,
+    WorkOrderFriendApplicantRemovedError: WorkOrderErrorCode.FRIEND_APPLICANT_REMOVED,
     WorkOrderApplicantAlreadyMemberError: WorkOrderErrorCode.APPLICANT_ALREADY_MEMBER,
     WorkOrderApplicantAlreadyEditorError: WorkOrderErrorCode.APPLICANT_ALREADY_EDITOR,
     WorkOrderNoReviewerError: WorkOrderErrorCode.NO_REVIEWER,

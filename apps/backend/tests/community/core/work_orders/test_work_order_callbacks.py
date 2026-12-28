@@ -17,6 +17,7 @@ from agentclaw.community.core.work_orders.callbacks import (
 )
 from agentclaw.community.core.work_orders.errors import (
     WorkOrderCallbackError,
+    WorkOrderFriendApplicantRemovedError,
     WorkOrderFriendRequestTerminalError,
     WorkOrderInvalidEventError,
 )
@@ -362,6 +363,112 @@ def test_friend_handler_classifies_terminal_friend_request_conflict() -> None:
             review_remark=None,
             credential=WorkOrderCallbackCredential(headers={}),
         )
+
+
+def test_friend_handler_classifies_removed_applicant_as_business_hint() -> None:
+    """Deleting the requesting bot before approval yields an actionable 409.
+
+    Previously every BCN business refusal collapsed into the generic
+    ``WorkOrderCallbackError``, so the reviewing side saw an opaque upstream
+    failure instead of the actual condition. BCN's business code for the
+    deleted-sender refusal is positively classified; the work order is left
+    untouched and every other failure keeps the generic semantics.
+    """
+    http = MagicMock(spec=HttpClient)
+    http.post.return_value = _response(
+        {
+            "code": 99_011_004,
+            "message": "applicant bot no longer exists",
+            "data": {"error_code": "applicant_removed"},
+        },
+        status_code=200,
+    )
+    handler = _handler(http)
+
+    with pytest.raises(WorkOrderFriendApplicantRemovedError):
+        handler.handle(
+            context=_context(),
+            decision=WorkOrderDecision.APPROVED,
+            review_remark=None,
+            credential=WorkOrderCallbackCredential(headers={}),
+        )
+
+
+def test_friend_handler_classifies_removed_applicant_on_reject_decision() -> None:
+    http = MagicMock(spec=HttpClient)
+    http.post.return_value = _response(
+        {
+            "code": 99_011_004,
+            "message": "applicant bot no longer exists",
+            "data": {"error_code": "applicant_removed"},
+        },
+        status_code=409,
+    )
+    handler = _handler(http)
+
+    with pytest.raises(WorkOrderFriendApplicantRemovedError):
+        handler.handle(
+            context=_context(),
+            decision=WorkOrderDecision.REJECTED,
+            review_remark="not needed anymore",
+            credential=WorkOrderCallbackCredential(headers={}),
+        )
+
+
+def test_friend_handler_keeps_generic_failure_for_unknown_bcn_code() -> None:
+    """An unregistered BCN business code must not raise the removed-sender error.
+
+    Fail-closed counterexample: the classification is whitelist-positive on
+    the observed code; anything else — including codes that look adjacent —
+    keeps the generic upstream-callback failure so unknown semantics can
+    never masquerade as a friendly outcome.
+    """
+    http = MagicMock(spec=HttpClient)
+    http.post.return_value = _response(
+        {
+            "code": 99_011_099,
+            "message": "some other business refusal",
+            "data": {"error_code": "mystery"},
+        },
+        status_code=200,
+    )
+    handler = _handler(http)
+
+    with pytest.raises(WorkOrderCallbackError) as excinfo:
+        handler.handle(
+            context=_context(),
+            decision=WorkOrderDecision.APPROVED,
+            review_remark=None,
+            credential=WorkOrderCallbackCredential(headers={}),
+        )
+
+    assert not isinstance(excinfo.value, WorkOrderFriendApplicantRemovedError)
+
+
+def test_removed_applicant_error_maps_to_envelope_hint() -> None:
+    """The OpenAPI layer publishes the condition, not a generic 502."""
+    from agentclaw.community.adapters.http.openapi_v1.errors_work_order import (
+        WORK_ORDER_ERROR_CODES,
+        WORK_ORDER_ERROR_STATUS,
+        WorkOrderErrorCode,
+        WorkOrderPublicErrorMessage,
+    )
+
+    status_message = WORK_ORDER_ERROR_STATUS[WorkOrderFriendApplicantRemovedError]
+    assert status_message == (
+        409,
+        WorkOrderPublicErrorMessage.FRIEND_APPLICANT_REMOVED,
+    )
+    assert WORK_ORDER_ERROR_CODES[WorkOrderFriendApplicantRemovedError] == (
+        WorkOrderErrorCode.FRIEND_APPLICANT_REMOVED
+    )
+    assert WorkOrderErrorCode.FRIEND_APPLICANT_REMOVED == 409_210
+    assert WorkOrderPublicErrorMessage.FRIEND_APPLICANT_REMOVED == (
+        "The friend request sender is no longer available; "
+        "the request cannot be completed. Please refresh the list."
+    )
+    # The generic callback failure keeps its own envelope semantics.
+    assert WORK_ORDER_ERROR_STATUS[WorkOrderCallbackError][0] == 502
 
 
 def test_friend_handler_logs_non_json_bcn_response(caplog) -> None:

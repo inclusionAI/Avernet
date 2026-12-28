@@ -77,6 +77,20 @@ class WorkOrderFriendRequestTerminalError(WorkOrderError):
     pass
 
 
+class WorkOrderFriendApplicantRemovedError(WorkOrderError):
+    """BCN reports that the friend request's sender no longer exists.
+
+    Observed on the pre-production environment when a friend-connection request
+    is accepted or rejected after the requesting bot has been deleted: BCN
+    answers with its business code ``99011004`` instead of a success envelope.
+    Unlike the terminal conflict this is not treated as a state transition —
+    the work order stays pending — but the surfaced message must say what
+    happened instead of the generic upstream-callback failure.
+    """
+
+    pass
+
+
 class WorkOrderLocalFinalizeError(WorkOrderError):
     """Remote decision confirmed, local persistence failed or outcome is uncertain."""
 
