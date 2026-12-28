@@ -11,7 +11,6 @@ import {
   isRoutineSchedulePreset,
   ROUTINE_SCHEDULE_PRESETS,
 } from '@/services/botWorkshop/routineSchedule';
-import { cn } from '@/utils/cn';
 import { Plus } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { RoutineCard } from './RoutineCard';
@@ -30,7 +29,6 @@ const empty: BotEditorRoutineInput = {
 export function RoutinePanel({
   routines,
   editable,
-  compact,
   pendingRoutineToggle,
   onLoadModels,
   onSave,
@@ -39,8 +37,6 @@ export function RoutinePanel({
 }: {
   routines: BotEditorRoutine[];
   editable: boolean;
-  /** 右侧调试面板展开时主区收窄，卡片退回单列（设计稿 artboard-079）。 */
-  compact?: boolean;
   /** 启停中的任务等待态：开关进入 loading，成功后原位更新，不整页刷新列表。 */
   pendingRoutineToggle?: PendingRoutineToggle;
   onLoadModels: () => Promise<BotEditorModel[]>;
@@ -122,9 +118,10 @@ export function RoutinePanel({
           新建任务
         </Button>
       </div>
+      {/* 卡片网格用容器查询按主区实测宽度换列(详情页 section 上的 @container):与 CapabilityMembers 对齐。 */}
       <div className="w-full px-6 py-6 lg:px-8">
         {routines.length ? (
-          <div className={cn('grid gap-4', !compact && 'md:grid-cols-2 xl:grid-cols-3')}>
+          <div className="grid gap-4 @min-[640px]:grid-cols-2 @min-[1000px]:grid-cols-3">
             {routines.map((item) => (
               <RoutineCard
                 key={item.id}

@@ -20,7 +20,7 @@ import type { CapabilityPicker, CapabilitySetManagerProps } from './capabilitySe
 export type { CapabilitySetManagerProps } from './capabilitySetManagerTypes';
 
 export function CapabilitySetManager(props: CapabilitySetManagerProps) {
-  const { sets, editable, compact, onCreate, onDelete, onActive, onSkill, onMcp, onLoadCandidates } = props;
+  const { sets, editable, onCreate, onDelete, onActive, onSkill, onMcp, onLoadCandidates } = props;
   const { hideCli } = props;
   const cliOptions = hideCli ? undefined : props.cliOptions;
   const expansion = useCapabilitySetExpansion(sets, props.botId, props.authenticatedUserId, props.ownerId);
@@ -205,7 +205,6 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
                       <CapabilityMembers
                         kind="skill"
                         items={set.skills}
-                        compact={compact}
                         onDetail={props.botId ? (id, name) => setDetailTarget({ kind: 'skill', id, name }) : undefined}
                         editable={editable}
                         onAdd={set.isDefault ? undefined : () => openPicker(set, 'skill')}
@@ -214,7 +213,6 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
                       <CapabilityMembers
                         kind="mcp"
                         items={set.mcps}
-                        compact={compact}
                         onDetail={props.botId ? (id, name) => setDetailTarget({ kind: 'mcp', id, name }) : undefined}
                         editable={editable}
                         identities={props.mcpCallTypes}
@@ -229,7 +227,6 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
                         <CapabilityMembers
                           kind="cli"
                           items={members}
-                          compact={compact}
                           editable={cliEditable}
                           cliStates={cliStates}
                           cliIdentity={
@@ -268,7 +265,6 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
               kind="cli"
               title="其他 CLI 交付"
               items={ungroupedDeliveries}
-              compact={compact}
               editable={cliEditable}
               cliStates={cliStates}
               onRetryCli={canUseCliState ? retryCli : undefined}

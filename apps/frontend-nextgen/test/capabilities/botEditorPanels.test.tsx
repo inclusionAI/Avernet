@@ -6,6 +6,12 @@ import { validEditorPanels } from '@/pages/BotWorkshop/Detail/useBotEditorPanels
 import { useHostingTabs } from '@/pages/BotWorkshop/Detail/useHostingTabs';
 import { act, renderHook } from '@testing-library/react';
 jest.mock('@/hooks/useDwsEligibility', () => ({ useDwsEligibility: () => false }));
+// useHostingTabs 地址回写依赖 @umijs/max，jsdom 下直接加载 umi 会触发 esbuild 环境不变量，
+// 按仓库惯例在测试里 mock 掉（写法同 test/pages/BotWorkshop/DetailTabAddress.test.tsx）。
+jest.mock('@umijs/max', () => ({
+  useLocation: () => ({ pathname: '/bot-workshop/detail', search: '' }),
+  useNavigate: () => () => {},
+}));
 const Panel = () => null;
 const extension = (id: string): BotEditorPanelExtension => ({ id, label: id, Icon: Panel, Panel });
 it('public default has no panels', () => {
