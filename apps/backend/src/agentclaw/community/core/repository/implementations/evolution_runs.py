@@ -84,6 +84,17 @@ class SqlRunJournal(RunJournal):
                 .limit(size)
             ]
 
+    def list_states(self, scope, states, size=20):
+        with self.db.transactional_orm_session() as s:
+            self._expire(s, scope)
+            return [
+                _row(r)
+                for r in s.query(Run)
+                .filter(Run.scope == scope, Run.state.in_(list(states)))
+                .order_by(Run.created.desc(), Run.id.desc())
+                .limit(size)
+            ]
+
     def claim(self, scope):
         with self.db.transactional_orm_session() as s:
             self._expire(s, scope)
