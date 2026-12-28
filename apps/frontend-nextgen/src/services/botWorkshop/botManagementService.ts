@@ -1,3 +1,4 @@
+import { useErrorNotifyStore } from '@/stores/errorNotifyStore';
 import type { BotDomain } from '@/domain/botWorkshop';
 import { addSpaceMember, createSpace, listSpaceMembers, listSpaces } from '@/services/backendApi/admin/spaceController';
 import { botCollaborationController } from '@/services/backendApi/bots/botCollaborationController';
@@ -150,6 +151,7 @@ export const botManagementService = {
       if (error instanceof BackendRequestError && error.status === 409
         && typeof error.data === 'object' && error.data !== null
         && 'code' in error.data && error.data.code === 409201) {
+        if (error.toastKey) useErrorNotifyStore.getState().cancel(error.toastKey);
         throw new BotEditorRequestPendingError('An editor request is already pending');
       }
       throw error;
