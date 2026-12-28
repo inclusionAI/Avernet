@@ -22,10 +22,10 @@ beforeEach(() => {
   jest.clearAllMocks();
   service.loadReady.mockResolvedValue({ ok: true, data: { items: [], total: 0 } });
   service.remove.mockResolvedValue({ ok: true, data: true });
+  service.fetchBlob.mockResolvedValue({ ok: true, data: new Blob(['content']) });
+  Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: jest.fn(() => 'blob:download') });
+  Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: jest.fn() });
   service.resolveContentUrl.mockReturnValue('/content');
-  service.fetchBlob.mockResolvedValue({ ok: true, data: new Blob(['file']) });
-  Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: jest.fn(() => 'blob:download') });
-  Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: jest.fn() });
   service.resolveExternalDownloadUrl.mockResolvedValue('/external');
   jest.mocked(isLargeBotSessionFile).mockReturnValue(false);
   jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
