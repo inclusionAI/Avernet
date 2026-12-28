@@ -303,6 +303,9 @@ export function createEvolveKnowledgeRouter(
           query: query ?? undefined,
           limit: sourceLimit,
           offset: 0,
+          // Apply run visibility before the page slice so an inaccessible row
+          // ahead of a readable one cannot consume its slot.
+          readableFlowIds: readableFlows,
         }),
       ]);
       const seen = new Set<string>();

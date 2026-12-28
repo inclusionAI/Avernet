@@ -103,6 +103,21 @@ async function seedAnalysis(flowId: string, originBotId: string, signature: stri
     [flowId, flowId, flowId, JSON.stringify(result)]);
 }
 
+/** Seed a completed multi-run analysis whose scope covers several runs and whose
+ * diagnoses each belong to one covered run (a run SET, not one run). */
+async function seedMultiRunAnalysis(analysisId: string, runs: Array<{ flowId: string; originBotId: string | null }>,
+  diagnoses: Array<{ diagnosisId: string; flowId: string; signature: string }>) {
+  for (const run of runs) {
+    await db.exec("INSERT INTO flow_runs (flow_id, workflow_id, status, started_at, origin_bot_id) VALUES (?, 'wf', 'completed', 1, ?)",
+      [run.flowId, run.originBotId]);
+  }
+  const result = { schemaVersion: 'workflow-evolution-analysis/v1', analysisId, facts: [], inferences: [], unknowns: [],
+    diagnoses: diagnoses.map(d => ({ diagnosisId: d.diagnosisId, flowIds: [d.flowId], nodeId: 'fetch',
+      failureSignature: d.signature, failureMode: d.signature, severity: 'high', reasoning: d.signature, evidenceEventIds: [] })) };
+  await db.exec("INSERT INTO workflow_evolution_analysis_runs (analysis_id, request_key, scope_type, scope_json, flow_id, workflow_id, status, analysis_version, result_json, requested_at_ms, completed_at_ms) VALUES (?,?,'multi_run',?,?,'wf','completed','v1',?,1,2)",
+    [analysisId, analysisId, JSON.stringify({ flowIds: runs.map(run => run.flowId) }), runs[0].flowId, JSON.stringify(result)]);
+}
+
 function issueGroups(workflowId: string, actor: string) {
   return fetch(`${baseUrl}/issue-groups?workflowId=${encodeURIComponent(workflowId)}&page=1&pageSize=20&versionScope=current`, {
     headers: { "X-User-Id": actor },
@@ -282,6 +297,41 @@ describe("Bot-restricted run visibility across knowledge endpoints", () => {
     expect(await other.json()).toMatchObject({ error: "Forbidden" });
   });
 
+  it("denies a completed analysis whose run set mixes a readable and an unreadable run", async () => {
+    // The reviewer's regression: viewer reads only Bot A; a completed analysis
+    // covers A and B. Requesting A must NOT return B's diagnostic marker — the
+    // whole run set and its evidence must be readable before any of it returns.
+    await grantWorkflowAccess("wf", "bot-1", "bot-owner-b", 1);
+    await seedMultiRunAnalysis("AN-mixed", [
+      { flowId: "flow-A", originBotId: originOf("bot-1", "bot-owner-b") },
+      { flowId: "flow-B", originBotId: originOf("bot-2", "owner-c") },
+    ], [
+      { diagnosisId: "d-a", flowId: "flow-A", signature: "timeout-a" },
+      { diagnosisId: "d-b", flowId: "flow-B", signature: "quota-b-marker" },
+    ]);
+    await startHost({ listBots: async () => [collaboratingBot] });
+    const mixed = await knowledgeGet("/runs/flow-A/analysis-result", "collab-user");
+    expect(mixed.status).toBe(403);
+    expect(await mixed.json()).toMatchObject({ error: "Forbidden" });
+  });
+
+  it("returns a completed multi-run analysis when every covered run is readable", async () => {
+    await grantWorkflowAccess("wf", "bot-1", "bot-owner-b", 1);
+    await seedMultiRunAnalysis("AN-readable", [
+      { flowId: "flow-A1", originBotId: originOf("bot-1", "bot-owner-b") },
+      { flowId: "flow-A2", originBotId: originOf("bot-1", "bot-owner-b") },
+    ], [
+      { diagnosisId: "d-1", flowId: "flow-A1", signature: "timeout-one" },
+      { diagnosisId: "d-2", flowId: "flow-A2", signature: "timeout-two" },
+    ]);
+    await startHost({ listBots: async () => [collaboratingBot] });
+    const ok = await knowledgeGet("/runs/flow-A1/analysis-result", "collab-user");
+    expect(ok.status).toBe(200);
+    const body = await ok.json() as { analysis: { diagnoses: Array<{ failureSignature: string }> } };
+    // A fully readable set still exposes the whole analysis run picture.
+    expect(body.analysis.diagnoses.map(item => item.failureSignature).sort()).toEqual(["timeout-one", "timeout-two"]);
+  });
+
   it("keeps unattributed (origin-less) runs readable in run-list parity", async () => {
     // flow-run-repository's run list always includes NULL/empty origin rows when
     // any bot is allowed; knowledge views must not regress runs the list shows
@@ -352,5 +402,61 @@ describe("Bot-restricted run visibility across knowledge endpoints", () => {
       VALUES (NULL, 'workflow-editor', 'wf', 0, 1, 0)`);
     const editor = await (await knowledgeGet("/group-repairs?workflowId=wf&signature=quota", "workflow-editor")).json() as { inputDigest: string | null };
     expect(editor.inputDigest).not.toBeNull();
+  });
+
+  it("filters unreadable projected diagnoses before pagination so they cannot hide a readable one", async () => {
+    await grantWorkflowAccess("wf", "bot-1", "bot-owner-b", 1);
+    await seedRun("flow-own", originOf("bot-1", "bot-owner-b"));
+    await seedRun("flow-other", originOf("bot-2", "owner-c"));
+    // One analysis yields two projected diagnoses: the other Bot's row is first,
+    // the readable row second. With page size 1 the readable row must still be the
+    // first page — visibility applies before the page slice, never after it.
+    const result = { schemaVersion: 'workflow-evolution-analysis/v1', analysisId: 'AN-diag',
+      facts: [], inferences: [], unknowns: [],
+      diagnoses: [
+        { diagnosisId: 'd-other', flowIds: ['flow-other'], nodeId: 'fetch', failureSignature: 'quota-other', failureMode: 'quota', severity: 'high', reasoning: 'quota', evidenceEventIds: [] },
+        { diagnosisId: 'd-own', flowIds: ['flow-own'], nodeId: 'fetch', failureSignature: 'timeout-own', failureMode: 'timeout', severity: 'high', reasoning: 'timeout', evidenceEventIds: [] },
+      ] };
+    await db.exec(`INSERT INTO workflow_evolution_analysis_runs (analysis_id, request_key, scope_type, scope_json, flow_id, workflow_id, status, analysis_version, result_json, requested_at_ms, completed_at_ms)
+      VALUES ('AN-diag','AN-diag','multi_run','{"flowIds":["flow-other","flow-own"]}','flow-other','wf','completed','v1',?,1,2)`, [JSON.stringify(result)]);
+    await startHost({ listBots: async () => [collaboratingBot] });
+    const page = await (await knowledgeGet("/diagnoses?workflowId=wf&limit=1", "collab-user")).json() as
+      { diagnoses: Array<{ failure_signature: string }>; total: number };
+    expect(page.diagnoses.map(row => row.failure_signature)).toEqual(["timeout-own"]);
+    expect(page.total).toBe(1);
+  });
+
+  it("scopes historical group-repair task selections to readable runs for restricted editors", async () => {
+    await db.exec(`INSERT INTO bot_workflow_permissions (bot_id, bot_owner_id, workflow_id, can_view, can_edit, can_execute)
+      VALUES ('bot-1', 'bot-owner-b', 'wf', 0, 1, 0)`);
+    await db.exec(`INSERT INTO bot_workflow_permissions (bot_id, bot_owner_id, workflow_id, can_view, can_edit, can_execute)
+      VALUES (NULL, 'workflow-editor', 'wf', 0, 1, 0)`);
+    await seedRun("flow-own", originOf("bot-1", "bot-owner-b"));
+    await seedRun("flow-other", originOf("bot-2", "owner-c"));
+    // Historical group-repair selections freeze run-derived candidates; a
+    // restricted editor must not receive a selection that names another run.
+    const selectionOf = (flowIds: string[]) => JSON.stringify({ applicationInput: { repairSelection: {
+      schemaVersion: 'issue-group-repair/v1', workflowId: 'wf', signature: 'sig', inputDigest: 'digest',
+      candidates: flowIds.map((flowId, index) => ({ id: `cand-${index}`, summary: `fix ${flowId}`, proposal: { flowId }, sources: [{ flowId }] })),
+      excludedIds: [] } } });
+    await db.exec(`INSERT INTO ce_tasks (task_id, task_name, remark, task_type, user_id, bot_id, status, config_json, created_by)
+      VALUES ('GR-OWN','repair','group-repair:wf','issue_group_repair','collab-user','bot-1','running',?,'collab-user')`, [selectionOf(['flow-own'])]);
+    await db.exec(`INSERT INTO ce_tasks (task_id, task_name, remark, task_type, user_id, bot_id, status, config_json, created_by)
+      VALUES ('GR-MIXED','repair','group-repair:wf','issue_group_repair','collab-user','bot-1','running',?,'collab-user')`, [selectionOf(['flow-own', 'flow-other'])]);
+    await db.exec(`INSERT INTO ce_tasks (task_id, task_name, remark, task_type, user_id, bot_id, status, config_json, created_by)
+      VALUES ('GR-OTHER','repair','group-repair:wf','issue_group_repair','collab-user','bot-1','running',?,'collab-user')`, [selectionOf(['flow-other'])]);
+    await db.exec(`INSERT INTO ce_steps (step_id, task_id, step_type, step_no, command, status) VALUES
+      ('S-OWN','GR-OWN','suggestion_apply',1,'cmd','running'),
+      ('S-MIXED','GR-MIXED','suggestion_apply',1,'cmd','running'),
+      ('S-OTHER','GR-OTHER','suggestion_apply',1,'cmd','running')`);
+    await startHost({ listBots: async () => [collaboratingBot] });
+    const restricted = await (await knowledgeGet("/group-repairs?workflowId=wf&signature=sig", "collab-user")).json() as
+      { tasks: Array<{ taskId: string }> };
+    // Only the selection wholly inside the viewer's runs survives; the mixed and
+    // the other-Bot selections are dropped in full.
+    expect(restricted.tasks.map(task => task.taskId)).toEqual(["GR-OWN"]);
+    const editor = await (await knowledgeGet("/group-repairs?workflowId=wf&signature=sig", "workflow-editor")).json() as
+      { tasks: Array<{ taskId: string }> };
+    expect(editor.tasks.map(task => task.taskId).sort()).toEqual(["GR-MIXED", "GR-OTHER", "GR-OWN"]);
   });
 });
