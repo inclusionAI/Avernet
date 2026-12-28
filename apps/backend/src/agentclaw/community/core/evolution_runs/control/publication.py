@@ -43,37 +43,50 @@ def _freeze(ctx, bot, exp):
     ).revision
     files = documents(registry, bot, editor)
     rules = tuple(exp.get("allowed_genes") or (LEGACY_TARGET,))
-    selected = {
-        gene
-        for gene in files
-        if ctx.bots.include_document(gene, rules)
-        and not any(overlaps(gene, pin) for pin in editor.policy.pins)
-    }
-    released = {}
-    for gene in selected:
+    # A strategy sees only its authorized subset. Establish the clean base
+    # independently over every editable document, including those out of scope.
+    released, full = {}, {}
+    complete = True
+    for gene in files:
+        if not ctx.bots.include_document(gene, (gene,)) or any(
+            overlaps(gene, pin) for pin in editor.policy.pins
+        ):
+            continue
         data = published_document(root, gene, optional=True)
-        if data is not None:
+        if data is None:
+            complete = False
+            continue
+        full[gene] = data
+        if ctx.bots.include_document(gene, rules):
             released[gene] = data
     require(
         all(any(covers(rule, gene) for gene in released) for rule in rules),
         "no_published_documents",
         Failure.CONFLICT,
     )
-    parent = editor
-    if any(files[k] != data for k, data in released.items()):
-        parent = asyncio.run(
+
+    def capture(values):
+        if all(files[k] == data for k, data in values.items()):
+            return editor
+        result = asyncio.run(
             registry.capture(
                 bot,
                 created_by=Provenance(ProvenanceKind.USER, ctx.actor.owner),
-                published_documents=released,
+                published_documents=values,
             )
         ).revision
         require(
-            parent.policy == editor.policy
-            and documents(registry, bot, parent) == files | released,
+            result.policy == editor.policy
+            and documents(registry, bot, result) == files | values,
             "target_changed",
             Failure.CONFLICT,
         )
+        return result
+
+    parent = capture(released)
+    published_base = None
+    if complete:
+        published_base = (parent if full == released else capture(full)).revision.id
     require(resolve(bot) == source, "target_changed", Failure.CONFLICT)
     return {
         "revision_ref": parent.revision.id,
@@ -82,6 +95,7 @@ def _freeze(ctx, bot, exp):
             "version": version,
             "draft_id": draft_id,
             "editor_revision": editor.revision.id,
+            "published_base": published_base,
             "documents": sorted(released),
         },
     }
@@ -138,19 +152,13 @@ def guard_draft(ctx, bot, exp):
     pin = exp["publication"]
     editor = pin["editor_revision"]
     ref = exp["draft_base"]
+    published = pin["published_base"]
     previous = None
-    legacy_merge = False
     if pin["draft_id"] and ref:
         meta = ctx.bots.registry.get().get_revision(bot, ref).revision
-        rid = meta.created_by.run_id
-        # Read-only compatibility for old merged drafts. New deliveries
-        # always point at a candidate and never create a merged revision.
-        if not rid and meta.status == RevisionStatus.DRAFT and len(meta.evidence) == 1:
-            kind, _, value = meta.evidence[0].partition(":")
-            if kind == "eval":
-                rid, legacy_merge = value, True
-        if rid:
-            previous = _delivery_source(ctx, rid)
+        # Legacy merged drafts may contain preexisting manual work.
+        if meta.status == RevisionStatus.CANDIDATE and meta.created_by.run_id:
+            previous = _delivery_source(ctx, meta.created_by.run_id)
     job = (previous or {}).get("delivery") or {}
     old = (previous or {}).get("spec", {}).get("bot_experience") or {}
     verified = (
@@ -161,27 +169,28 @@ def guard_draft(ctx, bot, exp):
         and old.get("owner_id") == bot.owner_id
         and job.get("draft_publication_id") == pin["draft_id"]
         and job.get("publish_id") == pin["publish_id"]
-        and job.get("draft_revision", job.get("revision")) == ref
-        and (legacy_merge or job.get("revision") == ref)
-        and job.get("parent_revision")
+        and job.get("revision") == ref
+        and job.get("draft_revision", ref) == ref
     )
-    clean = (old.get("publication") or {}).get("clean_revision") or job.get(
-        "parent_revision"
-    )
-    if verified and editor == ref:
-        pin["clean_revision"] = clean
-        pin["intact_draft"] = ref
+    origin = (old.get("publication") or {}).get("published_base")
+    if published == editor == exp["revision_ref"]:
+        # A clean restore supersedes stale refs from an older publication or
+        # draft. For the same delivery, catch deleted files absent from capture.
+        require(
+            not verified or not origin or origin == published,
+            "draft_edit_conflict",
+            Failure.CONFLICT,
+        )
         return
-    # A user may have restored the published version without deleting the
-    # upgrade draft. A change outside the new strategy scope still counts.
     require(
-        editor == exp["revision_ref"]
-        and (verified or not legacy_merge)
-        and (not verified or editor == clean),
+        verified
+        and published
+        and editor == ref
+        and (origin or job.get("parent_revision")) == published,
         "draft_edit_conflict",
         Failure.CONFLICT,
     )
-    pin["clean_revision"] = editor
+    pin["intact_draft"] = ref
 
 
 def repeated_candidate(registry, bot, patch, pin):

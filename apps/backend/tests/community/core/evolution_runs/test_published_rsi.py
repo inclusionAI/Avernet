@@ -187,8 +187,11 @@ def test_repeat_candidate_is_re_evaluated_without_claiming_another_run(case, tmp
     assert len(registry.list_refs(c.bot)) == 1
 
 
+@pytest.mark.parametrize(
+    "scope", [["persona/SOUL.md"], ["persona/SOUL.md", "resources/data"]]
+)
 def test_manual_draft_blocks_even_when_the_new_patch_would_edit_another_file(
-    case, tmp_path
+    case, tmp_path, scope
 ):
     from agentclaw.community.core.bot_genome.models import (
         Provenance,
@@ -216,6 +219,15 @@ def test_manual_draft_blocks_even_when_the_new_patch_would_edit_another_file(
     (folder / "data").mkdir(parents=True)
     (folder / "SOUL.md").write_bytes(c.data["SOUL.md"])
     (folder / "data/notes.md").write_bytes(c.data["notes.md"])
+    from agentclaw.community.core.evolution_runs.control.bot_workspace import (
+        asset_paths,
+    )
+
+    for gene, data in c.files.items():
+        if gene.startswith("skills/"):
+            target = release / asset_paths(gene)[0]
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
     c.data.update({"SOUL.md": b"old\n", "notes.md": b"unfinished work\n"})
     draft = asyncio.run(registry.capture(c.bot, created_by=actor)).revision
     registry.move_ref(
@@ -244,15 +256,19 @@ def test_manual_draft_blocks_even_when_the_new_patch_would_edit_another_file(
         max_duration_s=600,
     )
     c.ctx.bots = ports
-    rules = ["persona/SOUL.md", "resources/data"]
-    pin = freeze(c.ctx, c.bot, dict(allowed_genes=rules))
-    assert pin["revision_ref"] == c.base
+    pin = freeze(c.ctx, c.bot, dict(allowed_genes=scope))
+    assert pin["revision_ref"] == (c.base if len(scope) > 1 else draft.revision.id)
+    assert pin["publication"]["published_base"] == c.base
     with pytest.raises(Rejected) as exc:
         guard_draft(c.ctx, c.bot, pin | {"draft_base": draft.revision.id})
     assert exc.value.code == "draft_edit_conflict"
     assert c.data["notes.md"] == b"unfinished work\n"
     assert registry.get_revision(c.bot, "draft").revision.id == draft.revision.id
     c.identity.update_bot_file.assert_not_awaited()
+    c.data["notes.md"] = c.files["resources/data/notes.md"]
+    restored = freeze(c.ctx, c.bot, dict(allowed_genes=scope))
+    guard_draft(c.ctx, c.bot, restored | dict(draft_base=draft.revision.id))
+    assert restored["publication"]["editor_revision"] == c.base
 
 
 def test_unpublished_manual_edit_is_protected_even_before_submission(case):
@@ -289,7 +305,11 @@ def test_only_an_intact_verified_draft_or_its_restored_baseline_is_accepted(case
         draft_publication_id=13,
     )
     pin = dict(
-        editor_revision=c.candidate, documents=list(c.files), draft_id=13, publish_id=12
+        editor_revision=c.candidate,
+        documents=list(c.files),
+        draft_id=13,
+        publish_id=12,
+        published_base=c.base,
     )
     from agentclaw.community.core.evolution_runs.control.protocols import Rejected
 
@@ -303,7 +323,24 @@ def test_only_an_intact_verified_draft_or_its_restored_baseline_is_accepted(case
         return exp["publication"].get("intact_draft")
 
     assert check() == c.candidate
-    assert check(c.base) is None  # restored by the user
+    c.p["spec"]["bot_experience"]["publication"] = {
+        "clean_revision": "earlier-private-state"
+    }
+    assert check(c.base) is None  # restore compares with the current publication
+    # Removing a document can make the remaining file subset look clean.
+    # For the same delivery, the full released revision must still agree.
+    c.p["spec"]["bot_experience"]["publication"] = {
+        "published_base": "full-before-deletion"
+    }
+    with pytest.raises(Rejected):
+        check(c.base)
+    assert check(c.base, draft_id=14) is None
+    c.p["spec"]["bot_experience"]["publication"] = {}
+
+    c.p["delivery"]["parent_revision"] = "earlier-private-state"
+    with pytest.raises(Rejected):
+        check()
+    c.p["delivery"]["parent_revision"] = c.base
     with pytest.raises(Rejected):
         check(draft_id=14)
     with pytest.raises(Rejected):
@@ -343,14 +380,23 @@ def test_legacy_merged_draft_checks_the_full_verified_revision(case):
         draft_publication_id=13,
     )
 
-    def check(editor, base):
-        pin = dict(editor_revision=editor, draft_id=13, publish_id=12)
+    def check(editor, base, draft_id=13, publish_id=12):
+        pin = dict(
+            editor_revision=editor,
+            draft_id=draft_id,
+            publish_id=publish_id,
+            published_base=c.base,
+        )
         guard_draft(
             c.ctx, c.bot, dict(publication=pin, revision_ref=base, draft_base="merged")
         )
         return pin.get("intact_draft")
 
-    assert check("merged", c.base) == "merged"
+    # A mixed legacy revision does not establish who wrote the preexisting bytes.
+    with pytest.raises(Rejected):
+        check("merged", c.base)
+    assert check(c.base, c.base, draft_id=14) is None
+    assert check(c.base, c.base, publish_id=15) is None
     assert check(c.base, c.base) is None
     with pytest.raises(Rejected):
         check("outside-scope", "outside-scope")
@@ -431,7 +477,7 @@ def test_three_deliveries_replace_only_an_intact_draft(
             return 12, 7, 13, root
 
         def include_document(self, gene, rules):
-            return gene in rules
+            return gene in (notes, soul) and gene in rules
 
     c.ctx.bots = Ports()
     c.ctx.bots.registry = NS(get=lambda: registry)

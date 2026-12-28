@@ -223,7 +223,11 @@ supported documents in scope that have an editable counterpart. A draft-only
 file or a policy-pinned document is excluded. If a requested scope has no such document, submission fails
 closed. Capturing content-addressed revisions never moves a ref.
 
-An unchanged, unpublished RSI draft does not require a reset. Submission checks
+A draft must match the current publication across all editable documents
+or match a verified RSI candidate that started from a clean publication.
+The whole-draft check does not expand the strategy's read or write scope.
+An older merged draft can contain manual work, so restore or publish it first.
+An unchanged, unpublished RSI candidate does not require a reset. Submission checks
 the full editor revision against the prior verified delivery for this Bot,
 publication and draft. If the user edited it, even outside the requested scope,
 submission fails with `draft_edit_conflict` (HTTP 409). The owner can restore
