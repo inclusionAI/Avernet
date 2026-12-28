@@ -16,7 +16,7 @@ import type { ConversationOrigin, ConversationSessionScope } from '@/domain/conv
 import { IconButton } from '@/components/ui';
 import type { ChatBotView } from '@/services/workspace/botSessionService';
 import { cn } from '@/utils/cn';
-import { Bot, ChevronDown, Plus, UserMinus } from 'lucide-react';
+import { Bot, ChevronDown, Pin, PinOff, Plus, UserMinus } from 'lucide-react';
 import { Points } from '@/tracking/points';
 import { Tracert } from '@/utils/tracert';
 import { ConversationOriginFilter } from './ConversationOriginFilter';
@@ -69,6 +69,12 @@ export interface ConversationBotItemActionsProps {
   showRemoveFriend: boolean;
   /** 「移除好友」入口回调:打开移除确认弹窗(危险操作经二次确认,PRD R5)。 */
   onRemoveFriend?(bot: ChatBotView): void;
+  /** 当前分组是否已置顶该 Bot。 */
+  pinActive?: boolean;
+  /** 置顶/取消置顶在途。 */
+  pinPending?: boolean;
+  /** 置顶开关:每个分组独立、每组最多 5 个。 */
+  onTogglePin?(): void;
 }
 
 /** Bot 行 hover 操作区:显隐由行容器的 group-hover/聚焦/钉住类驱动(相对行绝对定位)。 */
@@ -100,6 +106,9 @@ export function ConversationBotItemActions(props: ConversationBotItemActionsProp
     onOpenBotManagement,
     showRemoveFriend,
     onRemoveFriend,
+    pinActive,
+    pinPending,
+    onTogglePin,
   } = props;
   // icon 级显隐群发类(2026-11-04 重构):与原容器级语义逐项等价——
   // 行 hover/行内键盘聚焦/触屏,以及筛选菜单打开期间(data-state=open,鼠标
@@ -195,6 +204,23 @@ export function ConversationBotItemActions(props: ConversationBotItemActionsProp
           onClick={(event) => {
             event.stopPropagation();
             onOpenBotManagement(bot);
+          }}
+        />
+      )}
+      {onTogglePin && (
+        <IconButton
+          label={pinActive ? '取消置顶' : '置顶 Bot'}
+          size="sm"
+          loading={pinPending}
+          icon={pinActive ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
+          className={cn(
+            'h-6 w-6 rounded-md hover:bg-muted',
+            pinActive ? 'text-warning' : 'text-muted-foreground hover:text-foreground',
+            iconVisibility,
+          )}
+          onClick={(event) => {
+            event.stopPropagation();
+            onTogglePin();
           }}
         />
       )}

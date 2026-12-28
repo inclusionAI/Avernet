@@ -44,6 +44,12 @@ export interface BotTableProps {
   onCopy?: (bot: BotDomain) => void;
   /** 重试复制(dst bot);BotStatusCell 在 copy_state=FAILED 时浮现的重试入口。 */
   onRetryCopy?: (bot: BotDomain) => void;
+  /** 当前空间已置顶的 Bot id;置顶行排到列表顶部并带标识。 */
+  pinnedBotIds?: ReadonlySet<string>;
+  /** 置顶/取消置顶开关(每个空间独立、每空间最多 5 个)。 */
+  onTogglePin?: (bot: BotDomain) => void;
+  /** 置顶在途。 */
+  pinPendingBotIds?: ReadonlySet<string>;
 }
 
 export type BotTableColumnOptions = Pick<
@@ -77,6 +83,9 @@ export type BotTableColumnOptions = Pick<
   | 'getCopyAvailability'
   | 'onCopy'
   | 'onRetryCopy'
+  | 'pinnedBotIds'
+  | 'onTogglePin'
+  | 'pinPendingBotIds'
 > & {
   showOwner: boolean;
   showDescriptionColumn: boolean;

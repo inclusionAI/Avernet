@@ -109,6 +109,16 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ("DELETE", "/openapi/v1/bots/authorized-apps/{app_id}"): NoCheck(
         "the caller's own account-level delegation, not a bot; app-only callers are REFUSED (admission.py)"
     ),
+    # Bot pins are the caller's own display preference, not an authority over
+    # the named Bot: the row is keyed to the verified user and a Bot grant
+    # would add nothing. Managed-list writes additionally require ownership at
+    # the handler; app-only callers are REFUSED (admission.py).
+    ("GET", "/openapi/v1/bots/pins"): NoCheck(
+        "the caller's own persisted Bot pin list; app-only callers are REFUSED (admission.py)"
+    ),
+    ("PUT", "/openapi/v1/bots/pins/{bot_id}"): NoCheck(
+        "the caller's own Bot pin preference; app-only callers are REFUSED and the managed list checks ownership"
+    ),
     # Explicit friend mode additionally verifies BCN friendship, owned session,
     # and the resolved published stage before updating only the subject's IAM.
     ("POST", "/openapi/v1/bots/{bot_id}/iam-token"): ServiceChecked(

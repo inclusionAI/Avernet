@@ -251,6 +251,11 @@ from agentclaw.community.core.market_favorites.errors import (
     FavoriteNotFoundError,
     FavoriteTargetInvalidError,
 )
+from agentclaw.community.core.bot_pins.errors import (
+    BotPinBotNotFoundError,
+    BotPinLimitExceededError,
+    BotPinScopeInvalidError,
+)
 from agentclaw.community.core.spaces.errors import (
     PersonalSpaceDeletionError,
     PersonalSpaceInvariantError,
@@ -457,6 +462,9 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     SpaceNameInvalidError: (400, "Invalid space name"),
     FavoriteTargetInvalidError: (400, "Invalid favorite target"),
     FavoriteNotFoundError: (404, "Not found"),
+    BotPinBotNotFoundError: (404, "Not found"),
+    BotPinScopeInvalidError: (400, "Invalid Bot pin scope"),
+    BotPinLimitExceededError: (409, "Bot pin limit reached"),
     SpaceAlreadyExistsError: (409, "Space already exists"),
     SpaceMemberAlreadyExistsError: (409, "Space member already exists"),
     **SPACE_SKILL_HTTP_ERRORS,

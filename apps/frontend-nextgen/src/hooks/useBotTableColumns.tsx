@@ -45,6 +45,9 @@ export function useBotTableColumns(options: BotTableColumnOptions): DataTableCol
     getCopyAvailability,
     onCopy,
     onRetryCopy,
+    pinnedBotIds,
+    onTogglePin,
+    pinPendingBotIds,
     onOpenEngineInfo,
     onUpdateEngineVersion,
   } = options;
@@ -61,6 +64,9 @@ export function useBotTableColumns(options: BotTableColumnOptions): DataTableCol
           currentUserId,
           engineVersionStates,
           onOpenEngineUpdate: onUpdateEngineVersion,
+          pinned: pinnedBotIds?.has(bot.id) ?? false,
+          pinPending: pinPendingBotIds?.has(bot.id) ?? false,
+          onTogglePin,
         }),
       },
       {

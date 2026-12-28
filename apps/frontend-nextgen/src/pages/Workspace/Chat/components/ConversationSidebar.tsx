@@ -16,7 +16,8 @@ import type { ConversationState } from '@/stores/conversationStoreState';
 import { Points } from '@/tracking/points';
 import { Tracert } from '@/utils/tracert';
 import { Search, UserPlus } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { CONVERSATION_PIN_SCOPES, orderByPins, useBotPins } from '@/hooks/useBotPins';
 import { ResizableWorkspaceSidebar } from '../../components/ResizableWorkspaceSidebar';
 import { ConversationCollapsedRail } from './ConversationCollapsedRail';
 import type { ConversationCollapsedRailSection } from './ConversationCollapsedRail';
@@ -82,6 +83,9 @@ export function ConversationSidebarContent(props: ConversationSidebarProps) {
   const friendRemoval = useFriendBotRemoval({ retryFriend: directory.retryFriend });
   const [search, setSearch] = useState('');
   const keyword = search.trim().toLowerCase();
+  // 置顶是用户级服务端偏好:三个分组各自独立、每组最多 5 个。列表只按置顶
+  // 集合重排,未置顶项保持后端返回的更新时间顺序(AC-8)。
+  const pins = useBotPins(CONVERSATION_PIN_SCOPES);
   // 搜索打点（perf-rum-ledger-completion，台账"搜索框输入 ≤1s（含防抖）"）：本地同步
   // 过滤无请求——300ms 静默即一次操作，actionStart/首反馈/终态同帧收口，真实反映毫秒级；
   // 续击未静默的前轮样本作废（cancelled），空输入不起操作。
@@ -112,9 +116,18 @@ export function ConversationSidebarContent(props: ConversationSidebarProps) {
     }, 300);
   };
   const isSearching = keyword.length > 0;
-  const filteredManaged = filterBots(managedBots, keyword);
-  const filteredTeam = filterBots(teamBots, keyword);
-  const filteredFriend = filterBots(friendBots, keyword);
+  const filteredManaged = useMemo(
+    () => orderByPins(filterBots(managedBots, keyword), pins.pinnedIds('conversation:managed'), (view) => view.bot.botId),
+    [managedBots, keyword, pins],
+  );
+  const filteredTeam = useMemo(
+    () => orderByPins(filterBots(teamBots, keyword), pins.pinnedIds('conversation:team'), (view) => view.bot.botId),
+    [teamBots, keyword, pins],
+  );
+  const filteredFriend = useMemo(
+    () => orderByPins(filterBots(friendBots, keyword), pins.pinnedIds('conversation:friend'), (view) => view.bot.botId),
+    [friendBots, keyword, pins],
+  );
   // 组名与分组顺序按 v2 设计稿对齐(dmore index.html 侧栏实测):我管理的 Bot / 我协作的 Bot / 好友 Bot。
   // (2026-11-04 微调:团队组更名「团队空间 Bot」;2026-11-05 再更名「我协作的 Bot」——对齐接口语义
   //  (collaborations=我持有协作记录的 Bot,owner 非我),与「我管理的 Bot」形成 owner/collaborator 对仗。)
@@ -176,7 +189,16 @@ export function ConversationSidebarContent(props: ConversationSidebarProps) {
               emptyHint={managedEmptyHint}
               infoHint="所有空间下我创建并拥有的 Bot"
               isSearching={isSearching}
-              renderItem={(view) => <ManagedItem key={view.bot.botId} view={view} props={props} />}
+              renderItem={(view) => (
+                <ManagedItem
+                  key={view.bot.botId}
+                  view={view}
+                  props={props}
+                  pinned={pins.isPinned('conversation:managed', view.bot.botId)}
+                  pinPending={pins.isPending('conversation:managed', view.bot.botId)}
+                  onTogglePin={() => void pins.togglePin('conversation:managed', view.bot.botId)}
+                />
+              )}
               collapsible
               collapsed={!isSearching && props.store.collapsedBotGroups.managed === true}
               onToggleCollapsed={() =>
@@ -202,7 +224,16 @@ export function ConversationSidebarContent(props: ConversationSidebarProps) {
               items={filteredTeam}
               emptyTitle="暂无协作的 Bot"
               isSearching={isSearching}
-              renderItem={(view) => <ManagedItem key={view.bot.botId} view={view} props={props} />}
+              renderItem={(view) => (
+                <ManagedItem
+                  key={view.bot.botId}
+                  view={view}
+                  props={props}
+                  pinned={pins.isPinned('conversation:team', view.bot.botId)}
+                  pinPending={pins.isPending('conversation:team', view.bot.botId)}
+                  onTogglePin={() => void pins.togglePin('conversation:team', view.bot.botId)}
+                />
+              )}
               collapsible
               infoHint="团队空间下其他成员创建并邀请我协作的 Bot"
               collapsed={!isSearching && props.store.collapsedBotGroups.team === true}
@@ -222,7 +253,15 @@ export function ConversationSidebarContent(props: ConversationSidebarProps) {
               infoHint="从发现菜单中以用户身份申请添加的好友 Bot"
               isSearching={isSearching}
               renderItem={(view) => (
-                <FriendItem key={view.bot.botId} view={view} props={props} onRemoveFriend={friendRemoval.open} />
+                <FriendItem
+                  key={view.bot.botId}
+                  view={view}
+                  props={props}
+                  onRemoveFriend={friendRemoval.open}
+                  pinned={pins.isPinned('conversation:friend', view.bot.botId)}
+                  pinPending={pins.isPending('conversation:friend', view.bot.botId)}
+                  onTogglePin={() => void pins.togglePin('conversation:friend', view.bot.botId)}
+                />
               )}
               collapsible
               collapsed={!isSearching && props.store.collapsedBotGroups.friend === true}

@@ -177,6 +177,7 @@ from .authorized_apps import app_view_router as authorized_bots_router
 from .authorized_apps import router as authorized_apps_router
 from .authorized_apps import user_router as user_authorized_apps_router
 from .bots import router as bots_router
+from .bot_pins.router import router as bot_pins_router
 from .managed_bots.router import router as managed_bots_router
 from .bots.classification import router as classification_router
 from .bots.overview import router as bot_overview_router
@@ -732,6 +733,13 @@ def build_public_router() -> APIRouter:
     # `/{bot_id}` would capture "copy" as a bot id.
     public.include_router(
         bot_copy_router, responses=ERROR_RESPONSES, dependencies=_PUBLIC_AUTH
+    )
+    # User-level pin preferences are a literal group under the bots namespace;
+    # mount it before the ``{bot_id}`` wildcard or GET ``/pins`` would be read
+    # as a Bot id. It carries no Bot grant: a pin is a display preference for
+    # the caller, not an authority over the named Bot.
+    public.include_router(
+        bot_pins_router, responses=ERROR_RESPONSES, dependencies=_PUBLIC_AUTH
     )
     # `bots` is mixed too, but stays last for the wildcard-ordering rule above.
     public.include_router(

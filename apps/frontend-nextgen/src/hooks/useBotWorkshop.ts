@@ -24,8 +24,9 @@ import { useBotWorkshopStore } from '@/stores/botWorkshopStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { markRequestReady } from '@/tracking/perf';
 import { history } from '@umijs/max';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { toast } from 'sonner';
+import { orderByPins, useBotPins } from '@/hooks/useBotPins';
 import { useBotWorkshopAccess } from './useBotWorkshopAccess';
 import { Points } from '@/tracking/points';
 import { Tracert } from '@/utils/tracert';
@@ -43,6 +44,27 @@ export function useBotWorkshop() {
   const spaceLoading = useSpaceContext((space) => space.loading);
   const spaceError = useSpaceContext((space) => space.error);
   const spaceId = currentSpaceId === undefined ? '' : String(currentSpaceId);
+  // Bot 管理页按空间独立维护置顶:scope 随当前空间切换,列表按置顶集合重排。
+  const pinScope = spaceId ? `space:${spaceId}` : '';
+  const pinScopes = useMemo(() => (pinScope ? [pinScope] : []), [pinScope]);
+  const pins = useBotPins(pinScopes, Boolean(pinScope));
+  const orderedItems = useMemo(
+    () => (pinScope ? orderByPins(state.items, pins.pinnedIds(pinScope), (bot: BotDomain) => bot.id) : state.items),
+    [state.items, pinScope, pins],
+  );
+  const pinnedBotIds = useMemo(
+    () => new Set(pinScope ? pins.pinnedIds(pinScope) : []),
+    [pinScope, pins],
+  );
+  const pinPendingBotIds = useMemo(
+    () =>
+      new Set(
+        state.items
+          .filter((bot: BotDomain) => pins.isPending(pinScope, bot.id))
+          .map((bot: BotDomain) => bot.id),
+      ),
+    [state.items, pinScope, pins],
+  );
   const loadSequence = useRef(0);
   const { keyword, engine, deployment, serviceMode, page, pageSize } = state;
   // 列表筛选打点（perf-rum-ledger-completion，台账"列表筛选条件选择 ≤1s"）：筛选变化起
@@ -165,6 +187,12 @@ export function useBotWorkshop() {
   );
   return {
     ...state,
+    items: orderedItems,
+    pinnedBotIds,
+    pinPendingBotIds,
+    togglePin: (bot: BotDomain) => {
+      if (pinScope) void pins.togglePin(pinScope, bot.id);
+    },
     spaceId,
     currentUserId: currentOpenApiUserId,
     currentSpaceKind: currentSpace?.spaceType === 'TEAM' ? 'team' : 'personal',

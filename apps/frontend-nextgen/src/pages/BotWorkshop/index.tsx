@@ -196,6 +196,9 @@ const BotWorkshopPage: React.FC = () => {
                       onRetryCopy={(bot) => void workshop.retryCopy(bot.id)}
                       onClaimLock={workshop.claimLock}
                       onReleaseLock={workshop.releaseLock}
+                      pinnedBotIds={workshop.pinnedBotIds}
+                      pinPendingBotIds={workshop.pinPendingBotIds}
+                      onTogglePin={workshop.togglePin}
                       getInventoryActions={(bot) => ({
                         view: workshop.inventoryActionFor(bot, 'view'),
                         chat: workshop.inventoryActionFor(bot, 'chat'),
