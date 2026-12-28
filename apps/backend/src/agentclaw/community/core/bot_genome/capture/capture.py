@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, NamedTuple, Protocol, TypeVar
 
+from avernet_genome.gene_paths import persona_path, resource_path, skill_path
 from pydantic import ValidationError
 
 from agentclaw.community.core.content_store import canonical_tree_bytes
@@ -248,7 +249,8 @@ class _Builder:
 
 
 async def capture_spec(
-    reader: BotStateReader, bot: BotRef, *, validator: SkillPackageValidator, bounded: bool = True
+    reader: BotStateReader, bot: BotRef, *, validator: SkillPackageValidator, bounded: bool = True,
+    published_documents: dict[str, bytes] | None = None,
 ) -> CapturedSpec:
     """The bot's current state as a spec, plus the produced bytes to file.
 
@@ -260,6 +262,9 @@ async def capture_spec(
     file entries than a revision may, and still be exactly its revision.
     Every entry is validated either way; only the list-level limit is skipped.
     """
+    # A trusted publication view uses the normal validation and content limits
+    # of capture. Policy and diff limits apply to later candidate edits.
+    published = published_documents or {}
     refusal = await reader.refusal(bot)
     if refusal is not None:
         raise CaptureRefused([Reason("not_capturable", "bot", refusal)])
@@ -269,7 +274,11 @@ async def capture_spec(
     for file in await reader.persona_files(bot):
         if file.type in _RESERVED_PERSONA:
             continue
-        text = agents_md_text(file.text) if file.type == "AGENTS.md" else file.text
+        text = file.text
+        if published and persona_path(file.type) in published:
+            text = published[persona_path(file.type)].decode("utf-8")
+        if file.type == "AGENTS.md":
+            text = agents_md_text(text)
         entry = build.entry(
             PersonaFile, f"persona/{file.type}", type=file.type, digest=build.store(text.encode("utf-8"))
         )
@@ -282,7 +291,10 @@ async def capture_spec(
         entry: SkillEntry | None
         if skill.origin == SkillOrigin.LOCAL:
             try:
-                validated = validator.validate_directory(list(skill.files))
+                files = list(skill.files)
+                if published:
+                    files = [CapturedFile(name, published.get(skill_path(skill.name, name), data)) for name, data in files]
+                validated = validator.validate_directory(files)
             except ValueError as exc:
                 build.reasons.append(Reason("skill_package", location, f"not a valid skill package: {exc}"))
                 continue
@@ -327,9 +339,13 @@ async def capture_spec(
             continue
         seen[path.rstrip("/")] = resource.path
         if path.endswith("/"):
-            digest = build.store(canonical_tree_bytes(list(resource.files)))
+            files = list(resource.files)
+            if published:
+                files = [CapturedFile(name, published.get(resource_path(path, name), data)) for name, data in files]
+            digest = build.store(canonical_tree_bytes(files))
         elif len(resource.files) == 1:
-            digest = build.store(resource.files[0].data)
+            data = resource.files[0].data
+            digest = build.store(published.get(resource_path(path), data) if published else data)
         else:
             build.reasons.append(Reason("resource_path", location, "a file resource has exactly one member"))
             continue

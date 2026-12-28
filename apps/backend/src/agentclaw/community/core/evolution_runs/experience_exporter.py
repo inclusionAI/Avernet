@@ -56,6 +56,7 @@ class BotExperienceSnapshotSpec:
     draft_only: bool = False
     draft_base: str | None = None
     active_base: str | None = None
+    publication: dict[str, int | str | list[str] | None] | None = None
 
 
 @runtime_checkable

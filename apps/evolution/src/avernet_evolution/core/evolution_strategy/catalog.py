@@ -148,6 +148,14 @@ CAPABILITIES: tuple[Capability, ...] = (
         providers={Engine.OPENCLAW: "engine-adapter/openclaw-session-export"},
     ),
     Capability(
+        name="experience.candidates",
+        version=1,
+        context_part=ContextPart.EXPERIENCE,
+        always_granted=False,
+        calls=(CapabilityCall("candidates"),),
+        providers={Engine.OPENCLAW: "platform/bot-candidate-history"},
+    ),
+    Capability(
         name="experience.feedback",
         version=1,
         context_part=ContextPart.EXPERIENCE,

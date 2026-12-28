@@ -12,6 +12,7 @@ from agentclaw.community.core.evolution_runs.experience_exporter import (
 from ..mount_loop import enqueue_mounted
 from . import (
     bot_catalog,
+    candidate_history,
     bot_profiles,
     datasets,
     feedback,
@@ -29,6 +30,7 @@ from .bot_access import owner_enabled, owner_request, target_address
 from .releases import identity_owner
 from .repositories import independent, resolve_independent, resolve_targets
 from .strategy_wakeup import wakeup_limit
+from .publication import freeze, replaceable
 
 
 def bot_options(target, args):
@@ -212,6 +214,19 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
         )
     args = request.get("params", {})
     require(isinstance(args, dict) and len(encode(args)) <= 32768)
+    history = None if is_repo else candidate_history.options(args)
+    if history:
+        require(
+            mode == "strategy_and_eval"
+            and candidate_history.CAPABILITY in datasets.needs(ctx, approved),
+            "candidate_history_not_supported",
+        )
+    if not is_repo:
+        args = {
+            k: v
+            for k, v in args.items()
+            if k not in ("include_candidates", "candidate_history")
+        }
     if "params_schema" in info:
         schema = info["params_schema"]
         # The host bounds these two selectors. Existing Bot releases may declare
@@ -330,9 +345,14 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
             **options,
         }
         bot = ctx.resolve_bot(BotExperienceSnapshotSpec(**exp))
-        if automatic or options["include_sessions"] or options["include_feedback"]:
+        if (
+            automatic
+            or history
+            or options["include_sessions"]
+            or options["include_feedback"]
+        ):
             require(bot.owner_id == owner, "owner_required", Failure.DENIED)
-        exp.update(owner_id=bot.owner_id, revision_ref=ctx.parent(bot))
+        exp.update(owner_id=bot.owner_id, **freeze(ctx, bot, exp))
         refs = {
             ref.name: ref.revision for ref in ctx.bots.registry.get().list_refs(bot)
         }
@@ -342,10 +362,12 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
             active_base=refs.get("active"),
         )
         require(
-            exp["active_base"] in (None, exp["revision_ref"]),
+            exp.get("publication") or exp["active_base"] in (None, exp["revision_ref"]),
             "target_changed",
             Failure.CONFLICT,
         )
+        if pin := exp.get("publication"):
+            pin["replaceable"] = replaceable(ctx, bot, pin, exp["draft_base"])
         kwargs.update(bot_experience=exp)
         goal = args.get("goal", "")
         if info.get("template"):
@@ -418,9 +440,11 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
     if publisher:
         spec["api"]["profile_publisher"] = publisher
         spec["api"]["shared_profile_ref"] = "bp_" + spec["conditions_sha256"]
-    if not is_repo and (exp["include_sessions"] or exp["include_feedback"]):
+    if history:
+        spec["api"]["candidate_history"] = candidate_history.bind(ctx, spec, history)
+    if not is_repo and (history or exp["include_sessions"] or exp["include_feedback"]):
         spec["api"]["experience_version"] = 1
-        if not automatic and not cfg.dynamic_bot_targets:
+        if not automatic and not history and not cfg.dynamic_bot_targets:
             spec["api"]["legacy_history"] = True
     if cfg.strategy_model and "models@1" in datasets.needs(ctx, approved):
         spec["api"]["strategy_model"] = cfg.strategy_model
