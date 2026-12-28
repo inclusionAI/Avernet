@@ -50,6 +50,12 @@ from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.plugin_api.models import BotModel
 
 
+def _applicant_display_name(data: dict, user_id: str) -> str:
+    """Use the identity snapshot already resolved when the request was created."""
+    name = data.get("applicant_name")
+    return name.strip() if isinstance(name, str) and name.strip() else user_id
+
+
 class _BotEditorWorkOrderRepository:
     """Own the atomic create/review workflows specific to Bot editors."""
 
@@ -316,7 +322,7 @@ class _BotEditorWorkOrderRepository:
                 bot_id=bot.bot_id,
                 owner_id=bot.owner_id,
                 user_id=applicant_user_id,
-                user_name=applicant_user_id,
+                user_name=_applicant_display_name(data, applicant_user_id),
                 role=CollaboratorRole.ADMIN.value,
                 operator_id=bot.owner_id,
                 env=env,
@@ -457,7 +463,7 @@ class _BotEditorWorkOrderRepository:
                             bot_id=bot_id,
                             owner_id=owner_id,
                             user_id=work_order.applicant_user_id,
-                            user_name=work_order.applicant_user_id,
+                            user_name=_applicant_display_name(data, work_order.applicant_user_id),
                             role=CollaboratorRole.ADMIN.value,
                             operator_id=reviewer_user_id,
                             env=env,
@@ -607,7 +613,7 @@ class _BotEditorWorkOrderRepository:
                     bot_id=bot_id,
                     owner_id=owner_id,
                     user_id=order.applicant_user_id,
-                    user_name=order.applicant_user_id,
+                    user_name=_applicant_display_name(data, order.applicant_user_id),
                     role=CollaboratorRole.ADMIN.value,
                     operator_id=SYSTEM_REVIEWER_USER_ID,
                     env=env,

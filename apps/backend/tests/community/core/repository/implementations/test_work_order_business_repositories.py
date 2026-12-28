@@ -529,6 +529,7 @@ def test_bot_editor_request_approval_grants_admin_without_changing_existing_role
             .one()
         )
         assert collaborator.role == (existing_role or "admin")
+        assert collaborator.user_name == "Applicant"
         assert collaborator.operator_id == "owner-1"
         member = (
             session.query(SpaceMemberModel)

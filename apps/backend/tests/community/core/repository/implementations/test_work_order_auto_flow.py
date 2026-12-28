@@ -197,6 +197,7 @@ def test_auto_bot_completion_requires_policy_and_commits_result(setup, existing_
             "bot_id": "auto-bot",
             "owner_id": "owner",
             "space_id": space_id,
+            "applicant_name": "申请人花名",
         },
     )
 
@@ -230,6 +231,7 @@ def test_auto_bot_completion_requires_policy_and_commits_result(setup, existing_
             .one()
         )
         assert order.status == WorkOrderStatus.APPROVED.value
+        assert collaborator.user_name == ("Alice" if existing_role else "申请人花名")
         assert collaborator.role == (existing_role or "admin")
         assert collaborator.operator_id == ("owner" if existing_role else "SYSTEM")
         member = (

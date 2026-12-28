@@ -227,10 +227,17 @@ def resolve_stage_bind_id(
     # Records come back newest-first; scoped to this bot row, so "newest"
     # cannot mean "some other owner's".
     records = publish_repo.list_by_source_bot(bot_pk, env)
-    return published_stage_binding(
+    bind_id = published_stage_binding(
         records, bot_id=bot_id, stage=stage, env=env,
         binding_is_active=lambda bind_id: _binding_is_active(binding_repo, bind_id),
     )
+    if stage == STAGE_ONLINE:
+        binding = binding_repo.get_by_id(bind_id)
+        if binding is not None and binding.status == "RELEASED":
+            raise EngineStageNotLiveError(
+                f"online runtime binding has been released for bot={bot_id} env={env}"
+            )
+    return bind_id
 
 
 def published_stage_record(
