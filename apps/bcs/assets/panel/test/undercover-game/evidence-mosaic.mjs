@@ -24,8 +24,8 @@ const root = createRoot(frame);
 const consoleWrites = ['log', 'info', 'warn', 'error', 'debug'].map((method) => mock.method(console, method));
 const storageWrites = mock.method(window.Storage.prototype, 'setItem');
 const addressChanges = ['pushState', 'replaceState'].map((method) => mock.method(window.history, method));
-const mosaic = () => frame.querySelector('[data-region="tribunal-ledger"]');
-const workflow = () => mosaic().querySelector('[data-region="notebook-workflow"]');
+const mosaic = () => frame.querySelector('[data-region="evidence-mosaic"]');
+const workflow = () => mosaic().querySelector('[data-region="mosaic-workflow"]');
 
 function assertNoLeak() {
   const calls = (spy) => spy.mock.calls.map((call) => formatWithOptions({ depth: null }, ...call.arguments));
@@ -53,16 +53,22 @@ try {
   assert.equal(mosaic(), null);
   await ensureMosaic();
   assert.equal(button('证据拼图').getAttribute('aria-pressed'), 'true');
-  assert.equal(mosaic().querySelectorAll('.c[data-seat]').length, 6);
+  assert.equal(mosaic().querySelectorAll('.mosaic-tile[data-seat]').length, 6);
   assert.equal(workflow().querySelectorAll('.step').length, 7);
   assert.doesNotMatch(mosaic().textContent, /雨伞/);
 
-  const first = mosaic().querySelector('.c');
-  const mark = first.querySelector('button');
+  const first = mosaic().querySelector('.mosaic-tile');
+  const second = mosaic().querySelectorAll('.mosaic-tile')[1];
+  const mark = first.querySelector('.mosaic-mark');
   mark.focus();
   assert.equal(document.activeElement, mark);
   await act(() => mark.click());
-  assert.equal(mark.textContent, '可疑');
+  assert.equal(mark.textContent, '待核');
+  await act(() => {
+    first.focus();
+    first.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+  });
+  assert.equal(document.activeElement, second, 'arrow navigation moves real focus');
   assertNoLeak();
 
   const voteFixture = await load('vote');
@@ -85,7 +91,7 @@ try {
 
   await load('out');
   await ensureMosaic();
-  assert.equal(mosaic().querySelector('.c[data-seat="6"]').getAttribute('data-o'), 'true');
+  assert.equal(mosaic().querySelector('.mosaic-tile[data-seat="6"]').getAttribute('data-out'), 'true');
 
   await load('finished');
   await ensureMosaic();

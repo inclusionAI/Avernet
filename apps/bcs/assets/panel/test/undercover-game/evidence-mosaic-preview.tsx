@@ -15,10 +15,17 @@ function renderScene() {
   const fixture = notebookScenario(selector.value);
   globalThis.fetch = fixture.fetch;
   root.render(<UndercoverGamePanel {...fixture.params} />);
-  setTimeout(() => {
+  let attempts = 0;
+  const openMosaic = () => {
     const button = [...document.querySelectorAll('button')].find((item) => item.textContent === '证据拼图');
-    if (button && button.getAttribute('aria-pressed') !== 'true') button.click();
-  }, 60);
+    const panel = document.querySelector('[data-panel-viewport]');
+    if (button && panel?.getAttribute('data-panel-theme') === 'room') {
+      button.click();
+      return;
+    }
+    if (++attempts < 30) window.setTimeout(openMosaic, 50);
+  };
+  window.setTimeout(openMosaic, 50);
 }
 selector.value = Object.hasOwn(scenes, query.get('mode') ?? '') ? query.get('mode')! : 'speech';
 selector.onchange = renderScene;
