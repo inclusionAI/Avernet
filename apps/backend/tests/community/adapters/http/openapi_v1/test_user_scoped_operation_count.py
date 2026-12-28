@@ -198,4 +198,5 @@ def test_the_pinned_number_of_operations_take_it():
     # take the explicit user_id like the rest of the Todo surface: 389 -> 391.
     # Caller conversation-status and restart explicitly address the authenticated
     # user and source Bot: 391 -> 393.
-    assert len(taking) == 393
+    # Bot pin read/write are the caller's own preference and take user_id: 393 -> 395.
+    assert len(taking) == 395
