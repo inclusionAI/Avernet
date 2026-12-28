@@ -114,6 +114,9 @@ _BOT_FREE = frozenset(
         "logs",
         "market",
         "metadata",
+        # The caller's own pin preferences: the collection names no Bot, and
+        # the per-item PUT carries the Bot after the literal group.
+        "pins",
         'template-queries', 'template-config-for-others', 'restart-for-others', 'status-for-others',
         "mcp",
         # `routines/all` is the owner-level aggregate: it lists the named
