@@ -15,7 +15,7 @@ from agentclaw.community.core.bot_genome.models import (
 
 from ..experience_exporter import genome_text_files
 from .bot_workspace import LEGACY_TARGET, published_document
-from .objects import require
+from .objects import digest, require
 from .protocols import Failure, Rejected
 
 
@@ -161,14 +161,21 @@ def replaceable(ctx, bot, pin, draft_ref):
     def read(rev):
         return documents(registry, bot, registry.get_revision(bot, rev))
 
-    before, winner, current = (
-        read(job["parent_revision"]),
-        read(job["revision"]),
-        read(pin["editor_revision"]),
-    )
+    current = read(pin["editor_revision"])
+    if "managed_documents" in job:
+        # Carry provenance across changes of scope, but never restore ownership
+        # of bytes edited by hand. Paths and contents stay out of the receipt.
+        managed = job["managed_documents"]
+        return sorted(
+            gene
+            for gene, data in current.items()
+            if managed.get(digest(gene.encode())) == digest(data)
+        )
+    # Legacy receipts can attest only the files changed by that one winner.
+    before, winner = read(job["parent_revision"]), read(job["revision"])
     return [
         gene
-        for gene in pin["documents"]
+        for gene in winner
         if before.get(gene) != winner.get(gene)
         and current.get(gene) == winner.get(gene)
     ]

@@ -173,7 +173,17 @@ async def prepare_edits(registry, bot, snapshot, candidate, patch, validator, re
                     kind, path, original.get(op.target, change.before), change.after
                 )
             )
-    return editor, child, merged.revision.id, replacements
+    managed = {}
+    if pin:
+        # A replacement is authoritative only after the full editor and draft
+        # ref have been verified. Unchanged, unmanaged manual bytes stay private.
+        genes = set(pin.get("replaceable", ()))
+        for gene, change in result.changed_files.items():
+            if original.get(gene, change.before) != change.after:
+                genes.add(gene)
+        final_files = documents(registry, bot, merged)
+        managed = {digest(gene.encode()): digest(final_files[gene]) for gene in genes}
+    return editor, child, merged.revision.id, replacements, managed
 
 
 class DraftEditor:
@@ -320,7 +330,7 @@ class DraftEditor:
                 (pair["publish_id"], pair["version"])
                 == (pin["publish_id"], pin["version"])
             )
-        parent, child, target, edits = await prepare_edits(
+        parent, child, target, edits, managed = await prepare_edits(
             registry,
             bot,
             snapshot,
@@ -389,6 +399,7 @@ class DraftEditor:
                 registry, bot, final, snapshot, review, editor_revision=target
             )
             return receipt | {
+                **({"managed_documents": managed} if pin else {}),
                 "editor_verified": True,
                 "assets": len(edits),
                 "publish_id": pair["publish_id"],

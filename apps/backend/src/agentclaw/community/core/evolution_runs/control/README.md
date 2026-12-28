@@ -227,7 +227,10 @@ Only the approved, passing winner can replace its edited files. The worker
 rechecks the publication, edit permissions, editor capture and refs. A new
 draft created by this job is pinned across restart and retries. A changed
 file can replace a divergent draft only when its bytes still match the
-previous verified RSI delivery to that exact draft. A manual change to the
+verified RSI delivery history of that exact draft. Each receipt carries
+forward the path and content hashes of earlier RSI edits whose bytes still
+match, including files outside the latest patch. A manual edit breaks that
+chain for the affected file. A manual change to the
 same file returns `draft_edit_conflict` before any write. Unrelated draft edits
 are retained, so the receipt can include a distinct `draft_revision`.
 Failed writes are compensated from the original draft while the guards hold.

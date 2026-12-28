@@ -376,3 +376,131 @@ def test_pinned_documents_outside_the_patch_are_never_rewritten(case, tmp_path):
     captured = freeze(case.ctx, case.bot, {"allowed_genes": ["persona"]})
     assert captured["publication"]["documents"] == ["persona/SOUL.md"]
     assert world.registry.list_refs(case.bot) == []
+
+
+@pytest.mark.parametrize("manual", [False, True])
+@pytest.mark.parametrize("narrow", [False, True])
+def test_three_unpublished_deliveries_keep_per_document_ownership(
+    case, tmp_path, manual, narrow
+):
+    from avernet_genome.patch_models import GenomePatch
+    from avernet_genome.text_diff import unified_diff
+    from agentclaw.community.core.bot_genome.models import (
+        Provenance,
+        ProvenanceKind,
+        RevisionStatus,
+        RunScope,
+    )
+    from agentclaw.community.core.evolution_runs.control.publication import (
+        freeze,
+        replaceable,
+    )
+    from agentclaw.community.core.evolution_runs.control.protocols import Rejected
+    from agentclaw.community.core.evolution_runs.experience_exporter import (
+        BotExperienceSnapshotSpec,
+    )
+    from tests.community.core.bot_genome.service_fixtures import World
+
+    c = case
+    world = World(tmp_path)
+    world.reader = c.reader
+    registry = world.registry
+    root = tmp_path / "release"
+    (root / "workspace/data").mkdir(parents=True)
+    soul, notes = "persona/SOUL.md", "resources/data/notes.md"
+    (root / "workspace/SOUL.md").write_bytes(c.files[soul])
+    (root / "workspace/data/notes.md").write_bytes(c.files[notes])
+
+    class Ports:
+        def published_workspace(self, bot):
+            return 12, 7, 13, root
+
+        def include_document(self, gene, rules):
+            return gene in rules
+
+    c.ctx.bots = Ports()
+    c.ctx.bots.registry = NS(get=lambda: registry)
+    c.ctx.cfg.scopes = {"bot": "scope"}
+    c.ctx.owned = lambda row: True
+    rows = {}
+    c.ctx.journal.get = lambda scope, rid: rows.get(rid)
+    current = None
+    for index, (gene, text) in enumerate(
+        [(notes, "first\n"), (soul, "second\n"), (notes, "third\n")], 1
+    ):
+        if manual and index == 3:
+            c.data["notes.md"] = b"manual\n"
+        rules = (gene,) if narrow else (notes, soul)
+        rid = f"run{index}"
+        frozen = freeze(c.ctx, c.bot, dict(allowed_genes=rules))
+        pin = frozen["publication"]
+        pin["replaceable"] = replaceable(c.ctx, c.bot, pin, current)
+        snapshot = BotExperienceSnapshotSpec(
+            **frozen,
+            bot_id=c.bot.bot_id,
+            entity_id=c.bot.entity_id,
+            actor_id="owner",
+            owner_id="owner",
+            bot_type="service",
+            draft_only=True,
+            draft_base=current,
+            allowed_genes=rules,
+        )
+        patch = GenomePatch.model_validate(
+            dict(
+                patch_schema=1,
+                base=frozen["revision_ref"],
+                ops=[
+                    dict(
+                        op="file.edit",
+                        target=gene,
+                        edits=[
+                            dict(
+                                kind="diff",
+                                diff=unified_diff(c.files[gene].decode(), text),
+                            )
+                        ],
+                    )
+                ],
+                rationale="improve",
+                evidence=["eval:" + rid],
+            )
+        )
+        candidate = asyncio.run(
+            registry.commit_patch(
+                c.bot,
+                patch,
+                created_by=Provenance(
+                    ProvenanceKind.STRATEGY_RUN,
+                    "test@1.0.0",
+                    run_id=rid,
+                    principal="owner",
+                ),
+                run=RunScope(rid, "test@1.0.0", rules),
+                status=RevisionStatus.CANDIDATE,
+            )
+        ).revision.revision.id
+        delivery = c.editor.apply(
+            c.ctx,
+            c.bot,
+            snapshot,
+            c.p["review"] | {"evaluation_id": rid},
+            c.pair,
+            candidate,
+            patch.model_dump_json().encode(),
+            resume=False,
+            mark_applying=lambda: None,
+        )
+        if manual and index == 3:
+            with pytest.raises(Rejected) as err:
+                asyncio.run(delivery)
+            assert err.value.code == "draft_edit_conflict"
+            break
+        job = asyncio.run(delivery) | {"draft_publication_id": 13}
+        current = registry.get_revision(c.bot, "draft").revision.id
+        rows[rid] = {
+            "payload": dict(spec=c.spec, delivery=job, candidate_revision=candidate)
+        }
+    assert c.data["notes.md"] == (b"manual\n" if manual else b"third\n")
+    assert c.data["SOUL.md"] == b"second\n"
+    assert (root / "workspace/data/notes.md").read_bytes() == c.files[notes]
