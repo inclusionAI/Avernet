@@ -2,7 +2,7 @@ from contextlib import contextmanager
 import json
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 
 from agentclaw.community.core.bot_chat.models import AcOtelLogObservation, AcOtelLogTrace, AwLangfuseTrace
@@ -28,6 +28,30 @@ class _Db:
             raise
         finally:
             session.close()
+
+
+@pytest.mark.parametrize(
+    "name",
+    [None, "", "a" * 255, "中" * 256, "😀" * 257, "tool " + "x" * 265],
+    ids=["missing", "empty", "below-limit", "at-limit", "emoji-over-limit", "long-tool"],
+)
+def test_otel_upserts_limit_only_long_names(name):
+    db = _Db()
+    repo = BotChatDbRepository(db)
+    metadata = {"attributes": {"detail": "x" * 300}}
+
+    for current in (name, "新" * 270, "short"):
+        span = {"trace_id": "trace-name", "name": current, "metadata": metadata}
+        repo.upsert_ocb_observation({**span, "observation_id": "obs-name"})
+        repo.upsert_ocb_trace(span)
+
+        with db.orm_session() as session:
+            observation = session.query(AcOtelLogObservation).one()
+            trace = session.query(AcOtelLogTrace).one()
+            assert observation.name == (current or "")[:256]
+            assert trace.name == (current or "bot_chat")[:256]
+            assert json.loads(observation.metadata_json) == metadata
+            assert json.loads(trace.metadata_json) == metadata
 
 
 def test_ocb_trace_usage_falls_back_to_observation_usage():
@@ -404,3 +428,57 @@ def test_upsert_ocb_observation_updates_existing_row():
         assert row.usage_input_tokens == 3
         assert metadata["attributes"]["usage_details"]["total"] == 2
         assert metadata["attributes"]["cost_details"]["total"] == 0.02
+
+
+@pytest.mark.parametrize("kind", ["trace", "observation"])
+def test_otel_mysqlconnector_replaces_delimiters_without_changing_sql(monkeypatch, kind):
+    db = _Db()
+    repo = BotChatDbRepository(db)
+    monkeypatch.setattr(db._engine.dialect, "name", "mysql")
+    statements = []
+
+    @event.listens_for(db._engine, "before_cursor_execute")
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    value = "中文😀 ' \\ DeLiMiTeR $$ " + "delimiter " * 40
+    expected = "中文😀 ' \\ DeLi_iTeR $$ " + "deli_iter " * 40
+    # Truncation leaves the second keyword incomplete, so only the first can match.
+    name = "DELIMITER " + "长" * 241 + "delimiter $$"
+    data = dict(name=name, input=[value], output=value, metadata={"k": value}, payload_digest="original")
+    if kind == "trace":
+        write, model = repo.upsert_ocb_trace, AcOtelLogTrace
+    else:
+        write, model = repo.upsert_ocb_observation, AcOtelLogObservation
+        data["status_message"] = value
+
+    baseline = []
+    for driver, stored in [("pymysql", value), ("mysqlconnector", expected)]:
+        monkeypatch.setattr(db._engine.dialect, "driver", driver)
+        data["trace_id"] = data["observation_id"] = driver
+        statements.clear()
+        assert write(data) == "inserted"
+        if baseline:
+            assert statements == baseline
+        baseline = statements.copy()
+        with db.orm_session() as session:
+            row = session.query(model).filter_by(trace_id=driver).one()
+            prefix = "DELI_ITER " if driver == "mysqlconnector" else "DELIMITER "
+            assert row.name == prefix + "长" * 241 + "delim"
+            assert row.output == stored
+            assert len(row.output.encode()) == len(value.encode())
+            assert json.loads(row.input) == [stored]
+            assert json.loads(row.metadata_json) == {"k": stored}
+            assert row.payload_digest == "original"
+            if kind == "observation":
+                assert row.status_message == stored
+        assert data["metadata"]["k"] == value
+
+    statements.clear()
+    assert write(data) == "updated"
+    assert not any(sql.lower().startswith("update") for sql in statements)
+    data["output"] = "DELIMITER\t// delimiter. delimiter\\n delimiter\u00a0 delimiter"
+    write(data)
+    with db.orm_session() as session:
+        row = session.query(model).filter_by(trace_id="mysqlconnector").one()
+        assert row.output == "DELI_ITER\t// delimiter. delimiter\\n delimiter\u00a0 delimiter"

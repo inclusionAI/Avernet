@@ -5,15 +5,46 @@ from __future__ import annotations
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from hashlib import sha256
 import json
+import re
 from typing import Any
 
-from sqlalchemy import func
+from sqlalchemy import func, inspect
+from sqlalchemy.orm import Session
 
 from agentclaw.community.core.bot_chat.models import (
     AcOtelLogBizRef,
     AcOtelLogObservation,
     AcOtelLogTrace,
 )
+
+
+_DELIMITER = re.compile(r"(deli)m(iter)(?=\s)", re.ASCII | re.IGNORECASE)
+
+
+def _otel_name(value: str) -> str:
+    # Both OTEL name columns are VARCHAR(256). Leave the original span intact.
+    return value[:256] if isinstance(value, str) else value
+
+
+def _protect_otel_text(session: Session, row: AcOtelLogTrace | AcOtelLogObservation) -> None:
+    """Keep mysql-connector's script parser from treating span text as DELIMITER commands."""
+    dialect = session.get_bind().dialect
+    if dialect.name != "mysql" or dialect.driver != "mysqlconnector":
+        return
+
+    fields = ("name", "input", "output", "metadata_json")
+    if isinstance(row, AcOtelLogObservation):
+        fields += ("status_message",)
+    state = inspect(row)
+    for field in fields:
+        # History excludes unchanged values without loading expired columns.
+        added = state.attrs[field].history.added
+        if not added or not isinstance(added[0], str):
+            continue
+        # Replace only the ASCII m/M, keeping the byte length and ordinary SQL bindings.
+        value, count = _DELIMITER.subn(r"\1_\2", added[0])
+        if count:
+            setattr(row, field, value)
 
 
 def _decimal_for_column_or_none(value: Any, column: Any) -> Decimal | None:
@@ -92,7 +123,7 @@ class BotChatDbWriteMixin:
             row.bot_id = bot_id
             row.engine = source.get("engine") or trace.get("engine")
             row.collector = source.get("collector") or trace.get("collector")
-            row.name = trace.get("name") or "bot_chat"
+            row.name = _otel_name(trace.get("name") or "bot_chat")
             row.input = self._json_dumps(trace.get("input"))
             row.output = self._json_dumps(trace.get("output"))
             row.metadata_json = self._json_dumps(metadata)
@@ -132,6 +163,7 @@ class BotChatDbWriteMixin:
                 row.usage_output_tokens = None
                 row.usage_total_tokens = None
                 row.total_cost = None
+            _protect_otel_text(session, row)
             self._fill_ocb_trace_usage_from_observations(session, row)
             row.payload_digest = trace.get("payload_digest")
             return status
@@ -171,7 +203,7 @@ class BotChatDbWriteMixin:
             row.session_id = observation.get("session_id")
             row.session_key = observation.get("session_key")
             row.type = observation.get("type") or "SPAN"
-            row.name = observation.get("name") or ""
+            row.name = _otel_name(observation.get("name") or "")
             row.model = observation.get("model")
             row.input = self._json_dumps(observation.get("input"))
             row.output = self._json_dumps(observation.get("output"))
@@ -185,6 +217,7 @@ class BotChatDbWriteMixin:
             row.usage_output_tokens = usage.get("output_tokens")
             row.usage_total_tokens = usage.get("total_tokens")
             row.total_cost = _decimal_for_column_or_none(observation.get("total_cost"), AcOtelLogObservation.total_cost)
+            _protect_otel_text(session, row)
             row.payload_digest = observation.get("payload_digest")
             return status
 
