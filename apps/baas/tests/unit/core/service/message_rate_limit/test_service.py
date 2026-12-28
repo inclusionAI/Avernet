@@ -10,9 +10,11 @@ from pydantic import ValidationError
 
 from secbaas.community.api import ConfigError
 from secbaas.community.core.service.message_rate_limit import (
-    BotMessageRateLimitService,
     MessageRateLimitSettings,
     build_bot_message_rate_limit_service,
+)
+from secbaas.community.core.service.message_rate_limit._service import (
+    BotMessageRateLimitService,
 )
 from secbaas.community.plugins.message_rate_limit_policy import (
     BotQpmConfigMessageRateLimitPolicyProvider,
@@ -126,9 +128,7 @@ def test_builder_allows_bot_qpm_config_without_default() -> None:
         limiter=_TokenBucketLimiter(),
         limiter_provider_name="tbase",
         policy_provider_name="bot_qpm_config",
-        policy_provider=BotQpmConfigMessageRateLimitPolicyProvider(
-            repository=_Repo()
-        ),
+        policy_provider=BotQpmConfigMessageRateLimitPolicyProvider(repository=_Repo()),
     )
     assert service.enabled is True
 
@@ -283,9 +283,7 @@ async def test_unconfigured_bot_policy_allows_without_calling_limiter() -> None:
     service = BotMessageRateLimitService(
         limiter=limiter,
         policy_provider=BotQpmConfigMessageRateLimitPolicyProvider(
-            repository=type(
-                "_Repo", (), {"get_by_bot_id": lambda self, bot_id: None}
-            )()
+            repository=type("_Repo", (), {"get_by_bot_id": lambda self, bot_id: None})()
         ),
     )
 

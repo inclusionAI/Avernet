@@ -382,7 +382,9 @@ class BotRunnerConfig(ConfigSchema):
 
     config_section = "bot_runner"
     softmax: int = Field(default=1000, ge=0, description="全局最大并发任务数，0=不限")
-    per_key_max: int = Field(default=2, ge=0, description="每个 bot_id 最大并发任务数，0=不限")
+    per_key_max: int = Field(
+        default=2, ge=0, description="每个 bot_id 最大并发任务数，0=不限"
+    )
     queue_max: int = Field(
         default=0,
         ge=0,

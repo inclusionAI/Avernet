@@ -32,7 +32,7 @@ from secbaas.community.api.message_rate_limit import (
     BotMessageRateLimitAdmission,
     MessageRateLimitAdmissionOutcome,
 )
-from secbaas.community.core.service.message_rate_limit import (
+from secbaas.community.core.service.message_rate_limit._service import (
     BotMessageRateLimitService,
 )
 from secbaas.community.plugins.message_rate_limit_policy import (
@@ -321,9 +321,7 @@ def test_route_table_guards_only_message_delivery_handlers() -> None:
         assert check_message_rate_limit not in _dependency_tree_calls(route.dependant)
         endpoint = getattr(route, "endpoint", None)
         if endpoint is not None:
-            assert check_message_rate_limit not in _signature_dependency_calls(
-                endpoint
-            )
+            assert check_message_rate_limit not in _signature_dependency_calls(endpoint)
 
 
 def test_ungated_handlers_do_not_import_the_admission_service() -> None:
