@@ -33,6 +33,7 @@ from agentclaw.community.core.bot_dormant.baas_client import (
     BaasDormantClient,
 )
 from agentclaw.community.core.bot_dormant.datetime_utils import (
+    compute_cooldown_days,
     max_datetime,
     parse_dt,
     utc_now_naive,
@@ -848,7 +849,7 @@ class DormantBotService:
                 gate_effective_from=policy.gate_effective_from,
             )
 
-        cooldown_days = 0 if first_warn_dt is None else max(0, (now - first_warn_dt).days)
+        cooldown_days = compute_cooldown_days(now, first_warn_dt)
         if first_warn_dt is None or cooldown_days < policy.recycle_grace_days:
             assert_scan_lease_held()
             self._enqueue_warn(
