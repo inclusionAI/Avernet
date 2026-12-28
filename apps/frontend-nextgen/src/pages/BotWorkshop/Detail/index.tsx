@@ -158,7 +158,7 @@ const BotWorkshopDetailPage: React.FC = () => {
     );
   const bot = detail.bot;
   return (
-    // 左右分栏:右侧调试对话整列到顶(与 header 同一起点);"调试对话/保存"按钮
+    // 左右分栏:右侧调试对话整列到顶(与 header 同一起点);"调试对话/返回"按钮
     // 随 DetailHeader 只占据左侧标题区,天然位于该区域最右端。
     // 拖拽分割线时右列按 chatShare 定 flexBasis,左列用剩余宽度(basis+grow);
     // 对话区隐藏(<lg 或收起)时左列的 grow 自动回填整行。
