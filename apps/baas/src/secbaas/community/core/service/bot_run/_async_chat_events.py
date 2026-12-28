@@ -17,7 +17,7 @@ from secbaas.community.tracer import get_tracer_plugin
 
 from ..bot_interaction import BotInteractionService
 from ._async_chat_client_transport import ChatTransport
-from ._chat_failure import TRANSPORT_DISCONNECT_ERROR_CODES, ChatFailure
+from ._chat_failure import ChatFailure
 from ._interaction_protocol import (
     EngineInteractionRequestedEvent,
     EngineInteractionResolvedEvent,
@@ -234,7 +234,6 @@ class AsyncChatEvents:
             error_msg,
             source=source,
             raw_error_code=error_code,
-            error_code=TRANSPORT_DISCONNECT_ERROR_CODES.get(source),
         )
         apply_terminal_failure(
             state,

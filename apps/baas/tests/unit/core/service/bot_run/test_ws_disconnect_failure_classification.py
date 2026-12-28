@@ -97,6 +97,42 @@ class TestDisconnectClassification:
         assert failure.message == "fallback connection lost; run outcome unknown"
 
 
+class TestFromErrorTransportDerivation:
+    """``from_error`` derives ``error_code`` from the transport map unless given explicitly."""
+
+    def test_omitted_code_derives_connection_lost_for_disconnect(self):
+        failure = ChatFailure.from_error("connection lost", source="disconnect")
+        assert failure.source == "disconnect"
+        assert failure.error_code == BOT_SESSION_CONNECTION_LOST_ERROR_CODE
+
+    def test_omitted_code_derives_connection_lost_for_fallback_disconnect(self):
+        failure = ChatFailure.from_error(
+            "fallback connection lost", source="fallback_disconnect"
+        )
+        assert failure.error_code == BOT_SESSION_CONNECTION_LOST_ERROR_CODE
+
+    def test_omitted_code_stays_none_for_engine_sources(self):
+        # Negative counterexample: engine sources are not in the transport
+        # map, so omitted keeps the COSEC attribution-stripping semantics.
+        for source in ("chat", "agent", "error"):
+            failure = ChatFailure.from_error("engine failure", source=source)
+            assert failure.error_code is None
+
+    def test_explicit_none_withholds_code_even_for_transport_source(self):
+        # Load-bearing negative: pending/withheld WS frames pass None
+        # explicitly; it must never be revived by the transport map.
+        failure = ChatFailure.from_error(
+            "connection lost", source="disconnect", error_code=None
+        )
+        assert failure.error_code is None
+
+    def test_explicit_code_wins_over_source_map(self):
+        failure = ChatFailure.from_error(
+            "connection lost", source="disconnect", error_code="OTHER"
+        )
+        assert failure.error_code == "OTHER"
+
+
 class TestEngineErrorsStayUnattributed:
     @pytest.mark.asyncio
     async def test_engine_chat_error_code_never_in_failure_error_code(

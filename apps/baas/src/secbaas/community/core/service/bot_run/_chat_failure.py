@@ -21,6 +21,21 @@ TRANSPORT_DISCONNECT_ERROR_CODES: dict[str, str] = {
     "fallback_disconnect": BOT_SESSION_CONNECTION_LOST_ERROR_CODE,
 }
 
+
+class _UnsetErrorCode:
+    """Sentinel distinguishing "derive from the source map" from explicit ``None``.
+
+    ``from_error`` must tell apart callers that omit ``error_code`` (engine
+    payload events keep ``None`` unless the source is a transport disconnect)
+    from callers that deliberately withhold it (COSEC pending/withheld WS
+    frames pass ``None`` and must never get a fabricated code).
+    """
+
+    __slots__ = ()
+
+
+_UNSET_ERROR_CODE = _UnsetErrorCode()
+
 RATE_LIMIT_ERROR_CODES: frozenset[str] = frozenset(
     {
         "ACTIVE_SESSION_LIMIT_EXCEEDED",
@@ -156,8 +171,21 @@ class ChatFailure:
         *,
         source: str,
         raw_error_code: str = "",
-        error_code: str | None = None,
+        error_code: str | None | _UnsetErrorCode = _UNSET_ERROR_CODE,
     ) -> ChatFailure:
+        """Materialize the terminal ``ChatFailure`` for a plain payload error.
+
+        When ``error_code`` is omitted it is derived from the
+        transport-disconnect attribution map for this ``source`` (transport
+        disconnects get ``BOT_SESSION_CONNECTION_LOST``, engine sources stay
+        ``None``). An explicit ``None`` or string always wins: COSEC
+        pending/withheld WS frames rely on ``None`` staying ``None``.
+        """
+        resolved = (
+            TRANSPORT_DISCONNECT_ERROR_CODES.get(source)
+            if error_code is _UNSET_ERROR_CODE
+            else error_code
+        )
         return cls(
             category="error",
             message=format_failure_message(
@@ -166,7 +194,7 @@ class ChatFailure:
                 category="error",
                 raw_error_code=raw_error_code,
             ),
-            error_code=error_code,
+            error_code=resolved,
             source=source,
         )
 
