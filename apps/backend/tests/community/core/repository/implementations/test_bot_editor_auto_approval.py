@@ -166,6 +166,7 @@ def test_auto_approval_atomically_grants_admin_and_notifies_applicant(setup):
     )
     with db.orm_session() as session:
         relation = session.query(BotCollaboratorModel).one()
+        assert relation.user_name == "Alice"
         assert (relation.user_id, relation.role, relation.operator_id) == (
             "alice",
             "admin",
@@ -270,3 +271,10 @@ def test_failed_notification_rolls_back_order_and_grant(setup):
     with db.orm_session() as session:
         assert session.query(WorkOrderModel).count() == 0
         assert session.query(BotCollaboratorModel).count() == 0
+
+
+@pytest.mark.parametrize("name,expected", [(None, "alice"), ("", "alice"), ("  ", "alice"), (123, "alice"), (" 晓喻 ", "晓喻")])
+def test_applicant_display_name_uses_snapshot_with_legacy_fallback(name, expected):
+    from agentclaw.community.core.repository.implementations.work_orders.bot_editor import _applicant_display_name
+    assert _applicant_display_name({"applicant_name": name}, "alice") == expected
+    assert _applicant_display_name({}, "alice") == "alice"

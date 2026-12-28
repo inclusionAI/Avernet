@@ -405,14 +405,12 @@ class WorkOrderRepository(
         env: str,
     ) -> WorkOrderReviewResult | None:
         """Close one applicant-owned pending friend request without a BCN write.
-
-        BCN has already committed the cancellation before this method is called.
         The existing public work-order status enum has no CANCELLED value, so the
         order uses its compatible terminal REJECTED state while approver rows
-        retain the precise CANCELLED meaning.
+        retain CANCELLED semantics for withdrawn or invalidated requests.
         """
         with self._db.transactional_orm_session() as db:
-            candidates = (
+            candidates_query = (
                 db.query(self._WorkOrder)
                 .filter(
                     self._WorkOrder.biz_type == WorkOrderBizType.BOT_FRIEND.value,
@@ -422,8 +420,10 @@ class WorkOrderRepository(
                 )
                 .order_by(self._WorkOrder.id.desc())
                 .with_for_update()
-                .all()
             )
+            # Prefer exact identity; keep secondary-ID compatibility for old orders.
+            exact = candidates_query.filter(self._WorkOrder.biz_id == request_id).first()
+            candidates = [exact] if exact is not None else candidates_query.all()
             order = next(
                 (
                     candidate
