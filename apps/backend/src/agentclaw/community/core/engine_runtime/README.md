@@ -224,5 +224,7 @@ A historical successful publication does not make a RELEASED online binding
 usable. Runtime resolution rejects that binding with EngineStageNotLiveError
 (the existing stage-unavailable response), without falling back to older
 publications or the draft workspace. Catalog online availability excludes the
-same released bindings. Global search keeps the Bot result but skips online
-session loading when online availability is explicitly false.
+same released bindings. The conversation directory and global search request
+the online-stage catalog, so service Bots without an available online binding
+are excluded before session loading. Bot management remains a separate catalog
+and continues to expose lifecycle operations for unavailable Bots.
