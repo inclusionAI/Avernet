@@ -4,8 +4,9 @@ import type { BotDomain } from '@/services/botWorkshop';
 import { botManagementService } from '@/services/botWorkshop/botManagementService';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { toast } from 'sonner';
+import { BackendRequestError } from '@/services/backendApi/httpClient';
 
-jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
+jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() } }));
 jest.mock('@/services/botWorkshop/botManagementService', () => ({
   botManagementService: {
     listCollaborators: jest.fn(),
@@ -135,4 +136,16 @@ it('先同步团队成员再迁移 Bot，部分失败时继续使用已创建空
   expect(botManagementService.addMigrationMember).toHaveBeenLastCalledWith(12, collaborators[1], 'owner-1');
   expect(botManagementService.changeSpace).toHaveBeenCalledWith(target, 12, 'owner-1');
   expect(reload).toHaveBeenCalledTimes(1);
+});
+
+
+it('待审批申请仅提示进度，不重复提交或报失败', async () => {
+  jest.mocked(botManagementService.requestAccess).mockRejectedValueOnce(new BackendRequestError('pending', {
+    status: 409, data: { code: 409201 }, apiPath: '/requests',
+  }));
+  const { result } = renderHook(() => useBotWorkshopAccess('user-1', jest.fn()));
+  act(() => result.current.openAuthorize({ ...bot, ownerId: 'other-owner' }));
+  await act(async () => { await result.current.requestAccess('edit'); });
+  expect(toast.info).toHaveBeenCalled();
+  expect(toast.error).not.toHaveBeenCalled();
 });

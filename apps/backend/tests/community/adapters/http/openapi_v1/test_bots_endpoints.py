@@ -2447,3 +2447,11 @@ def test_startup_script_audit_names_the_application_not_the_delegating_user():
     actor = _audit_actor(app, "alice")
     assert actor != "alice", "an app's write must not read as the user's own"
     assert "7" in actor and "alice" in actor, "name the app, keep who it acted for"
+
+
+def test_first_created_bot_delete_explains_protection(client, svc):
+    svc.delete_bot.side_effect = BotOperationNotAllowedError("不能删除首个创建的 Bot，该 Bot 受保护")
+    response = client.delete("/openapi/v1/bots/protected-bot")
+    assert response.status_code == 409
+    assert response.json()["code"] == 409000
+    assert response.json()["message"] == "该 Bot 是你首个创建的 Bot，受系统保护，无法删除。"
