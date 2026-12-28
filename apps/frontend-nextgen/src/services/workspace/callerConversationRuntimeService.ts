@@ -1,4 +1,4 @@
-import { backendRequest } from '@/services/backendApi/httpClient';
+import { backendRequest, BackendRequestError } from '@/services/backendApi/httpClient';
 import type { BackendApiEnvelope } from '@/services/backendApi/types';
 import { resolveUserId, type ChatBotView } from './botSessionService';
 
@@ -18,11 +18,20 @@ export const callerConversationRuntimeService = {
       },
     );
   },
-  recover(bot: ChatBotView, userId: string, poll: boolean, signal: AbortSignal) {
-    return backendRequest<BackendApiEnvelope<{ ready: boolean }>>(
-      path(bot, 'restart'), {
-        method: 'POST', params: { ...params(bot, userId), poll }, signal, suppressErrorNotification: true,
-      },
-    );
+  async recover(bot: ChatBotView, userId: string, poll: boolean, signal: AbortSignal) {
+    try {
+      return await backendRequest<BackendApiEnvelope<{ ready: boolean; retrySubmission?: boolean }>>(
+        path(bot, 'restart'), {
+          method: 'POST', params: { ...params(bot, userId), poll }, signal, suppressErrorNotification: true,
+        },
+      );
+    } catch (error) {
+      // A 409 on submission means the lifecycle lock prevented acceptance.
+      // Keep submitting until accepted, then only reconcile progress.
+      if (!poll && error instanceof BackendRequestError && error.status === 409) {
+        return { data: { ready: false, retrySubmission: true } };
+      }
+      throw error;
+    }
   },
 };

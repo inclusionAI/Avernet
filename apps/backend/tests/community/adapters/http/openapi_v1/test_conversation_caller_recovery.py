@@ -19,6 +19,7 @@ from agentclaw.community.core.bot_management.services.bot_service import BotNotF
 from agentclaw.community.core.engine_runtime.models import BotFacts
 from agentclaw.community.core.expert_chat.errors import (
     BotNotFoundError, BotNotActiveError, BotNotPublishedError, ChatPermissionError,
+    CallerLifecycleBusyError,
     ConnectionError as ChatConnectionError,
 )
 from agentclaw.community.core.repository.protocols.bot import BotRepository
@@ -160,3 +161,11 @@ def test_recovery_forwards_authenticated_iam_cookie(recovery_client, poll):
         user_id=HUMAN, bot_id=BOT, owner_id=OWNER, poll=poll,
         iam_token=client.cookies.get("IAM_TOKEN"),
     )
+
+
+def test_busy_restart_is_conflict_and_not_accepted(recovery_client):
+    client, _, _, expert = recovery_client
+    expert.recover_caller_instance.side_effect = CallerLifecycleBusyError("internal lock detail")
+    response = request(client, "POST", RESTART)
+    assert response.status_code == 409
+    assert "internal lock detail" not in response.text

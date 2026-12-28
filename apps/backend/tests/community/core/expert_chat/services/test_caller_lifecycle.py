@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 
 from agentclaw.community.core.repository.implementations.chat.expert_chat_instance import ExpertChatInstanceRepository
 from agentclaw.community.core.expert_chat.sqlite_models import AcExpertChatInstance  # noqa: F401
-from agentclaw.community.core.expert_chat.errors import ConnectionError
+from agentclaw.community.core.expert_chat.errors import CallerLifecycleBusyError, ConnectionError
 from tests.community.repository.bot.test_bot_restart_lock_repository import repo  # noqa: F401
 from tests.community.core.expert_chat.services.test_expert_chat_instance_service import (
     BOT_ID, BOT_UUID, OWNER_ID, USER_ID, BINDING_ID, _make_service,
@@ -62,7 +62,8 @@ async def test_recovery_reinstalls_caller_credential(repo, immediate):
 @pytest.mark.asyncio
 async def test_concurrent_restart_and_legacy_connection_share_lock(repo):
     service, ledger, baas = make_lifecycle(repo)
-    other, _, _, *_ = _make_service(instance_repo=ledger)
+    other, _, _, other_publish, *_ = _make_service(instance_repo=ledger)
+    _wire_publish(other_publish)
     other._restart_lock_repo = repo
     entered = asyncio.Event()
     finish = asyncio.Event()
@@ -78,9 +79,12 @@ async def test_concurrent_restart_and_legacy_connection_share_lock(repo):
     first = asyncio.create_task(service.recover_existing_caller_instance(**ARGS, poll=False))
     try:
         await asyncio.wait_for(entered.wait(), timeout=5)
-        assert not await other.recover_existing_caller_instance(**ARGS, poll=False)
+        with pytest.raises(CallerLifecycleBusyError):
+            await other.recover_existing_caller_instance(**ARGS, poll=False)
         assert not await other.recover_existing_caller_instance(**ARGS, poll=True)
-        assert (await other.get_caller_connection(**ARGS, force_upgrade=True))["need_poll"]
+        with pytest.raises(CallerLifecycleBusyError):
+            await other.get_caller_connection(**ARGS, force_upgrade=True)
+        assert (await other.get_caller_connection(**ARGS))["need_poll"]
         assert (await other.refresh_existing_caller_instance(USER_ID, BOT_ID, OWNER_ID))["status"] == "init"
         other._upgrade_container.assert_not_awaited()
     finally:
@@ -158,3 +162,122 @@ def test_lock_scope_uses_entity_and_caller(repo):
         with service._caller_lifecycle_lock("other-user", BOT_ID, "new-owner") as independent:
             assert independent
         service._assert_caller_lifecycle_held()
+
+
+@pytest.mark.asyncio
+async def test_reusable_connection_ignores_residual_lifecycle_lock(repo):
+    service, ledger, baas = make_lifecycle(repo)
+    with service._caller_lifecycle_lock(USER_ID, BOT_ID, OWNER_ID) as acquired:
+        assert acquired
+        result = await service.get_caller_connection(**ARGS)
+        assert not result["need_poll"]
+        assert result["connection"]["bot_uuid"] == BOT_UUID
+        assert ledger.get_instance(USER_ID, BOT_ID, OWNER_ID)["status"] == "success"
+    service._upgrade_container.assert_not_awaited()
+    baas.get_publish_progress.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_contended_restart_is_retried_before_polling(repo):
+    service, ledger, baas = make_lifecycle(repo)
+    with service._caller_lifecycle_lock(USER_ID, BOT_ID, OWNER_ID) as acquired:
+        assert acquired
+        with pytest.raises(CallerLifecycleBusyError):
+            await service.recover_existing_caller_instance(**ARGS, poll=False)
+        service._upgrade_container.assert_not_awaited()
+    baas.get_publish_progress.return_value = {"status": "RUNNING"}
+    assert not await service.recover_existing_caller_instance(**ARGS, poll=False, iam_token=CREDENTIAL)
+    instance = ledger.get_instance(USER_ID, BOT_ID, OWNER_ID)
+    assert instance["status"] == "init"
+    assert instance["ext"]["baas_publish_id"] == 20
+    baas.get_publish_progress.return_value = {"status": "SUCCESS"}
+    service.get_caller_instance_status.return_value = {"exists": True, "alive": True}
+    assert await service.recover_existing_caller_instance(**ARGS, poll=True, iam_token=CREDENTIAL)
+    service._upgrade_container.assert_awaited_once()
+    service._exchange_caller_identity.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_cancelled_submission_keeps_lease_until_publication_is_recorded(repo):
+    service, ledger, baas = make_lifecycle(repo)
+    entered = asyncio.Event()
+    finish = asyncio.Event()
+
+    async def upgrade(**kwargs):
+        entered.set()
+        await finish.wait()
+        return {"bot_uuid": BOT_UUID, "publish_id": 20}
+
+    service._upgrade_container = AsyncMock(side_effect=upgrade)
+    baas.get_publish_progress.return_value = {"status": "RUNNING"}
+    first = asyncio.create_task(service.recover_existing_caller_instance(**ARGS, poll=False))
+    try:
+        await asyncio.wait_for(entered.wait(), timeout=5)
+        first.cancel()
+        await asyncio.sleep(0)
+        # The pending worker still owns the lock after HTTP cancellation.
+        with pytest.raises(CallerLifecycleBusyError):
+            await service.recover_existing_caller_instance(**ARGS, poll=False)
+        assert not first.done()
+    finally:
+        finish.set()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+    assert ledger.get_instance(USER_ID, BOT_ID, OWNER_ID)["ext"]["baas_publish_id"] == 20
+    assert not await service.recover_existing_caller_instance(**ARGS, poll=False)
+    service._upgrade_container.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_read_failure_does_not_overwrite_a_locked_instance(repo):
+    service, ledger, baas = make_lifecycle(repo)
+    baas.get_ws_info_by_bot_uuid.side_effect = RuntimeError("unavailable")
+    with service._caller_lifecycle_lock(USER_ID, BOT_ID, OWNER_ID) as acquired:
+        assert acquired
+        with pytest.raises(ConnectionError):
+            await service.get_caller_connection(**ARGS)
+        assert ledger.get_instance(USER_ID, BOT_ID, OWNER_ID)["status"] == "success"
+
+
+@pytest.mark.asyncio
+async def test_upgrade_with_no_publication_id_is_not_accepted(repo):
+    service, ledger, _ = make_lifecycle(repo)
+    service._upgrade_container.return_value = {"bot_uuid": BOT_UUID}
+    with pytest.raises(ConnectionError, match="no publication ID"):
+        await service.recover_existing_caller_instance(**ARGS, poll=False)
+    assert ledger.get_instance(USER_ID, BOT_ID, OWNER_ID)["status"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_long_mutation_renews_lease(repo, monkeypatch):
+    from agentclaw.community.core.expert_chat.services import caller_lifecycle
+
+    service, _, baas = make_lifecycle(repo)
+    entered = asyncio.Event()
+    renewed = asyncio.Event()
+    finish = asyncio.Event()
+    renew = repo.renew
+
+    def observe_renewal(*args):
+        result = renew(*args)
+        if entered.is_set() and not finish.is_set():
+            renewed.set()
+        return result
+
+    async def upgrade(**kwargs):
+        entered.set()
+        await finish.wait()
+        return {"bot_uuid": BOT_UUID, "publish_id": 20}
+
+    monkeypatch.setattr(caller_lifecycle, "_LOCK_RENEW_INTERVAL", 0.01)
+    monkeypatch.setattr(repo, "renew", observe_renewal)
+    service._upgrade_container = AsyncMock(side_effect=upgrade)
+    baas.get_publish_progress.return_value = {"status": "RUNNING"}
+    first = asyncio.create_task(service.recover_existing_caller_instance(**ARGS, poll=False))
+    try:
+        await asyncio.wait_for(renewed.wait(), timeout=5)
+        with pytest.raises(CallerLifecycleBusyError):
+            await service.recover_existing_caller_instance(**ARGS, poll=False)
+    finally:
+        finish.set()
+        assert not await first

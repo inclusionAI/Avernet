@@ -27,6 +27,8 @@ from agentclaw.community.adapters.http.openapi_v1.contracts import (
     BotIdPath,
     Deleted,
     Envelope,
+    ErrorEnvelope,
+    error_example,
 )
 from agentclaw.community.adapters.http.openapi_v1.errors import (
     StartupScriptUnsupportedError,
@@ -83,11 +85,12 @@ from agentclaw.community.api.expert_chat_service import ExpertChatServiceProtoco
 from agentclaw.community.api.human_bot_friendship_service import HumanBotFriendshipServiceProtocol
 from agentclaw.community.core.engine_runtime.errors import EngineResourceNotFoundError
 from agentclaw.community.core.expert_chat.errors import (
+    CallerLifecycleBusyError,
     BotNotFoundError as ChatBotNotFoundError, BotNotActiveError, BotNotPublishedError,
     ChatPermissionError, ConnectionError as ChatConnectionError,
 )
 from agentclaw.community.core.service_bot.baas_service_errors import BaasServiceError
-from agentclaw.community.core.service_bot.errors import ServiceContainerUpstreamError
+from agentclaw.community.core.service_bot.errors import ServiceContainerConflictError, ServiceContainerUpstreamError
 from .schemas_caller_instance import CallerRecoveryStatus, ConversationCallerStatus
 from agentclaw.community.adapters.http.openapi_v1.engine_runtime.gating import resolve_operable_bot
 from agentclaw.community.adapters.http.openapi_v1.engine_runtime.friend_chat import identity_headers
@@ -517,7 +520,14 @@ async def change_bot_build_ignore(
 @router.post(
     "/{bot_id}/caller-instance/restart",
     response_model=Envelope[CallerRecoveryStatus],
-    responses=USER_SCOPED_403,
+    responses={
+        **USER_SCOPED_403,
+        409: {
+            "model": ErrorEnvelope,
+            "description": "Restart was not accepted; retry submission with poll=false.",
+            **error_example(409, "Container is not in a valid state for this operation"),
+        },
+    },
     dependencies=_GRANT_CHECKED_ADDRESSED_BOT,
 )
 @envelope_errors
@@ -537,6 +547,8 @@ async def recover_caller_instance(
         )
     except (ChatBotNotFoundError, ChatPermissionError, BotNotActiveError, BotNotPublishedError):
         raise EngineResourceNotFoundError("Independent Caller runtime not found") from None
+    except CallerLifecycleBusyError:
+        raise ServiceContainerConflictError("Caller lifecycle busy; retry the restart") from None
     except (ChatConnectionError, BaasServiceError):
         raise ServiceContainerUpstreamError("Caller recovery failed") from None
     return envelope(CallerRecoveryStatus(ready=ready), request)

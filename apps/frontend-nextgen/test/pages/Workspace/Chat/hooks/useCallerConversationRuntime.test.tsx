@@ -126,3 +126,27 @@ it('reconciles a pending recovery without sending a second restart', async () =>
     jest.useRealTimers();
   }
 });
+
+it('retries an unaccepted restart before switching to progress polling', async () => {
+  jest.useFakeTimers();
+  try {
+    observe.mockResolvedValue({ data: { exists: true, alive: false, preparing: false } });
+    recover
+      .mockResolvedValueOnce({ data: { ready: false, retrySubmission: true } })
+      .mockResolvedValueOnce({ data: { ready: false } })
+      .mockResolvedValueOnce({ data: { ready: true } });
+    const bot = view('broken');
+    const bots = directory(bot);
+    const { result } = renderHook(() => useCallerConversationRuntime('user', bots));
+    await act(async () => {});
+    let recovery: Promise<void> | undefined;
+    await act(async () => { recovery = result.current.restart(bot); });
+    await act(async () => { jest.advanceTimersByTime(3000); });
+    expect(recover.mock.calls.map((call) => call[2])).toEqual([false, false]);
+    await act(async () => { jest.advanceTimersByTime(3000); await recovery; });
+    expect(recover.mock.calls.map((call) => call[2])).toEqual([false, false, true]);
+    expect(result.current.state('broken')).toBe('recovered');
+  } finally {
+    jest.useRealTimers();
+  }
+});

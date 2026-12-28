@@ -197,7 +197,7 @@ export function useCallerConversationRuntime(
             ready(id, 'recovered');
             return;
           }
-          poll = true;
+          poll = response.data.retrySubmission !== true;
           await new Promise((resolve) => {
             window.setTimeout(resolve, 3000);
           });

@@ -208,10 +208,16 @@ restarting it. `poll=true` only reconciles an existing publication and observes
 health, never submits another upgrade. Both requests forward the authenticated
 Human's IAM cookie to publication completion for a forced runtime credential
 refresh when supplied. Caller lifecycle mutations share a database-backed
-lease keyed by environment, immutable Bot entity, Bot ID and Caller. Concurrent
-requests return a pending result instead of submitting a second publication;
-the accepted publication is recorded before polling. The lease is renewed
-at write boundaries and released after each request, with stale reclamation
-and token-checked release. Neither route returns provider IDs,
+lease keyed by environment, immutable Bot entity, Bot ID and Caller. A
+successful current-version instance can resolve its connection without taking
+the lease. An upgrade sets the ledger to init and clears its previous publish
+ID before submitting, then records the newly accepted publication before
+polling. A contended restart submission returns HTTP 409; callers retry with
+`poll=false` until accepted. Accepted operations return `ready=false` while
+preparing and only then use `poll=true`. Concurrent progress reads never
+resubmit an upgrade. The two-minute lease is renewed every 30 seconds during
+long mutations and at write boundaries. It is released after the operation
+completes (including cancellation of the waiting HTTP task), with stale
+reclamation and token-checked release. Neither route returns provider IDs,
 connections or credentials. Ordinary shared runtimes (including Teclaw) and
 other users' instances are outside this recovery boundary.

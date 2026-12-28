@@ -792,7 +792,7 @@ class TestGetCallerConnection:
         call_count = [0]
         def mock_get_instance(*args, **kwargs):
             call_count[0] += 1
-            if call_count[0] == 1:
+            if call_count[0] <= 2:
                 return None
             return {"id": 1, "status": "success", "ext": {"bot_uuid": BOT_UUID}}
         instance_repo.get_instance = MagicMock(side_effect=mock_get_instance)
@@ -940,11 +940,11 @@ class TestGetCallerConnection:
         baas.get_ws_info_by_bot_uuid = MagicMock(return_value=ws_info)
         instance_repo.update_instance = MagicMock(return_value=True)
 
-        # Mock get_instance to return success on second call
+        # Mock get_instance to return success after the lock recheck
         call_count = [0]
         def mock_get_instance(*args, **kwargs):
             call_count[0] += 1
-            if call_count[0] == 1:
+            if call_count[0] <= 2:
                 return {"id": 1, "status": "success", "ext": existing_ext}
             return {"id": 1, "status": "success", "ext": {"bot_uuid": BOT_UUID, "version": 1}}
         instance_repo.get_instance = MagicMock(side_effect=mock_get_instance)
@@ -970,11 +970,11 @@ class TestGetCallerConnection:
         baas.get_ws_info_by_bot_uuid = MagicMock(return_value=ws_info)
         instance_repo.update_instance = MagicMock(return_value=True)
 
-        # Mock get_instance to return success on second call
+        # Mock get_instance to return success after the lock recheck
         call_count = [0]
         def mock_get_instance(*args, **kwargs):
             call_count[0] += 1
-            if call_count[0] == 1:
+            if call_count[0] <= 2:
                 return {"id": 1, "status": "success", "ext": existing_ext}
             return {"id": 1, "status": "success", "ext": {"bot_uuid": BOT_UUID, "version": 1}}
         instance_repo.get_instance = MagicMock(side_effect=mock_get_instance)
@@ -998,11 +998,11 @@ class TestGetCallerConnection:
         baas.get_publish_progress = MagicMock(return_value={"status": "FAILED"})
         instance_repo.update_instance = MagicMock(return_value=True)
 
-        # Mock get_instance to return failed status on second call
+        # Mock get_instance to return failed status after the lock recheck
         call_count = [0]
         def mock_get_instance(*args, **kwargs):
             call_count[0] += 1
-            if call_count[0] == 1:
+            if call_count[0] <= 2:
                 return None
             return {"id": 1, "status": "failed", "ext": {"bot_uuid": BOT_UUID}}
         instance_repo.get_instance = MagicMock(side_effect=mock_get_instance)
@@ -1034,11 +1034,11 @@ class TestGetCallerConnection:
         baas.get_ws_info_by_bot_uuid = MagicMock(return_value=ws_info)
         instance_repo.update_instance = MagicMock(return_value=True)
 
-        # Mock get_instance to return success on second call
+        # Mock get_instance to return success after the lock recheck
         call_count = [0]
         def mock_get_instance(*args, **kwargs):
             call_count[0] += 1
-            if call_count[0] == 1:
+            if call_count[0] <= 2:
                 return None
             return {"id": 1, "status": "success", "ext": {"bot_uuid": BOT_UUID}}
         instance_repo.get_instance = MagicMock(side_effect=mock_get_instance)
@@ -1077,11 +1077,11 @@ class TestGetCallerConnection:
         baas.get_ws_info_by_bot_uuid = MagicMock(return_value=ws_info)
         instance_repo.update_instance = MagicMock(return_value=True)
 
-        # Mock get_instance to return success on second call
+        # Mock get_instance to return success after the lock recheck
         call_count = [0]
         def mock_get_instance(*args, **kwargs):
             call_count[0] += 1
-            if call_count[0] == 1:
+            if call_count[0] <= 2:
                 return {"id": 1, "status": "init", "ext": existing_ext}
             return {"id": 1, "status": "success", "ext": {"bot_uuid": NEW_BOT_UUID}}
         instance_repo.get_instance = MagicMock(side_effect=mock_get_instance)
@@ -1367,7 +1367,7 @@ class TestGetCallerConnectionEdgeCases:
         call_count = [0]
         def mock_get_instance(*args, **kwargs):
             call_count[0] += 1
-            if call_count[0] == 1:
+            if call_count[0] <= 2:
                 return None
             return {"id": 1, "status": "success", "ext": {"bot_uuid": BOT_UUID, "version": 1}}
         instance_repo.get_instance = MagicMock(side_effect=mock_get_instance)
@@ -1436,7 +1436,7 @@ class TestRepositoryUpdateInstanceWithStatusOnly:
         call_count = [0]
         def mock_get_instance(*args, **kwargs):
             call_count[0] += 1
-            if call_count[0] == 1:
+            if call_count[0] <= 2:
                 return None
             return {"id": 1, "status": "success", "ext": {"bot_uuid": BOT_UUID}}
 
@@ -1473,7 +1473,7 @@ class TestRepositoryUpdateInstanceWithStatusOnly:
         call_count = [0]
         def mock_get_instance(*args, **kwargs):
             call_count[0] += 1
-            if call_count[0] == 1:
+            if call_count[0] <= 2:
                 return None
             return {"id": 1, "status": "failed", "ext": {"bot_uuid": BOT_UUID}}
 
@@ -1510,7 +1510,7 @@ class TestRepositoryUpdateInstanceWithStatusOnly:
         call_count = [0]
         def mock_get_instance(*args, **kwargs):
             call_count[0] += 1
-            if call_count[0] == 1:
+            if call_count[0] <= 2:
                 return None
             return {"id": 1, "status": "init", "ext": {"bot_uuid": BOT_UUID}}
 

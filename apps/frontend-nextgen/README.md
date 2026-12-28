@@ -1076,8 +1076,10 @@ sessions remain disabled until recovery. Previously loaded history for the same
 selected Caller Session stays visible and inert from a single page-local snapshot;
 no history fetch is started while the runtime is blocked. A successful operation restores the
 normal conversation stage and reloads the affected session list when needed.
-Recovery calls the self-scoped OpenAPI below and polls every three seconds only
-while the operation is in progress, without resubmitting a restart. Existing
+Recovery calls the self-scoped OpenAPI below. If submission returns HTTP 409
+because another lifecycle operation owns the lease, it retries submission
+every three seconds within the existing recovery deadline. After the restart
+is accepted, it polls every three seconds without resubmitting a restart. Existing
 lifecycle-unavailable rows retain their original unavailable presentation.
 Both new endpoints must be deployed before the frontend.
 
