@@ -126,6 +126,52 @@ def _freeze(ctx, bot, exp):
     }
 
 
+def _delivery_source(ctx, rid):
+    """Join the source receipt to the evaluation that authorized its delivery."""
+    from .submissions import candidate_id
+
+    def owned(key):
+        row = ctx.journal.get(ctx.cfg.scopes["bot"], key)
+        return row if row and row["id"] == key and ctx.owned(row) else None
+
+    anchor = owned(rid)
+    if not anchor:
+        return None
+    origin = anchor["payload"]["spec"]["api"].get("parent_run_id")
+    source = owned(origin) if origin else anchor
+    if not source or source["state"] != "completed":
+        return None
+    payload = source["payload"]
+    job = payload.get("delivery") or {}
+    eid = job.get("evaluation_id", source["id"])
+    if not eid or (origin and eid != rid):
+        return None
+    evaluated = source
+    if eid != source["id"]:
+        evaluated = anchor if origin else owned(eid)
+        if not evaluated or evaluated["state"] != "completed":
+            return None
+        data = evaluated["payload"]
+        api = data["spec"]["api"]
+        if (
+            api.get("mode") != "evaluation"
+            or api.get("parent_run_id") != source["id"]
+            or payload["spec"]["api"].get("parent_run_id")
+            or not api.get("candidate_id")
+            or api["candidate_id"] != candidate_id(source)
+            or data.get("candidate") != payload.get("candidate")
+            or data["spec"].get("bot_experience")
+            != payload["spec"].get("bot_experience")
+            or data.get("parent_revision") != job.get("parent_revision")
+        ):
+            return None
+    if not job.get("revision") or job["revision"] != evaluated["payload"].get(
+        "candidate_revision"
+    ):
+        return None
+    return payload
+
+
 def replaceable(ctx, bot, pin, draft_ref):
     """Only a verified earlier delivery may authorize replacing divergent bytes."""
     if not pin["draft_id"] or not draft_ref:
@@ -138,10 +184,9 @@ def replaceable(ctx, bot, pin, draft_ref):
         rid = value if kind == "eval" else None
     if not rid:
         return []
-    row = ctx.journal.get(ctx.cfg.scopes["bot"], rid)
-    if not row or not ctx.owned(row):
+    p = _delivery_source(ctx, rid)
+    if not p:
         return []
-    p = row["payload"]
     old = p["spec"].get("bot_experience") or {}
     job = p.get("delivery") or {}
     if (
@@ -153,7 +198,6 @@ def replaceable(ctx, bot, pin, draft_ref):
         or job.get("draft_publication_id") != pin["draft_id"]
         or job.get("publish_id") != pin["publish_id"]
         or job.get("draft_revision", job.get("revision")) != draft_ref
-        or job.get("revision") != p.get("candidate_revision")
         or not job.get("parent_revision")
     ):
         return []

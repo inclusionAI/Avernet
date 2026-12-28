@@ -324,10 +324,10 @@ def test_only_prior_delivered_bytes_are_replaceable(case):
     c.ctx.cfg.scopes = {"bot": "scope"}
     c.ctx.owned = lambda row: True
     c.ctx.journal.get = lambda scope, rid: (
-        c.row if scope == "scope" and rid == "prior" else None
+        c.row if scope == "scope" and rid == c.row["id"] else None
     )
     c.revisions[c.candidate].revision.created_by = Provenance(
-        ProvenanceKind.STRATEGY_RUN, "s@1", run_id="prior"
+        ProvenanceKind.STRATEGY_RUN, "s@1", run_id=c.row["id"]
     )
     c.p["delivery"] = dict(
         status="draft",
@@ -380,9 +380,12 @@ def test_pinned_documents_outside_the_patch_are_never_rewritten(case, tmp_path):
 
 @pytest.mark.parametrize("manual", [False, True])
 @pytest.mark.parametrize("narrow", [False, True])
+@pytest.mark.parametrize("mode", ["strategy_and_eval", "strategy_only", "reevaluate"])
 def test_three_unpublished_deliveries_keep_per_document_ownership(
-    case, tmp_path, manual, narrow
+    case, tmp_path, manual, narrow, mode
 ):
+    from dataclasses import asdict
+    from agentclaw.community.core.evolution_runs.control.submissions import candidate_id
     from avernet_genome.patch_models import GenomePatch
     from avernet_genome.text_diff import unified_diff
     from agentclaw.community.core.bot_genome.models import (
@@ -432,9 +435,14 @@ def test_three_unpublished_deliveries_keep_per_document_ownership(
             c.data["notes.md"] = b"manual\n"
         rules = (gene,) if narrow else (notes, soul)
         rid = f"run{index}"
+        eid = rid if mode == "strategy_and_eval" else f"eval{index}"
         frozen = freeze(c.ctx, c.bot, dict(allowed_genes=rules))
         pin = frozen["publication"]
         pin["replaceable"] = replaceable(c.ctx, c.bot, pin, current)
+        if index == 2:
+            assert pin["replaceable"] == [notes]
+        if index == 3:
+            assert set(pin["replaceable"]) == ({soul} if manual else {soul, notes})
         snapshot = BotExperienceSnapshotSpec(
             **frozen,
             bot_id=c.bot.bot_id,
@@ -484,7 +492,7 @@ def test_three_unpublished_deliveries_keep_per_document_ownership(
             c.ctx,
             c.bot,
             snapshot,
-            c.p["review"] | {"evaluation_id": rid},
+            c.p["review"] | {"evaluation_id": eid},
             c.pair,
             candidate,
             patch.model_dump_json().encode(),
@@ -498,9 +506,89 @@ def test_three_unpublished_deliveries_keep_per_document_ownership(
             break
         job = asyncio.run(delivery) | {"draft_publication_id": 13}
         current = registry.get_revision(c.bot, "draft").revision.id
-        rows[rid] = {
-            "payload": dict(spec=c.spec, delivery=job, candidate_revision=candidate)
-        }
+        spec = dict(
+            bot_experience=asdict(snapshot),
+            api={
+                "mode": "strategy_only"
+                if mode == "strategy_only"
+                else "strategy_and_eval"
+            },
+        )
+        payload = dict(
+            spec=spec,
+            candidate={"patch_sha256": str(index)},
+            parent_revision=patch.base,
+            candidate_revision=candidate,
+        )
+        rows[rid] = dict(
+            id=rid,
+            state="completed",
+            payload=payload | {"delivery": job | {"evaluation_id": eid}},
+        )
+        if eid != rid:
+            api = dict(
+                mode="evaluation",
+                parent_run_id=rid,
+                candidate_id=candidate_id(rows[rid]),
+            )
+            rows[eid] = dict(
+                id=eid,
+                state="completed",
+                payload=payload | {"spec": spec | {"api": api}},
+            )
+            if mode == "strategy_only":
+                del rows[rid]["payload"]["candidate_revision"]
+            if index == 2 and not narrow:
+                assert current != candidate
+                assert (
+                    registry.get_revision(c.bot, current).revision.evidence[0]
+                    == "eval:" + eid
+                )
     assert c.data["notes.md"] == (b"manual\n" if manual else b"third\n")
     assert c.data["SOUL.md"] == b"second\n"
     assert (root / "workspace/data/notes.md").read_bytes() == c.files[notes]
+
+
+@pytest.mark.parametrize("anchor", ["source", "evaluation"])
+def test_separate_delivery_rejects_unbound_or_unowned_evidence(case, anchor):
+    from agentclaw.community.core.evolution_runs.control.publication import (
+        _delivery_source,
+    )
+    from agentclaw.community.core.evolution_runs.control.submissions import candidate_id
+
+    c = case
+    source = c.row | {"id": "source"}
+    api = dict(
+        mode="evaluation", parent_run_id="source", candidate_id=candidate_id(source)
+    )
+    data = c.p | {"spec": c.spec | {"api": api}}
+    evaluation = dict(id="evaluation", state="completed", payload=data)
+    rows = {"source": source, "evaluation": evaluation}
+    job = dict(evaluation_id="evaluation", revision=c.candidate, parent_revision=c.base)
+    c.p["delivery"] = job
+    c.ctx.cfg.scopes = {"bot": "scope"}
+    c.ctx.journal.get = lambda scope, rid: rows.get(rid)
+
+    def resolve():
+        return _delivery_source(c.ctx, anchor)
+
+    c.ctx.owned = lambda row: True
+    assert resolve() is c.p
+    for denied in rows:
+        c.ctx.owned = lambda row, key=denied: row["id"] != key
+        assert resolve() is None
+    c.ctx.owned = lambda row: True
+    for record, key in [
+        (job, "evaluation_id"),
+        (api, "parent_run_id"),
+        (api, "candidate_id"),
+        (data, "candidate_revision"),
+        (data, "parent_revision"),
+        (data, "candidate"),
+        (evaluation, "state"),
+    ]:
+        old = record[key]
+        record[key] = "other"
+        assert resolve() is None
+        record[key] = old
+    assert resolve() is c.p
