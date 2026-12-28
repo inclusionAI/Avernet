@@ -4,8 +4,6 @@ import asyncio
 
 from avernet_genome.errors import GenomeError
 from avernet_genome.gene_paths import covers, overlaps
-from avernet_genome.patch_models import GenomePatch
-from avernet_genome.text_diff import unified_diff
 
 from agentclaw.community.core.bot_genome.models import (
     Provenance,
@@ -15,49 +13,12 @@ from agentclaw.community.core.bot_genome.models import (
 
 from ..experience_exporter import genome_text_files
 from .bot_workspace import LEGACY_TARGET, published_document
-from .objects import digest, require
+from .objects import require
 from .protocols import Failure, Rejected
 
 
 def documents(registry, bot, revision):
     return genome_text_files(revision.spec, lambda key: registry.read_content(bot, key))
-
-
-async def overlay(registry, bot, source, original, desired, actor, evidence):
-    """Record a content-addressed view. No write to the editor or its draft ref."""
-    ops = []
-    for gene, data in sorted(desired.items()):
-        if original[gene] != data:
-            ops.append(
-                dict(
-                    op="file.edit",
-                    target=gene,
-                    edits=[
-                        dict(
-                            kind="diff",
-                            diff=unified_diff(original[gene].decode(), data.decode()),
-                        )
-                    ],
-                )
-            )
-    if not ops:
-        return source
-    patch = GenomePatch.model_validate(
-        dict(
-            patch_schema=1,
-            base=source.revision.id,
-            ops=ops,
-            rationale="Bind scoped documents to the verified publication and editor snapshot",
-            evidence=[evidence],
-        )
-    )
-    saved = await registry.commit_patch(
-        bot,
-        patch,
-        created_by=Provenance(ProvenanceKind.USER, actor),
-        status=RevisionStatus.DRAFT,
-    )
-    return saved.revision
 
 
 def freeze(ctx, bot, exp):
@@ -172,57 +133,55 @@ def _delivery_source(ctx, rid):
     return payload
 
 
-def replaceable(ctx, bot, pin, draft_ref):
-    """Only a verified earlier delivery may authorize replacing divergent bytes."""
-    if not pin["draft_id"] or not draft_ref:
-        return []
-    registry = ctx.bots.registry.get()
-    meta = registry.get_revision(bot, draft_ref).revision
-    rid = meta.created_by.run_id
-    if not rid and meta.status == RevisionStatus.DRAFT and len(meta.evidence) == 1:
-        kind, _, value = meta.evidence[0].partition(":")
-        rid = value if kind == "eval" else None
-    if not rid:
-        return []
-    p = _delivery_source(ctx, rid)
-    if not p:
-        return []
-    old = p["spec"].get("bot_experience") or {}
-    job = p.get("delivery") or {}
-    if (
-        old.get("bot_id") != bot.bot_id
-        or old.get("entity_id") != bot.entity_id
-        or old.get("owner_id") != bot.owner_id
-        or job.get("status") != "draft"
-        or not job.get("editor_verified")
-        or job.get("draft_publication_id") != pin["draft_id"]
-        or job.get("publish_id") != pin["publish_id"]
-        or job.get("draft_revision", job.get("revision")) != draft_ref
-        or not job.get("parent_revision")
-    ):
-        return []
-
-    def read(rev):
-        return documents(registry, bot, registry.get_revision(bot, rev))
-
-    current = read(pin["editor_revision"])
-    if "managed_documents" in job:
-        # Carry provenance across changes of scope, but never restore ownership
-        # of bytes edited by hand. Paths and contents stay out of the receipt.
-        managed = job["managed_documents"]
-        return sorted(
-            gene
-            for gene, data in current.items()
-            if managed.get(digest(gene.encode())) == digest(data)
-        )
-    # Legacy receipts can attest only the files changed by that one winner.
-    before, winner = read(job["parent_revision"]), read(job["revision"])
-    return [
-        gene
-        for gene in winner
-        if before.get(gene) != winner.get(gene)
-        and current.get(gene) == winner.get(gene)
-    ]
+def guard_draft(ctx, bot, exp):
+    """Only the exact, verified previous draft may differ from the publication."""
+    pin = exp["publication"]
+    editor = pin["editor_revision"]
+    ref = exp["draft_base"]
+    previous = None
+    legacy_merge = False
+    if pin["draft_id"] and ref:
+        meta = ctx.bots.registry.get().get_revision(bot, ref).revision
+        rid = meta.created_by.run_id
+        # Read-only compatibility for old merged drafts. New deliveries
+        # always point at a candidate and never create a merged revision.
+        if not rid and meta.status == RevisionStatus.DRAFT and len(meta.evidence) == 1:
+            kind, _, value = meta.evidence[0].partition(":")
+            if kind == "eval":
+                rid, legacy_merge = value, True
+        if rid:
+            previous = _delivery_source(ctx, rid)
+    job = (previous or {}).get("delivery") or {}
+    old = (previous or {}).get("spec", {}).get("bot_experience") or {}
+    verified = (
+        job.get("status") == "draft"
+        and job.get("editor_verified")
+        and old.get("bot_id") == bot.bot_id
+        and old.get("entity_id") == bot.entity_id
+        and old.get("owner_id") == bot.owner_id
+        and job.get("draft_publication_id") == pin["draft_id"]
+        and job.get("publish_id") == pin["publish_id"]
+        and job.get("draft_revision", job.get("revision")) == ref
+        and (legacy_merge or job.get("revision") == ref)
+        and job.get("parent_revision")
+    )
+    clean = (old.get("publication") or {}).get("clean_revision") or job.get(
+        "parent_revision"
+    )
+    if verified and editor == ref:
+        pin["clean_revision"] = clean
+        pin["intact_draft"] = ref
+        return
+    # A user may have restored the published version without deleting the
+    # upgrade draft. A change outside the new strategy scope still counts.
+    require(
+        editor == exp["revision_ref"]
+        and (verified or not legacy_merge)
+        and (not verified or editor == clean),
+        "draft_edit_conflict",
+        Failure.CONFLICT,
+    )
+    pin["clean_revision"] = editor
 
 
 def repeated_candidate(registry, bot, patch, pin):

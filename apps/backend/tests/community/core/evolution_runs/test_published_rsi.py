@@ -28,7 +28,8 @@ def existing(c):
             version=7,
             editor_revision=current,
             draft_id=13,
-            replaceable=["persona/SOUL.md"],
+            intact_draft=current,
+            documents=list(c.files),
         ),
     )
     c.p["review"]["evidence_sha256"] = review_evidence(c.ctx, c.row, c.row)
@@ -54,6 +55,9 @@ def test_previous_draft(case, mode):
         assert receipt["status"] == ("rolled_back" if mode == "failure" else "failed")
         assert c.data["SOUL.md"] == (b"manual" if mode == "edit" else b"unpublished\n")
         assert c.refs["draft"] == current
+        if mode == "edit":
+            assert receipt["error_code"] == "draft_edit_conflict"
+            c.identity.update_bot_file.assert_not_awaited()
     assert c.refs["active"] == c.base
 
 
@@ -183,22 +187,20 @@ def test_repeat_candidate_is_re_evaluated_without_claiming_another_run(case, tmp
     assert len(registry.list_refs(c.bot)) == 1
 
 
-def test_merge_only_changed_documents_into_private_draft(case, tmp_path):
+def test_manual_draft_blocks_even_when_the_new_patch_would_edit_another_file(
+    case, tmp_path
+):
     from agentclaw.community.core.bot_genome.models import (
         Provenance,
         ProvenanceKind,
         RefMover,
         RefUpdate,
-        RevisionStatus,
-        RunScope,
     )
     from agentclaw.community.core.evolution_runs.control.publication import (
         freeze,
-        documents,
+        guard_draft,
     )
-    from agentclaw.community.core.evolution_runs.experience_exporter import (
-        BotExperienceSnapshotSpec,
-    )
+    from agentclaw.community.core.evolution_runs.control.protocols import Rejected
     from agentclaw.community.core.evolution_runs.control.bot_evaluation import (
         OpenClawBotEvaluation,
     )
@@ -245,68 +247,17 @@ def test_merge_only_changed_documents_into_private_draft(case, tmp_path):
     rules = ["persona/SOUL.md", "resources/data"]
     pin = freeze(c.ctx, c.bot, dict(allowed_genes=rules))
     assert pin["revision_ref"] == c.base
-    patch = c.patch.model_copy(
-        update={"ops": [op for op in c.patch.ops if op.target == "persona/SOUL.md"]}
-    )
-    record = asyncio.run(
-        registry.commit_patch(
-            c.bot,
-            patch,
-            created_by=Provenance(
-                ProvenanceKind.STRATEGY_RUN,
-                "test@1.0.0",
-                run_id="current",
-                principal="owner",
-            ),
-            run=RunScope("current", "test@1.0.0", tuple(rules)),
-            status=RevisionStatus.CANDIDATE,
-        )
-    )
-    snapshot = BotExperienceSnapshotSpec(
-        **pin,
-        bot_id="bot",
-        entity_id=c.bot.entity_id,
-        bot_type="service",
-        owner_id="owner",
-        actor_id="owner",
-        draft_only=True,
-        draft_base=draft.revision.id,
-        allowed_genes=tuple(rules),
-        include_sessions=False,
-        include_feedback=False,
-    )
-    ports.export_to_input_dir(snapshot, tmp_path / "input")
-    assert (
-        tmp_path / "input/parent_genome/files/persona/SOUL.md"
-    ).read_bytes() == b"old\n"
-    assert c.data["SOUL.md"] == b"old\n"
-    receipt = asyncio.run(
-        c.editor.apply(
-            c.ctx,
-            c.bot,
-            snapshot,
-            c.p["review"],
-            c.pair,
-            record.revision.revision.id,
-            patch.model_dump_json().encode(),
-            resume=False,
-            mark_applying=lambda: None,
-        )
-    )
-    assert receipt["revision"] != receipt["draft_revision"]
-    final = registry.get_revision(c.bot, "draft")
-    assert final.revision.id == receipt["draft_revision"]
-    assert (
-        documents(registry, c.bot, final)["resources/data/notes.md"]
-        == b"unfinished work\n"
-    )
-    assert c.data == {"SOUL.md": b"new\n", "notes.md": b"unfinished work\n"}
-    assert (folder / "SOUL.md").read_bytes() == b"old\n"
+    with pytest.raises(Rejected) as exc:
+        guard_draft(c.ctx, c.bot, pin | {"draft_base": draft.revision.id})
+    assert exc.value.code == "draft_edit_conflict"
+    assert c.data["notes.md"] == b"unfinished work\n"
+    assert registry.get_revision(c.bot, "draft").revision.id == draft.revision.id
+    c.identity.update_bot_file.assert_not_awaited()
 
 
 def test_unpublished_manual_edit_is_protected_even_before_submission(case):
     current = existing(case)
-    case.spec["bot_experience"]["publication"].pop("replaceable", None)
+    case.spec["bot_experience"]["publication"].pop("intact_draft", None)
     case.p["review"]["evidence_sha256"] = review_evidence(case.ctx, case.row, case.row)
     receipt = run(case, submit(case))
     assert (
@@ -316,8 +267,8 @@ def test_unpublished_manual_edit_is_protected_even_before_submission(case):
     case.identity.update_bot_file.assert_not_awaited()
 
 
-def test_only_prior_delivered_bytes_are_replaceable(case):
-    from agentclaw.community.core.evolution_runs.control.publication import replaceable
+def test_only_an_intact_verified_draft_or_its_restored_baseline_is_accepted(case):
+    from agentclaw.community.core.evolution_runs.control.publication import guard_draft
     from agentclaw.community.core.bot_genome.models import Provenance, ProvenanceKind
 
     c = case
@@ -340,11 +291,72 @@ def test_only_prior_delivered_bytes_are_replaceable(case):
     pin = dict(
         editor_revision=c.candidate, documents=list(c.files), draft_id=13, publish_id=12
     )
-    assert set(replaceable(c.ctx, c.bot, pin, c.candidate)) == set(c.files)
-    assert not replaceable(c.ctx, c.bot, pin | {"draft_id": 14}, c.candidate)
-    assert not replaceable(c.ctx, c.bot, pin | {"editor_revision": c.base}, c.candidate)
+    from agentclaw.community.core.evolution_runs.control.protocols import Rejected
+
+    def check(editor=c.candidate, draft_id=13, base=c.base):
+        exp = dict(
+            publication=pin | dict(editor_revision=editor, draft_id=draft_id),
+            draft_base=c.candidate,
+            revision_ref=base,
+        )
+        guard_draft(c.ctx, c.bot, exp)
+        return exp["publication"].get("intact_draft")
+
+    assert check() == c.candidate
+    assert check(c.base) is None  # restored by the user
+    with pytest.raises(Rejected):
+        check(draft_id=14)
+    with pytest.raises(Rejected):
+        check("changed-outside-scope", base="changed-outside-scope")
     c.ctx.owned = lambda row: False
-    assert not replaceable(c.ctx, c.bot, pin, c.candidate)
+    with pytest.raises(Rejected):
+        check()
+
+
+def test_legacy_merged_draft_checks_the_full_verified_revision(case):
+    from agentclaw.community.core.bot_genome.models import (
+        Provenance,
+        ProvenanceKind,
+        RevisionStatus,
+    )
+    from agentclaw.community.core.evolution_runs.control.publication import guard_draft
+    from agentclaw.community.core.evolution_runs.control.protocols import Rejected
+
+    c = case
+    c.ctx.cfg.scopes = {"bot": "scope"}
+    c.ctx.owned = lambda row: True
+    c.ctx.journal.get = lambda scope, rid: c.row if rid == c.row["id"] else None
+    c.revisions["merged"] = NS(
+        revision=NS(
+            status=RevisionStatus.DRAFT,
+            created_by=Provenance(ProvenanceKind.USER, "owner"),
+            evidence=["eval:" + c.row["id"]],
+        )
+    )
+    c.p["delivery"] = dict(
+        status="draft",
+        editor_verified=True,
+        revision=c.candidate,
+        draft_revision="merged",
+        parent_revision=c.base,
+        publish_id=12,
+        draft_publication_id=13,
+    )
+
+    def check(editor, base):
+        pin = dict(editor_revision=editor, draft_id=13, publish_id=12)
+        guard_draft(
+            c.ctx, c.bot, dict(publication=pin, revision_ref=base, draft_base="merged")
+        )
+        return pin.get("intact_draft")
+
+    assert check("merged", c.base) == "merged"
+    assert check(c.base, c.base) is None
+    with pytest.raises(Rejected):
+        check("outside-scope", "outside-scope")
+    c.p["delivery"]["status"] = "rolled_back"
+    with pytest.raises(Rejected):
+        check("outside-scope", "outside-scope")
 
 
 def test_pinned_documents_outside_the_patch_are_never_rewritten(case, tmp_path):
@@ -378,10 +390,10 @@ def test_pinned_documents_outside_the_patch_are_never_rewritten(case, tmp_path):
     assert world.registry.list_refs(case.bot) == []
 
 
-@pytest.mark.parametrize("manual", [False, True])
+@pytest.mark.parametrize("manual", [None, "notes.md", "SOUL.md", "restore"])
 @pytest.mark.parametrize("narrow", [False, True])
 @pytest.mark.parametrize("mode", ["strategy_and_eval", "strategy_only", "reevaluate"])
-def test_three_unpublished_deliveries_keep_per_document_ownership(
+def test_three_deliveries_replace_only_an_intact_draft(
     case, tmp_path, manual, narrow, mode
 ):
     from dataclasses import asdict
@@ -396,7 +408,7 @@ def test_three_unpublished_deliveries_keep_per_document_ownership(
     )
     from agentclaw.community.core.evolution_runs.control.publication import (
         freeze,
-        replaceable,
+        guard_draft,
     )
     from agentclaw.community.core.evolution_runs.control.protocols import Rejected
     from agentclaw.community.core.evolution_runs.experience_exporter import (
@@ -428,21 +440,32 @@ def test_three_unpublished_deliveries_keep_per_document_ownership(
     rows = {}
     c.ctx.journal.get = lambda scope, rid: rows.get(rid)
     current = None
-    for index, (gene, text) in enumerate(
-        [(notes, "first\n"), (soul, "second\n"), (notes, "third\n")], 1
-    ):
-        if manual and index == 3:
-            c.data["notes.md"] = b"manual\n"
-        rules = (gene,) if narrow else (notes, soul)
+    steps = [(1, notes, "first\n"), (2, soul, "second\n"), (3, notes, "third\n")]
+    if narrow:
+        # A failed broad task is followed by a new source with a narrower
+        # scope and the same proposed text. Its draft must point at the new winner.
+        steps.insert(1, (0, soul, "second\n"))
+    for index, gene, text in steps:
+        if index == 3 and manual == "restore":
+            c.data.update({"notes.md": c.files[notes], "SOUL.md": c.files[soul]})
+        elif index == 3 and manual:
+            c.data[manual] = b"manual\n"
+        rules = (gene,) if narrow and index else (notes, soul)
         rid = f"run{index}"
         eid = rid if mode == "strategy_and_eval" else f"eval{index}"
         frozen = freeze(c.ctx, c.bot, dict(allowed_genes=rules))
         pin = frozen["publication"]
-        pin["replaceable"] = replaceable(c.ctx, c.bot, pin, current)
-        if index == 2:
-            assert pin["replaceable"] == [notes]
-        if index == 3:
-            assert set(pin["replaceable"]) == ({soul} if manual else {soul, notes})
+        exp = frozen | dict(draft_base=current)
+        if manual and manual != "restore" and index == 3:
+            with pytest.raises(Rejected) as err:
+                guard_draft(c.ctx, c.bot, exp)
+            assert err.value.code == "draft_edit_conflict"
+            assert c.data[manual] == b"manual\n"
+            assert registry.get_revision(c.bot, "draft").revision.id == current
+            return
+        guard_draft(c.ctx, c.bot, exp)
+        if current and not (index == 3 and manual == "restore"):
+            assert pin["intact_draft"] == current
         snapshot = BotExperienceSnapshotSpec(
             **frozen,
             bot_id=c.bot.bot_id,
@@ -499,13 +522,29 @@ def test_three_unpublished_deliveries_keep_per_document_ownership(
             resume=False,
             mark_applying=lambda: None,
         )
-        if manual and index == 3:
+        if index == 0:
+            before = dict(c.data)
+            write = c.editor.write
+
+            async def interrupt(bot, edit, data):
+                await write(bot, edit, data)
+                if data == edit.after:
+                    raise OSError("lost acknowledgement")
+
+            c.editor.write = interrupt
             with pytest.raises(Rejected) as err:
                 asyncio.run(delivery)
-            assert err.value.code == "draft_edit_conflict"
-            break
+            c.editor.write = write
+            assert err.value.code == "draft_rolled_back"
+            assert c.data == before
+            assert registry.get_revision(c.bot, "draft").revision.id == current
+            continue
         job = asyncio.run(delivery) | {"draft_publication_id": 13}
         current = registry.get_revision(c.bot, "draft").revision.id
+        assert current == candidate == job["revision"]
+        assert "draft_revision" not in job and "managed_documents" not in job
+        if index == 2:
+            assert c.data["notes.md"] == (b"first\n" if narrow else c.files[notes])
         spec = dict(
             bot_experience=asdict(snapshot),
             api={
@@ -538,14 +577,10 @@ def test_three_unpublished_deliveries_keep_per_document_ownership(
             )
             if mode == "strategy_only":
                 del rows[rid]["payload"]["candidate_revision"]
-            if index == 2 and not narrow:
-                assert current != candidate
-                assert (
-                    registry.get_revision(c.bot, current).revision.evidence[0]
-                    == "eval:" + eid
-                )
-    assert c.data["notes.md"] == (b"manual\n" if manual else b"third\n")
-    assert c.data["SOUL.md"] == b"second\n"
+    assert c.data["notes.md"] == b"third\n"
+    assert c.data["SOUL.md"] == (
+        b"second\n" if narrow and manual != "restore" else c.files[soul]
+    )
     assert (root / "workspace/data/notes.md").read_bytes() == c.files[notes]
 
 

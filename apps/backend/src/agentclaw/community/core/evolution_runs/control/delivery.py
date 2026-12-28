@@ -28,7 +28,7 @@ from .review import review_evidence
 from .submissions import candidate_id
 
 
-def save_draft(registry, bot, rev, snapshot, review, *, editor_revision=None):
+def save_draft(registry, bot, rev, snapshot, review):
     """Keep publication separate. A competing edit must never be overwritten."""
     refs = {ref.name: ref.revision for ref in registry.list_refs(bot)}
     require(
@@ -36,13 +36,13 @@ def save_draft(registry, bot, rev, snapshot, review, *, editor_revision=None):
         and rev.parent == snapshot.revision_ref
         and refs.get("active") == snapshot.active_base
         and (
-            (editor_revision and snapshot.publication)
-            or snapshot.draft_base in (None, rev.parent)
+            snapshot.draft_base in (None, rev.parent)
+            or getattr(snapshot, "publication", None)
         ),
         "target_changed",
         Failure.CONFLICT,
     )
-    target = editor_revision or rev.id
+    target = rev.id
     if refs.get("draft") != target:
         require(
             refs.get("draft") == snapshot.draft_base, "target_changed", Failure.CONFLICT
@@ -62,7 +62,6 @@ def save_draft(registry, bot, rev, snapshot, review, *, editor_revision=None):
         "status": "draft",
         "revision": rev.id,
         "parent_revision": rev.parent,
-        **({"draft_revision": target} if target != rev.id else {}),
     }
 
 
