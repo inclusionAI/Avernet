@@ -113,7 +113,12 @@ class ServiceDraftEditor(DraftEditor):
             # A concurrent Workshop upgrade is acceptable only for this exact parent.
             unchanged(self._successor(bot, pair) is not None)
         except ServiceContainerUpstreamError as exc:
-            # The facade retains the draft when restart submission fails.
+            # Only retain the exact successor attested by the failed upgrade.
+            created = getattr(exc.__cause__, "draft_record", None)
+            if remember and created is not None:
+                successor = (created.id, created.version)
+                unchanged(self._successor(bot, pair) == successor)
+                remember(successor=successor)
             raise Rejected(Failure.UNAVAILABLE, "draft_restart_failed") from exc
         else:
             unchanged(
@@ -145,7 +150,7 @@ class ServiceDraftEditor(DraftEditor):
             target = self._successor(bot, pair)
             frozen = snapshot.publication["draft_id"]
             if frozen is None:
-                if delivery["status"] == "queued":
+                if delivery["status"] == "queued" and not delivery.get("successor"):
                     self._expect_absent = True
                 else:
                     unchanged(target and list(target) == delivery.get("successor"))

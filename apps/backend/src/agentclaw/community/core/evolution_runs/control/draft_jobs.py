@@ -89,6 +89,12 @@ def submit_draft(ctx, row, review, seed):
             "evaluation_id": review["evaluation_id"],
             "review_digest": review_digest,
         }
+        if (
+            previous
+            and previous.get("successor")
+            and previous["review_digest"] == review_digest
+        ):
+            job["successor"] = previous["successor"]
         ctx.journal.record_delivery(row, job)
     payload = ctx.ownership | {
         "run_id": rid,
@@ -220,7 +226,7 @@ class DraftWorker(LifecycleBase):
             editor = self.editor()
 
             def mark_applying(*, upgrading=False, successor=None):
-                nonlocal row
+                nonlocal row, job
                 # The upgrade may restart the editor but cannot write candidate files.
                 # Fence each side effect separately. Never repeat a lost upgrade.
                 if successor is not None:
@@ -232,6 +238,7 @@ class DraftWorker(LifecycleBase):
                     row = ctx.journal.record_delivery(
                         row, row["payload"]["delivery"] | {"successor": list(successor)}
                     )
+                    job = row["payload"]["delivery"]
                     return
                 if upgrading:
                     require(

@@ -94,6 +94,17 @@ async def prepare_edits(registry, bot, snapshot, candidate, patch, validator, re
         baseline = documents(registry, bot, parent)
         changed = set(result.changed_files)
         unchanged(changed <= original.keys())
+        # A manual edit predating submission is still private. Combining it
+        # with a winning file would create an unevaluated result.
+        require(
+            all(
+                original[k] in (baseline[k], result.changed_files[k].after)
+                or k in pin.get("replaceable", ())
+                for k in changed
+            ),
+            "draft_edit_conflict",
+            Failure.CONFLICT,
+        )
         # Keep unpublished edits even on permitted documents outside the winning patch.
         if any(original.get(k) != v for k, v in baseline.items() if k not in changed):
             merged = await overlay(

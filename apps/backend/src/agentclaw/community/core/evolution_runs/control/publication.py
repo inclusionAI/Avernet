@@ -3,7 +3,7 @@
 import asyncio
 
 from avernet_genome.errors import GenomeError
-from avernet_genome.gene_paths import covers
+from avernet_genome.gene_paths import covers, overlaps
 from avernet_genome.patch_models import GenomePatch
 from avernet_genome.text_diff import unified_diff
 
@@ -82,7 +82,12 @@ def _freeze(ctx, bot, exp):
     ).revision
     files = documents(registry, bot, editor)
     rules = tuple(exp.get("allowed_genes") or (LEGACY_TARGET,))
-    selected = {gene for gene in files if ctx.bots.include_document(gene, rules)}
+    selected = {
+        gene
+        for gene in files
+        if ctx.bots.include_document(gene, rules)
+        and not any(overlaps(gene, pin) for pin in editor.policy.pins)
+    }
     released = {}
     for gene in selected:
         data = published_document(root, gene, optional=True)
@@ -93,17 +98,21 @@ def _freeze(ctx, bot, exp):
         "no_published_documents",
         Failure.CONFLICT,
     )
-    parent = asyncio.run(
-        overlay(
-            registry,
-            bot,
-            editor,
-            files,
-            released,
-            ctx.actor.owner,
-            f"eval:publication-{publish_id}",
+    parent = editor
+    if any(files[k] != data for k, data in released.items()):
+        parent = asyncio.run(
+            registry.capture(
+                bot,
+                created_by=Provenance(ProvenanceKind.USER, ctx.actor.owner),
+                published_documents=released,
+            )
+        ).revision
+        require(
+            parent.policy == editor.policy
+            and documents(registry, bot, parent) == files | released,
+            "target_changed",
+            Failure.CONFLICT,
         )
-    )
     require(resolve(bot) == source, "target_changed", Failure.CONFLICT)
     return {
         "revision_ref": parent.revision.id,
@@ -115,6 +124,54 @@ def _freeze(ctx, bot, exp):
             "documents": sorted(released),
         },
     }
+
+
+def replaceable(ctx, bot, pin, draft_ref):
+    """Only a verified earlier delivery may authorize replacing divergent bytes."""
+    if not pin["draft_id"] or not draft_ref:
+        return []
+    registry = ctx.bots.registry.get()
+    meta = registry.get_revision(bot, draft_ref).revision
+    rid = meta.created_by.run_id
+    if not rid and meta.status == RevisionStatus.DRAFT and len(meta.evidence) == 1:
+        kind, _, value = meta.evidence[0].partition(":")
+        rid = value if kind == "eval" else None
+    if not rid:
+        return []
+    row = ctx.journal.get(ctx.cfg.scopes["bot"], rid)
+    if not row or not ctx.owned(row):
+        return []
+    p = row["payload"]
+    old = p["spec"].get("bot_experience") or {}
+    job = p.get("delivery") or {}
+    if (
+        old.get("bot_id") != bot.bot_id
+        or old.get("entity_id") != bot.entity_id
+        or old.get("owner_id") != bot.owner_id
+        or job.get("status") != "draft"
+        or not job.get("editor_verified")
+        or job.get("draft_publication_id") != pin["draft_id"]
+        or job.get("publish_id") != pin["publish_id"]
+        or job.get("draft_revision", job.get("revision")) != draft_ref
+        or job.get("revision") != p.get("candidate_revision")
+        or not job.get("parent_revision")
+    ):
+        return []
+
+    def read(rev):
+        return documents(registry, bot, registry.get_revision(bot, rev))
+
+    before, winner, current = (
+        read(job["parent_revision"]),
+        read(job["revision"]),
+        read(pin["editor_revision"]),
+    )
+    return [
+        gene
+        for gene in pin["documents"]
+        if before.get(gene) != winner.get(gene)
+        and current.get(gene) == winner.get(gene)
+    ]
 
 
 def repeated_candidate(registry, bot, patch, pin):

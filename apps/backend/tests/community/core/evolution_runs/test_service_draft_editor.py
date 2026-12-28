@@ -329,3 +329,36 @@ def test_successor_changed_while_restarting(case):
     case.source["status"] = "ACTIVE"
     assert run(case, payload)["status"] == "recovery_required"
     case.identity.update_bot_file.assert_not_awaited()
+
+
+@pytest.mark.parametrize("failure", ["rollback", "restart"])
+def test_retry_only_reuses_own_successor(case, failure):
+    from agentclaw.community.core.evolution_runs.control.review import review_evidence
+    from agentclaw.community.core.service_bot.services.publish_exceptions import (
+        UpgradeDraftRestartError,
+    )
+
+    case.spec["bot_experience"]["publication"] = dict(
+        publish_id=12, version=7, draft_id=None, editor_revision=case.base
+    )
+    case.p["review"]["evidence_sha256"] = review_evidence(case.ctx, case.row, case.row)
+    payload = submit(case)
+    if failure == "restart":
+
+        def create_and_fail(*args, **kwargs):
+            case.rows.append(case.draft)
+            raise ServiceContainerUpstreamError("error") from UpgradeDraftRestartError(
+                case.draft
+            )
+
+        case.upgrade.side_effect = create_and_fail
+        assert run(case, payload)["status"] == "failed"
+    else:
+        assert isinstance(case.worker.handle(payload), Retry)
+        case.source["status"] = "ACTIVE"
+        upload = case.resources.upload_file.side_effect
+        case.resources.upload_file.side_effect = RuntimeError("failure")
+        assert run(case, payload)["status"] == "rolled_back"
+        case.resources.upload_file.side_effect = upload
+    assert run(case, submit(case, "again"))["status"] == "draft"
+    case.upgrade.assert_called_once()

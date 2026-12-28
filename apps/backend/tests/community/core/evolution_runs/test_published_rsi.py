@@ -24,7 +24,11 @@ def existing(c):
     c.spec["bot_experience"].update(
         draft_base=current,
         publication=dict(
-            publish_id=12, version=7, editor_revision=current, draft_id=13
+            publish_id=12,
+            version=7,
+            editor_revision=current,
+            draft_id=13,
+            replaceable=["persona/SOUL.md"],
         ),
     )
     c.p["review"]["evidence_sha256"] = review_evidence(c.ctx, c.row, c.row)
@@ -53,7 +57,10 @@ def test_previous_draft(case, mode):
     assert c.refs["active"] == c.base
 
 
-def test_published_input_sqlite_without_moving_draft(case, tmp_path):
+@pytest.mark.parametrize(
+    "draft_text", [b"private draft\n", b"long" * 20000 + b"\n"], ids=["short", "large"]
+)
+def test_published_input_sqlite_without_moving_draft(case, tmp_path, draft_text):
     from agentclaw.community.core.bot_genome.models import (
         Provenance,
         ProvenanceKind,
@@ -72,7 +79,7 @@ def test_published_input_sqlite_without_moving_draft(case, tmp_path):
     registry = world.registry
     actor = Provenance(ProvenanceKind.USER, c.bot.owner_id)
     old = asyncio.run(registry.capture(c.bot, created_by=actor)).revision
-    c.data["SOUL.md"] = b"private draft\n"
+    c.data["SOUL.md"] = draft_text
     draft = asyncio.run(registry.capture(c.bot, created_by=actor)).revision
     registry.move_ref(
         c.bot,
@@ -101,9 +108,9 @@ def test_published_input_sqlite_without_moving_draft(case, tmp_path):
         documents(registry, c.bot, registry.get_revision(c.bot, "draft"))[
             "persona/SOUL.md"
         ]
-        == b"private draft\n"
+        == draft_text
     )
-    assert c.data["SOUL.md"] == b"private draft\n"
+    assert c.data["SOUL.md"] == draft_text
     assert [r.name for r in registry.list_refs(c.bot)] == ["draft"]
     c.identity.update_bot_file.assert_not_awaited()
 
@@ -207,7 +214,7 @@ def test_merge_only_changed_documents_into_private_draft(case, tmp_path):
     (folder / "data").mkdir(parents=True)
     (folder / "SOUL.md").write_bytes(c.data["SOUL.md"])
     (folder / "data/notes.md").write_bytes(c.data["notes.md"])
-    c.data.update({"SOUL.md": b"private draft\n", "notes.md": b"unfinished work\n"})
+    c.data.update({"SOUL.md": b"old\n", "notes.md": b"unfinished work\n"})
     draft = asyncio.run(registry.capture(c.bot, created_by=actor)).revision
     registry.move_ref(
         c.bot,
@@ -272,7 +279,7 @@ def test_merge_only_changed_documents_into_private_draft(case, tmp_path):
     assert (
         tmp_path / "input/parent_genome/files/persona/SOUL.md"
     ).read_bytes() == b"old\n"
-    assert c.data["SOUL.md"] == b"private draft\n"
+    assert c.data["SOUL.md"] == b"old\n"
     receipt = asyncio.run(
         c.editor.apply(
             c.ctx,
@@ -295,3 +302,77 @@ def test_merge_only_changed_documents_into_private_draft(case, tmp_path):
     )
     assert c.data == {"SOUL.md": b"new\n", "notes.md": b"unfinished work\n"}
     assert (folder / "SOUL.md").read_bytes() == b"old\n"
+
+
+def test_unpublished_manual_edit_is_protected_even_before_submission(case):
+    current = existing(case)
+    case.spec["bot_experience"]["publication"].pop("replaceable", None)
+    case.p["review"]["evidence_sha256"] = review_evidence(case.ctx, case.row, case.row)
+    receipt = run(case, submit(case))
+    assert (
+        receipt["status"] == "failed" and receipt["error_code"] == "draft_edit_conflict"
+    )
+    assert case.data["SOUL.md"] == b"unpublished\n" and case.refs["draft"] == current
+    case.identity.update_bot_file.assert_not_awaited()
+
+
+def test_only_prior_delivered_bytes_are_replaceable(case):
+    from agentclaw.community.core.evolution_runs.control.publication import replaceable
+    from agentclaw.community.core.bot_genome.models import Provenance, ProvenanceKind
+
+    c = case
+    c.ctx.cfg.scopes = {"bot": "scope"}
+    c.ctx.owned = lambda row: True
+    c.ctx.journal.get = lambda scope, rid: (
+        c.row if scope == "scope" and rid == "prior" else None
+    )
+    c.revisions[c.candidate].revision.created_by = Provenance(
+        ProvenanceKind.STRATEGY_RUN, "s@1", run_id="prior"
+    )
+    c.p["delivery"] = dict(
+        status="draft",
+        editor_verified=True,
+        revision=c.candidate,
+        parent_revision=c.base,
+        publish_id=12,
+        draft_publication_id=13,
+    )
+    pin = dict(
+        editor_revision=c.candidate, documents=list(c.files), draft_id=13, publish_id=12
+    )
+    assert set(replaceable(c.ctx, c.bot, pin, c.candidate)) == set(c.files)
+    assert not replaceable(c.ctx, c.bot, pin | {"draft_id": 14}, c.candidate)
+    assert not replaceable(c.ctx, c.bot, pin | {"editor_revision": c.base}, c.candidate)
+    c.ctx.owned = lambda row: False
+    assert not replaceable(c.ctx, c.bot, pin, c.candidate)
+
+
+def test_pinned_documents_outside_the_patch_are_never_rewritten(case, tmp_path):
+    from agentclaw.community.core.bot_genome.capture.capture import CapturedPersonaFile
+    from agentclaw.community.core.evolution_runs.control.publication import freeze
+    from tests.community.core.bot_genome.service_fixtures import World
+
+    world = World(tmp_path)
+    world.reader = case.reader
+    case.reader.persona_files.side_effect = lambda bot: (
+        CapturedPersonaFile("SAFETY.md", "unpublished rule\n"),
+        CapturedPersonaFile("SOUL.md", "existing\n"),
+    )
+    release = tmp_path / "release"
+    (release / "workspace").mkdir(parents=True)
+    (release / "workspace/SAFETY.md").write_bytes(b"public rule\n")
+    (release / "workspace/SOUL.md").write_bytes(b"public text\n")
+
+    class Ports:
+        registry = NS(get=lambda: world.registry)
+
+        def published_workspace(self, bot):
+            return 12, 7, 13, release
+
+        def include_document(self, gene, rules):
+            return gene.startswith("persona/")
+
+    case.ctx.bots = Ports()
+    captured = freeze(case.ctx, case.bot, {"allowed_genes": ["persona"]})
+    assert captured["publication"]["documents"] == ["persona/SOUL.md"]
+    assert world.registry.list_refs(case.bot) == []

@@ -348,7 +348,9 @@ class GenomeRegistryService(GenomeRegistryProtocol):
         )
         return RevisionPage(total=total, items=tuple(_metadata(row) for row in rows))
 
-    async def capture(self, bot: BotRef, *, created_by: Provenance) -> RecordedRevision:
+    async def capture(
+        self, bot: BotRef, *, created_by: Provenance, published_documents: dict[str, bytes] | None = None
+    ) -> RecordedRevision:
         """Record what the bot runs right now as a draft revision (README §7).
 
         The bot's state is read through the platform services, normalised
@@ -360,7 +362,9 @@ class GenomeRegistryService(GenomeRegistryProtocol):
         revision is parentless. Re-capturing an unchanged bot returns the
         existing revision with ``created=False``.
         """
-        captured = await capture_spec(self._state_reader(), bot, validator=self._validator)
+        captured = await capture_spec(
+            self._state_reader(), bot, validator=self._validator, published_documents=published_documents
+        )
         active = self._active(bot)
         policy = self._policy_of(active) if active is not None else DEFAULT_POLICY
         writes = dict(captured.writes)

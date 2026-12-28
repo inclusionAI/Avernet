@@ -30,7 +30,7 @@ from .bot_access import owner_enabled, owner_request, target_address
 from .releases import identity_owner
 from .repositories import independent, resolve_independent, resolve_targets
 from .strategy_wakeup import wakeup_limit
-from .publication import freeze
+from .publication import freeze, replaceable
 
 
 def bot_options(target, args):
@@ -366,6 +366,8 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
             "target_changed",
             Failure.CONFLICT,
         )
+        if pin := exp.get("publication"):
+            pin["replaceable"] = replaceable(ctx, bot, pin, exp["draft_base"])
         kwargs.update(bot_experience=exp)
         goal = args.get("goal", "")
         if info.get("template"):

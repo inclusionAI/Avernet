@@ -220,12 +220,15 @@ With a publication resolver, each submission binds the successful publication
 ID and version, the existing upgrade draft ID (if any), both Genome refs and
 a separate capture of the editor. The strategy sees published bytes only for
 supported documents in scope that have an editable counterpart. A draft-only
-file is excluded. If a requested scope has no such document, submission fails
+file or a policy-pinned document is excluded. If a requested scope has no such document, submission fails
 closed. Capturing content-addressed revisions never moves a ref.
 
 Only the approved, passing winner can replace its edited files. The worker
 rechecks the publication, edit permissions, editor capture and refs. A new
-draft created by this job is pinned across restart. Unrelated draft edits
+draft created by this job is pinned across restart and retries. A changed
+file can replace a divergent draft only when its bytes still match the
+previous verified RSI delivery to that exact draft. A manual change to the
+same file returns `draft_edit_conflict` before any write. Unrelated draft edits
 are retained, so the receipt can include a distinct `draft_revision`.
 Failed writes are compensated from the original draft while the guards hold.
 A competing edit stops compensation and requires manual recovery. Publishing
