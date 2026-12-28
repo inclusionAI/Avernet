@@ -1,3 +1,4 @@
+import { useErrorNotifyStore } from '@/stores/errorNotifyStore';
 import { BackendRequestError } from '@/services/backendApi/httpClient';
 import { createSpace, listSpaceMembers, listSpaces } from '@/services/backendApi/admin/spaceController';
 import { botCollaborationController } from '@/services/backendApi/bots/botCollaborationController';
@@ -141,11 +142,20 @@ test('退出协作显式使用当前 Owner 并检查删除结果', async () => {
 test('only the exact pending-request conflict becomes a business pending outcome', async () => {
   const target = { id: 'bot-1', ownerId: 'owner-1' } as ReturnType<typeof mapBotDto>['item'];
   const request = jest.mocked(botCollaborationController.requestAccess);
+  useErrorNotifyStore.getState().reset();
+  useErrorNotifyStore.getState().enqueue({ toastKey: 'pending-toast', message: 'pending' });
+  useErrorNotifyStore.getState().enqueue({ toastKey: 'other-toast', message: 'other' });
   request.mockRejectedValueOnce(new BackendRequestError('pending', {
-    status: 409, data: { code: 409201 }, apiPath: '/requests',
+    status: 409, data: { code: 409201 }, apiPath: '/requests', toastKey: 'pending-toast',
   }));
   await expect(botManagementService.requestAccess(target, 'edit')).rejects.toBeInstanceOf(BotEditorRequestPendingError);
+  expect(useErrorNotifyStore.getState().queue).toEqual([
+    expect.objectContaining({ toastKey: 'pending-toast', cancelled: true }),
+    expect.objectContaining({ toastKey: 'other-toast' }),
+  ]);
   const failure = new BackendRequestError('forbidden', { status: 403, apiPath: '/requests' });
   request.mockRejectedValueOnce(failure);
   await expect(botManagementService.requestAccess(target, 'edit')).rejects.toBe(failure);
+  expect(useErrorNotifyStore.getState().queue[1].cancelled).toBeUndefined();
+  useErrorNotifyStore.getState().reset();
 });

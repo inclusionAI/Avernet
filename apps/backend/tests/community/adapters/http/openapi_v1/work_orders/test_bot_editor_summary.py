@@ -29,4 +29,16 @@ def test_legacy_copy_uses_bot_id_without_extra_lookups():
         biz_type="BOT_COLLABORATOR", biz_id="bot-1", applicant_user_id="alice",
         status=WorkOrderStatus.APPROVED, biz_data=None,
     )
-    assert bot_editor_summary(order, "alice") == "你的 Bot「bot-1」的编辑权限申请已通过。"
+    assert bot_editor_summary(order, "alice") == "你提交的 Bot「bot-1」的编辑权限申请已通过。"
+
+
+def test_rejected_copy_preserves_existing_summary_and_reason():
+    from agentclaw.community.adapters.http.openapi_v1.work_orders.converter import display_summary
+    original = "你共同编辑 Bot「测试Bot」的申请未通过。拒绝原因：仅限项目成员。"
+    order = SimpleNamespace(
+        biz_type="BOT_COLLABORATOR", biz_id="bot-1", applicant_user_id="alice",
+        status=WorkOrderStatus.REJECTED, biz_data=json.dumps({"bot_name": "测试Bot"}),
+    )
+    override = bot_editor_summary(order, "alice")
+    assert override is None
+    assert (override or display_summary(None, original, biz_type=order.biz_type, status=order.status)) == original
