@@ -30,7 +30,6 @@ export function DetailPanelContent({
   hostingAllowed,
   editable,
   isOwner,
-  compact,
   ExtensionPanel,
   currentSpaceId,
   runtimeStage,
@@ -48,8 +47,6 @@ export function DetailPanelContent({
   hostingAllowed: ReturnType<typeof useHostingTabs>['hostingAllowed'];
   editable: boolean;
   isOwner: boolean;
-  /** 预发验证/全屏等锁定形态下Capability 使用紧凑布局 */
-  compact: boolean;
   /** 能力位注入的扩展面板构造器；无扩展时缺省 */
   ExtensionPanel?: ComponentType<BotEditorPanelContext>;
   currentSpaceId: number | undefined;
@@ -123,7 +120,6 @@ export function DetailPanelContent({
       key={JSON.stringify([bot.id, ownerId ?? bot.ownerId, authenticatedUserId])}
       cliOptions={bot.deployment === 'local' ? undefined : { serviceBot: bot.serviceMode === 'service' }}
       authenticatedUserId={authenticatedUserId}
-      compact={compact}
       desktop={bot.deployment === 'local'}
       onLocalToggle={editor.toggleSkill}
       onLocalDelete={editor.deleteSkill}

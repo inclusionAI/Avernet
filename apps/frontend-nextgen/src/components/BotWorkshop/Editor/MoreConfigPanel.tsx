@@ -51,7 +51,7 @@ export function MoreConfigPanel({
     );
   if (tab === 'node')
     return (
-      <div className="flex min-h-full flex-col bg-card">
+      <div className="@container flex min-h-full flex-col bg-card">
         <div className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-divider bg-card px-8 lg:px-10">
           <div className="min-w-0">
             <h2 className="m-0 truncate text-sm font-semibold">运行节点</h2>
@@ -61,7 +61,8 @@ export function MoreConfigPanel({
             {engineStatus?.running ? '运行中' : '未运行'}
           </Badge>
         </div>
-        <div className="grid gap-4 px-7 py-5 sm:grid-cols-2">
+        {/* @lg(512px) 容器查询而非 sm 视口:左列被调试对话挤窄时退回单列,拖宽后恢复双列。 */}
+        <div className="grid gap-4 px-7 py-5 @lg:grid-cols-2">
           <div className="rounded-lg border border-border p-4">
             <p className="text-xs text-[var(--color-muted)]">引擎</p>
             <p className="mt-1 font-medium">{engineStatus?.engine || '—'}</p>

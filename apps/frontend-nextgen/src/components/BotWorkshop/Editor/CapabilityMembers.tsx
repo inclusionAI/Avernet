@@ -18,8 +18,6 @@ interface CapabilityMembersProps {
   cliIdentity?: 'fixed-owner' | 'service';
   onRetryCli?: (code: string) => void;
   excludeCli?: boolean;
-  /** 调试对话同屏时为 true：成员卡片退回单列；调试区收起后恢复多列断点 */
-  compact?: boolean;
   identities?: Record<string, 'caller' | 'owner'>;
   identityEditable?: boolean;
   identityDisabledReason?: string;
@@ -63,7 +61,6 @@ export function CapabilityMembers({
   cliIdentity,
   onRetryCli,
   excludeCli,
-  compact,
   identities = {},
   onIdentity,
   identityEditable = false,
@@ -95,8 +92,9 @@ export function CapabilityMembers({
       </div>
       {items.length ? (
         // 稿面(artboard-047):成员卡片为 40px 行、1px #EEEEEE(=--divider) 发丝描边、r8、无阴影。
-        // 调试对话同屏(compact)时通栏单列;调试区收起后恢复 md 2 列 / xl 3 列(对齐 RoutinePanel)。
-        <div className={cn('grid grid-cols-1 gap-2', !compact && 'md:grid-cols-2 xl:grid-cols-3')}>
+        // 容器查询按主区实测宽度换列(左列 @container 在详情页 section 上):≥640px 2 列、≥1000px 3 列,
+        // 分割线拖宽/收窄时内容自适应,不再跟随视口或调试区开关。
+        <div className="grid grid-cols-1 gap-2 @min-[640px]:grid-cols-2 @min-[1000px]:grid-cols-3">
           {items.map((item) => {
             const id = 'serverCode' in item ? item.serverCode : 'code' in item ? item.code : item.id;
             const state = kind === 'cli' ? cliStates?.get(id) : undefined;

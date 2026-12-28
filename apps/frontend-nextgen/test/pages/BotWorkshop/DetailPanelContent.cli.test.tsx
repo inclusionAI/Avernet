@@ -40,7 +40,6 @@ const props: DetailProps = {
   hostingAllowed: false,
   editable: true,
   isOwner: false,
-  compact: false,
   currentSpaceId: undefined,
   runtimeStage: undefined,
   onOpenFolder: jest.fn(),

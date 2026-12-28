@@ -9,7 +9,13 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 let mockDetailOwner = 'u';
 let mockDetailEngine = 'openclaw';
 
-jest.mock('@umijs/max', () => ({ useLocation: () => ({ search: '?id=b&type=edit' }) }));
+// useHostingTabs 现在会以 replace 把 ?tab= 回写地址,补稳定的 useNavigate 桩;
+// location 亦需携带 pathname(回写目标)。
+const mockNavigate = jest.fn();
+jest.mock('@umijs/max', () => ({
+  useLocation: () => ({ pathname: '/bot-workshop/detail', search: '?id=b&type=edit' }),
+  useNavigate: () => mockNavigate,
+}));
 jest.mock('@/hooks/useBotWorkshopEditorIdentity', () => ({
   useBotWorkshopEditorIdentity: () => ({ ready: true, userId: 'u' }),
 }));
