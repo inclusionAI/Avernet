@@ -172,6 +172,10 @@ class GatewayConnection:
         # 事件监听器
         self._event_listeners: Dict[str, list[Callable[[EventFrame], None]]] = {}
         self._approval_streams: dict[str, dict[object, bool]] = {}
+        # 同 client 活跃 chat_stream_events 生成器计数：pre-ACK 超时回收
+        # 连接前用它确认本流是唯一活跃流，避免打断其他已过 ACK 正在
+        # 消费事件流的会话。
+        self._active_chat_streams: int = 0
 
         # 消息接收任务
         self._recv_task: Optional[asyncio.Task] = None

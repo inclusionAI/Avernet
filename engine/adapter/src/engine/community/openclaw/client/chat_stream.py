@@ -579,6 +579,10 @@ async def chat_stream_events(
     self.on_event("exec.approval.requested", on_approval_requested)
     self.on_event("exec.approval.resolved", on_approval_resolved)
 
+    # 本流计入同 client 活跃聊天流计数。回收死连接会打断同 client 上其他
+    # 已过 ACK 正在消费事件流的会话，见下方 pre-ACK 回收守卫。
+    self._active_chat_streams += 1
+
     try:
         # OpenClaw chat.send 参数
         params: Dict[str, Any] = {
@@ -617,7 +621,9 @@ async def chat_stream_events(
             # the only in-flight RPC we can recycle the dead upstream
             # connection, so the caller's next attempt (queue rerun, user
             # retry) does not hit the same dead leg for up to ~180s.
-            if self._pending_requests:
+            if self._pending_requests or self._active_chat_streams > 1:
+                # 同 client 上还有其他在途 RPC 或已过 ACK 的事件流：
+                # 此时回收连接会打断它们，保持连接不动，仅传播超时。
                 raise
             log.warning(
                 "[chat_stream][pre_ack_connection_recycle] sessionKey=%s expectedRunId=%s; "
@@ -810,6 +816,7 @@ async def chat_stream_events(
 
     finally:
         done = True
+        self._active_chat_streams = max(0, self._active_chat_streams - 1)
         if retry_check is not None:
             retry_check.cancel()
             await asyncio.gather(retry_check, return_exceptions=True)
