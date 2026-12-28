@@ -1,6 +1,5 @@
 /** @jest-environment jsdom */
-// Bot 行折叠契约:展开态在右侧操作组首位提供独立的「收起会话列表」按钮，
-// 主 Bot 按钮仍可切换展开状态，两者共享同一个 onToggle。
+// Bot 行折叠契约：左侧箭头随主 Bot 按钮展开/收起，右侧仅保留会话与管理操作。
 import { ConversationBotItem } from '@/pages/Workspace/Chat/components/ConversationBotItem';
 import type { ChatBotView } from '@/services/workspace/botSessionService';
 import { firstPageOf } from '@/pages/Workspace/Chat/hooks/conversationSessionCache';
@@ -90,9 +89,13 @@ function rerenderBotItem(
 }
 
 describe('ConversationBotItem 归属增强（2026-10-22 体验精修二轮）', () => {
-  it('收起态不渲染收起按钮，展开入口由主 Bot 按钮承载', () => {
+  it('收起态箭头向右，展开入口由主 Bot 按钮承载', () => {
     renderBotItem({ expanded: false });
-    expect(screen.queryByRole('button', { name: '收起会话列表' })).not.toBeInTheDocument();
+    const button = screen.getByRole('button', { name: '测试 Bot' });
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    const arrow = button.querySelector('svg.lucide-chevron-right');
+    expect(arrow).toBeInTheDocument();
+    expect(arrow).not.toHaveClass('rotate-90');
   });
 
   it('展开区带 conversation-area-in 进入动效类(reduced-motion 由 global.css 静止)', () => {
@@ -109,9 +112,11 @@ describe('ConversationBotItem 紧凑单行几何（#2990 形态回退, 2026-10-2
     const button = screen.getByRole('button', { name: '测试 Bot' });
     expect(button.parentElement).toHaveClass('min-h-10');
     expect(button).toHaveClass('min-h-10', 'py-0.5');
-    // 头像槽 36px 保持(会话行 ml-[52px] 起排契约),内径回落 24px。
-    const slot = container.querySelector('span.h-9.w-9') as HTMLElement;
-    expect(slot.firstElementChild).toHaveClass('h-6', 'w-6');
+    // 左侧 44px 槽容纳 12px 箭头、8px 间距与 24px 头像，名称位置保持不变。
+    expect(button.parentElement).toHaveClass('pl-0', 'pr-2');
+    const slot = container.querySelector('span.h-9.w-11') as HTMLElement;
+    expect(slot.firstElementChild).toHaveClass('lucide-chevron-right', 'h-3', 'w-3');
+    expect(slot.lastElementChild).toHaveClass('h-6', 'w-6');
     // 文字容器水平排布:名称与徽章同行(flex-col 移除)。
     const title = Array.from(container.querySelectorAll('span')).find((el) =>
       el.className.includes('truncate'),
@@ -151,25 +156,20 @@ describe('ConversationBotItem 操作区', () => {
     const title = Array.from(container.querySelectorAll('span')).find((el) =>
       el.className.includes('truncate'),
     ) as HTMLElement;
-    // 展开即钉住:静态让位与 hover 三档同宽(收起+新建+检索+筛选 4 按钮 → 112px),非 hover 态保留。
+    // 展开箭头在左侧，右侧新建/检索/筛选三个按钮预留 86px。
     const column = title?.parentElement as HTMLElement;
-    expect(column).toHaveClass('pr-[112px]');
+    expect(column).toHaveClass('pr-[86px]');
     expect(column.className).not.toContain('group-hover:pr-');
-    const collapse = screen.getByRole('button', { name: '收起会话列表' });
     const create = screen.getByRole('button', { name: '新建会话' });
-    expect(collapse.parentElement).toBe(create.parentElement);
-    // 整组常显,不依赖 hover(tailwind-merge 下 opacity-100 顶掉 opacity-0)。
-    expect(collapse).toHaveClass('opacity-100');
-    expect(collapse).not.toHaveClass('opacity-0');
     expect(create).toHaveClass('opacity-100');
-    // hover/键盘/触屏/菜单打开类保留无副作用。
-    expect(collapse.className).toContain('group-hover:opacity-100');
-    expect(collapse.className).toContain('group-focus-within:opacity-100');
-    expect(collapse.className).toContain('group-has-[[data-state=open]]:opacity-100');
-    expect(collapse.className).toContain('[@media(hover:none)]:opacity-100');
+    expect(create).not.toHaveClass('opacity-0');
+    expect(create.className).toContain('group-hover:opacity-100');
+    expect(create.className).toContain('group-focus-within:opacity-100');
+    expect(create.className).toContain('group-has-[[data-state=open]]:opacity-100');
+    expect(create.className).toContain('[@media(hover:none)]:opacity-100');
   });
 
-  it('展开且有「Bot 管理」入口时静态让位 5 按钮 138px（紧凑几何,2026-12-21 展开即钉住）', () => {
+  it('展开且有「Bot 管理」入口时静态让位 4 按钮 112px（紧凑几何,2026-12-21 展开即钉住）', () => {
     const { container } = renderBotItem({
       expanded: true,
       bot: { spaceId: '101' },
@@ -178,8 +178,8 @@ describe('ConversationBotItem 操作区', () => {
     const title = Array.from(container.querySelectorAll('span')).find((el) =>
       el.className.includes('truncate'),
     ) as HTMLElement;
-    // 展开钉住:5 按钮静态让位 138px,非 hover 态保留。
-    expect((title?.parentElement as HTMLElement).className).toContain('pr-[138px]');
+    // 展开钉住:右侧 4 按钮静态让位 112px,非 hover 态保留。
+    expect((title?.parentElement as HTMLElement).className).toContain('pr-[112px]');
     // 未展开未选中(非钉住态)走临时让位变体,筛选菜单打开期间(data-state=open)同样让位,
     // 鼠标移出行、菜单仍开时不塌缩。
     const { container: collapsed } = renderBotItem({
@@ -214,19 +214,16 @@ describe('ConversationBotItem 操作区', () => {
 describe('ConversationBotItem 操作组常驻(2026-12-21 反转 #3614:选中+展开行钉住)', () => {
   it('选中行操作 icon 常显(不依赖 hover),名称行走同宽静态让位', () => {
     const { container } = renderBotItem({ botSelected: true, expanded: true });
-    // 收起/新建/检索/筛选四按钮整组常显:tailwind-merge 下 opacity-100 顶掉 opacity-0。
-    const collapse = screen.getByRole('button', { name: '收起会话列表' });
+    // 新建/检索/筛选常显，展开箭头已迁移至左侧。
     const create = screen.getByRole('button', { name: '新建会话' });
-    expect(collapse.className).toContain('opacity-100');
-    expect(collapse.className).not.toContain('opacity-0');
     expect(create.className).toContain('opacity-100');
     expect(create.className).not.toContain('opacity-0');
-    // 静态让位与 hover 三档同宽(展开+选中 4 按钮 → 112px),hover 让位类不再出现。
+    // 静态让位与 hover 同宽，三个操作按钮预留 86px。
     const title = Array.from(container.querySelectorAll('span')).find((el) =>
       el.className.includes('truncate'),
     ) as HTMLElement;
     const column = title?.parentElement as HTMLElement;
-    expect(column).toHaveClass('pr-[112px]');
+    expect(column).toHaveClass('pr-[86px]');
     expect(column.className).not.toContain('group-hover:pr-');
   });
 
@@ -239,7 +236,7 @@ describe('ConversationBotItem 操作组常驻(2026-12-21 反转 #3614:选中+展
       el.className.includes('truncate'),
     ) as HTMLElement;
     const column = title?.parentElement as HTMLElement;
-    expect(column).toHaveClass('pr-[112px]');
+    expect(column).toHaveClass('pr-[86px]');
     expect(column.className).not.toContain('group-hover:pr-');
   });
 
@@ -298,24 +295,29 @@ describe('ConversationBotItem 操作组常驻(2026-12-21 反转 #3614:选中+展
   });
 });
 
-describe('ConversationBotItem 右侧操作组收起按钮', () => {
-  it('仅展开的 Bot 渲染独立收起按钮，并与其他操作位于同一按钮组', () => {
-    const { onToggle } = renderBotItem({ expanded: true });
-    const collapse = screen.getByRole('button', { name: '收起会话列表' });
-    const create = screen.getByRole('button', { name: '新建会话' });
-    expect(collapse.parentElement).toBe(create.parentElement);
-    fireEvent.click(collapse);
+describe('ConversationBotItem 左侧展开箭头', () => {
+  it.each([false, true])('箭头始终位于头像前并触发行切换（expanded=%s）', (expanded) => {
+    const { onToggle } = renderBotItem({ expanded });
+    const row = screen.getByRole('button', { name: '测试 Bot' });
+    const arrow = row.querySelector('svg.lucide-chevron-right')!;
+    expect(row).toHaveAttribute('aria-expanded', String(expanded));
+    expect(arrow.parentElement?.firstElementChild).toBe(arrow);
+    expect(arrow.nextElementSibling).toHaveClass('h-6', 'w-6');
+    expect(arrow.classList.contains('rotate-90')).toBe(expanded);
+    expect(screen.queryByRole('button', { name: '收起会话列表' })).not.toBeInTheDocument();
+    fireEvent.click(arrow);
     expect(onToggle).toHaveBeenCalledTimes(1);
   });
 
-  it('收起按钮具备键盘/读屏语义，主 Bot 按钮仍可触发同一 toggle', () => {
+  it('主 Bot 按钮保留键盘/读屏展开状态及切换入口', () => {
     const { onToggle } = renderBotItem({ expanded: true });
-    expect(screen.getByRole('button', { name: '收起会话列表' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '测试 Bot' }));
+    const row = screen.getByRole('button', { name: '测试 Bot' });
+    expect(row).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(row);
     expect(onToggle).toHaveBeenCalledTimes(1);
   });
 
-  it('不可chatable的 Bot 不渲染收起按钮', () => {
+  it('不可chatable的 Bot 不显示展开箭头', () => {
     const { container } = render(
       <ConversationBotItem
         bot={{ ...bot, chatable: false }}
@@ -338,7 +340,7 @@ describe('ConversationBotItem 右侧操作组收起按钮', () => {
     );
     // 整行只剩主按钮，无会话操作组。
     expect(container.querySelectorAll('button').length).toBe(1);
-    expect(screen.queryByRole('button', { name: '收起会话列表' })).not.toBeInTheDocument();
+    expect(container.querySelector('svg.lucide-chevron-right')).toHaveClass('invisible');
   });
 });
 
@@ -984,5 +986,24 @@ describe('ConversationBotItem「移除好友」入口(移除好友 PRD R6/R17)',
     renderBotItem({ section: 'friend', bot: { status: 'FAILED' }, onRemoveFriend: jest.fn() });
     const removeButton = screen.getByRole('button', { name: '移除好友' });
     expect(removeButton.className).toContain('opacity-100');
+  });
+});
+
+
+describe('ConversationBotItem Caller 徽章 PRD 样式', () => {
+  it.each(['managed', 'team', 'friend'] as const)('%s 分组保留蓝色 Caller 徽章及头像前箭头', (section) => {
+    renderBotItem({
+      section, expanded: true,
+      bot: { engine: 'openclaw', callType: 'caller', botType: 'service', status: 'ACTIVE', onlineAvailable: true },
+    });
+    const label = screen.getByText('Caller 模式');
+    expect(label).toHaveClass('bg-brand/10', 'text-brand', 'font-medium', 'shrink-0');
+    expect(label).not.toHaveClass('bg-muted', 'text-muted-foreground', 'hidden');
+    const row = screen.getByRole('button', { name: '测试 Bot' });
+    const arrow = row.querySelector('svg.lucide-chevron-right')!;
+    expect(arrow.parentElement?.firstElementChild).toBe(arrow);
+    expect(arrow).toHaveClass('rotate-90');
+    const name = screen.getByText('测试 Bot');
+    expect(name).toHaveClass('min-w-0', '@min-[7rem]/conversation-bot-title:min-w-12');
   });
 });
