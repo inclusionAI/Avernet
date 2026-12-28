@@ -74,6 +74,49 @@ async def test_abort_cancels_inflight_and_suppresses_late_final():
     assert abort_res["payload"]["aborted_run_ids"] == ["req-1"]
 
 
+async def test_timeout_suppressed_by_player_cannot_emit_late_final():
+    sent: list[dict] = []
+    started = asyncio.Event()
+
+    async def stubborn(task: PlayerTask) -> PlayerAnswer:
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            # Model call ignores cancellation and returns a late answer after the deadline.
+            await asyncio.sleep(0.05)
+        return PlayerAnswer("迟到发言", 1, 10, 5)
+
+    runtime = Runtime(
+        FakePlayer(stubborn), lambda f: _append(sent, f), private_seats={}, player_timeout=10
+    )
+    await runtime.dispatch(
+        {
+            "type": "req",
+            "id": "timeout-1",
+            "method": "chat.send",
+            "params": {
+                "bcs_session_id": "g:s1",
+                "session_key": "g:s1",
+                "timeout_ms": 80,
+                "message": {
+                    "content": node_prompt("speak_2", "你是2号，词是【雨伞】。不超过25字。")
+                },
+            },
+        }
+    )
+    await started.wait()
+    await asyncio.sleep(0.25)
+    emitted = await runtime.emit("timeout-1", "final", content="迟到发言")
+    assert emitted is False
+    events = [f for f in sent if f.get("type") == "event"]
+    assert len(events) == 1
+    assert events[0]["payload"]["state"] == "error"
+    assert events[0]["payload"]["errorCode"] == "PLAYER_TIMEOUT"
+    assert events[0]["payload"]["runId"] == "timeout-1"
+    await runtime.close()
+
+
 async def test_session_isolation_and_eulogy_memory():
     sent: list[dict] = []
     seats: dict[str, PrivateSeat] = {}

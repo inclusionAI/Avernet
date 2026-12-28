@@ -64,7 +64,9 @@ def speech_error(text: str, task: PlayerTask) -> str | None:
 
 def vote_error(vote: VoteOutput, task: PlayerTask) -> str | None:
     if vote.target is None:
-        return None if task.allow_abstain else "Abstention is forbidden for this PK vote."
+        if task.allow_abstain:
+            return None
+        return "Abstention is not allowed for this vote; choose one of the legal seats."
     if vote.target == task.seat or vote.target not in task.allowed_targets:
         return f"Choose one of the legal seats: {list(task.allowed_targets)}."
     return None

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from conftest import node_prompt
 from llama_index.core.base.llms.types import (
     ChatMessage,
     ChatResponse,
@@ -18,6 +19,7 @@ from pydantic import Field
 
 from llamaindex_player.agent import LlamaIndexPlayer
 from llamaindex_player.domain import READY_TEXT, PlayerTask
+from llamaindex_player.envelope import parse_task
 
 
 class ScriptedLlm(LLM):
@@ -166,6 +168,46 @@ async def test_vote_extracts_last_json_object_from_reasoning_text():
     task = PlayerTask("vote", "vote_2", "普通投票", "{}", "", 2, "雨伞", 10, (1, 3), True)
     ans = await player.answer(task)
     assert ans.text == "我投3号"
+    assert ans.requests == 1
+
+
+async def test_regular_vote_rejects_abstain_when_usable_speech_and_targets_exist():
+    task = parse_task(
+        node_prompt(
+            "vote_2",
+            "你是2号，词是【雨伞】。\n可以投：1号、3号；不能投自己。只输出「我投N号」或「我弃权」。",
+            {
+                "alive": ["1号 玩家1", "2号 玩家2", "3号 玩家3"],
+                "history": [
+                    {
+                        "round": 1,
+                        "speeches": [{"seat": 1, "player": "玩家1", "text": "下雨会带着。"}],
+                    }
+                ],
+            },
+        )
+    )
+    assert task.allow_abstain is False
+    llm = ScriptedLlm(outputs=['{"target": null}', '{"target": 3}'])
+    player = LlamaIndexPlayer(llm, timeout=10, output_retries=2)
+    ans = await player.answer(task)
+    assert ans.text == "我投3号"
+    assert ans.requests == 2
+
+
+async def test_regular_vote_allows_abstain_without_usable_speech():
+    task = parse_task(
+        node_prompt(
+            "vote_2",
+            "你是2号，词是【雨伞】。\n可以投：1号、3号；不能投自己。只输出「我投N号」或「我弃权」。",
+            {"alive": ["1号 玩家1", "2号 玩家2", "3号 玩家3"], "history": []},
+        )
+    )
+    assert task.allow_abstain is True
+    llm = ScriptedLlm(outputs=['{"target": null}'])
+    player = LlamaIndexPlayer(llm, timeout=10, output_retries=2)
+    ans = await player.answer(task)
+    assert ans.text == "我弃权"
     assert ans.requests == 1
 
 

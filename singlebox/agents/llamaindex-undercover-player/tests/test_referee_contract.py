@@ -131,11 +131,19 @@ async def test_actual_referee_vote_instruction_and_final_ballot(referee, state, 
         node_prompt(
             "vote_2",
             nodes["vote_2"]["instruction"],
-            {"alive": ["1号 玩家1", "2号 玩家2", "3号 玩家3"]},
+            {
+                "alive": ["1号 玩家1", "2号 玩家2", "3号 玩家3"],
+                "history": [
+                    {
+                        "round": 1,
+                        "speeches": [{"seat": 1, "player": "玩家1", "text": "下雨会带着。"}],
+                    }
+                ],
+            },
         )
     )
     assert task.allowed_targets == (1, 3)
-    assert task.allow_abstain is (not pk)
+    assert task.allow_abstain is False
 
     answer = await LlamaIndexPlayer(FixedJsonLlm(reply='{"target": 3}')).answer(task)
     assert referee.parse_vote(state, 2, answer.text) == (3, None)

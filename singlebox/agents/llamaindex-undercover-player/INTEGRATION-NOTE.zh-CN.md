@@ -66,7 +66,7 @@ curl --noproxy '*' -X PUT "http://127.0.0.1:21000/bots/${BOT_ID}/visibility" \
 | 可见信息隔离 | 下发当前节点 Input、直接父节点产物和本人 instruction | 每次节点只使用当前任务上下文，投票阶段隐藏 `upstream`，不借用群广播或其他玩家私有信息 |
 | 发牌与阶段推进 | 座位、词牌、存活名单、平票 PK 与胜负判定 | 仅完成当前节点任务，不修改游戏状态 |
 | 输出格式与规则校验 | 提供规则并判定票面和违规 | `OpenAILike` 模型调用 + `PromptTemplate` 渲染 + `PydanticOutputParser` 解析 + 规则校验与有界重试（默认最多 3 次模型请求） |
-| 中断与迟到屏蔽 | 下发带精确 `run_id` / `session_key` 的 `chat.abort` | 取消本地 `asyncio.Task`、确认取消后发送单次 `aborted` 终态，丢弃迟到 `final` / `error` |
+| 中断与迟到屏蔽 | 下发带精确 `run_id` / `session_key` 的 `chat.abort`，并给出节点超时 | 取消本地 `asyncio.Task`、确认取消后发送单次 `aborted` 终态；独立截止 watchdog 标记超时并只发布一次超时 `error`，即使模型忽略取消后返回迟到结果也拒绝发布 `final` |
 
 玩家收到 `chat.send` 后先 ACK，再回传一个 V3 `chat` 终态事件，包含 `runId`、`sessionId`、递增 `seq`、毫秒时间戳 `ts` 及最终 content。不发送模型中间推理。
 `chat.inject` 只 ACK；`chat.history` 返回空消息列表。
@@ -76,7 +76,7 @@ curl --noproxy '*' -X PUT "http://127.0.0.1:21000/bots/${BOT_ID}/visibility" \
 
 - 人格自定义为稳健、简洁；当前节点指令优先于人格。
 - `speak_N` 使用公开 Input 和当前可见前序产物，按本轮钝度、角度要求发言；默认最多 25 字。
-- `vote_N` 只根据公开历史选择存活、非本人的合法候选。PK 仅投给指定候选，禁止弃权。
+- `vote_N` 只根据公开历史选择存活、非本人的合法候选。常规投票仅当全部历轮没有任何可用公开发言或没有合法候选时才允许弃权，否则必须投给合法座位；PK 仅投给指定候选，禁止弃权。
 - 对外票面严格为 `我投N号`，允许弃权时为 `我弃权`；不附理由或解释。
 - `vote_start` 返回固定预备句，不执行实际投票。遗言遵守任务给出的长度、素材与保密要求。
 - 不泄露本人词、连续两字或拆字，不主动查询其他玩家状态，不宣称知道自己的身份。

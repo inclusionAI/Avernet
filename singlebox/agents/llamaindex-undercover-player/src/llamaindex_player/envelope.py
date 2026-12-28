@@ -15,6 +15,37 @@ class PrivateSeat:
     word: str
 
 
+def _has_usable_speech(public_input: str) -> bool:
+    """Return whether the visible round history contains any non-empty player speech."""
+    try:
+        data = json.loads(public_input)
+    except (TypeError, ValueError):
+        return False
+    if not isinstance(data, dict):
+        return False
+    history = data.get("history")
+    if not isinstance(history, list):
+        return False
+    for entry in history:
+        if not isinstance(entry, dict):
+            continue
+        speeches = entry.get("speeches")
+        if isinstance(speeches, dict):
+            values = speeches.values()
+        elif isinstance(speeches, list):
+            values = speeches
+        else:
+            continue
+        for value in values:
+            if isinstance(value, str) and value.strip():
+                return True
+            if isinstance(value, dict):
+                text = value.get("text")
+                if isinstance(text, str) and text.strip():
+                    return True
+    return False
+
+
 def parse_task(text: str, previous: PrivateSeat | None = None) -> PlayerTask:
     # build_chat_send_frame wraps V3 StateMachine deliveries with recipient context.
     # Only unwrap the anchored transport envelope; never search inside public history.
@@ -69,7 +100,8 @@ def parse_task(text: str, previous: PrivateSeat | None = None) -> PlayerTask:
     if not 1 <= max_chars <= 100:
         raise ValueError("Unsupported output length")
     allowed: tuple[int, ...] = ()
-    abstain = "禁止弃权" not in instruction and "不能弃权" not in instruction
+    pk_vote = "PK" in instruction
+    abstain = not pk_vote and "禁止弃权" not in instruction and "不能弃权" not in instruction
     if kind == "vote":
         candidates = re.search(r"^可以投[：:]([^；;\r\n]*)", instruction, re.MULTILINE)
         if not candidates:
@@ -90,6 +122,9 @@ def parse_task(text: str, previous: PrivateSeat | None = None) -> PlayerTask:
         allowed = tuple(sorted(targets))
         if not allowed and not abstain:
             raise ValueError("PK vote has no legal targets")
+        # Regular votes may abstain only when no usable speech exists or no legal target exists.
+        if abstain and allowed and _has_usable_speech(public_input):
+            abstain = False
     return PlayerTask(
         kind,
         node_id,

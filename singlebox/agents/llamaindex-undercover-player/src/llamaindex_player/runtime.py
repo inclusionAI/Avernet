@@ -17,9 +17,12 @@ Send = Callable[[dict], Awaitable[None]]
 @dataclass
 class Run:
     session: str
+    deadline: float = 0.0
     work: asyncio.Task | None = None
+    watchdog: asyncio.Task | None = None
     terminal: bool = False
     aborted: bool = False
+    expired: bool = False
     seq: int = 0
 
 
@@ -116,13 +119,56 @@ class Runtime:
         timeout_ms = params.get("timeout_ms")
         if isinstance(timeout_ms, (int, float)) and not isinstance(timeout_ms, bool):
             deadline_seconds = min(deadline_seconds, timeout_ms / 1000)
+        deadline_seconds = max(0.001, deadline_seconds)
+        run.deadline = asyncio.get_running_loop().time() + deadline_seconds
         run.work = asyncio.create_task(self.execute(run_id, task, deadline_seconds))
+        run.watchdog = asyncio.create_task(self.expire(run_id, deadline_seconds))
+
+    async def require_current(self, run_id: str) -> bool:
+        """Reject a result once the run was aborted, timed out or already terminated."""
+        async with self.lock:
+            run = self.runs[run_id]
+            if (
+                self.closed
+                or run.terminal
+                or run.aborted
+                or asyncio.get_running_loop().time() >= run.deadline
+            ):
+                return False
+            return True
+
+    async def expire(self, run_id: str, delay: float) -> None:
+        await asyncio.sleep(delay)
+        run = self.runs.get(run_id)
+        if run is None or run.terminal or run.aborted:
+            return
+        async with self.lock:
+            if run.terminal or run.aborted:
+                return
+            run.expired = True
+        if run.work and not run.work.done():
+            run.work.cancel()
+        await self.emit(
+            run_id,
+            "error",
+            errorCode="PLAYER_TIMEOUT",
+            errorMessage="Player task exceeded its deadline",
+        )
+
+    def stop_watchdog(self, run: Run) -> None:
+        watchdog = run.watchdog
+        if watchdog is not None and not watchdog.done() and watchdog is not asyncio.current_task():
+            watchdog.cancel()
 
     async def emit(self, run_id: str, state: str, **fields) -> bool:
         # Serialize terminal publication against cancellation. Never publish model deltas.
         async with self.lock:
             run = self.runs[run_id]
             if self.closed or run.terminal or (run.aborted and state != "aborted"):
+                return False
+            if state == "final" and (
+                run.expired or asyncio.get_running_loop().time() >= run.deadline
+            ):
                 return False
             run.seq += 1
             run.terminal = True
@@ -141,12 +187,25 @@ class Runtime:
                     },
                 }
             )
+            self.stop_watchdog(run)
             return True
 
     async def execute(self, run_id: str, task, deadline_seconds: float) -> None:
         try:
-            async with asyncio.timeout(max(0.001, deadline_seconds)):
-                answer = await self.player.answer(task)
+            try:
+                async with asyncio.timeout(max(0.001, deadline_seconds)):
+                    answer = await self.player.answer(task)
+            except TimeoutError:
+                await self.emit(
+                    run_id,
+                    "error",
+                    errorCode="PLAYER_TIMEOUT",
+                    errorMessage="Player task exceeded its deadline",
+                )
+                return
+            # A model call may ignore the cancellation and still return after the deadline.
+            if not await self.require_current(run_id):
+                return
             await self.emit(
                 run_id,
                 "final",
@@ -158,6 +217,14 @@ class Runtime:
             raise
         except Exception:
             # Provider exceptions may include credentials or private prompts: don't serialize them.
+            if asyncio.get_running_loop().time() >= self.runs[run_id].deadline:
+                await self.emit(
+                    run_id,
+                    "error",
+                    errorCode="PLAYER_TIMEOUT",
+                    errorMessage="Player task exceeded its deadline",
+                )
+                return
             await self.emit(
                 run_id,
                 "error",
@@ -190,6 +257,8 @@ class Runtime:
 
     async def close(self) -> None:
         self.closed = True
+        for run in self.runs.values():
+            self.stop_watchdog(run)
         works = [r.work for r in self.runs.values() if r.work and not r.work.done()]
         for work in works:
             work.cancel()

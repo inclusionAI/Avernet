@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from conftest import bcs_wrap, node_prompt
 
+from llamaindex_player.domain import VoteOutput, vote_error
 from llamaindex_player.envelope import PrivateSeat, parse_task, text_content
 
 
@@ -43,6 +44,60 @@ def test_vote_start_returns_ready():
     task = parse_task(prompt)
     assert task.kind == "ready"
     assert task.word == ""
+
+
+@pytest.mark.parametrize(
+    "speeches",
+    [
+        [{"seat": 1, "player": "玩家1", "text": "下雨会带着。"}],
+        {"1": "下雨会带着。"},
+    ],
+)
+def test_regular_vote_forbids_abstain_with_usable_speech_and_targets(speeches):
+    prompt = node_prompt(
+        "vote_2",
+        "你是2号，词是【雨伞】。\n可以投：1号、3号；不能投自己。只输出「我投N号」或「我弃权」。",
+        {
+            "alive": ["1号 玩家1", "2号 玩家2", "3号 玩家3"],
+            "history": [{"round": 1, "speeches": speeches}],
+        },
+    )
+    task = parse_task(prompt)
+    assert task.allowed_targets == (1, 3)
+    assert task.allow_abstain is False
+    assert vote_error(VoteOutput(target=None), task) is not None
+
+
+def test_regular_vote_allows_abstain_without_usable_speech():
+    prompt = node_prompt(
+        "vote_2",
+        "你是2号，词是【雨伞】。\n可以投：1号、3号；不能投自己。",
+        {
+            "alive": ["1号 玩家1", "2号 玩家2", "3号 玩家3"],
+            "history": [{"round": 1, "speeches": []}],
+        },
+    )
+    task = parse_task(prompt)
+    assert task.allowed_targets == (1, 3)
+    assert task.allow_abstain is True
+    assert vote_error(VoteOutput(target=None), task) is None
+
+
+def test_regular_vote_allows_abstain_without_legal_targets():
+    prompt = node_prompt(
+        "vote_2",
+        "你是2号，词是【雨伞】。\n可以投：2号；不能投自己。",
+        {
+            "alive": ["2号 玩家2"],
+            "history": [
+                {"round": 1, "speeches": [{"seat": 1, "player": "玩家1", "text": "下雨会带着。"}]}
+            ],
+        },
+    )
+    task = parse_task(prompt)
+    assert task.allowed_targets == ()
+    assert task.allow_abstain is True
+    assert vote_error(VoteOutput(target=None), task) is None
 
 
 def test_eulogy_uses_session_private_seat():
