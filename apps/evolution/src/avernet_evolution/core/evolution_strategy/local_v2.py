@@ -328,6 +328,12 @@ class LocalTaskArchive:
         self._index_path = index_path or (self._root / "tasks-index.json")
         self._experience_dir = experience_dir.resolve() if experience_dir is not None else None
 
+    async def candidates(self, *, limit: int = 10) -> list[dict[str, Any]]:
+        """Return the selected historical evidence in the order frozen by the host."""
+        if type(limit) is not int or not 1 <= limit <= 10:
+            raise ValueError("candidate history limit must be between 1 and 10")
+        return _load_experience_records(self._experience_dir, "candidates")[:limit]
+
     async def sessions(self, *, days: int, limit: int = 500, revision: str | None = None) -> list[Any]:
         records = _load_experience_records(self._experience_dir, "sessions")
         cutoff = datetime.now(UTC) - timedelta(days=days) if days > 0 else None

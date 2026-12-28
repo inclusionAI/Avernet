@@ -60,11 +60,12 @@ def pin_retry(ctx, row, frozen):
 def stage_experience(store, exporter, spec, payload, input_dir):
     api = payload["spec"]["api"]
     source = spec.bot_experience
+    history = api.get("candidate_history")
     require(
         api["experience_version"] == 1
         and source.draft_only
         and source.actor_id == source.owner_id == api["owner"]
-        and (source.include_sessions or source.include_feedback),
+        and (source.include_sessions or source.include_feedback or history),
         "invalid_experience",
         Failure.DENIED,
     )
@@ -80,13 +81,20 @@ def stage_experience(store, exporter, spec, payload, input_dir):
         "invalid_experience_root",
     )
     key = snapshot_key(api, root)
-    binding = digest(encode([root, key, asdict(source)]))
+    binding_fields = asdict(source)
+    if source.publication is None:
+        binding_fields.pop("publication")
+    if history:
+        binding_fields["candidate_history"] = history
+    binding = digest(encode([root, key, binding_fields]))
     directory = input_dir / "experience"
     require(
         not directory.exists() and not directory.is_symlink(),
         "experience_input_conflict",
     )
     names = [k for k in ("sessions", "feedback") if getattr(source, "include_" + k)]
+    if history:
+        names.append("candidates")
     raw = store.read_bytes(key)
     if raw is None:
         require(
@@ -96,8 +104,23 @@ def stage_experience(store, exporter, spec, payload, input_dir):
         )
         exporter.export_to_input_dir(source, input_dir)
         files = {
-            k: (directory / f"{k}.jsonl").read_text(encoding="utf-8") for k in names
+            k: (directory / f"{k}.jsonl").read_text(encoding="utf-8")
+            for k in names
+            if k != "candidates"
         }
+        if history:
+            prefix = key.rsplit("/bot-experience/", 1)[0]
+            records = store.read_bytes(
+                f"{prefix}/candidate-history/{segment(history)}.json"
+            )
+            require(
+                records and digest(records) == history,
+                "candidate_history_changed",
+                Failure.CONFLICT,
+            )
+            files["candidates"] = "".join(
+                encode(row).decode() + "\n" for row in json.loads(records)
+            )
         data = encode(
             {"binding": binding, "files": files, "sha256": digest(encode(files))}
         )

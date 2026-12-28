@@ -16,7 +16,7 @@ from avernet_genome.gene_paths import covers
 from avernet_genome.patch_models import GenomePatch
 
 from agentclaw.community.core.bot_genome.canonical import canonicalize, sha256_digest
-from agentclaw.community.core.bot_genome.errors import RevisionNotFound
+from agentclaw.community.core.bot_genome.errors import PatchRejected, RevisionNotFound
 from agentclaw.community.core.bot_genome.models import (
     BotRef,
     Provenance,
@@ -32,6 +32,7 @@ from ..experience_exporter import (
     genome_text_files,
 )
 from ..protocols import RunConflict
+from .publication import repeated_candidate
 from .bot_catalog import verified_cases
 from .bot_feedback import save_genome
 from .bot_judge import ConversationJudge
@@ -74,6 +75,11 @@ def _original_candidate(journal, row, registry, bot, patch):
     ):
         raise EvalParentMismatch("candidate binding changed")
     revision = previous.get("candidate_revision")
+    if previous.get("repeated_candidate") and frozen["bot_experience"].get(
+        "publication"
+    ):
+        # Re-run the ordinary registration checks for the current proposal.
+        return None
     if revision is None:
         # A strategy-only source has no registered candidate yet.
         return None
@@ -114,9 +120,11 @@ def check_edits(patch, manifest, snapshot):
     if not 1 <= len(patch.ops) <= (32 if snapshot.allowed_genes else 1):
         raise ValueError("invalid asset count")
     seen = set()
+    pin = getattr(snapshot, "publication", None)
     for op in patch.ops:
         if (
             op.op != "file.edit"
+            or (pin and "documents" in pin and op.target not in pin["documents"])
             or op.target in seen
             or not any(covers(rule, op.target) for rule in rules)
             or (snapshot.allowed_genes and op.target not in manifest["text_files"])
@@ -414,8 +422,9 @@ class MountedBotEvaluation(ABC):
             if spec.draft_only and spec.include_feedback
             else None,
             genome_registry=registry,
-            include_document=lambda gene: self.include_document(
-                gene, frozen.allowed_genes
+            include_document=lambda gene: (
+                (not frozen.publication or gene in frozen.publication["documents"])
+                and self.include_document(gene, frozen.allowed_genes)
             ),
         ).export_to_input_dir(frozen, input_dir)
         if spec.allowed_genes and not counts["genome_files"]:
@@ -527,19 +536,29 @@ class MountedBotEvaluation(ABC):
             # A first evaluation can register a strategy-only output. Anchor
             # it to its producer so another evaluation can retry the same patch.
             origin = origin or rid
-            record = await registry.commit_patch(
-                bot,
-                patch,
-                created_by=Provenance(
-                    ProvenanceKind.STRATEGY_RUN,
-                    spec["strategy_ref"],
-                    run_id=origin,
-                    principal=snapshot.actor_id,
-                ),
-                status=RevisionStatus.CANDIDATE,
-                run=RunScope(origin, spec["strategy_ref"], rules),
-            )
-            candidate_id = record.revision.revision.id
+            try:
+                record = await registry.commit_patch(
+                    bot,
+                    patch,
+                    created_by=Provenance(
+                        ProvenanceKind.STRATEGY_RUN,
+                        spec["strategy_ref"],
+                        run_id=origin,
+                        principal=snapshot.actor_id,
+                    ),
+                    status=RevisionStatus.CANDIDATE,
+                    run=RunScope(origin, spec["strategy_ref"], rules),
+                )
+                candidate_id = record.revision.revision.id
+            except PatchRejected as exc:
+                if not snapshot.publication or [r.code for r in exc.reasons] != [
+                    "already_recorded"
+                ]:
+                    raise
+                candidate_id = await asyncio.to_thread(
+                    repeated_candidate, registry, bot, patch, snapshot.publication
+                )
+                p = p | {"repeated_candidate": True}
         p = p | {"parent_revision": patch.base, "candidate_revision": candidate_id}
         row = await asyncio.to_thread(journal.move, row, "running", p)
         request = EvalTargetRequest(
@@ -603,6 +622,12 @@ class MountedBotEvaluation(ABC):
 
         await asyncio.to_thread(check_revisions)
         async with self.open_pair(bot, snapshot, old, new) as bindings:
+            pin = snapshot.publication
+            if pin and (bindings.publish_id, bindings.version) != (
+                pin["publish_id"],
+                pin["version"],
+            ):
+                raise EvalParentMismatch("publication changed since submission")
             parent, child = bindings.parent, bindings.candidate
             parent.judge = child.judge = judge
             progress = (
