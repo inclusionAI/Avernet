@@ -2,7 +2,11 @@ import type { BotDomain } from '@/domain/botWorkshop';
 import { addSpaceMember, createSpace, listSpaceMembers, listSpaces } from '@/services/backendApi/admin/spaceController';
 import { botCollaborationController } from '@/services/backendApi/bots/botCollaborationController';
 import { changeBotSpace } from '@/services/backendApi/bots/botController';
+import { BackendRequestError } from '@/services/backendApi/httpClient';
 import { isEnvelopeFailure } from '@/services/backendApi/types';
+
+/** The applicant already has a pending editor request; no new request was created. */
+export class BotEditorRequestPendingError extends Error {}
 
 export interface BotSpaceOption {
   id: number;
@@ -142,7 +146,14 @@ export const botManagementService = {
   removeCollaborator: (botId: string, id: number) => botCollaborationController.remove(botId, id),
   requestAccess: async (bot: BotDomain, reason: string): Promise<BotEditorRequestResult> => {
     if (!bot.ownerId) throw new Error('缺少 Bot Owner 信息，无法提交申请');
-    const response = await botCollaborationController.requestAccess(bot.id, bot.ownerId, reason);
+    const response = await botCollaborationController.requestAccess(bot.id, bot.ownerId, reason).catch((error: unknown) => {
+      if (error instanceof BackendRequestError && error.status === 409
+        && typeof error.data === 'object' && error.data !== null
+        && 'code' in error.data && error.data.code === 409201) {
+        throw new BotEditorRequestPendingError('An editor request is already pending');
+      }
+      throw error;
+    });
     if (isEnvelopeFailure(response)) throw new Error(response.message || '操作权限申请失败');
     if (!response.data || !['APPROVED', 'PENDING'].includes(response.data.status)) {
       throw new Error('申请接口未返回有效处理状态');

@@ -281,7 +281,7 @@ from an absent notification.
 | `403201` | 403 | `WorkOrderAccessDeniedError` | `Forbidden` |
 | `404201` | 404 | `WorkOrderNotFoundError` | `Not found` |
 | `404202` | 404 | `WorkOrderNotificationNotFoundError` | `Not found` |
-| `409201` | 409 | `WorkOrderAlreadyPendingError` | `A pending application already exists` |
+| `409201` | 409 | `WorkOrderAlreadyPendingError` | `你已有一条待审批的申请，无需重复提交。可在通知中心「我发起的」查看进度。` |
 | `409202` | 409 | `WorkOrderAlreadyProcessedError` | `The work order has already been processed` |
 | `409203` | 409 | `WorkOrderApplicantAlreadyMemberError` | `Applicant is already a space member` |
 | `409204` | 409 | `WorkOrderNoReviewerError` | `The space has no available approver` |
