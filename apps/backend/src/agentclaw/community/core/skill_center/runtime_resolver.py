@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from agentclaw.community.core.skills_pool.mapping_intent import (
     RuntimeMappingNameConflictError,
     build_logical_skill_mappings,
+    build_retirement_skill_mappings,
 )
 from agentclaw.community.core.skill_center.mcp_dependency_scope import (
     mcp_dependency_codes,
@@ -27,6 +28,14 @@ from agentclaw.community.core.skills_pool.models import (
 
 class RuntimeNameConflictError(ValueError):
     """Two distinct desired assets resolve to one runtime name."""
+
+    def __init__(
+        self,
+        *args: object,
+        retirement_candidates: tuple[PoolSkillMapping, ...] | None = None,
+    ) -> None:
+        super().__init__(*args)
+        self.retirement_candidates = retirement_candidates
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,17 +122,37 @@ class RuntimeProjectionResolver:
         try:
             mappings = build_logical_skill_mappings(list(assets))
         except RuntimeMappingNameConflictError as exc:
-            raise RuntimeNameConflictError() from exc
+            try:
+                candidates: tuple[PoolSkillMapping, ...] | None = tuple(
+                    build_retirement_skill_mappings(assets)
+                )
+            except ValueError:
+                candidates = None
+            raise RuntimeNameConflictError(
+                str(exc),
+                retirement_candidates=candidates,
+            ) from exc
         return RuntimeSkillProjection(
             skill_mappings=tuple(mappings),
             skill_assets=assets,
         )
 
-    def resolve(self, state: RuntimeDesiredState) -> RuntimeProjection:
-        skills = self.resolve_skills(state.skills)
+    def resolve(
+        self,
+        state: RuntimeDesiredState,
+        *,
+        resolve_skill_mappings: bool = True,
+    ) -> RuntimeProjection:
+        if resolve_skill_mappings:
+            skills = self.resolve_skills(state.skills)
+            skill_mappings = skills.skill_mappings
+            skill_assets = skills.skill_assets
+        else:
+            skill_mappings = ()
+            skill_assets = tuple(state.skills)
         return RuntimeProjection(
-            skill_mappings=skills.skill_mappings,
-            skill_assets=skills.skill_assets,
+            skill_mappings=skill_mappings,
+            skill_assets=skill_assets,
             mcp_server_codes=resolve_effective_mcp_server_codes(state),
             cli_commands=tuple(dict.fromkeys(state.system_default_cli_commands)),
         )

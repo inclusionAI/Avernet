@@ -53,6 +53,19 @@
       "default": false,
       "title": "Requires Permission",
       "type": "boolean"
+    },
+    "runtime_projection": {
+      "anyOf": [
+        {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Runtime Projection"
     }
   },
   "required": [
