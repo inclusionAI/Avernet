@@ -38,6 +38,9 @@ bcs-config      = { workspace = true }
 [dev-dependencies]
 tokio-test  = "0.4"
 tokio-tungstenite = "0.26"
+# SO_LINGER=0 on the client TCP stream to trigger a real RST in the bot
+# socket diagnostics tests (same version as the tokio-tungstenite graph).
+socket2 = "0.5"
 bcs-app-session = { workspace = true }
 bcs-session = { workspace = true }
 bcs-session-store = { workspace = true }

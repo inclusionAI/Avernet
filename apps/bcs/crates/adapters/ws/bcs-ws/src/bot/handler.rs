@@ -232,7 +232,9 @@ pub async fn handle_connection(
                     .as_deref()
                     .or(registered_bot_id.as_deref());
                 let registered = registered_bot_id.is_some();
-                if is_connection_reset_without_closing_handshake(&e) {
+                if is_connection_reset_without_closing_handshake(&e)
+                    || is_io_connection_reset_by_peer(&e)
+                {
                     close_reason = WsCloseReason::ClientClose;
                     debug!(
                         bot_uuid = bot_uuid.unwrap_or("unknown"),
@@ -446,10 +448,38 @@ fn is_connection_reset_without_closing_handshake(error: &impl std::fmt::Display)
         .contains("Connection reset without closing handshake")
 }
 
+/// True when the transport error chain carries the io-level abrupt peer TCP
+/// reset (ECONNRESET) — the same expected client lifecycle event as
+/// `is_connection_reset_without_closing_handshake`, surfacing through the
+/// io layer instead of the websocket protocol layer. Like that signature,
+/// the peer dropped the connection without a close handshake, so the bot
+/// handler treats it as a normal client close rather than a server fault.
+///
+/// Classification walks the `source()` chain (`axum::Error` → tungstenite
+/// error → `std::io::Error`) and matches on `ErrorKind::ConnectionReset`, so
+/// it keeps working when the io error's Display text changes between
+/// constructors or platforms — `Connection reset by peer (os error 104)` and
+/// the errno-less `connection reset` share the same `kind()` and both
+/// classify. Chains that never expose an io error fall back to the verified
+/// production message anchor so the observed signature stays covered.
+fn is_io_connection_reset_by_peer(error: &(dyn std::error::Error + 'static)) -> bool {
+    let mut current: Option<&(dyn std::error::Error + 'static)> = Some(error);
+    while let Some(err) = current {
+        if let Some(io_err) = err.downcast_ref::<std::io::Error>() {
+            return io_err.kind() == std::io::ErrorKind::ConnectionReset;
+        }
+        current = err.source();
+    }
+    error
+        .to_string()
+        .contains("Connection reset by peer (os error")
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        is_connection_reset_without_closing_handshake, should_close_after_sending_bot_frame,
+        is_connection_reset_without_closing_handshake, is_io_connection_reset_by_peer,
+        should_close_after_sending_bot_frame,
     };
 
     #[test]
@@ -474,5 +504,103 @@ mod tests {
     fn treats_connection_reset_without_close_frame_as_client_disconnect() {
         let error = "WebSocket protocol error: Connection reset without closing handshake";
         assert!(is_connection_reset_without_closing_handshake(&error));
+    }
+
+    #[test]
+    fn classifies_io_level_connection_reset_by_error_kind_through_wrapped_chains() {
+        use tokio_tungstenite::tungstenite::Error as TungsteniteError;
+        // Every io error constructor whose kind() is ConnectionReset must be
+        // an expected client disconnect: the ErrorKind-only form whose
+        // Display is just "connection reset" (which a message match would
+        // miss) and the errno-backed production form. Errno numbers differ
+        // per platform, so each raw form is pinned to the target OS where it
+        // is ECONNRESET.
+        let mut io_resets: Vec<fn() -> std::io::Error> =
+            vec![|| std::io::Error::from(std::io::ErrorKind::ConnectionReset)];
+        #[cfg(target_os = "linux")]
+        io_resets.push(|| std::io::Error::from_raw_os_error(104));
+        #[cfg(target_os = "macos")]
+        io_resets.push(|| std::io::Error::from_raw_os_error(54));
+        for make_io_error in io_resets {
+            // Production shape: the read loop sees an axum::Error wrapping a
+            // tungstenite io error, so the kind() sits two source() hops down.
+            let tungstenite_wrapped = axum::Error::new(TungsteniteError::Io(make_io_error()));
+            assert!(
+                is_io_connection_reset_by_peer(&tungstenite_wrapped),
+                "tungstenite-wrapped io reset must classify: {tungstenite_wrapped}"
+            );
+            // axum::Error directly over the io error (one source() hop) and a
+            // bare io error (top-level downcast) must classify too.
+            let axum_wrapped = axum::Error::new(make_io_error());
+            assert!(
+                is_io_connection_reset_by_peer(&axum_wrapped),
+                "axum-wrapped io reset must classify: {axum_wrapped}"
+            );
+            assert!(
+                is_io_connection_reset_by_peer(&make_io_error()),
+                "bare io reset must classify"
+            );
+        }
+    }
+
+    #[test]
+    fn does_not_classify_other_transport_faults_as_io_level_disconnect() {
+        use tokio_tungstenite::tungstenite::Error as TungsteniteError;
+        // Negative counterexamples: genuine transport faults must stay on the
+        // ERROR + ProtocolError path, never be downgraded.
+        let io_faults: [fn() -> std::io::Error; 4] = [
+            || std::io::Error::from(std::io::ErrorKind::BrokenPipe),
+            || std::io::Error::from(std::io::ErrorKind::TimedOut),
+            || std::io::Error::from(std::io::ErrorKind::ConnectionAborted),
+            || std::io::Error::from_raw_os_error(32),
+        ];
+        for make_io_error in io_faults {
+            let tungstenite_wrapped = axum::Error::new(TungsteniteError::Io(make_io_error()));
+            assert!(
+                !is_io_connection_reset_by_peer(&tungstenite_wrapped),
+                "wrapped transport fault must stay on the alerting path: {tungstenite_wrapped}"
+            );
+            assert!(!is_io_connection_reset_by_peer(&make_io_error()));
+        }
+        // Protocol-level faults are not client disconnects.
+        let protocol = axum::Error::new(TungsteniteError::ConnectionClosed);
+        assert!(!is_io_connection_reset_by_peer(&protocol));
+    }
+
+    #[test]
+    fn message_fallback_covers_verified_production_signature_only() {
+        #[derive(Debug)]
+        struct DisplayOnlyError(&'static str);
+        impl std::fmt::Display for DisplayOnlyError {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(self.0)
+            }
+        }
+        impl std::error::Error for DisplayOnlyError {}
+        // Chains that hide the io error entirely: the verbatim production
+        // signature ("IO error: Connection reset by peer (os error 104)"),
+        // observed on a registered bot socket whose server-side cleanup,
+        // token preservation, and same-token reconnect were verified in prod
+        // logs, keeps classifying through the message fallback.
+        let production = DisplayOnlyError("IO error: Connection reset by peer (os error 104)");
+        assert!(is_io_connection_reset_by_peer(&production));
+        assert!(is_io_connection_reset_by_peer(&DisplayOnlyError(
+            "IO error: Connection reset by peer (os error 54)"
+        )));
+        // Other errno-bearing texts, the errno-less ErrorKind Display, and
+        // protocol errors stay on the alerting path under the fallback.
+        for text in [
+            "IO error: Broken pipe (os error 32)",
+            "IO error: Connection timed out (os error 110)",
+            "IO error: Connection aborted (os error 103)",
+            "WebSocket protocol error: SendAfterClosing",
+            "Connection reset by peer",
+            "connection reset",
+        ] {
+            assert!(
+                !is_io_connection_reset_by_peer(&DisplayOnlyError(text)),
+                "fallback must not classify {text} as a client disconnect"
+            );
+        }
     }
 }
