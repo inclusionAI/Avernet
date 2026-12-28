@@ -19,6 +19,7 @@ consumes:
 internal_dependencies:
   - agentclaw.community.core.engine_runtime.stage
   - agentclaw.community.core.engine_runtime.errors
+  - agentclaw.community.core.engine_runtime.relay    # SESSION_CREATE_BUDGET_SECONDS — engine session-create contract budget
   - agentclaw.community.core.repository.protocols.bot    # repository contracts consumed by this module
   - agentclaw.community.core.repository.protocols.chat    # repository contracts consumed by this module
   - agentclaw.community.core.repository.protocols.devices    # repository contracts consumed by this module

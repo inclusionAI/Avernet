@@ -84,6 +84,20 @@ _CAPABILITY_UNSUPPORTED_STATUS = 501
 #: :meth:`EngineRuntimeRelay._resolve_published_device`.
 _SERVICE_BOT_TYPE = SERVICE_BOT_TYPE
 
+#: Budget for ``POST /api/sessions`` (session creation) forwards.
+#: The engine adapter's port waits up to 60.0s on the device daemon's
+#: ``sessions.patch`` (``engine/adapter/.../plugins/openclaw/_session.py``),
+#: so a caller that pins nothing would inherit the general HTTP client's
+#: ordinary 30-second device budget and cut the forward off inside the
+#: engine's own contract window — a spurious ``[Public 504]`` while the
+#: creation actually commits on the device. The budget is
+#: 60.0 (engine contract) + 5.0 (BaaS ``http-info`` resolution cap on the
+#: bounded path) + 5.0 (adapter queue / handler overhead), mirroring how
+#: ``engine restart`` pins ``timeout=180.0`` for the one operation that
+#: legitimately exceeds the ordinary budget. Consumed by both session-create
+#: surfaces: the OpenAPI sessions router and the expert-chat runtime.
+SESSION_CREATE_BUDGET_SECONDS = 70.0
+
 
 class EngineRuntimeRelay(EngineRuntimeRelayProtocol):
     """Forward one call to a bot's engine adapter and normalise the answer."""
@@ -501,4 +515,4 @@ stage.resolve_stage_bind_id`'s rule, shared with the connection service so a
         )
 
 
-__all__ = ["EngineRuntimeRelay"]
+__all__ = ["SESSION_CREATE_BUDGET_SECONDS", "EngineRuntimeRelay"]

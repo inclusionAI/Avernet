@@ -83,6 +83,7 @@ from agentclaw.community.core.engine_runtime.errors import (
     EngineResourceNotFoundError,
     EngineUpstreamError,
 )
+from agentclaw.community.core.engine_runtime.relay import SESSION_CREATE_BUDGET_SECONDS
 from agentclaw.community.core.engine_runtime.session_key import SessionKeyCodecRegistry
 from agentclaw.community.core.resources.service import FileTooLargeError
 from agentclaw.community.core.runtime_binding.models import RuntimeBindingRequest
@@ -175,6 +176,12 @@ async def create_session(
         **({"device_uuid": device_uuid} if device_uuid is not None else {}),
         method="POST",
         path="/api/sessions",
+        # Session creation legitimately outlasts the ordinary 30-second
+        # device budget: the engine's port allows the daemon up to 60.0s for
+        # ``sessions.patch``. Pinning the contract budget keeps answers that
+        # arrive inside that window from being cut off into a spurious 504
+        # after which the session has in fact been created.
+        timeout=SESSION_CREATE_BUDGET_SECONDS,
         body={
             "title": body.title,
             "model": body.model,

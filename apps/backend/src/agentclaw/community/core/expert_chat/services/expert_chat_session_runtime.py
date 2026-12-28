@@ -7,6 +7,7 @@ from typing import Any, Dict, Optional
 from urllib.parse import quote
 
 from agentclaw.community.core.bot_collaborator.models import PermissionLevel
+from agentclaw.community.core.engine_runtime.relay import SESSION_CREATE_BUDGET_SECONDS
 from agentclaw.community.core.caller_identity.models import McpCallType
 from agentclaw.community.core.bot_management.engines.registry import (
     resolve_baas_engine_bucket,
@@ -343,6 +344,12 @@ class ExpertChatSessionRuntimeMixin:
                 "POST",
                 "/api/sessions",
                 body=payload,
+                # Same engine contract as the OpenAPI sessions create: the
+                # daemon may take up to the engine's 60.0s ``sessions.patch``
+                # window, which the ordinary 30-second device budget would
+                # cut off into a spurious timeout after the session was in
+                # fact created.
+                timeout=SESSION_CREATE_BUDGET_SECONDS,
             )
             logger.info("[ExpertChatService] Adapter POST response %s", data)
             raw_session_key = data.get("data", {}).get("id") or data.get("id")
