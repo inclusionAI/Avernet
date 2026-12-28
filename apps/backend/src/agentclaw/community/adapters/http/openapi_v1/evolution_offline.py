@@ -26,6 +26,7 @@ from starlette.concurrency import run_in_threadpool as thread
 from .authorization_rules_evolution import BASE
 from .bot_access import _resolve_level
 from .bots.genome import bot_ref
+from .errors import EvolutionExecutionDisabledError
 from .response_envelopes import accepted, envelope
 
 RunProvider = Annotated[
@@ -81,7 +82,7 @@ async def admitted_scope(request, bot, operator, caller, config):
         )
     )
     if not config.smoke_env or not bot_admitted:
-        raise HTTPException(503, "Backend evolution execution is not enabled")
+        raise EvolutionExecutionDisabledError()
     scope = key(env, tenant, bot.entity_id, bot.bot_id)
     write = request.method == "POST"
     if write:
