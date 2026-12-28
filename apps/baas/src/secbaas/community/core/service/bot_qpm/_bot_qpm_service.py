@@ -46,9 +46,7 @@ class DefaultBotQpmManageService(BotQpmManageService):
             return None
         return _to_item(record)
 
-    def _upsert(
-        self, *, bot_id: str, qpm: int, ingress_qpm: int | None = None
-    ) -> None:
+    def _upsert(self, *, bot_id: str, qpm: int, ingress_qpm: int | None = None) -> None:
         if ingress_qpm is None:
             self._repository.upsert(bot_id=bot_id, qpm=qpm)
         else:

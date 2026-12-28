@@ -111,9 +111,11 @@ A2A. `off` must work without importing either A2A module.
   abort and interaction dispatch) on WS main/fallback never mint, refresh HTTP
   auth or receive A2A's extra `session_key` resolve argument. Main reconnection
   — WS or A2A — re-mints the credential snapshot through the same injected
-  token minter (mint failure or timeout logs a warning and keeps the
-  last-known token, ADR-0023); the WS fallback leg still never mints and
-  inherits the refreshed snapshot.
+  token minter (mint failure or timeout logs a warning and raises
+  `ChatCredentialRefreshError` instead of replaying a stale snapshot; an
+  empty mint keeps the last-known token; a pure refresh-failure terminus
+  reports `Reconnect abandoned` at WARNING, ADR-0023); the WS fallback leg
+  still never mints and inherits the refreshed snapshot.
 - Dev's SSE keepalive, upstream error and request auth implementations stay in
   `_bot_a2a_client.py`, unchanged by this refactor, as is the WS wire client.
 

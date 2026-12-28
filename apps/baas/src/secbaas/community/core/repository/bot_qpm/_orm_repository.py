@@ -41,9 +41,7 @@ class OrmBotQpmRepository(BotQpmRepository, OrmConnectionMixin):
         return row.to_record() if row else None
 
     @with_orm_session
-    def upsert(
-        self, *, bot_id: str, qpm: int, ingress_qpm: int | None = None
-    ) -> None:
+    def upsert(self, *, bot_id: str, qpm: int, ingress_qpm: int | None = None) -> None:
         env = get_current_env()
         values: dict[str, object] = {"qpm": qpm, "gmt_modified": func.now()}
         if ingress_qpm is not None:

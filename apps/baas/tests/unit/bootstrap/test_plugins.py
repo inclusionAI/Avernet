@@ -156,7 +156,7 @@ class TestMessageRateLimitPolicySelector:
         return container
 
     def test_config_file_selector_wired(self):
-        from secbaas.community.plugins.message_rate_limit_policy import (
+        from secbaas.community.plugins.message_rate_limit_policy.config_file._config_file import (
             ConfigFileMessageRateLimitPolicyProvider,
         )
 
@@ -171,8 +171,6 @@ class TestMessageRateLimitPolicySelector:
         assert policy.burst == 1
 
 
-
-
 class TestBotQpmConfigPolicySelector:
     """bot_qpm_config selector wires the repository-backed provider."""
 
@@ -185,6 +183,7 @@ class TestBotQpmConfigPolicySelector:
 
         class _Repo:
             def get_by_bot_id(self, bot_id: str):
+                """Test-local stub; deliberately distinct from production."""
                 return None
 
         container = PluginContainer()

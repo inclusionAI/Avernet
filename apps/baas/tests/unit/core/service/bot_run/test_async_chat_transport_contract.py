@@ -11,6 +11,9 @@ from secbaas.community.core.service.bot_run import (
 )
 from secbaas.community.core.service.bot_run._async_chat_client import SessionState
 from secbaas.community.core.service.bot_run._bot_a2a_client import A2aUnavailableError
+from secbaas.community.core.service.bot_run._chat_errors import (
+    ChatCredentialRefreshError,
+)
 from tests.utils.chat_transport import make_chat_client
 
 from ._async_chat_interaction_support import (
@@ -238,8 +241,15 @@ async def test_ws_reconnect_remints_proxypass_token(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_ws_reconnect_mint_failure_keeps_last_known_token(monkeypatch, caplog):
-    """A mint error warns and falls back to the last-known token."""
+async def test_ws_reconnect_mint_failure_fails_fast_without_replay(monkeypatch, caplog):
+    """A mint error fails the attempt; the stale token is never replayed.
+
+    Negative counterexample for the fail-fast contract: replaying the
+    construction-time snapshot after a refresh failure only trades the
+    mint error for a deterministic HTTP 403 handshake rejection once the
+    token TTL has lapsed (production evidence: fleet reconnect bursts
+    under sandbox maintenance all failed 403 after a refresh failure).
+    """
     monkeypatch.setattr(f"{_WS_MODULE}.BotWebSocketClient", _HandshakeClient)
     minter = AsyncMock(side_effect=RuntimeError("mint backend down"))
     acc = make_chat_client(
@@ -249,14 +259,20 @@ async def test_ws_reconnect_mint_failure_keeps_last_known_token(monkeypatch, cap
     )
     try:
         await acc.connect()
+        established = acc._chat_transport._client
         with caplog.at_level(logging.WARNING, logger="core-bot-run"):
-            await acc._chat_transport.reconnect()
+            with pytest.raises(ChatCredentialRefreshError):
+                await acc._chat_transport.reconnect()
         minter.assert_awaited_once()
+        # No wire handshake was attempted: the established client was
+        # neither replaced nor marked connected by a stale-Token replay.
+        assert acc._chat_transport._client is established
         assert (
             acc._chat_transport._client.headers["x-proxypass-token"]
             == "old-placeholder"
         )
         assert "proxypass re-mint on reconnect failed" in caplog.text
+        assert "not replayed" in caplog.text
     finally:
         await acc.close()
 
@@ -285,8 +301,8 @@ async def test_ws_reconnect_empty_mint_keeps_last_known_token(monkeypatch, minte
 
 
 @pytest.mark.asyncio
-async def test_ws_reconnect_mint_timeout_keeps_last_known_token(monkeypatch, caplog):
-    """A hanging mint is bounded; the reconnect still proceeds."""
+async def test_ws_reconnect_mint_timeout_fails_fast_and_bounded(monkeypatch, caplog):
+    """A hanging mint is bounded and the attempt fails on the refresh."""
     monkeypatch.setattr(f"{_WS_MODULE}.BotWebSocketClient", _HandshakeClient)
     monkeypatch.setattr(_transport_base_module, "_MINT_TIMEOUT_SECONDS", 0.01)
 
@@ -302,7 +318,8 @@ async def test_ws_reconnect_mint_timeout_keeps_last_known_token(monkeypatch, cap
     try:
         await acc.connect()
         with caplog.at_level(logging.WARNING, logger="core-bot-run"):
-            await asyncio.wait_for(acc._chat_transport.reconnect(), timeout=5)
+            with pytest.raises(ChatCredentialRefreshError):
+                await asyncio.wait_for(acc._chat_transport.reconnect(), timeout=5)
         minter.assert_awaited_once()
         assert (
             acc._chat_transport._client.headers["x-proxypass-token"]
@@ -358,5 +375,72 @@ async def test_a2a_main_reconnect_remints_proxypass_token(monkeypatch, mode):
         await acc._chat_transport.reconnect()
         minter.assert_awaited_once()
         assert acc._chat_transport._client.headers["x-proxypass-token"] == "fresh-token"
+    finally:
+        await acc.close()
+
+
+# ==================== refresh-failure terminal classification (ADR-0023) ====================
+
+
+@pytest.mark.asyncio
+async def test_loop_refresh_failure_reports_abandoned_not_exhausted(
+    monkeypatch, caplog
+):
+    """A pure refresh failure terminates at WARNING without the exhausted ERROR.
+
+    The "All N reconnect attempts exhausted, giving up" ERROR signature is
+    reserved for budget that was consumed by wire handshakes: misreporting
+    a credential-refresh outage as a rejected reconnect hides the real
+    cause (target sandbox not serving) behind a misleading proxy 403.
+    """
+    monkeypatch.setattr(f"{_WS_MODULE}.BotWebSocketClient", _HandshakeClient)
+    minter = AsyncMock(side_effect=RuntimeError("mint backend down"))
+    acc = make_chat_client(
+        uri="ws://host/ws",
+        headers={"x-proxypass-token": "old-placeholder"},
+        max_retries=1,
+        retry_base_backoff=0,
+        proxypass_token_minter=minter,
+    )
+    try:
+        await acc.connect()
+        acc._chat_transport._client.connected = False
+        with caplog.at_level(logging.WARNING, logger="core-bot-run"):
+            acc._notify_disconnect()
+            await asyncio.sleep(0.05)
+            assert acc._reconnecting is False
+        assert "reconnect attempts exhausted" not in caplog.text
+        assert (
+            "Reconnect abandoned: no fresh proxypass credential available"
+            in caplog.text
+        )
+    finally:
+        await acc.close()
+
+
+@pytest.mark.asyncio
+async def test_loop_wire_failure_still_reports_exhausted_error(monkeypatch, caplog):
+    """A rejected wire handshake keeps the pre-existing exhausted ERROR."""
+
+    class _RejectedClient(_HandshakeClient):
+        async def connect(self):
+            raise RuntimeError("server rejected WebSocket connection: HTTP 403")
+
+    monkeypatch.setattr(f"{_WS_MODULE}.BotWebSocketClient", _HandshakeClient)
+    acc = make_chat_client(
+        uri="ws://host/ws",
+        max_retries=1,
+        retry_base_backoff=0,
+    )
+    try:
+        await acc.connect()
+        monkeypatch.setattr(f"{_WS_MODULE}.BotWebSocketClient", _RejectedClient)
+        acc._chat_transport._client.connected = False
+        with caplog.at_level(logging.WARNING, logger="core-bot-run"):
+            acc._notify_disconnect()
+            await asyncio.sleep(0.05)
+            assert acc._reconnecting is False
+        assert "reconnect attempts exhausted" in caplog.text
+        assert "Reconnect abandoned" not in caplog.text
     finally:
         await acc.close()

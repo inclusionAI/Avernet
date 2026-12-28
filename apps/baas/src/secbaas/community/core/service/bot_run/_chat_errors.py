@@ -27,6 +27,7 @@ from ._ws_failure import ack_error_code
 logger = get_logger("core-bot-run")
 
 __all__ = [
+    "ChatCredentialRefreshError",
     "ChatRequestError",
     "NotConnectedError",
     "RATE_LIMIT_ERROR_CODES",
@@ -88,6 +89,20 @@ class RateLimitChatRequestError(ChatRequestError):
 
 class NotConnectedError(Exception):
     """No usable transport connection is available for the operation."""
+
+
+class ChatCredentialRefreshError(Exception):
+    """A main reconnect could not re-mint the proxypass credential snapshot.
+
+    Raised by ``ChatTransportBase._refresh_minted_auth`` when an injected
+    minter fails or times out. Replaying the construction-time snapshot
+    would only defer the rejection to the WS handshake (the proxy enforces
+    the token TTL and answers HTTP 403), so a refresh failure fails the
+    reconnect attempt itself rather than sending a credential that is
+    already known to be unusable. An empty mint result for direct or
+    credential-less targets still keeps the last-known header and does
+    not raise.
+    """
 
 
 class RequestNotSentError(Exception):
