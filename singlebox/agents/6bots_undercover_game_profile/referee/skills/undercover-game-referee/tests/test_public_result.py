@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import copy
 import io
 import json
 import unittest
@@ -89,6 +90,60 @@ class PublicResultTest(unittest.TestCase):
         self.assertNotIn("secret-undercover-word", json.dumps(status))
         self.assertEqual(self.invoke(uc.cmd_reveal)["winner"], "civilian")
         self.assertEqual(self.uploads, 1)
+
+    def test_same_group_rematch_ignores_previous_session_file_after_seat_change(self):
+        # Both games finish on the same round and attempt, with the same host.
+        first = self.state["session_id"]
+        rematch = copy.deepcopy(self.state)
+        self.invoke(uc.cmd_reveal)
+        previous = uc.load_state(first)
+        old_file = self.metadata()
+        rematch.update(session_id="group-game:session-2", human_actor_id="human-2")
+        human, bot, eliminated = rematch["seats"]
+        human.update(seat=2, display="new-player", word="new-word")
+        bot.update(seat=1, binding="seat1", word="new-word")
+        rematch["seats"] = [bot, human, eliminated]
+        rematch["words"]["civilian"] = "new-word"
+        self.state = rematch
+        uc.save_state(rematch)
+
+        def rematch_cli(*args, **kwargs):
+            self.assertEqual(args[args.index("--session") + 1], self.state["session_id"])
+            if args[3] == "list":
+                return 0, json.dumps({"items": [old_file], "total": 1}), ""
+            self.assertEqual(args[3], "upload")
+            self.call_cli(*args, **kwargs)
+            return 0, json.dumps({**self.metadata(), "file_id": "new-file"}), ""
+
+        with patch.object(uc, "bcs_cli", side_effect=rematch_cli):
+            self.assertEqual(self.invoke(uc.cmd_reveal)["winner"], "civilian")
+        self.assertEqual(self.uploads, 2)
+        self.assertEqual(self.remote["gameSessionId"], self.state["session_id"])
+        self.assertIn("2号 new-player", self.remote["summary"])
+        self.assertNotIn("secret-civilian-word", self.remote["summary"])
+        self.assertEqual(uc.load_state(self.state["session_id"])["result_file_id"], "new-file")
+        self.assertEqual(uc.load_state(first), previous)
+
+    def test_foreign_upload_receipt_does_not_reveal_or_duplicate_on_retry(self):
+        original = self.metadata()
+        stale = {**original, "session_id": "group-game:previous"}
+        with patch.object(self, "metadata", return_value=stale):
+            failure = self.invoke(uc.cmd_reveal)
+        self.assertEqual(failure.get("error"), "RESULT_PUBLISH_FAILED")
+        self.assertNotIn("secret-undercover-word", json.dumps(failure))
+        saved = uc.load_state(self.state["session_id"])
+        self.assertNotIn("result_file_id", saved)
+        self.assertNotIn("revealed_at", saved)
+        self.assertEqual(self.invoke(uc.cmd_reveal)["winner"], "civilian")
+        self.assertEqual(self.uploads, 1)
+
+    def test_matching_metadata_cannot_validate_another_sessions_result(self):
+        self.remote = {**uc.build_public_result(self.state), "gameSessionId": "group-game:previous"}
+        self.assertEqual(self.invoke(uc.cmd_reveal).get("error"), "RESULT_PUBLISH_FAILED")
+        self.assertEqual(self.uploads, 0)
+        saved = uc.load_state(self.state["session_id"])
+        self.assertNotIn("result_file_id", saved)
+        self.assertNotIn("revealed_at", saved)
 
     def test_conflicting_result_is_not_overwritten(self):
         self.remote = {"winner": "undercover"}
