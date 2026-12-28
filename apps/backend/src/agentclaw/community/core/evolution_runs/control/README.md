@@ -223,16 +223,28 @@ supported documents in scope that have an editable counterpart. A draft-only
 file or a policy-pinned document is excluded. If a requested scope has no such document, submission fails
 closed. Capturing content-addressed revisions never moves a ref.
 
-Only the approved, passing winner can replace its edited files. The worker
-rechecks the publication, edit permissions, editor capture and refs. A new
-draft created by this job is pinned across restart and retries. A changed
-file can replace a divergent draft only when its bytes still match the
-verified RSI delivery history of that exact draft. Each receipt carries
-forward the path and content hashes of earlier RSI edits whose bytes still
-match, including files outside the latest patch. A manual edit breaks that
-chain for the affected file. A manual change to the
-same file returns `draft_edit_conflict` before any write. Unrelated draft edits
-are retained, so the receipt can include a distinct `draft_revision`.
+Local files absent from the published workspace are never strategy inputs
+or write targets. They stay in the captured editor revision, so a later
+addition or edit still triggers the whole-draft guard. A scope with no
+published target returns `no_published_documents`.
+
+A draft must match the current publication across all shared editable documents
+or match a verified RSI candidate that started from a clean publication.
+The whole-draft check does not expand the strategy's read or write scope.
+An older merged draft can contain manual work, so restore or publish it first.
+An unchanged, unpublished RSI candidate does not require a reset. Submission checks
+the full editor revision against the prior verified delivery for this Bot,
+publication and draft. If the user edited it, even outside the requested scope,
+submission fails with `draft_edit_conflict` (HTTP 409). The owner can restore
+the draft to the published version or publish the edits and start again.
+The server never performs either action on the owner's behalf.
+
+The worker rechecks the publication, permissions, editor capture and refs
+before writing. A new draft created by this job is pinned across retries.
+Only the approved, passing candidate is delivered. Its revision becomes the
+draft ref directly. Within the authorized scope, a previous edit omitted by
+this winner returns to its published value. Outside that scope the editor
+is unchanged. An intervening edit stops delivery.
 Failed writes are compensated from the original draft while the guards hold.
 A competing edit stops compensation and requires manual recovery. Publishing
 the result remains a separate owner action.
