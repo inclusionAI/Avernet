@@ -175,6 +175,7 @@ internal_dependencies:
   - agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.template_admin # CollaborationTemplateAdminProtocol plus create request, patch and result values
   - agentclaw.community.core.task.todos.source_service_protocol  # Todo source-import Service API contract re-export
   - agentclaw.community.core.bot_management.managed_bots_protocol
+  - agentclaw.community.core.bot_pins.models  # BotPinRecord typed by the user-level pin Service API
   - agentclaw.community.core.task.bot_grant_reconciliation_service_protocol  # Owned-Bot secbaas grant compensation Service API re-export
   - agentclaw.community.core.task.todos.service_protocol  # Todo workbench Service API contract re-export
   - agentclaw.community.core.task.todos.follower_service_protocol  # Todo follower Service API contract re-export
