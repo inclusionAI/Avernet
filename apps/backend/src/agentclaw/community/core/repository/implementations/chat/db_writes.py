@@ -18,8 +18,7 @@ from agentclaw.community.core.bot_chat.models import (
 )
 
 
-_DELIMITER = re.compile(r"delimiter(?=\s)", re.ASCII | re.IGNORECASE)
-_MAX_OTEL_SPLITS = 16
+_DELIMITER = re.compile(r"(deli)m(iter)(?=\s)", re.ASCII | re.IGNORECASE)
 
 
 def _otel_name(value: str) -> str:
@@ -37,25 +36,15 @@ def _protect_otel_text(session: Session, row: AcOtelLogTrace | AcOtelLogObservat
     if isinstance(row, AcOtelLogObservation):
         fields += ("status_message",)
     state = inspect(row)
-    remaining = _MAX_OTEL_SPLITS
     for field in fields:
         # History excludes unchanged values without loading expired columns.
         added = state.attrs[field].history.added
         if not added or not isinstance(added[0], str):
             continue
-        value = added[0]
-        parts = []
-        start = 0
-        for match in _DELIMITER.finditer(value):
-            if remaining == 0:
-                # RuntimeError is isolated per item by the OTLP ingest route.
-                raise RuntimeError("OTEL delimiter split limit exceeded")
-            remaining -= 1
-            cut = match.start() + 4  # DELI | MITER, preserving the original case.
-            parts.append(value[start:cut])
-            start = cut
-        if parts:
-            setattr(row, field, func.concat(*parts, value[start:]))
+        # Replace only the ASCII m/M, keeping the byte length and ordinary SQL bindings.
+        value, count = _DELIMITER.subn(r"\1_\2", added[0])
+        if count:
+            setattr(row, field, value)
 
 
 def _decimal_for_column_or_none(value: Any, column: Any) -> Decimal | None:

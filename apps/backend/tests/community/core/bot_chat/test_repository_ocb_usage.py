@@ -430,77 +430,55 @@ def test_upsert_ocb_observation_updates_existing_row():
         assert metadata["attributes"]["cost_details"]["total"] == 0.02
 
 
-@pytest.fixture
-def mysql_text_db(monkeypatch):
-    db = _Db()
-    with db._engine.connect() as conn:
-        conn.connection.driver_connection.create_function("concat", -1, lambda *parts: "".join(parts))
-    monkeypatch.setattr(db._engine.dialect, "name", "mysql")
-    monkeypatch.setattr(db._engine.dialect, "driver", "mysqlconnector")
-    return db
-
-
 @pytest.mark.parametrize("kind", ["trace", "observation"])
-def test_mysqlconnector_splits_only_changed_otel_text(mysql_text_db, kind):
-    db = mysql_text_db
+def test_otel_mysqlconnector_replaces_delimiters_without_changing_sql(monkeypatch, kind):
+    db = _Db()
     repo = BotChatDbRepository(db)
+    monkeypatch.setattr(db._engine.dialect, "name", "mysql")
     statements = []
 
     @event.listens_for(db._engine, "before_cursor_execute")
     def capture(conn, cursor, statement, parameters, context, executemany):
-        statements.append(statement.lower())
-        if statement.lower().startswith(("insert", "update")):
-            for param in parameters:
-                if isinstance(param, str):
-                    assert "delimiter " not in param.lower()
-                    assert "delimiter\t" not in param.lower()
+        statements.append(statement)
 
-    value = "前缀😀 ' \\ DeLiMiTeR $$ delimiter\tEND"
-    data = dict(trace_id="t", name=value + "长" * 256 + "delimiter " * 17, input=[value], output=value, metadata={"k": value})
+    value = "中文😀 ' \\ DeLiMiTeR $$ " + "delimiter " * 40
+    expected = "中文😀 ' \\ DeLi_iTeR $$ " + "deli_iter " * 40
+    # Truncation leaves the second keyword incomplete, so only the first can match.
+    name = "DELIMITER " + "长" * 241 + "delimiter $$"
+    data = dict(name=name, input=[value], output=value, metadata={"k": value}, payload_digest="original")
     if kind == "trace":
         write, model = repo.upsert_ocb_trace, AcOtelLogTrace
     else:
         write, model = repo.upsert_ocb_observation, AcOtelLogObservation
-        data.update(observation_id="o", status_message=value)
+        data["status_message"] = value
 
-    assert write(data) == "inserted"
-    insert = next(sql for sql in statements if sql.startswith("insert"))
-    assert insert.count("concat(") == (4 if kind == "trace" else 5)
-    with db.orm_session() as session:
-        row = session.query(model).one()
-        assert row.name == data["name"][:256]
-        assert row.output == value
-        assert json.loads(row.input) == [value]
-        assert json.loads(row.metadata_json) == {"k": value}
-        if kind == "observation":
-            assert row.status_message == value
+    baseline = []
+    for driver, stored in [("pymysql", value), ("mysqlconnector", expected)]:
+        monkeypatch.setattr(db._engine.dialect, "driver", driver)
+        data["trace_id"] = data["observation_id"] = driver
+        statements.clear()
+        assert write(data) == "inserted"
+        if baseline:
+            assert statements == baseline
+        baseline = statements.copy()
+        with db.orm_session() as session:
+            row = session.query(model).filter_by(trace_id=driver).one()
+            prefix = "DELI_ITER " if driver == "mysqlconnector" else "DELIMITER "
+            assert row.name == prefix + "长" * 241 + "delim"
+            assert row.output == stored
+            assert len(row.output.encode()) == len(value.encode())
+            assert json.loads(row.input) == [stored]
+            assert json.loads(row.metadata_json) == {"k": stored}
+            assert row.payload_digest == "original"
+            if kind == "observation":
+                assert row.status_message == stored
+        assert data["metadata"]["k"] == value
 
     statements.clear()
     assert write(data) == "updated"
-    assert not any(sql.startswith("update") for sql in statements)
-    data["output"] = "delimiter. delimiter"
-    write(data)
-    assert "concat(" not in next(sql for sql in statements if sql.startswith("update"))
-    data["output"] = value
+    assert not any(sql.lower().startswith("update") for sql in statements)
+    data["output"] = "DELIMITER\t// delimiter. delimiter\\n delimiter\u00a0 delimiter"
     write(data)
     with db.orm_session() as session:
-        assert session.query(model).one().output == value
-
-
-def test_otel_split_limit_is_per_write_and_driver_specific(mysql_text_db, monkeypatch):
-    db = mysql_text_db
-    repo = BotChatDbRepository(db)
-    data = dict(trace_id="t", observation_id="o", input="delimiter " * 9, output="delimiter " * 8)
-    monkeypatch.setattr(db._engine.dialect, "driver", "pymysql")
-    assert repo.upsert_ocb_observation(data) == "inserted"
-    monkeypatch.setattr(db._engine.dialect, "driver", "mysqlconnector")
-    data["observation_id"] = "next"
-    with pytest.raises(RuntimeError, match="OTEL delimiter split limit"):
-        repo.upsert_ocb_observation(data)
-    data["input"] = "delimiter " * 8
-    assert repo.upsert_ocb_observation(data) == "inserted"
-    with pytest.raises(RuntimeError, match="OTEL delimiter split limit"):
-        repo.upsert_ocb_observation(dict(data, input="delimiter " * 17))
-    with db.orm_session() as session:
-        row = session.query(AcOtelLogObservation).filter_by(observation_id="next").one()
-        assert row.input == data["input"]
+        row = session.query(model).filter_by(trace_id="mysqlconnector").one()
+        assert row.output == "DELI_ITER\t// delimiter. delimiter\\n delimiter\u00a0 delimiter"
