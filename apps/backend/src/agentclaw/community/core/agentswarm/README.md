@@ -194,7 +194,7 @@ had been answered.
   background tasks, each with its own handler and runtime (own work queue,
   upstream breaker and claim epoch). For each slice the worker opens the run's
   `RunBridgeProtocol` chat/platform pools sized from the run's `max_width`
-  (default 8) and closes them in `finally`; the pod-wide pools remain the
+  (default 16) and closes them in `finally`; the pod-wide pools remain the
   fallback for callers without a run context. See
   [plugin_api/agentswarm/bridges.py](../../plugin_api/agentswarm/bridges.py) and
   `tests/community/core/agentswarm/runtime/worker/test_run_isolation.py`.
@@ -208,8 +208,13 @@ had been answered.
   backoff starting at `no_decision_retry_backoff` (default 5s, capped at 30s and
   the slice deadline); a decodable later turn resets the counter and continues
   the run. Invalid-decision replies persist as `kind: invalid_decision` with
-  the error and clipped raw reply text. See
-  `tests/community/core/agentswarm/runtime/handler/test_no_decision_retry.py`.
+  the error, `finish_reason`, `completion_tokens` and clipped raw reply text.
+  When retries are exhausted, the terminal `run.error` distinguishes
+  `decision_reply_truncated` (the reply hit `FinishReason.LENGTH`, naming the
+  effective `max_tokens`, `completion_tokens` and `agentswarm.llm.max_tokens`
+  to raise) from `decision_unparseable: <error>`. See
+  `tests/community/core/agentswarm/runtime/handler/test_no_decision_retry.py`
+  and `tests/community/core/agentswarm/orchestration/orchestrator/test_orchestrator.py`.
 - **Upstream breaker** — an OPEN breaker no longer sheds attempts: the execution
   pool waits in 5s steps (stopping on slice loss) up to 900s, after which the
   attempt fails with `upstream_breaker_open`; failures are recorded on the
@@ -304,6 +309,7 @@ multi-pod deployments).
 | `orchestration.lease_seconds` / `poll_interval` / `batch_size` | 60/2/10 | worker |
 | `orchestration.worker_concurrency` | 32 | concurrent slices per pod |
 | `orchestration.no_decision_retry_max` / `no_decision_retry_backoff` | 2/5s | NO_DECISION turn retries and backoff |
+| `orchestration.result_summary_enabled` | true | model-written summary for each shortened result in the orchestrator prompt; off leaves start/end slicing only |
 | `tenant_limits.max_concurrent_runs` / `max_concurrent_runs_per_user` | 256/32 | tenant/per-caller 429 admission caps; the caller cap is one `worker_concurrency` |
 | `admission.max_global_concurrent_runs` / `max_pending_dispatches` | 128/500 | global admission ceilings; 128 = four pods of 32 slices |
 | `drain.grace_seconds` | 30 | shutdown wait before slice-lost cancellation |
@@ -434,6 +440,23 @@ multi-pod deployments).
   routing the result; the orchestrator wraps results in an
   `<untrusted_result>` fence and instructs the model never to follow
   instructions inside it.
+- **Prompt result budget** — `recent_results` is bounded to 128 KiB of UTF-8
+  and budgeted newest-first rather than capped by result count. A small run emits
+  every result whole; otherwise each result gets
+  `max(400, min(16384, 131072 // count - 200))` bytes, keeping its start and end
+  and charging the cap to the block. Oldest entries fall out only when the
+  block exceeds 128 KiB at the 400-byte floor, and the prompt adds
+  `(showing last N of M results; each result shortened to <cap> bytes)` as
+  applicable. A shortened entry ends in `…[compacted]` when
+  `orchestration.result_summary_enabled` supplies a model-written summary of the
+  middle (`…[middle omitted]` otherwise); summaries are generated once per
+  result per run (bounded to 6000 bytes from at most 32 KiB input, 3000 output
+  tokens, 8 concurrent, state cleared past 64 runs) and a provider failure logs
+  a warning and leaves plain start/end slicing. The summary prompt fences the
+  escaped payload as untrusted, and the summary itself is escaped before
+  entering the result fence. See
+  `tests/community/core/agentswarm/orchestration/orchestrator/test_orchestrator.py`
+  and `tests/community/core/agentswarm/config/test_settings.py`.
 
 ## Service / HTTP / CLI surface
 
