@@ -107,6 +107,19 @@ and reply. Each read requests up to 64 hints by default. A full empty wait
 can be followed immediately. Early empty replies back off per partition from
 100 ms to one second, doubling until a full wait or progress.
 
+Opening the feed creates the consumer group on every partition, one command
+per partition, which only answers "already exists" once the groups are there.
+A host can skip these commands with
+`DispatchBoardConfig.create_groups_on_open = false` (default `true`); the
+value is logged once when the feed opens. A group read that reports a missing
+group or stream creates that partition's group from the beginning and reads
+again, whatever the option says, so a hint posted before the group existed is
+still delivered. Each partition repairs on its own read, and two Connectors
+creating the same group at once leave one unchanged group. Before the repair,
+idle takeover of that partition fails and is only logged, and an
+acknowledgement removes nothing. Leave the option on for a store whose group
+read does not report a missing group.
+
 The default idle takeover round remains due every ten seconds and claims
 one page per visited partition after 30 seconds pending. A revoked partition
 starts no new reads. A late delivery from a dispatched read still goes
