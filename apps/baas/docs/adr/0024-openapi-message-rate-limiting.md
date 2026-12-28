@@ -1,6 +1,6 @@
 # ADR-0024: OpenAPI message admission by target bot
 ## Status
-accepted
+superseded by [ADR-0025](0025-enterprise-message-rate-limiter-zcache.md)
 ## Date
 2026-12-19
 ## Applies to
