@@ -21,16 +21,27 @@ from agentclaw.community.core.repository.capability_desired_state_types import (
 )
 from agentclaw.community.core.skill_center.capability_projection_reconcile import CapabilityReleaseRecorder
 from agentclaw.community.core.skill_center.capability_projection_intent import capability_projection_intent
+from agentclaw.community.core.skill_center.errors import (
+    SkillRuntimeNameConflictError,
+)
 from agentclaw.community.core.skill_center.runtime_projection_contract import (
     BotRuntimeProjectorProtocol,
     ProjectionScope,
+    RuntimeProjectionIssue,
     RuntimeProjectionResult,
     RuntimeProjectionStatus,
+)
+from agentclaw.community.core.skill_center.runtime_resolver import (
+    RuntimeNameConflictError,
+)
+from agentclaw.community.core.skill_center.version_resolution_contract import (
+    SkillVersionResolutionError,
 )
 from agentclaw.community.core.skill_center.desktop_skill_recovery_protocol import (
     DesktopSkillRecoveryServiceProtocol,
 )
 from agentclaw.community.core.skills_pool.mapping_intent import (
+    RuntimeMappingNameConflictError,
     retired_logical_skill_mappings,
 )
 from agentclaw.community.core.skills_pool.models import PoolSkillMapping
@@ -42,6 +53,79 @@ logger = get_logger()
 _RUNTIME_SNAPSHOT_UNAVAILABLE_ACTION = (
     "Bot 当前不可连接或仍在启动。能力集已保存；待 Bot 恢复后，请再次保存能力集完成同步。"
 )
+_SKILL_NAME_CONFLICT_ACTION = (
+    "请检查并清理该 Bot 下重名的本地或能力集技能后重试同步。"
+)
+_SKILL_VERSION_RESOLUTION_ACTION = (
+    "请确认相关技能存在已发布版本后重试同步。"
+)
+_RUNTIME_PLAN_INVALID_ACTION = (
+    "请检查该 Bot 的技能或 MCP 配置数据后重试同步。"
+)
+
+
+def _classify_projection_error(
+    exc: Exception, *, fallback_code: str, include_unavailable_action: bool
+) -> RuntimeProjectionResult:
+    """Distinguish deterministic domain/data conflicts from runtime outages."""
+    if isinstance(
+        exc,
+        (
+            RuntimeNameConflictError,
+            RuntimeMappingNameConflictError,
+            SkillRuntimeNameConflictError,
+        ),
+    ):
+        return RuntimeProjectionResult(
+            status=RuntimeProjectionStatus.DEGRADED,
+            issues=(
+                RuntimeProjectionIssue(
+                    resource_type="SKILL",
+                    code="SKILL_RUNTIME_NAME_CONFLICT",
+                    reason="Bot 存在同名但来源不同的技能冲突，能力状态已保存但未能完成运行时同步",
+                    status=RuntimeProjectionStatus.DEGRADED,
+                    retryable=False,
+                    suggested_action=_SKILL_NAME_CONFLICT_ACTION,
+                ),
+            ),
+        )
+    if isinstance(exc, SkillVersionResolutionError):
+        return RuntimeProjectionResult(
+            status=RuntimeProjectionStatus.DEGRADED,
+            issues=(
+                RuntimeProjectionIssue(
+                    resource_type="SKILL",
+                    code="SKILL_VERSION_RESOLUTION_FAILED",
+                    reason="技能版本解析失败，能力状态已保存但未能完成运行时同步",
+                    status=RuntimeProjectionStatus.DEGRADED,
+                    retryable=False,
+                    suggested_action=_SKILL_VERSION_RESOLUTION_ACTION,
+                ),
+            ),
+        )
+    if isinstance(exc, ValueError):
+        return RuntimeProjectionResult(
+            status=RuntimeProjectionStatus.DEGRADED,
+            issues=(
+                RuntimeProjectionIssue(
+                    resource_type="RUNTIME",
+                    code="RUNTIME_PLAN_INVALID",
+                    reason="Bot 能力配置存在无效数据，能力状态已保存但未能完成运行时同步",
+                    status=RuntimeProjectionStatus.DEGRADED,
+                    retryable=False,
+                    suggested_action=_RUNTIME_PLAN_INVALID_ACTION,
+                ),
+            ),
+        )
+    return RuntimeProjectionResult.pending(
+        code=fallback_code,
+        reason="Bot 运行环境当前不可连接，能力状态已保存但尚未同步",
+        suggested_action=(
+            _RUNTIME_SNAPSHOT_UNAVAILABLE_ACTION
+            if include_unavailable_action
+            else None
+        ),
+    )
 
 
 def skill_claim_scope(result: DesiredStateMutation) -> ProjectionScope:
@@ -260,24 +344,39 @@ class MutationProjectionFlow:
                 "runtime_projection": runtime_result.to_dict(),
             }
         owner_id = str(bot["owner_id"])
-        snapshot_started_at = time.perf_counter()
-        try:
-            previous_mappings = await self._runtime.snapshot_skill_mappings(
-                bot_id=bot_id,
-                owner_id=owner_id,
-            )
-        except Exception:
-            previous_mappings = ()
-            previous_snapshot_failed = True
-        else:
-            previous_snapshot_failed = False
-            self._log_timing(
-                stage="snapshot_before",
-                bot_id=bot_id,
-                engine_type=engine_type,
-                started_at=snapshot_started_at,
-                mapping_count=len(previous_mappings),
-            )
+        skip_pre_snapshot = (
+            (scope is not None and not scope.skills)
+            or scope_from_result in (mcp_claim_scope, mcp_release_scope)
+        )
+        previous_mappings: Sequence[PoolSkillMapping] = ()
+        previous_snapshot_error: Exception | None = None
+        if not skip_pre_snapshot:
+            snapshot_started_at = time.perf_counter()
+            try:
+                previous_mappings = await self._runtime.snapshot_skill_mappings(
+                    bot_id=bot_id,
+                    owner_id=owner_id,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "[MutationProjectionFlow] stage=snapshot_before failed "
+                    "bot_id=%s engine_type=%s error_type=%s error=%s",
+                    bot_id,
+                    engine_type,
+                    type(exc).__name__,
+                    exc,
+                    exc_info=True,
+                )
+                previous_mappings = ()
+                previous_snapshot_error = exc
+            else:
+                self._log_timing(
+                    stage="snapshot_before",
+                    bot_id=bot_id,
+                    engine_type=engine_type,
+                    started_at=snapshot_started_at,
+                    mapping_count=len(previous_mappings),
+                )
         mutation_started_at = time.perf_counter()
         result = await commit()
         self._log_timing(
@@ -312,10 +411,12 @@ class MutationProjectionFlow:
             entity_id=entity_id,
             owner_id=owner_id,
             engine_type=engine_type,
-            previous_mappings=previous_mappings,
+            previous_mappings=previous_mappings if selected_scope.skills else (),
             candidate_device_id=bot.get("device_id"),
             scope=selected_scope,
-            previous_snapshot_failed=previous_snapshot_failed,
+            previous_snapshot_error=(
+                previous_snapshot_error if selected_scope.skills else None
+            ),
         )
         if on_projection is not None:
             on_projection(runtime_result)
@@ -351,8 +452,16 @@ class MutationProjectionFlow:
         scope: ProjectionScope,
         result: RuntimeProjectionResult,
     ) -> None:
-        """Persist only unresolved Skill work after the desired-state commit."""
-        if not scope.skills or result.status is RuntimeProjectionStatus.CONVERGED:
+        """Persist only unresolved retryable Skill work after the desired-state commit."""
+        if (
+            not scope.skills
+            or result.status is RuntimeProjectionStatus.CONVERGED
+            or (
+                result.status is RuntimeProjectionStatus.DEGRADED
+                and bool(result.issues)
+                and not any(issue.retryable for issue in result.issues)
+            )
+        ):
             return
         self._recovery.ensure(owner_id=str(bot["owner_id"]), bot_id=bot_id)
 
@@ -385,14 +494,14 @@ class MutationProjectionFlow:
         previous_mappings: Sequence[PoolSkillMapping],
         candidate_device_id: str | None,
         scope: ProjectionScope,
-        previous_snapshot_failed: bool,
+        previous_snapshot_error: Exception | None,
     ) -> RuntimeProjectionResult:
-        if previous_snapshot_failed:
+        if previous_snapshot_error is not None:
             await self._remember_release_candidates(bot_id, entity_id, scope)
-            return RuntimeProjectionResult.pending(
-                code="RUNTIME_SNAPSHOT_UNAVAILABLE",
-                reason="Bot 运行环境当前不可连接，能力状态已保存但尚未同步",
-                suggested_action=_RUNTIME_SNAPSHOT_UNAVAILABLE_ACTION,
+            return _classify_projection_error(
+                previous_snapshot_error,
+                fallback_code="RUNTIME_SNAPSHOT_UNAVAILABLE",
+                include_unavailable_action=True,
             )
         try:
             snapshot_started_at = time.perf_counter()
@@ -402,14 +511,26 @@ class MutationProjectionFlow:
                 scope=scope,
             )
             current_mappings = plan.projection.skill_mappings
-        except Exception:
+        except Exception as exc:
+            logger.warning(
+                "[MutationProjectionFlow] stage=resolve_plan failed "
+                "bot_id=%s engine_type=%s scope_skills=%s scope_mcp=%s "
+                "error_type=%s error=%s",
+                bot_id,
+                engine_type,
+                scope.skills,
+                scope.mcp,
+                type(exc).__name__,
+                exc,
+                exc_info=True,
+            )
             await self._remember_release_candidates(
                 bot_id, entity_id, scope, previous_mappings, candidate_device_id,
             )
-            return RuntimeProjectionResult.pending(
-                code="RUNTIME_SNAPSHOT_UNAVAILABLE",
-                reason="Bot 运行环境当前不可连接，能力状态已保存但尚未同步",
-                suggested_action=_RUNTIME_SNAPSHOT_UNAVAILABLE_ACTION,
+            return _classify_projection_error(
+                exc,
+                fallback_code="RUNTIME_SNAPSHOT_UNAVAILABLE",
+                include_unavailable_action=True,
             )
         self._log_timing(
             stage="snapshot_after",
@@ -420,9 +541,13 @@ class MutationProjectionFlow:
             scope=scope,
         )
         try:
-            retired_mappings = retired_logical_skill_mappings(
-                list(previous_mappings),
-                list(current_mappings),
+            retired_mappings = (
+                retired_logical_skill_mappings(
+                    list(previous_mappings),
+                    list(current_mappings),
+                )
+                if scope.skills
+                else []
             )
             projected = await self._runtime.apply_plan(
                 plan=plan,
@@ -436,10 +561,22 @@ class MutationProjectionFlow:
             if projected is None:
                 return RuntimeProjectionResult.converged()
             return projected
-        except Exception:
-            return RuntimeProjectionResult.pending(
-                code="RUNTIME_PROJECTION_UNAVAILABLE",
-                reason="Bot 运行环境当前不可连接，能力状态已保存但尚未同步",
+        except Exception as exc:
+            logger.exception(
+                "[MutationProjectionFlow] stage=apply_plan failed "
+                "bot_id=%s engine_type=%s scope_skills=%s scope_mcp=%s "
+                "error_type=%s error=%s",
+                bot_id,
+                engine_type,
+                scope.skills,
+                scope.mcp,
+                type(exc).__name__,
+                exc,
+            )
+            return _classify_projection_error(
+                exc,
+                fallback_code="RUNTIME_PROJECTION_UNAVAILABLE",
+                include_unavailable_action=False,
             )
 
     @staticmethod

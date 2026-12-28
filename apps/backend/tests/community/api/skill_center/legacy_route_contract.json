@@ -548,7 +548,7 @@
         "DELETE"
       ],
       "name": "remove_mcp_from_skill_set",
-      "response_model": "MessageResponse",
+      "response_model": "RemoveMCPResponse",
       "status_code": null
     },
     {

@@ -119,11 +119,22 @@ class RuntimeProjectionResolver:
             skill_assets=assets,
         )
 
-    def resolve(self, state: RuntimeDesiredState) -> RuntimeProjection:
-        skills = self.resolve_skills(state.skills)
+    def resolve(
+        self,
+        state: RuntimeDesiredState,
+        *,
+        resolve_skill_mappings: bool = True,
+    ) -> RuntimeProjection:
+        if resolve_skill_mappings:
+            skills = self.resolve_skills(state.skills)
+            skill_mappings = skills.skill_mappings
+            skill_assets = skills.skill_assets
+        else:
+            skill_mappings = ()
+            skill_assets = tuple(state.skills)
         return RuntimeProjection(
-            skill_mappings=skills.skill_mappings,
-            skill_assets=skills.skill_assets,
+            skill_mappings=skill_mappings,
+            skill_assets=skill_assets,
             mcp_server_codes=resolve_effective_mcp_server_codes(state),
             cli_commands=tuple(dict.fromkeys(state.system_default_cli_commands)),
         )
