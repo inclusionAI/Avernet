@@ -2,8 +2,6 @@ name: Bailian Engine Compatibility
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '17 1 * * *'
   # Allows the initial workflow to run before it exists on the default branch.
   push:
     branches: [codex/bailian-engine-smoke]
@@ -269,7 +267,7 @@ jobs:
           retention-days: 30
 
   notify-dingtalk:
-    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    if: ${{ always() && github.event_name == 'workflow_dispatch' }}
     needs: [harness-tests, smoke, build-bcs, e2e, readiness]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -301,7 +299,7 @@ jobs:
           if [ -n "$previous" ]; then
             gh run download "$previous" --name bailian-readiness --dir notification/previous
           fi
-      - name: Send DingTalk daily report
+      - name: Send DingTalk compatibility report
         if: always()
         env:
           BCS_ENGINE_COMPAT_DINGTALK_WEBHOOK: ${{ secrets.BCS_ENGINE_COMPAT_DINGTALK_WEBHOOK }}
