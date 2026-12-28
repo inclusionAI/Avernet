@@ -207,3 +207,12 @@ bundled adapter's `decode_session_key`. This prevents an ID from changing the
 relay URL's path or query. Ordinary colon-bearing IDs retain their wire form.
 See the [public API contract](../../../../../docs/openapi-v1/README.md#session-id-path-transport)
 and [transport regression tests](../../../../../tests/community/adapters/http/openapi_v1/engine_runtime/test_session_id_transport.py).
+
+### Released online bindings
+
+A historical successful publication does not make a RELEASED online binding
+usable. Runtime resolution rejects that binding with EngineStageNotLiveError
+(the existing stage-unavailable response), without falling back to older
+publications or the draft workspace. Catalog online availability excludes the
+same released bindings. Global search keeps the Bot result but skips online
+session loading when online availability is explicitly false.

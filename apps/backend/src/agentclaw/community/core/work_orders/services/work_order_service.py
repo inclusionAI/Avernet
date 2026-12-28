@@ -38,6 +38,7 @@ from agentclaw.community.core.work_orders.errors import (
     WorkOrderInvalidReasonError,
     WorkOrderInvalidRemarkError,
     WorkOrderFriendRequestTerminalError,
+    WorkOrderFriendBotUnavailableError,
     WorkOrderJoinNotAllowedError,
     WorkOrderNotFoundError,
     WorkOrderNoReviewerError,
@@ -573,14 +574,18 @@ class WorkOrderService(WorkOrderServiceProtocol):
                         review_remark=normalized,
                         credential=callback_credential,
                     )
-                except WorkOrderFriendRequestTerminalError:
+                except WorkOrderFriendRequestTerminalError as exc:
                     result = self._repository.withdraw_friend_request_work_order(
                         request_id=friend_request_id(
                             json.loads(context.work_order.biz_data or "{}")
                         ),
                         applicant_user_id=context.work_order.applicant_user_id,
                         resolved_by_user_id=actor_id,
-                        review_remark=FRIEND_REQUEST_TERMINAL_REMARK,
+                        review_remark=(
+                            "相关 Bot 已不存在，该好友申请已失效"
+                            if isinstance(exc, WorkOrderFriendBotUnavailableError)
+                            else FRIEND_REQUEST_TERMINAL_REMARK
+                        ),
                         env=get_current_env(),
                     )
                     if result is None:

@@ -386,3 +386,17 @@ editor policy path's legacy mode-marker inconsistency remains excluded from this
 list-only change and is captured by a characterization test.
 
 See `SQLITE_VERIFICATION.md` for the end-to-end matrix and remaining failure risks.
+
+BCN's explicit HTTP 404 `bot_not_found` response also closes a stale friend
+work order using the same compatible terminal states, recording that a related
+Bot no longer exists. Both accept and reject use this outcome. Generic 404s,
+request-not-found responses and other upstream failures remain errors. This is
+lazy reconciliation on an authorized decision, with no list-time upstream
+lookups or historical bulk mutation. The UI displays the returned terminal
+remark instead of claiming that an expired request was approved.
+
+Bot editor grants (policy AUTO, manual approval and generic AUTO completion)
+persist `biz_data.applicant_name` as the collaborator display name, falling
+back to the applicant ID for missing, blank or non-string legacy snapshots.
+They reuse the creation-time identity snapshot without additional profile
+lookups. Existing collaborator records and roles are not overwritten.

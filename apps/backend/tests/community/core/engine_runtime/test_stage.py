@@ -400,3 +400,12 @@ def test_the_owner_scoped_read_is_the_one_used_for_the_primary_key():
     assert bot_repo.calls == [(BOT, OWNER)], (
         "the pk must come from a (bot_id, owner_id) read, never a wider one"
     )
+
+
+def test_online_released_binding_does_not_fall_back_to_older_success():
+    records = [
+        _Record({"binding": {"online": 43}}, "success", 9),
+        _Record({"binding": {"online": 42}}, "success", 8),
+    ]
+    with pytest.raises(EngineStageNotLiveError):
+        _resolve(records, STAGE_ONLINE, _BindingRepo({43: "RELEASED", 42: "ACTIVE"}))
