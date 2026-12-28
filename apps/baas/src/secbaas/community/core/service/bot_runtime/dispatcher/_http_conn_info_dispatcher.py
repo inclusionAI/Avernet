@@ -96,6 +96,30 @@ class DefaultBotHttpConnInfoDispatcher(BotBaseDispatcher, BotHttpConnInfoDispatc
 
         return conn_info
 
+    async def dispatch_paas_device_http_conn_info(
+        self,
+        paas_device_id: str,
+        port: int,
+        path: str,
+    ) -> HttpConnectionInfo:
+        """Resolve HTTP connection info directly for a PaaS device ID.
+
+        Used when the caller already holds the provider device ID (for example
+        a legacy ARCA binding), so BaaS bot and device lookup is skipped.
+        """
+        logger.info(
+            "Dispatching HTTP conn info for paas device: "
+            f"paas_device_id={paas_device_id}, port={port}, path={path}"
+        )
+        conn_info = await self._paas_facade.resolve_invoke_http_info(
+            paas_device_id=paas_device_id,
+            port=port,
+            path=path,
+        )
+        conn_info.device_id = paas_device_id
+        logger.info(f"Dispatched HTTP conn info: http_url={conn_info.http_url}")
+        return conn_info
+
     async def _dispatch_for_specific_device(
         self,
         bot_uuid: str,
