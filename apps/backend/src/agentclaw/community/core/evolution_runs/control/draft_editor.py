@@ -152,13 +152,16 @@ class DraftEditor:
         info = self.edit_locks.get_lock(
             bot.bot_id, actor_id=bot.owner_id, owner_id=bot.owner_id
         )
-        require(info.is_owner and info.can_edit, "owner_required", Failure.DENIED)
-        require(
-            not info.need_lock
-            or (info.lock is not None and info.lock.holder_user_id == bot.owner_id),
-            "edit_lock_required",
-            Failure.CONFLICT,
-        )
+        require(info.can_edit, "owner_required", Failure.DENIED)
+        # The caller's ownership is checked separately. is_owner describes the lock holder.
+        if info.need_lock:
+            require(
+                info.is_owner
+                and info.lock is not None
+                and info.lock.holder_user_id == bot.owner_id,
+                "edit_lock_required",
+                Failure.CONFLICT,
+            )
         current = self.release(bot)
         unchanged(
             (current.publish_id, current.version)
