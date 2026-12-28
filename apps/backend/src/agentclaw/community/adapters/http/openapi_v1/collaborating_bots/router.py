@@ -60,6 +60,7 @@ def _to_item(
         bot_desc=bot.get("bot_desc") or "",
         entity_id=bot.get("entity_id") or "",
         owner_id=bot.get("owner_id") or "",
+        owner_name=bot.get("owner_name") or None,
         engine=engine,
         cluster_name=cluster_for_engine(engine),
         bot_type=bot.get("bot_type") or "",

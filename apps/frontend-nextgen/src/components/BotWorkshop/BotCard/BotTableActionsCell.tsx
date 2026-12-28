@@ -13,6 +13,7 @@ interface BotTableActionsCellProps {
 
 export function BotTableActionsCell({ bot, options }: BotTableActionsCellProps) {
   const {
+    currentUserId,
     canOpenConversation,
     canOpenTaskInstances,
     engineVersionUpdateAvailability,
@@ -75,6 +76,7 @@ export function BotTableActionsCell({ bot, options }: BotTableActionsCellProps) 
     <div className="flex items-center justify-end gap-0.5" onClick={(event) => event.stopPropagation()}>
       {primaryCell}
       <BotManagementMenu
+        currentUserId={currentUserId}
         bot={bot}
         open={openMenuKey === menuKey}
         onOpenChange={(open) => setOpenMenuKey((current) => (open ? menuKey : current === menuKey ? undefined : current))}
