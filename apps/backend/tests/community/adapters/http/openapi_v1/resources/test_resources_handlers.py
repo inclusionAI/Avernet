@@ -46,6 +46,8 @@ from agentclaw.community.adapters.http.openapi_v1.resources.schemas import (
 )
 from agentclaw.community.core.resources.factory import ResourceServiceFactory
 from agentclaw.community.core.resources.service import (
+    ClientDisconnectedError,
+    DirectoryDownloadTimeoutError,
     DirectoryTooLargeError,
     ResourceNotFoundError,
 )
@@ -2309,6 +2311,79 @@ async def test_download_dir_surfaces_an_upstream_fault():
     assert isinstance(resp, Response)
     assert resp.status_code == 502
     assert json.loads(resp.body)["message"] == "Upstream service error"
+
+
+@pytest.mark.asyncio
+async def test_download_dir_spent_budget_answers_a_classified_503():
+    """A walk that outlives its time budget answers a fixed 503 of our own —
+    not the gateway's raw cut with the walk still running server-side
+    — the online whole-workspace download incident."""
+    with pytest.raises(HTTPException) as exc:
+        await download_directory(
+            path="docs",
+            user_id="u1",
+            owner_id="u1",
+            bot_id="bot-x",
+            bot_repo=_StubBotRepo(),
+            file_svc=_StubTreeFileService(
+                {"docs/a.txt": b"aa"},
+                tree_raises=DirectoryDownloadTimeoutError("budget spent"),
+            ),
+            request=_request_without_trace(),
+        )
+
+    assert exc.value.status_code == 503
+    assert exc.value.detail == "Directory download exceeded the time budget"
+
+
+@pytest.mark.asyncio
+async def test_download_dir_departed_caller_answers_499():
+    """A severed caller stops the walk; the route answers 499 quietly
+    instead of letting an unmapped escape become a bare 500."""
+    resp = await download_directory(
+        path="docs",
+        user_id="u1",
+        owner_id="u1",
+        bot_id="bot-x",
+        bot_repo=_StubBotRepo(),
+        file_svc=_StubTreeFileService(
+            {"docs/a.txt": b"aa"},
+            tree_raises=ClientDisconnectedError("caller left"),
+        ),
+        request=_request_without_trace(),
+    )
+
+    assert isinstance(resp, Response)
+    assert resp.status_code == 499
+
+
+@pytest.mark.asyncio
+async def test_download_dir_hands_the_disconnect_probe_to_the_walk():
+    """The route wires ``request.is_disconnected`` into the walk so a severed
+    caller stops the server-side walk; the time budget stays the service
+    default (the route passes no override)."""
+    seen: dict = {}
+
+    class _RecordingWalk(_StubTreeFileService):
+        async def iter_directory_files(self, *, path, **kw):
+            seen.update(kw)
+            async for item in super().iter_directory_files(path=path):
+                yield item
+
+    request = _request_without_trace()
+    response = await download_directory(
+        path="docs",
+        user_id="u1",
+        owner_id="u1",
+        bot_id="bot-x",
+        bot_repo=_StubBotRepo(),
+        file_svc=_RecordingWalk({"docs/deep/a.txt": b"aa"}),
+        request=request,
+    )
+
+    assert seen.get("should_abort") == request.is_disconnected
+    assert "time_budget" not in seen
+    await _cleanup(response)
 
 
 @pytest.mark.asyncio

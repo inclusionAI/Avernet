@@ -26,6 +26,7 @@ The HTTP adapter maps the returned plain dicts / bytes to its response schemas.
 """
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Any, AsyncIterator, Mapping
 
@@ -47,6 +48,9 @@ from agentclaw.community.core.devices.services.device_filesystem import (
 )
 from agentclaw.community.core.resources.service import (
     DirectoryDeleteFailed, DirectoryTooLargeError, InvalidResourcePathError, ResourceNotFoundError,
+)
+from agentclaw.community.core.services.directory_download_guards import (
+    DIRECTORY_DOWNLOAD_TIME_BUDGET_SECONDS, make_walk_guards,
 )
 from agentclaw.community.core.resources.search_policy import SEARCH_MAX_ENTRIES, search_should_descend
 from agentclaw.community.core.resources.services.file_service import FileNode, admission_refusal
@@ -536,6 +540,8 @@ class ResourceFileService(ResourceFilePort):
         engine_type: str,
         path: str,
         runtime_context: DeviceContext | None = None,
+        time_budget: float | None = DIRECTORY_DOWNLOAD_TIME_BUDGET_SECONDS,
+        should_abort: Callable[[], Awaitable[bool]] | None = None,
     ) -> AsyncIterator[tuple[str, bytes]]:
         """Walk a directory, yielding ``(name, content)`` for every regular file.
 
@@ -568,6 +574,12 @@ class ResourceFileService(ResourceFilePort):
         under the walk. An entry that *errors* aborts the whole download: the
         alternative is a 200 archive silently missing files, which a public
         API may not serve.
+
+        The walk is also time-bounded and disconnect-aware (``directory_download_guards``):
+        before every device round-trip the guard raises ``DirectoryDownloadTimeoutError``
+        once ``time_budget`` is spent and ``ClientDisconnectedError`` once
+        ``should_abort`` reports the caller gone — a severed walk must not
+        keep loading a device for minutes behind a gateway cut.
         """
         ctx = runtime_context or self._resolve_ctx(bot_id=bot_id, entity_id=entity_id)
         device_fs = self._device_fs(
@@ -575,6 +587,8 @@ class ResourceFileService(ResourceFilePort):
             bot_id=bot_id, engine_type=engine_type,
         )
 
+        guard = make_walk_guards(time_budget=time_budget, should_abort=should_abort)
+        await guard(path)
         root = await device_fs.list_dir(self._logical(path))
         if root is None:
             raise ResourceNotFoundError(f"no such directory: {path!r}")
@@ -605,6 +619,7 @@ class ResourceFileService(ResourceFilePort):
                         # error rule aborts the whole archive (see
                         # ``PYCACHE_DIRNAME``).
                         continue
+                    await guard(rel)
                     sub = await device_fs.list_dir(self._logical(rel))
                     if sub is None:
                         continue  # vanished mid-walk — the race rule
@@ -622,10 +637,15 @@ class ResourceFileService(ResourceFilePort):
                     raise DirectoryTooLargeError(
                         f"listing exceeds the directory-download caps at {rel!r}"
                     )
+                # No download-limit pre-check on this read: the walk itself just
+                # capped on the listing's size above and re-caps on the bytes
+                # actually streamed below, so the read's own pre-check — a second
+                # device listing round-trip per file for the same sizes — only
+                # adds device load. The grow-between-listing-and-read race stays
+                # covered by the streamed-bytes cap below.
+                await guard(rel)
                 try:
-                    content = await device_fs.read_file(
-                        self._logical(rel), enforce_download_limit=True
-                    )
+                    content = await device_fs.read_file(self._logical(rel))
                 except DeviceFileTooLargeError as exc:
                     raise DirectoryTooLargeError(
                         f"file exceeds the per-file cap: {rel!r}"
