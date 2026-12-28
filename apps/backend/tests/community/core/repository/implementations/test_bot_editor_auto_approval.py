@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import event
 
 from agentclaw.community.core.bot_collaborator.models import BotCollaboratorModel
+from agentclaw.community.core.repository.implementations.work_orders import bot_editor
 from agentclaw.community.core.repository.implementations.work_orders.work_order import (
     WorkOrderRepository,
 )
@@ -270,3 +271,39 @@ def test_failed_notification_rolls_back_order_and_grant(setup):
     with db.orm_session() as session:
         assert session.query(WorkOrderModel).count() == 0
         assert session.query(BotCollaboratorModel).count() == 0
+
+
+def test_auto_approval_grant_keeps_applicant_nickname(setup):
+    """The auto-approved grant must keep the nickname captured at request
+    creation: the owner's authorization list renders user_name, and writing the
+    raw work number there shows no flower name."""
+    db, repo, request, policy = setup
+    repo.update_bot_editor_request_policy(**policy, auto_approve=True)
+    request["applicant_name"] = "花花"
+    result = repo.create_bot_editor_request(**request)
+    assert result.status is WorkOrderStatus.APPROVED
+    with db.orm_session() as session:
+        relation = session.query(BotCollaboratorModel).one()
+        assert (relation.user_id, relation.user_name) == ("alice", "花花")
+
+
+@pytest.mark.parametrize("stored_name", ["", "   "])
+def test_auto_approval_grant_falls_back_to_work_number_without_nickname(
+    setup, stored_name
+):
+    """Unresolved profiles keep today's behavior: the raw work number."""
+    db, repo, request, policy = setup
+    repo.update_bot_editor_request_policy(**policy, auto_approve=True)
+    request["applicant_name"] = stored_name
+    repo.create_bot_editor_request(**request)
+    with db.orm_session() as session:
+        relation = session.query(BotCollaboratorModel).one()
+        assert relation.user_name == "alice"
+
+
+def test_applicant_display_name_helper_contracts():
+    """The grant helper keeps the stored nickname, trims surrounding
+    whitespace, and caps the value to the user_name column width."""
+    display_name = bot_editor._BotEditorWorkOrderRepository._applicant_display_name
+    assert display_name({"applicant_name": "  花花 "}, "103892") == "花花"
+    assert display_name({"applicant_name": "花" * 128}, "103892") == "花" * 100
