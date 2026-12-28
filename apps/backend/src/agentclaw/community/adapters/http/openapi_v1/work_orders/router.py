@@ -53,6 +53,7 @@ from agentclaw.community.adapters.http.openapi_v1.work_orders.schemas import (
 )
 from agentclaw.community.adapters.http.openapi_v1.work_orders.converter import (
     display_summary,
+    bot_editor_summary,
     display_title,
     json_object,
     preserve_content,
@@ -123,7 +124,7 @@ def _require_user_delegation(caller: ActingCaller) -> str:
     return caller.user_id
 
 
-def _list_item(item: DomainListItem) -> WorkOrderListItem:
+def _list_item(item: DomainListItem, actor_id: str | None = None) -> WorkOrderListItem:
     work_order = item.work_order
     notification = item.notification
     if work_order is None:
@@ -222,7 +223,7 @@ def _list_item(item: DomainListItem) -> WorkOrderListItem:
         else None,
         event_type=event_type,
         title=title,
-        summary=summary,
+        summary=bot_editor_summary(work_order, actor_id) or summary,
         content=content,
         status=work_order.status,
         is_read=notification.is_read if notification is not None else None,
@@ -446,7 +447,7 @@ async def list_work_orders(
         page_no=page_no,
         page_size=page_size,
     )
-    return page(total, [_list_item(item) for item in items], request)
+    return page(total, [_list_item(item, actor_id) for item in items], request)
 
 
 @router.get(
@@ -480,7 +481,7 @@ async def get_work_order(
                 approval_mode=work_order.approval_mode,
             )
             or "新的系统通知",
-            summary=display_summary(
+            summary=bot_editor_summary(work_order, actor_id) or display_summary(
                 detail.event_type,
                 detail.content,
                 biz_type=work_order.biz_type,

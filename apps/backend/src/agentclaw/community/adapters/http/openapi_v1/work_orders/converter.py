@@ -7,6 +7,7 @@ from typing import Any
 
 from agentclaw.community.core.work_orders.models import (
     WorkOrderBizType,
+    WorkOrderRecord,
     WorkOrderApprovalMode,
     WorkOrderEventType,
     WorkOrderMessageTitle,
@@ -192,3 +193,28 @@ def json_object(raw: str | None) -> JsonObject | None:
     except (TypeError, ValueError):
         return {"legacy_value": raw}
     return parsed if isinstance(parsed, dict) else {"legacy_value": parsed}
+
+
+def bot_editor_summary(work_order: WorkOrderRecord, actor_id: str | None) -> str | None:
+    """Render the request snapshot without profile/Bot lookups or history writes."""
+    if (work_order.biz_type != WorkOrderBizType.BOT_COLLABORATOR.value
+        or actor_id != work_order.applicant_user_id):
+        return None
+    data = json_object(work_order.biz_data) or {}
+    name = data.get("bot_name") or data.get("bot_id") or work_order.biz_id
+    if not isinstance(name, str) or not name.strip():
+        return None
+    subject = f"Bot「{name}」的编辑权限申请"
+    mine = actor_id == work_order.applicant_user_id
+    if work_order.status == WorkOrderStatus.PENDING:
+        if mine:
+            return f"你已提交 {subject}，等待 Owner 审批。"
+        applicant = data.get("applicant_name") or work_order.applicant_user_id
+        return f"{applicant} 申请 {subject}，请审批。"
+    outcome = {
+        WorkOrderStatus.APPROVED: "已通过",
+        WorkOrderStatus.REJECTED: "已结束，详情请查看处理意见",
+        WorkOrderStatus.PROCESSING: "处理中",
+        WorkOrderStatus.FAILED: "处理失败",
+    }.get(work_order.status)
+    return f"{'你的 ' if mine else ''}{subject}{outcome}。" if outcome else None

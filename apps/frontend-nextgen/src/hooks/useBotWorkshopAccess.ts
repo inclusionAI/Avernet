@@ -8,6 +8,7 @@ import {
 } from '@/services/botWorkshop/botManagementService';
 import { useCallback, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { BackendRequestError } from '@/services/backendApi/httpClient';
 
 interface AccessState {
   mode?: 'space' | 'authorize' | 'request';
@@ -229,6 +230,13 @@ export function useBotWorkshopAccess(currentUserId: string | undefined, reload: 
         }
         setAccess({ spaces: [], members: [], loading: false });
       } catch (error) {
+        if (error instanceof BackendRequestError && error.status === 409
+          && typeof error.data === 'object' && error.data !== null
+          && 'code' in error.data && error.data.code === 409201) {
+          toast.info('你已申请该 Bot 的编辑权限，等待 Owner 审批。可在通知中心「我发起的」查看进度。');
+          setAccess({ spaces: [], members: [], loading: false });
+          return;
+        }
         toast.error(error instanceof Error ? error.message : '操作权限申请失败');
         setAccess((value) => ({ ...value, operation: undefined }));
       }
