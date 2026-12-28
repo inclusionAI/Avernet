@@ -63,6 +63,21 @@ pub enum DbError {
     #[error("database backend error: {0}")]
     Backend(String),
 
+    /// A lock-wait-classified [`DbError::Backend`] failure whose transaction
+    /// the backend wrapper CONFIRMED to have left no committed state: either
+    /// the transaction never started (SQLite `BEGIN` was busy — BEGIN is an
+    /// ordinary statement there), or the wrapper's explicit recovery
+    /// rollback succeeded after a statement-phase lock wait (MySQL 1205).
+    /// Transaction wrappers mint this marker only after checking their
+    /// rollback result; every other failure — commit result unknown,
+    /// rollback itself failed, other backends that did not confirm — stays
+    /// unmarked, and the marker's absence never proves a rollback. Callers
+    /// re-running a transaction must gate on
+    /// [`Self::is_lock_wait_timeout_rollback_confirmed`], not on
+    /// [`Self::is_lock_wait_timeout`] alone.
+    #[error("{0}")]
+    LockWaitTimeoutRolledBack(Box<Self>),
+
     /// A deadline set via
     /// [`DbPlugin::transaction_with_options`] elapsed between
     /// two transaction steps (Task-0 方案 A). The whole
@@ -84,26 +99,169 @@ impl DbError {
             Self::Backend(msg) => {
                 msg.contains("1062") || msg.contains("UNIQUE constraint failed")
             }
+            Self::LockWaitTimeoutRolledBack(inner) => inner.is_duplicate_key(),
             _ => false,
         }
     }
 
     /// Returns true if this error represents a transient lock contention
-    /// failure: MySQL `1205 Lock wait timeout` or SQLite `database is locked`.
-    /// Both are statement-phase failures reported before COMMIT with the whole
-    /// transaction rolled back by the backend, so callers may safely re-run
-    /// the transaction. Commit-ambiguous failures (deadline, connection loss)
-    /// are never classified through this predicate.
+    /// failure: MySQL lock wait timeout (server error code 1205) or SQLite
+    /// `database is locked`.
+    ///
+    /// Classification keys on the ERROR CODE: MySQL's code is read only from
+    /// the trusted driver error header (`ERROR <sqlstate> (<code>): `, or the
+    /// mysql CLI's `ERROR <code> (<sqlstate>): `), never from digits that
+    /// happen to appear inside error text — a duplicate key value ending in
+    /// `1205` must not classify as a lock wait. SQLite reports busy through
+    /// the fixed driver phrase `database is locked`, accepted only behind
+    /// this workspace's own trusted plugin statement prefixes.
+    ///
+    /// This predicate says NOTHING about what happened to the transaction
+    /// the statement ran in: a failed rollback, an unknown commit result, or
+    /// a confirmed rollback are all classified the same. Callers that would
+    /// re-run a transaction must instead gate on
+    /// [`Self::is_lock_wait_timeout_rollback_confirmed`].
     pub fn is_lock_wait_timeout(&self) -> bool {
         match self {
             Self::Backend(msg) => {
-                msg.contains("1205")
-                    || msg.to_ascii_lowercase().contains("lock wait timeout")
-                    || msg.contains("database is locked")
+                mysql_server_error_code(msg) == Some(1205) || sqlite_busy(msg)
             }
+            Self::LockWaitTimeoutRolledBack(inner) => inner.is_lock_wait_timeout(),
             _ => false,
         }
     }
+
+    /// Returns true for a lock-wait failure whose transaction recovery the
+    /// backend wrapper CONFIRMED: the transaction never started, or the
+    /// explicit recovery rollback succeeded (see
+    /// [`DbError::LockWaitTimeoutRolledBack`]). Re-running the operation
+    /// cannot replay committed state. Unknown recovery (commit result
+    /// ambiguous, rollback failed, backend without confirmed rollback) is
+    /// never reported through this predicate, so retriers keep the original
+    /// error and stay single-attempt.
+    pub fn is_lock_wait_timeout_rollback_confirmed(&self) -> bool {
+        match self {
+            Self::LockWaitTimeoutRolledBack(inner) => inner.is_lock_wait_timeout(),
+            _ => false,
+        }
+    }
+
+    /// Marks a lock-wait-classified `Backend` failure as confirmed rolled
+    /// back. Transaction wrappers call this only after their recovery
+    /// rollback succeeded, or after a busy `BEGIN` proved the transaction
+    /// never started. Every other error is returned unchanged, so error
+    /// identities for conditions, deadlines, and non-lock-wait backend
+    /// failures are untouched.
+    pub fn into_lock_wait_rollback_confirmed(self) -> Self {
+        if self.is_lock_wait_timeout() && matches!(self, Self::Backend(_)) {
+            Self::LockWaitTimeoutRolledBack(Box::new(self))
+        } else {
+            self
+        }
+    }
+}
+
+/// Read the MySQL server error code out of a backend error message, trusting
+/// only the driver-produced header shapes:
+///
+/// - mysql_async `ServerError` Display: `ERROR <sqlstate> (<code>): <message>`
+///   (for example `ERROR HY000 (1205): Lock wait timeout exceeded; ...`).
+/// - mysql CLI form: `ERROR <code> (<sqlstate>): <message>`.
+///
+/// The code is never searched for as loose digits: a business value embedded
+/// in the message (e.g. `Duplicate entry '...:56ac1205'`) cannot match, because
+/// only a full, well-formed header contributes a code. The first well-formed
+/// header wins; drivers emit exactly one.
+fn mysql_server_error_code(message: &str) -> Option<u16> {
+    let mut search_from = 0;
+    while let Some(offset) = message[search_from..].find("ERROR ") {
+        let after_marker = &message[search_from + offset + "ERROR ".len()..];
+        if let Some(code) = mysql_error_code_sqlstate_first(after_marker) {
+            return Some(code);
+        }
+        if let Some(code) = mysql_error_code_code_first(after_marker) {
+            return Some(code);
+        }
+        // Skip past this occurrence; an unmatched "ERROR " inside a business
+        // value must not shadow a later real header.
+        search_from += offset + 1;
+    }
+    None
+}
+
+/// A five-character SQLSTATE: uppercase alphanumeric, exactly `HY000`-shaped.
+fn is_sqlstate(bytes: &[u8]) -> bool {
+    bytes.len() == 5 && bytes.iter().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+}
+
+/// `HY000 (1205): ` → 1205. Requires a five-character SQLSTATE, ` (`, then
+/// 1..=5 code digits closed by `):`.
+fn mysql_error_code_sqlstate_first(text: &str) -> Option<u16> {
+    let bytes = text.as_bytes();
+    // "HY000 (0): " is the shortest well-formed header.
+    if bytes.len() < 10 || !is_sqlstate(&bytes[..5]) || bytes[5] != b' ' || bytes[6] != b'(' {
+        return None;
+    }
+    let Some(digits_end) = (7..bytes.len()).find(|&i| !bytes[i].is_ascii_digit()) else {
+        return None;
+    };
+    if digits_end <= 7 || digits_end > 12 || bytes.get(digits_end) != Some(&b')') {
+        return None;
+    }
+    if bytes.get(digits_end + 1) != Some(&b':') {
+        return None;
+    }
+    std::str::from_utf8(&bytes[7..digits_end])
+        .ok()?
+        .parse::<u16>()
+        .ok()
+}
+
+/// `1205 (HY000): ` → 1205 (mysql CLI order). Requires 1..=5 code digits,
+/// then ` (`, a five-character SQLSTATE, and `):`.
+fn mysql_error_code_code_first(text: &str) -> Option<u16> {
+    let bytes = text.as_bytes();
+    let Some(digits_end) = (0..bytes.len()).find(|&i| !bytes[i].is_ascii_digit()) else {
+        return None;
+    };
+    if digits_end == 0
+        || digits_end > 5
+        || bytes.get(digits_end) != Some(&b' ')
+        || bytes.get(digits_end + 1) != Some(&b'(')
+    {
+        return None;
+    }
+    let state_start = digits_end + 2;
+    if bytes.len() < state_start + 7
+        || !is_sqlstate(&bytes[state_start..state_start + 5])
+        || bytes[state_start + 5] != b')'
+        || bytes[state_start + 6] != b':'
+    {
+        return None;
+    }
+    std::str::from_utf8(&bytes[..digits_end])
+        .ok()?
+        .parse::<u16>()
+        .ok()
+}
+
+/// Trusted statement prefixes the local SQLite plugin mints around driver
+/// errors. A busy SQLite is only believed behind one of these, so a business
+/// value reading "database is locked" cannot spoof the classification.
+const SQLITE_BUSY_PREFIXES: [&str; 5] = [
+    "begin sqlite transaction: ",
+    "execute sqlite statement: ",
+    "run sqlite query: ",
+    "read sqlite row: ",
+    "commit sqlite transaction: ",
+];
+
+fn sqlite_busy(message: &str) -> bool {
+    SQLITE_BUSY_PREFIXES.iter().any(|prefix| {
+        message
+            .strip_prefix(prefix)
+            .is_some_and(|rest| rest == "database is locked")
+    })
 }
 
 /// Database scalar value used for SQL parameters and row columns.
@@ -838,5 +996,101 @@ mod tests {
     fn db_error_is_duplicate_key_false() {
         let err = DbError::Backend("connection refused".to_string());
         assert!(!err.is_duplicate_key());
+    }
+
+    #[test]
+    fn db_error_lock_wait_keys_on_driver_error_headers() {
+        // mysql_async ServerError Display: `ERROR <sqlstate> (<code>): `.
+        let err = DbError::Backend(
+            "mysql transaction execute failed: Server error: `ERROR HY000 (1205): \
+             Lock wait timeout exceeded; try restarting transaction'"
+                .to_string(),
+        );
+        assert!(err.is_lock_wait_timeout());
+        // mysql CLI order.
+        let err = DbError::Backend(
+            "ERROR 1205 (HY000): Lock wait timeout exceeded; try restarting transaction"
+                .to_string(),
+        );
+        assert!(err.is_lock_wait_timeout());
+        // A private backend may prefix the driver header further.
+        let err = DbError::Backend(
+            "ZDAS error: Transaction execute failed: Server error: \
+             `ERROR HY000 (1205): Lock wait timeout exceeded; try restarting transaction'"
+                .to_string(),
+        );
+        assert!(err.is_lock_wait_timeout());
+    }
+
+    #[test]
+    fn db_error_lock_wait_ignores_digits_inside_duplicate_key_values() {
+        // The reviewer's collision: business values polluted with `1204`/`1205`
+        // inside a 1062 duplicate-entry message must not classify as a lock
+        // wait, no matter how the digits are embedded.
+        for key_value in ["…:56ac1204", "…:56ac1205", "56ac1205"] {
+            let err = DbError::Backend(format!(
+                "mysql transaction execute failed: Server error: \
+                 `ERROR 23000 (1062): Duplicate entry '{key_value}' for key 'PRIMARY'"
+            ));
+            assert!(
+                !err.is_lock_wait_timeout(),
+                "duplicate key value '{key_value}' must not look like a lock wait"
+            );
+            assert!(err.is_duplicate_key());
+        }
+        // Bare digits without a driver header never classify.
+        assert!(!DbError::Backend(
+            "session store reported 1205 rows were locked by the writer".to_string()
+        )
+        .is_lock_wait_timeout());
+    }
+
+    #[test]
+    fn db_error_lock_wait_sqlite_busy_requires_trusted_prefix() {
+        assert!(DbError::Backend(
+            "begin sqlite transaction: database is locked".to_string()
+        )
+        .is_lock_wait_timeout());
+        assert!(DbError::Backend(
+            "execute sqlite statement: database is locked".to_string()
+        )
+        .is_lock_wait_timeout());
+        // A business value spelling the phrase must not spoof the driver.
+        assert!(!DbError::Backend(
+            "duplicate entry 'database is locked' for key 'PRIMARY'".to_string()
+        )
+        .is_lock_wait_timeout());
+    }
+
+    #[test]
+    fn db_error_lock_wait_rollback_confirmed_marker_semantics() {
+        let lock_wait = DbError::Backend(
+            "mysql transaction execute failed: Server error: `ERROR HY000 (1205): \
+             Lock wait timeout exceeded; try restarting transaction'"
+                .to_string(),
+        );
+        // Unmarked classification is NOT replay-safe: nothing proved a rollback.
+        assert!(lock_wait.is_lock_wait_timeout());
+        assert!(!lock_wait.is_lock_wait_timeout_rollback_confirmed());
+
+        let confirmed = lock_wait.into_lock_wait_rollback_confirmed();
+        assert!(confirmed.is_lock_wait_timeout_rollback_confirmed());
+        // Display passes through so error reporting keeps the original cause.
+        assert!(confirmed.to_string().contains("1205"));
+
+        // Non lock-wait errors pass through the marker helper unchanged.
+        let duplicate = DbError::Backend(
+            "mysql transaction execute failed: Server error: \
+             `ERROR 23000 (1062): Duplicate entry '…:56ac1205' for key 'PRIMARY'"
+                .to_string(),
+        );
+        assert!(matches!(
+            duplicate.into_lock_wait_rollback_confirmed(),
+            DbError::Backend(_)
+        ));
+        assert!(matches!(
+            DbError::Timeout.into_lock_wait_rollback_confirmed(),
+            DbError::Timeout
+        ));
     }
 }

@@ -236,15 +236,36 @@ impl MysqlDbManager {
             }
             Err(err) => {
                 let statements = tx_conn.statement_count();
-                let _ = tx_conn.rollback().await;
-                error!(
-                    db = %db,
-                    duration_ms = start.elapsed().as_millis(),
-                    statements,
-                    error = %err,
-                    "mysql transaction failed"
-                );
-                Err(err)
+                // A statement-phase error alone does not prove the whole
+                // transaction rolled back: use the rollback result. A
+                // rollback that succeeded lets a lock-wait error be marked
+                // replay-safe (`DbError::into_lock_wait_rollback_confirmed`);
+                // when the rollback itself fails, the original error is
+                // returned unmarked so callers keep the original cause and
+                // do not re-run a transaction whose recovery state is unknown.
+                match tx_conn.rollback().await {
+                    Ok(()) => {
+                        error!(
+                            db = %db,
+                            duration_ms = start.elapsed().as_millis(),
+                            statements,
+                            error = %err,
+                            "mysql transaction failed and rolled back"
+                        );
+                        Err(err.into_lock_wait_rollback_confirmed())
+                    }
+                    Err(rollback_err) => {
+                        error!(
+                            db = %db,
+                            duration_ms = start.elapsed().as_millis(),
+                            statements,
+                            error = %err,
+                            rollback_error = %rollback_err,
+                            "mysql transaction rollback failed after transaction error"
+                        );
+                        Err(err)
+                    }
+                }
             }
         }
     }

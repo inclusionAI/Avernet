@@ -204,5 +204,5 @@ fn integer(row: &DbRow, name: &str) -> ServiceResult<i64> {
 fn db_error_kind(e: &DbError) -> &'static str {
     match e { DbError::ConditionFailed {..} => "condition", DbError::InvalidInput(_) => "input",
         DbError::Conversion(_) => "decode", DbError::Timeout => "timeout", DbError::Unsupported(_) => "unsupported",
-        DbError::Backend(_) => "backend" }
+        DbError::Backend(_) => "backend", DbError::LockWaitTimeoutRolledBack(_) => "backend" }
 }

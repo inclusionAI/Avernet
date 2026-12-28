@@ -1212,7 +1212,15 @@ impl DbPlugin for LockWaitTimeoutDb {
     ) -> DbResult<Vec<DbTransactionStepResult>> {
         let call = self.transactions.fetch_add(1, Ordering::SeqCst);
         if call < self.leading_failures {
-            return Err(DbError::Backend(self.failure_message.to_string()));
+            // The mock IS the plugin boundary, so it mints the same marker a
+            // real transaction wrapper reports after its explicit recovery
+            // rollback succeeded. Only lock-wait-classified failures are
+            // marked (the helper leaves everything else unchanged), matching
+            // the mysql plugin's confirmed-rollback behavior.
+            return Err(
+                DbError::Backend(self.failure_message.to_string())
+                    .into_lock_wait_rollback_confirmed(),
+            );
         }
         let concurrent_writer = self
             .concurrent_writer_session
@@ -1460,4 +1468,508 @@ async fn session_create_with_event_retry_surfaces_concurrent_commit_conflict() {
             .contains("[]"),
         "the winning writer's row must be intact"
     );
+}
+
+// ---------------------------------------------------------------------------
+// Lock-wait regression group 1: duplicate-key errors with lock-wait-looking
+// digits inside the key VALUE must keep the original error and single attempt.
+// ---------------------------------------------------------------------------
+
+/// The exact shape a private backend reports for a 1062 duplicate entry whose
+/// key value happens to end in the digits of other MySQL error codes.
+fn duplicate_key_message(key_value: &str) -> String {
+    format!(
+        "ZDAS error: Transaction execute failed: Server error: \
+         `ERROR 23000 (1062): Duplicate entry '{key_value}' for key 'PRIMARY'"
+    )
+}
+
+#[tokio::test]
+async fn session_create_keeps_original_error_when_duplicate_key_value_ends_in_1204() {
+    let inner = sqlite_db().await;
+    let message = duplicate_key_message(
+        "bcs_group_sessions:group-lock-wait:00000105:56ac1204",
+    );
+    let db = Arc::new(LockWaitTimeoutDb::new(inner, 1, message.leak()));
+    let repo = MySqlSessionStore::sqlite(db.clone() as Arc<dyn DbPlugin>, "dev".to_string());
+
+    let session_id = "group-lock-wait:00000105".to_string();
+    let error = repo
+        .create_with_event(CreateSessionWithEvent {
+            group_id: "group-lock-wait".to_string(),
+            params: lock_wait_create_params(&session_id),
+            event: lock_wait_create_event(&session_id, "group-lock-wait", "5"),
+        })
+        .await
+        .expect_err("a duplicate key must fail the create");
+
+    match &error {
+        ServiceError::InternalError(message) => {
+            assert!(
+                message.contains("ERROR 23000 (1062)"),
+                "the original duplicate key error must be preserved: {message}"
+            );
+        }
+        other => panic!("expected InternalError, got {other:?}"),
+    }
+    assert_eq!(
+        db.transactions(),
+        1,
+        "duplicate keys are never lock waits, whatever digits the key value carries"
+    );
+}
+
+#[tokio::test]
+async fn session_create_keeps_original_error_when_duplicate_key_value_ends_in_1205() {
+    let inner = sqlite_db().await;
+    let message = duplicate_key_message(
+        "bcs_group_sessions:group-lock-wait:00000106:56ac1205",
+    );
+    let db = Arc::new(LockWaitTimeoutDb::new(inner, 1, message.leak()));
+    let repo = MySqlSessionStore::sqlite(db.clone() as Arc<dyn DbPlugin>, "dev".to_string());
+
+    let session_id = "group-lock-wait:00000106".to_string();
+    let error = repo
+        .create_with_event(CreateSessionWithEvent {
+            group_id: "group-lock-wait".to_string(),
+            params: lock_wait_create_params(&session_id),
+            event: lock_wait_create_event(&session_id, "group-lock-wait", "6"),
+        })
+        .await
+        .expect_err("a duplicate key must fail the create");
+
+    match &error {
+        ServiceError::InternalError(message) => {
+            assert!(
+                message.contains("ERROR 23000 (1062)"),
+                "the original duplicate key error must be preserved: {message}"
+            );
+            assert!(
+                message.contains("56ac1205"),
+                "the poisoned key value stays visible for diagnostics: {message}"
+            );
+        }
+        other => panic!("expected InternalError, got {other:?}"),
+    }
+    assert_eq!(
+        db.transactions(),
+        1,
+        "the 1205 digits live in the key VALUE, not in a driver error header"
+    );
+}
+
+/// The reviewer's concurrent-delete race: the create conflicts with an old
+/// session, the old session is deleted at a synchronization point before any
+/// retry could run, and the original POST must STILL not re-write the session
+/// nor emit a new `session.created` event — a wrongful retry would win the
+/// freed id and return 201.
+#[tokio::test]
+async fn session_create_after_sync_delete_does_not_rewrite_session_or_event() {
+    let inner = sqlite_db().await;
+    let db = Arc::new(DuplicateKeySyncDeleteDb::new(inner.clone()));
+    let repo = MySqlSessionStore::sqlite(db.clone() as Arc<dyn DbPlugin>, "dev".to_string());
+
+    let session_id = "group-lock-wait:00000107".to_string();
+    let error = repo
+        .create_with_event(CreateSessionWithEvent {
+            group_id: "group-lock-wait".to_string(),
+            params: lock_wait_create_params(&session_id),
+            event: lock_wait_create_event(&session_id, "group-lock-wait", "7"),
+        })
+        .await
+        .expect_err("the original POST must keep its duplicate key error");
+
+    match &error {
+        ServiceError::InternalError(message) => {
+            assert!(
+                message.contains("ERROR 23000 (1062)"),
+                "the original conflict must survive the old session's deletion: {message}"
+            );
+        }
+        other => panic!("expected InternalError, got {other:?}"),
+    }
+    assert!(
+        db.sync_delete_ran.load(Ordering::SeqCst),
+        "the old session must have been deleted at the synchronization point"
+    );
+    assert_eq!(
+        db.transactions(),
+        1,
+        "no second attempt may run even though the id is free now"
+    );
+    for (label, sql) in [
+        ("registry", "SELECT COUNT(*) AS c FROM bcs_session_registry WHERE env = ? AND session_id = ?"),
+        ("session", "SELECT COUNT(*) AS c FROM bcs_group_sessions WHERE env = ? AND session_id = ?"),
+        (
+            "participants",
+            "SELECT COUNT(*) AS c FROM bcs_session_participants WHERE session_id = ?",
+        ),
+        ("events", "SELECT COUNT(*) AS c FROM bcs_events WHERE env = ? AND session_id = ?"),
+    ] {
+        let params = if label == "participants" {
+            vec![DbValue::from(session_id.as_str())]
+        } else {
+            vec![DbValue::from("dev"), DbValue::from(session_id.as_str())]
+        };
+        assert_eq!(
+            count_rows(&inner, sql, params).await,
+            0,
+            "the original POST must not re-write the {label} rows"
+        );
+    }
+}
+
+/// Simulates the concurrent-delete race around a duplicate key: the first
+/// transaction call reports a 1062 conflict against an old session (written
+/// here for realism), and the old session is deleted before the call returns
+/// — the synchronization point between the first conflict and any potential
+/// retry.
+struct DuplicateKeySyncDeleteDb {
+    inner: Arc<dyn DbPlugin>,
+    session_id: String,
+    sync_delete_ran: AtomicBool,
+    transactions: AtomicUsize,
+}
+
+impl DuplicateKeySyncDeleteDb {
+    fn new(inner: Arc<dyn DbPlugin>) -> Self {
+        Self {
+            inner,
+            session_id: "group-lock-wait:00000107".to_string(),
+            sync_delete_ran: AtomicBool::new(false),
+            transactions: AtomicUsize::new(0),
+        }
+    }
+
+    fn transactions(&self) -> usize {
+        self.transactions.load(Ordering::SeqCst)
+    }
+
+    /// Best-effort row shaping, same helper shape as the concurrent-writer
+    /// injection in `LockWaitTimeoutDb`.
+    async fn execute(&self, sql: &str, params: Vec<DbValue>) {
+        self.inner
+            .execute(DbStatement::with_params(sql, params))
+            .await
+            .expect("duplicate-key mock row shaping");
+    }
+}
+
+#[async_trait]
+impl DbPlugin for DuplicateKeySyncDeleteDb {
+    async fn query(&self, statement: DbStatement) -> DbResult<Vec<DbRow>> {
+        self.inner.query(statement).await
+    }
+
+    async fn execute(&self, statement: DbStatement) -> DbResult<DbExecuteResult> {
+        self.inner.execute(statement).await
+    }
+
+    async fn transaction(
+        &self,
+        steps: Vec<DbTransactionStep>,
+    ) -> DbResult<Vec<DbTransactionStepResult>> {
+        let call = self.transactions.fetch_add(1, Ordering::SeqCst);
+        assert_eq!(
+            call,
+            0,
+            "a duplicate key conflict must stay single attempt"
+        );
+        // The old session claims the id while this POST runs.
+        self.execute(
+            "INSERT INTO bcs_session_registry (env, session_id, session_type, current_msg_seq) \
+             VALUES (?, ?, 'group', NULL)",
+            vec![DbValue::from("dev"), DbValue::from(self.session_id.as_str())],
+        )
+        .await;
+        self.execute(
+            "INSERT INTO bcs_group_sessions (session_id, group_id, env, participants) \
+             VALUES (?, ?, ?, '[]')",
+            vec![
+                DbValue::from(self.session_id.as_str()),
+                DbValue::from("group-lock-wait"),
+                DbValue::from("dev"),
+            ],
+        )
+        .await;
+        // Synchronization point: the old session is deleted between the first
+        // conflict and any potential retry, freeing the id.
+        self.execute(
+            "DELETE FROM bcs_session_registry WHERE env = ? AND session_id = ?",
+            vec![DbValue::from("dev"), DbValue::from(self.session_id.as_str())],
+        )
+        .await;
+        self.execute(
+            "DELETE FROM bcs_group_sessions WHERE env = ? AND session_id = ?",
+            vec![DbValue::from("dev"), DbValue::from(self.session_id.as_str())],
+        )
+        .await;
+        self.sync_delete_ran.store(true, Ordering::SeqCst);
+        let conflict = duplicate_key_message(&format!(
+            "bcs_group_sessions:{}:duplicate",
+            self.session_id
+        ));
+        // The first attempt's 1062 conflict, as the backend surfaced it. The
+        // rollback-confirmed marker must NOT be minted: a duplicate key is not
+        // a lock wait, so the helper leaves this error untouched.
+        let _ = steps;
+        Err(DbError::Backend(conflict).into_lock_wait_rollback_confirmed())
+    }
+
+    async fn health_check(&self) -> DbResult<DbHealth> {
+        self.inner.health_check().await
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Lock-wait regression group 2: lock wait AFTER the registry, session and
+// participant writes, at the scope-epoch anchor upsert.
+// ---------------------------------------------------------------------------
+
+/// Column referenced only by the sabotage statement `EpochRowLockDb` swaps in
+/// for the scope-epoch anchor upsert while the epoch row is "held".
+const EPOCH_ROW_HELD_COLUMN: &str = "epoch_row_held_by_second_connection";
+
+/// Index of the scope-epoch anchor upsert inside a `create_with_event`
+/// transaction: registry claim (0), session insert (1), participant insert
+/// (2), Epoch anchor upsert (3) — the fourth write the reviewer's second
+/// connection blocks.
+const SCOPE_EPOCH_ANCHOR_STEP: usize = 3;
+
+/// Emulates a second connection holding the test group's epoch row so the
+/// scope-epoch anchor upsert — the one that takes the epoch row lock in
+/// MySQL — fails AFTER the registry claim, session insert and participant
+/// insert really executed in the delegated real transaction. While
+/// `lock_held` is set, the anchor step is rewritten into a statement that
+/// fails on the real backend, so the real SQLite transaction rolls the
+/// earlier writes back; the mock then surfaces the driver's lock wait
+/// message marked rollback-confirmed, exactly as the mysql plugin's
+/// transaction wrapper does after its explicit rollback succeeded.
+/// SQLite has no row-level locks, so statement-level interception stands in
+/// for the second connection's epoch-row hold.
+struct EpochRowLockDb {
+    inner: Arc<dyn DbPlugin>,
+    lock_held: AtomicBool,
+    release_after_first_conflict: bool,
+    conflicts: AtomicUsize,
+    transactions: AtomicUsize,
+}
+
+impl EpochRowLockDb {
+    fn new(inner: Arc<dyn DbPlugin>, lock_held: bool, release_after_first_conflict: bool) -> Self {
+        Self {
+            inner,
+            lock_held: AtomicBool::new(lock_held),
+            release_after_first_conflict,
+            conflicts: AtomicUsize::new(0),
+            transactions: AtomicUsize::new(0),
+        }
+    }
+
+    fn conflicts(&self) -> usize {
+        self.conflicts.load(Ordering::SeqCst)
+    }
+
+    fn transactions(&self) -> usize {
+        self.transactions.load(Ordering::SeqCst)
+    }
+}
+
+#[async_trait]
+impl DbPlugin for EpochRowLockDb {
+    async fn query(&self, statement: DbStatement) -> DbResult<Vec<DbRow>> {
+        self.inner.query(statement).await
+    }
+
+    async fn execute(&self, statement: DbStatement) -> DbResult<DbExecuteResult> {
+        self.inner.execute(statement).await
+    }
+
+    async fn transaction(
+        &self,
+        mut steps: Vec<DbTransactionStep>,
+    ) -> DbResult<Vec<DbTransactionStepResult>> {
+        self.transactions.fetch_add(1, Ordering::SeqCst);
+        let held = self.lock_held.load(Ordering::SeqCst);
+        let sabotage_used = AtomicBool::new(false);
+        if held {
+            let anchor = steps
+                .iter()
+                .position(|step| match step {
+                    DbTransactionStep::Execute(statement) => statement
+                        .sql()
+                        .contains("INSERT INTO bcs_event_scope_epochs"),
+                    _ => false,
+                })
+                .expect("create_with_event ships the scope epoch anchor upsert");
+            assert_eq!(
+                anchor,
+                SCOPE_EPOCH_ANCHOR_STEP,
+                "the epoch anchor upsert is the fourth write, after the registry, \
+                 session and participant writes"
+            );
+            let DbTransactionStep::Execute(statement) = &steps[anchor] else {
+                unreachable!("anchor is an Execute step");
+            };
+            let anchor_params = statement.standalone_params().expect("anchor params").to_vec();
+            steps[anchor] = DbTransactionStep::Execute(DbStatement::with_params(
+                format!(
+                    "SELECT env FROM bcs_event_scope_epochs WHERE {EPOCH_ROW_HELD_COLUMN} = ?"
+                ),
+                anchor_params,
+            ));
+            sabotage_used.store(true, Ordering::SeqCst);
+        }
+        let outcome = self.inner.transaction(steps).await;
+        if held && sabotage_used.load(Ordering::SeqCst) {
+            if let Err(error) = &outcome {
+                let is_sabotage_failure = matches!(
+                    error,
+                    DbError::Backend(message)
+                        if message.contains(EPOCH_ROW_HELD_COLUMN)
+                );
+                if is_sabotage_failure {
+                    self.conflicts.fetch_add(1, Ordering::SeqCst);
+                    if self.release_after_first_conflict {
+                        self.lock_held.store(false, Ordering::SeqCst);
+                    }
+                    // The real transaction above really wrote and then rolled
+                    // back the registry claim, session and participant rows;
+                    // surface the lock wait the way the mysql wrapper does
+                    // after a confirmed rollback.
+                    return Err(
+                        DbError::Backend(MYSQL_LOCK_WAIT_MESSAGE.to_string())
+                            .into_lock_wait_rollback_confirmed(),
+                    );
+                }
+            }
+        }
+        outcome
+    }
+
+    async fn health_check(&self) -> DbResult<DbHealth> {
+        self.inner.health_check().await
+    }
+}
+
+/// Group 2a: the lock wait hits AFTER the registry claim, session insert and
+/// participant insert ran, and the epoch-row holder released its lock after
+/// the first rollback. Exactly one session and one `session.created` event
+/// must land.
+#[tokio::test]
+async fn session_create_lock_wait_after_writes_retries_once_when_lock_released() {
+    let inner = sqlite_db().await;
+    let db = Arc::new(EpochRowLockDb::new(inner.clone(), true, true));
+    let repo = MySqlSessionStore::sqlite(db.clone() as Arc<dyn DbPlugin>, "dev".to_string());
+
+    let session_id = "group-lock-wait:00000201".to_string();
+    let session = repo
+        .create_with_event(CreateSessionWithEvent {
+            group_id: "group-lock-wait".to_string(),
+            params: lock_wait_create_params(&session_id),
+            event: lock_wait_create_event(&session_id, "group-lock-wait", "8"),
+        })
+        .await
+        .expect("released lock wait must recover the create");
+
+    assert_eq!(session.id, session_id);
+    assert_eq!(db.conflicts(), 1, "the first attempt hit the epoch anchor");
+    assert_eq!(
+        db.transactions(),
+        2,
+        "exactly one retry after the rollback-confirmed lock wait"
+    );
+    assert_eq!(
+        count_rows(
+            &inner,
+            "SELECT COUNT(*) AS c FROM bcs_group_sessions WHERE env = ? AND session_id = ?",
+            vec![DbValue::from("dev"), DbValue::from(session_id.as_str())],
+        )
+        .await,
+        1,
+        "exactly one session row lands"
+    );
+    assert_eq!(
+        count_rows(
+            &inner,
+            "SELECT COUNT(*) AS c FROM bcs_events WHERE env = ? AND session_id = ?",
+            vec![DbValue::from("dev"), DbValue::from(session_id.as_str())],
+        )
+        .await,
+        1,
+        "exactly one creation event lands"
+    );
+    assert_eq!(
+        count_rows(
+            &inner,
+            "SELECT COUNT(*) AS c FROM bcs_session_registry WHERE env = ? AND session_id = ?",
+            vec![DbValue::from("dev"), DbValue::from(session_id.as_str())],
+        )
+        .await,
+        1,
+        "exactly one registry claim lands"
+    );
+    assert_eq!(
+        count_rows(
+            &inner,
+            "SELECT COUNT(*) AS c FROM bcs_session_participants WHERE session_id = ?",
+            vec![DbValue::from(session_id.as_str())],
+        )
+        .await,
+        1,
+        "the rolled back attempt's participant rows were not double-written"
+    );
+}
+
+/// Group 2b: the epoch-row holder never releases. The bounded budget runs the
+/// transaction exactly twice, the original lock wait error surfaces, and all
+/// four tables stay empty for this run — the first three writes of every
+/// attempt were rolled back.
+#[tokio::test]
+async fn session_create_lock_wait_after_writes_is_bounded_and_writes_nothing() {
+    let inner = sqlite_db().await;
+    let db = Arc::new(EpochRowLockDb::new(inner.clone(), true, false));
+    let repo = MySqlSessionStore::sqlite(db.clone() as Arc<dyn DbPlugin>, "dev".to_string());
+
+    let session_id = "group-lock-wait:00000202".to_string();
+    let error = repo
+        .create_with_event(CreateSessionWithEvent {
+            group_id: "group-lock-wait".to_string(),
+            params: lock_wait_create_params(&session_id),
+            event: lock_wait_create_event(&session_id, "group-lock-wait", "9"),
+        })
+        .await
+        .expect_err("a persistent lock must exhaust the bounded retry");
+
+    match &error {
+        ServiceError::InternalError(message) => {
+            assert!(
+                message.contains("1205"),
+                "the lock wait cause must surface, not the sabotage wording: {message}"
+            );
+        }
+        other => panic!("expected InternalError, got {other:?}"),
+    }
+    assert_eq!(db.conflicts(), 2, "both attempts hit the held epoch row");
+    assert_eq!(db.transactions(), 2, "the budget is two attempts, no looping");
+    for (label, sql) in [
+        ("registry", "SELECT COUNT(*) AS c FROM bcs_session_registry WHERE env = ? AND session_id = ?"),
+        ("session", "SELECT COUNT(*) AS c FROM bcs_group_sessions WHERE env = ? AND session_id = ?"),
+        (
+            "participants",
+            "SELECT COUNT(*) AS c FROM bcs_session_participants WHERE session_id = ?",
+        ),
+        ("events", "SELECT COUNT(*) AS c FROM bcs_events WHERE env = ? AND session_id = ?"),
+    ] {
+        let params = if label == "participants" {
+            vec![DbValue::from(session_id.as_str())]
+        } else {
+            vec![DbValue::from("dev"), DbValue::from(session_id.as_str())]
+        };
+        assert_eq!(
+            count_rows(&inner, sql, params).await,
+            0,
+            "no {label} rows may survive a rolled back locked attempt"
+        );
+    }
 }
