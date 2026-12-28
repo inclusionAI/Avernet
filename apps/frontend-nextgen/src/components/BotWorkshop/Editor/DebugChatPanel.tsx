@@ -1,8 +1,10 @@
+import '@/components/BotWorkshop/Editor/DebugChatPanel.css';
 import { draftRuntimeState } from '@/services/botWorkshop/draftRuntimeState';
 import BotAvatar from '@/components/BotWorkshop/BotAvatar';
 import { getCapabilities } from '@/capabilities';
 import { generateBotAvatar } from '@/services/botWorkshop/botAvatarGenerator';
 import { DebugChatInput } from '@/components/BotWorkshop/Editor/DebugChatInput';
+import { DebugChatFileFeatureScope } from '@/components/BotWorkshop/Editor/DebugChatFileFeatureScope';
 import { DebugUserMessage } from '@/components/BotWorkshop/Editor/DebugUserMessage';
 import {
   DebugAssistantMessage,
@@ -26,52 +28,31 @@ import { projectWorkflowRunMessages, type WorkflowRunReference } from '@/domain/
 import { useSpaceContext } from '@/hooks/useSpaceContext';
 import { useBotChat } from '@/pages/Workspace/hooks/useBotChat';
 import { useBotModels } from '@/pages/Workspace/hooks/useBotModels';
-import {
-  useBotSessionFilesFeature,
-  type UseBotSessionFilesFeatureResult,
-} from '@/pages/Workspace/hooks/useBotSessionFilesFeature';
+import type { UseBotSessionFilesFeatureResult } from '@/pages/Workspace/hooks/useBotSessionFilesFeature';
 import { useDebugChatClearContext } from '@/pages/Workspace/hooks/useDebugChatClearContext';
 import { botEditorService } from '@/services/botWorkshop/botEditorService';
 import { resolveBotRuntimeStage } from '@/services/botWorkshop/botRuntimeStage';
 import {
   botSessionService,
-  resolveChatRuntimeStage,
   type BotChatSessionView,
   type ChatBotView,
 } from '@/services/workspace/botSessionService';
 import { chatBridge } from '@/services/workspace/chatBridge';
+import { TASK_PANEL_INITIAL_WIDTH } from '@/services/workspace/panelWidthMemory';
+import { cn } from '@/utils/cn';
 import { useChatBridge } from '@tc-chat/adapters';
+import type { BridgeInputRef, PanelAction, PanelHandle } from '@tc-chat/core';
+// 深路径与 workspace ChatPanel/index.tsx:20 同款——ChatLayout 是 root + Panel 的组合入口。
+import { ChatLayout } from '@tc-chat/ui/es/ChatLayout';
+import type { SenderRef } from '@tc-chat/ui/es/Sender';
 import { FolderOpen, Loader2, Maximize2, Minimize2, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { RefObject } from 'react';
 import { toast } from 'sonner';
 
 interface DebugMessageLike {
   role: string;
   content?: string;
-}
-
-function DebugChatFileFeatureScope({
-  bot,
-  session,
-  userId,
-  onClear,
-  children,
-}: {
-  bot: ChatBotView;
-  session: BotChatSessionView;
-  userId: string;
-  onClear: () => Promise<void>;
-  children: (files: UseBotSessionFilesFeatureResult) => React.ReactNode;
-}) {
-  const files = useBotSessionFilesFeature(
-    bot,
-    session,
-    userId,
-    onClear,
-    bot.botType === 'service' ? resolveChatRuntimeStage(bot) : undefined,
-    { subjectScoped: false },
-  );
-  return <>{children(files)}</>;
 }
 
 export function shouldAppendThinking(messages: DebugMessageLike[], isRequesting: boolean) {
@@ -169,17 +150,50 @@ export function DebugChatPanel({
     (botId: string) => botEditorService.registerRenderScreenLibraries(botId, ownerId ?? bot.ownerId),
     [bot.ownerId, ownerId],
   );
+  // 输入框桥座（bridge.getInputRef() 通道，对齐 workspace 双通道之一）：files.senderRef
+  // 诞生在子层 render-prop 内，若直接把 ref 透传给 useChatBridge，adapter 在 render 期
+  // 读 .current 评估 deps，Sender 挂载后需等下一次本组件 re-render 才注册进桥（安静
+  // 页面可能一直拿不到）。这里改为常驻代理：mount 即注册，调用期再委托给当前 Sender，
+  // 面板卡片 bridge.getInputRef() 自始可用。filesSenderRef 在 content(files) 里回填。
+  const filesSenderRef = useRef<RefObject<SenderRef | null> | null>(null);
+  const bridgeInputRefHolder = useMemo(
+    () => {
+      const live = () => filesSenderRef.current?.current ?? null;
+      const holder: { current: BridgeInputRef } = {
+        current: {
+          focus: () => live()?.focus(),
+          blur: () => live()?.blur(),
+          clear: () => live()?.clear(),
+          getValue: () => live()?.getValue() ?? '',
+          insert: (text, position) => live()?.insert(text, position),
+        },
+      };
+      return holder;
+    },
+    // 首次 useMemo 定型（与 useRef 同语义的常驻实例），无外部依赖。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+  // 调试列本地 ChatLayout.Panel 的句柄：useBotChat 据此在切会话时 closePanelForce
+  // 清空 tabs，useChatBridge 据此把副屏上下文（panelState/interactions）注入请求。
+  const panelRef = useRef<PanelHandle | null>(null);
   const debug = useBotChat(
-    chatBot, session, undefined, registerRenderScreenLibraries, identityId,
+    chatBot, session, panelRef, registerRenderScreenLibraries, identityId,
     { subjectScoped: false },
   );
   // 全局 aixBridge（卡片沙箱唯一出口）定向当前调试会话：handler 随组件卸载自动注销，
   // 不与 /workspace/chat 的 useChatBridge 注册互扰。buildRequestParams 镜像本面板
   // debug.chat 直发的 chat.onRequest 口径（顶层 content + sessionId + userMessage），
   // 卡片 extra 不透传——task_ready「确认」动作携带的 __taskAction/task 天然剥除。
+  // panelContext 由 useChat 内部 withPanelContext 统一注入（对齐 singleChatBridgeRequest
+  // 口径），此处只挂 panelRef 不手拼上下文。inputRef 注册常驻代理（见上方桥座注释）：
+  // bridge.getInputRef().insert() 可回填调试输入框，对齐 workspace
+  // StandardConversationStageContainer:110 的通道语义。
   useChatBridge({
     bridge: chatBridge,
     chat: debug.chat,
+    panelRef,
+    inputRef: bridgeInputRefHolder as unknown as RefObject<BridgeInputRef | null>,
     buildRequestParams: (content: string) => ({
       content,
       sessionId: session?.sessionId ?? '',
@@ -434,89 +448,124 @@ export function DebugChatPanel({
           </>
         ) : null}
       </div>
-      <div className="app-scrollbar min-h-0 flex-1 space-y-6 overflow-y-auto px-6 py-5">
-        {loading || !identityId ? (
-          <Spin tip="加载调试会话…" />
-        ) : !session ? (
-          <Empty compact title="暂无调试会话" description="新建会话后即可向当前 Bot 发送消息。" />
-        ) : (
-          <WorkflowRunMessageScope
-            authenticatedUserId={debug.historyReady ? identityId : null}
-            conversationKey={conversationKey}
-            onOpenWorkflowRun={debug.historyReady && spaceResolved ? openWorkflowRun : undefined}
-          >
-            {messages.map((message, index) => {
-              const blocks = projected.get(message.id);
-              if (!blocks) return null;
-              return message.role !== 'user' ? (
-                <DebugAssistantMessage
-                  key={message.id}
-                  blocks={blocks}
-                  botName={bot.name}
-                  avatarUrl={avatarUrl}
-                  isStreaming={debug.chat.isRequesting && index === messages.length - 1}
-                />
-              ) : (
-                // 自身消息右置:同构主工作区 MessageSenderLayout(内容在前、头像殿后),
-                // 正文包 muted 圆角气泡,表面与对话协作的用户气泡一致(唯右上 4px)。
-                <div key={message.id} className="group flex min-w-0 items-start justify-end gap-3">
-                  <div className="flex min-w-0 flex-col items-end">
-                    <p className="m-0 text-xs font-medium">我</p>
-                    <div className="mt-1 max-w-full rounded-2xl rounded-tr-[4px] bg-muted px-3 py-2">
-                      <DebugUserMessage content={message.content} />
+      {/* 调试列本地 ChatLayout 树：children = 消息区 + Composer，尾部挂 Panel——SDK root
+          完成 PanelContext 提供、containerWidth/dynamicWidth cloneElement 注入与 ResizeHandle
+          三段布局（消息 | 拖宽条 | 副屏），副屏完全内嵌调试列不遮蔽左侧配置列。
+          --aix-color-bg 本 app 未在 global.css 定义（SDK 硬编码回退 #ffffff），补主题
+          卡片色（ChatArea/PanelArea 随主题，暗色态不落死白）。主/副屏分割线在
+          DebugChatPanel.css：debug-chat-layout 按子序命中 ResizeGutter，对齐 workspace
+          ChatPanel.css 的 1px border 分隔线同款方案（不依赖 styled 内部类名）。
+          SDK computeSafePanelWidthPx 会把 panelWidth clamp 到容器 20%–80%，窄列（360px）天然安全。 */}
+      <ChatLayout className={cn('min-h-0 flex-1', 'debug-chat-layout', '[--aix-color-bg:hsl(var(--card))]')}>
+        <div className="app-scrollbar min-h-0 flex-1 space-y-6 overflow-y-auto px-6 py-5">
+          {loading || !identityId ? (
+            <Spin tip="加载调试会话…" />
+          ) : !session ? (
+            <Empty compact title="暂无调试会话" description="新建会话后即可向当前 Bot 发送消息。" />
+          ) : (
+            <WorkflowRunMessageScope
+              authenticatedUserId={debug.historyReady ? identityId : null}
+              conversationKey={conversationKey}
+              onOpenWorkflowRun={debug.historyReady && spaceResolved ? openWorkflowRun : undefined}
+            >
+              {messages.map((message, index) => {
+                const blocks = projected.get(message.id);
+                if (!blocks) return null;
+                return message.role !== 'user' ? (
+                  <DebugAssistantMessage
+                    key={message.id}
+                    blocks={blocks}
+                    botName={bot.name}
+                    avatarUrl={avatarUrl}
+                    isStreaming={debug.chat.isRequesting && index === messages.length - 1}
+                  />
+                ) : (
+                  // 自身消息右置:同构主工作区 MessageSenderLayout(内容在前、头像殿后),
+                  // 正文包 muted 圆角气泡,表面与对话协作的用户气泡一致(唯右上 4px)。
+                  <div key={message.id} className="group flex min-w-0 items-start justify-end gap-3">
+                    <div className="flex min-w-0 flex-col items-end">
+                      <p className="m-0 text-xs font-medium">我</p>
+                      <div className="mt-1 max-w-full rounded-2xl rounded-tr-[4px] bg-muted px-3 py-2">
+                        <DebugUserMessage content={message.content} />
+                      </div>
                     </div>
+                    <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-brand/15 text-xs text-brand">我</div>
                   </div>
-                  <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-brand/15 text-xs text-brand">我</div>
-                </div>
-              );
-            })}
-            {shouldAppendThinking(messages, debug.chat.isRequesting) ? (
-              <DebugThinkingReply botName={bot.name} avatarUrl={avatarUrl} />
-            ) : null}
-          </WorkflowRunMessageScope>
-        )}
-      </div>
-      {session && identityId ? (
-        <DebugChatInput
-          key={JSON.stringify([chatBot.realBotId, chatBot.ownerId, chatBot.engineOwnerId, identityId, chatBot.runtimeStage, session?.sessionId])}
-          bot={chatBot}
-          session={session}
-          userId={identityId}
-          isRequesting={debug.chat.isRequesting}
-          files={files!}
-          composerDisabled={composerDisabled || deletingSession || runtimeBlocked}
-          composerDisabledPlaceholder={composerDisabledPlaceholder}
-          modelSelector={
-            <BotModelSelector
-              models={botModels.models}
-              activeModelId={botModels.activeModelId}
-              loading={botModels.isLoadingModels}
-              disabled={!session || composerDisabled || deletingSession}
-              onSelect={(modelId) => void botModels.selectModel(modelId)}
-            />
-          }
-          onSend={debug.send}
-          onStop={debug.stop}
+                );
+              })}
+              {shouldAppendThinking(messages, debug.chat.isRequesting) ? (
+                <DebugThinkingReply botName={bot.name} avatarUrl={avatarUrl} />
+              ) : null}
+            </WorkflowRunMessageScope>
+          )}
+        </div>
+        {session && identityId ? (
+          <DebugChatInput
+            key={JSON.stringify([chatBot.realBotId, chatBot.ownerId, chatBot.engineOwnerId, identityId, chatBot.runtimeStage, session?.sessionId])}
+            bot={chatBot}
+            session={session}
+            userId={identityId}
+            isRequesting={debug.chat.isRequesting}
+            files={files!}
+            composerDisabled={composerDisabled || deletingSession || runtimeBlocked}
+            composerDisabledPlaceholder={composerDisabledPlaceholder}
+            modelSelector={
+              <BotModelSelector
+                models={botModels.models}
+                activeModelId={botModels.activeModelId}
+                loading={botModels.isLoadingModels}
+                disabled={!session || composerDisabled || deletingSession}
+                onSelect={(modelId) => void botModels.selectModel(modelId)}
+              />
+            }
+            onSend={debug.send}
+            onStop={debug.stop}
+          />
+        ) : null}
+        {/* 副屏面板：closable tab 关闭 + autoCloseWhenEmpty（关最后一个 tab 自动收起）
+            即完整收口，无需额外「收起」钮。bridge 传入对齐 workspace ChatPanel 口径，
+            Panel 自注册 openPanelTab/closePanel 等命令；send_message 动作直发调试会话，
+            fill_input 对齐 workspace useWorkspace.handlePanelAction 的 setDraft 口径——
+            草稿封装在 Composer 内部，这里以 Sender 命令式 clear+insert 等价整体回填，
+            输入框未挂载时静默丢弃（composer 禁用态的回填由 Sender 受控层自然拦下）。 */}
+        <ChatLayout.Panel
+          ref={panelRef}
+          bridge={chatBridge}
+          panelWidth={TASK_PANEL_INITIAL_WIDTH}
+          onAction={(action: PanelAction) => {
+            if (action.type === 'fill_input') {
+              const sender = files?.senderRef.current;
+              if (!sender) return;
+              sender.clear();
+              sender.insert(action.content);
+              return;
+            }
+            if (action.content) void debug.send(action.content);
+          }}
         />
-      ) : null}
+      </ChatLayout>
     </aside>
   );
 
-  const content = (files: UseBotSessionFilesFeatureResult | null) => (
-    <div className="relative flex h-full min-w-0 flex-1">
-      {renderDebugPane(files)}
-      {files?.featureNode}
-      <TaskEscortPanel
-        key={drawerKey}
-        open={openEscortHistory === escortHistory}
-        history={escortHistory}
-        onClose={closeWorkflowRun}
-        botName={bot.name}
-        returnFocusRef={workflowRunTriggerRef}
-        reserveChatSpace
-      />
-    </div>
-  );
+  const content = (files: UseBotSessionFilesFeatureResult | null) => {
+    // 常驻代理桥座的活值来源（render-prop 单向回填，见上方桥座注释）。
+    filesSenderRef.current = files?.senderRef ?? null;
+    return (
+      <div className="relative flex h-full min-w-0 flex-1">
+        {renderDebugPane(files)}
+        {files?.featureNode}
+        <TaskEscortPanel
+          key={drawerKey}
+          open={openEscortHistory === escortHistory}
+          history={escortHistory}
+          onClose={closeWorkflowRun}
+          botName={bot.name}
+          returnFocusRef={workflowRunTriggerRef}
+          reserveChatSpace
+        />
+      </div>
+    );
+  };
 
   return session && identityId ? (
     <DebugChatFileFeatureScope bot={chatBot} session={session} userId={identityId} onClear={clearContext}>
