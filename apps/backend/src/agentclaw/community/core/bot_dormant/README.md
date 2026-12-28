@@ -119,9 +119,14 @@ worker cannot trigger duplicate allocations or overwrite a newer claim.
 - Recycle cooldown timing uses the earliest delivered warn in `ac_bot_dormant_notify_log`
   (`notify_type='warn'`, `notify_source='internal_scan'`, `dry_run=0`,
   `send_status='sent'`, `gmt_create > last_active`, `gmt_create >= gate_effective_from`)
-  on a unified naive UTC clock. When `gate_effective_from` is missing or invalid,
-  auto-recycle fails safe (enqueues warn only). `ac_bot_dormant_check_audit` is
-  audit-only and no longer participates in recycle gating.
+  on a unified naive UTC clock. `cooldown_days` is computed by
+  `datetime_utils.compute_cooldown_days()` with a 10-minute scheduled-scan
+  startup jitter tolerance (`COOLDOWN_JITTER_TOLERANCE = timedelta(minutes=10)`)
+  so small daily cron timing drift does not truncate elapsed cooldown days,
+  while `days_inactive` remains strict `(now - last_active).days`. When
+  `gate_effective_from` is missing or invalid, auto-recycle fails safe (enqueues
+  warn only). `ac_bot_dormant_check_audit` is audit-only and no longer
+  participates in recycle gating.
 - `POST /api/internal/dormant/trigger-scan` shares the database-backed
   distributed scan lock in `ac_bot_restart_lock` (`(__system__, dormant_scan)`,
   acquired, renewed via `BotRestartLockRepositoryProtocol.renew`, and reclaimed
