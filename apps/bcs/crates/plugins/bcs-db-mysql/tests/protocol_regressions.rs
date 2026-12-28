@@ -93,6 +93,32 @@ fn coverage_mysql_protocols_rollback_failed_steps_and_preserve_parameter_values(
                 assert!(manager.with_transaction("bcs", |tx| Box::pin(async move {
                     tx.execute("INSERT INTO coverage_missing_table VALUES (?)", vec![mysql_async::Value::Int(1)]).await
                 })).await.is_err());
+                // Rollback-result gating: a statement failure whose explicit
+                // recovery rollback succeeded must stay an ordinary Backend
+                // error — the rollback-confirmed marker is reserved for
+                // lock-wait-classified failures, so a non-lock-wait failure
+                // must NOT be marked replay-safe (a marker here would make
+                // session-create retry non-lock-wait failures).
+                let gated = manager.with_transaction("bcs", |tx| Box::pin(async move {
+                    tx.execute("INSERT INTO coverage_missing_table VALUES (?)", vec![mysql_async::Value::Int(1)]).await
+                })).await;
+                match gated {
+                    Err(error) => {
+                        assert!(
+                            !error.is_lock_wait_timeout_rollback_confirmed(),
+                            "a non-lock-wait statement failure must not carry the rollback-confirmed marker: {error}"
+                        );
+                        assert!(
+                            !error.is_lock_wait_timeout(),
+                            "a missing-table failure must not classify as a lock wait: {error}"
+                        );
+                        assert!(
+                            matches!(error, DbError::Backend(_)),
+                            "the original statement error is preserved: {error}"
+                        );
+                    }
+                    Ok(_) => panic!("the failing statement must fail the transaction"),
+                }
                 assert!(manager.execute_with("bcs", "INSERT INTO coverage_missing_table VALUES (?)", vec![mysql_async::Value::Int(1)]).await.is_err());
                 manager.execute("bcs", &format!("DROP TABLE {table}")).await.unwrap();
                 manager.close().await;

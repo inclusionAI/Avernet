@@ -1055,11 +1055,79 @@ mod tests {
             "execute sqlite statement: database is locked".to_string()
         )
         .is_lock_wait_timeout());
+        // Every trusted statement prefix the local plugin mints accepts the
+        // fixed driver phrase; rewording a prefix must fail these asserts.
+        assert!(DbError::Backend(
+            "run sqlite query: database is locked".to_string()
+        )
+        .is_lock_wait_timeout());
+        assert!(DbError::Backend(
+            "read sqlite row: database is locked".to_string()
+        )
+        .is_lock_wait_timeout());
+        assert!(DbError::Backend(
+            "commit sqlite transaction: database is locked".to_string()
+        )
+        .is_lock_wait_timeout());
         // A business value spelling the phrase must not spoof the driver.
         assert!(!DbError::Backend(
             "duplicate entry 'database is locked' for key 'PRIMARY'".to_string()
         )
         .is_lock_wait_timeout());
+    }
+
+    #[test]
+    fn db_error_lock_wait_skips_decoy_error_markers_in_business_values() {
+        // An "ERROR " token inside a business value must not shadow the real
+        // driver header appearing later in the message.
+        let err = DbError::Backend(
+            "mysql transaction execute failed: Server error: \
+             `ERROR 23000 (1062): Duplicate entry 'ERROR HY000 (1205)' for key 'PRIMARY'`"
+                .to_string(),
+        );
+        assert!(
+            !err.is_lock_wait_timeout(),
+            "a decoy header inside a duplicate-entry value must not classify"
+        );
+        assert!(err.is_duplicate_key());
+        // The same message with a real 1205 header after a decoy still
+        // classifies through the first well-formed header.
+        let err = DbError::Backend(
+            "mysql transaction execute failed: entry 'ERROR 9999 (9999)' rejected; \
+             Server error: `ERROR HY000 (1205): Lock wait timeout exceeded; \
+             try restarting transaction`"
+                .to_string(),
+        );
+        assert!(
+            err.is_lock_wait_timeout(),
+            "the real header must be found after skipping a decoy marker"
+        );
+    }
+
+    #[test]
+    fn db_error_lock_wait_marker_delegates_duplicate_key_classification() {
+        // Only lock-wait-classified errors can be marked, so a marker wrapping
+        // a lock wait never reports a duplicate key ...
+        let lock_wait = DbError::Backend(
+            "mysql transaction execute failed: Server error: `ERROR HY000 (1205): \
+             Lock wait timeout exceeded; try restarting transaction'"
+                .to_string(),
+        );
+        let marked = lock_wait.into_lock_wait_rollback_confirmed();
+        assert!(marked.is_lock_wait_timeout());
+        assert!(!marked.is_duplicate_key());
+        // ... but the delegation arm keeps the predicate usable on wrapped
+        // errors, asserted through a hand-built marker around a duplicate.
+        let marked_duplicate = DbError::LockWaitTimeoutRolledBack(Box::new(DbError::Backend(
+            "mysql transaction execute failed: Server error: \
+             `ERROR 23000 (1062): Duplicate entry 'x' for key 'PRIMARY'"
+                .to_string(),
+        )));
+        assert!(marked_duplicate.is_duplicate_key());
+        assert!(
+            !marked_duplicate.is_lock_wait_timeout(),
+            "a wrapper around a duplicate key must not classify as a lock wait"
+        );
     }
 
     #[test]
