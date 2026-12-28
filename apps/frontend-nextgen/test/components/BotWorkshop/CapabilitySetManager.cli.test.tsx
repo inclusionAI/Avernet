@@ -428,3 +428,24 @@ test('云端 Bot 收到普通错误时仍展示「CLI 装机状态加载失败�
   expect(await screen.findByRole('alert')).toHaveTextContent('CLI 装机状态加载失败。');
   expect(screen.getByRole('button', { name: '重新加载 CLI' })).toBeInTheDocument();
 });
+
+test('云端 Bot 收到 501001 + engine_unsupported 时提示引擎不支持 CLI 管理，且不给重载按钮', async () => {
+  setup({
+    members: [member],
+    stateResponses: [response(null, 501, 501001)],
+  });
+  expect(await screen.findByRole('alert')).toHaveTextContent('当前 Bot 引擎不支持 CLI 管理。');
+  // 引擎类型不会因重载改变：不得误导用户重试，也不得误报为可恢复的加载失败。
+  expect(screen.queryByRole('button', { name: '重新加载 CLI' })).not.toBeInTheDocument();
+  expect(screen.queryByText('CLI 装机状态加载失败。')).not.toBeInTheDocument();
+});
+
+test('云端 Bot 收到其他 501（501000 市场未配置）仍展示「CLI 装机状态加载失败。」并保留重载', async () => {
+  setup({
+    members: [member],
+    stateResponses: [response(null, 501, 501000)],
+  });
+  expect(await screen.findByRole('alert')).toHaveTextContent('CLI 装机状态加载失败。');
+  expect(screen.queryByText('当前 Bot 引擎不支持 CLI 管理。')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '重新加载 CLI' })).toBeInTheDocument();
+});

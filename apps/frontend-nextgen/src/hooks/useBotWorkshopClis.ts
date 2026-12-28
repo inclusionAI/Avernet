@@ -2,12 +2,15 @@ import type { BotCapabilitySet, BotEditorCli, BotEditorCliState } from '@/domain
 import {
   botWorkshopCliService as service,
   isCliEngineOutdatedError,
+  isCliEngineUnsupportedError,
 } from '@/services/botWorkshop/botWorkshopCliService';
 import { useEffect, useRef, useState } from 'react';
 
 const POLL_DELAY = 2_000;
 
-export type BotWorkshopCliStateError = 'engine_outdated' | 'load_failed';
+// 'engine_unsupported' is the bot's engine type: no CLI now and none after a
+// reload either, so the page offers no retry where the other two recover.
+export type BotWorkshopCliStateError = 'engine_outdated' | 'engine_unsupported' | 'load_failed';
 
 export function useBotWorkshopClis(
   botId: string | undefined,
@@ -72,7 +75,13 @@ export function useBotWorkshopClis(
         }
       } catch (error) {
         if (!cancelled) {
-          setStateError(isCliEngineOutdatedError(error) ? 'engine_outdated' : 'load_failed');
+          setStateError(
+            isCliEngineUnsupportedError(error)
+              ? 'engine_unsupported'
+              : isCliEngineOutdatedError(error)
+                ? 'engine_outdated'
+                : 'load_failed',
+          );
         }
       }
     };
