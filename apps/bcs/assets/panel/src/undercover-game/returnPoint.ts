@@ -63,7 +63,7 @@ export function useReturnPoint({params: p, actors}: UndercoverGameViewModel) {
       const stored = window.sessionStorage.getItem(slot.current);
       if (!stored) return;
       const saved = JSON.parse(stored);
-      if (saved === 'notebook' || saved === 'ledger') return choose(saved);
+      if (saved === 'notebook' || saved === 'ledger' || saved === 'radio') return choose(saved);
       if (saved !== null && !valid(saved)) return;
       choose('line');
       if (saved) setMark({ step: saved.step, attempt: saved.attempt, keys: saved.keys });
