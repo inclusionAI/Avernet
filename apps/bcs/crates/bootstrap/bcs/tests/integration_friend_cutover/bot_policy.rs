@@ -206,6 +206,7 @@ impl DbPlugin for RecordingDb {
         for step in &steps {
             let statement = match step {
                 DbTransactionStep::Query(statement)
+                | DbTransactionStep::QueryRequired { statement, .. }
                 | DbTransactionStep::Execute(statement)
                 | DbTransactionStep::ExecuteChecked { statement, .. } => statement,
             };
@@ -222,6 +223,7 @@ impl DbPlugin for RecordingDb {
         for step in &steps {
             let statement = match step {
                 DbTransactionStep::Query(statement)
+                | DbTransactionStep::QueryRequired { statement, .. }
                 | DbTransactionStep::Execute(statement)
                 | DbTransactionStep::ExecuteChecked { statement, .. } => statement,
             };

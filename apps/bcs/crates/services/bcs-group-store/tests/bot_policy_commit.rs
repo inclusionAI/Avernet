@@ -829,3 +829,118 @@ async fn eventful_denial_leaves_version_members_card_event_and_cache_unchanged()
         .await;
     assert!(noop.is_ok(), "unchanged patch remains a no-op: {noop:?}");
 }
+
+// --- Group-scope epoch row on the production admission path (QR round 3) ----
+
+/// Minimal group-scoped append record, mirroring the production append shape.
+fn scoped_append(event_id: &str, group_id: &str) -> bcs_service_api::port::repo::AppendEventRecord {
+    bcs_service_api::port::repo::AppendEventRecord {
+        event: bcs_service_api::port::NewEvent {
+            event_id: event_id.into(),
+            event_type: "group.created".into(),
+            schema_version: bcs_service_api::types::EVENT_SCHEMA_VERSION_V1.into(),
+            producer: "bot-policy-commit-test".into(),
+            producer_key: format!("{event_id}:v1"),
+            occurred_at: "2026-08-19T00:00:00.000Z".into(),
+            subject: bcs_service_api::types::EventSubject {
+                subject_type: "group".into(),
+                id: group_id.into(),
+            },
+            scope: bcs_service_api::types::EventScope {
+                group_id: Some(group_id.into()),
+                ..Default::default()
+            },
+            stream_key: format!("group:{group_id}"),
+            actor: None,
+            correlation_id: None,
+            causation_event_id: None,
+            trace_id: None,
+            data: Default::default(),
+        },
+        recorded_at: "2026-08-19T00:00:00.001Z".into(),
+        retention_until_ms: 2_000_000_000_000,
+        env: ENV.into(),
+    }
+}
+
+#[tokio::test]
+async fn admitted_create_writes_the_group_scope_epoch_row_in_the_same_commit() {
+    // QR round-3 P0-2 regression: both production assemblies build the SQL
+    // group store with public admission, so the admitted create path IS the
+    // production creation path. Since the append shared lock is
+    // `QueryRequired` (min one row), that path must write the group-scope
+    // epoch row inside the SAME transaction as the group INSERT; otherwise
+    // a new group fails its first group-level append with a missing-row
+    // rollback (migrations only backfill pre-existing groups).
+    let db = migrated().await;
+    seed_granted(&db, &["a"]).await;
+    let probe = Arc::new(Probe::new(db.clone()));
+    let repo = MySqlGroupStore::sqlite(Arc::clone(&probe) as Arc<dyn DbPlugin>, ENV.into())
+        .with_public_group_admission();
+
+    repo.upsert(group("g-epoch", "public", &["a"]))
+        .await
+        .expect("admitted create");
+
+    // Regression guard: the epoch upsert ran inside the creation transaction
+    // itself (one unit of work with the group row), never as a second commit.
+    let transactions = probe.transactions.lock().unwrap().clone();
+    let create = transactions
+        .iter()
+        .find(|sqls| sqls.iter().any(|sql| sql.contains("INSERT INTO bcs_groups")))
+        .expect("the create transaction must have been recorded");
+    assert!(
+        create
+            .iter()
+            .any(|sql| sql.contains("INSERT INTO bcs_event_scope_epochs")),
+        "the admitted create must include the scope epoch upsert in the same transaction, got {create:?}"
+    );
+
+    // The created group owns exactly one durable epoch row.
+    let rows = db
+        .query(DbStatement::with_params(
+            "SELECT epoch FROM bcs_event_scope_epochs \
+             WHERE env = ? AND scope_type = 'group' AND scope_id = ?",
+            vec![DbValue::from(ENV), DbValue::from("g-epoch")],
+        ))
+        .await
+        .expect("read the scope epoch row");
+    assert_eq!(rows.len(), 1, "exactly one epoch row for the new group");
+
+    // Positive end-to-end: the FIRST group-level append succeeds, because
+    // the fixed creation UoW already wrote the row the shared lock requires.
+    use bcs_service_api::port::repo::EventRepoPort as _;
+    let events = bcs_event_store::DbEventStore::sqlite(db.clone());
+    events
+        .append_event(scoped_append("evt-epoch-first", "g-epoch"))
+        .await
+        .expect("first group-level append succeeds after the create UoW");
+    assert!(
+        events.get_event("evt-epoch-first", ENV).await.unwrap().is_some(),
+        "the first append must be committed"
+    );
+
+    // Negative counter-example: the identical append fails closed when the
+    // epoch row is missing — the state a pre-fix admitted create left the
+    // group in — proving the positive case is carried by the epoch row.
+    db.execute(DbStatement::with_params(
+        "DELETE FROM bcs_event_scope_epochs \
+         WHERE env = ? AND scope_type = 'group' AND scope_id = ?",
+        vec![DbValue::from(ENV), DbValue::from("g-epoch")],
+    ))
+    .await
+    .expect("drop the epoch row for the counter-example");
+    let error = events
+        .append_event(scoped_append("evt-epoch-gone", "g-epoch"))
+        .await
+        .expect_err("an append without the epoch row must fail closed");
+    let rendered = error.to_string();
+    assert!(
+        rendered.contains("required at least 1"),
+        "unexpected missing-epoch error: {rendered}"
+    );
+    assert!(
+        events.get_event("evt-epoch-gone", ENV).await.unwrap().is_none(),
+        "the failed append must not have committed the event"
+    );
+}

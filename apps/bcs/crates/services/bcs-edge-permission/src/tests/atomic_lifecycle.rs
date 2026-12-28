@@ -55,7 +55,12 @@ impl DbPlugin for FailStatementDb {
             let statement = match step {
                 bcs_db_api::DbTransactionStep::Execute(statement)
                 | bcs_db_api::DbTransactionStep::ExecuteChecked { statement, .. } => statement,
+                // Required queries are read steps like plain queries: the
+                // injector only rewrites row-mutating statements, so they
+                // are skipped (and left to fail closed at the plugin when
+                // their min-rows contract is not met).
                 bcs_db_api::DbTransactionStep::Query(_) => continue,
+                bcs_db_api::DbTransactionStep::QueryRequired { .. } => continue,
             };
             if self.should_fail(statement.sql()) {
                 *statement = DbStatement::new("INVALID injected statement failure");
