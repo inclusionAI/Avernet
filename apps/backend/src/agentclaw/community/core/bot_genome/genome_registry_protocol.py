@@ -54,9 +54,13 @@ class GenomeRegistryProtocol(Protocol):
         ...
 
     @abstractmethod
-    async def capture(self, bot: BotRef, *, created_by: Provenance) -> RecordedRevision:
+    async def capture(
+        self, bot: BotRef, *, created_by: Provenance, published_documents: dict[str, bytes] | None = None
+    ) -> RecordedRevision:
         """Record the bot's current state; parent ``active`` or none; policy copied from ``active``.
 
+        Only a trusted release reader may supply published_documents. They substitute
+        existing documents at capture time without creating a patch or moving refs.
         Idempotent: unchanged state returns the existing revision with
         ``created=False``. Raises ``CaptureRefused`` naming what cannot be
         recorded.

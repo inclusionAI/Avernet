@@ -390,6 +390,9 @@ class _UnavailableExperience(_Unavailable):
             raise NotImplementedError("no local provider for experience.tasks@1")
         raise CapabilityNotGranted("experience.tasks@1")
 
+    async def candidates(self, *, limit: int = 10) -> list[dict[str, Any]]:
+        raise CapabilityNotGranted("experience.candidates@1")
+
     async def sessions(self, *, days: int, limit: int = 500, revision: str | None = None) -> list[Any]:
         self._refuse()
 

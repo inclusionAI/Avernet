@@ -48,6 +48,7 @@ class ServiceDraftEditor(DraftEditor):
         self.environment = environment
         self._target: tuple[int, int] | None = None
         self._resume = False
+        self._expect_absent = False
 
     def _successor(self, bot, pair):
         row = self.bot_record(bot)
@@ -86,6 +87,7 @@ class ServiceDraftEditor(DraftEditor):
     def guard(self, bot, pair):
         super().guard(bot, pair)
         target = self._successor(bot, pair)
+        unchanged(not self._expect_absent or target is None)
         # Resume can skip prepare() when the files already match the candidate.
         unchanged(not self._resume or target is not None)
         if self._target is not None:
@@ -97,7 +99,7 @@ class ServiceDraftEditor(DraftEditor):
                 raise Rejected(Failure.CONFLICT, "apply_busy")
             require(status == "ACTIVE", "draft_not_ready", Failure.CONFLICT)
 
-    def _upgrade(self, bot, pair):
+    def _upgrade(self, bot, pair, remember):
         try:
             card = self.publications.upgrade_publication(
                 bot.bot_id,
@@ -106,24 +108,56 @@ class ServiceDraftEditor(DraftEditor):
                 owner_id=bot.owner_id,
             )
         except ServicePublicationConflictError:
+            if remember:
+                raise Rejected(Failure.CONFLICT, "draft_publication_conflict") from None
             # A concurrent Workshop upgrade is acceptable only for this exact parent.
             unchanged(self._successor(bot, pair) is not None)
         except ServiceContainerUpstreamError as exc:
-            # The facade retains the draft when restart submission fails.
+            # Only retain the exact successor attested by the failed upgrade.
+            created = getattr(exc.__cause__, "draft_record", None)
+            if remember and created is not None:
+                successor = (created.id, created.version)
+                unchanged(self._successor(bot, pair) == successor)
+                remember(successor=successor)
             raise Rejected(Failure.UNAVAILABLE, "draft_restart_failed") from exc
         else:
             unchanged(
                 self._successor(bot, pair) == (card["publication_id"], card["version"])
             )
+            if remember:
+                remember(successor=(card["publication_id"], card["version"]))
         # Upgrade restarts the source instance. Release the manifest lock and re-enter
         # through the durable queue to check readiness and recapture the entire baseline.
         raise Rejected(Failure.CONFLICT, "apply_busy")
 
     async def apply(
-        self, ctx, bot, snapshot, review, pair, revision, raw, *, resume, mark_applying
+        self,
+        ctx,
+        bot,
+        snapshot,
+        review,
+        pair,
+        revision,
+        raw,
+        *,
+        resume,
+        mark_applying,
+        delivery=None,
     ):
         unchanged(ctx.environment == self.environment)
         self._resume = resume
+        if snapshot.publication:
+            target = self._successor(bot, pair)
+            frozen = snapshot.publication["draft_id"]
+            if frozen is None:
+                if delivery["status"] == "queued" and not delivery.get("successor"):
+                    self._expect_absent = True
+                else:
+                    unchanged(target and list(target) == delivery.get("successor"))
+                    self._target = target
+            if frozen is not None:
+                unchanged(target is not None and target[0] == frozen)
+                self._target = target
 
         def prepare():
             # Called under the manifest lock only after evidence, refs and editor
@@ -135,7 +169,9 @@ class ServiceDraftEditor(DraftEditor):
                 if self._target is not None:
                     # Another editor created the draft while we fenced this attempt.
                     raise Rejected(Failure.CONFLICT, "apply_busy")
-                self._upgrade(bot, pair)
+                self._upgrade(
+                    bot, pair, mark_applying if snapshot.publication else None
+                )
             mark_applying()
 
         receipt = await super().apply(
