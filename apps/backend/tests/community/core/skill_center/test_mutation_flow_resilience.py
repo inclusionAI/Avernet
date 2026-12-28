@@ -212,6 +212,140 @@ async def test_skill_scoped_mutation_logs_and_returns_conflict_code_instead_of_u
         and "error_type=RuntimeNameConflictError" in msg
         for msg in messages
     )
+    assert any(
+        "stage=resolve_plan failed" in msg
+        and "bot_id=bot-dup" in msg
+        and "error_type=RuntimeNameConflictError" in msg
+        for msg in messages
+    )
+
+
+@pytest.mark.asyncio
+async def test_corrective_mutation_resolving_pre_snapshot_conflict_applies_post_commit_plan(
+    caplog,
+) -> None:
+    """Removing a conflicting Skill must not be blocked by the stale pre-snapshot error."""
+    resolved_skill = RegisteredSkillAsset(
+        skill_id=101,
+        name="dup-skill",
+        git_path="local:///workspace/skills-local/dup-a",
+        mcp_dependencies=(),
+    )
+    current_skills: list[RegisteredSkillAsset] = list(_duplicate_local_skills())
+    harness = _DuplicateSkillProjectorHarness(installed_mcps=frozenset())
+    harness.skill_delivery.deliver = AsyncMock(
+        return_value=RuntimeProjectionResult.converged(
+            components={"skills": RuntimeProjectionStatus.CONVERGED}
+        )
+    )
+
+    class _MutableReader:
+        def active_capabilities(self, **kwargs):
+            return BotCapabilitySnapshot(
+                bot_id=kwargs["bot_id"],
+                owner_id=kwargs["owner_id"],
+                skills=tuple(current_skills),
+                installed_mcp_server_codes=frozenset(),
+            )
+
+        def active_skill_assets(self, **_kwargs):
+            return list(current_skills)
+
+    harness.projector._reader = _MutableReader()
+    recovery = MagicMock()
+    flow = MutationProjectionFlow(
+        repository=_RepoStub(),
+        runtime=harness.projector,
+        recovery=recovery,
+    )
+    caplog.set_level(logging.WARNING)
+
+    def remove_conflicting_skill() -> DesiredStateMutation:
+        current_skills[:] = [resolved_skill]
+        return DesiredStateMutation(
+            item={"id": "102"},
+            changed=True,
+            previous_state=CapabilityDesiredState(set(), {}, {}),
+        )
+
+    result = await flow.apply(
+        bot=harness.bot,
+        bot_id="bot-dup",
+        engine_type="openclaw",
+        scope=ProjectionScope(skills=True),
+        mutation=remove_conflicting_skill,
+    )
+
+    assert result["runtime_projection"]["status"] == "CONVERGED"
+    harness.skill_delivery.deliver.assert_awaited_once()
+    delivered_plan = harness.skill_delivery.deliver.call_args.kwargs["plan"]
+    assert [m.link_name for m in delivered_plan.projection.skill_mappings] == ["dup-skill"]
+    recovery.ensure.assert_not_called()
+    assert any(
+        "stage=snapshot_before failed" in record.getMessage()
+        and "error_type=RuntimeNameConflictError" in record.getMessage()
+        for record in caplog.records
+    )
+
+
+@pytest.mark.asyncio
+async def test_corrective_mutation_retains_desktop_recovery_when_apply_is_pending() -> None:
+    """When a corrective mutation fixes the conflict but delivery is pending, recovery stays scheduled."""
+    resolved_skill = RegisteredSkillAsset(
+        skill_id=101,
+        name="dup-skill",
+        git_path="local:///workspace/skills-local/dup-a",
+        mcp_dependencies=(),
+    )
+    current_skills: list[RegisteredSkillAsset] = list(_duplicate_local_skills())
+    harness = _DuplicateSkillProjectorHarness(installed_mcps=frozenset())
+    harness.skill_delivery.deliver = AsyncMock(
+        return_value=RuntimeProjectionResult.pending(
+            code="DESKTOP_DEVICE_OFFLINE",
+            reason="Desktop 设备当前离线",
+        )
+    )
+
+    class _MutableReader:
+        def active_capabilities(self, **kwargs):
+            return BotCapabilitySnapshot(
+                bot_id=kwargs["bot_id"],
+                owner_id=kwargs["owner_id"],
+                skills=tuple(current_skills),
+                installed_mcp_server_codes=frozenset(),
+            )
+
+        def active_skill_assets(self, **_kwargs):
+            return list(current_skills)
+
+    harness.projector._reader = _MutableReader()
+    recovery = MagicMock()
+    flow = MutationProjectionFlow(
+        repository=_RepoStub(),
+        runtime=harness.projector,
+        recovery=recovery,
+    )
+
+    def remove_conflicting_skill() -> DesiredStateMutation:
+        current_skills[:] = [resolved_skill]
+        return DesiredStateMutation(
+            item={"id": "102"},
+            changed=True,
+            previous_state=CapabilityDesiredState(set(), {}, {}),
+        )
+
+    result = await flow.apply(
+        bot=harness.bot,
+        bot_id="bot-dup",
+        engine_type="openclaw",
+        scope=ProjectionScope(skills=True),
+        mutation=remove_conflicting_skill,
+    )
+
+    assert result["runtime_projection"]["status"] == "PENDING"
+    assert result["runtime_projection"]["issues"][0]["code"] == "DESKTOP_DEVICE_OFFLINE"
+    harness.skill_delivery.deliver.assert_awaited_once()
+    recovery.ensure.assert_called_once_with(owner_id="owner-1", bot_id="bot-dup")
 
 
 @pytest.mark.asyncio

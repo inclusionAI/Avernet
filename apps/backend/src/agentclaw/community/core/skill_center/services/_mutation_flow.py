@@ -64,6 +64,20 @@ _RUNTIME_PLAN_INVALID_ACTION = (
 )
 
 
+def _is_deterministic_plan_error(exc: Exception) -> bool:
+    """Whether an exception reflects invalid/conflicting desired state rather than an outage."""
+    return isinstance(
+        exc,
+        (
+            RuntimeNameConflictError,
+            RuntimeMappingNameConflictError,
+            SkillRuntimeNameConflictError,
+            SkillVersionResolutionError,
+            ValueError,
+        ),
+    )
+
+
 def _classify_projection_error(
     exc: Exception, *, fallback_code: str, include_unavailable_action: bool
 ) -> RuntimeProjectionResult:
@@ -496,12 +510,23 @@ class MutationProjectionFlow:
         scope: ProjectionScope,
         previous_snapshot_error: Exception | None,
     ) -> RuntimeProjectionResult:
-        if previous_snapshot_error is not None:
+        if previous_snapshot_error is not None and not _is_deterministic_plan_error(
+            previous_snapshot_error
+        ):
             await self._remember_release_candidates(bot_id, entity_id, scope)
             return _classify_projection_error(
                 previous_snapshot_error,
                 fallback_code="RUNTIME_SNAPSHOT_UNAVAILABLE",
                 include_unavailable_action=True,
+            )
+        if previous_snapshot_error is not None:
+            logger.info(
+                "[MutationProjectionFlow] proceeding to post-commit plan resolution "
+                "after deterministic pre-snapshot error bot_id=%s engine_type=%s "
+                "error_type=%s",
+                bot_id,
+                engine_type,
+                type(previous_snapshot_error).__name__,
             )
         try:
             snapshot_started_at = time.perf_counter()
