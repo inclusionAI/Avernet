@@ -117,3 +117,65 @@ def caller_status_private_forbidden():
 )
 def caller_status_missing_bot():
     """A missing Bot remains distinct from an authorized absent Caller."""
+
+
+_CONVERSATION_STATUS = "/openapi/v1/bots/{bot_id}/caller-instance/conversation-status"
+_RECOVER = "/openapi/v1/bots/{bot_id}/caller-instance/restart"
+
+
+def _seed_conversation_caller(world) -> None:
+    from agentclaw.community.core.repository.protocols.publishing import BotPublishRepositoryProtocol
+    from agentclaw.community.plugin_api.database import DatabasePlugin
+    from agentclaw.community.plugin_api.models import BotModel
+    from tests.community.factories.devices import make_active_local_device
+
+    init_principal_verifier_config(_Resolver(), "test-key", strict=False)
+    binding_id = make_active_local_device(world, owner_id=_OWNER)
+    bot = make_bot(world, bot_id=_BOT, owner_id=_OWNER, active_engine="openclaw", binding_id=binding_id)
+    with world.get(DatabasePlugin).orm_session() as session:
+        session.query(BotModel).filter(BotModel.bot_id == _BOT).one().call_type = "caller"
+    world.get(BotPublishRepositoryProtocol).insert({
+        "source_bot_pk": bot["id"], "source_bot_id": _BOT, "publish_bot_id": "caller-status-published",
+        "name": "Caller status published", "owner_id": _OWNER, "permission_owner": _OWNER,
+        "status": "success", "version": 1, "env": "dev", "ext": {"binding": {"online": binding_id}},
+    })
+
+
+def _seed_recovering_caller(world) -> None:
+    _seed_conversation_caller(world)
+    world.get(ExpertChatInstanceRepository).upsert_instance(
+        user_id=_OWNER, bot_id=_BOT, owner_id=_OWNER, status="init",
+        ext={"bot_uuid": "caller-runtime", "version": 1},
+    )
+
+
+@endpoint_test(method="GET", path=_CONVERSATION_STATUS, scenario="unallocated_caller",
+    seed=_seed_conversation_caller,
+    input=CaseInput(path_params={"bot_id": _BOT}, query_params={"user_id": _OWNER}, headers=_headers(_OWNER)),
+    expect=ExpectSuccess(status=200, json_contains={"data": {"exists": False, "alive": False, "preparing": False}}))
+def conversation_caller_unallocated():
+    """Read access does not allocate a Caller."""
+
+
+@endpoint_test(method="GET", path=_CONVERSATION_STATUS, scenario="cross_user",
+    seed=_seed_conversation_caller,
+    input=CaseInput(path_params={"bot_id": _BOT}, query_params={"user_id": _STRANGER}, headers=_headers(_OWNER)),
+    expect=ExpectError(status=403))
+def conversation_caller_cross_user():
+    """A request cannot select another user's Caller."""
+
+
+@endpoint_test(method="POST", path=_RECOVER, scenario="reconcile_existing",
+    seed=_seed_recovering_caller,
+    input=CaseInput(path_params={"bot_id": _BOT}, query_params={"user_id": _OWNER, "poll": "true"}, headers=_headers(_OWNER)),
+    expect=ExpectSuccess(status=200, json_contains={"data": {"ready": False}}))
+def caller_recovery_pending():
+    """A poll reconciles the existing record without submitting another upgrade."""
+
+
+@endpoint_test(method="POST", path=_RECOVER, scenario="cross_user",
+    seed=_seed_conversation_caller,
+    input=CaseInput(path_params={"bot_id": _BOT}, query_params={"user_id": _STRANGER}, headers=_headers(_OWNER)),
+    expect=ExpectError(status=403))
+def caller_recovery_cross_user():
+    """Only the verified conversation subject is addressable."""

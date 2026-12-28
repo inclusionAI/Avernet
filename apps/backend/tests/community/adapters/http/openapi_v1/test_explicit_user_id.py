@@ -487,7 +487,8 @@ _LOGS_PREFIX = f"{PUBLIC_API_PREFIX}/bots/logs"
 # Todo follow/unfollow are authenticated-self operations that address the Todo
 # by path and derive the actor from the principal; neither names a Bot at all,
 # so they join ``none``: 207 -> 209.
-_BOT_ID_PLACEMENT = {"path": 270, "query": 2, "none": 209}
+# Caller conversation-status and restart both address the Bot by path: 270 -> 272.
+_BOT_ID_PLACEMENT = {"path": 272, "query": 2, "none": 209}
 
 
 def _schema() -> dict:

@@ -5,6 +5,7 @@ import { botSessionService } from '@/services/workspace/botSessionService';
 import { useConversationStore } from '@/stores/conversationStore';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { isIndependentCaller, type CallerConversationRuntime } from './useCallerConversationRuntime';
 import { writeSessionState } from './conversationSessionCache';
 
 export interface ConversationSessionCreationModel {
@@ -17,6 +18,7 @@ export interface ConversationSessionCreationModel {
 export function useConversationSessionCreation(
   userId: string | null,
   botByBotId: Map<string, ConversationBotView>,
+  runtime?: CallerConversationRuntime,
 ): ConversationSessionCreationModel {
   const generation = useRef(0);
   const pendingBotIdsRef = useRef<Set<string>>(new Set());
@@ -55,9 +57,9 @@ export function useConversationSessionCreation(
         return; // others 无交互会话能力。
       }
 
-      // managed/team Coding Bot 的 mutation 依赖目标 Bot 的 AIXCoding controller。
-      // Bot 行 “+” 是显式切换入口：先把主舞台切到目标 Bot，再等待子应用注册 controller。
-      // Friend Coding Bot 走普通 CC 独立链路，不进入该分支。
+      if (runtime && !runtime.beginCreate(view)) return;
+
+      // managed/team Coding Bot 先激活目标 controller，好友 Coding Bot 保留独立链路。
       const isManagedCodingBot = isManagedConversationSection(view.section) && view.bot.isAgentCodingBot;
       const shouldActivateTargetRuntime =
         isManagedCodingBot &&
@@ -76,10 +78,7 @@ export function useConversationSessionCreation(
 
       pendingBotIdsRef.current.add(botId);
       refreshPending((value) => value + 1);
-      // 常用操作打点（语雀"操作返回时间"）：这里是对话页新建会话的汇流点——侧栏行尾"+"
-      // 与空态 placeholder 自动建会话都走它（useBotSessions 只覆盖人 Bot 对话面）。
-      // S1 建会话信号由 fetch-hook 抽取推 session_kind=new（见 infer.ts 推断链），不喂 S2/S3 键。
-      // engine/botKind：发起即知（台账"区分不同引擎/服务非服务"切分维度）；缺 engine 不注入。
+      // 新建会话统一打点（侧栏与空态共享）。
       const perf = getCapabilities().perfTelemetry;
       const perfOp = perf.actionStart('create_session', {
         dims: { entry: 'chat', bot_id: botId },
@@ -87,12 +86,12 @@ export function useConversationSessionCreation(
         botKind: view.bot.botType === 'service' ? 'service' : 'non-service',
       });
       const started = generation.current;
-      // 必须 capture 切换后的 selection。否则 A 的选中保护会拦住 B 的创建结果。
-      const selectionAtStart = useConversationStore.getState();
+      let selectionAtStart = useConversationStore.getState();
       const codingHost = view.bot.isAgentCodingBot ? getCapabilities().getCodingBotConversationHost().value : null;
       const abortController = view.bot.isAgentCodingBot ? null : new AbortController();
       if (abortController) pendingControllersRef.current.set(botId, abortController);
       let result;
+      let completedSessionId: string | undefined;
       try {
         if (view.bot.isAgentCodingBot) {
           if (!codingHost?.createSession) {
@@ -143,12 +142,25 @@ export function useConversationSessionCreation(
           result = await botSessionService.createSession(view.bot, userIdNow, undefined, {
             friendlyErrors: true,
             waitForCallerRuntime: true,
+            ...(runtime && isIndependentCaller(view.bot) ? {
+              onCallerRuntimePreparing: () => {
+                if (generation.current !== started || userIdRef.current !== userIdNow) return;
+                runtime.preparing(botId);
+                const current = useConversationStore.getState();
+                if ((current.selectedBotId !== botId || current.selectedSessionId !== null)
+                    && current.selectedBotId === selectionAtStart.selectedBotId && current.selectedSessionId === selectionAtStart.selectedSessionId
+                    && current.selectedOrigin === selectionAtStart.selectedOrigin && current.selectedSection === selectionAtStart.selectedSection
+                    && current.selectedScope === selectionAtStart.selectedScope) {
+                  runtime.open(view);
+                  selectionAtStart = useConversationStore.getState();
+                }
+              },
+            } : {}),
             signal: abortController?.signal,
           });
         }
 
         if (userIdRef.current !== userIdNow || generation.current !== started) {
-          // 选中/账号在请求期间被顶替：让位非失败，按取消收口。
           if (perfOp) perf.actionEnd(perfOp, 'cancelled');
           return;
         }
@@ -176,8 +188,7 @@ export function useConversationSessionCreation(
         const managedCache = isManagedConversationSection(view.section) ? store.sessionsByBotId[botId] : undefined;
         const cachedList =
           managedCache?.sessions ?? (view.section === 'friend' ? store.friendBotSessionsByBotId[botId] : undefined);
-        // 仅当缓存即当前读取范围(all)且无生效搜索时前置新会话;favorite 列表与
-        // 过滤列表不混入新会话,交给按当前条件的重新加载。
+        // 仅在当前未过滤的全部会话缓存中前置新会话。
         const canPrepend =
           Boolean(cachedList) &&
           !sessionKey &&
@@ -198,9 +209,7 @@ export function useConversationSessionCreation(
         }
         if (selectionUnchanged) {
           if (!store.expandedBotIds[botId]) store.setExpandedBot(botId, true);
-          // 好友 Bot 的主选中范围恒 'all'(与行选择/URL 投影语义一致),好友筛选只作用于侧栏列表。
-          const selectionScope = isManagedConversationSection(view.section) ? scope : 'all';
-          // 创建结果成为主会话但不过滤列表(spec: 新会话不能混入过滤结果)。
+            const selectionScope = isManagedConversationSection(view.section) ? scope : 'all';
           store.setSelectedSessionSnapshot({
             section: view.section,
             botId,
@@ -219,18 +228,20 @@ export function useConversationSessionCreation(
             sessionId: created.sessionId,
           });
         }
-        // 首反馈锚（台账 ≤200ms 口径"用户可以输入会话"）：新会话选中生效即主舞台
-        // 切换、composer 同帧 React 提交内就绪；toast 为垂类兜底反馈——首个可见反馈取先到者。
         if (perfOp) perf.markFirstFeedback(perfOp);
+        completedSessionId = created.sessionId;
         toast.success('会话已创建');
         if (perfOp) perf.actionEnd(perfOp, 'success');
       } finally {
-        pendingControllersRef.current.delete(botId);
-        pendingBotIdsRef.current.delete(botId);
-        refreshPending((value) => value + 1);
+        runtime?.finishCreate(view, completedSessionId !== undefined, completedSessionId);
+        if (generation.current === started) {
+          pendingControllersRef.current.delete(botId);
+          pendingBotIdsRef.current.delete(botId);
+          refreshPending((value) => value + 1);
+        }
       }
     },
-    [botByBotId],
+    [botByBotId, runtime],
   );
 
   const isCreatingSession = useCallback((botId: string): boolean => pendingBotIdsRef.current.has(botId), []);

@@ -14,7 +14,8 @@ interface ConversationBotRuntimeBadgeProps {
 export function ConversationBotRuntimeBadge({ bot, className }: ConversationBotRuntimeBadgeProps) {
   const label = bot.isAgentCodingBot ? 'AgentCoding' : getBotEngineLabel(bot.engine);
 
-  if (!label) return null;
+  const caller = bot.callType?.toLowerCase() === 'caller';
+  if (!label && !caller) return null;
 
   return (
     /*
@@ -24,13 +25,16 @@ export function ConversationBotRuntimeBadge({ bot, className }: ConversationBotR
       - Bot 名称是主信息,仍由同级 min-w-12 保留最小可视宽;
       - 操作按钮出现时可由调用方通过 className 进一步隐藏,优先保障 Bot 名称。
     */
-    <Badge
+    <>
+    {label && <Badge
       className={cn(
         'block min-w-0 max-w-full shrink-[4] truncate rounded px-1.5 py-0.5 text-[10px] font-normal leading-3 @max-[8.5rem]/conversation-bot-title:hidden',
         className,
       )}
     >
       {label}
-    </Badge>
+    </Badge>}
+    {caller && <Badge className="shrink-0 rounded px-1 py-0.5 text-[10px] font-normal leading-3" title="Caller 模式">Caller 模式</Badge>}
+    </>
   );
 }

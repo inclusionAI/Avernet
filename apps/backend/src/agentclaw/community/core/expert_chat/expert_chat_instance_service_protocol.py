@@ -8,11 +8,7 @@ from typing import Any, Dict, Optional, Protocol, runtime_checkable
 class ExpertChatInstanceServiceProtocol(Protocol):
     """Service API for per-caller BaaS container instance management.
 
-    The ``iam_token`` parameter is reserved for future use in caller-container
-    IAM-scoped requests. It is currently unused in the implementation, allowing
-    callers to pass None or omit it. When IAM integration is enabled, the token
-    will be used to authorize container lifecycle operations on behalf of the
-    caller.
+    IAM credentials, when supplied for the Caller, are installed after successful provisioning.
     """
 
     async def get_caller_instance_status(
@@ -57,6 +53,7 @@ class ExpertChatInstanceServiceProtocol(Protocol):
         owner_id: str,
         is_super_admin: bool,
         force_upgrade: bool = False,
+        iam_token: str | None = None,
     ) -> Dict[str, Any]:
         """Authorize an actor before entering caller lifecycle operations."""
         ...
@@ -74,6 +71,13 @@ class ExpertChatInstanceServiceProtocol(Protocol):
         """Reconcile only the registered in-flight publication; never allocate or upgrade."""
         ...
 
+    async def recover_existing_caller_instance(
+        self, *, user_id: str, bot_id: str, owner_id: str, poll: bool,
+        iam_token: str | None = None,
+    ) -> bool:
+        """Recover or reconcile an already-authorized existing Caller."""
+        ...
+
     async def get_caller_connection(
         self,
         user_id: str,
@@ -89,7 +93,7 @@ class ExpertChatInstanceServiceProtocol(Protocol):
             bot_id: The bot ID.
             owner_id: The bot owner's ID.
             force_upgrade: If True, skip version check and force create/upgrade.
-            iam_token: IAM token for caller authorization (reserved, currently unused).
+            iam_token: IAM token for installing the Caller's runtime credential.
 
         Returns:
             Dict with keys:

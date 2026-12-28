@@ -196,4 +196,6 @@ def test_the_pinned_number_of_operations_take_it():
     # Resource file-name search is Bot-addressed and carries the explicit user_id: 388 -> 389.
     # Todo follower follow/unfollow act for the authenticated Human only and
     # take the explicit user_id like the rest of the Todo surface: 389 -> 391.
-    assert len(taking) == 391
+    # Caller conversation-status and restart explicitly address the authenticated
+    # user and source Bot: 391 -> 393.
+    assert len(taking) == 393
