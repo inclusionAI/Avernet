@@ -110,7 +110,8 @@ export function useGlobalSearchModel(open: boolean) {
     let cancelled = false;
     setSessionsLoading(true);
     Promise.all(
-      bots.slice(0, SESSION_FETCH_BOT_LIMIT).map(async (bot) => {
+      bots.filter((bot) => !(bot.botType === 'service' && bot.onlineAvailable === false))
+        .slice(0, SESSION_FETCH_BOT_LIMIT).map(async (bot) => {
         const res = await botSessionService.listSessions(bot, userId).catch(() => null);
         return res && res.ok ? res.data.map((session) => ({ session, bot })) : [];
       }),

@@ -176,3 +176,13 @@ it('清空数据源：全部为空时展示未找到空态', async () => {
   await waitFor(() => expect(screen.getByText('未找到相关内容')).toBeInTheDocument());
   expect(screen.getByText('换个关键词，或切换上方筛选范围试试')).toBeInTheDocument();
 });
+it('keeps an offline service Bot discoverable without fetching its online sessions', async () => {
+  seedSources();
+  mockListOwnedBotsWithMeta.mockResolvedValue({
+    ok: true,
+    data: { bots: [{ ...botFixture, botType: 'service', onlineAvailable: false }], hasAgentCodingBots: false },
+  });
+  renderDialog();
+  await waitFor(() => expect(screen.getByText('数据助手')).toBeInTheDocument());
+  expect(mockListSessions).not.toHaveBeenCalled();
+});

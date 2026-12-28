@@ -71,9 +71,10 @@ class _BotEditorWorkOrderRepository:
     def _applicant_display_name(biz_data: dict, applicant_user_id: str) -> str:
         """Persist the nickname captured at request creation as the collaborator
         display name, keeping the raw work number only when the profile lookup
-        was unavailable (same fallback contract as the pending copy). The
-        truncation keeps the value inside the user_name column width."""
-        name = str(biz_data.get("applicant_name") or "").strip()[:100]
+        was unavailable or non-string (same fallback contract as the pending
+        copy). The truncation keeps the value inside the user_name column width."""
+        raw = biz_data.get("applicant_name")
+        name = raw.strip()[:100] if isinstance(raw, str) else ""
         return name or applicant_user_id
 
     def _policy_bot(

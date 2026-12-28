@@ -49,6 +49,13 @@ def _binding_projection(session: Session, ext, stage: str):
     return positive_id, malformed
 
 
+def _binding_released(binding, env: str):
+    return select(1).where(
+        EntityDeviceBinding.id == binding, EntityDeviceBinding.env == env,
+        EntityDeviceBinding.status == "RELEASED",
+    ).exists()
+
+
 def _published_available(session: Session, model, stage: str, *, retained: bool = False):
     record = aliased(BotPublishModel)
     env = get_current_env()
@@ -58,6 +65,8 @@ def _published_available(session: Session, model, stage: str, *, retained: bool 
         record.source_bot_pk == model.id, record.env == env, record.status == status,
         record.id == _latest_id(model.id, status, env, model), binding.is_not(None),
     ]
+    if stage == "online":
+        predicates.append(~_binding_released(binding, env))
     if retained:
         predicates.append(select(1).where(
             EntityDeviceBinding.id == binding, EntityDeviceBinding.env == env,
@@ -101,6 +110,7 @@ def stage_views(session: Session, bots: list[BotModel]) -> dict[int, dict[str, A
     rows = session.query(
         BotPublishModel.id, BotPublishModel.source_bot_pk, BotPublishModel.version,
         binding.label("online_binding"), malformed.label("malformed"),
+        _binding_released(binding, env).label("released"),
     ).filter(
         BotPublishModel.source_bot_pk.in_(ids), BotPublishModel.env == env,
         BotPublishModel.status == PublishStatus.SUCCESS.value,
@@ -112,7 +122,7 @@ def stage_views(session: Session, bots: list[BotModel]) -> dict[int, dict[str, A
     for row in rows:
         if row.malformed:
             logger.warning("stage catalog invalid publication binding bot_pk=%s publish_id=%s", row.source_bot_pk, row.id)
-        online = row.online_binding is not None
+        online = row.online_binding is not None and not row.released
         views[row.source_bot_pk] = {
             "online_available": online, "live_version": row.version if online else None,
         }
