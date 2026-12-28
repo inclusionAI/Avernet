@@ -45,6 +45,8 @@ router = APIRouter(
 
 
 class BotPinItem(BaseModel):
+    """One persisted pin inside an independent Bot pin list."""
+
     bot_id: str = Field(description="The pinned Bot identifier.", examples=["bot-1"])
     scope: str = Field(
         description="The independent pin list this entry belongs to.",
@@ -60,6 +62,8 @@ class BotPinItem(BaseModel):
 
 
 class BotPinList(BaseModel):
+    """The caller's pins for one independent list, in display order."""
+
     scope: str = Field(description="The queried pin list.")
     max_pins: int = Field(
         description="The ceiling for this list; enforced by the write endpoint."
@@ -70,6 +74,8 @@ class BotPinList(BaseModel):
 
 
 class BotPinUpdate(BaseModel):
+    """Request to pin or unpin one Bot in exactly one independent list."""
+
     scope: str = Field(
         description=(
             "Pin list to change: conversation:managed|team|friend, or "
@@ -84,6 +90,8 @@ class BotPinUpdate(BaseModel):
 
 
 class BotPinState(BaseModel):
+    """The resulting state after an idempotent pin or unpin."""
+
     bot_id: str = Field(description="The Bot the update addressed.")
     scope: str = Field(description="The pin list that was changed.")
     pinned: bool = Field(description="Resulting pin state.")
@@ -165,7 +173,7 @@ async def set_bot_pin(
 
     Idempotent: pinning an already-pinned Bot and unpinning an absent pin both
     return the resulting state. The fifth entry of a list is the last one; a
-    sixth raises ``409`` until the caller removes an existing pin.
+    sixth raises a 409 until the caller removes an existing pin.
     """
     normalized_scope = normalize_bot_pin_scope(body.scope)
     # Unpin is always allowed: deleting a preference must remain possible even
