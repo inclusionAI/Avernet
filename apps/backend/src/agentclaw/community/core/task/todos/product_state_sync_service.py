@@ -449,20 +449,25 @@ class TodoProductStateSyncService:
     ) -> TodoNotificationPublishStatus:
         """Fan one notification fact out to the owner and active followers.
 
-        The delivery key is split per recipient so inbox grouping, external
-        card identity and retries stay idempotent per receiver. A failure for
-        one receiver never prevents the remaining receivers from being tried.
+        The owner keeps the historical delivery key so existing Inbox records
+        remain idempotent across the follower rollout. Follower keys are split
+        per recipient so retries stay idempotent per receiver. A failure for one
+        receiver never prevents the remaining receivers from being tried.
         """
 
         recipients = await asyncio.to_thread(self._notification_recipients, todo)
         if not recipients:
             return TodoNotificationPublishStatus.SKIPPED
         statuses: list[TodoNotificationPublishStatus] = []
+        owner_id = (todo.owner_id or todo.created_by or "").strip()
         for recipient in recipients:
+            delivery_key = event.delivery_key
+            if recipient != owner_id:
+                delivery_key = f"{event.delivery_key}:{recipient}"
             per_recipient = replace(
                 event,
                 recipient_id=recipient,
-                delivery_key=f"{event.delivery_key}:{recipient}",
+                delivery_key=delivery_key,
             )
             try:
                 result = await asyncio.to_thread(

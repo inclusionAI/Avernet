@@ -406,7 +406,8 @@ TASK_TODO_AUTHORIZATION: dict[tuple[str, str], Authorization] = {
         "POST",
         "/openapi/v1/collaboration/tasks/todos/{todo_id}/stages/{stage_instance_id}/complete",
     ): NoCheck(
-        "Human stage completion is authenticated and stage-owner/admin enforced by the Todo service"
+        "The Todo service checks Space membership for BotTeam approvals "
+        "and stage owner/admin for other completions"
     ),
     ("POST", "/openapi/v1/collaboration/tasks/todos/{todo_id}/resume"): NoCheck(
         "Todo resume is authenticated and creator/admin enforced by the Todo service"
