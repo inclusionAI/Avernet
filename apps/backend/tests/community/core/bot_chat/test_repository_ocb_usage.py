@@ -1,8 +1,10 @@
 from contextlib import contextmanager
 import json
+from unittest.mock import Mock
 
 import pytest
 from sqlalchemy import create_engine, event
+from sqlalchemy.exc import InterfaceError
 from sqlalchemy.orm import sessionmaker
 
 from agentclaw.community.core.bot_chat.models import AcOtelLogObservation, AcOtelLogTrace, AwLangfuseTrace
@@ -430,55 +432,154 @@ def test_upsert_ocb_observation_updates_existing_row():
         assert metadata["attributes"]["cost_details"]["total"] == 0.02
 
 
-@pytest.mark.parametrize("kind", ["trace", "observation"])
-def test_otel_mysqlconnector_replaces_delimiters_without_changing_sql(monkeypatch, kind):
+@pytest.fixture
+def connector_db(monkeypatch):
     db = _Db()
-    repo = BotChatDbRepository(db)
     monkeypatch.setattr(db._engine.dialect, "name", "mysql")
-    statements = []
+    monkeypatch.setattr(db._engine.dialect, "driver", "mysqlconnector")
+    return db
 
-    @event.listens_for(db._engine, "before_cursor_execute")
-    def capture(conn, cursor, statement, parameters, context, executemany):
-        statements.append(statement)
 
-    value = "中文😀 ' \\ DeLiMiTeR $$ " + "delimiter " * 40
-    expected = "中文😀 ' \\ DeLi_iTeR $$ " + "deli_iter " * 40
-    # Truncation leaves the second keyword incomplete, so only the first can match.
-    name = "DELIMITER " + "长" * 241 + "delimiter $$"
-    data = dict(name=name, input=[value], output=value, metadata={"k": value}, payload_digest="original")
+@pytest.mark.parametrize("kind", ["trace", "observation"])
+def test_otel_mysqlconnector_preserves_successful_text(connector_db, kind):
+    db = connector_db
+    repo = BotChatDbRepository(db)
+    text = "Use delimiter to split Bob's CSV. " * 1600
+    metadata = {"delimiter key": 1, "deli_iter key": 2}
+    data = dict(trace_id="t", name="DELIMITER $$", input=text, output=text, metadata=metadata)
     if kind == "trace":
         write, model = repo.upsert_ocb_trace, AcOtelLogTrace
     else:
         write, model = repo.upsert_ocb_observation, AcOtelLogObservation
-        data["status_message"] = value
+        data.update(observation_id="o", status_message=text)
 
-    baseline = []
-    for driver, stored in [("pymysql", value), ("mysqlconnector", expected)]:
-        monkeypatch.setattr(db._engine.dialect, "driver", driver)
-        data["trace_id"] = data["observation_id"] = driver
-        statements.clear()
-        assert write(data) == "inserted"
-        if baseline:
-            assert statements == baseline
-        baseline = statements.copy()
-        with db.orm_session() as session:
-            row = session.query(model).filter_by(trace_id=driver).one()
-            prefix = "DELI_ITER " if driver == "mysqlconnector" else "DELIMITER "
-            assert row.name == prefix + "长" * 241 + "delim"
-            assert row.output == stored
-            assert len(row.output.encode()) == len(value.encode())
-            assert json.loads(row.input) == [stored]
-            assert json.loads(row.metadata_json) == {"k": stored}
-            assert row.payload_digest == "original"
-            if kind == "observation":
-                assert row.status_message == stored
-        assert data["metadata"]["k"] == value
-
-    statements.clear()
+    assert write(data) == "inserted"
     assert write(data) == "updated"
-    assert not any(sql.lower().startswith("update") for sql in statements)
-    data["output"] = "DELIMITER\t// delimiter. delimiter\\n delimiter\u00a0 delimiter"
-    write(data)
     with db.orm_session() as session:
-        row = session.query(model).filter_by(trace_id="mysqlconnector").one()
-        assert row.output == "DELI_ITER\t// delimiter. delimiter\\n delimiter\u00a0 delimiter"
+        row = session.query(model).one()
+        assert row.input == row.output == text
+        assert row.name == data["name"]
+        assert json.loads(row.metadata_json) == metadata
+        if kind == "observation":
+            assert row.status_message == text
+
+
+def _delimiter_error(statement, value):
+    # mysql-connector-python is optional in the public backend.
+    original = type("InterfaceError", (Exception,), {"__module__": "mysql.connector.errors"})
+    return InterfaceError(
+        statement, {"input": value}, original(r"The backslash (\) character is not a valid delimiter."), ismulti=False,
+    )
+
+
+@pytest.mark.parametrize("kind", ["trace", "observation"])
+def test_otel_retries_only_failed_insert_on_fresh_session(monkeypatch, connector_db, kind):
+    db = connector_db
+    repo = BotChatDbRepository(db)
+    value = "Use delimiter Bob's CSV"
+    data = dict(trace_id="t", input=value, payload_digest="original")
+    if kind == "trace":
+        write, model = repo.upsert_ocb_trace, AcOtelLogTrace
+    else:
+        write, model = repo.upsert_ocb_observation, AcOtelLogObservation
+        data["observation_id"] = "o"
+    attempts = []
+
+    @event.listens_for(db._engine, "before_cursor_execute")
+    def fail_once(conn, cursor, statement, parameters, context, executemany):
+        if statement.startswith("INSERT"):
+            attempts.append(statement)
+            if len(attempts) == 1:
+                raise _delimiter_error(statement, value)
+
+    select = Mock(return_value=db)
+    monkeypatch.setattr(repo._logs, "database", select)
+    assert write(data) == "inserted"
+    assert len(attempts) == 2
+    select.assert_called_once()
+    assert data["input"] == value
+    with db.orm_session() as session:
+        row = session.query(model).one()
+        assert row.input == "Use deli_iter Bob's CSV"
+        assert row.payload_digest == "original"
+
+
+@pytest.mark.parametrize("value, attempts", [
+    ("Use delimiter Bob's CSV", 2),
+    ("Use delimiter to split CSV", 1),
+    ('{"delimiter Bob\'s key": 1}', 1),
+])
+def test_otel_delimiter_retry_is_bounded(connector_db, value, attempts):
+    db = connector_db
+    repo = BotChatDbRepository(db)
+    writes = []
+
+    @event.listens_for(db._engine, "before_cursor_execute")
+    def fail(conn, cursor, statement, parameters, context, executemany):
+        if statement.startswith("INSERT"):
+            writes.append(statement)
+            raise _delimiter_error(statement, value)
+
+    with pytest.raises(InterfaceError):
+        repo.upsert_ocb_trace(dict(trace_id="t", input=value))
+    assert len(writes) == attempts
+
+
+def test_otel_retry_preserves_concurrent_insert(monkeypatch, connector_db):
+    db = connector_db
+    repo = BotChatDbRepository(db)
+    original_session = db.orm_session
+    calls = []
+
+    @contextmanager
+    def orm_session():
+        calls.append("open")
+        if len(calls) == 3:
+            with original_session() as other:
+                other.add(AcOtelLogTrace(trace_id="t", input="concurrent"))
+        try:
+            with original_session() as session:
+                yield session
+        finally:
+            calls.append("closed")
+
+    monkeypatch.setattr(db, "orm_session", orm_session)
+
+    @event.listens_for(db._engine, "before_cursor_execute")
+    def fail_first_insert(conn, cursor, statement, parameters, context, executemany):
+        if statement.startswith("INSERT") and len(calls) == 1:
+            raise _delimiter_error(statement, "delimiter Bob's")
+
+    with pytest.raises(RuntimeError, match="already exists"):
+        repo.upsert_ocb_trace(dict(trace_id="t", input="delimiter Bob's"))
+    assert calls == ["open", "closed", "open", "closed"]
+    with original_session() as session:
+        assert session.query(AcOtelLogTrace).one().input == "concurrent"
+
+
+@pytest.mark.parametrize("failure", ["update", "disconnect", "other_driver", "syntax"])
+def test_otel_does_not_replay_uncertain_failures(connector_db, failure):
+    from sqlalchemy.exc import ProgrammingError
+
+    db = connector_db
+    repo = BotChatDbRepository(db)
+    if failure == "update":
+        repo.upsert_ocb_trace(dict(trace_id="t", input="original"))
+    if failure == "other_driver":
+        db._engine.dialect.driver = "pymysql"
+    attempts = []
+    value = "delimiter Bob's"
+
+    @event.listens_for(db._engine, "before_cursor_execute")
+    def reject(conn, cursor, statement, parameters, context, executemany):
+        if statement.startswith(("INSERT", "UPDATE")):
+            attempts.append(statement)
+            if failure == "syntax":
+                raise ProgrammingError(statement, {"input": value}, Exception(1064, "syntax error"))
+            error = _delimiter_error(statement, value)
+            error.connection_invalidated = failure == "disconnect"
+            raise error
+
+    with pytest.raises(ProgrammingError if failure == "syntax" else InterfaceError):
+        repo.upsert_ocb_trace(dict(trace_id="t", input=value))
+    assert len(attempts) == 1

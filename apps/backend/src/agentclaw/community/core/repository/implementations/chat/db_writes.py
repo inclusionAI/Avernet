@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from hashlib import sha256
 import json
+import logging
 import re
+from time import monotonic
 from typing import Any
 
-from sqlalchemy import func, inspect
+from sqlalchemy import func
+from sqlalchemy.exc import InterfaceError
 from sqlalchemy.orm import Session
 
 from agentclaw.community.core.bot_chat.models import (
@@ -16,9 +20,13 @@ from agentclaw.community.core.bot_chat.models import (
     AcOtelLogObservation,
     AcOtelLogTrace,
 )
+from agentclaw.community.plugin_api.database import DatabasePlugin
 
 
-_DELIMITER = re.compile(r"(deli)m(iter)(?=\s)", re.ASCII | re.IGNORECASE)
+_logger = logging.getLogger(__name__)
+
+# Quotes and backslashes in the next token produce a backslash in the bound SQL.
+_DELIMITER = re.compile(r"""\b(deli)m(iter)(?= +[^\s]*['"\\])""", re.ASCII | re.IGNORECASE)
 
 
 def _otel_name(value: str) -> str:
@@ -26,25 +34,74 @@ def _otel_name(value: str) -> str:
     return value[:256] if isinstance(value, str) else value
 
 
-def _protect_otel_text(session: Session, row: AcOtelLogTrace | AcOtelLogObservation) -> None:
-    """Keep mysql-connector's script parser from treating span text as DELIMITER commands."""
-    dialect = session.get_bind().dialect
-    if dialect.name != "mysql" or dialect.driver != "mysqlconnector":
-        return
+def _otel_retry_values(error: InterfaceError, table: str) -> dict[str, str]:
+    # mysql-connector raises this specific error while splitting the script, before
+    # cmd_query. A server-side 1064 or a failed UPDATE is unsafe to replay in autocommit.
+    original = type(error.orig)
+    if (
+        original.__module__ != "mysql.connector.errors"
+        or original.__name__ != "InterfaceError"
+        or str(error.orig) != r"The backslash (\) character is not a valid delimiter."
+        or error.connection_invalidated
+        or error.ismulti is not False
+        or not (error.statement or "").startswith(f"INSERT INTO {table} (")
+        or not isinstance(error.params, dict)
+    ):
+        return {}
 
-    fields = ("name", "input", "output", "metadata_json")
-    if isinstance(row, AcOtelLogObservation):
-        fields += ("status_message",)
-    state = inspect(row)
-    for field in fields:
-        # History excludes unchanged values without loading expired columns.
-        added = state.attrs[field].history.added
-        if not added or not isinstance(added[0], str):
+    replacements = {}
+    for field in ("name", "input", "output", "metadata", "status_message"):
+        value = error.params.get(field)
+        if not isinstance(value, str):
             continue
-        # Replace only the ASCII m/M, keeping the byte length and ordinary SQL bindings.
-        value, count = _DELIMITER.subn(r"\1_\2", added[0])
-        if count:
-            setattr(row, field, value)
+        fixed, count = _DELIMITER.subn(r"\1_\2", value)
+        if not count:
+            continue
+        # Never rename a JSON key. Check only suspect fields on the failure path.
+        if value.lstrip().startswith(("{", "[")):
+            try:
+                json.loads(value, object_pairs_hook=_check_otel_keys)
+            except (ValueError, RecursionError):
+                return {}
+        replacements["metadata_json" if field == "metadata" else field] = fixed
+    return replacements
+
+
+def _check_otel_keys(pairs: list[tuple[str, Any]]) -> None:
+    if any("delimiter " in key.lower() for key, _ in pairs):
+        raise ValueError("ambiguous delimiter in JSON key")
+
+
+def _write_otel(
+    db: DatabasePlugin,
+    table: str,
+    write: Callable[[Session, dict[str, str]], str],
+) -> str:
+    session = None
+    try:
+        with db.orm_session() as session:
+            return write(session, {})
+    except InterfaceError as error:
+        if session is None:
+            raise
+        dialect = session.get_bind().dialect
+        if dialect.name != "mysql" or dialect.driver != "mysqlconnector":
+            raise
+        started = monotonic()
+        replacements = _otel_retry_values(error, table)
+        if not replacements:
+            _logger.info("OTEL insert retry skipped table=%s elapsed_ms=%.2f", table, (monotonic() - started) * 1000)
+            raise
+
+    # The first context has released its connection. Reuse only the selected database.
+    outcome = "failed"
+    try:
+        with db.orm_session() as session:
+            result = write(session, replacements)
+        outcome = "succeeded"
+        return result
+    finally:
+        _logger.info("OTEL insert retry %s table=%s elapsed_ms=%.2f", outcome, table, (monotonic() - started) * 1000)
 
 
 def _decimal_for_column_or_none(value: Any, column: Any) -> Decimal | None:
@@ -108,8 +165,10 @@ class BotChatDbWriteMixin:
             metadata.setdefault("original_bot_id", bot_id)
             bot_id = "default"
 
-        with self._logs.database(self._db, write=True).orm_session() as session:
+        def write(session: Session, replacements: dict[str, str]) -> str:
             row = session.query(AcOtelLogTrace).filter(AcOtelLogTrace.trace_id == trace_id).first()
+            if replacements and row is not None:
+                raise RuntimeError("OTEL row already exists on insert retry")
             status = "updated" if row is not None else "inserted"
             if row is None:
                 row = AcOtelLogTrace(trace_id=trace_id)
@@ -163,10 +222,13 @@ class BotChatDbWriteMixin:
                 row.usage_output_tokens = None
                 row.usage_total_tokens = None
                 row.total_cost = None
-            _protect_otel_text(session, row)
+            for field, value in replacements.items():
+                setattr(row, field, value)
             self._fill_ocb_trace_usage_from_observations(session, row)
             row.payload_digest = trace.get("payload_digest")
             return status
+
+        return _write_otel(self._logs.database(self._db, write=True), AcOtelLogTrace.__tablename__, write)
 
     def upsert_ocb_observation(self, observation: dict[str, Any]) -> str:
         observation_id = observation.get("observation_id")
@@ -189,8 +251,10 @@ class BotChatDbWriteMixin:
                 attributes["cost_details"] = observation.get("cost_details")
             metadata["attributes"] = attributes
 
-        with self._logs.database(self._db, write=True).orm_session() as session:
+        def write(session: Session, replacements: dict[str, str]) -> str:
             row = session.query(AcOtelLogObservation).filter(AcOtelLogObservation.observation_id == observation_id).first()
+            if replacements and row is not None:
+                raise RuntimeError("OTEL row already exists on insert retry")
             status = "updated" if row is not None else "inserted"
             if row is None:
                 row = AcOtelLogObservation(observation_id=observation_id)
@@ -217,9 +281,12 @@ class BotChatDbWriteMixin:
             row.usage_output_tokens = usage.get("output_tokens")
             row.usage_total_tokens = usage.get("total_tokens")
             row.total_cost = _decimal_for_column_or_none(observation.get("total_cost"), AcOtelLogObservation.total_cost)
-            _protect_otel_text(session, row)
+            for field, value in replacements.items():
+                setattr(row, field, value)
             row.payload_digest = observation.get("payload_digest")
             return status
+
+        return _write_otel(self._logs.database(self._db, write=True), AcOtelLogObservation.__tablename__, write)
 
     def upsert_biz_refs(self, relation: dict[str, Any]) -> dict[str, int]:
         biz_scene = relation.get("biz_scene")
