@@ -1,4 +1,5 @@
-import { listBotPins, setBotPin, type BotPinScope } from '@/services/backendApi/bots/botPinController';
+import type { BotPinScope } from '@/domain/botPins';
+import { botPinService } from '@/services/botWorkshop/botPinService';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
@@ -58,8 +59,8 @@ export function useBotPins(scopes: readonly string[], enabled = true): BotPinsMo
     void Promise.all(
       scopes.map(async (scope) => {
         try {
-          const response = await listBotPins(scope, controller.signal);
-          return [scope, response.data?.items?.map((item) => item.bot_id) ?? []] as const;
+          const result = await botPinService.list(scope, controller.signal);
+          return [scope, result?.items?.map((item) => item.bot_id) ?? []] as const;
         } catch {
           return [scope, []] as const;
         }
@@ -103,10 +104,9 @@ export function useBotPins(scopes: readonly string[], enabled = true): BotPinsMo
       setPending((value) => ({ ...value, [key]: true }));
       setState((value) => ({ ...value, [scope]: optimistic }));
       try {
-        const response = await setBotPin(scope, botId, pinned);
+        const resulting = await botPinService.set(scope, botId, pinned);
         // Trust the server's resulting state for the one row; the optimistic
         // list already matches its order for the common case.
-        const resulting = response.data;
         if (resulting && resulting.pinned !== pinned) {
           setState((value) => ({
             ...value,

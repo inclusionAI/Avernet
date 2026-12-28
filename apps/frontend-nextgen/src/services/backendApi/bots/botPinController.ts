@@ -1,13 +1,9 @@
 import { backendRequest } from '../httpClient';
 import type { BackendApiEnvelope } from '../types';
 import { userScopedParams } from './botController';
+import type { BotPinScope } from '@/domain/botPins';
 
-/** The three conversation groups and every Bot-management space are independent lists. */
-export type BotPinScope =
-  | 'conversation:managed'
-  | 'conversation:team'
-  | 'conversation:friend'
-  | `space:${string}`;
+export type { BotPinScope };
 
 export interface BotPinItemDto {
   bot_id: string;
