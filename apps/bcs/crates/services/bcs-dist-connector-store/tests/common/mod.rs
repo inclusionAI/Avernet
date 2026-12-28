@@ -56,6 +56,9 @@ pub struct Recorder {
     missing_group_on_read: std::sync::atomic::AtomicBool,
     pub early_empty: std::sync::atomic::AtomicBool,
     pub simulate_idle: std::sync::atomic::AtomicBool,
+    /// When set, every `create_group` waits here before it reaches the model,
+    /// so a test can make several creations overlap.
+    pub create_group_gate: Mutex<Option<Arc<tokio::sync::Barrier>>>,
 }
 
 impl Recorder {
@@ -325,6 +328,10 @@ impl StreamStorePlugin for Recorder {
     }
     async fn create_group(&self, key: &str, group: &str, start: GroupStart) -> StoreResult<GroupCreateOutcome> {
         self.read("stream.create_group", key);
+        let gate = self.create_group_gate.lock().unwrap().clone();
+        if let Some(gate) = gate {
+            gate.wait().await;
+        }
         self.model.create_group(key, group, start).await
     }
     async fn read_group(

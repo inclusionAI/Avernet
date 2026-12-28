@@ -262,6 +262,32 @@ pub async fn stream_group_contract_tests<P: StreamStorePlugin + ?Sized>(p: &P, p
     assert!(deleted.entries.is_empty());
     assert_eq!(deleted.deleted, vec![id(20)]);
     assert_eq!(p.ack(&key, "missing", &[id(10)]).await, Ok(0));
+    // A group read without its group reports GroupMissing instead of waiting
+    // or answering empty, whether the stream exists or not. Creating the
+    // group from the beginning then delivers what was appended before it.
+    let late = format!("{prefix}:group-late");
+    assert_eq!(
+        p.read_group(&late, "g", "inc", options(10)).await,
+        Err(StoreError::GroupMissing),
+        "missing stream"
+    );
+    p.append(&late, AppendId::Explicit(id(10)), &fields(10))
+        .await
+        .unwrap();
+    assert_eq!(
+        p.read_group(&late, "g", "inc", options(10)).await,
+        Err(StoreError::GroupMissing),
+        "stream without the group"
+    );
+    assert_eq!(p.ack(&late, "g", &[id(10)]).await, Ok(0));
+    assert_eq!(
+        p.create_group(&late, "g", GroupStart::Beginning)
+            .await
+            .unwrap(),
+        GroupCreateOutcome::Created
+    );
+    let delivered = p.read_group(&late, "g", "inc", options(10)).await.unwrap();
+    assert_eq!(delivered.iter().map(|x| x.id).collect::<Vec<_>>(), vec![id(10)]);
 }
 
 /// Plain-read cancellation must not consume input; a subsequent reader still
