@@ -193,6 +193,9 @@ def select_cases(
                 "Shared runtime, service boundary, or Simulator fixture",
                 representative_cases(discovered),
             )
+            if app == "bcsfuse":
+                reason = "BCSFuse runtime and shared service smoke"
+                matched.extend(case for case in in_app if case not in matched)
         elif app is not None:
             domain = source_domain(rel_file)
             if domain:
