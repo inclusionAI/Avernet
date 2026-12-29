@@ -49,6 +49,14 @@ from agentclaw.community.plugin_api.agentswarm.llm import LLMProvider
 from agentclaw.community.plugin_api.auth import AuthPlugin
 from agentclaw.community.plugins.local.auth import LocalAuth
 from agentclaw.community.di import DeployProfile, build_injector
+from agentclaw.community.adapters.http.openapi_v1.dependencies import (
+    require_principal,
+)
+from tests.community.adapters.http.agentswarm.principal_doubles import (
+    principal_from_user_id_header,
+)
+
+_principal_from_header = principal_from_user_id_header
 
 HOST = "127.0.0.1"
 # The fixture binds an ephemeral port (0) and rewrites BASE once uvicorn
@@ -179,6 +187,12 @@ def wire():
     )
     injector.binder.bind(LLMProvider, to=_KindScriptLLM())
     injector.binder.bind(AuthPlugin, to=_TenantCarryingAuth())
+
+    # The router authenticates through the public surface's principal seam, not
+    # the SSO plugin. This battery calls over real HTTP with ``x-user-id``, so
+    # the seam is replaced with one that reads that header back — the same
+    # identity the local profile resolves, without a signed gateway token.
+    app.dependency_overrides[require_principal] = _principal_from_header
 
     class _AnySourceSeam:
         """Accepts the named source so this module tests the wire, not the

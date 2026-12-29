@@ -19,6 +19,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.community.adapters.http.agentswarm.principal_doubles import attach_caller
 from agentclaw.community.adapters.http.agentswarm.router import (
     register_exception_handlers,
     router,
@@ -178,7 +179,6 @@ def _client(*, readers=None, service=None, catalog=None) -> TestClient:
     register_exception_handlers(app)
     inj = injector.Injector()
     inj.binder.bind(AgentSwarmServiceProtocol, to=service or _StubService())
-    inj.binder.bind(AuthPlugin, to=_Auth())
     inj.binder.bind(AgentSwarmAuditWriter, to=_Audit())
     inj.binder.bind(BotRepository, to=bot_repo)
     inj.binder.bind(CollaboratorRepositoryProtocol, to=collaborators)
@@ -192,6 +192,7 @@ def _client(*, readers=None, service=None, catalog=None) -> TestClient:
     if catalog is not None:
         inj.binder.bind(ExpertCatalogServiceProtocol, to=catalog)
     app.state.injector = inj
+    attach_caller(app, user_id=CALLER)
     return TestClient(app)
 
 

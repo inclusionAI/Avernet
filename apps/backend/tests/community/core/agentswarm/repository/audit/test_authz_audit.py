@@ -38,6 +38,7 @@ from agentclaw.community.core.agentswarm.service.protocols import (
     AgentSwarmConfigError, RunEvents, SubmitRunRequest, TenantRunLimitExceeded,
 )
 from agentclaw.community.plugin_api.auth import AuthPlugin, AuthenticatedIdentity
+from tests.community.adapters.http.agentswarm.principal_doubles import attach_caller
 
 
 TENANT = "tenant-a"
@@ -330,9 +331,9 @@ class TestRouterAuditTrail:
         register_exception_handlers(app)
         inj = injector.Injector()
         inj.binder.bind(AgentSwarmServiceProtocol, to=stub)
-        inj.binder.bind(AuthPlugin, to=auth)
         inj.binder.bind(AgentSwarmAuditWriter, to=audit)
         app.state.injector = inj
+        attach_caller(app, user_id=STAFF_ID)
         return TestClient(app)
 
     def test_submit_accepted_records_row(self, app_deps):
@@ -425,9 +426,9 @@ class TestAuditNeverBreaksRequests:
         register_exception_handlers(app)
         inj = injector.Injector()
         inj.binder.bind(AgentSwarmServiceProtocol, to=stub)
-        inj.binder.bind(AuthPlugin, to=StubAuthPlugin(tenant_id=TENANT))
         inj.binder.bind(AgentSwarmAuditWriter, to=writer)
         app.state.injector = inj
+        attach_caller(app, user_id=STAFF_ID)
         return TestClient(app)
 
     def test_raising_writer_does_not_change_submit_response(self):
