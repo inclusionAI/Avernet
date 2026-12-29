@@ -4,7 +4,7 @@
 
 - **Owning module:** `apps/backend/src/agentclaw/community/core/bot_dormant/` (and `core/repository/implementations/bot/recycle.py`, `adapters/http/bot_dormant/router.py`, `di/modules/bot_dormant_module.py`)
 - **Baseline:** `origin/dev` (`19c11db6cd`)
-- **Contracts preserved:** No Plugin Protocol (`plugin_api/`) signatures changed; no DDL, table, column, or ORM column changes; shared `BotService.stop_bot` untouched; `/api/internal/dormant/mark-sent` contract unchanged.
+- **Contracts preserved:** No Plugin Protocol (`plugin_api/`) signatures changed; no DDL, table, column, or ORM column changes; shared `BotService.stop_bot` untouched; `/api/internal/dormant/mark-sent` request/response schema unchanged (with idempotent `failed -> sent` promotion on `success=true`).
 
 ## Problem
 
@@ -30,6 +30,7 @@ The previous implementation had multiple safety and correctness gaps:
    - Same-day `dry_run=1` rows are upgraded in-place to `dry_run=0` / `pending` with refreshed content and `gmt_create` when a real scan runs; existing real rows remain idempotent.
    - `list_pending` marks pending `warn` rows older than 24h as `cancelled` (`stale`).
    - `push_scope` defaults to `"allowlist"`; an empty `push_allowlist_owners` returns `[]`. Only explicit `"all"` enables full rollout. Non-allowlisted rows remain `pending` and converge via supersede/24h TTL.
+   - `mark-sent` transitions `pending` to `sent` (`success=true`, clearing `error_msg`) or `failed` (`success=false`, recording `error_msg`). A `failed` row receiving `success=true` on a subsequent retry is idempotently promoted to `sent` with `error_msg=None` (so `_first_warn_dt()` recognizes the delivered warn), bounded by `WARN_STALE_TTL_HOURS` (24h) for `notify_type='warn'` so delayed historical retries cannot backdate cooldown timing; stale `failed` warns (> 24h), `failed` + `success=false`, and terminal states (`sent`, `cancelled`) return `already_resolved` without mutating state.
 6. **Unified Recycle Execution:** Automated scans call `RecycleBotService.submit(..., source="dormant_bot_service", days_inactive=...)`. Sync path writes recycle notification only after `recycle()` succeeds; async path writes `action_taken='recycle_submitted'` on admission and defers both `recycled` audit (with scan `days_inactive`) and recycle notification to `RecycleRepository.finish()`. `manual_ops` writes `days_inactive=None`.
 7. **Do Not Modify `BotService.stop_bot`:** Sync release failure captures `binding_id`/`device_id` before `stop_bot`, logs them at `ERROR`, and includes them in `RecycleReleaseFailed` and error audits for manual cleanup.
 8. **Scan Lock & Lease Renewal:** Scheduled cron and manual `trigger-scan` share a database-backed distributed scan lock in `ac_bot_restart_lock` (`(__system__, dormant_scan)`, `SCAN_LOCK_TTL = 1800s`), renewed every `300s` via `BotRestartLockRepositoryProtocol.renew()` (atomic DB-clock `gmt_modified` heartbeat) with token-fenced stale reclaim via `get_if_stale(..., use_modified=True)` — zero DDL and no cache-side Lua dependency. `trigger-scan` resolves `is_dry_run()` before acquiring the lock, returns HTTP `409` if busy, and dispatches the scan on a dedicated daemon `threading.Thread` running `asyncio.run(...)` (matching `lifecycle.py` so sync DB/RPC calls never block FastAPI's event loop), releasing the lock immediately if thread startup fails.
