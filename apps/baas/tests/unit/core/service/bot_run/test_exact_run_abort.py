@@ -355,6 +355,46 @@ async def test_direct_stream_aborts_while_engine_is_silent(repo, queue, monkeypa
     assert repo.get_by_run_id("stream").status == "ABORTED"
 
 
+async def test_direct_stream_aborts_while_engine_keeps_streaming(
+    repo, queue, monkeypatch
+):
+    """A busy engine must not starve the poll; chunks produced after the abort are dropped."""
+    from secbaas.community.core.service.bot_run import _stream_disconnect
+
+    repo.insert_run(
+        run_id="stream",
+        bot_id="bot",
+        api_key_prefix="dummy",
+        message_long="hello",
+        metadata={"session_id": "shared"},
+    )
+    assert repo.mark_running("stream")
+    monkeypatch.setattr(_stream_disconnect, "ABORT_POLL_SECONDS", 0)
+
+    async def engine_stream(**kwargs):
+        yield StreamChunk(type="message", content="one")
+        repo.begin_abort("stream", "aborted by owner")
+        repo.mark_abort_dispatched("stream")
+        for i in range(5):
+            yield StreamChunk(type="message", content=f"late-{i}")
+            await asyncio.sleep(0)
+
+    dispatcher = TaskMessageDispatcher(repo)
+    chunks = await anext_all(
+        dispatcher.dispatch_send_stream(
+            bot_service=SimpleNamespace(send_message_stream=engine_stream),
+            run_id="stream",
+            session_id="shared",
+            message="hello",
+            binding_info=MagicMock(),
+            timeout=30,
+        )
+    )
+
+    assert [chunk.type for chunk in chunks] == ["message", "aborted"]
+    assert repo.get_by_run_id("stream").status == "ABORTED"
+
+
 @pytest.mark.parametrize("mode", ["send", "inject", "stream"])
 async def test_default_dispatcher_skips_engine_when_conditional_running_transition_fails(
     repo, mode

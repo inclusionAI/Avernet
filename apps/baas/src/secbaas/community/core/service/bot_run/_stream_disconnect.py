@@ -50,34 +50,41 @@ async def aclose_stream(stream: AsyncIterator[StreamChunk]) -> None:
 async def iter_with_abort_poll(
     source: AsyncIterator[StreamChunk], repo: BotRunRepository, run_id: str
 ) -> AsyncIterator[StreamChunk]:
-    """Yield chunks from ``source`` while racing each read against the abort poll.
-
-    A silent engine (long thinking, tool call, or an engine that ignores
-    ``chat.abort``) never produces the next chunk, so polling after a read
-    would never run. Each read runs in its own task and the consumer waits at
-    most ``ABORT_POLL_SECONDS``; on ``ABORTED`` the in-flight read is
-    cancelled, the engine stream is closed and a single ``aborted`` terminal
-    chunk ends the stream, mirroring engine-reported aborts.
+    """Yields chunks from ``source`` while polling the run row at a fixed
+    wall-clock cadence. Each read runs in its own task so a silent engine
+    (long thinking, tool call, or an engine ignoring ``chat.abort``) cannot
+    starve the poll; a busy engine does not either, because the check is
+    driven by time rather than by read timeouts. On ``ABORTED`` the in-flight
+    read is cancelled, any chunk it already produced is dropped, the engine
+    stream is closed and a single ``aborted`` terminal chunk ends the stream,
+    mirroring engine-reported aborts.
     """
+    loop = asyncio.get_running_loop()
+    next_check = loop.time() + ABORT_POLL_SECONDS
     pending: asyncio.Task[StreamChunk] | None = None
     try:
         while True:
             if pending is None:
                 pending = asyncio.ensure_future(source.__anext__())
-            done, _ = await asyncio.wait({pending}, timeout=ABORT_POLL_SECONDS)
+            done, _ = await asyncio.wait(
+                {pending}, timeout=max(0.0, next_check - loop.time())
+            )
+            now = loop.time()
+            if now >= next_check:
+                next_check = now + ABORT_POLL_SECONDS
+                if _run_aborted(repo, run_id):
+                    pending.cancel()
+                    await asyncio.gather(pending, return_exceptions=True)
+                    await aclose_stream(source)
+                    logger.info(
+                        "[stream_disconnect] run aborted while streaming, closed "
+                        "engine stream run_id=%s",
+                        run_id,
+                    )
+                    yield StreamChunk(type="aborted", content="run aborted")
+                    return
             if not done:
-                if not _run_aborted(repo, run_id):
-                    continue
-                pending.cancel()
-                await asyncio.gather(pending, return_exceptions=True)
-                await aclose_stream(source)
-                logger.info(
-                    "[stream_disconnect] run aborted while streaming, closed "
-                    "engine stream run_id=%s",
-                    run_id,
-                )
-                yield StreamChunk(type="aborted", content="run aborted")
-                return
+                continue
             try:
                 chunk = pending.result()
             except StopAsyncIteration:
@@ -240,13 +247,33 @@ async def _abort_guard(
         await asyncio.sleep(0.1)
 
 
+def _log_if_not_running(repo: BotRunRepository, run_id: str) -> bool:
+    run = repo.get_by_run_id(run_id)
+    if run is not None and run.status == "RUNNING":
+        return False
+    logger.info(
+        "[stream_disconnect.abort_stream] run_id=%s abort_sent=False "
+        "reason=not_running status=%s",
+        run_id,
+        run.status if run is not None else None,
+    )
+    return True
+
+
 async def abort_stream(
     repo: BotRunRepository,
     locks: DistributedLockService | None,
     run_id: str,
     notify: Callable[[], Awaitable[None]],
 ) -> None:
-    """Serialize with explicit run aborts. Publish terminal only after notification."""
+    """Serialize with explicit run aborts. Publish terminal only after notification.
+
+    A run that already left RUNNING has nothing left to publish; returning
+    before the lock avoids waiting behind an in-flight explicit abort whose
+    engine RPC may be slow.
+    """
+    if _log_if_not_running(repo, run_id):
+        return
     async with _abort_guard(locks, run_id) as acquired:
         if not acquired:
             repo.update_error(run_id=run_id, error="stream abort lock timeout")
@@ -256,14 +283,7 @@ async def abort_stream(
                 run_id,
             )
             return
-        run = repo.get_by_run_id(run_id)
-        if run is None or run.status != "RUNNING":
-            logger.info(
-                "[stream_disconnect.abort_stream] run_id=%s abort_sent=False "
-                "reason=not_running status=%s",
-                run_id,
-                run.status if run is not None else None,
-            )
+        if _log_if_not_running(repo, run_id):
             return
         abort_sent = False
         try:

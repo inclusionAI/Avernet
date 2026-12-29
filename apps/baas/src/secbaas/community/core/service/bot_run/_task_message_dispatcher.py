@@ -157,7 +157,8 @@ class TaskMessageDispatcher:
     ) -> AsyncIterator[StreamChunk]:
         """Direct streaming owns engine cancellation until the terminal frame.
 
-        An explicit abort is noticed by polling the run row between chunks.
+        An explicit abort is noticed by polling the run row at a fixed cadence,
+        whether the engine is streaming or silent.
         """
         if not self._run_repository.mark_running(run_id):
             return
