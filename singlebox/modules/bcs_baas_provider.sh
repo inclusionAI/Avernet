@@ -339,7 +339,7 @@ bcs_baas_provider_stop() {
     log_info "Stopped local Claude Provider bridge; retained BCS binding for the next start"
 }
 
-bcs_baas_provider_clean() {
+bcs_baas_provider_clean_preflight() {
     local pid
     if [ -f "$BCS_BAAS_PROVIDER_PID_FILE" ]; then
         pid="$(cat "$BCS_BAAS_PROVIDER_PID_FILE" 2>/dev/null || true)"
@@ -347,9 +347,15 @@ bcs_baas_provider_clean() {
     fi
     stop_port_processes_if_owned "$BCS_BAAS_PROVIDER_PORT" "$PROJECT_ROOT" "BCS BaaS Provider bridge" || return 1
     require_port_available_after_owned_stop "$BCS_BAAS_PROVIDER_PORT" "BCS BaaS Provider bridge" || return 1
+}
+
+bcs_baas_provider_clean() {
+    bcs_baas_provider_clean_preflight || return 1
     rm -f "$BCS_BAAS_PROVIDER_PID_FILE" || return 1
     if [ -f "$BCS_BAAS_PROVIDER_STATE_FILE" ]; then
-        if bcs_ready && bcs_baas_provider_registration_valid; then
+        if [ "${BCS_BAAS_PROVIDER_LOCAL_ONLY:-0}" = "1" ]; then
+            rm -f "$BCS_BAAS_PROVIDER_STATE_FILE" || return 1
+        elif bcs_ready && bcs_baas_provider_registration_valid; then
             bcs_baas_provider_cleanup_registration || return 1
         elif bcs_ready; then
             log_warn "Discarding stale local Provider bot state after BCS data changed"

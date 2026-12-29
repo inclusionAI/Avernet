@@ -189,6 +189,7 @@ bot_fixture_change_owner() {
     shift 2
     [[ $BASH_SUBSHELL == 0 && -n $_bot_case && -n $new_owner && $# -gt 0 ]] || return 1
     _bot_resident "$uuid" && return 1
+    (( ${#_bot_pending[@]} > 0 )) || return 1
     for i in "${!_bot_pending[@]}"; do
         [[ ${_bot_pending[$i]} == "$uuid:0:$_bot_case" ]] || continue
         _bot_mutating=true
@@ -206,6 +207,7 @@ bot_fixture_delete() {
     set +x
     local uuid=$1 i entry attempted case_name status _API_TIMEOUT=15
     [[ $BASH_SUBSHELL == 0 ]] && ! _bot_resident "$uuid" || return 1
+    (( ${#_bot_pending[@]} > 0 )) || return 1
     for i in "${!_bot_pending[@]}"; do
         entry=${_bot_pending[$i]}
         [[ ${entry%%:*} == "$uuid" ]] || continue
@@ -248,6 +250,7 @@ bot_fixture_session_dir() {
 bot_fixture_cleanup_sessions() {
     local i entry first second dir rc=0
     [[ $BASH_SUBSHELL == 0 ]] || return 1
+    (( ${#_bot_session_dirs[@]} > 0 )) || return 0
     for i in "${!_bot_session_dirs[@]}"; do
         entry=${_bot_session_dirs[$i]}
         first=${entry%%:*}
@@ -279,6 +282,7 @@ group_fixture_track() {
 group_fixture_cleanup() {
     local i id driver status attempt cleaned rc=0 _API_TIMEOUT=20
     local retry_delay="${GROUP_FIXTURE_CLEANUP_RETRY_DELAY:-1}"
+    (( ${#_group_pending[@]} > 0 )) || return 0
     for i in "${!_group_pending[@]}"; do
         id=${_group_pending[$i]%%:*}
         driver=${_group_pending[$i]#*:}
@@ -293,6 +297,7 @@ group_fixture_cleanup() {
                     cleaned=true
                     break
                 fi
+                status="$status GET=$HTTP_STATUS"
             fi
             [[ $attempt -lt 3 ]] && sleep "$retry_delay"
         done

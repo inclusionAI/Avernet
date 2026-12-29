@@ -7,15 +7,20 @@ _bcs_bot_path_has_symlink() {
     case "/$target/" in
         */../*) return 0 ;;
     esac
+    local cur="$target"
+    while [ "$cur" != / ] && [ "${cur%/}" != "$cur" ]; do
+        cur="${cur%/}"
+    done
     if [ -n "$stop" ]; then
         case "/$stop/" in
             */../*) return 0 ;;
         esac
-        [ -L "${stop%/}" ] && return 0
+        while [ "$stop" != / ] && [ "${stop%/}" != "$stop" ]; do
+            stop="${stop%/}"
+        done
+        [ -L "$stop" ] && return 0
     fi
-    local cur="${target%/}"
-    stop="${stop%/}"
-    [ -n "$cur" ] || return 0
+    [ -n "$cur" ] && [ "$cur" != / ] || return 0
     while [ -n "$cur" ] && [ "$cur" != / ]; do
         [ -L "$cur" ] && return 0
         [ -n "$stop" ] && [ "$cur" = "$stop" ] && break
@@ -33,7 +38,7 @@ clean_profiles() {
     local profile_stop="$profile_root"
     local workspace_stop="$workspace_root"
     if [ -n "${STANDALONE_OPENCLAW_ROOT:-}" ]; then
-        if _bcs_bot_path_has_symlink "${STANDALONE_OPENCLAW_ROOT}"; then
+        if _bcs_bot_path_has_symlink "${STANDALONE_OPENCLAW_ROOT}" "${STANDALONE_OPENCLAW_ROOT}"; then
             fail "Refusing to clean unsafe STANDALONE_OPENCLAW_ROOT: ${STANDALONE_OPENCLAW_ROOT}"
             return 1
         fi

@@ -794,11 +794,31 @@ bcs_start() {
     start_bcs_binary
 }
 
+bcs_process_cmd_pattern() {
+    local bin_name
+    bin_name="$(basename "${BCS_BIN:-bcs}")"
+    if [ -n "$bin_name" ] && [ "$bin_name" != "bcs" ]; then
+        local escaped
+        escaped="$(printf '%s' "$bin_name" | sed 's/[.[\\*^$()+?{|]/\\&/g')"
+        printf '(^|[[:space:]/])(bcs|%s)([[:space:]]|$)\n' "$escaped"
+    else
+        printf '(^|[[:space:]/])bcs([[:space:]]|$)\n'
+    fi
+}
+
+bcs_cleanup_trusted_root() {
+    if [ "${STANDALONE_MODE:-false}" = true ] && [ -n "${STANDALONE_RUNTIME_DIR:-}" ]; then
+        printf '%s\n' "${STANDALONE_RUNTIME_DIR}"
+    else
+        printf '%s\n' "${DEP_DIR:-}"
+    fi
+}
+
 bcs_stop() {
     log_info "Stopping BCS service..."
     mkdir -p "${LOG_DIR}" || return $?
 
-    stop_port_processes_if_owned "${BCS_PORT}" "${PROJECT_ROOT}" "BCS" || return $?
+    stop_port_processes_if_owned "${BCS_PORT}" "${PROJECT_ROOT}" "BCS" "$(bcs_process_cmd_pattern)" || return $?
 
     log_info "BCS stopped"
 }
@@ -855,8 +875,9 @@ bcs_persisted_ports() {
 }
 
 bcs_stop_and_verify_clean_ports() {
-    local persisted_ports port seen=" ${BCS_PORT} "
+    local persisted_ports port seen=" ${BCS_PORT} " cmd_pattern
     persisted_ports="$(bcs_persisted_ports)" || return 1
+    cmd_pattern="$(bcs_process_cmd_pattern)"
 
     check_command lsof || { log_error "Cannot verify BCS shutdown on port ${BCS_PORT} without lsof"; return 1; }
     bcs_stop || return $?
@@ -869,7 +890,7 @@ bcs_stop_and_verify_clean_ports() {
         esac
         seen="${seen}${port} "
         log_info "Checking persisted BCS port ${port} before cleanup..."
-        stop_port_processes_if_owned "${port}" "${PROJECT_ROOT}" "BCS" || return $?
+        stop_port_processes_if_owned "${port}" "${PROJECT_ROOT}" "BCS" "$cmd_pattern" || return $?
         require_port_available_after_owned_stop "${port}" "BCS" "use --bcs-port ${port}" || return 1
     done <<< "$persisted_ports"
 }
@@ -878,7 +899,9 @@ bcs_clean_config() {
     log_info "Cleaning BCS generated runtime config..."
 
     local dir="${BCS_RUNTIME_CONFIG_DIR:-}"
-    if ! path_is_safe_cleanup_target "$dir" "${STANDALONE_RUNTIME_DIR:-${DEP_DIR:-}}"; then
+    local trusted_root
+    trusted_root="$(bcs_cleanup_trusted_root)"
+    if ! path_is_safe_cleanup_target "$dir" "$trusted_root"; then
         log_error "Refusing to clean unsafe BCS runtime config directory: ${dir}"
         return 1
     fi
@@ -895,14 +918,16 @@ bcs_clean_preflight() {
         return 1
     fi
     local bcs_data="${BCS_DATA_DIR:-${DEP_DIR}/bcs_data}"
+    local trusted_root
+    trusted_root="$(bcs_cleanup_trusted_root)"
     if { [ -z "${BCS_DATA_DIR:-}" ] && [ "${DEP_DIR:-}" = / ]; } || \
-       ! path_is_safe_cleanup_target "$bcs_data" "${STANDALONE_RUNTIME_DIR:-${DEP_DIR:-}}"; then
+       ! path_is_safe_cleanup_target "$bcs_data" "$trusted_root"; then
         log_error "Refusing to clean unsafe BCS data directory: ${bcs_data}"
         return 1
     fi
 
     local dir="${BCS_RUNTIME_CONFIG_DIR:-}"
-    if ! path_is_safe_cleanup_target "$dir" "${STANDALONE_RUNTIME_DIR:-${DEP_DIR:-}}"; then
+    if ! path_is_safe_cleanup_target "$dir" "$trusted_root"; then
         log_error "Refusing to clean unsafe BCS runtime config directory: ${dir}"
         return 1
     fi

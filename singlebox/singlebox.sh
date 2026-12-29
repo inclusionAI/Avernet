@@ -510,6 +510,8 @@ show_help() {
     echo "  $0 clean bcs                   Stop BCS and remove local BCS database and generated config"
     echo "  $0 clean bots                  Stop bots and clean runtime logs (preserves sessions and workspaces)"
     echo "  $0 clean bcs_bots              Coordinated reset of local bots (profiles/sessions) and BCS database"
+    echo "  $0 clean bcs_bots --profile-dir <dir>  Reset the specified dynamic bot group and current instance's shared bcs.db"
+    echo "                                         (--profile-dir scopes local bot files only; other groups sharing bcs.db may lose sessions)"
     echo "  $0 clean all                   Full local stack reset (bots, BCS database, BCSFuse runtime)"
     echo "  $0 check                       Check prerequisites"
     echo "  $0 check                       Check the isolated standalone local stack"

@@ -203,6 +203,16 @@ curl --noproxy '*' -fsS "${BCS_HTTP_URL}/health"
 
 普通 `start` / `restart` 与 `clean bots`（含混合部署附带的 Claude 工作区）均保留 `bcs.db*`、Bot 会话与工作区；`clean bcs_frontend` 与 `clean bbs_demo` 仅清理 BCS 生成配置、不删除数据库。需要彻底重建本地环境时请执行 `clean bcs_bots`（动态组请携带 `--profile-dir <dir>`）或 `clean all`。
 
+| 清理目标 | 运行日志 | Bot 会话与工作区 | BCS 数据库（`bcs.db*`）与生成配置 |
+| --- | --- | --- | --- |
+| `clean bots` | 清理 Bot 运行日志 | 保留（含附带的 Claude 工作区） | 保留 |
+| `clean bcs` | 保留 | 保留 | 删除 `bcs.db*` 与 BCS 生成配置 |
+| `clean bcs_bots` | 清理 Bot 运行日志 | 删除本地 Bot profile、会话、工作区及附带的 Claude 运行态 | 删除 `bcs.db*` 与 BCS 生成配置 |
+| `clean bcs_frontend` / `clean bbs_demo` | 清理对应服务日志 | 保留 | 仅删除 BCS 生成配置（保留 `bcs.db*`） |
+| `clean all` | 清理全栈日志 | 删除本地 Bot profile、会话、工作区及附带的 Claude 运行态 | 删除 `bcs.db*`、BCS 生成配置与 BCSFuse 运行态数据 |
+
+> 说明：`--profile-dir <dir>` 仅限定本次清理的本地 Bot 文件范围；执行 `clean bcs_bots` 仍会删除当前实例共享的 `bcs.db*`，共享同一数据库的其他 Bot 组本地会话可能因此失效。
+
 ## 9. 常见问题
 
 ### BCS 没启动

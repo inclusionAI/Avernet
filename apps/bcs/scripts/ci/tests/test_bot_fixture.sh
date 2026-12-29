@@ -49,6 +49,8 @@ if [[ ${1:-} == --child ]]; then
         case "$2" in
             "/bots/$first"|"/bots/$middle"|"/bots/$last") printf '%s' "$1" >> "$TMPDIR/${2#/bots/}" ;;
             "/groups/grp_retry"*) printf '%s' "$1" >> "$TMPDIR/grp_retry" ;;
+            "/groups/grp_term"*) printf '%s:%s\n' "$1" "$2" >> "$TMPDIR/grp_term" ;;
+            "/groups/grp_get_fail"*) printf '%s' "$1" >> "$TMPDIR/grp_get_fail" ;;
             *) touch "$TMPDIR/unexpected"; die 'unexpected or resident bot request' ;;
         esac
     }
@@ -327,6 +329,24 @@ if [[ ${1:-} == --child ]]; then
             bot_fixture_end || die 'group cleanup retry failed'
             [[ $(<"$TMPDIR/grp_retry") == DDG ]] || die 'expected transient retry sequence DDG for group cleanup'
             exit 0 ;;
+        group_get_mismatch)
+            GROUP_FIXTURE_CLEANUP_RETRY_DELAY=0
+            mock_delete_status=200
+            mock_get_status=200
+            group_fixture_track grp_get_fail "$BOT_PM_UUID"
+            if group_fixture_cleanup; then die 'expected group_fixture_cleanup failure when GET != 404'; fi
+            mock_get_status=404
+            exit 0 ;;
+        story_group_term)
+            GROUP_FIXTURE_CLEANUP_RETRY_DELAY=0
+            source "$SCRIPT_DIR/cli-stories.sh"
+            _cli_story_run() {
+                BCS_CLI_STDOUT='  ID: grp_term'
+                kill -s TERM "$$"
+                return 0
+            }
+            _cli_story_create_pm_group "term-test"
+            die 'signal ignored after story group creation' ;;
         *) die 'unknown scenario' ;;
     esac
     exit 0
@@ -398,4 +418,9 @@ run_case TERM 143
 run_case original 42
 run_case cleanup_error nonzero
 run_case group_retry 0
+run_case group_get_mismatch 0
+grep -F 'DELETE=200 GET=200' "$work/group_get_mismatch/log" >/dev/null || die 'group_get_mismatch missing GET status in log'
+run_case story_group_term 143
+grep -Fx "D:/groups/grp_term?bot_id=bot_00000012" "$work/story_group_term/grp_term" >/dev/null || die 'story_group_term missing DELETE with PM bot_id'
+grep -Fx "G:/groups/grp_term" "$work/story_group_term/grp_term" >/dev/null || die 'story_group_term missing GET 404 verification'
 echo '[bot-fixture] PASS'

@@ -234,7 +234,7 @@ all_clean() {
         if [ "$svc" = bots ] && type -t bots_reset_local_state &>/dev/null; then
             log_info ">>> Resetting ${svc} local state..."
             svc_rc=0
-            bots_reset_local_state || svc_rc=$?
+            BCS_BAAS_PROVIDER_LOCAL_ONLY=1 bots_reset_local_state || svc_rc=$?
             if [ "$svc_rc" -ne 0 ]; then
                 rc=$svc_rc
                 bots_clean_failed=true

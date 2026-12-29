@@ -304,22 +304,27 @@ story_cli_operator_validates_group_and_collaboration_config() {
         PM create-group --driver "$BOT_PM_UUID" --participants "$BOT_PM_UUID" \
         --participant-tag "${BOT_QA_UUID}=auditor"
 
-    _cli_story_run_terminal "operator creates a manager-worker group with tags" PM create-group \
+    local manager_group_id="" _mgr_rc=0
+    _bot_mutating=true
+    if _cli_story_run_terminal "operator creates a manager-worker group with tags" PM create-group \
         --manager "$BOT_PM_UUID" --participants "$BOT_ENG_UUID,$BOT_QA_UUID" \
         --participant-tag "${BOT_ENG_UUID}=builder" --participant-tag "${BOT_QA_UUID}=verifier" \
-        --context "Manager-worker validation $$" --topic "CLI terminal manager story" || {
+        --context "Manager-worker validation $$" --topic "CLI terminal manager story"; then
+        manager_group_id=$(printf '%s\n' "$BCS_CLI_STDOUT" | sed -n 's/^  ID: //p' | head -1)
+        assert_not_empty "manager-worker group creation prints its id" "$manager_group_id"
+        assert_contains "manager-worker group keeps its manager" "$BCS_CLI_STDOUT" "Driver: $BOT_PM_UUID"
+        if [[ -n "$manager_group_id" ]]; then
+            group_fixture_track "$manager_group_id" "$BOT_PM_UUID" || _mgr_rc=1
+        fi
+    else
+        _mgr_rc=1
+    fi
+    _bot_finish_mutation
+    if [[ $_mgr_rc -ne 0 ]]; then
         rm -f "$yaml_file"
         return 1
-    }
-    local manager_group_id
-    manager_group_id=$(printf '%s\n' "$BCS_CLI_STDOUT" | sed -n 's/^  ID: //p' | head -1)
-    assert_not_empty "manager-worker group creation prints its id" "$manager_group_id"
-    assert_contains "manager-worker group keeps its manager" "$BCS_CLI_STDOUT" "Driver: $BOT_PM_UUID"
+    fi
     if [[ -n "$manager_group_id" ]]; then
-        group_fixture_track "$manager_group_id" "$BOT_PM_UUID" || {
-            rm -f "$yaml_file"
-            return 1
-        }
         _cli_story_run "operator verifies manager-worker roles" PM get-group \
             --id "$manager_group_id" || {
             rm -f "$yaml_file"
@@ -391,19 +396,25 @@ story_cli_operator_validates_group_and_collaboration_config() {
     assert_contains "invalid definition names the failing path" "$BCS_CLI_STDOUT" '"errors"'
     rm -f "$invalid_yaml_file"
 
-    _cli_story_run "operator persists the validated collaboration" PM collaboration create \
+    local collab_group_id="" _collab_rc=0
+    _bot_mutating=true
+    if _cli_story_run "operator persists the validated collaboration" PM collaboration create \
         "$yaml_file" "--binding=planner=${BOT_PM_UUID}" "--binding=reviewer=${BOT_ENG_UUID}" \
         --driver "$BOT_PM_UUID" --context "Terminal validation success $$" \
-        --topic "CLI terminal validation story" || {
-        rm -f "$yaml_file"
-        return 1
-    }
-    local collab_group_id
-    collab_group_id=$(json_path "$BCS_CLI_STDOUT" "id")
-    assert_not_empty "validated collaboration create returns a group id" "$collab_group_id"
+        --topic "CLI terminal validation story"; then
+        collab_group_id=$(json_path "$BCS_CLI_STDOUT" "id")
+        assert_not_empty "validated collaboration create returns a group id" "$collab_group_id"
+        if [[ -n "$collab_group_id" ]]; then
+            group_fixture_track "$collab_group_id" "$BOT_PM_UUID" || _collab_rc=1
+        else
+            _collab_rc=1
+        fi
+    else
+        _collab_rc=1
+    fi
+    _bot_finish_mutation
     rm -f "$yaml_file"
-    [[ -n "$collab_group_id" ]] || return 1
-    group_fixture_track "$collab_group_id" "$BOT_PM_UUID" || return 1
+    [[ $_collab_rc -eq 0 ]] || return 1
 
     # Group-context policy validation before any persistence.
     _cli_story_create_pm_group "CLI context validation $$" || return 1

@@ -288,6 +288,41 @@ esac''')
         )
         self.assertIn("unsafe bot workspace root", output)
 
+        # Symlinked parent above a real STANDALONE_OPENCLAW_ROOT must be allowed.
+        real_parent = self.root / "real_parent"
+        real_standalone = real_parent / "real_standalone_root"
+        (real_standalone / "profiles" / "ceo" / ".bcs").mkdir(parents=True)
+        (real_standalone / "profiles" / "ceo" / ".bcs" / "session.json").write_text('{"token":"t"}')
+        (real_standalone / "workspaces" / "ceo").mkdir(parents=True)
+        symlink_parent = self.root / "symlink_parent"
+        symlink_parent.symlink_to(real_parent)
+        via_link = symlink_parent / "real_standalone_root"
+        output = self.launch(
+            "reset-bots",
+            expected=0,
+            check_bot_files=False,
+            STANDALONE_OPENCLAW_ROOT=str(via_link),
+            OPENCLAW_PROFILE_ROOT=str(via_link / "profiles"),
+            OPENCLAW_PROFILE_PREFIX="",
+            OPENCLAW_WORKSPACE_ROOT=str(via_link / "workspaces"),
+            OPENCLAW_WORKSPACE_LAYOUT="profile",
+        )
+        self.assertFalse((real_standalone / "profiles" / "ceo").exists())
+        self.assertFalse((real_standalone / "workspaces" / "ceo").exists())
+
+    def test_cleanup_fails_closed_without_lsof(self):
+        # Remove the stubbed lsof from the allowlisted bin dir so command -v lsof fails.
+        lsof_stub = self.root / "bin" / "lsof"
+        if lsof_stub.exists():
+            lsof_stub.unlink()
+        for command in ("clean", "clean-bots", "reset-bots"):
+            with self.subTest(command=command):
+                self.seed_bot_files(with_openclaw_json=True)
+                (self.logs / "bcs.log").write_text("bcs log")
+                output = self.launch(command, expected=1, check_bot_files=True)
+                self.assertIn("lsof", output)
+                self.assertEqual((self.logs / "bcs.log").read_text(), "bcs log")
+
     def test_start_preserves_workspace_files_and_allows_missing_session(self):
         # Preserve existing workspace files across start even when session is present.
         self.launch("start", check_bot_files=False)

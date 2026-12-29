@@ -31,7 +31,7 @@ bcs_bots_clean() {
     # then reset local bot profiles/sessions, and only then delete the local
     # BCS database so a failure on either side never leaves orphaned identities.
     bcs_clean_preflight || return $?
-    bots_reset_local_state || return $?
+    BCS_BAAS_PROVIDER_LOCAL_ONLY=1 bots_reset_local_state || return $?
     bcs_clean_delete_files
 }
 

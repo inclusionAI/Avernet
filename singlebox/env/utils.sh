@@ -252,7 +252,8 @@ stop_process_if_owned() {
     local pid="$1"
     local owner_dir="$2"
     local label="${3:-process}"
-    local cwd
+    local cmd_pattern="${4:-}"
+    local cwd command
 
     if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
         return 0
@@ -264,19 +265,28 @@ stop_process_if_owned() {
         return 1
     fi
 
-    if path_is_under_dir "$cwd" "$owner_dir"; then
-        terminate_process "$pid" "$label"
-        return 0
+    if ! path_is_under_dir "$cwd" "$owner_dir"; then
+        log_warn "Skipping ${label} PID ${pid}: process is outside current checkout (cwd=${cwd})"
+        return 1
     fi
 
-    log_warn "Skipping ${label} PID ${pid}: process is outside current checkout (cwd=${cwd})"
-    return 1
+    if [ -n "$cmd_pattern" ]; then
+        command="$(process_command "$pid")"
+        if [ -z "$command" ] || ! [[ "$command" =~ $cmd_pattern ]]; then
+            log_warn "Skipping ${label} PID ${pid}: command does not match expected service (${command:-unknown})"
+            return 1
+        fi
+    fi
+
+    terminate_process "$pid" "$label"
+    return 0
 }
 
 stop_port_processes_if_owned() {
     local port="$1"
     local owner_dir="$2"
     local label="${3:-process}"
+    local cmd_pattern="${4:-}"
     local pids
     local pid
 
@@ -286,7 +296,7 @@ stop_port_processes_if_owned() {
     fi
 
     for pid in $pids; do
-        stop_process_if_owned "$pid" "$owner_dir" "${label} on port ${port}" || true
+        stop_process_if_owned "$pid" "$owner_dir" "${label} on port ${port}" "$cmd_pattern" || true
     done
 }
 
@@ -316,15 +326,21 @@ path_is_safe_cleanup_target() {
     case "/$target/" in
         */../*) return 1 ;;
     esac
-    if [ -n "$trusted_root" ]; then
-        case "/$trusted_root/" in
+    local cur="$target"
+    while [ "$cur" != / ] && [ "${cur%/}" != "$cur" ]; do
+        cur="${cur%/}"
+    done
+    local stop="$trusted_root"
+    if [ -n "$stop" ]; then
+        case "/$stop/" in
             */../*) return 1 ;;
         esac
-        [ -L "${trusted_root%/}" ] && return 1
+        while [ "$stop" != / ] && [ "${stop%/}" != "$stop" ]; do
+            stop="${stop%/}"
+        done
+        [ -L "$stop" ] && return 1
     fi
-    local cur="${target%/}"
-    local stop="${trusted_root%/}"
-    [ -n "$cur" ] || return 1
+    [ -n "$cur" ] && [ "$cur" != / ] || return 1
     while [ -n "$cur" ] && [ "$cur" != / ]; do
         if [ -L "$cur" ]; then
             return 1

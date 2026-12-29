@@ -20,6 +20,7 @@ class SingleboxCleanupTests(unittest.TestCase):
         self.root = Path(tmp.name).resolve()
         for pattern in (
             'singlebox/singlebox.sh',
+            'singlebox/standalone.sh',
             'singlebox/env/*.sh',
             'singlebox/modules/*.sh',
             'singlebox/lib/*.sh',
@@ -29,6 +30,8 @@ class SingleboxCleanupTests(unittest.TestCase):
                 target = self.root / source.relative_to(REPO)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(source, target)
+                if source.name in ('singlebox.sh', 'standalone.sh'):
+                    target.chmod(0o755)
 
         # Keep BCS_DIR/scripts/start_bcs_bots.sh resolvable in staged repo.
         stack_script = self.root / 'apps/bcs/scripts/start_bcs_bots.sh'
@@ -892,6 +895,342 @@ class SingleboxCleanupTests(unittest.TestCase):
         self.assertEqual(cfg.read_text(), 'bcs-cfg')
         self.assertEqual(session.read_text(), '{"bot_uuid":"bot_keep","token":"tok"}')
         self.assertTrue((workspace / 'AGENTS.md').exists())
+
+    # ---- R4 review regression tests ----
+
+    def test_standalone_sh_clean_bots_and_bare_clean(self):
+        self.write_dynamic_manifest('openclaw')
+        db = self.standalone_runtime / 'bcs_data' / 'bcs.db'
+        db.parent.mkdir(parents=True, exist_ok=True)
+        db.write_text('keep-db')
+        profile = self.openclaw_root / 'profiles' / 'helper'
+        (profile / '.bcs').mkdir(parents=True)
+        session = profile / '.bcs' / 'session.json'
+        session.write_text('{"bot_uuid":"bot_keep","token":"tok"}')
+        custom = self.openclaw_root / 'workspaces' / 'helper' / 'custom.txt'
+        custom.parent.mkdir(parents=True)
+        custom.write_text('custom-note')
+
+        env = os.environ.copy()
+        env.update(
+            STANDALONE_RUNTIME_DIR=str(self.standalone_runtime),
+            STANDALONE_OPENCLAW_ROOT=str(self.openclaw_root),
+            BCS_PORT='39992',
+        )
+
+        # Bare `standalone.sh clean` without target must be rejected just like `singlebox.sh clean`.
+        for entry in ('./singlebox/standalone.sh', './singlebox/singlebox.sh'):
+            proc_bare = subprocess.run(
+                ['bash', entry, 'clean'],
+                cwd=self.root,
+                env=env,
+                text=True,
+                capture_output=True,
+            )
+            self.assertNotEqual(proc_bare.returncode, 0, f'{entry} clean must fail without target')
+            self.assertIn('explicit target', proc_bare.stdout + proc_bare.stderr)
+            self.assertEqual(db.read_text(), 'keep-db')
+            self.assertEqual(custom.read_text(), 'custom-note')
+
+        # `standalone.sh clean bots --profile-dir ...` must only clean logs, preserving DB/sessions/custom files.
+        for entry in ('./singlebox/standalone.sh', './singlebox/singlebox.sh'):
+            proc_bots = subprocess.run(
+                ['bash', entry, 'clean', 'bots', '--profile-dir', str(self.profile_dir)],
+                cwd=self.root,
+                env=env,
+                text=True,
+                capture_output=True,
+            )
+            self.assertEqual(proc_bots.returncode, 0, proc_bots.stdout + proc_bots.stderr)
+            self.assertEqual(db.read_text(), 'keep-db')
+            self.assertEqual(session.read_text(), '{"bot_uuid":"bot_keep","token":"tok"}')
+            self.assertEqual(custom.read_text(), 'custom-note')
+
+    def test_same_repo_other_service_on_saved_port_is_not_killed(self):
+        # Start a real TCP listener in the same checkout (PROJECT_ROOT) running python3 (not bcs or openclaw).
+        import socket
+        server = subprocess.Popen(
+            [
+                'python3',
+                '-c',
+                (
+                    'import socket, sys, time; '
+                    's = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); '
+                    's.bind(("127.0.0.1", 0)); s.listen(1); '
+                    'print(s.getsockname()[1], flush=True); '
+                    'time.sleep(60)'
+                ),
+            ],
+            cwd=self.root,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
+        self.addCleanup(lambda: (server.kill() if server.poll() is None else None, server.wait()))
+        port = int(server.stdout.readline().strip())
+
+        # 1) BCS persisted port reused by another same-repo service: must NOT kill python3, must fail & keep DB.
+        db = self.bcs_data / 'bcs.db'
+        db.write_text('keep-bcs-db')
+        (self.bcs_config_dir / 'bcs-config.toml').write_text(f'port = {port}\n')
+        proc_bcs = self.run_bash(
+            f'BCS_PORT=39993\n'
+            f'BCS_DATA_DIR="{self.bcs_data}"\n'
+            f'BCS_RUNTIME_CONFIG_DIR="{self.bcs_config_dir}"\n'
+            'bcs_clean',
+            check=False,
+        )
+        self.assertNotEqual(proc_bcs.returncode, 0)
+        self.assertIsNone(server.poll(), 'Same-repo non-BCS listener on persisted port must not be killed')
+        self.assertTrue(db.exists())
+
+        # 2) Dynamic bot saved_port reused by another same-repo service: must NOT kill python3, must fail & keep profile.
+        self.write_dynamic_manifest('openclaw')
+        profile = self.openclaw_root / 'profiles' / 'helper'
+        profile.mkdir(parents=True, exist_ok=True)
+        (profile / 'openclaw.json').write_text(json.dumps({'gateway': {'port': port}}))
+        proc_bot = self.run_bash(
+            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+            f'OPENCLAW_PROFILE_ROOT="{self.openclaw_root / "profiles"}"\n'
+            'OPENCLAW_PROFILE_PREFIX=""\n'
+            f'OPENCLAW_WORKSPACE_ROOT="{self.openclaw_root / "workspaces"}"\n'
+            'bots_dynamic_reset',
+            check=False,
+        )
+        self.assertNotEqual(proc_bot.returncode, 0)
+        self.assertIsNone(server.poll(), 'Same-repo non-OpenClaw listener on saved port must not be killed')
+        self.assertTrue((profile / 'openclaw.json').exists())
+
+        # 3) Corrupted openclaw.json and out-of-range saved port (> 65535) must fail-closed.
+        for bad_content in ('{not-json', json.dumps({'gateway': {'port': 70000}})):
+            (profile / 'openclaw.json').write_text(bad_content)
+            proc_bad = self.run_bash(
+                f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+                f'OPENCLAW_PROFILE_ROOT="{self.openclaw_root / "profiles"}"\n'
+                'OPENCLAW_PROFILE_PREFIX=""\n'
+                f'OPENCLAW_WORKSPACE_ROOT="{self.openclaw_root / "workspaces"}"\n'
+                'bots_dynamic_reset',
+                check=False,
+            )
+            self.assertNotEqual(proc_bad.returncode, 0)
+            self.assertTrue((profile / 'openclaw.json').exists())
+
+    def test_bots_reset_preserves_claude_workspace_when_preflight_fails(self):
+        self.write_dynamic_manifest('openclaw')
+        claude_ws = self.root / 'claude_ws'
+        claude_ws.mkdir(parents=True)
+        (claude_ws / 'keep.md').write_text('keep-claude')
+        claude_state = self.dep_dir / 'claude_bots_state.json'
+        claude_state.write_text(json.dumps({
+            'bots_profile_dir': str(self.profile_dir),
+            'workspace': str(claude_ws),
+            'claude_config_dir': '',
+        }))
+        proc = self.run_bash(
+            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+            f'OPENCLAW_PROFILE_ROOT="{self.openclaw_root / "profiles"}"\n'
+            'OPENCLAW_PROFILE_PREFIX=""\n'
+            f'OPENCLAW_WORKSPACE_ROOT="{self.openclaw_root / "workspaces"}"\n'
+            f'CLAUDE_BOTS_STATE_FILE="{claude_state}"\n'
+            'bots_dynamic_stop() { return 0; }\n'
+            'port_is_listening() { return 0; }\n'
+            'bots_reset_local_state',
+            check=False,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertEqual((claude_ws / 'keep.md').read_text(), 'keep-claude')
+        self.assertTrue(claude_state.exists())
+
+    def test_coordinated_reset_cleans_provider_state_locally_without_waiting_for_bcs(self):
+        provider_state = self.dep_dir / 'bcs_baas_provider_state.json'
+        provider_state.write_text('{"bot_id":"prov_1"}')
+        proc = self.run_bash(
+            f'BCS_BAAS_PROVIDER_STATE_FILE="{provider_state}"\n'
+            f'BCS_BAAS_PROVIDER_PID_FILE="{self.dep_dir / "prov.pid"}"\n'
+            'BCS_BAAS_PROVIDER_PORT=39994\n'
+            'BCS_BAAS_PROVIDER_LOCAL_ONLY=1\n'
+            'stop_port_processes_if_owned() { return 0; }\n'
+            'port_is_listening() { return 1; }\n'
+            'bcs_ready() { echo "UNEXPECTED_BCS_READY" >&2; return 99; }\n'
+            'bcs_baas_provider_clean',
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertNotIn('UNEXPECTED_BCS_READY', proc.stderr)
+        self.assertFalse(provider_state.exists())
+
+    def test_bots_dynamic_reset_fails_closed_without_lsof(self):
+        self.write_dynamic_manifest('openclaw')
+        profile = self.openclaw_root / 'profiles' / 'helper'
+        (profile / '.bcs').mkdir(parents=True)
+        (profile / '.bcs' / 'session.json').write_text('{"bot_uuid":"bot_keep","token":"tok"}')
+        proc = self.run_bash(
+            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+            f'OPENCLAW_PROFILE_ROOT="{self.openclaw_root / "profiles"}"\n'
+            'OPENCLAW_PROFILE_PREFIX=""\n'
+            f'OPENCLAW_WORKSPACE_ROOT="{self.openclaw_root / "workspaces"}"\n'
+            'check_command() { [ "$1" = lsof ] && return 1; command -v "$1" >/dev/null 2>&1; }\n'
+            'bots_dynamic_reset',
+            check=False,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn('lsof', proc.stdout + proc.stderr)
+        self.assertTrue((profile / '.bcs' / 'session.json').exists())
+
+    def test_symlink_parent_with_real_standalone_openclaw_root_is_allowed(self):
+        self.write_dynamic_manifest('openclaw')
+        real_parent = self.root / 'real_parent'
+        real_root = real_parent / 'real_standalone_root'
+        profile = real_root / 'profiles' / 'helper'
+        ws = real_root / 'workspaces' / 'helper' / 'workspace'
+        (profile / '.bcs').mkdir(parents=True)
+        (profile / '.bcs' / 'session.json').write_text('{"bot_uuid":"bot_1","token":"tok"}')
+        ws.mkdir(parents=True)
+        symlink_parent = self.root / 'symlink_parent'
+        symlink_parent.symlink_to(real_parent)
+        via_link_root = symlink_parent / 'real_standalone_root'
+
+        proc = self.run_bash(
+            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+            f'STANDALONE_OPENCLAW_ROOT="{via_link_root}"\n'
+            f'OPENCLAW_PROFILE_ROOT="{via_link_root / "profiles"}"\n'
+            'OPENCLAW_PROFILE_PREFIX=""\n'
+            f'OPENCLAW_WORKSPACE_ROOT="{via_link_root / "workspaces"}"\n'
+            'bots_dynamic_stop() { return 0; }\n'
+            'port_is_listening() { return 1; }\n'
+            'bots_dynamic_reset',
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertFalse(profile.exists())
+        self.assertFalse(ws.exists())
+
+    def test_rule_host_pid_found_across_different_profile_dir_spellings(self):
+        fake_bin = self.root / 'fake-bcs-rule-bot'
+        fake_bin.write_text('#!/usr/bin/env bash\nsleep 60\n')
+        fake_bin.chmod(0o755)
+        self.write_dynamic_manifest('rule')
+        manifest_path = self.profile_dir / 'bots.json'
+        child = subprocess.Popen(
+            [str(fake_bin), 'run', '--manifest', str(manifest_path)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        self.addCleanup(lambda: (child.kill() if child.poll() is None else None, child.wait()))
+
+        # Record PID under a historical spelling with trailing slash (DIR/).
+        old_key = self.run_bash(
+            f'bots_dynamic_group_key_for_dir "{self.profile_dir}/"'
+        ).stdout.strip()
+        old_pid_file = self.dep_dir / f'bots_{old_key}_rule.pid'
+        old_pid_file.write_text(f'{child.pid}\n')
+
+        # Clean using a third spelling (./profile_dir) relative to PROJECT_ROOT.
+        rel_dir = f'./{self.profile_dir.relative_to(self.root)}'
+        proc = self.run_bash(
+            f'BOTS_PROFILE_DIR="{rel_dir}"\n'
+            f'BCS_RULE_BOT_BIN="{fake_bin}"\n'
+            'bots_dynamic_clean',
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        child.wait(timeout=5)
+        self.assertIsNotNone(child.poll(), 'Old rule host must be stopped regardless of profile-dir spelling')
+        self.assertFalse(old_pid_file.exists())
+
+    def test_profile_switched_from_openclaw_to_rule_still_checks_saved_openclaw_port(self):
+        self.write_dynamic_manifest('rule')
+        profile = self.openclaw_root / 'profiles' / 'helper'
+        profile.mkdir(parents=True, exist_ok=True)
+        (profile / 'openclaw.json').write_text(json.dumps({'gateway': {'port': 39876}}))
+        proc = self.run_bash(
+            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+            f'OPENCLAW_PROFILE_ROOT="{self.openclaw_root / "profiles"}"\n'
+            'OPENCLAW_PROFILE_PREFIX=""\n'
+            f'OPENCLAW_WORKSPACE_ROOT="{self.openclaw_root / "workspaces"}"\n'
+            'stop_port_processes_if_owned() { return 0; }\n'
+            'port_is_listening() { [ "$1" = "39876" ]; }\n'
+            'bots_dynamic_reset',
+            check=False,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn('39876', proc.stdout + proc.stderr)
+        self.assertTrue((profile / 'openclaw.json').exists())
+
+    def test_mixed_group_with_purged_ephemeral_bot_preserves_resident_and_db(self):
+        src_res = self.profile_dir / 'res'
+        src_eph = self.profile_dir / 'eph'
+        for d in (src_res, src_eph):
+            d.mkdir(parents=True, exist_ok=True)
+            for fname in ('AGENTS.md', 'IDENTITY.md', 'KNOWLEDGE.md'):
+                (d / fname).write_text('content')
+        manifest = {
+            'version': 2,
+            'name': 'mixed-group',
+            'port_start': 31200,
+            'port_step': 10,
+            'bots': [
+                {
+                    'source': 'res',
+                    'profile': 'res_bot',
+                    'name': 'Resident',
+                    'summary': 'Resident bot',
+                    'domains': 'ops',
+                    'skills': 'ops',
+                    'lifecycle': 'resident',
+                },
+                {
+                    'source': 'eph',
+                    'profile': 'eph_bot',
+                    'name': 'Ephemeral',
+                    'summary': 'Ephemeral bot',
+                    'domains': 'ops',
+                    'skills': 'ops',
+                    'lifecycle': 'ephemeral',
+                },
+            ],
+        }
+        (self.profile_dir / 'bots.json').write_text(json.dumps(manifest))
+
+        # State after legacy `purge bots`: resident has valid session, ephemeral session was removed.
+        res_session = self.openclaw_root / 'profiles' / 'res_bot' / '.bcs' / 'session.json'
+        res_session.parent.mkdir(parents=True)
+        res_session.write_text('{"bot_uuid":"bot_res_keep","token":"tok_res"}')
+        onboarded = self.root / 'onboarded.log'
+
+        proc_ok = self.run_bash(
+            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+            f'OPENCLAW_PROFILE_ROOT="{self.openclaw_root / "profiles"}"\n'
+            'OPENCLAW_PROFILE_PREFIX=""\n'
+            f'ONBOARDED="{onboarded}"\n'
+            'bcs_cli_path() { printf "%s\\n" "/bin/true"; }\n'
+            'bots_dynamic_onboard() { echo "mode=${1:-all}" >> "$ONBOARDED"; }\n'
+            'bots_dynamic_preflight_existing_sessions',
+        )
+        self.assertEqual(proc_ok.returncode, 0, proc_ok.stdout + proc_ok.stderr)
+        self.assertEqual(onboarded.read_text().strip(), 'mode=existing')
+
+        # Corrupted ephemeral session must still be rejected.
+        eph_session = self.openclaw_root / 'profiles' / 'eph_bot' / '.bcs' / 'session.json'
+        eph_session.parent.mkdir(parents=True)
+        eph_session.write_text('{corrupt')
+        proc_corrupt = self.run_bash(
+            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+            f'OPENCLAW_PROFILE_ROOT="{self.openclaw_root / "profiles"}"\n'
+            'OPENCLAW_PROFILE_PREFIX=""\n'
+            'bots_dynamic_preflight_existing_sessions',
+            check=False,
+        )
+        self.assertNotEqual(proc_corrupt.returncode, 0)
+
+        # Missing resident session (when ephemeral has token) must still be rejected.
+        res_session.unlink()
+        eph_session.write_text('{"bot_uuid":"bot_eph_1","token":"tok_eph"}')
+        proc_missing_res = self.run_bash(
+            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+            f'OPENCLAW_PROFILE_ROOT="{self.openclaw_root / "profiles"}"\n'
+            'OPENCLAW_PROFILE_PREFIX=""\n'
+            'bots_dynamic_preflight_existing_sessions',
+            check=False,
+        )
+        self.assertNotEqual(proc_missing_res.returncode, 0)
 
 
 if __name__ == '__main__':

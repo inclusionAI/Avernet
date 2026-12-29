@@ -236,13 +236,23 @@ claude_relays_stop() {
     rm -f "$pid_file"
 }
 
-claude_relays_clean() {
+claude_relays_clean_preflight() {
     local pid_file pid
     if [ -d "$CLAUDE_RELAY_STATE_DIR" ]; then
         for pid_file in "$CLAUDE_RELAY_STATE_DIR"/*.pid; do
             [ -f "$pid_file" ] || continue
             pid="$(cat "$pid_file" 2>/dev/null || true)"
             stop_process_if_owned "$pid" "$PROJECT_ROOT" "Claude relay" || return 1
+        done
+    fi
+}
+
+claude_relays_clean() {
+    local pid_file pid
+    claude_relays_clean_preflight || return 1
+    if [ -d "$CLAUDE_RELAY_STATE_DIR" ]; then
+        for pid_file in "$CLAUDE_RELAY_STATE_DIR"/*.pid; do
+            [ -f "$pid_file" ] || continue
             rm -f "$pid_file" || return 1
         done
         rm -rf "$CLAUDE_RELAY_STATE_DIR" || return 1

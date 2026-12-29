@@ -252,6 +252,19 @@ and `clean bbs_demo` clean generated BCS config only without deleting `bcs.db*`.
 Use `clean bcs_bots` (with `--profile-dir <dir>` for dynamic bot groups) or
 `clean all` when you want a coordinated full local reset.
 
+| Target | Logs | Bot sessions & workspaces | BCS database (`bcs.db*`) & config |
+| --- | --- | --- | --- |
+| `clean bots` | Cleans bot runtime logs | Preserved (including attached Claude workspaces) | Preserved |
+| `clean bcs` | Preserved | Preserved | Removes `bcs.db*` and generated BCS config |
+| `clean bcs_bots` | Cleans bot runtime logs | Removes local bot profiles, sessions, workspaces, and attached Claude runtime | Removes `bcs.db*` and generated BCS config |
+| `clean bcs_frontend` / `clean bbs_demo` | Service logs cleaned | Preserved | Removes generated BCS config only (`bcs.db*` preserved) |
+| `clean all` | Cleans all stack logs | Removes local bot profiles, sessions, workspaces, and attached Claude runtime | Removes `bcs.db*`, generated BCS config, and BCSFuse runtime data |
+
+> Note: `--profile-dir <dir>` scopes which local bot profiles/workspaces are
+> removed, while `clean bcs_bots` still deletes the current instance's shared
+> `bcs.db*`, which may invalidate local sessions for other bot groups sharing
+> that database.
+
 ## Troubleshooting
 
 ### 1. BCS did not start

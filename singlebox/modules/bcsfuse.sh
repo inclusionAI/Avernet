@@ -413,8 +413,25 @@ bcsfuse_clean() {
         return 1
     fi
 
-    if ! path_is_safe_cleanup_target "$BCSFUSE_RUNTIME_DIR" "${STANDALONE_RUNTIME_DIR:-${BCSFUSE_DIR}}" || \
-       [ -L "${BCSFUSE_RUNTIME_DIR}/pids" ] || [ -L "${STANDALONE_RUNTIME_DIR:-}" ]; then
+    local trusted_root="${BCSFUSE_DIR}"
+    local runtime_dir_clean="${BCSFUSE_RUNTIME_DIR}"
+    while [ "$runtime_dir_clean" != / ] && [ "${runtime_dir_clean%/}" != "$runtime_dir_clean" ]; do
+        runtime_dir_clean="${runtime_dir_clean%/}"
+    done
+    if [ "${STANDALONE_MODE:-false}" = true ] && [ -n "${STANDALONE_RUNTIME_DIR:-}" ]; then
+        trusted_root="${STANDALONE_RUNTIME_DIR}"
+        local standalone_clean="${STANDALONE_RUNTIME_DIR}"
+        while [ "$standalone_clean" != / ] && [ "${standalone_clean%/}" != "$standalone_clean" ]; do
+            standalone_clean="${standalone_clean%/}"
+        done
+        if [ -L "$standalone_clean" ]; then
+            log_error "Refusing linked BCSFuse runtime"
+            return 1
+        fi
+    fi
+
+    if ! path_is_safe_cleanup_target "$BCSFUSE_RUNTIME_DIR" "$trusted_root" || \
+       [ -L "${runtime_dir_clean}/pids" ]; then
         log_error "Refusing linked BCSFuse runtime"
         return 1
     fi

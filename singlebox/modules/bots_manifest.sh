@@ -147,6 +147,18 @@ bots_dynamic_rule_pid_matches_file() {
         *"${binary}"*" run "*"--manifest ${expected_manifest}"*) return 0 ;;
         *"${binary}"*" run "*"--manifest "*)
             cmd_manifest="$(printf '%s\n' "$command" | sed -n 's/.*--manifest \([^[:space:]]*\).*/\1/p')"
+            if [ -n "$cmd_manifest" ] && [ ! -f "$cmd_manifest" ]; then
+                case "$cmd_manifest" in
+                    /*) ;;
+                    *)
+                        local proc_cwd
+                        proc_cwd="$(process_cwd "$pid" 2>/dev/null || true)"
+                        if [ -n "$proc_cwd" ] && [ -f "${proc_cwd}/${cmd_manifest}" ]; then
+                            cmd_manifest="${proc_cwd}/${cmd_manifest}"
+                        fi
+                        ;;
+                esac
+            fi
             if [ -n "$cmd_manifest" ] && [ -f "$cmd_manifest" ]; then
                 cmd_dir="$(dirname "$cmd_manifest")"
                 canon_dir="$(CDPATH= cd -P -- "$cmd_dir" 2>/dev/null && pwd -P)" || return 1
@@ -159,7 +171,7 @@ bots_dynamic_rule_pid_matches_file() {
 }
 
 bots_dynamic_active_rule_pid_file() {
-    local canon_pid raw_dir canon_dir raw_pid manifest
+    local canon_pid raw_dir canon_dir raw_pid="" manifest candidate
     manifest="$(bots_dynamic_manifest)" || return 1
     canon_pid="$(bots_dynamic_rule_pid_file)"
     if bots_dynamic_rule_pid_matches_file "$canon_pid" "$manifest"; then
@@ -176,6 +188,17 @@ bots_dynamic_active_rule_pid_file() {
             return 0
         fi
     fi
+    # Fallback: scan historical rule PID files in DEP_DIR in case the host was
+    # started with a different path spelling (e.g. DIR/, DIR, or ./DIR) before upgrade.
+    for candidate in "${DEP_DIR}"/bots_*_rule.pid; do
+        [ -f "$candidate" ] || continue
+        [ "$candidate" = "$canon_pid" ] && continue
+        [ -n "$raw_pid" ] && [ "$candidate" = "$raw_pid" ] && continue
+        if bots_dynamic_rule_pid_matches_file "$candidate" "$manifest"; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
     return 1
 }
 
@@ -370,6 +393,17 @@ bots_dynamic_specs() {
         ]
       | @tsv
     ' "$manifest"
+}
+
+bots_dynamic_profile_lifecycle() {
+    local profile="$1"
+    local manifest
+    manifest="$(bots_dynamic_manifest 2>/dev/null || true)"
+    if [ -z "$manifest" ] || [ ! -f "$manifest" ]; then
+        printf 'resident\n'
+        return 0
+    fi
+    jq -r --arg profile "$profile" '(.bots[] | select(.profile == $profile) | .lifecycle) // "resident"' "$manifest" 2>/dev/null | head -1 | awk 'NF {print; found=1} END {if (!found) print "resident"}'
 }
 
 bots_dynamic_count() {

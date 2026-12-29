@@ -250,8 +250,25 @@ health_ready() {
     curl --noproxy '*' --connect-timeout 1 --max-time 2 -s "http://127.0.0.1:${port}/health" > /dev/null 2>&1
 }
 
+require_lsof_for_cleanup() {
+    if ! command -v lsof >/dev/null 2>&1; then
+        fail "lsof is required to verify stopped services before $1"
+        return 1
+    fi
+}
+
 port_is_occupied() {
-    [ -n "$(port_pids "$1")" ]
+    local pids rc=0
+    pids="$(lsof -tiTCP:"$1" -sTCP:LISTEN 2>/dev/null)" || rc=$?
+    if [ -n "$pids" ]; then
+        return 0
+    fi
+    # lsof exits 1 when no process matches; any other non-zero exit (e.g. 127)
+    # means the probe failed and we must not treat the port as free.
+    if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then
+        return 0
+    fi
+    return 1
 }
 
 port_pids() {
@@ -918,6 +935,9 @@ case "${1:-start}" in
 
     stop|clean)
         load_bot_ports
+        if [ "$1" = clean ]; then
+            require_lsof_for_cleanup "$1" || exit 1
+        fi
         stop_all false
         if [ "$1" = clean ]; then
             for port in $BCS_PORT $BOT1_PORT $BOT2_PORT $BOT3_PORT $BOT4_PORT $BOT5_PORT; do
@@ -933,6 +953,9 @@ case "${1:-start}" in
 
     stop-bots|clean-bots|reset-bots)
         load_bot_ports
+        if [ "$1" = clean-bots ] || [ "$1" = reset-bots ]; then
+            require_lsof_for_cleanup "$1" || exit 1
+        fi
         stop_bots false
         if [ "$1" = clean-bots ]; then
             for port in $BOT1_PORT $BOT2_PORT $BOT3_PORT $BOT4_PORT $BOT5_PORT; do
