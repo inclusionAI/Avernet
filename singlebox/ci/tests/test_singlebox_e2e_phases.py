@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -215,3 +216,22 @@ else:
                       'llvm_text_json_parallel', 'e2e_cov_gate', 'endpoint_coverage',
                       'cli_command_coverage'):
             assert f'[bcs-timing] {phase}=' in result.stdout
+
+
+def test_db_contract_companion_wiring_matches_the_coverage_runner():
+    """The db-contract companion (the e2e-unreachable lock-wait contract suites)
+    must run in the parallel companion phase self-driven — no --run-only, it
+    owns its own cargo-test build+run — and the standalone coverage runner
+    must invoke the same script, so both entry paths exercise it."""
+    sys.path.insert(0, str(ROOT / 'apps/bcs/scripts/ci'))
+    try:
+        import companion_coverage
+        assert 'db_contract' in companion_coverage.SELF_DRIVEN_COMPANIONS
+        assert 'db_contract' not in companion_coverage.RUN_ONLY_COMPANIONS
+        # The shared stack companions keep their --run-only contract.
+        assert set(companion_coverage.RUN_ONLY_COMPANIONS) == {'caller', 'oauth'}
+        runner = (ROOT / 'apps/bcs/scripts/e2e_coverage.sh').read_text()
+        assert 'scripts/db_contract_e2e_coverage.sh' in runner, (
+            'the standalone coverage runner must invoke the db-contract companion')
+    finally:
+        sys.path.remove(str(ROOT / 'apps/bcs/scripts/ci'))

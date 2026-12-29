@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import shutil
 import signal
+import sqlite3
 import subprocess
 import sys
 import time
@@ -212,3 +213,56 @@ def test_run_only_wrappers_use_prebuilt_bins_without_touching_shared_evidence(tm
                             env=env, capture_output=True, text=True)
     assert result.returncode != 0
     assert not events.exists()
+
+
+def test_session_lock_retry_story_resolves_the_live_sqlite_layouts(tmp_path, monkeypatch):
+    """Pin the story's database resolution to the layouts that own the live DB.
+
+    The singlebox-coverage job exports STANDALONE_RUNTIME_DIR (never
+    BCS_DATA_DIR) to the e2e suite, so the priority chain is: an explicit
+    --db-file override, then BCS_DATA_DIR, then the standalone runtime dir
+    (the coverage stack and a manual `singlebox.sh --standalone start` share
+    the same <runtime>/bcs_data shape). A candidate that is not a SQLite
+    database must never be picked.
+    """
+    sys.path.insert(0, str(ROOT / 'apps/bcs/scripts/e2e-test'))
+    try:
+        monkeypatch.delenv('BCS_DATA_DIR', raising=False)
+        monkeypatch.delenv('STANDALONE_RUNTIME_DIR', raising=False)
+        import session_lock_retry_story
+
+        def make_sqlite(directory):
+            directory.mkdir(parents=True, exist_ok=True)
+            database = directory / 'bcs.db'
+            connection = sqlite3.connect(database)
+            connection.execute('CREATE TABLE probe (id INTEGER)')
+            connection.commit()
+            connection.close()
+            return database
+
+        explicit = make_sqlite(tmp_path / 'explicit')
+        data_dir_db = make_sqlite(tmp_path / 'data-dir')
+        runtime_db = make_sqlite(tmp_path / 'runtime' / 'bcs_data')
+
+        # 1. An explicit --db-file wins over every environment hint.
+        monkeypatch.setenv('BCS_DATA_DIR', str(tmp_path / 'data-dir'))
+        monkeypatch.setenv('STANDALONE_RUNTIME_DIR', str(tmp_path / 'runtime'))
+        assert session_lock_retry_story.resolve_database_file(str(explicit)) == explicit
+
+        # 2. BCS_DATA_DIR outranks the standalone runtime layout.
+        assert session_lock_retry_story.resolve_database_file(None) == data_dir_db
+
+        # 3. Without BCS_DATA_DIR, the coverage stack's exported
+        #    STANDALONE_RUNTIME_DIR resolves its <runtime>/bcs_data/bcs.db.
+        monkeypatch.delenv('BCS_DATA_DIR')
+        assert session_lock_retry_story.resolve_database_file(None) == runtime_db
+
+        # 4. A directory whose bcs.db is not a SQLite database is skipped in
+        #    favor of a lower-priority, real candidate.
+        decoy_dir = tmp_path / 'decoy'
+        decoy_dir.mkdir()
+        (decoy_dir / 'bcs.db').write_bytes(b'not a sqlite database file')
+        monkeypatch.setenv('BCS_DATA_DIR', str(decoy_dir))
+        assert session_lock_retry_story.resolve_database_file(None) == runtime_db
+    finally:
+        sys.path.remove(str(ROOT / 'apps/bcs/scripts/e2e-test'))

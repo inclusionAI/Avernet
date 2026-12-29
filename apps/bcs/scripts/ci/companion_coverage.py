@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Supervise isolated Caller, OAuth and Cell coverage before aggregation.
+"""Supervise isolated Caller, OAuth, Cell and db-contract coverage before aggregation.
 
 Every subprocess has an owned process group. Cancellation terminates those
 children (including test servers), never the canonical Singlebox stack. Logs
@@ -15,6 +15,14 @@ import signal
 import subprocess
 import sys
 import time
+
+# The parallel companion phase's members, by how they execute:
+#  - run-only companions execute against the shared stack using binaries the
+#    supervisor's build step already produced;
+#  - self-driven companions own their own build-and-run cycle (cargo-test
+#    driven, no shared stack) and take no arguments.
+RUN_ONLY_COMPANIONS = ('caller', 'oauth')
+SELF_DRIVEN_COMPANIONS = ('cell', 'db_contract')
 
 
 class Cancelled(Exception):
@@ -68,13 +76,10 @@ def supervise(bcs_dir: Path, report_dir: Path) -> int:
             return code
         pending = {
             name: start(name, ['bash', str(bcs_dir / f'scripts/{name}_e2e_coverage.sh'), '--run-only'])
-            for name in ('caller', 'oauth')
+            for name in RUN_ONLY_COMPANIONS
         }
-        pending['cell'] = start('cell', ['bash', str(bcs_dir / 'scripts/cell_e2e_coverage.sh')])
-        # The db-contract companion is cargo-test driven (no shared stack), so
-        # it runs alongside the live-stack companions like the Cell one.
-        pending['db_contract'] = start(
-            'db_contract', ['bash', str(bcs_dir / 'scripts/db_contract_e2e_coverage.sh')])
+        for name in SELF_DRIVEN_COMPANIONS:
+            pending[name] = start(name, ['bash', str(bcs_dir / f'scripts/{name}_e2e_coverage.sh')])
         # Poll each so timing reflects actual completion, not sequential wait
         # order. A failure never cancels the other producer's diagnostic run.
         while pending:
@@ -86,7 +91,8 @@ def supervise(bcs_dir: Path, report_dir: Path) -> int:
             if pending:
                 time.sleep(0.1)
         code = next(
-            (result['phases'][name]['exit_code'] for name in ('caller', 'oauth', 'cell', 'db_contract')
+            (result['phases'][name]['exit_code']
+             for name in RUN_ONLY_COMPANIONS + SELF_DRIVEN_COMPANIONS
              if result['phases'][name]['exit_code']),
             0,
         )
