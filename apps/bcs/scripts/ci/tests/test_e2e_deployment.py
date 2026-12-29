@@ -44,6 +44,29 @@ def _unmasked_text_frame(payload):
 
 
 class DeploymentTests(unittest.TestCase):
+    def test_anonymous_bot_search_counts_one_success_or_failure(self):
+        script = r"""
+set -eu
+source ./common.sh
+source ./edge_permission.sh
+get_bot_token() { echo fixture; }
+curl() { printf 200; }
+_api_authed() {
+    HTTP_STATUS=200
+    if [[ "$2" == "/bots/search?limit=10" && -z "$4" ]]; then
+        HTTP_STATUS=$anonymous_status
+    fi
+}
+anonymous_status=$1
+test_ep_bot_search
+echo "$TESTS_PASSED $TESTS_FAILED $TESTS_TOTAL"
+"""
+        for status, expected in (("200", "2 0 2"), ("403", "1 1 2"), ("500", "1 1 2")):
+            with self.subTest(status=status):
+                result = subprocess.run(["bash", "-c", script, "test", status], cwd=STORIES,
+                                        capture_output=True, text=True, check=True)
+                self.assertEqual(result.stdout.splitlines()[-1], expected)
+
     def test_card_advertises_bound_interface(self):
         peer = Peer()
         peer.start()
