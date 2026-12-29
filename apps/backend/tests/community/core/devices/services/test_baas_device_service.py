@@ -13,12 +13,18 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from agentclaw.community.core.bot_management.token_vault import TokenVault
-from agentclaw.community.core.devices.errors import DeviceExecShellError
+from agentclaw.community.core.devices.errors import (
+    DeviceExecShellError,
+    DeviceNotFoundError,
+    DeviceUnavailableError,
+    InvalidDeviceStatusError,
+)
 from agentclaw.community.core.devices.models import AllocatedDevice, DeviceBindingStatus, OperatorContext
 from agentclaw.community.core.devices.repository.record import DeviceBindingRecord
 from agentclaw.community.core.devices.services.baas_device_service import (
     BaasDeviceService,
     BaasDeviceServiceError,
+    BaasDeviceUnavailableError,
 )
 from agentclaw.community.core.devices.services.baas_publish_task_handlers import (
     BAAS_CREATE_PUBLISH_POLL_TASK,
@@ -27,7 +33,11 @@ from agentclaw.community.core.devices.services.baas_template_resolver import (
     BaasTemplateResolution,
 )
 from agentclaw.community.core.devices.services.device_service import BAAS_DEVICE_PROVIDER
-from agentclaw.community.core.service_bot.baas_service_errors import BaasBotNotFoundError
+from agentclaw.community.core.service_bot.baas_service_errors import (
+    BaasBotNotFoundError,
+    BaasNoDevicesFoundError,
+    BaasTransientServiceError,
+)
 from agentclaw.community.core.service_bot.services.baas_service import BaasServiceError
 from agentclaw.community.core.service_bot.services.deploy.provider_resolver import (
     TECLAW_DEVICE_PROVIDER,
@@ -641,15 +651,173 @@ class TestGetDeviceConnection:
         assert result.type == "desktop"
         assert result.engine_type == "openclaw"
 
-    def test_ws_info_failure_is_wrapped(self):
+    def test_ws_info_failure_is_wrapped(self, caplog):
+        import logging
+
         from agentclaw.community.core.service_bot.services.baas_service import BaasServiceError
 
         baas = MagicMock()
         baas.get_ws_info.side_effect = BaasServiceError("ws down")
         svc = _make_service(baas_service=baas)
 
-        with pytest.raises(BaasDeviceServiceError, match="device connection"):
-            svc.get_device_connection(binding_id=9, operator=_operator("u001"))
+        with caplog.at_level(logging.WARNING, logger="start"):
+            with pytest.raises(BaasDeviceServiceError, match="device connection") as raised:
+                svc.get_device_connection(binding_id=9, operator=_operator("u001"))
+
+        assert not isinstance(raised.value, DeviceUnavailableError)
+        assert any(r.levelno == logging.ERROR for r in caplog.records)
+
+    @pytest.mark.parametrize(
+        ("binding_env", "current_env"),
+        [
+            ("pre", "prod"),
+            ("PRE", "prod"),
+            ("dev", "prod"),
+            ("prod", "pre"),
+        ],
+    )
+    def test_cross_env_binding_is_rejected_before_baas_without_error_log(
+        self, binding_env, current_env, caplog
+    ):
+        import logging
+
+        repo = MagicMock()
+        record = _make_binding_record(id=42)
+        record.env = binding_env
+        repo.get_by_id.return_value = record
+        baas = MagicMock()
+        svc = _make_service(repo=repo, baas_service=baas)
+
+        with (
+            patch(
+                "agentclaw.community.core.devices.services.baas_connection_guard.env_utils.get_current_env",
+                return_value=current_env,
+            ),
+            caplog.at_level(logging.WARNING, logger="start"),
+        ):
+            with pytest.raises(DeviceNotFoundError, match="42"):
+                svc.get_device_connection(binding_id=42, operator=_operator("u001"))
+
+        baas.get_ws_info.assert_not_called()
+        assert any(r.levelno == logging.WARNING for r in caplog.records)
+        assert not any(r.levelno >= logging.ERROR for r in caplog.records)
+
+    def test_cross_env_released_binding_still_raises_not_found(self):
+        repo = MagicMock()
+        record = _make_binding_record(id=43)
+        record.env = "pre"
+        record.status = DeviceBindingStatus.RELEASED.value
+        repo.get_by_id.return_value = record
+        baas = MagicMock()
+        svc = _make_service(repo=repo, baas_service=baas)
+
+        with patch(
+            "agentclaw.community.core.devices.services.baas_connection_guard.env_utils.get_current_env",
+            return_value="prod",
+        ):
+            with pytest.raises(DeviceNotFoundError):
+                svc.get_device_connection(binding_id=43, operator=_operator("u001"))
+
+        baas.get_ws_info.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("binding_env", "current_env"),
+        [
+            ("prod", "prod"),
+            ("PROD", "prod"),
+            ("gray", "prod"),
+            ("prepub", "pre"),
+            ("", "prod"),
+            ("   ", "prod"),
+        ],
+    )
+    def test_same_or_empty_env_binding_proceeds_to_baas(self, binding_env, current_env):
+        repo = MagicMock()
+        record = _make_binding_record(id=44)
+        record.env = binding_env
+        repo.get_by_id.return_value = record
+        baas = MagicMock()
+        baas.get_ws_info.return_value = self._ws_info()
+        svc = _make_service(repo=repo, baas_service=baas)
+
+        with patch(
+            "agentclaw.community.core.devices.services.baas_connection_guard.env_utils.get_current_env",
+            return_value=current_env,
+        ):
+            result = svc.get_device_connection(binding_id=44, operator=_operator("u001"))
+
+        assert result.target == "BAAS_DEVICE@template:20003"
+        baas.get_ws_info.assert_called_once()
+
+    def test_same_env_released_binding_keeps_invalid_status_error(self):
+        repo = MagicMock()
+        record = _make_binding_record(id=45)
+        record.env = "prod"
+        record.status = DeviceBindingStatus.RELEASED.value
+        repo.get_by_id.return_value = record
+        baas = MagicMock()
+        svc = _make_service(repo=repo, baas_service=baas)
+
+        with patch(
+            "agentclaw.community.core.devices.services.baas_connection_guard.env_utils.get_current_env",
+            return_value="prod",
+        ):
+            with pytest.raises(InvalidDeviceStatusError, match="released device"):
+                svc.get_device_connection(binding_id=45, operator=_operator("u001"))
+
+        baas.get_ws_info.assert_not_called()
+
+    def test_no_devices_found_logs_warning_and_raises_unavailable(self, caplog):
+        import logging
+
+        baas = MagicMock()
+        cause = BaasNoDevicesFoundError("BaaS API error: no devices found")
+        baas.get_ws_info.side_effect = cause
+        svc = _make_service(baas_service=baas)
+
+        with caplog.at_level(logging.WARNING, logger="start"):
+            with pytest.raises(BaasDeviceUnavailableError, match="no devices found") as raised:
+                svc.get_device_connection(binding_id=10, operator=_operator("u001"))
+
+        assert isinstance(raised.value, BaasDeviceServiceError)
+        assert isinstance(raised.value, DeviceUnavailableError)
+        assert raised.value.__cause__ is cause
+        assert any(r.levelno == logging.WARNING for r in caplog.records)
+        assert not any(r.levelno >= logging.ERROR for r in caplog.records)
+
+    def test_bot_not_found_logs_warning_and_raises_service_error(self, caplog):
+        import logging
+
+        baas = MagicMock()
+        cause = BaasBotNotFoundError("BaaS bot not found: bot-missing-1")
+        baas.get_ws_info.side_effect = cause
+        svc = _make_service(baas_service=baas)
+
+        with caplog.at_level(logging.WARNING, logger="start"):
+            with pytest.raises(BaasDeviceServiceError, match="bot not found") as raised:
+                svc.get_device_connection(binding_id=11, operator=_operator("u001"))
+
+        assert not isinstance(raised.value, DeviceUnavailableError)
+        assert raised.value.__cause__ is cause
+        assert any(r.levelno == logging.WARNING for r in caplog.records)
+        assert not any(r.levelno >= logging.ERROR for r in caplog.records)
+
+    def test_transient_service_error_logs_warning_and_raises_service_error(self, caplog):
+        import logging
+
+        baas = MagicMock()
+        cause = BaasTransientServiceError("BaaS transport failure: ReadTimeout")
+        baas.get_ws_info.side_effect = cause
+        svc = _make_service(baas_service=baas)
+
+        with caplog.at_level(logging.WARNING, logger="start"):
+            with pytest.raises(BaasDeviceServiceError, match="ReadTimeout") as raised:
+                svc.get_device_connection(binding_id=12, operator=_operator("u001"))
+
+        assert not isinstance(raised.value, DeviceUnavailableError)
+        assert raised.value.__cause__ is cause
+        assert any(r.levelno == logging.WARNING for r in caplog.records)
+        assert not any(r.levelno >= logging.ERROR for r in caplog.records)
 
 
 class TestExecShellNew:
