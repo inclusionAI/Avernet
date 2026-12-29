@@ -15,6 +15,9 @@ use bcs_domain::{
 };
 use bcs_service_api::ServiceResult;
 use bcs_service_api::port::repo::{AppendMessageWithEvent, MessageRepoError, MessageRepoPort};
+use bcs_service_api::port::repo::message_delivery as delivery_api;
+use bcs_domain::message_delivery::MessageDeliveryStatus as Status;
+use super::delivery::capacity;
 
 /// In-memory implementation of [`MessageRepoPort`].
 #[derive(Debug, Default)]
@@ -558,6 +561,88 @@ mod tests;
 
 #[async_trait]
 impl bcs_service_api::port::repo::message_delivery::MessageDeliveryRepoPort for MemoryMessageRepo {
+    async fn waiting_capacity(&self, now_ms: i64, limit: usize) -> Result<Vec<delivery_api::WaitingCapacityCandidate>, delivery_api::MessageDeliveryRepoError> {
+        let sessions = self.sessions.read().await;
+        let mut heads = std::collections::BTreeMap::new();
+        let mut queued = std::collections::BTreeMap::new();
+        for d in sessions.values().flat_map(|s| &s.deliveries) {
+            if d.state.status == Status::Queued {
+                *queued.entry(&d.target_bot_id).or_insert(0) += 1;
+            } else if d.state.status == Status::WaitingCapacity {
+                let prior = heads.entry((&d.target_bot_id, &d.session_id)).or_insert(d);
+                if prior.source_session_seq > d.source_session_seq { *prior = d; }
+            }
+        }
+        let mut due: Vec<_> = heads.into_values().filter(|d| d.available_at_ms <= now_ms
+            && d.expire_at_ms.is_none_or(|t| t > now_ms)).collect();
+        due.sort_by_key(|d| (d.available_at_ms, &d.delivery_id));
+        Ok(due.into_iter().take(limit.min(32)).map(|d| delivery_api::WaitingCapacityCandidate {
+            delivery: d.clone(), queued: queued.get(&d.target_bot_id).copied().unwrap_or_default(),
+        }).collect())
+    }
+
+    async fn defer_waiting(&self, changes: Vec<delivery_api::DeliveryCompareAndSet>) -> Result<(), delivery_api::MessageDeliveryRepoError> {
+        if changes.len() > 32 { return Err(delivery_api::MessageDeliveryRepoError::Invalid("wait batch too large".into())); }
+        let env = if self.env.is_empty() { "local" } else { &self.env };
+        for change in &changes {
+            capacity::validate_change(env, change, Status::WaitingCapacity)?;
+        }
+        // A scan only moves retry times. Avoid cloning the whole message
+        // history and registry for a batch of independent metadata updates.
+        let mut sessions = self.sessions.write().await;
+        for change in changes {
+            let Some(session) = sessions.get_mut(&change.delivery.session_id) else { continue; };
+            let Some(row) = session.deliveries.iter_mut().find(|d| capacity::matches_waiter(d, &change)) else { continue; };
+            capacity::apply_deferral(row, &change.delivery);
+        }
+        Ok(())
+    }
+
+    async fn promote_waiting(&self, change: delivery_api::DeliveryCompareAndSet, policy_version: u64, max_queued: u32) -> Result<bool, delivery_api::MessageDeliveryRepoError> {
+        let env = if self.env.is_empty() { "local" } else { &self.env };
+        capacity::validate_change(env, &change, Status::Queued)?;
+        let next = &change.delivery;
+        let policy = self.policy.read().await;
+        if policy.version != policy_version { return Err(delivery_api::MessageDeliveryRepoError::Conflict); }
+        let mut sessions = self.sessions.write().await;
+        let used = capacity::occupancy(sessions.values().flat_map(|s| &s.deliveries), env, &next.target_bot_id, &next.session_id);
+        let rows = &mut sessions.get_mut(&next.session_id).ok_or(delivery_api::MessageDeliveryRepoError::Conflict)?.deliveries;
+        let Some(index) = rows.iter().position(|d| d.delivery_id == next.delivery_id) else {
+            return Err(delivery_api::MessageDeliveryRepoError::Conflict);
+        };
+        let current = &rows[index];
+        if !capacity::can_claim(current, &change) { return Err(delivery_api::MessageDeliveryRepoError::Conflict); }
+        if used.queued >= u64::from(max_queued) || rows.iter().any(|d| d.state.status == Status::WaitingCapacity
+            && d.target_bot_id == next.target_bot_id && d.source_session_seq < next.source_session_seq)
+        {
+            return Ok(false);
+        }
+        let now = next.updated_at_ms;
+        let eligible = |d: &bcs_domain::message_delivery::PersistedMessageDelivery| {
+            d.target_bot_id == next.target_bot_id && d.state.kind == bcs_domain::DeliveryType::Inject
+                && d.state.status == Status::PendingContext && d.bound_to_delivery_id.is_none()
+                && d.source_session_seq < next.source_session_seq && d.expire_at_ms.is_none_or(|t| t > now)
+        };
+        // Check all fallible increments under the writer before touching
+        // any row. No copy of the Session's completed deliveries is needed.
+        if rows.iter().any(|d| eligible(d) && d.state.state_version == u64::MAX) {
+            return Err(delivery_api::MessageDeliveryRepoError::Invalid("state version exhausted".into()));
+        }
+        let row = &mut rows[index];
+        row.state = next.state;
+        row.wait_reason = None;
+        row.last_error_code = None;
+        row.available_at_ms = now;
+        row.updated_at_ms = now;
+        for context in rows.iter_mut().filter(|d| eligible(d)) {
+            context.state.status = Status::Bound;
+            context.state.state_version += 1;
+            context.bound_to_delivery_id = Some(next.delivery_id.clone());
+            context.updated_at_ms = now;
+        }
+        Ok(true)
+    }
+
     async fn bounded_contexts(&self, carrier: &str, limit: usize) -> Result<bcs_service_api::port::repo::message_delivery::BoundDeliveryContexts, bcs_service_api::port::repo::message_delivery::MessageDeliveryRepoError> {
         let sessions = self.sessions.read().await;
         let mut rows: Vec<_> = sessions.values().flat_map(|s| &s.deliveries).filter(|d| d.bound_to_delivery_id.as_deref() == Some(carrier) && d.state.status == bcs_domain::message_delivery::MessageDeliveryStatus::Bound).collect();
@@ -597,7 +682,7 @@ impl bcs_service_api::port::repo::message_delivery::MessageDeliveryRepoPort for 
         Ok(self.list_deliveries(None).await?.iter().filter(|d| d.target_bot_id == bot && super::delivery::active(d)).count() as u64)
     }
     async fn lane_blocked(&self, row: &bcs_domain::message_delivery::PersistedMessageDelivery) -> Result<bool, bcs_service_api::port::repo::message_delivery::MessageDeliveryRepoError> {
-        Ok(self.list_deliveries(Some(&row.session_id)).await?.iter().any(|d| d.target_bot_id == row.target_bot_id && d.delivery_id != row.delivery_id && d.state.kind == bcs_domain::DeliveryType::Send && (super::delivery::active(d) || (d.state.status == bcs_domain::message_delivery::MessageDeliveryStatus::Queued && d.source_session_seq < row.source_session_seq))))
+        Ok(self.list_deliveries(Some(&row.session_id)).await?.iter().any(|d| d.target_bot_id == row.target_bot_id && d.delivery_id != row.delivery_id && d.state.kind == bcs_domain::DeliveryType::Send && (super::delivery::active(d) || (matches!(d.state.status, Status::Queued | Status::WaitingCapacity) && d.source_session_seq < row.source_session_seq))))
     }
     async fn queued_heads(&self, bot: &str, after: &str, limit: usize) -> Result<Vec<bcs_service_api::core::message_delivery::DeliveryScheduleEntry>, bcs_service_api::port::repo::message_delivery::MessageDeliveryRepoError> {
         use bcs_domain::{DeliveryType, message_delivery::MessageDeliveryStatus as S};
@@ -678,14 +763,43 @@ impl MemoryMessageRepo {
     pub async fn compose_delivery_transaction<F>(&self,
         changes: Vec<bcs_service_api::port::repo::message_delivery::DeliveryCompareAndSet>,
         admission: Vec<bcs_service_api::port::repo::message_delivery::AdmitMessageDeliveries>,
+        events: Vec<bcs_service_api::port::repo::AppendEventRecord>,
+        has_business: bool,
+        commit: F,
+    ) -> Result<Vec<delivery_api::DeliveryAdmissionResult>, delivery_api::MessageDeliveryRepoError>
+    where F: FnOnce() -> Result<(), bcs_service_api::port::repo::EventRepoError> + Send {
+        self.compose(changes, admission, events, has_business, false, commit).await
+    }
+
+    /// Only called after the Collaboration Store validates the terminal Run.
+    pub async fn compose_run_result_transaction<F>(&self,
+        admission: Option<delivery_api::AdmitMessageDeliveries>,
+        events: Vec<bcs_service_api::port::repo::AppendEventRecord>,
+        commit: F,
+    ) -> Result<Vec<delivery_api::DeliveryAdmissionResult>, delivery_api::MessageDeliveryRepoError>
+    where F: FnOnce() -> Result<(), bcs_service_api::port::repo::EventRepoError> + Send {
+        self.compose(Vec::new(), admission.into_iter().collect(), events, true, true, commit).await
+    }
+
+    async fn compose<F>(&self,
+        changes: Vec<delivery_api::DeliveryCompareAndSet>,
+        admission: Vec<delivery_api::AdmitMessageDeliveries>,
         mut events: Vec<bcs_service_api::port::repo::AppendEventRecord>,
         has_business: bool,
+        run_result: bool,
         commit: F,
     ) -> Result<Vec<bcs_service_api::port::repo::message_delivery::DeliveryAdmissionResult>,
         bcs_service_api::port::repo::message_delivery::MessageDeliveryRepoError>
     where F: FnOnce() -> Result<(), bcs_service_api::port::repo::EventRepoError> + Send {
         use bcs_service_api::port::repo::message_delivery::{DeliveryAdmissionResult, MessageDeliveryRepoError as Error};
         if admission.windows(2).any(|w| w[0].message.session_id != w[1].message.session_id || (w[0].flow_kind == bcs_domain::message_delivery::DeliveryFlowKind::DirectA2a) != (w[1].flow_kind == bcs_domain::message_delivery::DeliveryFlowKind::DirectA2a)) { return Err(Error::Invalid("batch must share a session".into())); }
+        let _policy = if run_result && let Some(version) = admission.first().and_then(|c| c.targets.first())
+            .and_then(|t| t.semantic_projection_json["policy_version"].as_u64())
+        {
+            let current = self.policy.read().await;
+            if version != current.version { return Err(Error::Conflict); }
+            Some(current)
+        } else { None };
         let mut registry = match &self.registry { Some(registry) => Some(registry.entries.lock().await), None => None };
         let mut registry_staged = registry.as_deref().cloned();
         let mut sessions = self.sessions.write().await;
@@ -693,10 +807,36 @@ impl MemoryMessageRepo {
         let env = if self.env.is_empty() { "local" } else { &self.env };
         let mut rows: Vec<_> = staged.values().flat_map(|s| s.deliveries.iter().cloned()).collect();
         if changes.iter().any(|c| c.delivery.env != env) { return Err(Error::Invalid("environment mismatch".into())); }
+        let released = capacity::releases(&rows, &changes);
         super::delivery::apply_changes(&mut rows, &changes)?;
+        for (bot, (now, slots)) in released {
+            let mut heads = std::collections::BTreeMap::new();
+            for (index, d) in rows.iter().enumerate().filter(|(_, d)| d.target_bot_id == bot && d.state.status == Status::WaitingCapacity) {
+                let prior = heads.entry(&d.session_id).or_insert(index);
+                if rows[*prior].source_session_seq > d.source_session_seq { *prior = index; }
+            }
+            let mut due: Vec<_> = heads.into_values().filter(|&i| {
+                let d = &rows[i];
+                d.wait_reason == Some(bcs_domain::message_delivery::DeliveryWaitReason::BotCapacity)
+                    && (d.state.state_version == 1 || d.available_at_ms != d.created_at_ms)
+                    && d.expire_at_ms.is_none_or(|t| t > now)
+            }).collect();
+            due.sort_by_key(|&i| {
+                let d = &rows[i];
+                (d.created_at_ms, &d.delivery_id)
+            });
+            for index in due.into_iter().take(slots) {
+                let first = &mut rows[index];
+                first.available_at_ms = first.created_at_ms;
+                first.state.state_version = first.state.state_version.checked_add(1)
+                    .ok_or_else(|| Error::Invalid("state version exhausted".into()))?;
+                first.updated_at_ms = now;
+            }
+        }
         let mut result = Vec::new();
         for command in admission {
             super::delivery::validate_admission(&command)?;
+            if run_result { capacity::validate_result(&command)?; }
             let entry = staged.entry(command.message.session_id.clone()).or_default();
             if let Some(id) = command.message.client_msg_id.as_deref() {
                 if let Some(message) = entry.messages.iter().find(|m| m.sender_id == command.message.sender_id && m.client_msg_id.as_deref() == Some(id)) {
@@ -728,7 +868,7 @@ impl MemoryMessageRepo {
             entry.seq = entry.seq.checked_add(1 + i64::from(command.display_message.is_some())).ok_or_else(|| Error::Invalid("sequence exhausted".into()))?;
             if direct { registry_staged.as_mut().unwrap().get_mut(&command.message.session_id).unwrap().current_msg_seq = Some(entry.seq); }
             let message = super::delivery::canonical(&command, entry.seq);
-            let (deliveries, context_changes) = super::delivery::plan_admission(env, &command, entry.seq, &rows, None)?;
+            let (deliveries, context_changes) = super::delivery::plan_admission(env, &command, entry.seq, &rows, None, run_result)?;
             super::delivery::apply_changes(&mut rows, &context_changes)?;
             if deliveries.iter().any(|new| rows.iter().any(|old| old.delivery_id == new.delivery_id
                 || (new.run_id.is_some() && new.run_id == old.run_id))) { return Err(Error::Conflict); }

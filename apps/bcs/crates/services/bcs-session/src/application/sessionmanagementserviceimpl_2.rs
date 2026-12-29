@@ -140,7 +140,11 @@ impl SessionManagementService for SessionManagementServiceImpl {
     }
 
     async fn get(&self, session_id: &str) -> Result<Option<Session>, SessionUseCaseError> {
-        Ok(self.repo.get(session_id).await)
+        // Recovery must distinguish a failed lookup from a missing Session.
+        // Legacy clients receive the error text, so keep store details private.
+        self.repo.try_get(session_id).await.map_err(|_| {
+            SessionUseCaseError::Internal(ServiceError::InternalError("session lookup failed".into()))
+        })
     }
 
     async fn belongs_to_group(

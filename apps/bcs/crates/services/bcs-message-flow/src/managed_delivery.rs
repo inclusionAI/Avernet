@@ -65,7 +65,10 @@ impl BotMutationLocks {
     }
 }
 
+mod capacity;
+
 pub struct ManagedMessageDelivery {
+    capacity_released: tokio::sync::Notify,
     repo: Arc<dyn MessageDeliveryRepoPort>,
     mutations: BotMutationLocks,
     admission_available: std::sync::atomic::AtomicBool,
@@ -81,6 +84,7 @@ impl ManagedMessageDelivery {
     pub fn new(repo: Arc<dyn MessageDeliveryRepoPort>) -> Self {
         Self {
             repo,
+            capacity_released: Default::default(),
             mutations: Default::default(),
             admission_available: std::sync::atomic::AtomicBool::new(true),
             changes: tokio::sync::broadcast::channel(256).0,
@@ -127,6 +131,8 @@ impl ManagedMessageDelivery {
         &self,
         mut command: DeliveryTransitionCommand,
     ) -> Result<PersistedMessageDelivery, ManagedDeliveryError> {
+        // A normal lifecycle write cannot claim capacity or bind context.
+        if command.event == Event::CapacityAvailable { return Err(ManagedDeliveryError::Conflict); }
         // Only discover immutable ownership before locking. State is reloaded
         // and validated below after all source/reply-target locks are held.
         let initial = self.repo.get_delivery(&command.delivery_id).await?.ok_or(ManagedDeliveryError::NotFound)?;
@@ -158,7 +164,8 @@ impl ManagedMessageDelivery {
         let primary = self.repo.get_delivery(&command.delivery_id).await?.ok_or(ManagedDeliveryError::NotFound)?;
         if primary.target_bot_id != owner { return Err(ManagedDeliveryError::Conflict); }
         let mut rows = vec![primary.clone()];
-        if primary.state.kind == DeliveryType::Send && matches!(command.event, Event::CancelRequested | Event::Completed | Event::Failed | Event::TransportRejected | Event::Aborted | Event::PreparationFailed | Event::QueueExpired | Event::DefinitelyNotSent { .. } | Event::ResolveNotSent | Event::ResolveStopped) {
+        if primary.state.status != Status::WaitingCapacity && primary.state.kind == DeliveryType::Send
+            && matches!(command.event, Event::CancelRequested | Event::Completed | Event::Failed | Event::TransportRejected | Event::Aborted | Event::PreparationFailed | Event::QueueExpired | Event::DefinitelyNotSent { .. } | Event::ResolveNotSent | Event::ResolveStopped) {
             rows.extend(self.repo.lookup(DeliveryLookup::Bound(primary.delivery_id.clone())).await?);
             if !primary.state.may_have_been_sent || matches!(command.event, Event::DefinitelyNotSent { .. } | Event::ResolveNotSent) {
                 rows.extend(self.repo.lookup(DeliveryLookup::Successor { bot: primary.target_bot_id.clone(), session: primary.session_id.clone(), after_seq: primary.source_session_seq, exclude: primary.delivery_id.clone(), now_ms: command.now_ms }).await?);
@@ -286,6 +293,10 @@ impl ManagedMessageDelivery {
         }
         let mut primary = original.clone();
         primary.state = outcome.state;
+        if original.state.status == Status::WaitingCapacity {
+            primary.wait_reason = None;
+            primary.last_error_code = (event == Event::PreparationFailed).then(|| "run_result_scope_invalid".into());
+        }
         if primary.state.status != original.state.status
             && matches!(primary.state.status, Status::Unknown | Status::CancelUnknown)
         {
@@ -337,6 +348,9 @@ impl ManagedMessageDelivery {
         let task_timeout = command.transport_context_json.as_ref().and_then(|v| v.get("task_timeout")).and_then(|v| v.as_bool()) == Some(true);
         if event == Event::StartSend {
             primary.wait_reason = None;
+            if primary.last_error_code.as_deref() == Some("run_result_check_unavailable") {
+                primary.last_error_code = None;
+            }
             if primary.run_id.is_none() || primary.idempotency_key.is_none() {
                 return Err(ManagedDeliveryError::Conflict);
             }
@@ -487,9 +501,19 @@ impl ManagedMessageDelivery {
                 notifications.extend(reply.deliveries);
             }
         }
+        if original.state.status == Status::Queued && primary.state.status != Status::Queued {
+            self.capacity_released.notify_one();
+        }
         let _ = self.changes.send(notifications);
         if let Some(hook) = &self.instrumentation {
             if event == Event::StartSend { hook.event("started", &primary); }
+            if original.state.status == Status::WaitingCapacity {
+                hook.event(match primary.state.status {
+                    Status::Expired => "capacity_expired",
+                    Status::Cancelled => "capacity_cancelled",
+                    _ => "capacity_invalid",
+                }, &primary);
+            }
             if primary.state.status != original.state.status && matches!(primary.state.status, Status::Completed | Status::Failed | Status::Cancelled | Status::Expired | Status::RejectedCapacity) { hook.event("terminal", &primary); }
         }
         tracing::debug!(message_id = %primary.source_message_id, delivery_id = %primary.delivery_id,
@@ -523,6 +547,17 @@ impl ManagedMessageDelivery {
 
 #[async_trait]
 impl ManagedMessageDeliveryService for ManagedMessageDelivery {
+    async fn recover_capacity(&self, preparation: &dyn bcs_service_api::ManagedDeliveryPreparationService, timeout: std::time::Duration) -> Result<(), ManagedDeliveryError> {
+        self.check_capacity(preparation, timeout).await
+    }
+    async fn capacity_released(&self) { self.capacity_released.notified().await }
+    async fn defer_preparation(&self, row: PersistedMessageDelivery) -> Result<(), ManagedDeliveryError> {
+        if row.state.status != Status::Queued || row.state.may_have_been_sent
+            || row.semantic_projection_json.get("state_machine_run_result").is_none() {
+            return Err(ManagedDeliveryError::Conflict);
+        }
+        self.defer_capacity(vec![(row, true)]).await
+    }
     async fn bounded_contexts(&self, carrier: &str, limit: usize) -> Result<BoundDeliveryContexts, ManagedDeliveryError> {
         let start = std::time::Instant::now();
         let result = self.repo.bounded_contexts(carrier, limit).await;

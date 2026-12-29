@@ -9,17 +9,26 @@ pub(crate) async fn prepare(flow: &BcsMessageFlow, c: StateMachineResultPublishC
     let service = flow.session_management.as_ref().ok_or_else(|| ServiceError::InternalError("Run result Session service unavailable".into()))?;
     let Some(session) = service.get(&c.session_id).await.map_err(|e| ServiceError::InternalError(e.to_string()))? else { return Ok(None); };
     if session.group_id != c.group_id || session.session_kind != SessionKind::Chat || session.status != SessionStatus::Running { return Ok(None); }
-    let Some(mut group) = flow.group.get(&c.group_id).await else { return Ok(None); };
-    if group.status == bcs_domain::GroupStatus::Closed { return Ok(None); }
+    let Some(mut group) = flow.group.try_get(&c.group_id).await? else { return Ok(None); };
+    if group.status != bcs_domain::GroupStatus::Active { return Ok(None); }
     group.participants = session.participants;
     if !group.participants.iter().any(|p| p.bot_uuid == c.sender_bot_id && p.actor_kind == ActorKind::Bot)
-        || flow.registry.get(&c.sender_bot_id).await.is_none() { return Ok(None); }
+        || !flow.registry.try_get(&c.sender_bot_id).await?.is_some_and(|b|
+            b.bot_uuid == c.sender_bot_id && b.actor_kind == ActorKind::Bot) { return Ok(None); }
     let mut projection = serde_json::to_value(crate::queued_group::QueuedGroupProjection::system(&group, &c.sender_bot_id, false)?)?;
-    // Drain semantics allow this terminal receipt even if ordinary admission is
-    // disabled. Capacity rejection remains durable and does not imply a wakeup.
+    // Drain even when ordinary admission is disabled. Only the validated
+    // terminal transaction can use the deadline below for capacity waiting.
     projection["drain_context"] = serde_json::json!(true);
     projection["state_machine_run_result"] = serde_json::json!(c.run_id);
-    let policy = match &flow.delivery_policy { Some(p) => p.snapshot.read().await.policy.clone(), None => Default::default() };
+    let (max_queued, ttl) = match &flow.delivery_policy {
+        Some(live) => {
+            let snapshot = live.snapshot.read().await;
+            projection["policy_version"] = serde_json::json!(snapshot.version);
+            (snapshot.policy.bot(&c.sender_bot_id).max_queued, snapshot.policy.queue_ttl_ms.map(|ms| ms as i64))
+        }
+        None => (bcs_config_api::message_delivery::DeliveryPolicy::default().defaults.max_queued, None),
+    };
+    let now_ms = i64::try_from(c.created_at_ms).map_err(|_| ServiceError::InternalError("invalid Run result timestamp".into()))?;
     let id = format!("run-result:{}", c.run_id);
     Ok(Some(AdmitMessageDeliveries {
         display_message: None, message_id: id.clone(), event: None,
@@ -31,7 +40,7 @@ pub(crate) async fn prepare(flow: &BcsMessageFlow, c: StateMachineResultPublishC
             created_at: c.created_at_ms, run_id: c.run_id },
         flow_kind: DeliveryFlowKind::System,
         targets: vec![DeliveryAdmissionTarget { rejection: None, target_bot_id: c.sender_bot_id.clone(), kind: DeliveryType::Send,
-            max_queued: policy.bot(&c.sender_bot_id).max_queued, semantic_projection_json: projection, run_id: None }],
-        now_ms: c.created_at_ms as i64, expire_at_ms: None,
+            max_queued, semantic_projection_json: projection, run_id: None }],
+        now_ms, expire_at_ms: ttl.map(|ms| now_ms.saturating_add(ms)),
     }))
 }

@@ -97,6 +97,7 @@ def test_delivery_status_schema_covers_every_persisted_public_state() -> None:
         "bound",
         "consumed",
         "discarded_context",
+        "waiting_capacity",
     ]
 
 

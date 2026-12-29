@@ -225,7 +225,11 @@ impl DbPlugin for ObservedDb {
         use bcs_db_api::{DbTransactionStep as Step, DbError};
         use std::sync::atomic::Ordering::SeqCst;
         let sequence = matches!(steps.first(), Some(Step::Query(stmt)) if stmt.sql().starts_with("SELECT current_msg_seq FROM bcs_session_registry"));
-        let admission = matches!(steps.first(), Some(Step::ExecuteChecked { statement, .. }) if statement.sql().starts_with("UPDATE bcs_session_registry SET current_msg_seq"));
+        // Bot capacity locks now precede the Session CAS. Observe the
+        // checked sequence write regardless of the number of locked Bots.
+        let admission = steps.iter().any(|step| matches!(step,
+            Step::ExecuteChecked { statement, .. }
+                if statement.sql().starts_with("UPDATE bcs_session_registry SET current_msg_seq")));
         if admission {
             self.admission_attempts.fetch_add(1, SeqCst);
             if self.fail_admissions.load(SeqCst) { return Err(DbError::ConditionFailed { expected: 1, actual: 0 }); }

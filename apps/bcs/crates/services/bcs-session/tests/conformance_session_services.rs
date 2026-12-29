@@ -101,8 +101,13 @@ impl SessionRepoPort for FailingMembershipSessionRepo {
         unimplemented!("not used by membership error test")
     }
 
-    async fn get(&self, _session_id: &str) -> Option<Session> {
-        unimplemented!("not used by membership error test")
+    async fn get(&self, session_id: &str) -> Option<Session> {
+        self.try_get(session_id).await.ok().flatten()
+    }
+
+    async fn try_get(&self, session_id: &str) -> ServiceResult<Option<Session>> {
+        if session_id == "missing" { return Ok(None); }
+        Err(ServiceError::InternalError("session store unavailable".into()))
     }
 
     async fn belongs_to_group(&self, _session_id: &str, _group_id: &str) -> bool {
@@ -191,6 +196,20 @@ impl SessionRepoPort for FailingMembershipSessionRepo {
     async fn delete(&self, _session_id: &str) -> ServiceResult<bool> {
         unimplemented!("not used by membership error test")
     }
+}
+
+#[tokio::test]
+async fn session_read_failure_is_distinct_from_a_missing_session() {
+    let service = SessionManagementServiceImpl::new(
+        Arc::new(FailingMembershipSessionRepo),
+        Arc::new(MemoryGroupRepo::new()),
+    );
+    assert!(matches!(service.get("missing").await, Ok(None)));
+    assert!(matches!(
+        service.get("active").await,
+        Err(SessionUseCaseError::Internal(ServiceError::InternalError(message)))
+            if message == "session lookup failed"
+    ));
 }
 
 #[tokio::test]

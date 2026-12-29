@@ -40,6 +40,8 @@ pub enum MessageDeliveryStatus {
     Bound,
     Consumed,
     DiscardedContext,
+    /// Unattempted private RunResult awaiting a queued slot.
+    WaitingCapacity,
 }
 
 impl MessageDeliveryStatus {

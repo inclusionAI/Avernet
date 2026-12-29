@@ -166,6 +166,16 @@ pub enum ManagedDeliveryError {
 
 #[async_trait]
 pub trait ManagedMessageDeliveryService: Send + Sync {
+    /// Recheck at most 32 due private RunResults. No transport I/O.
+    async fn recover_capacity(
+        &self,
+        preparation: &dyn ManagedDeliveryPreparationService,
+        timeout: std::time::Duration,
+    ) -> Result<(), ManagedDeliveryError>;
+    /// Coalesced release hint. A periodic scan covers missed notifications.
+    async fn capacity_released(&self);
+    /// A transient pre-send read failed. Retain the original unstarted Send.
+    async fn defer_preparation(&self, row: PersistedMessageDelivery) -> Result<(), ManagedDeliveryError>;
     async fn admit_batch(&self, _commands: Vec<AdmitMessageDeliveries>) -> Result<Vec<DeliveryAdmissionResult>, ManagedDeliveryError> {
         Err(ManagedDeliveryError::Conflict)
     }
@@ -231,7 +241,16 @@ pub struct PreparedManagedDelivery {
 /// not implemented by a transport adapter; adapters only perform typed I/O.
 #[async_trait]
 pub trait ManagedDeliveryPreparationService: Send + Sync {
+    /// False is an authoritative denial. Read failures must remain retryable.
+    async fn authorize_capacity(&self, _row: &PersistedMessageDelivery) -> crate::ServiceResult<bool> {
+        Err(crate::ServiceError::InternalError("RunResult authorization unavailable".into()))
+    }
     async fn is_available(&self, bot_id: &str) -> bool;
+    /// A failed route lookup is not evidence that the Bot is offline.
+    /// Implementations with an infallible connection probe can use the default.
+    async fn try_is_available(&self, bot_id: &str) -> crate::ServiceResult<bool> {
+        Ok(self.is_available(bot_id).await)
+    }
     /// Revalidate a prepared target before send-start. False discards the
     /// preparation but retains queued work; it is not a transport failure.
     async fn still_valid(&self, _prepared: &PreparedManagedDelivery) -> bool { true }

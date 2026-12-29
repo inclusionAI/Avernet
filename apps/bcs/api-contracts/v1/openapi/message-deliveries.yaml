@@ -135,6 +135,7 @@ DeliveryStatusView:
         - bound
         - consumed
         - discarded_context
+        - waiting_capacity
     state_version:
       type: integer
       format: uint64

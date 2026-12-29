@@ -5,6 +5,8 @@ use bcs_domain::message_delivery::{MessageDeliveryState, MessageDeliveryStatus};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeliveryLifecycleEvent {
+    /// Only the capacity-fenced promotion transaction may persist this decision.
+    CapacityAvailable,
     /// Authorization to start one attempt; not evidence of downstream receipt.
     StartSend,
     /// Transport submission is not proof of Bot receipt.

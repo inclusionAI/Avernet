@@ -60,7 +60,7 @@ fn control_batch(all: &[PersistedMessageDelivery], now_ms: i64, limit: usize) ->
 
 fn expired_batch(all: &[PersistedMessageDelivery], now_ms: i64, limit: usize) -> Vec<PersistedMessageDelivery> {
     let mut result = Vec::new();
-    let statuses = [Status::Queued, Status::PendingContext, Status::Unknown, Status::CancelUnknown];
+    let statuses = [Status::Queued, Status::PendingContext, Status::Unknown, Status::CancelUnknown, Status::WaitingCapacity];
     for (index, status) in statuses.into_iter().enumerate() {
         let remaining_statuses = statuses.len() - index;
         let size = (limit - result.len()).div_ceil(remaining_statuses);

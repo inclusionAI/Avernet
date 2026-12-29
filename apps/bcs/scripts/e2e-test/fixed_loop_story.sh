@@ -6,7 +6,18 @@ if [[ -n "$(mock_view_base_url)" ]]; then
     E2E_TESTS_STORIES+=(story_nested_fixed_loop_workflows)
     E2E_TESTS_STORIES+=(story_state_machine_result_queue)
     E2E_TESTS_STORIES+=(story_state_machine_failure_results)
+    E2E_TESTS_STORIES+=(story_state_machine_result_capacity)
 fi
+
+story_state_machine_result_capacity() {
+    info "Story: private Run results wait for a free Bot queue slot"
+    local result=0
+    python3 "$SCRIPT_DIR/run_result_capacity_story.py" \
+        --base-url "$BCS_API_BASE_URL" --mock-url "$(mock_view_base_url)" \
+        --mock-sink-url "$(mock_sink_base_url)" \
+        --human "$BCS_MOCK_USER_ID" || result=$?
+    assert_eq "Full queue preserves private Run results, expiry and Session scope" "$result" "0"
+}
 
 story_state_machine_failure_results() {
     info "Story: abnormal Runs publish private results and deleted Sessions suppress delivery"

@@ -41,7 +41,7 @@ fn valid(state: MessageDeliveryState) -> bool {
                 )
         }
         DeliveryType::Send => match state.status {
-            Queued | RejectedCapacity => !state.may_have_been_sent,
+            WaitingCapacity | Queued | RejectedCapacity => !state.may_have_been_sent,
             // Expired also represents an uncertain attempt whose bounded
             // quarantine elapsed, so it intentionally preserves possible-send
             // evidence instead of pretending the transport was never reached.
@@ -103,6 +103,7 @@ impl MessageDeliveryCoreService for MessageDeliveryCore {
             }
         } else {
             match event {
+                Event::CapacityAvailable if current.status == Status::WaitingCapacity => Status::Queued,
                 Event::StartSend if current.status == Status::Queued => {
                     result.state.may_have_been_sent = true;
                     Status::Dispatching
@@ -143,7 +144,7 @@ impl MessageDeliveryCoreService for MessageDeliveryCore {
                     _ => return Err(invalid()),
                 },
                 Event::CancelRequested => match current.status {
-                    Status::Queued => Status::Cancelled,
+                    Status::WaitingCapacity | Status::Queued => Status::Cancelled,
                     Status::Dispatching | Status::Running | Status::Unknown => {
                         result.request_abort = true;
                         Status::Cancelling
@@ -167,11 +168,11 @@ impl MessageDeliveryCoreService for MessageDeliveryCore {
                 Event::Completed if active(current.status) => Status::Completed,
                 Event::Failed if active(current.status) => Status::Failed,
                 Event::Aborted if active(current.status) => Status::Cancelled,
-                Event::PreparationFailed if current.status == Status::Queued => Status::Failed,
+                Event::PreparationFailed if matches!(current.status, Status::WaitingCapacity | Status::Queued) => Status::Failed,
                 Event::QueueExpired
                     if matches!(
                         current.status,
-                        Status::Queued | Status::Unknown | Status::CancelUnknown
+                        Status::WaitingCapacity | Status::Queued | Status::Unknown | Status::CancelUnknown
                     ) =>
                 {
                     Status::Expired
@@ -194,7 +195,7 @@ impl MessageDeliveryCoreService for MessageDeliveryCore {
             .ok_or(DeliveryLifecycleError::VersionExhausted)?;
         result.changed = true;
         result.release_active = active(current.status) && !active(next);
-        if current.kind == DeliveryType::Send && terminal(next) {
+        if current.kind == DeliveryType::Send && current.status != Status::WaitingCapacity && terminal(next) {
             result.context_action = if result.state.may_have_been_sent {
                 DeliveryContextAction::Consume
             } else {
