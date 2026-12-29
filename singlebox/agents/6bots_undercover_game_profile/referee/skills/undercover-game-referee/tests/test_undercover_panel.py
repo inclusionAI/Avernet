@@ -86,6 +86,36 @@ class UndercoverPanelParamsTest(unittest.TestCase):
             self.assertEqual(command[command.index("--panel-tab-closable") + 1], "false")
             self.assertEqual(command[command.index("--panel-component") + 1], "bcsPanel.UndercoverGamePanel")
 
+    def test_same_group_rematch_keeps_vote_artifacts_and_history_session_local(self) -> None:
+        def prepare(session, actor, speech):
+            self.state.update(session_id=session, human_actor_id=actor, phase="AWAIT_VOTE_START")
+            rnd = self.state["rounds"][0]
+            rnd["speeches"]["1"]["display"] = speech
+            rnd["votes"]["1"]["display"] = "unpublished-ballot"
+            undercover.save_state(self.state)
+            return undercover.prepare_vote_run(session, retry=False)
+
+        first = prepare("group-game:first", "human-old", "old-clue")
+        paths = ("yaml_path", "input_path", "panel_params_path")
+        original = {key: Path(first[key]).read_bytes() for key in paths}
+        second = prepare("group-game:second", "human-new", "new-clue")
+
+        self.assertNotEqual(first["panel_tab"]["id"], second["panel_tab"]["id"])
+        for key in paths:
+            self.assertNotEqual(first[key], second[key])
+            self.assertEqual(Path(first[key]).read_bytes(), original[key])
+        panel = json.loads(Path(second["panel_params_path"]).read_text(encoding="utf-8"))
+        shared = json.loads(Path(second["input_path"]).read_text(encoding="utf-8"))
+        self.assertEqual(panel["gameSessionId"], "group-game:second")
+        self.assertEqual(panel["nodeActorMap"]["vote_1"], "human-new")
+        for data, history in ((panel, "publicHistory"), (shared, "history")):
+            self.assertEqual(data[history][0]["speeches"][0]["text"], "new-clue")
+            self.assertNotIn("voteHistory", data)
+            payload = json.dumps(data, ensure_ascii=False)
+            for private in ("human-old", "old-clue", "unpublished-ballot", "private raw",
+                            "raw vote", *self.state["words"].values()):
+                self.assertNotIn(private, payload)
+
     def test_submission_command_matches_rendered_metadata(self) -> None:
         self.state["phase"] = "AWAIT_START"; self.state["round"] = 0; self.state["rounds"] = []
         undercover.save_state(self.state)
