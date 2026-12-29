@@ -10,7 +10,7 @@ use bcs_db_api::{
 use bcs_db_local::LocalSqliteDbPlugin;
 use bcs_service_api::port::NewEvent;
 use bcs_service_api::port::repo::{
-    AddSessionParticipantWithEvent, AppendEventRecord, NewSessionParams,
+    AddSessionParticipantWithEvent, AppendEventRecord, CreateSessionWithEvent, NewSessionParams,
     RemoveSessionParticipantWithEvent, SessionRepoPort,
     UpdateSessionParticipantMessageViewScopeWithEvent,
 };
@@ -1166,4 +1166,608 @@ async fn sqlite_max_created_at_by_group_ids_never_counts_another_environment() {
 
     assert_eq!(created.len(), 1);
     assert_eq!(created.get("act-shared-g"), Some(&1_700_000_100_000));
+}
+
+// ---------------------------------------------------------------------------
+// Session-create retry contract (CR rework round 4): `insert_session` runs
+// through `bcs_db_api::transaction_with_lock_wait_retry`, the SINGLE retry
+// layer for this path. These tests pin the reviewer-requested behaviors from
+// the real-database experiments on a parallel session-create retry change:
+// only a structured MySQL 1205 statement timeout is replayed (within the
+// shared budget), and every ambiguous or unrelated failure — commit
+// failures, duplicate keys whose key VALUE carries lock-wait-looking digits,
+// SQLite `database is locked`, plain backend errors — is fail-closed with
+// one attempt and the original error preserved.
+// ---------------------------------------------------------------------------
+
+/// The error shape minted at the failure boundary.
+enum CreateFailShape {
+    /// Structured `DbError::LockWaitTimeout`, exactly what the bundled
+    /// MySQL plugin mints for a statement phase 1205 after its confirmed
+    /// rollback.
+    LockWaitTimeout,
+    /// `DbError::CommitFailed` — an ambiguous commit outcome, never retried
+    /// even when its text mentions 1205.
+    CommitFailed,
+    /// Raw backend text passed through unchanged (`DbError::Backend`).
+    Backend,
+}
+
+/// Wraps a real plugin and fails the first `leading_failures` transaction
+/// calls with the configured shape before delegating. The mock IS the
+/// plugin boundary, so the retried production runner sees exactly the
+/// variant a real backend would report.
+struct FailingCreateDb {
+    inner: Arc<dyn DbPlugin>,
+    leading_failures: usize,
+    shape: CreateFailShape,
+    message: String,
+    transactions: AtomicUsize,
+}
+
+impl FailingCreateDb {
+    fn new(
+        inner: Arc<dyn DbPlugin>,
+        leading_failures: usize,
+        shape: CreateFailShape,
+        message: String,
+    ) -> Self {
+        Self {
+            inner,
+            leading_failures,
+            shape,
+            message,
+            transactions: AtomicUsize::new(0),
+        }
+    }
+
+    fn transactions(&self) -> usize {
+        self.transactions.load(Ordering::SeqCst)
+    }
+}
+
+#[async_trait]
+impl DbPlugin for FailingCreateDb {
+    async fn query(&self, statement: DbStatement) -> DbResult<Vec<DbRow>> {
+        self.inner.query(statement).await
+    }
+    async fn execute(&self, statement: DbStatement) -> DbResult<DbExecuteResult> {
+        self.inner.execute(statement).await
+    }
+    async fn transaction(
+        &self,
+        steps: Vec<DbTransactionStep>,
+    ) -> DbResult<Vec<DbTransactionStepResult>> {
+        let call = self.transactions.fetch_add(1, Ordering::SeqCst);
+        if call < self.leading_failures {
+            return Err(match self.shape {
+                CreateFailShape::LockWaitTimeout => DbError::LockWaitTimeout(self.message.clone()),
+                CreateFailShape::CommitFailed => DbError::CommitFailed(self.message.clone()),
+                CreateFailShape::Backend => DbError::Backend(self.message.clone()),
+            });
+        }
+        self.inner.transaction(steps).await
+    }
+    async fn health_check(&self) -> DbResult<DbHealth> {
+        self.inner.health_check().await
+    }
+}
+
+const SQLITE_LOCKED_MESSAGE: &str = "sqlite transaction execute failed: database is locked";
+
+fn lock_wait_1205_message() -> String {
+    "mysql transaction execute failed: ERROR HY000 (1205): Lock wait timeout exceeded; \
+     try restarting transaction"
+        .to_string()
+}
+
+fn commit_ambiguous_1205_message() -> String {
+    "commit mysql transaction failed: ERROR HY000 (1205): Lock wait timeout exceeded".to_string()
+}
+
+/// The exact access-layer shape a duplicate entry reports when the colliding
+/// key VALUE happens to end in the digits of another MySQL error code.
+fn duplicate_key_message(key_value: &str) -> String {
+    format!(
+        "mysql transaction execute failed: Server error: \
+         `ERROR 23000 (1062): Duplicate entry '{key_value}' for key 'PRIMARY'"
+    )
+}
+
+fn create_with_event_params(session_id: &str) -> NewSessionParams {
+    NewSessionParams {
+        id: Some(session_id.to_string()),
+        participants: vec![Participant::bot("bot-1", ParticipantRole::Driver)],
+        ..NewSessionParams::default()
+    }
+}
+
+fn session_created_event(session_id: &str, group_id: &str, suffix: &str) -> AppendEventRecord {
+    AppendEventRecord {
+        event: NewEvent {
+            event_id: format!("evt-session-created-{suffix}"),
+            event_type: "session.created".to_string(),
+            schema_version: EVENT_SCHEMA_VERSION_V1.to_string(),
+            producer: "session-store-test".to_string(),
+            producer_key: format!("evt-session-created-{suffix}"),
+            occurred_at: "2026-12-28T12:00:00.000Z".to_string(),
+            subject: EventSubject {
+                subject_type: "session".to_string(),
+                id: session_id.to_string(),
+            },
+            scope: EventScope {
+                group_id: Some(group_id.to_string()),
+                session_id: Some(session_id.to_string()),
+                ..EventScope::default()
+            },
+            stream_key: format!("session:{session_id}"),
+            actor: None,
+            correlation_id: None,
+            causation_event_id: None,
+            trace_id: None,
+            data: BTreeMap::new(),
+        },
+        recorded_at: "2026-12-28T12:00:00.001Z".to_string(),
+        retention_until_ms: 2_000_000_000_000,
+        env: "dev".to_string(),
+    }
+}
+
+/// The session-create retry layer must not double-write: after a transient
+/// 1205 the replay commits the session and its creation event exactly once.
+#[tokio::test]
+async fn session_create_with_event_replays_one_structured_lock_wait_timeout() {
+    let inner = sqlite_db().await;
+    seed_group_scope_epoch(inner.as_ref(), "group-lw-create").await;
+    let db = Arc::new(FailingCreateDb::new(
+        inner.clone(),
+        1,
+        CreateFailShape::LockWaitTimeout,
+        lock_wait_1205_message(),
+    ));
+    let repo = MySqlSessionStore::sqlite(db.clone() as Arc<dyn DbPlugin>, "dev".to_string());
+
+    let session_id = "group-lw-create:00000001".to_string();
+    let session = repo
+        .create_with_event(CreateSessionWithEvent {
+            group_id: "group-lw-create".to_string(),
+            params: create_with_event_params(&session_id),
+            event: session_created_event(&session_id, "group-lw-create", "retry-ok"),
+        })
+        .await
+        .expect("a single transient lock wait must not fail the session create");
+
+    assert_eq!(session.id, session_id);
+    assert_eq!(
+        db.transactions(),
+        2,
+        "exactly one replay after the structured lock wait timeout"
+    );
+    assert_eq!(
+        count_create_rows(
+            &inner,
+            "SELECT COUNT(*) AS c FROM bcs_group_sessions WHERE env = ? AND session_id = ?",
+            vec![DbValue::from("dev"), DbValue::from(session_id.as_str())],
+        )
+        .await,
+        1,
+        "the replay must not double-write the session row"
+    );
+    assert_eq!(
+        count_create_rows(
+            &inner,
+            "SELECT COUNT(*) AS c FROM bcs_events WHERE env = ? AND session_id = ?",
+            vec![DbValue::from("dev"), DbValue::from(session_id.as_str())],
+        )
+        .await,
+        1,
+        "the creation event must be appended exactly once across both attempts"
+    );
+}
+
+/// The replay budget stays the shared one: three total attempts, then the
+/// lock-wait failure surfaces as the usual internal error.
+#[tokio::test]
+async fn session_create_with_event_lock_wait_replay_is_bounded_to_three_attempts() {
+    let inner = sqlite_db().await;
+    seed_group_scope_epoch(inner.as_ref(), "group-lw-bounded").await;
+    let db = Arc::new(FailingCreateDb::new(
+        inner,
+        3,
+        CreateFailShape::LockWaitTimeout,
+        lock_wait_1205_message(),
+    ));
+    let repo = MySqlSessionStore::sqlite(db.clone() as Arc<dyn DbPlugin>, "dev".to_string());
+
+    let session_id = "group-lw-bounded:00000002".to_string();
+    let error = repo
+        .create_with_event(CreateSessionWithEvent {
+            group_id: "group-lw-bounded".to_string(),
+            params: create_with_event_params(&session_id),
+            event: session_created_event(&session_id, "group-lw-bounded", "bounded"),
+        })
+        .await
+        .expect_err("three lock wait timeouts must exhaust the replay budget");
+
+    match &error {
+        ServiceError::InternalError(message) => {
+            assert!(
+                message.contains("1205"),
+                "the db failure must surface: {message}"
+            );
+        }
+        other => panic!("expected InternalError, got {other:?}"),
+    }
+    assert_eq!(db.transactions(), 3, "no fourth attempt happens");
+}
+
+/// An ambiguous commit outcome stops the replay even when the failure text
+/// names 1205 — the outcome is unknown, so running the transaction again
+/// could double-write.
+#[tokio::test]
+async fn session_create_with_event_never_replays_ambiguous_commit_failures() {
+    let inner = sqlite_db().await;
+    seed_group_scope_epoch(inner.as_ref(), "group-lw-commit").await;
+    let db = Arc::new(FailingCreateDb::new(
+        inner,
+        1,
+        CreateFailShape::CommitFailed,
+        commit_ambiguous_1205_message(),
+    ));
+    let repo = MySqlSessionStore::sqlite(db.clone() as Arc<dyn DbPlugin>, "dev".to_string());
+
+    let session_id = "group-lw-commit:00000003".to_string();
+    let error = repo
+        .create_with_event(CreateSessionWithEvent {
+            group_id: "group-lw-commit".to_string(),
+            params: create_with_event_params(&session_id),
+            event: session_created_event(&session_id, "group-lw-commit", "commit"),
+        })
+        .await
+        .expect_err("commit-ambiguous failures must not be replayed");
+
+    match &error {
+        ServiceError::InternalError(message) => {
+            assert!(
+                message.contains("commit mysql transaction failed"),
+                "the original commit failure must surface: {message}"
+            );
+        }
+        other => panic!("expected InternalError, got {other:?}"),
+    }
+    assert_eq!(
+        db.transactions(),
+        1,
+        "an ambiguous commit outcome is a hard stop for the replay"
+    );
+}
+
+/// Duplicate keys are never lock waits: a 1062 whose key VALUE ends in the
+/// digits 1204 keeps the original error and a single attempt.
+#[tokio::test]
+async fn session_create_keeps_original_error_when_duplicate_key_value_ends_in_1204() {
+    let inner = sqlite_db().await;
+    let db = Arc::new(FailingCreateDb::new(
+        inner,
+        1,
+        CreateFailShape::Backend,
+        duplicate_key_message("bcs_group_sessions:group-lw-dup:00000104:56ac1204"),
+    ));
+    let repo = MySqlSessionStore::sqlite(db.clone() as Arc<dyn DbPlugin>, "dev".to_string());
+
+    let session_id = "group-lw-dup:00000104".to_string();
+    let error = repo
+        .create_with_event(CreateSessionWithEvent {
+            group_id: "group-lw-dup".to_string(),
+            params: create_with_event_params(&session_id),
+            event: session_created_event(&session_id, "group-lw-dup", "dup-1204"),
+        })
+        .await
+        .expect_err("a duplicate key must fail the create");
+
+    match &error {
+        ServiceError::InternalError(message) => {
+            assert!(
+                message.contains("ERROR 23000 (1062)"),
+                "the original duplicate key error must be preserved: {message}"
+            );
+        }
+        other => panic!("expected InternalError, got {other:?}"),
+    }
+    assert_eq!(
+        db.transactions(),
+        1,
+        "duplicate keys carry 1204 in the key VALUE, not in a driver error header"
+    );
+}
+
+/// Same contract for the digits 1205: the misclassification found in the
+/// parallel session-create change (key value digits read as a lock-wait
+/// code, causing a wrongful replay that could re-write the session) must
+/// not exist here.
+#[tokio::test]
+async fn session_create_keeps_original_error_when_duplicate_key_value_ends_in_1205() {
+    let inner = sqlite_db().await;
+    let db = Arc::new(FailingCreateDb::new(
+        inner,
+        1,
+        CreateFailShape::Backend,
+        duplicate_key_message("bcs_group_sessions:group-lw-dup:00000105:56ac1205"),
+    ));
+    let repo = MySqlSessionStore::sqlite(db.clone() as Arc<dyn DbPlugin>, "dev".to_string());
+
+    let session_id = "group-lw-dup:00000105".to_string();
+    let error = repo
+        .create_with_event(CreateSessionWithEvent {
+            group_id: "group-lw-dup".to_string(),
+            params: create_with_event_params(&session_id),
+            event: session_created_event(&session_id, "group-lw-dup", "dup-1205"),
+        })
+        .await
+        .expect_err("a duplicate key must fail the create");
+
+    match &error {
+        ServiceError::InternalError(message) => {
+            assert!(
+                message.contains("ERROR 23000 (1062)"),
+                "the original duplicate key error must be preserved: {message}"
+            );
+            assert!(
+                message.contains("56ac1205"),
+                "the poisoned key value stays visible for diagnostics: {message}"
+            );
+        }
+        other => panic!("expected InternalError, got {other:?}"),
+    }
+    assert_eq!(
+        db.transactions(),
+        1,
+        "the 1205 digits live in the key VALUE, not in a driver error header"
+    );
+}
+
+/// The concurrent-delete race: the create conflicts with an old session, the
+/// old session is deleted at a synchronization point inside the failing
+/// transaction call, and the original request must STILL neither replay nor
+/// re-write the session, its registry claim, its participants or a new
+/// `session.created` event.
+#[tokio::test]
+async fn session_create_after_sync_delete_neither_replays_nor_rewrites_the_session() {
+    let inner = sqlite_db().await;
+    let session_id = "group-lw-del:00000106".to_string();
+    let db = Arc::new(SyncDeleteDb::new(inner.clone(), session_id.clone()));
+    let repo = MySqlSessionStore::sqlite(db.clone() as Arc<dyn DbPlugin>, "dev".to_string());
+
+    let error = repo
+        .create_with_event(CreateSessionWithEvent {
+            group_id: "group-lw-del".to_string(),
+            params: create_with_event_params(&session_id),
+            event: session_created_event(&session_id, "group-lw-del", "sync-del"),
+        })
+        .await
+        .expect_err("the original duplicate key error must survive the delete");
+
+    match &error {
+        ServiceError::InternalError(message) => {
+            assert!(
+                message.contains("ERROR 23000 (1062)"),
+                "the original conflict must surface, not a lock wait: {message}"
+            );
+        }
+        other => panic!("expected InternalError, got {other:?}"),
+    }
+    assert!(
+        db.sync_delete_ran.load(Ordering::SeqCst),
+        "the old session must have been deleted at the synchronization point"
+    );
+    assert_eq!(
+        db.transactions(),
+        1,
+        "no replay even though the id is free again after the delete"
+    );
+    for (label, sql, params) in [
+        (
+            "registry",
+            "SELECT COUNT(*) AS c FROM bcs_session_registry WHERE env = ? AND session_id = ?",
+            vec![DbValue::from("dev"), DbValue::from(session_id.as_str())],
+        ),
+        (
+            "session",
+            "SELECT COUNT(*) AS c FROM bcs_group_sessions WHERE env = ? AND session_id = ?",
+            vec![DbValue::from("dev"), DbValue::from(session_id.as_str())],
+        ),
+        (
+            "participants",
+            "SELECT COUNT(*) AS c FROM bcs_session_participants WHERE session_id = ?",
+            vec![DbValue::from(session_id.as_str())],
+        ),
+        (
+            "events",
+            "SELECT COUNT(*) AS c FROM bcs_events WHERE env = ? AND session_id = ?",
+            vec![DbValue::from("dev"), DbValue::from(session_id.as_str())],
+        ),
+    ] {
+        assert_eq!(
+            count_create_rows(&inner, sql, params).await,
+            0,
+            "the original create must not re-write the {label} rows"
+        );
+    }
+}
+
+/// Simulates the concurrent-delete race: the first transaction call claims
+/// the id with an old session, then deletes everything before returning the
+/// 1062 — the synchronization point between the conflict and any potential
+/// replay.
+struct SyncDeleteDb {
+    inner: Arc<dyn DbPlugin>,
+    session_id: String,
+    sync_delete_ran: AtomicBool,
+    transactions: AtomicUsize,
+}
+
+impl SyncDeleteDb {
+    fn new(inner: Arc<dyn DbPlugin>, session_id: String) -> Self {
+        Self {
+            inner,
+            session_id,
+            sync_delete_ran: AtomicBool::new(false),
+            transactions: AtomicUsize::new(0),
+        }
+    }
+
+    fn transactions(&self) -> usize {
+        self.transactions.load(Ordering::SeqCst)
+    }
+}
+
+#[async_trait]
+impl DbPlugin for SyncDeleteDb {
+    async fn query(&self, statement: DbStatement) -> DbResult<Vec<DbRow>> {
+        self.inner.query(statement).await
+    }
+    async fn execute(&self, statement: DbStatement) -> DbResult<DbExecuteResult> {
+        self.inner.execute(statement).await
+    }
+    async fn transaction(
+        &self,
+        _steps: Vec<DbTransactionStep>,
+    ) -> DbResult<Vec<DbTransactionStepResult>> {
+        let call = self.transactions.fetch_add(1, Ordering::SeqCst);
+        assert_eq!(
+            call, 0,
+            "a duplicate key with a freed id must still stay single attempt"
+        );
+        for sql in [
+            "INSERT INTO bcs_session_registry (env, session_id, session_type, current_msg_seq) \
+             VALUES ('dev', ?, 'group', NULL)",
+            "INSERT INTO bcs_group_sessions (session_id, group_id, env, participants) \
+             VALUES (?, 'group-lw-del', 'dev', '[]')",
+        ] {
+            self.inner
+                .execute(DbStatement::with_params(
+                    sql,
+                    vec![DbValue::from(self.session_id.as_str())],
+                ))
+                .await
+                .expect("shape the old session rows");
+        }
+        for sql in [
+            "DELETE FROM bcs_group_sessions WHERE env = 'dev' AND session_id = ?",
+            "DELETE FROM bcs_session_registry WHERE env = 'dev' AND session_id = ?",
+        ] {
+            self.inner
+                .execute(DbStatement::with_params(
+                    sql,
+                    vec![DbValue::from(self.session_id.as_str())],
+                ))
+                .await
+                .expect("delete the old session at the synchronization point");
+        }
+        self.sync_delete_ran.store(true, Ordering::SeqCst);
+        Err(DbError::Backend(duplicate_key_message(
+            "bcs_group_sessions:group-lw-del:00000106:56ac1205",
+        )))
+    }
+    async fn health_check(&self) -> DbResult<DbHealth> {
+        self.inner.health_check().await
+    }
+}
+
+/// Decision pin for the SQLite dialect: `database is locked` is NOT a MySQL
+/// 1205 statement timeout, so it is not replayed — one attempt, original
+/// error surfaced. The bounded replay is deliberately a MySQL/1205 contract
+/// only.
+#[tokio::test]
+async fn session_create_does_not_replay_sqlite_database_is_locked_errors() {
+    let inner = sqlite_db().await;
+    let db = Arc::new(FailingCreateDb::new(
+        inner,
+        1,
+        CreateFailShape::Backend,
+        SQLITE_LOCKED_MESSAGE.to_string(),
+    ));
+    let repo = MySqlSessionStore::sqlite(db.clone() as Arc<dyn DbPlugin>, "dev".to_string());
+
+    let session_id = "group-lw-sqlite:00000107".to_string();
+    let error = repo
+        .create_with_event(CreateSessionWithEvent {
+            group_id: "group-lw-sqlite".to_string(),
+            params: create_with_event_params(&session_id),
+            event: session_created_event(&session_id, "group-lw-sqlite", "sqlite-locked"),
+        })
+        .await
+        .expect_err("a database-locked failure must surface, not replay");
+
+    match &error {
+        ServiceError::InternalError(message) => {
+            assert!(
+                message.contains("database is locked"),
+                "the original sqlite failure must be preserved: {message}"
+            );
+        }
+        other => panic!("expected InternalError, got {other:?}"),
+    }
+    assert_eq!(
+        db.transactions(),
+        1,
+        "SQLite database-locked failures are outside the MySQL 1205 replay contract"
+    );
+}
+
+/// Any other backend failure keeps the single-attempt semantics too.
+#[tokio::test]
+async fn session_create_does_not_replay_other_backend_errors() {
+    let inner = sqlite_db().await;
+    let db = Arc::new(FailingCreateDb::new(
+        inner,
+        1,
+        CreateFailShape::Backend,
+        "mysql transaction execute failed: connection reset by peer".to_string(),
+    ));
+    let repo = MySqlSessionStore::sqlite(db.clone() as Arc<dyn DbPlugin>, "dev".to_string());
+
+    let session_id = "group-lw-other:00000108".to_string();
+    let error = repo
+        .create_with_event(CreateSessionWithEvent {
+            group_id: "group-lw-other".to_string(),
+            params: create_with_event_params(&session_id),
+            event: session_created_event(&session_id, "group-lw-other", "other"),
+        })
+        .await
+        .expect_err("unrelated backend failures must surface, not replay");
+
+    match &error {
+        ServiceError::InternalError(message) => {
+            assert!(
+                message.contains("connection reset by peer"),
+                "the original failure must be preserved: {message}"
+            );
+        }
+        other => panic!("expected InternalError, got {other:?}"),
+    }
+    assert_eq!(db.transactions(), 1, "non-lock-wait failures are single attempt");
+}
+
+async fn count_create_rows(db: &Arc<dyn DbPlugin>, sql: &str, params: Vec<DbValue>) -> i64 {
+    let rows = db
+        .query(DbStatement::with_params(sql, params))
+        .await
+        .expect("count query");
+    bcs_db_api::db_get_column(rows.first().expect("count row"), "c")
+        .expect("count column")
+}
+
+/// Production session-event appends read the group scope epoch row with a
+/// fail-closed required shared lock, so a fixture group used by
+/// `create_with_event` needs its epoch row seeded the way every production
+/// group-creation unit of work writes it.
+async fn seed_group_scope_epoch(db: &dyn DbPlugin, group_id: &str) {
+    db.execute(DbStatement::with_params(
+        "INSERT INTO bcs_event_scope_epochs (env, scope_type, scope_id, epoch) \
+         VALUES ('dev', 'group', ?, 0)",
+        vec![DbValue::from(group_id)],
+    ))
+    .await
+    .expect("seed group scope epoch row");
 }
