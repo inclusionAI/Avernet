@@ -9,12 +9,8 @@ use super::PersistentBotRepo;
 
 impl PersistentBotRepo {
     fn agent_identity_select(&self) -> String {
-        let legacy = match self.flavor {
-            DbSqlFlavor::Mysql => "JSON_UNQUOTE(JSON_EXTRACT(b.bot_info, '$.agent_code'))",
-            DbSqlFlavor::Sqlite => "json_extract(b.bot_info, '$.agent_code')",
-        };
-        format!("SELECT b.bot_uuid, b.name, b.bot_info, b.created_by, b.status, \
-            COALESCE(b.agent_code, {legacy}) AS matched_agent_code, \
+        "SELECT b.bot_uuid, b.name, b.bot_info, b.created_by, b.status, \
+            b.agent_code AS matched_agent_code, \
             COALESCE(b.provider_id, binding.provider_id) AS provider_id, \
             COALESCE(b.provider_bot_ref, binding.provider_bot_ref) AS provider_bot_ref, \
             p.config AS provider_config, p.disabled AS provider_disabled, \
@@ -22,22 +18,18 @@ impl PersistentBotRepo {
             FROM bcs_bots b LEFT JOIN bcs_provider_bot_bindings binding \
             ON binding.bot_uuid=b.bot_uuid AND binding.env=b.env \
             LEFT JOIN bcs_providers p ON p.provider_id=COALESCE(b.provider_id,binding.provider_id) AND p.env=b.env \
-            WHERE b.env=? AND COALESCE(b.is_deleted,0)=0 AND COALESCE(b.actor_kind,'bot')='bot'")
+            WHERE b.env=? AND b.is_deleted=0 AND b.actor_kind='bot'".to_string()
     }
 
     pub(super) async fn load_agent_bots(&self, query: &AgentBotQuery) -> ServiceResult<Vec<AgentBotRecord>> {
         if (query.agent_code.is_empty() && query.bot_uuid.is_none()) || !(1..=101).contains(&query.limit) {
             return Err(failure("invalid Agent Bot query"));
         }
-        let legacy = match self.flavor {
-            DbSqlFlavor::Mysql => "JSON_UNQUOTE(JSON_EXTRACT(b.bot_info, '$.agent_code'))",
-            DbSqlFlavor::Sqlite => "json_extract(b.bot_info, '$.agent_code')",
-        };
         let mut sql = self.agent_identity_select();
         let mut params = vec![Value::from(resolve_env())];
         if !query.agent_code.is_empty() {
-            sql.push_str(&format!(" AND (b.agent_code=? OR (b.agent_code IS NULL AND {legacy}=?))"));
-            params.extend([Value::from(query.agent_code.clone()), Value::from(query.agent_code.clone())]);
+            sql.push_str(" AND b.agent_code=?");
+            params.push(Value::from(query.agent_code.clone()));
         }
         if let Some(id) = &query.bot_uuid { sql.push_str(" AND b.bot_uuid=?"); params.push(Value::from(id.clone())); }
         if let Some(id) = &query.provider_id { sql.push_str(" AND COALESCE(b.provider_id,binding.provider_id)=?"); params.push(Value::from(id.clone())); }

@@ -1,7 +1,7 @@
 //! Authoritative Agent registration reads, independent of runtime caches.
 
 use bcs_config::resolve_env_str as resolve_env;
-use bcs_db_api::{DbSqlFlavor, DbValue as Value, db_get_column, db_get_column_opt};
+use bcs_db_api::{DbValue as Value, db_get_column, db_get_column_opt};
 use bcs_service_api::types::AgentBotRegistration;
 use bcs_service_api::{ServiceError, ServiceResult};
 use serde::Deserialize;
@@ -11,7 +11,6 @@ use super::PersistentBotRepo;
 #[derive(Deserialize)]
 struct PublicBotInfo {
     summary: Option<String>,
-    agent_code: Option<String>,
 }
 
 impl PersistentBotRepo {
@@ -21,27 +20,20 @@ impl PersistentBotRepo {
         if agent_code.trim().is_empty() {
             return Err(failure("Agent code must not be empty"));
         }
-        // One read with a bounded result. The legacy branch may examine rows
-        // whose dedicated identity column has not yet been backfilled. Both
-        // branches participate in ambiguity detection. Legacy binding
-        // metadata is a fallback for Bots not yet migrated to affiliation fields.
-        // Disabled bindings/Bot status do not remove persisted registration.
-        let legacy_code = match self.flavor {
-            DbSqlFlavor::Mysql => "JSON_UNQUOTE(JSON_EXTRACT(b.bot_info, '$.agent_code'))",
-            DbSqlFlavor::Sqlite => "json_extract(b.bot_info, '$.agent_code')",
-        };
-        let sql = format!(
-            "SELECT b.bot_uuid, COALESCE(b.agent_code, {legacy_code}) AS matched_agent_code, \
-                    b.agent_code, b.name, b.bot_info, b.provider_id, b.provider_bot_ref, \
+        // One read with a bounded result using the dedicated agent_code index.
+        // Legacy binding metadata is a fallback for Bots not yet migrated to
+        // affiliation fields. Disabled bindings/Bot status do not remove
+        // persisted registration.
+        let sql = "SELECT b.bot_uuid, b.agent_code AS matched_agent_code, \
+                    b.name, b.bot_info, b.provider_id, b.provider_bot_ref, \
                     p.provider_id AS legacy_provider_id, p.provider_bot_ref AS legacy_provider_bot_ref \
              FROM bcs_bots b LEFT JOIN bcs_provider_bot_bindings p \
                ON p.bot_uuid = b.bot_uuid AND p.env = b.env \
-             WHERE (b.agent_code = ? OR (b.agent_code IS NULL AND {legacy_code} = ?)) \
-               AND b.env = ? AND COALESCE(b.is_deleted, 0) = 0 \
-               AND COALESCE(b.actor_kind, 'bot') = 'bot' LIMIT 2",
-        );
+             WHERE b.agent_code = ? \
+               AND b.env = ? AND b.is_deleted = 0 \
+               AND b.actor_kind = 'bot' LIMIT 2";
         let rows = self.db_query(
-            &sql, vec![Value::from(agent_code), Value::from(agent_code), Value::from(resolve_env())],
+            sql, vec![Value::from(agent_code), Value::from(resolve_env())],
         ).await.map_err(|_| failure("Agent registration read failed"))?;
         let row = match rows.as_slice() {
             [] => return Ok(None),
@@ -66,15 +58,6 @@ impl PersistentBotRepo {
             .map_err(|_| failure("Invalid Agent Bot info"))?;
         let info = info.map(|value| serde_json::from_str::<PublicBotInfo>(&value))
             .transpose().map_err(|_| failure("Invalid Agent Bot info"))?;
-        let column_code: Option<String> = db_get_column_opt(row, "agent_code")
-            .map_err(|_| failure("Invalid Agent registration identity"))?;
-        if column_code.is_none()
-            && info.as_ref().and_then(|info| info.agent_code.as_deref()) != Some(agent_code)
-        {
-            // MySQL JSON_UNQUOTE may stringify numbers or JSON null. Require
-            // the same original string identity accepted by the legacy loader.
-            return Err(failure("Invalid legacy Agent registration identity"));
-        }
         let summary = info.and_then(|info| info.summary);
         let mut provider_id: Option<String> = db_get_column_opt(row, "provider_id")
             .map_err(|_| failure("Invalid Agent Provider id"))?;

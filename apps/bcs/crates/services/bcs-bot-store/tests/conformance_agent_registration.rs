@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use async_trait::async_trait;
@@ -15,12 +15,14 @@ struct CountReads {
     db: Arc<LocalSqliteDbPlugin>,
     queries: AtomicUsize,
     rows: AtomicUsize,
+    sqls: Mutex<Vec<String>>,
 }
 
 #[async_trait]
 impl DbPlugin for CountReads {
     async fn query(&self, statement: DbStatement) -> DbResult<Vec<DbRow>> {
         self.queries.fetch_add(1, Ordering::SeqCst);
+        self.sqls.lock().unwrap().push(statement.sql().to_string());
         let rows = self.db.query(statement).await?;
         self.rows.fetch_add(rows.len(), Ordering::SeqCst);
         Ok(rows)
@@ -36,7 +38,7 @@ impl DbPlugin for CountReads {
 
 async fn fixture() -> (Arc<LocalSqliteDbPlugin>, Arc<CountReads>, PersistentBotRepo) {
     let db = database::sqlite().await;
-    let counted = Arc::new(CountReads { db: db.clone(), queries: AtomicUsize::new(0), rows: AtomicUsize::new(0) });
+    let counted = Arc::new(CountReads { db: db.clone(), queries: AtomicUsize::new(0), rows: AtomicUsize::new(0), sqls: Mutex::new(Vec::new()) });
     let repo = PersistentBotRepo::with_sql_flavor(counted.clone(), DbSqlFlavor::Sqlite);
     (db, counted, repo)
 }
@@ -80,18 +82,34 @@ async fn lookup_excludes_other_environments_tombstones_and_humans() {
 }
 
 #[tokio::test]
-async fn legacy_json_identity_is_registered_and_conflicts_with_column_mapping() {
+async fn agent_code_column_is_authoritative_without_legacy_json_fallback() {
+    use bcs_service_api::types::agent_registration::AgentBotQuery;
     let (db, count, repo) = fixture().await;
+    db.execute(DbStatement::with_params("UPDATE bcs_providers SET config = ?", vec![r#"{"downlink":{"auth_mode":"agentpass"}}"#.into()])).await.unwrap();
+    db.execute(DbStatement::new("ALTER TABLE bcs_providers ADD COLUMN disabled INTEGER DEFAULT 0")).await.unwrap();
     let env = bcs_config::resolve_env_str();
     insert(db.as_ref(), "legacy", "agent-001", &env).await;
     db.execute(DbStatement::new("UPDATE bcs_bots SET agent_code=NULL,bot_info='{\"agent_code\":\"agent-001\",\"summary\":\"legacy\"}'")).await.unwrap();
-    assert_eq!(repo.find_agent_registration("agent-001").await.unwrap().unwrap().bot_id, "legacy");
+    assert!(repo.find_agent_registration("agent-001").await.unwrap().is_none());
     assert_eq!(count.queries.load(Ordering::SeqCst), 1);
+    let query = AgentBotQuery {
+        agent_code: "agent-001".into(), bot_uuid: None,
+        provider_id: None, cursor: None, limit: 2, implicit_only: false,
+    };
+    assert!(repo.query_agent_bots(&query).await.unwrap().is_empty());
+    assert_eq!(count.queries.load(Ordering::SeqCst), 2);
     insert(db.as_ref(), "current", "agent-001", &env).await;
-    assert!(matches!(repo.find_agent_registration("agent-001").await, Err(ServiceError::Conflict(_))));
-    // A dedicated column always wins over retained legacy JSON metadata.
-    db.execute(DbStatement::new("UPDATE bcs_bots SET agent_code='different-agent' WHERE bot_uuid='legacy'")).await.unwrap();
     assert_eq!(repo.find_agent_registration("agent-001").await.unwrap().unwrap().bot_id, "current");
+    let bots = repo.query_agent_bots(&query).await.unwrap();
+    assert_eq!(bots.len(), 1);
+    assert_eq!(bots[0].bot.bot_id, "current");
+    for sql in count.sqls.lock().unwrap().iter() {
+        assert!(!sql.contains("json_extract(b.bot_info"), "unexpected legacy JSON fallback in SQL: {sql}");
+        assert!(!sql.contains("JSON_EXTRACT(b.bot_info"), "unexpected legacy JSON fallback in SQL: {sql}");
+        assert!(!sql.contains("b.agent_code IS NULL"), "unexpected OR NULL branch in SQL: {sql}");
+        assert!(!sql.contains("COALESCE(b.is_deleted"), "unexpected COALESCE(is_deleted) in SQL: {sql}");
+        assert!(!sql.contains("COALESCE(b.actor_kind"), "unexpected COALESCE(actor_kind) in SQL: {sql}");
+    }
 }
 
 #[tokio::test]
@@ -145,19 +163,16 @@ async fn corrupt_registration_metadata_fails_closed() {
     assert!(matches!(repo.find_agent_registration("agent-001").await, Err(ServiceError::InternalError(_))));
 }
 
-struct CoercedLegacyRow { code: &'static str, info: &'static str }
+struct MismatchedIdentityRow { matched: bcs_db_api::DbValue }
 
 #[async_trait]
-impl DbPlugin for CoercedLegacyRow {
+impl DbPlugin for MismatchedIdentityRow {
     async fn query(&self, _: DbStatement) -> DbResult<Vec<DbRow>> {
-        // MySQL JSON_UNQUOTE can yield text for JSON numbers/null. Model that
-        // actual driver projection so the repository must validate its source.
         Ok(vec![DbRow::new(std::collections::BTreeMap::from([
-            ("bot_uuid".into(), "legacy".into()),
-            ("matched_agent_code".into(), self.code.into()),
-            ("agent_code".into(), bcs_db_api::DbValue::Null),
-            ("bot_info".into(), self.info.into()),
-            ("name".into(), "Legacy".into()),
+            ("bot_uuid".into(), "bot-001".into()),
+            ("matched_agent_code".into(), self.matched.clone()),
+            ("bot_info".into(), r#"{"summary":"ok"}"#.into()),
+            ("name".into(), "Bot".into()),
             ("provider_id".into(), bcs_db_api::DbValue::Null),
             ("provider_bot_ref".into(), bcs_db_api::DbValue::Null),
             ("legacy_provider_id".into(), bcs_db_api::DbValue::Null),
@@ -170,10 +185,10 @@ impl DbPlugin for CoercedLegacyRow {
 }
 
 #[tokio::test]
-async fn mysql_coercion_cannot_turn_malformed_legacy_identity_into_registration() {
-    for (code, info) in [("123", r#"{"agent_code":123}"#), ("null", r#"{"agent_code":null}"#)] {
-        let repo = PersistentBotRepo::new(Arc::new(CoercedLegacyRow { code, info }));
-        assert!(matches!(repo.find_agent_registration(code).await, Err(ServiceError::InternalError(_))));
+async fn null_or_case_mismatched_column_identity_fails_closed() {
+    for matched in [bcs_db_api::DbValue::Null, "AGENT-001".into()] {
+        let repo = PersistentBotRepo::new(Arc::new(MismatchedIdentityRow { matched }));
+        assert!(matches!(repo.find_agent_registration("agent-001").await, Err(ServiceError::InternalError(_))));
     }
 }
 
