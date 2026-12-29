@@ -9,6 +9,7 @@ import { getCapabilities } from '@/capabilities';
 import { Button, Empty, Input } from '@/components/ui';
 import type { Space } from '@/domain/admin/models';
 import type { ConversationBotSection, ConversationBotView } from '@/domain/conversation/types';
+import { botPinKey } from '@/domain/botPins';
 import type { ConversationDirectoryModel } from '@/pages/Workspace/Chat/hooks/useConversationDirectory';
 import type { ConversationSessionsModel } from '@/pages/Workspace/Chat/hooks/useConversationSessions';
 import type { ManagedBotOthersModel } from '@/pages/Workspace/Chat/hooks/useManagedBotOthers';
@@ -74,6 +75,11 @@ function filterBots(bots: ConversationBotView[], keyword: string): ConversationB
   return bots.filter((view) => view.bot.displayName.toLowerCase().includes(keyword));
 }
 
+/** Pin rows by the plain Bot resource id, never the BCN composite conversation address. */
+function pinIdOf(view: ConversationBotView): string {
+  return botPinKey(view.bot);
+}
+
 export function ConversationSidebarContent(props: ConversationSidebarProps) {
   const { managedBots, teamBots, friendBots, directory, onOpenPublicBots, onOpenBotWorkshop } = props;
   const { createEntrySpaces, createEntryCurrentSpaceId, onCreateBotInSpace } = props;
@@ -117,15 +123,15 @@ export function ConversationSidebarContent(props: ConversationSidebarProps) {
   };
   const isSearching = keyword.length > 0;
   const filteredManaged = useMemo(
-    () => orderByPins(filterBots(managedBots, keyword), pins.pinnedIds('conversation:managed'), (view) => view.bot.botId),
+    () => orderByPins(filterBots(managedBots, keyword), pins.pinnedIds('conversation:managed'), pinIdOf),
     [managedBots, keyword, pins],
   );
   const filteredTeam = useMemo(
-    () => orderByPins(filterBots(teamBots, keyword), pins.pinnedIds('conversation:team'), (view) => view.bot.botId),
+    () => orderByPins(filterBots(teamBots, keyword), pins.pinnedIds('conversation:team'), pinIdOf),
     [teamBots, keyword, pins],
   );
   const filteredFriend = useMemo(
-    () => orderByPins(filterBots(friendBots, keyword), pins.pinnedIds('conversation:friend'), (view) => view.bot.botId),
+    () => orderByPins(filterBots(friendBots, keyword), pins.pinnedIds('conversation:friend'), pinIdOf),
     [friendBots, keyword, pins],
   );
   // 组名与分组顺序按 v2 设计稿对齐(dmore index.html 侧栏实测):我管理的 Bot / 我协作的 Bot / 好友 Bot。
@@ -194,9 +200,13 @@ export function ConversationSidebarContent(props: ConversationSidebarProps) {
                   key={view.bot.botId}
                   view={view}
                   props={props}
-                  pinned={pins.isPinned('conversation:managed', view.bot.botId)}
-                  pinPending={pins.isPending('conversation:managed', view.bot.botId)}
-                  onTogglePin={() => void pins.togglePin('conversation:managed', view.bot.botId)}
+                  pinned={pins.isPinned('conversation:managed', pinIdOf(view))}
+                  pinPending={pins.isPending('conversation:managed', pinIdOf(view))}
+                  onTogglePin={
+                    pins.ready
+                      ? () => void pins.togglePin('conversation:managed', pinIdOf(view))
+                      : undefined
+                  }
                 />
               )}
               collapsible
@@ -229,9 +239,13 @@ export function ConversationSidebarContent(props: ConversationSidebarProps) {
                   key={view.bot.botId}
                   view={view}
                   props={props}
-                  pinned={pins.isPinned('conversation:team', view.bot.botId)}
-                  pinPending={pins.isPending('conversation:team', view.bot.botId)}
-                  onTogglePin={() => void pins.togglePin('conversation:team', view.bot.botId)}
+                  pinned={pins.isPinned('conversation:team', pinIdOf(view))}
+                  pinPending={pins.isPending('conversation:team', pinIdOf(view))}
+                  onTogglePin={
+                    pins.ready
+                      ? () => void pins.togglePin('conversation:team', pinIdOf(view))
+                      : undefined
+                  }
                 />
               )}
               collapsible
@@ -258,9 +272,13 @@ export function ConversationSidebarContent(props: ConversationSidebarProps) {
                   view={view}
                   props={props}
                   onRemoveFriend={friendRemoval.open}
-                  pinned={pins.isPinned('conversation:friend', view.bot.botId)}
-                  pinPending={pins.isPending('conversation:friend', view.bot.botId)}
-                  onTogglePin={() => void pins.togglePin('conversation:friend', view.bot.botId)}
+                  pinned={pins.isPinned('conversation:friend', pinIdOf(view))}
+                  pinPending={pins.isPending('conversation:friend', pinIdOf(view))}
+                  onTogglePin={
+                    pins.ready
+                      ? () => void pins.togglePin('conversation:friend', pinIdOf(view))
+                      : undefined
+                  }
                 />
               )}
               collapsible

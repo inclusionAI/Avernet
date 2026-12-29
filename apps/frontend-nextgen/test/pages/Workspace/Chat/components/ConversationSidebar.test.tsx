@@ -3,6 +3,7 @@ import type { ConversationBotView } from '@/domain/conversation/types';
 import { ConversationSidebar } from '@/pages/Workspace/Chat/components/ConversationSidebar';
 import { WORKSPACE_SIDEBAR_COLLAPSED_STORAGE_KEY } from '@/pages/Workspace/components/ResizableWorkspaceSidebar';
 import { useConversationStore } from '@/stores/conversationStore';
+import { botPinService } from '@/services/botWorkshop/botPinService';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import '@testing-library/jest-dom';
 import '@testing-library/jest-dom/jest-globals';
@@ -32,6 +33,10 @@ jest.mock('@/hooks/useHumanIdentity', () => ({
   }),
 }));
 
+jest.mock('@/services/botWorkshop/botPinService', () => ({
+  botPinService: { list: jest.fn(), set: jest.fn() },
+}));
+
 beforeEach(() => {
   Object.defineProperty(globalThis, 'ResizeObserver', {
     configurable: true,
@@ -47,6 +52,48 @@ beforeEach(() => {
 });
 
 const modelWithManagedAndFriendBots = sidebarProps();
+
+describe('ConversationSidebar pin identity', () => {
+  it('matches persisted pins by plain Bot id and writes the plain id', async () => {
+    const listPins = jest.mocked(botPinService.list);
+    const setPin = jest.mocked(botPinService.set);
+    listPins.mockClear();
+    setPin.mockClear();
+    listPins.mockImplementation(async (scope: string) => ({
+      scope,
+      max_pins: 5,
+      items:
+        scope === 'conversation:managed'
+          ? [{ bot_id: 'bot-b', scope, sort_order: 1 }]
+          : [],
+    }));
+    setPin.mockImplementation(async (scope: string, botId: string, pinned: boolean) => ({
+      bot_id: botId,
+      scope,
+      pinned,
+      sort_order: pinned ? 1 : null,
+    }));
+
+    render(
+      <ConversationSidebar
+        {...sidebarProps({ managedBots: [managedBotA, managedBotB] })}
+      />,
+    );
+
+    // The server stores plain `bot-b`; the row carries `bot-b:2088`. The row
+    // must still be recognised as pinned and be moved to the top.
+    await waitFor(() => {
+      const labels = screen.getAllByText(/^管理 Bot [AB]$/);
+      expect(labels[0]).toHaveTextContent('管理 Bot B');
+      expect(screen.getByRole('button', { name: '取消置顶' })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '取消置顶' }));
+    await waitFor(() =>
+      expect(setPin).toHaveBeenCalledWith('conversation:managed', 'bot-b', false),
+    );
+  });
+});
 
 describe('ConversationSidebar', () => {
   it('shows bot-shaped loading skeletons while a directory is still loading', () => {
