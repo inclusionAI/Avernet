@@ -4,7 +4,7 @@ import { ConversationSidebar } from '@/pages/Workspace/Chat/components/Conversat
 import { WORKSPACE_SIDEBAR_COLLAPSED_STORAGE_KEY } from '@/pages/Workspace/components/ResizableWorkspaceSidebar';
 import { useConversationStore } from '@/stores/conversationStore';
 import { botPinService } from '@/services/botWorkshop/botPinService';
-import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import '@testing-library/jest-dom';
 import '@testing-library/jest-dom/jest-globals';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -33,10 +33,6 @@ jest.mock('@/hooks/useHumanIdentity', () => ({
   }),
 }));
 
-jest.mock('@/services/botWorkshop/botPinService', () => ({
-  botPinService: { list: jest.fn(), set: jest.fn() },
-}));
-
 beforeEach(() => {
   Object.defineProperty(globalThis, 'ResizeObserver', {
     configurable: true,
@@ -50,13 +46,25 @@ beforeEach(() => {
   window.localStorage.removeItem(WORKSPACE_SIDEBAR_COLLAPSED_STORAGE_KEY);
   useConversationStore.getState().reset();
   // Every case starts with an empty, settled pin list; the pin-identity case
-  // overrides this intentionally.
-  jest.mocked(botPinService.list).mockReset().mockImplementation(async (scope: string) => ({
+  // overrides this intentionally. Spy instead of a module factory so the
+  // @jest/globals import is not read before its require initialises.
+  jest.spyOn(botPinService, 'list').mockImplementation(async (scope: string) => ({
     scope,
     max_pins: 5,
     items: [],
   }));
-  jest.mocked(botPinService.set).mockReset();
+  jest.spyOn(botPinService, 'set').mockImplementation(
+    async (scope: string, botId: string, pinned: boolean) => ({
+      bot_id: botId,
+      scope,
+      pinned,
+      sort_order: pinned ? 1 : null,
+    }),
+  );
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
 });
 
 const modelWithManagedAndFriendBots = sidebarProps();
@@ -65,8 +73,6 @@ describe('ConversationSidebar pin identity', () => {
   it('matches persisted pins by plain Bot id and writes the plain id', async () => {
     const listPins = jest.mocked(botPinService.list);
     const setPin = jest.mocked(botPinService.set);
-    listPins.mockClear();
-    setPin.mockClear();
     listPins.mockImplementation(async (scope: string) => ({
       scope,
       max_pins: 5,
