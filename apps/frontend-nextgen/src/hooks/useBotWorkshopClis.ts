@@ -1,5 +1,4 @@
 import type { BotCapabilitySet, BotEditorCli, BotEditorCliState } from '@/domain/botEditor';
-import { AceLoginRedirectError } from '@/services/backendApi/httpClient';
 import {
   botWorkshopCliService as service,
   isCliEngineOutdatedError,
@@ -15,7 +14,7 @@ const NON_RETRYABLE_STATUSES = new Set([401, 403, 404]);
 export type BotWorkshopCliStateError = 'engine_outdated' | 'load_failed' | 'poll_exhausted';
 
 function isAceLoginRedirectError(error: unknown): boolean {
-  return error instanceof AceLoginRedirectError || (error instanceof Error && error.name === 'AceLoginRedirectError');
+  return error instanceof Error && error.name === 'AceLoginRedirectError';
 }
 
 function isSilentError(error: unknown): boolean {
