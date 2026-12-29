@@ -75,14 +75,17 @@ async def read_device_file(
                 httpx.HTTPError,
                 device_filesystem.DevicePathIsNotDirectoryError,
                 DeviceConnectionUnavailableError,
+                device_filesystem.DevicePathForbiddenError,
             ):
                 # Metadata is advisory. The checked download still enforces the
                 # device cap and distinguishes transport failure from absence.
-                # The classified "parent is a file" verdict gets the same
-                # treatment: it must not block the read itself. A typed
-                # transient-unavailability from the listing is the same
-                # advisory-shaped failure — the read below is the source of
-                # truth for whether the device can serve this file.
+                # The classified "parent is a file", "listing denied" and
+                # transient-unavailability verdicts get the same
+                # treatment: they must not block the read itself (a denied
+                # parent listing still allows reading a file under it when the
+                # engine permits the read, and an outright refused read is
+                # answered by checked_read_file). The read below is the source
+                # of truth for whether the device can serve this file.
                 entries = None
             for entry in entries or ():
                 size = entry.get("size")

@@ -507,3 +507,27 @@ async def test_preview_typed_unavailable_listing_still_uses_checked_download():
         ListingUnavailable(), "data/marker", "baas", max_size=10
     )
     assert content == b"content"
+
+
+@pytest.mark.asyncio
+async def test_preview_forbidden_listing_still_uses_checked_download():
+    from agentclaw.community.adapters.http.resources.legacy_storage import read_device_file
+    from agentclaw.community.core.devices.services.device_filesystem import (
+        DevicePathForbiddenError,
+    )
+
+    class Forbidden:
+        async def list_dir(self, parent):
+            assert parent == "data"
+            raise DevicePathForbiddenError("Listing denied by the engine: data")
+
+        async def read_file_checked(self, path, *, enforce_download_limit):
+            assert enforce_download_limit is True
+            return b"denied-dir bytes"
+
+    # The classified 403 "listing denied" verdict must stay advisory like the
+    # transport and "parent is a file" branches: it swallows into the precheck
+    # and the read proceeds through the checked download, instead of escaping
+    # to the internal ``/api`` handler and regressing preview to HTTP 500.
+    content = await read_device_file(Forbidden(), "data/marker", "baas", max_size=1)
+    assert content == b"denied-dir bytes"
