@@ -157,6 +157,9 @@ from agentclaw.community.core.skill_center.services.installation_backfill_servic
 from agentclaw.community.di.modules.skill_center_internal_token_module import (
     SkillCenterInternalTokenBindings,
 )
+from agentclaw.community.di.modules.skill_publish_bindings import (
+    SkillPublishBindings,
+)
 from agentclaw.community.core.expert_market.scanner import ExpertScanner
 from agentclaw.community.core.expert_market.service import ExpertCatalogConfig
 from agentclaw.community.core.skill_center.services.git_sync import (
@@ -185,9 +188,6 @@ from agentclaw.community.core.skill_center.services.skill_member_service import 
 )
 from agentclaw.community.core.skill_center.services.skill_propagation_service import (
     SkillPropagationService,
-)
-from agentclaw.community.core.skill_center.services.skill_publish_service import (
-    SkillPublishService,
 )
 from agentclaw.community.core.skill_center.services.skill_query_service import (
     SkillQueryService,
@@ -284,6 +284,7 @@ class SkillCenterModule(
     CanonicalCenterStoreBindings,
     DraftContentStoreBindings,
     LocalSkillUploadBindings,
+    SkillPublishBindings,
     LocalSkillSecurityTaskBindings,
     SkillCenterInternalTokenBindings,
     SkillCenterProtocolBindings,
@@ -381,11 +382,6 @@ class SkillCenterModule(
         binder.bind(
             SkillBatchSyncService,
             to=SkillBatchSyncService,
-            scope=singleton,
-        )
-        binder.bind(
-            SkillPublishService,
-            to=SkillPublishService,
             scope=singleton,
         )
 

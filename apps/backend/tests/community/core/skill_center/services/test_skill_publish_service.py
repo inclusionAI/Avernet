@@ -7,9 +7,11 @@
   - 打包上传 (O1-O4)
   - SC_STATUS_MAP 映射 (M1-M8)
 """
+import io
 import tempfile
+import zipfile
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -70,6 +72,9 @@ def _make_service(
     with_propagation=True,
     create_returns=None,
     all_skills=None,
+    bot_repo=None,
+    skill_service_factory=None,
+    device_context=None,
 ):
     """构造 SkillPublishService，所有依赖全 mock。
 
@@ -115,6 +120,17 @@ def _make_service(
         skill_center_client=sc_client,
         oss_client=oss,
         propagation_service=propagation,
+        bot_repo=bot_repo if bot_repo is not None else MagicMock(),
+        skill_service_factory=(
+            skill_service_factory
+            if skill_service_factory is not None
+            else MagicMock()
+        ),
+        # The device seam is only reached for ``local://`` skills; the default
+        # keeps existing (absolute/git://) tests untouched by it.
+        device_context_resolver_provider=(
+            lambda: device_context if device_context is not None else MagicMock(provider="baas")
+        ),
     )
     return svc, repo, sc_client, propagation, oss
 
@@ -162,60 +178,67 @@ class TestScStatusMap:
 
 
 class TestPublish:
-    def test_developing_to_pending(self):
+    @pytest.mark.asyncio
+    async def test_developing_to_pending(self):
         """S1: DEVELOPING → PENDING"""
         skill = _make_skill(status="DEVELOPING")
         svc, repo, sc_client, _, _ = _make_service(skill=skill)
 
-        result = svc.publish("1")
+        result = await svc.publish("1")
 
         assert result["success"] is True
         repo.update.assert_called_once_with("1", {"status": "PENDING"})
         sc_client.upload_and_publish.assert_called_once()
 
-    def test_rejected_to_pending(self):
+    @pytest.mark.asyncio
+    async def test_rejected_to_pending(self):
         """S2: REJECTED → PENDING (重试发布)"""
         skill = _make_skill(status="REJECTED")
         svc, repo, _, _, _ = _make_service(skill=skill)
 
-        result = svc.publish("1")
+        result = await svc.publish("1")
 
         assert result["success"] is True
         repo.update.assert_called_once_with("1", {"status": "PENDING"})
 
-    def test_published_cannot_publish(self):
+    @pytest.mark.asyncio
+    async def test_published_cannot_publish(self):
         """S3: PUBLISHED → PENDING 非法"""
         skill = _make_skill(status="PUBLISHED")
         svc, _, _, _, _ = _make_service(skill=skill)
 
         with pytest.raises(InvalidTransitionError):
-            svc.publish("1")
+            await svc.publish("1")
 
-    def test_offline_cannot_publish(self):
+    @pytest.mark.asyncio
+    async def test_offline_cannot_publish(self):
         """S4: OFFLINE → 任何状态非法"""
         skill = _make_skill(status="OFFLINE")
         svc, _, _, _, _ = _make_service(skill=skill)
 
         with pytest.raises(InvalidTransitionError):
-            svc.publish("1")
+            await svc.publish("1")
 
-    def test_none_status_defaults_to_developing(self):
+    @pytest.mark.asyncio
+    async def test_none_status_defaults_to_developing(self):
         """S9: status=None 按 DEVELOPING 处理"""
         skill = _make_skill(status=None)
         svc, repo, _, _, _ = _make_service(skill=skill)
 
-        result = svc.publish("1")
+        result = await svc.publish("1")
 
         assert result["success"] is True
 
-    def test_skill_not_found_raises(self):
+    @pytest.mark.asyncio
+    async def test_skill_not_found_raises(self):
         """skill 不存在抛 ValueError"""
         svc, _, _, _, _ = _make_service(skill=None)
 
         with pytest.raises(ValueError, match="not found"):
-            svc.publish("999")
+            await svc.publish("999")
 
-    def test_sc_upload_fail_returns_error(self):
+    @pytest.mark.asyncio
+    async def test_sc_upload_fail_returns_error(self):
         """SkillCenter 返回失败"""
         skill = _make_skill(status="DEVELOPING")
         svc, repo, _, _, _ = _make_service(
@@ -223,27 +246,29 @@ class TestPublish:
             sc_upload_result={"success": False, "error": "server error"},
         )
 
-        result = svc.publish("1")
+        result = await svc.publish("1")
 
         assert result["success"] is False
         repo.update.assert_not_called()
 
-    def test_publish_uses_name_as_code(self):
+    @pytest.mark.asyncio
+    async def test_publish_uses_name_as_code(self):
         """优先用 name 作为 skillCode"""
         skill = _make_skill(name="my-skill-name", skill_uuid="my-uuid")
         svc, _, sc_client, _, _ = _make_service(skill=skill)
 
-        svc.publish("1")
+        await svc.publish("1")
 
         payload = sc_client.upload_and_publish.call_args[0][0]
         assert payload["skillCode"] == "my-skill-name"
 
-    def test_publish_skill_code_uses_name(self):
+    @pytest.mark.asyncio
+    async def test_publish_skill_code_uses_name(self):
         """skillCode 始终取 name"""
         skill = _make_skill(name="", skill_uuid="fallback-uuid")
         svc, _, sc_client, _, _ = _make_service(skill=skill)
 
-        svc.publish("1")
+        await svc.publish("1")
 
         payload = sc_client.upload_and_publish.call_args[0][0]
         assert payload["skillCode"] == ""
@@ -569,7 +594,8 @@ class TestOfflineOldVersions:
 
 
 class TestPackAndUpload:
-    def test_with_oss_calls_put_and_sign(self, tmp_path):
+    @pytest.mark.asyncio
+    async def test_with_oss_calls_put_and_sign(self, tmp_path):
         """O1: 有 OSS 时调 put_object + sign_url"""
         skill_dir = tmp_path / "my-skill"
         skill_dir.mkdir()
@@ -581,7 +607,7 @@ class TestPackAndUpload:
         )
         svc, _, _, _, oss = _make_service(skill=skill)
 
-        svc.publish("1")
+        await svc.publish("1")
 
         oss.put_object.assert_called_once()
         oss.sign_url.assert_called_once()
@@ -589,7 +615,8 @@ class TestPackAndUpload:
         assert oss_path.startswith("skill-publish/my-skill/")
         assert oss_path.endswith(".zip")
 
-    def test_missing_dir_raises_file_not_found(self):
+    @pytest.mark.asyncio
+    async def test_missing_dir_raises_file_not_found(self):
         """O2: 目录不存在 → FileNotFoundError (fail-fast)"""
         skill = _make_skill(
             status="DEVELOPING", git_path="git:///nonexistent/path",
@@ -597,11 +624,12 @@ class TestPackAndUpload:
         svc, _, _, _, oss = _make_service(skill=skill)
 
         with pytest.raises(FileNotFoundError, match="技能目录不存在"):
-            svc.publish("1")
+            await svc.publish("1")
 
         oss.put_object.assert_not_called()
 
-    def test_empty_git_path_raises_instead_of_packing_cwd(self):
+    @pytest.mark.asyncio
+    async def test_empty_git_path_raises_instead_of_packing_cwd(self):
         """O5: git_path 为空 → FileNotFoundError，绝不打包 CWD。
 
         ``_resolve_skill_dir("")`` returns ``Path("")``, which normalises to the
@@ -612,7 +640,7 @@ class TestPackAndUpload:
         svc, _, _, _, oss = _make_service(skill=skill)
 
         with pytest.raises(FileNotFoundError, match="git_path 为空"):
-            svc.publish("1")
+            await svc.publish("1")
 
         oss.put_object.assert_not_called()
 
@@ -676,3 +704,244 @@ class TestGetEnv:
         monkeypatch.delenv("REAL_SERVER_ENV", raising=False)
         monkeypatch.delenv("ALIPAY_APP_ENV", raising=False)
         assert SkillPublishService._get_env() == "dev"
+
+
+# ── 设备侧包读取 seam（local:// 技能） ────────────────────────────────
+
+
+def _make_bot(**overrides) -> dict:
+    """Bot row as BotAddressResolver/stable_resource_owner_id see it."""
+    base = {
+        "id": 7,
+        "bot_id": "20261228_l97wvdjc",
+        "entity_id": "staff_ENT1",
+        "owner_id": "staff_ENT1",
+        "active_engine": "openclaw",
+        "bot_type": "service",
+        "entity_type": "staff",
+    }
+    base.update(overrides)
+    return base
+
+
+def _make_local_skill(**overrides) -> dict:
+    """A skill uploaded through the device package-storage seam.
+
+    Uploads record ``user_id`` as the Bot's stable resource owner
+    (``entity_id``) and a ``local://<device directory>`` locator, so the
+    recorded path only exists inside the Bot's device.
+    """
+    skill = _make_skill(
+        status="DEVELOPING",
+        name="qaos-pub-dev-success-1228",
+        git_path=(
+            "local:///home/admin/.aidesktop/bolt_data/staff_ENT1/"
+            "20261228_l97wvdjc/openclaw/workspace/skills/skills-local/"
+            "qaos-pub-dev-success-1228"
+        ),
+        user_id="staff_ENT1",
+        bolt_id="20261228_l97wvdjc",
+    )
+    skill.update(overrides)
+    return skill
+
+
+class TestDevicePackageRead:
+    """``local://`` 技能经设备文件系统 seam 读取打包（分容器发布）。"""
+
+    def _seam(
+        self,
+        *,
+        bot,
+        files=(("SKILL.md", b"# skill"), ("scripts/run.sh", b"run")),
+        read_side_effect=None,
+        provider="baas",
+    ):
+        bot_repo = MagicMock()
+        bot_repo.list_matches_by_legacy_locator.return_value = [bot]
+        factory = MagicMock()
+        storage = MagicMock()
+        if read_side_effect is not None:
+            storage.read_package_files = AsyncMock(side_effect=read_side_effect)
+        else:
+            storage.read_package_files = AsyncMock(return_value=list(files))
+        factory.local_skill_package_storage_for_locator.return_value = storage
+        device_context = MagicMock()
+        device_context.provider = provider
+        # resolve_for_bot returns the resolver's DeviceContext snapshot.
+        device_context.resolve_for_bot = MagicMock(return_value=device_context)
+        return bot_repo, factory, device_context, storage
+
+    @pytest.mark.asyncio
+    async def test_local_skill_reads_package_through_device_seam(self):
+        """D1: local:// 技能从设备 seam 读包，未触本地 Path。
+
+        The recorded git_path names a directory on the Bot device, not the
+        backend host: the legacy ``Path.is_dir`` read cannot succeed here.
+        """
+        bot_repo, factory, ctx, storage = self._seam(bot=_make_bot())
+        skill = _make_local_skill()
+        svc, _, sc_client, _, oss = _make_service(
+            skill=skill,
+            bot_repo=bot_repo,
+            skill_service_factory=factory,
+            device_context=ctx,
+        )
+
+        result = await svc.publish(str(skill["id"]))
+
+        assert result["success"] is True
+        factory.local_skill_package_storage_for_locator.assert_called_once_with(
+            entity_id="staff_ENT1",
+            owner_id="staff_ENT1",
+            bot_id="20261228_l97wvdjc",
+            engine_type="openclaw",
+            entity_type="staff",
+            is_desktop=False,
+            is_teclaw=False,
+            locator=skill["git_path"][len("local://"):],
+            skill_name="qaos-pub-dev-success-1228",
+        )
+        storage.read_package_files.assert_awaited_once()
+        uploaded = oss.put_object.call_args[0][1]
+        with zipfile.ZipFile(io.BytesIO(uploaded)) as zf:
+            assert sorted(zf.namelist()) == ["SKILL.md", "scripts/run.sh"]
+            assert zf.read("SKILL.md") == b"# skill"
+        sc_client.upload_and_publish.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_teclaw_desktop_bot_passes_flags_to_seam(self):
+        """D2: teclaw/desktop Bot 的 is_teclaw/is_desktop 旗标透传。"""
+        bot = _make_bot(active_engine="teclaw", bot_type="desktop")
+        bot_repo, factory, ctx, _ = self._seam(bot=bot, provider="teclaw")
+        skill = _make_local_skill()
+        svc, _, _, _, _ = _make_service(
+            skill=skill, bot_repo=bot_repo, skill_service_factory=factory,
+            device_context=ctx,
+        )
+
+        await svc.publish(str(skill["id"]))
+
+        factory.local_skill_package_storage_for_locator.assert_called_once_with(
+            entity_id="staff_ENT1",
+            owner_id="staff_ENT1",
+            bot_id="20261228_l97wvdjc",
+            engine_type="teclaw",
+            entity_type="staff",
+            is_desktop=True,
+            is_teclaw=True,
+            locator=skill["git_path"][len("local://"):],
+            skill_name="qaos-pub-dev-success-1228",
+        )
+
+    @pytest.mark.asyncio
+    async def test_locator_resolution_failure_falls_back_to_path_read(self, tmp_path):
+        """D3: seam 抛 ValueError（遗留布局 locator）→ 回退本地 Path 读。"""
+        bot_repo, factory, ctx, storage = self._seam(bot=_make_bot())
+        # Raise where the locator actually resolves: inside
+        # local_skill_package_storage_for_locator (the factories.resolve()
+        # closure rejects legacy locators before any package read happens).
+        factory.local_skill_package_storage_for_locator.side_effect = ValueError(
+            "Local Skill cleanup locator escapes skills-local"
+        )
+        skill_dir = tmp_path / "qaos-pub-dev-success-1228"
+        skill_dir.mkdir()
+        (skill_dir / "SKILL.md").write_text("legacy")
+        skill = _make_local_skill(git_path=f"local://{skill_dir}")
+        svc, _, _, _, oss = _make_service(
+            skill=skill, bot_repo=bot_repo, skill_service_factory=factory,
+            device_context=ctx,
+        )
+
+        result = await svc.publish(str(skill["id"]))
+
+        assert result["success"] is True
+        uploaded = oss.put_object.call_args[0][1]
+        with zipfile.ZipFile(io.BytesIO(uploaded)) as zf:
+            assert zf.namelist() == ["SKILL.md"]
+            assert zf.read("SKILL.md") == b"legacy"
+
+    @pytest.mark.asyncio
+    async def test_bot_resolution_failure_falls_back_to_path_read(self, tmp_path):
+        """D4: Bot 解析失败（LookupError：bot 已不存在）→ 回退本地 Path 读。
+
+        BotAddressNotFoundError 不在 ValueError/OSError 族中；整个 seam
+        尝试必须一起回退，否则现网单机可发布的行会变 500。
+        """
+        bot_repo = MagicMock()
+        bot_repo.list_matches_by_legacy_locator.return_value = []
+        factory, ctx = MagicMock(), MagicMock()
+        skill_dir = tmp_path / "qaos-pub-dev-success-1228"
+        skill_dir.mkdir()
+        (skill_dir / "SKILL.md").write_text("legacy")
+        skill = _make_local_skill(git_path=f"local://{skill_dir}")
+        svc, _, _, _, oss = _make_service(
+            skill=skill, bot_repo=bot_repo, skill_service_factory=factory,
+            device_context=ctx,
+        )
+
+        result = await svc.publish(str(skill["id"]))
+
+        assert result["success"] is True
+        uploaded = oss.put_object.call_args[0][1]
+        with zipfile.ZipFile(io.BytesIO(uploaded)) as zf:
+            assert zf.read("SKILL.md") == b"legacy"
+
+    @pytest.mark.asyncio
+    async def test_device_unbound_falls_back_and_double_failure_keeps_400_contract(self):
+        """D5: 设备未绑定（RuntimeError）→ 回退；本地也无目录 → 原 FileNotFoundError。"""
+        bot_repo, factory, ctx, _ = self._seam(
+            bot=_make_bot(),
+            read_side_effect=RuntimeError("DeviceNotBoundError"),
+        )
+        skill = _make_local_skill()  # 设备路径，后端本地必不存在
+        svc, _, _, _, oss = _make_service(
+            skill=skill, bot_repo=bot_repo, skill_service_factory=factory,
+            device_context=ctx,
+        )
+
+        with pytest.raises(FileNotFoundError, match="技能目录不存在"):
+            await svc.publish(str(skill["id"]))
+
+        oss.put_object.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_empty_device_package_falls_back_to_path_read(self, tmp_path):
+        """D6: 设备包为空（read_package_files 抛 OSError）→ 回退本地 Path。"""
+        bot_repo, factory, ctx, storage = self._seam(
+            bot=_make_bot(), read_side_effect=OSError("Local Skill package is empty"),
+        )
+        skill_dir = tmp_path / "qaos-pub-dev-success-1228"
+        skill_dir.mkdir()
+        (skill_dir / "SKILL.md").write_text("local")
+        skill = _make_local_skill(git_path=f"local://{skill_dir}")
+        svc, _, _, _, oss = _make_service(
+            skill=skill, bot_repo=bot_repo, skill_service_factory=factory,
+            device_context=ctx,
+        )
+
+        result = await svc.publish(str(skill["id"]))
+
+        assert result["success"] is True
+        storage.read_package_files.assert_awaited_once()
+        uploaded = oss.put_object.call_args[0][1]
+        with zipfile.ZipFile(io.BytesIO(uploaded)) as zf:
+            assert zf.read("SKILL.md") == b"local"
+
+    @pytest.mark.asyncio
+    async def test_owner_divergence_falls_back(self):
+        """D7: skill 行 user_id 与 Bot 稳定资源主不一致（陈旧行）→ 回退。
+
+        分容器下该行本地目录也不可读 → 双失败维持原 FileNotFoundError。
+        """
+        bot_repo, factory, ctx, _ = self._seam(bot=_make_bot(entity_id="staff_ENT2"))
+        skill = _make_local_skill()  # user_id=staff_ENT1 != staff_ENT2
+        svc, _, _, _, oss = _make_service(
+            skill=skill, bot_repo=bot_repo, skill_service_factory=factory,
+            device_context=ctx,
+        )
+
+        with pytest.raises(FileNotFoundError, match="技能目录不存在"):
+            await svc.publish(str(skill["id"]))
+
+        oss.put_object.assert_not_called()
