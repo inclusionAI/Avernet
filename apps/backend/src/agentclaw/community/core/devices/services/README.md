@@ -98,6 +98,14 @@ HTTP 错误（401/403 客户端裁定、proxy routing 404）保留原异常。�
 OpenAPI 资源列表将其映射为 HTTP 400 `path must refer to a directory`；通用
 400 只有经额外探测确认路径为文件时才返回该错误，404 返回空列表。
 
+该分类同样作用于 `list_dir` 的全部消费方：console 资源列表（`file_router`）
+按同文件 read/download/preview 分支映射为 503；公开面 openapi 删除路径经
+`ResourceFileService.lookup_path_is_dir` 调用父目录列举，列表 5xx 由
+openapi 错误映射表按 `DeviceConnectionUnavailableError` 输出 502 "Device
+connection temporarily unavailable"（业务 code 502000 不变），legacy preview
+的 advisory 列表豁免 typed 失败；未走该分类的路径（旧 provider、Teclaw）
+保持原裸异常形态。
+
 Teclaw 的 `delete_file` 与 `delete_tree` 共用 `/api/v1/file/remove`。每轮最多
 尝试 2 次；只有 `httpx.RequestError` 在 1 秒后重试一次，引擎返回的 HTTP
 状态判定不重放。首次 404 不算成功；重试时若 404 响应体中的 `detail` 是非空

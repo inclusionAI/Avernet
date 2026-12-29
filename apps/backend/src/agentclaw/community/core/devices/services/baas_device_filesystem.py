@@ -371,6 +371,13 @@ class BaasDeviceFileSystem(DeviceFileSystem):
                     "[%s.list_dir] upstream HTTP %d, classified connection unavailable: %s",
                     type(self).__name__, e.response.status_code, dir_path,
                 )
+                # Termination invariant: for the HTTPStatusError we just
+                # classified, raise_if_unavailable ALWAYS raises (the >= 500
+                # arm raises DeviceConnectionUnavailableError before returning).
+                # That is what keeps this branch from falling through to the
+                # ERROR+raw-raise path below — if the helper ever became
+                # permitted to return, this call site must gain an explicit
+                # raise of its own.
                 raise_if_unavailable(e)
             logger.error(
                 "[%s.list_dir] HTTP %d: %s",
