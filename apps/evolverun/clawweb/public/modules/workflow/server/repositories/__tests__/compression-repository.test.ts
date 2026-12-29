@@ -59,6 +59,13 @@ describe("CompressionRepository", () => {
               durationMs: 14,
               algorithmId: "priority-evict",
               stepsApplied: ["dedup", "priority-evict"],
+              steps: [
+                { stepId: "configured-step-1", technique: "dedup", inputTokens: 1000, outputTokens: 650,
+                  durationMs: 0, triggeredRules: ["configured", "private-rule"], output: "raw step output" },
+                { stepId: "overflow", technique: "priority-evict", inputTokens: 650, outputTokens: 600, durationMs: 14 },
+                { stepId: "private-step", technique: "private-technique", inputTokens: -1, outputTokens: 2.5,
+                  durationMs: 100_000_000, triggeredRules: ["private-rule"] },
+              ],
               prompt: "nested prompt must never be returned",
             },
             session: {
@@ -107,6 +114,13 @@ describe("CompressionRepository", () => {
       algorithmId: "priority-evict",
       stepsApplied: ["dedup", "priority-evict"],
     });
+    expect(events.events[0].compression.steps).toEqual([
+      { stepId: "configured-step-1", technique: "dedup", inputTokens: 1000, outputTokens: 650,
+        durationMs: 0, triggeredRules: ["configured"] },
+      { stepId: "overflow", technique: "priority-evict", inputTokens: 650, outputTokens: 600, durationMs: 14 },
+    ]);
+    expect(JSON.stringify(events)).not.toMatch(/raw step output|private-step|private-technique|private-rule/);
+    expect(events.events.slice(1).every((event) => event.compression.steps === undefined)).toBe(true);
     expect(events.events[2]).toMatchObject({ phase: "tool-output-prepass", inputTokens: 900, outputTokens: 700 });
     expect(events.events[3]).toMatchObject({ phase: "sliding-window", wasCompressed: true });
     expect(JSON.stringify(events)).not.toContain("raw prompt must never be returned");
@@ -566,8 +580,9 @@ describe("CompressionRepository on SQLite", () => {
     const f = sqliteFixture();
     try {
       f.run("run", "wf-1", "Bot:Owner");
+      const steps = [{ stepId: "configured-step-1", technique: "dedup", inputTokens: 100, outputTokens: 60 }];
       f.evidence("run", "wf-1", "mixed", 1, baseMs, {
-        structuredContext: { stats: { inputTokens: 100, outputTokens: 60, algorithmId: "pipeline" } },
+        structuredContext: { stats: { inputTokens: 100, outputTokens: 60, algorithmId: "pipeline", steps } },
         session: {
           summary: { inputTokens: 95, outputTokens: 55, algorithmId: "pipeline" },
           phases: [
@@ -594,7 +609,7 @@ describe("CompressionRepository on SQLite", () => {
       expect(detail.events).toHaveLength(8);
       expect(new Set(detail.events.map((event) => event.eventId)).size).toBe(8);
       expect(detail.events.slice(0, 5)).toEqual([
-        expect.objectContaining({ eventId: "mixed", algorithmId: "pipeline", primary: true, inputTokens: 120, fallback: true }),
+        expect.objectContaining({ eventId: "mixed", algorithmId: "pipeline", primary: true, inputTokens: 120, fallback: true, steps }),
         expect.objectContaining({ source: "session.summary", primary: false, inputTokens: 95 }),
         expect.objectContaining({ phase: "step", phaseSource: "hook", kind: "prepass", action: "compressed", hook: "before",
           toolResultsCompressed: 2, primary: false, inputTokens: 80 }),
@@ -602,6 +617,8 @@ describe("CompressionRepository on SQLite", () => {
           messagesEvicted: 3, primary: false, inputTokens: 60 }),
         expect.objectContaining({ phase: "legacy", primary: false, inputTokens: 50 }),
       ]);
+      expect(detail.events[0].compression.steps).toEqual(steps);
+      expect(detail.events.slice(1).every((event) => event.compression.steps === undefined)).toBe(true);
       expect(detail.events.slice(5).map((event) => event.primary)).toEqual([true, false, true]);
       expect(JSON.stringify(detail)).not.toContain("raw private");
       const overview = await f.repo.listOverview({ limit: 1 });

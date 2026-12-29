@@ -1,3 +1,4 @@
+import { readCompressionSteps } from "../../shared/compression-step-observation.js";
 import type { CompressionEvent, CompressionEvidence } from "./compression-repository.js";
 
 export type CompressionObservationRow = {
@@ -279,7 +280,11 @@ function flattenCompressionSources(compression: Record<string, unknown>): Normal
   const root = normalizeSafeMetrics(compression, undefined, schemaVersion);
   if (hasMetric(root)) sources.push({ values: root, source: "event", primary: false });
   const statsValues = normalizeSafeMetrics(stats, "structuredContext.stats", schemaVersion);
-  if (hasMetric(statsValues)) sources.push({ values: statsValues, source: "structuredContext.stats", primary: false });
+  if (hasMetric(statsValues)) {
+    const steps = readCompressionSteps(stats.steps);
+    if (steps.length) statsValues.steps = steps;
+    sources.push({ values: statsValues, source: "structuredContext.stats", primary: false });
+  }
   const summaryValues = normalizeSafeMetrics(summary, "session.summary", schemaVersion);
   if (hasMetric(summaryValues)) sources.push({ values: summaryValues, source: "session.summary", primary: false });
   for (const item of phases) {
