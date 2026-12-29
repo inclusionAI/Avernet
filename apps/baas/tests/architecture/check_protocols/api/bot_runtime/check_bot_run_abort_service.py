@@ -1,6 +1,6 @@
 """Cancellation API and unified abort service structural conformance."""
 
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 from secbaas.community.api.bot_runtime import BotRunAbortService
 from secbaas.community.core.repository.bot_run import BotRunRepository
@@ -13,6 +13,5 @@ _abort_service: BotRunAbortService = DefaultBotRunAbortService(
     run_repository=MagicMock(spec=BotRunRepository),
     queue_repository=MagicMock(spec=BotRunQueueRepository),
     lock_service=MagicMock(spec=DistributedLockService),
-    cancel_local_run=MagicMock(),
-    engine_abort_notifier=MagicMock(),
+    engine_abort_notifier=AsyncMock(),
 )
