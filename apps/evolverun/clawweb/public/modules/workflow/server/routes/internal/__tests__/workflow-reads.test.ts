@@ -96,6 +96,35 @@ describe("internal workflow reads", () => {
     expect(body.data.map(row => row.workflow_id)).toEqual(["beta"]);
   });
 
+  it.each([
+    ["global all-Bot wildcard", null, "*", true],
+    ["global matching-Bot wildcard", "bot", "*", true],
+    ["global different-Bot wildcard", "other", "*", false],
+    ["owner all-Bot wildcard", "*", "owner", true],
+    ["specified Bot", "bot", "owner", true],
+    ["owner different-Bot", "other", "owner", false],
+  ])("keeps list and detail view authorization consistent for a %s grant", async (
+    _caseName, grantedBotId, grantedOwnerId, allowed,
+  ) => {
+    seedWorkflows();
+    grant(grantedBotId, grantedOwnerId, "alpha", 1);
+
+    const list = await post("/reads/workflows", { botOwnerId: "owner", botId: "bot" });
+    const listBody = await list.json() as { data: Array<{ workflow_id: string }> };
+    expect(list.status).toBe(200);
+    expect(listBody.data.map(row => row.workflow_id)).toEqual(allowed ? ["alpha"] : []);
+
+    const detail = await post("/reads/workflow-spec", {
+      botOwnerId: "owner", botId: "bot", workflowId: "alpha",
+    });
+    expect(detail.status).toBe(allowed ? 200 : 403);
+    if (allowed) {
+      expect(await detail.json()).toMatchObject({ success: true, data: { workflow_id: "alpha" } });
+    } else {
+      expect(await detail.json()).toMatchObject({ success: false, error: "Forbidden" });
+    }
+  });
+
   it("resolves the displayed owner through the active deployment history", async () => {
     seedWorkflows();
     grant("bot", "owner", "alpha");
@@ -192,7 +221,7 @@ describe("internal workflow reads", () => {
   it("fails closed without leaking storage diagnostics when the authorization read fails", async () => {
     seedWorkflows();
     grant("bot", "owner", "alpha");
-    const failing = vi.spyOn(permissions, "getViewByIdsForOwner")
+    const failing = vi.spyOn(permissions, "getViewableWorkflowIdsForBot")
       .mockRejectedValueOnce(new Error("private database diagnostic"));
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
 
