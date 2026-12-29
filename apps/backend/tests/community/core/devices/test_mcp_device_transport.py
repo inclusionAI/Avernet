@@ -15,9 +15,16 @@ import pytest
 from unittest.mock import MagicMock, patch
 
 from agentclaw.community.plugin_api.http_client import HttpClientRequestError
+from agentclaw.community.core.service_bot.baas_service_errors import (
+    BaasBotNotFoundError,
+    BaasNoActiveDevicesError,
+    BaasServiceError,
+    BaasTransientServiceError,
+)
 from agentclaw.community.core.devices.services import mcp_device_transport as mcp_transport
 from agentclaw.community.core.devices.services.mcp_device_payload import (
     DeviceMCPConfig,
+    format_safe_mcp_error_digest,
     is_already_exists_error,
 )
 
@@ -515,17 +522,16 @@ class TestPushSingleRequestError:
 
 
 class TestBaasServiceErrorClassification:
-    """BaaS API 拒绝（get_http_info/invoke_http 抛 BaasServiceError）须归一为
-    有界 BAAS_API_ERROR reason，而不是落入 catch-all 只记类名。"""
+    """BaaS 失败经 push_single_mcp 同步路径的分流保持 get_http_info 的三类区分。
 
-    def _baas_error(self):
-        from agentclaw.community.core.service_bot.baas_service_errors import (
-            BaasServiceError,
-        )
-        return BaasServiceError("BaaS API error: bot is not active")
+    BaasNoActiveDevicesError → DeviceOfflineError（稳态、0 重试，与结构化
+    404 封套/dev 的 raise_if_unavailable 同语义）；BaasTransientServiceError →
+    参与有界重试、耗尽后 BAAS_TRANSIENT_ERROR；其余 BaasServiceError →
+    BAAS_API_ERROR。三种终态的 credential-safe digest 必须互相可区分，且
+    原始异常类名经 bounded origin 进入 digest。"""
 
     def test_baas_api_error_classified_with_reason_and_server_code(self, caplog):
-        t = FakeTransport(self._baas_error())
+        t = FakeTransport(BaasServiceError("BaaS API error: bot is not active"))
         with patch.object(mcp_transport, "convert_to_device_format", return_value=_make_config()):
             with caplog.at_level(logging.ERROR):
                 with pytest.raises(mcp_transport.McpDeliveryReasonError) as excinfo:
@@ -542,7 +548,7 @@ class TestBaasServiceErrorClassification:
 
     def test_baas_api_error_not_retried(self):
         """负例：BaaS API 错误是 bot 级失败，不得进瞬时重试环（0 重试）。"""
-        t = FakeTransport(self._baas_error())
+        t = FakeTransport(BaasServiceError("BaaS API error: bot is not active"))
         with patch.object(mcp_transport, "convert_to_device_format", return_value=_make_config()), \
                 patch.object(mcp_transport, "time") as time_mock:
             with pytest.raises(mcp_transport.McpDeliveryReasonError):
@@ -560,6 +566,117 @@ class TestBaasServiceErrorClassification:
         joined = " ".join(r.getMessage() for r in caplog.records if r.levelno == logging.ERROR)
         assert "ValueError" in joined
         assert "BAAS_API_ERROR" not in joined
+
+    def test_no_active_devices_maps_to_device_offline_zero_retries(self, caplog):
+        """BaasNoActiveDevicesError 与结构化 404 封套同语义：0 重试、
+        DeviceOfflineError 稳态通道（上游降级 PENDING），不得进 ERROR。"""
+        t = FakeTransport(BaasNoActiveDevicesError(status_code=404))
+        with patch.object(mcp_transport, "convert_to_device_format", return_value=_make_config()), \
+                patch.object(mcp_transport, "time") as time_mock:
+            with caplog.at_level(logging.WARNING):
+                with pytest.raises(mcp_transport.DeviceOfflineError) as excinfo:
+                    mcp_transport.push_single_mcp(t, {"server_code": "mcp.test.server"})
+        assert str(excinfo.value) == "Device is offline"
+        assert len(t.calls) == 1
+        time_mock.sleep.assert_not_called()
+        errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+        assert not errors, "offline steady state must not reach the ERROR channel"
+        warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+        assert any(
+            "Device offline while syncing MCP" in msg
+            for msg in warnings
+        ), "offline signal must keep the steady-state warning channel"
+
+    def test_transient_service_error_retries_then_classifies_with_attempt_count(self, caplog):
+        """BaasTransientServiceError 参与 1+2+4 有界重试；耗尽后归一为
+        BAAS_TRANSIENT_ERROR 并在 message/digest 里保留尝试次数与原始类名。"""
+        t = FakeTransport(
+            BaasTransientServiceError(
+                "BaaS transport failure: https://user:secret-token-xyz@example.com"
+            )
+        )
+        with patch.object(mcp_transport, "convert_to_device_format", return_value=_make_config()), \
+                patch.object(mcp_transport, "time") as time_mock:
+            with caplog.at_level(logging.ERROR):
+                with pytest.raises(mcp_transport.McpDeliveryReasonError) as excinfo:
+                    mcp_transport.push_single_mcp(t, {"server_code": "mcp.test.server"})
+        assert excinfo.value.safe_reason == "BAAS_TRANSIENT_ERROR"
+        assert str(excinfo.value) == (
+            "Create MCP failed after 4 attempts: BaasTransientServiceError"
+        )
+        assert len(t.calls) == 4
+        assert [c.args[0] for c in time_mock.sleep.call_args_list] == [1, 2, 4]
+        errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+        assert any(
+            "McpDeliveryReasonError (BAAS_TRANSIENT_ERROR) <- BaasTransientServiceError"
+            in msg
+            for msg in errors
+        ), "digest must carry the bounded transient reason plus the original class"
+        joined = " ".join(errors)
+        for forbidden in ("secret-token-xyz", "example.com"):
+            assert forbidden not in joined, "raw BaaS message must stay redacted"
+
+    def test_transient_service_error_recovers_within_retry_window(self):
+        """瞬时 BaaS 失败在窗口内自愈则投递成功（证明进了重试环而非立即终止）。"""
+        t = FakeTransport([BaasTransientServiceError("BaaS transport failure: 502"), _resp(201)])
+        with patch.object(mcp_transport, "convert_to_device_format", return_value=_make_config()), \
+                patch.object(mcp_transport, "time") as time_mock:
+            assert mcp_transport.push_single_mcp(t, {"server_code": "mcp.test.server"}) is True
+        assert len(t.calls) == 2
+        time_mock.sleep.assert_called_once_with(1)
+
+    def test_baas_subclass_rejection_keeps_original_class_in_digest(self, caplog):
+        """bot 级拒绝的其它 BaasServiceError 子类走 BAAS_API_ERROR，digest 经
+        bounded origin 保留原始类名（不落原始 message）。"""
+        t = FakeTransport(BaasBotNotFoundError("BaaS bot not found: bot-secret-123"))
+        with patch.object(mcp_transport, "convert_to_device_format", return_value=_make_config()):
+            with caplog.at_level(logging.ERROR):
+                with pytest.raises(mcp_transport.McpDeliveryReasonError) as excinfo:
+                    mcp_transport.push_single_mcp(t, {"server_code": "mcp.test.server"})
+        assert excinfo.value.safe_reason == "BAAS_API_ERROR"
+        errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+        assert any(
+            "McpDeliveryReasonError (BAAS_API_ERROR) <- BaasBotNotFoundError" in msg
+            for msg in errors
+        ), "digest must keep the original subclass class name"
+        joined = " ".join(errors)
+        assert "bot-secret-123" not in joined
+
+    def test_three_baas_failure_digests_stay_distinct(self, caplog):
+        """核心反例（CR 6542052880）：三种 BaaS 失败不得塌缩成同一个
+        McpDeliveryReasonError (BAAS_API_ERROR)；digest 两两可区分。"""
+        digests = []
+
+        with patch.object(mcp_transport, "convert_to_device_format", return_value=_make_config()):
+            # 1) offline: BaasNoActiveDevicesError → DeviceOfflineError（稳态）
+            with pytest.raises(mcp_transport.DeviceOfflineError) as excinfo:
+                mcp_transport.push_single_mcp(
+                    FakeTransport(BaasNoActiveDevicesError(status_code=404)),
+                    {"server_code": "mcp.test.server"},
+                )
+            digests.append(format_safe_mcp_error_digest(excinfo.value))
+            # 2) transient: 耗尽 → BAAS_TRANSIENT_ERROR
+            with patch.object(mcp_transport, "time"):
+                with pytest.raises(mcp_transport.McpDeliveryReasonError) as excinfo:
+                    mcp_transport.push_single_mcp(
+                        FakeTransport(BaasTransientServiceError("BaaS transport failure: 503")),
+                        {"server_code": "mcp.test.server"},
+                    )
+            digests.append(format_safe_mcp_error_digest(excinfo.value))
+            # 3) bot 级 API 拒绝: 基类 → BAAS_API_ERROR
+            with pytest.raises(mcp_transport.McpDeliveryReasonError) as excinfo:
+                mcp_transport.push_single_mcp(
+                    FakeTransport(BaasServiceError("BaaS API error: bot is not active")),
+                    {"server_code": "mcp.test.server"},
+                )
+            digests.append(format_safe_mcp_error_digest(excinfo.value))
+
+        assert digests == [
+            "DeviceOfflineError",
+            "McpDeliveryReasonError (BAAS_TRANSIENT_ERROR) <- BaasTransientServiceError",
+            "McpDeliveryReasonError (BAAS_API_ERROR) <- BaasServiceError",
+        ]
+        assert len(set(digests)) == 3, "offline/transient/rejected digests must stay distinct"
 
 
 class TestRemoveMcp:

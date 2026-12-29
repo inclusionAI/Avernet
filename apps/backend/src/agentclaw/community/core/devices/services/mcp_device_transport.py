@@ -19,7 +19,11 @@ from agentclaw.community.core.devices.services.device_context import (
     is_no_active_devices_response,
     is_structured_offline_response,
 )
-from agentclaw.community.core.service_bot.baas_service_errors import BaasServiceError
+from agentclaw.community.core.service_bot.baas_service_errors import (
+    BaasNoActiveDevicesError,
+    BaasServiceError,
+    BaasTransientServiceError,
+)
 from agentclaw.community.core.devices.services.mcp_device_payload import (
     DeviceMCPConfig,
     McpDeliveryReasonError,
@@ -82,12 +86,44 @@ def _request_with_transient_retry(
     markers) is a steady state, not a transient one: it raises
     ``DeviceOfflineError`` with zero retries so the caller stops hammering a
     device that cannot answer and the projection degrades to ``PENDING``.
+
+    Typed BaaS client errors raised while resolving the bot's http tunnel
+    keep the distinctions ``BaasService.get_http_info`` already makes:
+    ``BaasNoActiveDevicesError`` is the offline steady state (same
+    ``DeviceOfflineError`` semantics as the structured envelope, dev's
+    ``raise_if_unavailable`` maps it identically);
+    ``BaasTransientServiceError`` is transport/5xx, so it joins the bounded
+    retry window and terminal-classifies as ``BAAS_TRANSIENT_ERROR``; any
+    other ``BaasServiceError`` is a bot-level API rejection that retries
+    cannot fix and terminal-classifies as ``BAAS_API_ERROR``. The original
+    exception class name rides along in the typed reason's bounded ``origin``
+    so the credential-safe digest keeps the offline/transient/rejected
+    distinctions instead of collapsing them into one token.
     """
     for attempt, delay_seconds in enumerate(
         (*_MCP_RETRY_DELAYS_SECONDS, None), start=1
     ):
         try:
             response = request()
+        except BaasNoActiveDevicesError:
+            # BaaS 已确认该 bot 当前无活跃设备：与下方结构化 404
+            # NO_ACTIVE_DEVICES 封套同语义 —— 稳态而非故障。0 次重试，
+            # DeviceOfflineError 让上游降级 PENDING（dev 的
+            # device_read_errors.raise_if_unavailable 同样把它映射为离线）。
+            raise DeviceOfflineError("Device is offline") from None
+        except BaasTransientServiceError as error:
+            # BaaS 传输/5xx：类型契约即「稍后可能成功」，与可重试服务端
+            # 响应同语义 —— 参与有界重试窗口；耗尽后归一为独立有界
+            # reason（区别于 bot 级 BAAS_API_ERROR），原始类名经 bounded
+            # origin 进入 digest，保住 transient 信号。
+            if delay_seconds is None:
+                raise McpDeliveryReasonError(
+                    "BAAS_TRANSIENT_ERROR",
+                    f"{operation} MCP failed after {attempt} attempts: "
+                    f"{type(error).__name__}",
+                    origin=type(error).__name__,
+                ) from None
+            error_detail = f"request_error={type(error).__name__}"
         except BaasServiceError as error:
             # BaaS API 在解析/调用该 bot 的 http-info 时直接报错（bot 级错误
             # 码，如 bot 未激活/绑定不存在）：既不是传输层瞬时故障，也不是
@@ -97,6 +133,7 @@ def _request_with_transient_retry(
                 "BAAS_API_ERROR",
                 f"{operation} MCP failed: BaaS API rejected the request "
                 f"({type(error).__name__})",
+                origin=type(error).__name__,
             ) from None
         except HttpClientRequestError as error:
             if delay_seconds is None:
