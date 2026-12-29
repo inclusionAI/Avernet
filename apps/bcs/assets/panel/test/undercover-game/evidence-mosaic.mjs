@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { JSDOM } from 'jsdom';
 import { createRequire } from 'node:module';
 import { mock } from 'node:test';
@@ -20,7 +21,10 @@ const { createRoot } = await import('react-dom/client');
 const { createElement, act } = await import('react');
 const { UndercoverGamePanel } = createRequire(import.meta.url)('../../dist/index.umd.js');
 const frame = document.querySelector('main');
-const root = createRoot(frame);
+let root = createRoot(frame);
+Object.defineProperty(window.crypto, 'subtle', { configurable: true, value: {
+  async digest(_, data) { return createHash('sha256').update(data).digest(); },
+} });
 const consoleWrites = ['log', 'info', 'warn', 'error', 'debug'].map((method) => mock.method(console, method));
 const storageWrites = mock.method(window.Storage.prototype, 'setItem');
 const addressChanges = ['pushState', 'replaceState'].map((method) => mock.method(window.history, method));
@@ -39,7 +43,7 @@ async function load(mode) {
   const fixture = notebookScenario(mode);
   globalThis.fetch = fixture.fetch;
   await act(() => root.render(createElement(UndercoverGamePanel, fixture.params)));
-  await act(async () => {});
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
   return fixture;
 }
 
@@ -53,13 +57,13 @@ try {
   assert.equal(mosaic(), null);
   await ensureMosaic();
   assert.equal(button('证据拼图').getAttribute('aria-pressed'), 'true');
-  assert.equal(mosaic().querySelectorAll('.mosaic-tile[data-seat]').length, 6);
+  assert.equal(mosaic().querySelectorAll('.c[data-seat]').length, 6);
   assert.equal(workflow().querySelectorAll('.step').length, 7);
   assert.doesNotMatch(mosaic().textContent, /雨伞/);
 
-  const first = mosaic().querySelector('.mosaic-tile');
-  const second = mosaic().querySelectorAll('.mosaic-tile')[1];
-  const mark = first.querySelector('.mosaic-mark');
+  const first = mosaic().querySelector('.c');
+  const second = mosaic().querySelectorAll('.c')[1];
+  const mark = first.querySelector('.mk');
   mark.focus();
   assert.equal(document.activeElement, mark);
   await act(() => mark.click());
@@ -71,7 +75,18 @@ try {
   assert.equal(document.activeElement, second, 'arrow navigation moves real focus');
   assertNoLeak();
 
+  // A host can replace the panel when the run moves to the next phase. The
+  // selected theme must survive that remount without restoring a ballot.
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  const themeKey = Array.from({ length: window.sessionStorage.length }, (_, index) => window.sessionStorage.key(index))
+    .find((key) => key?.startsWith('avernet.line.1.'));
+  assert.ok(themeKey, 'mosaic theme is persisted for a host remount');
+  assert.equal(window.sessionStorage.getItem(themeKey), JSON.stringify('mosaic'));
+  await act(() => root.unmount());
+  root = createRoot(frame);
+
   const voteFixture = await load('vote');
+  assert.ok(frame.querySelector('[data-panel-theme="mosaic"]'), 'mosaic theme is restored after a phase remount');
   await ensureMosaic();
   assert.match(mosaic().textContent, /投票阶段仅展示已公布记录/);
   assert.doesNotMatch(mosaic().textContent, /雨伞|未公开票面/);
@@ -91,7 +106,7 @@ try {
 
   await load('out');
   await ensureMosaic();
-  assert.equal(mosaic().querySelector('.mosaic-tile[data-seat="6"]').getAttribute('data-out'), 'true');
+  assert.equal(mosaic().querySelector('.c[data-seat="6"]').getAttribute('data-out'), 'true');
 
   await load('finished');
   await ensureMosaic();
