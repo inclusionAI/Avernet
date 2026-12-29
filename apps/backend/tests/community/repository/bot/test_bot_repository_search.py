@@ -25,10 +25,13 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, inspect
+from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.schema import CreateIndex
 
 from agentclaw.community.core.bot_collaborator.models import BotCollaboratorModel
 from agentclaw.community.core.devices.repository.models import EntityDeviceBinding
@@ -463,3 +466,132 @@ def test_search_bots_tenant_isolation_across_multipage_and_count(repo, db):
     assert all(i["bot_id"].startswith("ta-") for i in items)
     assert len(stmts) == 3
     assert all("AVERNET_TENANT" in s.upper() for s in stmts)
+
+
+# ── Index declaration, create_all parity & operator migration DDL ────
+
+
+def test_search_bots_gc_index_declared_on_bot_model():
+    """BotModel declares idx_bots_search_gc with exact column order and keeps
+    all existing ac_bots indexes intact."""
+    indexes_by_name = {ix.name: ix for ix in BotModel.__table__.indexes}
+
+    search_ix = indexes_by_name.get("idx_bots_search_gc")
+    assert search_ix is not None
+    assert [col.name for col in search_ix.columns] == [
+        "avernet_tenant",
+        "env",
+        "bot_type",
+        "is_delete",
+        "gmt_create",
+    ]
+    assert not search_ix.unique
+
+    health_ix = indexes_by_name.get("idx_bots_health_scan")
+    assert health_ix is not None
+    assert [col.name for col in health_ix.columns] == [
+        "avernet_tenant",
+        "env",
+        "bot_type",
+        "is_delete",
+        "id",
+    ]
+    assert not health_ix.unique
+
+    candidate_ix = indexes_by_name.get("idx_bot_knowledge_candidates")
+    assert candidate_ix is not None
+    assert [col.name for col in candidate_ix.columns] == [
+        "avernet_tenant",
+        "env",
+        "space_id",
+        "is_delete",
+        "id",
+    ]
+    assert not candidate_ix.unique
+
+
+def test_search_bots_gc_index_created_by_create_all(db):
+    """create_all installs idx_bots_search_gc on new tables alongside existing
+    ac_bots indexes with exact column ordering."""
+    inspector = inspect(db._factory.kw["bind"])
+    indexes = {ix["name"]: ix for ix in inspector.get_indexes("ac_bots")}
+
+    assert "idx_bots_search_gc" in indexes
+    assert indexes["idx_bots_search_gc"]["column_names"] == [
+        "avernet_tenant",
+        "env",
+        "bot_type",
+        "is_delete",
+        "gmt_create",
+    ]
+    assert not indexes["idx_bots_search_gc"]["unique"]
+
+    assert "idx_bots_health_scan" in indexes
+    assert indexes["idx_bots_health_scan"]["column_names"] == [
+        "avernet_tenant",
+        "env",
+        "bot_type",
+        "is_delete",
+        "id",
+    ]
+    assert "idx_bot_knowledge_candidates" in indexes
+    assert indexes["idx_bot_knowledge_candidates"]["column_names"] == [
+        "avernet_tenant",
+        "env",
+        "space_id",
+        "is_delete",
+        "id",
+    ]
+
+
+def test_search_bots_gc_operator_migration_matches_orm_and_preserves_indexes(db):
+    """Operator migration DDL matches the ORM mirror, includes preflight and
+    commented rollback guidance, and applies cleanly to an existing table."""
+    migration = (
+        Path(__file__).resolve().parents[4]
+        / "src/agentclaw/community/core/bot_management/sql"
+        / "2026_12_29_search_bots_gmt_create_index.sql"
+    )
+    sql_text = migration.read_text(encoding="utf-8")
+    assert "SHOW INDEX FROM ac_bots;" in sql_text
+    assert "-- DROP INDEX idx_bots_search_gc ON ac_bots;" in sql_text
+
+    active_ddl = (
+        "\n".join(
+            line
+            for line in sql_text.splitlines()
+            if not line.lstrip().startswith("--")
+        )
+        .strip()
+        .rstrip(";")
+    )
+    orm_index = next(
+        ix for ix in BotModel.__table__.indexes if ix.name == "idx_bots_search_gc"
+    )
+    assert " ".join(active_ddl.split()) == " ".join(
+        str(CreateIndex(orm_index).compile(dialect=mysql.dialect())).split()
+    )
+
+    engine = db._factory.kw["bind"]
+    orm_index.drop(engine)
+    assert "idx_bots_search_gc" not in {
+        ix["name"] for ix in inspect(engine).get_indexes("ac_bots")
+    }
+
+    with engine.begin() as conn:
+        conn.exec_driver_sql(active_ddl)
+
+    indexes = {ix["name"]: ix for ix in inspect(engine).get_indexes("ac_bots")}
+    assert indexes["idx_bots_search_gc"]["column_names"] == [
+        "avernet_tenant",
+        "env",
+        "bot_type",
+        "is_delete",
+        "gmt_create",
+    ]
+    assert not indexes["idx_bots_search_gc"]["unique"]
+    assert "idx_bots_health_scan" in indexes
+    assert "idx_bot_knowledge_candidates" in indexes
+    assert inspect(engine).get_unique_constraints("ac_bots")[0]["name"] == (
+        "uk_bot_id_entity_id_env_tenant"
+    )
