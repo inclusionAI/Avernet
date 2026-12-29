@@ -223,12 +223,12 @@ async def _list_dir_or_empty(
         **(target or {}),
         entity_type=coords.entity_type,
         entity_id=coords.entity_id,
-        bot_id=bot_id,
-        engine_type=coords.engine_type,
+        bot_id=bot_id, engine_type=coords.engine_type,
         path=path,
     )
     try:
-        listed = await file_svc.list_dir(**file_args)
+        # checked stays off file_args — the 400-probe reuses that dict.
+        listed = await file_svc.list_dir(**file_args, checked=True)
     except DevicePathIsNotDirectoryError as exc:
         # The device layer already classified the failure — the path exists but
         # is a file — so no second probe is needed to report it as an invalid

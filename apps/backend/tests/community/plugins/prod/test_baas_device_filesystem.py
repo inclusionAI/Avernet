@@ -672,3 +672,276 @@ async def test_exists_true_when_read_says_too_large():
     transport = _make_transport(response=err_resp)
     fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
     assert await fs.exists("/ws/claude-traces-last24h.tar.gz") is True
+
+
+# --- transient transport-timeout retry + checked listing (device list_dir family) ---
+
+def _read_timeout() -> httpx.ReadTimeout:
+    """A transport-level read timeout as the corp tracer sanitizer shapes it."""
+    return httpx.ReadTimeout("HTTP transport failure")
+
+
+@pytest.fixture
+def no_retry_backoff(monkeypatch):
+    """Drive the production retry constants, never a test-local twin."""
+    from agentclaw.community.core.devices.services import baas_device_filesystem as mod
+
+    monkeypatch.setattr(mod, "_TRANSIENT_READ_RETRY_BACKOFF_SECONDS", 0.0)
+
+
+@pytest.mark.asyncio
+async def test_list_dir_retries_once_on_transient_read_timeout(no_retry_backoff):
+    """An isolated device-plane stall shorter than the doubled budget heals."""
+    from agentclaw.community.core.devices.services.baas_device_filesystem import (
+        _TRANSIENT_READ_ATTEMPTS,
+        BaasDeviceFileSystem,
+    )
+
+    ok = _ok_response(json_body={"data": {"files": [{"name": "a", "is_dir": False}]}})
+    transport = _make_transport(side_effect=[_read_timeout(), ok])
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+
+    listed = await fs.list_dir("/ws")
+
+    assert listed and listed[0]["name"] == "a"
+    assert transport.post.call_count == _TRANSIENT_READ_ATTEMPTS
+
+
+@pytest.mark.asyncio
+async def test_list_dir_timeout_exhaustion_reraises_last_attempt(no_retry_backoff):
+    """Exhausted retries re-raise the last timeout's exception, exactly once retried.
+
+    Two distinct instances make the last-attempt semantics unambiguous: the caller
+    sees the same type and sanitized message, never a synthesized wrapper.
+    """
+    from agentclaw.community.core.devices.services.baas_device_filesystem import (
+        _TRANSIENT_READ_ATTEMPTS,
+        BaasDeviceFileSystem,
+    )
+
+    first, second = _read_timeout(), _read_timeout()
+    transport = _make_transport(side_effect=[first, second])
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+
+    with pytest.raises(httpx.ReadTimeout, match="^HTTP transport failure$") as raised:
+        await fs.list_dir("/ws")
+
+    assert raised.value is second
+    assert transport.post.call_count == _TRANSIENT_READ_ATTEMPTS
+
+
+@pytest.mark.asyncio
+async def test_read_file_retries_once_on_transient_read_timeout(no_retry_backoff):
+    from agentclaw.community.core.devices.services.baas_device_filesystem import (
+        _TRANSIENT_READ_ATTEMPTS,
+        BaasDeviceFileSystem,
+    )
+
+    ok = _ok_response(content=b"payload")
+    transport = _make_transport(side_effect=[_read_timeout(), ok])
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+
+    assert await fs.read_file("/ws/a.txt") == b"payload"
+    assert transport.post.call_count == _TRANSIENT_READ_ATTEMPTS
+
+
+@pytest.mark.asyncio
+async def test_read_file_retries_once_on_connect_timeout(no_retry_backoff):
+    """The retry trigger is httpx.TimeoutException as a whole, not a single subclass."""
+    from agentclaw.community.core.devices.services.baas_device_filesystem import (
+        _TRANSIENT_READ_ATTEMPTS,
+        BaasDeviceFileSystem,
+    )
+
+    ok = _ok_response(content=b"payload")
+    transport = _make_transport(
+        side_effect=[httpx.ConnectTimeout("HTTP transport failure"), ok]
+    )
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+
+    assert await fs.read_file("/ws/a.txt") == b"payload"
+    assert transport.post.call_count == _TRANSIENT_READ_ATTEMPTS
+
+
+@pytest.mark.asyncio
+async def test_list_dir_status_verdicts_never_retried():
+    """An HTTPStatusError is the device answering: re-asking would re-run a verdict.
+
+    Non-timeout transport errors (connect reset, protocol errors) are equally NOT
+    retried — a stalled-but-alive path is exactly what the timeout class covers.
+    """
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+
+    response = httpx.Response(
+        status_code=403, content=b"forbidden",
+        request=httpx.Request("POST", "http://fake/api/file/list"),
+    )
+    transport = _make_transport(response=response)
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+
+    with pytest.raises(httpx.HTTPStatusError):
+        await fs.list_dir("/ws")
+    assert transport.post.call_count == 1
+
+    reset = httpx.RemoteProtocolError("server disconnected")
+    transport2 = _make_transport(side_effect=reset)
+    fs2 = BaasDeviceFileSystem(transport=transport2, conn_info=_conn_info(), path_mapper=lambda p: p)
+    with pytest.raises(httpx.RemoteProtocolError):
+        await fs2.list_dir("/ws")
+    assert transport2.post.call_count == 1
+
+
+@pytest.mark.asyncio
+async def test_retry_applies_mapper_exactly_once(no_retry_backoff):
+    """The retry wraps only the transport call, never the mapper line above it."""
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+
+    from agentclaw.community.core.devices.services.baas_device_filesystem import (
+        _TRANSIENT_READ_ATTEMPTS,
+    )
+
+    def mapping(path: str) -> str:
+        if path.startswith("identity/"):
+            return "/devices/staff_x/openclaw/workspace/" + path.split("/", 1)[1]
+        raise AssertionError(f"mapper saw an already-mapped path: {path}")
+
+    ok = _ok_response(content=b"x")
+    transport = _make_transport(side_effect=[_read_timeout(), ok])
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=mapping)
+
+    await fs.read_file("identity/IDENTITY.md")
+
+    calls = transport.post.call_args_list
+    assert transport.post.call_count == _TRANSIENT_READ_ATTEMPTS
+    for call in calls:
+        assert call.args == ("/api/file/read",)
+        assert call.kwargs == {"json": {"file_path": "/devices/staff_x/openclaw/workspace/IDENTITY.md"}}
+
+
+@pytest.mark.asyncio
+async def test_write_file_and_deletes_never_retried(no_retry_backoff):
+    """Mutations stay one-shot: a timeout after the device acted must not replay."""
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+
+    transport = _make_transport(side_effect=_read_timeout())
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+
+    with pytest.raises(httpx.ReadTimeout):
+        await fs.write_file("/ws/a.txt", b"x")
+    assert transport.post_multipart.call_count == 1
+
+    assert await fs.delete_file("/ws/a.txt") is False
+    assert await fs.delete_tree("/ws") is False
+    assert transport.post.call_count == 2  # one remove + one rmtree, never retried
+
+
+@pytest.mark.asyncio
+async def test_exists_propagates_exhausted_read_timeout(no_retry_backoff):
+    """exists() has no absorbing handler for a read timeout: it propagates, bounded."""
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+
+    from agentclaw.community.core.devices.services.baas_device_filesystem import (
+        _TRANSIENT_READ_ATTEMPTS,
+    )
+
+    transport = _make_transport(side_effect=[_read_timeout(), _read_timeout()])
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+
+    with pytest.raises(httpx.ReadTimeout, match="^HTTP transport failure$"):
+        await fs.exists("/ws/a.txt")
+    assert transport.post.call_count == _TRANSIENT_READ_ATTEMPTS
+
+
+@pytest.mark.asyncio
+async def test_list_dir_checked_classifies_transport_failure(no_retry_backoff):
+    """The checked seam turns an exhausted timeout into classified unavailability."""
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    from agentclaw.community.core.devices.services.device_context import (
+        DeviceConnectionUnavailableError,
+    )
+
+    from agentclaw.community.core.devices.services.baas_device_filesystem import (
+        _TRANSIENT_READ_ATTEMPTS,
+    )
+
+    transport = _make_transport(side_effect=[_read_timeout(), _read_timeout()])
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+
+    with pytest.raises(DeviceConnectionUnavailableError):
+        await fs.list_dir_checked("/ws")
+    assert transport.post.call_count == _TRANSIENT_READ_ATTEMPTS
+
+
+@pytest.mark.asyncio
+async def test_list_dir_checked_preserves_status_verdicts():
+    """Classified answers keep their meaning: 404 stays absence, 400 stays a verdict."""
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    from agentclaw.community.core.devices.services.device_filesystem import (
+        DevicePathIsNotDirectoryError,
+    )
+
+    not_found = httpx.Response(
+        status_code=404, content=b"nope",
+        request=httpx.Request("POST", "http://fake/api/file/list"),
+    )
+    fs = BaasDeviceFileSystem(
+        transport=_make_transport(response=not_found), conn_info=_conn_info(),
+        path_mapper=lambda p: p,
+    )
+    assert await fs.list_dir_checked("/missing") is None
+
+    not_a_dir = httpx.Response(
+        status_code=400, json={"detail": "NotADirectoryError"},
+        request=httpx.Request("POST", "http://fake/api/file/list"),
+    )
+    fs2 = BaasDeviceFileSystem(
+        transport=_make_transport(response=not_a_dir), conn_info=_conn_info(),
+        path_mapper=lambda p: p,
+    )
+    with pytest.raises(DevicePathIsNotDirectoryError):
+        await fs2.list_dir_checked("/some/file.txt")
+
+
+@pytest.mark.asyncio
+async def test_list_dir_checked_maps_desktop_no_devices_to_offline():
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    from agentclaw.community.core.devices.services.device_context import DeviceOfflineError
+    from agentclaw.community.core.devices.services.baas_invoke_transport import (
+        DesktopBaasInvokeTransport,
+    )
+
+    gone = httpx.Response(
+        status_code=404,
+        json={"detail": {"error": "NO_DEVICES_FOUND"}},
+        request=httpx.Request("POST", "http://fake/api/file/list"),
+    )
+    transport = DesktopBaasInvokeTransport(
+        baas_base_url="http://baas", tenant="t", bot_uuid="BOT-x",
+        engine_port=20003, headers={}, client=MagicMock(),
+    )
+    transport.post = MagicMock(return_value=gone)
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+
+    with pytest.raises(DeviceOfflineError):
+        await fs.list_dir_checked("/ws")
+
+
+@pytest.mark.asyncio
+async def test_checked_list_dir_helper_prefer_capability_and_leaves_legacy():
+    """checked_list_dir routes capable impls to the checked seam, legacy stays as-is."""
+    from agentclaw.community.core.devices.services.device_filesystem import checked_list_dir
+
+    from unittest.mock import AsyncMock
+
+    capable = MagicMock()
+    capable.list_dir_checked = AsyncMock(return_value=[{"name": "a", "is_dir": False}])
+    assert await checked_list_dir(capable, "/ws") == [{"name": "a", "is_dir": False}]
+    capable.list_dir_checked.assert_awaited_once_with("/ws", recursive=False)
+
+    legacy = MagicMock(spec=["list_dir"])
+    legacy.list_dir = AsyncMock(return_value=None)
+    assert await checked_list_dir(legacy, "/ws") is None
+    assert not hasattr(legacy, "list_dir_checked")
+
+    with pytest.raises(RuntimeError):
+        await checked_list_dir(object(), "/ws")

@@ -44,7 +44,7 @@ from agentclaw.community.core.devices.services.device_context import (
 )
 from agentclaw.community.core.devices.services.device_context_resolver import DeviceContextResolver
 from agentclaw.community.core.devices.services.device_filesystem import (
-    DeviceFileSystem, FileTooLargeError as DeviceFileTooLargeError, checked_read_file,
+    DeviceFileSystem, FileTooLargeError as DeviceFileTooLargeError, checked_list_dir, checked_read_file,
 )
 from agentclaw.community.core.resources.service import (
     DirectoryDeleteFailed, DirectoryTooLargeError, InvalidResourcePathError, ResourceNotFoundError,
@@ -384,9 +384,8 @@ class ResourceFileService(ResourceFilePort):
         bot_id: str,
         engine_type: str,
         path: str,
-        publish_id: str | None = None,
-        device_uuid: str | None = None,
-        runtime_context: DeviceContext | None = None,
+        publish_id: str | None = None, device_uuid: str | None = None,
+        runtime_context: DeviceContext | None = None, checked: bool = False,
     ) -> list[dict[str, Any]]:
         """List a directory under the workspace, provider-blind.
 
@@ -400,14 +399,15 @@ class ResourceFileService(ResourceFilePort):
         """
         ctx = runtime_context or self._resolve_ctx(
             bot_id=bot_id, entity_id=entity_id, publish_id=publish_id,
-            device_uuid=device_uuid,
+            device_uuid=device_uuid, checked=checked,
         )
         device_fs = self._device_fs(
             ctx, entity_type=entity_type, entity_id=entity_id,
             bot_id=bot_id, engine_type=engine_type,
         )
 
-        entries = await device_fs.list_dir(self._logical(path))
+        entries = await (checked_list_dir(device_fs, self._logical(path)) if checked
+                         else device_fs.list_dir(self._logical(path)))
         if entries is None:
             return []
 
