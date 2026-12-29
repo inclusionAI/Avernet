@@ -479,3 +479,31 @@ async def test_preview_unavailable_listing_still_uses_checked_download():
     with pytest.raises(HTTPException) as caught:
         await read_device_file(Offline(), "data/marker", "baas", max_size=1)
     assert caught.value.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_preview_typed_unavailable_listing_still_uses_checked_download():
+    """A 5xx listing failure classified as DeviceConnectionUnavailableError
+    is advisory, exactly like the bare transport failure above.
+
+    The list endpoint answering a server error does not mean the read will
+    fail: checked_read_file is the source of truth, so the preview must
+    succeed when the device can still serve the file itself.
+    """
+    from agentclaw.community.adapters.http.resources.legacy_storage import read_device_file
+    from agentclaw.community.core.devices.services.device_context import (
+        DeviceConnectionUnavailableError,
+    )
+
+    class ListingUnavailable:
+        async def list_dir(self, parent):
+            raise DeviceConnectionUnavailableError("listing 5xx")
+
+        async def read_file_checked(self, path, *, enforce_download_limit):
+            assert enforce_download_limit is True
+            return b"content"
+
+    content = await read_device_file(
+        ListingUnavailable(), "data/marker", "baas", max_size=10
+    )
+    assert content == b"content"
