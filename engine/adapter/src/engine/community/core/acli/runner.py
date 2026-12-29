@@ -53,6 +53,8 @@ _MAX_NAME_LENGTH = 256
 _INSTALL_DIR_NAME = "bin"
 ACLI_HOME_NAME = "acli-home"
 CLI_BUNDLE_LOCK = "/tmp/agentclaw-cli.lock"
+NPM_CONFIG_CACHE_DIR = "/tmp/agentclaw-npm-cache"
+XDG_CACHE_HOME_DIR = "/tmp/agentclaw-cache"
 
 #: Bound each install or uninstall, including waiting for a bundle pack.
 CHANGE_TIMEOUT_SECONDS = 1800.0
@@ -386,6 +388,8 @@ class AcliRunner:
             **self._environ,
             "HOME": str(home),
             "ACLI_HOME": str(home),
+            "NPM_CONFIG_CACHE": NPM_CONFIG_CACHE_DIR,
+            "XDG_CACHE_HOME": XDG_CACHE_HOME_DIR,
         }
 
     async def _run_change(
@@ -514,7 +518,9 @@ __all__ = [
     "AcliError",
     "AcliRunner",
     "AcliTool",
+    "NPM_CONFIG_CACHE_DIR",
     "SpawnHook",
+    "XDG_CACHE_HOME_DIR",
     "acli_home_for",
     "mask_secrets",
     "validate_install_dir",

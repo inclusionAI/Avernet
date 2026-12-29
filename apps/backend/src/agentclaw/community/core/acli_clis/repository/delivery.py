@@ -107,6 +107,20 @@ class CliDeliveryRepository:
             ).first()
             return CliDelivery.from_row(row) if row is not None else None
 
+    def is_task_bound(self, *, bot_pk: int, stage: str, task: TaskRecord) -> bool:
+        """Lock-free check whether ``task`` is already bound and no longer pending."""
+        operation_id = str((task.payload or {})["operation_id"])
+        with self._db.orm_session() as session:
+            task_id = session.query(AcliOperationModel.task_id).filter_by(
+                env=get_current_env(), operation_id=operation_id, bot_pk=bot_pk,
+            ).scalar()
+            if task_id != task.id:
+                return False
+            status = self._query(session, bot_pk, stage).filter_by(
+                last_operation_id=operation_id,
+            ).with_entities(BotCliDelivery.status).scalar()
+            return status != "pending"
+
     def bind_task(self, *, scope: CliSetScope, bot_pk: int, stage: str, task: TaskRecord) -> None:
         operation_id = str((task.payload or {})["operation_id"])
         with self._locked(scope, bot_pk) as (session, _):
