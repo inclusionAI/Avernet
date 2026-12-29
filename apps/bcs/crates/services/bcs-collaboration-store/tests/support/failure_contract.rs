@@ -1,9 +1,9 @@
 use super::*;
 use bcs_event_store::MemoryEventStore;
-use bcs_service_api::{FailStateMachineNodeAttempt, StateMachineFailureAction, ServiceError};
+use bcs_service_api::{FailStateMachineNodeAttempt, StateMachineFailureAction};
 
 fn assert_cas_lost(result: bcs_service_api::ServiceResult<bool>) {
-    assert!(matches!(result, Ok(false) | Err(ServiceError::Conflict(_))), "{result:?}");
+    assert!(matches!(result, Ok(false)), "{result:?}");
 }
 
 fn failure(node: &str, action: StateMachineFailureAction) -> FailStateMachineNodeAttempt {
@@ -52,7 +52,8 @@ async fn failure_contract(store: &dyn StateMachineRunRepoPort, events: &dyn Even
     assert!(events.get_event("fatal-retry-event", "test").await.unwrap().is_none());
     assert!(store.fail_node_attempt_with_action(failure("event", StateMachineFailureAction::Retry)).await.unwrap());
     assert!(store.commit_eventful_transition(transition("event", "retry-event")).await.unwrap());
-    assert_cas_lost(store.commit_eventful_transition(transition("event", "retry-event")).await);
+    assert_cas_lost(store.commit_eventful_transition(transition("event", "retry-event-replay")).await);
+    assert!(events.get_event("retry-event-replay", "test").await.unwrap().is_none());
     assert!(events.get_event("retry-event", "test").await.unwrap().is_some());
     assert!(store.get_node_attempt_failure("failure-run", "event", 0).await.unwrap().is_none());
     assert!(store.fail_node_attempt("failure-run", "legacy", 0, "legacy".into(), 100).await.unwrap());
