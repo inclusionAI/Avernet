@@ -20,6 +20,7 @@ from .strategy_resume import NoActiveStrategyRun
 from .strategy_wakeup import inspect_session, run_prompt, wakeup_limit
 
 PROMPT_SETTLEMENT_S = 90
+RESULT_GRACE_S = 5
 
 
 def _owns(row, current, polling=False):
@@ -171,10 +172,17 @@ class StrategyBotRuntime(StrategyBotLease, ABC):
             if (
                 prior["digest"] != digest
                 or prior.get("bot", bot["bot_id"]) != bot["bot_id"]
-                or time.time() >= prior["until"]
             ):
                 raise StrategyBotError("strategy_delivery_uncertain")
+            # The work deadline does not invalidate a reply still being
+            # committed by the lease owner. Never start more work in this gap.
+            live = row["payload"].get("execution_lease") or {}
+            now = time.time()
+            if live.get("stage") == f"strategy/{slot}" and live.get("until", 0) > now:
+                return None
             if not recoverable or not prior.get("reattach"):
+                if now >= prior["until"] + RESULT_GRACE_S:
+                    raise StrategyBotError("strategy_delivery_uncertain")
                 return None
         elif started.status != ObjectReadStatus.NOT_FOUND:
             raise StrategyBotError("strategy_receipt_unavailable")
@@ -284,9 +292,11 @@ class StrategyBotRuntime(StrategyBotLease, ABC):
                 )
                 if saved != ObjectCreateResult.CREATED:
                     raise StrategyBotError("strategy_receipt_unavailable")
-            return await self._exchange_prompt(
-                row, journal, bot, session, prompt, remaining()
-            )
+            timeout = remaining()
+            async with asyncio.timeout(timeout):
+                return await self._exchange_prompt(
+                    row, journal, bot, session, prompt, timeout
+                )
 
         async def exchange():
             # A long chat outlives the short poll lease. It can only publish a

@@ -534,3 +534,66 @@ async def test_expired_slot_does_not_claim_or_prepare(run, scope, seconds):
         await runtime.run_slot(run.row, NS(get=lambda *_: run.row), 0, "pin", REQUEST)
     runtime._prepare.assert_not_awaited()
     assert ROOT + "/strategy-chat/0.started" not in run.store
+
+
+async def test_poll_during_result_settlement_waits_for_lease_owner(run, monkeypatch):
+    import asyncio
+    from uuid import uuid4
+    from agentclaw.community.core.evolution_runs.control import strategy_runtime
+
+    now = time.time()
+    clock = NS(now=now)
+    monkeypatch.setattr(strategy_runtime, "time", NS(time=lambda: clock.now))
+    run.row.update(deadline=now + 60)
+    run.row["payload"]["mount_state"]["deadline_ts"] = now + 60
+
+    def move(row, state, payload):
+        run.row = row | {"state": state, "payload": payload, "fence": uuid4().hex}
+        return run.row
+
+    journal = NS(get=lambda *_: run.row, move=move)
+    first = Runtime(run.store)
+    second = Runtime(run.store)
+    first._resume_chat = second._resume_chat = AsyncMock()
+    settling, release = asyncio.Event(), asyncio.Event()
+    validate = first._validate_binding
+
+    async def pause(*args):
+        if first.chat.await_count:
+            settling.set()
+            await release.wait()
+        await validate(*args)
+
+    first._validate_binding = pause
+    task = asyncio.create_task(first.run_slot(run.row, journal, 0, "pin", REQUEST))
+    await asyncio.wait_for(settling.wait(), 5)
+    try:
+        for elapsed in (50, 52, 56):
+            clock.now = now + elapsed
+            assert await second.run_slot(run.row, journal, 0, "pin", REQUEST) is None
+    finally:
+        release.set()
+        await task
+    assert await second.run_slot(run.row, journal, 0, "pin", REQUEST) == "answer"
+    first.chat.assert_awaited_once()
+    second.chat.assert_not_awaited()
+    second._resume_chat.assert_not_awaited()
+
+
+async def test_unleased_slot_settles_without_new_dispatch(run, monkeypatch):
+    from agentclaw.community.core.evolution_runs.control import strategy_runtime
+
+    now = time.time()
+    clock = NS(now=now)
+    monkeypatch.setattr(strategy_runtime, "time", NS(time=lambda: clock.now))
+    key = ROOT + "/strategy-chat/0"
+    run.store[key + ".started"] = json.dumps({"digest": "pin", "until": now}).encode()
+    runtime = Runtime(run.store)
+    args = run.row, NS(get=lambda *_: run.row), 0, "pin", REQUEST
+    for elapsed in (0, 4.99):
+        clock.now = now + elapsed
+        assert await runtime.run_slot(*args) is None
+    clock.now = now + 5
+    with pytest.raises(StrategyBotError, match="strategy_delivery_uncertain"):
+        await runtime.run_slot(*args)
+    runtime.chat.assert_not_awaited()
