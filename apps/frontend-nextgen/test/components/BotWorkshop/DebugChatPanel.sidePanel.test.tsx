@@ -140,6 +140,7 @@ beforeEach(() => {
 
 afterEach(() => {
   useWorkspaceStore.setState({ activeIdentityId: null });
+  window.localStorage.removeItem('botworkshop:debug-panel-width');
   delete (window as unknown as Record<string, unknown>).aixLibraryCdnMap;
   delete (window as unknown as Record<string, unknown>).aixGetLibraryCdn;
 });
@@ -216,6 +217,19 @@ it('副屏开屏后 PanelArea 宽度规则 >0（420px 初始宽注入,真实宿�
   // prop 痕迹，不作负向断言（styled-components 类规则残留语义）。
   const styleText = Array.from(document.querySelectorAll('style')).map((el) => el.textContent ?? '').join('\n');
   expect(styleText).toMatch(/width:\s*420px/);
+});
+
+it('宽度记忆回读:带持久化拖宽挂载 → 副屏以记忆宽渲染(非 420 回退),刷新恢复链的初值入口', async () => {
+  // 真源树锁「记忆值 → panelWidth prop → 渲染宽度规则」整个回读链(非 420 回退)。
+  window.localStorage.setItem('botworkshop:debug-panel-width', '556');
+  chat.mockReturnValue(mockDebugChat([{ id: 'm1', role: 'assistant', content: PANEL_TAG }]));
+  render(<DebugChatPanel bot={bot} authenticatedUserId="197262" />);
+  await waitFor(() => expect(document.querySelector('[data-testid="umd-instance"]')).not.toBeNull());
+
+  const styleText = Array.from(document.querySelectorAll('style')).map((el) => el.textContent ?? '').join('\n');
+  // 只做正向断言:styled-components 类规则在同一 jsdom 文档内跨用例残留(更早的 420
+  // 用例规则仍在 <style> 里),负向断言必然咬到残留,不代表本次渲染走了 420 回退。
+  expect(styleText).toMatch(/width:\s*556px/);
 });
 
 it('inputRef 桥座接线:bridge.getInputRef() 定向调试输入框 Sender,insert 可回填（对齐 workspace 双通道之一）', async () => {
