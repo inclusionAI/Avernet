@@ -91,14 +91,17 @@ export function createInternalWorkflowReadsRouter(
     const input = parseListInput(req);
     if ("message" in input) { badRequest(res, input.message); return; }
     try {
-      // `null` means there are no ACL records at all. This internal engine
-      // route is fail-closed: absence is not an unrestricted-access sentinel.
-      const scope = await botPermRepo.getViewByIdsForOwner(input.botOwnerId, input.botId);
-      if (!scope) { res.json({ success: true, data: [] }); return; }
+      // Keep discovery and detail on one repository predicate. An absent grant
+      // is fail-closed and must never be treated as unrestricted access.
+      const viewableIds = await botPermRepo.getViewableWorkflowIdsForBot(input.botOwnerId, input.botId);
+      if (viewableIds.size === 0) {
+        res.json({ success: true, data: [] });
+        return;
+      }
       const rows = await workflowSpecRepo.listSummaries();
       const needle = input.search?.trim().toLowerCase();
       const data = rows
-        .filter(row => scope.restrictedIds.has(row.workflow_id) && scope.viewableIds.has(row.workflow_id))
+        .filter(row => viewableIds.has(row.workflow_id))
         .filter(row => {
           if (!needle) return true;
           return row.workflow_id.toLowerCase().includes(needle)
@@ -117,13 +120,17 @@ export function createInternalWorkflowReadsRouter(
     const input = parseSpecInput(req);
     if ("message" in input) { badRequest(res, input.message); return; }
     try {
-      const allowed = await botPermRepo.checkPermission(input.botId, input.botOwnerId, input.workflowId, "view");
-      if (!allowed) {
+      const viewableIds = await botPermRepo.getViewableWorkflowIdsForBot(
+        input.botOwnerId,
+        input.botId,
+        input.workflowId,
+      );
+      if (!viewableIds.has(input.workflowId)) {
         res.status(403).json({ success: false, error: "Forbidden", message: "No view permission for this workflow" });
         return;
       }
       const row = await workflowSpecRepo.findByWorkflowId(input.workflowId);
-      if (!row) {
+      if (!row || row.workflow_id !== input.workflowId) {
         res.status(404).json({ success: false, error: "Not Found", message: "Workflow not found" });
         return;
       }

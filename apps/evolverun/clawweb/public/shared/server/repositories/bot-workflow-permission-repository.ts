@@ -758,6 +758,38 @@ export class BotWorkflowPermissionRepository implements RunViewPermissions {
     return new Set(rows.map(row => row.workflow_id));
   }
 
+  /** Authorization for the signed internal workflow read contract. This must
+   * use the same viewable-workflow predicate for discovery and detail so the
+   * caller can never see a workflow identifier that its read request rejects.
+   * An absent grant is denied; it is never an unrestricted-access sentinel. */
+  async getViewableWorkflowIdsForBot(
+    botOwnerId: string,
+    botId: string,
+    workflowId?: string,
+  ): Promise<Set<string>> {
+    const text = (value: string) => exactText(this.db, value);
+    const rows = await this.db.query<{ workflow_id: string }>(
+      `SELECT DISTINCT workflow_id FROM bot_workflow_permissions
+       WHERE can_view = 1
+         AND (
+           (${text("bot_owner_id")} = ${text("?")}
+             AND (bot_id IS NULL
+               OR ${text("bot_id")} = ${text("''")}
+               OR ${text("bot_id")} = ${text("'*'")}
+               OR ${text("bot_id")} = ${text("?")}))
+           OR (${text("bot_owner_id")} = ${text("'*'")}
+             AND (bot_id IS NULL
+               OR ${text("bot_id")} = ${text("''")}
+               OR ${text("bot_id")} = ${text("'*'")}
+               OR ${text("bot_id")} = ${text("?")}))
+         )${workflowId !== undefined ? ` AND ${text("workflow_id")} = ${text("?")}` : ""}`,
+      workflowId !== undefined
+        ? [botOwnerId, botId, botId, workflowId]
+        : [botOwnerId, botId, botId],
+    );
+    return new Set(rows.map(row => row.workflow_id));
+  }
+
   /**
    * Shared helper: check a boolean permission field on a workflow using the
    * whitelist model. Mirrors hasEditPermission but for any permission column.
