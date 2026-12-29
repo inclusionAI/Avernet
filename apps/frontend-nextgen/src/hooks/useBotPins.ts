@@ -35,6 +35,8 @@ export interface BotPinsModel {
   isPending(scope: string, botId: string): boolean;
   togglePin(scope: string, botId: string): Promise<void>;
   loading: boolean;
+  /** True once the requested scopes' lists have settled; pin writes must wait for this. */
+  ready: boolean;
 }
 
 /**
@@ -46,6 +48,7 @@ export function useBotPins(scopes: readonly string[], enabled = true): BotPinsMo
   const scopeKey = scopes.join('|');
   const [state, setState] = useState<PinState>({});
   const [loading, setLoading] = useState(false);
+  const [loadedKey, setLoadedKey] = useState('');
   const [pending, setPending] = useState<Record<string, boolean>>({});
   const requestSequence = useRef(0);
   const stateRef = useRef<PinState>({});
@@ -87,7 +90,10 @@ export function useBotPins(scopes: readonly string[], enabled = true): BotPinsMo
         setState(next);
       })
       .finally(() => {
-        if (sequence === requestSequence.current) setLoading(false);
+        if (sequence === requestSequence.current) {
+          setLoading(false);
+          setLoadedKey(scopeKey);
+        }
       });
     return () => controller.abort();
     // scopes is represented by scopeKey; callers pass a stable literal list.
@@ -149,9 +155,11 @@ export function useBotPins(scopes: readonly string[], enabled = true): BotPinsMo
                 ...latest.slice(Math.max(previousIndex, 0)),
               ];
         applyScope(scope, rolledBack);
-        const message = error instanceof Error ? error.message : '';
+        // The server's 409 is the authoritative "list is full" signal; message
+        // substrings are locale-dependent and must not decide the UX.
+        const status = (error as { status?: unknown } | undefined)?.status;
         toast.error(
-          message.includes('limit') || message.includes('置顶')
+          status === 409
             ? `该列表最多置顶 ${maxPins} 个 Bot`
             : pinned
               ? '置顶失败，请稍后重试'
@@ -168,9 +176,13 @@ export function useBotPins(scopes: readonly string[], enabled = true): BotPinsMo
     [applyScope, pending],
   );
 
+  // Pin lists settle before the consumer issues its first page request, so a
+  // page rendered without pins can never race an in-flight optimistic write.
+  const ready = enabled && scopes.length > 0 && loadedKey === scopeKey && !loading;
+
   return useMemo(
-    () => ({ pinnedIds, isPinned, isPending, togglePin, loading }),
-    [pinnedIds, isPinned, isPending, togglePin, loading],
+    () => ({ pinnedIds, isPinned, isPending, togglePin, loading, ready }),
+    [pinnedIds, isPinned, isPending, togglePin, loading, ready],
   );
 }
 

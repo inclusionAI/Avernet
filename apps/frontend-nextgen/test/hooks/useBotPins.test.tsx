@@ -69,6 +69,19 @@ test('同一 Bot 在对话分组与管理空间各自独立置顶', async () => 
   expect(result.current.isPinned('space:12', 'b1')).toBe(true);
 });
 
+test('HTTP 409 maps to the list-full toast even when the message has no hint', async () => {
+  const { result } = renderHook(() => useBotPins(['conversation:managed']));
+  await waitFor(() => expect(list).toHaveBeenCalledTimes(1));
+
+  set.mockRejectedValueOnce(Object.assign(new Error('conflict'), { status: 409 }));
+  await act(async () => {
+    await result.current.togglePin('conversation:managed', 'b1');
+  });
+
+  expect(result.current.isPinned('conversation:managed', 'b1')).toBe(false);
+  expect(errorToast).toHaveBeenCalledWith('该列表最多置顶 5 个 Bot');
+});
+
 test('取消置顶失败只回滚该 Bot，不清空同组其它置顶', async () => {
   const { result } = renderHook(() => useBotPins(['conversation:managed']));
   await waitFor(() => expect(list).toHaveBeenCalledTimes(1));

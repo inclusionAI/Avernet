@@ -59,7 +59,7 @@ export function useBotWorkshop() {
   const pinPendingBotIds = useMemo(
     () =>
       new Set(
-        (pins.loading ? state.items : state.items.filter((bot: BotDomain) => pins.isPending(pinScope, bot.id))).map(
+        (!pins.ready ? state.items : state.items.filter((bot: BotDomain) => pins.isPending(pinScope, bot.id))).map(
           (bot: BotDomain) => bot.id,
         ),
       ),
@@ -89,6 +89,9 @@ export function useBotWorkshop() {
   const load = useCallback(
     async (options?: { silent?: boolean }) => {
       if (!requestIdentity.ready || !spaceInitialized || !spaceId) return;
+      // The first page must already be pin-ordered: wait for this space's pin
+      // list instead of fetching once without pins and once with them.
+      if (pinScope && !pins.ready) return;
       const sequence = ++loadSequence.current;
       if (!options?.silent) {
         const current = useBotWorkshopStore.getState();
@@ -158,6 +161,8 @@ export function useBotWorkshop() {
       page,
       pageSize,
       pinKey,
+      pinScope,
+      pins.ready,
       requestIdentity.ready,
       serviceMode,
       spaceId,
