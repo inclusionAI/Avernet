@@ -187,7 +187,9 @@ class BaasEvalEnvRuntime(EvalTargetRuntimeProtocol):
         executed_since_renew = 0
         for index, case in enumerate(request.cases):
             if self._recovery:
-                restored = await self._recovery.begin(index, case, revision_id)
+                restored = await self._recovery.begin(
+                    index, case, revision_id, sandbox_id=sandbox_id
+                )
                 if restored is not None:
                     outcomes.append(restored)
                     if self._on_outcome:

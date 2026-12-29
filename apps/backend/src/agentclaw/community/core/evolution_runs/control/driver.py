@@ -33,6 +33,34 @@ class ApiMountDriver(MountRunDriver):
         self.journal = journal
         self._snapshots = self._store if snapshot_store is None else snapshot_store
 
+    @property
+    def supports_start_recovery(self):
+        return isinstance(self._store, SnapshotStore)
+
+    def _start_fork(self, spec, payload, now):
+        ts = time.time() if now is None else now
+        if not payload.get("recover_start") or not self.supports_start_recovery:
+            return self._fork(spec, payload, ts)
+        key = spec.run_oss_prefix() + "/host/evaluation-start"
+        raw = self._store.read_bytes(key + ".json")
+        if raw is not None:
+            state = MountRunState.from_dict(json.loads(raw))
+            require(
+                state.run_id == spec.run_id
+                and state.phase == "eval_queued"
+                and state.eval_deadline_ts == state.deadline_ts
+                and (spec.paired_bot_eval or state.request_sha256),
+                "invalid_evaluation_receipt",
+            )
+            return state
+        token = uuid4().hex.encode()
+        self._store.create_once(key + ".intent", token)
+        if self._store.read_bytes(key + ".intent") != token:
+            return MountRunState(run_id=spec.run_id, phase="pending", deadline_ts=0)
+        state = self._fork(spec, payload, ts)
+        self._store.create_once(key + ".json", encode(state.to_dict()))
+        return state
+
     def _payload(self, spec):
         row = self.journal.get(spec.scope, spec.run_id)
         require(row and row["state"] == "running", "stale_run", Failure.CONFLICT)
@@ -77,7 +105,7 @@ class ApiMountDriver(MountRunDriver):
                 Failure.CONFLICT,
             )
         if api.get("parent_run_id"):
-            return self._fork(spec, p, time.time() if now is None else now)
+            return self._start_fork(spec, p, now)
         if api.get("snapshot_request") and not spec.repo_pins:
             ts = time.time() if now is None else now
             deadline = (p.get("mount_state") or {}).get("deadline_ts", ts + 900)
@@ -110,7 +138,7 @@ class ApiMountDriver(MountRunDriver):
         if spec.baseline:
             self._check_baseline(spec, self._freeze_repos(spec))
         # Recover a lost SQL acknowledgement before restaging any mutable files.
-        guarded = p.get("recover_start") and isinstance(self._store, SnapshotStore)
+        guarded = p.get("recover_start") and self.supports_start_recovery
         launch = spec.run_oss_prefix() + "/host/strategy-start"
         if guarded:
             raw = self._store.read_bytes(launch + ".json")

@@ -113,8 +113,10 @@ the original deadline, cancellation checks and lease throughout recovery.
 
 For new mounted API runs the [driver](driver.py) records a launch intent and
 the resulting sandbox identity outside the plugin output directory. Reuse a
-confirmed launch. If only the intent exists, wait for the original receipt
-under the run deadline. Do not issue a second create.
+confirmed launch. Evaluation forks use a separate immutable receipt with
+the first dispatch deadline and request hash. If only the intent exists, wait
+for the original receipt under the run deadline. Do not issue a second create.
+A non-atomic run store cannot safely resume an uncertain pending launch.
 
 [Execution leases](../recovery.py) use the run journal fence. The owner renews
 every 15 seconds. A successor can claim a released lease or take over after
@@ -133,7 +135,10 @@ shutdown drain. An unknown result still expires under its original claim.
 
 [Bot evaluation](bot_evaluation.py) saves private content by hash and commits
 the hash under the lease. Check the run, conditions, revisions and patch
-before restoring prior turns, grades and outcomes. A sealed SQL completion
+before restoring prior turns, grades and outcomes. On a verified replacement
+device, replay a complete saved transcript locally for scoring. Start a partial
+case in a fresh session and isolate its message receipts from the old attempt.
+An unverified binding is never a valid replacement. A sealed SQL completion
 can repair a missing result marker without creating an environment. External
 repository evaluations keep their existing pinned requests and polling rules.
 

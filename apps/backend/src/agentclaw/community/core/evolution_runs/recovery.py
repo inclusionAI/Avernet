@@ -194,13 +194,16 @@ class ArmCheckpoint:
         self.turn = 0
         self.key = ""
 
-    async def begin(self, index, case, revision):
+    async def begin(self, index, case, revision, *, sandbox_id=None):
         from .eval_runtime_protocol import CaseRolloutOutcome
 
-        self.key = f"{self.role}/{index}"
+        self.case_key = self.key = f"{self.role}/{index}"
         self.turn = 0
-        data = await self.checkpoint.load(self.key)
+        self.replay_device = None
+        data = await self.checkpoint.load(self.case_key)
         if data is None:
+            if sandbox_id is not None:
+                await self._select_attempt(sandbox_id, len(case.turns))
             return None
         outcome = CaseRolloutOutcome.from_dict(data["outcome"])
         if outcome.revision_id != revision or outcome.case_id != case.case_id:
@@ -211,12 +214,28 @@ class ArmCheckpoint:
             self.binding.transcripts[outcome.session_id] = list(outcome.transcript)
         return outcome
 
+    async def _select_attempt(self, sandbox_id, turn_count):
+        # A validated replacement environment may score a complete transcript
+        # offline. A partial conversation needs a new session from turn zero.
+        cursor = self.case_key + "/attempt"
+        previous = await self.checkpoint.load(cursor)
+        if previous:
+            self.key = previous["prefix"]
+            if previous["device"] == sandbox_id:
+                return
+            if self.checkpoint.has(f"{self.key}/turn/{turn_count - 1}"):
+                self.replay_device = previous["device"]
+                return
+            # Rotate the entire namespace, including per-turn send intents.
+            self.key = f"{self.case_key}/{uuid4().hex}"
+        await self.checkpoint.save(cursor, {"device": sandbox_id, "prefix": self.key})
+
     async def finish(self, outcome):
         record = outcome.to_dict()
         if record["error"]:
             record["error"] = "unscored"
         await self.checkpoint.save(
-            self.key,
+            self.case_key,
             {"outcome": record, "grade": self.binding.grades.get(outcome.case_id)},
         )
 
@@ -227,7 +246,7 @@ class ArmCheckpoint:
     async def exchange(self, binding, *, sandbox_id, session_id, prompt, seed):
         key = self.turn_key
         pin = [
-            sandbox_id,
+            self.replay_device or sandbox_id,
             session_id,
             hashlib.sha256(prompt.encode()).hexdigest(),
             seed,
@@ -238,6 +257,8 @@ class ArmCheckpoint:
                 raise CheckpointError("restored conversation mismatch")
             self.turn += 1
             return saved["session"], saved["answer"]
+        if self.replay_device is not None:
+            raise CheckpointError("incomplete archived conversation")
         await self.checkpoint.lease.check()
         sid, answer = await binding.exchange(
             sandbox_id=sandbox_id, session_id=session_id, prompt=prompt, seed=seed

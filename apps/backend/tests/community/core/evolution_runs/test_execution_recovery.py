@@ -157,6 +157,16 @@ def test_restart_finds_active_run_beyond_display_window(state):
     loop = MountRunLoopService(state.second)
     loop._advance_running = Mock(side_effect=lambda active, **kwargs: active)
     assert loop.step_scope("bot", driver=Mock())["id"] == row["id"]
+    from agentclaw.community.core.evolution_runs.control.driver import ApiMountDriver
+
+    row = state.second.move(
+        row, "running", row["payload"] | {"spec": {"api": {"mode": "strategy_only"}}}
+    )
+    state.blobs[f"rsi/runs/{row['id']}/cancel.json"] = b"cancel"
+    driver = ApiMountDriver(
+        journal=state.second, store=state.store, coordinator=Mock(), sandbox=Mock()
+    )
+    assert driver.cancel_pending("bot")["state"] == "cancelled"
 
 
 @pytest.mark.asyncio
@@ -259,3 +269,161 @@ async def test_checkpoint_io_failure_preserves_last_pointer(state):
     with pytest.raises(recovery.CheckpointError):
         await cp.load("p/0")
     assert state.second.get("bot", state.rid)["payload"]["eval_checkpoints"] == previous
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("complete", [False, True])
+async def test_replacement_sandbox_never_inherits_a_live_session(state, complete):
+    cp = recovery.EvalCheckpoint(
+        await recovery.RunLease.claim(state.journal, state.row, "evaluation"),
+        state.store,
+    )
+    case = NS(case_id="one", turns=["first", "second"])
+    binding = NS(exchange=AsyncMock(side_effect=[("old", "a"), ("old", "b")]))
+    earlier = recovery.ArmCheckpoint(cp, "c", binding)
+    await earlier.begin(0, case, "candidate", sandbox_id="A")
+    await earlier.exchange(
+        binding, sandbox_id="A", session_id=None, prompt="first", seed=4
+    )
+    if complete:
+        await earlier.exchange(
+            binding, sandbox_id="A", session_id="old", prompt="second", seed=4
+        )
+    replacement = NS(exchange=AsyncMock(return_value=("new", "fresh")))
+    arm = recovery.ArmCheckpoint(cp, "c", replacement)
+    await arm.begin(0, case, "candidate", sandbox_id="B")
+    first = await arm.exchange(
+        replacement, sandbox_id="B", session_id=None, prompt="first", seed=4
+    )
+    if complete:
+        assert first == ("old", "a")
+        assert await arm.exchange(
+            replacement, sandbox_id="B", session_id="old", prompt="second", seed=4
+        ) == ("old", "b")
+        replacement.exchange.assert_not_awaited()
+    else:
+        assert first == ("new", "fresh")
+        assert replacement.exchange.await_args.kwargs["session_id"] is None
+        again = recovery.ArmCheckpoint(cp, "c", replacement)
+        await again.begin(0, case, "candidate", sandbox_id="B")
+        assert (
+            await again.exchange(
+                replacement, sandbox_id="B", session_id=None, prompt="first", seed=4
+            )
+            == first
+        )
+        replacement.exchange.assert_awaited_once()
+
+
+def test_plain_store_cannot_repeat_pending_launch(state):
+    from unittest.mock import Mock
+    from agentclaw.community.core.evolution_runs.control.driver import ApiMountDriver
+    from agentclaw.community.core.evolution_runs.mount_loop import MountRunLoopService
+
+    state.journal.move(
+        state.row,
+        "running",
+        dict(
+            io_mode="mount_v1",
+            phase="pending",
+            recover_start=True,
+            spec={"api": {"mode": "strategy_only"}},
+        ),
+    )
+    driver = ApiMountDriver(
+        journal=state.second, coordinator=Mock(), store=state.store, sandbox=Mock()
+    )
+    driver.start_strategy = Mock()
+    result = MountRunLoopService(state.second).step_scope("bot", driver=driver)
+    driver.start_strategy.assert_not_called()
+    assert (
+        result["state"] == "failed"
+        and result["payload"]["error"] == "unconfirmed_launch"
+    )
+
+
+def test_fork_resume_keeps_first_notification_and_deadline(state):
+    from unittest.mock import Mock
+    from agentclaw.community.core.evolution_runs.control.driver import ApiMountDriver
+    from agentclaw.community.core.evolution_runs.mount_driver import MountRunState
+
+    state.journal.move(
+        state.row,
+        "running",
+        dict(recover_start=True, spec={"api": {"parent_run_id": "previous"}}),
+    )
+    state.store.create_once = state.blobs.setdefault
+    spec = NS(
+        scope="bot",
+        run_id=state.rid,
+        run_oss_prefix=lambda: "rsi/runs/" + state.rid,
+        paired_bot_eval=False,
+    )
+    launch = Mock(
+        side_effect=lambda spec, p, now: MountRunState(
+            spec.run_id,
+            "eval_queued",
+            now + 600,
+            eval_deadline_ts=now + 600,
+            request_sha256="original",
+        )
+    )
+    for journal, ts in [(state.journal, 10), (state.second, 110)]:
+        driver = ApiMountDriver(
+            journal=journal, coordinator=Mock(), store=state.store, sandbox=Mock()
+        )
+        driver._fork = launch
+        result = driver.start_strategy(spec, now=ts)
+        assert result.eval_deadline_ts == 610 and result.request_sha256 == "original"
+    launch.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_model_shutdown_drains_response_before_cancelling():
+    from agentclaw.community.core.evolution_runs.control.model_relay import ModelRelay
+
+    relay = ModelRelay(None, None)
+    done = []
+
+    async def respond():
+        await asyncio.sleep(0)
+        done.append("persisted")
+
+    relay.tasks["run"] = asyncio.create_task(respond())
+    await relay.shutdown()
+    assert done == ["persisted"]
+
+
+def test_reconcile_sealed_evaluation_only_repairs_missing_marker(state, monkeypatch):
+    from unittest.mock import Mock
+    from agentclaw.community.core.evolution_runs import mount_loop
+    from agentclaw.community.core.evolution_runs.mount_driver import MountRunState
+
+    root = "rsi/runs/" + state.rid
+    spec = NS(run_oss_prefix=lambda: root)
+    monkeypatch.setattr(mount_loop, "_spec_from_payload", lambda *args: spec)
+    frozen = MountRunState(state.rid, "eval_queued", 500, eval_deadline_ts=500)
+    completion = {"status": "completed", "run_id": state.rid}
+    row = state.journal.move(
+        state.row,
+        "running",
+        state.row["payload"]
+        | {
+            "io_mode": "mount_v1",
+            "eval_completion": completion,
+            "mount_state": frozen.to_dict(),
+        },
+    )
+    driver = Mock()
+    driver.poll_evaluation.return_value = (frozen, None)
+    loop = mount_loop.MountRunLoopService(state.second)
+    marker = root + "/eval/output/result.json"
+    assert (
+        loop.step_scope("bot", driver=driver, store=state.store, now=100)["fence"]
+        == row["fence"]
+    )
+    assert json.loads(state.blobs[marker]) == completion
+    state.blobs[marker] = b"mismatch"
+    loop.step_scope("bot", driver=driver, store=state.store, now=101)
+    assert state.blobs[marker] == b"mismatch"
+    driver.start_strategy.assert_not_called()

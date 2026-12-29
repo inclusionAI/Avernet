@@ -233,10 +233,13 @@ async def test_public_runner_records_pair_only_after_both_bindings_retire(regist
     registry.read_content.side_effect = lambda _, digest: blobs[digest]
     registry.commit_patch = AsyncMock(return_value=NS(revision=revisions[candidate]))
 
+    generation = 0
+
     class Binding(BotEvalBinding):
         async def create_environment(self, *args, default_tag, **kwargs):
             assert kwargs["ttl_minutes"] == 1440
-            self.tag = self.device_id = default_tag
+            self.tag = default_tag
+            self.device_id = f"{default_tag}-{generation}"
             self.version_id = self.binding_id = (
                 1 if default_tag.startswith("eval-p-") else 2
             )
@@ -406,6 +409,7 @@ async def test_public_runner_records_pair_only_after_both_bindings_retire(regist
         )
         assert current["payload"]["execution_lease"]["until"] == 0
         events.clear()
+        generation += 1
         runner.open_pair = original
         await runner.launch(current, journal, store)
         await asyncio.gather(*list(runner.tasks.values()))

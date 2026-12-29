@@ -407,6 +407,12 @@ class MountRunLoopService:
                 if payload.get("phase") in ("snapshot_pending", "snapshot_ready") or (
                     payload.get("phase") == "pending" and payload.get("recover_start")
                 ):
+                    if (
+                        payload["phase"] == "pending"
+                        and getattr(driver, "supports_start_recovery", False)
+                        is not True
+                    ):
+                        return self._fail_safe(row, payload, "unconfirmed_launch")
                     return self._start_claimed(
                         row,
                         driver=driver,
@@ -497,6 +503,11 @@ class MountRunLoopService:
             spec = _spec_from_payload(
                 row["id"], spec_data, outbound_operation_rule=outbound_rule
             )
+            if payload.get("recover_start") and payload["phase"] == "snapshot_ready":
+                # Mark the handoff before issuing CREATE. A plain store can
+                # launch once, but a successor may not replay a lost response.
+                payload = payload | {"phase": "pending"}
+                row = self._journal.move(row, "running", payload)
             state = driver.start_strategy(
                 spec, now=now, prior_evaluation=prior_evaluation
             )
