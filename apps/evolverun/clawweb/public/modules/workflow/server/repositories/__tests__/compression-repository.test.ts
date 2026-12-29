@@ -667,6 +667,52 @@ describe("CompressionRepository on SQLite", () => {
     }
   });
 
+  it("keeps valid explicit experiment arms on their structured-context events only", async () => {
+    const f = sqliteFixture();
+    try {
+      f.run("run", "wf-1", "Bot:Owner");
+      f.evidence("run", "wf-1", "baseline", 1, baseMs, {
+        arm: "experiment",
+        stats: { arm: "experiment" },
+        structuredContext: { stats: { arm: "baseline", inputTokens: 100, outputTokens: 100 } },
+        session: { phases: [{ phase: "pre-run", arm: "baseline", inputTokens: 10 }] },
+      });
+      f.observation("run", "wf-1", "baseline", 1, baseMs, { phase: "structured-context", input: 100, output: 100,
+        metadata: { source: "structuredContext.stats", arm: "experiment" } });
+      f.evidence("run", "wf-1", "experiment", 2, baseMs + 1, {
+        structuredContext: { stats: { arm: "experiment", inputTokens: 100, outputTokens: 80 } },
+      });
+      f.evidence("run", "wf-1", "invalid", 3, baseMs + 2, {
+        stats: { arm: "baseline" },
+        structuredContext: { stats: { arm: "private-not-an-arm", inputTokens: 50, outputTokens: 50 } },
+      });
+      f.evidence("run", "wf-1", "arm-only", 4, baseMs + 3, { structuredContext: { stats: { arm: "experiment" } } });
+      f.observation("run", "wf-1", null, 5, baseMs + 4, { id: "standalone", input: 30, output: 30,
+        metadata: { source: "structuredContext.stats", arm: "experiment" } });
+
+      const detail = await f.repo.listByFlowId("run");
+      expect(detail.events.map((event) => [event.eventId, event.compression.arm])).toEqual([
+        ["baseline", "baseline"], ["baseline:session-phase:1", undefined], ["experiment", "experiment"],
+        ["invalid", undefined], ["compression-observation:standalone", undefined],
+      ]);
+      expect(detail.events[0]).toMatchObject({ arm: "baseline", inputTokens: 100, outputTokens: 100 });
+      expect(JSON.stringify(detail)).not.toContain("private-not-an-arm");
+      const overview = await f.repo.listOverview({ limit: 10 });
+      expect(overview.events).toHaveLength(5);
+      expect(overview.events.every((event) => event.arm === undefined && event.compression.arm === undefined)).toBe(true);
+      expect(overview.summary).toMatchObject({ eventCount: 5, inputTokens: 280, outputTokens: 260 });
+
+      f.raw.exec("DROP TABLE workflow_compression_observations");
+      const journalOnly = await f.repo.listByFlowId("run");
+      expect(journalOnly.events.map((event) => [event.eventId, event.compression.arm])).toEqual([
+        ["baseline", "baseline"], ["baseline:session-phase:1", undefined], ["experiment", "experiment"],
+        ["invalid", undefined],
+      ]);
+    } finally {
+      await f.db.close();
+    }
+  });
+
   it("does not turn unexpected projection SQL failures into evidence-only responses", async () => {
     const f = sqliteFixture();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

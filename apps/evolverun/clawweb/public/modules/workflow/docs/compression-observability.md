@@ -51,6 +51,7 @@ API 入口为 `GET /api/bench/compression/runs`、`GET /api/bench/compression/ru
 - 事件和实例聚合由 `/api/runs/:flowId/compression`、`/api/compression/overview` 读取。
 - `flow_runs` 是实例覆盖率的分母；没有 compression observation 的运行显示为「未观测」，不等同于压缩率为 0。
 - `fallback`、`error`、`skipped` 和「已进入 prompt」等状态来自上报事件；前端不会从普通运行日志猜测压缩结果。
+- 运行详情的「压缩实验分组」来自该条结构化上下文事件的 `evidence.compression.structuredContext.stats.arm`（`baseline` 或 `experiment`），不是整条运行的全局分组。未上报或取值无效时不显示标签，不据此推断是否压缩、生效或提升质量，也不改变聚合指标或离线实验结果。
 - 读 API 不可用时，页面显示能力不可用原因，不展示伪造的指标。
 
 ## 入口变更
