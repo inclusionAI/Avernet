@@ -172,7 +172,8 @@ export class WorkflowUnifiedSaveService {
       // storage: it is not permission to bind an arbitrary Pack or rename it.
       const rawPackId = baseline.packId;
       if (baseline.workflowId !== request.workflowId || (rawPackId ?? request.workflowId) !== request.packId
-        || baseline.draftToken !== request.expectedDraftToken) return result('rejected');
+        || baseline.draftToken !== request.expectedDraftToken
+        || (request.preserveDraft && baseline.specJson !== request.specJson)) return result('rejected');
       assertLive();
       const prepare = this.deps.prepare ?? withPreparedPackCandidateForUnifiedSave;
       await prepare({ workflowId: request.workflowId, sourceVersion: request.sourceVersion,
@@ -203,10 +204,12 @@ export class WorkflowUnifiedSaveService {
         db = 'unknown';
         const written = await this.deps.draft.save({ workflowId: request.workflowId, actorId: request.actorId,
           expectedDraftToken: request.expectedDraftToken, ...(rawPackId === null ? {} : { packId: rawPackId }),
+          ...(request.preserveDraft ? { preserveSpecJson: request.specJson } : {}),
           spec: JSON.parse(snapshot.projection.specJson) });
         if (written.workflowId !== request.workflowId || written.packId !== rawPackId
           || !/^[a-f0-9]{64}$/.test(written.draftToken)
           || projectWorkflowSnapshotJson(request.workflowId, written.specJson).digest !== snapshot.projection.digest) throw new Error('Draft mismatch');
+        if (request.preserveDraft && (written.draftToken !== request.expectedDraftToken || written.specJson !== request.specJson)) throw new Error('Draft changed during recovery');
         const committedToken = written.draftToken;
         const committedSpecJson = written.specJson;
         draftToken = committedToken;

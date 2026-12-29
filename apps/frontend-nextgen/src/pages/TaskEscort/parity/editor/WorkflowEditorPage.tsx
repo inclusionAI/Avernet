@@ -10,6 +10,7 @@ import { WorkflowCreationDialog } from '../WorkflowCreationDialog';
 import { EditorAuthoringToolbar } from './EditorAuthoringToolbar';
 import { EditorAiPanel } from './EditorAiPanel';
 import { EditorLeaveDialog, EditorPublishDialog, EditorPublishReviewDialog } from './EditorAuthoringDialogs';
+import { EditorBaselineRecovery } from './EditorBaselineRecovery';
 import { EditorHistory } from './EditorHistory';
 import { EditorSettings } from './EditorInspector';
 import { EditorWorkspaceBody } from './EditorWorkspaceBody';
@@ -36,7 +37,9 @@ function EditorAuthoringSession({
 }) {
   const authoring = useEditorAuthoring(context, original, canEdit);
   const publication = useEditorAuthoringPublish(context, authoring.yaml, canEdit, authoring.save);
-  const busy = !!authoring.phase || !!publication.phase;
+  const { persistence } = authoring;
+  const operationBusy = !!authoring.phase || !!publication.phase;
+  const busy = operationBusy || persistence.recovering;
   const [nodePending, setNodePending] = useState(false);
   const [settingsPending, setSettingsPending] = useState(false);
   const pendingFields = nodePending || settingsPending;
@@ -55,11 +58,12 @@ function EditorAuthoringSession({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
   const [note, setNote] = useState('');
+  const recoveryBlocked = operationBusy || pendingFields || !!navigation.leave || !!publication.candidate;
   const spec = authoring.spec;
   const focusId = selection.queryNodeId === queryNodeId ? selection.id : queryNodeId ?? null;
   const node = spec.nodes.find((item) => item.id === focusId);
   const select = (id: string | null) => {
-    if (nodePending) return;
+    if (nodePending || persistence.recovering) return;
     setSelection({ queryNodeId, id });
     context.navigate('editor', { nodeId: id ?? undefined });
   };
@@ -68,7 +72,7 @@ function EditorAuthoringSession({
       <div className="editor-workspace-tabs flex flex-wrap items-center justify-between gap-3">
         <Tabs
           value={workspace}
-          onChange={(next) => { if (!pendingFields) setWorkspace(next); }}
+          onChange={(next) => { if (!pendingFields && !persistence.recovering) setWorkspace(next); }}
           label="编辑器工作区"
           options={[
             { value: 'workflow', label: '工作流编排' },
@@ -78,7 +82,7 @@ function EditorAuthoringSession({
         {workspace === 'workflow' && (
           <Tabs
             value={mode}
-            onChange={(next) => { if (!pendingFields) setMode(next); }}
+            onChange={(next) => { if (!pendingFields && !persistence.recovering) setMode(next); }}
             label="流程视图"
             options={[
               { value: 'visual', label: '画布' },
@@ -90,7 +94,8 @@ function EditorAuthoringSession({
       </div>
       <EditorRunRepairCandidate context={context} original={original} authoring={authoring} canEdit={canEdit} blocked={busy || pendingFields} />
       <EditorAuthoringToolbar authoring={authoring} canEdit={canEdit} busy={busy || pendingFields}
-        onSettings={() => setSettings(true)} onHistory={() => setHistoryOpen(true)}
+        onSettings={() => { if (!persistence.recovering) setSettings(true); }}
+        onHistory={() => { if (!persistence.recovering) setHistoryOpen(true); }}
         onRefresh={() => navigation.requestLeave(refresh)} onGenerate={() => setGenerationOpen(true)}
         onModify={() => setAiOpen((open) => !open)} onPublish={() => setPublishOpen(true)} />
       <p
@@ -103,18 +108,30 @@ function EditorAuthoringSession({
         未应用的 YAML 请先校验并应用；脚本文件使用独立的 Pack 快照，不随画布修改自动保存。
       </p>
       <div aria-live="polite">
-        {authoring.persistence.loading && (
+        {persistence.loading && (
           <p role="status" className="text-xs text-muted-foreground">
             正在读取保存基线…
           </p>
         )}
-        {authoring.persistence.error && (
-          <div role="alert" className="text-xs text-destructive">
-            {authoring.persistence.error}
-            <Button size="sm" variant="outline" onClick={authoring.persistence.retry}>
-              重试保存基线
-            </Button>
+        {persistence.error && (
+          <div className="space-y-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs">
+            <p role="alert" className="m-0 text-destructive">
+              {persistence.error} 请联系工作流负责人手动核对数据库与 Git；如需刷新规格，请先导出当前 YAML 备份。
+            </p>
+            {persistence.canRetry && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button size="sm" variant="outline" onClick={persistence.retry} disabled={busy}>
+                  重试保存基线
+                </Button>
+                <span className="text-muted-foreground">仅重新读取保存基线，不会写入或丢弃当前编辑。</span>
+              </div>
+            )}
           </div>
+        )}
+        {persistence.recovered && (
+          <p role="status" className="rounded-lg border border-border bg-muted/30 p-3 text-xs">
+            保存基线已恢复并验证。此次恢复未保存本地编辑，也未发布工作流。
+          </p>
         )}
         {publication.error && !publication.candidate && (
           <p role="alert" className="text-xs text-destructive">
@@ -139,7 +156,7 @@ function EditorAuthoringSession({
             {authoring.notice}
           </p>
         )}
-        {busy && (
+        {operationBusy && (
           <p role="status" className="text-xs text-muted-foreground">
             {authoring.phase === 'validate'
               ? '正在校验当前草稿…'
@@ -149,6 +166,14 @@ function EditorAuthoringSession({
           </p>
         )}
       </div>
+      {persistence.review && (
+        <EditorBaselineRecovery
+          review={persistence.review}
+          recovering={persistence.recovering}
+          blocked={recoveryBlocked}
+          onConfirm={(review) => { if (!recoveryBlocked) void persistence.recover(review); }}
+        />
+      )}
       {workspace === 'workflow' && (
         <div
           className={`grid min-w-0 items-start gap-4 ${aiOpen && canEdit ? '2xl:grid-cols-[minmax(0,1fr)_420px]' : ''}`}
@@ -197,6 +222,7 @@ function EditorAuthoringSession({
         onNote={setNote}
         onClose={() => setPublishOpen(false)}
         onPublish={() => {
+          if (busy || !authoring.saveReady) return;
           setPublishOpen(false);
           void publication.prepare(note.trim() || undefined);
         }}
@@ -205,7 +231,7 @@ function EditorAuthoringSession({
         <EditorPublishReviewDialog key={publication.candidate.review.candidateCommit} publication={publication} />
       )}
       <EditorLeaveDialog
-        open={!!navigation.leave}
+        open={!!navigation.leave && !persistence.recovering}
         onStay={navigation.cancelLeave}
         onLeave={navigation.discardAndLeave}
       />

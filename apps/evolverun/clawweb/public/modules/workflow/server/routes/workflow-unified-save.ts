@@ -34,7 +34,7 @@ export type WorkflowUnifiedSaveRouteDependencies = Readonly<{
 // even when individual service limits would permit its decoded contents.
 const MAX_BODY = 8 * 1024 * 1024;
 const parseBody = raw({ type: 'application/json', limit: MAX_BODY, inflate: false });
-const bodyFields = ['requestId', 'sourceVersion', 'sourceCommit', 'expectedSavedHead', 'expectedDraftToken', 'specJson', 'changes'];
+const bodyFields = ['requestId', 'sourceVersion', 'sourceCommit', 'expectedSavedHead', 'expectedDraftToken', 'specJson', 'changes', 'preserveDraft'];
 const actorPattern = /^[A-Za-z0-9_][A-Za-z0-9_.@-]{0,254}$/;
 const safeId = (id: string) => validPackGitId(id) && !/^__.+__$/.test(id);
 const hex64 = /^[a-f0-9]{64}$/;
@@ -151,7 +151,8 @@ export function createWorkflowUnifiedSaveRouter(deps: WorkflowUnifiedSaveRouteDe
         const value: unknown = JSON.parse(text);
         if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error();
         body = value as Record<string, unknown>;
-        if (Object.keys(body).length !== bodyFields.length || Object.keys(body).some(key => !bodyFields.includes(key))) throw new Error();
+        // Fingerprinting checks required fields and validates the optional recovery mode.
+        if (Object.keys(body).some(key => !bodyFields.includes(key))) throw new Error();
       } catch { res.status(400).json({ code: 'INVALID_REQUEST' }); return; }
       let input: WorkflowSnapshotSaveRequest;
       let inputHash: string;

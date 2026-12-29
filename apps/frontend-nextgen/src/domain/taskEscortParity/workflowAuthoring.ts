@@ -89,8 +89,12 @@ export function authoringYamlText(value: unknown): string {
   if (new TextEncoder().encode(text).length > 100_000) throw new Error('YAML 超过 100000 字节限制');
   return text;
 }
-export function parseWorkflowAuthoringYaml(yaml: string): WorkflowAuthoringSpec {
-  const parsed: unknown = parseLosslessAuthoringText(authoringYamlText(yaml));
+export function parseWorkflowAuthoringYaml(yaml: string, source: 'editor-input' | 'pack-snapshot' = 'editor-input'): WorkflowAuthoringSpec {
+  // The save protocol can return a stored workflow YAML up to 1 MiB. Keep the
+  // smaller editor input limit without rejecting a valid server-written snapshot.
+  const text = source === 'editor-input' ? authoringYamlText(yaml) : authoringText(yaml, 'Pack 工作流 YAML');
+  if (source === 'pack-snapshot' && new TextEncoder().encode(text).length > 1024 * 1024) throw new Error('Pack 工作流 YAML 超过快照大小限制');
+  const parsed: unknown = parseLosslessAuthoringText(text);
   const row = authoringRecord(parsed);
   // Smart onboarding may emit a workflow metadata wrapper. Preserve it and all
   // extension keys while projecting the documented id/title/version to the root.
