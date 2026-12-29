@@ -63,6 +63,7 @@ from agentclaw.community.core.bot_config_manifest.creation import ManifestCreati
 from agentclaw.community.core.bot_management.bot_service_protocol import (
     BotServiceProtocol,
 )
+from agentclaw.community.core.workspace.runtime_identity import is_openclaw_profile
 from agentclaw.community.core.bot_management.create_flow import (
     BotCreateContext,
     BotCreateDeploymentMode,
@@ -288,7 +289,7 @@ def submit_copy(
             status_code=409, detail=f"source bot {body.source_bot_id} not found"
         )
     engine = source.get("active_engine") or source.get("engine_type")
-    if engine not in _COPYABLE_ENGINES:
+    if engine not in _COPYABLE_ENGINES or is_openclaw_profile(engine, source.get("template_type")):
         raise HTTPException(
             status_code=409,
             detail=f"copy supports openclaw bots only; source engine={engine}",

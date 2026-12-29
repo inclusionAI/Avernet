@@ -16,8 +16,8 @@ from agentclaw.community.core.devices.models import (
     NasMappingInfo,
     OperatorContext,
 )
-from agentclaw.community.core.repository.protocols.devices import OssToNasRecordRepository
-from agentclaw.community.core.repository.protocols.devices import DeviceBindingRepository
+from agentclaw.community.core.repository.protocols.devices import DeviceBindingRepository, OssToNasRecordRepository
+from agentclaw.community.core.workspace.runtime_identity import is_openclaw_profile
 from agentclaw.community.core.devices.repository.record import DeviceBindingRecord
 from agentclaw.community.core.devices.protocols import LAYOUT_CONFIRMED_STARTUP_IDENTITY_KEY
 from agentclaw.community.core.devices.startup_identity import resolve_startup_identity
@@ -358,8 +358,7 @@ class BaasDeviceService(DeviceService):
             from agentclaw.community.core.service_bot.services.baas_service import BaasServiceError
             from agentclaw.community.core.service_bot.types import PublishStage
 
-            # template_uid 是上层业务选择 template 的稳定标识；BaaS 创建接口仍使用底层 template_uuid。
-            # 这里按 system_config 映射到实际创建用的 template_uuid。
+            # BaaS 创建接口使用 template_uid 映射的 template_uuid。
             prepared = (template_config or {}).pop("_prepared_bot_creation", None)
             if isinstance(prepared, PreparedBotStoragePolicy):
                 template_uid, template_uuid = prepared.template_uid, prepared.template_uuid
@@ -382,6 +381,7 @@ class BaasDeviceService(DeviceService):
                 "entity_id": entity_id,
                 "entity_type": entity_type,
                 "active_engine": engine,
+                **({"template_type": template_type} if is_openclaw_profile(engine, template_type) else {}),
                 "bot_type": effective_bot_type,
             }
             # 个人 Bot 不向启动脚本传 stage；服务 Bot 草稿才显式传 draft。

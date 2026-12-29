@@ -27,6 +27,7 @@ from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
 from agentclaw.community.utils.env_utils import get_current_env
 
 from agentclaw.community.core.bot_management.avatar import validate_avatar_storage
+from agentclaw.community.core.workspace.runtime_identity import is_openclaw_profile
 from agentclaw.community.core.bot_management.creation_source import bind_creation_source
 from agentclaw.community.core.bot_management.expert_origin import ExpertOrigin
 from agentclaw.community.core.bot_management.create_context import (
@@ -232,6 +233,16 @@ def _prepare_create(
 
     if spec.engine_properties:
         prepared = _prepare_with_engine_strategy(spec, context)
+    elif is_openclaw_profile(spec.engine_type, spec.template_type):
+        # A pending authorization replays the normalized specification. Do
+        # not let a legacy caller attach a different image or service mode.
+        prepared = _prepare_with_engine_strategy(
+            replace(spec, engine_properties={
+                "template_type": spec.template_type,
+                "template_config": spec.template_config if spec.template_config is not None else {},
+            }),
+            context,
+        )
     elif spec.template_type == "applicationCoding":
         # Keeping the "template_config" key preserves legacy intent when the
         # caller omits the config, so both input shapes share the Strategy gate.

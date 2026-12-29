@@ -12,6 +12,25 @@ from typing import Any, Mapping
 ENGINE_FORM_KEY = "engine_form"
 AICODING_ENGINE_FORM = "aicoding"
 
+# Deployment registrations only, never derived from a request. Profiles share
+# OpenClaw's protocol/paths but require separate BaaS images.
+_OPENCLAW_PROFILES: set[str] = set()
+
+
+def register_openclaw_profile(name: str) -> None:
+    """Register a cloud personal profile at composition time (idempotent)."""
+    if not name.startswith("openclaw_") or not name.removeprefix("openclaw_").isidentifier():
+        raise ValueError("expected an openclaw_<profile> template type")
+    _OPENCLAW_PROFILES.add(name)
+
+
+def is_openclaw_profile(engine: str | None, template_type: str | None) -> bool:
+    return (
+        normalize_runtime_engine(engine) == "openclaw"
+        and isinstance(template_type, str)
+        and template_type in _OPENCLAW_PROFILES
+    )
+
 
 def normalize_runtime_engine(active_engine: str | None) -> str:
     """Normalize an engine spelling to the registry key form."""
@@ -86,6 +105,8 @@ __all__ = [
     "ENGINE_FORM_KEY",
     "claude_code_uses_aicoding_runtime",
     "engine_form_of",
+    "is_openclaw_profile",
     "normalize_runtime_engine",
+    "register_openclaw_profile",
     "uses_aicoding_runtime",
 ]

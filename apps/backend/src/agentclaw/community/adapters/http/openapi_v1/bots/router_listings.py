@@ -362,7 +362,7 @@ async def list_inventory(
     ] = None,
     engine: Annotated[
         str | None,
-        Query(description="Filter inventory items by engine, matched exactly."),
+        Query(description="Filter by engine or a registered OpenClaw profile, matched separately."),
     ] = None,
     deploy_mode: Annotated[
         DeployMode | None,
