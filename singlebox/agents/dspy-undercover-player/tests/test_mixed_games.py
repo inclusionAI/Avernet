@@ -2,6 +2,7 @@
 
 import json
 import sys
+from urllib.parse import unquote
 
 import httpx
 import pytest
@@ -101,7 +102,7 @@ def test_cli_three_independent_sessions_or_read_only_check(monkeypatch, tmp_path
     stock = json.loads((mixed.PROFILE / "bots.json").read_text(encoding="utf-8"))["bots"]
     bots = [
         {
-            "bot_uuid": f"stock-{i}",
+            "bot_uuid": b["name"] if i % 2 == 0 else f"stock-{i}",
             "bot_name": b["name"],
             "actor_kind": "bot",
             "role": "worker" if i else "manager",
@@ -130,7 +131,10 @@ def test_cli_three_independent_sessions_or_read_only_check(monkeypatch, tmp_path
                 "participants": bots,
             }
         if path.startswith("/bots/"):
-            return {"bot_uuid": path.split("/")[-1], "dynamic_status": {"status": "active"}}
+            return {
+                "bot_uuid": unquote(path.removeprefix("/bots/")),
+                "dynamic_status": {"status": "active"},
+            }
         if path == f"/groups/{GROUP}/sessions":
             assert (
                 req.method == "POST"
@@ -198,6 +202,46 @@ def test_cli_three_independent_sessions_or_read_only_check(monkeypatch, tmp_path
         summary = json.loads(path.read_text(encoding="utf-8"))
         assert [g["session"] for g in summary["games"]] == sessions
         assert summary["totals"]["valid_targets"] == 3
+
+
+@pytest.mark.parametrize(
+    "bad_id", ["", ".", "..", "../admin", "a/b", "a\\b", "a?b", "a#b", "a%2fb", "a b"]
+)
+def test_preflight_rejects_unsafe_bot_identifiers(bad_id):
+    stock = json.loads((mixed.PROFILE / "bots.json").read_text(encoding="utf-8"))["bots"]
+    bots = [
+        {
+            "bot_uuid": bad_id if i == 0 else b["name"],
+            "bot_name": b["name"],
+            "actor_kind": "bot",
+            "role": "worker" if i else "manager",
+        }
+        for i, b in enumerate(stock[:5])
+    ]
+    bots.append(
+        {"bot_uuid": "bot-2", "bot_name": mixed.PLAYER, "actor_kind": "bot", "role": "worker"}
+    )
+
+    def handler(req):
+        if req.url.path == "/auth/user":
+            return httpx.Response(200, json={"user_id": "001"})
+        if req.url.path == f"/groups/{GROUP}":
+            return httpx.Response(
+                200,
+                json={
+                    "id": GROUP,
+                    "status": "active",
+                    "group_strategy": "manager_worker",
+                    "participants": bots,
+                },
+            )
+        pytest.fail(f"Unexpected endpoint: {req.url.path}")
+
+    with httpx.Client(
+        base_url="http://127.0.0.1:21000", transport=httpx.MockTransport(handler)
+    ) as client:
+        with pytest.raises(mixed.TableError, match="Invalid bot identifier"):
+            mixed.preflight(client, GROUP, mixed.PLAYER)
 
 
 def test_reject_nonlocal_bcs_before_any_requests(monkeypatch):

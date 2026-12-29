@@ -10,7 +10,7 @@ import tempfile
 import time
 from collections import Counter
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import httpx
 
@@ -145,6 +145,16 @@ def request(client, method, path, body=None):
     return response.json()
 
 
+def _valid_bot_id(value: object) -> bool:
+    return (
+        isinstance(value, str)
+        and bool(value)
+        and value not in {".", ".."}
+        and value.isprintable()
+        and not any(c.isspace() or c in "/\\?#%" for c in value)
+    )
+
+
 def preflight(client, group: str, player: str) -> tuple[str, str]:
     require(re.fullmatch(GROUP, group), "Expected a bcs_grp_… group ID")
     user = request(client, "GET", "/auth/user")["user_id"]
@@ -172,8 +182,8 @@ def preflight(client, group: str, player: str) -> tuple[str, str]:
     )
     for bot in bots:
         bid = bot["bot_uuid"]
-        require(re.fullmatch(r"[A-Za-z0-9_-]+", bid), "Invalid bot identifier")
-        detail = request(client, "GET", f"/bots/{bid}")
+        require(_valid_bot_id(bid), "Invalid bot identifier")
+        detail = request(client, "GET", f"/bots/{quote(bid, safe='')}")
         require(
             detail["bot_uuid"] == bid and detail["dynamic_status"]["status"] == "active",
             "A table member is not online",
