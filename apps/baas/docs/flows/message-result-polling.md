@@ -57,10 +57,22 @@ the legacy route if that route finds a session; only its code waits for that
 session's ACK. An unmatched early error is not replayed. An empty ACK payload,
 a fuzzy substring session match, and a cached or replayed ACK cannot establish
 run ownership. Without proof of ownership, failures retain their existing status
-and text without an attached code. BaaS does not infer codes from text, A2A
-mappings, or disconnects. The stored code is what the WS peer reported, not a
-claim that it originated upstream of that peer. The WS protocol does not expose
-that distinction.
+and text without an attached code.
+
+Ownership must also be unambiguous across live sessions. When a second live
+session's settled ACK matches the same error frame, the frame is ambiguous: its
+code is withheld from every claim, both at delivery and when a session's
+terminal failure is resolved. A frame that reaches delivery after its session's
+ACK already settled without proving ownership is withheld permanently; unlike
+an early pending frame, its code cannot appear later when another ACK settles.
+The ambiguous-claim and settled-unproven branches log a warning beginning
+`[ws-error] error_code withheld` with `sessionKey`, `source`, `event_run_id`,
+`ack_settled` and `registry_key` to distinguish the cause. A pending early
+error still waits for its session's matching ACK before attachment.
+
+BaaS does not infer codes from text, A2A mappings, or disconnects. The stored
+code is what the WS peer reported, not a claim that it originated upstream of
+that peer. The WS protocol does not expose that distinction.
 
 The [direct dispatcher](../../src/secbaas/community/core/service/bot_run/_task_message_dispatcher.py)
 and [queue executor](../../src/secbaas/community/core/service/bot_run/_executor.py)
