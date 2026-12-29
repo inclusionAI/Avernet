@@ -55,7 +55,19 @@ describe('unmounted unified save HTTP boundary', () => {
     expect(resolveAuthorizedService).toHaveBeenCalledWith('flow', { actorId: 'editor' });
     expect(save).toHaveBeenCalledTimes(1);
     expect(save.mock.calls[0][0]).toMatchObject({ actorId: 'editor', workflowId: 'flow', packId: 'pack', repositoryId });
+    expect(save.mock.calls[0][0]).not.toHaveProperty('preserveDraft');
     expect(save.mock.calls[0][1]).toBe('editor');
+  });
+  it('forwards only valid draft-preserving recovery requests', async () => {
+    const input = { ...body(), sourceVersion: 'draft', expectedSavedHead: body().sourceCommit, preserveDraft: true };
+    for (const invalid of [{ ...input, preserveDraft: false }, { ...input, sourceVersion: 'current' },
+      { ...input, changes: [{ operation: 'delete', path: 'scripts/a.sh' }] }]) {
+      expect((await send(invalid)).status).toBe(400);
+    }
+    expect(save).not.toHaveBeenCalled();
+    expect((await send(input)).status).toBe(200);
+    expect(save).toHaveBeenCalledOnce();
+    expect(save.mock.calls[0][0]).toMatchObject(input);
   });
   it.each(['actorId', 'workflowId', 'packId', 'repositoryId', 'repo', 'remoteUrl', 'token', 'credential', 'extra'])('rejects forged or unknown field %s', async key => {
     expect((await send({ ...body(), [key]: 'attacker' })).status).toBe(400);

@@ -1,3 +1,4 @@
+import { CompressionSteps } from './CompressionSteps'
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -84,6 +85,11 @@ function CompressionTimeline({ events }: { events: CompressionObservation[] }) {
                 <div className="flex flex-wrap items-center gap-2">
                   <h4 className="text-xs font-semibold text-slate-800">{event.phase ?? '未标注阶段'}</h4>
                   <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ring-1 ring-inset ${state.className}`}>{state.label}</span>
+                  {event.arm && (
+                    <span className="rounded-full border border-input bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-secondary-foreground">
+                      压缩实验分组：{event.arm === 'baseline' ? '基线组' : '实验组'}（{event.arm}）
+                    </span>
+                  )}
                 </div>
                 <p className="mt-1 text-[11px] text-slate-500">
                   {event.algorithmId ?? '未标注算法'}{event.algorithmVersion ? ` · ${event.algorithmVersion}` : ''}
@@ -104,6 +110,7 @@ function CompressionTimeline({ events }: { events: CompressionObservation[] }) {
               {event.fallbackReason && <span className="rounded bg-amber-50 px-1.5 py-0.5 text-amber-700">{event.fallbackReason}</span>}
               {event.skipReason && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-600">跳过：{event.skipReason}</span>}
             </div>
+            {event.steps?.length ? <CompressionSteps steps={event.steps} /> : null}
           </article>
         )
       })}

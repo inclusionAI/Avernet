@@ -1,4 +1,6 @@
+import { readCompressionSteps } from "../../shared/compression-step-observation.js";
 import type { CompressionEvent, CompressionEvidence } from "./compression-repository.js";
+import { readCompressionArm } from "../../shared/compression-arm.js";
 
 export type CompressionObservationRow = {
   id: number;
@@ -254,9 +256,10 @@ function phaseEntries(value: unknown): unknown[] {
     });
 }
 
-function flattenCompressionSources(compression: Record<string, unknown>): NormalizedSource[] {
+function flattenCompressionSources(compression: Record<string, unknown>, includeSteps: boolean): NormalizedSource[] {
   const structuredContext = asRecord(compression.structuredContext);
-  const stats = mergeRecords(asRecord(structuredContext?.stats), asRecord(compression.stats));
+  const structuredStats = asRecord(structuredContext?.stats);
+  const stats = mergeRecords(structuredStats, asRecord(compression.stats));
   const structuredSession = asRecord(structuredContext?.session);
   const directSession = asRecord(compression.session);
   const session = mergeRecords(directSession, structuredSession);
@@ -279,7 +282,13 @@ function flattenCompressionSources(compression: Record<string, unknown>): Normal
   const root = normalizeSafeMetrics(compression, undefined, schemaVersion);
   if (hasMetric(root)) sources.push({ values: root, source: "event", primary: false });
   const statsValues = normalizeSafeMetrics(stats, "structuredContext.stats", schemaVersion);
-  if (hasMetric(statsValues)) sources.push({ values: statsValues, source: "structuredContext.stats", primary: false });
+  if (hasMetric(statsValues)) {
+    if (includeSteps) {
+      const steps = readCompressionSteps(structuredStats?.steps);
+      if (steps.length) statsValues.steps = steps;
+    }
+    sources.push({ values: statsValues, source: "structuredContext.stats", primary: false });
+  }
   const summaryValues = normalizeSafeMetrics(summary, "session.summary", schemaVersion);
   if (hasMetric(summaryValues)) sources.push({ values: summaryValues, source: "session.summary", primary: false });
   for (const item of phases) {
@@ -297,6 +306,9 @@ function flattenCompressionSources(compression: Record<string, unknown>): Normal
 
   // One source is the aggregate for summary metrics. Detail phase events remain
   // visible in the flow timeline but are not double-counted in overview totals.
+  // A label decorates an existing observation; it never creates a metric source.
+  const arm = readCompressionArm(asRecord(structuredContext?.stats)?.arm);
+  if (arm !== undefined && hasMetric(statsValues)) statsValues.arm = arm;
   return sources.map((source, index) => ({ ...source, primary: index === 0 }));
 }
 
@@ -304,11 +316,11 @@ function flattenCompressionSources(compression: Record<string, unknown>): Normal
  * Normalize the v1 evidence envelope into safe, flat records.
  * Exported so route/repository contract tests can exercise the redaction boundary.
  */
-export function normalizeCompressionEvidence(payload: unknown): NormalizedSource[] {
+export function normalizeCompressionEvidence(payload: unknown, includeSteps = true): NormalizedSource[] {
   const root = asRecord(payload);
   const evidence = asRecord(root?.evidence);
   const compression = asRecord(evidence?.compression);
-  return compression ? flattenCompressionSources(compression) : [];
+  return compression ? flattenCompressionSources(compression, includeSteps) : [];
 }
 
 function phaseLabel(value: unknown): string | undefined {
@@ -416,11 +428,11 @@ function phaseKey(phase: CompressionEvidence[string] | undefined): string {
 
 type Entry = { source: Source; values: CompressionEvidence; row: CompressionRawRow; eventId: string };
 
-function readEvidence(payload: unknown): NormalizedSource[] {
+function readEvidence(payload: unknown, includeSteps: boolean): NormalizedSource[] {
   // The journal stores the full envelope, which can legally exceed the limit
   // applied to nested string-encoded metric records.
   try {
-    return normalizeCompressionEvidence(typeof payload === "string" ? JSON.parse(payload) : payload);
+    return normalizeCompressionEvidence(typeof payload === "string" ? JSON.parse(payload) : payload, includeSteps);
   } catch {
     return [];
   }
@@ -445,7 +457,7 @@ export function mergeCompressionEvents(rows: CompressionRawRow[], order: Compres
     const group = groups.get(key) ?? { anchor: row, entries: [] };
     groups.set(key, group);
     if (!isObservation(row)) {
-      group.entries.push(...readEvidence(row.payload_json).map(({ source, values }, index) => ({
+      group.entries.push(...readEvidence(row.payload_json, order === "flow").map(({ source, values }, index) => ({
         source, values, row,
         eventId: index === 0 ? row.event_id : `${row.event_id}:${source.replace(/[^a-z0-9]+/gi, "-")}:${index}`,
       })));
@@ -466,7 +478,8 @@ export function mergeCompressionEvents(rows: CompressionRawRow[], order: Compres
   return [...groups.entries()].sort(([, a], [, b]) => compareEnvelopes(a.anchor, b.anchor, order))
     .flatMap(([key, { anchor, entries }]) => entries.sort((a, b) => sourcePriority[a.source] - sourcePriority[b.source])
       .map(({ source, values, row, eventId }, index): ReadCompressionEvent => {
-        const compression = { ...values, source, primary: index === 0 };
+        const compression: CompressionEvidence = { ...values, source, primary: index === 0 };
+        if (order === "overview") delete compression.arm;
         return {
           [envelope]: key,
           id: Number(row.id), event_id: eventId, flow_id: row.flow_id, workflow_id: row.workflow_id, node_id: row.node_id,

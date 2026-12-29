@@ -83,6 +83,8 @@ from agentclaw.community.core.devices.services.device_filesystem import (
 from agentclaw.community.core.ports.resource_file_port import ListingFailed
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.resources.service import (
+    ClientDisconnectedError,
+    DirectoryDownloadTimeoutError,
     DuplicateResourceError,
     FileTooLargeError,
 )
@@ -801,9 +803,14 @@ async def download_directory(
                 bot_id=coords.bot_id,
                 engine_type=coords.engine_type,
                 path=safe,
+                should_abort=request.is_disconnected,
             ),
             root_name,
         )
+    except ClientDisconnectedError:
+        return Response(status_code=499)
+    except DirectoryDownloadTimeoutError as exc:
+        raise HTTPException(status_code=503, detail="Directory download exceeded the time budget") from exc
     except httpx.HTTPStatusError as exc:
         # The generator walks lazily inside the build, so the provider's verdict
         # on a missing directory surfaces here, not at the call site above. The

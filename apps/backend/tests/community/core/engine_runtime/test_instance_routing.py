@@ -11,10 +11,12 @@ from agentclaw.community.core.engine_runtime.errors import (
     EngineDeviceNotReadyError,
     EngineResourceNotFoundError,
 )
+from agentclaw.community.core.engine_runtime.relay import EngineRuntimeRelay
 from agentclaw.community.core.engine_runtime.stage import resolve_stage_device_context
 from .test_relay import (
     BOT,
     OWNER,
+    _BindingStatusRepo,
     _BotService,
     _PublishRepo,
     _PublishRecord,
@@ -45,7 +47,10 @@ async def test_relay_pins_instance_after_stage_resolution(stage, binding):
                 ]
             }
         ),
+        binding_repo=_BindingStatusRepo({42: "ACTIVE", 41: "ACTIVE"}),
     )
+    # The production relay pins the instance; only its rows are faked.
+    assert isinstance(service, EngineRuntimeRelay)
     await service.call(
         bot_id=BOT,
         owner_id=OWNER,

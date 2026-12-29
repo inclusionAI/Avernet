@@ -8,6 +8,7 @@ from agentclaw.community.core.bot_management.errors import (
     BotTemplateInvalidError,
 )
 from agentclaw.community.plugin_api.secret_resolver import SecretResolver
+from agentclaw.community.core.workspace.runtime_identity import is_openclaw_profile
 
 from .provisioning import (
     BotCreateTemplateValidationMode,
@@ -41,7 +42,8 @@ class DefaultProvisioningStrategy(EngineProvisioningStrategy):
     ) -> PreparedBotCreate:
         """Reject create-time engine properties this engine does not own.
 
-        A ``template_config`` key (v3 public contract) or ``template`` key
+        Except for registered OpenClaw profiles with an empty configuration,
+        a ``template_config`` key (v3 public contract) or ``template`` key
         (legacy normalization) means application-coding intent; the
         combination error keeps the historical 409 mapping for both shapes
         instead of turning it into a 422.
@@ -52,6 +54,15 @@ class DefaultProvisioningStrategy(EngineProvisioningStrategy):
         """
         if not engine_properties:
             return PreparedBotCreate()
+        profile = engine_properties.get("template_type")
+        if is_openclaw_profile(engine_type, profile):
+            if deployment_mode != "cloud" or bot_type != "personal":
+                raise BotCombinationUnsupportedError("OpenClaw profiles require a personal cloud bot")
+            if engine_properties != {"template_type": profile, "template_config": {}}:
+                raise BotTemplateInvalidError("OpenClaw profile configuration is server-managed")
+            # ac_bots.template_type survives authorization and restart. Do not
+            # materialize a client-editable template or pin an image in the Bot.
+            return PreparedBotCreate(template_type=profile)
         if "template" in engine_properties or "template_config" in engine_properties:
             # Historical gate order: a local deployment reports "cloud-only"
             # before the engine gate gets to answer.
@@ -84,6 +95,8 @@ class DefaultProvisioningStrategy(EngineProvisioningStrategy):
         secret_resolver: SecretResolver | None = None,
         theta_master_key_secret: str = "",
     ) -> dict[str, object] | None:
+        if is_openclaw_profile(ctx.active_engine, ctx.template_type):
+            return {"openclaw_profile": ctx.template_type}
         return None
 
     def should_encrypt_template_token(self, ctx: BotProvisioningContext) -> bool:

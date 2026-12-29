@@ -18,6 +18,7 @@ from agentclaw.community.core.devices.services.baas_template_resolver import (
     BaasTemplateResolveError,
 )
 from agentclaw.community.core.workspace.constants import DEFAULT_ENGINE_TYPE
+from agentclaw.community.core.workspace.runtime_identity import is_openclaw_profile
 from agentclaw.community.core.service_bot.services.deploy.deploy_models import (
     Storage,
     StorageType,
@@ -225,12 +226,15 @@ class BotStoragePolicyService(BotStoragePolicyProtocol):
         """
         bot_type = (kwargs.get("bot_type") or "").strip()
         engine = kwargs.get("engine") or DEFAULT_ENGINE_TYPE
-        provider = self._select_provider(
-            user_id=kwargs["operator"].staff_id,
-            bot_type=bot_type,
-            engine_type=engine,
-            template_type=kwargs.get("template_type") or "",
-        )
+        if is_openclaw_profile(engine, kwargs.get("template_type")):
+            provider = "baas"
+        else:
+            provider = self._select_provider(
+                user_id=kwargs["operator"].staff_id,
+                bot_type=bot_type,
+                engine_type=engine,
+                template_type=kwargs.get("template_type") or "",
+            )
         if provider != "baas":
             # Do not pin non-BaaS providers: some boots (singlebox/test) inject a
             # different rollout policy than the one inside the device router.

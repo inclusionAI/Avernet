@@ -66,6 +66,9 @@ from agentclaw.community.core.repository.implementations.bot.quota import (
 from agentclaw.community.core.repository.implementations.bot.health_scan import (
     BotHealthScanQueries,
 )
+from agentclaw.community.core.repository.implementations.bot.search import (
+    BotSearchQueries,
+)
 from agentclaw.community.core.repository.implementations.bot.explicit_env import (
     BotExplicitEnvQueries,
 )
@@ -109,6 +112,7 @@ class BotRepository(
     BotReachabilityQueries,
     BotQuotaQueries,
     BotHealthScanQueries,
+    BotSearchQueries,
     BotExplicitEnvQueries,
     BotRepositoryProtocol,
 ):
@@ -778,166 +782,7 @@ class BotRepository(
             mark("bot.by_binding.fetched")
             return bot.to_dict() if bot else None
 
-    # ── search / active (env-scoped JOIN to bot_publish) ────────
-
-    def search_bots(
-        self,
-        key: Optional[str] = None,
-        bot_status: Optional[str] = None,
-        public: Optional[str] = None,
-        owner_id: Optional[str] = None,
-        service_status_list: Optional[List[str]] = None,
-        bot_type: Optional[str] = None,
-        active_engine: Optional[str] = None,
-        collaborator_user_id: Optional[str] = None,
-        bot_id: Optional[str] = None,
-        provider: Optional[str] = None,
-        template_type: Optional[str] = None,
-        bot_status_list: Optional[List[str]] = None,
-        page: int = 1,
-        page_size: int = 20,
-    ) -> tuple[int, List[Dict[str, Any]]]:
-        from agentclaw.community.core.bot_collaborator.models import (
-            BotCollaboratorModel,
-        )
-        from agentclaw.community.core.service_bot.repository.models import (
-            BotPublishModel,
-        )
-        from agentclaw.community.core.devices.repository.models import (
-            EntityDeviceBinding,
-        )
-
-        env = get_current_env()
-        with self._db.orm_session() as db:
-            # 构造查询：根据是否传入 collaborator_user_id 决定是否 JOIN 协作者表
-            if collaborator_user_id:
-                query = (
-                    db.query(
-                        self.Model,
-                        BotPublishModel,
-                        BotCollaboratorModel.role.label("user_role"),
-                    )
-                    .outerjoin(
-                        BotPublishModel,
-                        (BotPublishModel.source_bot_pk == self.Model.id)
-                        & (BotPublishModel.env == env),
-                    )
-                    .outerjoin(
-                        BotCollaboratorModel,
-                        (BotCollaboratorModel.bot_pk == self.Model.id)
-                        & (BotCollaboratorModel.env == env)
-                        & (BotCollaboratorModel.user_id == collaborator_user_id),
-                    )
-                )
-            else:
-                query = db.query(self.Model, BotPublishModel).outerjoin(
-                    BotPublishModel,
-                    (BotPublishModel.source_bot_pk == self.Model.id)
-                    & (BotPublishModel.env == env),
-                )
-
-            # 基础过滤
-            query = query.filter(
-                self.Model.is_delete == 0,
-                self.Model.env == env,
-            )
-
-            # key 搜索（仅搜索 bot_name）
-            if key:
-                query = query.filter(self.Model.bot_name.like(f"%{key}%"))
-
-            # bot_status 过滤
-            if bot_status:
-                query = query.filter(self.Model.status == bot_status)
-            if bot_status_list:
-                query = query.filter(self.Model.status.in_(bot_status_list))
-
-            # public 过滤
-            if public:
-                query = query.filter(self.Model.public == public)
-
-            # owner_id + collaborator_user_id 组合过滤
-            if owner_id and collaborator_user_id:
-                # 场景1: owner_id 匹配 或 协作者匹配
-                query = query.filter(
-                    or_(
-                        self.Model.owner_id == owner_id,
-                        BotCollaboratorModel.id.isnot(None),
-                    )
-                )
-            elif owner_id:
-                # 场景2: 仅 owner_id
-                query = query.filter(self.Model.owner_id == owner_id)
-            elif collaborator_user_id:
-                # 场景3: 仅 collaborator_user_id
-                query = query.filter(BotCollaboratorModel.id.isnot(None))
-
-            # bot_type 过滤
-            if bot_type:
-                query = query.filter(self.Model.bot_type == bot_type)
-
-            # active_engine 过滤
-            if active_engine:
-                query = query.filter(self.Model.active_engine == active_engine)
-
-            # bot_id 过滤
-            if bot_id:
-                query = query.filter(self.Model.bot_id == bot_id)
-
-            # template_type 过滤
-            if template_type:
-                query = query.filter(self.Model.template_type == template_type)
-
-            # provider 过滤（按需 JOIN 设备绑定表，避免影响其它路径行数）
-            if provider:
-                query = (
-                    query.outerjoin(
-                        EntityDeviceBinding,
-                        (self.Model.device_id == EntityDeviceBinding.device_id)
-                        & (EntityDeviceBinding.env == env),
-                    )
-                    .filter(EntityDeviceBinding.device_provider == provider)
-                    .distinct()
-                )
-
-            # service_status_list 过滤
-            if service_status_list:
-                query = query.filter(BotPublishModel.status.in_(service_status_list))
-
-            # 去重（仅在 collaborator 查询时需要）
-            if collaborator_user_id:
-                query = query.distinct()
-
-            total = query.count()
-            if total == 0:
-                return 0, []
-
-            results = (
-                query.order_by(
-                    self.Model.gmt_create.desc(),
-                    BotPublishModel.gmt_create.desc(),
-                )
-                .offset((page - 1) * page_size)
-                .limit(page_size)
-                .all()
-            )
-
-            # 组装结果
-            items: List[Dict[str, Any]] = []
-            if collaborator_user_id:
-                # 结果为 (bot, publish, user_role) 三元组
-                for bot, publish, user_role in results:
-                    item = bot.to_dict()
-                    item["publish"] = publish.to_dict() if publish else None
-                    item["user_role"] = user_role
-                    items.append(item)
-            else:
-                # 现有逻辑：结果为 (bot, publish) 二元组
-                for bot, publish in results:
-                    item = bot.to_dict()
-                    item["publish"] = publish.to_dict() if publish else None
-                    items.append(item)
-            return total, items
+    # ── active / domain queries (search_bots lives in BotSearchQueries) ──
 
     def list_active_bots_by_entity(
         self,

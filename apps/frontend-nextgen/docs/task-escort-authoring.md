@@ -19,6 +19,7 @@ Paths below are relative to that prefix; workflow and job IDs are URL-encoded.
 | Create blank / reviewed AI workflow | Explicit `POST /auto-heal/save` with `createOnly: true`; not an overwrite of an existing workflow |
 | Modify a draft with AI | `GET /workflows/:id/ai-drafts/capabilities`; `POST` to `/prepare`, the draft collection, `/:draftId/poll` and `/:draftId/cancel` beneath `/workflows/:id/ai-drafts` |
 | Save without publishing | Read `/workflows/:id/editor-draft` and `/pack-version`; explicitly `POST /workflows/:id/unified-save` with the observed draft token and Git baseline, then verify both stored snapshots |
+| Recover a divergent save baseline | Review the stored database draft against the Git draft Pack YAML. On confirmation use unified save with `preserveDraft: true`, the exact reviewed DB JSON and an empty Pack resource change list |
 | Publish | Read `/auto-heal/editor-deploy/snapshot-v2/state`; review the complete saved-tree diff, then explicitly `POST /auto-heal/editor-deploy/snapshot-v2` with the reviewed candidate commit, draft token, active commit, and `autoRun: false` |
 
 The wire adapter is
@@ -56,6 +57,17 @@ not grant permissions: the server must authorize the bound identity.
   success. A partial save is an error, not success or permission to publish.
   Publication is a separate confirmation; if save succeeds but publication
   fails, report the saved state and publication failure separately.
+- If valid database and Git drafts differ, review the two stored documents and
+  explicitly confirm saving the database draft to the Git draft Pack. This
+  does not rewrite the database draft, save local editor changes or publish.
+  It checks the reviewed DB bytes, token and Git head before writing, and
+  only unlocks Save and Publish after reading back the unchanged database
+  draft and verifying that the other Pack files were preserved. Older
+  ClawWeb instances reject recovery requests rather than treating them as
+  ordinary saves. If the editable Pack is missing or cannot be reviewed safely,
+  ask the workflow owner to reconcile it. A failure before submission permits
+  a new read and review. After submission, any result that cannot be verified
+  requires manual reconciliation, not another submission.
 - Edit permission gates canvas and node-property editing, YAML/AI/save/publish.
   Applying node properties updates only the local canvas/YAML draft; saving and
   publishing remain separate explicit actions. Script files remain read-only

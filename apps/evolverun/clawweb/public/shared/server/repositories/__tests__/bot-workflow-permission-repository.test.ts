@@ -452,4 +452,40 @@ describe("BotWorkflowPermissionRepository", () => {
       expect(withBotB!.viewableIds.has("wf")).toBe(false);
     });
   });
+
+  describe("getViewableWorkflowIdsForBot", () => {
+    it("preserves official wildcard grants and exact Bot grants", async () => {
+      const { repo } = createRepo();
+      await repo.upsert({ bot_id: "bot", bot_owner_id: "owner", workflow_id: "exact", can_view: 1, can_execute: 0, can_edit: 0 });
+      await repo.upsert({ bot_id: "*", bot_owner_id: "owner", workflow_id: "owner-all", can_view: 1, can_execute: 0, can_edit: 0 });
+      await repo.upsert({ bot_id: "*", bot_owner_id: "*", workflow_id: "global-all", can_view: 1, can_execute: 0, can_edit: 0 });
+      await repo.upsert({ bot_id: "bot", bot_owner_id: "*", workflow_id: "global-bot", can_view: 1, can_execute: 0, can_edit: 0 });
+
+      const ids = await repo.getViewableWorkflowIdsForBot("owner", "bot");
+      expect([...ids].sort()).toEqual(["exact", "global-all", "global-bot", "owner-all"]);
+    });
+
+    it.each([
+      ["RTRIM", "padded IDs"],
+      ["NOCASE", "case-aliased IDs"],
+    ])("does not treat %s collation padding or case folding as wildcard grants", async (collation, _description) => {
+      const { repo } = createRepo(collation);
+      await repo.upsert({ bot_id: " ", bot_owner_id: "owner", workflow_id: "space-bot", can_view: 1, can_execute: 0, can_edit: 0 });
+      await repo.upsert({ bot_id: "* ", bot_owner_id: "owner", workflow_id: "padded-global-bot", can_view: 1, can_execute: 0, can_edit: 0 });
+      await repo.upsert({ bot_id: "bot", bot_owner_id: "Owner", workflow_id: "case-aliased-owner", can_view: 1, can_execute: 0, can_edit: 0 });
+      await repo.upsert({ bot_id: "BOT", bot_owner_id: "owner", workflow_id: "case-aliased-bot", can_view: 1, can_execute: 0, can_edit: 0 });
+      await repo.upsert({ bot_id: "bot", bot_owner_id: "* ", workflow_id: "padded-global-owner", can_view: 1, can_execute: 0, can_edit: 0 });
+
+      const ids = await repo.getViewableWorkflowIdsForBot("owner", "bot");
+      expect(ids.size).toBe(0);
+    });
+
+    it.each([["RTRIM"], ["NOCASE"]])("keeps padded workflow IDs from authorizing an exact requested workflow with %s collation", async collation => {
+      const { repo } = createRepo(collation);
+      await repo.upsert({ bot_id: "bot", bot_owner_id: "owner", workflow_id: "wf ", can_view: 1, can_execute: 0, can_edit: 0 });
+
+      const ids = await repo.getViewableWorkflowIdsForBot("owner", "bot", "wf");
+      expect(ids.size).toBe(0);
+    });
+  });
 });

@@ -73,6 +73,18 @@ describe('existing editor draft CAS', () => {
     expect(row()).toEqual(previous);
   });
 
+  it('requires edit, Pack binding, exact bytes and legacy retirement even when preserving the draft', async () => {
+    const before = await read(), previous = row();
+    const preserve = { spec, preserveSpecJson: before.specJson };
+    await expect(save(before.draftToken, { ...preserve, actorId: 'viewer' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(save(before.draftToken, { ...preserve, packId: 'other' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(save(before.draftToken, { ...preserve, preserveSpecJson: JSON.stringify(spec) })).rejects.toMatchObject({ code: 'DRAFT_CONFLICT' });
+    raw.exec(`CREATE TABLE clawweb_pack_operations (request_id TEXT, workflow_id TEXT, phase TEXT, lock_workflow_id TEXT);
+      INSERT INTO clawweb_pack_operations VALUES ('old-request', 'flow', 'pushing', 'flow')`);
+    await expect(save(before.draftToken, preserve)).rejects.toMatchObject({ code: 'LEGACY_PACK_OPERATION_UNRESOLVED' });
+    expect(row()).toEqual(previous);
+  });
+
   it('rejects stale tokens without any writes, including after deletion and recreation', async () => {
     const before = await read();
     await save(before.draftToken);

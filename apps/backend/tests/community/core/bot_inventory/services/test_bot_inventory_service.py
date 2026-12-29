@@ -1030,6 +1030,22 @@ def _list_cloud(inventory, bot, rows_by_engine, *, page=1, page_size=10, engine=
 
 
 @pytest.mark.unit
+def test_openclaw_profile_is_filtered_before_pagination(service, monkeypatch):
+    from agentclaw.community.core.workspace import runtime_identity
+
+    monkeypatch.setattr(runtime_identity, "_OPENCLAW_PROFILES", {"openclaw_demo"})
+    inventory, bot, _ = service
+    rows = {"openclaw": [
+        _cloud_row("plain", "openclaw"),
+        _cloud_row("variant", "openclaw", "openclaw_demo"),
+    ]}
+    for engine, expected in [("openclaw", "plain"), ("openclaw_demo", "variant")]:
+        items, total = _list_cloud(inventory, bot, rows, page_size=1, engine=engine)
+        assert total == 1
+        assert [item.bot_id for item in items] == [expected]
+
+
+@pytest.mark.unit
 def test_aicoding_engine_expands_to_two_batches(service) -> None:
     inventory, bot, _ = service
 

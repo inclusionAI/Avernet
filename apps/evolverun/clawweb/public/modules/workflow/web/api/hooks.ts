@@ -1,4 +1,7 @@
+import { readCompressionSteps, type CompressionStepObservation } from '../../shared/compression-step-observation'
 import { useQuery } from '@tanstack/react-query'
+
+import { readCompressionArm, type CompressionArm } from '../../shared/compression-arm'
 
 export * from '@avernet/clawweb-shared/web/api/hooks'
 export { useCreateWorkflow } from './useCreateWorkflow'
@@ -16,6 +19,7 @@ export type CompressionObservation = {
   workflowId?: string
   nodeId?: string | null
   phase?: string | null
+  arm?: CompressionArm
   mode?: string | null
   status?: string | null
   kind?: string | null
@@ -33,6 +37,7 @@ export type CompressionObservation = {
   sidecarWritten?: boolean | null
   effectiveInPrompt?: boolean | null
   stepsApplied?: string[]
+  steps?: CompressionStepObservation[]
   fallbackReason?: string | null
   skipReason?: string | null
   source?: string | null
@@ -138,7 +143,8 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 function normalizeObservation(value: unknown): CompressionObservation | null {
   const raw = asRecord(value)
   if (!raw) return null
-  const steps = raw.stepsApplied ?? raw.steps_applied
+  const stepsApplied = raw.stepsApplied ?? raw.steps_applied
+  const steps = readCompressionSteps(raw.steps)
   return {
     schemaVersion: stringValue(raw.schemaVersion ?? raw.schema_version) ?? undefined,
     eventId: stringValue(raw.eventId ?? raw.event_id) ?? undefined,
@@ -146,6 +152,7 @@ function normalizeObservation(value: unknown): CompressionObservation | null {
     workflowId: stringValue(raw.workflowId ?? raw.workflow_id) ?? undefined,
     nodeId: stringValue(raw.nodeId ?? raw.node_id),
     phase: stringValue(raw.phase ?? raw.stage),
+    arm: readCompressionArm(raw.arm),
     mode: stringValue(raw.mode),
     status: stringValue(raw.status),
     kind: stringValue(raw.kind),
@@ -162,9 +169,10 @@ function normalizeObservation(value: unknown): CompressionObservation | null {
     wasCompressed: booleanValue(raw.wasCompressed ?? raw.was_compressed ?? raw.compressed ?? raw.compressionApplied ?? raw.compression_applied),
     sidecarWritten: booleanValue(raw.sidecarWritten ?? raw.sidecar_written),
     effectiveInPrompt: booleanValue(raw.effectiveInPrompt ?? raw.effective_in_prompt ?? raw.effective ?? raw.applied),
-    stepsApplied: Array.isArray(steps)
-      ? steps.slice(0, 100).map(stringValue).filter((step): step is string => step !== null)
+    stepsApplied: Array.isArray(stepsApplied)
+      ? stepsApplied.slice(0, 100).map(stringValue).filter((step): step is string => step !== null)
       : [],
+    ...(steps.length ? { steps } : {}),
     fallbackReason: stringValue(raw.fallbackReason ?? raw.fallback_reason),
     skipReason: stringValue(raw.skipReason ?? raw.skip_reason),
     source: stringValue(raw.source),

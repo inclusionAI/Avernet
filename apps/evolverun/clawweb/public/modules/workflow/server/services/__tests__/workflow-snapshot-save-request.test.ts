@@ -32,6 +32,16 @@ describe('versioned workflow snapshot save request', () => {
     expect(a.operation.requestId).not.toBe(b.operation.requestId);
     expect(fingerprintWorkflowSnapshotSaveRequest(request())).toEqual(a);
   });
+  it('binds the draft-preservation mode separately and accepts it only for a draft with no file changes', () => {
+    const plain = { ...request(), sourceVersion: 'draft' as const, expectedSavedHead: oid, changes: [] };
+    const recovery = fingerprintWorkflowSnapshotSaveRequest({ ...plain, preserveDraft: true });
+    expect(recovery.request.preserveDraft).toBe(true);
+    expect(recovery.inputHash).not.toBe(hash(plain));
+    expect(hash(recovery.request)).toBe(recovery.inputHash);
+    for (const value of [false, undefined, null, 1, 'true']) expect(() => hash({ ...plain, preserveDraft: value })).toThrow();
+    expect(() => hash({ ...plain, preserveDraft: true, changes: request().changes })).toThrow();
+    expect(() => hash({ ...plain, preserveDraft: true, sourceVersion: 'current' })).toThrow();
+  });
   it('binds every semantic field, each change field and order', () => {
     const a = request(); const digest = hash(a);
     const mutations: unknown[] = [

@@ -23,6 +23,7 @@ import { createInternalWorkflowLaunchRouter, type ResolveWorkflowLaunchHost } fr
 import type { WorkflowLaunchProtocol } from "@avernet/workflow/server/contracts/workflow-launch";
 import { WorkflowLaunchService } from "@avernet/workflow/server/services/workflow-launch";
 import { createInternalBotWorkflowPermissionsRouter } from "@avernet/workflow/server/routes/internal/bot-workflow-permissions";
+import { createInternalWorkflowReadsRouter } from "@avernet/workflow/server/routes/internal/workflow-reads";
 import { createReadyPollPolicyProvider } from "@avernet/workflow/server/config/approval-ready-poll-provider";
 import { createInternalApprovalCardsRouter } from "@avernet/workflow/server/routes/internal/approval-cards";
 import { ApprovalCardRepository } from "@avernet/workflow/server/repositories/approval-card-repository";
@@ -407,6 +408,8 @@ export function createClawWebBootstrap(options: {
         createInternalWorkflowLaunchRouter(new WorkflowLaunchService(db), options.resolveWorkflowLaunchHost));
       app.use("/api/internal/bot-workflow-permissions", internalEngineRateLimit, engineAuth, createInternalBotWorkflowPermissionsRouter(botPermRepo,
         options.launchProtocol));
+      app.use("/api/internal/reads", internalEngineRateLimit, engineAuth,
+        createInternalWorkflowReadsRouter(new WorkflowSpecRepository(db, deployHistoryRepo), botPermRepo));
       const facadeRepo = new FacadeBindingRepository(db);
       // Public Host has no trusted user/directory adapter for this discovery service.
       app.use("/api/workflows", createExecutableWorkflowsRouter({

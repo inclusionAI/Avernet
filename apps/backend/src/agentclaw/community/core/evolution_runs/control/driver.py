@@ -335,15 +335,14 @@ class ApiMountDriver(MountRunDriver):
         # When a poll raises before the normal destroy, the loop journals the
         # last strategy checkpoint as failed. Reconcile it under the scope
         # lease. Neither the caller nor any file supplied by a Bot chooses sid.
-        _, rows = self.journal.page(scope, 1, 20)
+        rows = self.journal.list_states(scope, ("failed", "expired", "cancelled"))
         for row in rows:
             p = row["payload"]
             mount = p.get("mount_state") or {}
             ownership = mount.get("ownership") or {}
             sid = mount.get("sandbox_id")
             if (
-                row["state"] not in ("failed", "expired", "cancelled")
-                or not (p.get("spec") or {}).get("api")
+                not (p.get("spec") or {}).get("api")
                 or mount.get("phase") != "strategy_running"
                 or not sid
                 or ownership.get("rsi_run") != row["id"]
@@ -368,10 +367,10 @@ class ApiMountDriver(MountRunDriver):
     def cancel_pending(self, scope):
         # Called under the same scope lease as start/poll. Cancelling by
         # replacing the row during start could lose the ARCA ownership receipt.
-        _, rows = self.journal.page(scope, 1, 20)
+        rows = self.journal.list_states(scope, ("running",))
         for row in rows:
             p = row["payload"]
-            if row["state"] != "running" or not (p.get("spec") or {}).get("api"):
+            if not (p.get("spec") or {}).get("api"):
                 continue
             rid = row["id"]
             state = p.get("mount_state") or {}
