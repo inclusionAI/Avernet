@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import io
 import json
 import logging
 import os
@@ -18,6 +19,12 @@ from typing import BinaryIO
 
 log = logging.getLogger("engine.acli")
 MAX_BUNDLE_BYTES = 500 * 1024 * 1024
+_ARCHIVE_WRITE_BUFFER_BYTES = 4 * 1024 * 1024
+_ARCHIVE_GZIP_COMPRESSLEVEL = 1
+_EXCLUDED_ARCHIVE_PATHS = frozenset({
+    PurePosixPath("acli-home/.npm"),
+    PurePosixPath("acli-home/.cache"),
+})
 _ARCHIVE_NAME = re.compile(r"cli-bundle\.[0-9a-f]{64}\.tar\.gz")
 
 
@@ -93,32 +100,44 @@ def _checked_member(root: Path, member: tarfile.TarInfo) -> tarfile.TarInfo:
     return member
 
 
-def _archive_paths(path: Path) -> Iterator[Path]:
+def _archive_paths(path: Path, *, root: Path | None = None) -> Iterator[Path]:
+    archive_root = path if root is None else root
+    rel = PurePosixPath(path.relative_to(archive_root).as_posix())
+    if rel in _EXCLUDED_ARCHIVE_PATHS:
+        return
     mode = path.lstat().st_mode
     if not (stat.S_ISDIR(mode) or stat.S_ISREG(mode) or stat.S_ISLNK(mode)):
         raise ValueError("unsupported market CLI archive member")
     yield path
     if stat.S_ISDIR(mode):
         for child in sorted(path.iterdir()):
-            yield from _archive_paths(child)
+            yield from _archive_paths(child, root=archive_root)
 
 
 def _write_archive(root: Path, directory: Path) -> tuple[str, str, int]:
     if not root.is_dir() or root.is_symlink():
         raise ValueError("invalid market CLI install root")
     root = root.resolve()
-    with tempfile.NamedTemporaryFile(dir=directory, prefix=".cli-bundle-", delete=False) as tmp:
+    with tempfile.NamedTemporaryFile(
+        dir=directory, prefix=".cli-bundle-", buffering=0, delete=False,
+    ) as tmp:
         temp_path = Path(tmp.name)
         try:
-            writer = _BundleWriter(tmp)
-            with gzip.GzipFile(filename="", fileobj=writer, mode="wb", mtime=0) as stream:
-                with tarfile.open(fileobj=stream, mode="w|") as archive:
-                    for path in _archive_paths(root):
-                        archive.add(
-                            path, arcname=path.relative_to(root).as_posix(), recursive=False,
-                            filter=lambda member: _checked_member(root, member),
-                        )
-            tmp.close()
+            with io.BufferedWriter(tmp.file, buffer_size=_ARCHIVE_WRITE_BUFFER_BYTES) as buffered:
+                writer = _BundleWriter(buffered)
+                with gzip.GzipFile(
+                    filename="",
+                    fileobj=writer,
+                    mode="wb",
+                    compresslevel=_ARCHIVE_GZIP_COMPRESSLEVEL,
+                    mtime=0,
+                ) as stream:
+                    with tarfile.open(fileobj=stream, mode="w|") as archive:
+                        for path in _archive_paths(root, root=root):
+                            archive.add(
+                                path, arcname=path.relative_to(root).as_posix(), recursive=False,
+                                filter=lambda member: _checked_member(root, member),
+                            )
             digest = writer.digest.hexdigest()
             name = f"cli-bundle.{digest}.tar.gz"
             target = directory / name

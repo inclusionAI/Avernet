@@ -108,9 +108,11 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
               {cli.memberError && '部分能力集 CLI 加载失败。'}
               {cli.stateError === 'engine_outdated'
                 ? '当前 Bot 引擎版本过旧，暂不支持 CLI 管理，请重启或升级引擎后重试。'
-                : cli.stateError
-                  ? 'CLI 装机状态加载失败。'
-                  : null}
+                : cli.stateError === 'poll_exhausted'
+                  ? 'CLI 装机状态连续多次刷新失败，已暂停自动轮询，请点击重新加载。'
+                  : cli.stateError
+                    ? 'CLI 装机状态加载失败。'
+                    : null}
             </p>
             <Button size="sm" variant="outline" onClick={cli.reload}>
               重新加载 CLI
