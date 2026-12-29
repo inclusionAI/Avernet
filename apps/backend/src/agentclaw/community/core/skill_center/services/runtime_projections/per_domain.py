@@ -24,6 +24,7 @@ from agentclaw.community.core.skill_center.runtime_projection_contract import (
 )
 from agentclaw.community.core.skill_center.services.runtime_projections.skill_runtime_delivery import (
     SkillRuntimeDelivery,
+    is_recoverable_reconcile_failure,
 )
 from agentclaw.community.core.skills_pool.models import (
     PoolSkillMapping,
@@ -148,22 +149,45 @@ class PerDomainRuntimeProjection(EngineRuntimeProjection):
                     )
                 )
             except SkillSetRuntimeReconcileError as exc:
-                # The delivery boundary already classified this failure: a
-                # pool publish/verify call went wrong after desired-state
-                # compensation and the caller retries at the next batch with
-                # the same pending outcome below. A full-traceback ERROR here
-                # adds nothing the cause's class name does not, and one poorly
-                # converged nightly batch turns into a fleet-wide ERROR storm
-                # that displaces real faults in the error counters. Unexpected
-                # exceptions keep the ``except Exception`` handler below.
-                logger.warning(
-                    "[PerDomainRuntimeProjection] skill projection reconcile "
-                    "failed, will converge at the next batch "
-                    "bot_id=%s engine=%s cause=%s",
-                    plan.bot_id,
-                    plan.engine,
-                    type(exc.__cause__).__name__ if exc.__cause__ is not None else "unknown",
+                # The delivery boundary wraps WHATEVER the underlying runtime
+                # call raised, so the wrapper type alone classifies nothing:
+                # a programming error reaches this handler exactly like a
+                # transient publish/verify outage does. Re-derive the verdict
+                # from the underlying cause carried on the wrap instead.
+                # Only the classified recoverable causes (an adapter timeout,
+                # a transient adapter HTTP status, a device-resolution
+                # connection failure) degrade to the one-line WARNING: the
+                # caller retries at the next batch against the same pending
+                # outcome below, and one poorly converged nightly batch must
+                # not become a fleet-wide ERROR storm that displaces real
+                # faults in the error counters. Every other wrapped cause —
+                # programming errors like TypeError, and any unclassified or
+                # unchained wrap — keeps the fail-closed ERROR handler with
+                # its full traceback here, so unexpected faults stay
+                # diagnosable in the error counters.
+                cause_name = (
+                    type(exc.__cause__).__name__
+                    if exc.__cause__ is not None
+                    else "unknown"
                 )
+                if is_recoverable_reconcile_failure(exc):
+                    logger.warning(
+                        "[PerDomainRuntimeProjection] skill projection reconcile "
+                        "failed, will converge at the next batch "
+                        "bot_id=%s engine=%s cause=%s",
+                        plan.bot_id,
+                        plan.engine,
+                        cause_name,
+                    )
+                else:
+                    logger.exception(
+                        "[PerDomainRuntimeProjection] skill projection reconcile "
+                        "failed with an unexpected cause "
+                        "bot_id=%s engine=%s cause=%s",
+                        plan.bot_id,
+                        plan.engine,
+                        cause_name,
+                    )
                 results.append(
                     RuntimeProjectionResult.pending(
                         code="SKILL_RUNTIME_UNAVAILABLE",

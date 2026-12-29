@@ -4,6 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from agentclaw.community.core.devices.services.device_context import (
+    DeviceConnectionUnavailableError,
+    DeviceNotBoundError,
+    DeviceOfflineError,
+)
 from agentclaw.community.core.devices.services.device_context_resolver import (
     DeviceContextResolver,
 )
@@ -58,6 +63,60 @@ from agentclaw.community.core.skills_pool.types import (
 from agentclaw.community.core.workspace.skill_layout import (
     runtime_layout_engine_for_bot,
 )
+from agentclaw.community.plugin_api.device_adapter_transport import (
+    DeviceAdapterHTTPStatusError,
+    DeviceAdapterTimeoutError,
+)
+
+#: Adapter HTTP statuses the runtime layout probe already classifies as a
+#: transient control-plane condition; anything else is a hard rejection.
+_TRANSIENT_ADAPTER_HTTP_STATUSES: frozenset[int] = frozenset({408, 425, 429})
+
+#: Runtime-call failure classes the delivery boundary treats as recoverable:
+#: the device-resolution connection failures the projections already converge
+#: as pending, and the adapter transport's explicit request-deadline class.
+#: ``DeviceAdapterHTTPStatusError`` is deliberately absent — its recoverability
+#: depends on the instance's status code, checked separately.
+_RECOVERABLE_RECONCILE_CAUSES: tuple[type[BaseException], ...] = (
+    DeviceAdapterTimeoutError,
+    DeviceConnectionUnavailableError,
+    DeviceNotBoundError,
+    DeviceOfflineError,
+)
+
+
+def is_recoverable_reconcile_failure(
+    error: SkillSetRuntimeReconcileError,
+) -> bool:
+    """Whether a reconcile wrap is a classified, known-recoverable failure.
+
+    ``_apply_pool_mappings`` wraps whatever the underlying runtime call
+    raised, so the wrapper type alone classifies nothing: the decision is
+    re-derived from the underlying cause carried on the wrap — the chained
+    ``__cause__`` instance, or the ``cause_type`` class the raise site
+    recorded when no instance survived the chain. Known recoverable causes
+    are the delivery boundary's transient classes: an adapter request
+    deadline (timeout), the device-resolution connection failures the
+    projections already converge as pending, and an adapter HTTP status the
+    layout probe also classifies as transient (>= 500 or 408/425/429). A
+    carried adapter-status class without its instance cannot prove the
+    status was transient, so it never qualifies. Everything else —
+    programming errors like ``TypeError``, ``ValueError`` or
+    ``AttributeError``, and any unchained wrap without a carried cause — is
+    unexpected and answers ``False`` so callers stay fail-closed.
+    """
+    cause = error.__cause__
+    if isinstance(cause, BaseException):
+        if isinstance(cause, DeviceAdapterHTTPStatusError):
+            return (
+                cause.status_code >= 500
+                or cause.status_code in _TRANSIENT_ADAPTER_HTTP_STATUSES
+            )
+        return isinstance(cause, _RECOVERABLE_RECONCILE_CAUSES)
+    carried: object = getattr(error, "cause_type", None)
+    if isinstance(carried, type) and issubclass(carried, BaseException):
+        return issubclass(carried, _RECOVERABLE_RECONCILE_CAUSES)
+    return False
 
 
 class SkillRuntimeDelivery:
@@ -503,7 +562,13 @@ class SkillRuntimeDelivery:
             published = self._publish_result(raw_published)
             verified = self._verification_result(raw_verified)
         except Exception as exc:
-            raise SkillSetRuntimeReconcileError() from exc
+            # Wrap with the underlying cause class carried through, so the
+            # projection layer can re-derive the recoverable/transient
+            # classification from the real cause instead of trusting the
+            # wrapper type for an arbitrary wrapped exception.
+            raise SkillSetRuntimeReconcileError(
+                cause_type=type(exc)
+            ) from exc
         return self._mapping_result(
             mappings=mappings,
             published=published,
@@ -709,4 +774,4 @@ class SkillRuntimeDelivery:
         ]
 
 
-__all__ = ["SkillRuntimeDelivery"]
+__all__ = ["SkillRuntimeDelivery", "is_recoverable_reconcile_failure"]
