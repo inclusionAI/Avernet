@@ -4,6 +4,9 @@ use bcs_message_store::{MemoryMessageRepo, MySqlMessageStore};
 use bcs_test_support::contract::repo::message_delivery::message_delivery_repo_port_contract_tests;
 use std::sync::Arc;
 
+#[path = "support/capacity.rs"]
+mod capacity;
+
 struct RecordingQueries { inner: Arc<dyn DbPlugin>, queries: std::sync::Mutex<Vec<(DbStatement, usize)>> }
 
 struct StaleStandaloneSessionRead { inner: Arc<dyn DbPlugin> }

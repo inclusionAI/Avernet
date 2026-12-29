@@ -305,6 +305,33 @@ fn stale_and_corrupt_state_cannot_authorize_a_send() {
 }
 
 #[test]
+fn waiting_requires_fenced_admission_before_any_send() {
+    let waiting = send(Status::WaitingCapacity);
+    assert!(!waiting.status.is_terminal());
+    assert_eq!(step(waiting, Event::Recover).unwrap().state, waiting);
+    assert!(step(waiting, Event::StartSend).is_err());
+    assert!(step(inject(waiting.status), Event::CapacityAvailable).is_err());
+    assert!(step(MessageDeliveryState { may_have_been_sent: true, ..waiting }, Event::CapacityAvailable).is_err());
+    assert!(step(send(Status::Unknown), Event::CapacityAvailable).is_err());
+    let queued = step(waiting, Event::CapacityAvailable).unwrap().state;
+    assert_eq!(queued.status, Status::Queued);
+    assert!(!queued.may_have_been_sent);
+    assert!(step(queued, Event::CapacityAvailable).is_err());
+    for (event, status) in [
+        (Event::CancelRequested, Status::Cancelled),
+        (Event::QueueExpired, Status::Expired),
+        (Event::PreparationFailed, Status::Failed),
+    ] {
+        let ended = step(waiting, event).unwrap();
+        assert_eq!(ended.state.status, status);
+        assert_eq!(ended.context_action, Context::Keep);
+        assert!(!ended.request_abort && !ended.release_active);
+        assert!(!step(ended.state, Event::CapacityAvailable).unwrap().changed);
+    }
+    assert!(!step(send(Status::RejectedCapacity), Event::CapacityAvailable).unwrap().changed);
+}
+
+#[test]
 fn all_persisted_status_names_and_flow_names_are_stable() -> Result<(), serde_json::Error> {
     for (status, name) in [
         (Status::Queued, "queued"),
@@ -322,6 +349,7 @@ fn all_persisted_status_names_and_flow_names_are_stable() -> Result<(), serde_js
         (Status::Bound, "bound"),
         (Status::Consumed, "consumed"),
         (Status::DiscardedContext, "discarded_context"),
+        (Status::WaitingCapacity, "waiting_capacity"),
     ] {
         assert_eq!(serde_json::to_value(status)?, name);
         assert_eq!(

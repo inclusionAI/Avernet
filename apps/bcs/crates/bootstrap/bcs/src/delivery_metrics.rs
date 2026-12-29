@@ -30,6 +30,7 @@ const STATUSES: &[&str] = &[
     "bound",
     "consumed",
     "discarded_context",
+    "waiting_capacity",
 ];
 const REASONS: &[&str] = &[
     "prior_message_running",
@@ -52,6 +53,7 @@ const OPERATIONS: &[&str] = &[
     "budget_exhausted",
     "tick",
     "bounded_contexts",
+    "capacity_batch",
 ];
 fn code(value: &str, choices: &[&str]) -> u8 {
     choices
@@ -123,7 +125,8 @@ impl DeliveryInstrumentation for DeliveryMetrics {
                 }
             }
         }
-        let event_code = code(event, &["admitted", "started", "terminal"]);
+        let event_code = code(event, &["admitted", "started", "terminal", "capacity_promoted",
+            "capacity_expired", "capacity_cancelled", "capacity_invalid", "capacity_conflict"]);
         let seconds = match event {
             "started" => row
                 .send_started_at_ms
@@ -159,6 +162,7 @@ impl DeliveryInstrumentation for DeliveryMetrics {
 struct Snapshot {
     depths: BTreeMap<Key, Sample>,
     totals: [f64; 7],
+    waiting: [f64; 2],
     success: bool,
     last_success: i64,
 }
@@ -173,6 +177,7 @@ impl Snapshot {
             *value = Sample::default();
         }
         self.totals = [0.0; 7];
+        self.waiting = [0.0; 2];
         for row in rows {
             let send = row.kind == "send";
             let key = [
@@ -184,6 +189,11 @@ impl Snapshot {
                 0,
             ];
             self.depths.entry(key).or_default().value += row.count as f64;
+            if send && row.status == "waiting_capacity" {
+                self.waiting[0] += row.count as f64;
+                self.waiting[1] = self.waiting[1].max(row.oldest_created_at_ms
+                    .map_or(0.0, |t| (now - t).max(0) as f64 / 1000.0));
+            }
             if send && row.status == "queued" {
                 self.totals[0] += row.count as f64;
                 self.totals[5] = self.totals[5].max(
@@ -256,6 +266,8 @@ impl Snapshot {
                 version as f64,
                 dropped as f64,
                 errors as f64,
+                self.waiting[0],
+                self.waiting[1],
             ])
             .enumerate()
         {
@@ -349,6 +361,20 @@ pub async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn capacity_depth_and_age_do_not_change_queued_gauges_or_old_codes() {
+        assert_eq!(code("discarded_context", STATUSES), 15);
+        assert_eq!(code("waiting_capacity", STATUSES), 16);
+        let mut snapshot = Snapshot::default();
+        snapshot.update(Some(vec![DeliveryQueueStatistic {
+            kind: "send".into(), status: "waiting_capacity".into(), count: 2,
+            oldest_created_at_ms: Some(1000), ..Default::default()
+        }]), 5000);
+        assert_eq!(snapshot.waiting, [2.0, 4.0]);
+        assert_eq!(snapshot.totals, [0.0; 7]);
+        snapshot.update(Some(vec![]), 6000);
+        assert_eq!(snapshot.waiting, [0.0; 2]);
+    }
     #[test]
     fn sampler_restarts_preserve_counter_identity() {
         let metrics = Arc::new(DeliveryMetrics::default());

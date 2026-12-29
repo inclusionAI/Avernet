@@ -9,6 +9,19 @@ conformance covers the shape, duplicate identity and invalid variants.
 
 ## Provides
 
+The Collaboration Store can opt a validated private Run result into a
+bounded waiting state in the terminal transaction. Ordinary admissions
+reserve slots for earlier waiters and never infer eligibility from message
+metadata. MessageFlow scans due lane heads via `waiting_capacity`, checks
+live scope outside the transaction and calls `promote_waiting` with the
+policy version. Memory and SQL recheck capacity and unsent identity and
+bind prior pending context on the original Send. Full RunResult admissions
+skip reading pending context. The transaction checks both queue and waiting
+eligibility before assigning a deadline. A release wakes each candidate once
+until deferred again. Scans use `defer_waiting` for independent retry hints,
+so stale versions skip only their own update. Waiting cannot be promoted
+by the general CAS port. See the [delivery contract](../../../docs/message-delivery-service-api.md).
+
 admit_batch commits canonical sources, target admissions, sequence allocation and
 events for one Session atomically. Results contain final post-binding delivery
 versions. Required-context metadata is included alongside the bounded ordinary

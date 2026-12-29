@@ -5,7 +5,7 @@ use crate::group_flow::{
     ContextProjection, apply_outbound_interceptors, apply_session_participant_scope,
     context_projection_for_delivery, frame_protocol_version, request_session_key,
 };
-use crate::queued_payload::read_bounded_queued_payload;
+use crate::queued_payload::{PayloadError, checked_payload};
 use bcs_domain::message_delivery::{DeliveryFlowKind, PersistedMessageDelivery};
 use bcs_protocol::{
     ChannelInfo, ChannelSource, GroupContextInput, GroupContextParticipant, apply_channel_info,
@@ -110,6 +110,18 @@ pub struct QueuedGroupPreparation {
 
 #[async_trait::async_trait]
 impl ManagedDeliveryPreparationService for QueuedGroupPreparation {
+    async fn authorize_capacity(&self, row: &PersistedMessageDelivery) -> ServiceResult<bool> {
+        let flow = self.flow.upgrade().ok_or_else(read_failed)?;
+        let repo = flow.message_repo.as_ref().ok_or_else(read_failed)?;
+        let Ok(projection) = QueuedGroupProjection::decode(row) else { return Ok(false); };
+        if projection.state_machine_run_result.is_none() { return Ok(false); }
+        match authorized_source(&flow, row, &projection, repo.as_ref()).await {
+            Ok(_) => Ok(true),
+            Err(ServiceError::InvalidOperation { .. }) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
     async fn still_valid(&self, prepared: &PreparedManagedDelivery) -> bool {
         let Some(flow) = self.flow.upgrade() else { return false; };
         let Ok(target) = flow.registry.resolve_delivery_target(prepared.command.target_bot_id()).await else { return false; };
@@ -120,12 +132,15 @@ impl ManagedDeliveryPreparationService for QueuedGroupPreparation {
         }
     }
     async fn is_available(&self, bot_id: &str) -> bool {
-        let Some(flow) = self.flow.upgrade() else {
-            return false;
-        };
-        match flow.registry.resolve_delivery_target(bot_id).await {
-            Ok(target) => flow.bot_delivery.is_available(&target).await,
-            Err(_) => false,
+        self.try_is_available(bot_id).await.unwrap_or(false)
+    }
+
+    async fn try_is_available(&self, bot_id: &str) -> ServiceResult<bool> {
+        let flow = self.flow.upgrade().ok_or_else(read_failed)?;
+        match checked_target(&flow, bot_id).await {
+            Ok(target) => Ok(flow.bot_delivery.is_available(&target).await),
+            Err(error @ ServiceError::InternalError(_)) => Err(error),
+            Err(_) => Ok(false),
         }
     }
 
@@ -146,7 +161,7 @@ impl ManagedDeliveryPreparationService for QueuedGroupPreparation {
             .deliveries
             .bounded_contexts(&delivery.delivery_id, max_messages as usize + 1)
             .await
-            .map_err(|_| invalid("queue context lookup failed"))?;
+            .map_err(|_| read_failed())?;
         prepare_queued_group_bounded(
             &flow,
             delivery,
@@ -277,6 +292,14 @@ impl ManagedDeliveryPreparationService for QueuedGroupPreparation {
             .await?
         {
             return Err(invalid("queue request correlation unavailable"));
+        }
+        // The terminal transaction admits text only. There is no Task or IM
+        // source ID to restore, and a failed extra read here would consume
+        // a transport attempt before the first byte was sent.
+        if delivery.flow_kind == DeliveryFlowKind::System
+            && delivery.semantic_projection_json["state_machine_run_result"].is_string()
+        {
+            return Ok(());
         }
         let repo = flow
             .message_repo
@@ -584,6 +607,108 @@ pub async fn prepare_queued_group(
     prepare_queued_group_bounded(flow, row, contexts, contexts.len() as u64).await
 }
 
+fn read_failed() -> ServiceError {
+    ServiceError::InternalError("queued delivery scope read failed".into())
+}
+
+async fn checked_target(flow: &BcsMessageFlow, bot_id: &str) -> ServiceResult<BotDeliveryTarget> {
+    match flow.registry.resolve_delivery_target(bot_id).await {
+        // BotCore uses a best-effort registration lookup when resolving a
+        // route. Confirm a reported absence before failing an unsent result.
+        Err(error @ ServiceError::BotNotFound(_)) => match flow.registry.try_get(bot_id).await {
+            Ok(None) => Err(error),
+            _ => Err(read_failed()),
+        },
+        Err(ServiceError::IoError(_)) => Err(read_failed()),
+        other => other,
+    }
+}
+
+async fn authorized_source(
+    flow: &BcsMessageFlow,
+    row: &PersistedMessageDelivery,
+    projection: &QueuedGroupProjection,
+    repo: &dyn bcs_service_api::port::repo::MessageRepoPort,
+) -> ServiceResult<(Vec<bcs_service_api::Participant>, bcs_domain::PersistedMessage)> {
+    let session_management = flow
+        .session_management
+        .as_ref()
+        .ok_or_else(|| invalid("queue session authorization unavailable"))?;
+    let session = session_management
+        .get(&row.session_id)
+        .await
+        .map_err(|_| read_failed())?
+        .ok_or_else(|| invalid("queue session no longer exists"))?;
+    if session.group_id != row.group_id {
+        return Err(invalid("queue session scope mismatch"));
+    }
+    if session.status != bcs_service_api::SessionStatus::Running {
+        return Err(invalid("queue session is no longer running"));
+    }
+    if projection.state_machine_run_result.is_some() && session.session_kind != bcs_service_api::SessionKind::Chat {
+        return Err(invalid("Run result requires a Chat session"));
+    }
+    let source = repo
+        .get_message_by_id(&row.session_id, &row.source_message_id)
+        .await
+        .map_err(|_| read_failed())?
+        .ok_or_else(|| invalid("canonical queue message missing"))?;
+    if row.flow_kind == DeliveryFlowKind::System
+        && (source.sender_id != "system" || source.sender_type != bcs_domain::SenderType::System || source.message_type != "system") {
+        return Err(invalid("invalid queued system message identity"));
+    }
+    let participants = if projection.state_machine_run_result.is_some() {
+        // Another instance may have closed the Group since the display cache
+        // was populated. Membership, including session-only Bots, is Chat-scoped.
+        let group = flow.group.read_authorization_snapshot(&row.group_id).await
+            .map_err(|_| read_failed())?.ok_or_else(|| invalid("queue group no longer exists"))?;
+        if !group.live || group.id != row.group_id || group.status != GroupStatus::Active {
+            return Err(invalid("queue group is no longer active"));
+        }
+        session.participants
+    } else {
+        let mut group = flow.group.try_get(&row.group_id).await.map_err(|_| read_failed())?
+            .ok_or_else(|| invalid("queue group no longer exists"))?;
+        if group.status != GroupStatus::Active { return Err(invalid("queue group is no longer active")); }
+        apply_session_participant_scope(flow, &mut group, Some(&row.session_id)).await?;
+        if let Some(task) = crate::queued_task::intent(row)? {
+            crate::queued_task::authorize(&group, &task, &source.sender_id, &row.target_bot_id)?;
+        }
+        group.participants
+    };
+    let actors = if row.flow_kind == DeliveryFlowKind::System { vec![&row.target_bot_id] }
+        else { vec![&source.sender_id, &row.target_bot_id] };
+    for actor in actors {
+        if !participants.iter().any(|p| &p.bot_uuid == actor) {
+            return Err(invalid("queue participant no longer has session access"));
+        }
+    }
+    let bot = flow
+        .registry
+        .try_get(&row.target_bot_id)
+        .await.map_err(|_| read_failed())?
+        .ok_or_else(|| invalid("queue target no longer exists"))?;
+    if bot.status == ActorStatus::Hidden {
+        return Err(invalid("queue target is hidden"));
+    }
+    if let Some(run) = &projection.state_machine_run_result {
+        let target = &row.target_bot_id;
+        if row.flow_kind != DeliveryFlowKind::System || row.state.kind != DeliveryType::Send
+            || run.is_empty() || source.run_id != *run || source.message_id != format!("run-result:{run}")
+            || source.message_id != row.source_message_id || source.client_msg_id.as_ref() != Some(&source.message_id)
+            || source.group_id != row.group_id || source.session_id != row.session_id || source.session_seq != row.source_session_seq
+            || source.visibility_domain != Some(bcs_domain::MessageVisibilityDomain::ManagerWorker)
+            || source.owner_bot_id.as_ref() != Some(target)
+            || !matches!(&source.audience, Some(bcs_domain::MessageAudience::Directed { actor_ids }) if actor_ids == std::slice::from_ref(target))
+            || !participants.iter().any(|p| &p.bot_uuid == target && p.is_bot())
+            || bot.bot_uuid != *target || bot.actor_kind != bcs_domain::ActorKind::Bot
+        {
+            return Err(invalid("Run result source or recipient changed"));
+        }
+    }
+    Ok((participants, source))
+}
+
 async fn prepare_queued_group_bounded(
     flow: &BcsMessageFlow,
     row: &PersistedMessageDelivery,
@@ -595,66 +720,9 @@ async fn prepare_queued_group_bounded(
         .message_repo
         .as_ref()
         .ok_or_else(|| invalid("queue message repository unavailable"))?;
-    let session_management = flow
-        .session_management
-        .as_ref()
-        .ok_or_else(|| invalid("queue session authorization unavailable"))?;
-    let session = session_management
-        .get(&row.session_id)
-        .await
-        .map_err(|_| invalid("queue session authorization read failed"))?
-        .ok_or_else(|| invalid("queue session no longer exists"))?;
-    if session.group_id != row.group_id {
-        return Err(invalid("queue session scope mismatch"));
-    }
-    if session.status != bcs_service_api::SessionStatus::Running {
-        return Err(invalid("queue session is no longer running"));
-    }
-    if projection.state_machine_run_result.is_some() && session.session_kind != bcs_service_api::SessionKind::Chat {
-        return Err(invalid("Run result requires a Chat session"));
-    }
-    let mut group = flow
-        .group
-        .get(&row.group_id)
-        .await
-        .ok_or_else(|| invalid("queue group no longer exists"))?;
-    if group.status != GroupStatus::Active {
-        return Err(invalid("queue group is no longer active"));
-    }
-    apply_session_participant_scope(flow, &mut group, Some(&row.session_id)).await?;
-    let source = repo
-        .get_message_by_id(&row.session_id, &row.source_message_id)
-        .await
-        .map_err(|_| invalid("canonical queue message read failed"))?
-        .ok_or_else(|| invalid("canonical queue message missing"))?;
-    if row.flow_kind == DeliveryFlowKind::System
-        && (source.sender_id != "system" || source.sender_type != bcs_domain::SenderType::System || source.message_type != "system") {
-        return Err(invalid("invalid queued system message identity"));
-    }
-    if let Some(task) = crate::queued_task::intent(row)? {
-        crate::queued_task::authorize(&group, &task, &source.sender_id, &row.target_bot_id)?;
-    }
-    let actors = if row.flow_kind == DeliveryFlowKind::System { vec![&row.target_bot_id] }
-        else { vec![&source.sender_id, &row.target_bot_id] };
-    for actor in actors {
-        if !group.participants.iter().any(|p| &p.bot_uuid == actor) {
-            return Err(invalid("queue participant no longer has session access"));
-        }
-    }
-    if projection.state_machine_run_result.is_some() && !group.participants.iter().any(|p|
-        p.bot_uuid == row.target_bot_id && p.actor_kind == bcs_domain::ActorKind::Bot) {
-        return Err(invalid("Run result recipient is no longer a Bot participant"));
-    }
-    let bot = flow
-        .registry
-        .get(&row.target_bot_id)
-        .await
-        .ok_or_else(|| invalid("queue target no longer exists"))?;
-    if bot.status == ActorStatus::Hidden {
-        return Err(invalid("queue target is hidden"));
-    }
+    let (participants, source) = authorized_source(flow, row, &projection, repo.as_ref()).await?;
     let limits = match &flow.delivery_policy { Some(p) => p.snapshot.read().await.policy.clone(), None => Default::default() };
-    let payload = read_bounded_queued_payload(repo.as_ref(), row, contexts, total, limits.max_context_messages, limits.max_context_bytes, |d, text| {
+    let payload = checked_payload(repo.as_ref(), row, Some(&source), contexts, total, limits.max_context_messages, limits.max_context_bytes, |d, text| {
         let projection = QueuedGroupProjection::decode(d)?;
         if d.delivery_id == row.delivery_id && projection.task.as_ref().is_some_and(|t| t.leg == crate::queued_task::TaskLeg::Result) {
             return source.content.get("task_result_text").and_then(|v| v.as_str()).map(str::to_owned)
@@ -663,7 +731,10 @@ async fn prepare_queued_group_bounded(
         projection.project_text(text)
     })
     .await
-    .map_err(|e| invalid(&e))?;
+    .map_err(|error| match error {
+        PayloadError::Read(_) => read_failed(),
+        PayloadError::Invalid(message) => invalid(&message),
+    })?;
     let run_id = row
         .run_id
         .as_ref()
@@ -693,10 +764,7 @@ async fn prepare_queued_group_bounded(
     let authorized = apply_outbound_interceptors(flow, &row.group_id, &candidate, &target)
         .await
         .map_err(|_| invalid("queue outbound policy rejected delivery"))?;
-    let delivery_target = flow
-        .registry
-        .resolve_delivery_target(&row.target_bot_id)
-        .await?;
+    let delivery_target = checked_target(flow, &row.target_bot_id).await?;
     let relay_route_headers = bcs_config_api::queued_provider_headers::snapshot(&projection.provider_route_headers, &flow.queue_persistable_headers)
         .map_err(invalid)?;
     let provider_route_headers = if delivery_target.is_http_provider() { relay_route_headers.clone() } else { Vec::new() };
@@ -717,7 +785,7 @@ async fn prepare_queued_group_bounded(
         .then(|| payload.attachments.into_iter().map(Into::into).collect());
     let tags = if delivery_target.is_http_provider() {
         if projection.task.as_ref().is_some_and(|task| task.leg == crate::queued_task::TaskLeg::Result) {
-            group.participants.iter().find(|p| p.bot_uuid == row.target_bot_id)
+            participants.iter().find(|p| p.bot_uuid == row.target_bot_id)
                 .map(|p| p.tags.as_slice()).unwrap_or_default()
         } else { projection.target_tags.as_slice() }
     } else {

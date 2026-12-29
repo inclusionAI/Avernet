@@ -1,5 +1,19 @@
 # bcs-service-api Context
 
+Rust Service API 2.0 and the v1 HTTP/WS delivery views include the
+nonterminal Send status `waiting_capacity`.
+Only the abnormal RunResult transaction can create it. A normal lifecycle
+write can expire, cancel or fail a waiter. Only `promote_waiting` can apply
+`CapacityAvailable` to that original, unsent delivery under a versioned
+capacity check. `waiting_capacity` queries return bounded, advisory lane
+heads. Authorization failure and temporary unavailability have separate
+outcomes. `defer_waiting` applies versioned retry times independently within
+one page. `commit_transition` remains atomic across all changes.
+`try_is_available` separates a failed route lookup from confirmed offline
+status. A Session lookup returns an error when the store read fails. Only
+a successful lookup with no row is a missing Session.
+See [the delivery contract](../../../docs/message-delivery-service-api.md).
+
 Operation-boundary delivery admission (bot-authority spec §8.2 — 已准入输出不追溯):
 `DeliveryAdmissionService::resolve_recipient_views` resolves each candidate
 connection's delivery view ONCE per accepted operation per scope (one shared

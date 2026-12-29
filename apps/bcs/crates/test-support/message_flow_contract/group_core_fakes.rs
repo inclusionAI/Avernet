@@ -27,6 +27,7 @@ pub struct FakeGroupCoreService {
     /// `get` still lists them — the deterministic stand-in for a
     /// second store instance committing the removal.
     master_removed: RwLock<std::collections::HashSet<(String, String)>>,
+    master_closed: RwLock<std::collections::HashSet<String>>,
 }
 
 /// Policy-read probe behind the shared human-notify gate: counts scoped
@@ -55,6 +56,10 @@ impl Default for NotifyPolicyProbe {
 }
 
 impl FakeGroupCoreService {
+    pub async fn close_on_master(&self, id: &str) {
+        self.master_closed.write().await.insert(id.to_string());
+    }
+
     pub async fn fail_add_message(&self) {
         *self.fail_add_message.write().await = true;
     }
@@ -161,12 +166,13 @@ impl GroupCoreService for FakeGroupCoreService {
     ) -> ServiceResult<Option<GroupAuthorizationSnapshot>> {
         let groups = self.groups.read().await;
         let master_removed = self.master_removed.read().await;
+        let closed = self.master_closed.read().await.contains(group_id);
         Ok(groups.get(group_id).map(|group| {
             GroupAuthorizationSnapshot {
                 env: "local".to_string(),
                 id: group.id.clone(),
                 live: true,
-                status: group.status,
+                status: if closed { GroupStatus::Closed } else { group.status },
                 record_status: "committed".to_string(),
                 visibility: "public".to_string(),
                 group_kind: group.group_kind,

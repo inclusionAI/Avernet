@@ -105,6 +105,8 @@ pub async fn run(
                     if !matches!(tokio::time::timeout(Duration::from_secs(2), publish_status(&flow, &row)).await, Ok(Ok(()))) {
                         tracing::warn!("delivery state event failed; status API remains authoritative");
                     }
+                    // Private terminal results have no public failure or IM hint channel.
+                    if row.semantic_projection_json.get("state_machine_run_result").is_some() { continue; }
                     if row.flow_kind == bcs_domain::message_delivery::DeliveryFlowKind::DirectA2a || row.state.kind != DeliveryType::Send { continue; }
                     let entry = pending.entry(row.source_message_id.clone()).or_default();
                     if entry.rows.get(&row.delivery_id).is_none_or(|old| old.state.state_version < row.state.state_version) {

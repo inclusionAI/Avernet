@@ -36,6 +36,21 @@ these strings both as Send sources and bound Inject context. Fully managed
 replays reuse durable deliveries; mixed replays fail as ambiguous because legacy
 recipients have no durable delivery ledger. Runtime retry policy is unchanged.
 
+Private failed and user-aborted Chat RunResults may wait on their original
+System Send. An epoch-owned capacity worker runs separately from dispatch so
+a pending Bot mutation cannot block the task that must finish that mutation.
+It scans due lane heads even when dispatch is paused, checks the canonical
+source, uncached Group status, current Chat membership and creator identity outside the transaction,
+then asks the repository to claim the slot and older pending context. Dispatch
+repeats authorization and applies outbound policy. A temporary read failure
+defers the unsent row without advancing its attempt counter. Definitive
+revocation fails the delivery without publishing its private contents.
+The page shares one authorization deadline and at most four reads in flight.
+Bots retain first-due order. Each Bot selects lane heads in that order up to
+its observed free slots. Independent lanes can finish out of order. Only
+successful claims consume slots. Independent backoff hints
+cannot undo a concurrent wake or stall unrelated lanes.
+
 ## Provides
 
 The shared human-mention notify helper owns the per-Group external-notify

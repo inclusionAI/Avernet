@@ -116,6 +116,14 @@ pub struct DeliveryCompareAndSet {
     pub delivery: PersistedMessageDelivery,
 }
 
+/// Snapshot for deciding whether to prepare a private result for admission.
+/// The complete queued count is a hint only. Promotion rechecks under lock.
+#[derive(Debug, Clone)]
+pub struct WaitingCapacityCandidate {
+    pub delivery: PersistedMessageDelivery,
+    pub queued: u64,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum MessageDeliveryRepoError {
     #[error("delivery state changed")]
@@ -145,6 +153,27 @@ pub trait MessageDeliveryRepoPort: Send + Sync {
     /// One oldest unfinished Send per lane, scalar projection only. Queued
     /// heads include backoff/expired entries so they cannot be overtaken.
     async fn queued_heads(&self, bot: &str, after_session: &str, limit: usize) -> Result<Vec<crate::core::message_delivery::DeliveryScheduleEntry>, MessageDeliveryRepoError>;
+    /// At most 32 due, unexpired waiting Sends, one per Bot/Session lane.
+    /// Ordered by next check with a stable tie-break. Deferral advances the
+    /// check time, so the next page does not require an OFFSET.
+    async fn waiting_capacity(&self, now_ms: i64, limit: usize) -> Result<Vec<WaitingCapacityCandidate>, MessageDeliveryRepoError> {
+        let _ = (now_ms, limit);
+        Err(MessageDeliveryRepoError::Invalid("capacity scan unavailable".into()))
+    }
+    /// Persist up to 32 independent waiting hints in one write. A concurrent
+    /// wake or cancellation skips only its own stale row. Storage errors must
+    /// propagate. This cannot change status, expiry or transport identity.
+    async fn defer_waiting(&self, _changes: Vec<DeliveryCompareAndSet>) -> Result<(), MessageDeliveryRepoError> {
+        Err(MessageDeliveryRepoError::Invalid("capacity deferral unavailable".into()))
+    }
+    /// CAS an unsent waiting Send to Queued and atomically bind earlier live
+    /// pending Injects. The change carries the new Queued state and check time
+    /// in updated_at_ms. Return false for full capacity or an earlier waiter
+    /// in this lane. Stale policy/row versions are conflicts.
+    async fn promote_waiting(&self, change: DeliveryCompareAndSet, policy_version: u64, max_queued: u32) -> Result<bool, MessageDeliveryRepoError> {
+        let _ = (change, policy_version, max_queued);
+        Err(MessageDeliveryRepoError::Invalid("capacity promotion unavailable".into()))
+    }
     /// Recovery uses an exclusive delivery-ID cursor. Expired and Control ignore
     /// `after`: successful actions leave the due set. Control reserves equal shares
     /// for dispatch timeout, run timeout, pending abort, and abort timeout, then

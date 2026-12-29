@@ -38,6 +38,13 @@ impl PausedDelivery {
 
 #[async_trait::async_trait]
 impl ManagedMessageDeliveryService for PausedDelivery {
+    async fn recover_capacity(&self, preparation: &dyn bcs_service_api::ManagedDeliveryPreparationService, timeout: std::time::Duration) -> Result<(), ManagedDeliveryError> {
+        self.inner.recover_capacity(preparation, timeout).await
+    }
+    async fn capacity_released(&self) { self.inner.capacity_released().await }
+    async fn defer_preparation(&self, row: PersistedMessageDelivery) -> Result<(), ManagedDeliveryError> {
+        self.inner.defer_preparation(row).await
+    }
     async fn bounded_contexts(
         &self,
         carrier: &str,

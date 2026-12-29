@@ -272,6 +272,50 @@ async fn driver_capacity_rejection_keeps_other_bots_initial_context() {
 }
 
 #[tokio::test]
+async fn run_result_capacity_wait_requires_terminal_composition_and_snapshots_the_bot_policy() {
+    use bcs_config_api::message_delivery::{BotDeliveryOverride, DeliveryPolicyRecord};
+    use bcs_message_flow::delivery_policy::LiveDeliveryPolicy;
+    use bcs_service_api::StateMachineResultPublishCommand;
+    use bcs_service_api::port::repo::message_delivery::MessageDeliveryRepoPort;
+    let support = support::FlowTestSupport::new_group_with_driver_and_observer().await;
+    let group = support.group.get("group-1").await.unwrap();
+    let repo = Arc::new(MemoryMessageRepo::new());
+    let mut policy = DeliveryPolicyRecord { version: 1, ..Default::default() };
+    policy.policy.queue_ttl_ms = Some(5_000);
+    policy.policy.bots.insert("bot-driver".into(), BotDeliveryOverride { max_queued: Some(1), ..Default::default() });
+    repo.replace_policy(0, policy.clone()).await.unwrap();
+    let mut flow = BcsMessageFlow::new(support.group.clone(), support.routing.clone(), support.registry.clone(),
+        support.bot_delivery.clone(), support.frontend_delivery.clone()).with_message_repo(repo.clone())
+        .with_session_management(Arc::new(session_support::StaticSessionManagement::new(
+            session_support::test_session("group-1:system", "group-1", group.participants))));
+    flow.delivery_policy = Some(Arc::new(LiveDeliveryPolicy::new(repo.clone(), policy)));
+    let result = |run: &str| StateMachineResultPublishCommand {
+        run_id: run.into(), group_id: "group-1".into(), session_id: "group-1:system".into(),
+        sender_bot_id: "bot-driver".into(), created_at_ms: 100,
+        content: format!("[State Machine Run Result]\n{}", serde_json::json!({"run_id":run, "status":"failed"})),
+    };
+    let first = flow.prepare_state_machine_run_result(result("first")).await.unwrap().unwrap();
+    assert_eq!(first.targets[0].max_queued, 1);
+    assert_eq!(first.targets[0].semantic_projection_json["policy_version"], 1);
+    let admitted = repo.compose_run_result_transaction(Some(first), vec![], || Ok(())).await.unwrap();
+    let immediate = &admitted[0].deliveries[0];
+    assert_eq!(immediate.state.status, Status::Queued);
+    assert_eq!(immediate.expire_at_ms, None);
+
+    // An ordinary admission with the very same trusted projection and shape
+    // cannot opt into the extra budget by supplying a result key or body.
+    let imitation = flow.prepare_state_machine_run_result(result("ordinary")).await.unwrap().unwrap();
+    assert_eq!(repo.admit(imitation).await.unwrap().deliveries[0].state.status, Status::RejectedCapacity);
+    let second = flow.prepare_state_machine_run_result(result("second")).await.unwrap().unwrap();
+    let admitted = repo.compose_run_result_transaction(Some(second), vec![], || Ok(())).await.unwrap();
+    let waiting = &admitted[0].deliveries[0];
+    assert_eq!(waiting.state.status, Status::WaitingCapacity);
+    assert_eq!(waiting.expire_at_ms, Some(5_100));
+    assert_eq!(waiting.target_bot_id, "bot-driver");
+    assert!(support.bot_delivery.frames().await.is_empty());
+}
+
+#[tokio::test]
 async fn abnormal_run_result_is_private_and_rechecks_scope_before_send() {
     use bcs_service_api::{SessionKind, SessionStatus, StateMachineResultPublishCommand};
     use bcs_service_api::port::repo::message_delivery::{DeliveryLookup, MessageDeliveryRepoPort};
@@ -284,8 +328,9 @@ async fn abnormal_run_result_is_private_and_rechecks_scope_before_send() {
     assert_eq!(admission.message.audience, Some(MessageAudience::directed(["bot-driver"]).unwrap()));
     assert_eq!(admission.targets.len(), 1);
     assert_eq!(admission.targets[0].target_bot_id, "bot-driver");
+    assert_eq!(admission.expire_at_ms, None);
     assert_eq!(admission.message.client_msg_id.as_deref(), Some("run-result:run-secret-test"));
-    repo.compose_delivery_transaction(vec![], vec![admission], vec![], false, || Ok(())).await.unwrap();
+    repo.compose_run_result_transaction(Some(admission), vec![], || Ok(())).await.unwrap();
     let rows = repo.lookup(DeliveryLookup::Message("run-result:run-secret-test".into())).await.unwrap();
     assert_eq!(rows.len(), 1);
     let preparer = QueuedGroupPreparation { flow: Arc::downgrade(&flow), deliveries: service.clone() };
@@ -309,6 +354,16 @@ async fn abnormal_run_result_is_private_and_rechecks_scope_before_send() {
     }
     let mut absent = cmd.clone(); absent.sender_bot_id = "unknown-worker".into();
     assert!(flow.prepare_state_machine_run_result(absent).await.unwrap().is_none());
+    // A stale Session may still describe a Human creator as a Bot. The
+    // authoritative registry must agree before reserving any capacity.
+    let mut stale = session_support::test_session("group-1:system", "group-1", group.participants.clone());
+    stale.participants.iter_mut().find(|p| p.bot_uuid == "human_1").unwrap().actor_kind = bcs_domain::ActorKind::Bot;
+    let stale_flow = BcsMessageFlow::new(support.group.clone(), support.routing.clone(), support.registry.clone(),
+        support.bot_delivery.clone(), support.frontend_delivery.clone())
+        .with_session_management(Arc::new(session_support::StaticSessionManagement::new(stale)));
+    let mut human = cmd.clone();
+    human.sender_bot_id = "human_1".into();
+    assert!(stale_flow.prepare_state_machine_run_result(human).await.unwrap().is_none());
     let mut closed = group;
     closed.status = bcs_domain::GroupStatus::Closed;
     support.group.upsert(closed).await.unwrap();

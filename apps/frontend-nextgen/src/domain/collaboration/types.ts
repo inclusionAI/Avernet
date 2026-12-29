@@ -124,6 +124,7 @@ export interface InvitationView {
 
 /** 消息投递状态机（与后端 MessageDeliveryStatus 对齐）。 */
 export type DeliveryStatus =
+  | 'waiting_capacity'
   | 'queued'
   | 'dispatching'
   | 'running'
@@ -186,7 +187,7 @@ export function isActiveDelivery(status: DeliveryStatus): boolean {
 
 /** 判断投递是否处于排队中（可取消）。 */
 export function isQueuedDelivery(status: DeliveryStatus): boolean {
-  return status === 'queued' || status === 'dispatching';
+  return status === 'waiting_capacity' || status === 'queued' || status === 'dispatching';
 }
 
 /** 判断投递是否处于处理中（可终止）。 */
