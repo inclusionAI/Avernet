@@ -22,6 +22,26 @@ These routes are mounted below `/api/internal` and use the host's internal API a
 
 The example shows the response envelope only; `specJson` contains the complete workflow spec. `version` is the deployment version, independently of any version declared inside the spec. `packId` identifies the historical snapshot's pack and allows callers to check an explicit pack pin. Both routes return `{ "found": false }` for absent snapshots. Non-success HTTP responses represent request/service failures, not absence.
 
+## Bot-scoped workflow reads
+
+ClawMind must use `POST /api/internal/reads/workflows`, not the browser workflow-list API. Its signed
+body is exactly `{ "botOwnerId": "<owner>", "botId": "<bot>", "search": "<optional>" }`. It returns
+`{ "success": true, "data": [ ...raw WorkflowSpecSummary rows ] }`, with `data: []` when the Bot has no
+viewable grant. A row preserves the repository wire fields `{ workflow_id, pack_id, title, gmt_modified,
+owner_id, resolved_owner_id }`. Absence of all permission records is fail-closed here; this route never
+treats an unconfigured workflow ACL as public access.
+
+Use `POST /api/internal/reads/workflow-spec` with exactly
+`{ "botOwnerId": "<owner>", "botId": "<bot>", "workflowId": "<workflow>" }` to read one saved spec.
+After the exact Bot/owner view check succeeds, it returns
+`{ "success": true, "data": <raw WorkflowSpecRow> }`. The row preserves the repository wire fields
+`{ id, workflow_id, pack_id, spec_json, gmt_create, gmt_modified, title, version, owner_id }`; ClawMind
+parses `spec_json` itself. A denied view check is 403; an authorized but absent row is 404.
+
+Both routes are mounted with the existing internal engine adapter, strict fail-closed input validation,
+and the shared internal rate limit. They never grant execute or edit permission and do not change any
+`/api/workflows` browser route.
+
 ## Fanout snapshot metadata is not a version selector
 
 YAML top-level `version` (`childWorkflow.version` and `childResolved.spec.version`)
