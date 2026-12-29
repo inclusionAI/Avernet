@@ -48,6 +48,7 @@ BCS_AUTH_FAILED / BCS_FORBIDDEN / 身份或名单不符：报告故障并结束�
 ### tally 刚判胜
 
 1. `uc reveal --session "$session_id"`，仅本次 votes-set 返回 finished 时执行。
+   返回 `RECOVERY_STOPPED` 或无法核验终局投票时，立即停止，不公布答案、不补发文件、不调用 finish。
 2. 主持稿以 reveal 返回的 `finale_header` 原样开头，再公布词对、全员身份与词、胜负及关键转折；这是终局保密例外。
 3. `uc finish --session "$session_id"` 结束本会话，然后结束激活。失败如实报告。
 
@@ -56,7 +57,11 @@ BCS_AUTH_FAILED / BCS_FORBIDDEN / 身份或名单不符：报告故障并结束�
 
 关闭失败恢复：维护者确认故障已修复并明确要求重试关闭时，核对本次 GroupContext 的会话 ID，仅执行 `uc finish --session "$session_id"`。此为 FINISHED 的恢复例外；不重复 reveal 或终局稿。只有 finish 成功才确认 BCS 会话已关闭。
 
-`reveal` 为新版投票副屏直接发布公开结算文件，成功后才确认揭晓。遇到 `RESULT_PUBLISH_FAILED`，报告失败；修复后重试原命令，脚本会核对已有文件。已成功揭晓只需补发文件时执行 `uc publish-result --session "$session_id"`，不再念终局稿。
+`reveal` 为新版投票副屏发布公开结算文件，成功后才确认揭晓。遇到 `RESULT_PUBLISH_FAILED` 时报告失败，不念稿、不关闭会话。
+有投票运行记录时，恢复前先用 `uc status --session "$session_id" --failed-run "<终局投票 run_id>"` 核验。
+仅在返回 `follow-status` 且明确提示重试、维护者已确认修复时，重试本局 `reveal`。脚本会核对已有文件。
+仅需补发已生成的文件时用 `uc publish-result --session "$session_id"`。补发成功不授权念稿或关闭会话。
+任一步返回 `stopped`、`RECOVERY_STOPPED` 或无法核验时立即停止。即使文件已上传，也不继续公布答案。
 
 ## 异常运行结果 RUN_RESULT
 
@@ -66,8 +71,8 @@ BCS_AUTH_FAILED / BCS_FORBIDDEN / 身份或名单不符：报告故障并结束�
 按返回的 `run_result_action.action`：
 
 `next_action` 与 `command` 是同一核验结果生成的指令；有 `command` 时原样作为最后一个工具调用，
-不能因本地 phase 仍为 RUNNING 而继续等待。普通 status 也会核验已记录的当前 run，漏传
-`--failed-run` 时仍按返回的恢复动作处理。
+不能因本地 phase 仍为 RUNNING 而继续等待。普通 status 会核验未结束对局已记录的当前 run。
+进入 FINISHED 后普通 status 仅读本地状态，不能据此补发、揭晓或关闭会话。
 
 - `retry-speak`：最后调用 `uc open-round --session "$session_id" --retry --failed-run "<run_id>"`。
 - `retry-vote`：最后调用 `uc open-vote --session "$session_id" --retry --failed-run "<run_id>"`。

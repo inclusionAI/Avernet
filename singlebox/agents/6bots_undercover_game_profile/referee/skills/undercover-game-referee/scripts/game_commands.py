@@ -159,19 +159,31 @@ def cmd_status(api, args: argparse.Namespace) -> None:
         "pending_ping": (ping or {}).get("bot_name") if (ping or {}).get("kind") == "eulogy" else None,
         "next_action": api.NEXT_ACTION.get(state["phase"], "先跑 status"),
     }
-    if result_action:
-        brief.update(api._recovery.guidance(args.session, result_action))
+    pending_reveal = state["phase"] == "FINISHED" and not state.get("revealed_at")
+    bound_pending = pending_reveal and "recovery" in state
     if state["phase"] == "FINISHED":
-        if state.get("public_result") and not state.get("revealed_at"):
+        action = (result_action or {}).get("action")
+        if pending_reveal and state.get("public_result") and (not bound_pending or action == "follow-status"):
             brief["next_action"] = (
-                "终局结果已生成，但尚未确认发布及揭晓。报告发布失败；维护者确认修复后，"
-                "核对当前会话，重试 reveal --session；成功后按返回主持稿，再 finish --session。"
+                "终局结果已生成，但尚未确认发布及揭晓。维护者确认修复后，"
+                "核对当前会话，重试 reveal --session。成功后按返回内容念稿，再 finish --session。"
             )
+        elif bound_pending and action is None:
+            brief["next_action"] = (
+                "终局已计票，尚未确认发布及揭晓。先用 status --failed-run 核验本局投票运行，"
+                "核实前不要发布、揭晓或关闭会话。"
+            )
+        elif bound_pending and action == "wait":
+            brief["next_action"] = "终局投票运行尚未结束，等待计票节点收尾，不重复发布或揭晓。"
+        elif bound_pending and action == "follow-status":
+            brief["next_action"] = "没有暂存的终局文件，停止并请维护者核对计票节点，不补发或关闭会话。"
         # 一个新会话永远不该看到 FINISHED——它自己的状态文件还不存在，只会是 NO_GAME。
         brief["note"] = (
             "如果你是刚被一个新会话叫醒的，那是认错局了：--session 传的是上一局的 ID。"
             "同一个协作群里每个会话是独立的一局。"
         )
+    if result_action:
+        brief.update(api._recovery.guidance(args.session, result_action))
     if not args.full:
         api.emit(brief, compact=True)
         return
@@ -188,7 +200,7 @@ def cmd_status(api, args: argparse.Namespace) -> None:
             "human_seat": next(s["seat"] for s in state["seats"] if s["kind"] == "human"),
             "pending_ping_detail": ping,
             "renders": (state["rounds"][-1].get("renders", {}) if state["rounds"] else {}),
-            "result": state["result"],
+            "result": None if bound_pending else state["result"],
         }
     )
 
@@ -504,6 +516,10 @@ def cmd_votes_set(api, args: argparse.Namespace) -> None:
             state["phase"] = "FINISHED"
         api.save_state(state)
 
+    # Tool output is visible in chat. A bound tally can still be cancelled
+    # before reveal verifies the Run, so keep the verdict details local.
+    if verdict == "finished" and "recovery" in state:
+        winner, reason = None, ""
     api.emit(
         {
             "phase": state["phase"],
@@ -539,7 +555,7 @@ def cmd_votes_set(api, args: argparse.Namespace) -> None:
             "ping": ping,
             "next_action": (
                 "本次刚判胜，真相尚未公布。保持在当前计票节点：先 reveal --session '<当前会话ID>'，"
-                "公布终局稿，再执行 uc finish --session '<当前会话ID>'。"
+                "仅在揭晓成功后公布终局稿，再执行 uc finish --session '<当前会话ID>'。"
                 "不要等待 ECHO，不调用 bcs_task_complete 或 bcs_route。"
                 if verdict == "finished"
                 else "报 PK 名单和开票稿后结束当前节点。回灌后 open-round 开始本轮 PK 发言。"
@@ -730,9 +746,17 @@ def cmd_open_vote(api, args: argparse.Namespace) -> None:
 def cmd_publish_result(api, args: argparse.Namespace) -> None:
     with api.locked(args.session):
         state = api.load_state(args.session)
+        if state.get("recovery", {}).get("stopped"):
+            api.die("RECOVERY_STOPPED", "本局已停止，不补发终局结果。")
         if state["phase"] != "FINISHED" or not state.get("public_result"):
-            api.die("NOT_REVEALED", "尚未生成公开终局结果，请先执行 reveal。")
+            api.die("NOT_REVEALED", "尚未生成公开终局结果，不能补发。")
+        if not state.get("revealed_at"):
+            api.recovery().require_reveal(state)
         api.publish_public_result(state)
+        # Lookup/download and upload both race cancellation. Keep the verified
+        # file ID even if the ballot stopped before we could confirm success.
+        if not state.get("revealed_at"):
+            api.recovery().require_reveal(state)
     api.emit({"ok": True, "published": True, "file_id": state["result_file_id"]})
 
 
@@ -742,7 +766,9 @@ def cmd_finish(api, args: argparse.Namespace) -> None:
         if state["phase"] != "FINISHED":
             api.die("NOT_FINISHED", "本局还没结束，不能关闭会话。")
         if not state.get("revealed_at"):
-            api.die("NOT_REVEALED", "本局尚未执行 reveal；先按终局步骤公布答案，再 finish。")
+            if state.get("recovery", {}).get("stopped"):
+                api.die("RECOVERY_STOPPED", "本局已停止，不关闭会话。")
+            api.die("NOT_REVEALED", "本局尚未成功揭晓，不能关闭会话。")
         if state.get("public_result"):
             api.publish_public_result(state)
     # The server accepts repeated completion, including after a lost response.
@@ -774,11 +800,13 @@ def cmd_reveal(api, args: argparse.Namespace) -> None:
                 "如果你是刚被一个新会话叫醒的，那说明认错局了——新的一局要先 begin。"
                 "如果终局稿已经发出去了，就别再发一遍。",
             )
+        api.recovery().require_reveal(state)
         if api.current_stage(state).get("result_file"):
             if not state.get("public_result"):
                 state["public_result"] = api.build_public_result(state)
                 api.save_state(state)
             api.publish_public_result(state)
+            api.recovery().require_reveal(state)
         state["revealed_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
         api.save_state(state)
     api.emit(
