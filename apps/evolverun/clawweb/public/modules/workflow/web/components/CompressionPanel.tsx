@@ -85,6 +85,11 @@ function CompressionTimeline({ events }: { events: CompressionObservation[] }) {
                 <div className="flex flex-wrap items-center gap-2">
                   <h4 className="text-xs font-semibold text-slate-800">{event.phase ?? '未标注阶段'}</h4>
                   <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ring-1 ring-inset ${state.className}`}>{state.label}</span>
+                  {event.arm && (
+                    <span className="rounded-full border border-input bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-secondary-foreground">
+                      压缩实验分组：{event.arm === 'baseline' ? '基线组' : '实验组'}（{event.arm}）
+                    </span>
+                  )}
                 </div>
                 <p className="mt-1 text-[11px] text-slate-500">
                   {event.algorithmId ?? '未标注算法'}{event.algorithmVersion ? ` · ${event.algorithmVersion}` : ''}

@@ -1,5 +1,6 @@
 import { readCompressionSteps } from "../../shared/compression-step-observation.js";
 import type { CompressionEvent, CompressionEvidence } from "./compression-repository.js";
+import { readCompressionArm } from "../../shared/compression-arm.js";
 
 export type CompressionObservationRow = {
   id: number;
@@ -305,6 +306,9 @@ function flattenCompressionSources(compression: Record<string, unknown>, include
 
   // One source is the aggregate for summary metrics. Detail phase events remain
   // visible in the flow timeline but are not double-counted in overview totals.
+  // A label decorates an existing observation; it never creates a metric source.
+  const arm = readCompressionArm(asRecord(structuredContext?.stats)?.arm);
+  if (arm !== undefined && hasMetric(statsValues)) statsValues.arm = arm;
   return sources.map((source, index) => ({ ...source, primary: index === 0 }));
 }
 
@@ -474,7 +478,8 @@ export function mergeCompressionEvents(rows: CompressionRawRow[], order: Compres
   return [...groups.entries()].sort(([, a], [, b]) => compareEnvelopes(a.anchor, b.anchor, order))
     .flatMap(([key, { anchor, entries }]) => entries.sort((a, b) => sourcePriority[a.source] - sourcePriority[b.source])
       .map(({ source, values, row, eventId }, index): ReadCompressionEvent => {
-        const compression = { ...values, source, primary: index === 0 };
+        const compression: CompressionEvidence = { ...values, source, primary: index === 0 };
+        if (order === "overview") delete compression.arm;
         return {
           [envelope]: key,
           id: Number(row.id), event_id: eventId, flow_id: row.flow_id, workflow_id: row.workflow_id, node_id: row.node_id,

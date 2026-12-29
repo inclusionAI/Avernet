@@ -1,6 +1,8 @@
 import { readCompressionSteps, type CompressionStepObservation } from '../../shared/compression-step-observation'
 import { useQuery } from '@tanstack/react-query'
 
+import { readCompressionArm, type CompressionArm } from '../../shared/compression-arm'
+
 export * from '@avernet/clawweb-shared/web/api/hooks'
 export { useCreateWorkflow } from './useCreateWorkflow'
 export { useDeleteWorkflow } from './useDeleteWorkflow'
@@ -17,6 +19,7 @@ export type CompressionObservation = {
   workflowId?: string
   nodeId?: string | null
   phase?: string | null
+  arm?: CompressionArm
   mode?: string | null
   status?: string | null
   kind?: string | null
@@ -149,6 +152,7 @@ function normalizeObservation(value: unknown): CompressionObservation | null {
     workflowId: stringValue(raw.workflowId ?? raw.workflow_id) ?? undefined,
     nodeId: stringValue(raw.nodeId ?? raw.node_id),
     phase: stringValue(raw.phase ?? raw.stage),
+    arm: readCompressionArm(raw.arm),
     mode: stringValue(raw.mode),
     status: stringValue(raw.status),
     kind: stringValue(raw.kind),
