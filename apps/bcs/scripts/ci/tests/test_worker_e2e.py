@@ -33,6 +33,8 @@ def valid_report():
             'direct_uncertain_resolution_recovers_plain_wait',
             'direct_yaml_registry_and_handoff_headers',
             'direct_connector_drain_hands_partitions_to_peer',
+            'direct_connector_membership_loss_stops_retry_claims',
+            'direct_connector_large_batch_handoff_no_reread',
             'direct_expired_sending_does_not_resend',
             'direct_expired_claimed_never_sent',
             'direct_first_results_across_bindings',
