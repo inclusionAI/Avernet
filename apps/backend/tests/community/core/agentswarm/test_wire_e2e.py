@@ -69,10 +69,10 @@ TENANT = "tenant-wire"
 class _TenantCarryingAuth(LocalAuth):
     """LocalAuth, but the resolved principal always carries ``tntInstId``.
 
-    The router resolves the tenant from the principal only (P0-3), so the
-    battery wires its auth stub with the fixed tenant exactly the way a
-    tenant-aware community profile would; identity still comes from the
-    ``x-user-id`` header, and anonymous requests still 401.
+    The agentswarm surface takes its tenant as an explicit request parameter
+    (never from the principal), so this stub is not what scopes these runs —
+    it keeps the composed app wired the way a tenant-aware community profile
+    would be, while identity arrives through the verified-principal seam.
     """
 
     async def resolve_user_from_request(self, ctx):
@@ -192,6 +192,10 @@ def wire():
     # the SSO plugin. This battery calls over real HTTP with ``x-user-id``, so
     # the seam is replaced with one that reads that header back — the same
     # identity the local profile resolves, without a signed gateway token.
+    # ``app`` is the process-wide composed app, so the replacement is removed
+    # again in teardown below; left in place it would answer every later test on
+    # this worker that expects the real verifier.
+    previous_principal = app.dependency_overrides.get(require_principal)
     app.dependency_overrides[require_principal] = _principal_from_header
 
     class _AnySourceSeam:
@@ -265,6 +269,10 @@ def wire():
     server.should_exit = True
     thread.join(timeout=10)
     app.state.injector = previous
+    if previous_principal is None:
+        app.dependency_overrides.pop(require_principal, None)
+    else:
+        app.dependency_overrides[require_principal] = previous_principal
 
 
 @pytest.fixture(autouse=True)
