@@ -7,6 +7,14 @@ export const DEFAULT_MAX_BOT_PINS = 5;
 
 type PinState = Record<string, string[]>;
 
+interface ScopeLoad {
+  scope: string;
+  ok: boolean;
+  aborted: boolean;
+  ids: string[];
+  maxPins: number;
+}
+
 /**
  * Put pinned items first, preserving the server's pin order inside the pinned
  * block and the caller's original order for everything else. Pure so the list
@@ -35,20 +43,39 @@ export interface BotPinsModel {
   isPending(scope: string, botId: string): boolean;
   togglePin(scope: string, botId: string): Promise<void>;
   loading: boolean;
-  /** True once the requested scopes' lists have settled; pin writes must wait for this. */
+  /** Every requested list loaded successfully; pin reads and writes are safe. */
   ready: boolean;
+  /** Every requested list settled, success or failure; gate page loads on this. */
+  settled: boolean;
+  /** Last load failure; null when the lists are known-good. */
+  error: string | null;
+  /** Re-run a failed read (cold-start identity, transient 422, network). */
+  retry(): void;
 }
 
 /**
  * Load and mutate the caller's pin lists. Every scope is independent; limits
  * and errors are surfaced here so both the conversation sidebar and the Bot
  * management page behave the same way.
+ *
+ * `enabled` must only be true once the end-user identity is resolved: the pin
+ * read is user-scoped and a request sent before identity lands is rejected
+ * with 422 by the verified-principal guard. `subjectKey` (the resolved user id)
+ * is part of the effect key so an identity switch refetches instead of reusing
+ * the previous account's lists.
  */
-export function useBotPins(scopes: readonly string[], enabled = true): BotPinsModel {
+export function useBotPins(
+  scopes: readonly string[],
+  enabled = true,
+  subjectKey = '',
+): BotPinsModel {
   const scopeKey = scopes.join('|');
+  const loadKey = `${subjectKey}\u0000${scopeKey}`;
   const [state, setState] = useState<PinState>({});
   const [loading, setLoading] = useState(false);
   const [loadedKey, setLoadedKey] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
   const [pending, setPending] = useState<Record<string, boolean>>({});
   const requestSequence = useRef(0);
   const stateRef = useRef<PinState>({});
@@ -62,43 +89,73 @@ export function useBotPins(scopes: readonly string[], enabled = true): BotPinsMo
   }, []);
 
   useEffect(() => {
-    if (!enabled || !scopeKey) return;
+    if (!enabled || !scopeKey) {
+      // Identity not resolved yet (or the consumer disabled this list): do not
+      // issue a request whose user_id would be missing, and keep ready/settled
+      // false so no page load can mistake "never loaded" for "empty".
+      setLoading(false);
+      setError(null);
+      setLoadedKey('');
+      return;
+    }
     const sequence = ++requestSequence.current;
     const controller = new AbortController();
+    let cancelled = false;
     setLoading(true);
+    setError(null);
     void Promise.all(
-      scopes.map(async (scope) => {
+      scopes.map(async (scope): Promise<ScopeLoad> => {
         try {
           const result = await botPinService.list(scope, controller.signal);
           return {
             scope,
+            ok: true,
+            aborted: false,
             ids: result?.items?.map((item) => item.bot_id) ?? [],
             maxPins: result?.max_pins ?? DEFAULT_MAX_BOT_PINS,
           };
         } catch {
-          return { scope, ids: [], maxPins: DEFAULT_MAX_BOT_PINS };
+          return {
+            scope,
+            ok: false,
+            aborted: controller.signal.aborted,
+            ids: [],
+            maxPins: DEFAULT_MAX_BOT_PINS,
+          };
         }
       }),
     )
       .then((entries) => {
-        if (sequence !== requestSequence.current) return;
-        const next = Object.fromEntries(entries.map((entry) => [entry.scope, entry.ids]));
-        limitsRef.current = Object.fromEntries(
-          entries.map((entry) => [entry.scope, entry.maxPins]),
-        );
+        if (cancelled || sequence !== requestSequence.current) return;
+        const live = entries.filter((entry) => !entry.aborted);
+        if (live.length === 0) return;
+        const failed = live.filter((entry) => !entry.ok);
+        // Only successful scopes replace their list; a failed read must not be
+        // mistaken for an empty list and wipe what the caller already knows.
+        const next = { ...stateRef.current };
+        for (const entry of live) {
+          if (!entry.ok) continue;
+          next[entry.scope] = entry.ids;
+          limitsRef.current[entry.scope] = entry.maxPins;
+        }
         stateRef.current = next;
         setState(next);
+        setError(failed.length > 0 ? '置顶列表加载失败，请稍后重试' : null);
       })
       .finally(() => {
-        if (sequence === requestSequence.current) {
-          setLoading(false);
-          setLoadedKey(scopeKey);
-        }
+        if (cancelled || sequence !== requestSequence.current) return;
+        setLoading(false);
+        setLoadedKey(loadKey);
       });
-    return () => controller.abort();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
     // scopes is represented by scopeKey; callers pass a stable literal list.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, scopeKey]);
+  }, [enabled, scopeKey, subjectKey, retryNonce]);
+
+  const retry = useCallback(() => setRetryNonce((value) => value + 1), []);
 
   const pinnedIds = useCallback((scope: string) => state[scope] ?? [], [state]);
 
@@ -176,13 +233,25 @@ export function useBotPins(scopes: readonly string[], enabled = true): BotPinsMo
     [applyScope, pending],
   );
 
-  // Pin lists settle before the consumer issues its first page request, so a
-  // page rendered without pins can never race an in-flight optimistic write.
-  const ready = enabled && scopes.length > 0 && loadedKey === scopeKey && !loading;
+  const settled =
+    enabled && scopeKey !== '' && loadedKey === loadKey && !loading;
+  // "Settled" is not "ready": a failed read leaves the UI on the failure path
+  // (no pin actions, retry available) instead of pretending the list is empty.
+  const ready = settled && error === null;
 
   return useMemo(
-    () => ({ pinnedIds, isPinned, isPending, togglePin, loading, ready }),
-    [pinnedIds, isPinned, isPending, togglePin, loading, ready],
+    () => ({
+      pinnedIds,
+      isPinned,
+      isPending,
+      togglePin,
+      loading,
+      ready,
+      settled,
+      error,
+      retry,
+    }),
+    [pinnedIds, isPinned, isPending, togglePin, loading, ready, settled, error, retry],
   );
 }
 

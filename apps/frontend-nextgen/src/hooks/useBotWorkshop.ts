@@ -47,7 +47,14 @@ export function useBotWorkshop() {
   // Bot 管理页按空间独立维护置顶:scope 随当前空间切换,列表按置顶集合重排。
   const pinScope = spaceId ? `space:${spaceId}` : '';
   const pinScopes = useMemo(() => (pinScope ? [pinScope] : []), [pinScope]);
-  const pins = useBotPins(pinScopes, Boolean(pinScope));
+  // Read pins only after the verified human identity exists: cold boot renders
+  // this page before listMyBots resolves, and a user-scoped read without
+  // user_id is refused with 422. Identity change also refetches by subjectKey.
+  const pins = useBotPins(
+    pinScopes,
+    Boolean(pinScope) && requestIdentity.ready,
+    requestIdentity.userId ?? '',
+  );
   const orderedItems = useMemo(
     () => (pinScope ? orderByPins(state.items, pins.pinnedIds(pinScope), (bot: BotDomain) => bot.id) : state.items),
     [state.items, pinScope, pins],
@@ -59,7 +66,7 @@ export function useBotWorkshop() {
   const pinPendingBotIds = useMemo(
     () =>
       new Set(
-        (!pins.ready ? state.items : state.items.filter((bot: BotDomain) => pins.isPending(pinScope, bot.id))).map(
+        (!pins.settled ? state.items : state.items.filter((bot: BotDomain) => pins.isPending(pinScope, bot.id))).map(
           (bot: BotDomain) => bot.id,
         ),
       ),
@@ -90,8 +97,10 @@ export function useBotWorkshop() {
     async (options?: { silent?: boolean }) => {
       if (!requestIdentity.ready || !spaceInitialized || !spaceId) return;
       // The first page must already be pin-ordered: wait for this space's pin
-      // list instead of fetching once without pins and once with them.
-      if (pinScope && !pins.ready) return;
+      // read to settle (identity + success/failure), not for a swallowed
+      // failure to masquerade as an empty list. `ready` then decides whether
+      // pinned_bot_ids is sent at all.
+      if (pinScope && !pins.settled) return;
       const sequence = ++loadSequence.current;
       if (!options?.silent) {
         const current = useBotWorkshopStore.getState();
@@ -162,7 +171,7 @@ export function useBotWorkshop() {
       pageSize,
       pinKey,
       pinScope,
-      pins.ready,
+      pins.settled,
       requestIdentity.ready,
       serviceMode,
       spaceId,

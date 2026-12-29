@@ -69,6 +69,53 @@ test('同一 Bot 在对话分组与管理空间各自独立置顶', async () => 
   expect(result.current.isPinned('space:12', 'b1')).toBe(true);
 });
 
+test('身份未就绪不发读请求，身份到位后按 userId 重跑', async () => {
+  const { result, rerender } = renderHook(
+    ({ enabled }: { enabled: boolean }) =>
+      useBotPins(['conversation:managed'], enabled, enabled ? 'u-1' : ''),
+    { initialProps: { enabled: false } },
+  );
+
+  expect(list).not.toHaveBeenCalled();
+  expect(result.current.ready).toBe(false);
+  expect(result.current.settled).toBe(false);
+
+  rerender({ enabled: true });
+
+  await waitFor(() => expect(list).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(result.current.ready).toBe(true));
+  expect(result.current.settled).toBe(true);
+  expect(result.current.error).toBeNull();
+});
+
+test('读失败不当作空列表，retry 后可恢复真实列表', async () => {
+  list.mockImplementation(async (scope) => ({
+    scope,
+    max_pins: 5,
+    items: [{ bot_id: 'b1', scope, sort_order: 1 }],
+  }));
+  const { result } = renderHook(() => useBotPins(['conversation:managed'], true, 'u-1'));
+  await waitFor(() => expect(result.current.ready).toBe(true));
+  expect(result.current.isPinned('conversation:managed', 'b1')).toBe(true);
+
+  // A 422 (identity/token not ready) must not be mistaken for "no pins".
+  list.mockRejectedValueOnce(Object.assign(new Error('identity not ready'), { status: 422 }));
+  await act(async () => {
+    result.current.retry();
+  });
+  await waitFor(() => expect(result.current.settled).toBe(true));
+  expect(result.current.ready).toBe(false);
+  expect(result.current.error).not.toBeNull();
+  expect(result.current.isPinned('conversation:managed', 'b1')).toBe(true);
+
+  await act(async () => {
+    result.current.retry();
+  });
+  await waitFor(() => expect(result.current.ready).toBe(true));
+  expect(result.current.error).toBeNull();
+  expect(result.current.isPinned('conversation:managed', 'b1')).toBe(true);
+});
+
 test('HTTP 409 maps to the list-full toast even when the message has no hint', async () => {
   const { result } = renderHook(() => useBotPins(['conversation:managed']));
   await waitFor(() => expect(list).toHaveBeenCalledTimes(1));

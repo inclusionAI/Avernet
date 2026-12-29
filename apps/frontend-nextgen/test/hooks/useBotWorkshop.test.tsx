@@ -6,6 +6,7 @@ import { useSpaceContext } from '@/hooks/useSpaceContext';
 import { BackendRequestError } from '@/services/backendApi/httpClient';
 import type { BotDomain } from '@/services/botWorkshop';
 import { botWorkshopService } from '@/services/botWorkshop';
+import { botPinService } from '@/services/botWorkshop/botPinService';
 import { mapBotDto } from '@/services/botWorkshop/botMapper';
 import { useBotWorkshopStore } from '@/stores/botWorkshopStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
@@ -38,6 +39,9 @@ jest.mock('@/services/botWorkshop', () => ({
     getCreateSpaces: jest.fn(() => []),
   },
   getBotActionAvailability: jest.fn(() => []),
+}));
+jest.mock('@/services/botWorkshop/botPinService', () => ({
+  botPinService: { list: jest.fn(), set: jest.fn() },
 }));
 jest.mock('@/services/botWorkshop/botManagementActionService', () => ({
   botManagementActionService: {
@@ -83,6 +87,19 @@ it('激活中每五秒刷新库存，恢复运行后回到常规刷新间隔', a
 });
 
 beforeEach(() => {
+  jest.mocked(botPinService.list).mockImplementation(async (scope: string) => ({
+    scope,
+    max_pins: 5,
+    items: [],
+  }));
+  jest.mocked(botPinService.set).mockImplementation(
+    async (scope: string, botId: string, pinned: boolean) => ({
+      bot_id: botId,
+      scope,
+      pinned,
+      sort_order: pinned ? 1 : null,
+    }),
+  );
   currentSpaceId = 10001;
   spaceInitialized = true;
   mockedSpaceContext.mockImplementation((selector) =>

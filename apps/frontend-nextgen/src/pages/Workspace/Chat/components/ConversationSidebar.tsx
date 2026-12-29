@@ -10,6 +10,7 @@ import { Button, Empty, Input } from '@/components/ui';
 import type { Space } from '@/domain/admin/models';
 import type { ConversationBotSection, ConversationBotView } from '@/domain/conversation/types';
 import { botPinKey } from '@/domain/botPins';
+import { useHumanIdentity } from '@/hooks/useHumanIdentity';
 import type { ConversationDirectoryModel } from '@/pages/Workspace/Chat/hooks/useConversationDirectory';
 import type { ConversationSessionsModel } from '@/pages/Workspace/Chat/hooks/useConversationSessions';
 import type { ManagedBotOthersModel } from '@/pages/Workspace/Chat/hooks/useManagedBotOthers';
@@ -91,7 +92,12 @@ export function ConversationSidebarContent(props: ConversationSidebarProps) {
   const keyword = search.trim().toLowerCase();
   // 置顶是用户级服务端偏好:三个分组各自独立、每组最多 5 个。列表只按置顶
   // 集合重排,未置顶项保持后端返回的更新时间顺序(AC-8)。
-  const pins = useBotPins(CONVERSATION_PIN_SCOPES);
+  // 置顶读带上已验证主体:冷启动时 human 身份晚于首帧到位,身份未就绪前不发请求
+  // (否则 user_id 缺失会 422),身份到位后按 userId 重跑一次。
+  const humanIdentity = useHumanIdentity();
+  const pinUserId = humanIdentity.identity?.userId?.trim() ?? '';
+  const pinIdentityReady = humanIdentity.status === 'ready' && Boolean(pinUserId);
+  const pins = useBotPins(CONVERSATION_PIN_SCOPES, pinIdentityReady, pinUserId);
   // 搜索打点（perf-rum-ledger-completion，台账"搜索框输入 ≤1s（含防抖）"）：本地同步
   // 过滤无请求——300ms 静默即一次操作，actionStart/首反馈/终态同帧收口，真实反映毫秒级；
   // 续击未静默的前轮样本作废（cancelled），空输入不起操作。
@@ -181,6 +187,19 @@ export function ConversationSidebarContent(props: ConversationSidebarProps) {
             </div>
           </div>
         </div>
+        {pins.settled && !pins.ready ? (
+          <div className="flex items-center gap-1 px-4 pb-2 text-xs text-content-hint">
+            <span>置顶列表加载失败</span>
+            <Button
+              variant="link"
+              size="sm"
+              className="h-auto min-w-0 rounded-none p-0 text-xs font-normal text-primary no-underline underline-offset-2 hover:underline"
+              onClick={pins.retry}
+            >
+              重试置顶加载
+            </Button>
+          </div>
+        ) : null}
         {isSearching && filteredManaged.length === 0 && filteredTeam.length === 0 && filteredFriend.length === 0 ? (
           <Empty compact title="未找到匹配的 Bot" />
         ) : (
