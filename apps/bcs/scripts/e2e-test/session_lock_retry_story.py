@@ -45,14 +45,35 @@ def redact(payload: dict) -> dict:
 
 
 def resolve_database_file(explicit: str | None) -> Path:
-    """Locate the live server's SQLite database file (default `bcs.db`)."""
+    """Locate the live server's SQLite database file (default `bcs.db`).
+
+    The server keeps the database beside the runtime layout that started it,
+    and only the launcher process ever sees BCS_DATA_DIR (modules/bcs.sh
+    exports it for the bcs child alone). Reachable locations, in order:
+      1. an explicit --db-file override,
+      2. BCS_DATA_DIR when a caller exported it,
+      3. STANDALONE_RUNTIME_DIR/bcs_data — the coverage stack exports this
+         (singlebox/ci/singlebox_coverage.sh run_bcs_e2e) and its database
+         lives at <deps>/coverage/singlebox/standalone-runtime/bcs_data/bcs.db;
+         a manual `singlebox.sh --standalone start` resolves the same
+         <runtime>/bcs_data shape at <deps>/standalone,
+      4. the bare non-standalone checkout layout <deps>/bcs_data.
+    """
     candidates: list[Path] = []
     if explicit:
         candidates.append(Path(explicit))
     data_dir = os.environ.get("BCS_DATA_DIR", "")
     if data_dir:
         candidates.append(Path(data_dir) / "bcs.db")
-    candidates.append(repo_root() / "singlebox" / ".dependencies" / "bcs_data" / "bcs.db")
+    runtime_dir = os.environ.get("STANDALONE_RUNTIME_DIR", "")
+    if runtime_dir:
+        candidates.append(Path(runtime_dir) / "bcs_data" / "bcs.db")
+    deps = repo_root() / "singlebox" / ".dependencies"
+    # Manual `singlebox.sh --standalone start` layout: the launcher defaults
+    # STANDALONE_RUNTIME_DIR to <deps>/standalone inside its own process.
+    candidates.append(deps / "standalone" / "bcs_data" / "bcs.db")
+    # Plain `singlebox.sh start` (non-standalone) layout.
+    candidates.append(deps / "bcs_data" / "bcs.db")
     for candidate in candidates:
         try:
             if candidate.is_file() and candidate.open("rb").read(16) == SQLITE_MAGIC:
@@ -132,11 +153,14 @@ class Story:
         self.bot = {"bot": bot, "token": bot_token}
 
     def create_group(self, label: str) -> str:
+        # The legacy Group create endpoint answers 200 with the detail body
+        # ("created" discriminates); the internal Session route below is the
+        # 201/500 pair this journey exercises.
         created = self.request(self.human, "POST", "/groups", {
             "driver_bot": self.bot["bot"],
             "participants": [{"bot_uuid": self.bot["bot"], "role": "driver"}],
             "label": label,
-        }, status=201)
+        })
         group = created["id"]
         self.groups.append(group)
         return group
@@ -150,12 +174,18 @@ class Story:
         return payload
 
     # -- Log evidence -------------------------------------------------
-    def wait_for_log_line(self, needle: str, attempts: int = 25, delay: float = 0.2) -> None:
+    def log_text(self) -> str:
         assert self.bcs_log is not None and self.bcs_log.is_file(), (
             f"bcs log not readable at {self.bcs_log}; cannot verify the retry line")
+        return self.bcs_log.read_text(errors="replace")
+
+    def retry_line_count(self) -> int:
+        return self.log_text().count(RETRY_LOG_LINE)
+
+    def wait_for_log_line(self, needle: str, attempts: int = 25, delay: float = 0.2) -> None:
         text = ""
         for _ in range(attempts):
-            text = self.bcs_log.read_text(errors="replace")
+            text = self.log_text()
             if needle in text:
                 return
             time.sleep(delay)
@@ -173,6 +203,7 @@ class Story:
         # lock. BEGIN IMMEDIATE owns the write lock immediately; the pooled
         # server connections busy-wait their bounded PRAGMA busy_timeout and
         # then fail their own BEGIN with "database is locked".
+        retries_before = self.retry_line_count()
         holder = sqlite3.connect(str(db_file), timeout=30, isolation_level=None)
         try:
             holder.execute("BEGIN IMMEDIATE")
@@ -180,10 +211,17 @@ class Story:
             error = str(blocked.get("error", ""))
             assert "database is locked" in error, (
                 f"the busy failure must surface the SQLite driver phrase, got: {error[:300]}")
-            # Exactly the single retry ran while the lock was held: the store
-            # re-ran the insert once after the wrapper confirmed the
-            # not-started transaction, then surfaced the second failure.
+            # Exactly one retry ran while the lock was held: the store re-ran
+            # the insert once after the wrapper confirmed the not-started
+            # transaction, then surfaced the second failure. A count above
+            # one is an unbounded-retry regression; zero means the retry
+            # contract itself was lost.
             self.wait_for_log_line(RETRY_LOG_LINE)
+            retries_after = self.retry_line_count()
+            assert retries_after - retries_before == 1, (
+                f"expected exactly one rollback-confirmed retry, "
+                f"recorded {retries_after - retries_before} "
+                f"(before={retries_before}, after={retries_after})")
         finally:
             holder.execute("ROLLBACK")
             holder.close()
