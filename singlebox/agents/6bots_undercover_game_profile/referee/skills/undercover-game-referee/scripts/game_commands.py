@@ -205,12 +205,12 @@ def cmd_status(api, args: argparse.Namespace) -> None:
     )
 
 
-def prepare_speak_run(api, session_id: str, retry: bool) -> dict[str, Any]:
+def prepare_speak_run(api, session_id: str, retry: bool, *, reserve=None) -> dict[str, Any]:
     with api.locked(session_id):
         state = api.load_state(session_id)
         pk = state["phase"] in ("AWAIT_PK_SPEAK_START", "PK_SPEAK_RUNNING")
         if retry:
-            # 重开当前阶段；open-* 已核实失败 run 并持久化恢复次数。
+            # open-* 已核实失败 run，恢复次数随本次阶段状态一起保存。
             # 轮次不推进、本轮记录不重建，只把同一份 YAML 重新渲染一次。
             api.require_phase(state, "SPEAK_RUNNING", "PK_SPEAK_RUNNING")
             if api.current_stage(state)["speeches"]:
@@ -262,6 +262,8 @@ def prepare_speak_run(api, session_id: str, retry: bool) -> dict[str, Any]:
             run_input["rule"] += "；本次是 PK，可基于公开发言和已公布票面辩解，不暴露私有信息"
         panel_params = api.public_panel_projection(state, "speak", attempt)
         panel_tab = api.panel_tab_metadata(state, "speak", attempt)
+        if reserve is not None:
+            reserve(state, run_input, attempt)
         yaml_path, input_path, panel_params_path = api.write_run_files(
             session_id, api.run_file_kind("pk-speak" if pk else "speak", state["round"], attempt), yaml_text, run_input, panel_params
         )
@@ -347,7 +349,7 @@ def cmd_speeches_set(api, args: argparse.Namespace) -> None:
     )
 
 
-def prepare_vote_run(api, session_id: str, retry: bool) -> dict[str, Any]:
+def prepare_vote_run(api, session_id: str, retry: bool, *, reserve=None) -> dict[str, Any]:
     with api.locked(session_id):
         state = api.load_state(session_id)
         if retry:
@@ -378,6 +380,8 @@ def prepare_vote_run(api, session_id: str, retry: bool) -> dict[str, Any]:
         panel_params = api.public_panel_projection(state, "vote", attempt)
         api.current_stage(state)["result_file"] = panel_params["resultFile"]
         panel_tab = api.panel_tab_metadata(state, "vote", attempt)
+        if reserve is not None:
+            reserve(state, run_input, attempt)
         yaml_path, input_path, panel_params_path = api.write_run_files(
             session_id, api.run_file_kind("pk-vote" if api.is_pk(state) else "vote", state["round"], attempt), yaml_text, run_input, panel_params
         )
@@ -769,11 +773,11 @@ def cmd_finish(api, args: argparse.Namespace) -> None:
             api.publish_public_result(state)
     # The server accepts repeated completion, including after a lost response.
     # Keep the reveal record intact so closing can be retried independently.
-    code, out, err = api.bcs_cli("--json", "session", "complete", args.session)
+    code, out, _ = api.bcs_cli("--json", "session", "complete", args.session)
     if code != 0 or api.last_json(out) is None:
         api.die(
             "FINISH_FAILED",
-            f"关闭会话失败（exit={code}）：{(err or out)[:300]}。"
+            f"关闭会话失败（exit={code}）。"
             "本局结果已公布，但尚未确认 BCS 会话关闭。请维护者排障后仅重试 finish --session，勿重复 reveal。",
         )
     api.emit({"ok": True, "session_id": args.session, "completed": True})

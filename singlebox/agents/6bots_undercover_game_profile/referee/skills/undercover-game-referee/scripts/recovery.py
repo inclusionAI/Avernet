@@ -5,7 +5,6 @@ artifact or raw server error is included in the safe status projection.
 """
 from contextlib import contextmanager
 import fcntl
-import json
 import os
 import shlex
 import uuid
@@ -264,35 +263,27 @@ class Recovery:
                 api.require_phase(state, *allowed)
             busy = None if args.retry else api.self_lock_hint(session, "AWAIT_NEXT_ROUND" if kind == "speak" else "AWAIT_VOTE_START")
             api.require_run_slot(session, busy)
-            # Reserve before rendering too: a crash between phase mutation and
-            # submission cannot leave an apparently safe new submission slot.
-            nonce = uuid.uuid4().hex
-            with api.locked(session):
-                state = api.load_state(session)
-                saved = state.setdefault("recovery", {})
-                saved["current"] = {"state": "uncertain", "run_id": None, "kind": kind, "scope": scope(state, kind),
-                                    "attempt": None, "correlation": {"nonce": nonce}}
-                api.save_state(state)
-            prepare = api.prepare_speak_run if kind == "speak" else api.prepare_vote_run
-            payload = prepare(session, args.retry)
-            correlation = {"nonce": nonce, "round": payload["round"],
-                           "stage": "pk" if payload["phase"].startswith("PK_") else "regular",
-                           "kind": kind, "attempt": payload["attempt"]}
-            with api.locked(session):
-                state = api.load_state(session)
-                saved = state["recovery"]
+            # prepare_* validates the latest phase under the state lock and
+            # saves once, after writing the files. Stage the reservation in
+            # that same snapshot so a local failure leaves the old run usable.
+            def reserve(state, run_input, attempt):
+                nonce = uuid.uuid4().hex
+                run_input["bcs_client_reference"] = nonce
                 key = scope(state, kind)
-                saved["current"].update(scope=key, attempt=payload["attempt"], correlation=correlation)
+                correlation = {"nonce": nonce, "round": state["round"],
+                               "stage": "pk" if state["phase"].startswith("PK_") else "regular",
+                               "kind": kind, "attempt": attempt}
+                saved = state.setdefault("recovery", {})
+                saved["current"] = {"state": "uncertain", "run_id": None, "kind": kind,
+                                    "scope": key, "attempt": attempt, "correlation": correlation}
                 if failed_run:
                     saved.setdefault("processed", {})[failed_run] = nonce
                 if args.retry:
-                    saved.setdefault("retries", {})[key] = saved.get("retries", {}).get(key, 0) + 1
-                api.save_state(state)
-            with open(payload["input_path"], encoding="utf-8") as source:
-                data = json.load(source)
-            data["bcs_client_reference"] = nonce
-            with open(payload["input_path"], "w", encoding="utf-8") as target:
-                json.dump(data, target, ensure_ascii=False)
+                    retries = saved.setdefault("retries", {})
+                    retries[key] = retries.get(key, 0) + 1
+
+            prepare = api.prepare_speak_run if kind == "speak" else api.prepare_vote_run
+            payload = prepare(session, args.retry, reserve=reserve)
             # Uncertainty is persisted before the external request. Any failure,
             # timeout, malformed response or process death leaves it in place.
             result = api.submit_run(session, payload["yaml_path"], payload["input_path"],

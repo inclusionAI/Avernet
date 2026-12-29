@@ -522,15 +522,14 @@ def require_run_slot(session_id: str, busy: tuple[str, str] | None = None) -> No
     退避扛的只是「上一个运行刚收尾」那几秒的竞态。扛不过去时故障就换了一种性质，
     所以 `busy` 让调用方替换退避用尽之后的错误码和文案——见 SELF_LOCK。
     """
-    reason: Any = None
+    # CLI diagnostics can echo private node inputs. Only return local guidance.
     for attempt in range(RUN_SLOT_RETRIES):
-        code, out, err = bcs_cli("collaborate", "permission", "--session", session_id)
+        code, out, _ = bcs_cli("collaborate", "permission", "--session", session_id)
         data = last_json(out)
         if code != 0 or data is None or not isinstance(data.get("allowed"), bool):
             die("PERMISSION_UNREADABLE", "协作权限查询失败或响应不符合契约。停止本次激活，由维护者检查 CLI 与服务版本。")
         if data["allowed"]:
             return
-        reason = data.get("reason") or data.get("message") or code
         if attempt < RUN_SLOT_RETRIES - 1:
             time.sleep(RUN_SLOT_WAIT_S)
     err_code, tail = busy or (
@@ -539,7 +538,7 @@ def require_run_slot(session_id: str, busy: tuple[str, str] | None = None) -> No
     )
     die(
         err_code,
-        f"等了 {RUN_SLOT_RETRIES} 次服务端仍不放行，reason={reason}。" + tail,
+        f"等了 {RUN_SLOT_RETRIES} 次服务端仍不放行。" + tail,
         waited_seconds=RUN_SLOT_WAIT_S * (RUN_SLOT_RETRIES - 1),
     )
 
@@ -598,12 +597,12 @@ def submit_run(
         "--panel-tab-title", panel_tab["title"],
         "--panel-tab-closable", "false",
     ]
-    code, out, err = bcs_cli(*args)
+    code, out, _ = bcs_cli(*args)
     data = last_json(out)
     if code != 0 or data is None:
         die(
             "SUBMIT_FAILED",
-            f"提交运行失败（exit={code}）：{(err or out)[:300]}。"
+            f"提交运行失败（exit={code}）。"
             "不要重复提交，先告诉人类，再走卡住诊断。",
         )
     return data
