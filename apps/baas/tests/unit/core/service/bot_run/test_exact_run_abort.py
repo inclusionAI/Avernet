@@ -1,15 +1,13 @@
 """Exact run cancellation across durable queue and local dispatch paths."""
 
 import asyncio
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from secbaas.community.api.bot_runtime import BotChatExecutionError
 from secbaas.community.api.sse import StreamChunk
-from secbaas.community.core.service.bot_run._abort_service import (
-    DefaultBotRunAbortService,
-)
 from secbaas.community.core.service.bot_run._chat_failure import (
     BOT_RUN_ABORTED_ERROR_CODE,
     ChatFailure,
@@ -39,7 +37,12 @@ from .test_worker import (
 from .test_worker import (
     repo as repo,
 )
-from .test_worker_abort import _insert_with_session
+from .test_worker_abort import (
+    _abort_service,
+    _insert_with_session,
+    _poll_dispatcher_owner,
+    _poll_queue_owner,
+)
 
 
 @pytest.mark.parametrize("status", ["PENDING", "RUNNING"])
@@ -51,8 +54,8 @@ async def test_exact_queue_abort_preserves_sibling_and_terminal(repo, queue, sta
     worker = _worker(
         queue, repo, _CompletingExecutor(repo), engine_abort_notifier=notifier
     )
-    await worker.abort_run(target)
-    await worker.abort_run(target)
+    await _abort_service(worker)._abort_run(target)
+    await _abort_service(worker)._abort_run(target)
     assert repo.get_by_run_id(target).status == "ABORTED"
     assert queue.get_by_run_id(target).status == "DONE"
     assert queue.is_abort_requested(target)
@@ -73,14 +76,14 @@ async def test_exact_abort_cancels_queue_owner(repo, queue):
     task = asyncio.create_task(asyncio.Event().wait())
     worker = _worker(queue, repo, _CompletingExecutor(repo))
     worker._running_tasks[target] = task
-    await worker.abort_run(target)
+    await _abort_service(worker)._abort_run(target)
+    await _poll_queue_owner(worker, target, task)
     with pytest.raises(asyncio.CancelledError):
         await task
 
 
 @pytest.mark.parametrize("request_type", ["send", "inject"])
-@pytest.mark.parametrize("remote", [False, True])
-async def test_nonqueue_abort_cancels_exact_task(repo, queue, request_type, remote):
+async def test_nonqueue_abort_cancels_exact_task(repo, queue, request_type):
     repo.insert_run(
         run_id="local",
         bot_id="bot",
@@ -123,10 +126,10 @@ async def test_nonqueue_abort_cancels_exact_task(repo, queue, request_type, remo
     await started.wait()
     task = dispatcher._tasks["local"]
     worker = _worker(queue, repo, _CompletingExecutor(repo))
-    # A different API instance has no local task reference; durable polling cancels it.
-    cancel = (lambda run_id: None) if remote else dispatcher.cancel_run
-    service = DefaultBotRunAbortService(worker, cancel)
-    await service.abort_run("local")
+    service = _abort_service(worker)
+    await service.abort_by_run_id("bot", "local")
+    # No in-process fast path: the owner's DB watcher cancels the task.
+    await _poll_dispatcher_owner(dispatcher, "local", task)
     with pytest.raises(asyncio.CancelledError):
         await asyncio.wait_for(asyncio.shield(task), 3)
     await asyncio.sleep(0)
@@ -140,7 +143,7 @@ async def test_exact_abort_propagates_persistence_failure(repo, queue):
     worker = _worker(queue, repo, _CompletingExecutor(repo))
     repo.begin_abort = MagicMock(side_effect=RuntimeError("write failed"))
     with pytest.raises(RuntimeError, match="write failed"):
-        await worker.abort_run(target)
+        await _abort_service(worker)._abort_run(target)
     assert queue.get_by_run_id(target).status == "PENDING"
 
 
@@ -226,8 +229,9 @@ async def test_pending_local_abort_never_calls_engine(repo, queue):
     worker = _worker(
         queue, repo, _CompletingExecutor(repo), engine_abort_notifier=notifier
     )
-    service = DefaultBotRunAbortService(worker, dispatcher.cancel_run)
-    await service.abort_run("pending")
+    service = _abort_service(worker)
+    await service.abort_by_run_id("bot", "pending")
+    await _poll_dispatcher_owner(dispatcher, "pending", task)
     with pytest.raises(asyncio.CancelledError):
         await task
     assert repo.get_by_run_id("pending").status == "ABORTED"
@@ -258,6 +262,50 @@ async def test_aborted_stream_stops_and_nonstream_returns_failure():
     result = [chunk async for chunk in AsyncChatClient._drain_stream_queue(chunks, 1)]
     assert [chunk.type for chunk in result] == ["aborted"]
     assert chunks.qsize() == 1
+
+
+async def test_direct_stream_stops_after_explicit_abort(repo, queue, monkeypatch):
+    """A stream is not a tracked task; it notices an explicit abort by polling."""
+    from secbaas.community.core.service.bot_run import _stream_disconnect
+
+    repo.insert_run(
+        run_id="stream",
+        bot_id="bot",
+        api_key_prefix="dummy",
+        message_long="hello",
+        metadata={"session_id": "shared"},
+    )
+    assert repo.mark_running("stream")
+    monkeypatch.setattr(_stream_disconnect, "ABORT_POLL_SECONDS", 0)
+    closed = asyncio.Event()
+
+    async def engine_stream(**kwargs):
+        try:
+            yield StreamChunk(type="message", content="one")
+            # Another instance cancels the run while the engine keeps streaming.
+            repo.begin_abort("stream", "aborted by owner")
+            repo.mark_abort_dispatched("stream")
+            yield StreamChunk(type="message", content="two")
+            await asyncio.Event().wait()
+        finally:
+            closed.set()
+
+    dispatcher = TaskMessageDispatcher(repo)
+    chunks = [
+        chunk
+        async for chunk in dispatcher.dispatch_send_stream(
+            bot_service=SimpleNamespace(send_message_stream=engine_stream),
+            run_id="stream",
+            session_id="shared",
+            message="hello",
+            binding_info=MagicMock(),
+            timeout=30,
+        )
+    ]
+
+    assert [chunk.content for chunk in chunks] == ["one", "two"]
+    assert closed.is_set()
+    assert repo.get_by_run_id("stream").status == "ABORTED"
 
 
 @pytest.mark.parametrize("mode", ["send", "inject", "stream"])

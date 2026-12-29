@@ -329,20 +329,17 @@ class TestAbortMessage:
 
     @staticmethod
     def _make_abort_service(result=None, error=None):
-        service = MagicMock(spec=["abort_runs_by_session"])
-        service.abort_runs_by_session = AsyncMock(
+        service = MagicMock(spec=["abort_by_run_id"])
+        service.abort_by_run_id = AsyncMock(
             return_value=result, side_effect=None if error is None else error
         )
         return service
 
     @pytest.mark.asyncio
-    async def test_success_with_session_id_in_metadata(self):
-        """happy path delegates bot/session cancellation to Bcn service."""
+    async def test_aborts_run_by_id_with_validated_bot(self):
+        """Happy path cancels the message's run via (validated bot_id, message_id)."""
         api_key = _make_api_key_record()
-        record = _make_run_record(
-            metadata={"session_id": "sess-1", "bcn_group_id": "group-1"}
-        )
-        runner = self._make_runner(record)
+        record = _make_run_record(metadata={"session_id": "sess-1"})
         abort_service = self._make_abort_service(
             BotRunAbortResult(aborted=True, aborted_run_ids=["msg-001"])
         )
@@ -354,20 +351,20 @@ class TestAbortMessage:
             result = await abort_message(
                 message_id="msg-001",
                 api_key_record=api_key,
-                bot_runner=runner,
+                bot_runner=self._make_runner(record),
                 bot_run_abort_service=abort_service,
             )
 
         assert result.code == 0
         assert result.data.aborted is True
         assert result.data.aborted_run_ids == ["msg-001"]
-        abort_service.abort_runs_by_session.assert_awaited_once_with(
-            "sess-1", "bot-1:entity-1"
+        abort_service.abort_by_run_id.assert_awaited_once_with(
+            "bot-1:entity-1", "msg-001"
         )
 
     @pytest.mark.asyncio
-    async def test_success_with_session_id_in_result_extra(self):
-        """Falls back to result_extra when metadata lacks a session."""
+    async def test_not_aborted_returns_aborted_false(self):
+        """A completion race leaves aborted=false with no run IDs."""
         api_key = _make_api_key_record()
         record = _make_run_record(
             metadata=None, result_extra={"session_id": "sess-extra"}
@@ -390,9 +387,33 @@ class TestAbortMessage:
         assert result.code == 0
         assert result.data.aborted is False
         assert result.data.aborted_run_ids == []
-        abort_service.abort_runs_by_session.assert_awaited_once_with(
-            "sess-extra", "bot-1:entity-1"
+
+    @pytest.mark.asyncio
+    async def test_terminal_run_returns_410_with_session(self):
+        """had_terminal maps to 410 and carries the stored session for diagnostics."""
+        api_key = _make_api_key_record()
+        record = _make_run_record(metadata={"session_id": "sess-1"})
+        abort_service = self._make_abort_service(
+            BotRunAbortResult(aborted=False, aborted_run_ids=[], had_terminal=True)
         )
+
+        with (
+            patch(
+                "secbaas.community.adapters.web.routers.open_api.message_router.validate_policy",
+                return_value="bot-1:entity-1",
+            ),
+            pytest.raises(HTTPException) as exc,
+        ):
+            await abort_message(
+                message_id="msg-001",
+                api_key_record=api_key,
+                bot_runner=self._make_runner(record),
+                bot_run_abort_service=abort_service,
+            )
+
+        assert exc.value.status_code == status.HTTP_410_GONE
+        assert exc.value.detail["code"] == "run_terminated"
+        assert "sess-1" in exc.value.detail["message"]
 
     @pytest.mark.asyncio
     async def test_non_system_app_type_returns_403(self):
@@ -410,7 +431,7 @@ class TestAbortMessage:
 
         assert exc.value.status_code == status.HTTP_403_FORBIDDEN
         assert exc.value.detail["code"] == OpenAPICode.FORBIDDEN
-        abort_service.abort_runs_by_session.assert_not_awaited()
+        abort_service.abort_by_run_id.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_api_key_prefix_mismatch_returns_business_error(self):
@@ -432,7 +453,7 @@ class TestAbortMessage:
 
         assert result.code == OpenAPICode.BUSINESS_ERROR
         assert result.data is None
-        abort_service.abort_runs_by_session.assert_not_awaited()
+        abort_service.abort_by_run_id.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_key_error_returns_404(self):

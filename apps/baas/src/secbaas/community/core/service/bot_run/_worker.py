@@ -50,8 +50,6 @@ from ._internal_protocols import (
 if TYPE_CHECKING:
     from secbaas.community.core.service.distributed_lock import DistributedLockService
 
-from ._worker_abort import BotRunCancellation
-
 logger = get_logger("core-bot-run")
 
 
@@ -104,7 +102,7 @@ def _default_worker_id() -> str:
     return f"{socket.gethostname()}_{os.getpid()}_{uuid.uuid4().hex[:8]}"
 
 
-class BotRequestWorker(BotRunCancellation):
+class BotRequestWorker:
     """按 bot 维度认领队列工作项并执行的 Worker。"""
 
     def __init__(

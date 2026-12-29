@@ -22,6 +22,50 @@ if TYPE_CHECKING:
 
 logger = get_logger("core-bot-run")
 
+# Same cadence as TaskMessageDispatcher._watch_abort; the run row is the
+# cross-instance abort signal for direct streams, which are not tracked tasks.
+ABORT_POLL_SECONDS = 1.0
+
+
+class StreamAbortPoller:
+    """Throttled check of the run row so a direct stream notices an explicit abort."""
+
+    def __init__(self, repo: BotRunRepository, run_id: str) -> None:
+        self._repo = repo
+        self._run_id = run_id
+        self._next_check = asyncio.get_running_loop().time() + ABORT_POLL_SECONDS
+
+    def should_stop(self) -> bool:
+        now = asyncio.get_running_loop().time()
+        if now < self._next_check:
+            return False
+        self._next_check = now + ABORT_POLL_SECONDS
+        try:
+            run = self._repo.get_by_run_id(self._run_id)
+        except Exception:
+            logger.warning("abort poll failed run_id=%s", self._run_id, exc_info=True)
+            return False
+        if run is None or run.status != "ABORTED":
+            return False
+        logger.info(
+            "[stream_disconnect] run aborted while streaming, closing engine "
+            "stream run_id=%s",
+            self._run_id,
+        )
+        return True
+
+
+async def aclose_stream(stream: AsyncIterator[StreamChunk]) -> None:
+    """Close the engine stream without re-running the abort handshake."""
+    aclose = getattr(stream, "aclose", None)
+    if aclose is None:
+        return
+    try:
+        await aclose()
+    except Exception:
+        logger.warning("closing aborted engine stream failed", exc_info=True)
+
+
 # Only direct streams opt in. Queue workers own their own cancellation protocol.
 # Pooled transport tasks can inherit the context and outlive the request.
 _current_stream: ContextVar[ReferenceType[DirectStream] | None] = ContextVar(
@@ -137,6 +181,12 @@ class DirectStream:
     async def disconnect(self) -> None:
         self.handled = True
         await finish_disconnect(self._cleanup)
+
+    async def aclose(self) -> None:
+        """Close the engine stream without re-running the abort handshake."""
+        aclose = getattr(self._stream, "aclose", None)
+        if aclose is not None:
+            await aclose()
 
 
 @asynccontextmanager

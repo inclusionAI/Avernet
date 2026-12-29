@@ -28,7 +28,9 @@ from ._chat_errors import exception_ws_error_code
 from ._run_outcome import StreamRunOutcomeTracker, record_run_failure
 from ._stream_disconnect import (
     DirectStream,
+    StreamAbortPoller,
     abort_stream,
+    aclose_stream,
     log_stream_cancelled,
     should_abort_on_disconnect,
 )
@@ -63,18 +65,6 @@ class TaskMessageDispatcher:
         self._system_config_service = system_config_service
         self._callback_factories = post_run_callback_factories or {}
         self._tasks: dict[str, asyncio.Task[None]] = {}
-
-    def cancel_run(self, run_id: str) -> None:
-        run = self._run_repository.get_by_run_id(run_id)
-        if (
-            run is not None
-            and run.status == "ABORTED"
-            and not (run.result_extra or {}).get("abort_dispatched")
-        ):
-            return
-        task = self._tasks.get(run_id)
-        if task is not None and not task.done():
-            task.cancel()
 
     def _track_task(self, run_id: str, task: asyncio.Task[None]) -> None:
         self._tasks[run_id] = task
@@ -166,7 +156,10 @@ class TaskMessageDispatcher:
         attachments: list[Any] | None = None,
         session_pending: bool = False,
     ) -> AsyncIterator[StreamChunk]:
-        """Direct streaming owns engine cancellation until the terminal frame."""
+        """Direct streaming owns engine cancellation until the terminal frame.
+
+        An explicit abort is noticed by polling the run row between chunks.
+        """
         if not self._run_repository.mark_running(run_id):
             return
         tracker = StreamRunOutcomeTracker()
@@ -190,9 +183,14 @@ class TaskMessageDispatcher:
                 direct = self._build_direct_stream(
                     stream, bot_service, run_id, session_id, binding_info, context
                 )
-            async for chunk in direct if direct is not None else stream:
+            source = direct if direct is not None else stream
+            abort_poll = StreamAbortPoller(self._run_repository, run_id)
+            async for chunk in source:
                 tracker.observe(chunk)
                 yield chunk
+                if abort_poll.should_stop():
+                    await aclose_stream(source)
+                    return
             tracker.finalize(self._run_repository, run_id, extra=extra)
         except (GeneratorExit, asyncio.CancelledError) as exc:
             await self._handle_stream_cancelled(
