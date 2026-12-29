@@ -5,6 +5,7 @@ import pytest
 
 from agentclaw.community.core.devices.services.device_filesystem import (
     DevicePathForbiddenError,
+    DevicePathIsNotDirectoryError,
 )
 from agentclaw.community.core.resources.search_policy import SEARCH_MAX_ENTRIES
 from agentclaw.community.core.services.resource_file_service import ResourceFileService
@@ -161,3 +162,87 @@ async def test_search_addressed_path_keeps_its_forbidden_verdict():
         )
 
     device_fs.list_dir.assert_awaited_once_with("workspace/config")
+
+
+@pytest.mark.asyncio
+async def test_search_root_listing_denied_stays_fail_closed():
+    """A denied root listing (``path=""``) is addressed, not incidental.
+
+    The workspace-root search itself is the caller-supplied path, so the
+    engine's 403 on listing the root must surface (fail-closed) instead of
+    silently answering "no matches" — an empty result set would claim the
+    whole workspace was searched.
+    """
+    device_fs = MagicMock()
+    device_fs.list_dir = AsyncMock(
+        side_effect=DevicePathForbiddenError("Listing denied by the engine: workspace")
+    )
+
+    with pytest.raises(DevicePathForbiddenError):
+        await _service(device_fs).search_files(**_COORDS, keyword="target")
+
+    device_fs.list_dir.assert_awaited_once_with("workspace")
+
+
+@pytest.mark.asyncio
+async def test_search_incidental_child_non_permission_error_propagates():
+    """Only the classified listing-denied verdict is advisory for children.
+
+    An incidental directory whose listing fails for any *other* reason — a bare
+    ``PermissionError``, the classified not-a-directory verdict, a transport
+    failure — must propagate: silently skipping it would hide real failures
+    behind an empty-looking search result.
+    """
+    for boom in (PermissionError("os-level read denied"), DevicePathIsNotDirectoryError("path is a file")):
+        device_fs = MagicMock()
+
+        async def _list_dir(logical, _boom=boom):
+            if logical == "workspace/config":
+                raise _boom
+            if logical == "workspace":
+                return [
+                    {"name": "config", "is_dir": True},
+                    {"name": "target.txt", "is_dir": False},
+                ]
+            return []
+
+        device_fs.list_dir = AsyncMock(side_effect=_list_dir)
+
+        with pytest.raises(type(boom)):
+            await _service(device_fs).search_files(**_COORDS, keyword="target")
+
+
+@pytest.mark.asyncio
+async def test_search_logs_warning_when_skipping_denied_dir(caplog):
+    """Skipping an engine-denied directory is observable, not silent.
+
+    The skip contract ("incidental denied dir, WARNING, keep the rest") only
+    stays honest if the WARNING actually names the skipped directory.
+    """
+    device_fs = MagicMock()
+
+    async def _list_dir(logical):
+        if logical == "workspace/config":
+            raise DevicePathForbiddenError("Listing denied by the engine: workspace/config")
+        if logical == "workspace":
+            return [
+                {"name": "config", "is_dir": True},
+                {"name": "target.txt", "is_dir": False},
+            ]
+        return []
+
+    device_fs.list_dir = AsyncMock(side_effect=_list_dir)
+
+    with caplog.at_level("WARNING"):
+        items, truncated = await _service(device_fs).search_files(
+            **_COORDS, keyword="target"
+        )
+
+    assert [item["path"] for item in items] == ["target.txt"]
+    assert truncated is False
+    warnings = [
+        r
+        for r in caplog.records
+        if "skipping unlistable dir" in r.getMessage() and "path=config" in r.getMessage()
+    ]
+    assert warnings, "expected a WARNING naming the skipped denied directory"

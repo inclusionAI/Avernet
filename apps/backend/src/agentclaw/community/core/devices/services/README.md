@@ -106,6 +106,15 @@ connection temporarily unavailable"（业务 code 502000 不变），legacy prev
 的 advisory 列表豁免 typed 失败；未走该分类的路径（旧 provider、Teclaw）
 保持原裸异常形态。
 
+`DevicePathForbiddenError`（`PermissionError` 子类，非 `httpx` 错误）表示
+引擎明确拒绝列举该路径。BaaS 文件系统将引擎列表请求的 HTTP 403 转为该错误；
+其他非 403 的 HTTP 错误保留原异常（不按状态码泛化匹配）。消费者契约：仅
+分类的 403 判定视为"列举被拒"；预检等佐证性场景将其吞掉继续走权威读链路
+（`legacy_storage` 大小预检），文件搜索对"遍历中偶然发现"的被拒子目录记
+WARNING 后跳过、对调用方指定（addressed）的搜索根路径 fail-closed 原样抛出。
+OpenAPI 公开表将其映射为固定文案的 HTTP 403 `Path is not accessible`；
+裸 `PermissionError` 与其他来源不明的错误不会映射为 403，保持 500。
+
 Teclaw 的 `delete_file` 与 `delete_tree` 共用 `/api/v1/file/remove`。每轮最多
 尝试 2 次；`httpx.RequestError` 与引擎自身的 5xx（其递归尝试失败，而非拒绝一个
 幂等删除）在 1 秒后共用这唯一一次重试，引擎返回的其余 HTTP 状态判定不重放。

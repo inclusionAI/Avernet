@@ -247,6 +247,27 @@ def test_catchall_does_not_remap_a_bare_not_a_directory_error():
     assert resp.status_code == 500
 
 
+def test_catchall_does_not_remap_a_bare_permission_error():
+    # Mirror of the NotADirectoryError negative: ``DevicePathForbiddenError``
+    # is a ``PermissionError`` subclass, but only the device layer's *classified*
+    # engine-403 verdict maps to the fixed-message 403. A bare builtin
+    # ``PermissionError`` from anywhere else keeps today's 500 — mapping every
+    # ``PermissionError`` would silently turn unrelated OS-level denials into
+    # public "path is not accessible" answers.
+    from agentclaw.community.adapters.http.app import _unhandled_exception_handler
+
+    app = FastAPI()
+    app.add_exception_handler(Exception, _unhandled_exception_handler)
+
+    @app.get("/openapi/v1/bots/{bot_id}/identity")
+    async def raise_builtin(bot_id: str):
+        raise PermissionError("os-level read denied: agentclaw artifacts root")
+
+    client = TestClient(app, raise_server_exceptions=False)
+    resp = client.get("/openapi/v1/bots/b/identity")
+    assert resp.status_code == 500
+
+
 # ─── Transport escapes: the ``httpx.RequestError`` half of the family ────────
 
 

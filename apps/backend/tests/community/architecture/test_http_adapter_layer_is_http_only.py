@@ -646,6 +646,9 @@ def test_allowlisted_errors_are_translated_to_http_statuses() -> None:
     cannot go stale silently.
     """
     from agentclaw.community.adapters.http.openapi_v1 import responses as openapi_responses
+    from agentclaw.community.core.devices.services.device_filesystem import (
+        DevicePathForbiddenError,
+    )
 
     status_pair = openapi_responses.ENVELOPE_ERRORS[
         openapi_responses.DevicePathIsNotDirectoryError
@@ -653,6 +656,14 @@ def test_allowlisted_errors_are_translated_to_http_statuses() -> None:
     assert status_pair == (400, "Path is not a directory")
     assert (
         openapi_responses.ENVELOPE_ERRORS[openapi_responses.FileTooLargeError][0] == 413
+    )
+    # The 403 sibling verdict: the allowlisted name must be the same class the
+    # envelope table maps to the fixed-message 403, so the entry cannot drift
+    # away from the table (or from the classified engine-403 verdict) silently.
+    assert openapi_responses.DevicePathForbiddenError is DevicePathForbiddenError
+    assert openapi_responses.ENVELOPE_ERRORS[DevicePathForbiddenError] == (
+        403,
+        "Path is not accessible",
     )
 
 

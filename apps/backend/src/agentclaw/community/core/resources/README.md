@@ -88,6 +88,11 @@ dot. Recursion uses [`search_policy.py`](search_policy.py): it never enters
 dot-prefixed segments and skips protected system root directories except the
 `skills/skills-local` and `skills-pool/skills-local` subtrees. The default
 limit and scan budget are 500 entries; reaching either returns `truncated=true`.
+Incidental directories the engine refuses to list
+(`DevicePathForbiddenError`, the engine's HTTP 403 listing verdict) are skipped
+with a WARNING — one denied directory must not abort the whole search as a 502 —
+while the caller-supplied (addressed) search root keeps its verdict and
+re-raises fail-closed; any other child-listing error still propagates.
 The legacy `/files/search` route uses the same traversal policy and a 500-result
 cap.
 

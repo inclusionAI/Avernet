@@ -197,6 +197,13 @@ class DeviceFileSystem(Protocol):
             DevicePathIsNotDirectoryError: When the path is known to exist but
                 is a file. Only impls with a classified verdict raise it; legacy
                 providers fold that case into ``None``.
+            DevicePathForbiddenError: When the engine refuses to list the path
+                (its own HTTP 403 verdict). Only classified impls raise it, and
+                it is a ``PermissionError`` subclass, not an ``httpx`` error.
+                Consumers treat it as advisory where the listing is incidental
+                (the file search skips such directories with a WARNING while
+                keeping the addressed path fail-closed), and surface it to the
+                public API as a fixed-message 403.
         """
         ...
 
