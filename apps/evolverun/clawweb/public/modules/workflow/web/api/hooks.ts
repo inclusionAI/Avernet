@@ -2,6 +2,7 @@ import { readCompressionSteps, type CompressionStepObservation } from '../../sha
 import { useQuery } from '@tanstack/react-query'
 
 import { readCompressionArm, type CompressionArm } from '../../shared/compression-arm'
+import { readCompressionFieldParity, type CompressionFieldParity } from '../../shared/compression-field-parity'
 
 export * from '@avernet/clawweb-shared/web/api/hooks'
 export { useCreateWorkflow } from './useCreateWorkflow'
@@ -38,6 +39,7 @@ export type CompressionObservation = {
   effectiveInPrompt?: boolean | null
   stepsApplied?: string[]
   steps?: CompressionStepObservation[]
+  evidenceFields?: CompressionFieldParity[]
   fallbackReason?: string | null
   skipReason?: string | null
   source?: string | null
@@ -184,7 +186,7 @@ function normalizeObservation(value: unknown): CompressionObservation | null {
   }
 }
 
-function extractObservations(payload: unknown): CompressionObservation[] {
+function extractObservations(payload: unknown, includeEvidenceFields = false): CompressionObservation[] {
   const root = asRecord(payload)
   const data = asRecord(root?.data)
   const raw = Array.isArray(payload)
@@ -195,8 +197,9 @@ function extractObservations(payload: unknown): CompressionObservation[] {
   return raw.map((item) => {
     const event = asRecord(item)
     if (!event) return null
-    const compression = asRecord(event.compression) ?? event
-    return normalizeObservation({
+    const nestedCompression = asRecord(event.compression)
+    const compression = nestedCompression ?? event
+    const observation = normalizeObservation({
       ...compression,
       eventId: event.eventId ?? event.event_id,
       flowId: event.flowId ?? event.flow_id,
@@ -206,6 +209,9 @@ function extractObservations(payload: unknown): CompressionObservation[] {
       timestamp: event.timestamp ?? event.occurredAtMs ?? event.occurred_at_ms,
       savedTokens: compression.savedTokens ?? compression.tokensSaved,
     })
+    if (!includeEvidenceFields || !observation) return observation
+    const evidenceFields = readCompressionFieldParity(nestedCompression?.evidenceFields)
+    return evidenceFields.length ? { ...observation, evidenceFields } : observation
   }).filter((value): value is CompressionObservation => value !== null)
 }
 
@@ -404,7 +410,7 @@ export function useRunCompression(flowId: string) {
       if (payload && typeof payload === 'object' && (payload as Record<string, unknown>).available === false) {
         return { available: false, events: [], reason: String((payload as Record<string, unknown>).reason ?? '当前 ClawWeb 未提供上下文压缩观测 API') }
       }
-      return { available: true, events: extractObservations(payload) }
+      return { available: true, events: extractObservations(payload, true) }
     },
     enabled: Boolean(flowId),
     staleTime: 15_000,

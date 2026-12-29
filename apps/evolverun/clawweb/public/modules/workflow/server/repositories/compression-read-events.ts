@@ -1,6 +1,9 @@
 import { readCompressionSteps } from "../../shared/compression-step-observation.js";
 import type { CompressionEvent, CompressionEvidence } from "./compression-repository.js";
 import { readCompressionArm } from "../../shared/compression-arm.js";
+import {
+  COMPRESSION_FIELD_LAYERS, MAX_COMPRESSION_EVIDENCE_FIELDS, readCompressionFieldParity,
+} from "../../shared/compression-field-parity.js";
 
 export type CompressionObservationRow = {
   id: number;
@@ -256,7 +259,30 @@ function phaseEntries(value: unknown): unknown[] {
     });
 }
 
-function flattenCompressionSources(compression: Record<string, unknown>, includeSteps: boolean): NormalizedSource[] {
+const CRITICAL_FIELD_KEYS = ["field", "consumer", "status", "layerDigests"];
+const CRITICAL_FIELD_DIGEST = /^[a-f0-9]{64}$/u;
+
+/** Compare only within this observation, and never copy the producer's digests. */
+function readEvidenceFields(value: unknown): ReturnType<typeof readCompressionFieldParity> {
+  if (!Array.isArray(value)) return [];
+  const rows = value.slice(0, MAX_COMPRESSION_EVIDENCE_FIELDS).flatMap((row: unknown) => {
+    if (!isRecord(row) || Object.keys(row).some((key) => !CRITICAL_FIELD_KEYS.includes(key))) return [];
+    const { field, consumer, status, layerDigests } = row;
+    if (!isRecord(layerDigests) || Object.entries(layerDigests).some(([layer, digest]) =>
+      !COMPRESSION_FIELD_LAYERS.some((known) => known === layer)
+      || typeof digest !== "string" || !CRITICAL_FIELD_DIGEST.test(digest))) return [];
+
+    const missingLayers = COMPRESSION_FIELD_LAYERS.filter((layer) => !Object.hasOwn(layerDigests, layer));
+    const { structured, prompt, finalRequest } = layerDigests;
+    const observed = missingLayers.length > 0 ? "unavailable"
+      : structured === prompt && prompt === finalRequest ? "match" : "mismatch";
+    if (status !== observed) return [];
+    return [{ field, ...(Object.hasOwn(row, "consumer") ? { consumer } : {}), status, missingLayers }];
+  });
+  return readCompressionFieldParity(rows);
+}
+
+function flattenCompressionSources(compression: Record<string, unknown>, includeDetailMetadata: boolean): NormalizedSource[] {
   const structuredContext = asRecord(compression.structuredContext);
   const structuredStats = asRecord(structuredContext?.stats);
   const stats = mergeRecords(structuredStats, asRecord(compression.stats));
@@ -283,9 +309,11 @@ function flattenCompressionSources(compression: Record<string, unknown>, include
   if (hasMetric(root)) sources.push({ values: root, source: "event", primary: false });
   const statsValues = normalizeSafeMetrics(stats, "structuredContext.stats", schemaVersion);
   if (hasMetric(statsValues)) {
-    if (includeSteps) {
+    if (includeDetailMetadata) {
       const steps = readCompressionSteps(structuredStats?.steps);
       if (steps.length) statsValues.steps = steps;
+      const evidenceFields = readEvidenceFields(structuredStats?.evidence);
+      if (evidenceFields.length) statsValues.evidenceFields = evidenceFields;
     }
     sources.push({ values: statsValues, source: "structuredContext.stats", primary: false });
   }
@@ -316,11 +344,11 @@ function flattenCompressionSources(compression: Record<string, unknown>, include
  * Normalize the v1 evidence envelope into safe, flat records.
  * Exported so route/repository contract tests can exercise the redaction boundary.
  */
-export function normalizeCompressionEvidence(payload: unknown, includeSteps = true): NormalizedSource[] {
+export function normalizeCompressionEvidence(payload: unknown, includeDetailMetadata = true): NormalizedSource[] {
   const root = asRecord(payload);
   const evidence = asRecord(root?.evidence);
   const compression = asRecord(evidence?.compression);
-  return compression ? flattenCompressionSources(compression, includeSteps) : [];
+  return compression ? flattenCompressionSources(compression, includeDetailMetadata) : [];
 }
 
 function phaseLabel(value: unknown): string | undefined {
@@ -428,11 +456,11 @@ function phaseKey(phase: CompressionEvidence[string] | undefined): string {
 
 type Entry = { source: Source; values: CompressionEvidence; row: CompressionRawRow; eventId: string };
 
-function readEvidence(payload: unknown, includeSteps: boolean): NormalizedSource[] {
+function readEvidence(payload: unknown, includeDetailMetadata: boolean): NormalizedSource[] {
   // The journal stores the full envelope, which can legally exceed the limit
   // applied to nested string-encoded metric records.
   try {
-    return normalizeCompressionEvidence(typeof payload === "string" ? JSON.parse(payload) : payload, includeSteps);
+    return normalizeCompressionEvidence(typeof payload === "string" ? JSON.parse(payload) : payload, includeDetailMetadata);
   } catch {
     return [];
   }

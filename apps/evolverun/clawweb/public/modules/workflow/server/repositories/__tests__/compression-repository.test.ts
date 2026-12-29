@@ -2,7 +2,12 @@ import Database from "better-sqlite3";
 import { describe, expect, it, vi } from "vitest";
 import { SqliteDatabase } from "@avernet/clawweb-shared/server/db";
 import type { IDatabase } from "@avernet/clawweb-shared/server/db";
+import { readCompressionFieldParity } from "../../../shared/compression-field-parity.js";
 import { CompressionRepository, normalizeCompressionEvidence } from "../compression-repository.js";
+
+const digestA = "ab".repeat(32);
+const digestB = "cd".repeat(32);
+const matchDigests = { structured: digestA, prompt: digestA, finalRequest: digestA };
 
 function row(id: number, flowId: string, payload: unknown, eventId = `EVT-${id}`) {
   return {
@@ -43,6 +48,54 @@ function databaseByQuery(eventRows: unknown[], runRows: unknown[]): IDatabase {
 }
 
 describe("CompressionRepository", () => {
+  it("drops malformed or contradictory parity rows without treating invalid digests as missing", () => {
+    const partial = { structured: digestA, prompt: digestB };
+    const evidence = [
+      { field: "-invalid-field", status: "match", layerDigests: matchDigests },
+      { field: "invalid-consumer", consumer: "private text", status: "match", layerDigests: matchDigests },
+      { field: "false-match", status: "match", layerDigests: { ...partial, finalRequest: digestB } },
+      { field: "false-mismatch", status: "mismatch", layerDigests: matchDigests },
+      { field: "partial-mismatch", status: "mismatch", layerDigests: partial },
+      { field: "false-unavailable", status: "unavailable", layerDigests: matchDigests },
+      { field: "uppercase-digest", status: "unavailable", layerDigests: { structured: digestA.toUpperCase() } },
+      { field: "short-digest", status: "unavailable", layerDigests: { structured: digestA.slice(1) } },
+      { field: "null-digest", status: "unavailable", layerDigests: { structured: null } },
+      { field: "unknown-layer", status: "unavailable", layerDigests: { session: digestB } },
+      { field: "missing-digest-map", status: "unavailable" },
+      { field: "duplicates", status: "match", layerDigests: matchDigests },
+      { field: "duplicates", status: "unavailable", layerDigests: {} },
+      { field: "extra-key", status: "match", layerDigests: matchDigests, path: ["private"] },
+      { field: "partial", status: "unavailable", layerDigests: partial },
+      { field: "not-observed", status: "unavailable", layerDigests: {} },
+    ];
+    const normalize = (stats: unknown) => normalizeCompressionEvidence({ evidence: { compression: {
+      structuredContext: { stats },
+    } } });
+    expect(normalize({ inputTokens: 25, outputTokens: 25, evidence })[0].values.evidenceFields).toEqual([
+      { field: "partial", status: "unavailable", missingLayers: ["finalRequest"] },
+      { field: "not-observed", status: "unavailable", missingLayers: ["structured", "prompt", "finalRequest"] },
+    ]);
+    expect(normalize({ evidence })).toEqual([]);
+  });
+
+  it("bounds parity parsing to the first 32 rows and reads only sanitized rows in the shared API", () => {
+    const evidence = Array.from({ length: 33 }, (_, i) => ({ field: `field-${i}`, status: "match", layerDigests: matchDigests }));
+    const [source] = normalizeCompressionEvidence({ evidence: { compression: {
+      structuredContext: { stats: { inputTokens: 10, outputTokens: 10, evidence } },
+    } } });
+    const expected = evidence.slice(0, 32).map(({ field }) => ({ field, status: "match", missingLayers: [] }));
+    expect(source.values.evidenceFields).toEqual(expected);
+    expect(readCompressionFieldParity(evidence)).toEqual([]);
+    expect(readCompressionFieldParity([...expected, { field: "overflow", status: "match", missingLayers: [] }])).toEqual(expected);
+    expect(readCompressionFieldParity([
+      { field: "false-match", status: "match", missingLayers: ["structured"] },
+      { field: "false-unavailable", status: "unavailable", missingLayers: [] },
+      { field: "unknown-layer", status: "unavailable", missingLayers: ["session"] },
+      { field: "duplicate-layer", status: "unavailable", missingLayers: ["prompt", "prompt"] },
+      { field: "safe", status: "unavailable", missingLayers: ["finalRequest"], layerDigests: matchDigests },
+    ])).toEqual([{ field: "safe", status: "unavailable", missingLayers: ["finalRequest"] }]);
+  });
+
   it("flattens nested v1 stats, session summary, and phases into safe events", async () => {
     const payload = {
       evidence: {
@@ -739,6 +792,56 @@ describe("CompressionRepository on SQLite", () => {
         ["baseline", "baseline"], ["baseline:session-phase:1", undefined], ["experiment", "experiment"],
         ["invalid", undefined],
       ]);
+    } finally {
+      await f.db.close();
+    }
+  });
+
+  it("keeps parity from canonical journal stats in flow detail across projection merge and fallback", async () => {
+    const f = sqliteFixture();
+    try {
+      f.run("run", "wf-1", "Bot:Owner");
+      const forged = [{ field: "wrong-source", status: "match", layerDigests: matchDigests }];
+      f.evidence("run", "wf-1", "current", 1, baseMs, {
+        evidence: forged,
+        stats: { evidence: forged },
+        structuredContext: { stats: { inputTokens: 100, outputTokens: 60, evidence: [
+          { field: "Approval.id:v1-OK", consumer: "review", status: "match", layerDigests: matchDigests },
+          { field: "amount", status: "mismatch", layerDigests: { ...matchDigests, finalRequest: digestB } },
+          { field: "currency", status: "unavailable", layerDigests: { prompt: digestA } },
+        ] } },
+        session: { summary: { inputTokens: 20, evidence: forged }, phases: [{ phase: "pre-run", inputTokens: 10, evidence: forged }] },
+      });
+      f.observation("run", "wf-1", "current", 1, baseMs, { phase: "structured-context", input: 120, output: 65,
+        metadata: { source: "structuredContext.stats", evidence: forged, evidenceFields: forged } });
+      f.evidence("run", "wf-1", "legacy", 2, baseMs + 1, { stats: { ...simpleLegacy, evidence: forged } });
+      f.observation("run", "wf-1", null, 3, baseMs + 2, { id: "standalone", phase: "structured-context", input: 30, output: 30,
+        metadata: { source: "structuredContext.stats", evidence: forged, evidenceFields: forged } });
+      const expected = [
+        { field: "Approval.id:v1-OK", consumer: "review", status: "match", missingLayers: [] },
+        { field: "amount", status: "mismatch", missingLayers: [] },
+        { field: "currency", status: "unavailable", missingLayers: ["structured", "finalRequest"] },
+      ];
+
+      const detail = await f.repo.listByFlowId("run");
+      expect(detail.events[0]).toMatchObject({ eventId: "current", inputTokens: 120, evidenceFields: expected });
+      expect(detail.events[0].compression.evidenceFields).toEqual(expected);
+      expect(detail.events.slice(1).every((event) => !event.evidenceFields && !event.compression.evidenceFields)).toBe(true);
+      for (const privateValue of ["wrong-source", "layerDigests", digestA, digestB]) {
+        expect(JSON.stringify(detail)).not.toContain(privateValue);
+      }
+      const overview = await f.repo.listOverview();
+      // Legacy root metrics still contribute both source rows but only one aggregate.
+      expect(overview.events).toHaveLength(6);
+      expect(overview.events.every((event) => !event.evidenceFields && !event.compression.evidenceFields)).toBe(true);
+      expect(overview.summary).toMatchObject({ eventCount: 6, inputTokens: 190, outputTokens: 120, savedTokens: 70 });
+      expect(JSON.stringify(overview)).not.toContain("evidenceFields");
+
+      f.raw.exec("DROP TABLE workflow_compression_observations");
+      const journalOnly = await f.repo.listByFlowId("run");
+      expect(journalOnly.events[0]).toMatchObject({ inputTokens: 100, evidenceFields: expected });
+      expect(journalOnly.events[0].compression.evidenceFields).toEqual(expected);
+      expect(journalOnly.events.slice(1).every((event) => !event.evidenceFields && !event.compression.evidenceFields)).toBe(true);
     } finally {
       await f.db.close();
     }
