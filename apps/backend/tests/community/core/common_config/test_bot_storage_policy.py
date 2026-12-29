@@ -355,6 +355,35 @@ def allocate(baas, *, new_bot=True, **overrides):
     return result
 
 
+def test_openclaw_profile_survives_storage_and_device_allocation(storage, monkeypatch):
+    from agentclaw.community.core.bot_management.services.bot_service import BotService
+    from agentclaw.community.core.devices.services.baas_template_resolver import (
+        SystemConfigBaasTemplateResolver,
+    )
+    from agentclaw.community.core.workspace import runtime_identity
+
+    monkeypatch.setattr(runtime_identity, "_OPENCLAW_PROFILES", {"openclaw_demo"})
+    config = MagicMock()
+    config.get_config.return_value = {
+        "selectors": [{"engine": "openclaw_demo", "bot_type": "personal", "template_uid": "demo"}],
+        "templates": {"demo": {"template_uuid": "TEMPLATE-test"}},
+    }
+    bots = MagicMock()
+    bots._baas_template_resolver = SystemConfigBaasTemplateResolver(config)
+    context = BotService._attach_template_uid_context(
+        bots, bot_id="b1", user_id="10001", bot_type="personal", engine_type="openclaw",
+        template_type="openclaw_demo", template_config=None,
+    )
+    assert context == {"template_uid": "demo"}
+    baas = make_baas(storage)
+    storage[-1]._select_provider.side_effect = AssertionError("unexpected provider rollout")
+    provider = baas._outbound_rule_provider
+    with patch.object(provider, "build_rule", wraps=provider.build_rule) as build:
+        allocate(baas, template_type="openclaw_demo", template_config=context)
+    assert build.call_args.kwargs["engine_type"] == "openclaw"
+    assert build.call_args.kwargs["extra_properties"] == {"openclaw_profile": "openclaw_demo"}
+
+
 def latest_storage(baas):
     return baas.post_bots_api.call_args.kwargs["payload"]["config"]["deploy_config"][
         "storage"

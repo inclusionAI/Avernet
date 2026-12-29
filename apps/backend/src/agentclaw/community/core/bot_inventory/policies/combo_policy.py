@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from agentclaw.community.core.bot_inventory.types import DeployMode
 from agentclaw.community.core.workspace.constants import SUPPORTED_ENGINE_TYPES
+from agentclaw.community.core.workspace.runtime_identity import is_openclaw_profile
 
 LOCAL_CAPABLE_ENGINES = frozenset({"openclaw", "claude_code", "hermes"})
 PERSONAL_CLOUD_CAPABLE_ENGINES = frozenset(SUPPORTED_ENGINE_TYPES)
@@ -37,7 +38,9 @@ def assert_local_create(engine: str, space_kind: str) -> ComboDecision:
     return ComboDecision(True)
 
 
-def assert_service_upgrade(engine: str) -> ComboDecision:
+def assert_service_upgrade(engine: str, template_type: str | None = None) -> ComboDecision:
+    if is_openclaw_profile(engine, template_type):
+        return ComboDecision(False, "OpenClaw profiles cannot be serviced")
     if engine not in SERVICE_CAPABLE_ENGINES:
         return ComboDecision(False, f"engine cannot be serviced: {engine}")
     return ComboDecision(True)
