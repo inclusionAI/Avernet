@@ -243,3 +243,103 @@ def test_status_projection_keeps_existing_application_readiness_and_backup_failu
     assert restart['status'] == 'FAILED'
     assert restart['phase'] == 'BACKING_UP'
     assert 'private' not in json.dumps(items)
+
+
+def test_stage_specialized_queries_push_filters_and_avoid_unneeded_joins():
+    db = Database()
+    svc_pk = seed(db, 'svc-bot', bot_type='service', owner_id='owner-a')
+    seed(db, 'pers-bot', bot_type='personal', owner_id='owner-b')
+    with db.orm_session() as session:
+        session.add(EntityDeviceBinding(
+            id=30, entity_id='owner-a', entity_type='user', device_id='verify-dev',
+            device_provider='arca', env='dev', status='ACTIVE', applied_by='owner-a',
+        ))
+        session.add(BotPublishModel(
+            source_bot_pk=svc_pk, source_bot_id='svc-bot', publish_bot_id='svc-bot',
+            name='Svc', owner_id='owner-a', status='success', env='dev',
+            permission_owner='owner-a',
+            ext=json.dumps({'binding': {'verify': 30, 'online': 40}}),
+        ))
+    repo = TemplateBotRepository(db)
+
+    def _run_and_capture(**kwargs):
+        captured: list[str] = []
+
+        def _on_exec(_conn, _cursor, statement, _params, _context, _many):
+            if statement.lstrip().upper().startswith('SELECT'):
+                captured.append(statement)
+
+        event.listen(db.engine, 'before_cursor_execute', _on_exec)
+        try:
+            result = repo.query(template_key='coding', **kwargs)
+        finally:
+            event.remove(db.engine, 'before_cursor_execute', _on_exec)
+        return result, captured
+
+    # stage='draft': single statement, no ac_bot_publish / UNION ALL / device binding.
+    draft_res, draft_sql = _run_and_capture(stage='draft', offset=0, limit=10)
+    assert draft_res['total'] == 2
+    assert [(r['bot_id'], r['stage'], r['publication_id']) for r in draft_res['items']] == [
+        ('svc-bot', 'draft', None),
+        ('pers-bot', 'draft', None),
+    ]
+    assert len(draft_sql) == 1
+    draft_upper = draft_sql[0].upper()
+    assert 'AC_BOT_PUBLISH' not in draft_upper
+    assert 'UNION ALL' not in draft_upper
+    assert 'AC_ENTITY_DEVICE_BINDING' not in draft_upper
+    assert 'ANON_2' not in draft_upper
+
+    # stage='draft' out-of-range page preserves exact total.
+    draft_oor, _ = _run_and_capture(stage='draft', offset=10, limit=5)
+    assert draft_oor == {'total': 2, 'items': []}
+
+    # stage='online': single statement, no UNION ALL / device binding, only service bots.
+    online_res, online_sql = _run_and_capture(stage='online', offset=0, limit=10)
+    assert online_res['total'] == 1
+    assert [(r['bot_id'], r['stage']) for r in online_res['items']] == [('svc-bot', 'online')]
+    assert len(online_sql) == 1
+    online_upper = online_sql[0].upper()
+    assert 'UNION ALL' not in online_upper
+    assert 'AC_ENTITY_DEVICE_BINDING' not in online_upper
+    assert 'ANON_2' not in online_upper
+
+    # stage='prestable': single statement, no UNION ALL, finds retained verify row.
+    pre_res, pre_sql = _run_and_capture(stage='prestable', offset=0, limit=10)
+    assert pre_res['total'] == 1
+    assert [(r['bot_id'], r['stage']) for r in pre_res['items']] == [('svc-bot', 'prestable')]
+    assert len(pre_sql) == 1
+    assert 'UNION ALL' not in pre_sql[0].upper()
+    assert 'ANON_2' not in pre_sql[0].upper()
+
+    # Unknown stage short-circuits with zero DB statements.
+    unknown_res, unknown_sql = _run_and_capture(stage='nonexistent', offset=0, limit=10)
+    assert unknown_res == {'total': 0, 'items': []}
+    assert unknown_sql == []
+
+    # search + outdated_before pushed into WHERE before window function.
+    filtered_res, filtered_sql = _run_and_capture(
+        search='svc', outdated_before=8, offset=0, limit=10,
+    )
+    assert filtered_res['total'] == 3
+    assert len(filtered_sql) == 1
+    assert 'AC_BOTS.BOT_ID LIKE' in filtered_sql[0].upper()
+    assert all(r['bot_id'] == 'svc-bot' for r in filtered_res['items'])
+
+
+def test_stage_specialized_queries_preserve_tenant_isolation():
+    db = Database()
+    seed(db, 'bot-default', bot_type='service')
+    with avernet_tenant_scope('other-tenant'):
+        other_pk = seed(db, 'bot-other', bot_type='service')
+        with db.orm_session() as session:
+            session.add(BotPublishModel(
+                source_bot_pk=other_pk, source_bot_id='bot-other', publish_bot_id='bot-other',
+                name='Other', owner_id='owner', status='success', env='dev',
+                permission_owner='owner', ext=json.dumps({'binding': {'online': 99}}),
+            ))
+    repo = TemplateBotRepository(db)
+    for stage in ('', 'draft', 'online', 'prestable'):
+        res = repo.query(template_key='coding', stage=stage, offset=0, limit=20)
+        assert all(item['bot_id'] != 'bot-other' for item in res['items'])
+
