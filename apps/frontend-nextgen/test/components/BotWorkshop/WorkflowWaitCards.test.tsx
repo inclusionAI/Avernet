@@ -39,7 +39,8 @@ jest.mock('@/components/Workspace/TaskPanelAdapter', () => ({ TaskPanelAdapter: 
 jest.mock('@/components/TaskCards', () => ({ TaskLoopCard: () => null }));
 jest.mock('@/services/bcs/UmdPanel', () => ({ registerUmdPanelHandler: jest.fn() }));
 jest.mock('@/services/workspace', () => ({ ensureReactGlobal: jest.fn() }));
-// DebugChatPanel 会把 chatBridge 单例交给 useChatBridge（卡片沙箱桥接），
+// DebugChatPanel 会把 chatBridge 单例交给 useChatBridge（卡片沙箱桥接），并经
+// useTaskExecuteFromCard 注入 task_ready 执行接管（setTaskExecuteHandler 模块函数），
 // 这里替换成满足其接口面的 no-op 桩：不触发真实桥注册，仅免 undefined 崩溃。
 jest.mock('@/services/workspace/chatBridge', () => ({
   chatBridge: {
@@ -47,6 +48,7 @@ jest.mock('@/services/workspace/chatBridge', () => ({
     unregisterHandler: jest.fn(),
     setInputRef: jest.fn(),
   },
+  setTaskExecuteHandler: jest.fn(),
 }));
 
 // Panel integration retains DebugChatInput, DebugChatComposer and the real SDK

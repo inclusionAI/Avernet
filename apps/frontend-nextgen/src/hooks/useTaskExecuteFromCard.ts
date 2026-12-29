@@ -61,6 +61,9 @@ export interface UseTaskExecuteFromCardOptions {
   appendAssistantMessage?: (content: string) => void;
   /** 演示用：以流式方式追加 assistant 回复，不通过聊天网络请求。 */
   streamAssistantMessage?: (content: string) => Promise<void>;
+  /** 任务 tab 开屏带出的恢复宽（SDK 中 tab defaultWidth 优先于容器级拖宽,拖宽记忆
+   *  须经此注入才能在带 defaultWidth 的 tab 上生效）；缺省回落 workspace 记忆键口径。 */
+  resolveTaskTabDefaultWidth?: () => number;
 }
 
 export function useTaskExecuteFromCard({
@@ -69,6 +72,7 @@ export function useTaskExecuteFromCard({
   submitTaskExecutionMessage,
   appendAssistantMessage,
   streamAssistantMessage,
+  resolveTaskTabDefaultWidth,
 }: UseTaskExecuteFromCardOptions): void {
   const inFlightRef = useRef(false);
 
@@ -138,7 +142,7 @@ export function useTaskExecuteFromCard({
               createdAt: record.create_time,
               finishedAt: record.finish_time,
             },
-          });
+          }, resolveTaskTabDefaultWidth?.());
           const launchMessage = buildTaskLaunchMessage(panelMessage, record);
           if (launchMessage.shouldTriggerBot) {
             (submitTaskExecutionMessage ?? submitPanelMessage)(launchMessage.content, context.ownerBotId);
@@ -155,5 +159,5 @@ export function useTaskExecuteFromCard({
     };
     setTaskExecuteHandler(handler);
     return () => setTaskExecuteHandler(null);
-  }, [appendAssistantMessage, context, streamAssistantMessage, submitPanelMessage, submitTaskExecutionMessage]);
+  }, [appendAssistantMessage, context, resolveTaskTabDefaultWidth, streamAssistantMessage, submitPanelMessage, submitTaskExecutionMessage]);
 }
