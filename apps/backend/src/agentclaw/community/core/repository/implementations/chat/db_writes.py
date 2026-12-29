@@ -71,11 +71,9 @@ def _protect_otel_text(row: AcOtelLogTrace | AcOtelLogObservation) -> bool:
         fields += ("status_message",)
     state = inspect(row)
     for field in fields:
-        if not state.attrs[field].history.has_changes():
-            continue
-        value = getattr(row, field)
-        if isinstance(value, str):
-            fixed, count = _DELIMITER.subn(r"\1_\2", value)
+        added = state.attrs[field].history.added
+        if added and isinstance(added[0], str):
+            fixed, count = _DELIMITER.subn(r"\1_\2", added[0])
             if count:
                 setattr(row, field, fixed)
                 changed = True
@@ -89,66 +87,46 @@ def _write_otel(
     populate: Callable[[Session, _OtelRow, _RetryError | None], None],
 ) -> str:
     dialect = None
-    version = None
-    try:
+    updating = False
+
+    def attempt(retry_error: _RetryError | None = None) -> str:
+        nonlocal dialect, updating
         with db.orm_session() as session:
-            dialect = session.get_bind().dialect
             row = session.query(model).filter_by(**identity).first()
+            if retry_error is None:
+                dialect = session.get_bind().dialect
+                updating = row is not None
+            elif updating != (row is not None):
+                # Never turn a failed INSERT into an UPDATE, or vice versa.
+                if updating:
+                    raise RuntimeError("OTEL row disappeared on update retry")
+                raise RuntimeError("OTEL row already exists on insert retry")
             if row is None:
                 row = model(**identity)
                 session.add(row)
-            else:
-                version = (row.id, row.payload_digest, row.gmt_modified)
-            populate(session, row, None)
-            return "updated" if version else "inserted"
+            populate(session, row, retry_error)
+            return "updated" if updating else "inserted"
+
+    try:
+        return attempt()
     except (InterfaceError, UnicodeDecodeError) as error:
         if dialect is None or dialect.name != "mysql" or dialect.driver != "mysqlconnector":
             raise
-        started = monotonic()
-        operation = "update" if version else "insert"
-        if not _is_unsent_otel_write(error, model.__tablename__, version is not None):
-            _logger.info(
-                "OTEL %s retry skipped table=%s elapsed_ms=%.2f",
-                operation, model.__tablename__, (monotonic() - started) * 1000,
-            )
+        if not _is_unsent_otel_write(error, model.__tablename__, updating):
             raise
         retry_error = error
 
+    # Repeat the same ORM write once, applying #5660 only on this attempt.
+    started = monotonic()
     outcome = "failed"
     try:
-        with db.orm_session() as session:
-            row = session.query(model).filter_by(**identity).first()
-            if version is None:
-                if row is not None:
-                    raise RuntimeError("OTEL row already exists on insert retry")
-                row = model(**identity)
-                session.add(row)
-                populate(session, row, retry_error)
-            else:
-                if row is None or (row.id, row.payload_digest, row.gmt_modified) != version:
-                    raise RuntimeError("OTEL row changed before update retry")
-                # Prevent the usage query from flushing an unguarded UPDATE.
-                with session.no_autoflush:
-                    populate(session, row, retry_error)
-                changes = {
-                    getattr(model, attr.key): attr.value
-                    for attr in inspect(row).attrs if attr.history.has_changes()
-                }
-                session.expunge(row)
-                if changes:
-                    guarded = session.query(model).filter_by(**identity).filter(
-                        model.id == version[0],
-                        model.payload_digest == version[1],
-                        model.gmt_modified == version[2],
-                    )
-                    if guarded.update(changes, synchronize_session=False) != 1:
-                        raise RuntimeError("OTEL row changed during update retry")
+        result = attempt(retry_error)
         outcome = "succeeded"
-        return "updated" if version else "inserted"
+        return result
     finally:
         _logger.info(
             "OTEL %s retry %s table=%s elapsed_ms=%.2f",
-            operation, outcome, model.__tablename__, (monotonic() - started) * 1000,
+            "update" if updating else "insert", outcome, model.__tablename__, (monotonic() - started) * 1000,
         )
 
 

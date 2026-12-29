@@ -1,5 +1,4 @@
 from contextlib import contextmanager
-from datetime import datetime
 import json
 from unittest.mock import Mock
 
@@ -608,7 +607,7 @@ def test_otel_unicode_delimiter_with_real_connector_splitter(connector_db, updat
     repo = BotChatDbRepository(connector_db)
     if update:
         with connector_db.orm_session() as session:
-            session.add(AcOtelLogTrace(trace_id="t", input="previous", gmt_modified=datetime(2026, 1, 1)))
+            session.add(AcOtelLogTrace(trace_id="t", input="previous"))
     attempts = []
 
     @event.listens_for(connector_db._engine, "before_cursor_execute")
@@ -625,7 +624,7 @@ def test_otel_unicode_delimiter_with_real_connector_splitter(connector_db, updat
 
 
 @pytest.mark.parametrize("kind", ["trace", "observation"])
-@pytest.mark.parametrize("outcome", ["success", "failed", "concurrent"])
+@pytest.mark.parametrize("outcome", ["success", "failed"])
 def test_otel_update_retry(connector_db, kind, outcome):
     db = connector_db
     db._factory.configure(autoflush=True)
@@ -637,28 +636,27 @@ def test_otel_update_retry(connector_db, kind, outcome):
         model, write = AcOtelLogObservation, repo.upsert_ocb_observation
         data["observation_id"] = "o"
     with db.orm_session() as session:
-        session.add(model(**{**data, "input": "old", "payload_digest": "old", "gmt_modified": datetime(2026, 1, 1)}))
+        session.add(model(**{**data, "input": "old", "payload_digest": "old"}))
     updates = []
 
     @event.listens_for(db._engine, "before_cursor_execute")
     def fail(conn, cursor, statement, parameters, context, executemany):
         if not statement.startswith("UPDATE"):
             return
+        # Trace usage aggregation can flush before the digest is assigned.
+        if "input" not in context.compiled_parameters[0]:
+            return
         updates.append(statement)
         if len(updates) == 1 or outcome == "failed":
             raise _delimiter_error(statement, data["input"])
-        if outcome == "concurrent":
-            cursor.execute(f"UPDATE {model.__tablename__} SET payload_digest='other'")
 
     if outcome == "failed":
         with pytest.raises(InterfaceError):
             write(data)
-    elif outcome == "concurrent":
-        with pytest.raises(RuntimeError, match="changed during update"):
-            write(data)
     else:
         assert write(data) == "updated"
     assert len(updates) == 2
+    assert updates[0] == updates[1]
     with db.orm_session() as session:
         row = session.query(model).one()
         assert row.output == data["output"]
