@@ -14,7 +14,14 @@ list_pending:
       they never appear again.
 
 mark_sent:
-    - Idempotent: a row that is no longer 'pending' returns 'already_resolved'
+    - Pending rows transition to 'sent' (success=True, clears error_msg) or
+      'failed' (success=False, records error_msg).
+    - Failed rows promoted on a subsequent successful retry (success=True)
+      transition to 'sent' and clear error_msg — except stale 'warn' rows older
+      than WARN_STALE_TTL_HOURS (24h), which return 'already_resolved' so
+      delayed retries cannot backdate _first_warn_dt(). failed + success=False
+      is always an idempotent 'already_resolved' no-op.
+    - Terminal rows ('sent', 'cancelled') always return 'already_resolved'
       without mutating state.
     - success=False without error_msg raises ValueError (the router translates
       to 400).
@@ -25,6 +32,7 @@ from datetime import datetime, timedelta
 from typing import Optional
 
 from injector import inject
+from sqlalchemy import or_
 
 from agentclaw.community.core.bot_dormant.datetime_utils import utc_now_naive
 from agentclaw.community.core.bot_dormant.protocols import BotServiceProtocol
@@ -180,9 +188,12 @@ class DormantInternalService:
         error_msg: Optional[str] = None,
     ) -> str:
         """Update send_status. Returns one of:
-          - 'sent'              : success=True, row was pending → set to sent
-          - 'failed'            : success=False (error_msg required) → set to failed
-          - 'already_resolved'  : row already sent/failed/cancelled → no-op
+          - 'sent'              : success=True, row was pending, or failed within
+                                  the 24h warn TTL (any age for non-warn) → set to
+                                  sent (clears error_msg)
+          - 'failed'            : success=False (error_msg required), row was pending → set to failed
+          - 'already_resolved'  : row is terminal (sent/cancelled), stale failed warn
+                                  older than 24h, or failed with success=False → no-op
           - 'not_found'         : row id does not exist
 
         Raises ValueError when success=False but error_msg missing.
@@ -191,28 +202,96 @@ class DormantInternalService:
             raise ValueError("error_msg is required when success=False")
 
         with self._db.orm_session() as session:
-            row = (
-                session.query(DormantNotifyLog)
+            if success:
+                updated = (
+                    session.query(DormantNotifyLog)
+                    .filter(
+                        DormantNotifyLog.id == notify_log_id,
+                        DormantNotifyLog.send_status == "pending",
+                    )
+                    .update(
+                        {
+                            DormantNotifyLog.send_status: "sent",
+                            DormantNotifyLog.error_msg: None,
+                        },
+                        synchronize_session=False,
+                    )
+                )
+                if updated > 0:
+                    session.commit()
+                    return "sent"
+
+                warn_cutoff = utc_now_naive() - timedelta(hours=WARN_STALE_TTL_HOURS)
+                promoted = (
+                    session.query(DormantNotifyLog)
+                    .filter(
+                        DormantNotifyLog.id == notify_log_id,
+                        DormantNotifyLog.send_status == "failed",
+                        or_(
+                            DormantNotifyLog.notify_type != "warn",
+                            DormantNotifyLog.gmt_create >= warn_cutoff,
+                        ),
+                    )
+                    .update(
+                        {
+                            DormantNotifyLog.send_status: "sent",
+                            DormantNotifyLog.error_msg: None,
+                        },
+                        synchronize_session=False,
+                    )
+                )
+                if promoted > 0:
+                    logger.info(
+                        "[DormantInternalService.mark_sent] promoted failed -> sent: id=%s",
+                        notify_log_id,
+                    )
+                    session.commit()
+                    return "sent"
+            else:
+                updated = (
+                    session.query(DormantNotifyLog)
+                    .filter(
+                        DormantNotifyLog.id == notify_log_id,
+                        DormantNotifyLog.send_status == "pending",
+                    )
+                    .update(
+                        {
+                            DormantNotifyLog.send_status: "failed",
+                            DormantNotifyLog.error_msg: error_msg,
+                        },
+                        synchronize_session=False,
+                    )
+                )
+                if updated > 0:
+                    session.commit()
+                    return "failed"
+
+            current_row = (
+                session.query(
+                    DormantNotifyLog.send_status,
+                    DormantNotifyLog.notify_type,
+                    DormantNotifyLog.gmt_create,
+                )
                 .filter(DormantNotifyLog.id == notify_log_id)
                 .first()
             )
-            if row is None:
+            if current_row is None:
                 return "not_found"
-            if row.send_status != "pending":
+
+            current_status, current_type, current_created = current_row
+            if success and current_status == "failed" and current_type == "warn":
+                logger.warning(
+                    "[DormantInternalService.mark_sent] refusing stale failed warn "
+                    "promotion: id=%s gmt_create=%s (older than %dh)",
+                    notify_log_id,
+                    current_created,
+                    WARN_STALE_TTL_HOURS,
+                )
+            else:
                 logger.warning(
                     "[DormantInternalService.mark_sent] idempotent no-op: "
                     "id=%s already in send_status=%s",
-                    notify_log_id, row.send_status,
+                    notify_log_id,
+                    current_status,
                 )
-                return "already_resolved"
-
-            if success:
-                row.send_status = "sent"
-                row.error_msg = None
-                outcome = "sent"
-            else:
-                row.send_status = "failed"
-                row.error_msg = error_msg
-                outcome = "failed"
-            session.commit()
-            return outcome
+            return "already_resolved"
