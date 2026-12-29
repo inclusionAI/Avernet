@@ -27,8 +27,12 @@ from agentclaw.community.core.agentswarm.repository.audit.impl import (
     AgentSwarmAuditWriter, AuditAction,
 )
 from agentclaw.community.adapters.http.auth.models import AuthenticatedUser
-from agentclaw.community.plugin_api.auth import AuthPlugin, AuthenticatedIdentity
 from agentclaw.community.core.agentswarm.domain import models as dm
+from tests.community.adapters.http.agentswarm.principal_doubles import (
+    RejectingCaller,
+    attach_caller,
+    verified_caller,
+)
 from agentclaw.community.core.agentswarm.service.protocols import (
     AgentSwarmConfigError, AgentDetailItem, AgentEvent, AgentMessageDetail,
     AgentAttemptDetail, AgentResultDetail, GlobalRunLimitExceeded,
@@ -165,39 +169,6 @@ class StubAgentSwarmService:
         return self.run.status.value
 
 
-class StubAuthPlugin:
-    """AuthPlugin double — resolve_user_from_request returns a principal.
-
-    The adapter's identity discipline does not read the principal for the
-    tenant parameter (tenant is an explicit per-request API parameter), so
-    this stub's tenantId only matters for identity propagation tests.
-    """
-
-    def __init__(self, tenant_id: str | None) -> None:
-        self.tenant_id = tenant_id
-
-    async def resolve_user_from_request(self, ctx) -> AuthenticatedIdentity:
-        if self.tenant_id is None:
-            raise ValueError("stub auth has no identity to return")
-        return AuthenticatedIdentity(
-            id="auth-user-1",
-            operatorName="auth-user-1",
-            outUserNo=STAFF_ID,
-            nickName="Auth User",
-            tntInstId=self.tenant_id,
-        )
-
-    async def get_login_user(self, cookie: str, referer: str | None = None):
-        raise NotImplementedError("not exercised by the agentswarm router")
-
-    def is_operator_allowed(self, staff_id: str) -> bool:
-        return True
-
-    async def authorize_entity_access(self, ctx, requested_entity_id,
-                                      requested_entity_type):
-        return requested_entity_id, requested_entity_type
-
-
 class RecordingAuditWriter:
 
     def __init__(self) -> None:
@@ -218,25 +189,20 @@ def stub() -> StubAgentSwarmService:
 
 
 @pytest.fixture()
-def auth() -> StubAuthPlugin:
-    return StubAuthPlugin(tenant_id=TENANT)
-
-
-@pytest.fixture()
 def audit() -> RecordingAuditWriter:
     return RecordingAuditWriter()
 
 
 @pytest.fixture()
-def client(stub, auth, audit) -> TestClient:
+def client(stub, audit) -> TestClient:
     app = FastAPI()
     app.include_router(router)
     register_exception_handlers(app)
     inj = injector.Injector()
     inj.binder.bind(AgentSwarmServiceProtocol, to=stub)
-    inj.binder.bind(AuthPlugin, to=auth)
     inj.binder.bind(AgentSwarmAuditWriter, to=audit)
     app.state.injector = inj
+    attach_caller(app)
     return TestClient(app)
 
 
@@ -827,30 +793,28 @@ class TestErrorMapping:
 
 class TestAuthWiring:
 
-    def test_unauthenticated_caller_gets_fastapi_401_from_auth_dep(
+    def test_unauthenticated_caller_is_refused_before_any_route_logic(
             self, stub, audit):
-        from agentclaw.community.core.errors import Unauthorized
-
-        class RejectingAuth(StubAuthPlugin):
-            async def resolve_user_from_request(self, ctx):
-                raise Unauthorized("no identity")
+        from agentclaw.community.adapters.http.openapi_v1.errors import (
+            MissingPrincipalError,
+        )
 
         app = FastAPI()
         app.include_router(router)
         register_exception_handlers(app)
-        # 401 translation for DomainError family is owned by the composed app
-        # (adapters/http/app.py _DOMAIN_ERROR_STATUS_MAP); mirror it locally so
+        # The 401 envelope is produced by the composed app's handler for
+        # ``MissingPrincipalError`` (adapters/http/app.py); mirror it locally so
         # this bare-app fixture asserts the route contract, not the map wiring.
         app.add_exception_handler(
-            Unauthorized,
+            MissingPrincipalError,
             lambda request, exc: JSONResponse(
-                {"detail": str(exc)}, status_code=401),
+                {"code": 401000, "message": "Unauthorized"}, status_code=401),
         )
         inj = injector.Injector()
         inj.binder.bind(AgentSwarmServiceProtocol, to=stub)
-        inj.binder.bind(AuthPlugin, to=RejectingAuth(tenant_id=None))
         inj.binder.bind(AgentSwarmAuditWriter, to=audit)
         app.state.injector = inj
+        attach_caller(app, RejectingCaller())
         client = TestClient(app, raise_server_exceptions=False)
 
         resp = client.post("/openapi/v1/agentswarm/runs", json=_spec_body())

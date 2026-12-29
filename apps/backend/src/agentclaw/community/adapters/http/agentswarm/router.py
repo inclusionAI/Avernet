@@ -1,7 +1,7 @@
 """agentswarm HTTP adapter — thin FastAPI router + DTO conversion.
 
 Authentication (D25): every public route resolves an authenticated
-end-user through ``CurrentUserDep`` — an anonymous caller is refused
+end-user through ``PrincipalDep`` — an anonymous caller is refused
 401 before any route logic (the read/stream/report routes enforce it
 explicitly; unauthenticated reads were the regression this contract
 now pins, since the explicit-tenant swap removed the transitive
@@ -10,9 +10,13 @@ principal dependency that used to carry the guard). ``/health`` and
 
 Tenant scope: an explicit, per-request API parameter (``SubmitRunDTO.tenant``
 on submit, ``TenantQuery`` everywhere else) — the authenticated caller
-names the tenant the run belongs to; no shipped auth profile provides a
-tenant through the principal (BCS: user_id only), so the parameter is
-the single source of tenancy here. A blank tenant is 422-closed at
+names the tenant the run belongs to. It stays a parameter rather than
+being read off the principal because the shipped community auth plugin
+(BCS) populates no tenant at all: an identity set carrying only a user
+falls back to ``DEFAULT_AVERNET_TENANT`` silently, so reading
+``principal.tenant`` would quietly scope every request to the default
+tenant instead of refusing. The parameter is therefore the single
+source of tenancy here. A blank tenant is 422-closed at
 validation; no fallback resolves one. Cross-tenant access is refused
 at the data layer (repo scoping), so it is indistinguishable from an
 unknown run: the same 404 both ways, no "forbidden" oracle.
@@ -101,8 +105,10 @@ from agentclaw.community.adapters.http.agentswarm.schemas import (
     DefinitionVersionsDTO, DefinitionVersionDTO, QueryDefinitionsDTO,
     UpdateDefinitionDTO,
 )
-from agentclaw.community.adapters.http.auth.dependencies import get_current_user
-from agentclaw.community.adapters.http.auth.models import AuthenticatedUser
+from agentclaw.community.adapters.http.openapi_v1.dependencies import (
+    Principal,
+    require_principal,
+)
 
 logger = get_logger("agentswarm")
 
@@ -116,17 +122,18 @@ AgentSwarmAuditWriterDep = Annotated[
     AgentSwarmAuditWriter,
     Injected(AgentSwarmAuditWriter),
 ]
-CurrentUserDep = Annotated[AuthenticatedUser, Depends(get_current_user)]
-
-
+PrincipalDep = Annotated[Principal, Depends(require_principal)]
 
 router = APIRouter(prefix="/openapi/v1/agentswarm", tags=["agentswarm"])
 
 # The tenant scope is an explicit, per-request API parameter on this
 # surface: the authenticated caller names the tenant the run belongs to,
-# fail-closed 400 when absent. No shipped auth profile provides a tenant
-# through the principal (BCS: user_id only), so the parameter is the single
-# source of tenancy here; cross-tenant access stays refused at the data
+# fail-closed 400 when absent. It is not read off the principal because the
+# shipped community auth plugin (BCS) supplies no tenant: a user-only
+# identity set makes ``VerifiedCaller.tenant`` fall back to
+# ``DEFAULT_AVERNET_TENANT`` silently, so reading it would scope every
+# request to the default tenant rather than refuse. The parameter stays the
+# single source of tenancy here; cross-tenant access is refused at the data
 # layer (repo scoping, D25 unchanged).
 TenantQuery = Annotated[
     str,
@@ -287,7 +294,7 @@ def authorization_gate_deltas(
 async def submit_run(
     dto: SubmitRunDTO,
     svc: AgentSwarmServiceDep,
-    user: CurrentUserDep,
+    principal: PrincipalDep,
     audit_writer: AgentSwarmAuditWriterDep,
     request: Request,
     wait: bool = Query(False, description="block until terminal and return the full run"),
@@ -311,7 +318,7 @@ async def submit_run(
     if dto.bot_refs:
         bot_specs, bot_provenance = await resolve_bot_refs(
             dto.bot_refs,
-            owner_id=user.staffId,
+            owner_id=principal.user_id,
             request=request,
             tenant=tenant,
         )
@@ -332,14 +339,14 @@ async def submit_run(
         )
     if exported or dto.bot_refs or dto.expert_refs:
         dto = dto.model_copy(update={"agents": [], "bot_refs": [], "expert_refs": []})
-        req = _to_domain(dto, user.staffId)
+        req = _to_domain(dto, principal.user_id)
         req = dataclasses.replace(
             req,
             agents=tuple(exported),
             bot_ref_provenance=tuple(provenance),
         )
     else:
-        req = _to_domain(dto, user.staffId)
+        req = _to_domain(dto, principal.user_id)
     try:
         if wait:
             run = await svc.submit_sync(req)
@@ -349,29 +356,29 @@ async def submit_run(
             run_id = await svc.submit_async(req)
             summary = SubmitRunResponseDTO(run_id=run_id)
     except TenantRunLimitExceeded:
-        _audit(audit_writer, tenant=tenant, actor=user.staffId,
+        _audit(audit_writer, tenant=tenant, actor=principal.user_id,
                action=AuditAction.SUBMIT_REJECTED, reason="tenant_limit")
         raise
     except UserRunLimitExceeded:
-        _audit(audit_writer, tenant=tenant, actor=user.staffId,
+        _audit(audit_writer, tenant=tenant, actor=principal.user_id,
                action=AuditAction.SUBMIT_REJECTED, reason="user_limit")
         raise
     except GlobalRunLimitExceeded:
-        _audit(audit_writer, tenant=tenant, actor=user.staffId,
+        _audit(audit_writer, tenant=tenant, actor=principal.user_id,
                action=AuditAction.SUBMIT_REJECTED, reason="global_limit")
         raise
     except QueueDepthExceeded:
-        _audit(audit_writer, tenant=tenant, actor=user.staffId,
+        _audit(audit_writer, tenant=tenant, actor=principal.user_id,
                action=AuditAction.SUBMIT_REJECTED, reason="queue_depth")
         raise
     except AgentSwarmConfigError:
-        _audit(audit_writer, tenant=tenant, actor=user.staffId,
+        _audit(audit_writer, tenant=tenant, actor=principal.user_id,
                action=AuditAction.SUBMIT_REJECTED, reason="config_missing")
         raise
     except IdentitySourceRequired:
         # No approval-gated path exists, so this is a caller error, not a
         # transient condition: 400 and the message names the missing field.
-        _audit(audit_writer, tenant=tenant, actor=user.staffId,
+        _audit(audit_writer, tenant=tenant, actor=principal.user_id,
                action=AuditAction.SUBMIT_REJECTED, reason="identity_source_missing")
         raise
     except IdentitySourceInvalid as exc:
@@ -380,14 +387,14 @@ async def submit_run(
         # reason distinguishes a Bot the caller cannot use from a passport
         # that could not be looked up, so an audit reader can tell an outage
         # apart from a caller mistake.
-        _audit(audit_writer, tenant=tenant, actor=user.staffId,
+        _audit(audit_writer, tenant=tenant, actor=principal.user_id,
                action=AuditAction.SUBMIT_REJECTED,
                reason=f"identity_source_invalid_{exc.reason or 'unknown'}")
         raise
     except AgentReferenceUnresolved as exc:
         # Absent, deleted and another owner's definition all answer alike, so a
         # caller cannot use this path to probe the id space.
-        _audit(audit_writer, tenant=tenant, actor=user.staffId,
+        _audit(audit_writer, tenant=tenant, actor=principal.user_id,
                action=AuditAction.SUBMIT_REJECTED,
                reason="agent_reference_unresolved")
         raise HTTPException(
@@ -399,11 +406,11 @@ async def submit_run(
         # name too long to spawn. These are caller errors about the request, not
         # server faults, so they answer 422 with their own explanation instead of
         # surfacing as a 500. Before this, both fell through unhandled.
-        _audit(audit_writer, tenant=tenant, actor=user.staffId,
+        _audit(audit_writer, tenant=tenant, actor=principal.user_id,
                action=AuditAction.SUBMIT_REJECTED,
                reason="roster_rejected")
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    _audit(audit_writer, tenant=tenant, actor=user.staffId,
+    _audit(audit_writer, tenant=tenant, actor=principal.user_id,
            action=AuditAction.SUBMIT_ACCEPTED, run_id=run_id)
     return summary
 
@@ -413,7 +420,7 @@ async def cancel_run(
     run_id: str,
     svc: AgentSwarmServiceDep,
     tenant: TenantQuery,
-    user: CurrentUserDep,
+    principal: PrincipalDep,
     audit_writer: AgentSwarmAuditWriterDep,
 ) -> CancelResponseDTO:
     # Ownership is checked before the mutation: a run outside the caller's set
@@ -421,17 +428,17 @@ async def cancel_run(
     # still audited -- a caller probing ids they cannot see is exactly what the
     # trail exists to record.
     try:
-        _owned_or_404(svc.get_run(run_id, tenant), user.staffId)
+        _owned_or_404(svc.get_run(run_id, tenant), principal.user_id)
     except HTTPException:
-        _audit(audit_writer, tenant=tenant, actor=user.staffId,
+        _audit(audit_writer, tenant=tenant, actor=principal.user_id,
                action=AuditAction.CANCEL_REQUESTED, reason="not_found")
         raise
     status = await svc.cancel(run_id, tenant)
     if status == "not_found":
-        _audit(audit_writer, tenant=tenant, actor=user.staffId,
+        _audit(audit_writer, tenant=tenant, actor=principal.user_id,
                action=AuditAction.CANCEL_REQUESTED, reason="not_found")
         raise HTTPException(status_code=404, detail="run not found")
-    _audit(audit_writer, tenant=tenant, actor=user.staffId,
+    _audit(audit_writer, tenant=tenant, actor=principal.user_id,
            action=AuditAction.CANCEL_REQUESTED, run_id=run_id)
     return CancelResponseDTO(run_id=run_id, status=status)
 
@@ -441,10 +448,10 @@ async def get_run(
     run_id: str,
     svc: AgentSwarmServiceDep,
     tenant: TenantQuery,
-    user: CurrentUserDep,
+    principal: PrincipalDep,
 ) -> RunSummaryDTO:
     run = svc.get_run(run_id, tenant)
-    _owned_or_404(run, user.staffId)
+    _owned_or_404(run, principal.user_id)
     return _to_summary(run)
 
 
@@ -452,7 +459,7 @@ async def get_run(
 async def list_runs(
     svc: AgentSwarmServiceDep,
     tenant: TenantQuery,
-    user: CurrentUserDep,
+    principal: PrincipalDep,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     status: RunStatus | None = Query(None),
@@ -472,7 +479,7 @@ async def list_runs(
     # Scoped to the caller: a tenant is a group, not a person, so a tenant-wide
     # list would show one member another's prompts.
     rp = svc.list_runs(tenant, status, page=page, page_size=page_size,
-                       owner_id=user.staffId,
+                       owner_id=principal.user_id,
                        sort=sort, order=order, keyword=keyword)
     return RunListDTO(
         items=[_to_summary(r) for r in rp.items],
@@ -487,18 +494,18 @@ async def run_detail(
     run_id: str,
     svc: AgentSwarmServiceDep,
     tenant: TenantQuery,
-    user: CurrentUserDep,
+    principal: PrincipalDep,
     request: Request,
 ) -> RunDetailDTO:
     from agentclaw.community.core.agentswarm.service.protocols import RunDetail
 
     detail: RunDetail | None = svc.get_run_detail(run_id, tenant)
-    _owned_or_404(detail, user.staffId)
+    _owned_or_404(detail, principal.user_id)
     return _to_detail_dto(
         detail,
-        resolve_bot_name=_bot_name_resolver(request, user.staffId),
+        resolve_bot_name=_bot_name_resolver(request, principal.user_id),
         resolve_definition_name=_definition_name_resolver(
-            svc, tenant, user.staffId,
+            svc, tenant, principal.user_id,
         ),
     )
 
@@ -508,7 +515,7 @@ async def stream_run(
     run_id: str,
     svc: AgentSwarmServiceDep,
     tenant: TenantQuery,
-    _user: CurrentUserDep,
+    principal: PrincipalDep,
 ) -> StreamingResponse:
     def _sse(event: str, data: dict) -> str:
         evt = StreamEventDTO(event=event, run_id=run_id, data=data)
@@ -579,7 +586,7 @@ async def report(
     run_id: str,
     svc: AgentSwarmServiceDep,
     tenant: TenantQuery,
-    _user: CurrentUserDep,
+    principal: PrincipalDep,
 ) -> HTMLResponse:
     run = svc.get_run(run_id, tenant)
     if run is None:
@@ -783,19 +790,19 @@ async def create_definition(
     body: CreateDefinitionDTO,
     svc: AgentSwarmServiceDep,
     tenant: TenantQuery,
-    user: CurrentUserDep,
+    principal: PrincipalDep,
     audit_writer: AgentSwarmAuditWriterDep,
 ) -> DefinitionDTO:
     try:
         created = svc.create_definition(
-            tenant=tenant, owner_id=user.staffId, name=body.name,
+            tenant=tenant, owner_id=principal.user_id, name=body.name,
             role=body.role, instructions=body.instructions, kind=body.kind,
             model=body.model, engine=body.engine or "",
             bot_type=body.bot_type or "personal",
             manifest_document=body.manifest_document,
         )
     except DefinitionNameConflict as exc:
-        _audit(audit_writer, tenant=tenant, actor=user.staffId,
+        _audit(audit_writer, tenant=tenant, actor=principal.user_id,
                action=AuditAction.DEFINITION_NAME_CONFLICT)
         raise HTTPException(
             status_code=409,
@@ -803,12 +810,12 @@ async def create_definition(
                    f"{exc.name!r} already exists",
         ) from exc
     except DefinitionManifestInvalid as exc:
-        _audit(audit_writer, tenant=tenant, actor=user.staffId,
+        _audit(audit_writer, tenant=tenant, actor=principal.user_id,
                action=AuditAction.DEFINITION_MANIFEST_REJECTED)
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    _audit(audit_writer, tenant=tenant, actor=user.staffId,
+    _audit(audit_writer, tenant=tenant, actor=principal.user_id,
            action=AuditAction.DEFINITION_CREATED)
     return _definition_dto(created)
 
@@ -818,10 +825,10 @@ async def list_definitions(
     body: QueryDefinitionsDTO,
     svc: AgentSwarmServiceDep,
     tenant: TenantQuery,
-    user: CurrentUserDep,
+    principal: PrincipalDep,
 ) -> DefinitionListDTO:
     found = svc.list_definitions(
-        tenant, user.staffId, name_filter=body.name,
+        tenant, principal.user_id, name_filter=body.name,
         page=body.page, page_size=body.page_size,
     )
     return DefinitionListDTO(
@@ -837,10 +844,10 @@ async def get_definition(
     body: DefinitionIdDTO,
     svc: AgentSwarmServiceDep,
     tenant: TenantQuery,
-    user: CurrentUserDep,
+    principal: PrincipalDep,
 ) -> DefinitionDTO:
     d = svc.get_definition(
-        AgentDefinitionId(body.definition_id), tenant, user.staffId,
+        AgentDefinitionId(body.definition_id), tenant, principal.user_id,
     )
     return _definition_dto(_definition_or_404(d, body.definition_id))
 
@@ -850,10 +857,10 @@ async def list_definition_versions(
     body: DefinitionIdDTO,
     svc: AgentSwarmServiceDep,
     tenant: TenantQuery,
-    user: CurrentUserDep,
+    principal: PrincipalDep,
 ) -> DefinitionVersionsDTO:
     versions = svc.list_definition_versions(
-        AgentDefinitionId(body.definition_id), tenant, user.staffId,
+        AgentDefinitionId(body.definition_id), tenant, principal.user_id,
     )
     if not versions:
         # No row at all: absent, or another owner's. Reported alike so the id
@@ -885,13 +892,13 @@ async def update_definition(
     body: UpdateDefinitionDTO,
     svc: AgentSwarmServiceDep,
     tenant: TenantQuery,
-    user: CurrentUserDep,
+    principal: PrincipalDep,
     audit_writer: AgentSwarmAuditWriterDep,
 ) -> DefinitionDTO:
     try:
         updated = svc.update_definition(
             definition_id=AgentDefinitionId(body.definition_id), tenant=tenant,
-            owner_id=user.staffId, expected_row_id=body.definition_row_id,
+            owner_id=principal.user_id, expected_row_id=body.definition_row_id,
             name=body.name, role=body.role, instructions=body.instructions,
             kind=body.kind, model=body.model, engine=body.engine or "",
             bot_type=body.bot_type or "personal",
@@ -900,7 +907,7 @@ async def update_definition(
     except AgentSwarmRunNotFoundError as exc:
         raise HTTPException(status_code=404, detail="definition not found") from exc
     except DefinitionRowConflict as exc:
-        _audit(audit_writer, tenant=tenant, actor=user.staffId,
+        _audit(audit_writer, tenant=tenant, actor=principal.user_id,
                action=AuditAction.DEFINITION_ROW_CONFLICT)
         # Two different refusals share 409, so each says which it is: a name the
         # caller already uses, or a version that moved on under them.
@@ -909,7 +916,7 @@ async def update_definition(
             detail=f"definition_version_conflict: {exc}",
         ) from exc
     except DefinitionNameConflict as exc:
-        _audit(audit_writer, tenant=tenant, actor=user.staffId,
+        _audit(audit_writer, tenant=tenant, actor=principal.user_id,
                action=AuditAction.DEFINITION_NAME_CONFLICT)
         raise HTTPException(
             status_code=409,
@@ -917,12 +924,12 @@ async def update_definition(
                    f"{exc.name!r} already exists",
         ) from exc
     except DefinitionManifestInvalid as exc:
-        _audit(audit_writer, tenant=tenant, actor=user.staffId,
+        _audit(audit_writer, tenant=tenant, actor=principal.user_id,
                action=AuditAction.DEFINITION_MANIFEST_REJECTED)
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    _audit(audit_writer, tenant=tenant, actor=user.staffId,
+    _audit(audit_writer, tenant=tenant, actor=principal.user_id,
            action=AuditAction.DEFINITION_REVISED)
     return _definition_dto(updated)
 
@@ -932,14 +939,14 @@ async def delete_definition(
     body: DefinitionIdDTO,
     svc: AgentSwarmServiceDep,
     tenant: TenantQuery,
-    user: CurrentUserDep,
+    principal: PrincipalDep,
     audit_writer: AgentSwarmAuditWriterDep,
 ) -> dict[str, int]:
     retired = svc.delete_definition(
-        AgentDefinitionId(body.definition_id), tenant, user.staffId,
+        AgentDefinitionId(body.definition_id), tenant, principal.user_id,
     )
     if retired == 0:
         raise HTTPException(status_code=404, detail="definition not found")
-    _audit(audit_writer, tenant=tenant, actor=user.staffId,
+    _audit(audit_writer, tenant=tenant, actor=principal.user_id,
            action=AuditAction.DEFINITION_DELETED)
     return {"retired": retired}

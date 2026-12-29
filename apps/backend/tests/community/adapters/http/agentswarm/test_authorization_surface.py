@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import injector
 
+from tests.community.adapters.http.agentswarm.principal_doubles import attach_caller
 from agentclaw.community.adapters.http.agentswarm.router import (
     authorization_gate_deltas, register_exception_handlers, router,
 )
@@ -140,9 +141,9 @@ def client(stub) -> TestClient:
     register_exception_handlers(app)
     inj = injector.Injector()
     inj.binder.bind(AgentSwarmServiceProtocol, to=stub)
-    inj.binder.bind(AuthPlugin, to=StubAuthPlugin())
     inj.binder.bind(AgentSwarmAuditWriter, to=RecordingAuditWriter())
     app.state.injector = inj
+    attach_caller(app, user_id=STAFF_ID)
     return TestClient(app)
 
 
@@ -587,11 +588,11 @@ def _provenance_client(stub, bot_repo) -> TestClient:
     register_exception_handlers(app)
     inj = injector.Injector()
     inj.binder.bind(AgentSwarmServiceProtocol, to=stub)
-    inj.binder.bind(AuthPlugin, to=StubAuthPlugin())
     inj.binder.bind(AgentSwarmAuditWriter, to=RecordingAuditWriter())
     from agentclaw.community.core.repository.protocols.bot import BotRepository
     inj.binder.bind(BotRepository, to=bot_repo)
     app.state.injector = inj
+    attach_caller(app, user_id=STAFF_ID)
     return TestClient(app)
 
 
@@ -668,9 +669,9 @@ def test_run_detail_without_a_bot_binding_still_renders():
     register_exception_handlers(app)
     inj = injector.Injector()
     inj.binder.bind(AgentSwarmServiceProtocol, to=stub)
-    inj.binder.bind(AuthPlugin, to=StubAuthPlugin())
     inj.binder.bind(AgentSwarmAuditWriter, to=RecordingAuditWriter())
     app.state.injector = inj
+    attach_caller(app, user_id=STAFF_ID)
 
     resp = TestClient(app).get(
         "/openapi/v1/agentswarm/runs/run-1/detail", params={"tenant": TENANT},

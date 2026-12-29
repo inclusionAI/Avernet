@@ -16,12 +16,34 @@ from typing import Any
 
 from agentclaw.community.api.agentswarm_service import AgentSwarmServiceProtocol
 from agentclaw.community.core.agentswarm.domain import models as dm
+from tests.community.adapters.http.agentswarm.principal_doubles import (
+    install_verifier_key,
+    principal_header,
+)
 from tests.community.framework import (
     CaseInput,
     ExpectError,
     ExpectSuccess,
-    endpoint_test,
+    endpoint_test as _endpoint_test,
 )
+
+
+def endpoint_test(**kwargs: Any):
+    """Register a case whose seed also installs the token's signing key.
+
+    Every case here carries a signed principal, so the verifier has to hold the
+    matching key before the request runs — process-wide state the case seeds
+    would otherwise each have to remember.
+    """
+    inner_seed = kwargs.get("seed")
+
+    def seed(world: Any) -> None:
+        install_verifier_key()
+        if inner_seed is not None:
+            inner_seed(world)
+
+    kwargs["seed"] = seed
+    return _endpoint_test(**kwargs)
 
 _BASE = "/openapi/v1/agentswarm/agent/definitions"
 _TENANT = "endpoint-test"
@@ -90,12 +112,12 @@ def _seed_bot_definition(world: Any) -> dm.AgentDefinition:
     )
 
 
-# The ``test`` deploy profile binds the LOCAL auth plugin, which resolves
-# identity from a ``staff_id`` cookie or an ``x-user-id`` header — no JWT. The
-# definitions routes derive their owner from that principal, so every case
-# carries it and every seed enables the same plugin the request will use.
-_HEADERS = {"x-user-id": _OWNER}
-_OTHER_HEADERS = {"x-user-id": _OTHER}
+# The definitions routes are public-surface routes: they authenticate through
+# the gateway-forwarded signed principal, and derive their owner from it. Each
+# case carries a real signed token and every seed installs the key that token
+# was signed with, so these cases exercise the same chain production runs.
+_HEADERS = principal_header(_OWNER)
+_OTHER_HEADERS = principal_header(_OTHER)
 
 
 def _seed_with_auth(world: Any, **kw: Any) -> dm.AgentDefinition:
