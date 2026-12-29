@@ -235,6 +235,18 @@ class BotRunAbortService(Protocol):
         """Idempotently cancel exactly one run after caller ownership validation."""
         ...
 
+    async def abort_run_by_id(self, run_id: str) -> BotRunAbortResult:
+        """Abort exactly one run by ID and report whether it was affected.
+
+        Resolves the run directly, so it also covers runs without queue work
+        items and includes pending work.
+
+        Raises:
+            KeyError: The run ID is unknown.
+            BotRunAlreadyTerminatedError: The run is already terminal.
+        """
+        ...
+
     async def abort_runs_by_session(
         self, session_id: str, bot_id: str
     ) -> BotRunAbortResult:

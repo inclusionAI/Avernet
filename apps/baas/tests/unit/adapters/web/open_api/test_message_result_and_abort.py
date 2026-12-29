@@ -329,9 +329,12 @@ class TestAbortMessage:
 
     @staticmethod
     def _make_abort_service(result=None, error=None):
-        service = MagicMock(spec=["abort_runs_by_session"])
+        service = MagicMock(spec=["abort_runs_by_session", "abort_run_by_id"])
         service.abort_runs_by_session = AsyncMock(
             return_value=result, side_effect=None if error is None else error
+        )
+        service.abort_run_by_id = AsyncMock(
+            return_value=BotRunAbortResult(aborted=False, aborted_run_ids=[])
         )
         return service
 
@@ -393,6 +396,87 @@ class TestAbortMessage:
         abort_service.abort_runs_by_session.assert_awaited_once_with(
             "sess-extra", "bot-1:entity-1"
         )
+
+    @pytest.mark.asyncio
+    async def test_non_queue_run_aborted_by_run_id(self):
+        """Session miss (no queue work item) falls back to cancelling the run itself."""
+        api_key = _make_api_key_record()
+        record = _make_run_record(metadata={"session_id": "sess-1"})
+        abort_service = self._make_abort_service(
+            BotRunAbortResult(aborted=False, aborted_run_ids=[])
+        )
+        abort_service.abort_run_by_id = AsyncMock(
+            return_value=BotRunAbortResult(aborted=True, aborted_run_ids=["msg-001"])
+        )
+
+        with patch(
+            "secbaas.community.adapters.web.routers.open_api.message_router.validate_policy",
+            return_value="bot-1:entity-1",
+        ):
+            result = await abort_message(
+                message_id="msg-001",
+                api_key_record=api_key,
+                bot_runner=self._make_runner(record),
+                bot_run_abort_service=abort_service,
+            )
+
+        assert result.code == 0
+        assert result.data.aborted is True
+        assert result.data.aborted_run_ids == ["msg-001"]
+        abort_service.abort_run_by_id.assert_awaited_once_with("msg-001")
+
+    @pytest.mark.asyncio
+    async def test_queue_run_aborted_by_session_skips_run_id(self):
+        """Session hit already cancelled the run; the run-id abort is not repeated."""
+        api_key = _make_api_key_record()
+        record = _make_run_record(metadata={"session_id": "sess-1"})
+        abort_service = self._make_abort_service(
+            BotRunAbortResult(aborted=True, aborted_run_ids=["msg-001"])
+        )
+
+        with patch(
+            "secbaas.community.adapters.web.routers.open_api.message_router.validate_policy",
+            return_value="bot-1:entity-1",
+        ):
+            result = await abort_message(
+                message_id="msg-001",
+                api_key_record=api_key,
+                bot_runner=self._make_runner(record),
+                bot_run_abort_service=abort_service,
+            )
+
+        assert result.data.aborted is True
+        assert result.data.aborted_run_ids == ["msg-001"]
+        abort_service.abort_run_by_id.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_terminal_non_queue_run_returns_410(self):
+        """Session miss plus a terminal run raises 410 via the run-id abort."""
+        api_key = _make_api_key_record()
+        record = _make_run_record(metadata={"session_id": "sess-1"})
+        abort_service = self._make_abort_service(
+            BotRunAbortResult(aborted=False, aborted_run_ids=[])
+        )
+        abort_service.abort_run_by_id = AsyncMock(
+            side_effect=BotRunAlreadyTerminatedError()
+        )
+
+        with (
+            patch(
+                "secbaas.community.adapters.web.routers.open_api.message_router.validate_policy",
+                return_value="bot-1:entity-1",
+            ),
+            pytest.raises(HTTPException) as exc,
+        ):
+            await abort_message(
+                message_id="msg-001",
+                api_key_record=api_key,
+                bot_runner=self._make_runner(record),
+                bot_run_abort_service=abort_service,
+            )
+
+        assert exc.value.status_code == status.HTTP_410_GONE
+        assert exc.value.detail["code"] == "run_terminated"
 
     @pytest.mark.asyncio
     async def test_non_system_app_type_returns_403(self):

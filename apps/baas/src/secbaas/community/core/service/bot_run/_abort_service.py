@@ -28,6 +28,30 @@ class DefaultBotRunAbortService:
         await self._abort_surface.abort_run(run_id)
         self._cancel_local_run(run_id)
 
+    async def abort_run_by_id(self, run_id: str) -> BotRunAbortResult:
+        """Abort exactly one run by ID and report whether it was affected.
+
+        Resolves the run directly instead of through queue work items, so it
+        also covers non-queue dispatchers and pending work. Unknown run IDs
+        propagate ``KeyError``; terminal runs raise 410.
+        """
+        outcome = await self._abort_surface.abort_run_by_id(run_id)
+
+        if outcome.had_terminal:
+            raise BotRunAlreadyTerminatedError()
+        if outcome.aborted_run_ids:
+            self._cancel_local_run(run_id)
+
+        logger.info(
+            "[bot_run.abort] run_id=%s aborted=%s",
+            run_id,
+            bool(outcome.aborted_run_ids),
+        )
+        return BotRunAbortResult(
+            aborted=bool(outcome.aborted_run_ids),
+            aborted_run_ids=list(outcome.aborted_run_ids),
+        )
+
     async def abort_runs_by_session(
         self, session_id: str, bot_id: str
     ) -> BotRunAbortResult:

@@ -170,6 +170,119 @@ async def test_abort_runs_by_session_empty_session_or_bot_returns_empty(repo, qu
     assert out.aborted_run_ids == [] and out.had_terminal is False
 
 
+def _insert_non_queue_run(
+    repo: OrmBotRunRepository, bot_id: str, session_id: str
+) -> str:
+    """只写 baas_bot_run，不写队列工作项，模拟 TaskMessageDispatcher 的 run。"""
+    run_id = uuid4().hex
+    repo.insert_run(
+        run_id=run_id,
+        bot_id=bot_id,
+        api_key_prefix="sk-",
+        message_long="m",
+        metadata=None,
+    )
+    repo.update_session_id(run_id, session_id)
+    return run_id
+
+
+async def test_abort_runs_by_session_ignores_non_queue_run(repo, queue):
+    """Session scoping stays queue-only: a non-queue run is not found by it."""
+    run_id = _insert_non_queue_run(repo, "bot-1", "sess-nq")
+    repo.mark_running(run_id)
+    worker = _worker(queue, repo, ResultGuardExecutor(_CompletingExecutor(repo), repo))
+
+    outcome = await worker.abort_runs_by_session("sess-nq", "bot-1")
+
+    assert outcome.aborted_run_ids == [] and outcome.had_terminal is False
+    assert repo.get_by_run_id(run_id).status == "RUNNING"
+
+
+async def test_abort_run_by_id_aborts_non_queue_running_run_and_notifies_engine(
+    repo,
+    queue,
+):
+    """Non-queue RUNNING run: ABORTED, engine notified, abort_dispatched marked."""
+    run_id = _insert_non_queue_run(repo, "bot-1", "sess-nq")
+    assert repo.mark_running(run_id)
+    calls: list[tuple[str, str | None]] = []
+
+    async def notifier(session_id: str, rid: str | None) -> None:
+        calls.append((session_id, rid))
+
+    worker = _worker(
+        queue,
+        repo,
+        ResultGuardExecutor(_CompletingExecutor(repo), repo),
+        run_repository=repo,
+        engine_abort_notifier=notifier,
+    )
+
+    outcome = await worker.abort_run_by_id(run_id)
+
+    assert outcome.aborted_run_ids == [run_id] and outcome.had_terminal is False
+    run = repo.get_by_run_id(run_id)
+    assert run.status == "ABORTED"
+    assert run.result_extra["abort_requires_engine"] is True
+    assert run.result_extra["abort_dispatched"] is True
+    assert calls == [("sess-nq", run_id)]
+    assert queue.get_by_run_id(run_id) is None
+
+
+async def test_abort_run_by_id_aborts_non_queue_pending_run_without_engine_notify(
+    repo,
+    queue,
+):
+    """Non-queue PENDING run (e.g. waiting on a slot) is aborted before mark_running."""
+    run_id = _insert_non_queue_run(repo, "bot-1", "sess-nq")
+    notifier = AsyncMock()
+    worker = _worker(
+        queue,
+        repo,
+        ResultGuardExecutor(_CompletingExecutor(repo), repo),
+        run_repository=repo,
+        engine_abort_notifier=notifier,
+    )
+
+    outcome = await worker.abort_run_by_id(run_id)
+
+    assert outcome.aborted_run_ids == [run_id]
+    run = repo.get_by_run_id(run_id)
+    assert run.status == "ABORTED"
+    assert run.result_extra["abort_requires_engine"] is False
+    assert run.result_extra["abort_dispatched"] is True
+    notifier.assert_not_awaited()
+    assert repo.mark_running(run_id) is False
+
+
+async def test_abort_run_by_id_terminal_run_reports_had_terminal(repo, queue):
+    """Terminal run: had_terminal=True, no state change, no engine notify."""
+    run_id = _insert_non_queue_run(repo, "bot-1", "sess-nq")
+    repo.mark_running(run_id)
+    repo.update_result(run_id, "done", {"session_id": "sess-nq"})
+    notifier = AsyncMock()
+    worker = _worker(
+        queue,
+        repo,
+        ResultGuardExecutor(_CompletingExecutor(repo), repo),
+        run_repository=repo,
+        engine_abort_notifier=notifier,
+    )
+
+    outcome = await worker.abort_run_by_id(run_id)
+
+    assert outcome.aborted_run_ids == [] and outcome.had_terminal is True
+    assert repo.get_by_run_id(run_id).status == "COMPLETED"
+    notifier.assert_not_awaited()
+
+
+async def test_abort_run_by_id_unknown_run_raises_key_error(repo, queue):
+    worker = _worker(queue, repo, ResultGuardExecutor(_CompletingExecutor(repo), repo))
+
+    with pytest.raises(KeyError):
+        await worker.abort_run_by_id(uuid4().hex)
+
+
 async def test_abort_runs_by_session_engine_notifier_best_effort(repo, queue):
     """engine_abort_notifier is awaited once per (bot,session); failure logged, not raised."""
     run_id = _insert_with_session(repo, queue, "bot-1", "sess-abort")

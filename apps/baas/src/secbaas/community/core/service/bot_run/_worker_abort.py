@@ -6,7 +6,10 @@ import asyncio
 from typing import TYPE_CHECKING
 from weakref import WeakValueDictionary
 
-from secbaas.community.core.repository.bot_run import BotRunRepository
+from secbaas.community.core.repository.bot_run import (
+    TERMINAL_STATUSES,
+    BotRunRepository,
+)
 from secbaas.community.core.repository.bot_run_queue import BotRunQueueRepository
 from secbaas.community.logger import get_logger
 
@@ -110,3 +113,27 @@ class BotRunCancellation:
             if run is not None and run.status == "ABORTED":
                 aborted_run_ids.append(record.run_id)
         return AbortOutcome(aborted_run_ids=aborted_run_ids, had_terminal=False)
+
+    async def abort_run_by_id(self, run_id: str) -> AbortOutcome:
+        """按 run_id 取消单个 run，不依赖队列工作项。
+
+        非队列 dispatcher 的 run 没有队列记录，``abort_runs_by_session`` 无法
+        命中；本方法直接按 ``baas_bot_run`` 定位，PENDING / RUNNING 均可取消，
+        复用 ``abort_run`` 完成持久化、引擎通知与取消信号发布。已终结的 run
+        不产生副作用，仅通过 ``had_terminal`` 区分 410。
+
+        Raises:
+            KeyError: run_id 不存在。
+        """
+        run = self._run_repository.get_by_run_id(run_id)
+        if run is None:
+            raise KeyError(run_id)
+        if run.status in TERMINAL_STATUSES:
+            return AbortOutcome(aborted_run_ids=[], had_terminal=True)
+
+        await self.abort_run(run_id)
+        settled = self._run_repository.get_by_run_id(run_id)
+        aborted = settled is not None and settled.status == "ABORTED"
+        return AbortOutcome(
+            aborted_run_ids=[run_id] if aborted else [], had_terminal=False
+        )

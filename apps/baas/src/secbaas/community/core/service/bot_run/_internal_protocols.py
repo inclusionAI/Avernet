@@ -445,6 +445,15 @@ class BotRunAbortSurface(Protocol):
         """Persist and propagate cancellation for exactly one run."""
         ...
 
+    async def abort_run_by_id(self, run_id: str) -> AbortOutcome:
+        """Cancel exactly one run by ID without relying on a queue work item.
+
+        Covers runs dispatched by non-queue dispatchers. PENDING and RUNNING
+        are both eligible; a terminal run yields ``had_terminal=True`` with no
+        side effects. Raises ``KeyError`` for an unknown run ID.
+        """
+        ...
+
     async def abort_runs_by_session(self, session_id: str, bot_id: str) -> AbortOutcome:
         """取消目标 bot 在该 session 下所有 RUNNING 的 run。
 

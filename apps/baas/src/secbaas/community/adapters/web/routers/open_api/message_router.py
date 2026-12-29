@@ -596,19 +596,26 @@ async def abort_message(
         abort_result = await bot_run_abort_service.abort_runs_by_session(
             session_id, bot_id
         )
+        aborted_run_ids = list(abort_result.aborted_run_ids)
+        # Session scoping only sees queue work items; a run dispatched by a
+        # non-queue dispatcher has none, so cancel the stored run itself.
+        if message_id not in aborted_run_ids:
+            run_result = await bot_run_abort_service.abort_run_by_id(message_id)
+            aborted_run_ids.extend(run_result.aborted_run_ids)
+        aborted = bool(aborted_run_ids)
 
         logger.info(
             f"abort_message handled: message_id={message_id}, "
-            f"session_id={session_id}, aborted={abort_result.aborted}, "
-            f"aborted_run_ids={abort_result.aborted_run_ids}"
+            f"session_id={session_id}, aborted={aborted}, "
+            f"aborted_run_ids={aborted_run_ids}"
         )
 
         return MessageAbortResponse(
             code=0,
             message="success",
             data=MessageAbortResponseData(
-                aborted=abort_result.aborted,
-                aborted_run_ids=abort_result.aborted_run_ids,
+                aborted=aborted,
+                aborted_run_ids=aborted_run_ids,
             ),
         )
 
