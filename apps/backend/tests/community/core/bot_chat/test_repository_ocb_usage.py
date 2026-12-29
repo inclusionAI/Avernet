@@ -484,7 +484,8 @@ def _delimiter_error(statement, value):
 def test_otel_retries_only_failed_insert_on_fresh_session(monkeypatch, connector_db, kind, value, expected):
     db = connector_db
     repo = BotChatDbRepository(db)
-    data = dict(trace_id="t", input=value, payload_digest="original")
+    metadata = {"delimiter note": 1}
+    data = dict(trace_id="t", input=value, metadata=metadata, payload_digest="original")
     if kind == "trace":
         write, model = repo.upsert_ocb_trace, AcOtelLogTrace
     else:
@@ -508,6 +509,8 @@ def test_otel_retries_only_failed_insert_on_fresh_session(monkeypatch, connector
     with db.orm_session() as session:
         row = session.query(model).one()
         assert row.input == expected
+        assert json.loads(row.metadata_json) == {"deli_iter note": 1}
+        assert metadata == {"delimiter note": 1}
         assert row.payload_digest == "original"
 
 
@@ -515,7 +518,7 @@ def test_otel_retries_only_failed_insert_on_fresh_session(monkeypatch, connector
     ("Use delimiter Bob's CSV", 2),
     ("Use delimiter to split CSV", 2),
     ("No directive here", 1),
-    ('{"delimiter Bob\'s key": 1}', 1),
+    ('{"delimiter Bob\'s key": 1}', 2),
 ])
 def test_otel_delimiter_retry_is_bounded(connector_db, value, attempts):
     db = connector_db
@@ -565,7 +568,7 @@ def test_otel_retry_preserves_concurrent_insert(monkeypatch, connector_db):
         assert session.query(AcOtelLogTrace).one().input == "concurrent"
 
 
-@pytest.mark.parametrize("failure", ["update", "disconnect", "other_driver", "syntax"])
+@pytest.mark.parametrize("failure", ["update", "disconnect", "other_driver", "syntax", "unrelated_decode"])
 def test_otel_does_not_replay_uncertain_failures(connector_db, failure):
     from sqlalchemy.exc import ProgrammingError
 
@@ -582,12 +585,42 @@ def test_otel_does_not_replay_uncertain_failures(connector_db, failure):
     def reject(conn, cursor, statement, parameters, context, executemany):
         if statement.startswith(("INSERT", "UPDATE")):
             attempts.append(statement)
+            if failure == "unrelated_decode":
+                raise UnicodeDecodeError("utf-8", bytes([0xe6]), 0, 1, "unexpected end of data")
             if failure == "syntax":
                 raise ProgrammingError(statement, {"input": value}, Exception(1064, "syntax error"))
             error = _delimiter_error(statement, value)
             error.connection_invalidated = failure == "disconnect"
             raise error
 
-    with pytest.raises(ProgrammingError if failure == "syntax" else InterfaceError):
+    expected = {"syntax": ProgrammingError, "unrelated_decode": UnicodeDecodeError}
+    with pytest.raises(expected.get(failure, InterfaceError)):
         repo.upsert_ocb_trace(dict(trace_id="t", input=value))
     assert len(attempts) == 1
+
+
+@pytest.mark.parametrize("update", [False, True])
+def test_otel_unicode_delimiter_with_real_connector_splitter(connector_db, update):
+    splitter = pytest.importorskip("mysql.connector._scripting")
+    converter = pytest.importorskip("mysql.connector.conversion").MySQLConverter
+    repo = BotChatDbRepository(connector_db)
+    if update:
+        repo.upsert_ocb_trace(dict(trace_id="t", input="previous"))
+    attempts = []
+
+    @event.listens_for(connector_db._engine, "before_cursor_execute")
+    def split_bound_text(conn, cursor, statement, parameters, context, executemany):
+        if statement.startswith(("INSERT", "UPDATE")):
+            value = context.compiled_parameters[0]["input"]
+            attempts.append(value)
+            query = b"SELECT '" + converter.escape(value.encode()) + b"'"
+            list(splitter.split_multi_statement(query))
+
+    text = "Use delimiter 中文 Bob's CSV"
+    if update:
+        with pytest.raises(UnicodeDecodeError):
+            repo.upsert_ocb_trace(dict(trace_id="t", input=text))
+        assert attempts == [text]
+    else:
+        assert repo.upsert_ocb_trace(dict(trace_id="t", input=text)) == "inserted"
+        assert attempts == [text, "Use deli_iter 中文 Bob's CSV"]
