@@ -1,3 +1,4 @@
+import { CompressionSteps } from './CompressionSteps'
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -104,6 +105,7 @@ function CompressionTimeline({ events }: { events: CompressionObservation[] }) {
               {event.fallbackReason && <span className="rounded bg-amber-50 px-1.5 py-0.5 text-amber-700">{event.fallbackReason}</span>}
               {event.skipReason && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-600">跳过：{event.skipReason}</span>}
             </div>
+            {event.steps?.length ? <CompressionSteps steps={event.steps} /> : null}
           </article>
         )
       })}
