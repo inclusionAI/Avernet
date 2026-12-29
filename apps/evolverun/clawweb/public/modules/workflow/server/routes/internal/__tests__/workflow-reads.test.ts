@@ -73,6 +73,16 @@ describe("internal workflow reads", () => {
     expect(await response.json()).toEqual({ success: true, data: [] });
   });
 
+  it("returns an empty list without loading the catalog when the requested Bot has no viewable workflows", async () => {
+    seedWorkflows();
+    const listSummaries = vi.spyOn(repo, "listSummaries");
+
+    const response = await post("/reads/workflows", { botOwnerId: "owner", botId: "bot" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ success: true, data: [] });
+    expect(listSummaries).not.toHaveBeenCalled();
+  });
+
   it("lists only workflows granted to the exact Bot and applies optional search", async () => {
     seedWorkflows();
     grant("bot", "owner", "alpha");

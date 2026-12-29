@@ -94,6 +94,10 @@ export function createInternalWorkflowReadsRouter(
       // Keep discovery and detail on one repository predicate. An absent grant
       // is fail-closed and must never be treated as unrestricted access.
       const viewableIds = await botPermRepo.getViewableWorkflowIdsForBot(input.botOwnerId, input.botId);
+      if (viewableIds.size === 0) {
+        res.json({ success: true, data: [] });
+        return;
+      }
       const rows = await workflowSpecRepo.listSummaries();
       const needle = input.search?.trim().toLowerCase();
       const data = rows
