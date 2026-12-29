@@ -1,13 +1,57 @@
-"""Public-API error types with no heavy imports.
+"""Public-API error types importing nothing from the service layer.
 
-Kept dependency-free so the lightweight schema / cluster modules can raise these
-without pulling in the service layer (which would create an import cycle). The
+Kept lean (framework types only) so the lightweight schema / cluster modules
+can raise these without pulling in the service layer (which would create an
+import cycle). ``fastapi`` is a framework dependency every adapter already
+shares, so the ``HTTPException`` subclass below imports it freely. The
 error → HTTP/envelope mapping lives in ``responses.py``.
 """
 
 from __future__ import annotations
 
+from fastapi import HTTPException
+
 from agentclaw.community.plugin_api.staff_dept import DeptLookupError as DeptLookupError
+
+
+class DeliberatelyDisabledHTTPError(HTTPException):
+    """A 503 that is a deployment answer, not an operational fault.
+
+    Subclasses answer "this control plane is switched off in this deployment" —
+    the app-level ``HTTPException`` handler grades every ``>= 500`` at ERROR,
+    which fed the 5xx incident stream one alarm line per request from
+    deployments that *deliberately* run the feature disabled. This base — and
+    only it — is graded WARNING there, so the carve-out is positive-typed:
+    any other 5xx, present or future, keeps the ERROR grading. The wire
+    contract is untouched: status, envelope and ``detail`` stay exactly what
+    plain ``HTTPException`` produced.
+    """
+
+
+class BackendRsiDisabledError(DeliberatelyDisabledHTTPError):
+    """``Backend RSI is not enabled`` — the evolution control router's config gate.
+
+    Raised by ``require_backend`` when ``EvolutionControlConfig.catalog_source``
+    is not ``"backend"`` — the dataclass default and any deployment without an
+    ``evolution_control`` section. The service is up; the backend was never
+    enabled here.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(503, "Backend RSI is not enabled")
+
+
+class EvolutionExecutionDisabledError(DeliberatelyDisabledHTTPError):
+    """``Backend evolution execution is not enabled`` — the run lane's admission gate.
+
+    Raised by ``admitted_scope`` when the deployment admits no execution lane
+    for the addressed Bot. Same family and same grading as
+    :class:`BackendRsiDisabledError`: a configured-off refusal, not a failure
+    of a running backend.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(503, "Backend evolution execution is not enabled")
 
 
 class ClusterMismatchError(Exception):
