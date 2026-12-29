@@ -87,23 +87,23 @@ async fn a_call_runs_from_hint_to_end_in_the_contract_order() {
 }
 
 #[tokio::test]
-async fn the_hint_is_acked_only_after_the_claim_decision() {
+async fn transient_claim_error_is_retried_locally_without_waiting_for_supervision() {
     let rig = Rig::new().await;
     let events = rig.agent.start_stream();
     rig.worker.create().await;
     rig.worker.notify().await;
-    // The first claim fails at its first write: no decision, so no ack.
+    // The first claim fails at its first write; bounded local retry succeeds.
     rig.store.fail_write(1);
     let _running = rig.start();
-    // The hint stays pending and comes back through the idle takeover.
-    until("the call is claimed on redelivery", || async { rig.phase().await == "accepted" }).await;
+    until("the call is claimed on local retry", || async { rig.phase().await == "accepted" }).await;
     events.send(final_event()).unwrap();
     until("the call ends", || async { rig.phase().await == "ended" }).await;
     assert_eq!(rig.agent.count("start"), 1);
+    assert_eq!(rig.store.count("stream.claim_idle"), 0);
 }
 
 #[tokio::test]
-async fn hints_for_calls_with_nothing_to_do_are_acked_and_dropped() {
+async fn hints_for_calls_with_nothing_to_do_are_handled_and_dropped() {
     let rig = Rig::new().await;
     // A hint for a dispatch that does not exist, and a repeat for an ended one.
     rig.worker.notify_did(&Did("s0042.7f3a9c.b21e.n9.a1".into())).await;
@@ -117,21 +117,10 @@ async fn hints_for_calls_with_nothing_to_do_are_acked_and_dropped() {
     settle().await;
     assert_eq!(rig.agent.count("start"), 1, "late and repeated hints are harmless");
     assert_eq!(running.active().await, 0);
-    // Nothing is left pending in the group.
-    let mut board = rig.board_config();
-    board.reclaim_min_idle = std::time::Duration::ZERO;
-    let mut other = bcs_service_api::port::repo::distributed::dispatch::DispatchQueuePort::notifications(
-        &queue_with(&rig.store, rig.membership.clone(), board),
-        pool(),
-        instance("conn-99"),
-    )
-    .await
-    .unwrap();
-    let left = other
-        .receive(std::num::NonZeroU32::new(10).unwrap(), std::time::Duration::from_millis(40))
-        .await
-        .unwrap();
-    assert!(left.is_empty(), "{left:?}");
+    assert_eq!(rig.store.count("stream.create_group"), 0);
+    assert_eq!(rig.store.count("stream.read_group"), 0);
+    assert_eq!(rig.store.count("stream.ack"), 0);
+    assert_eq!(rig.store.count("stream.claim_idle"), 0);
 }
 
 #[tokio::test]

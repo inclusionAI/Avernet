@@ -66,50 +66,31 @@ use std::time::Duration;
 
 /// Settings of the dispatch-board providers (queue, held handles, feed).
 ///
-/// Plain words for the stream terms below:
-/// - a **group read** asks the store for new hints on behalf of this
-///   Connector inside the consumer group `connectors`; each hint is handed to
-///   exactly one Connector of the group and stays "pending" under it until it
-///   is acknowledged;
-/// - an **idle takeover** moves hints that sat pending under some Connector
-///   (usually a crashed one) for too long over to this Connector, so they are
-///   handled again.
+/// The command feed reads each owned partition with pure-read, single-key
+/// blocking `XREAD` and in-memory cursors, seeding unseeded acquisitions from
+/// the stream tail via `XREVRANGE`.
 #[derive(Debug, Clone)]
 pub struct DispatchBoardConfig {
-    /// Identifies the store in command deliveries, e.g. `tbase`. `ack`
-    /// refuses a delivery that names another backend.
+    /// Identifies the store in command deliveries, e.g. `tbase`.
     pub backend: BackendId,
     /// Command-stream partitions; the same value the Worker posts with.
     /// No default: a mismatch would make the two sides disagree on where a
     /// dispatch's hints are.
     pub streams: CommandStreams,
-    /// Longest wait of one blocking group read: how long the store holds a
-    /// group read open when a partition has no new hint. Default 1 s.
+    /// Longest wait of one blocking `XREAD`: how long the store holds a
+    /// partition read open when it has no new hint. Default 1 s.
     pub read_block: Duration,
-    /// Entries one group read or idle takeover page may return. Default 64
-    /// (`READ_BATCH`).
+    /// Entries one `XREAD` call may return. Default 64 (`READ_BATCH`).
     pub read_batch: NonZeroU32,
-    /// How often hints left pending by other consumers are taken over: one
-    /// idle-takeover round at most every this long. Default 10 s.
-    pub reclaim_every: Duration,
-    /// A pending hint is taken over once it was idle this long, i.e. delivered
-    /// and not acknowledged for this long. Default 30 s, so that a live
-    /// Connector normally acknowledges first.
-    pub reclaim_min_idle: Duration,
+    /// Maximum tail entries replayed on an unseeded partition acquisition
+    /// (`XREVRANGE key + - COUNT K`), deduplicated by `did` in memory.
+    /// Default 64 (`READ_BATCH`); `0` starts at pure tail (`COUNT 1`) without
+    /// replaying existing entries.
+    pub initial_tail_replay: u32,
     /// Attempts of one conditional write before it reports contention.
     /// Used by the held handle's transitions (read, decide, write; a rejected
     /// write re-reads and tries again). Must be above 0. Default 5.
     pub write_attempts: u32,
-    /// Whether opening the command feed creates the consumer group on every
-    /// partition (one command per partition, answered "already exists" when
-    /// the group is there). Default `true`.
-    ///
-    /// With `false` opening sends no group-creation command. A group or
-    /// stream that is missing is then created by the feed's first read of
-    /// that partition, from the beginning of the stream, so no hint is
-    /// skipped. This needs a store whose group read of a missing group or
-    /// stream answers `GroupMissing` (part of the `StreamGroups` contract).
-    pub create_groups_on_open: bool,
 }
 
 impl DispatchBoardConfig {
@@ -121,15 +102,13 @@ impl DispatchBoardConfig {
             streams,
             read_block: Duration::from_secs(1),
             read_batch: READ_BATCH,
-            reclaim_every: Duration::from_secs(10),
-            reclaim_min_idle: Duration::from_secs(30),
+            initial_tail_replay: READ_BATCH.get(),
             write_attempts: 5,
-            create_groups_on_open: true,
         }
     }
 }
 
-/// Default page size of group reads and idle takeover (64 entries).
+/// Default page size of `XREAD` and initial tail replay (64 entries).
 /// `NonZeroU32::new` returns an `Option`; the `None` arm is never taken.
 const READ_BATCH: NonZeroU32 = match NonZeroU32::new(64) {
     Some(batch) => batch,
@@ -154,10 +133,10 @@ pub struct StoreDispatchQueue {
 }
 
 impl StoreDispatchQueue {
-    /// Fails when a store lacks `PersistentJsonMerge`, `ZSet`, `Stream` or `StreamGroups`.
+    /// Fails when a store lacks `PersistentJsonMerge`, `ZSet`, or `Stream`.
     /// Checked at startup so a Connector never starts on a store that cannot
-    /// fence or group-read (spec rule B21). Also fails (`dispatch_board_config`)
-    /// when `write_attempts` is 0 or `read_block` is zero.
+    /// fence or read command streams (spec rule B21). Also fails
+    /// (`dispatch_board_config`) when `write_attempts` is 0 or `read_block` is zero.
     #[allow(clippy::too_many_arguments, reason = "one handle per store port")]
     pub fn new(
         json: Arc<dyn JsonStorePlugin>,
@@ -173,7 +152,6 @@ impl StoreDispatchQueue {
             (json.as_ref(), StoreCapability::PersistentJsonMerge),
             (zset.as_ref(), StoreCapability::ZSet),
             (stream.as_ref(), StoreCapability::Stream),
-            (stream.as_ref(), StoreCapability::StreamGroups),
         ])?;
         if config.write_attempts == 0 || config.read_block.is_zero() {
             return Err(StoreError::Invalid {
@@ -509,9 +487,8 @@ impl DispatchQueuePort for StoreDispatchQueue {
         }
     }
 
-    /// Opens this instance's command feed for `pool`: joins the consumer
-    /// group on every partition. One feed per Connector process run. It reads
-    /// nothing until `assign` names the partitions this instance owns.
+    /// Opens this instance's pure-read command feed for `pool`. Sends no store
+    /// commands until `assign` names the partitions this instance owns.
     async fn notifications(
         &self,
         pool: PoolId,

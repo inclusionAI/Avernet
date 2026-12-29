@@ -20,33 +20,37 @@ fn members(rig: &mut Rig) -> Arc<Members> {
 }
 
 #[tokio::test]
-async fn former_owners_long_read_is_fenced_and_reposts_start_only_once() {
+async fn former_owners_long_read_is_aborted_on_revocation_and_reposts_start_only_once() {
+    use std::sync::atomic::Ordering;
     let mut rig = Rig::new().await;
     let members = members(&mut rig);
     let _events = rig.agent.start_stream();
     let mut ports = rig.ports();
     let mut board = rig.board_config();
     board.read_block = Duration::from_secs(120);
-    board.reclaim_every = Duration::from_secs(10);
     ports.queue = Arc::new(queue_owned(&rig.store, members.clone(), Arc::new(rig.owners.clone()), board));
     let engine = bcs_dist_connector::ConnectorEngine::new(rig.config.clone(), ports).unwrap();
     let old = tokio::spawn(async move { engine.run().await });
-    until("outstanding group read", || async { rig.store.count("stream.read_group") == 1 }).await;
+    until("outstanding blocking read", || async { rig.store.count("stream.read") == 1 }).await;
     use bcs_service_api::port::repo::distributed::ownership::{MembershipPort, RuntimeRole};
     members.register(instance("conn-07"), RuntimeRole::Connector,
         "http://conn-07.example.test:8080".into(), Duration::from_secs(3)).await.unwrap();
     rig.owners.set(0, &instance("conn-07"), 2);
-    settle().await;
+    // Revocation immediately aborts the former owner's long blocking XREAD.
+    until("former owner aborted its blocking read", || async {
+        rig.store.reads_aborted.load(Ordering::SeqCst) >= 1 && rig.store.reads_in_flight.load(Ordering::SeqCst) == 0
+    })
+    .await;
+    assert_eq!(rig.store.count("stream.read_group"), 0);
+    assert_eq!(rig.store.count("stream.ack"), 0);
     rig.worker.create().await;
     rig.worker.notify().await;
-    until("late hint acknowledged", || async { rig.store.count("stream.ack") == 1 }).await;
-    assert_eq!(rig.store.count("stream.read_group"), 1);
+    settle().await;
     assert_eq!(rig.agent.count("start"), 0);
     let _new = rig.start_as("conn-07");
-    rig.worker.notify().await;
     until("new owner accepted", || async { rig.phase().await == "accepted" }).await;
     rig.worker.notify().await;
-    until("both reposts acknowledged", || async { rig.store.count("stream.ack") == 3 }).await;
+    settle().await;
     assert_eq!(rig.agent.count("start"), 1);
     old.abort();
 }
@@ -249,6 +253,7 @@ async fn a_handoff_for_another_instance_or_while_draining_is_not_committed() {
         from: from.clone(),
         target: instance(target),
         grace: Duration::from_secs(1),
+        resume_cursor: None,
     };
     assert_eq!(running.engine.accept_handoff(offer("conn-99")).await.unwrap(), HandoffOutcome::Fenced);
     running.engine.drain(Duration::from_millis(10)).await.unwrap();

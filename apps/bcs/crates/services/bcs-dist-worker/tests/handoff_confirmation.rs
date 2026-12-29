@@ -21,6 +21,7 @@ fn request(from: ShardClaim, target: Instance) -> HandoffRequest {
         from,
         target,
         grace: Duration::from_secs(5),
+        resume_cursor: None,
     }
 }
 

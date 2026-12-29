@@ -155,7 +155,7 @@ async fn repeated_claim_must_not_start_a_second_actor() -> ContractResult {
 }
 
 #[tokio::test]
-async fn command_notification_checks_identity_and_repeated_ack() -> ContractResult {
+async fn command_notification_checks_identity_and_repeated_mark_handled() -> ContractResult {
     let delivery = || CommandDelivery {
         hop: Default::default(),
         compensation: false,
@@ -163,16 +163,29 @@ async fn command_notification_checks_identity_and_repeated_ack() -> ContractResu
         did: dispatch_view().spec.did,
         backend: BackendId("fixture".into()),
         consumer_generation: "2".into(),
-        opaque: "notification-a".into(),
+        opaque: "p0:1-0".into(),
     };
+    let cursor = Some((
+        ShardClaim {
+            shard: ShardId(0),
+            owner: ShardOwner {
+                instance: Instance {
+                    node: "conn-1".into(),
+                    incarnation: "inc-1".into(),
+                },
+                epoch: WorkerEpoch(1),
+            },
+        },
+        "1-0".to_owned(),
+    ));
     let mut script = Script::default()
         .expect(
             "CommandFeedPort::receive",
             (NonZeroU32::MIN, Duration::from_secs(1)),
             ok(vec![delivery()]),
         )
-        .expect("CommandFeedPort::ack", (delivery(),), ok(()))
-        .expect("CommandFeedPort::ack", (delivery(),), ok(()));
+        .expect("CommandFeedPort::mark_handled", (delivery(),), cursor.clone())
+        .expect("CommandFeedPort::mark_handled", (delivery(),), cursor);
     command_feed_port_contract_tests(&mut script, &dispatch_view().spec.did).await?;
     script.done();
     Ok(())
