@@ -192,3 +192,70 @@ async def test_restart_keeps_first_evaluation_deadline(
         clock.now += 900
         row = journal.get("bot", state.rid)
     assert deadlines == [1000 + expected] * 2
+
+
+def test_launch_ack_reused_and_unconfirmed_intent_never_reissued(state, monkeypatch):
+    from unittest.mock import Mock
+
+    from agentclaw.community.core.evolution_runs.control.driver import ApiMountDriver
+    from agentclaw.community.core.evolution_runs.mount_driver import (
+        MountRunDriver,
+        MountRunState,
+    )
+
+    root = "rsi/runs/" + state.rid
+    spec = NS(run_id=state.rid, scope="bot", run_oss_prefix=lambda: root, baseline=None)
+    api = dict(environment="test", tenant="test", owner="owner", manifest=[])
+    state.journal.move(
+        state.row, "running", dict(spec={"api": api}, recover_start=True)
+    )
+    state.store.create_once = state.blobs.setdefault
+    launched = MountRunState(
+        state.rid,
+        "strategy_running",
+        1234,
+        sandbox_id="sandbox",
+        ownership={"rsi_run": state.rid},
+    )
+    start = Mock(return_value=launched)
+    monkeypatch.setattr(MountRunDriver, "start_strategy", start)
+    for journal in (state.journal, state.second):
+        driver = ApiMountDriver(
+            journal=journal, coordinator=Mock(), store=state.store, sandbox=Mock()
+        )
+        assert driver.start_strategy(spec) == launched
+    del state.blobs[root + "/host/strategy-start.json"]
+    assert driver.start_strategy(spec).phase == "pending"
+    start.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_failed_heartbeat_stops_worker_without_publishing(state, monkeypatch):
+    monkeypatch.setattr(recovery, "HEARTBEAT_SECONDS", 0.01)
+    lease = await recovery.RunLease.claim(state.journal, state.row, "evaluation")
+    state.second.move(lease.row, "cancelled", lease.row["payload"])
+
+    async def work():
+        async with lease.heartbeat():
+            await asyncio.Event().wait()
+
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(asyncio.create_task(work()), timeout=3)
+    await lease.relinquish()
+    assert state.journal.get("bot", state.rid)["state"] == "cancelled"
+
+
+@pytest.mark.asyncio
+async def test_checkpoint_io_failure_preserves_last_pointer(state):
+    from unittest.mock import Mock
+
+    lease = await recovery.RunLease.claim(state.journal, state.row, "evaluation")
+    cp = recovery.EvalCheckpoint(lease, state.store)
+    await cp.save("p/0", {"score": 1})
+    previous = lease.row["payload"]["eval_checkpoints"]
+    state.store.read_bytes = Mock(side_effect=OSError("unavailable"))
+    with pytest.raises(recovery.CheckpointError):
+        await cp.save("p/0", {"score": 2})
+    with pytest.raises(recovery.CheckpointError):
+        await cp.load("p/0")
+    assert state.second.get("bot", state.rid)["payload"]["eval_checkpoints"] == previous

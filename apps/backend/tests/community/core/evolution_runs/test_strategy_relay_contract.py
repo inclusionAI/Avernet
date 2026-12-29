@@ -425,3 +425,49 @@ async def test_follow_up_belongs_to_the_original_slot(run, monkeypatch, mode):
     assert [c.args[0] for c in runtime.chat.await_args_list] == [REQUEST["input"]] + (
         [strategy_wakeup.WAKE_MESSAGE] if enabled else []
     )
+
+
+@pytest.mark.parametrize("mismatch", [False, True])
+async def test_dispatcher_shutdown_reattaches_confirmed_slot(run, mismatch):
+    import asyncio
+    from uuid import uuid4
+
+    run.row["deadline"] = time.time() + 3600
+
+    def move(row, state, payload):
+        assert run.row["fence"] == row["fence"]
+        run.row = row | {"state": state, "payload": payload, "fence": uuid4().hex}
+        return run.row
+
+    journal = NS(get=lambda *_: run.row, move=move)
+    started = asyncio.Event()
+
+    async def block(prompt):
+        started.set()
+        await asyncio.Event().wait()
+
+    first = Runtime(run.store)
+    first.chat.side_effect = block
+    first._resume_chat = AsyncMock()
+    task = asyncio.create_task(first.run_slot(run.row, journal, 0, "pin", REQUEST))
+    await asyncio.wait_for(started.wait(), 5)
+    second = Runtime(run.store)
+    second._resume_chat = AsyncMock(return_value="resumed")
+    assert await second.run_slot(run.row, journal, 0, "pin", REQUEST) is None
+    await first.shutdown()
+    await asyncio.gather(task, return_exceptions=True)
+    assert run.row["payload"]["execution_lease"]["until"] == 0
+    if mismatch:
+        second.child["device_id"] = "changed"
+        with pytest.raises(StrategyBotError, match="binding_mismatch"):
+            await second.run_slot(run.row, journal, 0, "pin", REQUEST)
+        second._resume_chat.assert_not_awaited()
+    else:
+        for _ in range(2):
+            assert (
+                await second.run_slot(run.row, journal, 0, "pin", REQUEST) == "resumed"
+            )
+        second._resume_chat.assert_awaited_once()
+        assert second._resume_chat.await_args.args[-1]["session"] == "session"
+    first.chat.assert_awaited_once()
+    second.chat.assert_not_awaited()
