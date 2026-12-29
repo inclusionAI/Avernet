@@ -4,6 +4,7 @@ import * as ctrl from '@/services/backendApi/bots/privateBotSessionController';
 import { getBotIamToken } from '@/services/backendApi/privateChat/iamTokenController';
 import * as botSessionService from '@/services/workspace/botSessionService';
 import type { BotChatSessionView, ChatBotView } from '@/services/workspace/botSessionService';
+import { mapBotSessionMessages } from '@/services/workspace/botSessionMessageMapper';
 import { useBotChat } from '@/pages/Workspace/hooks/useBotChat';
 import { readPersistedBotChatRun } from '@/services/workspace/botChatRunResumeStorage';
 import { useConversationStore } from '@/stores/conversationStore';
@@ -656,5 +657,243 @@ describe('useBotChat cross-bot switch-back session resume integration', () => {
 
     expect(mockControllers[0].sendRequestCalls).toHaveLength(0);
     expect(result.current.chat.isRequesting).toBe(false);
+  });
+
+  it('defect 1 regression: deduplicates recently completed plain-text and tool-call turns when conversationRoundId differs from WS runId', async () => {
+    const persisted = mapBotSessionMessages([
+      {
+        message_id: 'u-tool-1',
+        session_id: 'sess-shared',
+        role: 'user',
+        content: 'check hostname',
+        gmt_create: '2026-12-29T08:10:00.000Z',
+        history_meta: { conversationRoundId: '8e04a82f-round-uuid' },
+      },
+      {
+        message_id: 't-use-1',
+        session_id: 'sess-shared',
+        role: 'tool_use',
+        content: '',
+        gmt_create: '2026-12-29T08:10:01.000Z',
+        history_meta: { conversationRoundId: '8e04a82f-round-uuid' },
+        metadata: { tool_call_id: 'call_host_1', tool_name: 'exec', arguments: { command: 'hostname' } },
+      },
+      {
+        message_id: 't-res-1',
+        session_id: 'sess-shared',
+        role: 'tool_result',
+        content: 'sim-box',
+        gmt_create: '2026-12-29T08:10:02.000Z',
+        history_meta: { conversationRoundId: '8e04a82f-round-uuid' },
+        metadata: { tool_call_id: 'call_host_1', tool_name: 'exec', result: 'sim-box' },
+      },
+      {
+        message_id: 'a-tool-1',
+        session_id: 'sess-shared',
+        role: 'assistant',
+        content: 'Hostname is sim-box.',
+        gmt_create: '2026-12-29T08:10:03.000Z',
+        history_meta: { conversationRoundId: '8e04a82f-round-uuid' },
+      },
+    ]);
+    listMessagesPageSpy.mockResolvedValue({
+      messages: persisted,
+      total: persisted.length,
+      rawCount: 4,
+    });
+    mockNextSendRequestHandler = async (_method, _params, controller) => {
+      controller.emitFrame({
+        type: 'event',
+        event: 'agent',
+        payload: {
+          sessionKey: 'sess-shared',
+          runId: 'a178f3dc-ws-run',
+          resumeSeq: 1,
+          stream: 'tool',
+          data: { phase: 'start', toolCallId: 'call_host_1', name: 'exec', args: { command: 'hostname' } },
+        },
+      });
+      controller.emitFrame({
+        type: 'event',
+        event: 'agent',
+        payload: {
+          sessionKey: 'sess-shared',
+          runId: 'a178f3dc-ws-run',
+          resumeSeq: 2,
+          stream: 'tool',
+          data: { phase: 'result', toolCallId: 'call_host_1', name: 'exec', result: 'sim-box', isError: false },
+        },
+      });
+      controller.emitFrame({
+        type: 'event',
+        event: 'chat',
+        payload: {
+          sessionKey: 'sess-shared',
+          runId: 'a178f3dc-ws-run',
+          resumeSeq: 3,
+          state: 'final',
+          ts: Date.parse('2026-12-29T08:10:03.200Z'),
+          message: { role: 'assistant', content: [{ type: 'text', text: 'Hostname is sim-box.' }] },
+        },
+      });
+      return {
+        resumed: true,
+        runId: 'a178f3dc-ws-run',
+        state: 'final',
+        replayCount: 3,
+        lastResumeSeq: 3,
+        startedAt: Date.parse('2026-12-29T08:10:00.200Z'),
+      };
+    };
+
+    const { result } = renderHook(() => useBotChat(botA, sessionA));
+    await waitFor(() => expect(result.current.historyReady).toBe(true));
+    await waitFor(() => expect(mockControllers[0]?.sendRequestCalls.length).toBe(1));
+
+    expect(result.current.chat.isRequesting).toBe(false);
+    expect(result.current.chat.messages.filter((m) => m.role === 'assistant')).toHaveLength(1);
+    expect(result.current.chat.messages.some((m) => m.id.startsWith('resume:'))).toBe(false);
+    expect(result.current.chat.messages.map((m) => m.role)).toEqual(['user', 'assistant']);
+  });
+
+  it('defect 2 regression: first-turn empty GET /messages restores user bubble and replaces synthetic resume bubble on terminal sync', async () => {
+    const finalPersisted = mapBotSessionMessages([
+      {
+        message_id: 'u-first-1',
+        session_id: 'sess-shared',
+        role: 'user',
+        content: 'first turn question',
+        gmt_create: '2026-12-29T08:20:00.000Z',
+        history_meta: { conversationRoundId: 'round-first-1' },
+      },
+      {
+        message_id: 'a-first-1',
+        session_id: 'sess-shared',
+        role: 'assistant',
+        content: 'first turn answer',
+        gmt_create: '2026-12-29T08:20:03.000Z',
+        history_meta: { conversationRoundId: 'round-first-1' },
+      },
+    ]);
+
+    // First loadHistory (on immediate switch-back) returns empty; post-terminal sync returns persisted user+assistant.
+    listMessagesPageSpy
+      .mockResolvedValueOnce({ messages: [], total: 0, rawCount: 0 })
+      .mockResolvedValue({ messages: finalPersisted, total: 2, rawCount: 2 });
+
+    mockNextSendRequestHandler = async () => ({
+      resumed: true,
+      runId: 'ws-run-first-1',
+      state: 'running',
+      replayCount: 0,
+      lastResumeSeq: 0,
+      startedAt: Date.parse('2026-12-29T08:20:00.200Z'),
+    });
+
+    const { result } = renderHook(() => useBotChat(botA, sessionA));
+    await waitFor(() => expect(result.current.historyReady).toBe(true));
+    await waitFor(() => expect(result.current.chat.isRequesting).toBe(true));
+
+    // Stream arrives while initial history was empty -> shows live assistant output.
+    act(() => {
+      mockControllers[0].emitFrame({
+        type: 'event',
+        event: 'agent',
+        payload: {
+          sessionKey: 'sess-shared',
+          runId: 'ws-run-first-1',
+          resumeSeq: 1,
+          stream: 'assistant',
+          data: { text: 'first turn answer', delta: 'first turn answer' },
+        },
+      });
+    });
+    await waitFor(() => expect(result.current.chat.messages).toHaveLength(1));
+
+    // Run reaches final -> authoritative history sync runs and converges to [user, persistedAssistant] with zero duplicates.
+    act(() => {
+      mockControllers[0].emitFrame({
+        type: 'event',
+        event: 'chat',
+        payload: {
+          sessionKey: 'sess-shared',
+          runId: 'ws-run-first-1',
+          resumeSeq: 2,
+          state: 'final',
+          ts: Date.parse('2026-12-29T08:20:03.200Z'),
+          message: { role: 'assistant', content: [{ type: 'text', text: 'first turn answer' }] },
+        },
+      });
+    });
+
+    await waitFor(() => expect(result.current.chat.isRequesting).toBe(false));
+    await waitFor(() => expect(result.current.chat.messages.map((m) => m.id)).toEqual(['u-first-1', 'a-first-1']));
+    expect(result.current.chat.messages[0]).toMatchObject({ role: 'user', content: 'first turn question' });
+    expect(result.current.chat.messages[1]).toMatchObject({ role: 'assistant', content: 'first turn answer' });
+  });
+
+  it('defect 2 regression: keeps synthetic resume bubble while persistence lags, then converges on bounded retry', async () => {
+    const finalPersisted = mapBotSessionMessages([
+      {
+        message_id: 'u-lag-1',
+        session_id: 'sess-shared',
+        role: 'user',
+        content: 'lagged question',
+        gmt_create: '2026-12-29T08:25:00.000Z',
+        history_meta: { conversationRoundId: 'round-lag-1' },
+      },
+      {
+        message_id: 'a-lag-1',
+        session_id: 'sess-shared',
+        role: 'assistant',
+        content: 'lagged answer',
+        gmt_create: '2026-12-29T08:25:02.000Z',
+        history_meta: { conversationRoundId: 'round-lag-1' },
+      },
+    ]);
+
+    // Call 1 (initial): empty; Call 2 (immediate terminal sync): still empty (lag); Call 3 (bounded retry): persisted!
+    listMessagesPageSpy
+      .mockResolvedValueOnce({ messages: [], total: 0, rawCount: 0 })
+      .mockResolvedValueOnce({ messages: [], total: 0, rawCount: 0 })
+      .mockResolvedValue({ messages: finalPersisted, total: 2, rawCount: 2 });
+
+    mockNextSendRequestHandler = async () => ({
+      resumed: true,
+      runId: 'ws-run-lag-1',
+      state: 'running',
+      replayCount: 0,
+      lastResumeSeq: 0,
+      startedAt: Date.parse('2026-12-29T08:25:00.100Z'),
+    });
+
+    const { result } = renderHook(() => useBotChat(botA, sessionA));
+    await waitFor(() => expect(result.current.historyReady).toBe(true));
+    await waitFor(() => expect(result.current.chat.isRequesting).toBe(true));
+
+    act(() => {
+      mockControllers[0].emitFrame({
+        type: 'event',
+        event: 'chat',
+        payload: {
+          sessionKey: 'sess-shared',
+          runId: 'ws-run-lag-1',
+          resumeSeq: 1,
+          state: 'final',
+          ts: Date.parse('2026-12-29T08:25:02.200Z'),
+          message: { role: 'assistant', content: [{ type: 'text', text: 'lagged answer' }] },
+        },
+      });
+    });
+
+    await waitFor(() => expect(result.current.chat.isRequesting).toBe(false));
+    // During lag (after call 2 returned empty), resumed answer is NOT lost.
+    expect(result.current.chat.messages.some((m) => m.content === 'lagged answer')).toBe(true);
+
+    // Bounded retry (~600ms) fetches persisted user + assistant and replaces synthetic bubble cleanly.
+    await waitFor(
+      () => expect(result.current.chat.messages.map((m) => m.id)).toEqual(['u-lag-1', 'a-lag-1']),
+      { timeout: 3000 },
+    );
   });
 });

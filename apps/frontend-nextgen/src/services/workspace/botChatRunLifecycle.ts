@@ -63,9 +63,11 @@ interface ActiveRun {
 
 export interface BotChatRunResumeState {
   active: boolean;
+  settled?: boolean;
   runId?: string;
   messageId?: string;
   startedAt?: number;
+  finalTs?: number;
   resumed?: boolean;
 }
 
@@ -163,7 +165,7 @@ export function installBotChatRunLifecycle(
       ...message,
       extra: {
         ...(message.extra ?? {}),
-        ...(run.runId ? { runId: run.runId, conversationRoundId: run.runId } : {}),
+        ...(run.runId ? { runId: run.runId } : {}),
         resumedRun: true,
         ...(run.startedAt !== undefined ? { resumeStartedAt: run.startedAt } : {}),
         ...(run.finalTs !== undefined ? { resumeFinalTs: run.finalTs } : {}),
@@ -193,7 +195,14 @@ export function installBotChatRunLifecycle(
     if (clearStorage && resumeScope) clearPersistedBotChatRun(resumeScope, prev?.runId);
     active = undefined;
     if (prev?.resumed && !prev.silentTerminalReplay) {
-      options?.onResumeStateChange?.({ active: false });
+      options?.onResumeStateChange?.({
+        active: false,
+        settled: true,
+        runId: prev.runId,
+        messageId: prev.messageId,
+        startedAt: prev.startedAt,
+        finalTs: prev.finalTs,
+      });
     }
   };
 

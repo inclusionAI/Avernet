@@ -33,6 +33,10 @@ function getToolMetadata(message: BotMessageDto): ToolMessageMetadata {
   return (message.metadata ?? {}) as ToolMessageMetadata;
 }
 
+function getNativeRunId(message: BotMessageDto): string | null {
+  return typeof message.run_id === 'string' && message.run_id.trim() ? message.run_id.trim() : null;
+}
+
 function getRoundId(message: BotMessageDto): string | null {
   const candidates = [
     message.run_id,
@@ -64,7 +68,12 @@ function getToolStep(message: BotMessageDto, index: number): ToolStep | null {
   };
 }
 
-function createAssistantMessage(message: BotMessageDto, index: number, roundId: string | null): ChatMessage {
+function createAssistantMessage(
+  message: BotMessageDto,
+  index: number,
+  roundId: string | null,
+  nativeRunId: string | null,
+): ChatMessage {
   const createdAt = message.gmt_create ? Date.parse(message.gmt_create) : undefined;
   return {
     id: message.message_id || `bot-history-${index}-${createdAt ?? 0}`,
@@ -78,17 +87,19 @@ function createAssistantMessage(message: BotMessageDto, index: number, roundId: 
           extra: {
             conversationRoundId: roundId,
             runId: roundId,
+            ...(nativeRunId ? { nativeRunId } : {}),
           },
         }
       : {}),
   };
 }
 
-function assignRoundId(message: ChatMessage, roundId: string): void {
+function assignRoundId(message: ChatMessage, roundId: string, nativeRunId: string | null): void {
   message.extra = {
     ...(message.extra ?? {}),
     conversationRoundId: roundId,
     runId: roundId,
+    ...(nativeRunId ? { nativeRunId } : {}),
   };
 }
 
@@ -180,6 +191,7 @@ export function mapBotSessionMessages(items: BotMessageDto[]): ChatMessage[] {
   for (const { message, index } of indexed) {
     const isToolMessage = message.role === 'tool_use' || message.role === 'tool_result';
     const roundId = getRoundId(message);
+    const nativeRunId = getNativeRunId(message);
 
     if (isToolMessage) {
       const step = getToolStep(message, index);
@@ -209,10 +221,12 @@ export function mapBotSessionMessages(items: BotMessageDto[]): ChatMessage[] {
           (roundId === null && (activeRoundId !== null || activeAssistant.blocks?.at(-1)?.type === 'tool_execution')));
       let targetMessage: ChatMessage | null = activeAssistant;
       if (!canReuseActive || !targetMessage) {
-        targetMessage = createAssistantMessage(message, index, roundId);
+        targetMessage = createAssistantMessage(message, index, roundId, nativeRunId);
         activeAssistant = targetMessage;
         activeRoundId = roundId;
         result.push(targetMessage);
+      } else if (nativeRunId && roundId) {
+        assignRoundId(targetMessage, roundId, nativeRunId);
       }
       upsertToolStep(targetMessage, step);
       toolOwnerByCallId.set(step.id, { message: targetMessage, roundId });
@@ -245,12 +259,14 @@ export function mapBotSessionMessages(items: BotMessageDto[]): ChatMessage[] {
     if (roundId) {
       if (activeAssistant && activeRoundId === null && containsOnlyToolBlocks(activeAssistant)) {
         activeRoundId = roundId;
-        assignRoundId(activeAssistant, roundId);
+        assignRoundId(activeAssistant, roundId, nativeRunId);
       }
       if (!activeAssistant || activeRoundId !== roundId) {
-        activeAssistant = createAssistantMessage(message, index, roundId);
+        activeAssistant = createAssistantMessage(message, index, roundId, nativeRunId);
         activeRoundId = roundId;
         result.push(activeAssistant);
+      } else if (nativeRunId) {
+        assignRoundId(activeAssistant, roundId, nativeRunId);
       }
       appendText(activeAssistant, content);
       continue;

@@ -685,8 +685,9 @@ export class BotChatProvider implements ChatProvider<BotChatRequest> {
     this.abort();
   }
 
-  async loadHistory(): Promise<ChatMessage[]> {
-    this.setState({ phase: 'loading-history', error: null });
+  async loadHistory(options?: { silent?: boolean }): Promise<ChatMessage[]> {
+    const silent = options?.silent === true;
+    if (!silent) this.setState({ phase: 'loading-history', error: null });
     try {
       const page = this.options.subjectScoped === false
         ? await botSessionService.listMessagesPage(
@@ -703,11 +704,11 @@ export class BotChatProvider implements ChatProvider<BotChatRequest> {
       const history = page.messages;
       // loadHistory 可能在 connect() 之前预取,此时未连上 → 保持 'idle',
       // 待 SDK 触发 'connected' 事件再切到 'ready';已连上则直接 'ready'。
-      this.setState({ phase: this.isConnected ? 'ready' : 'idle', error: null });
+      if (!silent) this.setState({ phase: this.isConnected ? 'ready' : 'idle', error: null });
       return history;
     } catch (error) {
       const normalized = error instanceof Error ? error : new Error(String(error));
-      this.setState({ phase: 'error', error: normalized.message });
+      if (!silent) this.setState({ phase: 'error', error: normalized.message });
       throw normalized;
     }
   }
@@ -775,10 +776,12 @@ export class BotChatProvider implements ChatProvider<BotChatRequest> {
   }
   private setResumeState(next: BotChatRunResumeState): void {
     if (
+      !next.settled &&
       this.resumeState.active === next.active &&
       this.resumeState.runId === next.runId &&
       this.resumeState.messageId === next.messageId &&
-      this.resumeState.startedAt === next.startedAt
+      this.resumeState.startedAt === next.startedAt &&
+      this.resumeState.finalTs === next.finalTs
     ) {
       return;
     }

@@ -1,11 +1,14 @@
 import {
   buildResumeMessageId,
+  extractMessageRunId,
   mergeHistoryWithResumedMessages,
   prepareMessagesForResumedRun,
   reconcileTerminalResumedMessage,
   type ResumedRunIdentity,
 } from '@/services/workspace/botChatResumeReconcile';
-import type { ChatMessage } from '@tc-chat/core';
+import { mapBotSessionMessages } from '@/services/workspace/botSessionMessageMapper';
+import type { BotMessageDto } from '@/services/backendApi/bots/privateBotSessionController';
+import type { ChatMessage, TextBlock, ToolExecutionBlock } from '@tc-chat/core';
 import { describe, expect, it } from '@jest/globals';
 
 function assistant(
@@ -190,5 +193,199 @@ describe('botChatResumeReconcile', () => {
     ];
     const deduped = mergeHistoryWithResumedMessages(persistedHistory, [settled], null);
     expect(deduped.map((m) => m.id)).toEqual(['u1', 'hist-final']);
+  });
+
+  it('ignores history_meta.conversationRoundId namespace when deduplicating plain-text terminal replay', () => {
+    const dtos: BotMessageDto[] = [
+      {
+        message_id: 'u1',
+        session_id: 's1',
+        role: 'user',
+        content: 'hello',
+        gmt_create: '2026-12-29T08:00:00.000Z',
+        history_meta: { conversationRoundId: '8e04a82f-round-id' },
+      },
+      {
+        message_id: 'a1',
+        session_id: 's1',
+        role: 'assistant',
+        content: 'final text answer',
+        gmt_create: '2026-12-29T08:00:02.000Z',
+        history_meta: { conversationRoundId: '8e04a82f-round-id' },
+      },
+    ];
+    const history = mapBotSessionMessages(dtos);
+    // Mapper retains extra.runId for legacy consumers, but extractMessageRunId must ignore conversationRoundId.
+    expect(history[1].extra?.conversationRoundId).toBe('8e04a82f-round-id');
+    expect(extractMessageRunId(history[1])).toBeNull();
+
+    const startedAt = Date.parse('2026-12-29T08:00:00.200Z');
+    const finalTs = Date.parse('2026-12-29T08:00:02.300Z');
+    const replayed = assistant(
+      buildResumeMessageId('a178f3dc-ws-run'),
+      'final text answer',
+      { runId: 'a178f3dc-ws-run', resumedRun: true, resumeStartedAt: startedAt, resumeFinalTs: finalTs },
+      undefined,
+      'done',
+    );
+
+    const result = reconcileTerminalResumedMessage(history, replayed, {
+      runId: 'a178f3dc-ws-run',
+      messageId: replayed.id,
+      startedAt,
+      finalTs,
+      terminal: true,
+    });
+    expect(result).toHaveLength(2);
+    expect(result.map((m) => m.id)).toEqual(['u1', 'a1']);
+  });
+
+  it('deduplicates tool-call terminal replay against aggregated and unaggregated persisted history', () => {
+    const dtos: BotMessageDto[] = [
+      {
+        message_id: 'u1',
+        session_id: 's1',
+        role: 'user',
+        content: 'run exec',
+        gmt_create: '2026-12-29T08:01:00.000Z',
+        history_meta: { conversationRoundId: 'round-tool-1' },
+      },
+      {
+        message_id: 'a-pre',
+        session_id: 's1',
+        role: 'assistant',
+        content: 'Running command...',
+        gmt_create: '2026-12-29T08:01:01.000Z',
+        history_meta: { conversationRoundId: 'round-tool-1' },
+      },
+      {
+        message_id: 't-use',
+        session_id: 's1',
+        role: 'tool_use',
+        content: '',
+        gmt_create: '2026-12-29T08:01:01.500Z',
+        history_meta: { conversationRoundId: 'round-tool-1' },
+        metadata: { tool_call_id: 'call_exec_1', tool_name: 'exec', arguments: { command: 'echo ok' } },
+      },
+      {
+        message_id: 't-res',
+        session_id: 's1',
+        role: 'tool_result',
+        content: 'ok',
+        gmt_create: '2026-12-29T08:01:02.000Z',
+        history_meta: { conversationRoundId: 'round-tool-1' },
+        metadata: { tool_call_id: 'call_exec_1', tool_name: 'exec', result: 'ok' },
+      },
+      {
+        message_id: 'a-final',
+        session_id: 's1',
+        role: 'assistant',
+        content: 'Command output is ok.',
+        gmt_create: '2026-12-29T08:01:03.000Z',
+        history_meta: { conversationRoundId: 'round-tool-1' },
+      },
+    ];
+    const aggregatedHistory = mapBotSessionMessages(dtos);
+    const replayedToolMsg: ChatMessage = {
+      id: buildResumeMessageId('ws-run-tool-1'),
+      role: 'assistant',
+      content: 'Command output is ok.',
+      status: 'done',
+      blocks: [
+        {
+          type: 'tool_execution',
+          steps: [{ id: 'call_exec_1', tool: 'exec', title: 'exec', status: 'success', output: 'ok' }],
+        } as ToolExecutionBlock,
+        { type: 'text', content: 'Command output is ok.' } as TextBlock,
+      ],
+      extra: {
+        runId: 'ws-run-tool-1',
+        resumedRun: true,
+        resumeStartedAt: Date.parse('2026-12-29T08:01:00.200Z'),
+        resumeFinalTs: Date.parse('2026-12-29T08:01:03.200Z'),
+      },
+    };
+
+    const dedupedAgg = reconcileTerminalResumedMessage(aggregatedHistory, replayedToolMsg, {
+      runId: 'ws-run-tool-1',
+      messageId: replayedToolMsg.id,
+      startedAt: Date.parse('2026-12-29T08:01:00.200Z'),
+      finalTs: Date.parse('2026-12-29T08:01:03.200Z'),
+      terminal: true,
+    });
+    expect(dedupedAgg).toHaveLength(2);
+    expect(dedupedAgg.some((m) => m.id.startsWith('resume:'))).toBe(false);
+
+    // Unaggregated history (no conversationRoundId: separate tool_execution + text assistant bubbles).
+    const unaggregatedHistory = mapBotSessionMessages(
+      dtos.map((item) => ({ ...item, history_meta: undefined })),
+    );
+    expect(unaggregatedHistory.filter((m) => m.role === 'assistant').length).toBeGreaterThan(1);
+    const dedupedUnagg = reconcileTerminalResumedMessage(unaggregatedHistory, replayedToolMsg, {
+      runId: 'ws-run-tool-1',
+      messageId: replayedToolMsg.id,
+      startedAt: Date.parse('2026-12-29T08:01:00.200Z'),
+      finalTs: Date.parse('2026-12-29T08:01:03.200Z'),
+      terminal: true,
+    });
+    expect(dedupedUnagg.some((m) => m.id.startsWith('resume:'))).toBe(false);
+
+    // Incomplete persisted history (only tool step saved, final text missing) must NOT drop replayed answer.
+    const incompleteHistory = mapBotSessionMessages(dtos.slice(0, 4));
+    const keptIncomplete = reconcileTerminalResumedMessage(incompleteHistory, replayedToolMsg, {
+      runId: 'ws-run-tool-1',
+      messageId: replayedToolMsg.id,
+      startedAt: Date.parse('2026-12-29T08:01:00.200Z'),
+      finalTs: Date.parse('2026-12-29T08:01:03.200Z'),
+      terminal: true,
+    });
+    expect(keptIncomplete.at(-1)?.id).toBe(replayedToolMsg.id);
+  });
+
+  it('retains native run_id conflict protection while keeping active running stream intact', () => {
+    const historyWithNativeRun = mapBotSessionMessages([
+      {
+        message_id: 'u1',
+        session_id: 's1',
+        role: 'user',
+        content: 'q',
+        gmt_create: '2026-12-29T08:02:00.000Z',
+      },
+      {
+        message_id: 'a1',
+        session_id: 's1',
+        role: 'assistant',
+        content: 'same text',
+        gmt_create: '2026-12-29T08:02:01.000Z',
+        run_id: 'native-run-1',
+      },
+    ]);
+    expect(extractMessageRunId(historyWithNativeRun[1])).toBe('native-run-1');
+
+    const otherReplayed = assistant(
+      buildResumeMessageId('native-run-2'),
+      'same text',
+      { runId: 'native-run-2', resumedRun: true },
+      undefined,
+      'done',
+    );
+    const preserved = reconcileTerminalResumedMessage(historyWithNativeRun, otherReplayed, {
+      runId: 'native-run-2',
+      messageId: otherReplayed.id,
+      startedAt: Date.parse('2026-12-29T08:02:00.000Z'),
+      finalTs: Date.parse('2026-12-29T08:02:02.000Z'),
+      terminal: true,
+    });
+    expect(preserved.at(-1)?.id).toBe(otherReplayed.id);
+
+    // A new active running turn must never be dropped even if prior turn exists.
+    const activeRun: ResumedRunIdentity = {
+      runId: 'ws-run-live',
+      messageId: buildResumeMessageId('ws-run-live'),
+      startedAt: Date.parse('2026-12-29T08:02:05.000Z'),
+    };
+    const liveMsg = assistant(activeRun.messageId, 'streaming...', { runId: 'ws-run-live', resumedRun: true }, undefined, 'streaming');
+    const merged = mergeHistoryWithResumedMessages(historyWithNativeRun, [liveMsg], activeRun);
+    expect(merged.map((m) => m.id)).toEqual(['u1', 'a1', 'resume:ws-run-live']);
   });
 });

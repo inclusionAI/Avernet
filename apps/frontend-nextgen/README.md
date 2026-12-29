@@ -810,7 +810,12 @@ retaining unfinished run metadata; returning to an OpenClaw session attempts
 falling back to ticketless `chat.resume({ sessionKey })` when absent or stale),
 buffering pre-response replay events and reconciling against `GET /messages`
 history in either completion order so live streams are never overwritten or
-duplicated. `NO_ACTIVE_RUN`, `CACHE_LIMIT`, unsupported adapters and
+duplicated. History deduplication separates WS `runId` from
+`history_meta.conversationRoundId` and supports both plain-text and tool-call
+turns; once a resumed run settles (or when an empty first-turn history snapshot
+lags behind an active resume), a bounded silent history refresh converges the
+UI onto authoritative persisted user and assistant messages without losing
+streamed output. `NO_ACTIVE_RUN`, `CACHE_LIMIT`, unsupported adapters and
 non-OpenClaw engines settle quietly without errors or reconnect loops. Terminal
 events (`final`, `error`, `aborted`) and explicit stops clear the persisted
 record. Neither status checks nor reconnect/re-entry resume resend the user

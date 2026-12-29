@@ -238,7 +238,14 @@ describe('botChatRunLifecycle session resume on switch-back', () => {
 
     expect(second.inner._isRequesting).toBe(false);
     expect(second.onComplete).toHaveBeenCalledTimes(1);
-    expect(second.onResumeStateChange).toHaveBeenLastCalledWith({ active: false });
+    expect(second.onResumeStateChange).toHaveBeenLastCalledWith({
+      active: false,
+      settled: true,
+      runId: 'run-1',
+      messageId: 'resume:run-1',
+      startedAt: 1_700_000_000_000,
+      finalTs: 1_700_000_005_000,
+    });
     expect(readPersistedBotChatRun(scopeA)).toBeUndefined();
     second.dispose();
   });

@@ -2,12 +2,6 @@ import { CANCEL_UI_TEXT, SEND_BAN_UI_TEXT } from '@/adapters/a2a/bootstrap';
 import { clearBotCdnConfig, queryAndRegisterBotLibraryCdn } from '@/services/bcs/libraryCdnInjector';
 import { listTaskPreflightMessages, mergeTaskPreflightMessages } from '@/services/tasks/taskPreflightMessageStore';
 import { createBotChatProvider, isAicodingConnectionEngine, type BotChatState } from '@/services/workspace/botChatProvider';
-import {
-  mergeHistoryWithResumedMessages,
-  prepareMessagesForResumedRun,
-  reconcileTerminalResumedMessage,
-  type ResumedRunIdentity,
-} from '@/services/workspace/botChatResumeReconcile';
 import type { BotChatSessionView, ChatBotView } from '@/services/workspace/botSessionService';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { getCapabilities } from '@/capabilities';
@@ -18,6 +12,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { toast } from 'sonner';
 import { enrichFileRefContent } from './botChatMessagePrefill';
 import { prependUniqueMessages } from './groupChatHistoryUtils';
+import { useBotChatResumeSync } from './useBotChatResumeSync';
 import { useBotConnectionRuntime } from './useBotConnectionRuntime';
 import { useBotSessionRange } from './useBotSessionRange';
 import { useSessionDisplayStatus, type SessionEnterOutcome } from './useSessionDisplayStatus';
@@ -61,9 +56,6 @@ export function useBotChat(
   const [historyEmpty, setHistoryEmpty] = useState(false);
   const [hasMoreHistory, setHasMoreHistory] = useState(false);
   const [isLoadingMoreHistory, setIsLoadingMoreHistory] = useState(false);
-  const [resumedRequesting, setResumedRequesting] = useState(false);
-  const activeResumeRunRef = useRef<ResumedRunIdentity | null>(null);
-  const hasResumedActivityRef = useRef(false);
   const provider = useMemo(() => {
     if (!bot || !sessionId || !identityId) return null;
     return createBotChatProvider({ bot, userId: identityId, sessionId, range: sessionRange, subjectScoped: options.subjectScoped });
@@ -119,42 +111,23 @@ export function useBotChat(
     enterOutcome,
   });
 
-  const effectiveIsRequesting = chat.isRequesting || resumedRequesting;
+  const resumeSync = useBotChatResumeSync({
+    provider,
+    sessionId,
+    currentProviderRef: currentProvider,
+    isLocalRequesting: chat.isRequesting,
+    setMessages: chat.setMessages,
+    onHistorySynced: (syncedProvider, hasMore, isEmpty) => {
+      setHasMoreHistory(hasMore);
+      setHistoryEmpty(isEmpty);
+      setHistoryProvider(syncedProvider);
+    },
+  });
+  const effectiveIsRequesting = chat.isRequesting || resumeSync.resumedRequesting;
   const exposedChat = useMemo(
-    () => (resumedRequesting && !chat.isRequesting ? { ...chat, isRequesting: true } : chat),
-    [chat, resumedRequesting],
+    () => (resumeSync.resumedRequesting && !chat.isRequesting ? { ...chat, isRequesting: true } : chat),
+    [chat, resumeSync.resumedRequesting],
   );
-
-  // 订阅切回会话后的 OpenClaw 恢复状态：在 connect() 之前注册，确保流式续推与历史合并双向时序不丢不重。
-  useEffect(() => {
-    setResumedRequesting(false);
-    activeResumeRunRef.current = null;
-    hasResumedActivityRef.current = false;
-    if (!provider) return;
-    const offResume = provider.subscribeToResumeState?.((state) => {
-      setResumedRequesting(state.active);
-      if (state.active && state.runId && state.messageId) {
-        hasResumedActivityRef.current = true;
-        const identity: ResumedRunIdentity = {
-          runId: state.runId,
-          messageId: state.messageId,
-          startedAt: state.startedAt,
-        };
-        activeResumeRunRef.current = identity;
-        chat.setMessages((current) => prepareMessagesForResumedRun(current, identity));
-      } else {
-        activeResumeRunRef.current = null;
-      }
-    });
-    const offTerminal = provider.subscribeToResumedTerminalMessage?.((message, run) => {
-      hasResumedActivityRef.current = true;
-      chat.setMessages((current) => reconcileTerminalResumedMessage(current, message, run));
-    });
-    return () => {
-      offResume?.();
-      offTerminal?.();
-    };
-  }, [provider, chat.setMessages]);
 
   const prevRef = useRef<string | null>(null);
   useEffect(() => {
@@ -220,13 +193,7 @@ export function useBotChat(
       .then((history: ChatMessage[]) => {
         if (!cancelled) {
           const merged = mergeTaskPreflightMessages(history, listTaskPreflightMessages(sessionId));
-          if (hasResumedActivityRef.current || activeResumeRunRef.current) {
-            chat.setMessages((current) =>
-              mergeHistoryWithResumedMessages(merged, current, activeResumeRunRef.current),
-            );
-          } else {
-            chat.setMessages(merged);
-          }
+          resumeSync.applyLoadedHistory(provider, sessionId, merged);
           setHasMoreHistory(provider.hasMoreHistory);
           setHistoryEmpty(merged.length === 0);
           setHistoryProvider(provider);
@@ -235,6 +202,7 @@ export function useBotChat(
       })
       .catch((error: unknown) => {
         if (cancelled) return;
+        resumeSync.markInitialHistoryFailed(provider);
         setEnterFailed(true);
         markRequestReady('chat/history'); // 失败也回执（空态页同样要确认过请求终态）
         toast.error(error instanceof Error ? error.message : '加载历史消息失败');
@@ -248,6 +216,7 @@ export function useBotChat(
 
   const send = (text: string, options?: SendFileRefs) => {
     if (!sessionId || !text.trim() || effectiveIsRequesting) return;
+    resumeSync.cancelHistorySync();
     // A2A M2 bootstrap seam：§3.1 context 级发送禁令门——CancelTask 落地"停止未确认"
     // 期间禁发同 context 新消息（文案单源 SEND_BAN_UI_TEXT）；非 A2A 面恒放行。
     if (provider?.isSendBanned?.()) {
@@ -376,13 +345,7 @@ export function useBotChat(
     try {
       const h = await provider.loadHistory();
       if (currentProvider.current !== provider) return;
-      if (hasResumedActivityRef.current || activeResumeRunRef.current) {
-        chat.setMessages((current) =>
-          mergeHistoryWithResumedMessages(h, current, activeResumeRunRef.current),
-        );
-      } else {
-        chat.setMessages(h);
-      }
+      resumeSync.applyReloadedHistory(h);
       setHasMoreHistory(provider.hasMoreHistory);
       setEnterFailed(false);
       setHistoryEmpty(h.length === 0);
