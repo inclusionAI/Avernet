@@ -1,10 +1,13 @@
 """Authenticated resource-scoped content delivery through a deployment plugin."""
 
+import json
 from typing import Literal
 
 from agentclaw.community.adapters.http.knowledge_management.content_schemas import (
     AutoSync,
     SearchRequest,
+    SuggestedQueries,
+    SuggestionRefresh,
     YuqueImport,
     YuqueBookImport,
     YuqueBookCancel,
@@ -31,7 +34,8 @@ from fastapi import (
     Response,
     UploadFile,
 )
-from starlette.responses import StreamingResponse
+from pydantic import BaseModel
+from starlette.responses import JSONResponse, StreamingResponse
 
 router = APIRouter(
     prefix="/api/knowledge/spaces/{space_id}/knowledge-bases/{kb_id}",
@@ -52,16 +56,46 @@ async def suggestion_context(ctx=Depends(context), kb=Depends(detail)):
     return ctx
 
 
+def suggestion_response(
+    reply: Response, expected_status: int, schema: type[BaseModel]
+) -> Response:
+    # Keep provider access errors. Never expose provider-only fields on success.
+    if 400 <= reply.status_code < 500:
+        return reply
+    try:
+        payload = json.loads(reply.body)
+        if reply.status_code != expected_status or not isinstance(payload, dict):
+            raise ValueError
+        if payload.get("success", True) is not True:
+            raise ValueError
+        body = schema.model_validate(
+            payload.get("data", payload), strict=True
+        ).model_dump()
+        if "data" in payload:
+            body = {"data": body}
+            if "success" in payload:
+                body["success"] = True
+        return JSONResponse(
+            body, status_code=expected_status, headers={"Cache-Control": "no-store"}
+        )
+    except ValueError:
+        raise KnowledgeError("KNOWLEDGE_RESPONSE_INVALID", 502) from None
+
+
 @router.get("/suggested-queries")
 async def suggested_queries(ctx=Depends(suggestion_context)):
-    return await ctx.call("suggested_queries")
+    return suggestion_response(
+        await ctx.call("suggested_queries"), 200, SuggestedQueries
+    )
 
 
 @router.post("/suggested-queries/refresh", status_code=202)
 async def refresh_suggested_queries(
     body: StrictBody | None = None, ctx=Depends(suggestion_context)
 ):
-    return await ctx.call("refresh_suggested_queries")
+    return suggestion_response(
+        await ctx.call("refresh_suggested_queries"), 202, SuggestionRefresh
+    )
 
 
 @router.get("/data-sources")

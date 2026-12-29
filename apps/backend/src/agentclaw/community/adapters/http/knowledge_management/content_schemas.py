@@ -3,7 +3,16 @@
 from typing import Literal
 
 from agentclaw.community.adapters.http.knowledge_management.schemas import StrictBody
-from pydantic import Field, StrictInt, model_validator
+from pydantic import BaseModel, Field, StrictInt, model_validator
+
+
+class SuggestedQueries(BaseModel):
+    questions: list[str]
+    stale: bool
+
+
+class SuggestionRefresh(BaseModel):
+    accepted: bool
 
 
 class SearchTopK(StrictBody):

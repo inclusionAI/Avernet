@@ -312,5 +312,9 @@ cached `{questions, stale}` without scheduling work. A separate, parameterless
 `POST /suggested-queries/refresh` requests asynchronous refresh; `202` with
 `{accepted}` reports admission only. Both require the same membership, exact
 catalog detail and scoped session as search. Pending deletion disables both.
-The adapter preserves provider response envelopes and errors as for search;
-it does not cache, generate, retry or poll. See the [HTTP contract tests](../../../../../tests/community/knowledge_management/test_suggested_queries_http.py).
+The browser adapter accepts only `200` for reads and `202` for refresh. It
+projects only the fields above (string array and strict booleans), preserving
+an optional `data` envelope with optional `success: true`. Unexpected success
+statuses, failed envelopes and schema violations return a sanitized `502`;
+native 4xx errors and transport error mapping are unchanged. The adapter does
+not cache, generate, retry or poll. See the [HTTP contract tests](../../../../../tests/community/knowledge_management/test_suggested_queries_http.py).
