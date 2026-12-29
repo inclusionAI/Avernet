@@ -39,7 +39,7 @@ uv run ruff format --check src tests
 ```
 
 单元测试不调用外部模型；WebSocket 测试仅监听本地回环端口。
-覆盖 BCN V3 握手/重连、原主持人脚本规则与票面解析契约、LlamaIndex `OpenAILike`/`PromptTemplate`/`PydanticOutputParser` 驱动的结构化校验重试、推理文本尾部 JSON 提取、PK 规则兜底、会话隔离、`chat.abort` 取消与迟到结果屏蔽、截止 watchdog 拦截忽略取消的迟到 `final`、常规投票在有有效发言与合法候选时禁止弃权，以及 `OpenAILike` 组合根配置（`extra_body` 关闭 thinking）。
+覆盖 BCN V3 握手/重连、原主持人脚本规则与票面解析契约、LlamaIndex `OpenAILike`/`PromptTemplate`/`PydanticOutputParser` 驱动的结构化校验重试、推理文本尾部 JSON 提取、PK 规则兜底、会话隔离、`chat.abort` 取消与迟到结果屏蔽、`chat.abort` 取消超时隔离与多会话并发、截止 watchdog 拦截忽略取消的迟到 `final`、常规投票在有有效发言与合法候选时禁止弃权，以及 `OpenAILike` 组合根配置（`extra_body` 关闭 thinking）。
 
 ## 三局真实混合牌桌日志
 

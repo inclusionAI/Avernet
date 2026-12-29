@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
@@ -11,7 +12,20 @@ from dataclasses import dataclass
 from .domain import Player
 from .envelope import PrivateSeat, parse_task, text_content
 
+log = logging.getLogger(__name__)
 Send = Callable[[dict], Awaitable[None]]
+
+
+def _consume_detached_task(task: asyncio.Task) -> None:
+    """Retrieve a detached task's outcome so a stuck model call cannot crash the runtime."""
+    if task.cancelled():
+        return
+    try:
+        error = task.exception()
+    except asyncio.CancelledError:
+        return
+    if error is not None:
+        log.warning("Detached player task ended with %s", type(error).__name__)
 
 
 @dataclass
@@ -35,12 +49,14 @@ class Runtime:
         private_seats: dict[str, PrivateSeat],
         player_timeout: float,
         max_records: int = 1024,
+        cancel_timeout: float = 2.0,
     ):
         self.player, self.send = player, send
         self.runs: OrderedDict[str, Run] = OrderedDict()
         self.private = private_seats
         self.player_timeout = player_timeout
         self.max_records = max_records
+        self.cancel_timeout = cancel_timeout
         self.lock = asyncio.Lock()
         self.closed = False
 
@@ -90,6 +106,10 @@ class Runtime:
                 await self.error(request_id, "unknown_method", "Unsupported player method")
         except (ValueError, KeyError, TypeError):
             await self.error(request_id, "invalid_request", "Invalid or unsupported player task")
+        except Exception as error:
+            # Isolate unexpected request failures so one session cannot tear down the connection.
+            log.warning("Player request %s failed with %s", request_id, type(error).__name__)
+            await self.error(request_id, "internal_error", "Player request failed")
 
     async def start(self, request_id: str, params: dict) -> None:
         session = self.session(params)
@@ -248,10 +268,18 @@ class Runtime:
             run.aborted = True
         if run.work:
             run.work.cancel()
-            done, _ = await asyncio.wait({run.work}, timeout=2)
-            if not done:
-                raise RuntimeError("Model task did not confirm cancellation")
-            await asyncio.gather(run.work, return_exceptions=True)
+            done, pending = await asyncio.wait({run.work}, timeout=self.cancel_timeout)
+            if pending:
+                # Isolate a model call that ignores cancellation; late output is suppressed by
+                # run.aborted / run.terminal and the abandoned task must not break the connection.
+                log.warning(
+                    "Player task %s did not confirm cancellation within %.2fs; isolating it",
+                    run_id,
+                    self.cancel_timeout,
+                )
+                run.work.add_done_callback(_consume_detached_task)
+            else:
+                await asyncio.gather(run.work, return_exceptions=True)
         await self.emit(run_id, "aborted", stopReason="aborted")
         await self.response(request_id, {"aborted": True, "aborted_run_ids": [run_id]})
 
@@ -263,7 +291,11 @@ class Runtime:
         for work in works:
             work.cancel()
         if works:
-            done, pending = await asyncio.wait(works, timeout=2)
+            done, pending = await asyncio.wait(works, timeout=self.cancel_timeout)
             await asyncio.gather(*done, return_exceptions=True)
-            if pending:
-                raise RuntimeError("Player tasks did not stop")
+            for work in pending:
+                log.warning(
+                    "Player task did not stop within %.2fs during close; isolating it",
+                    self.cancel_timeout,
+                )
+                work.add_done_callback(_consume_detached_task)

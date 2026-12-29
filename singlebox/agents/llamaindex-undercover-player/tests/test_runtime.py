@@ -260,5 +260,129 @@ async def test_provider_exception_does_not_leak_secrets():
     await runtime.close()
 
 
+async def test_abort_timeout_isolated_other_sessions_continue():
+    sent: list[dict] = []
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def handler(task: PlayerTask) -> PlayerAnswer:
+        if task.word == "雨伞":
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                # Model call ignores cancellation and only returns after the abort times out.
+                await release.wait()
+            return PlayerAnswer("迟到发言", 1, 10, 5)
+        return PlayerAnswer("我投2号", 1, 2, 1)
+
+    runtime = Runtime(
+        FakePlayer(handler),
+        lambda f: _append(sent, f),
+        private_seats={},
+        player_timeout=10,
+        cancel_timeout=0.05,
+    )
+    await runtime.dispatch(
+        {
+            "type": "req",
+            "id": "a-run",
+            "method": "chat.send",
+            "params": {
+                "bcs_session_id": "g:s1",
+                "session_key": "g:s1",
+                "message": {
+                    "content": node_prompt("speak_2", "你是2号，词是【雨伞】。不超过25字。")
+                },
+            },
+        }
+    )
+    await started.wait()
+    await runtime.dispatch(
+        {
+            "type": "req",
+            "id": "abort-a",
+            "method": "chat.abort",
+            "params": {"session_key": "g:s1", "run_id": "a-run"},
+        }
+    )
+    abort_res = [f for f in sent if f.get("id") == "abort-a"]
+    assert abort_res and abort_res[0]["ok"] is True
+    assert abort_res[0]["payload"]["aborted_run_ids"] == ["a-run"]
+
+    # Another session on the same connection must continue normally after the abort timeout.
+    await runtime.dispatch(
+        {
+            "type": "req",
+            "id": "b-run",
+            "method": "chat.send",
+            "params": {
+                "bcs_session_id": "g:s2",
+                "session_key": "g:s2",
+                "message": {
+                    "content": node_prompt("speak_5", "你是5号，词是【咖啡】。不超过25字。")
+                },
+            },
+        }
+    )
+    await asyncio.sleep(0.05)
+    b_events = [f for f in sent if f.get("type") == "event" and f["payload"]["runId"] == "b-run"]
+    assert len(b_events) == 1
+    assert b_events[0]["payload"]["state"] == "final"
+    assert b_events[0]["payload"]["sessionId"] == "g:s2"
+
+    a_events = [f for f in sent if f.get("type") == "event" and f["payload"]["runId"] == "a-run"]
+    assert len(a_events) == 1
+    assert a_events[0]["payload"]["state"] == "aborted"
+    release.set()
+    await asyncio.sleep(0.05)
+    assert await runtime.emit("a-run", "final", content="迟到发言") is False
+    a_events = [f for f in sent if f.get("type") == "event" and f["payload"]["runId"] == "a-run"]
+    assert len(a_events) == 1
+    await runtime.close()
+
+
+async def test_close_isolates_unresponsive_player_task():
+    sent: list[dict] = []
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def handler(task: PlayerTask) -> PlayerAnswer:
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            await release.wait()
+        return PlayerAnswer("迟到发言", 1, 1, 1)
+
+    runtime = Runtime(
+        FakePlayer(handler),
+        lambda f: _append(sent, f),
+        private_seats={},
+        player_timeout=10,
+        cancel_timeout=0.05,
+    )
+    await runtime.dispatch(
+        {
+            "type": "req",
+            "id": "stuck-1",
+            "method": "chat.send",
+            "params": {
+                "bcs_session_id": "g:s1",
+                "session_key": "g:s1",
+                "message": {
+                    "content": node_prompt("speak_2", "你是2号，词是【雨伞】。不超过25字。")
+                },
+            },
+        }
+    )
+    await started.wait()
+    await runtime.close()
+    assert await runtime.emit("stuck-1", "final", content="迟到发言") is False
+    release.set()
+    await asyncio.sleep(0.05)
+    assert not [f for f in sent if f.get("type") == "event"]
+
+
 async def _append(sent: list[dict], frame: dict) -> None:
     sent.append(frame)
