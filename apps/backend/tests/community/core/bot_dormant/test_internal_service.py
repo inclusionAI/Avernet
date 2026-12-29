@@ -287,7 +287,7 @@ def test_mark_sent_promotes_failed_to_sent_and_updates_first_warn_dt():
 
     session = _make_session()
     _insert_bot(session, "bot_retry", status="ACTIVE")
-    warn_ts = datetime(2026, 6, 23, 3, 0, 0)
+    warn_ts = utc_now_naive() - timedelta(hours=2)
     last_active = warn_ts - timedelta(days=14)
     gate_effective_from = warn_ts - timedelta(days=1)
 
@@ -392,6 +392,69 @@ def test_mark_sent_cancelled_is_terminal(success: bool, error_msg: str | None):
     row = session.query(DormantNotifyLog).filter(DormantNotifyLog.id == nid).first()
     assert row.send_status == "cancelled"
     assert row.error_msg == "stale: warn older than 24h"
+
+
+@pytest.mark.unit
+def test_mark_sent_stale_failed_warn_not_promoted():
+    """A failed warn older than 24h must NOT promote to sent (prevents backdating cooldown)."""
+    session = _make_session()
+    _insert_bot(session, "bot_stale_warn", status="ACTIVE")
+    now = utc_now_naive()
+    stale_ts = now - timedelta(hours=25)
+    nid = _insert_notify(
+        session,
+        bot_id="bot_stale_warn",
+        owner_id="ow",
+        notify_type="warn",
+        send_status="failed",
+        error_msg="old gateway timeout",
+        gmt_create=stale_ts,
+    )
+
+    svc = _make_svc(session)
+    assert svc.mark_sent(notify_log_id=nid, success=True) == "already_resolved"
+
+    row = session.query(DormantNotifyLog).filter(DormantNotifyLog.id == nid).first()
+    assert row.send_status == "failed"
+    assert row.error_msg == "old gateway timeout"
+
+    from agentclaw.community.core.bot_dormant.service import DormantBotService
+
+    dormant_svc = object.__new__(DormantBotService)
+    assert (
+        dormant_svc._first_warn_dt(
+            session,
+            bot_id="bot_stale_warn",
+            owner_id="ow",
+            last_active=stale_ts - timedelta(days=15),
+            gate_effective_from=stale_ts - timedelta(days=1),
+        )
+        is None
+    )
+
+
+@pytest.mark.unit
+def test_mark_sent_stale_failed_recycle_still_promoted():
+    """Non-warn failed notifications (e.g. recycle) may still promote after 24h."""
+    session = _make_session()
+    _insert_bot(session, "bot_stale_rec", status="RECYCLED")
+    stale_ts = utc_now_naive() - timedelta(hours=30)
+    nid = _insert_notify(
+        session,
+        bot_id="bot_stale_rec",
+        owner_id="ow",
+        notify_type="recycle",
+        send_status="failed",
+        error_msg="transient failure",
+        gmt_create=stale_ts,
+    )
+
+    svc = _make_svc(session)
+    assert svc.mark_sent(notify_log_id=nid, success=True) == "sent"
+
+    row = session.query(DormantNotifyLog).filter(DormantNotifyLog.id == nid).first()
+    assert row.send_status == "sent"
+    assert row.error_msg is None
 
 
 @pytest.mark.unit
