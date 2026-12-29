@@ -408,8 +408,10 @@ does not delete publications or move the active Genome reference.
 
 The [editor](draft_editor.py) checks the current owner, edit permission,
 publication, active and draft refs, paired evidence, patch and captured
-workspace. When collaborative locking is enabled the owner must hold the
-edit lock. Only evaluated edits to existing persona Markdown files, local
+workspace. Edit permission is required for every delivery (`owner_required`
+otherwise); when the edit-lock service reports `need_lock`, the owner must
+hold the edit lock, or delivery fails with `edit_lock_required` before a
+draft version is created. Only evaluated edits to existing persona Markdown files, local
 Skill members and eligible data resources can be written. A local Skill
 is replaced as a validated package, preserving its other files. A fresh
 capture must match the evaluated revision before moving the Genome draft
