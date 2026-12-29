@@ -14,7 +14,12 @@ list_pending:
       they never appear again.
 
 mark_sent:
-    - Idempotent: a row that is no longer 'pending' returns 'already_resolved'
+    - Pending rows transition to 'sent' (success=True, clears error_msg) or
+      'failed' (success=False, records error_msg).
+    - Failed rows promoted on a subsequent successful retry (success=True)
+      transition to 'sent' and clear error_msg; failed + success=False is an
+      idempotent 'already_resolved' no-op.
+    - Terminal rows ('sent', 'cancelled') always return 'already_resolved'
       without mutating state.
     - success=False without error_msg raises ValueError (the router translates
       to 400).
@@ -180,9 +185,9 @@ class DormantInternalService:
         error_msg: Optional[str] = None,
     ) -> str:
         """Update send_status. Returns one of:
-          - 'sent'              : success=True, row was pending → set to sent
-          - 'failed'            : success=False (error_msg required) → set to failed
-          - 'already_resolved'  : row already sent/failed/cancelled → no-op
+          - 'sent'              : success=True, row was pending or failed → set to sent (clears error_msg)
+          - 'failed'            : success=False (error_msg required), row was pending → set to failed
+          - 'already_resolved'  : row is terminal (sent/cancelled) or failed with success=False → no-op
           - 'not_found'         : row id does not exist
 
         Raises ValueError when success=False but error_msg missing.
@@ -191,28 +196,76 @@ class DormantInternalService:
             raise ValueError("error_msg is required when success=False")
 
         with self._db.orm_session() as session:
-            row = (
-                session.query(DormantNotifyLog)
-                .filter(DormantNotifyLog.id == notify_log_id)
-                .first()
-            )
-            if row is None:
-                return "not_found"
-            if row.send_status != "pending":
-                logger.warning(
-                    "[DormantInternalService.mark_sent] idempotent no-op: "
-                    "id=%s already in send_status=%s",
-                    notify_log_id, row.send_status,
-                )
-                return "already_resolved"
-
             if success:
-                row.send_status = "sent"
-                row.error_msg = None
-                outcome = "sent"
+                updated = (
+                    session.query(DormantNotifyLog)
+                    .filter(
+                        DormantNotifyLog.id == notify_log_id,
+                        DormantNotifyLog.send_status == "pending",
+                    )
+                    .update(
+                        {
+                            DormantNotifyLog.send_status: "sent",
+                            DormantNotifyLog.error_msg: None,
+                        },
+                        synchronize_session=False,
+                    )
+                )
+                if updated > 0:
+                    session.commit()
+                    return "sent"
+
+                promoted = (
+                    session.query(DormantNotifyLog)
+                    .filter(
+                        DormantNotifyLog.id == notify_log_id,
+                        DormantNotifyLog.send_status == "failed",
+                    )
+                    .update(
+                        {
+                            DormantNotifyLog.send_status: "sent",
+                            DormantNotifyLog.error_msg: None,
+                        },
+                        synchronize_session=False,
+                    )
+                )
+                if promoted > 0:
+                    logger.info(
+                        "[DormantInternalService.mark_sent] promoted failed -> sent: id=%s",
+                        notify_log_id,
+                    )
+                    session.commit()
+                    return "sent"
             else:
-                row.send_status = "failed"
-                row.error_msg = error_msg
-                outcome = "failed"
-            session.commit()
-            return outcome
+                updated = (
+                    session.query(DormantNotifyLog)
+                    .filter(
+                        DormantNotifyLog.id == notify_log_id,
+                        DormantNotifyLog.send_status == "pending",
+                    )
+                    .update(
+                        {
+                            DormantNotifyLog.send_status: "failed",
+                            DormantNotifyLog.error_msg: error_msg,
+                        },
+                        synchronize_session=False,
+                    )
+                )
+                if updated > 0:
+                    session.commit()
+                    return "failed"
+
+            current_status = (
+                session.query(DormantNotifyLog.send_status)
+                .filter(DormantNotifyLog.id == notify_log_id)
+                .scalar()
+            )
+            if current_status is None:
+                return "not_found"
+
+            logger.warning(
+                "[DormantInternalService.mark_sent] idempotent no-op: "
+                "id=%s already in send_status=%s",
+                notify_log_id, current_status,
+            )
+            return "already_resolved"
