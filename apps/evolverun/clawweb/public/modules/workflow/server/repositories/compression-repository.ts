@@ -1,4 +1,5 @@
 import type { CompressionStepObservation } from "../../shared/compression-step-observation.js";
+import type { CompressionFieldParity } from "../../shared/compression-field-parity.js";
 import type { IDatabase } from "@avernet/clawweb-shared/server/db";
 import { exactText } from "@avernet/clawweb-shared/server/db/exact-text";
 import {
@@ -14,7 +15,9 @@ export const DEFAULT_COMPRESSION_LIMIT = 100;
 export const MAX_COMPRESSION_LIMIT = 500;
 export const MAX_COMPRESSION_AGGREGATE_ROWS = 20_000;
 
-export type CompressionEvidence = Record<string, number | boolean | string | string[] | CompressionStepObservation[]>;
+export type CompressionEvidence = Record<
+  string, number | boolean | string | string[] | CompressionStepObservation[] | CompressionFieldParity[]
+> & { evidenceFields?: CompressionFieldParity[] };
 
 export type CompressionInstanceSummary = {
   flowId: string;
@@ -60,6 +63,7 @@ export type CompressionEvent = {
   event_seq: number;
   occurred_at_ms: number;
   compression: CompressionEvidence;
+  evidenceFields?: CompressionFieldParity[];
   eventId: string;
   flowId: string;
   workflowId: string;

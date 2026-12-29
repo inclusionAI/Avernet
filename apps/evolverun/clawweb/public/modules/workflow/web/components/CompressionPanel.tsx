@@ -1,3 +1,4 @@
+import { CompressionFieldParityList } from './CompressionFieldParityList'
 import { CompressionSteps } from './CompressionSteps'
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -111,6 +112,7 @@ function CompressionTimeline({ events }: { events: CompressionObservation[] }) {
               {event.skipReason && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-600">跳过：{event.skipReason}</span>}
             </div>
             {event.steps?.length ? <CompressionSteps steps={event.steps} /> : null}
+            {event.evidenceFields?.length ? <CompressionFieldParityList fields={event.evidenceFields} /> : null}
           </article>
         )
       })}
