@@ -4,6 +4,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 
+BOT_EVALUATION_SECONDS = 4 * 3600 + 30 * 60
 BOT_KEYWORDS = "bot-keywords@1.0.0"
 
 
@@ -12,7 +13,7 @@ def bot_evaluation_profiles(evaluator_ref: str) -> dict[str, dict]:
         BOT_KEYWORDS: {
             "kind": "bot",
             "total": None,
-            "timeout_s": 3000,
+            "timeout_s": BOT_EVALUATION_SECONDS,
             "evaluator_ref": evaluator_ref,
         }
     }
