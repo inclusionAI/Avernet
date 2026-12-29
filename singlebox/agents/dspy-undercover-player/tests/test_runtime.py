@@ -139,8 +139,10 @@ async def test_private_card_only_in_current_game_and_not_after_close(table):
     assert io.tasks[-1].card == io.tasks[0].card and io.tasks[-1].limit == 35
     await runtime.dispatch(frame("new", OTHER, prompt(word="苹果")))
     await io.wait()
-    assert runtime.tables["g"].card.word == "苹果"
-    await runtime.dispatch(frame("late", text=prompt()))
+    assert runtime.tables[OTHER].card.word == "苹果"
+    assert runtime.tables[SESSION].card.word == "折叠伞"
+    # A sibling session in the same group must not retire or leak into an active session.
+    await runtime.dispatch(frame("stale", SESSION, prompt()))
     assert not io.frames[-1]["ok"]
     await runtime.close()
     assert not runtime.tables and not runtime.active
@@ -149,6 +151,21 @@ async def test_private_card_only_in_current_game_and_not_after_close(table):
     assert not io.frames[-1]["ok"]
     await fresh.dispatch(frame("new", OTHER, prompt(word="苹果")))
     assert io.frames[-1]["ok"] and not fresh.active and not fresh.tables
+
+
+async def test_concurrent_sessions_in_same_group_do_not_retire_each_other(table):
+    runtime, io = table
+    # Session A starts round 1, then sibling Session B in the same group runs round 1;
+    # Session A retry (same round, new delivery id) must still be accepted without rejection.
+    await runtime.dispatch(frame("a-attempt1", SESSION, prompt(word="折叠伞", number=1)))
+    await io.wait()
+    await runtime.dispatch(frame("b-round1", OTHER, prompt(word="苹果", number=1)))
+    await io.wait()
+    await runtime.dispatch(frame("a-attempt2", SESSION, prompt(word="折叠伞", number=1)))
+    result = await io.wait()
+    assert result["state"] == "final" and result["sessionId"] == SESSION
+    assert runtime.tables[SESSION].card.word == "折叠伞"
+    assert runtime.tables[OTHER].card.word == "苹果"
 
 
 async def test_old_round_and_out_of_order_delivery_are_rejected(table):
@@ -192,7 +209,7 @@ async def test_real_loopback_abort_suppresses_provider_result(fail_late):
     assert (await exercise(fail_late))["late_events"] == 0
 
 
-@pytest.mark.parametrize("cause", ["timeout", "disconnect", "new_session", "new_phase"])
+@pytest.mark.parametrize("cause", ["timeout", "disconnect", "new_phase", "abort"])
 async def test_stubborn_model_loses_publication_rights(cause):
     io = Recorder()
     model = SlowModel(True)
@@ -203,10 +220,11 @@ async def test_stubborn_model_loses_publication_rights(cause):
         assert (await io.wait())["errorCode"] == "TIMEOUT"
     elif cause == "disconnect":
         await runtime.close()
+    elif cause == "abort":
+        await runtime.dispatch(request("chat.abort", run_id="r1"))
+        assert io.frames[-2]["payload"]["state"] == "aborted"
     else:
-        await runtime.dispatch(
-            frame("r2", OTHER if cause == "new_session" else SESSION, prompt(number=2))
-        )
+        await runtime.dispatch(frame("r2", SESSION, prompt(number=2)))
         assert io.frames[-2]["payload"]["state"] == "aborted"
     await asyncio.wait_for(model.cancel_seen.wait(), 1)
     await runtime.close()

@@ -59,8 +59,7 @@ class Runtime:
         self.player, self.send = player, send
         self.receipts = receipts
         self.timeout = timeout
-        self.tables: dict[str, Session] = {}
-        self.retired: set[str] = set()
+        self.tables: OrderedDict[str, Session] = OrderedDict()
         self.active: dict[str, tuple[Receipt, asyncio.Task]] = {}
         self.lock = asyncio.Lock()
         self.closed = False
@@ -120,26 +119,28 @@ class Runtime:
         if timeout_ms is not None and (type(timeout_ms) is not int or timeout_ms <= 0):
             raise ValueError("bad deadline")
         budget = self.timeout if timeout_ms is None else min(self.timeout, timeout_ms / 1000)
-        group = key.rpartition(":")[0] or key
-        session = self.tables.get(group)
-        current = session is not None and session.key == key
-        if key in self.retired:
-            raise ValueError("previous game")
-        task = parse_task(text, session.card if current else None)
-        if current and task.position < session.position:
+        session = self.tables.get(key)
+        task = parse_task(text, session.card if session else None)
+        if session and task.position < session.position:
             raise ValueError("stale phase")
-        if len(self.active) >= 64 or (group not in self.tables and len(self.tables) >= 256):
+        if len(self.active) >= 64:
             await self.send(_error(request_id, "unavailable"))
             return
-        if session and (not current or task.position > session.position):
-            # A new game or later phase supersedes any unfinished earlier decisions.
-            if not current:
-                self.retired.add(session.key)
+        if key not in self.tables and len(self.tables) >= 256:
+            active_sessions = {record.session for record, _ in self.active.values()}
+            victim = next((sid for sid in self.tables if sid not in active_sessions), None)
+            if victim is None:
+                await self.send(_error(request_id, "unavailable"))
+                return
+            del self.tables[victim]
+        if session and task.position > session.position:
+            # A later phase in the same session supersedes any unfinished earlier decisions.
             for old, (record, _) in list(self.active.items()):
-                if record.session == session.key:
+                if record.session == key:
                     await self._cancel(old)
-        card = task.card or (session.card if current else None)
-        self.tables[group] = Session(key, task.position, card)
+        card = task.card or (session.card if session else None)
+        self.tables[key] = Session(key, task.position, card)
+        self.tables.move_to_end(key)
         # BCS gives each delivery a unique ID. Publish its ACK before scheduling anything.
         await self.send(_response(request_id, run_id=rid))
         work = asyncio.create_task(self._execute(rid, task, budget))
@@ -222,7 +223,6 @@ class Runtime:
         async with self.lock:
             self.closed = True
             self.tables.clear()
-            self.retired.clear()
             pending = []
             for rid, (_, work) in list(self.active.items()):
                 self._seal(rid)

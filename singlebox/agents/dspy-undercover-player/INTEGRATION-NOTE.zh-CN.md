@@ -23,7 +23,7 @@
 | 观察与查询 | `chat.inject` 静默投递，`chat.history` 查询指定会话 | 观察只 ACK，不积累广播。玩家不保留聊天记录，历史返回空数组，避免把私牌和未公布的票通过历史接口暴露出去 |
 | 取消 | `chat.abort` 指明原始会话及 run | 对两者精确匹配，取消本地执行任务并确认后发唯一 aborted 终态和 ACK。已终态返回空列表。未知 run 或会话错配返回错误，不影响其他 run |
 
-每个群只保留当前局的座位、本人词和阶段位置。相同群切局时，旧任务失去发布权限，旧会话不能在该连接上重新激活。常规发言、预备、投票、PK 发言、PK 预备、PK 投票和回合末任务按轮次推进。落后阶段会被拒绝。不同群可并行。
+每个 canonical session（`group:session`）独立保留本局的座位、本人词和阶段位置（LRU 上限 256 个会话）。同群并行多个会话时互不驱逐、互不串牌；同一会话进入后续阶段时，旧任务失去发布权限且落后阶段会被拒绝。常规发言、预备、投票、PK 发言、PK 预备、PK 投票和回合末任务按轮次推进。不同群与同群不同会话均可并行。
 
 断线后清理运行时、座位和词，仅在内存中保留最近 2048 个已封存交付的 ID、会话和摘要用于去重。重连需要从新的带牌任务恢复本人信息。无法确认上一局上下文时不猜遗言。无法跨进程重启保证去重，断线时也无法保证对端已收到最后一次写入。
 
@@ -46,7 +46,8 @@
 - **取消与迟到返回**。单靠超时上下文无法防住忽略取消的模型。运行时将模型调用与可发布结果的本地任务分开，让取消和终态写入共用一把锁。超时后即使模型返回正文或抛错，也没有可用的发送路径。
 - **投票隔离**。原版裁判的 Input 可同时包含 `history` 和 `voteHistory`。仅删掉上游文本仍会把票面带入投票。回环 HTTP 测试直接检查了发给兼容模型的请求体。
 - **裁判的能力边界**。原版 [check_text 和 parse_vote](../6bots_undercover_game_profile/referee/skills/undercover-game-referee/scripts/game_rules.py) 会检查对家完整词，玩家只知道自己的词。钝度、谐音、线索真实性和是否撞到对家词仍需实战复核。裁判也能解析部分宽松票面，本玩家将输出限制为严格格式。
-- **Windows 导入与 Linux 复跑**。原版 recovery 模块导入 POSIX 的 `fcntl`。Windows 离线测试在导入期间临时提供空模块并随即恢复；WSL2 Linux（Ubuntu 22.04、CPython 3.12.16）下已使用原生 `fcntl` 完整复跑全部 132 项测试与离线脚本。
+- **Windows 导入与 Linux 复跑**。原版 recovery 模块导入 POSIX 的 `fcntl`。Windows 离线测试在导入期间临时提供空模块并随即恢复；WSL2 Linux（Ubuntu 22.04、CPython 3.12.16）下已使用原生 `fcntl` 完整复跑全部 133 项测试与离线脚本。
+- **同群并行会话隔离**。实机验证中发现在同一协作群并发开启多个会话（例如自动跑局与浏览器手动新会话交错）时，若按 `group` 维度追踪牌桌并永久拉黑旧会话，会导致旧会话重试时被 `invalid_request` 拒收并在 BCS 侧等待整段节点超时。运行时已改为严格按 canonical `session_key`（`group:session`）分桶管理（LRU 上限 256），同群多会话互不驱逐、互不串牌，同时保留单会话内的底牌不可变与阶段单调校验。
 - **中文 `bot_uuid` 兼容性**。本地 singlebox 启动 `6bots_undercover_game_profile` 时，原版 OpenClaw Bot 以中文名称作为 `bot_uuid`（如 `谁是卧底主持人`）。三局驱动 `scripts/mixed_games.py` 的预检校验允许合法的非 ASCII 可打印标识符，并对 `GET /bots/{id}` 做 `urllib.parse.quote` 路径编码，同时拒绝空白及路径/查询保留字符（`/`、`\`、`?`、`#`、`%`、`.`、`..`）。
 
 ## 实测证据
@@ -55,7 +56,7 @@
 
 | 证据 | 结果 | 能说明什么 |
 | --- | --- | --- |
-| `python -m pytest -q` | 132 项通过（Windows 与 Linux 原生 `fcntl` 均通过） | 包含真实 HTTP / WebSocket 回环、原版裁判、会话与并发、中文与非法 `bot_uuid` 预检测试 |
+| `python -m pytest -q` | 133 项通过（Windows 与 Linux 原生 `fcntl` 均通过） | 包含真实 HTTP / WebSocket 回环、原版裁判、同群并发会话隔离、中文与非法 `bot_uuid` 预检测试 |
 | `python -m scripts.abort_evidence` | 迟到成功、迟到错误各 1 次，顺序均为 `ack -> aborted -> abort_ack`，额外事件共 0 条 | 强制模型在收到取消后仍继续，验证取消后不再发迟到正文或二次终态，重复取消返回空列表 |
 | `python -m scripts.replay` | 3 组独立发言与投票节点，4 次纠错，最终违规 0 | 原裁判渲染 YAML，真实 DSPy Predict 配合 DummyLM，再把最终正文交给原裁判检查 |
 | 真实 BCS BCN V3 握手与重连 | 首连 `bot.connect` (V3) + `/bots/onboard` 成功，停止后复用持久身份重连无重复注册 | 无需调用外部模型即可确认 BCN V3 能力协商、身份原子落盘（0600）与断线重连 |
@@ -84,7 +85,7 @@
 | 离线合计 | 3 | 0 | 0 | 2 | 1 | 0 | 0 | 2 / 2 |
 | **真实混合桌（3 局合计）** | **4** | **0** | **0** | **4** | **0** | **0** | **0** | 运行时静默，终态 0 违规 |
 
-**样本边界说明**：本次 3 局真实对局中，随机分牌下 DSPy 均拿到平民牌，且 3 局均在 1–2 轮内正常投出卧底结束，未触发平票 PK 或 DSPy 出局遗言分支；PK 发言/投票、遗言与 `chat.abort` 迟到丢弃行为目前由 `scripts/replay.py`、`scripts/abort_evidence.py` 和 132 项单元测试覆盖。真实对局中的人类席位由 `scripts/mixed_games.py` 以固定台词代填，主持人与 5 名 Bot 均运行真实引擎与真实模型。
+**样本边界说明**：本次 3 局真实对局中，随机分牌下 DSPy 均拿到平民牌，且 3 局均在 1–2 轮内正常投出卧底结束，未触发平票 PK 或 DSPy 出局遗言分支；PK 发言/投票、遗言与 `chat.abort` 迟到丢弃行为目前由 `scripts/replay.py`、`scripts/abort_evidence.py` 和 133 项单元测试覆盖。真实对局中的人类席位由 `scripts/mixed_games.py` 以固定台词代填，主持人与 5 名 Bot 均运行真实引擎与真实模型。
 
 ## 如何复现真实验收
 
