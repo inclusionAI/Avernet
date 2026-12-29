@@ -24,6 +24,7 @@ class RunLease:
 
     def __init__(self, journal, row):
         self.journal = journal
+        self.stopping = False
         self.row = row
         self.lock = asyncio.Lock()
 
