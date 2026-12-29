@@ -115,6 +115,8 @@ SERVICE_BOT_TYPE = "service"
 #: How long a sync call waits for its operation (D2), and how often it looks.
 SYNC_WAIT_SECONDS = 30.0
 WAIT_POLL_SECONDS = 1.0
+_TRANSIENT_LIST_FALLBACK_CODES = frozenset({"not_running", "engine_unreachable", "timeout"})
+_IN_FLIGHT_LIST_FALLBACK_CODES = frozenset({"list_failed", "bad_output"})
 
 
 class AcliCliService(AcliCliServiceProtocol):
@@ -164,16 +166,15 @@ class AcliCliService(AcliCliServiceProtocol):
         bot = await asyncio.to_thread(self._readable_bot, bot_id, entity_id, actor_id)
         runtime = self._runtime(bot, stage)
         managed = self._managed is not None and self._capabilities is not None and runtime.stage == PublishStage.DRAFT
-        try:
-            tools = await self._port.list_tools(runtime)
-        except AcliPortError as error:
-            if not managed or error.code not in {"not_running", "engine_unreachable", "timeout"}:
-                raise _container_error(error.code, error.message) from error
-            tools = []
         defaults = self._default_codes(bot)
         desired: set[str] = set()
-        deliveries = {}
-        if managed:
+        deliveries: dict[str, Any] = {}
+        managed_loaded = False
+
+        async def load_managed_state() -> None:
+            nonlocal defaults, desired, deliveries, managed_loaded
+            if managed_loaded or not managed:
+                return
             assert self._capabilities is not None and self._managed is not None
             scope = cli_set_scope(bot)
             excluded, desired, deliveries = await asyncio.gather(
@@ -184,6 +185,28 @@ class AcliCliService(AcliCliServiceProtocol):
                 asyncio.to_thread(self._managed.repository.list, bot_pk=int(bot["id"]), stage=runtime.stage),
             )
             defaults = default_cli_items(bot).keys() - excluded
+            managed_loaded = True
+
+        try:
+            tools = await self._port.list_tools(runtime)
+        except AcliPortError as error:
+            if not managed:
+                raise _container_error(error.code, error.message) from error
+            if error.code in _TRANSIENT_LIST_FALLBACK_CODES:
+                tools = []
+            elif error.code in _IN_FLIGHT_LIST_FALLBACK_CODES:
+                await load_managed_state()
+                if any(item.status in {"pending", "running"} for item in deliveries.values()):
+                    logger.warning(
+                        "acli_list_tools_degraded_during_delivery bot_id=%s stage=%s code=%s",
+                        runtime.bot_id, runtime.stage.value, error.code,
+                    )
+                    tools = []
+                else:
+                    raise _container_error(error.code, error.message) from error
+            else:
+                raise _container_error(error.code, error.message) from error
+        await load_managed_state()
         installed = {tool.name: tool.description for tool in tools}
         market_installed = {tool.name for tool in tools if tool.source == "market"}
         overrides = self._identities.list_draft_cli_call_types(

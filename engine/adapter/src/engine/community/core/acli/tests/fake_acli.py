@@ -13,7 +13,14 @@ import json, os, sys
 from pathlib import Path
 args = sys.argv[1:]
 with open(os.environ["FAKE_ACLI_LOG"], "a") as log:
-    log.write(json.dumps({{"args": args, "home": os.environ.get("HOME"), "pid": os.getpid()}}) + "\n")
+    log.write(json.dumps({{
+        "args": args,
+        "home": os.environ.get("HOME"),
+        "acli_home": os.environ.get("ACLI_HOME"),
+        "npm_config_cache": os.environ.get("NPM_CONFIG_CACHE"),
+        "xdg_cache_home": os.environ.get("XDG_CACHE_HOME"),
+        "pid": os.getpid(),
+    }}) + "\n")
 mode = os.environ.get("FAKE_ACLI_MODE", "ok")
 _STATE = os.environ["FAKE_ACLI_LOG"] + ".installed"
 _FILE_LEDGER = os.environ.get("FAKE_ACLI_FILE_LEDGER") == "1"

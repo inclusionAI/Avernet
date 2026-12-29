@@ -110,9 +110,11 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
                 ? '当前 Bot 引擎版本过旧，暂不支持 CLI 管理，请重启或升级引擎后重试。'
                 : cli.stateError === 'engine_unsupported'
                   ? '当前 Bot 引擎不支持 CLI 管理。'
-                  : cli.stateError
-                    ? 'CLI 装机状态加载失败。'
-                    : null}
+                  : cli.stateError === 'poll_exhausted'
+                    ? 'CLI 装机状态连续多次刷新失败，已暂停自动轮询，请点击重新加载。'
+                    : cli.stateError
+                      ? 'CLI 装机状态加载失败。'
+                      : null}
             </p>
             {/* 引擎类型决定不支持时重载永远不会恢复，不给「重新加载 CLI」按钮； */}
             {/* 版本过旧(重启/升级可恢复)与普通失败保持原有重载入口。 */}
