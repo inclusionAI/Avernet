@@ -92,6 +92,33 @@ try {
   assert.doesNotMatch(mosaic().textContent, /雨伞|未公开票面/);
   assertNoLeak();
   assert.equal(voteFixture.submissions.length, 0);
+  assert.equal(frame.querySelectorAll('input[name="vote-choice"]:checked').length, 0,
+    'a phase remount does not restore a previous ballot');
+
+  // A ballot is only an in-memory draft until the player confirms it. After a
+  // confirmed submission, mounting the next host snapshot must start with no
+  // selected choice and no hidden persistence channel.
+  const voteChoice = frame.querySelector('input[name="vote-choice"]');
+  assert.ok(voteChoice, 'vote choice is rendered');
+  await act(() => voteChoice.click());
+  assert.equal(frame.querySelectorAll('input[name="vote-choice"]:checked').length, 1);
+  const confirmVote = frame.querySelector('input[type="checkbox"]');
+  assert.ok(confirmVote, 'vote confirmation is rendered');
+  await act(() => confirmVote.click());
+  const submitVote = [...frame.querySelectorAll('button')].find((item) => item.textContent === '确认并投票');
+  assert.ok(submitVote, 'vote submit button is rendered');
+  await act(async () => {
+    submitVote.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(voteFixture.submissions.length, 1, 'confirmed vote is sent to the host');
+  await act(() => root.unmount());
+  root = createRoot(frame);
+  const remountedVoteFixture = await load('vote');
+  assert.equal(remountedVoteFixture.submissions.length, 0);
+  assert.equal(frame.querySelectorAll('input[name="vote-choice"]:checked').length, 0,
+    'a confirmed ballot is not restored after remount');
+  assertNoLeak();
 
   await load('pk');
   await ensureMosaic();
