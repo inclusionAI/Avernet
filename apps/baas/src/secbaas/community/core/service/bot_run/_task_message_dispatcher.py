@@ -28,9 +28,8 @@ from ._chat_errors import exception_ws_error_code
 from ._run_outcome import StreamRunOutcomeTracker, record_run_failure
 from ._stream_disconnect import (
     DirectStream,
-    StreamAbortPoller,
     abort_stream,
-    aclose_stream,
+    iter_with_abort_poll,
     log_stream_cancelled,
     should_abort_on_disconnect,
 )
@@ -184,13 +183,11 @@ class TaskMessageDispatcher:
                     stream, bot_service, run_id, session_id, binding_info, context
                 )
             source = direct if direct is not None else stream
-            abort_poll = StreamAbortPoller(self._run_repository, run_id)
-            async for chunk in source:
+            async for chunk in iter_with_abort_poll(
+                source, self._run_repository, run_id
+            ):
                 tracker.observe(chunk)
                 yield chunk
-                if abort_poll.should_stop():
-                    await aclose_stream(source)
-                    return
             tracker.finalize(self._run_repository, run_id, extra=extra)
         except (GeneratorExit, asyncio.CancelledError) as exc:
             await self._handle_stream_cancelled(

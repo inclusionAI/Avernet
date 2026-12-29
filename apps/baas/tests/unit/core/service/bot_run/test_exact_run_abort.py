@@ -45,6 +45,10 @@ from .test_worker_abort import (
 )
 
 
+async def anext_all(agen):
+    return [chunk async for chunk in agen]
+
+
 @pytest.mark.parametrize("status", ["PENDING", "RUNNING"])
 async def test_exact_queue_abort_preserves_sibling_and_terminal(repo, queue, status):
     target = _insert_with_session(repo, queue, "bot", "shared-session")
@@ -265,7 +269,7 @@ async def test_aborted_stream_stops_and_nonstream_returns_failure():
 
 
 async def test_direct_stream_stops_after_explicit_abort(repo, queue, monkeypatch):
-    """A stream is not a tracked task; it notices an explicit abort by polling."""
+    """A silent engine never yields the next chunk; the abort poll ends the stream."""
     from secbaas.community.core.service.bot_run import _stream_disconnect
 
     repo.insert_run(
@@ -282,10 +286,9 @@ async def test_direct_stream_stops_after_explicit_abort(repo, queue, monkeypatch
     async def engine_stream(**kwargs):
         try:
             yield StreamChunk(type="message", content="one")
-            # Another instance cancels the run while the engine keeps streaming.
+            # Another instance cancels the run while the engine goes silent.
             repo.begin_abort("stream", "aborted by owner")
             repo.mark_abort_dispatched("stream")
-            yield StreamChunk(type="message", content="two")
             await asyncio.Event().wait()
         finally:
             closed.set()
@@ -303,8 +306,52 @@ async def test_direct_stream_stops_after_explicit_abort(repo, queue, monkeypatch
         )
     ]
 
-    assert [chunk.content for chunk in chunks] == ["one", "two"]
+    # The aborted run ends with a terminal chunk, like engine-reported aborts.
+    assert [chunk.type for chunk in chunks] == ["message", "aborted"]
     assert closed.is_set()
+    assert repo.get_by_run_id("stream").status == "ABORTED"
+
+
+async def test_direct_stream_aborts_while_engine_is_silent(repo, queue, monkeypatch):
+    """Abort is noticed even when the engine has not produced any chunk yet."""
+    from secbaas.community.core.service.bot_run import _stream_disconnect
+
+    repo.insert_run(
+        run_id="stream",
+        bot_id="bot",
+        api_key_prefix="dummy",
+        message_long="hello",
+        metadata={"session_id": "shared"},
+    )
+    assert repo.mark_running("stream")
+    monkeypatch.setattr(_stream_disconnect, "ABORT_POLL_SECONDS", 0)
+    started = asyncio.Event()
+
+    async def engine_stream(**kwargs):
+        started.set()
+        await asyncio.Event().wait()
+        yield StreamChunk(type="final", content="never")
+
+    dispatcher = TaskMessageDispatcher(repo)
+    consume = asyncio.create_task(
+        anext_all(
+            dispatcher.dispatch_send_stream(
+                bot_service=SimpleNamespace(send_message_stream=engine_stream),
+                run_id="stream",
+                session_id="shared",
+                message="hello",
+                binding_info=MagicMock(),
+                timeout=30,
+            )
+        )
+    )
+    await asyncio.wait_for(started.wait(), 2)
+    repo.begin_abort("stream", "aborted by owner")
+    repo.mark_abort_dispatched("stream")
+
+    chunks = await asyncio.wait_for(consume, 2)
+
+    assert [chunk.type for chunk in chunks] == ["aborted"]
     assert repo.get_by_run_id("stream").status == "ABORTED"
 
 
