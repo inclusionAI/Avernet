@@ -22,6 +22,9 @@ from secbaas.community.core.repository.bot_run_queue import (
     OrmBotRunQueueRepository,
 )
 from secbaas.community.core.service.bot_run import BotBindingResolver, BotRunner
+from secbaas.community.core.service.bot_run._abort_service import (
+    DefaultBotRunAbortService,
+)
 from secbaas.community.core.service.bot_run._bot_concurrency import (
     BotConcurrencyManager,
 )
@@ -78,6 +81,31 @@ def _insert_with_session(
     return run_id
 
 
+def _abort_service(worker: BotRequestWorker, **overrides) -> DefaultBotRunAbortService:
+    """Bind the unified abort service to a worker's repositories and notifier."""
+    kwargs: dict[str, Any] = {
+        "run_repository": worker._run_repository,
+        "queue_repository": worker._queue,
+        "lock_service": worker._lock_service,
+        "engine_abort_notifier": worker._engine_abort_notifier,
+    }
+    kwargs.update(overrides)
+    return DefaultBotRunAbortService(**kwargs)
+
+
+async def _poll_queue_owner(worker: BotRequestWorker, run_id: str, task) -> None:
+    """Owner-side reaction: the queue poller cancels its task once abort is published."""
+    worker._config.abort_poll_interval_seconds = 0
+    await worker._abort_poll_loop(worker._queue.get_by_run_id(run_id), task)
+    await asyncio.sleep(0)  # let the cancellation land in the task
+
+
+async def _poll_dispatcher_owner(dispatcher, run_id: str, task) -> None:
+    """Owner-side reaction for non-queue runs: the DB watcher cancels the task."""
+    await dispatcher._watch_abort(run_id, task)
+    await asyncio.sleep(0)
+
+
 async def test_abort_runs_by_session_marks_aborted_force_done_and_cancels_local_task(
     repo, queue
 ):
@@ -104,11 +132,12 @@ async def test_abort_runs_by_session_marks_aborted_force_done_and_cancels_local_
     worker = _worker(queue, repo, ex, run_repository=repo)
     worker._running_tasks[run_id] = task
 
-    outcome = await worker.abort_runs_by_session("sess-abort", "bot-1")
+    outcome = await _abort_service(worker).abort_by_session_id("bot-1", "sess-abort")
 
     await asyncio.sleep(0)  # let CancelledError propagate
     assert outcome.aborted_run_ids == [run_id]
     assert outcome.had_terminal is False
+    await _poll_queue_owner(worker, run_id, task)
     assert cancelled.is_set(), "local task must be cancelled"
     assert repo.get_by_run_id(run_id).status == "ABORTED"
     assert queue.get_by_run_id(run_id).status == "DONE"
@@ -123,7 +152,7 @@ async def test_abort_runs_by_session_pending_record_left_untouched(repo, queue):
     ex = ResultGuardExecutor(_CompletingExecutor(repo), repo)
     worker = _worker(queue, repo, ex, run_repository=repo)
 
-    outcome = await worker.abort_runs_by_session("sess-abort", "bot-1")
+    outcome = await _abort_service(worker).abort_by_session_id("bot-1", "sess-abort")
 
     assert outcome.aborted_run_ids == []
     assert outcome.had_terminal is False
@@ -137,7 +166,9 @@ async def test_abort_runs_by_session_no_run_record_returns_aborted_false(repo, q
     ex = ResultGuardExecutor(_CompletingExecutor(repo), repo)
     worker = _worker(queue, repo, ex, run_repository=repo)
 
-    outcome = await worker.abort_runs_by_session("no-such-session", "bot-1")
+    outcome = await _abort_service(worker).abort_by_session_id(
+        "bot-1", "no-such-session"
+    )
 
     assert outcome.aborted_run_ids == []
     assert outcome.had_terminal is False
@@ -153,7 +184,7 @@ async def test_abort_runs_by_session_terminal_record_had_terminal_true(repo, que
     ex = ResultGuardExecutor(_CompletingExecutor(repo), repo)
     worker = _worker(queue, repo, ex, run_repository=repo)
 
-    outcome = await worker.abort_runs_by_session("sess-abort", "bot-1")
+    outcome = await _abort_service(worker).abort_by_session_id("bot-1", "sess-abort")
 
     assert outcome.aborted_run_ids == []
     assert outcome.had_terminal is True
@@ -164,10 +195,127 @@ async def test_abort_runs_by_session_empty_session_or_bot_returns_empty(repo, qu
     ex = ResultGuardExecutor(_CompletingExecutor(repo), repo)
     worker = _worker(queue, repo, ex, run_repository=repo)
 
-    assert (await worker.abort_runs_by_session("", "bot-1")).aborted_run_ids == []
-    assert (await worker.abort_runs_by_session("sess", "")).aborted_run_ids == []
-    out = await worker.abort_runs_by_session("", "")
+    assert (
+        await _abort_service(worker).abort_by_session_id("bot-1", "")
+    ).aborted_run_ids == []
+    assert (
+        await _abort_service(worker).abort_by_session_id("", "sess")
+    ).aborted_run_ids == []
+    out = await _abort_service(worker).abort_by_session_id("", "")
     assert out.aborted_run_ids == [] and out.had_terminal is False
+
+
+def _insert_non_queue_run(
+    repo: OrmBotRunRepository, bot_id: str, session_id: str
+) -> str:
+    """只写 baas_bot_run，不写队列工作项，模拟 TaskMessageDispatcher 的 run。"""
+    run_id = uuid4().hex
+    repo.insert_run(
+        run_id=run_id,
+        bot_id=bot_id,
+        api_key_prefix="sk-",
+        message_long="m",
+        metadata=None,
+    )
+    repo.update_session_id(run_id, session_id)
+    return run_id
+
+
+async def test_abort_runs_by_session_ignores_non_queue_run(repo, queue):
+    """Session scoping stays queue-only: a non-queue run is not found by it."""
+    run_id = _insert_non_queue_run(repo, "bot-1", "sess-nq")
+    repo.mark_running(run_id)
+    worker = _worker(queue, repo, ResultGuardExecutor(_CompletingExecutor(repo), repo))
+
+    outcome = await _abort_service(worker).abort_by_session_id("bot-1", "sess-nq")
+
+    assert outcome.aborted_run_ids == [] and outcome.had_terminal is False
+    assert repo.get_by_run_id(run_id).status == "RUNNING"
+
+
+async def test_abort_run_by_id_aborts_non_queue_running_run_and_notifies_engine(
+    repo,
+    queue,
+):
+    """Non-queue RUNNING run: ABORTED, engine notified, abort_dispatched marked."""
+    run_id = _insert_non_queue_run(repo, "bot-1", "sess-nq")
+    assert repo.mark_running(run_id)
+    calls: list[tuple[str, str | None]] = []
+
+    async def notifier(session_id: str, rid: str | None) -> None:
+        calls.append((session_id, rid))
+
+    worker = _worker(
+        queue,
+        repo,
+        ResultGuardExecutor(_CompletingExecutor(repo), repo),
+        run_repository=repo,
+        engine_abort_notifier=notifier,
+    )
+
+    outcome = await _abort_service(worker).abort_by_run_id("bot-1", run_id)
+
+    assert outcome.aborted_run_ids == [run_id] and outcome.had_terminal is False
+    run = repo.get_by_run_id(run_id)
+    assert run.status == "ABORTED"
+    assert run.result_extra["abort_requires_engine"] is True
+    assert run.result_extra["abort_dispatched"] is True
+    assert calls == [("sess-nq", run_id)]
+    assert queue.get_by_run_id(run_id) is None
+
+
+async def test_abort_run_by_id_aborts_non_queue_pending_run_without_engine_notify(
+    repo,
+    queue,
+):
+    """Non-queue PENDING run (e.g. waiting on a slot) is aborted before mark_running."""
+    run_id = _insert_non_queue_run(repo, "bot-1", "sess-nq")
+    notifier = AsyncMock()
+    worker = _worker(
+        queue,
+        repo,
+        ResultGuardExecutor(_CompletingExecutor(repo), repo),
+        run_repository=repo,
+        engine_abort_notifier=notifier,
+    )
+
+    outcome = await _abort_service(worker).abort_by_run_id("bot-1", run_id)
+
+    assert outcome.aborted_run_ids == [run_id]
+    run = repo.get_by_run_id(run_id)
+    assert run.status == "ABORTED"
+    assert run.result_extra["abort_requires_engine"] is False
+    assert run.result_extra["abort_dispatched"] is True
+    notifier.assert_not_awaited()
+    assert repo.mark_running(run_id) is False
+
+
+async def test_abort_run_by_id_terminal_run_reports_had_terminal(repo, queue):
+    """Terminal run: had_terminal=True, no state change, no engine notify."""
+    run_id = _insert_non_queue_run(repo, "bot-1", "sess-nq")
+    repo.mark_running(run_id)
+    repo.update_result(run_id, "done", {"session_id": "sess-nq"})
+    notifier = AsyncMock()
+    worker = _worker(
+        queue,
+        repo,
+        ResultGuardExecutor(_CompletingExecutor(repo), repo),
+        run_repository=repo,
+        engine_abort_notifier=notifier,
+    )
+
+    outcome = await _abort_service(worker).abort_by_run_id("bot-1", run_id)
+
+    assert outcome.aborted_run_ids == [] and outcome.had_terminal is True
+    assert repo.get_by_run_id(run_id).status == "COMPLETED"
+    notifier.assert_not_awaited()
+
+
+async def test_abort_run_by_id_unknown_run_raises_key_error(repo, queue):
+    worker = _worker(queue, repo, ResultGuardExecutor(_CompletingExecutor(repo), repo))
+
+    with pytest.raises(KeyError):
+        await _abort_service(worker).abort_by_run_id("bot-1", uuid4().hex)
 
 
 async def test_abort_runs_by_session_engine_notifier_best_effort(repo, queue):
@@ -189,7 +337,7 @@ async def test_abort_runs_by_session_engine_notifier_best_effort(repo, queue):
         queue, repo, ex, run_repository=repo, engine_abort_notifier=notifier
     )
 
-    outcome = await worker.abort_runs_by_session("sess-abort", "bot-1")
+    outcome = await _abort_service(worker).abort_by_session_id("bot-1", "sess-abort")
 
     assert outcome.aborted_run_ids == [run_id]
     assert notified.is_set()
@@ -211,7 +359,7 @@ async def test_abort_runs_by_session_engine_notifier_error_swallowed(repo, queue
         queue, repo, ex, run_repository=repo, engine_abort_notifier=notifier
     )
 
-    outcome = await worker.abort_runs_by_session("sess-abort", "bot-1")
+    outcome = await _abort_service(worker).abort_by_session_id("bot-1", "sess-abort")
 
     assert outcome.aborted_run_ids == [run_id]
     assert repo.get_by_run_id(run_id).status == "ABORTED"
@@ -246,9 +394,9 @@ async def test_abort_runs_by_session_without_run_repo_skips_update_aborted(repo,
     worker = _worker(queue, repo, ex)
     worker._running_tasks[run_id] = task
 
-    outcome = await worker.abort_runs_by_session("sess-abort", "bot-1")
+    outcome = await _abort_service(worker).abort_by_session_id("bot-1", "sess-abort")
 
-    await asyncio.sleep(0)
+    await _poll_queue_owner(worker, run_id, task)
     assert outcome.aborted_run_ids == [run_id]
     assert cancelled.is_set()
     assert queue.get_by_run_id(run_id).status == "DONE"
@@ -264,7 +412,7 @@ async def test_abort_runs_by_session_remote_worker_marks_abort_meta(repo, queue)
     # worker-b 没有本地 task，模拟多机场景
     worker_b = _worker(queue, repo, ex, worker_id="worker-b", run_repository=repo)
 
-    outcome = await worker_b.abort_runs_by_session("sess-abort", "bot-1")
+    outcome = await _abort_service(worker_b).abort_by_session_id("bot-1", "sess-abort")
 
     assert outcome.aborted_run_ids == [run_id]
     assert outcome.had_terminal is False
@@ -325,7 +473,7 @@ async def test_abort_runs_by_session_group_chat_other_bot_running_not_killed(
     ex = ResultGuardExecutor(_CompletingExecutor(repo), repo)
     worker = _worker(queue, repo, ex, run_repository=repo)
 
-    outcome = await worker.abort_runs_by_session("sess-group", "bot-A")
+    outcome = await _abort_service(worker).abort_by_session_id("bot-A", "sess-group")
 
     assert outcome.aborted_run_ids == [run_a]
     # bot-B 的 RUNNING run 不受影响
@@ -346,7 +494,7 @@ async def test_abort_runs_by_session_group_chat_target_bot_no_running_410_dimens
     ex = ResultGuardExecutor(_CompletingExecutor(repo), repo)
     worker = _worker(queue, repo, ex, run_repository=repo)
 
-    outcome = await worker.abort_runs_by_session("sess-group", "bot-A")
+    outcome = await _abort_service(worker).abort_by_session_id("bot-A", "sess-group")
 
     assert outcome.aborted_run_ids == []
     assert outcome.had_terminal is False  # bot-A 自己在该 session 无终态记录
@@ -368,12 +516,12 @@ async def test_abort_runs_by_session_had_terminal_narrowed_to_target_bot(repo, q
     worker = _worker(queue, repo, ex, run_repository=repo)
 
     # abort bot-A：bot-A 无任何记录 -> aborted=false, had_terminal=False（不被 bot-B 的 DONE 影响）
-    outcome = await worker.abort_runs_by_session("sess-group", "bot-A")
+    outcome = await _abort_service(worker).abort_by_session_id("bot-A", "sess-group")
     assert outcome.aborted_run_ids == []
     assert outcome.had_terminal is False
 
     # abort bot-B：bot-B 有 DONE 记录 -> had_terminal=True（410）
-    outcome_b = await worker.abort_runs_by_session("sess-group", "bot-B")
+    outcome_b = await _abort_service(worker).abort_by_session_id("bot-B", "sess-group")
     assert outcome_b.aborted_run_ids == []
     assert outcome_b.had_terminal is True
 
@@ -403,7 +551,7 @@ async def test_abort_runs_by_session_calls_repo_with_bot_session_args(repo, queu
     worker._queue.find_running_by_bot_session = spy_running  # type: ignore[assignment]
     worker._queue.find_terminal_by_bot_session = spy_terminal  # type: ignore[assignment]
 
-    outcome = await worker.abort_runs_by_session("sess-abort", "bot-1")
+    outcome = await _abort_service(worker).abort_by_session_id("bot-1", "sess-abort")
 
     assert outcome.aborted_run_ids == [run_id]
     assert find_running_calls == [("sess-abort", "bot-1")]
@@ -803,7 +951,9 @@ async def test_abort_continues_when_update_error_fails(repo, queue):
     ex = ResultGuardExecutor(_CompletingExecutor(repo), repo)
     worker = _worker(queue, repo, ex, run_repository=repo)
 
-    outcome = await worker.abort_runs_by_session("sess-abort-dberr", "bot-1")
+    outcome = await _abort_service(worker).abort_by_session_id(
+        "bot-1", "sess-abort-dberr"
+    )
 
     assert outcome.aborted_run_ids == [run_id]
     assert queue.get_by_run_id(run_id).status == "DONE"

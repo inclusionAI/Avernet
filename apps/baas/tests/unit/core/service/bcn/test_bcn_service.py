@@ -24,11 +24,20 @@ from secbaas.community.api.bot_interaction import (
     InteractionResolution,
     InteractionResolveResult,
 )
+from secbaas.community.api.bot_runtime import BotRunAbortResult
 from secbaas.community.core.service.bcn._bcn_service import (
     DefaultBcnDownlinkService,
     _extract_message_text,
 )
-from secbaas.community.core.service.bot_run import AbortOutcome
+
+
+def _outcome(aborted_run_ids, had_terminal):
+    return BotRunAbortResult(
+        aborted=bool(aborted_run_ids),
+        aborted_run_ids=aborted_run_ids,
+        had_terminal=had_terminal,
+    )
+
 
 # ==================== _extract_message_text tests ====================
 
@@ -855,9 +864,9 @@ def _make_chat_abort_input(**kwargs) -> ChatAbortInput:
 
 
 @pytest.fixture
-def mock_abort_surface():
+def mock_abort_service():
     surface = MagicMock()
-    surface.abort_runs_by_session = AsyncMock()
+    surface.abort_by_session_id = AsyncMock()
     return surface
 
 
@@ -868,7 +877,7 @@ def service_with_abort(
     mock_uplink_client,
     mock_run_repo,
     mock_interaction_service,
-    mock_abort_surface,
+    mock_abort_service,
 ):
     return DefaultBcnDownlinkService(
         bot_runner=mock_bot_runner,
@@ -877,14 +886,14 @@ def service_with_abort(
         uplink_client=mock_uplink_client,
         run_repository=mock_run_repo,
         interaction_service=mock_interaction_service,
-        abort_surface=mock_abort_surface,
+        abort_service=mock_abort_service,
     )
 
 
 @pytest.mark.asyncio
-async def test_handle_chat_abort_success(service_with_abort, mock_abort_surface):
+async def test_handle_chat_abort_success(service_with_abort, mock_abort_service):
     """RUNNING run -> 200 {aborted:true, aborted_run_ids:[...]}."""
-    mock_abort_surface.abort_runs_by_session.return_value = AbortOutcome(
+    mock_abort_service.abort_by_session_id.return_value = _outcome(
         aborted_run_ids=["run-a", "run-b"], had_terminal=False
     )
 
@@ -892,17 +901,17 @@ async def test_handle_chat_abort_success(service_with_abort, mock_abort_surface)
 
     assert result.aborted is True
     assert result.aborted_run_ids == ["run-a", "run-b"]
-    mock_abort_surface.abort_runs_by_session.assert_awaited_once_with(
-        "session-abort-1", "bot-1"
+    mock_abort_service.abort_by_session_id.assert_awaited_once_with(
+        "bot-1", "session-abort-1"
     )
 
 
 @pytest.mark.asyncio
 async def test_handle_chat_abort_already_terminal_raises_410(
-    service_with_abort, mock_abort_surface
+    service_with_abort, mock_abort_service
 ):
     """Already-terminal run -> BcnRunTerminatedError (410)."""
-    mock_abort_surface.abort_runs_by_session.return_value = AbortOutcome(
+    mock_abort_service.abort_by_session_id.return_value = _outcome(
         aborted_run_ids=[], had_terminal=True
     )
 
@@ -916,10 +925,10 @@ async def test_handle_chat_abort_already_terminal_raises_410(
 
 @pytest.mark.asyncio
 async def test_handle_chat_abort_idempotent_repeat_terminal_stable_410(
-    service_with_abort, mock_abort_surface
+    service_with_abort, mock_abort_service
 ):
     """Repeat abort on same terminal run stably raises 410 (idempotency via outcome)."""
-    mock_abort_surface.abort_runs_by_session.return_value = AbortOutcome(
+    mock_abort_service.abort_by_session_id.return_value = _outcome(
         aborted_run_ids=[], had_terminal=True
     )
 
@@ -927,15 +936,15 @@ async def test_handle_chat_abort_idempotent_repeat_terminal_stable_410(
         with pytest.raises(BcnRunTerminatedError):
             await service_with_abort.handle_chat_abort(_make_chat_abort_input())
 
-    assert mock_abort_surface.abort_runs_by_session.await_count == 3
+    assert mock_abort_service.abort_by_session_id.await_count == 3
 
 
 @pytest.mark.asyncio
 async def test_handle_chat_abort_no_run_record_returns_aborted_false(
-    service_with_abort, mock_abort_surface
+    service_with_abort, mock_abort_service
 ):
     """Session with no run record -> 200 {aborted:false, aborted_run_ids:[]}."""
-    mock_abort_surface.abort_runs_by_session.return_value = AbortOutcome(
+    mock_abort_service.abort_by_session_id.return_value = _outcome(
         aborted_run_ids=[], had_terminal=False
     )
 
@@ -947,7 +956,7 @@ async def test_handle_chat_abort_no_run_record_returns_aborted_false(
 
 @pytest.mark.asyncio
 async def test_handle_chat_abort_no_surface_returns_aborted_false(service):
-    """When no abort_surface wired, best-effort returns aborted=false (no raise)."""
+    """When no abort_service wired, best-effort returns aborted=false (no raise)."""
     result = await service.handle_chat_abort(_make_chat_abort_input())
 
     assert result.aborted is False
@@ -956,10 +965,10 @@ async def test_handle_chat_abort_no_surface_returns_aborted_false(service):
 
 @pytest.mark.asyncio
 async def test_handle_chat_abort_passes_provider_bot_ref_as_bot_id(
-    service_with_abort, mock_abort_surface
+    service_with_abort, mock_abort_service
 ):
-    """abort_runs_by_session 的 bot_id 入参取自 to_bot.provider_bot_ref。"""
-    mock_abort_surface.abort_runs_by_session.return_value = AbortOutcome(
+    """abort_by_session_id 的 bot_id 入参取自 to_bot.provider_bot_ref。"""
+    mock_abort_service.abort_by_session_id.return_value = _outcome(
         aborted_run_ids=["run-x"], had_terminal=False
     )
     alt_input = _make_chat_abort_input(
@@ -969,18 +978,18 @@ async def test_handle_chat_abort_passes_provider_bot_ref_as_bot_id(
     result = await service_with_abort.handle_chat_abort(alt_input)
 
     assert result.aborted is True
-    mock_abort_surface.abort_runs_by_session.assert_awaited_once_with(
-        "session-abort-1", "bot-other"
+    mock_abort_service.abort_by_session_id.assert_awaited_once_with(
+        "bot-other", "session-abort-1"
     )
 
 
 @pytest.mark.asyncio
 async def test_handle_chat_abort_group_chat_410_narrowed_to_target_bot(
-    service_with_abort, mock_abort_surface
+    service_with_abort, mock_abort_service
 ):
     """群聊：目标 bot 在该 session 无终态记录时返回 200，不被其它 bot 的终态记录影响。"""
     # 模拟 worker 只在 bot-A 维度判 had_terminal=False
-    mock_abort_surface.abort_runs_by_session.return_value = AbortOutcome(
+    mock_abort_service.abort_by_session_id.return_value = _outcome(
         aborted_run_ids=[], had_terminal=False
     )
 
