@@ -16,7 +16,15 @@ import { resolveTaskPanelDefaultWidth } from '@/services/workspace/panelWidthMem
  * 健壮性：tab.title 是用户可见标签，剔除会破坏单引号 HTML 属性 / JSON 的字符（' < > " `）。
  * 不在此截断——完整标题由副屏 SDK 侧统一做「≤10 字 + hover 全文」展示。
  */
-export function buildTaskPanelAixUI(taskId: string, title: string, params: Record<string, unknown>): string {
+export function buildTaskPanelAixUI(
+  taskId: string,
+  title: string,
+  params: Record<string, unknown>,
+  /** 宿主注入的恢复宽。SDK 宽度解析序里 tab 自带 defaultWidth 优先于容器级拖宽/记忆
+   *  （panelWidthMemory 背景注）——tab 不带记忆宽时,拖宽结果永远被 420 默认压住。
+   *  缺省回落 workspace 键口径;各宿主经 useTaskExecuteFromCard 注入自己的记忆键读值。 */
+  defaultWidth?: number,
+): string {
   // 保留完整标题：副屏 SDK 侧负责「最多展示 10 个字符 + hover 展示全部」，
   // 这里只剔除会破坏 JSON / 单引号 HTML 属性的字符，不再截断。
   const safeTitle = (title ?? '').replace(/[<>'"`]/g, ' ').trim() || '任务';
@@ -26,7 +34,7 @@ export function buildTaskPanelAixUI(taskId: string, title: string, params: Recor
     id: `task-${taskId}`,
     title: safeTitle,
     closable: true,
-    defaultWidth: resolveTaskPanelDefaultWidth(),
+    defaultWidth: defaultWidth ?? resolveTaskPanelDefaultWidth(),
   });
   const paramsAttr = JSON.stringify(params);
   return `<AixUI type="panel" component="taskPanel.TaskLoopView" ` + `tab='${tab}' params='${paramsAttr}'></AixUI>`;
