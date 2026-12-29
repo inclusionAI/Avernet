@@ -10,6 +10,7 @@ mod assembly;
 mod commands;
 mod dispatch;
 mod direct;
+mod direct_connector_e2e;
 mod gateway;
 mod observers;
 mod storage;

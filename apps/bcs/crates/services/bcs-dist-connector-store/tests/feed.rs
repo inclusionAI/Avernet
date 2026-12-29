@@ -581,3 +581,167 @@ async fn explicit_stream_id_ordering_is_respected_in_cursor_comparison() {
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].did, d2);
 }
+
+#[tokio::test]
+async fn large_read_batch_4096_and_4097_advance_handled_cursor_without_reread() {
+    for count in [4_096u32, 4_097u32] {
+        let store = Arc::new(Recorder::default());
+        let worker = WorkerFixture::new(&store);
+        let key = layout().command(&pool(), 0).unwrap();
+
+        // Seed entry so the feed transitions to steady-state `XREAD`.
+        let init_did = Did(format!("s0042.7f3a9c.b21e.init{count}.a1"));
+        let id0 = worker.notify_did(&init_did).await;
+        let mut cfg = config(1);
+        cfg.read_batch = max(count);
+        cfg.initial_tail_replay = 64;
+        let q = queue_with(&store, Arc::new(FixedLiveness(Liveness::Unknown)), cfg.clone());
+        let mut feed_a = q.notifications(pool(), instance("conn-03")).await.unwrap();
+        feed_a.assign(&[assignment(0, "conn-03", 1, None)]);
+        let initial = feed_a.receive(max(10), SHORT).await.unwrap();
+        assert_eq!(initial.len(), 1);
+        let (_, cur0) = feed_a.mark_handled(&initial[0]).unwrap();
+        assert_eq!(cur0, format!("{}-{}", id0.major, id0.minor));
+
+        // Append `count` entries in one backlog and read them through live `XREAD`.
+        let mut last_id = id0;
+        let hop = dispatch_spec(&did()).hop;
+        for i in 1..=count {
+            let d = Did(format!("s0042.7f3a9c.b21e.rb{count}n{i}.a1"));
+            let fields = encode_notification(&d, &hop, "create").unwrap();
+            last_id = store.model.append(&key, AppendId::Auto, &fields).await.unwrap();
+        }
+        let mut handled = 0u32;
+        while handled < count {
+            let batch = feed_a.receive(max(count), Duration::from_millis(500)).await.unwrap();
+            assert!(!batch.is_empty(), "count={count}: stalled at handled={handled}");
+            for delivery in &batch {
+                assert!(feed_a.mark_handled(delivery).is_some());
+                handled += 1;
+            }
+        }
+        let expected_cursor = format!("{}-{}", last_id.major, last_id.minor);
+        let actual_cursor = feed_a.handled_cursor(0).map(|(_, c)| c);
+        assert_eq!(
+            actual_cursor.as_deref(),
+            Some(expected_cursor.as_str()),
+            "count={count}: handled_cursor must advance to the last contiguous entry"
+        );
+
+        // Hand off to successor with the cursor and verify zero prefix re-read.
+        store.clear();
+        let mut feed_b = q.notifications(pool(), instance("conn-07")).await.unwrap();
+        feed_b.assign(&[assignment(0, "conn-07", 2, actual_cursor.as_deref())]);
+        let fresh_did = Did(format!("s0042.7f3a9c.b21e.fresh{count}.a1"));
+        let fresh_id = worker.notify_did(&fresh_did).await;
+        let got_b = feed_b.receive(max(10), SHORT).await.unwrap();
+        assert_eq!(
+            got_b.iter().map(|d| d.did.clone()).collect::<Vec<_>>(),
+            vec![fresh_did],
+            "count={count}: successor must not re-read already-handled prefix"
+        );
+        assert_eq!(
+            got_b[0].opaque,
+            format!("p0:{}-{}", fresh_id.major, fresh_id.minor)
+        );
+        assert_eq!(store.count("stream.range"), 0, "count={count}: seeded handoff must skip XREVRANGE");
+        assert_no_consumer_group_ops(&store);
+    }
+}
+
+#[tokio::test]
+async fn large_initial_tail_replay_4096_and_4097_advance_handled_cursor_without_reread() {
+    for count in [4_096u32, 4_097u32] {
+        let store = Arc::new(Recorder::default());
+        let worker = WorkerFixture::new(&store);
+        let key = layout().command(&pool(), 0).unwrap();
+        let hop = dispatch_spec(&did()).hop;
+        let mut last_id = StreamId { major: 1, minor: 0 };
+        for i in 1..=count {
+            let d = Did(format!("s0042.7f3a9c.b21e.tr{count}n{i}.a1"));
+            let fields = encode_notification(&d, &hop, "create").unwrap();
+            last_id = store.model.append(&key, AppendId::Auto, &fields).await.unwrap();
+        }
+
+        let mut cfg = config(1);
+        cfg.read_batch = max(count);
+        cfg.initial_tail_replay = count;
+        let q = queue_with(&store, Arc::new(FixedLiveness(Liveness::Unknown)), cfg);
+        let mut feed_a = q.notifications(pool(), instance("conn-03")).await.unwrap();
+        feed_a.assign(&[assignment(0, "conn-03", 1, None)]);
+        let mut handled = 0u32;
+        while handled < count {
+            let batch = feed_a.receive(max(count), Duration::from_millis(500)).await.unwrap();
+            assert!(!batch.is_empty(), "count={count}: tail replay stalled at handled={handled}");
+            for delivery in &batch {
+                assert!(feed_a.mark_handled(delivery).is_some());
+                handled += 1;
+            }
+        }
+        let expected_cursor = format!("{}-{}", last_id.major, last_id.minor);
+        let actual_cursor = feed_a.handled_cursor(0).map(|(_, c)| c);
+        assert_eq!(
+            actual_cursor.as_deref(),
+            Some(expected_cursor.as_str()),
+            "count={count}: initial_tail_replay handled_cursor must advance to last entry"
+        );
+
+        // Hand off to successor with the cursor and verify zero prefix re-read.
+        store.clear();
+        let mut feed_b = q.notifications(pool(), instance("conn-07")).await.unwrap();
+        feed_b.assign(&[assignment(0, "conn-07", 2, actual_cursor.as_deref())]);
+        let fresh_did = Did(format!("s0042.7f3a9c.b21e.trfresh{count}.a1"));
+        let fresh_id = worker.notify_did(&fresh_did).await;
+        let got_b = feed_b.receive(max(10), SHORT).await.unwrap();
+        assert_eq!(
+            got_b.iter().map(|d| d.did.clone()).collect::<Vec<_>>(),
+            vec![fresh_did],
+            "count={count}: successor must not re-read already-handled tail prefix"
+        );
+        assert_eq!(
+            got_b[0].opaque,
+            format!("p0:{}-{}", fresh_id.major, fresh_id.minor)
+        );
+        assert_eq!(store.count("stream.range"), 0, "count={count}: seeded handoff must skip XREVRANGE");
+        assert_no_consumer_group_ops(&store);
+    }
+}
+
+#[tokio::test]
+async fn real_unhandled_gap_freezes_handled_cursor_with_bounded_memory() {
+    let store = Arc::new(Recorder::default());
+    let key = layout().command(&pool(), 0).unwrap();
+    let hop = dispatch_spec(&did()).hop;
+    let total = 4_200u32;
+    for i in 0..total {
+        let d = Did(format!("s0042.7f3a9c.b21e.gap{i}.a1"));
+        let fields = encode_notification(&d, &hop, "create").unwrap();
+        store.model.append(&key, AppendId::Auto, &fields).await.unwrap();
+    }
+
+    let mut cfg = config(1);
+    cfg.read_batch = max(512);
+    cfg.initial_tail_replay = total;
+    let q = queue_with(&store, Arc::new(FixedLiveness(Liveness::Unknown)), cfg);
+    let mut feed = q.notifications(pool(), instance("conn-03")).await.unwrap();
+    feed.assign(&[assignment(0, "conn-03", 1, None)]);
+
+    let mut received = 0u32;
+    while received < total {
+        let batch = feed.receive(max(512), Duration::from_millis(500)).await.unwrap();
+        assert!(!batch.is_empty(), "gap test stalled at received={received}");
+        for delivery in &batch {
+            // Leave entry #0 permanently unhandled to create a real gap.
+            if received > 0 {
+                assert!(feed.mark_handled(delivery).is_none());
+            }
+            received += 1;
+        }
+    }
+    assert_eq!(
+        feed.handled_cursor(0),
+        None,
+        "handled_cursor must stay frozen before the real unhandled gap"
+    );
+    assert_no_consumer_group_ops(&store);
+}

@@ -15,14 +15,19 @@
 //!     IDs) and starts `XREAD` directly after that `StreamId`.
 //!   - Cold start / failover / invalid seed (`resume_cursor = None`): seeds
 //!     via `XREVRANGE key + - COUNT K` (`K = initial_tail_replay`, default 64;
-//!     `0` means pure tail `COUNT 1` without replay). `XREVRANGE` errors retry
-//!     per partition without falling back to `0-0` and without blocking healthy
-//!     partitions. For `K > 0`, returned tail entries are deduplicated in memory
-//!     by `did` (keeping one entry per unique `did`).
+//!     `0` means pure tail `COUNT 1` without replay). Large `initial_tail_replay`
+//!     values are paginated in bounded chunks (`MAX_READ_CHUNK`). `XREVRANGE`
+//!     errors retry per partition without falling back to `0-0` and without
+//!     blocking healthy partitions. For `K > 0`, returned tail entries are
+//!     deduplicated in memory by `did` (keeping one entry per unique `did`).
 //! - `fetched_cursor` (where `XREAD` reads next) is tracked separately from
 //!   `handled_cursor` (the last contiguous `StreamId` processed by the engine
-//!   via `mark_handled` or skipped as malformed/deduped). `handled_cursor`
-//!   never advances past an unhandled, buffered, or failed entry.
+//!   via `mark_handled` or skipped as malformed/deduped). Fetched entries sit
+//!   in a per-partition `buffered` queue until delivered by `receive` (at most
+//!   `MAX_DELIVERY_BATCH` per call), and only delivered entries enter `pending`
+//!   (bounded by `MAX_PENDING_TRACKED`). This avoids false cursor freezing on
+//!   large `read_batch` or `initial_tail_replay` configs while keeping bounded
+//!   memory protection when a real unhandled gap exists.
 //! - Revoking a partition via `assign` or dropping the feed immediately aborts
 //!   its spawned task via `AbortHandle`, freeing the blocking connection
 //!   without waiting for another `receive` call. Stale completions are filtered
@@ -40,7 +45,7 @@ use bcs_service_api::port::repo::distributed::dispatch::{
 };
 use bcs_service_api::port::repo::distributed::ownership::ShardClaim;
 use bcs_store_api::StoreError as PluginError;
-use bcs_store_api::stream::{ReadOptions, StreamBatch, StreamEntry, StreamId, StreamPage, StreamRead};
+use bcs_store_api::stream::{ReadOptions, StreamBatch, StreamEntry, StreamId, StreamRead};
 use std::collections::{HashSet, VecDeque};
 use std::num::NonZeroU32;
 use std::ops::Bound;
@@ -55,13 +60,27 @@ use tokio::time::Instant;
 /// far-future cursors that would wedge `XREAD` indefinitely.
 const MAX_SEED_FUTURE_SKEW_MS: u64 = 60 * 60 * 1_000;
 
-/// Cap on unadvanced per-partition tracking entries when an earlier entry fails
-/// permanently. Once reached, `handled_cursor` remains frozen at its last
-/// contiguous position without growing memory unboundedly.
+/// Maximum entries fetched in one underlying `XREAD` or `XREVRANGE` chunk.
+/// Preserves compatibility with arbitrarily large public `read_batch` and
+/// `initial_tail_replay` configurations while avoiding oversized store replies
+/// or falsely triggering the `MAX_PENDING_TRACKED` gap protection.
+const MAX_READ_CHUNK: NonZeroU32 = match NonZeroU32::new(1_024) {
+    Some(chunk) => chunk,
+    None => NonZeroU32::MIN,
+};
+
+/// Maximum deliveries returned by one `receive()` call so incremental
+/// `mark_handled()` drains `pending` well below `MAX_PENDING_TRACKED` even when
+/// `read_batch` or `initial_tail_replay` exceeds 4,096.
+const MAX_DELIVERY_BATCH: usize = 1_024;
+
+/// Cap on unadvanced per-partition tracking entries when an earlier delivered
+/// entry fails permanently. Once reached, `handled_cursor` remains frozen at
+/// its last contiguous position without growing memory unboundedly.
 const MAX_PENDING_TRACKED: usize = 4_096;
 
 enum TaskOutcome {
-    Seeded(Result<StreamPage, PluginError>),
+    Seeded(Result<Vec<StreamEntry>, PluginError>),
     Read {
         elapsed: Duration,
         result: Result<Vec<StreamBatch>, PluginError>,
@@ -74,6 +93,13 @@ struct TaskEvent {
     outcome: TaskOutcome,
 }
 
+struct BufferedEntry {
+    id: StreamId,
+    /// `None` for malformed or deduplicated entries that can advance
+    /// `handled_cursor` as soon as all earlier entries are handled.
+    delivery: Option<CommandDelivery>,
+}
+
 struct PendingEntry {
     id: StreamId,
     handled: bool,
@@ -84,6 +110,10 @@ struct ActivePartition {
     seeded: bool,
     fetched_cursor: Option<StreamId>,
     handled_cursor: Option<StreamId>,
+    /// Fetched entries in ascending stream-ID order awaiting delivery by `receive`.
+    buffered: VecDeque<BufferedEntry>,
+    /// Entries already delivered by `receive` (plus interleaved skipped IDs)
+    /// awaiting `mark_handled`. Bounded by `MAX_PENDING_TRACKED`.
     pending: VecDeque<PendingEntry>,
     handled_frozen: bool,
     in_flight: Option<AbortHandle>,
@@ -92,9 +122,22 @@ struct ActivePartition {
 }
 
 impl ActivePartition {
-    fn track(&mut self, id: StreamId, handled: bool) {
+    fn track_pending(&mut self, id: StreamId, handled: bool) {
         if self.handled_frozen {
             return;
+        }
+        if handled {
+            if self.pending.is_empty() {
+                self.handled_cursor = Some(id);
+                return;
+            }
+            if let Some(back) = self.pending.back_mut()
+                && back.handled
+            {
+                // Coalesce consecutive skipped/malformed entries into one slot.
+                back.id = id;
+                return;
+            }
         }
         if self.pending.len() >= MAX_PENDING_TRACKED {
             self.handled_frozen = true;
@@ -115,6 +158,15 @@ impl ActivePartition {
             self.handled_cursor = Some(front.id);
             self.pending.pop_front();
         }
+        if self.pending.is_empty() {
+            while let Some(front) = self.buffered.front() {
+                if front.delivery.is_some() {
+                    break;
+                }
+                self.handled_cursor = Some(front.id);
+                self.buffered.pop_front();
+            }
+        }
     }
 
     fn abort_in_flight(&mut self) {
@@ -130,6 +182,46 @@ struct PartitionState {
     generation: u64,
 }
 
+/// Fetches the tail window for an unseeded partition acquisition.
+/// - `tail_replay == 0`: one `XREVRANGE key + - COUNT 1` (pure tail).
+/// - `tail_replay > 0`: paginates backwards in chunks of `MAX_READ_CHUNK` so
+///   large configured values never request an oversized single store reply.
+async fn seed_partition(
+    shared: &Shared,
+    key: &str,
+    tail_replay: u32,
+) -> Result<Vec<StreamEntry>, PluginError> {
+    if tail_replay == 0 {
+        let page = shared
+            .stream
+            .range(key, Bound::Unbounded, Bound::Unbounded, NonZeroU32::MIN, true)
+            .await?;
+        return Ok(page.entries);
+    }
+    let chunk_cap = MAX_READ_CHUNK.get();
+    let mut entries = Vec::with_capacity((tail_replay as usize).min(chunk_cap as usize));
+    let mut remaining = tail_replay;
+    let mut end = Bound::Unbounded;
+    while remaining > 0 {
+        let limit = NonZeroU32::new(remaining.min(chunk_cap)).unwrap_or(NonZeroU32::MIN);
+        let page = shared
+            .stream
+            .range(key, Bound::Unbounded, end, limit, true)
+            .await?;
+        let fetched = page.entries.len();
+        let Some(oldest) = page.entries.last().map(|entry| entry.id) else {
+            break;
+        };
+        entries.extend(page.entries);
+        remaining = remaining.saturating_sub(fetched as u32);
+        if fetched < limit.get() as usize {
+            break;
+        }
+        end = Bound::Excluded(oldest);
+    }
+    Ok(entries)
+}
+
 /// The `CommandFeedPort` provider: one per Connector process run, opened by
 /// `StoreDispatchQueue::notifications`. Used by one task at a time (`&mut`).
 pub struct StoreCommandFeed {
@@ -139,13 +231,12 @@ pub struct StoreCommandFeed {
     consumer: String,
     /// One stream key per partition, indexed by partition number.
     keys: Vec<String>,
-    /// Per-partition assignment, cursor state, and spawned reader handle.
+    /// Per-partition assignment, cursor state, buffered entries, and spawned reader handle.
     partitions: Vec<PartitionState>,
     tx: mpsc::UnboundedSender<TaskEvent>,
     rx: mpsc::UnboundedReceiver<TaskEvent>,
-    /// Deliveries fetched for an active `(partition, generation)` and not yet
-    /// returned by `receive`.
-    buffer: VecDeque<(usize, u64, CommandDelivery)>,
+    /// Round-robin start index across partitions in `take`.
+    next_partition: usize,
 }
 
 impl Drop for StoreCommandFeed {
@@ -179,7 +270,7 @@ impl StoreCommandFeed {
             partitions,
             tx,
             rx,
-            buffer: VecDeque::new(),
+            next_partition: 0,
             keys,
             shared,
         };
@@ -194,7 +285,7 @@ impl StoreCommandFeed {
     }
 
     /// Spawns a seed (`XREVRANGE`) or blocking `XREAD` task for every assigned
-    /// partition that has none in flight and is not in backoff.
+    /// partition that has no buffered entries, none in flight, and is not in backoff.
     fn start_tasks(&mut self, deadline: Instant) -> Instant {
         let mut next = deadline;
         let now = Instant::now();
@@ -204,7 +295,7 @@ impl StoreCommandFeed {
             let Some(active) = slot.active.as_mut() else {
                 continue;
             };
-            if active.in_flight.is_some() {
+            if active.in_flight.is_some() || !active.buffered.is_empty() {
                 continue;
             }
             if let Some(at) = active.retry_at {
@@ -218,13 +309,9 @@ impl StoreCommandFeed {
             let key = key.clone();
             let tx = self.tx.clone();
             let handle = if !active.seeded {
-                let limit = NonZeroU32::new(shared.config.initial_tail_replay)
-                    .unwrap_or(NonZeroU32::MIN);
+                let tail_replay = shared.config.initial_tail_replay;
                 tokio::spawn(async move {
-                    let result = shared
-                        .stream
-                        .range(&key, Bound::Unbounded, Bound::Unbounded, limit, true)
-                        .await;
+                    let result = seed_partition(&shared, &key, tail_replay).await;
                     let _ = tx.send(TaskEvent {
                         partition,
                         generation,
@@ -234,7 +321,7 @@ impl StoreCommandFeed {
             } else {
                 let after = active.fetched_cursor;
                 let options = ReadOptions {
-                    max_entries: shared.config.read_batch,
+                    max_entries: shared.config.read_batch.min(MAX_READ_CHUNK),
                     block: Some(shared.config.read_block),
                 };
                 tokio::spawn(async move {
@@ -262,6 +349,12 @@ impl StoreCommandFeed {
             .any(|slot| slot.active.as_ref().is_some_and(|a| a.in_flight.is_some()))
     }
 
+    fn has_buffered(&self) -> bool {
+        self.partitions
+            .iter()
+            .any(|slot| slot.active.as_ref().is_some_and(|a| !a.buffered.is_empty()))
+    }
+
     fn on_task_event(&mut self, event: TaskEvent) -> Option<StoreError> {
         let slot = self.partitions.get_mut(event.partition)?;
         if slot.generation != event.generation {
@@ -270,8 +363,8 @@ impl StoreCommandFeed {
         let active = slot.active.as_mut()?;
         active.in_flight = None;
         match event.outcome {
-            TaskOutcome::Seeded(Ok(page)) => {
-                self.on_seeded(event.partition, event.generation, page);
+            TaskOutcome::Seeded(Ok(entries)) => {
+                self.on_seeded(event.partition, entries);
                 None
             }
             TaskOutcome::Seeded(Err(error)) => {
@@ -304,7 +397,7 @@ impl StoreCommandFeed {
                     .observe(entries.is_empty(), elapsed, self.shared.config.read_block)
                     .map(|delay| Instant::now() + delay);
                 if !entries.is_empty() {
-                    self.accept_read_entries(event.partition, event.generation, entries);
+                    self.accept_read_entries(event.partition, entries);
                 }
                 None
             }
@@ -331,20 +424,20 @@ impl StoreCommandFeed {
         }
     }
 
-    fn on_seeded(&mut self, partition: usize, generation: u64, page: StreamPage) {
+    fn on_seeded(&mut self, partition: usize, entries: Vec<StreamEntry>) {
         let Some(active) = self.partitions[partition].active.as_mut() else {
             return;
         };
         active.seeded = true;
         active.backoff = EmptyReadBackoff::default();
         active.retry_at = None;
-        if page.entries.is_empty() {
+        if entries.is_empty() {
             active.fetched_cursor = None;
             active.handled_cursor = None;
             return;
         }
-        // `range(..., reverse=true)` returns entries newest-first.
-        let newest_id = page.entries[0].id;
+        // `seed_partition` returns entries newest-first.
+        let newest_id = entries[0].id;
         if self.shared.config.initial_tail_replay == 0 {
             active.fetched_cursor = Some(newest_id);
             active.handled_cursor = Some(newest_id);
@@ -356,36 +449,30 @@ impl StoreCommandFeed {
         let backend = &self.shared.config.backend;
         let consumer = &self.consumer;
         let mut seen_dids = HashSet::new();
-        let mut classified: Vec<(StreamId, Option<CommandDelivery>)> =
-            Vec::with_capacity(page.entries.len());
+        let mut classified: Vec<BufferedEntry> = Vec::with_capacity(entries.len());
         let mut malformed = 0usize;
-        for entry in page.entries {
+        for entry in entries {
             let id = entry.id;
             match decode_entry(partition, backend, consumer, entry) {
                 Some(delivery) => {
                     if seen_dids.insert(delivery.did.0.clone()) {
-                        classified.push((id, Some(delivery)));
+                        classified.push(BufferedEntry {
+                            id,
+                            delivery: Some(delivery),
+                        });
                     } else {
-                        classified.push((id, None));
+                        classified.push(BufferedEntry { id, delivery: None });
                     }
                 }
                 None => {
                     malformed += 1;
-                    classified.push((id, None));
+                    classified.push(BufferedEntry { id, delivery: None });
                 }
             }
         }
-        // Reverse into ascending stream-ID order for delivery and contiguous tracking.
+        // Reverse into ascending stream-ID order for incremental delivery.
         classified.reverse();
-        for (id, delivery) in classified {
-            match delivery {
-                Some(delivery) => {
-                    active.track(id, false);
-                    self.buffer.push_back((partition, generation, delivery));
-                }
-                None => active.track(id, true),
-            }
-        }
+        active.buffered.extend(classified);
         active.fetched_cursor = Some(newest_id);
         active.advance_handled();
         if malformed > 0 {
@@ -393,12 +480,7 @@ impl StoreCommandFeed {
         }
     }
 
-    fn accept_read_entries(
-        &mut self,
-        partition: usize,
-        generation: u64,
-        entries: Vec<StreamEntry>,
-    ) {
+    fn accept_read_entries(&mut self, partition: usize, entries: Vec<StreamEntry>) {
         let Some(active) = self.partitions[partition].active.as_mut() else {
             return;
         };
@@ -409,16 +491,11 @@ impl StoreCommandFeed {
         for entry in entries {
             let id = entry.id;
             last_id = Some(id);
-            match decode_entry(partition, backend, consumer, entry) {
-                Some(delivery) => {
-                    active.track(id, false);
-                    self.buffer.push_back((partition, generation, delivery));
-                }
-                None => {
-                    malformed += 1;
-                    active.track(id, true);
-                }
+            let delivery = decode_entry(partition, backend, consumer, entry);
+            if delivery.is_none() {
+                malformed += 1;
             }
+            active.buffered.push_back(BufferedEntry { id, delivery });
         }
         active.fetched_cursor = last_id;
         active.advance_handled();
@@ -428,11 +505,45 @@ impl StoreCommandFeed {
     }
 
     fn take(&mut self, max: usize) -> Vec<CommandDelivery> {
-        let count = self.buffer.len().min(max);
-        self.buffer
-            .drain(..count)
-            .map(|(_, _, delivery)| delivery)
-            .collect()
+        let limit = max.min(MAX_DELIVERY_BATCH);
+        let count = self.partitions.len();
+        if count == 0 || limit == 0 {
+            return Vec::new();
+        }
+        let mut out = Vec::with_capacity(limit.min(64));
+        let mut start = self.next_partition % count;
+        while out.len() < limit {
+            let mut progressed = false;
+            for offset in 0..count {
+                if out.len() >= limit {
+                    break;
+                }
+                let partition = (start + offset) % count;
+                let Some(active) = self.partitions[partition].active.as_mut() else {
+                    continue;
+                };
+                while let Some(entry) = active.buffered.pop_front() {
+                    match entry.delivery {
+                        Some(delivery) => {
+                            active.track_pending(entry.id, false);
+                            out.push(delivery);
+                            progressed = true;
+                            start = (partition + 1) % count;
+                            break;
+                        }
+                        None => {
+                            active.track_pending(entry.id, true);
+                            active.advance_handled();
+                        }
+                    }
+                }
+            }
+            if !progressed {
+                break;
+            }
+        }
+        self.next_partition = start;
+        out
     }
 }
 
@@ -511,11 +622,12 @@ fn parse_opaque(opaque: &str) -> Option<(usize, StreamId)> {
 
 #[async_trait]
 impl CommandFeedPort for StoreCommandFeed {
-    /// Returns up to `max` hints, waiting at most `timeout`.
+    /// Returns up to `max` hints (bounded per call by `MAX_DELIVERY_BATCH`),
+    /// waiting at most `timeout`.
     ///
     /// Long-blocking `XREAD` tasks stay alive across `receive` deadlines while
     /// their partition stays assigned. Dropping this future loses nothing:
-    /// buffered deliveries remain in `buffer` and in-flight tasks remain
+    /// buffered deliveries remain per partition and in-flight tasks remain
     /// tracked until `assign` revokes them or the feed is dropped.
     async fn receive(
         &mut self,
@@ -531,8 +643,11 @@ impl CommandFeedPort for StoreCommandFeed {
                     read_error = Some(err);
                 }
             }
-            if !self.buffer.is_empty() {
-                return Ok(self.take(max));
+            if self.has_buffered() {
+                let batch = self.take(max);
+                if !batch.is_empty() {
+                    return Ok(batch);
+                }
             }
             if let Some(err) = read_error {
                 return Err(err);
@@ -547,7 +662,7 @@ impl CommandFeedPort for StoreCommandFeed {
             }
             match tokio::time::timeout_at(next, self.rx.recv()).await {
                 Ok(Some(event)) => {
-                    if let Some(err) = self.on_task_event(event) && self.buffer.is_empty() {
+                    if let Some(err) = self.on_task_event(event) && !self.has_buffered() {
                         return Err(err);
                     }
                 }
@@ -577,7 +692,6 @@ impl CommandFeedPort for StoreCommandFeed {
                 old.abort_in_flight();
             }
             slot.generation = slot.generation.wrapping_add(1);
-            self.buffer.retain(|(part, _, _)| *part != partition);
             if let Some(req) = want {
                 let seed = match req.resume_cursor.as_deref() {
                     Some(raw) => match parse_seed_cursor(raw, now_ms) {
@@ -600,6 +714,7 @@ impl CommandFeedPort for StoreCommandFeed {
                     seeded: seed.is_some(),
                     fetched_cursor: seed,
                     handled_cursor: seed,
+                    buffered: VecDeque::new(),
                     pending: VecDeque::new(),
                     handled_frozen: false,
                     in_flight: None,

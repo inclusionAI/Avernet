@@ -191,6 +191,14 @@ fn failed(code: &str) -> RuntimeError {
 }
 
 impl ConnectorEngine {
+    /// `true` once this instance must not claim new dispatches or partitions:
+    /// either shutting down (`draining`) or its membership lease was confirmed
+    /// lost (`Renewal::Lost`). Already-running actors keep going until they
+    /// finish (on membership loss) or yield/stop (on drain).
+    pub(super) fn cannot_claim(&self) -> bool {
+        self.inner.draining.load(Ordering::SeqCst) || self.inner.lost.load(Ordering::SeqCst)
+    }
+
     /// Builds an engine that does nothing yet; `run` starts it. Refuses
     /// (`connector_config_invalid`) a zero capacity, poll interval, minimum
     /// backoff, renewal/ownership interval or peer timeout, each of which would make
@@ -408,9 +416,10 @@ impl ConnectorEngine {
                     backoff = Backoff::new(&config);
                     self.sync_feed_cursors(feed.as_mut()).await;
                     for delivery in deliveries {
-                        if inner.draining.load(Ordering::SeqCst) {
+                        if self.cannot_claim() {
                             // Unhandled: handled_cursor stays before this entry
-                            // so planned handoff resumes here.
+                            // so planned handoff resumes here and a lost
+                            // instance never claims further entries in the batch.
                             break;
                         }
                         self.handle(feed.as_mut(), delivery).await;
@@ -433,11 +442,11 @@ impl ConnectorEngine {
 
     /// Propagates any feed-side cursor advances (e.g. `K = 0` pure-tail seed
     /// or skipped malformed entries) into shared ownership state under
-    /// `claim_gate.read()`, skipping updates once draining.
+    /// `claim_gate.read()`, skipping updates once draining or membership is lost.
     async fn sync_feed_cursors(&self, feed: &mut dyn CommandFeedPort) {
         let inner = &self.inner;
         let _claiming = inner.claim_gate.read().await;
-        if inner.draining.load(Ordering::SeqCst) {
+        if self.cannot_claim() {
             return;
         }
         let mut ownership = lock(&inner.ownership);
@@ -451,20 +460,23 @@ impl ConnectorEngine {
 
     /// The claim decision for one hint, with bounded local retry on transient
     /// store errors, followed by updating the local handled cursor under
-    /// `claim_gate.read()` when not draining.
+    /// `claim_gate.read()` when not draining or lost.
     async fn handle(&self, feed: &mut dyn CommandFeedPort, delivery: CommandDelivery) {
         let inner = &self.inner;
         let did = &delivery.did;
         let mut delay = inner.config.backoff_min.min(Duration::from_millis(50));
         for attempt in 1..=CLAIM_HINT_ATTEMPTS {
             let claiming = inner.claim_gate.read().await;
-            if inner.draining.load(Ordering::SeqCst) {
-                tracing::debug!(did = %did.0, pool = %inner.config.pool.0, via = "hint", "claim skipped: draining");
+            if self.cannot_claim() {
+                tracing::debug!(did = %did.0, pool = %inner.config.pool.0, via = "hint",
+                    draining = inner.draining.load(Ordering::SeqCst),
+                    lost = inner.lost.load(Ordering::SeqCst),
+                    "claim skipped: draining or membership lost");
                 return;
             }
             match self.claim_and_run_locked(&claiming, did, "hint", Some(&delivery)).await {
                 Ok(Some(proof)) => {
-                    if !inner.draining.load(Ordering::SeqCst)
+                    if !self.cannot_claim()
                         && let Some((feed_claim, cursor)) = feed.mark_handled(&delivery)
                         && feed_claim == proof
                     {
@@ -476,7 +488,7 @@ impl ConnectorEngine {
                 Err(error) => {
                     drop(claiming);
                     let permanent = matches!(error, StoreError::Invalid { .. } | StoreError::UnsupportedFormat { .. });
-                    if permanent || attempt == CLAIM_HINT_ATTEMPTS || inner.draining.load(Ordering::SeqCst) {
+                    if permanent || attempt == CLAIM_HINT_ATTEMPTS || self.cannot_claim() {
                         tracing::warn!(did = %did.0, pool = %inner.config.pool.0,
                             partition = inner.ports.queue.partition_of(did), entry = %delivery.opaque,
                             consumer = %delivery.consumer_generation, attempts = attempt, ?error,
@@ -516,8 +528,11 @@ impl ConnectorEngine {
     ) -> Result<Option<ShardClaim>, StoreError> {
         let inner = &self.inner;
         let pool = &inner.config.pool.0;
-        if inner.draining.load(Ordering::SeqCst) {
-            tracing::debug!(did = %did.0, pool = %pool, via, "claim skipped: draining");
+        if self.cannot_claim() {
+            tracing::debug!(did = %did.0, pool = %pool, via,
+                draining = inner.draining.load(Ordering::SeqCst),
+                lost = inner.lost.load(Ordering::SeqCst),
+                "claim skipped: draining or membership lost");
             return Ok(None);
         }
         let Some(proof) = self.proof_for(did) else {
@@ -539,7 +554,14 @@ impl ConnectorEngine {
             None => operation.await?,
         };
         match outcome {
-            ClaimOutcome::Acquired(held) => self.spawn(held, via, delivery, claim).await,
+            ClaimOutcome::Acquired(held) => {
+                if self.cannot_claim() {
+                    tracing::info!(did = %did.0, pool = %pool, via,
+                        "draining or membership lost during claim; leaving call held for another Connector");
+                    return Ok(None);
+                }
+                self.spawn(held, via, delivery, claim).await;
+            }
             ClaimOutcome::OwnedByMe(holder) => {
                 if self.poke(did) {
                     tracing::debug!(did = %did.0, pool = %pool, via, partition, "claim: held here; actor poked");
@@ -682,8 +704,8 @@ impl ConnectorEngine {
         // stays held and the partition's next owner takes it over, like the
         // calls of the actors `drain` stops.
         let mut actors = lock(&self.inner.actors);
-        if self.inner.draining.load(Ordering::SeqCst) {
-            tracing::info!(did = %did.0, pool = %pool.0, via, "draining; the call is left held for another Connector");
+        if self.cannot_claim() {
+            tracing::info!(did = %did.0, pool = %pool.0, via, "draining or membership lost; the call is left held for another Connector");
             return;
         }
         // Once per held generation. A periodic notification that just pokes
@@ -801,7 +823,7 @@ impl DistRuntimeControlPort for ConnectorEngine {
         let (active, pending) = (active + orphans, pending + orphans);
         Ok(RuntimeSnapshot {
             instance: inner.config.me.clone(),
-            ready: inner.ready.load(Ordering::SeqCst) && !inner.draining.load(Ordering::SeqCst),
+            ready: inner.ready.load(Ordering::SeqCst) && !self.cannot_claim(),
             draining: inner.draining.load(Ordering::SeqCst),
             active_work: active,
             pending_effects: pending,

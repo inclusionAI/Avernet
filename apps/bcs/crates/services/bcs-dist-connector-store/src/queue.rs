@@ -80,12 +80,14 @@ pub struct DispatchBoardConfig {
     /// Longest wait of one blocking `XREAD`: how long the store holds a
     /// partition read open when it has no new hint. Default 1 s.
     pub read_block: Duration,
-    /// Entries one `XREAD` call may return. Default 64 (`READ_BATCH`).
+    /// Upper bound on entries one `XREAD` call may request. Larger configured
+    /// values remain compatible and are read in bounded store chunks internally.
+    /// Default 64 (`READ_BATCH`).
     pub read_batch: NonZeroU32,
     /// Maximum tail entries replayed on an unseeded partition acquisition
-    /// (`XREVRANGE key + - COUNT K`), deduplicated by `did` in memory.
-    /// Default 64 (`READ_BATCH`); `0` starts at pure tail (`COUNT 1`) without
-    /// replaying existing entries.
+    /// (`XREVRANGE key + - COUNT K`), paginated in bounded chunks when large
+    /// and deduplicated by `did` in memory. Default 64 (`READ_BATCH`); `0`
+    /// starts at pure tail (`COUNT 1`) without replaying existing entries.
     pub initial_tail_replay: u32,
     /// Attempts of one conditional write before it reports contention.
     /// Used by the held handle's transitions (read, decide, write; a rejected

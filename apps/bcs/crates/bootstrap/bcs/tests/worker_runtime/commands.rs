@@ -46,6 +46,15 @@ impl Host {
                 Ok(json!(pending))
             }
             "drain_connector" => super::direct::drain_connector(self).await,
+            "direct_connector_membership_loss_stage" => {
+                super::direct_connector_e2e::membership_loss_stage(self, field(&request, "agent_url")?).await
+            }
+            "direct_connector_membership_loss_finish" => {
+                super::direct_connector_e2e::membership_loss_finish(self).await
+            }
+            "direct_connector_large_batch_handoff_e2e" => {
+                super::direct_connector_e2e::large_batch_handoff_e2e(self, field(&request, "agent_url")?).await
+            }
             "gateway_listen" => Ok(json!(self.gateway_listen().await?)),
             "gateway_follow_stats" => {
                 let stats = self.gateway_followers.take_stats();

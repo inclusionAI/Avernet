@@ -402,7 +402,7 @@ impl ConnectorEngine {
                 }
             }
         }
-        if !inner.draining.load(Ordering::SeqCst) && !members.iter().any(|m| m.instance == *me) {
+        if !self.cannot_claim() && !members.iter().any(|m| m.instance == *me) {
             members.push(MemberRecord {
                 instance: me.clone(),
                 role: RuntimeRole::Connector,
@@ -426,13 +426,13 @@ impl ConnectorEngine {
         let inner = &self.inner;
         let count = inner.ports.queue.command_partitions();
         let round = Round::default();
-        let draining = || inner.draining.load(Ordering::SeqCst);
-        stream::iter((0..count).take_while(|_| !draining()))
+        let stopped = || self.cannot_claim();
+        stream::iter((0..count).take_while(|_| !stopped()))
             .map(|partition| self.own_partition(partition, &round))
             .buffer_unordered(inner.config.ownership_concurrency)
             .collect::<()>()
             .await;
-        if draining() {
+        if stopped() {
             return;
         }
         self.recover_acquired().await;
@@ -498,9 +498,9 @@ impl ConnectorEngine {
         if since.elapsed() < inner.config.candidate_backoff.saturating_mul(u32::try_from(rank).unwrap_or(u32::MAX)) {
             return;
         }
-        // The owner read and the lookups took time: a drain that began
-        // meanwhile must not gain a partition it would have to hand over.
-        if inner.draining.load(Ordering::SeqCst) {
+        // The owner read and the lookups took time: a drain or membership loss
+        // that began meanwhile must not gain a partition.
+        if self.cannot_claim() {
             return;
         }
         let previous_owner = current.as_ref().map(|r| r.claim.owner.instance.node.clone());
@@ -580,7 +580,7 @@ impl ConnectorEngine {
             ownership.recover = deferred;
         }
         while let Some(entry) = pending.pop_front() {
-            if inner.draining.load(Ordering::SeqCst) {
+            if self.cannot_claim() {
                 let mut ownership = lock(&inner.ownership);
                 ownership.requeue_recovery(PendingRecovery { retry_after: None, ..entry });
                 for rest in pending {
@@ -611,7 +611,7 @@ impl ConnectorEngine {
                     tracing::info!(partition = entry.partition, pool = %inner.config.pool.0, calls = dids.len(),
                         "recovering an acquired partition");
                     for did in dids {
-                        if inner.draining.load(Ordering::SeqCst) {
+                        if self.cannot_claim() {
                             let mut ownership = lock(&inner.ownership);
                             for rest in pending {
                                 ownership.requeue_recovery(rest);
@@ -841,8 +841,12 @@ impl ConnectorEngine {
             tracing::info!(partition, %source, target = %request.target.node, "handoff offer fenced: not for this instance");
             return Ok(HandoffOutcome::Fenced);
         }
-        let (started, draining) = (inner.ready.load(Ordering::SeqCst), inner.draining.load(Ordering::SeqCst));
-        if !started || draining || request.grace.is_zero() {
+        let (started, draining, lost) = (
+            inner.ready.load(Ordering::SeqCst),
+            inner.draining.load(Ordering::SeqCst),
+            inner.lost.load(Ordering::SeqCst),
+        );
+        if !started || draining || lost || request.grace.is_zero() {
             let current = timeout(inner.config.peer_timeout, inner.ports.partitions.current(request.from.shard))
                 .await
                 .map_err(|_| failed("partition_owner_unknown"))?
