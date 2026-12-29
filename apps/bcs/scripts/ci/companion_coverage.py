@@ -71,6 +71,10 @@ def supervise(bcs_dir: Path, report_dir: Path) -> int:
             for name in ('caller', 'oauth')
         }
         pending['cell'] = start('cell', ['bash', str(bcs_dir / 'scripts/cell_e2e_coverage.sh')])
+        # The db-contract companion is cargo-test driven (no shared stack), so
+        # it runs alongside the live-stack companions like the Cell one.
+        pending['db_contract'] = start(
+            'db_contract', ['bash', str(bcs_dir / 'scripts/db_contract_e2e_coverage.sh')])
         # Poll each so timing reflects actual completion, not sequential wait
         # order. A failure never cancels the other producer's diagnostic run.
         while pending:
@@ -82,7 +86,7 @@ def supervise(bcs_dir: Path, report_dir: Path) -> int:
             if pending:
                 time.sleep(0.1)
         code = next(
-            (result['phases'][name]['exit_code'] for name in ('caller', 'oauth', 'cell')
+            (result['phases'][name]['exit_code'] for name in ('caller', 'oauth', 'cell', 'db_contract')
              if result['phases'][name]['exit_code']),
             0,
         )

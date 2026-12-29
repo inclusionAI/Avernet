@@ -388,3 +388,34 @@ fn db_error_lock_wait_rollback_confirmed_marker_semantics() {
         DbError::Timeout
     ));
 }
+
+#[test]
+fn db_error_lock_wait_ignores_malformed_driver_headers() {
+    // Header parsing must fail closed: nothing beyond the exact well-formed
+    // driver header shapes classifies, and no malformed candidate may panic
+    // or be misread as a code through partial matches.
+    for malformed in [
+        // sqlstate-first: the code digits run to the end without a paren.
+        "ERROR HY000 (123456789012345",
+        // sqlstate-first: more than five code digits before the paren.
+        "ERROR HY000 (1205123456789123): x",
+        // sqlstate-first: the colon after the paren is missing.
+        "ERROR HY000 (1205) not a header",
+        // code-first: the code never ends in a non-digit.
+        "ERROR 12345",
+        // code-first: the code exceeds five digits.
+        "ERROR 1234567 (HY000): x",
+        // sqlstate-first: the code slot is empty before the bracket.
+        "ERROR HY000 (): not a header",
+    ] {
+        let err = DbError::Backend(malformed.to_string());
+        assert!(
+            !err.is_lock_wait_timeout(),
+            "malformed header '{malformed}' must not classify as a lock wait"
+        );
+        assert!(
+            !err.is_duplicate_key(),
+            "malformed header '{malformed}' must not classify as a duplicate"
+        );
+    }
+}
