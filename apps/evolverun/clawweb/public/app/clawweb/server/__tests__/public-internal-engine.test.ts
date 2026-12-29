@@ -81,6 +81,9 @@ it('mounts only the requested internal routers for unsigned dev socket-loopback 
   expect(await group.json()).toMatchObject({ success: true, data: { group: null, parentStatus: 'running' } });
   const permissions = await post('/bot-workflow-permissions/check', permission); expect(permissions.status).toBe(200);
   expect(await permissions.json()).toEqual({ allowed: true, hasRecords: true });
+  const reads = await post('/reads/workflows', { botOwnerId: 'owner', botId: 'engine' });
+  expect(reads.status).toBe(200);
+  expect(await reads.json()).toEqual({ success: true, data: [] });
   expect((await fetch(base + '/workflows')).status).toBe(404);
   expect((await fetch(base + '/scheduled-triggers/due')).status).toBe(404);
 });
@@ -95,6 +98,7 @@ it.each(['dev', 'prod'] as const)('requires real signatures on both mounted rout
   await start(environment, publicKeyB64);
   expect((await post('/runs', insert, { 'X-User-Id': 'admin', 'X-Forwarded-For': '127.0.0.1' })).status).toBe(401);
   expect((await post('/bot-workflow-permissions/check', permission)).status).toBe(401);
+  expect((await post('/reads/workflows', { botOwnerId: 'owner', botId: 'engine' })).status).toBe(401);
   expect((await post('/runs', { ...insert, status: 'failed' }, signed(insert))).status).toBe(401);
   expect(raw.prepare('SELECT COUNT(*) AS count FROM flow_runs').get()).toEqual({ count: 0 });
   expect((await post('/runs', insert, signed(insert))).status).toBe(201);
@@ -102,6 +106,9 @@ it.each(['dev', 'prod'] as const)('requires real signatures on both mounted rout
   expect(read.status).toBe(200); expect(await read.json()).toMatchObject({ success: true, data: { parentStatus: 'running' } });
   const check = await post('/bot-workflow-permissions/check', permission, signed(permission));
   expect(check.status).toBe(200); expect(await check.json()).toEqual({ allowed: true, hasRecords: true });
+  const reads = { botOwnerId: 'owner', botId: 'engine' };
+  const readList = await post('/reads/workflows', reads, signed(reads));
+  expect(readList.status).toBe(200); expect(await readList.json()).toEqual({ success: true, data: [] });
 });
 it('does not fall back to unsigned dev mode when the configured public key is invalid', async () => {
   await start('dev', 'not-an-ed25519-key');
