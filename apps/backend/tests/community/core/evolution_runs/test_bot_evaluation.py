@@ -402,7 +402,10 @@ async def test_public_runner_records_pair_only_after_both_bindings_retire(regist
         await runner.launch(row, journal, store)
         async with asyncio.timeout(60):
             await ready.wait()
+        active_lease = runner._active_leases[row["id"]]
+        assert not active_lease.stopping
         await runner.shutdown()
+        assert active_lease.stopping and not runner._active_leases
         assert (
             current["state"] == "running"
             and "pair_finished" in current["payload"]["eval_checkpoints"]

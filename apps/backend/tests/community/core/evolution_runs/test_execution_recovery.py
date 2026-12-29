@@ -193,7 +193,12 @@ async def test_restart_keeps_first_evaluation_deadline(
         deadlines.append(lease.row["payload"]["eval_execution_until"])
         await lease.relinquish()
 
-    worker = NS(tasks={}, _execute=detach, max_duration_s=BOT_EVALUATION_SECONDS)
+    worker = NS(
+        tasks={},
+        _active_leases={},
+        _execute=detach,
+        max_duration_s=BOT_EVALUATION_SECONDS,
+    )
     for journal in (state.journal, state.second):
         await bot_evaluation.MountedBotEvaluation.launch(
             worker, row, journal, state.store
