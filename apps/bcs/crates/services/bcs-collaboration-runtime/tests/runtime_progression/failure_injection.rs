@@ -8,8 +8,8 @@
 //!
 //! | test | #2610 acceptance criterion |
 //! | --- | --- |
-//! | `heartbeat_loss_fails_run_and_stops_the_turn` | a player Bot that dies without any message still moves the Run to `failed` |
-//! | `restart_between_failed_cas_and_notification_delivers_once` | the failed result is durable and idempotent across a process restart |
+//! | `bot_error_terminal_event_fails_run_and_stops_the_turn` | a Bot error terminal event moves the Run to `failed` and stops the turn |
+//! | `restart_between_failed_cas_and_notification_delivers_once` | the failed result and terminal IM notification recovery are durable and idempotent across a process restart |
 //! | `replayed_failure_event_is_consumed_without_a_second_effect` | duplicated / reordered failure events are processed once |
 //! | `late_artifact_after_failure_cannot_advance_or_write_chat` | a late artifact for a terminal Run is inert |
 //! | `user_aborted_run_is_never_retried` | `aborted` is terminal: no automatic retry of the manager |
@@ -20,10 +20,11 @@
 //!
 //! `DeliveryChannel` is the notification double. It freezes one real recipient
 //! in `prepare_state_machine_terminal` and records every
-//! `deliver_terminal_notification` the runtime actually performs. The shared
+//! `deliver_terminal_notification` the runtime actually performs for terminal
+//! IM notification recovery (not a manager `Send` delivery). The shared
 //! `RecordingSessionChannelOutbound::terminal_events` recorder observes the
 //! post-completion cleanup callback (`finish_state_machine_terminal`) and the
-//! legacy publish shim, so it cannot prove that a manager notification was
+//! legacy publish shim, so it cannot prove that a terminal IM notification was
 //! sent through the frozen-recipient delivery path.
 
 use super::*;
@@ -148,7 +149,7 @@ impl MessageRepoPort for RecordingMessages {
 /// Delivers an error terminal event for the Bot delivery at `index`, the shape
 /// a player Bot produces when its process is killed mid-turn (the channel
 /// reports the loss, no assistant message ever arrives).
-async fn lost_heartbeat(
+async fn inject_bot_error_terminal_event(
     h: &Harness,
     index: usize,
     run: &StateMachineRun,
@@ -198,7 +199,7 @@ async fn failed_deliveries(channel: &DeliveryChannel, run: &StateMachineRun) -> 
 }
 
 #[tokio::test]
-async fn heartbeat_loss_fails_run_and_stops_the_turn() {
+async fn bot_error_terminal_event_fails_run_and_stops_the_turn() {
     let (mut h, _runs) = harness(&[]).await;
     let channel = Arc::new(DeliveryChannel::default());
     h.runtime = h.runtime.with_session_channel_outbound(channel.clone());
@@ -208,7 +209,7 @@ async fn heartbeat_loss_fails_run_and_stops_the_turn() {
     let run = &started.view.run;
     let plan = h.plan(&run.run_id).await;
 
-    let outcome = lost_heartbeat(&h, 0, run).await.unwrap();
+    let outcome = inject_bot_error_terminal_event(&h, 0, run).await.unwrap();
 
     let view = outcome.view.unwrap();
     assert_eq!(view.run.status, StateMachineRunStatus::Failed);
@@ -263,7 +264,7 @@ async fn restart_between_failed_cas_and_notification_delivers_once() {
     // terminal notification checkpoint is saved. `fail_im_save` sits exactly
     // between those two writes.
     runs.fail_im_save.store(true, Ordering::SeqCst);
-    assert!(lost_heartbeat(&h, 0, run).await.is_err());
+    assert!(inject_bot_error_terminal_event(&h, 0, run).await.is_err());
     assert_eq!(
         h.store.get_run(&run.run_id).await.unwrap().unwrap().status,
         StateMachineRunStatus::Failed,
@@ -340,7 +341,7 @@ async fn restart_between_failed_cas_and_notification_delivers_once() {
     assert_eq!(h.delivery.commands.lock().await.len(), 1);
 
     // A replayed Bot event for the already terminal turn is a no-op too.
-    let outcome = lost_heartbeat(&h, 0, run).await.unwrap();
+    let outcome = inject_bot_error_terminal_event(&h, 0, run).await.unwrap();
     assert!(outcome.consumed);
     assert_eq!(failed_deliveries(&channel, run).await, delivered);
 }
@@ -354,7 +355,7 @@ async fn replayed_failure_event_is_consumed_without_a_second_effect() {
     let run = &started.view.run;
     let plan = h.plan(&run.run_id).await;
 
-    lost_heartbeat(&h, 0, run).await.unwrap();
+    inject_bot_error_terminal_event(&h, 0, run).await.unwrap();
     let node_after_first = h
         .store
         .get_node_run(&run.run_id, &iteration_id(&plan, 1))
@@ -365,7 +366,7 @@ async fn replayed_failure_event_is_consumed_without_a_second_effect() {
     assert_eq!(delivered, 1, "the first failure is really sent once");
 
     // Reorder / duplicate: the same failure event arrives a second time.
-    let replay = lost_heartbeat(&h, 0, run).await.unwrap();
+    let replay = inject_bot_error_terminal_event(&h, 0, run).await.unwrap();
     assert!(replay.consumed, "a replay is acknowledged so the sender can drop it");
     assert_eq!(
         replay.view.as_ref().unwrap().run.status,
@@ -418,7 +419,7 @@ async fn late_artifact_after_failure_cannot_advance_or_write_chat() {
     let failed_node = iteration_id(&plan, 1);
     let next_node = iteration_id(&plan, 2);
 
-    lost_heartbeat(&h, 0, run).await.unwrap();
+    inject_bot_error_terminal_event(&h, 0, run).await.unwrap();
     assert_eq!(
         h.store.get_run(&run.run_id).await.unwrap().unwrap().status,
         StateMachineRunStatus::Failed
@@ -561,7 +562,7 @@ async fn user_aborted_run_is_never_retried() {
 
     // A user abort is not a failure: the exhausted-turn event for the aborted
     // Run must not schedule the manager retry (`--retry`).
-    let replay = lost_heartbeat(&h, 0, run).await.unwrap();
+    let replay = inject_bot_error_terminal_event(&h, 0, run).await.unwrap();
     assert!(replay.consumed);
     assert_eq!(
         replay.view.as_ref().unwrap().run.status,
