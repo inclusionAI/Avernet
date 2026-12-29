@@ -168,3 +168,10 @@ def test_contract_and_pool_do_not_select_concrete_transports(module):
                 assert not forbidden.intersection(alias.name.split("."))
         elif isinstance(node, ast.Name):
             assert node.id not in {"build_chat_transport", "AsyncChatTransportOwner"}
+
+
+def test_handshake_retry_module_binds_in_bot_run_package():
+    """The runtime retry helper must resolve to the module the boundary rules survey."""
+    from secbaas.community.core.service.bot_run import _handshake_retry
+
+    assert Path(_handshake_retry.__file__).resolve().parent == _BOT_RUN.resolve()
