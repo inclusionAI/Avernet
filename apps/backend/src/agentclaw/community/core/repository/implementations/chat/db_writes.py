@@ -10,9 +10,9 @@ import logging
 import re
 from time import monotonic
 from traceback import walk_tb
-from typing import Any
+from typing import Any, TypeVar
 
-from sqlalchemy import func
+from sqlalchemy import func, inspect
 from sqlalchemy.exc import InterfaceError
 from sqlalchemy.orm import Session
 
@@ -36,16 +36,21 @@ def _otel_name(value: str) -> str:
     return value[:256] if isinstance(value, str) else value
 
 
-def _is_unsent_otel_insert(error: InterfaceError | UnicodeDecodeError, table: str) -> bool:
+_OtelRow = TypeVar("_OtelRow", AcOtelLogTrace, AcOtelLogObservation)
+_RetryError = InterfaceError | UnicodeDecodeError
+
+
+def _is_unsent_otel_write(error: _RetryError, table: str, updating: bool) -> bool:
     if isinstance(error, UnicodeDecodeError):
         # The connector may split a UTF-8 delimiter mid-character before cmd_query.
         # This error has no statement/params. Fail closed if either frame changes.
         frames = [(f.f_globals.get("__name__"), f.f_code.co_name) for f, _ in walk_tb(error.__traceback__)]
         return (
-            ("sqlalchemy.orm.persistence", "_emit_insert_statements") in frames
+            ("sqlalchemy.orm.persistence", "_emit_update_statements" if updating else "_emit_insert_statements") in frames
             and frames[-1] == ("mysql.connector._scripting", "_split_statement")
         )
 
+    prefix = f"UPDATE {table} SET " if updating else f"INSERT INTO {table} ("
     original = type(error.orig)
     return (
         original.__module__ == "mysql.connector.errors"
@@ -53,19 +58,21 @@ def _is_unsent_otel_insert(error: InterfaceError | UnicodeDecodeError, table: st
         and str(error.orig) == r"The backslash (\) character is not a valid delimiter."
         and not error.connection_invalidated
         and error.ismulti is False
-        and (error.statement or "").startswith(f"INSERT INTO {table} (")
+        and (error.statement or "").startswith(prefix)
         and isinstance(error.params, dict)
     )
 
 
 def _protect_otel_text(row: AcOtelLogTrace | AcOtelLogObservation) -> bool:
-    # Only called on a fresh INSERT retry. Apply the original rule to serialized
-    # fields, including JSON keys, without modifying the caller's payload.
+    # As in #5660, only touch values participating in this write.
     changed = False
     fields = ("name", "input", "output", "metadata_json")
     if isinstance(row, AcOtelLogObservation):
         fields += ("status_message",)
+    state = inspect(row)
     for field in fields:
+        if not state.attrs[field].history.has_changes():
+            continue
         value = getattr(row, field)
         if isinstance(value, str):
             fixed, count = _DELIMITER.subn(r"\1_\2", value)
@@ -77,32 +84,72 @@ def _protect_otel_text(row: AcOtelLogTrace | AcOtelLogObservation) -> bool:
 
 def _write_otel(
     db: DatabasePlugin,
-    table: str,
-    write: Callable[[Session, InterfaceError | UnicodeDecodeError | None], str],
+    model: type[_OtelRow],
+    identity: dict[str, str],
+    populate: Callable[[Session, _OtelRow, _RetryError | None], None],
 ) -> str:
     dialect = None
+    version = None
     try:
         with db.orm_session() as session:
             dialect = session.get_bind().dialect
-            return write(session, None)
+            row = session.query(model).filter_by(**identity).first()
+            if row is None:
+                row = model(**identity)
+                session.add(row)
+            else:
+                version = (row.id, row.payload_digest, row.gmt_modified)
+            populate(session, row, None)
+            return "updated" if version else "inserted"
     except (InterfaceError, UnicodeDecodeError) as error:
         if dialect is None or dialect.name != "mysql" or dialect.driver != "mysqlconnector":
             raise
         started = monotonic()
-        if not _is_unsent_otel_insert(error, table):
-            _logger.info("OTEL insert retry skipped table=%s elapsed_ms=%.2f", table, (monotonic() - started) * 1000)
+        operation = "update" if version else "insert"
+        if not _is_unsent_otel_write(error, model.__tablename__, version is not None):
+            _logger.info(
+                "OTEL %s retry skipped table=%s elapsed_ms=%.2f",
+                operation, model.__tablename__, (monotonic() - started) * 1000,
+            )
             raise
         retry_error = error
 
-    # The first context has released its connection. Reuse only the selected database.
     outcome = "failed"
     try:
         with db.orm_session() as session:
-            result = write(session, retry_error)
+            row = session.query(model).filter_by(**identity).first()
+            if version is None:
+                if row is not None:
+                    raise RuntimeError("OTEL row already exists on insert retry")
+                row = model(**identity)
+                session.add(row)
+                populate(session, row, retry_error)
+            else:
+                if row is None or (row.id, row.payload_digest, row.gmt_modified) != version:
+                    raise RuntimeError("OTEL row changed before update retry")
+                # Prevent the usage query from flushing an unguarded UPDATE.
+                with session.no_autoflush:
+                    populate(session, row, retry_error)
+                changes = {
+                    getattr(model, attr.key): attr.value
+                    for attr in inspect(row).attrs if attr.history.has_changes()
+                }
+                session.expunge(row)
+                if changes:
+                    guarded = session.query(model).filter_by(**identity).filter(
+                        model.id == version[0],
+                        model.payload_digest == version[1],
+                        model.gmt_modified == version[2],
+                    )
+                    if guarded.update(changes, synchronize_session=False) != 1:
+                        raise RuntimeError("OTEL row changed during update retry")
         outcome = "succeeded"
-        return result
+        return "updated" if version else "inserted"
     finally:
-        _logger.info("OTEL insert retry %s table=%s elapsed_ms=%.2f", outcome, table, (monotonic() - started) * 1000)
+        _logger.info(
+            "OTEL %s retry %s table=%s elapsed_ms=%.2f",
+            operation, outcome, model.__tablename__, (monotonic() - started) * 1000,
+        )
 
 
 def _decimal_for_column_or_none(value: Any, column: Any) -> Decimal | None:
@@ -166,15 +213,7 @@ class BotChatDbWriteMixin:
             metadata.setdefault("original_bot_id", bot_id)
             bot_id = "default"
 
-        def write(session: Session, retry_error: InterfaceError | UnicodeDecodeError | None) -> str:
-            row = session.query(AcOtelLogTrace).filter(AcOtelLogTrace.trace_id == trace_id).first()
-            if retry_error is not None and row is not None:
-                raise RuntimeError("OTEL row already exists on insert retry")
-            status = "updated" if row is not None else "inserted"
-            if row is None:
-                row = AcOtelLogTrace(trace_id=trace_id)
-                session.add(row)
-
+        def populate(session: Session, row: AcOtelLogTrace, retry_error: _RetryError | None) -> None:
             row.biz_task_id = trace.get("biz_task_id")
             row.biz_scene = trace.get("biz_scene")
             row.session_id = trace.get("session_id")
@@ -227,9 +266,10 @@ class BotChatDbWriteMixin:
                 raise retry_error
             self._fill_ocb_trace_usage_from_observations(session, row)
             row.payload_digest = trace.get("payload_digest")
-            return status
 
-        return _write_otel(self._logs.database(self._db, write=True), AcOtelLogTrace.__tablename__, write)
+        return _write_otel(
+            self._logs.database(self._db, write=True), AcOtelLogTrace, {"trace_id": trace_id}, populate,
+        )
 
     def upsert_ocb_observation(self, observation: dict[str, Any]) -> str:
         observation_id = observation.get("observation_id")
@@ -252,15 +292,7 @@ class BotChatDbWriteMixin:
                 attributes["cost_details"] = observation.get("cost_details")
             metadata["attributes"] = attributes
 
-        def write(session: Session, retry_error: InterfaceError | UnicodeDecodeError | None) -> str:
-            row = session.query(AcOtelLogObservation).filter(AcOtelLogObservation.observation_id == observation_id).first()
-            if retry_error is not None and row is not None:
-                raise RuntimeError("OTEL row already exists on insert retry")
-            status = "updated" if row is not None else "inserted"
-            if row is None:
-                row = AcOtelLogObservation(observation_id=observation_id)
-                session.add(row)
-
+        def populate(session: Session, row: AcOtelLogObservation, retry_error: _RetryError | None) -> None:
             row.trace_id = trace_id
             row.parent_observation_id = observation.get("parent_observation_id")
             row.biz_task_id = observation.get("biz_task_id")
@@ -285,9 +317,10 @@ class BotChatDbWriteMixin:
             if retry_error is not None and not _protect_otel_text(row):
                 raise retry_error
             row.payload_digest = observation.get("payload_digest")
-            return status
 
-        return _write_otel(self._logs.database(self._db, write=True), AcOtelLogObservation.__tablename__, write)
+        return _write_otel(
+            self._logs.database(self._db, write=True), AcOtelLogObservation, {"observation_id": observation_id}, populate,
+        )
 
     def upsert_biz_refs(self, relation: dict[str, Any]) -> dict[str, int]:
         biz_scene = relation.get("biz_scene")

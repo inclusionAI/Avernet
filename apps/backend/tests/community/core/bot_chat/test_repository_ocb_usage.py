@@ -1,4 +1,5 @@
 from contextlib import contextmanager
+from datetime import datetime
 import json
 from unittest.mock import Mock
 
@@ -568,13 +569,14 @@ def test_otel_retry_preserves_concurrent_insert(monkeypatch, connector_db):
         assert session.query(AcOtelLogTrace).one().input == "concurrent"
 
 
-@pytest.mark.parametrize("failure", ["update", "disconnect", "other_driver", "syntax", "unrelated_decode"])
-def test_otel_does_not_replay_uncertain_failures(connector_db, failure):
+@pytest.mark.parametrize("update", [False, True])
+@pytest.mark.parametrize("failure", ["disconnect", "other_driver", "syntax", "unrelated_decode"])
+def test_otel_does_not_replay_uncertain_failures(connector_db, failure, update):
     from sqlalchemy.exc import ProgrammingError
 
     db = connector_db
     repo = BotChatDbRepository(db)
-    if failure == "update":
+    if update:
         repo.upsert_ocb_trace(dict(trace_id="t", input="original"))
     if failure == "other_driver":
         db._engine.dialect.driver = "pymysql"
@@ -605,7 +607,8 @@ def test_otel_unicode_delimiter_with_real_connector_splitter(connector_db, updat
     converter = pytest.importorskip("mysql.connector.conversion").MySQLConverter
     repo = BotChatDbRepository(connector_db)
     if update:
-        repo.upsert_ocb_trace(dict(trace_id="t", input="previous"))
+        with connector_db.orm_session() as session:
+            session.add(AcOtelLogTrace(trace_id="t", input="previous", gmt_modified=datetime(2026, 1, 1)))
     attempts = []
 
     @event.listens_for(connector_db._engine, "before_cursor_execute")
@@ -617,10 +620,47 @@ def test_otel_unicode_delimiter_with_real_connector_splitter(connector_db, updat
             list(splitter.split_multi_statement(query))
 
     text = "Use delimiter 中文 Bob's CSV"
-    if update:
-        with pytest.raises(UnicodeDecodeError):
-            repo.upsert_ocb_trace(dict(trace_id="t", input=text))
-        assert attempts == [text]
+    assert repo.upsert_ocb_trace(dict(trace_id="t", input=text)) == ("updated" if update else "inserted")
+    assert attempts == [text, "Use deli_iter 中文 Bob's CSV"]
+
+
+@pytest.mark.parametrize("kind", ["trace", "observation"])
+@pytest.mark.parametrize("outcome", ["success", "failed", "concurrent"])
+def test_otel_update_retry(connector_db, kind, outcome):
+    db = connector_db
+    db._factory.configure(autoflush=True)
+    repo = BotChatDbRepository(db)
+    data = dict(trace_id="t", input="delimiter Bob's", output="delimiter ok", payload_digest="new")
+    if kind == "trace":
+        model, write = AcOtelLogTrace, repo.upsert_ocb_trace
     else:
-        assert repo.upsert_ocb_trace(dict(trace_id="t", input=text)) == "inserted"
-        assert attempts == [text, "Use deli_iter 中文 Bob's CSV"]
+        model, write = AcOtelLogObservation, repo.upsert_ocb_observation
+        data["observation_id"] = "o"
+    with db.orm_session() as session:
+        session.add(model(**{**data, "input": "old", "payload_digest": "old", "gmt_modified": datetime(2026, 1, 1)}))
+    updates = []
+
+    @event.listens_for(db._engine, "before_cursor_execute")
+    def fail(conn, cursor, statement, parameters, context, executemany):
+        if not statement.startswith("UPDATE"):
+            return
+        updates.append(statement)
+        if len(updates) == 1 or outcome == "failed":
+            raise _delimiter_error(statement, data["input"])
+        if outcome == "concurrent":
+            cursor.execute(f"UPDATE {model.__tablename__} SET payload_digest='other'")
+
+    if outcome == "failed":
+        with pytest.raises(InterfaceError):
+            write(data)
+    elif outcome == "concurrent":
+        with pytest.raises(RuntimeError, match="changed during update"):
+            write(data)
+    else:
+        assert write(data) == "updated"
+    assert len(updates) == 2
+    with db.orm_session() as session:
+        row = session.query(model).one()
+        assert row.output == data["output"]
+        assert row.input == ("deli_iter Bob's" if outcome == "success" else "old")
+        assert row.payload_digest == ("new" if outcome == "success" else "old")
