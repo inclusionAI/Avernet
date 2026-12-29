@@ -49,6 +49,14 @@ beforeEach(() => {
   // 整栏收起记忆持久化在 localStorage:用例间清掉,避免收起竖轨用例泄漏到其余用例。
   window.localStorage.removeItem(WORKSPACE_SIDEBAR_COLLAPSED_STORAGE_KEY);
   useConversationStore.getState().reset();
+  // Every case starts with an empty, settled pin list; the pin-identity case
+  // overrides this intentionally.
+  jest.mocked(botPinService.list).mockReset().mockImplementation(async (scope: string) => ({
+    scope,
+    max_pins: 5,
+    items: [],
+  }));
+  jest.mocked(botPinService.set).mockReset();
 });
 
 const modelWithManagedAndFriendBots = sidebarProps();
