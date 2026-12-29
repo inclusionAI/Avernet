@@ -50,6 +50,34 @@
     }
 
     #[test]
+    fn v1_strips_friendly_rejection_marker_from_invalid_proposals() {
+        // The driver/originator removal rejection carries the
+        // `friendly_rejection:` marker for the legacy HTTP boundary; the V1
+        // OpenAPI envelope (delete_participant -> map_group_error) must show
+        // the bare friendly message instead of leaking the marker.
+        let friendly = "该成员是协作群的主理人（driver/coordinator），不满足退出条件，不允许移出或退出协作群";
+        let error = map_group_error(GroupUseCaseError::InvalidProposal(format!(
+            "friendly_rejection: {friendly}"
+        )));
+        let ApplicationError::InvalidInput { code, message } = error else {
+            panic!("expected InvalidInput, got {error:?}");
+        };
+        assert_eq!(code, "invalid_request");
+        assert_eq!(message, friendly);
+
+        // Negative counter-example: plain proposals keep their message
+        // untouched (marker stripping is prefix-guarded, no fail-open).
+        let error = map_group_error(GroupUseCaseError::InvalidProposal(
+            "bad proposal".into(),
+        ));
+        let ApplicationError::InvalidInput { code, message } = error else {
+            panic!("expected InvalidInput, got {error:?}");
+        };
+        assert_eq!(code, "invalid_request");
+        assert_eq!(message, "bad proposal");
+    }
+
+    #[test]
     fn service_errors_map_to_stable_v1_codes() {
         assert_code(
             map_service_error(ServiceError::GroupNotFound("group-1".into())),
