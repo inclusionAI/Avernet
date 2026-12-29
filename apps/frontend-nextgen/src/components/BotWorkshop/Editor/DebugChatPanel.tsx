@@ -496,9 +496,16 @@ export function DebugChatPanel({
                   // 自身消息右置:同构主工作区 MessageSenderLayout(内容在前、头像殿后),
                   // 正文包 muted 圆角气泡,表面与对话协作的用户气泡一致(唯右上 4px)。
                   <div key={message.id} className="group flex min-w-0 items-start justify-end gap-3">
-                    <div className="flex min-w-0 flex-col items-end">
+                    {/* 含 iframe 的用户消息(内联 aix-card 经 ReactRender 渲染)需两级同时补
+                        确定宽:iframe width:100% → 气泡 min(48rem,100%) → 列容器 w-full,
+                        百分比逐层要父层确定宽,任何一层保持 shrink-to-fit 都会循环求宽、
+                        浏览器回落 iframe 固有 ~300px 且与列宽脱钩拖拽无感。两级均以
+                        :has(iframe) 圈定,纯文本气泡仍是收缩贴内容形态(对齐 SDK Bubble
+                        对 user 容器的同款补丁,上限同 workspace CHAT_MESSAGE_MAX_WIDTH);
+                        列容器 w-full 为 flex 子项,与右侧头像超配时经默认收缩让出头像位。 */}
+                    <div className="flex min-w-0 flex-col items-end [&:has(iframe)]:w-full">
                       <p className="m-0 text-xs font-medium">我</p>
-                      <div className="mt-1 max-w-full rounded-2xl rounded-tr-[4px] bg-muted px-3 py-2">
+                      <div className="mt-1 max-w-full rounded-2xl rounded-tr-[4px] bg-muted px-3 py-2 [&:has(iframe)]:w-[min(48rem,100%)]">
                         <DebugUserMessage content={message.content} />
                       </div>
                     </div>
