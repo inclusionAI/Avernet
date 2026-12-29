@@ -107,6 +107,16 @@ def _format_datetime(value: object) -> str:
     return str(value)
 
 
+def _identity_fields(row: dict[str, Any]) -> dict[str, Any]:
+    """Completion-poll-safe view of a persisted Bot row.
+
+    ``ext`` carries creation credentials (client_id / callback_token /
+    passport material) that raw completion-result consumers must not see, so
+    it is stripped from merged completion responses.
+    """
+    return {k: v for k, v in row.items() if k != "ext"}
+
+
 class DesktopBotService(DesktopBotServiceProtocol):
     """桌面版 Bot 生命周期管理服务。
 
@@ -860,7 +870,15 @@ class DesktopBotService(DesktopBotServiceProtocol):
                     self._register_bot_to_bcn(
                         bot=existing, user_id=user_id, skip_registered=True
                     )
+                    # The completion poll maps this return through the same
+                    # LocalBot shape the listing uses; the bare id quartet
+                    # drops the persisted identity (bot_name et al.) and the
+                    # workbench shows 未命名 Bot for an already-named bot.
+                    # ext is dropped: it carries creation credentials
+                    # (client_id/callback_token/passport) that raw-result
+                    # consumers must not see.
                     return {
+                        **_identity_fields(existing),
                         "bot_uuid": existing.get("device_id", ""),
                         "binding_id": existing.get("binding_id"),
                         "bot_id": bot_id,
@@ -891,7 +909,7 @@ class DesktopBotService(DesktopBotServiceProtocol):
         if not migration_path:
             migration_path = f"/home/admin/nfs/bot-data/desktop/{bot_id}"
 
-        return self._execute_creation(
+        result = self._execute_creation(
             bot=full_bot,
             user_id=user_id,
             machine_id=machine_id,
@@ -901,6 +919,20 @@ class DesktopBotService(DesktopBotServiceProtocol):
             engine_type=engine_type,
             existing_bot=existing if isinstance(existing, dict) else None,
         )
+        # Same completion-poll contract as the retained-binding branch above:
+        # the creation ids stay authoritative and the persisted row fills in
+        # the Bot identity (bot_name et al.) the lifecycle result drops, so
+        # the workbench no longer shows 未命名 Bot for an already-named
+        # creation.  ext is dropped from the row (creation credentials);
+        # a re-read that fails or is not a row falls back to the bare
+        # lifecycle result so the fix never fails a successful creation.
+        try:
+            row = self._bot_repo.get_by_id_and_owner(bot_id=bot_id, owner_id=user_id)
+        except Exception:  # noqa: BLE001 — degrade like a missing row
+            row = None
+        if isinstance(row, dict):
+            return {**_identity_fields(row), **result}
+        return result
 
     # ── restart ─────────────────────────────────────────────────────────
 
