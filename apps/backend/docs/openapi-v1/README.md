@@ -619,7 +619,13 @@ rebuild it. Everything below is category-agnostic and lives in
     returns on the first `isinstance` match in insertion order.
   - Add *your* category's errors to `ENVELOPE_ERRORS`. Anything unmapped escapes
     to the app 500 handler — which now envelopes it too, but with a generic
-    message.
+    message. Raw `httpx` escapes are mapped to the fixed-message 502 upstream
+    family (code `502000`, `data: null`) by both the decorator and the app
+    catch-all: `httpx.HTTPStatusError` for a non-2xx response and
+    `httpx.RequestError` (timeouts, connect/transport failures) when no response
+    arrived. Upstream URLs, timeouts and bodies stay off the wire; the failure
+    is logged as `[Public 502]`. Internal `/api` routes keep their legacy
+    `{"detail"}` 500 shape.
   - **Every converted failure is logged, with its traceback and the handler's
     arguments** — see the next bullet. You inherit this; do not add per-handler
     `try/except: logger.error(...)` around a mapped error.
@@ -2047,7 +2053,9 @@ An inactive ordinary SkillSet retains ownership of its members. A Bot may
 exclude a package from Default before adding it to an ordinary SkillSet.
 Restoring Default requires releasing the ordinary member first.
 CLI membership writes return HTTP `501` if the Bot's active engine does not
-support market CLIs.
+support market CLIs, with envelope code `501001` and the fixed message
+`This bot's engine does not support acli CLIs` (`data: null`). A missing market
+configuration also returns `501` but keeps code `501000`.
 An add or restore blocked by an ordinary SkillSet returns HTTP `409` with
 code `409203` and the owning set's decimal-string ID (`data.owning_skill_set_id`),
 name (`data.skill_set_name`) and activation state (`data.skill_set_is_active`).
