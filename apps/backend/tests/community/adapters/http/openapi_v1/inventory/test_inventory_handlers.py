@@ -177,6 +177,23 @@ def test_list_inventory_combines_personal_cloud_and_local(client):
     assert all(item["publish"] is None for item in data["items"])
 
 
+def test_inventory_pin_sort_accepts_plain_bot_ids_and_caps_the_query(client):
+    # The pin contract is bounded to five ids; unknown/extra ids must neither
+    # widen the authorized result nor break the server-side pin ordering.
+    data = _ok(
+        client.get(
+            "/openapi/v1/bots/all",
+            params={
+                "pinned_bot_ids": ",".join(
+                    ["l1", "c1"] + [f"missing-{index}" for index in range(10)]
+                )
+            },
+        )
+    )
+    assert [item["bot_id"] for item in data["items"]] == ["l1", "c1"]
+    assert data["total"] == 2
+
+
 def test_list_inventory_carries_template_snapshot_verbatim(client):
     data = _ok(client.get("/openapi/v1/bots/all"))
 

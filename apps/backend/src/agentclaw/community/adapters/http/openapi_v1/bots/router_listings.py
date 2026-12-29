@@ -39,6 +39,7 @@ from agentclaw.community.adapters.http.openapi_v1.principal import (
 from agentclaw.community.adapters.http.openapi_v1.engine_runtime.enums import RuntimeStage
 from .dependencies_stage_listing import list_stage_bots
 from agentclaw.community.core.bot_inventory.protocols import BotInventoryTemplatePort
+from agentclaw.community.core.bot_pins.service import MAX_BOT_PINS_PER_SCOPE
 from agentclaw.community.adapters.http.openapi_v1.responses import (
     envelope,
     envelope_errors,
@@ -383,7 +384,8 @@ async def list_inventory(
             description=(
                 "Comma-separated Bots to sort first, in pin order. The service "
                 "matches them against the caller's already-authorized inventory; "
-                "unknown ids do not widen the result."
+                "unknown ids do not widen the result. At most five ids are "
+                "honoured (the pin-list ceiling); extra entries are ignored."
             )
         ),
     ] = None,
@@ -409,8 +411,14 @@ async def list_inventory(
         owner_id=owner_id,
         header_space_id=x_space_id,
     )
+    # The pin list itself caps at five, so an unbounded query string only adds
+    # mapping work; ignore anything past the ceiling rather than trusting input.
     ordered_pins = (
-        [bot_id.strip() for bot_id in pinned_bot_ids.split(",") if bot_id.strip()]
+        [
+            bot_id.strip()
+            for bot_id in pinned_bot_ids.split(",")
+            if bot_id.strip()
+        ][:MAX_BOT_PINS_PER_SCOPE]
         if pinned_bot_ids
         else None
     )
