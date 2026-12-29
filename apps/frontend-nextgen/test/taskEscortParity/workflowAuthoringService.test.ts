@@ -1,6 +1,6 @@
 import { createHash, webcrypto } from 'node:crypto';
 import { authoringRecord, workflowAuthoringYaml } from '@/domain/taskEscortParity/workflowAuthoring';
-import { WorkflowAiRecoveryError, WorkflowAuthoringOutcomeError } from '@/domain/taskEscortParity/workflowAuthoringTypes';
+import { WorkflowAiRecoveryError, WorkflowAuthoringBaselineDriftError, WorkflowAuthoringOutcomeError } from '@/domain/taskEscortParity/workflowAuthoringTypes';
 import { workflowAuthoringController } from '@/services/backendApi/harnessFlow/workflowAuthoringController';
 import { backendRequest, type BackendRequestOptions } from '@/services/backendApi/httpClient';
 import { createWorkflowAuthoringService } from '@/services/taskEscortParity/workflowAuthoringService';
@@ -21,11 +21,11 @@ function files(value = spec, packId = 'flow') {
     { path: `workflows/${value.id}.yaml`, mode: '100644', contentBase64: encode(workflowAuthoringYaml(value)) },
     { path: 'scripts/run.sh', mode: '100755', contentBase64: encode('echo untouched\n') }];
 }
-function fixture(initialPackId: string | null = 'flow') {
+function fixture(initialPackId: string | null = 'flow', initialGit = spec, initialDraft = spec) {
   let rawPackId = initialPackId;
-  let stored = spec, head = a, token = t;
+  let stored = initialDraft, git = initialGit, head = a, token = t;
   let lateMutation: (() => void) | undefined;
-  const pack = () => ({ workflowId: stored.id, packId: rawPackId ?? stored.id, packPath: '', baseRef: `origin/wf/${stored.id}`, baseCommit: head, draftHead: head, versionFiles: files(stored, rawPackId ?? stored.id) });
+  const pack = () => ({ workflowId: stored.id, packId: rawPackId ?? stored.id, packPath: '', baseRef: `origin/wf/${stored.id}`, baseCommit: head, draftHead: head, versionFiles: files(git, rawPackId ?? stored.id) });
   const draft = () => ({ workflowId: stored.id, packId: rawPackId, specJson: JSON.stringify(stored), draftToken: token });
   const transport = async (url: string, options: BackendRequestOptions): Promise<unknown> => {
     const input = options.data === undefined ? {} : authoringRecord(options.data);
@@ -36,13 +36,13 @@ function fixture(initialPackId: string | null = 'flow') {
     if (url.endsWith('/workflows/validate')) return { valid: true, issues: [], normalizedSpec: input.spec };
     if (url.endsWith('/unified-save') && options.method === 'GET') return { protocol: 'workflow-unified-save-v1' };
     if (url.endsWith('/unified-save') && options.method === 'POST') {
-      stored = JSON.parse(String(input.specJson)) as typeof spec; head = b; token = u;
+      stored = JSON.parse(String(input.specJson)) as typeof spec; git = stored; head = b; token = u;
       lateMutation?.();
       return { requestId: input.requestId, outcome: 'confirmed', reconciliationRequired: false,
         evidence: { db: 'confirmed', git: 'confirmed', inputHash: '3'.repeat(64), commit: head, draftToken: token } };
     }
     if (url.endsWith('/auto-heal/save')) {
-      stored = input.spec as typeof spec; head = b; token = u; rawPackId = String(input.packId);
+      stored = input.spec as typeof spec; git = stored; head = b; token = u; rawPackId = String(input.packId);
       return { ok: true, saved: true, workflowId: stored.id, packId: input.packId, branch: `wf/${stored.id}`, commit: b };
     }
     if (url.includes('/snapshot-v2/state?workflowId=')) return { protocol: 'editor-deployment-state-v1', workflowId: stored.id,
@@ -53,7 +53,8 @@ function fixture(initialPackId: string | null = 'flow') {
   };
   request.mockImplementation(transport);
   return { service: createWorkflowAuthoringService(), transport, pack, draft,
-    changeToken: () => { token = u; }, mutateAfterSave: (mutate: () => void) => { lateMutation = mutate; } };
+    changeToken: () => { token = u; }, moveHead: () => { head = b; },
+    mutateAfterSave: (mutate: () => void) => { lateMutation = mutate; } };
 }
 function aiFixture() {
   let digest = '', output = workflowAuthoringYaml(next);
@@ -73,6 +74,11 @@ function aiFixture() {
   return { service, start, transport, digest: () => digest, setOutput: (yaml: string) => { output = yaml; } };
 }
 const posts = (suffix: string) => request.mock.calls.filter(([url, options]) => url.endsWith(suffix) && options.method === 'POST');
+async function readRecovery(service: ReturnType<typeof createWorkflowAuthoringService>) {
+  try { await service.readBaseline('flow', identity); }
+  catch (error) { if (error instanceof WorkflowAuthoringBaselineDriftError) return error.review; throw error; }
+  throw new Error('Expected a DB/Git baseline mismatch');
+}
 const originalCryptoDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
 beforeAll(() => Object.defineProperty(globalThis, 'crypto', { configurable: true, value: webcrypto }));
 afterAll(() => { if (originalCryptoDescriptor) Object.defineProperty(globalThis, 'crypto', originalCryptoDescriptor); });
@@ -124,6 +130,112 @@ it('refuses stale DB/token or wrong identity before any save POST', async () => 
   await expect(f.service.save({ workflowId: 'flow', spec: next, baseline: base }, identity)).rejects.toThrow(/变化/);
   await expect(f.service.save({ workflowId: 'flow', spec: next, baseline: base }, other)).rejects.toThrow(/基线/);
   expect(posts('/unified-save')).toHaveLength(0);
+});
+it('offers read-only recovery, then restores the reviewed DB document without editing other Pack files or publishing', async () => {
+  const f = fixture(null, next), before = f.pack().versionFiles;
+  const review = await readRecovery(f.service);
+  expect(review).toMatchObject({ workflowId: 'flow', databaseSpecJson: JSON.stringify(spec), gitYaml: workflowAuthoringYaml(next) });
+  expect(posts('/unified-save')).toHaveLength(0);
+  await expect(f.service.recoverBaseline(review, identity)).resolves.toMatchObject({ spec, rawPackId: null, sourceCommit: b, draftToken: u });
+  expect(posts('/unified-save')).toHaveLength(1);
+  expect(posts('/unified-save')[0][1].data).toMatchObject({ sourceVersion: 'draft', sourceCommit: a,
+    expectedSavedHead: a, expectedDraftToken: t, specJson: review.databaseSpecJson, changes: [] });
+  expect(f.pack().versionFiles.filter(file => file.path !== 'workflows/flow.yaml')).toEqual(before.filter(file => file.path !== 'workflows/flow.yaml'));
+  expect(posts('/snapshot-v2')).toHaveLength(0);
+  await expect(f.service.readBaseline('flow', identity)).resolves.toMatchObject({ sourceCommit: b, draftToken: u });
+  await expect(f.service.recoverBaseline(review, identity)).rejects.toThrow(/已失效/);
+});
+it.each(['token', 'head', 'identity', 'forged'] as const)('blocks recovery on changed or untrusted %s without a write', async defect => {
+  const f = fixture('flow', next), review = await readRecovery(f.service);
+  if (defect === 'token') f.changeToken();
+  if (defect === 'head') f.moveHead();
+  await expect(f.service.recoverBaseline(defect === 'forged' ? { ...review } : review, defect === 'identity' ? other : identity)).rejects.toThrow(/基线|已变化/);
+  expect(posts('/unified-save')).toHaveLength(0);
+});
+it('does not offer recovery from a deployed tag when the writable Git draft is missing', async () => {
+  const f = fixture('flow', next);
+  request.mockImplementation((url: string, options: BackendRequestOptions) => {
+    if (url.endsWith('/pack-version?version=draft')) throw Object.assign(new Error('missing'), {
+      status: 404, data: { code: 'SNAPSHOT_NOT_FOUND', error: 'Snapshot not found' },
+    });
+    if (url.endsWith('/pack-version?version=current')) return { ...f.pack(), baseRef: 'refs/tags/deploy/flow/#1', draftHead: null };
+    return f.transport(url, options);
+  });
+  await expect(f.service.readBaseline('flow', identity)).rejects.toThrow(/未找到可写的 Git 草稿 Pack/);
+  expect(posts('/unified-save')).toHaveLength(0);
+});
+it.each(['db bidi override', 'git zero-width character', 'git BOM'])('does not offer review with %s', async defect => {
+  const f = fixture('flow', next);
+  request.mockImplementation((url: string, options: BackendRequestOptions) => {
+    if (defect === 'db bidi override' && url.endsWith('/editor-draft')) {
+      return { ...f.draft(), specJson: JSON.stringify({ ...spec, title: 'draft\u202Etitle' }) };
+    }
+    if (defect !== 'db bidi override' && url.endsWith('/pack-version?version=draft')) {
+      const pack = f.pack();
+      const yaml = workflowAuthoringYaml(next);
+      pack.versionFiles[1].contentBase64 = encode(defect === 'git BOM' ? `\uFEFF${yaml}` : yaml.replace(next.title, `git\u200Btitle`));
+      return pack;
+    }
+    return f.transport(url, options);
+  });
+  await expect(f.service.readBaseline('flow', identity)).rejects.toThrow(/不可安全显示的字符/);
+  expect(posts('/unified-save')).toHaveLength(0);
+});
+it.each(['content', 'mode'])('rejects inconsistent Pack %s under the same advertised Git head before recovery', async defect => {
+  const f = fixture('flow', next), review = await readRecovery(f.service);
+  request.mockImplementation((url: string, options: BackendRequestOptions) => {
+    if (!url.endsWith('/pack-version?version=draft')) return f.transport(url, options);
+    const pack = f.pack();
+    const script = pack.versionFiles.find(file => file.path === 'scripts/run.sh')!;
+    if (defect === 'content') script.contentBase64 = encode('echo changed\n');
+    if (defect === 'mode') script.mode = '100644';
+    return pack;
+  });
+  await expect(f.service.recoverBaseline(review, identity)).rejects.toThrow(/已变化，未发送恢复写入/);
+  expect(posts('/unified-save')).toHaveLength(0);
+});
+it('verifies and rereads stored Pack YAML above the editor input limit without expanding that input limit', async () => {
+  const largeDraft = { ...spec, description: 'a'.repeat(105_000) };
+  const f = fixture('flow', next, largeDraft), review = await readRecovery(f.service);
+  await expect(f.service.recoverBaseline(review, identity)).resolves.toMatchObject({ spec: largeDraft });
+  await expect(f.service.readBaseline('flow', identity)).resolves.toMatchObject({ spec: largeDraft });
+  await expect(f.service.validateYaml(workflowAuthoringYaml(largeDraft), identity)).resolves.toMatchObject({ valid: false });
+  expect(posts('/unified-save')).toHaveLength(1);
+});
+it.each([false, true])('does not treat a correlated 409 as proof of no writes (contradictory evidence: %s)', async contradictory => {
+  const f = fixture('flow', next), review = await readRecovery(f.service), secondReview = await readRecovery(f.service);
+  request.mockImplementation((url: string, options: BackendRequestOptions) => {
+    if (url.endsWith('/unified-save') && options.method === 'POST') throw Object.assign(new Error('conflict'), {
+      status: 409, data: { requestId: authoringRecord(options.data).requestId, outcome: 'rejected', reconciliationRequired: false,
+        evidence: { db: 'not_started', git: 'not_started', ...(contradictory ? { commit: b, draftToken: u } : {}) } },
+    });
+    return f.transport(url, options);
+  });
+  await expect(f.service.recoverBaseline(review, identity)).rejects.toBeInstanceOf(WorkflowAuthoringOutcomeError);
+  await expect(f.service.recoverBaseline(review, identity)).rejects.toThrow(/已失效/);
+  await expect(f.service.recoverBaseline(secondReview, identity)).rejects.toThrow(/未确认/);
+  expect(posts('/unified-save')).toHaveLength(1);
+});
+it('consumes a reviewed recovery only once across concurrent confirmations', async () => {
+  const f = fixture('flow', next), review = await readRecovery(f.service);
+  const results = await Promise.allSettled([
+    f.service.recoverBaseline(review, identity), f.service.recoverBaseline(review, identity),
+  ]);
+  expect(results.map(result => result.status).sort()).toEqual(['fulfilled', 'rejected']);
+  expect(posts('/unified-save')).toHaveLength(1);
+});
+it.each(['lost acknowledgement', 'changed Pack resource'])('locks recovery after %s instead of claiming success or resending', async defect => {
+  const f = fixture('flow', next), review = await readRecovery(f.service);
+  request.mockImplementation((url: string, options: BackendRequestOptions) => {
+    if (defect === 'lost acknowledgement' && url.endsWith('/unified-save') && options.method === 'POST') throw new Error('transport failed');
+    if (defect === 'changed Pack resource' && url.endsWith('/pack-version?version=draft') && f.pack().draftHead === b) {
+      const pack = f.pack(); pack.versionFiles[2].contentBase64 = encode('echo unexpected\n'); return pack;
+    }
+    return f.transport(url, options);
+  });
+  await expect(f.service.recoverBaseline(review, identity)).rejects.toBeInstanceOf(WorkflowAuthoringOutcomeError);
+  await expect(f.service.readBaseline('flow', identity)).rejects.toThrow(/未确认/);
+  expect(posts('/unified-save')).toHaveLength(1);
 });
 it('never silently falls back when unified-save capability is unavailable or malformed', async () => {
   const f = fixture(), base = await f.service.readBaseline('flow', identity);

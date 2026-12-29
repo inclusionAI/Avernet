@@ -1,11 +1,13 @@
 /** @jest-environment jsdom */
+import { TaskEscortNavigationProvider } from '@/contexts/TaskEscortNavigationContext';
 import { editorYaml } from '@/domain/taskEscortParity/editor';
 import type { EditorSpec } from '@/domain/taskEscortParity/editorTypes';
 import type { TaskEscortParityContext } from '@/domain/taskEscortParity/types';
 import { WorkflowEditorPage } from '@/pages/TaskEscort/parity/editor/WorkflowEditorPage';
 import { backendRequest, type BackendRequestOptions } from '@/services/backendApi/httpClient';
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createMemoryHistory } from 'history';
 import { TextDecoder, TextEncoder } from 'node:util';
 import { installReactFlowGeometry } from '../mocks/reactFlowGeometry';
 
@@ -191,6 +193,287 @@ it('opens a new workflow from its raw draft and saves YAML without copying read-
       expectedDraftToken: draftToken, expectedSavedHead: draftHead, specJson: JSON.stringify(edited),
     }) })]]);
   expect(request.mock.calls.some(([url]) => url.includes('/editor-deploy/'))).toBe(false);
+});
+
+const driftedGitSpec = { ...spec, title: 'Git 中的旧工作流' };
+const recoveryButtonName = '查看差异并恢复';
+const recoveryDialogName = '核对并恢复保存基线';
+const confirmRecoveryName = '确认以数据库草稿恢复';
+const editedYaml = editorYaml({ ...spec, title: '尚未保存的本地编辑' });
+const recoveryWrites = () => request.mock.calls.filter(([url, options]) =>
+  url.endsWith('/unified-save') && options.method === 'POST',
+);
+
+function expectSaveAndPublishDisabled() {
+  expect(screen.getByRole('button', { name: '保存工作流', hidden: true })).toBeDisabled();
+  expect(screen.getByRole('button', { name: '发布工作流', hidden: true })).toBeDisabled();
+}
+
+async function editLocalYaml() {
+  fireEvent.click(await screen.findByRole('button', { name: 'YAML' }));
+  fireEvent.change(screen.getByRole('textbox', { name: '工作流 YAML' }), { target: { value: editedYaml } });
+}
+
+async function openRecovery() {
+  fireEvent.click(await screen.findByRole('button', { name: recoveryButtonName }));
+  return screen.getByRole('dialog', { name: recoveryDialogName });
+}
+
+function confirmRecovery(dialog: HTMLElement) {
+  const confirm = within(dialog).getByRole('button', { name: confirmRecoveryName });
+  fireEvent.click(confirm);
+  return confirm;
+}
+
+it('only recovers the reviewed DB draft after confirmation, retains dirty YAML, and unlocks authoring after verification', async () => {
+  let completeVerification!: () => void;
+  const verification = new Promise<void>((resolve) => { completeVerification = resolve; });
+  const newHead = 'b'.repeat(40);
+  const newToken = '2'.repeat(64);
+  let wrote = false;
+  request.mockImplementation(async (url: string, options: BackendRequestOptions) => {
+    const input = options.data as { requestId: string; spec: EditorSpec };
+    if (url.endsWith('/editor-draft')) return draftRow(spec, wrote ? newToken : draftToken);
+    if (url.endsWith('/pack-version?version=draft')) {
+      if (!wrote) return packSnapshot(driftedGitSpec);
+      await verification;
+      return packSnapshot(spec, newHead);
+    }
+    if (url.endsWith('/workflows/validate')) return { valid: true, issues: [], normalizedSpec: input.spec };
+    if (url.endsWith('/unified-save') && options.method === 'GET') return { protocol: 'workflow-unified-save-v1' };
+    if (url.endsWith('/unified-save') && options.method === 'POST') {
+      wrote = true;
+      return {
+        requestId: input.requestId, outcome: 'confirmed', reconciliationRequired: false,
+        evidence: { db: 'confirmed', git: 'confirmed', inputHash: '3'.repeat(64), commit: newHead, draftToken: newToken },
+      };
+    }
+    return respond(url, options as { params: Record<string, unknown> });
+  });
+  render(<WorkflowEditorPage context={context} workflows={workflows} />);
+  expect(await screen.findByRole('button', { name: recoveryButtonName })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: '对照' }));
+  expect(screen.getByLabelText('工作流画布')).toBeVisible();
+  expect(screen.getByRole('textbox', { name: '工作流 YAML' })).toBeVisible();
+  expect(screen.queryByRole('dialog', { name: recoveryDialogName })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '发布历史' }));
+  const history = screen.getByRole('dialog', { name: '发布历史' });
+  expect(await within(history).findByText('生效发布 #6')).toBeVisible();
+  fireEvent.click(within(history).getByRole('button', { name: '关闭弹窗' }));
+
+  await editLocalYaml();
+  expectSaveAndPublishDisabled();
+  let dialog = await openRecovery();
+  expect(within(dialog).getByLabelText('数据库草稿（JSON）')).toHaveTextContent(JSON.stringify(spec));
+  expect(within(dialog).getByLabelText('Git Pack 工作流 YAML')).toHaveTextContent(driftedGitSpec.title);
+  expect(dialog).not.toHaveTextContent('尚未保存的本地编辑');
+  expect(request.mock.calls.every(([, options]) => options.method === 'GET')).toBe(true);
+  fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+  expect(screen.queryByRole('dialog', { name: recoveryDialogName })).not.toBeInTheDocument();
+  expect(request.mock.calls.every(([, options]) => options.method === 'GET')).toBe(true);
+  expect(screen.getByRole('textbox', { name: '工作流 YAML' })).toHaveValue(editedYaml);
+
+  dialog = await openRecovery();
+  const confirm = confirmRecovery(dialog);
+  fireEvent.click(confirm);
+  expect(confirm).toBeDisabled();
+  expect(within(dialog).getByRole('button', { name: '取消' })).toBeDisabled();
+  expect(within(dialog).getByRole('status')).toHaveTextContent('正在恢复并验证保存基线');
+  await waitFor(() => expect(recoveryWrites()).toHaveLength(1));
+  expectSaveAndPublishDisabled();
+  expect(recoveryWrites()[0][1]).toMatchObject({
+    headers: { 'X-User-Id': context.userId },
+    data: { expectedSavedHead: draftHead, expectedDraftToken: draftToken, specJson: JSON.stringify(spec), changes: [] },
+  });
+  completeVerification();
+  expect(await screen.findByText(/保存基线已恢复并验证/)).toBeInTheDocument();
+  expect(screen.getByRole('textbox', { name: '工作流 YAML' })).toHaveValue(editedYaml);
+  expect(screen.getByRole('status', { name: '草稿状态' })).toHaveTextContent('未保存');
+  expect(screen.getByRole('button', { name: '保存工作流' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: '发布工作流' })).toBeEnabled();
+  expect(request.mock.calls.some(([url]) => url.includes('/editor-deploy/'))).toBe(false);
+});
+
+it('reports a rejected recovery inline and only offers a read before another review', async () => {
+  request.mockImplementation((url: string, options: BackendRequestOptions) => {
+    if (url.endsWith('/pack-version?version=draft')) return Promise.resolve(packSnapshot(driftedGitSpec));
+    if (url.endsWith('/workflows/validate')) {
+      const { spec: normalizedSpec } = options.data as { spec: EditorSpec };
+      return Promise.resolve({ valid: true, issues: [], normalizedSpec });
+    }
+    if (url.endsWith('/unified-save')) return Promise.resolve({ protocol: 'unavailable' });
+    return respond(url, options as { params: Record<string, unknown> });
+  });
+  render(<WorkflowEditorPage context={context} workflows={workflows} />);
+  await editLocalYaml();
+  confirmRecovery(await openRecovery());
+  expect(await screen.findByRole('alert')).toHaveTextContent(/未能恢复保存基线.*统一保存协议不可用.*联系工作流负责人手动核对/);
+  expect(screen.queryByRole('button', { name: recoveryButtonName })).not.toBeInTheDocument();
+  expectSaveAndPublishDisabled();
+  expect(screen.getByRole('textbox', { name: '工作流 YAML' })).toHaveValue(editedYaml);
+  const calls = request.mock.calls.length;
+  fireEvent.click(screen.getByRole('button', { name: '重试保存基线' }));
+  await openRecovery();
+  expect(request.mock.calls.slice(calls).every(([, options]) => options.method === 'GET')).toBe(true);
+  expect(recoveryWrites()).toHaveLength(0);
+});
+
+it('keeps save and publish blocked with no recovery retry after an unknown write result', async () => {
+  request.mockImplementation((url: string, options: BackendRequestOptions) => {
+    if (url.endsWith('/pack-version?version=draft')) return Promise.resolve(packSnapshot(driftedGitSpec));
+    if (url.endsWith('/workflows/validate')) {
+      const { spec: normalizedSpec } = options.data as { spec: EditorSpec };
+      return Promise.resolve({ valid: true, issues: [], normalizedSpec });
+    }
+    if (url.endsWith('/unified-save') && options.method === 'GET') return Promise.resolve({ protocol: 'workflow-unified-save-v1' });
+    if (url.endsWith('/unified-save') && options.method === 'POST') return Promise.reject(new Error('Connection lost'));
+    return respond(url, options as { params: Record<string, unknown> });
+  });
+  render(<WorkflowEditorPage context={{ ...context, userId: 'unknown-recovery-user' }} workflows={workflows} />);
+  await editLocalYaml();
+  confirmRecovery(await openRecovery());
+  expect(await screen.findByRole('alert')).toHaveTextContent(/无法确认.*请勿重试.*手动核对/);
+  expect(screen.queryByRole('button', { name: recoveryButtonName })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '重试保存基线' })).not.toBeInTheDocument();
+  expect(screen.getByRole('textbox', { name: '工作流 YAML' })).toHaveValue(editedYaml);
+  expectSaveAndPublishDisabled();
+  expect(recoveryWrites()).toHaveLength(1);
+});
+
+it('releases a timed-out verification dialog so the user can export without replaying the write', async () => {
+  let wrote = false;
+  request.mockImplementation((url: string, options: BackendRequestOptions) => {
+    if (url.endsWith('/pack-version?version=draft')) {
+      return wrote ? new Promise<never>(() => { /* Simulate a read that never settles. */ }) : Promise.resolve(packSnapshot(driftedGitSpec));
+    }
+    if (url.endsWith('/workflows/validate')) {
+      return Promise.resolve({ valid: true, issues: [], normalizedSpec: (options.data as { spec: EditorSpec }).spec });
+    }
+    if (url.endsWith('/unified-save') && options.method === 'GET') return Promise.resolve({ protocol: 'workflow-unified-save-v1' });
+    if (url.endsWith('/unified-save') && options.method === 'POST') {
+      wrote = true;
+      return Promise.resolve({ requestId: (options.data as { requestId: string }).requestId, outcome: 'confirmed', reconciliationRequired: false,
+        evidence: { db: 'confirmed', git: 'confirmed', inputHash: '3'.repeat(64), commit: 'b'.repeat(40), draftToken: '2'.repeat(64) } });
+    }
+    return respond(url, options as { params: Record<string, unknown> });
+  });
+  render(<WorkflowEditorPage context={{ ...context, userId: 'timed-out-recovery-user' }} workflows={workflows} />);
+  await editLocalYaml();
+  const dialog = await openRecovery();
+  jest.useFakeTimers();
+  try {
+    confirmRecovery(dialog);
+    await waitFor(() => expect(recoveryWrites()).toHaveLength(1));
+    await act(async () => { jest.advanceTimersByTime(45_000); });
+    expect(recoveryWrites()[0][1].signal.aborted).toBe(true);
+    expect(screen.getByRole('alert')).toHaveTextContent(/恢复保存基线超时.*请勿重试/);
+    expect(screen.queryByRole('dialog', { name: recoveryDialogName })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '重试保存基线' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '导出工作流 YAML 备份' })).toBeEnabled();
+    expect(screen.getByRole('textbox', { name: '工作流 YAML' })).toHaveValue(editedYaml);
+    expectSaveAndPublishDisabled();
+    expect(recoveryWrites()).toHaveLength(1);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('opens recovery when Git drifts after editor load and uses the recovered token and head on the next save', async () => {
+  const driftedHead = 'b'.repeat(40), recoveredHead = 'c'.repeat(40), savedHead = 'd'.repeat(40);
+  const recoveredToken = '2'.repeat(64), savedToken = '3'.repeat(64);
+  let head = draftHead, token = draftToken;
+  let database: EditorSpec = spec, git: EditorSpec = spec;
+  request.mockImplementation((url: string, options: BackendRequestOptions) => {
+    if (url.endsWith('/editor-draft')) return Promise.resolve(draftRow(database, token));
+    if (url.endsWith('/pack-version?version=draft')) return Promise.resolve(packSnapshot(git, head));
+    if (url.endsWith('/workflows/validate')) {
+      return Promise.resolve({ valid: true, issues: [], normalizedSpec: (options.data as { spec: EditorSpec }).spec });
+    }
+    if (url.endsWith('/unified-save') && options.method === 'GET') return Promise.resolve({ protocol: 'workflow-unified-save-v1' });
+    if (url.endsWith('/unified-save') && options.method === 'POST') {
+      const { requestId, specJson } = options.data as { requestId: string; specJson: string };
+      database = git = JSON.parse(specJson);
+      [head, token] = head === driftedHead ? [recoveredHead, recoveredToken] : [savedHead, savedToken];
+      return Promise.resolve({ requestId, outcome: 'confirmed', reconciliationRequired: false,
+        evidence: { db: 'confirmed', git: 'confirmed', inputHash: '3'.repeat(64), commit: head, draftToken: token } });
+    }
+    return respond(url, options as { params: Record<string, unknown> });
+  });
+  render(<WorkflowEditorPage context={context} workflows={workflows} />);
+  await editLocalYaml();
+  const save = screen.getByRole('button', { name: '保存工作流' });
+  await waitFor(() => expect(save).toBeEnabled());
+  head = driftedHead;
+  git = driftedGitSpec;
+  fireEvent.click(save);
+  const dialog = await openRecovery();
+  expectSaveAndPublishDisabled();
+  expect(recoveryWrites()).toHaveLength(0);
+  confirmRecovery(dialog);
+  expect(await screen.findByText(/保存基线已恢复并验证/)).toBeVisible();
+  expect(screen.getByRole('textbox', { name: '工作流 YAML' })).toHaveValue(editedYaml);
+  fireEvent.click(save);
+  expect(await screen.findByText('工作流已保存，尚未发布。')).toBeVisible();
+  expect(recoveryWrites()).toHaveLength(2);
+  expect(recoveryWrites()[1][1].data).toMatchObject({ expectedSavedHead: recoveredHead, expectedDraftToken: recoveredToken });
+  expect(database.title).toBe('尚未保存的本地编辑');
+});
+
+it('does not review a DB draft that changed after initial display, even on a baseline-only refresh', async () => {
+  let draftReads = 0;
+  request.mockImplementation((url: string, options: BackendRequestOptions) => {
+    if (url.endsWith('/editor-draft')) return Promise.resolve(draftRow(draftReads++ === 0 ? spec : { ...spec, title: '新的数据库草稿' }));
+    if (url.endsWith('/pack-version?version=draft')) return Promise.resolve(packSnapshot(driftedGitSpec));
+    return respond(url, options as { params: Record<string, unknown> });
+  });
+  render(<WorkflowEditorPage context={context} workflows={workflows} />);
+  await editLocalYaml();
+  expect(await screen.findByRole('alert')).toHaveTextContent('数据库草稿与本会话最后确认的规格不同');
+  fireEvent.click(screen.getByRole('button', { name: '重试保存基线' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('数据库草稿与本会话最后确认的规格不同');
+  expect(screen.queryByRole('button', { name: recoveryButtonName })).not.toBeInTheDocument();
+  expectSaveAndPublishDisabled();
+  expect(screen.getByRole('textbox', { name: '工作流 YAML' })).toHaveValue(editedYaml);
+  expect(request.mock.calls.every(([, options]) => options.method === 'GET')).toBe(true);
+});
+
+it('blocks navigation during recovery and aborts an old identity’s request when the editor is replaced', async () => {
+  const history = createMemoryHistory({ initialEntries: ['/evolution-factory/task-escort?view=editor&workflowId=wf'] });
+  const oldUser = 'switching-recovery-user';
+  let settle!: () => void;
+  const pending = new Promise<void>((resolve) => { settle = resolve; });
+  request.mockImplementation(async (url: string, options: BackendRequestOptions) => {
+    if (url.endsWith('/pack-version?version=draft') && (options.headers as Record<string, string>)['X-User-Id'] === oldUser)
+      return packSnapshot(driftedGitSpec);
+    if (url.endsWith('/workflows/validate')) return { valid: true, issues: [], normalizedSpec: (options.data as { spec: EditorSpec }).spec };
+    if (url.endsWith('/unified-save') && options.method === 'GET') return { protocol: 'workflow-unified-save-v1' };
+    if (url.endsWith('/unified-save') && options.method === 'POST') {
+      await pending;
+      throw new Error('Late response from previous identity');
+    }
+    return respond(url, options as { params: Record<string, unknown> });
+  });
+  const editor = (userId: string) => (
+    <TaskEscortNavigationProvider history={history}>
+      <WorkflowEditorPage context={{ ...context, userId }} workflows={workflows} />
+    </TaskEscortNavigationProvider>
+  );
+  const { rerender } = render(editor(oldUser));
+  const dialog = await openRecovery();
+  confirmRecovery(dialog);
+  await waitFor(() => expect(recoveryWrites()).toHaveLength(1));
+  act(() => history.push('/elsewhere'));
+  expect(history.location.pathname).toBe('/evolution-factory/task-escort');
+  expect(screen.queryByRole('dialog', { name: '有未保存的草稿' })).not.toBeInTheDocument();
+  fireEvent.keyDown(dialog, { key: 'Escape' });
+  expect(screen.getByRole('dialog', { name: recoveryDialogName })).toBeInTheDocument();
+
+  rerender(editor('another-recovery-user'));
+  expect(recoveryWrites()[0][1].signal.aborted).toBe(true);
+  await act(async () => settle());
+  await waitFor(() => expect(screen.getByRole('button', { name: '保存工作流' })).toBeEnabled());
+  expect(screen.queryByRole('dialog', { name: recoveryDialogName })).not.toBeInTheDocument();
+  expect(screen.queryByText(/无法确认保存基线是否已恢复/)).not.toBeInTheDocument();
 });
 
 it('renders a legacy content-only database draft without granting a save baseline', async () => {

@@ -203,6 +203,7 @@ export function createWorkflowAuthoringService(api: WorkflowAuthoringController 
   const service = {
     readDraftSpec: persistence.readDraftSpec,
     readBaseline: persistence.readBaseline,
+    recoverBaseline: persistence.recoverBaseline,
     readPublishReview: persistence.readPublishReview,
     save: persistence.save,
     publish: persistence.publish,

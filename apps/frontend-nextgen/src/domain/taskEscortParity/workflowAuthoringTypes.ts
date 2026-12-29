@@ -84,6 +84,19 @@ export interface WorkflowAuthoringBaseline {
   spec: WorkflowAuthoringSpec; specJson: string; sourceVersion: 'draft' | 'current';
   sourceCommit: string; expectedSavedHead: string | null;
 }
+/** Read-only comparison. The persistence service binds this object to the reviewed DB/Git pair. */
+export interface WorkflowAuthoringBaselineRecovery {
+  readonly workflowId: string;
+  readonly draftSignature: string;
+  readonly databaseSpecJson: string;
+  readonly gitYaml: string;
+}
+export class WorkflowAuthoringBaselineDriftError extends Error {
+  constructor(readonly review: WorkflowAuthoringBaselineRecovery) {
+    super('数据库与 Git 工作流内容不一致，请先核对');
+    this.name = 'WorkflowAuthoringBaselineDriftError';
+  }
+}
 export interface WorkflowPublishChange {
   path: string;
   operation: 'create' | 'replace' | 'delete';
