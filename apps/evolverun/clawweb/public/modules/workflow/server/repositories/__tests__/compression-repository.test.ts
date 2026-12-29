@@ -129,6 +129,18 @@ describe("CompressionRepository", () => {
     expect(JSON.stringify(events)).not.toContain("session summary text must never be returned");
   });
 
+  it("takes detailed steps only from the structured context stats, not legacy root stats", () => {
+    const step = { stepId: "configured-step-1", technique: "dedup", inputTokens: 10, outputTokens: 5 };
+    const stats = { inputTokens: 10, outputTokens: 5, steps: [step] };
+    const both = normalizeCompressionEvidence({ evidence: { compression: {
+      structuredContext: { stats }, stats: { steps: [] },
+    } } });
+    expect(both.find((item) => item.source === "structuredContext.stats")?.values.steps).toEqual([step]);
+    const legacy = normalizeCompressionEvidence({ evidence: { compression: { stats } } });
+    expect(legacy.length).toBeGreaterThan(0);
+    expect(legacy.every((item) => item.values.steps === undefined)).toBe(true);
+  });
+
   it("adapts the real ClawMind nested v1 envelope and derives effective metadata", async () => {
     const payload = {
       evidence: {
@@ -621,7 +633,9 @@ describe("CompressionRepository on SQLite", () => {
       expect(detail.events.slice(1).every((event) => event.compression.steps === undefined)).toBe(true);
       expect(detail.events.slice(5).map((event) => event.primary)).toEqual([true, false, true]);
       expect(JSON.stringify(detail)).not.toContain("raw private");
-      const overview = await f.repo.listOverview({ limit: 1 });
+      const overview = await f.repo.listOverview({ limit: 8 });
+      expect(overview.events.length).toBeGreaterThan(0);
+      expect(overview.events.every((event) => event.compression.steps === undefined)).toBe(true);
       expect(overview.summary).toMatchObject({ eventCount: 8, inputTokens: 340, outputTokens: 175, savedTokens: 165, fallbackCount: 1 });
       expect(overview.summary.instances[0]).toMatchObject({ eventCount: 3, inputTokens: 340, fallbackCount: 1 });
       expect(overview.summary.algorithms).toEqual(expect.arrayContaining([
