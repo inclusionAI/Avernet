@@ -284,6 +284,7 @@ class PaasServiceFacade(PaasServiceFacadeProtocol):
         "description",
         "name",
         "teclaw_bot_config",
+        "logical_id",
         "callback_context",
     }
 

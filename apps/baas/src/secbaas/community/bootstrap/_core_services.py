@@ -754,6 +754,7 @@ class CoreServiceContainer(containers.DeclarativeContainer):
         BotRunner,
         bot_service_selector=bot_service_selector,
         run_repository=bot_run_repository,
+        queue_repository=bot_run_queue_repository,
         bot_service_plugin=bot_service_plugin,
         binding_resolver=bot_binding_resolver,
         dispatchers=providers.List(

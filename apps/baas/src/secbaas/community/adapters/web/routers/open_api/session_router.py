@@ -3,10 +3,10 @@
 Provides session query Open API endpoints.
 """
 
-from typing import Annotated, Any, Literal
+from typing import Any, Literal
 
 from dependency_injector.wiring import Provide, inject
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from secbaas.community.adapters.web.routers.open_api.dependencies import (
     get_bot_chat_context,
@@ -34,52 +34,57 @@ from secbaas.community.api.bot_runtime import (
     BotServiceError,
     SessionNotFoundError,
 )
+from secbaas.community.api.eval_env import EvalEnvContext
 from secbaas.community.api.open_api import OpenAPICode, get_code_message
 from secbaas.community.bootstrap import ApplicationContainer
 from secbaas.community.logger import get_logger
+
+from .eval_selectors import EvalEnvDep
 
 logger = get_logger("router-open-api")
 
 router = APIRouter(prefix="/openapi/v1", tags=["sessions"])
 
 
-EvalEnvTag = Annotated[
-    str | None,
-    Header(
-        alias="X-Agentclaw-Default-Tag",
-        pattern=r"^(?:default|eval(?:[-_].+)?)$",
-        description=(
-            "For service Bot session reads, 'default', 'eval', 'eval_<name>' and "
-            "'eval-<name>' select the eval stage and the exact named binding. "
-            "The suffix, if present, must be nonempty. These tags override a valid "
-            "lifecycle_stage; an invalid header returns HTTP 422."
-        ),
-    ),
-]
+def _read_bot_id(api_key_record: APIKeyRecord, bot_id: str | None) -> str:
+    # Only app_type=bot can resolve bot_id from the API Key; other types must pass it explicitly
+    if bot_id:
+        resolved_bot_id = bot_id
+    elif api_key_record.app_type == "bot":
+        resolved_bot_id = resolve_bot_id_from_api_key(api_key_record)
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "code": OpenAPICode.BUSINESS_ERROR,
+                "message": "bot_id is a required parameter",
+            },
+        )
+
+    return resolved_bot_id
 
 
 def _session_read_target(
     key: APIKeyRecord,
     bot_id: str,
     stage: str,
-    eval_env_tag: str | None,
+    eval_env: EvalEnvContext | None,
     *,
     require_own_bot: bool = False,
 ) -> tuple[str, dict[str, Any]]:
+    try:
+        # The binding resolver reads the existing metadata key.
+        metadata = eval_env.to_metadata() if eval_env else {}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     if key.app_type != "bot":
         bot_id = validate_policy(key, bot_id)
     elif (
-        eval_env_tag is not None or require_own_bot
+        eval_env is not None or require_own_bot
     ) and bot_id != resolve_bot_id_from_api_key(key):
         # A tag selects an environment; it cannot expand the Bot key's scope.
         raise HTTPException(status_code=403, detail="Bot access denied")
-    if eval_env_tag is not None:
-        return bot_id, {
-            "bot_options": {"lifecycle_stage": "eval"},
-            # The binding resolver reads the existing metadata key.
-            "default_tag": eval_env_tag,
-        }
-    return bot_id, {"bot_options": {"lifecycle_stage": stage}}
+    return bot_id, metadata or {"bot_options": {"lifecycle_stage": stage}}
 
 
 def _check_app_type(api_key_record: APIKeyRecord) -> None:
@@ -127,7 +132,7 @@ async def list_sessions(
     api_key_record: APIKeyRecord = Depends(validate_api_key),
     context: BotChatContext = Depends(get_bot_chat_context),
     bot_runner: BotRunner = Depends(Provide[ApplicationContainer.services.bot_runner]),
-    eval_env_tag: EvalEnvTag = None,
+    eval_env: EvalEnvDep = None,
 ) -> SessionListResponse:
     """List sessions endpoint
 
@@ -143,26 +148,13 @@ async def list_sessions(
     Returns:
         SessionListResponse: Session list response
     """
-    # Only app_type=bot can resolve bot_id from the API Key; other types must pass it explicitly
-    if bot_id:
-        resolved_bot_id = bot_id
-    elif api_key_record.app_type == "bot":
-        resolved_bot_id = resolve_bot_id_from_api_key(api_key_record)
-    else:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={
-                "code": OpenAPICode.BUSINESS_ERROR,
-                "message": "bot_id is a required parameter",
-            },
-        )
-
+    resolved_bot_id = _read_bot_id(api_key_record, bot_id)
     _check_app_type(api_key_record)
     resolved_bot_id, metadata = _session_read_target(
         api_key_record,
         resolved_bot_id,
         lifecycle_stage,
-        eval_env_tag,
+        eval_env,
     )
 
     logger.info(
@@ -261,7 +253,7 @@ async def get_session_runtime_status(
     api_key_record: APIKeyRecord = Depends(validate_api_key),
     context: BotChatContext = Depends(get_bot_chat_context),
     bot_runner: BotRunner = Depends(Provide[ApplicationContainer.services.bot_runner]),
-    eval_env_tag: EvalEnvTag = None,
+    eval_env: EvalEnvDep = None,
 ) -> SessionRuntimeStatusResponse:
     _check_app_type(api_key_record)
     if bot_id:
@@ -274,7 +266,7 @@ async def get_session_runtime_status(
         api_key_record,
         resolved_bot_id,
         lifecycle_stage,
-        eval_env_tag,
+        eval_env,
         require_own_bot=True,
     )
     try:
@@ -320,7 +312,7 @@ async def get_session(
     api_key_record: APIKeyRecord = Depends(validate_api_key),
     context: BotChatContext = Depends(get_bot_chat_context),
     bot_runner: BotRunner = Depends(Provide[ApplicationContainer.services.bot_runner]),
-    eval_env_tag: EvalEnvTag = None,
+    eval_env: EvalEnvDep = None,
 ) -> SessionQueryResponse:
     """Query session endpoint
 
@@ -335,26 +327,13 @@ async def get_session(
     Returns:
         SessionQueryResponse: Session query response
     """
-    # Only app_type=bot can resolve bot_id from the API Key; other types must pass it explicitly
-    if bot_id:
-        resolved_bot_id = bot_id
-    elif api_key_record.app_type == "bot":
-        resolved_bot_id = resolve_bot_id_from_api_key(api_key_record)
-    else:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={
-                "code": OpenAPICode.BUSINESS_ERROR,
-                "message": "bot_id is a required parameter",
-            },
-        )
-
+    resolved_bot_id = _read_bot_id(api_key_record, bot_id)
     _check_app_type(api_key_record)
     resolved_bot_id, metadata = _session_read_target(
         api_key_record,
         resolved_bot_id,
         lifecycle_stage,
-        eval_env_tag,
+        eval_env,
     )
 
     logger.info(
@@ -459,7 +438,7 @@ async def get_session_messages(
     api_key_record: APIKeyRecord = Depends(validate_api_key),
     context: BotChatContext = Depends(get_bot_chat_context),
     bot_runner: BotRunner = Depends(Provide[ApplicationContainer.services.bot_runner]),
-    eval_env_tag: EvalEnvTag = None,
+    eval_env: EvalEnvDep = None,
 ) -> SessionMessagesResponse:
     """Query session messages endpoint
 
@@ -475,26 +454,13 @@ async def get_session_messages(
     Returns:
         SessionMessagesResponse: Session messages list response
     """
-    # Only app_type=bot can resolve bot_id from the API Key; other types must pass it explicitly
-    if bot_id:
-        resolved_bot_id = bot_id
-    elif api_key_record.app_type == "bot":
-        resolved_bot_id = resolve_bot_id_from_api_key(api_key_record)
-    else:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={
-                "code": OpenAPICode.BUSINESS_ERROR,
-                "message": "bot_id is a required parameter",
-            },
-        )
-
+    resolved_bot_id = _read_bot_id(api_key_record, bot_id)
     _check_app_type(api_key_record)
     resolved_bot_id, metadata = _session_read_target(
         api_key_record,
         resolved_bot_id,
         lifecycle_stage,
-        eval_env_tag,
+        eval_env,
     )
 
     logger.info(
@@ -632,7 +598,7 @@ async def query_session_messages(
     api_key_record: APIKeyRecord = Depends(validate_api_key),
     context: BotChatContext = Depends(get_bot_chat_context),
     bot_runner: BotRunner = Depends(Provide[ApplicationContainer.services.bot_runner]),
-    eval_env_tag: EvalEnvTag = None,
+    eval_env: EvalEnvDep = None,
 ) -> SessionMessagesResponse:
     """Query session messages with session_id as a query parameter.
 
@@ -649,5 +615,5 @@ async def query_session_messages(
         api_key_record=api_key_record,
         context=context,
         bot_runner=bot_runner,
-        eval_env_tag=eval_env_tag,
+        eval_env=eval_env,
     )

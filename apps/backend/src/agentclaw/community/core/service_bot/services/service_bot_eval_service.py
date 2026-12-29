@@ -429,13 +429,25 @@ class ServiceBotEvalService:
         current: Any,
         context: ServiceBotEvalContext,
     ) -> Any:
+        ext = dict(current.ext or {})
+        expected_id = (ext.get("standard_environment") or {}).get("eval_env_id")
         environment = self._standard_environment(
             await self._plugin.get_standard_environment_status(
                 context,
                 default_tag="eval",
+                **({"eval_env_id": expected_id} if expected_id else {}),
             )
         )
-        ext = dict(current.ext or {})
+        # A transient miss may omit the ID. Never let the next poll select a new main slot.
+        if expected_id:
+            actual_id = environment.get("eval_env_id")
+            if actual_id != expected_id and (actual_id or environment.get("build_status") == "active"):
+                environment = {
+                    "default_tag": "eval",
+                    "build_status": "failed",
+                    "error": "标准评测环境身份与任务不匹配",
+                }
+            environment["eval_env_id"] = expected_id
         ext["standard_environment"] = environment
         build_status = str(environment.get("build_status") or "")
         if build_status == "active":
@@ -569,6 +581,7 @@ class ServiceBotEvalService:
                         context,
                         default_tag="eval",
                         reason="standard_eval_finished",
+                        **({"eval_env_id": ext["eval_env"]["eval_env_id"]} if ext["eval_env"].get("eval_env_id") else {}),
                     )
                 except Exception as exc:
                     logger.warning(
@@ -795,6 +808,7 @@ class ServiceBotEvalService:
         result = await self._plugin.create_standard_environment(
             context,
             default_tag=str(environment.get("default_tag") or "eval"),
+            **{key: environment[key] for key in ("env_name", "instance_count") if key in environment},
             ttl_minutes=int(
                 environment.get("ttl_minutes") or _STANDARD_EVAL_ENV_TTL_MINUTES
             ),
@@ -808,6 +822,7 @@ class ServiceBotEvalService:
         *,
         actor_id: str,
         owner_id: str,
+        eval_env_id: str | None = None,
     ) -> dict[str, Any]:
         _, _, context = self._resolve(
             bot_id,
@@ -819,6 +834,7 @@ class ServiceBotEvalService:
         result = await self._plugin.get_standard_environment_status(
             context,
             default_tag="eval",
+            **({"eval_env_id": eval_env_id} if eval_env_id is not None else {}),
         )
         return self._public_standard_environment(self._standard_environment(result))
 
@@ -829,6 +845,7 @@ class ServiceBotEvalService:
         *,
         actor_id: str,
         owner_id: str,
+        eval_env_id: str | None = None,
         reason: str,
     ) -> dict[str, Any]:
         _, _, context = self._resolve(
@@ -841,6 +858,7 @@ class ServiceBotEvalService:
         result = await self._plugin.destroy_standard_environment(
             context,
             default_tag="eval",
+            **({"eval_env_id": eval_env_id} if eval_env_id is not None else {}),
             reason=reason,
         )
         return self._public_standard_environment_result(result, reason=reason)

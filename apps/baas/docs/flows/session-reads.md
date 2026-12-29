@@ -42,6 +42,10 @@ optional `X-Agentclaw-Default-Tag` header:
   other than the key's own Bot is rejected with HTTP 403; non-Bot keys still
   pass through the normal policy check.
 
+For `default` and `eval`, `X-Eval-Env-Id` selects a specific environment.
+Without an ID, the tag selects its main binding. An ID alone implies `eval`;
+combining it with `eval-<name>` or `eval_<name>` returns HTTP 400.
+
 A tag that resolves to no binding does not fall back to the online binding; the
 read returns HTTP 404, matching the existing missing-binding behaviour.
 

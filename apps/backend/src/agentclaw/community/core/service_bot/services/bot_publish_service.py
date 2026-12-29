@@ -8,10 +8,7 @@ from agentclaw.community.core.service_bot.repository.models import BotPublishRec
 from agentclaw.community.core.repository.protocols.publishing import BotPublishRepositoryProtocol
 from agentclaw.community.core.repository.protocols.publishing import PublishOperationRepository
 from agentclaw.community.core.repository.protocols.bot import BotRepository
-from agentclaw.community.core.bot_management.addressing import (
-    BotAddressResolver,
-    stable_resource_owner_id,
-)
+from agentclaw.community.core.bot_management.addressing import BotAddressResolver, stable_resource_owner_id
 from agentclaw.community.core.bot_management.errors import BotAddressNotFoundError
 from agentclaw.community.core.common_config.service import CommonConfigService
 from agentclaw.community.core.devices.models import DeviceBindingStatus
@@ -45,14 +42,9 @@ from agentclaw.community.core.service_bot.services.arca_image_pin import (
     ARCA_IMAGE_PIN_TEMPLATE_UIDS,
 )
 from agentclaw.community.core.task_queue.services.task_queue_service import TaskQueueService
-from agentclaw.community.core.service_bot.services.deploy.provider_resolver import (
-    TECLAW_DEVICE_PROVIDER,
-)
-from agentclaw.community.core.service_bot.types import (
-    PublishStage,
-    can_reset_to_draft_from_records,
-    retreat_stage_for_status,
-)
+from agentclaw.community.core.service_bot.services.deploy.provider_resolver import TECLAW_DEVICE_PROVIDER
+from agentclaw.community.core.service_bot.types import PublishStage, can_reset_to_draft_from_records, retreat_stage_for_status
+from agentclaw.community.plugin_api.eval_env import EvalBindingResolverProtocol
 from agentclaw.community.plugin_api.passport import PassportPlugin
 from agentclaw.community.utils.avernet_tenant import bind_current_avernet_tenant
 from agentclaw.community.utils.env_utils import get_current_env
@@ -84,7 +76,9 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
         bot_process_registry: BotProcessRegistry,
         common_config_service: CommonConfigService,
         passport_plugin: PassportPlugin,
+        eval_resolver_provider: Callable[[], EvalBindingResolverProtocol] | None = None,
     ):
+        self._eval_resolver_provider = eval_resolver_provider
         self._repo = bot_publish_repo
         self._bot_repo = bot_repo
         self._bot_address_resolver = BotAddressResolver(bot_repo)
@@ -100,8 +94,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
         self._common_config_service = common_config_service
         self._passport_plugin = passport_plugin
         self._image_policy_resolver = PublishImagePolicyResolver(
-            publish_repository=bot_publish_repo,
-            common_config_service=common_config_service,
+            publish_repository=bot_publish_repo, common_config_service=common_config_service
         )
         self._env = get_current_env()
 
@@ -146,11 +139,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
         logger.info(f"[create_device_binding] binding_id={binding_id}, entity_id={entity_id}, device_id={device_id}, status={status}")
         return binding_id
 
-    def update_device_binding_status(
-        self,
-        binding_id: int,
-        status: str,
-    ) -> None:
+    def update_device_binding_status(self, binding_id: int, status: str) -> None:
         """更新设备绑定状态。
 
         Args:
@@ -161,10 +150,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
         device_binding_repo.update_status(binding_id=binding_id, status=status)
         logger.info(f"[update_device_binding_status] binding_id={binding_id}, status={status}")
 
-    def get_device_binding_by_id(
-        self,
-        binding_id: int,
-    ) -> Optional[DeviceBindingRecord]:
+    def get_device_binding_by_id(self, binding_id: int) -> Optional[DeviceBindingRecord]:
         """根据 binding_id 查询设备绑定记录。
 
         Args:
@@ -176,12 +162,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
         device_binding_repo = self._device_binding_repo
         return device_binding_repo.get_by_id(binding_id)
 
-    def update_device_binding_with_props(
-        self,
-        binding_id: int,
-        status: str,
-        device_props: Dict[str, Any],
-    ) -> None:
+    def update_device_binding_with_props(self, binding_id: int, status: str, device_props: Dict[str, Any]) -> None:
         """更新设备绑定状态和属性。
 
         Args:
@@ -270,9 +251,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
                     publish_bot_id, owner_id, version, self._env
                 )
             if existing:
-                raise PublishAlreadyExistsError(
-                    f"Publish record already exists: {publish_bot_id}, owner={owner_id}, v{version}"
-                )
+                raise PublishAlreadyExistsError(f"Publish record already exists: {publish_bot_id}, owner={owner_id}, v{version}")
 
         source_bot_ext = (
             source_bot.get("ext") if isinstance(source_bot, dict) else None
@@ -324,12 +303,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
         logger.info(f"[create_publish] id={record.id}, publish_bot_id={publish_bot_id}, owner={owner_id}, audit_operator_id={operator_id}")
         return record
 
-    def get_publish_by_bot_version(
-        self,
-        bot_id: str,
-        version: int,
-        owner_id: str,
-    ) -> Optional[BotPublishRecord]:
+    def get_publish_by_bot_version(self, bot_id: str, version: int, owner_id: str) -> Optional[BotPublishRecord]:
         """根据 bot_id、version、owner_id 查询发布记录。
 
         Args:
@@ -342,25 +316,13 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
         """
         bot = self._resolve_bot(bot_id=bot_id, owner_id=owner_id)
         if self._uses_source_bot_pk(bot):
-            return self._repo.get_by_source_bot_and_version(
-                source_bot_pk=int(bot["id"]),
-                version=version,
-                env=self._env,
-            )
+            return self._repo.get_by_source_bot_and_version(source_bot_pk=int(bot["id"]), version=version, env=self._env)
         return self._repo.get_by_publish_bot_id_and_version(
-            publish_bot_id=bot_id,
-            owner_id=stable_resource_owner_id(bot),
-            version=version,
-            env=self._env,
+            publish_bot_id=bot_id, owner_id=stable_resource_owner_id(bot), version=version, env=self._env
         )
 
     def update_publish_status(
-        self,
-        publish_id: int,
-        target_status: str,
-        source_status: str,
-        *,
-        audit_operator_id: str | None = None,
+        self, publish_id: int, target_status: str, source_status: str, *, audit_operator_id: str | None = None
     ) -> BotPublishRecord:
         """更新发布记录状态（乐观锁）。
 
@@ -453,11 +415,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
         return record
 
     def update_publish_ext(
-        self,
-        publish_id: int,
-        ext: Dict[str, Any],
-        *,
-        expected_ext: Optional[Dict[str, Any]],
+        self, publish_id: int, ext: Dict[str, Any], *, expected_ext: Optional[Dict[str, Any]]
     ) -> BotPublishRecord:
         """仅更新发布记录的扩展字段（不更新状态）。
 
@@ -474,11 +432,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
         Raises:
             PublishNotFoundError: 发布记录不存在或状态已被并发修改
         """
-        updated_record = self._repo.compare_and_set_ext(
-            publish_id=publish_id,
-            expected_ext=expected_ext,
-            ext=ext,
-        )
+        updated_record = self._repo.compare_and_set_ext(publish_id=publish_id, expected_ext=expected_ext, ext=ext)
         if not updated_record:
             raise PublishNotFoundError(
                 f"Publish record not found or ext changed concurrently: "
@@ -489,11 +443,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
         return updated_record
 
     def mutate_publish_ext(
-        self,
-        publish_id: int,
-        mutator: Callable[[Dict[str, Any]], None],
-        *,
-        max_cas_attempts: int = 3,
+        self, publish_id: int, mutator: Callable[[Dict[str, Any]], None], *, max_cas_attempts: int = 3
     ) -> BotPublishRecord:
         """Apply a mutation to the latest ext and retry bounded CAS conflicts."""
         for _attempt in range(max_cas_attempts):
@@ -503,23 +453,14 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
             expected_ext = copy.deepcopy(record.ext)
             updated_ext = copy.deepcopy(record.ext or {})
             mutator(updated_ext)
-            updated = self._repo.compare_and_set_ext(
-                publish_id=publish_id,
-                expected_ext=expected_ext,
-                ext=updated_ext,
-            )
+            updated = self._repo.compare_and_set_ext(publish_id=publish_id, expected_ext=expected_ext, ext=updated_ext)
             if updated is not None:
                 return updated
         raise BotPublishServiceError(
             f"Publish ext CAS conflicted repeatedly: publish_id={publish_id}"
         )
 
-    def resolve_publish_image_pin(
-        self,
-        publish_record: BotPublishRecord,
-        *,
-        device_provider: str,
-    ) -> ServiceBotImagePin:
+    def resolve_publish_image_pin(self, publish_record: BotPublishRecord, *, device_provider: str) -> ServiceBotImagePin:
         """Resolve image policy through :class:`PublishImagePolicyResolver`.
 
         Only the default and Claude Code templates use the persisted ARCA image
@@ -535,9 +476,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
         # scale/restart/rollback cannot accidentally snapshot a Pin for AICoding.
         if device_provider != TECLAW_DEVICE_PROVIDER:
             template_uid = self._bot_service.resolve_bot_template_uid(
-                bot_id=publish_record.source_bot_id,
-                user_id=publish_record.owner_id,
-                env=publish_record.env,
+                bot_id=publish_record.source_bot_id, user_id=publish_record.owner_id, env=publish_record.env
             )
             if template_uid not in ARCA_IMAGE_PIN_TEMPLATE_UIDS:
                 return ServiceBotImagePin(ImagePolicyState.DEFAULT, None)
@@ -558,16 +497,10 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
         )
         if not record:
             return False
-        self.mutate_publish_ext(
-            record.id,
-            lambda ext: ext.__setitem__("config_artifact", artifact),
-        )
+        self.mutate_publish_ext(record.id, lambda ext: ext.__setitem__("config_artifact", artifact))
         return True
 
-    def get_publish_by_id(
-        self,
-        publish_id: int,
-    ) -> Optional[BotPublishRecord]:
+    def get_publish_by_id(self, publish_id: int) -> Optional[BotPublishRecord]:
         """根据 ID 查询发布记录。
 
         Args:
@@ -579,13 +512,17 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
         return self._repo.get_by_id(publish_id)
 
     def get_bot_stage_binding_info(
-        self,
-        bot_id: str,
-        owner_id: str,
-        stage: str,
-        default_tag: Optional[str] = None,
+        self, bot_id: str, owner_id: str, stage: str, default_tag: Optional[str] = None, eval_env_id: str | None = None
     ) -> Dict[str, Any]:
         """查询 bot 在指定阶段对应的 BaaS/binding 侧信息。"""
+        if eval_env_id is not None and (
+            stage != PublishStage.EVAL.value
+            or default_tag not in (None, "default", "eval")
+            or not eval_env_id
+            or len(eval_env_id) > 32
+            or eval_env_id.strip() != eval_env_id
+        ):
+            raise EvalEnvBindingNotFoundError("Invalid evaluation target")
         biz_id: Optional[str] = None
         if stage.startswith(f"{PublishStage.EVAL.value}-"):
             _, biz_id = stage.split("-", 1)
@@ -596,6 +533,8 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
         bot = self._resolve_bot(bot_id=bot_id, owner_id=owner_id)
 
         bot_type = bot.get("bot_type", "personal")
+        if eval_env_id is not None and bot_type != "service":
+            raise EvalEnvBindingNotFoundError("Not an evaluation Bot")
         bot_process = self._bot_process_registry.get(bot_type)
         active_runtime_engine_type = bot_process.get_active_runtime_engine_type(bot_id)
         if bot_type == "service" and stage != PublishStage.DRAFT.value:
@@ -605,23 +544,16 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
                 owner_id=owner_id,
                 stage=stage,
                 task_uuid=biz_id,
+                eval_env_id=eval_env_id,
                 default_tag=default_tag,
                 active_runtime_engine_type=active_runtime_engine_type,
             )
         return self._get_personal_bot_binding_info(
-            bot=bot,
-            bot_id=bot_id,
-            owner_id=owner_id,
-            active_runtime_engine_type=active_runtime_engine_type,
+            bot=bot, bot_id=bot_id, owner_id=owner_id, active_runtime_engine_type=active_runtime_engine_type
         )
 
     def _get_personal_bot_binding_info(
-        self,
-        *,
-        bot: Dict[str, Any],
-        bot_id: str,
-        owner_id: str,
-        active_runtime_engine_type: str,
+        self, *, bot: Dict[str, Any], bot_id: str, owner_id: str, active_runtime_engine_type: str
     ) -> Dict[str, Any]:
         binding_id = bot.get("binding_id")
         if not binding_id:
@@ -652,9 +584,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
             device_props = getattr(binding, "device_props", None) or {}
             device_id = device_props.get("sandbox_id", "")
             if not device_id:
-                raise BotPublishServiceError(
-                    f"Binding record missing sandbox_id in device_props: binding_id={binding_id}"
-                )
+                raise BotPublishServiceError(f"Binding record missing sandbox_id in device_props: binding_id={binding_id}")
         return {
             "bot_id": bot_id,
             "owner_id": owner_id,
@@ -669,13 +599,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
             "device_id": device_id,
         }
 
-    def _get_service_publish_record_for_stage(
-        self,
-        *,
-        bot_id: str,
-        owner_id: str,
-        stage: str,
-    ) -> BotPublishRecord:
+    def _get_service_publish_record_for_stage(self, *, bot_id: str, owner_id: str, stage: str) -> BotPublishRecord:
 
         if stage == PublishStage.VERIFY.value:
             target_status = PublishStatus.VALIDATING
@@ -688,14 +612,10 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
 
         bot = self._resolve_bot(bot_id=bot_id, owner_id=owner_id)
         publish_record = self._repo.get_latest_by_source_bot_and_status(
-            source_bot_pk=int(bot["id"]),
-            status=target_status,
-            env=self._env,
+            source_bot_pk=int(bot["id"]), status=target_status, env=self._env
         )
         if not publish_record:
-            raise PublishNotFoundError(
-                f"No {target_status} publish found for service bot: bot_id={bot_id}, owner_id={owner_id}"
-            )
+            raise PublishNotFoundError(f"No {target_status} publish found for service bot: bot_id={bot_id}, owner_id={owner_id}")
         return publish_record
 
     def _get_service_bot_stage_binding_info(
@@ -707,6 +627,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
         stage: str,
         task_uuid: Optional[str] = None,
         default_tag: Optional[str] = None,
+        eval_env_id: str | None = None,
         active_runtime_engine_type: str = "",
     ) -> Dict[str, Any]:
         if stage == PublishStage.EVAL.value:
@@ -748,6 +669,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
                 bot_id=bot_id,
                 owner_id=owner_id,
                 default_tag=fallback_tag,
+                **({"eval_env_id": eval_env_id} if eval_env_id is not None else {}),
             )
             if eval_binding:
                 return {
@@ -769,11 +691,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
                 f"（task_uuid={task_uuid}, 两条路径均无结果）"
             )
 
-        publish_record = self._get_service_publish_record_for_stage(
-            bot_id=bot_id,
-            owner_id=owner_id,
-            stage=stage,
-        )
+        publish_record = self._get_service_publish_record_for_stage(bot_id=bot_id, owner_id=owner_id, stage=stage)
         ext = publish_record.ext or {}
         binding_id = (ext.get("binding") or {}).get(stage)
         if not binding_id:
@@ -803,11 +721,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
         }
 
     def _find_eval_binding_by_default_tag(
-        self,
-        *,
-        bot_id: str,
-        owner_id: str,
-        default_tag: str,
+        self, *, bot_id: str, owner_id: str, default_tag: str, eval_env_id: str | None = None
     ) -> DeviceBindingRecord | None:
         """从 ac_entity_device_binding 查找匹配 default_tag 的评测 binding。
 
@@ -822,31 +736,28 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
         Returns:
             匹配的 DeviceBindingRecord，未找到返回 None
         """
-        # device_props 中 default_tag 的键名，与 plugin_api.eval_env.DYNAMIC_ENV_TAG_KEY 一致
-        _DEFAULT_TAG_KEY = "AGENTCLAW_DEFAULT_TAG"
-
         env = get_current_env()
+        if default_tag in ("default", "eval") and self._eval_resolver_provider is not None:
+            binding_id = self._eval_resolver_provider().resolve_eval_binding(
+                bot_id=bot_id, entity_id=owner_id, env=env, default_tag=default_tag, eval_env_id=eval_env_id
+            )
+            if not binding_id:
+                return None
+            binding = self.get_device_binding_by_id(binding_id)
+            return binding if binding and binding.status == DeviceBindingStatus.ACTIVE.value else None
+        if eval_env_id is not None:
+            return None
         _page = 1
         _page_size = 200
         while True:
             _total, _rows = self._device_binding_repo.list_bindings(
-                env=env,
-                entity_id=owner_id,
-                entity_type=None,
-                status=None,
-                page=_page,
-                page_size=_page_size,
+                env=env, entity_id=owner_id, entity_type=None, status=None, page=_page, page_size=_page_size
             )
             for b in _rows:
                 if b.status == DeviceBindingStatus.RELEASED.value:
                     continue
-                device_props = b.device_props or {}
-                if device_props.get(_DEFAULT_TAG_KEY) != default_tag:
-                    continue
-                # 按 bot_id 过滤：有 bot_id 字段必须匹配；无 bot_id 字段（存量数据）不过滤
-                if "bot_id" in device_props and device_props["bot_id"] != bot_id:
-                    continue
-                return b
+                if b.eval_tag_for_legacy_lookup(bot_id=bot_id) == default_tag:
+                    return b
             if _page * _page_size >= _total:
                 break
             _page += 1
@@ -933,11 +844,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
             operator_id=owner_id,
         )
 
-    def upgrade_publish(
-        self,
-        publish_id: int,
-        owner_id: str,
-    ) -> BotPublishRecord:
+    def upgrade_publish(self, publish_id: int, owner_id: str) -> BotPublishRecord:
         """升级发布单，基于成功发布的版本创建新草稿。
 
         Args:
@@ -1058,10 +965,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
                 raise BotNotFoundError("Source Bot no longer matches the draft")
             context.update(current_owner_id=bot["owner_id"], engine=bot.get("active_engine"))
             if self._bot_service.is_teclaw_bot(bot.get("active_engine")):
-                logger.info(
-                    "service_bot.upgrade.draft_restart.skipped %s reason=teclaw_unsupported",
-                    context,
-                )
+                logger.info("service_bot.upgrade.draft_restart.skipped %s reason=teclaw_unsupported", context)
                 return
             result = self._bot_service.restart_bot(
                 bot_id=draft.source_bot_id, user_id=bot["owner_id"],
@@ -1167,9 +1071,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
             )
         else:
             publish_record = self._repo.get_by_publish_bot_id(
-                publish_bot_id=bot_id,
-                owner_id=stable_resource_owner_id(bot),
-                env=self._env,
+                publish_bot_id=bot_id, owner_id=stable_resource_owner_id(bot), env=self._env
             )
         if not publish_record:
             return False
@@ -1227,17 +1129,13 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
         # lazy provider (cycle-breaker: BotPublishService <->
         # PublishFlowService) once and reuse for this delete flow.
         publish_flow_service = self._publish_flow_service_provider()
-        destroy_result = publish_flow_service.destroy_publish_history(
-            publish_id=publish_id,
-            stage=PublishStage.VERIFY,
-        )
+        destroy_result = publish_flow_service.destroy_publish_history(publish_id=publish_id, stage=PublishStage.VERIFY)
         logger.info(f"[delete_service_bot] Verify stage destroyed: publish_id={publish_id}, result={destroy_result}")
 
         # 3.1 如果有 last_pub_id，销毁上一个发布单的发布历史
         if publish_record.last_pub_id and publish_record.last_pub_id > 0:
             last_destroy_result = publish_flow_service.destroy_publish_history(
-                publish_id=publish_record.last_pub_id,
-                stage=PublishStage.VERIFY,
+                publish_id=publish_record.last_pub_id, stage=PublishStage.VERIFY
             )
             logger.info(
                 f"[delete_service_bot] Last publish destroyed: publish_id={publish_id}, "
@@ -1277,10 +1175,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
             return False
 
         # 3. 查询该 bot 的所有发布记录
-        all_publishes = self._repo.list_by_source_bot(
-            source_bot_pk=publish_record.source_bot_pk,
-            env=self._env,
-        )
+        all_publishes = self._repo.list_by_source_bot(source_bot_pk=publish_record.source_bot_pk, env=self._env)
 
         # 4. 仅当存在另一条「发布成功(SUCCESS)」记录时禁止删除当前草稿。
         # 产品确认规则(8e3b6da27):历史版本已升级(UPGRADED)或已下线(RELEASED)时,
@@ -1293,12 +1188,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
 
         return True
 
-    async def offline_publish(
-        self,
-        publish_id: int,
-        *,
-        operator_id: str | None = None,
-    ) -> Dict[str, Any]:
+    async def offline_publish(self, publish_id: int, *, operator_id: str | None = None) -> Dict[str, Any]:
         """下线发布单。
 
         根据发布单状态自动判断阶段并调用 PublishFlowService.destroy_publish_history 销毁发布历史。
@@ -1360,13 +1250,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
             f"status={current_status}, stage={stage.value}"
         )
 
-        result = {
-            "success": True,
-            "bot_destroyed": False,
-            "new_publish_id": None,
-            "new_publish_version": None,
-            "message": "",
-        }
+        result = {"success": True, "bot_destroyed": False, "new_publish_id": None, "new_publish_version": None, "message": ""}
 
         # Step 3: 如果是 SUCCESS 状态，检查是否有非终态发布单，有则不创建新发布单，没有则创建新草稿发布单
         if current_status == PublishStatus.SUCCESS:
@@ -1438,12 +1322,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
         )
 
     def _release_or_redraft_on_offline(
-        self,
-        publish_record: BotPublishRecord,
-        publish_id: int,
-        result: Dict[str, Any],
-        *,
-        operator_id: str | None = None,
+        self, publish_record: BotPublishRecord, publish_id: int, result: Dict[str, Any], *, operator_id: str | None = None
     ) -> None:
         """SUCCESS-branch offline transition: mark the record RELEASED and, when no
         other non-terminal record exists for the bot, open a fresh draft for the
@@ -1453,12 +1332,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
         bot_id = publish_record.source_bot_id
         owner_id = publish_record.owner_id
 
-        terminal_statuses = {
-            PublishStatus.SUCCESS,
-            PublishStatus.UPGRADED,
-            PublishStatus.RELEASED,
-            PublishStatus.FAILED,
-        }
+        terminal_statuses = {PublishStatus.SUCCESS, PublishStatus.UPGRADED, PublishStatus.RELEASED, PublishStatus.FAILED}
 
         all_publish_records = self._repo.list_by_source_bot(
             publish_record.source_bot_pk, publish_record.env
@@ -1521,10 +1395,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
             f"[offline_publish] Publish status updated to released: publish_id={publish_id}"
         )
 
-    def _resolve_upgrade_image_policy_ext(
-        self,
-        bot: Dict[str, Any],
-    ) -> Dict[str, Any] | None:
+    def _resolve_upgrade_image_policy_ext(self, bot: Dict[str, Any]) -> Dict[str, Any] | None:
         """Resolve the current image policy before personal-to-service conversion.
 
         Conversion creates a draft immediately, while the service-Bot restart
@@ -1545,11 +1416,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
     def _sync_passport_bot_type(self, bot: Dict[str, Any], bot_type: str) -> None:
         """Synchronize one real type transition before local side effects begin."""
         try:
-            self._passport_plugin.update_passport(
-                bot_id=str(bot["bot_id"]),
-                user_id=str(bot["owner_id"]),
-                bot_type=bot_type,
-            )
+            self._passport_plugin.update_passport(bot_id=str(bot["bot_id"]), user_id=str(bot["owner_id"]), bot_type=bot_type)
         except Exception as exc:
             raise BotPublishServiceError(
                 f"Failed to synchronize Passport bot_type: bot_id={bot['bot_id']}"
@@ -1561,18 +1428,10 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
             self._sync_passport_bot_type(bot, bot_type)
         except Exception:
             logger.exception(
-                "[bot_type_sync] Failed to restore Passport metadata: bot_id=%s, bot_type=%s",
-                bot.get("bot_id"),
-                bot_type,
+                "[bot_type_sync] Failed to restore Passport metadata: bot_id=%s, bot_type=%s", bot.get("bot_id"), bot_type
             )
 
-    def upgrade_bot_to_service(
-        self,
-        bot_id: str,
-        owner_id: str,
-        *,
-        audit_operator_id: str | None = None,
-    ) -> Dict[str, Any]:
+    def upgrade_bot_to_service(self, bot_id: str, owner_id: str, *, audit_operator_id: str | None = None) -> Dict[str, Any]:
         """将个人 Bot 升级为服务 Bot。
         Args: bot_id: Bot ID, owner_id: Owner ID; audit_operator_id: real authenticated actor
         Returns: Dict[bot, publish_record] - publish_record 已有则为 None
@@ -1683,17 +1542,9 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
 
         logger.info(f"[upgrade_bot_to_service] Bot upgraded: bot_id={bot_id}, publish_id={publish_record.id}")
 
-        return {
-            "bot": updated_bot,
-            "publish_record": publish_record,
-        }
+        return {"bot": updated_bot, "publish_record": publish_record}
 
-    def update_bot_type(
-        self,
-        bot_id: str,
-        owner_id: str,
-        bot_type: str,
-    ) -> Dict[str, Any]:
+    def update_bot_type(self, bot_id: str, owner_id: str, bot_type: str) -> Dict[str, Any]:
         """直接更新 Bot 类型（无业务校验）。
 
         Args:
@@ -1736,9 +1587,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
             f"bot_type={bot_type}, owner_id={owner_id}"
         )
 
-        return {
-            "bot": updated_bot,
-        }
+        return {"bot": updated_bot}
 
     def _resolve_bot(self, *, bot_id: str, owner_id: str) -> Dict[str, Any]:
         """Resolve a legacy owner-shaped locator without using it for ACL."""

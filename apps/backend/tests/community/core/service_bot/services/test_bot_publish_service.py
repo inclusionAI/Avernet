@@ -67,6 +67,30 @@ def _flow_service_with_real_provider_seam() -> MagicMock:
     return flow_service
 
 
+def _eval_binding_record(
+    binding_id: int, device_id: str, tag: str, bot_id: str, *, status: str
+) -> DeviceBindingRecord:
+    """构造按标签匹配的评测 binding 记录（真实 dataclass，便于执行标签过滤逻辑）。"""
+    return DeviceBindingRecord(
+        id=binding_id,
+        entity_id="user_001",
+        entity_type="user",
+        device_id=device_id,
+        device_provider="baas",
+        env="prod",
+        device_props={"AGENTCLAW_DEFAULT_TAG": tag, "bot_id": bot_id},
+        status=status,
+        apply_reason=None,
+        applied_by="system",
+        release_reason=None,
+        released_by=None,
+        released_at=None,
+        last_alive_at=None,
+        gmt_create=None,
+        gmt_modified=None,
+    )
+
+
 def _make_service(
     bot_publish_repo,
     *,
@@ -3628,14 +3652,7 @@ class TestGetBotStageBindingInfo:
         }
         quality_task_service = Mock()
         quality_task_service.get_task_by_uuid.return_value = None
-        binding_record = Mock(
-            spec=DeviceBindingRecord,
-            id=3001,
-            device_id="eval-bot-uuid-001",
-            device_provider="baas",
-            status=DeviceBindingStatus.ACTIVE.value,
-            device_props={"AGENTCLAW_DEFAULT_TAG": "eval", "bot_id": "bot_001"},
-        )
+        binding_record = _eval_binding_record(3001, "eval-bot-uuid-001", "eval", "bot_001", status=DeviceBindingStatus.ACTIVE.value)
         device_binding_repo = Mock()
         device_binding_repo.list_bindings.return_value = (1, [binding_record])
         service = _make_service(
@@ -3689,22 +3706,8 @@ class TestGetBotStageBindingInfo:
         }
         quality_task_service = Mock()
         quality_task_service.get_task_by_uuid.return_value = None
-        released_binding = Mock(
-            spec=DeviceBindingRecord,
-            id=3002,
-            device_id="released-bot-uuid",
-            device_provider="baas",
-            status=DeviceBindingStatus.RELEASED.value,
-            device_props={"AGENTCLAW_DEFAULT_TAG": "eval", "bot_id": "bot_001"},
-        )
-        active_binding = Mock(
-            spec=DeviceBindingRecord,
-            id=3003,
-            device_id="active-bot-uuid",
-            device_provider="baas",
-            status=DeviceBindingStatus.ACTIVE.value,
-            device_props={"AGENTCLAW_DEFAULT_TAG": "eval", "bot_id": "bot_001"},
-        )
+        released_binding = _eval_binding_record(3002, "released-bot-uuid", "eval", "bot_001", status=DeviceBindingStatus.RELEASED.value)
+        active_binding = _eval_binding_record(3003, "active-bot-uuid", "eval", "bot_001", status=DeviceBindingStatus.ACTIVE.value)
         device_binding_repo = Mock()
         device_binding_repo.list_bindings.return_value = (2, [released_binding, active_binding])
         service = _make_service(
@@ -3730,22 +3733,8 @@ class TestGetBotStageBindingInfo:
         }
         quality_task_service = Mock()
         quality_task_service.get_task_by_uuid.return_value = None
-        wrong_bot_binding = Mock(
-            spec=DeviceBindingRecord,
-            id=3004,
-            device_id="other-bot-uuid",
-            device_provider="baas",
-            status=DeviceBindingStatus.ACTIVE.value,
-            device_props={"AGENTCLAW_DEFAULT_TAG": "eval", "bot_id": "bot_002"},
-        )
-        correct_binding = Mock(
-            spec=DeviceBindingRecord,
-            id=3005,
-            device_id="correct-bot-uuid",
-            device_provider="baas",
-            status=DeviceBindingStatus.ACTIVE.value,
-            device_props={"AGENTCLAW_DEFAULT_TAG": "eval", "bot_id": "bot_001"},
-        )
+        wrong_bot_binding = _eval_binding_record(3004, "other-bot-uuid", "eval", "bot_002", status=DeviceBindingStatus.ACTIVE.value)
+        correct_binding = _eval_binding_record(3005, "correct-bot-uuid", "eval", "bot_001", status=DeviceBindingStatus.ACTIVE.value)
         device_binding_repo = Mock()
         device_binding_repo.list_bindings.return_value = (2, [wrong_bot_binding, correct_binding])
         service = _make_service(
@@ -3772,14 +3761,7 @@ class TestGetBotStageBindingInfo:
         }
         quality_task_service = Mock()
         quality_task_service.get_task_by_uuid.return_value = None
-        default_binding = Mock(
-            spec=DeviceBindingRecord,
-            id=4001,
-            device_id="default-zone-bot-uuid",
-            device_provider="baas",
-            status=DeviceBindingStatus.ACTIVE.value,
-            device_props={"AGENTCLAW_DEFAULT_TAG": "default", "bot_id": "bot_001"},
-        )
+        default_binding = _eval_binding_record(4001, "default-zone-bot-uuid", "default", "bot_001", status=DeviceBindingStatus.ACTIVE.value)
         device_binding_repo = Mock()
         device_binding_repo.list_bindings.return_value = (1, [default_binding])
         service = _make_service(
@@ -3808,14 +3790,7 @@ class TestGetBotStageBindingInfo:
         }
         quality_task_service = Mock()
         quality_task_service.get_task_by_uuid.return_value = None
-        eval_binding = Mock(
-            spec=DeviceBindingRecord,
-            id=3001,
-            device_id="eval-zone-bot-uuid",
-            device_provider="baas",
-            status=DeviceBindingStatus.ACTIVE.value,
-            device_props={"AGENTCLAW_DEFAULT_TAG": "eval", "bot_id": "bot_001"},
-        )
+        eval_binding = _eval_binding_record(3001, "eval-zone-bot-uuid", "eval", "bot_001", status=DeviceBindingStatus.ACTIVE.value)
         device_binding_repo = Mock()
         device_binding_repo.list_bindings.return_value = (1, [eval_binding])
         service = _make_service(

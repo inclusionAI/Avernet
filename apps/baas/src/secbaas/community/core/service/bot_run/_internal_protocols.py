@@ -304,6 +304,7 @@ class MessageDispatcher(Protocol):
         chat_metadata: dict[str, str] | None = None,
         attachments: list[Any] | None = None,
         session_pending: bool = False,
+        run_metadata: dict[str, Any] | None = None,
     ) -> None:
         """分发消息发送以进行异步执行
 
@@ -325,6 +326,7 @@ class MessageDispatcher(Protocol):
             chat_metadata: 可选的 chat 请求元数据，透传给 BotService.send_message
             attachments: 附件
             session_pending: session_id 为提前构造的计划值，尚未在 adapter 侧物化
+            run_metadata: 可选的原始请求元数据，入队时用于记录运行时快照
         """
         ...
 
@@ -342,6 +344,7 @@ class MessageDispatcher(Protocol):
         chat_metadata: dict[str, str] | None = None,
         attachments: list[Any] | None = None,
         session_pending: bool = False,
+        run_metadata: dict[str, Any] | None = None,
     ) -> AsyncIterator[StreamChunk]:
         """流式消息发送分发，返回 StreamChunk 迭代器。
 
@@ -365,6 +368,7 @@ class MessageDispatcher(Protocol):
         bot_id: str = "",
         attachments: list[Any] | None = None,
         session_pending: bool = False,
+        run_metadata: dict[str, Any] | None = None,
     ) -> None:
         """分发消息注入以进行异步执行
 
@@ -381,6 +385,7 @@ class MessageDispatcher(Protocol):
             bot_id: 用于队列模式下的每键限制
             attachments: 附件
             session_pending: session_id 为提前构造的计划值，尚未在 adapter 侧物化
+            run_metadata: 可选的原始请求元数据，入队时用于记录运行时快照
         """
         ...
 

@@ -49,6 +49,67 @@ async def anext_all(agen):
     return [chunk async for chunk in agen]
 
 
+@pytest.mark.parametrize(
+    "remote,caller", [(False, False), (True, False), (False, True)]
+)
+async def test_eval_stream_observes_abort_without_an_engine_notification(
+    repo, queue, remote, caller, monkeypatch
+):
+    from secbaas.community.api.bot_runtime import BotBindingInfo
+    from secbaas.community.api.eval_env import EvalEnvContext
+    from secbaas.community.core.service.bot_run import _stream_disconnect
+
+    monkeypatch.setattr(_stream_disconnect, "ABORT_POLL_SECONDS", 0)
+    started = asyncio.Event()
+    closed = asyncio.Event()
+
+    async def send(**kwargs):
+        try:
+            yield StreamChunk(type="delta", content="first")
+            started.set()
+            if remote:
+                await asyncio.Event().wait()
+            yield StreamChunk(type="delta", content="late")
+        finally:
+            closed.set()
+
+    repo.insert_run(
+        run_id="eval",
+        bot_id="bot",
+        api_key_prefix="key",
+        message_long="m",
+        metadata={"session_id": "shared", **EvalEnvContext("eval").to_metadata()},
+    )
+    dispatcher = TaskMessageDispatcher(repo)
+    service = _abort_service(
+        _worker(queue, repo, _CompletingExecutor(repo)),
+        engine_abort_notifier=None if remote else AsyncMock(),
+    )
+    stream = dispatcher.dispatch_send_stream(
+        bot_service=MagicMock(send_message_stream=send),
+        run_id="eval",
+        session_id="shared",
+        message="hi",
+        binding_info=BotBindingInfo("bot", "owner", device_provider="caller")
+        if caller
+        else BotBindingInfo("bot", "owner", binding_id=1, device_id="BOT-a"),
+        run_metadata={"session_id": "shared", **EvalEnvContext("eval").to_metadata()},
+        timeout=30,
+    )
+    assert (await anext(stream)).content == "first"
+    pending = None
+    if remote:
+        pending = asyncio.create_task(anext(stream, None))
+        await asyncio.wait_for(started.wait(), 2)
+    outcome = await service.abort_by_run_id("bot", "eval")
+    assert outcome.aborted
+    chunk = await asyncio.wait_for(pending if remote else anext(stream, None), 3)
+    assert chunk is None or chunk.type == "aborted"
+    await stream.aclose()
+    await asyncio.wait_for(closed.wait(), 1)
+    assert repo.get_by_run_id("eval").status == "ABORTED"
+
+
 @pytest.mark.parametrize("status", ["PENDING", "RUNNING"])
 async def test_exact_queue_abort_preserves_sibling_and_terminal(repo, queue, status):
     target = _insert_with_session(repo, queue, "bot", "shared-session")

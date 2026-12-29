@@ -349,6 +349,7 @@ class TeClawDeviceConfig(BaseDeviceConfig):
     """
 
     # CreateConfig part
+    logical_id: str | None = None
     teclaw_bot_config: dict[str, Any] | None = Field(
         default=None,
         description="TeClaw bot 透传配置",
@@ -369,6 +370,7 @@ class TeClawDeviceConfig(BaseDeviceConfig):
             name=self.name,
             description=self.description,
             teclaw_bot_config=self.teclaw_bot_config,
+            logical_id=self.logical_id,
             callback_context=self.callback_context,
         )
 

@@ -127,6 +127,7 @@ class ServiceBotEvalServiceProtocol(Protocol):
         *,
         actor_id: str,
         owner_id: str,
+        eval_env_id: str | None = None,
     ) -> dict[str, Any]: ...
 
     async def destroy_standard_environment(
@@ -136,5 +137,6 @@ class ServiceBotEvalServiceProtocol(Protocol):
         *,
         actor_id: str,
         owner_id: str,
+        eval_env_id: str | None = None,
         reason: str,
     ) -> dict[str, Any]: ...

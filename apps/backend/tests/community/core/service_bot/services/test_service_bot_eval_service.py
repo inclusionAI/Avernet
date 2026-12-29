@@ -503,6 +503,50 @@ async def test_standard_environment_creation_and_polling_branches():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("intermediate", ["not_found", "building"])
+async def test_standard_poll_keeps_original_lifecycle_across_idless_status(intermediate):
+    svc, plugin, quality_tasks, _, _ = _standard_service()
+    quality_tasks.update_task_status.side_effect = lambda pk, status, ext: _TaskRecord(
+        task_id=pk, status=status, ext=ext
+    )
+    plugin.create_standard_environment.return_value = {
+        "supported": True, "build_status": "building", "eval_env_id": "original",
+    }
+    context = Mock()
+    current = await svc._prepare_standard_environment(_TaskRecord(), context)
+    plugin.get_standard_environment_status.side_effect = [
+        {"build_status": intermediate},
+        {"build_status": "active", "eval_env_id": "original"},
+    ]
+
+    current = await svc._poll_standard_environment(current, context)
+    assert current.status == "env_preparing"
+    current = await svc._poll_standard_environment(current, context)
+    assert [poll.kwargs.get("eval_env_id") for poll in plugin.get_standard_environment_status.await_args_list] == [
+        "original", "original",
+    ]
+    assert current.status == "env_ready"
+    assert current.ext["eval_env"]["eval_env_id"] == "original"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("identity", [{}, {"eval_env_id": "replacement"}])
+async def test_pinned_standard_poll_rejects_unverified_active_environment(identity):
+    svc, plugin, quality_tasks, _, _ = _standard_service()
+    current = _TaskRecord(status="env_preparing", ext={"standard_environment": {"eval_env_id": "original"}})
+    plugin.get_standard_environment_status.return_value = {
+        "build_status": "active", "eval_headers": {"X-Eval-Env-Id": "replacement"}, **identity,
+    }
+
+    await svc._poll_standard_environment(current, Mock())
+    _, status, ext = quality_tasks.update_task_status.call_args.args
+    assert status == "failed"
+    assert "eval_env" not in ext
+    assert ext["standard_environment"]["eval_env_id"] == "original"
+    assert "eval_headers" not in ext["standard_environment"]
+
+
+@pytest.mark.asyncio
 async def test_standard_task_driver_saves_result_and_destroys_environment(monkeypatch):
     monkeypatch.setattr(service_bot_eval_service, "get_current_env", lambda: "dev")
     svc, plugin, quality_tasks, task_processor, _ = _standard_service()

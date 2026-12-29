@@ -799,6 +799,8 @@ class BotBuildService:
             publish_stage=publish_stage.value,
         )
 
+        if publish_stage == PublishStage.EVAL and ext_info and ext_info.get("eval_env_id"):
+            request_id = ext_info["eval_env_id"]
         bot_id = bot.get("bot_id")
 
         logger.info(

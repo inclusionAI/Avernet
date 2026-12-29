@@ -98,6 +98,20 @@ class ServiceBotStandardEvalTaskForm(BaseModel):
 class ServiceBotStandardEvalEnvironmentCreateForm(BaseModel):
     """Create or prepare an isolated evaluation environment."""
 
+    model_config = ConfigDict(extra="forbid")
+    env_name: str | None = Field(
+        None,
+        pattern=r"^eval-[A-Za-z]{4,12}$",
+        description="Optional evaluation environment name (eval-xxxx); generated when omitted",
+    )
+    instance_count: int = Field(
+        default=1,
+        ge=1,
+        le=8,
+        strict=True,
+        description="Number of Bot instances prepared in this evaluation environment",
+    )
+
     default_tag: str = Field(
         default="eval",
         min_length=1,

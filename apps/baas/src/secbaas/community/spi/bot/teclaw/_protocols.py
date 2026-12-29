@@ -39,6 +39,7 @@ class TeClawBotPlugin(Protocol):
         self,
         bot_config: dict[str, Any],
         *,
+        logical_id: str | None = None,
         callback_context: DeviceCallbackContext | None = None,
     ) -> BotCreateResult | BotAsyncTaskResult:
         """Create a new bot on the TeClaw platform.
@@ -50,6 +51,7 @@ class TeClawBotPlugin(Protocol):
 
         Args:
             bot_config: Bot configuration dict (opaque passthrough from caller).
+            logical_id: For default_tag=eval, the environment BaaS UUID alongside bot_config.
             callback_context: BaaS-side identifiers for callback routing.
 
         Returns:

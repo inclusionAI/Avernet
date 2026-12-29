@@ -17,6 +17,9 @@ and do not call this lookup path.
    `lifecycle_stage` or run metadata, forwards metadata `default_tag` only for
    the `eval` stage, and calls
    `get_binding(bot_id, owner_id, stage, default_tag=...)`.
+   For `default` and `eval` tags, the resolver also passes the optional
+   `metadata.eval_env_id` from `X-Eval-Env-Id` to `get_binding`. The real
+   plugin adds `eval_env_id` to the binding query when present.
 2. `get_binding` rejects an empty `base_url` with `CONFIG_INVALID`. For
    `stage == "all"` it tries `online → verify → draft` in order and returns the
    first success; `NOT_FOUND` moves to the next stage, and any other

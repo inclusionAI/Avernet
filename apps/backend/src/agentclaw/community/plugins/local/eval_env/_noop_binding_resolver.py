@@ -31,6 +31,7 @@ class NoopEvalBindingResolver(MockSeam, EvalBindingResolverProtocol):
         entity_id: str,
         env: str,
         default_tag: str,
+        eval_env_id: str | None = None,
     ) -> int | None:
         """Noop：返回 None，降级走生产。"""
         return None

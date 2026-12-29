@@ -52,6 +52,7 @@ class EvalPublishMixin:
         device_count: int = 1,
         *,
         artifact_ext: dict[str, Any] | None = None,
+        eval_env_id: str | None = None,
     ) -> dict:
         """Publish to the eval environment.
 
@@ -66,7 +67,8 @@ class EvalPublishMixin:
             publish_id: 发布记录 ID
             operator: 操作者
             biz_id: 业务标识
-            default_tag: 评测标签
+            default_tag: 评测分区，TeClaw CREATE 使用交付产物中的 engine_ext.default_tag。
+            eval_env_id: 本轮环境身份，用于区分重建前后的创建请求。
             template_uuid: 显式模板 UUID（可选）。非空时跳过
                 _resolve_baas_template_uuid 路由，用于评测沙箱强制注入评测模板。
             ttl_seconds: TTL 安全网延迟秒数。未指定时使用默认值 86400（24h），
@@ -126,6 +128,8 @@ class EvalPublishMixin:
         if not bot:
             raise PublishFlowServiceError(f"Bot not found: {publish_record.source_bot_id}")
 
+        if default_tag in ("default", "eval") and (type(device_count) is not int or device_count > 8):
+            raise PublishFlowServiceError("invalid eval device count")
         if device_count < 1:
             raise PublishFlowServiceError("device_count must be at least 1")
 
@@ -153,6 +157,8 @@ class EvalPublishMixin:
             image_pin_docker_image = image_pin.docker_image
 
         ext_info = {}
+        if eval_env_id:
+            ext_info["eval_env_id"] = eval_env_id
         if biz_id:
             ext_info["biz_id"] = biz_id
         if default_tag:

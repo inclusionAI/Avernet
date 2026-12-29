@@ -112,6 +112,7 @@ class PoolabCreateConfig(DeviceCreateConfig):
 class TeClawCreateConfig(DeviceCreateConfig):
     """TeClaw platform-specific device creation configuration."""
 
+    logical_id: str | None = None
     teclaw_bot_config: dict[str, Any] | None = Field(
         default=None,
         description="TeClaw bot 透传配置",

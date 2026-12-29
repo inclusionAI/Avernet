@@ -43,7 +43,7 @@ def api():
     )
     app.dependency_overrides[validate_api_key] = lambda: key
 
-    async def lookup(*, bot_id, owner_id, stage, default_tag):
+    async def lookup(*, bot_id, owner_id, stage, default_tag, eval_env_id=None):
         if default_tag == "eval-missing":
             raise PaasError(ErrorCode.NOT_FOUND, "no such binding")
         return BotBindingData(
@@ -52,7 +52,7 @@ def api():
             bot_type="service",
             engine_type="openclaw",
             device_provider="baas",
-            device_id=default_tag or stage,
+            device_id=eval_env_id or default_tag or stage,
         )
 
     plugin = AsyncMock(spec=BotServicePlugin)
@@ -215,3 +215,22 @@ def test_tagged_read_with_bot_key_is_scoped_to_its_bot(api, path, own_bot):
     else:
         assert response.status_code == 403
         plugin.get_binding.assert_not_called()
+
+
+@pytest.mark.parametrize("path", ROUTES)
+def test_eval_env_id_selects_exact_lifecycle_for_session_reads(api, path):
+    client, plugin = api
+    params = {"bot_id": "bot:owner", "session_id": "session"}
+    response = client.get(
+        URL + path,
+        params=params,
+        headers={EVAL_ENV_TAG_HEADER: "eval", "X-Eval-Env-Id": "test_env"},
+    )
+    assert response.status_code == 200, response.text
+    plugin.get_binding.assert_awaited_once_with(
+        bot_id="bot",
+        owner_id="owner",
+        stage="eval",
+        default_tag="eval",
+        eval_env_id="test_env",
+    )

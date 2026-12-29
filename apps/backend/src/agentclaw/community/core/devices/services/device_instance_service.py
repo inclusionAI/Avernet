@@ -27,7 +27,6 @@ from agentclaw.community.core.devices.errors import (
 from agentclaw.community.core.devices.models import DeviceBindingStatus, OperatorContext
 from agentclaw.community.core.repository.protocols.devices import DeviceBindingRepository
 from agentclaw.community.core.devices.repository.record import DeviceBindingRecord
-from agentclaw.community.plugin_api.eval_env import DYNAMIC_ENV_TAG_KEY
 from agentclaw.community.core.devices.services.device_service import (
     BAAS_DEVICE_PROVIDER,
     DeviceService,
@@ -164,11 +163,11 @@ class DeviceInstanceService:
         所有活跃 binding，在 ``device_props`` 中按
         ``AGENTCLAW_DEFAULT_TAG + bot_id + default_tag`` 精确匹配。
         无精确匹配时回退到第一个包含 AGENTCLAW_DEFAULT_TAG 的 binding。
+        标准分区仅匹配主环境；旧标签保留回退，但不能选中自定义环境。
 
         Raises:
             EvalBindingNotFoundError: 找不到匹配的评测沙箱 binding
         """
-        _DEFAULT_ENV_TAG_KEY = DYNAMIC_ENV_TAG_KEY
         env = env_utils.get_current_env()
 
         # 步骤 1：获取 bot 信息以拿到 entity_id / owner_id
@@ -222,16 +221,12 @@ class DeviceInstanceService:
         matched = []
         fallback = []
         for b in all_bindings:
-            device_props = b.device_props or {}
-            tag_value = device_props.get(_DEFAULT_ENV_TAG_KEY, "")
+            tag_value = b.eval_tag_for_legacy_lookup(bot_id=bot_id)
             if not tag_value:
-                continue
-            # bot_id 过滤
-            if "bot_id" in device_props and device_props["bot_id"] != bot_id:
                 continue
             if tag_value == default_tag:
                 matched.append(b)
-            else:
+            elif default_tag not in ("default", "eval"):
                 fallback.append(b)
 
         # 精确匹配优先；无精确匹配时回退第一个

@@ -111,6 +111,7 @@ class TeClawPaasService(PaasService):
         result = await self._plugin.create_bot(
             bot_config=config.teclaw_bot_config or {},
             callback_context=config.callback_context,
+            **({"logical_id": config.logical_id} if config.logical_id else {}),
         )
         if isinstance(result, BotAsyncTaskResult):
             self._logger.info(

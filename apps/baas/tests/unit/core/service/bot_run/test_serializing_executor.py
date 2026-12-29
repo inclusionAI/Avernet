@@ -147,6 +147,27 @@ async def test_free_lock_runs_inner(queue):
     assert queue.get_by_run_id(rec.run_id).status == "DONE"
 
 
+async def test_eval_session_lock_is_local_to_runtime_not_header_or_session_spelling(
+    queue,
+):
+    lock = _FakeLockService()
+    inner = _RecordingInner(queue)
+    ex = SerializingExecutor(inner, lock)
+    first = _claimed(queue, "agent:main:session:shared")
+    first.meta["eval_target"] = ["a", 1, "BOT-a"]
+    await ex.execute(first)
+    lock.force_hold(lock.acquire_calls[0])
+
+    second = _claimed(queue, "agent:main:session:shared")
+    second.meta["eval_target"] = ["b", 2, "BOT-b"]
+    await ex.execute(second)
+    assert inner.executed == [first.run_id, second.run_id]
+    alias = _claimed(queue, "session:shared")
+    alias.meta["eval_target"] = [None, 1, "BOT-a"]
+    with pytest.raises(RequeuedToPendingError):
+        await ex.execute(alias)
+
+
 async def test_busy_lock_requeues_and_skips_inner(queue):
     lock = _FakeLockService()
     lock.force_hold("botrun:session:bot-1:dev:s1")  # 模拟同 session 有请求在执行

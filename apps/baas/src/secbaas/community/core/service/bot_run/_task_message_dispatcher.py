@@ -25,6 +25,7 @@ from secbaas.community.core.repository.bot_run import (
 from secbaas.community.logger import get_logger
 
 from ._chat_errors import exception_ws_error_code
+from ._eval_env_headers import is_eval_stream
 from ._run_outcome import StreamRunOutcomeTracker, record_run_failure
 from ._stream_disconnect import (
     DirectStream,
@@ -32,6 +33,7 @@ from ._stream_disconnect import (
     iter_with_abort_poll,
     log_stream_cancelled,
     should_abort_on_disconnect,
+    until_aborted,
 )
 
 if TYPE_CHECKING:
@@ -63,20 +65,20 @@ class TaskMessageDispatcher:
         self._lock_service = lock_service
         self._system_config_service = system_config_service
         self._callback_factories = post_run_callback_factories or {}
-        self._tasks: dict[str, asyncio.Task[None]] = {}
+        self._tasks: dict[str, asyncio.Future[None]] = {}
 
-    def _track_task(self, run_id: str, task: asyncio.Task[None]) -> None:
+    def _track_task(self, run_id: str, task: asyncio.Future[None]) -> None:
         self._tasks[run_id] = task
         watcher = asyncio.create_task(self._watch_abort(run_id, task))
 
-        def cleanup(done: asyncio.Task[None]) -> None:
+        def cleanup(done: asyncio.Future[None]) -> None:
             if self._tasks.get(run_id) is done:
                 self._tasks.pop(run_id, None)
             watcher.cancel()
 
         task.add_done_callback(cleanup)
 
-    async def _watch_abort(self, run_id: str, task: asyncio.Task[None]) -> None:
+    async def _watch_abort(self, run_id: str, task: asyncio.Future[None]) -> None:
         # DB state is the cross-instance signal for the non-queue dispatcher.
         while not task.done():
             try:
@@ -116,6 +118,7 @@ class TaskMessageDispatcher:
         chat_metadata: dict[str, str] | None = None,
         attachments: list[Any] | None = None,
         session_pending: bool = False,
+        run_metadata: dict[str, Any] | None = None,
     ) -> None:
         task = asyncio.create_task(
             self._execute_send_message(
@@ -154,6 +157,7 @@ class TaskMessageDispatcher:
         chat_metadata: dict[str, str] | None = None,
         attachments: list[Any] | None = None,
         session_pending: bool = False,
+        run_metadata: dict[str, Any] | None = None,
     ) -> AsyncIterator[StreamChunk]:
         """Direct streaming owns engine cancellation until the terminal frame.
 
@@ -168,6 +172,7 @@ class TaskMessageDispatcher:
             self._system_config_service, binding_info.engine_type
         )
         direct: DirectStream | None = None
+        watched = None
         try:
             stream = bot_service.send_message_stream(
                 session_id=session_id,
@@ -179,6 +184,10 @@ class TaskMessageDispatcher:
                 attachments=attachments,
                 session_pending=session_pending,
             )
+            if is_eval_stream(binding_info, run_metadata, chat_metadata):
+                signal = asyncio.get_running_loop().create_future()
+                self._track_task(run_id, signal)
+                stream = watched = until_aborted(stream, signal)
             if abort_on_disconnect:
                 direct = self._build_direct_stream(
                     stream, bot_service, run_id, session_id, binding_info, context
@@ -204,6 +213,9 @@ class TaskMessageDispatcher:
         except Exception as e:
             record_run_failure(self._run_repository, run_id, e)
             yield StreamChunk(type="error", content=str(e))
+        finally:
+            if watched is not None:
+                await watched.aclose()
 
     def _build_direct_stream(
         self,
@@ -276,6 +288,7 @@ class TaskMessageDispatcher:
         bot_id: str = "",
         attachments: list[Any] | None = None,
         session_pending: bool = False,
+        run_metadata: dict[str, Any] | None = None,
     ) -> None:
         task = asyncio.create_task(
             self._execute_inject_message(

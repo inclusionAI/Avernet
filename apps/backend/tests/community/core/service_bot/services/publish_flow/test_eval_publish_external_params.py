@@ -472,3 +472,17 @@ def test_explicit_eval_teardown_retains_existing_deadline():
         deadline_seconds=90000,
         idempotency_key="eval_teardown:42:eval-uuid",
     )
+
+
+@pytest.mark.asyncio
+async def test_eval_env_default_main_count_and_request_identity():
+    svc = _FakeEvalPublishService(publish_record=_record())
+    release = _capture_release(svc)
+    with patch(_TEARDOWN_PATCH):
+        await svc.eval_publish(
+            publish_id=42, operator="tester", default_tag="default", device_count=8, eval_env_id="a" * 32,
+        )
+    args = release.await_args.kwargs
+    assert args["device_count"] == 8 and args["ext_info"]["default_tag"] == "default"
+    assert "env_name" not in args["ext_info"]
+    assert args["ext_info"]["eval_env_id"] == "a" * 32

@@ -123,9 +123,12 @@ def test_release_routes_teclaw_delivery_artifact_without_post_processing(default
     svc.release(
         _BOT, user_id="u1", migration_path="", publish_stage=PublishStage.EVAL,
         delivery=DeliveryArtifact(artifact),
-        ext_info={"default_tag": default_tag},
+        ext_info={"default_tag": default_tag, "eval_env_id": "a" * 32},
     )
-    assert baas.create_teclaw_bot.call_args.kwargs["config_artifact"] == artifact
+    kwargs = baas.create_teclaw_bot.call_args.kwargs
+    assert kwargs["config_artifact"] == artifact
+    assert kwargs["request_id"] == "a" * 32
+    assert "env_name" not in kwargs
 
 
 @pytest.mark.unit
