@@ -11,7 +11,12 @@ import { getBotConnection } from '@/services/backendApi/bots/privateBotSessionCo
 import { getBotIamToken } from '@/services/backendApi/privateChat/iamTokenController';
 import { OpenClawProvider, type ConnectionStatusEvent, type OpenClawProviderConfig } from '@tc-chat/adapters';
 import type { ChatMessage, ChatProvider, PromptFileRef, ResourceReference } from '@tc-chat/core';
-import { installBotChatRunLifecycle } from './botChatRunLifecycle';
+import type { ResumedRunIdentity } from './botChatResumeReconcile';
+import {
+  installBotChatRunLifecycle,
+  type BotChatRunResumeState,
+} from './botChatRunLifecycle';
+import type { BotChatResumeScope } from './botChatRunResumeStorage';
 import type { ConversationSessionRequestRange } from '@/domain/conversation/types';
 import {
   BOT_MESSAGE_PAGE_SIZE,
@@ -152,8 +157,14 @@ export class BotChatProvider implements ChatProvider<BotChatRequest> {
    * sessionKey 跨 bot 不唯一（不同 OpenClaw 实例的同名会话），scope 把
    * 挂禁/查询/核销限定在本 bot/runtime 域内，杜绝跨 bot 串联误封。 */
   private readonly sendBanScopeId: string;
+  private readonly resumeScope: BotChatResumeScope;
   /** B12 取消四态的宿主订阅面（A2AProvider.onCancelOutcome → useBotChat toast 消费） */
   private readonly cancelOutcomeListeners = new Set<(outcome: CancelOutcome) => void>();
+  private readonly resumeStateListeners = new Set<(state: BotChatRunResumeState) => void>();
+  private readonly resumedTerminalListeners = new Set<
+    (message: ChatMessage, run: ResumedRunIdentity) => void
+  >();
+  private resumeState: BotChatRunResumeState = { active: false };
   private unsubscribeInnerConnection?: () => void;
   private state: BotChatState = { phase: 'idle', error: null };
   private teardownRunLifecycle?: () => void;
@@ -165,11 +176,20 @@ export class BotChatProvider implements ChatProvider<BotChatRequest> {
   constructor(options: BotChatProviderOptions) {
     this.options = options;
     this.getIamTokenFn = options.getIamToken ?? getBotIamToken;
-    // 成分均无空格（bot id/工号/stage 枚举）——空格即稳定的域边界（policy 约定）。
+    const stage = resolveChatRuntimeStage(options.bot);
+    // 成分均无空格（bot id/owner/stage 枚举）——空格即稳定的域边界（policy 约定）。
     this.sendBanScopeId = [
       options.bot.realBotId, options.bot.ownerId,
-      resolveChatRuntimeStage(options.bot),
+      stage,
     ].join(' ');
+    this.resumeScope = {
+      botId: options.bot.realBotId,
+      ownerId: options.bot.ownerId,
+      stage,
+      deviceUuid: options.range?.deviceUuid,
+      subject: options.subjectScoped === false ? 'operator' : resolveUserId(options.userId),
+      sessionKey: options.sessionId,
+    };
   }
 
   get isConnected(): boolean {
@@ -206,6 +226,21 @@ export class BotChatProvider implements ChatProvider<BotChatRequest> {
     listener(this.connectionRuntimeState);
     return () => {
       this.connectionRuntimeListeners.delete(listener);
+    };
+  }
+  subscribeToResumeState(listener: (state: BotChatRunResumeState) => void): () => void {
+    this.resumeStateListeners.add(listener);
+    listener(this.resumeState);
+    return () => {
+      this.resumeStateListeners.delete(listener);
+    };
+  }
+  subscribeToResumedTerminalMessage(
+    listener: (message: ChatMessage, run: ResumedRunIdentity) => void,
+  ): () => void {
+    this.resumedTerminalListeners.add(listener);
+    return () => {
+      this.resumedTerminalListeners.delete(listener);
     };
   }
 
@@ -388,7 +423,16 @@ export class BotChatProvider implements ChatProvider<BotChatRequest> {
     inner.onComplete = (messages) => this.onComplete?.(messages);
     inner.onError = (error) => this.onError?.(error);
     if (!(inner as { isA2aProvider?: boolean }).isA2aProvider) {
-      this.teardownRunLifecycle = installBotChatRunLifecycle(inner, this.options.sessionId);
+      const connectionEngine = this.connectionRuntimeState.engine;
+      const botEngine = this.options.bot.engine?.trim().toLowerCase() || null;
+      const effectiveEngine = connectionEngine ?? botEngine;
+      const sessionResumeEnabled = effectiveEngine === null ? undefined : effectiveEngine === 'openclaw';
+      this.teardownRunLifecycle = installBotChatRunLifecycle(inner, this.options.sessionId, {
+        resumeScope: this.resumeScope,
+        sessionResumeEnabled,
+        onResumeStateChange: (next) => this.setResumeState(next),
+        onResumedTerminalMessage: (message, run) => this.emitResumedTerminalMessage(message, run),
+      });
     }
     this.unsubscribeInnerConnection?.();
     this.unsubscribeInnerConnection = inner.subscribeToConnectionStatus((event) => {
@@ -462,6 +506,7 @@ export class BotChatProvider implements ChatProvider<BotChatRequest> {
     this.connectionEpoch += 1;
     this.teardownRunLifecycle?.();
     this.teardownRunLifecycle = undefined;
+    this.setResumeState({ active: false });
     this.unsubscribeInnerConnection?.();
     this.unsubscribeInnerConnection = undefined;
     // CONNECTING 状态直接 close 会让 SDK reject 1006。进行中的 connect 自己在 epoch
@@ -727,6 +772,33 @@ export class BotChatProvider implements ChatProvider<BotChatRequest> {
   }
   private emitConnection(event: ConnectionStatusEvent): void {
     this.connectionListeners.forEach((l) => l(event));
+  }
+  private setResumeState(next: BotChatRunResumeState): void {
+    if (
+      this.resumeState.active === next.active &&
+      this.resumeState.runId === next.runId &&
+      this.resumeState.messageId === next.messageId &&
+      this.resumeState.startedAt === next.startedAt
+    ) {
+      return;
+    }
+    this.resumeState = next;
+    for (const listener of [...this.resumeStateListeners]) {
+      try {
+        listener(next);
+      } catch {
+        /* 单个订阅方异常不阻断其余订阅方 */
+      }
+    }
+  }
+  private emitResumedTerminalMessage(message: ChatMessage, run: ResumedRunIdentity): void {
+    for (const listener of [...this.resumedTerminalListeners]) {
+      try {
+        listener(message, run);
+      } catch {
+        /* 单个订阅方异常不阻断其余订阅方 */
+      }
+    }
   }
 }
 

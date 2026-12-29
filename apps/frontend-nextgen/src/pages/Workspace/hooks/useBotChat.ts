@@ -2,6 +2,12 @@ import { CANCEL_UI_TEXT, SEND_BAN_UI_TEXT } from '@/adapters/a2a/bootstrap';
 import { clearBotCdnConfig, queryAndRegisterBotLibraryCdn } from '@/services/bcs/libraryCdnInjector';
 import { listTaskPreflightMessages, mergeTaskPreflightMessages } from '@/services/tasks/taskPreflightMessageStore';
 import { createBotChatProvider, isAicodingConnectionEngine, type BotChatState } from '@/services/workspace/botChatProvider';
+import {
+  mergeHistoryWithResumedMessages,
+  prepareMessagesForResumedRun,
+  reconcileTerminalResumedMessage,
+  type ResumedRunIdentity,
+} from '@/services/workspace/botChatResumeReconcile';
 import type { BotChatSessionView, ChatBotView } from '@/services/workspace/botSessionService';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { getCapabilities } from '@/capabilities';
@@ -55,6 +61,9 @@ export function useBotChat(
   const [historyEmpty, setHistoryEmpty] = useState(false);
   const [hasMoreHistory, setHasMoreHistory] = useState(false);
   const [isLoadingMoreHistory, setIsLoadingMoreHistory] = useState(false);
+  const [resumedRequesting, setResumedRequesting] = useState(false);
+  const activeResumeRunRef = useRef<ResumedRunIdentity | null>(null);
+  const hasResumedActivityRef = useRef(false);
   const provider = useMemo(() => {
     if (!bot || !sessionId || !identityId) return null;
     return createBotChatProvider({ bot, userId: identityId, sessionId, range: sessionRange, subjectScoped: options.subjectScoped });
@@ -109,6 +118,43 @@ export function useBotChat(
     rawStatus: connectionStatus,
     enterOutcome,
   });
+
+  const effectiveIsRequesting = chat.isRequesting || resumedRequesting;
+  const exposedChat = useMemo(
+    () => (resumedRequesting && !chat.isRequesting ? { ...chat, isRequesting: true } : chat),
+    [chat, resumedRequesting],
+  );
+
+  // 订阅切回会话后的 OpenClaw 恢复状态：在 connect() 之前注册，确保流式续推与历史合并双向时序不丢不重。
+  useEffect(() => {
+    setResumedRequesting(false);
+    activeResumeRunRef.current = null;
+    hasResumedActivityRef.current = false;
+    if (!provider) return;
+    const offResume = provider.subscribeToResumeState?.((state) => {
+      setResumedRequesting(state.active);
+      if (state.active && state.runId && state.messageId) {
+        hasResumedActivityRef.current = true;
+        const identity: ResumedRunIdentity = {
+          runId: state.runId,
+          messageId: state.messageId,
+          startedAt: state.startedAt,
+        };
+        activeResumeRunRef.current = identity;
+        chat.setMessages((current) => prepareMessagesForResumedRun(current, identity));
+      } else {
+        activeResumeRunRef.current = null;
+      }
+    });
+    const offTerminal = provider.subscribeToResumedTerminalMessage?.((message, run) => {
+      hasResumedActivityRef.current = true;
+      chat.setMessages((current) => reconcileTerminalResumedMessage(current, message, run));
+    });
+    return () => {
+      offResume?.();
+      offTerminal?.();
+    };
+  }, [provider, chat.setMessages]);
 
   const prevRef = useRef<string | null>(null);
   useEffect(() => {
@@ -174,7 +220,13 @@ export function useBotChat(
       .then((history: ChatMessage[]) => {
         if (!cancelled) {
           const merged = mergeTaskPreflightMessages(history, listTaskPreflightMessages(sessionId));
-          chat.setMessages(merged);
+          if (hasResumedActivityRef.current || activeResumeRunRef.current) {
+            chat.setMessages((current) =>
+              mergeHistoryWithResumedMessages(merged, current, activeResumeRunRef.current),
+            );
+          } else {
+            chat.setMessages(merged);
+          }
           setHasMoreHistory(provider.hasMoreHistory);
           setHistoryEmpty(merged.length === 0);
           setHistoryProvider(provider);
@@ -195,7 +247,7 @@ export function useBotChat(
   }, [provider, sessionId, historyRefreshNonce]);
 
   const send = (text: string, options?: SendFileRefs) => {
-    if (!sessionId || !text.trim() || chat.isRequesting) return;
+    if (!sessionId || !text.trim() || effectiveIsRequesting) return;
     // A2A M2 bootstrap seam：§3.1 context 级发送禁令门——CancelTask 落地"停止未确认"
     // 期间禁发同 context 新消息（文案单源 SEND_BAN_UI_TEXT）；非 A2A 面恒放行。
     if (provider?.isSendBanned?.()) {
@@ -240,7 +292,7 @@ export function useBotChat(
     }
   };
   const stop = () => {
-    if (!chat.isRequesting) return;
+    if (!effectiveIsRequesting) return;
     const perfOp = perfOpRef.current;
     if (perfOp) {
       perfOpRef.current = null;
@@ -324,7 +376,13 @@ export function useBotChat(
     try {
       const h = await provider.loadHistory();
       if (currentProvider.current !== provider) return;
-      chat.setMessages(h);
+      if (hasResumedActivityRef.current || activeResumeRunRef.current) {
+        chat.setMessages((current) =>
+          mergeHistoryWithResumedMessages(h, current, activeResumeRunRef.current),
+        );
+      } else {
+        chat.setMessages(h);
+      }
       setHasMoreHistory(provider.hasMoreHistory);
       setEnterFailed(false);
       setHistoryEmpty(h.length === 0);
@@ -337,7 +395,7 @@ export function useBotChat(
   };
 
   return {
-    chat,
+    chat: exposedChat,
     supportState,
     connectionStatus: displayStatus.status,
     historyReady: historyDone,
