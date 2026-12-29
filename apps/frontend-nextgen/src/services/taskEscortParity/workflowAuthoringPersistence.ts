@@ -130,14 +130,16 @@ export function createWorkflowAuthoringPersistence(api: WorkflowAuthoringControl
     try {
       const receipt = authoringRecord(await api.unifiedSave(id, { requestId, sourceVersion: base.sourceVersion,
         sourceCommit: base.sourceCommit, expectedSavedHead: base.expectedSavedHead,
-        expectedDraftToken: base.draftToken, specJson, changes: [] }, params, signal));
+        expectedDraftToken: base.draftToken, specJson, changes: [], ...(recovery ? { preserveDraft: true as const } : {}) }, params, signal));
       signal?.throwIfAborted();
       const proof = authoringRecord(receipt.evidence);
       if (receipt.requestId !== requestId || receipt.outcome !== 'confirmed' || receipt.reconciliationRequired !== false ||
         proof.db !== 'confirmed' || proof.git !== 'confirmed') throw new Error('统一保存结果未确认');
       authoringToken(proof.inputHash);
       const commit = authoringCommit(proof.commit), revision = authoringToken(proof.draftToken);
+      if (recovery && revision !== base.draftToken) throw new Error('恢复回执的数据库草稿令牌与已核对的草稿不一致');
       const baseline = await postflight(id, user, params, spec, base.packId, commit, revision, signal, base.rawPackId);
+      if (recovery && baseline.specJson !== base.specJson) throw new Error('恢复后的数据库草稿原文与已核对的草稿不一致');
       const oldPath = workflowFromAuthoringPack(snapshot).path;
       const saved = baselines.get(baseline)!.snapshot;
       const savedWorkflow = workflowFromAuthoringPack(saved);

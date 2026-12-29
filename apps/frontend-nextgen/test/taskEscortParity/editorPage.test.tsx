@@ -229,11 +229,10 @@ it('only recovers the reviewed DB draft after confirmation, retains dirty YAML, 
   let completeVerification!: () => void;
   const verification = new Promise<void>((resolve) => { completeVerification = resolve; });
   const newHead = 'b'.repeat(40);
-  const newToken = '2'.repeat(64);
   let wrote = false;
   request.mockImplementation(async (url: string, options: BackendRequestOptions) => {
     const input = options.data as { requestId: string; spec: EditorSpec };
-    if (url.endsWith('/editor-draft')) return draftRow(spec, wrote ? newToken : draftToken);
+    if (url.endsWith('/editor-draft')) return draftRow(spec);
     if (url.endsWith('/pack-version?version=draft')) {
       if (!wrote) return packSnapshot(driftedGitSpec);
       await verification;
@@ -245,7 +244,7 @@ it('only recovers the reviewed DB draft after confirmation, retains dirty YAML, 
       wrote = true;
       return {
         requestId: input.requestId, outcome: 'confirmed', reconciliationRequired: false,
-        evidence: { db: 'confirmed', git: 'confirmed', inputHash: '3'.repeat(64), commit: newHead, draftToken: newToken },
+        evidence: { db: 'confirmed', git: 'confirmed', inputHash: '3'.repeat(64), commit: newHead, draftToken },
       };
     }
     return respond(url, options as { params: Record<string, unknown> });
@@ -283,7 +282,7 @@ it('only recovers the reviewed DB draft after confirmation, retains dirty YAML, 
   expectSaveAndPublishDisabled();
   expect(recoveryWrites()[0][1]).toMatchObject({
     headers: { 'X-User-Id': context.userId },
-    data: { expectedSavedHead: draftHead, expectedDraftToken: draftToken, specJson: JSON.stringify(spec), changes: [] },
+    data: { expectedSavedHead: draftHead, expectedDraftToken: draftToken, specJson: JSON.stringify(spec), changes: [], preserveDraft: true },
   });
   completeVerification();
   expect(await screen.findByText(/保存基线已恢复并验证/)).toBeInTheDocument();
@@ -353,7 +352,7 @@ it('releases a timed-out verification dialog so the user can export without repl
     if (url.endsWith('/unified-save') && options.method === 'POST') {
       wrote = true;
       return Promise.resolve({ requestId: (options.data as { requestId: string }).requestId, outcome: 'confirmed', reconciliationRequired: false,
-        evidence: { db: 'confirmed', git: 'confirmed', inputHash: '3'.repeat(64), commit: 'b'.repeat(40), draftToken: '2'.repeat(64) } });
+        evidence: { db: 'confirmed', git: 'confirmed', inputHash: '3'.repeat(64), commit: 'b'.repeat(40), draftToken } });
     }
     return respond(url, options as { params: Record<string, unknown> });
   });
@@ -378,9 +377,9 @@ it('releases a timed-out verification dialog so the user can export without repl
   }
 });
 
-it('opens recovery when Git drifts after editor load and uses the recovered token and head on the next save', async () => {
+it('opens recovery when Git drifts after editor load and uses the recovered head and unchanged DB token on the next save', async () => {
   const driftedHead = 'b'.repeat(40), recoveredHead = 'c'.repeat(40), savedHead = 'd'.repeat(40);
-  const recoveredToken = '2'.repeat(64), savedToken = '3'.repeat(64);
+  const savedToken = '3'.repeat(64);
   let head = draftHead, token = draftToken;
   let database: EditorSpec = spec, git: EditorSpec = spec;
   request.mockImplementation((url: string, options: BackendRequestOptions) => {
@@ -391,9 +390,14 @@ it('opens recovery when Git drifts after editor load and uses the recovered toke
     }
     if (url.endsWith('/unified-save') && options.method === 'GET') return Promise.resolve({ protocol: 'workflow-unified-save-v1' });
     if (url.endsWith('/unified-save') && options.method === 'POST') {
-      const { requestId, specJson } = options.data as { requestId: string; specJson: string };
-      database = git = JSON.parse(specJson);
-      [head, token] = head === driftedHead ? [recoveredHead, recoveredToken] : [savedHead, savedToken];
+      const { requestId, specJson, preserveDraft } = options.data as { requestId: string; specJson: string; preserveDraft?: true };
+      git = JSON.parse(specJson);
+      if (preserveDraft === true) {
+        head = recoveredHead;
+      } else {
+        database = git;
+        [head, token] = [savedHead, savedToken];
+      }
       return Promise.resolve({ requestId, outcome: 'confirmed', reconciliationRequired: false,
         evidence: { db: 'confirmed', git: 'confirmed', inputHash: '3'.repeat(64), commit: head, draftToken: token } });
     }
@@ -415,7 +419,9 @@ it('opens recovery when Git drifts after editor load and uses the recovered toke
   fireEvent.click(save);
   expect(await screen.findByText('工作流已保存，尚未发布。')).toBeVisible();
   expect(recoveryWrites()).toHaveLength(2);
-  expect(recoveryWrites()[1][1].data).toMatchObject({ expectedSavedHead: recoveredHead, expectedDraftToken: recoveredToken });
+  expect(recoveryWrites()[0][1].data).toMatchObject({ expectedSavedHead: driftedHead, expectedDraftToken: draftToken, preserveDraft: true });
+  expect(recoveryWrites()[1][1].data).toMatchObject({ expectedSavedHead: recoveredHead, expectedDraftToken: draftToken });
+  expect(recoveryWrites()[1][1].data).not.toHaveProperty('preserveDraft');
   expect(database.title).toBe('尚未保存的本地编辑');
 });
 

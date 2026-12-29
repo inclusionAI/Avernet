@@ -15,18 +15,22 @@ const spec = { id: 'flow', title: '真实流程', version: '2', extension: { unt
   nodes: [{ id: 'run', title: '准备', executor: { type: 'cli-script', command: 'scripts/run.sh', custom: { x: 1 } }, _x: 20, _y: 40 },
     { id: 'done', dependsOn: ['run'], executor: { type: 'done' } }] };
 const next = { ...spec, title: '实际修改', extension: { untouched: [false, null] } };
+const reviewedJson = `${JSON.stringify(spec, null, 2)}\n`;
+const unifiedSaveFields = ['changes', 'expectedDraftToken', 'expectedSavedHead', 'requestId', 'sourceCommit', 'sourceVersion', 'specJson'];
 const encode = (text: string) => Buffer.from(text).toString('base64');
 function files(value = spec, packId = 'flow') {
   return [{ path: 'workflow.pack.yaml', mode: '100644', contentBase64: encode(`id: ${packId}\nworkflows:\n- id: ${value.id}\n  file: workflows/${value.id}.yaml\n`) },
     { path: `workflows/${value.id}.yaml`, mode: '100644', contentBase64: encode(workflowAuthoringYaml(value)) },
     { path: 'scripts/run.sh', mode: '100755', contentBase64: encode('echo untouched\n') }];
 }
-function fixture(initialPackId: string | null = 'flow', initialGit = spec, initialDraft = spec) {
+function fixture(initialPackId: string | null = 'flow', initialGit = spec, initialDraft: typeof spec | string = spec) {
   let rawPackId = initialPackId;
-  let stored = initialDraft, git = initialGit, head = a, token = t;
+  let stored = typeof initialDraft === 'string' ? JSON.parse(initialDraft) as typeof spec : initialDraft;
+  let storedJson = typeof initialDraft === 'string' ? initialDraft : JSON.stringify(initialDraft);
+  let git = initialGit, head = a, token = t;
   let lateMutation: (() => void) | undefined;
   const pack = () => ({ workflowId: stored.id, packId: rawPackId ?? stored.id, packPath: '', baseRef: `origin/wf/${stored.id}`, baseCommit: head, draftHead: head, versionFiles: files(git, rawPackId ?? stored.id) });
-  const draft = () => ({ workflowId: stored.id, packId: rawPackId, specJson: JSON.stringify(stored), draftToken: token });
+  const draft = () => ({ workflowId: stored.id, packId: rawPackId, specJson: storedJson, draftToken: token });
   const transport = async (url: string, options: BackendRequestOptions): Promise<unknown> => {
     const input = options.data === undefined ? {} : authoringRecord(options.data);
     if (url.endsWith('/access')) return { workflowId: stored.id, canView: true, canEdit: true };
@@ -36,13 +40,15 @@ function fixture(initialPackId: string | null = 'flow', initialGit = spec, initi
     if (url.endsWith('/workflows/validate')) return { valid: true, issues: [], normalizedSpec: input.spec };
     if (url.endsWith('/unified-save') && options.method === 'GET') return { protocol: 'workflow-unified-save-v1' };
     if (url.endsWith('/unified-save') && options.method === 'POST') {
-      stored = JSON.parse(String(input.specJson)) as typeof spec; git = stored; head = b; token = u;
+      git = JSON.parse(String(input.specJson)) as typeof spec; head = b;
+      if (input.preserveDraft !== true) { stored = git; storedJson = JSON.stringify(stored); token = u; }
       lateMutation?.();
       return { requestId: input.requestId, outcome: 'confirmed', reconciliationRequired: false,
         evidence: { db: 'confirmed', git: 'confirmed', inputHash: '3'.repeat(64), commit: head, draftToken: token } };
     }
     if (url.endsWith('/auto-heal/save')) {
       stored = input.spec as typeof spec; git = stored; head = b; token = u; rawPackId = String(input.packId);
+      storedJson = JSON.stringify(stored);
       return { ok: true, saved: true, workflowId: stored.id, packId: input.packId, branch: `wf/${stored.id}`, commit: b };
     }
     if (url.includes('/snapshot-v2/state?workflowId=')) return { protocol: 'editor-deployment-state-v1', workflowId: stored.id,
@@ -120,7 +126,7 @@ it('saves through the seven-field unified CAS contract and verifies NULL raw Pac
   const saved = await service.save({ workflowId: 'flow', spec: next, baseline: base }, identity);
   expect(saved).toMatchObject({ spec: next, commit: b, draftToken: u, dbSaved: true, gitSaved: true, baseline: { rawPackId: null, packId: 'flow' } });
   const input = posts('/unified-save')[0][1].data;
-  expect(Object.keys(input).sort()).toEqual(['changes', 'expectedDraftToken', 'expectedSavedHead', 'requestId', 'sourceCommit', 'sourceVersion', 'specJson']);
+  expect(Object.keys(input).sort()).toEqual(unifiedSaveFields);
   expect(input).toMatchObject({ sourceVersion: 'draft', sourceCommit: a, expectedSavedHead: a, expectedDraftToken: t, specJson: JSON.stringify(next), changes: [] });
   expect(posts('/workflows/save')).toHaveLength(0); expect(posts('/auto-heal/save')).toHaveLength(0);
   await expect(service.save({ workflowId: 'flow', spec: next, baseline: base }, identity)).rejects.toThrow(/过期/);
@@ -132,18 +138,39 @@ it('refuses stale DB/token or wrong identity before any save POST', async () => 
   expect(posts('/unified-save')).toHaveLength(0);
 });
 it('offers read-only recovery, then restores the reviewed DB document without editing other Pack files or publishing', async () => {
-  const f = fixture(null, next), before = f.pack().versionFiles;
+  const f = fixture(null, next, reviewedJson), before = f.pack().versionFiles, beforeDraft = f.draft();
   const review = await readRecovery(f.service);
-  expect(review).toMatchObject({ workflowId: 'flow', databaseSpecJson: JSON.stringify(spec), gitYaml: workflowAuthoringYaml(next) });
+  expect(review).toMatchObject({ workflowId: 'flow', databaseSpecJson: reviewedJson, gitYaml: workflowAuthoringYaml(next) });
   expect(posts('/unified-save')).toHaveLength(0);
-  await expect(f.service.recoverBaseline(review, identity)).resolves.toMatchObject({ spec, rawPackId: null, sourceCommit: b, draftToken: u });
+  await expect(f.service.recoverBaseline(review, identity)).resolves.toMatchObject({ spec, rawPackId: null,
+    sourceCommit: b, specJson: reviewedJson, draftToken: t });
   expect(posts('/unified-save')).toHaveLength(1);
-  expect(posts('/unified-save')[0][1].data).toMatchObject({ sourceVersion: 'draft', sourceCommit: a,
-    expectedSavedHead: a, expectedDraftToken: t, specJson: review.databaseSpecJson, changes: [] });
+  expect(posts('/unified-save')[0][1].data).toEqual({ requestId: expect.any(String), sourceVersion: 'draft', sourceCommit: a,
+    expectedSavedHead: a, expectedDraftToken: t, specJson: reviewedJson, changes: [], preserveDraft: true });
+  expect(f.draft()).toEqual(beforeDraft);
   expect(f.pack().versionFiles.filter(file => file.path !== 'workflows/flow.yaml')).toEqual(before.filter(file => file.path !== 'workflows/flow.yaml'));
   expect(posts('/snapshot-v2')).toHaveLength(0);
-  await expect(f.service.readBaseline('flow', identity)).resolves.toMatchObject({ sourceCommit: b, draftToken: u });
+  await expect(f.service.readBaseline('flow', identity)).resolves.toMatchObject({ sourceCommit: b, specJson: reviewedJson, draftToken: t });
   await expect(f.service.recoverBaseline(review, identity)).rejects.toThrow(/已失效/);
+});
+it('rejects a valid recovery receipt with a new token even when the database reports that token', async () => {
+  const f = fixture('flow', next), review = await readRecovery(f.service);
+  f.mutateAfterSave(f.changeToken);
+  await expect(f.service.recoverBaseline(review, identity)).rejects.toBeInstanceOf(WorkflowAuthoringOutcomeError);
+  expect(f.draft().draftToken).toBe(u);
+  expect(posts('/unified-save')).toHaveLength(1);
+  expect(request.mock.calls.slice(-1)).toEqual(posts('/unified-save')); // Reject before postflight.
+  await expect(f.service.readBaseline('flow', identity)).rejects.toThrow(/未确认/);
+});
+it('rejects reformatted postflight DB JSON even when the parsed spec and token match', async () => {
+  const f = fixture('flow', next, reviewedJson), review = await readRecovery(f.service);
+  request.mockImplementation((url: string, options: BackendRequestOptions) => {
+    if (url.endsWith('/editor-draft') && f.pack().draftHead === b) return { ...f.draft(), specJson: JSON.stringify(spec) };
+    return f.transport(url, options);
+  });
+  await expect(f.service.recoverBaseline(review, identity)).rejects.toBeInstanceOf(WorkflowAuthoringOutcomeError);
+  await expect(f.service.readBaseline('flow', identity)).rejects.toThrow(/未确认/);
+  expect(posts('/unified-save')).toHaveLength(1);
 });
 it.each(['token', 'head', 'identity', 'forged'] as const)('blocks recovery on changed or untrusted %s without a write', async defect => {
   const f = fixture('flow', next), review = await readRecovery(f.service);
@@ -216,6 +243,29 @@ it.each([false, true])('does not treat a correlated 409 as proof of no writes (c
   await expect(f.service.recoverBaseline(secondReview, identity)).rejects.toThrow(/未确认/);
   expect(posts('/unified-save')).toHaveLength(1);
 });
+it('keeps recovery locked after old ClawWeb rejects the extra field with direct INVALID_REQUEST before writing', async () => {
+  const f = fixture('flow', next), review = await readRecovery(f.service), secondReview = await readRecovery(f.service);
+  const beforeDraft = f.draft(), beforePack = f.pack();
+  request.mockImplementation((url: string, options: BackendRequestOptions) => {
+    if (url.endsWith('/unified-save') && options.method === 'POST') {
+      const fields = Object.keys(authoringRecord(options.data));
+      if (fields.length !== unifiedSaveFields.length || fields.some(field => !unifiedSaveFields.includes(field))) {
+        throw Object.assign(new Error('HTTP 400'), { status: 400, data: { code: 'INVALID_REQUEST' } });
+      }
+    }
+    return f.transport(url, options);
+  });
+  await expect(f.service.recoverBaseline(review, identity)).rejects.toMatchObject({ name: 'WorkflowAuthoringOutcomeError',
+    operation: 'save', cause: { status: 400, data: { code: 'INVALID_REQUEST' } } });
+  await expect(f.service.readBaseline('flow', identity)).rejects.toThrow(/未确认/);
+  await expect(f.service.recoverBaseline(review, identity)).rejects.toThrow(/已失效/);
+  await expect(f.service.recoverBaseline(secondReview, identity)).rejects.toThrow(/未确认/);
+  expect(f.draft()).toEqual(beforeDraft);
+  expect(f.pack()).toEqual(beforePack);
+  expect(request.mock.calls.filter(([, options]) => options.method === 'POST').map(([url]) => url))
+    .toEqual([`${root}/workflows/validate`, `${root}/workflows/flow/unified-save`]);
+  expect(posts('/unified-save')[0][1]).toMatchObject({ retryOnTransient: false, data: { preserveDraft: true } });
+});
 it('consumes a reviewed recovery only once across concurrent confirmations', async () => {
   const f = fixture('flow', next), review = await readRecovery(f.service);
   const results = await Promise.allSettled([
@@ -224,12 +274,15 @@ it('consumes a reviewed recovery only once across concurrent confirmations', asy
   expect(results.map(result => result.status).sort()).toEqual(['fulfilled', 'rejected']);
   expect(posts('/unified-save')).toHaveLength(1);
 });
-it.each(['lost acknowledgement', 'changed Pack resource'])('locks recovery after %s instead of claiming success or resending', async defect => {
+it.each(['lost acknowledgement', 'changed Pack resource', 'changed postflight token'])('locks recovery after %s instead of claiming success or resending', async defect => {
   const f = fixture('flow', next), review = await readRecovery(f.service);
   request.mockImplementation((url: string, options: BackendRequestOptions) => {
     if (defect === 'lost acknowledgement' && url.endsWith('/unified-save') && options.method === 'POST') throw new Error('transport failed');
     if (defect === 'changed Pack resource' && url.endsWith('/pack-version?version=draft') && f.pack().draftHead === b) {
       const pack = f.pack(); pack.versionFiles[2].contentBase64 = encode('echo unexpected\n'); return pack;
+    }
+    if (defect === 'changed postflight token' && url.endsWith('/editor-draft') && f.pack().draftHead === b) {
+      return { ...f.draft(), draftToken: u };
     }
     return f.transport(url, options);
   });
@@ -293,8 +346,9 @@ it('reads actual saved/active file diffs and deploys only the verified, explicit
   const review = await f.service.readPublishReview(receipt, identity);
   expect(review.changes).toEqual([expect.objectContaining({ path: 'workflows/flow.yaml', operation: 'replace', before: expect.stringContaining('真实流程'), after: expect.stringContaining('实际修改') })]);
   await expect(f.service.publish({ workflowId: 'flow', receipt, review, confirmedFileDiff: true }, identity)).resolves.toMatchObject({ deployed: true, deployNumber: 2 });
-  expect(posts('/snapshot-v2')[0][1].data).toMatchObject({ candidateCommit: b, expectedDraftToken: u, expectedActiveCommit: a,
-    snapshotProtocol: 'saved-tree-v2', confirmedFileDiff: true, autoRun: false, requestId: expect.any(String) });
+  expect(posts('/snapshot-v2')[0][1].data).toEqual({ workflowId: 'flow', packId: 'flow', candidateCommit: b,
+    expectedDraftToken: u, expectedActiveCommit: a, snapshotProtocol: 'saved-tree-v2', confirmedFileDiff: true,
+    note: 'editor deploy', autoRun: false, requestId: expect.any(String) });
   expect(posts('/auto-heal/deploy')).toHaveLength(0);
 });
 it('rejects forged publication receipts and changed reviews before POST', async () => {
