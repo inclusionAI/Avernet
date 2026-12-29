@@ -80,6 +80,39 @@ describe('readPackScriptsFromRemote', () => {
     expect(error).toBeInstanceOf(Error); expect(String(error)).not.toMatch(/secret|\/private\/repo/);
     expect(cleanup).toHaveBeenCalledExactlyOnceWith('/private/repo');
   });
+  it('records a fixed ref-change category after a mid-read refs race without leaking the exception', async () => {
+    vi.spyOn(settings, 'resolveAutoHealGitSettings').mockResolvedValue({ gitConfig, gitAuthor });
+    vi.spyOn(client, 'createTempRepo').mockResolvedValue('/private/repo');
+    vi.spyOn(reader, 'preparePackVersionRepo').mockResolvedValue();
+    vi.spyOn(reader, 'fetchPackVersionRefs').mockImplementation(async () => async () => {
+      throw Object.assign(new Error('Workflow refs changed during read'), { code: 'PACK_REFS_CHANGED' });
+    });
+    vi.spyOn(snapshot, 'readPackScriptSnapshot').mockResolvedValue(result);
+    vi.spyOn(client, 'removeTempRepo').mockResolvedValue();
+    const log = vi.spyOn(console, 'info').mockImplementation(() => {});
+    try {
+      await expect(readPackScriptsFromRemote(input)).rejects.toThrow('Pack script snapshot unavailable');
+      const serialized = JSON.stringify(log.mock.calls);
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('PACK_REFS_CHANGED'));
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('"phase":"git_verify"'));
+      expect(serialized).not.toContain('Workflow refs changed during read');
+      expect(serialized).not.toContain('/private/repo');
+    } finally { log.mockRestore(); }
+  });
+  it('records a fixed prepare-failure category for transport failures', async () => {
+    vi.spyOn(settings, 'resolveAutoHealGitSettings').mockResolvedValue({ gitConfig, gitAuthor });
+    vi.spyOn(client, 'createTempRepo').mockResolvedValue('/private/repo');
+    vi.spyOn(reader, 'preparePackVersionRepo').mockRejectedValue(Object.assign(new Error('secret transport detail'), { code: 'GIT_COMMAND_FAILED' }));
+    vi.spyOn(reader, 'fetchPackVersionRefs').mockResolvedValue(async () => {});
+    vi.spyOn(client, 'removeTempRepo').mockResolvedValue();
+    const log = vi.spyOn(console, 'info').mockImplementation(() => {});
+    try {
+      await expect(readPackScriptsFromRemote(input)).rejects.toThrow('Pack script snapshot unavailable');
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('GIT_COMMAND_FAILED'));
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('"phase":"git_prepare"'));
+      expect(JSON.stringify(log.mock.calls)).not.toContain('secret transport detail');
+    } finally { log.mockRestore(); }
+  });
   it('fetches only wf from a local bare repository without importing newer saved refs', async () => {
     const root = mkdtempSync(path.join(tmpdir(), 'pack-read-test-')); const work = path.join(root, 'work'); const bare = path.join(root, 'remote.git'); mkdirSync(work);
     const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
