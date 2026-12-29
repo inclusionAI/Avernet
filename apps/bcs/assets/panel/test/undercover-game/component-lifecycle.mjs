@@ -1,3 +1,5 @@
+import { mock } from 'node:test';
+import { formatWithOptions } from 'node:util';
 import assert from 'node:assert/strict';import{createRequire}from'node:module';import{JSDOM}from'jsdom';
 const dom=new JSDOM('<!doctype html><html><body></body></html>',{url:'http://local.test/'});Object.assign(globalThis,{window:dom.window,document:dom.window.document,HTMLElement:dom.window.HTMLElement,Node:dom.window.Node,getComputedStyle:dom.window.getComputedStyle,IS_REACT_ACT_ENVIRONMENT:true});window.confirm=()=>true;HTMLElement.prototype.attachEvent=function(){};HTMLElement.prototype.detachEvent=function(){};
 let resizeCallback;globalThis.ResizeObserver=class{constructor(cb){resizeCallback=cb}observe(){}disconnect(){}};window.ResizeObserver=globalThis.ResizeObserver;
@@ -36,6 +38,20 @@ try{
  const speechInstruction=`请发言\n[UNDERCOVER_UI_CONTEXT_V1]\n{"action":"speech","round":1,"seatNumber":1,"word":"苹果","maxChars":5,"forbidOwnWord":true,"bluntness":4}\n[/UNDERCOVER_UI_CONTEXT_V1]`;const posts=[];globalThis.fetch=fetchFor([{graph:{run:{run_id:'run-component',status:'running'},nodes:[{node_id:'node-a',status:'ready',attempt:1},{node_id:'node-b',status:'completed'}]},pending:[{node_id:'node-a',attempt:1,instruction:speechInstruction,timeout_deadline_ms:Date.now()+60000,upstream_artifacts:[{node_id:'node-b',text:'上游发言'}]}],artifacts:{}},{graph:{run:{run_id:'run-component',status:'running'},nodes:[{node_id:'node-a',status:'completed'},{node_id:'node-b',status:'completed'}]},pending:[]}],posts);
  let p;await act(async()=>{p=mount(base);await settle(15)});const wallLayer=p.container.querySelector('[data-room-layer="wall"]');const floorLayer=p.container.querySelector('[data-room-layer="floor"]');const tableLayer=p.container.querySelector('[data-room-layer="table"]');assert.ok(wallLayer&&floorLayer&&tableLayer);assert.notEqual(getComputedStyle(wallLayer).backgroundImage,getComputedStyle(floorLayer).backgroundImage);assert.equal(getComputedStyle(wallLayer).backgroundRepeat,'repeat');assert.equal(getComputedStyle(tableLayer).backgroundSize,'100% 100%');assert.match(text(p),/轮到你发言/);assert.match(text(p),/上游发言/);assert.match(text(p),/历史发言/);assert.equal(document.activeElement?.getAttribute('aria-label'),'你的公开发言');assert.match(text(p),/••••/);await act(async()=>{button(p,'显示').click();await settle()});assert.match(text(p),/苹果/);
  const draft=p.container.querySelector('textarea');await act(async()=>{setInputValue(draft,'草稿');resizeCallback([{contentRect:{width:560}}]);await settle();resizeCallback([{contentRect:{width:400}}]);await settle()});assert.equal(p.container.querySelector('textarea').value,'草稿');assert.equal(p.container.firstElementChild?.getAttribute('data-layout'),'narrow');
+ const theme=()=>p.container.querySelector('[data-panel-theme]').dataset.panelTheme;
+ assert.equal(theme(),'room');
+ for(const [label,expected] of [['夜宴','night'],['夹页手记','notebook'],['裁决台账','ledger'],['夜宴','night'],['夜宴','room']]){
+  await act(async()=>{button(p,label).click();await settle()});
+  assert.equal(theme(),expected);
+  assert.equal(p.container.querySelector('textarea').value,'草稿');
+  assert.equal(posts.length,0);
+  const flows=p.container.querySelectorAll('[aria-label="本轮协作流程"]');
+  assert.equal(flows.length,expected==='room'?0:1);
+  if(expected==='night'){
+   assert.equal(flows[0].querySelectorAll('[data-node-status]').length,2);
+   assert.doesNotMatch(flows[0].textContent,/苹果/);
+  }
+ }
  const textarea=p.container.querySelector('textarea');await act(async()=>{setInputValue(textarea,'苹果很好');await settle();p.container.querySelector('form').dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));await settle()});assert.match(text(p),/不能包含你自己的词/);assert.equal(posts.length,0);
  await act(async()=>{const ta=p.container.querySelector('textarea');setInputValue(ta,'😀中');await settle();p.container.querySelector('form').dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));await settle(5)});assert.deepEqual(posts,[{content:'😀中'}]);assert.match(text(p),/提交成功|等待主持人/);
  await act(async()=>{resizeCallback([{contentRect:{width:400}}]);await settle()});assert.equal(p.container.firstElementChild?.getAttribute('data-layout'),'narrow');assert.match(text(p),/3号 · 小丙/);
@@ -187,5 +203,179 @@ try{
   await act(async()=>starting.unmount());
  }
 
+ // 同一挂载实例持续刷新，观察操作更替时的实际可见内容。
+ {
+  const words=['测试松针','测试星河'];
+  let params={...base,nodeActorMap:{...base.nodeActorMap,'node-next':'a'}};
+  let pending;
+  let status='running';
+  let delay=null;
+  let conflict=false;
+  let graphAttempt;
+  let nodeStatus='ready';
+  let offline=false;
+  const sinks=[
+   ...['log','warn','info','error','debug'].map(name=>mock.method(console,name,()=>{})),
+   mock.method(window.Storage.prototype,'setItem'),
+   ...['pushState','replaceState'].map(name=>mock.method(window.history,name)),
+  ];
+  const posts=[];
+  const interactions=[];
+  const makeAction=(index, attempt=1, node_id='node-a')=>({
+   node_id,attempt,instruction:'[UNDERCOVER_UI_CONTEXT_V1]'+JSON.stringify({
+    action:'speech',seatNumber:1,round:1,word:words[index],maxChars:5,forbidOwnWord:true,
+   })+'[/UNDERCOVER_UI_CONTEXT_V1]',
+  });
+  pending=makeAction(0);
+  globalThis.fetch=async(url,init={})=>{
+   if(init.method==='POST'){
+    posts.push(JSON.parse(init.body));
+    return response({},conflict?409:200);
+   }
+   if(offline)return response({},503);
+   if(url.endsWith('/graph'))return response({run:{run_id:params.runId,status},nodes:pending?[{node_id:pending.node_id,status:nodeStatus,attempt:graphAttempt??pending.attempt}]:[]});
+   if(url.endsWith('/pending-human-nodes')){
+    const saved=pending;
+    if(delay)await delay;
+    return response(saved?[saved]:[]);
+   }
+   return response({},404);
+  };
+  let panel;
+  const props=()=>({...params,onInteraction:event=>interactions.push(event)});
+  const click=async label=>act(async()=>{button(panel,label).click();await settle()});
+  const refresh=()=>click('刷新');
+  const rerender=async patch=>act(async()=>{params={...params,...patch};panel.render(props());await settle()});
+  const concealed=message=>assert.ok(!words.some(w=>panel.container.innerHTML.includes(w)),message);
+  const absent=()=>{concealed('旧词仍出现在页面');assert.ok(!button(panel,'显示'),'旧词仍可展开')};
+  const reveal=async index=>{await click('显示');assert.ok(text(panel).includes(words[index]),'当前词无法显示')};
+  const submit=async()=>{
+   await act(async()=>{setInputValue(panel.container.querySelector('textarea'),'树');await settle()});
+   await click('提交发言');
+  };
+  try{
+   await act(async()=>{panel=mount(props());await settle()});
+   await reveal(0);
+   await refresh();
+   assert.ok(text(panel).includes(words[0]),'同一有效操作刷新不应打断查看');
+   delete pending.attempt;
+   graphAttempt=0;
+   await refresh();
+   concealed('运行图重试次数变化没有遮蔽');
+   await reveal(0);
+   graphAttempt=1;
+   await refresh();
+   concealed('没有独立 attempt 字段时，重试后仍然展开');
+   await reveal(0);
+   pending=makeAction(1,2);
+   await refresh();
+   absent();
+   nodeStatus='completed';
+   graphAttempt=2;
+   await refresh();
+   absent();
+   nodeStatus='ready';
+   graphAttempt=undefined;
+   pending=makeAction(0);
+   await refresh();
+   await reveal(0);
+   offline=true;
+   await refresh();
+   absent();
+   assert.ok(panel.container.querySelector('[data-room-layer="wall"]'));
+   offline=false;
+   await refresh();
+   concealed('刷新失败后复用旧的展开状态');
+   await reveal(0);
+   pending=makeAction(1,2);
+   await refresh();
+   concealed('重试后新词沿用了上一次的展开状态');
+   await reveal(1);
+   pending=makeAction(0,2,'node-next');
+   await refresh();
+   concealed('切换节点后新词默认可见');
+   await reveal(0);
+   await click('夜宴');
+   concealed('切换主题后词语没有重新遮蔽');
+   await reveal(0);
+   pending=makeAction(1,2,'node-next');
+   await refresh();
+   concealed('同节点替换私有上下文后自动展开');
+   await reveal(1);
+   pending=undefined;
+   await refresh();
+   absent();
+   pending=makeAction(0);
+   await refresh();
+   concealed('操作恢复后自动展开');
+   await reveal(0);
+   pending={...pending,instruction:'[UNDERCOVER_UI_CONTEXT_V1]{'};
+   await refresh();
+   absent();
+   pending=makeAction(0);
+   await refresh();
+   await reveal(0);
+   let release;
+   delay=new Promise(resolve=>{release=resolve});
+   await refresh();
+   await rerender({runId:'run-next'});
+   absent();
+   delay=null;
+   pending=makeAction(1);
+   await rerender({runId:'run-last'});
+   await act(async()=>{release();await settle()});
+   concealed('旧请求覆盖了当前操作');
+   await reveal(1);
+   await rerender({currentViewerActorId:'b'});
+   absent();
+   await rerender({currentViewerActorId:'a'});
+   concealed('切回玩家后不应自动展开');
+   await reveal(1);
+   await rerender({gameSessionId:'next-game'});
+   concealed('同一运行标识复用到新对局时不应自动展开');
+   await reveal(1);
+   await rerender({currentAction:{actorId:'a',nodeId:'node-next',type:'speech'}});
+   absent();
+   await rerender({currentAction:undefined,round:2});
+   absent();
+   pending.instruction=pending.instruction.replace('"seatNumber":1','"seatNumber":2');
+   await rerender({round:1});
+   absent();
+   pending=makeAction(1);
+   await rerender({phase:'voting'});
+   absent();
+   await rerender({phase:'speaking'});
+   await reveal(1);
+   pending={...pending,timeout_deadline_ms:Date.now()+200};
+   await refresh();
+   await act(async()=>{await settle(240)});
+   absent();
+   pending=makeAction(0,3);
+   await refresh();
+   await reveal(0);
+   conflict=true;
+   await submit();
+   absent();
+   conflict=false;
+   pending=makeAction(1,4);
+   await refresh();
+   await reveal(1);
+   await submit();
+   absent();
+   pending=makeAction(0,5);
+   await refresh();
+   await reveal(0);
+   status='completed';
+   await refresh();
+   absent();
+   assert.deepEqual(posts,[{content:'树'},{content:'树'}]);
+   const writes=sinks.flatMap(spy=>spy.mock.calls.map(call=>formatWithOptions({depth:null},...call.arguments)));
+   const exposed=JSON.stringify([writes,interactions,window.localStorage,window.sessionStorage,window.location.href]);
+   assert.ok(!words.some(w=>exposed.includes(w)||exposed.includes(encodeURIComponent(w))));
+  }finally{
+   for(const spy of sinks)spy.mock.restore();
+   await act(async()=>panel.unmount());
+  }
+ }
 }finally{globalThis.fetch=originalFetch}
 console.log('Component lifecycle tests passed: dock speech/vote/abstain, privacy, compact layout, focus, transition, and recovery.');

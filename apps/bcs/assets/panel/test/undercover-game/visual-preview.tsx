@@ -49,3 +49,15 @@ if (query.get('theme') === 'line') {
 } else {
   root.render(<div className="frame" style={{width,height}}><UndercoverGamePanel {...params}/></div>);
 }
+
+if (location.hash === '#night') {
+  const observer = new MutationObserver(() => {
+    const toggle = Array.from(document.querySelectorAll<HTMLButtonElement>('button[aria-pressed]'))
+      .find(button => button.textContent === '夜宴');
+    if (toggle) {
+      observer.disconnect();
+      toggle.click();
+    }
+  });
+  observer.observe(document.getElementById('root')!, { childList: true, subtree: true });
+}

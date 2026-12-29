@@ -78,7 +78,7 @@ function shareMemberNames(code: string) {
   const names = new Map<string, string>();
   for (const [key, count] of uses) {
     // Budget four bytes for [xx] and the full key once. Ignore marginal wins.
-    if (count * (key.length - 4) - key.length - 6 < 40) continue;
+    if (count * (key.length - 4) - key.length - 6 < 5) continue;
     names.set(key, '__panelKey' + names.size);
   }
   if (!names.size) return;

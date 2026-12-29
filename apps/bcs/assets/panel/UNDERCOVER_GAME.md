@@ -39,7 +39,9 @@ referee profile together for the new notice; old running graphs are unchanged.
 
 The current viewer's pending HumanInput instruction may append a delimited `UNDERCOVER_UI_CONTEXT_V1` JSON block. The panel parses that authenticated, viewer-private boundary to show the owning player's word, speech limits, round/seat context, or vote action. Unsupported or malformed recognized blocks produce a safe recoverable error. Private values are not placed in public params, storage, URLs, console output, errors, or `onInteraction` records.
 
-Pending speech nodes may also provide ordered `upstream_artifacts`; sanitized cross-round context comes from public params. The word is hidden by default and cleared whenever the run/action identity changes.
+Pending speech nodes may also provide ordered `upstream_artifacts`; sanitized cross-round context comes from public params. The word is hidden by default. An unchanged poll preserves the player's choice to reveal it. Switching themes or replacing the private instruction masks it again. The panel accepts a speech word only for the current viewer and seat, round, run and pending action, with a matching ready or running graph node. The graph attempt distinguishes retries even when the pending response omits its attempt.
+
+Changing the viewer, game, run or action invalidates the previous reveal. A failed refresh keeps the public room visible and removes private controls until a successful refresh. A missing or malformed input, active vote, terminal run, expired deadline, conflicting submission or successful submission cannot reopen the old word. Server validation still determines whether a response is accepted.
 
 ## Player actions
 
@@ -732,3 +734,23 @@ Open <http://127.0.0.1:4178/test/undercover-game/accessible-preview.html> (also 
 ### Recorded game
 
 The [111-second game recording](test/undercover-game/recordings/accessible-high-contrast.mp4) follows a full six-player live session (1 referee Bot + 5 LLM player Bots + 1 human player at seat 1) running in the local Avernet client against a standalone BCS server. After switching the side panel to **无障碍大字**, all 15 node states across the speech run (7 nodes) and voting run (8 nodes) matched the BCS server: seats 1–6 spoke strictly in serial order before `collect`, all six `vote_N` nodes fanned out concurrently within 70 ms after `vote_start` while keeping ballots hidden, and `tally` started 4 ms after the final ballot to publish the civilian victory (`undercover-result-v1-r1-a1.json`) in the high-contrast finale dialog.
+
+## 夜宴 · Night Banquet
+
+在面板工具栏选择「夜宴」，再次选择可回到默认房间。切换至夹页手记、裁决台账、夜航电台、无障碍大字或回到现场后，当前操作的发言草稿和投票选择保持不变。切换主题不会提交操作。
+
+六席对局按公开座序围桌。点击立绘可查看公开详情，点击气泡可阅读发言。「查看六席状态」列出姓名、座位和状态。投票期间不展示发言气泡。非六席对局沿用公共房间布局。终局弹窗展示公共面板提供的结果，不据节点完成状态推断获胜方。
+
+展开「本轮协作流程」可查看本轮节点、状态及依赖。发言图用传递闭包让后发言者直接收到所有前序发言。投票图先准备，再并行收票，最后由主持人计票。主持人的 collect 或 tally 是当前运行的末节点。它返回后才会释放协作槽位。若在 collect 内等待投票运行启动，投票将一直等待当前节点占用的槽位。因此发言和投票分两次运行，面板只展示当前运行的真实依赖。
+
+在面板目录安装锁定依赖后运行 `npx vite --host 127.0.0.1`，在本地服务打开
+`/test/undercover-game/visual-preview.html?mode=speech&width=320&height=600#night`。
+将 mode 改为 vote 可检查投票选择。预览使用本地模拟数据，无需启动 Bot。
+
+背景及立绘的来源见 [素材说明](assets/source/night-banquet/README.md)。WebP 图集内嵌到 UMD，无需额外图片服务。生产构建通过 `scripts/pack-styles.mjs` 将静态样式片段与六个 SVG 文件的原文合并压缩，模块初始化时同步还原一次。动态样式仍由组件求值。开发预览使用原始样式。运行 `npm run verify` 检查生产包和图集，体积上限分别为 250 KiB 和 120 KiB。
+
+### 模拟对局演示
+
+[35 秒操作录屏](test/undercover-game/recordings/night-banquet.mp4)使用本地生产包和模拟输入，展示工作流、发言、弃权确认、PK、旁观与终局。以下截图使用相同数据，未展示私有词。
+
+[发言](test/undercover-game/screenshots/night-banquet/speech.png) · [投票](test/undercover-game/screenshots/night-banquet/vote.png) · [PK发言](test/undercover-game/screenshots/night-banquet/pk.png) · [PK投票](test/undercover-game/screenshots/night-banquet/pk-vote.png) · [出局](test/undercover-game/screenshots/night-banquet/out.png) · [终局](test/undercover-game/screenshots/night-banquet/finished.png)
