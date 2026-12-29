@@ -607,6 +607,7 @@ class BaasService:  # pragma: no cover
         path: str,
         payload: Dict[str, Any],
         action: str,
+        timeout: float = 30.0,
     ) -> Dict[str, Any]:
         """发送 POST 请求到 BaaS Bot API，处理响应和错误码。
 
@@ -624,7 +625,7 @@ class BaasService:  # pragma: no cover
             BaasServiceError: API 返回非零 code，或响应 JSON/结构无效
         """
         try:
-            result = self._post_bots_api(path=path, payload=payload, action=action)
+            result = self._post_bots_api(path=path, payload=payload, action=action, timeout=timeout)
         except BaasApiResponseError as exc:
             raise BaasServiceError("BaaS API returned an invalid response") from exc
         if not isinstance(result, dict):
@@ -676,6 +677,7 @@ class BaasService:  # pragma: no cover
         payload: Dict[str, Any],
         action: str,
         tenant: Optional[str] = None,
+        timeout: float = 30.0,
     ) -> Dict[str, Any]:
         """发送 POST 请求到 BaaS Bot API，处理响应和错误码（内部实现）。
 
@@ -687,7 +689,7 @@ class BaasService:  # pragma: no cover
             path,
             params={"tenant": tenant or self._tenant},
             json=payload,
-            timeout=30.0,
+            timeout=timeout,
         )
         response.raise_for_status()
 

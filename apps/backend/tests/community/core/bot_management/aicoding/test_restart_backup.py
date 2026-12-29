@@ -10,6 +10,7 @@ import pytest
 from agentclaw.community.core.bot_management.engines.aicoding.restart_dependencies import RestartBackupDependencies
 
 from agentclaw.community.core.bot_management.engines.aicoding import restart_backup as backup
+from agentclaw.community.core.bot_management.engines.aicoding import restart_backup_transport as transport
 from agentclaw.community.core.bot_management.engines.aicoding.strategy import AicodingProvisioningStrategy
 from agentclaw.community.core.bot_management.engines.default import DefaultProvisioningStrategy
 from agentclaw.community.core.bot_management.engines.provisioning import BotProvisioningContext
@@ -33,7 +34,7 @@ def partial_response(*, operation_id=OPERATION, **backup_fields):
 
 
 def prepare(execute):
-    with patch.object(backup.time, 'sleep'):
+    with patch.object(backup.time, 'sleep'), patch.object(transport.time, 'sleep'):
         return backup.prepare_backup(execute=execute, operation_id=OPERATION,
                                      bot_id='bot-1', target_id='container-1')
 
@@ -63,6 +64,73 @@ def test_poll_validates_receipt_once_and_does_not_recheck_success(caplog):
     assert caplog.text.count('phase=wait status=running') == 1
     assert 'generation_id=g1' in caplog.text
     assert 'elapsed_ms=' in caplog.text
+
+
+def test_scheduled_backup_reuse_accepts_the_scheduled_receipt_operation():
+    scheduled_operation = 'p-' + 'b' * 32
+    committed = response(
+        'committed',
+        source='scheduled',
+        backup_operation_id=scheduled_operation,
+        backup={
+            'status': 'success', 'generation_id': 'g-scheduled',
+            'operation_id': scheduled_operation,
+        },
+    )
+    execute = Mock(side_effect=[
+        response('running', source='scheduled', backup_operation_id=scheduled_operation),
+        committed,
+    ])
+    verify = prepare(execute)
+    verify()
+    assert execute.call_count == 2
+
+
+def test_scheduled_backup_reuse_rejects_a_receipt_for_another_operation():
+    scheduled_operation = 'p-' + 'b' * 32
+    committed = response(
+        'committed',
+        source='scheduled',
+        backup_operation_id=scheduled_operation,
+        backup={
+            'status': 'success', 'generation_id': 'g-scheduled',
+            'operation_id': 'c' * 32,
+        },
+    )
+    with pytest.raises(RuntimeError, match='凭据'):
+        prepare(Mock(return_value=committed))()
+
+
+def test_transport_failures_retry_with_five_and_ten_second_backoff():
+    committed = response('committed', backup={
+        'status': 'success', 'generation_id': 'g1', 'operation_id': OPERATION})
+    execute = Mock(side_effect=[ConnectionError('temporary'), TimeoutError('temporary'), committed])
+    with patch.object(backup.time, 'sleep'), patch.object(transport.time, 'sleep') as sleep:
+        backup.prepare_backup(execute=execute, operation_id=OPERATION,
+                              bot_id='bot-1', target_id='container-1')
+    assert execute.call_count == 3
+    assert [call.args[0] for call in sleep.call_args_list] == [5, 10]
+
+
+def test_explicit_failed_status_is_not_retried():
+    execute = Mock(return_value=response('failed'))
+    with pytest.raises(RuntimeError):
+        prepare(execute)
+    execute.assert_called_once()
+
+
+def test_destroyed_device_allows_restart_without_claiming_backup_success(caplog):
+    class StructuredDeviceNotFound(Exception):
+        response = SimpleNamespace(json=lambda: {
+            'detail': {'error_code': 'DEVICE_NOT_FOUND'}
+        })
+
+    caplog.set_level(logging.WARNING, logger=backup.logger.name)
+    with patch.object(backup.time, 'sleep'):
+        prepare(Mock(side_effect=StructuredDeviceNotFound()))()
+    assert 'sign=aicoding_restart_backup_destroyed' in caplog.text
+    assert 'blocked=false' in caplog.text
+    assert 'action=allow_restart' in caplog.text
 
 
 @pytest.mark.parametrize('result', [SimpleNamespace(exit_code=1, stdout='secret-output'),
@@ -239,7 +307,7 @@ async def test_instance_targets_are_pinned_and_inventory_is_rechecked():
     prepared.call_args.kwargs['execute']('probe')
     runtime.post_bots_api.assert_called_once_with(
         path='/api/v1/paas/devices/physical-1/commands',
-        payload={'cmd': 'probe'}, action='aicoding_restart_backup')
+        payload={'cmd': 'probe'}, action='aicoding_restart_backup', timeout=10.0)
 
 
 @pytest.mark.parametrize('error', [PermissionError('denied'), OSError('I/O')])
@@ -565,7 +633,7 @@ def test_physical_command_reuses_unchanged_public_baas_api():
     assert backup._execute_physical(runtime, 'physical@12', 'probe') == result
     runtime._http.post.assert_called_once_with(
         '/api/v1/paas/devices/physical@12/commands', params={'tenant': runtime._tenant},
-        json={'cmd': 'probe'}, timeout=30.0)
+        json={'cmd': 'probe'}, timeout=10.0)
 
 
 def test_physical_command_cannot_inject_another_url_path():
@@ -755,7 +823,8 @@ def test_non_baas_provider_retains_backup_attempt_and_binding_guard(engine, stat
         operation_id=OPERATION,
     )
     verify()  # Backup failures must not block restart.
-    expected_calls = 0 if status in {'FAILED', 'STOPPED'} else 1
+    expected_calls = (0 if status in {'FAILED', 'STOPPED'} else
+                      3 if failure == 'prepare' else 1)
     assert device.exec_shell_new.call_count == expected_calls
     if expected_calls:
         assert all(call.kwargs['device_id'] == 'container-1'

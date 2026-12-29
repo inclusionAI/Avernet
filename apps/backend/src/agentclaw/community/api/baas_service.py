@@ -65,6 +65,7 @@ class BaasServiceProtocol(Protocol):
         path: str,
         payload: Dict[str, Any],
         action: str,
+        timeout: float = 30.0,
     ) -> Dict[str, Any]:
         """POST to a BaaS bot endpoint, validate code, return ``data``."""
         ...
