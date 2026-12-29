@@ -84,6 +84,21 @@ class SqlRunJournal(RunJournal):
                 .limit(size)
             ]
 
+    def list_states(self, scope, states=None, limit=20):
+        # Control-loop scan. The (scope, state, created) index serves the state
+        # predicate as a point range, and only the three status columns leave
+        # the storage engine, so an idle tick costs a few empty probes instead
+        # of a whole-scope scan plus payload row reads.
+        with self.db.transactional_orm_session() as s:
+            self._expire(s, scope)
+            q = s.query(Run.id, Run.state, Run.created).filter_by(scope=scope)
+            if states is not None:
+                q = q.filter(Run.state.in_(list(states)))
+            return [
+                {"id": r[0], "state": r[1], "created": r[2]}
+                for r in q.order_by(Run.created.desc(), Run.id.desc()).limit(limit)
+            ]
+
     def claim(self, scope):
         with self.db.transactional_orm_session() as s:
             self._expire(s, scope)

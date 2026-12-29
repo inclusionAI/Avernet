@@ -103,6 +103,17 @@ class Journal(dict):
         rows = [row for row in self.values() if row["scope"] == scope]
         return len(rows), rows
 
+    def list_states(self, scope, states=None, limit=20):
+        rows = [row for row in self.values() if row["scope"] == scope]
+        if states is not None:
+            wanted = set(states)
+            rows = [row for row in rows if row.get("state") in wanted]
+        rows.sort(key=lambda row: (row.get("created") or 0, row["id"]), reverse=True)
+        return [
+            {"id": row["id"], "state": row.get("state"), "created": row.get("created")}
+            for row in rows[:limit]
+        ]
+
     def move(self, row, state, payload):
         updated = row | {"state": state, "payload": payload}
         self[row["id"]] = updated
@@ -653,6 +664,83 @@ def test_cleanup_checks_assignment_and_retries(api):
     }
     driver.reap_failed("sample-repo")
     assert sandbox.collect_and_destroy.call_count == 2
+
+
+def test_reap_failed_targets_state_rows_and_hydrates_only_matches(api):
+    store = NS(read_bytes=api.storage.get, write_bytes=api.storage.__setitem__)
+    sandbox = Mock()
+    sandbox.poll.return_value = {"status": "RUNNING"}
+    sandbox.collect_and_destroy.return_value = {"cleanup": "destroyed"}
+    driver = ApiMountDriver(
+        journal=api.journal, coordinator=Mock(), sandbox=sandbox, store=store
+    )
+    mount = {
+        "phase": "strategy_running",
+        "sandbox_id": "instance",
+        "ownership": {
+            "rsi_run": "two",
+            "rsi_stage": "strategy",
+            "rsi_assignment": "owned",
+        },
+    }
+    now = time.time()
+    api.journal["one"] = {
+        "id": "one",
+        "scope": "sample-repo",
+        "state": "completed",
+        "created": now,
+        "payload": {"spec": {"api": {"owner": "user"}}, "mount_state": mount},
+    }
+    api.journal["two"] = {
+        "id": "two",
+        "scope": "sample-repo",
+        "state": "failed",
+        "created": now - 1,
+        "payload": {"spec": {"api": {"owner": "user"}}, "mount_state": mount},
+    }
+    stubs = api.journal.list_states("sample-repo", ("failed", "expired", "cancelled"))
+    assert [stub["id"] for stub in stubs] == ["two"]
+    assert set(stubs[0]) == {"id", "state", "created"}
+    driver.reap_failed("sample-repo")
+    sandbox.collect_and_destroy.assert_called_once_with("instance", mount["ownership"])
+    assert sandbox.poll.call_count == 1
+
+
+def test_step_scope_idle_tick_skips_full_page_scan(api):
+    from agentclaw.community.core.evolution_runs.mount_loop import (
+        MountRunLoopService,
+    )
+
+    loop = MountRunLoopService(api.journal)
+    api.journal["closed"] = {
+        "id": "closed",
+        "scope": "sample-repo",
+        "state": "completed",
+        "created": time.time(),
+        "payload": {"io_mode": "mount_v1"},
+    }
+    page_calls = []
+    page = Journal.page
+
+    def recording_page(self, scope, index, size):
+        page_calls.append((scope, index, size))
+        return page(self, scope, index, size)
+
+    Journal.page = recording_page
+    try:
+        assert loop.step_scope("sample-repo", driver=Mock()) is None
+        assert page_calls == []
+        api.journal["active"] = {
+            "id": "active",
+            "scope": "sample-repo",
+            "state": "running",
+            "created": time.time(),
+            "payload": {"io_mode": "foreign_mode"},
+        }
+        assert loop.step_scope("sample-repo", driver=Mock()) is None
+        assert page_calls == [("sample-repo", 1, 20)]
+    finally:
+        Journal.page = page
 
 
 def test_recover_completed_strategy_only_without_publishing_eval(api):

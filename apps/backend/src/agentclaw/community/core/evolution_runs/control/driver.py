@@ -36,6 +36,17 @@ class ApiMountDriver(MountRunDriver):
         require(row and row["state"] == "running", "stale_run", Failure.CONFLICT)
         return row["payload"]
 
+    def _rows_in_states(self, scope, states):
+        # Narrow candidates by the state index, then re-read only the matching
+        # rows. Each hydrate re-reads the authoritative state and payload, so
+        # a row that moved on between the two reads is still judged from its
+        # current content exactly as a full-page scan would judge it.
+        return [
+            row
+            for stub in self.journal.list_states(scope, states)
+            if (row := self.journal.get(scope, stub["id"])) is not None
+        ]
+
     def _export_experience(self, spec, input_dir):
         payload = self._payload(spec)
         api = payload["spec"].get("api") or {}
@@ -335,7 +346,9 @@ class ApiMountDriver(MountRunDriver):
         # When a poll raises before the normal destroy, the loop journals the
         # last strategy checkpoint as failed. Reconcile it under the scope
         # lease. Neither the caller nor any file supplied by a Bot chooses sid.
-        _, rows = self.journal.page(scope, 1, 20)
+        # The candidates come from the narrow state-indexed scan; payload rows
+        # are hydrated only for the (usually empty) matching tail.
+        rows = self._rows_in_states(scope, ("failed", "expired", "cancelled"))
         for row in rows:
             p = row["payload"]
             mount = p.get("mount_state") or {}
@@ -368,7 +381,9 @@ class ApiMountDriver(MountRunDriver):
     def cancel_pending(self, scope):
         # Called under the same scope lease as start/poll. Cancelling by
         # replacing the row during start could lose the ARCA ownership receipt.
-        _, rows = self.journal.page(scope, 1, 20)
+        # The running set is a point probe on the state index; only real
+        # candidates hydrate their payload.
+        rows = self._rows_in_states(scope, ("running",))
         for row in rows:
             p = row["payload"]
             if row["state"] != "running" or not (p.get("spec") or {}).get("api"):

@@ -395,6 +395,14 @@ class MountRunLoopService:
 
         ts = time.time() if now is None else now
 
+        # Idle fast path. Most ticks have neither a running nor a queued run,
+        # and the narrow state-indexed scan replaces the whole-scope payload
+        # page for exactly those ticks. Whenever anything is active the code
+        # below re-reads the full page, so scheduling and the compiled
+        # evaluation feedback stay byte-identical to the original path.
+        if not self._journal.list_states(scope, ("running", "queued")):
+            return None
+
         # 1. First advance any already-running mount_v1 run in this scope.
         _, rows = self._journal.page(scope, 1, 20)
         for row in rows:
