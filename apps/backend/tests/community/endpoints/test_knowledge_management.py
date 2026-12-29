@@ -83,6 +83,12 @@ def _answer(request):
         payload = {"space_id": "1", "items": [fact]}
     elif path.endswith("/catalog-detail"):
         payload = fact
+    elif path == "/api/v1/knowledge/kb/kb/suggested-queries":
+        assert request.method == "GET"
+        payload = {"questions": ["What changed?"], "stale": True}
+    elif path == "/api/v1/knowledge/kb/kb/suggested-queries/refresh":
+        assert request.method == "POST" and not request.content
+        return httpx.Response(202, json={"accepted": True})
     elif path.endswith("/knowledge-bases"):
         payload = {"items": [fact], "next_cursor": None}
     elif path.endswith("/authorized-knowledge-bases"):
@@ -250,7 +256,13 @@ def _assert_real_composition(response, world):
     )
     if "/sources" in response.request.url.path or any(
         suffix in response.request.url.path
-        for suffix in ("/yuque/", "/ingest-", "/source-revisions/", "/activities")
+        for suffix in (
+            "/yuque/",
+            "/ingest-",
+            "/source-revisions/",
+            "/activities",
+            "/suggested-queries",
+        )
     ):
         content = world.get(KnowledgeContentServiceProtocol)
         assert content.client is world.get(EcbKnowledgeContentClient)
@@ -282,6 +294,8 @@ CASES = [
     ),
     ("GET", ROOT + "/spaces/{space_id}/knowledge-bases", {}),
     ("GET", KB + "/catalog-detail", {}),
+    ("GET", KB + "/suggested-queries", {}),
+    ("POST", KB + "/suggested-queries/refresh", {}),
     ("GET", KB + "/authorized-bots", {}),
     ("GET", KB + "/bot-candidates", {}),
     (
@@ -366,7 +380,9 @@ for method, path, inputs in CASES:
             **inputs,
         ),
         seed=_seed_enabled,
-        expect=ExpectSuccess(),
+        expect=ExpectSuccess(
+            status=202 if path.endswith("/suggested-queries/refresh") else 200
+        ),
         extra_assertions=(_assert_real_composition,),
     )(lambda: None)
     endpoint_test(

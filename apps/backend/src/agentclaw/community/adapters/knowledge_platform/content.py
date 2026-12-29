@@ -72,6 +72,18 @@ class RemoteKnowledgeContentService(KnowledgeContentServiceProtocol):
             body=body,
         )
 
+    async def suggested_queries(self, *, kb_id: str, access: ContentAccess):
+        return await self.client.call(
+            "GET", self.path(kb_id, "/suggested-queries"), headers=access.credentials
+        )
+
+    async def refresh_suggested_queries(self, *, kb_id: str, access: ContentAccess):
+        return await self.client.call(
+            "POST",
+            self.path(kb_id, "/suggested-queries/refresh"),
+            headers=access.credentials,
+        )
+
     async def data_sources(
         self, *, kb_id: str, access: ContentAccess, offset: int, limit: int
     ):

@@ -47,6 +47,18 @@ class KnowledgeContentServiceProtocol(Protocol):
         """Return provider-owned JSON unchanged; no fixed result-field schema."""
         ...
 
+    async def suggested_queries(
+        self, *, kb_id: str, access: ContentAccess
+    ) -> ContentReply:
+        """Read cached questions and staleness without starting generation."""
+        ...
+
+    async def refresh_suggested_queries(
+        self, *, kb_id: str, access: ContentAccess
+    ) -> ContentReply:
+        """Request asynchronous refresh; acceptance is not completion."""
+        ...
+
     async def data_sources(
         self, *, kb_id: str, access: ContentAccess, offset: int, limit: int
     ) -> ContentReply: ...

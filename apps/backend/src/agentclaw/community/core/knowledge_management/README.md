@@ -304,3 +304,13 @@ retries, persistence, configuration, a new provider/plugin or a frontend view.
 Verification: `tests/community/knowledge_management/test_search_http.py` covers
 schema evolution, authenticated forwarding, scope/ACL refusal, request validation
 and upstream error compatibility through the real content adapters.
+
+### Suggested queries
+
+Under the same space/KB prefix, `GET /suggested-queries` reads the provider's
+cached `{questions, stale}` without scheduling work. A separate, parameterless
+`POST /suggested-queries/refresh` requests asynchronous refresh; `202` with
+`{accepted}` reports admission only. Both require the same membership, exact
+catalog detail and scoped session as search. Pending deletion disables both.
+The adapter preserves provider response envelopes and errors as for search;
+it does not cache, generate, retry or poll. See the [HTTP contract tests](../../../../../tests/community/knowledge_management/test_suggested_queries_http.py).

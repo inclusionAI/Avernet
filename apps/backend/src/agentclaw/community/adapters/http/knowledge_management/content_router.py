@@ -15,6 +15,7 @@ from agentclaw.community.adapters.http.knowledge_management.dependencies import 
 )
 from agentclaw.community.adapters.http.knowledge_management.errors import KnowledgeRoute
 from agentclaw.community.adapters.http.knowledge_management.router import detail
+from agentclaw.community.adapters.http.knowledge_management.schemas import StrictBody
 from agentclaw.community.core.knowledge_management.content_policy import (
     MAX_UPLOAD,
     validate_upload_name,
@@ -42,6 +43,25 @@ router = APIRouter(
 @router.post("/search", dependencies=[Depends(detail)])
 async def search(body: SearchRequest, ctx=Depends(context)):
     return await ctx.call("search", body=body.model_dump(exclude_unset=True))
+
+
+async def suggestion_context(ctx=Depends(context), kb=Depends(detail)):
+    # Management detail remains readable during deletion, unlike suggestions.
+    if kb.get("status") == "pending_delete":
+        raise KnowledgeError("KNOWLEDGE_REMOTE_NOT_FOUND", 404)
+    return ctx
+
+
+@router.get("/suggested-queries")
+async def suggested_queries(ctx=Depends(suggestion_context)):
+    return await ctx.call("suggested_queries")
+
+
+@router.post("/suggested-queries/refresh", status_code=202)
+async def refresh_suggested_queries(
+    body: StrictBody | None = None, ctx=Depends(suggestion_context)
+):
+    return await ctx.call("refresh_suggested_queries")
 
 
 @router.get("/data-sources")
