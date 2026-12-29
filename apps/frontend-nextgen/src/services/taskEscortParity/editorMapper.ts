@@ -45,6 +45,7 @@ export function mapEditorSpec(value: unknown, id: string): EditorSpec {
   text(row.title, '工作流名称');
   if (
     row.version !== undefined &&
+    row.version !== null &&
     typeof row.version !== 'string' &&
     !(typeof row.version === 'number' && Number.isFinite(row.version) && row.version >= 0)
   )

@@ -1,4 +1,4 @@
-import { authoringRecord, authoringSpec, workflowAuthoringSignature } from '@/domain/taskEscortParity/workflowAuthoring';
+import { authoringJson, authoringRecord, authoringSpec, authoringWorkflowId, workflowAuthoringSignature } from '@/domain/taskEscortParity/workflowAuthoring';
 import { parseLosslessAuthoringText } from '@/domain/taskEscortParity/workflowAuthoringNumbers';
 import { authoringCommit, authoringFileChanges, authoringSnapshot, authoringToken, sameAuthoringExecution, workflowFromAuthoringPack } from '@/domain/taskEscortParity/workflowAuthoringPack';
 import { WorkflowAuthoringOutcomeError, type WorkflowAuthoringBaseline, type WorkflowAuthoringIdentity,
@@ -6,6 +6,7 @@ import { WorkflowAuthoringOutcomeError, type WorkflowAuthoringBaseline, type Wor
   type WorkflowPublishInput, type WorkflowPublishResult, type WorkflowPublishReview, type WorkflowSaveInput,
   type WorkflowSaveResult } from '@/domain/taskEscortParity/workflowAuthoringTypes';
 import type { WorkflowAuthoringController } from '@/services/backendApi/harnessFlow/workflowAuthoringController';
+import { mapEditorSpec } from './editorMapper';
 
 interface BaselineEvidence { snapshot: WorkflowAuthoringSnapshot; serialized: string; epoch: number }
 export function createWorkflowAuthoringPersistence(api: WorkflowAuthoringController,
@@ -24,15 +25,36 @@ export function createWorkflowAuthoringPersistence(api: WorkflowAuthoringControl
     if (!evidence || base.userId !== user || evidence.serialized !== JSON.stringify(base) || evidence.epoch !== (epochs.get(key(base.workflowId, user)) ?? 0)) throw new Error('保存基线缺失、已修改或已过期');
     assertOpen(base.workflowId, user); return evidence;
   }
-  function draft(value: unknown, id: string) {
+  function decodeDraft(value: unknown, id: string) {
     const row = authoringRecord(value);
     if (row.workflowId !== id || !(row.packId === null || typeof row.packId === 'string') || typeof row.specJson !== 'string') throw new Error('数据库草稿身份或结构无效');
     const revision = authoringToken(row.draftToken);
     parseLosslessAuthoringText(row.specJson);
-    const spec = authoringSpec(JSON.parse(row.specJson), id);
-    return { packId: row.packId, specJson: row.specJson, revision, spec };
+    const document: unknown = JSON.parse(row.specJson);
+    return { packId: row.packId, specJson: row.specJson, revision, document };
   }
-  function bind(id: string, user: string, row: ReturnType<typeof draft>, snapshot: WorkflowAuthoringSnapshot, version: 'draft' | 'current'): WorkflowAuthoringBaseline {
+  function strictDraft({ document, ...row }: ReturnType<typeof decodeDraft>, id: string) {
+    return { ...row, spec: authoringSpec(document, id) };
+  }
+  function displayDraftSpec(document: unknown, id: string): WorkflowAuthoringSpec {
+    const raw = authoringRecord(document);
+    if (Object.hasOwn(raw, 'id') && raw.id !== id) throw new Error('规格不属于当前工作流');
+    // Unwrap only the exact legacy envelope, never content in a complete authored spec.
+    const spec = !Object.hasOwn(raw, 'nodes') && Object.hasOwn(raw, 'content') && typeof raw.content === 'string'
+      && Object.keys(raw).every(key => key === 'id' || key === 'content')
+      ? parseLosslessAuthoringText(raw.content) : raw;
+    authoringJson(spec);
+    return mapEditorSpec(spec, id);
+  }
+  async function readEditableDraft(id: string, params: WorkflowAuthoringIdentity, signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    await editAccess(id, params, signal);
+    signal?.throwIfAborted();
+    const value = await api.draft(id, params, signal);
+    signal?.throwIfAborted();
+    return decodeDraft(value, id);
+  }
+  function bind(id: string, user: string, row: ReturnType<typeof strictDraft>, snapshot: WorkflowAuthoringSnapshot, version: 'draft' | 'current'): WorkflowAuthoringBaseline {
     if (snapshot.packId !== (row.packId ?? id)) throw new Error('数据库与 Git Pack 身份不一致');
     const baseline: WorkflowAuthoringBaseline = Object.freeze({ workflowId: id, userId: user, packId: snapshot.packId,
       rawPackId: row.packId, draftToken: row.revision, spec: row.spec, specJson: row.specJson, sourceVersion: version,
@@ -41,9 +63,9 @@ export function createWorkflowAuthoringPersistence(api: WorkflowAuthoringControl
     return baseline;
   }
   async function readBaseline(id: string, params: WorkflowAuthoringIdentity, signal?: AbortSignal): Promise<WorkflowAuthoringBaseline> {
-    const user = checkIdentity(params); assertOpen(id, user); signal?.throwIfAborted();
-    await editAccess(id, params, signal);
-    const row = draft(await api.draft(id, params, signal), id); signal?.throwIfAborted();
+    const user = checkIdentity(params); assertOpen(id, user);
+    const decoded = await readEditableDraft(id, params, signal); signal?.throwIfAborted();
+    const row = strictDraft(decoded, id);
     let snapshot: WorkflowAuthoringSnapshot, version: 'draft' | 'current' = 'draft';
     try { snapshot = authoringSnapshot(await api.packVersion(id, 'draft', params, signal), id, 'draft'); }
     catch (error) {
@@ -60,7 +82,7 @@ export function createWorkflowAuthoringPersistence(api: WorkflowAuthoringControl
     packId: string, commit: string, revision?: string, signal?: AbortSignal, rawPackId: string | null = packId): Promise<WorkflowAuthoringBaseline> {
     const [rawDraft, rawPack] = await Promise.all([api.draft(id, params, signal), api.packVersion(id, 'draft', params, signal)]);
     signal?.throwIfAborted();
-    const row = draft(rawDraft, id), snapshot = authoringSnapshot(rawPack, id, 'draft');
+    const row = strictDraft(decodeDraft(rawDraft, id), id), snapshot = authoringSnapshot(rawPack, id, 'draft');
     if (row.packId !== rawPackId || (row.packId ?? id) !== packId || snapshot.packId !== packId || snapshot.baseCommit !== commit || snapshot.draftHead !== commit ||
       revision !== undefined && row.revision !== revision || workflowAuthoringSignature(requested) !== workflowAuthoringSignature(row.spec) ||
       !sameAuthoringExecution(workflowFromAuthoringPack(snapshot).spec, requested)) throw new Error('写入后数据库或 Git 快照与提交不一致');
@@ -74,6 +96,13 @@ export function createWorkflowAuthoringPersistence(api: WorkflowAuthoringControl
       e.status === 400 && ['INVALID_REQUEST', 'INVALID_WORKFLOW', 'WORKFLOW_ID_MISMATCH', 'UNSUPPORTED_GIT_PRECONDITION'].includes(String(code));
   }
   return {
+    // Display compatibility is not CAS evidence; writes require the strict raw document.
+    async readDraftSpec(id: string, params: WorkflowAuthoringIdentity, signal?: AbortSignal): Promise<WorkflowAuthoringSpec> {
+      checkIdentity(params);
+      const row = await readEditableDraft(authoringWorkflowId(id), params, signal);
+      signal?.throwIfAborted();
+      return displayDraftSpec(row.document, id);
+    },
     readBaseline,
     async create(input: WorkflowCreateFromSpecInput, params: WorkflowAuthoringIdentity, signal?: AbortSignal): Promise<WorkflowAuthoringSpec> {
       const user = checkIdentity(params), id = input.workflowId, scope = key(id, user); signal?.throwIfAborted();

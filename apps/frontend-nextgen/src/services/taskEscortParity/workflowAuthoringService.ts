@@ -201,6 +201,7 @@ export function createWorkflowAuthoringService(api: WorkflowAuthoringController 
     requireValid(validation(response, spec)); return authoringSpec(spec);
   }, editAccess);
   const service = {
+    readDraftSpec: persistence.readDraftSpec,
     readBaseline: persistence.readBaseline,
     readPublishReview: persistence.readPublishReview,
     save: persistence.save,
