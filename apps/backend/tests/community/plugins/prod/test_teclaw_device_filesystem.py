@@ -252,6 +252,133 @@ async def test_delete_file_returns_false_when_server_error_persists():
     assert baas.invoke_http.call_count == teclaw_device_filesystem._REMOVE_MAX_ATTEMPTS
 
 
+# ── delete_file: first-attempt engine not-found 404 is idempotent success ──
+# Live incident: a workflow batch-analysis result file was removed by its
+# own lifecycle while still listed; the owner's delete hit the engine's
+# FileNotFoundError 404 on the FIRST attempt — no prior request of ours even
+# existed. The contract counts "already absent" as delete success, so a 404
+# whose body names the requested path answers True on any attempt.
+
+
+@pytest.mark.asyncio
+async def test_delete_file_first_attempt_engine_not_found_is_idempotent_success():
+    # The engine names the very path this delete asked to remove — the target
+    # is proven absent on the first attempt, so the delete's goal is met.
+    fs, baas = _fs()
+    baas.invoke_http.return_value = _FakeResponse(
+        status_code=404,
+        json_data={"detail": "[Errno 2] No such file or directory: '"
+                   + _ENGINE_PATH + "'"},
+    )
+    assert await fs.delete_file(_DEVICE_PATH) is True
+    baas.invoke_http.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_delete_file_first_attempt_404_generic_route_miss_stays_false():
+    fs, baas = _fs()
+    baas.invoke_http.return_value = _FakeResponse(
+        status_code=404, json_data={"detail": "Not Found"},
+    )
+    assert await fs.delete_file(_DEVICE_PATH) is False
+    baas.invoke_http.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_delete_file_first_attempt_404_naming_other_path_stays_false():
+    # A 404 naming a DIFFERENT path is not proof THIS target is absent —
+    # fail closed instead of guessing success.
+    fs, baas = _fs()
+    baas.invoke_http.return_value = _FakeResponse(
+        status_code=404,
+        json_data={"detail": "[Errno 2] No such file or directory: "
+                   "'/workspace/data/some-other-file.csv'"},
+    )
+    assert await fs.delete_file(_DEVICE_PATH) is False
+    baas.invoke_http.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_delete_file_first_attempt_404_without_readable_body_stays_false():
+    fs, baas = _fs()
+    baas.invoke_http.return_value = _FakeResponse(status_code=404)
+    assert await fs.delete_file(_DEVICE_PATH) is False
+    baas.invoke_http.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_delete_tree_first_attempt_engine_not_found_is_idempotent_success():
+    # The delete_tree contract counts an unambiguously absent directory as
+    # success; the engine naming the requested tree is that unambiguous proof.
+    fs, baas = _fs()
+    baas.invoke_http.return_value = _FakeResponse(
+        status_code=404, json_data={"detail": _ENGINE_NOT_FOUND_DETAIL},
+    )
+    assert await fs.delete_tree(_DEVICE_DIR) is True
+    baas.invoke_http.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_delete_tree_first_attempt_404_generic_route_miss_stays_false():
+    fs, baas = _fs()
+    baas.invoke_http.return_value = _FakeResponse(
+        status_code=404, json_data={"detail": "Not Found"},
+    )
+    assert await fs.delete_tree(_DEVICE_DIR) is False
+    baas.invoke_http.assert_called_once()
+
+
+# ── path-matching boundary: a 404 must name the requested path as a whole ──
+# The engine's not-found verdict only proves absence when the 404 body names the
+# very path this delete asked to remove. A 404 naming a child (a vanishing
+# descendant during a recursive ``delete_tree``), a longer name (a superstring),
+# or a different path is ambiguity — fail closed instead of guessing success.
+
+
+@pytest.mark.asyncio
+async def test_delete_file_first_attempt_404_superstring_path_stays_false():
+    # A 404 naming "/workspace/data/foo.csv.bak" must NOT read as proof that
+    # "/workspace/data/foo.csv" is absent — the substring would match without a
+    # path boundary, so the discriminator pins the boundary.
+    fs, baas = _fs()
+    baas.invoke_http.return_value = _FakeResponse(
+        status_code=404,
+        json_data={"detail": "[Errno 2] No such file or directory: '"
+                   + _ENGINE_PATH + ".bak'"},
+    )
+    assert await fs.delete_file(_DEVICE_PATH) is False
+    baas.invoke_http.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_delete_tree_first_attempt_404_naming_child_path_stays_false():
+    # A recursive delete_tree that 404s on a vanishing descendant names a path
+    # BELOW the requested tree ("/workspace/skills/my-skill/sub/file.txt"); that
+    # is not proof the whole tree is gone — a "/" must not be a trailing
+    # boundary, so fail closed.
+    fs, baas = _fs()
+    baas.invoke_http.return_value = _FakeResponse(
+        status_code=404,
+        json_data={"detail": "[Errno 2] No such file or directory: '"
+                   + _ENGINE_DIR + "/sub/file.txt'"},
+    )
+    assert await fs.delete_tree(_DEVICE_DIR) is False
+    baas.invoke_http.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_delete_tree_first_attempt_404_naming_other_path_stays_false():
+    # A 404 naming a sibling directory is not proof the requested tree is gone.
+    fs, baas = _fs()
+    baas.invoke_http.return_value = _FakeResponse(
+        status_code=404,
+        json_data={"detail": "[Errno 2] No such file or directory: "
+                   "'/workspace/skills/another-skill'"},
+    )
+    assert await fs.delete_tree(_DEVICE_DIR) is False
+    baas.invoke_http.assert_called_once()
+
+
 # ── delete_tree (one recursive-capable remove call) ──────────────────
 
 
