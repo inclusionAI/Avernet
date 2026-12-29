@@ -88,3 +88,106 @@ def test_unavailable_subtype_preserves_both_legacy_device_routes():
     ))
     assert first.error_code == second.error_code == 40303
     assert first.success is second.success is False
+
+
+def test_cross_env_baas_binding_returns_http_404_not_200(caplog):
+    """Cross-env binding_id must be rejected with HTTP 404 (never HTTP 200)
+    before calling BaaS and without emitting ERROR logs."""
+    import logging
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from fastapi_injector import attach_injector
+    from injector import Injector, Module
+
+    from agentclaw.community.adapters.http.auth.dependencies import (
+        get_device_connection_user,
+    )
+    from agentclaw.community.adapters.http.devices.router import router
+    from agentclaw.community.api.device_service import DeviceServiceProtocol
+    from agentclaw.community.core.devices.services.baas_device_service import (
+        BaasDeviceService,
+    )
+    from agentclaw.community.core.devices.services.device_service_router import (
+        DeviceServiceRouter,
+    )
+
+    repo = MagicMock()
+    repo.get_by_id.return_value = SimpleNamespace(
+        id=99,
+        env="pre",
+        status="ACTIVE",
+        device_provider="baas",
+    )
+    provider = object.__new__(BaasDeviceService)
+    provider._repo = repo
+    provider._baas_service = MagicMock()
+
+    service = object.__new__(DeviceServiceRouter)
+    service._repo = repo
+    service._providers = {"baas": provider}
+    service._default_service = provider
+
+    class _Module(Module):
+        def configure(self, binder):
+            binder.bind(DeviceServiceProtocol, to=service)
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_device_connection_user] = _user
+    attach_injector(app, Injector([_Module()]))
+
+    with (
+        patch(
+            "agentclaw.community.core.devices.services.baas_connection_guard.env_utils.get_current_env",
+            return_value="prod",
+        ),
+        caplog.at_level(logging.WARNING, logger="start"),
+    ):
+        resp = TestClient(app).get("/api/v1/devices/99/connection")
+
+    assert resp.status_code == 404
+    body = resp.json()
+    assert body["success"] is False
+    assert body["error_code"] == 40403
+    assert body["data"] is None
+    provider._baas_service.get_ws_info.assert_not_called()
+    assert any(r.levelno == logging.WARNING for r in caplog.records)
+    assert not any(r.levelno >= logging.ERROR for r in caplog.records)
+
+
+def test_device_not_found_by_bot_returns_http_404_not_200():
+    """DeviceNotFoundError on the bot_id connection route also maps to HTTP 404."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from fastapi_injector import attach_injector
+    from injector import Injector, Module
+
+    from agentclaw.community.adapters.http.auth.dependencies import get_current_user
+    from agentclaw.community.adapters.http.devices.router import router
+    from agentclaw.community.api.device_service import DeviceServiceProtocol
+    from agentclaw.community.core.devices.errors import DeviceNotFoundError
+
+    service = MagicMock()
+    service.get_device_connection_by_bot.side_effect = DeviceNotFoundError(
+        "binding 99 not found in current environment"
+    )
+
+    class _Module(Module):
+        def configure(self, binder):
+            binder.bind(DeviceServiceProtocol, to=service)
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = _user
+    attach_injector(app, Injector([_Module()]))
+
+    resp = TestClient(app).get("/api/v1/devices/bots/bot-001/connection")
+
+    assert resp.status_code == 404
+    body = resp.json()
+    assert body["success"] is False
+    assert body["error_code"] == 40403
+    assert body["data"] is None

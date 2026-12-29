@@ -16,6 +16,7 @@ According to README.md:
 import asyncio
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi.responses import JSONResponse
 
 from agentclaw.community.adapters.http.auth.dependencies import (
     get_current_user,
@@ -395,7 +396,7 @@ async def get_device_connection(
     ws_conn_mode: str | None = Query(None, description="WebSocket connection mode: 'direct'(default)/'relay'"),
     user: AuthenticatedUser = Depends(get_device_connection_user),
     service: DeviceServiceProtocol = Injected(DeviceServiceProtocol),
-) -> ApiResponse[DeviceConnectionResponse]:
+) -> ApiResponse[DeviceConnectionResponse] | JSONResponse:
     """Get device connection info.
 
     Returns connection details for connecting to the device. ``device_uuid``
@@ -427,11 +428,14 @@ async def get_device_connection(
             data=connection_info_to_response(result),
         )
     except DeviceNotFoundError as e:
-        return ApiResponse(
-            success=False,
-            message=str(e),
-            error_code=40403,
-            data=None,
+        return JSONResponse(
+            status_code=404,
+            content=ApiResponse(
+                success=False,
+                message=str(e),
+                error_code=40403,
+                data=None,
+            ).model_dump(),
         )
     except InvalidDeviceStatusError as e:
         return ApiResponse(
@@ -491,7 +495,7 @@ async def get_device_connection_by_bot(
     default_tag: str | None = Query(None, description="评测沙箱 default 标签；指定时路由到评测沙箱容器而非生产容器"),
     user: AuthenticatedUser = Depends(get_current_user),
     service: DeviceServiceProtocol = Injected(DeviceServiceProtocol),
-) -> ApiResponse[DeviceConnectionResponse]:
+) -> ApiResponse[DeviceConnectionResponse] | JSONResponse:
     """Get device connection info by bot_id (chat page main entry; §3).
 
     Resolves the runtime binding from bot_id via the success publish record
@@ -535,11 +539,14 @@ async def get_device_connection_by_bot(
             data=None,
         )
     except DeviceNotFoundError as e:
-        return ApiResponse(
-            success=False,
-            message=str(e),
-            error_code=40403,
-            data=None,
+        return JSONResponse(
+            status_code=404,
+            content=ApiResponse(
+                success=False,
+                message=str(e),
+                error_code=40403,
+                data=None,
+            ).model_dump(),
         )
     except InvalidDeviceStatusError as e:
         return ApiResponse(

@@ -8,7 +8,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Protocol, override
 
 from agentclaw.community.core.bot_management.engines import resolve_provisioning
-from agentclaw.community.core.devices.errors import DeviceServiceError, DeviceUnavailableError, InvalidDeviceStatusError
+from agentclaw.community.core.devices.errors import DeviceServiceError, DeviceUnavailableError
 from agentclaw.community.core.devices.models import (
     AllocatedDevice,
     DeviceConnectionInfo,
@@ -36,6 +36,7 @@ from agentclaw.community.core.devices.services.baas_container_init import (
 from agentclaw.community.core.devices.services.baas_exec_shell import execute_baas_shell_command
 from agentclaw.community.core.devices.services import baas_publish_lifecycle
 from agentclaw.community.core.devices.services.a2a_proxy_connection import resolve_proxy_face
+from agentclaw.community.core.devices.services.baas_connection_guard import fetch_baas_ws_info
 from agentclaw.community.core.devices.services.baas_template_resolver import (
     BaasTemplateResolveError,
     BaasTemplateResolverProtocol,
@@ -848,33 +849,17 @@ class BaasDeviceService(DeviceService):
         """
         logger.info(f"[BaasDeviceService.get_device_connection] Getting connection for binding_id={binding_id}, device_uuid={device_uuid}")
 
-        # 延迟导入避免循环依赖
-        from agentclaw.community.core.service_bot.services.baas_service import BaasServiceError
-        from agentclaw.community.core.service_bot.baas_service_errors import BaasNoActiveDevicesError
-
-        record = self._repo.get_by_id(binding_id)
-        if record is not None and record.status == DeviceBindingStatus.RELEASED.value:
-            raise InvalidDeviceStatusError("cannot get connection for released device")
-
-        try:
-            ws_info = self._baas_service.get_ws_info(
-                bind_id=binding_id,
-                device_affinity=operator.staff_id,
-                device_uuid=device_uuid,
-                ws_conn_mode=ws_conn_mode,
-                # Verbatim, leading slash included. BaaS appends this to the
-                # routing target with no separator of its own
-                # (``build_proxypass_url`` → ``…/proxypass/{target}{path}``), so
-                # stripping the slash published ``…@0:20003api/openclaw/ws`` — a
-                # URL whose handshake cannot reach the engine.
-                # Only override when asked; None would blank get_ws_info's default.
-                **({"path": path} if path else {}),
-            )
-        except BaasNoActiveDevicesError as e:
-            raise BaasDeviceUnavailableError(f"Failed to get device connection: {e}") from e
-        except BaasServiceError as e:
-            logger.error(f"[BaasDeviceService.get_device_connection] BaaS error: {e}")
-            raise BaasDeviceServiceError(f"Failed to get device connection: {e}") from e
+        ws_info = fetch_baas_ws_info(
+            baas_service=self._baas_service,
+            binding_id=binding_id,
+            record=self._repo.get_by_id(binding_id),
+            operator=operator,
+            device_uuid=device_uuid,
+            ws_conn_mode=ws_conn_mode,
+            path=path,
+            unavailable_error_cls=BaasDeviceUnavailableError,
+            service_error_cls=BaasDeviceServiceError,
+        )
 
         # 判断连接类型：桌面 bot 返回 "desktop"，服务 bot 返回 "baas"
         conn_type = "baas"
