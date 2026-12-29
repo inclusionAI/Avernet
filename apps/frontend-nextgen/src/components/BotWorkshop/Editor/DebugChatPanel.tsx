@@ -5,6 +5,8 @@ import { getCapabilities } from '@/capabilities';
 import { generateBotAvatar } from '@/services/botWorkshop/botAvatarGenerator';
 import { DebugChatInput } from '@/components/BotWorkshop/Editor/DebugChatInput';
 import { DebugChatFileFeatureScope } from '@/components/BotWorkshop/Editor/DebugChatFileFeatureScope';
+import { DebugChatPanelSlot, readDebugPanelWidthPx } from '@/components/BotWorkshop/Editor/DebugChatPanelSlot';
+import { useDebugTaskExecution } from '@/components/BotWorkshop/Editor/DebugChatTaskExecution';
 import { DebugUserMessage } from '@/components/BotWorkshop/Editor/DebugUserMessage';
 import {
   DebugAssistantMessage,
@@ -94,6 +96,9 @@ export function DebugChatPanel({
   const [creatingSession, setCreatingSession] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<BotChatSessionView | null>(null);
   const [deletingSession, setDeletingSession] = useState(false);
+  // 副屏宽度记忆：读持久化拖宽作初始宽（无记忆/非法回落 420），拖宽由
+  // DebugChatPanelSlot 观测 Root 注入的 dynamicWidth 落盘，见该文件头注。
+  const [initialPanelWidth] = useState(() => readDebugPanelWidthPx() ?? TASK_PANEL_INITIAL_WIDTH);
   const chatBot = useMemo<ChatBotView>(
     () => ({
       botId: bot.id,
@@ -182,26 +187,34 @@ export function DebugChatPanel({
     { subjectScoped: false },
   );
   // 全局 aixBridge（卡片沙箱唯一出口）定向当前调试会话：handler 随组件卸载自动注销，
-  // 不与 /workspace/chat 的 useChatBridge 注册互扰。buildRequestParams 镜像本面板
+  // 不与 /workspace/chat 的 useChatBridge 注册互扰。buildChatRequest 镜像本面板
   // debug.chat 直发的 chat.onRequest 口径（顶层 content + sessionId + userMessage），
-  // 卡片 extra 不透传——task_ready「确认」动作携带的 __taskAction/task 天然剥除。
+  // 卡片 extra 不透传——task_ready「确认」的 __taskAction 编排信号由 chatBridge 模块级
+  // submit 拦截层消化（下方 useTaskExecuteFromCard 注入 handler 接管），普通消息无噪音。
   // panelContext 由 useChat 内部 withPanelContext 统一注入（对齐 singleChatBridgeRequest
   // 口径），此处只挂 panelRef 不手拼上下文。inputRef 注册常驻代理（见上方桥座注释）：
   // bridge.getInputRef().insert() 可回填调试输入框，对齐 workspace
   // StandardConversationStageContainer:110 的通道语义。
+  const buildChatRequest = useCallback((content: string) => ({
+    content,
+    sessionId: session?.sessionId ?? '',
+    userMessage: {
+      content,
+      extra: { displayTime: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) },
+    },
+  }), [session?.sessionId]);
   useChatBridge({
     bridge: chatBridge,
     chat: debug.chat,
     panelRef,
     inputRef: bridgeInputRefHolder as unknown as RefObject<BridgeInputRef | null>,
-    buildRequestParams: (content: string) => ({
-      content,
-      sessionId: session?.sessionId ?? '',
-      userMessage: {
-        content,
-        extra: { displayTime: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) },
-      },
-    }),
+    buildRequestParams: buildChatRequest,
+  });
+  // task_ready「确认」接管：拦截层识别 __taskAction==='execute' 后不再透传为普通消息，
+  // 经既有编排 hook 走真实任务创建（executeTaskService → 发 TaskLoopView 副屏消息）。
+  // 上下文映射与槽纪律见 DebugChatTaskExecution 文件头注。
+  useDebugTaskExecution({
+    identityId, session, panelRef, chat: debug.chat, buildChatRequest,
   });
   const spaceId = useSpaceContext((state) => state.currentSpaceId);
   // During space initialization an open request would be lost when the drawer scope changes.
@@ -522,16 +535,17 @@ export function DebugChatPanel({
             onStop={debug.stop}
           />
         ) : null}
-        {/* 副屏面板：closable tab 关闭 + autoCloseWhenEmpty（关最后一个 tab 自动收起）
+        {/* 副屏面板：包装为 DebugChatPanelSlot——冒充插槽观测 Root 注入的拖宽值落盘（宽度
+            记忆），其余 props 原样透传真实 ChatLayout.Panel。closable tab 关闭 + autoCloseWhenEmpty（关最后一个 tab 自动收起）
             即完整收口，无需额外「收起」钮。bridge 传入对齐 workspace ChatPanel 口径，
             Panel 自注册 openPanelTab/closePanel 等命令；send_message 动作直发调试会话，
             fill_input 对齐 workspace useWorkspace.handlePanelAction 的 setDraft 口径——
             草稿封装在 Composer 内部，这里以 Sender 命令式 clear+insert 等价整体回填，
             输入框未挂载时静默丢弃（composer 禁用态的回填由 Sender 受控层自然拦下）。 */}
-        <ChatLayout.Panel
+        <DebugChatPanelSlot
           ref={panelRef}
           bridge={chatBridge}
-          panelWidth={TASK_PANEL_INITIAL_WIDTH}
+          panelWidth={initialPanelWidth}
           onAction={(action: PanelAction) => {
             if (action.type === 'fill_input') {
               const sender = files?.senderRef.current;
