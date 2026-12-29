@@ -1,5 +1,7 @@
 """Legacy knowledge admission, directory persistence and caller boundaries."""
 
+from urllib.parse import quote
+
 import pytest
 
 from avernet_e2e.marker import e2e_case
@@ -21,7 +23,7 @@ def gated(call, method, path, **kwargs):
 def asgi_environment(asgi_environment, tmp_path, request):
     """Boot one case with real YAML configuration; leave every provider intact."""
     meta = request.node.get_closest_marker("e2e_case").kwargs["meta"]
-    if meta.id != "BACKEND-LEGACY-KNOWLEDGE-001":
+    if meta.id not in {"BACKEND-LEGACY-KNOWLEDGE-001", "BACKEND-LEGACY-KNOWLEDGE-003"}:
         yield
         return
     import os
@@ -53,6 +55,23 @@ def asgi_environment(asgi_environment, tmp_path, request):
         register_config_provider(DeployProfile.TEST)
 
 
+def knowledge_space(signed_api, resource_registry):
+    modern, owner = signed_api
+    sid = modern(
+        "POST",
+        "/openapi/v1/bots/spaces/create",
+        201,
+        body={"space_name": owner, "skipSC": True},
+    )["space_id"]
+
+    def remove():
+        modern("DELETE", f"/openapi/v1/bots/spaces/{sid}")
+        modern("GET", f"/openapi/v1/bots/spaces/{sid}/members", 404)
+
+    resource_registry.register("knowledge scope Space", str(sid), remove)
+    return K.format(space_id=sid)
+
+
 @e2e_case(
     id="BACKEND-LEGACY-KNOWLEDGE-001",
     suite="backend-legacy-knowledge",
@@ -73,20 +92,7 @@ def test_knowledge_catalog_gate(
     legacy_signed_api, signed_api, resource_registry, e2e_recorder
 ):
     call, owner = legacy_signed_api
-    modern, _ = signed_api
-    sid = modern(
-        "POST",
-        "/openapi/v1/bots/spaces/create",
-        201,
-        body={"space_name": owner, "skipSC": True},
-    )["space_id"]
-
-    def remove():
-        modern("DELETE", f"/openapi/v1/bots/spaces/{sid}")
-        modern("GET", f"/openapi/v1/bots/spaces/{sid}/members", 404)
-
-    resource_registry.register("knowledge scope Space", str(sid), remove)
-    root = K.format(space_id=sid)
+    root = knowledge_space(signed_api, resource_registry)
     commands = [
         ("GET", "", None),
         ("GET", "/kb/catalog-detail", None),
@@ -157,6 +163,159 @@ def test_knowledge_content_gate(resource_registry, legacy_signed_api, e2e_record
         files=[("files", ("fixture.txt", b"isolated", "text/plain"))],
     )
     e2e_recorder.expect("content blocked before payload", True, True)
+
+
+@e2e_case(
+    id="BACKEND-LEGACY-KNOWLEDGE-003",
+    suite="backend-legacy-knowledge",
+    layer="service-api",
+    state="ready",
+    covers=[
+        "GET /api/knowledge/spaces/{space_id}/knowledge-bases/{kb_id}/suggested-queries",
+        "POST /api/knowledge/spaces/{space_id}/knowledge-bases/{kb_id}/suggested-queries/refresh",
+    ],
+    summary="Reject anonymous suggestions and fail closed without a content session provider",
+)
+def test_suggestion_admission(
+    backend_client, legacy_signed_api, signed_api, resource_registry, e2e_recorder
+):
+    call, _ = legacy_signed_api
+    root = knowledge_space(signed_api, resource_registry)
+    path = root + f"/{e2e_recorder.case_run_id}/suggested-queries"
+    for method, route in (("GET", path), ("POST", path + "/refresh")):
+        anonymous = backend_client.request(method, route)
+        e2e_recorder.expect(
+            f"{method} requires authentication", anonymous.status_code, 401
+        )
+        # The public test profile has management enabled here but no content session.
+        status, payload = call(method, route, 503, include_user_id=False)
+        e2e_recorder.expect(
+            f"{method} cannot read or enqueue without a provider session",
+            (status, payload),
+            (503, {"detail": {"code": "KNOWLEDGE_CONTENT_UNAVAILABLE"}}),
+        )
+
+
+def suggestion_payload(response, status, fields, recorder):
+    recorder.expect(
+        f"HTTP {status} and no-store",
+        (response.status_code, response.headers.get("cache-control")),
+        (status, "no-store"),
+    )
+    payload = response.json()
+    assert isinstance(payload, dict)
+    if "data" in payload:
+        assert (
+            set(payload) <= {"data", "success"} and payload.get("success", True) is True
+        )
+        payload = payload["data"]
+    assert isinstance(payload, dict) and set(payload) == fields
+    return payload
+
+
+@e2e_case(
+    id="BACKEND-LEGACY-KNOWLEDGE-004",
+    suite="backend-legacy-knowledge",
+    layer="simulator",
+    state="draft",
+    covers=[
+        "GET /api/knowledge/spaces/{space_id}/knowledge-bases/{kb_id}/suggested-queries",
+        "POST /api/knowledge/spaces/{space_id}/knowledge-bases/{kb_id}/suggested-queries/refresh",
+    ],
+    summary="Read scoped suggestions and request refresh without generation inputs; reject nonmembers",
+)
+def test_live_suggestions(
+    simulator_space, sim_api, legacy_binary_api, resource_registry, e2e_recorder
+):
+    sid, _ = simulator_space
+    collection = f"/api/spaces/{sid}/knowledge-bases"
+    root = K.format(space_id=sid)
+    # Verify admission before allocating a KB. The new space is not synced yet,
+    # so probe the nonmember gate, which runs before any catalog lookup.
+    outsider = sim_api.clone_as(staff_id="outsider-" + sim_api.run_id)
+    status, denial = outsider.request(
+        "GET", root + f"/missing-{sim_api.run_id}/suggested-queries"
+    )
+    if status == 503:
+        reason = "Knowledge content integration unavailable"
+        e2e_recorder.mark_blocked(reason)
+        pytest.fail(reason)
+    assert status == 403 and denial == {"detail": {"code": "SPACE_MEMBER_REQUIRED"}}
+    status, created = sim_api.request(
+        "POST",
+        collection,
+        body={"name": "suggestions-" + sim_api.run_id, "request_id": sim_api.run_id},
+    )
+    if status == 503:
+        reason = "Knowledge provisioning unavailable"
+        e2e_recorder.mark_blocked(reason)
+        pytest.fail(reason)
+    assert status in (200, 202)
+    assert created["kb_id"] and created["kb_id"] not in {".", ".."}
+    kid = quote(created["kb_id"], safe="")
+    detail = f"{collection}/{kid}"
+    kb = f"{root}/{kid}"
+
+    def remove():
+        status, _ = sim_api.request("DELETE", kb, query={"immediate": "true"})
+        assert status in (200, 202, 204)
+
+        def deleted():
+            status, _ = sim_api.request("GET", detail)
+            return status in (404, 410), status
+
+        sim_api.wait_until(deleted, desc="knowledge base deletion")
+
+    resource_registry.register("suggestion knowledge base", kid, remove)
+
+    def ready():
+        status, state = sim_api.request("GET", detail)
+        if status == 404:
+            return False, status
+        assert status == 200 and state["kb_id"] == created["kb_id"]
+        assert state["status"] in {"creating", "ready"}
+        return state["status"] == "ready", state["status"]
+
+    sim_api.wait_until(ready, desc="knowledge base provisioning")
+    path = kb + "/suggested-queries"
+    for method, route in (("GET", path), ("POST", path + "/refresh")):
+        status, denial = outsider.request(
+            method, route, query={"actor_id": sim_api.staff_id}
+        )
+        e2e_recorder.expect(
+            f"{method} denies nonmembers without disclosing content",
+            (status, denial == {"detail": {"code": "SPACE_MEMBER_REQUIRED"}}),
+            (403, True),
+        )
+
+    # Keep the login cookie, but omit even the client's default user_id query.
+    legacy_binary_api.params = {}
+    read = suggestion_payload(
+        legacy_binary_api.get(path), 200, {"questions", "stale"}, e2e_recorder
+    )
+    questions = read["questions"]
+    e2e_recorder.expect(
+        "questions are a string array and stale is boolean",
+        isinstance(questions, list)
+        and all(isinstance(q, str) for q in questions)
+        and type(read["stale"]) is bool,
+        True,
+    )
+    refresh = path + "/refresh"
+    invalid = legacy_binary_api.post(refresh, json={"prompt": "custom"})
+    assert invalid.status_code == 422
+    assert any(
+        error["loc"] == ["body", "prompt"] and error["type"] == "extra_forbidden"
+        for error in invalid.json()["detail"]
+    )
+    admission = suggestion_payload(
+        legacy_binary_api.post(refresh), 202, {"accepted"}, e2e_recorder
+    )
+    e2e_recorder.expect(
+        "refresh reports admission, not generation completion",
+        type(admission["accepted"]) is bool,
+        True,
+    )
 
 
 @e2e_case(
