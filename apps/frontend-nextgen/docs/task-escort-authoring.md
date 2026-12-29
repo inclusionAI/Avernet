@@ -12,7 +12,7 @@ Paths below are relative to that prefix; workflow and job IDs are URL-encoded.
 
 | Operation | Contract |
 | --- | --- |
-| Read spec / permissions | `GET /workflows/:id`, `GET /workflows/:id/access` |
+| Read spec / permissions | `GET /workflows/:id/access`; then `GET /workflows/:id/editor-draft` for editing, or `GET /workflows/:id` for read-only viewing |
 | Validate YAML or spec | `POST /workflows/validate` |
 | Clone an existing workflow | Select the source from the shared `GET /api/workflows/space-accessible` list, then `POST /workflows/clone/preview` and explicit `POST /workflows/clone` |
 | Generate a new candidate | Select an editable source workflow, then use its receipt-bound AI-draft protocol; review the generated document under the new target ID before creating it |
@@ -45,6 +45,13 @@ not grant permissions: the server must authorize the bound identity.
 - Applying an editor candidate updates the local canvas/YAML only. Applying a
   new-workflow candidate only enables the separate create action. Neither
   implicitly saves, publishes or executes a workflow.
+- The editable canvas and YAML use the stored draft document (`editor-draft.specJson`),
+  not the read API projection that can attach `updatedAt` / `facade` or replace
+  `version` with the deploy version. This read does not require Git. Recognized
+  legacy YAML wrappers and a stored `version: null` can still be displayed;
+  neither grants a save baseline or changes the unified-save contract. If the stored
+  document changes before the separate save baseline is read, saving stays blocked
+  and the local draft is retained.
 - Save validates the submitted snapshot and requires both database and Git
   success. A partial save is an error, not success or permission to publish.
   Publication is a separate confirmation; if save succeeds but publication

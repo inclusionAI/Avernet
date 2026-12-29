@@ -39,7 +39,9 @@ export function EditorAuthoringToolbar({ authoring, canEdit, busy, onSettings, o
           </TooltipTrigger>
           <TooltipContent>{spec.id}</TooltipContent>
         </Tooltip>
-        {spec.version !== undefined && <span className="shrink-0 rounded bg-muted px-1.5 py-0.5">v{spec.version}</span>}
+        {spec.version !== undefined && spec.version !== null && (
+          <span className="shrink-0 rounded bg-muted px-1.5 py-0.5">v{spec.version}</span>
+        )}
         <span role="status" aria-label="草稿状态" className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${authoring.dirty ? 'bg-muted text-foreground' : 'bg-primary/10 text-primary'}`}>
           {authoring.dirty ? '未保存' : '已读取保存态'}
         </span>

@@ -1,20 +1,20 @@
 /** @jest-environment jsdom */
+import { editorYaml } from '@/domain/taskEscortParity/editor';
+import type { EditorSpec } from '@/domain/taskEscortParity/editorTypes';
 import type { TaskEscortParityContext } from '@/domain/taskEscortParity/types';
 import { WorkflowEditorPage } from '@/pages/TaskEscort/parity/editor/WorkflowEditorPage';
-import { backendRequest } from '@/services/backendApi/httpClient';
-import { workflowAuthoringService } from '@/services/taskEscortParity/workflowAuthoringService';
+import { backendRequest, type BackendRequestOptions } from '@/services/backendApi/httpClient';
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { TextDecoder, TextEncoder } from 'node:util';
 import { installReactFlowGeometry } from '../mocks/reactFlowGeometry';
 
 jest.mock('@/services/backendApi/httpClient', () => ({ backendRequest: jest.fn() }));
 jest.mock('@umijs/max', () => ({ history: jest.requireActual('history').createMemoryHistory() }));
-jest.mock('@/services/taskEscortParity/workflowAuthoringService', () => ({
-  workflowAuthoringService: { readBaseline: jest.fn() },
-}));
 let restoreGeometry: () => void;
 beforeAll(() => {
   restoreGeometry = installReactFlowGeometry();
+  Object.assign(globalThis, { TextDecoder, TextEncoder });
 });
 afterAll(() => restoreGeometry());
 const request = backendRequest as jest.Mock;
@@ -63,8 +63,26 @@ const workflows = [
     ownerId: null,
   },
 ];
+const draftToken = '1'.repeat(64);
+const draftHead = 'a'.repeat(40);
+function draftRow(value: EditorSpec, token = draftToken) {
+  return { workflowId: value.id, packId: 'pack', specJson: JSON.stringify(value), draftToken: token };
+}
+function packSnapshot(value: EditorSpec, head = draftHead) {
+  return {
+    workflowId: value.id,
+    packId: 'pack',
+    baseRef: `origin/wf/${value.id}`,
+    baseCommit: head,
+    draftHead: head,
+    versionFiles: [['workflow.pack.yaml', `id: pack\nworkflows: [${value.id}]\n`], [`workflows/${value.id}.yaml`, editorYaml(value)]]
+      .map(([path, text]) => ({ path, mode: '100644', contentBase64: Buffer.from(text).toString('base64') })),
+  };
+}
 function respond(url: string, options: { params: Record<string, unknown> }) {
   if (url.endsWith('/access')) return Promise.resolve({ workflowId: 'wf', canView: true, canEdit: true });
+  if (url.endsWith('/editor-draft')) return Promise.resolve(draftRow(spec));
+  if (url.endsWith('/pack-version?version=draft')) return Promise.resolve(packSnapshot(spec));
   if (url.endsWith('/history')) return Promise.resolve({ workflowId: 'wf', history: releases, active: releases[1] });
   if (url.includes('/history/by-deploy/'))
     return Promise.resolve({
@@ -93,18 +111,6 @@ function respond(url: string, options: { params: Record<string, unknown> }) {
   return Promise.resolve(spec);
 }
 beforeEach(() => {
-  jest.mocked(workflowAuthoringService.readBaseline).mockResolvedValue({
-    workflowId: 'wf',
-    userId: 'alice',
-    spec,
-    packId: 'pack',
-    rawPackId: 'pack',
-    draftToken: 'baseline',
-    specJson: JSON.stringify(spec),
-    sourceVersion: 'current',
-    sourceCommit: 'a'.repeat(40),
-    expectedSavedHead: 'a'.repeat(40),
-  });
   request.mockReset().mockImplementation(respond);
   jest.mocked(context.navigate).mockClear();
 });
@@ -130,6 +136,102 @@ it('keeps workflow identity, version and live dirty state together beside separa
   fireEvent.click(screen.getByRole('button', { name: '重做' }));
   expect(status).toHaveTextContent('未保存');
   expect(request.mock.calls.every(([, options]) => options.method === 'GET')).toBe(true);
+});
+
+it('opens a new workflow from its raw draft and saves YAML without copying read-API metadata', async () => {
+  const initial: EditorSpec = {
+    id: 'wf', title: '空白工作流', version: '1.0.0', nodes: [{ id: 'wf_start', title: '开始', executor: { type: 'done' } }],
+  };
+  const edited = { ...initial, title: '修改后的工作流', extension: { keep: true }, content: '保留自定义内容' };
+  let stored = initial;
+  let token = draftToken;
+  let head = draftHead;
+  request.mockImplementation(async (url: string, options: BackendRequestOptions) => {
+    if (url.endsWith('/access')) return { workflowId: 'wf', canView: true, canEdit: true };
+    if (url.endsWith('/workflows/wf')) return { ...initial, updatedAt: 1798510962000 };
+    if (url.endsWith('/editor-draft')) return draftRow(stored, token);
+    if (url.endsWith('/pack-version?version=draft')) return packSnapshot(stored, head);
+    const input = options.data as { spec?: EditorSpec; specJson?: string; requestId?: string };
+    if (url.endsWith('/workflows/validate')) return { valid: true, issues: [], normalizedSpec: input.spec };
+    if (url.endsWith('/unified-save') && options.method === 'GET') return { protocol: 'workflow-unified-save-v1' };
+    if (url.endsWith('/unified-save') && options.method === 'POST') {
+      stored = JSON.parse(input.specJson!);
+      token = '2'.repeat(64);
+      head = 'b'.repeat(40);
+      return {
+        requestId: input.requestId,
+        outcome: 'confirmed',
+        reconciliationRequired: false,
+        evidence: { db: 'confirmed', git: 'confirmed', inputHash: '3'.repeat(64), commit: head, draftToken: token },
+      };
+    }
+    throw new Error(`Unexpected request ${url}`);
+  });
+  render(<WorkflowEditorPage context={context} workflows={workflows} />);
+  await screen.findByRole('button', { name: /开始.*done/ });
+  const save = screen.getByRole('button', { name: '保存工作流' });
+  await waitFor(() => expect(save).toBeEnabled());
+  expect(screen.queryByText(/保存基线已变化/)).not.toBeInTheDocument();
+  expect(request.mock.calls.some(([url]) => url.endsWith('/workflows/wf'))).toBe(false);
+  expect(request.mock.calls.every(([, options]) => options.method === 'GET')).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'YAML' }));
+  const yaml = screen.getByRole('textbox', { name: '工作流 YAML' });
+  expect(yaml).toHaveValue(editorYaml(initial));
+  fireEvent.change(yaml, { target: { value: editorYaml(edited) } });
+  fireEvent.click(screen.getByRole('button', { name: '校验 YAML' }));
+  const apply = screen.getByRole('button', { name: '应用 YAML 到画布' });
+  await waitFor(() => expect(apply).toBeEnabled());
+  fireEvent.click(apply);
+  expect(request.mock.calls.some(([url]) => url.endsWith('/unified-save'))).toBe(false);
+  fireEvent.click(save);
+  expect(await screen.findByText('工作流已保存，尚未发布。')).toBeInTheDocument();
+  expect(stored).toEqual(edited);
+  expect(request.mock.calls.filter(([url, options]) => url.endsWith('/unified-save') && options.method === 'POST'))
+    .toEqual([[expect.any(String), expect.objectContaining({ data: expect.objectContaining({
+      expectedDraftToken: draftToken, expectedSavedHead: draftHead, specJson: JSON.stringify(edited),
+    }) })]]);
+  expect(request.mock.calls.some(([url]) => url.includes('/editor-deploy/'))).toBe(false);
+});
+
+it('renders a legacy content-only database draft without granting a save baseline', async () => {
+  request.mockImplementation((url: string, options: { params: Record<string, unknown> }) =>
+    url.endsWith('/editor-draft')
+      ? Promise.resolve({ ...draftRow(spec), specJson: JSON.stringify({ content: editorYaml(spec) }) })
+      : respond(url, options),
+  );
+  render(<WorkflowEditorPage context={context} workflows={workflows} />);
+  expect(await screen.findByRole('button', { name: /准备数据.*cli-script/ })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: '重试保存基线' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '保存工作流' })).toBeDisabled();
+  expect(request.mock.calls.some(([url]) => url.endsWith('/workflows/wf') || url.endsWith('/unified-save'))).toBe(false);
+});
+
+it('shows a stored null version verbatim in YAML without treating it as a valid save baseline', async () => {
+  request.mockImplementation((url: string, options: { params: Record<string, unknown> }) =>
+    url.endsWith('/editor-draft')
+      ? Promise.resolve({ ...draftRow(spec), specJson: JSON.stringify({ ...spec, version: null }) })
+      : respond(url, options),
+  );
+  render(<WorkflowEditorPage context={context} workflows={workflows} />);
+  expect(await screen.findByRole('button', { name: /准备数据.*cli-script/ })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: '重试保存基线' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '保存工作流' })).toBeDisabled();
+  expect(screen.getByLabelText('工作流标识与版本')).not.toHaveTextContent(/\bv/);
+  fireEvent.click(screen.getByRole('button', { name: 'YAML' }));
+  expect(screen.getByRole('textbox', { name: '工作流 YAML' })).toHaveValue(editorYaml({ ...spec, version: null }));
+  expect(request.mock.calls.some(([url]) => url.endsWith('/workflows/wf') || url.endsWith('/unified-save'))).toBe(false);
+});
+
+it('rejects a legacy draft whose wrapper belongs to a different workflow', async () => {
+  request.mockImplementation((url: string, options: { params: Record<string, unknown> }) =>
+    url.endsWith('/editor-draft')
+      ? Promise.resolve({ ...draftRow(spec), specJson: JSON.stringify({ id: 'other', content: editorYaml(spec) }) })
+      : respond(url, options),
+  );
+  render(<WorkflowEditorPage context={context} workflows={workflows} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent(/身份|规格不属于当前工作流/);
+  expect(screen.queryByLabelText('工作流画布')).not.toBeInTheDocument();
+  expect(request.mock.calls.some(([url]) => url.endsWith('/workflows/wf'))).toBe(false);
 });
 
 it('exposes truncated workflow identity through keyboard tooltips rather than native title attributes', async () => {
@@ -240,7 +342,7 @@ it('preserves 403/malformed states, prevents scripts reads without edit access, 
   expect(screen.getByLabelText('工作流 YAML')).toHaveTextContent('vendorExtension');
   fireEvent.click(screen.getByRole('button', { name: '脚本文件' }));
   expect(await screen.findByText(/脚本读取需要工作流编辑权限和 Pack/)).toBeInTheDocument();
-  expect(request.mock.calls.some(([url]) => url.endsWith('/pack-scripts'))).toBe(false);
+  expect(request.mock.calls.some(([url]) => /\/(?:pack-scripts|editor-draft)$/.test(url))).toBe(false);
 });
 
 it('restores valid node deep link and resets evidence immediately across identity/workflow changes', async () => {
@@ -266,7 +368,7 @@ it('restores valid node deep link and resets evidence immediately across identit
   );
   expect(screen.queryByText('scripts/a.sh')).not.toBeInTheDocument();
   expect(screen.queryByRole('complementary', { name: '节点属性' })).not.toBeInTheDocument();
-  await waitFor(() => expect(request.mock.calls.some(([, options]) => options.params.user_id === 'bob')).toBe(true));
+  await waitFor(() => expect(request.mock.calls.some(([, options]) => options.params?.user_id === 'bob')).toBe(true));
   expect(request.mock.calls[0][1].signal.aborted).toBe(true);
   expect(resolveNext).toEqual(expect.any(Function));
 });
@@ -289,7 +391,9 @@ it('clears node focus when browser query removes the deep link, without refetchi
 
 it('shows malformed spec error with retry, and does not create fallback graph or nodes', async () => {
   request.mockImplementation((url: string, options: { params: Record<string, unknown> }) =>
-    url.endsWith('/workflows/wf') ? Promise.resolve({ ...spec, nodes: null }) : respond(url, options),
+    url.endsWith('/editor-draft')
+      ? Promise.resolve({ ...draftRow(spec), specJson: JSON.stringify({ ...spec, nodes: null }) })
+      : respond(url, options),
   );
   render(<WorkflowEditorPage context={context} workflows={workflows} />);
   expect(await screen.findByRole('alert')).toHaveTextContent('节点列表');
@@ -310,11 +414,11 @@ it('shows server Pack denial honestly and retries only that read', async () => {
   fireEvent.click(screen.getByRole('button', { name: '脚本文件' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Pack 读取权限');
   expect(screen.queryByLabelText('脚本内容')).not.toBeInTheDocument();
-  const workflowCalls = request.mock.calls.filter(([url]) => url.endsWith('/workflows/wf')).length;
+  const workflowCalls = request.mock.calls.filter(([url]) => url.endsWith('/editor-draft')).length;
   request.mockImplementation(respond);
   fireEvent.click(screen.getByRole('button', { name: '重试读取' }));
   expect(await screen.findByLabelText('脚本内容')).toHaveTextContent('echo actual-content');
-  expect(request.mock.calls.filter(([url]) => url.endsWith('/workflows/wf'))).toHaveLength(workflowCalls);
+  expect(request.mock.calls.filter(([url]) => url.endsWith('/editor-draft'))).toHaveLength(workflowCalls);
 });
 
 it('never reads spec, history or scripts when view permission is explicitly denied', async () => {
