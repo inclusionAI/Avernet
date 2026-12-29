@@ -96,7 +96,12 @@ async def test_read_file_raises_on_proxy_routing_404():
     absence/unavailability conflation the surrounding guard exists to prevent.
     """
     from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
-    for marker in ("BOT_NOT_FOUND", "NO_DEVICES_FOUND"):
+    for marker in (
+        "BOT_NOT_FOUND",
+        "NO_DEVICES_FOUND",
+        "NO_ACTIVE_DEVICES",
+        "MACHINE_NOT_FOUND",
+    ):
         err_resp = httpx.Response(
             status_code=404,
             json={"detail": {"error": marker, "message": "gone", "bot_uuid": "b1"}},
@@ -270,7 +275,12 @@ async def test_list_dir_raises_on_proxy_routing_404():
     """A proxy 404 still means the Bot/device cannot be reached."""
     from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
 
-    for marker in ("BOT_NOT_FOUND", "NO_DEVICES_FOUND"):
+    for marker in (
+        "BOT_NOT_FOUND",
+        "NO_DEVICES_FOUND",
+        "NO_ACTIVE_DEVICES",
+        "MACHINE_NOT_FOUND",
+    ):
         response = httpx.Response(
             status_code=404,
             json={"detail": {"error": marker, "message": "gone"}},
@@ -1265,19 +1275,137 @@ async def test_delete_tree_transport_failure_twice_stays_false(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_delete_tree_retry_device_404_means_goal_met(monkeypatch):
-    """AC5: transient then device-level 404 — the target is already gone → True.
+    """AC5: transient then the device's own not-found verdict — goal met → True.
 
-    The is_proxy_routing_failure split is deliberately the file's established
-    one (read_file/list_dir use it), looser than teclaw's body-naming check —
-    a module-consistent choice, not an oversight.
+    The device file router maps a missing target to
+    ``HTTPException(404, detail=str(FileNotFoundError))`` — a detail string that
+    names the path (``engine/community/api/file/router.py`` ``_map_fs_error``).
+    After a transient first attempt, only that explicit named-path verdict
+    proves the delete's goal met; judgment is positive and fail-closed,
+    mirroring teclaw's ``_engine_names_the_missing_path``.
     """
     _no_remove_backoff(monkeypatch)
     from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
     transport = _make_transport(
-        side_effect=[_status_response(500), _status_response(404, content=b"not found")]
+        side_effect=[
+            _status_response(500),
+            _status_response(
+                404,
+                content=b'{"detail": "[Errno 2] No such file or directory: \'/dir\'"}',
+            ),
+        ]
     )
     fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
     assert await fs.delete_tree("/dir") is True
+    assert transport.post.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_delete_file_retry_device_404_means_goal_met(monkeypatch):
+    """AC5 for ``delete_file``: transient then the device's own not-found verdict → True."""
+    _no_remove_backoff(monkeypatch)
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    transport = _make_transport(
+        side_effect=[
+            _status_response(500),
+            _status_response(
+                404,
+                content=b'{"detail": "[Errno 2] No such file or directory: \'/f\'"}',
+            ),
+        ]
+    )
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+    assert await fs.delete_file("/f") is True
+    assert transport.post.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_delete_tree_retry_transport_failure_then_device_404_means_goal_met(monkeypatch):
+    """AC4→AC5 chain: unknown-outcome transport failure, then the retry's
+    device not-found verdict — the attempt before it cannot be proven landed,
+    but the retry's named-path 404 is the device answering for the target."""
+    _no_remove_backoff(monkeypatch)
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    transport = _make_transport(
+        side_effect=[
+            httpx.ConnectError("connection reset"),
+            _status_response(
+                404,
+                content=b'{"detail": "[Errno 2] No such file or directory: \'/dir\'"}',
+            ),
+        ]
+    )
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+    assert await fs.delete_tree("/dir") is True
+    assert transport.post.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "body",
+    [
+        # transparent-proxy routing failures: the bot/device is gone, not the file —
+        # secbaas raises these 404s before the request reaches the device
+        pytest.param(
+            b'{"detail": {"error": "NO_ACTIVE_DEVICES", "message": "no active instance", "bot_uuid": "b1"}}',
+            id="proxy-no-active-devices",
+        ),
+        pytest.param(
+            b'{"detail": {"error": "MACHINE_NOT_FOUND", "message": "machine gone", "bot_uuid": "b1"}}',
+            id="proxy-machine-not-found",
+        ),
+        pytest.param(
+            b'{"detail": {"error": "BOT_NOT_FOUND", "message": "gone", "bot_uuid": "b1"}}',
+            id="proxy-bot-not-found",
+        ),
+        # FastAPI's default route-miss body: route-level ambiguity, not a verdict
+        pytest.param(b'{"detail": "Not Found"}', id="route-miss"),
+        # ambiguous/empty/non-JSON bodies prove nothing and must fail closed
+        pytest.param(b"not found", id="plain-text"),
+        pytest.param(b"", id="empty-body"),
+    ],
+)
+async def test_delete_tree_retry_ambiguous_404_fails_closed(monkeypatch, body):
+    """A retry-404 that is not the device file router's named-path verdict
+    (proxy routing error dict / route-miss generic text / ambiguous body) is
+    unavailability, never proven absence — ``False`` per the fail-closed
+    contract; a false ``True`` would clear DB records for files still there."""
+    _no_remove_backoff(monkeypatch)
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    transport = _make_transport(
+        side_effect=[_status_response(500), _status_response(404, content=body)]
+    )
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+    assert await fs.delete_tree("/dir") is False
+    assert transport.post.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(
+            b'{"detail": {"error": "NO_ACTIVE_DEVICES", "message": "no active instance", "bot_uuid": "b1"}}',
+            id="proxy-no-active-devices",
+        ),
+        pytest.param(
+            b'{"detail": {"error": "MACHINE_NOT_FOUND", "message": "machine gone", "bot_uuid": "b1"}}',
+            id="proxy-machine-not-found",
+        ),
+        pytest.param(b'{"detail": "Not Found"}', id="route-miss"),
+        pytest.param(b"not found", id="plain-text"),
+        pytest.param(b"", id="empty-body"),
+    ],
+)
+async def test_delete_file_retry_ambiguous_404_fails_closed(monkeypatch, body):
+    """``delete_file`` honours the same positive fail-closed retry-404 split."""
+    _no_remove_backoff(monkeypatch)
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    transport = _make_transport(
+        side_effect=[_status_response(500), _status_response(404, content=body)]
+    )
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+    assert await fs.delete_file("/f") is False
     assert transport.post.call_count == 2
 
 

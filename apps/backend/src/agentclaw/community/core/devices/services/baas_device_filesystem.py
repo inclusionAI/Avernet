@@ -38,8 +38,16 @@ logger = get_logger()
 
 # The transparent-proxy router answers 404 for its OWN routing failures, using these
 # markers in the error body. They mean "this bot/device is gone" — unavailability —
-# never "that file does not exist".
-_PROXY_ROUTING_ERRORS = frozenset({"BOT_NOT_FOUND", "NO_DEVICES_FOUND"})
+# never "that file does not exist". ``NO_ACTIVE_DEVICES`` and ``MACHINE_NOT_FOUND``
+# belong here too: secbaas' ``invoke-http`` router raises
+# ``HTTPException(404, detail={"error": "NO_ACTIVE_DEVICES" | "MACHINE_NOT_FOUND", ...})``
+# when the bot has no active device instance / the machine record is missing
+# (``bot_service/http_router.py`` NoActiveDevicesError and the
+# ``DEVICE_CREATION_ERROR_TO_HTTP_STATUS`` offline table), *before* the request
+# reaches the device.
+_PROXY_ROUTING_ERRORS = frozenset(
+    {"BOT_NOT_FOUND", "NO_DEVICES_FOUND", "NO_ACTIVE_DEVICES", "MACHINE_NOT_FOUND"}
+)
 
 # The device answers a read with the whole file as one HTTP payload and refuses
 # payloads above its own limit with 413 — so a baas read is a whole-file-into-
@@ -109,9 +117,10 @@ def _is_proxy_routing_failure(response: httpx.Response) -> bool:
     "no such file" from "no such bot"; only the body can.
 
     Anything that is not one of the proxy's own markers is read as the device's own
-    answer, because the proxy emits only these two 404s itself — every other 404
-    travelled through it from the device. (Its "no active devices" case is a 503, so it
-    never reaches this branch.)
+    answer, because the proxy emits only these 404s itself — every other 404
+    travelled through it from the device. Its "no active devices" and
+    "machine record missing" cases answer 404 too (see
+    ``_PROXY_ROUTING_ERRORS``), so they are routing failures here as well.
 
     The cloud ``BaasInvokeTransport`` does not use this router — it resolves the device
     via ``get_http_info`` first and raises ``BaasServiceError`` when there is none — so
@@ -128,6 +137,40 @@ def _is_proxy_routing_failure(response: httpx.Response) -> bool:
     detail = payload.get("detail")
     candidates = (detail, payload) if isinstance(detail, dict) else (payload,)
     return any(c.get("error") in _PROXY_ROUTING_ERRORS for c in candidates)
+
+
+# FastAPI's default body for an unrouted 404 — ``{"detail": "Not Found"}`` — is NOT
+# the device file router's not-found verdict (an ``HTTPException`` whose detail is
+# the ``FileNotFoundError`` text naming the path — see
+# ``engine/community/api/file/router.py`` ``_map_fs_error``). Only the latter proves
+# a delete's goal met on a retry; the generic text is route-level ambiguity and
+# fails closed. Mirrors ``teclaw_device_filesystem._ROUTE_MISS_404_DETAIL``.
+_ROUTE_MISS_404_DETAIL = "Not Found"
+
+
+def _engine_names_the_missing_path(response: httpx.Response) -> bool:
+    """Whether a 404 body is the device file router's not-found verdict.
+
+    The device file router maps a missing target to
+    ``HTTPException(404, detail=str(FileNotFoundError))`` — an error text that
+    names the path — while an unrouted path answers FastAPI's default
+    ``{"detail": "Not Found"}`` and a transparent-proxy routing failure answers a
+    structured dict (``{"error": "BOT_NOT_FOUND" | "NO_DEVICES_FOUND" |
+    "NO_ACTIVE_DEVICES" | "MACHINE_NOT_FOUND", ...}``). Only the named-path string
+    verdict is proof that the delete's goal is met; anything unparseable, empty,
+    dict-shaped, or the generic route-miss text is ambiguity and must not be
+    read as "already deleted" — the ``DeviceFileSystem.delete_tree`` contract
+    requires ambiguous 404s to fail closed.
+    """
+    try:
+        detail = response.json().get("detail")
+    except Exception:
+        return False
+    return (
+        isinstance(detail, str)
+        and bool(detail.strip())
+        and detail != _ROUTE_MISS_404_DETAIL
+    )
 
 
 class BaasDeviceFileSystem(DeviceFileSystem):
@@ -456,15 +499,19 @@ class BaasDeviceFileSystem(DeviceFileSystem):
         two transient failures in a row surface ``False`` like before.
 
         Status answers are final on the attempt that produced them, with one
-        nuance: the retry's device-level 404 — a 404 that is not a
-        transparent-proxy routing failure, per the same verified split
-        ``read_file``/``list_dir`` already apply — is the device saying the
-        target is absent, so the first attempt is taken to have landed and
-        the delete's goal is met (``True``). A proxy-routing 404
-        (``BOT_NOT_FOUND`` / ``NO_DEVICES_FOUND``) means the bot/device is
-        gone, not the file: fail closed (``False``). The final failure keeps
-        the historical ERROR line byte-for-byte; the only new line is one
-        WARNING before the retry.
+        nuance: the retry's 404 is the goal met ONLY when the body is the
+        device file router's own not-found verdict — a JSON ``detail`` string
+        that names the missing path (``_engine_names_the_missing_path``, the
+        teclaw precedent). Every other retry-404 fails closed: transparent-
+        proxy routing failures (``BOT_NOT_FOUND`` / ``NO_DEVICES_FOUND`` /
+        ``NO_ACTIVE_DEVICES`` / ``MACHINE_NOT_FOUND`` — the bot/device is
+        gone, not the file), FastAPI's generic ``{"detail": "Not Found"}``
+        route miss, and any ambiguous/empty/non-JSON body all return
+        ``False``, honouring the ``DeviceFileSystem.delete_tree`` contract's
+        fail-closed requirement for ambiguous 404s. The final failure keeps
+        the historical ERROR line byte-for-byte; the only new lines are one
+        WARNING before the retry and one INFO when the retry's named-path
+        verdict proves the goal met.
         """
         for attempt in range(_REMOVE_MAX_ATTEMPTS):
             try:
@@ -478,9 +525,9 @@ class BaasDeviceFileSystem(DeviceFileSystem):
                 if (
                     attempt > 0
                     and e.response.status_code == 404
-                    and not _is_proxy_routing_failure(e.response)
+                    and _engine_names_the_missing_path(e.response)
                 ):
-                    logger.debug(
+                    logger.info(
                         "[%s.%s] already absent after retry: %s",
                         type(self).__name__, op, target_path,
                     )
