@@ -18,7 +18,6 @@ from agentclaw.community.core.acli_clis.operations import (
     CANCEL_TASK_TYPE,
     OPERATION_TASK_DEADLINE_SECONDS,
     OPERATION_TASK_TYPE,
-    POLL_SECONDS,
     AcliRuntime,
     OperationKind,
     OperationPayload,
@@ -44,6 +43,7 @@ if TYPE_CHECKING:
 
 logger = get_logger()
 CLI_DELIVERY_TASK_TYPE = "acli.managed_delivery"
+POLL_SECONDS = 5.0
 _DRAIN_DEADLINE_SECONDS = 24 * 60 * 60
 _BATCH_GRANT_TIMEOUT_SECONDS = 5.0
 
@@ -145,7 +145,8 @@ class ManagedCliDelivery:
         task = self.current_task(bot_pk=bot_pk, stage=stage)
         if task is not None:
             if (task.payload or {}).get("managed"):
-                self.repository.bind_task(scope=scope, bot_pk=bot_pk, stage=stage, task=task)
+                if not self.repository.is_task_bound(bot_pk=bot_pk, stage=stage, task=task):
+                    self.repository.bind_task(scope=scope, bot_pk=bot_pk, stage=stage, task=task)
                 if task.status in TERMINAL_STATUSES:
                     self.repository.settle(scope=scope, bot_pk=bot_pk, stage=stage, task=task)
             if task.status not in TERMINAL_STATUSES:

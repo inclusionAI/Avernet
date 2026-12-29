@@ -532,3 +532,58 @@ async def test_cancel_waits_for_snapshot_writer_and_republishes_restored_state(d
     assert (await ops.wait(op, 10)).state == "cancelled", op.error
     assert not (root / "bin/alpha").exists()
     assert _pointer(directory)["cli_codes"] == []
+
+
+def test_snapshot_excludes_npm_and_xdg_caches_while_preserving_ledger_and_gzip_compat(
+    tmp_path, monkeypatch,
+):
+    root, directory = tmp_path / "root", tmp_path / "draft"
+    (root / "bin").mkdir(parents=True)
+    (root / "bin/alpha").write_text("alpha-bin")
+    ledger_record = root / "acli-home/.acli/tools/records/alpha.json"
+    ledger_record.parent.mkdir(parents=True)
+    ledger_record.write_text('{"name":"alpha"}')
+    # Legacy container caches under acli-home must be excluded from the archive.
+    (root / "acli-home/.npm/_cacache/content-v2").mkdir(parents=True)
+    (root / "acli-home/.npm/_cacache/content-v2/blob").write_bytes(b"npm-cache" * 1024)
+    (root / "acli-home/.cache/pip").mkdir(parents=True)
+    (root / "acli-home/.cache/pip/wheel.whl").write_bytes(b"xdg-cache" * 1024)
+    # A nested directory with a similar name outside acli-home stays intact.
+    (root / "lib/node_modules/pkg/.cache").mkdir(parents=True)
+    (root / "lib/node_modules/pkg/.cache/keep.txt").write_text("keep")
+
+    seen_compresslevels: list[int] = []
+    seen_buffer_sizes: list[int] = []
+    real_gzip = snapshot.gzip.GzipFile
+    real_buffered_writer = snapshot.io.BufferedWriter
+
+    def track_gzip(*args, **kwargs):
+        seen_compresslevels.append(kwargs.get("compresslevel"))
+        return real_gzip(*args, **kwargs)
+
+    def track_buffered_writer(*args, **kwargs):
+        seen_buffer_sizes.append(kwargs.get("buffer_size"))
+        return real_buffered_writer(*args, **kwargs)
+
+    monkeypatch.setattr(snapshot.gzip, "GzipFile", track_gzip)
+    monkeypatch.setattr(snapshot.io, "BufferedWriter", track_buffered_writer)
+
+    snapshot.publish_snapshot(root, directory, ["alpha"])
+
+    assert seen_compresslevels == [1]
+    assert seen_buffer_sizes[0] == 4 * 1024 * 1024
+    pointer = _pointer(directory)
+    archive = directory / pointer["archive"]
+    raw = archive.read_bytes()
+    # RFC 1952 gzip magic header + SHA-256 & size metadata integrity
+    assert raw[:2] == b"\x1f\x8b"
+    assert pointer["sha256"] == hashlib.sha256(raw).hexdigest()
+    assert pointer["size_bytes"] == len(raw)
+    assert snapshot.has_committed_snapshot(directory)
+    with tarfile.open(archive, mode="r:gz") as tar:
+        names = set(tar.getnames())
+    assert "bin/alpha" in names
+    assert "acli-home/.acli/tools/records/alpha.json" in names
+    assert "lib/node_modules/pkg/.cache/keep.txt" in names
+    assert not any(name == "acli-home/.npm" or name.startswith("acli-home/.npm/") for name in names)
+    assert not any(name == "acli-home/.cache" or name.startswith("acli-home/.cache/") for name in names)
