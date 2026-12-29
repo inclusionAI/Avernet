@@ -6,7 +6,7 @@
 
 ## 1. 确认牌桌就绪（约 5 分钟）
 
-在 Linux、macOS 或装好 Linux 发行版的 WSL 中使用 Bash。先按[官方教程](../../../docs/undercover-game-tutorial.zh-CN.md)完成工具安装、`setup bcs_frontend` 和可用模型配置。用已有 OpenClaw 模型配置时选择 `home`。在仓库根目录启动尚未运行的服务。
+在 Linux、macOS 或装好 Linux 发行版的 WSL 中使用 Bash。先按[官方教程](../../../docs/undercover-game-tutorial.zh-CN.md)完成工具安装、`setup bcs_frontend` 和可用模型配置。用已有 OpenClaw 模型配置时选择 `home`；也可不写 `.env.local`，直接设置临时环境变量 `SINGLEBOX_MODEL_CONFIG_MODE=manual`、`OPENCLAW_OPENAI_BASE_URL`、`OPENCLAW_OPENAI_MODEL_ID`、`OPENCLAW_OPENAI_API_KEY` 启动（配置仅写 `SecretRef`，明文密钥不落盘）。在仓库根目录启动尚未运行的服务。
 
 ```bash
 ./singlebox/singlebox.sh start bcs_frontend
@@ -104,4 +104,4 @@ Windows PowerShell 下先执行 `py -3.12 -m venv .venv`，后续将 `.venv/bin/
 - **遗言被拒绝**。断线会清掉底牌。恢复后需先收到同局带牌的发言或投票节点，才能校验遗言。
 - **三个统计文件不齐**。先核对最后打印的会话与主持人目录。重新执行 `--group` 会另开新局，已有完整结果应使用 `--summarize`。
 
-[接入笔记](INTEGRATION-NOTE.zh-CN.md) 记录了合约、实现取舍、离线实测及仍需真机验证的部分。
+[接入笔记](INTEGRATION-NOTE.zh-CN.md) 记录了合约、实现取舍、离线实测及真实 3 局混合对局的脱敏验收结果。
