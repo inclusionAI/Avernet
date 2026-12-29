@@ -110,6 +110,8 @@ async fn mid_batch_drain_freezes_handled_cursor_before_unhandled_buffered_entrie
     rig.worker.create_spec(dispatch_spec(&d2)).await;
     rig.worker.create_spec(dispatch_spec(&d3)).await;
     let stream1 = rig.agent.start_stream();
+    rig.agent.on_start(Reply::Completed(Payload::Inline(serde_json::json!({"state": "completed"}))));
+    rig.agent.on_start(Reply::Completed(Payload::Inline(serde_json::json!({"state": "completed"}))));
     let id1 = rig.worker.notify_did(&d1).await;
     let _id2 = rig.worker.notify_did(&d2).await;
     let _id3 = rig.worker.notify_did(&d3).await;
@@ -141,8 +143,6 @@ async fn mid_batch_drain_freezes_handled_cursor_before_unhandled_buffered_entrie
         Some(format!("{}-{}", id1.major, id1.minor).as_str())
     );
 
-    rig.agent.on_start(Reply::Completed(Payload::Inline(serde_json::json!({"state": "completed"}))));
-    rig.agent.on_start(Reply::Completed(Payload::Inline(serde_json::json!({"state": "completed"}))));
     until("target processed buffered d2 and d3", || async {
         let p2 = rig.store.model.get_json(&layout().disp(&d2).unwrap()).await.unwrap().unwrap()
             .value["execution"]["phase"].clone();
@@ -565,4 +565,167 @@ async fn not_ready_confirmation_path_confirms_without_installing_seed_and_malfor
     })
     .await;
     task.abort();
+}
+
+/// Owner store that commits `handoff()` to `inner` immediately, notifies
+/// `committed`, and then pauses before returning the `Accepted` response so
+/// `own_partition()` observes the newly committed target claim first.
+struct DelayedHandoffReplyOwners {
+    inner: MemoryOwners,
+    hold_next_handoff: AtomicBool,
+    committed: tokio::sync::Notify,
+    release_reply: tokio::sync::Notify,
+}
+
+#[async_trait]
+impl ShardLeasePort for DelayedHandoffReplyOwners {
+    async fn claim(&self, req: ClaimShard) -> Result<LeaseClaim, StoreError> {
+        self.inner.claim(req).await
+    }
+    async fn current(&self, shard: ShardId) -> Result<Option<ShardRecord>, StoreError> {
+        self.inner.current(shard).await
+    }
+    async fn handoff(&self, req: HandoffRequest) -> Result<HandoffOutcome, StoreError> {
+        let outcome = self.inner.handoff(req).await?;
+        if self.hold_next_handoff.swap(false, Ordering::SeqCst) {
+            self.committed.notify_one();
+            self.release_reply.notified().await;
+        }
+        Ok(outcome)
+    }
+    async fn source_done(&self, target: &ShardClaim, id: &RequestId) -> Result<bool, StoreError> {
+        self.inner.source_done(target, id).await
+    }
+    async fn clear_handoff(&self, target: &ShardClaim, id: &RequestId) -> Result<bool, StoreError> {
+        self.inner.clear_handoff(target, id).await
+    }
+}
+
+#[tokio::test]
+async fn ownership_discovery_before_handoff_reply_preserves_seed_without_rewinding() {
+    let mut rig = Rig::new().await;
+    let members = members(&mut rig);
+    let d1 = Did("s0042.7f3a9c.b21e.n1.a1".into());
+    let d2 = did(); // n2 — matches `disp_key()` used by `ScriptedAgent::log`
+    let d3 = Did("s0042.7f3a9c.b21e.n3.a1".into());
+    rig.worker.create_spec(dispatch_spec(&d1)).await;
+    rig.worker.create_spec(dispatch_spec(&d2)).await;
+    rig.worker.create_spec(dispatch_spec(&d3)).await;
+    let id1 = rig.worker.notify_did(&d1).await;
+    let _id2 = rig.worker.notify_did(&d2).await;
+
+    // conn-03 owns partition 0 at epoch 1 initially.
+    let from = rig.owners.set(0, &instance("conn-03"), 1);
+    use bcs_service_api::port::repo::distributed::ownership::{MembershipPort, RuntimeRole};
+    members
+        .register(
+            instance("conn-03"),
+            RuntimeRole::Connector,
+            "http://conn-03.example.test:8080".into(),
+            Duration::from_secs(3),
+        )
+        .await
+        .unwrap();
+
+    let delayed = Arc::new(DelayedHandoffReplyOwners {
+        inner: rig.owners.clone(),
+        hold_next_handoff: AtomicBool::new(true),
+        committed: tokio::sync::Notify::new(),
+        release_reply: tokio::sync::Notify::new(),
+    });
+    // Use `initial_tail_replay = 0`: if `own_partition()` lost the seed and
+    // installed `seed = None`, the feed would start at pure tail (`id2`) and
+    // skip `d2` completely.
+    let mut board = rig.board_config();
+    board.initial_tail_replay = 0;
+    let mut cfg = rig.config.clone();
+    cfg.me = instance("conn-07");
+    cfg.control_address = "http://conn-07.example.test:8080".into();
+    cfg.peer_timeout = Duration::from_secs(1);
+    let mut ports = rig.ports();
+    ports.partitions = delayed.clone();
+    ports.queue = Arc::new(queue_owned(
+        &rig.store,
+        members.clone(),
+        delayed.clone(),
+        board,
+    ));
+    let engine = ConnectorEngine::new(cfg, ports).unwrap();
+    rig.peers.add(&engine, "conn-07");
+    let looped = engine.clone();
+    let task = tokio::spawn(async move { looped.run().await });
+    until("conn-07 ready", || async { engine.snapshot().await.unwrap().ready }).await;
+    rig.store.clear();
+
+    rig.agent.on_start(Reply::Completed(Payload::Inline(serde_json::json!({"state": "completed"}))));
+    rig.agent.on_start(Reply::Completed(Payload::Inline(serde_json::json!({"state": "completed"}))));
+
+    let offer = HandoffRequest {
+        request_id: RequestId("handoff-discovery-first".into()),
+        from,
+        target: instance("conn-07"),
+        grace: Duration::from_secs(5),
+        resume_cursor: Some(format!("{}-{}", id1.major, id1.minor)),
+    };
+    let acceptor = engine.clone();
+    let accept_task = tokio::spawn(async move { acceptor.accept_handoff(offer).await });
+
+    // Wait until the handoff is committed in the store while `receive_handoff`
+    // is still blocked awaiting the store response.
+    delayed.committed.notified().await;
+
+    // `own_partition()` discovers epoch 2 first and must preserve `id1`, so
+    // `d2` is delivered via XREAD without `XREVRANGE` and `d1` is not replayed.
+    until("d2 processed before handoff reply returned", || async {
+        rig.store.model.get_json(&layout().disp(&d2).unwrap()).await.unwrap().unwrap()
+            .value["execution"]["phase"] == "ended"
+    })
+    .await;
+    assert_eq!(
+        rig.store.model.get_json(&layout().disp(&d1).unwrap()).await.unwrap().unwrap()
+            .value["execution"]["phase"],
+        "created",
+        "entries at or before the handoff seed must not be replayed"
+    );
+    assert_eq!(
+        rig.store.count("stream.range"),
+        0,
+        "staged handoff seed must avoid XREVRANGE tail fallback"
+    );
+    assert!(!accept_task.is_finished(), "receive_handoff is still awaiting reply");
+
+    // Process one more hint (`d3`) so `handled_cursor` advances to `id3` before
+    // the delayed handoff reply arrives.
+    let id3 = rig.worker.notify_did(&d3).await;
+    until("d3 processed before handoff reply returned", || async {
+        rig.store.model.get_json(&layout().disp(&d3).unwrap()).await.unwrap().unwrap()
+            .value["execution"]["phase"] == "ended"
+    })
+    .await;
+
+    // Now release the delayed `partitions.handoff()` response: `receive_handoff`
+    // finishes cleanly and must NOT rewind the active assignment back to `id1`.
+    delayed.release_reply.notify_one();
+    assert!(matches!(
+        accept_task.await.unwrap().unwrap(),
+        HandoffOutcome::Accepted(_)
+    ));
+    settle().await;
+    assert_eq!(rig.agent.count("start"), 2, "late handoff reply must not rewind and replay d2/d3");
+
+    // Retire conn-03, drain conn-07 to conn-09, and confirm it forwards `id3` (not rewound `id1`).
+    members.kill("conn-03");
+    let peer_c = rig.start_as("conn-09");
+    until("peer c ready", || async { peer_c.engine.snapshot().await.unwrap().ready }).await;
+    let outcome = engine.drain(Duration::from_secs(3)).await.unwrap();
+    assert_eq!(outcome, DrainOutcome::Drained);
+    let forwarded = rig.peers.requests.lock().unwrap().clone();
+    assert_eq!(forwarded.len(), 1);
+    assert_eq!(
+        forwarded[0].resume_cursor.as_deref(),
+        Some(format!("{}-{}", id3.major, id3.minor).as_str()),
+        "handled_cursor must remain at id3 after delayed handoff reply"
+    );
+    task.abort();
+    peer_c.task.abort();
 }

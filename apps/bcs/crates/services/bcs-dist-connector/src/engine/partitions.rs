@@ -30,7 +30,7 @@
 //! it offers a partition and retires right after, which makes it `Dead`; the
 //! new owner clears the handoff mark on its next round.
 
-use super::{ConnectorEngine, failed, lock};
+use super::{ConnectorEngine, Inner, failed, lock};
 use crate::config::Backoff;
 use bcs_dist_model::*;
 use bcs_service_api::port::repo::distributed::common::PageRequest;
@@ -128,6 +128,25 @@ pub(super) struct PendingRecovery {
     pub retry_after: Option<Instant>,
 }
 
+/// Key identifying an in-flight incoming handoff whose validated seed is staged
+/// before awaiting `partitions.handoff`: `(partition, target_epoch, request_id)`.
+type PendingSeedKey = (u32, u64, String);
+
+/// RAII guard that unstages an incoming handoff seed when `receive_handoff`
+/// returns, errors, or is cancelled.
+struct PendingSeedGuard {
+    inner: Arc<Inner>,
+    key: Option<PendingSeedKey>,
+}
+
+impl Drop for PendingSeedGuard {
+    fn drop(&mut self) {
+        if let Some(key) = self.key.take() {
+            lock(&self.inner.ownership).unstage_handoff_seed(&key);
+        }
+    }
+}
+
 /// This process's view of partition ownership.
 #[derive(Default)]
 pub(super) struct Ownership {
@@ -140,9 +159,47 @@ pub(super) struct Ownership {
     pub recover: Vec<PendingRecovery>,
     /// When a partition was first seen claimable (the HRW stagger starts).
     pub claimable_since: BTreeMap<u32, Instant>,
+    /// Validated seeds for in-flight `receive_handoff` calls, keyed by exact
+    /// `(partition, target_epoch, request_id)` with an active-call refcount.
+    pending_seeds: BTreeMap<PendingSeedKey, (String, usize)>,
 }
 
 impl Ownership {
+    fn stage_handoff_seed(&mut self, key: PendingSeedKey, seed: String) {
+        match self.pending_seeds.get_mut(&key) {
+            Some((_, refs)) => *refs += 1,
+            None => {
+                self.pending_seeds.insert(key, (seed, 1));
+            }
+        }
+    }
+
+    fn unstage_handoff_seed(&mut self, key: &PendingSeedKey) {
+        if let Some((_, refs)) = self.pending_seeds.get_mut(key) {
+            *refs = refs.saturating_sub(1);
+            if *refs == 0 {
+                self.pending_seeds.remove(key);
+            }
+        }
+    }
+
+    /// Installs a partition observed by `own_partition()`. If the store record
+    /// carries a handoff matching an in-flight `receive_handoff()` for the
+    /// exact `(partition, epoch, request_id)`, preserves its staged seed
+    /// atomically without rewinding any already-active assignment.
+    fn keep_discovered(
+        &mut self,
+        partition: u32,
+        claim: ShardClaim,
+        handoff_request_id: Option<&str>,
+    ) {
+        let seed = handoff_request_id.and_then(|request_id| {
+            self.pending_seeds
+                .get(&(partition, claim.owner.epoch.0, request_id.to_owned()))
+                .map(|(seed, _)| seed.clone())
+        });
+        self.keep(partition, claim, seed);
+    }
     /// Atomically publishes that this process owns `partition` under `claim`
     /// with optional validated handoff `seed`.
     ///
@@ -396,7 +453,8 @@ impl ConnectorEngine {
         };
         if let Some(record) = &current {
             if record.claim.owner.instance == *me {
-                lock(&inner.ownership).keep(partition, record.claim.clone(), None);
+                let handoff_id = record.handoff.as_ref().map(|h| h.request_id.0.as_str());
+                lock(&inner.ownership).keep_discovered(partition, record.claim.clone(), handoff_id);
                 if let Some(handoff) = &record.handoff {
                     // Allowed once the former owner is `Dead` (it retires
                     // right after a handoff); until then this is a no-op.
@@ -813,6 +871,19 @@ impl ConnectorEngine {
                 }
             },
             None => None,
+        };
+        // Stage the validated seed before awaiting `partitions.handoff` so
+        // `own_partition()` preserves it if it reads the committed record first.
+        let _staged_seed = match (&seed, request.from.owner.epoch.0.checked_add(1)) {
+            (Some(seed), Some(target_epoch)) => {
+                let key = (partition, target_epoch, request.request_id.0.clone());
+                lock(&inner.ownership).stage_handoff_seed(key.clone(), seed.clone());
+                Some(PendingSeedGuard {
+                    inner: inner.clone(),
+                    key: Some(key),
+                })
+            }
+            _ => None,
         };
         let outcome = timeout(inner.config.peer_timeout, inner.ports.partitions.handoff(request))
             .await
