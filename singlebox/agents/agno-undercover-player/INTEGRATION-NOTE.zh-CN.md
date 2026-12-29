@@ -172,3 +172,13 @@ Agno `Agent` 使用 `output_schema` 结构化输出，本地校验器检查字�
 
 需要了解底层协议时，可阅读 [BCN 接入指南](../../../docs/bot-integration.zh-CN.md)；
 游戏规则对应原有[玩家 skill](../6bots_undercover_game_profile/player-laochen/skills/undercover-game-player/SKILL.md)。
+
+## OpenClaw 兼容说明
+
+本验证在 OpenClaw 2026.12.19（openclaw >=2026.12）+ Node 24（v24.24.0）+ BCS 0.1.4-beta.3 环境下进行。接入 OpenClaw 机器人时需注意以下三点：
+
+1. loadConfig 兼容 shim（本地验证环境处理，未包含在本 PR 代码中）：openclaw >=2026.12 移除了 runtime.config.loadConfig，改为 config.current()；而 apps/bcs/crates/plugins/openclaw-channel-bcn/dist/ 下已编译的 BCN 插件仍调用旧 API，导致主持人每次只回"An error occurred while processing your message."，日志报 TypeError: rt.config.loadConfig is not a function。处理方法：在 setup/编译生成 dist 之后、启动机器人之前，对 apps/bcs/crates/plugins/openclaw-channel-bcn/dist/**/*.js 做文本替换 .config.loadConfig() → .config.current()（本验证共补 4 个文件；其余 16 处 loadConfig 字样经核查为可选链、保护判断或类型声明，无需替换）。注意：若在编译前运行该替换，dist 尚未生成，会补 0 个文件，必须在 setup 后重跑一次。该 shim 仅为本地验证环境处理，未包含在本 PR 代码中。
+2. gateway 300 秒轮询：机器人就绪等待默认 120 秒（BCS_LOCAL_BOTS_READY_TIMEOUT 未设置时 bots.sh/gateway.sh 取 120）；本验证将超时设为 300 秒（BCS_LOCAL_BOTS_READY_TIMEOUT=300），并将网关就绪轮询改为 300 秒（modules/gateway.sh 2 处替换）。机器人网关全部就绪后，singlebox.sh 再以各机器人保存的会话 token 调用 bcs-cli onboard 完成上线，bcs-cli list 应显示 7 个机器人（6 名 OpenClaw + Agno 玩家）。
+3. bcs.db 冲突处理：BCS 重启后，机器人以新 token 重连会被拒绝，报错 Conflict: Bot 'X' is already registered，bcs-cli list 只剩 Agno 玩家。原因是 bcs.db 的 bcs_bots 表仍保留旧注册（clean bots 不清库内注册）。处理：先停 BCS；备份 bcs_data/bcs.db（含 -wal/-shm）；从 bcs_bots 表删除 6 名 OpenClaw 机器人的旧注册行，保留 admin 与 Agno 玩家；重启 BCS；执行 restart bots（start bots 会因"Dynamic bot group is already running"拒绝）重新上线；以 bcs-cli list 验到 7 个机器人为止。bcs-cli 没有删除机器人的子命令，需直接操作数据库，操作前务必先停 BCS 并备份。
+
+补充：前端 8000 端口未起不影响验证（本环境 tailwindcss generate 报错，前端起不来；验证只用 BCS API 21000）。另：Gemini 模型偶发 503 UNAVAILABLE（高需求限流），属模型侧临时限流，重试即可。
