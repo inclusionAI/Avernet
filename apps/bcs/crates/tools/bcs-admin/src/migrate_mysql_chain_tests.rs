@@ -509,15 +509,35 @@ async fn assert_agent_code_lookup_plans(db: Arc<dyn DbPlugin>) -> Result<()> {
             40_i64,
         ),
         (
-            "agent_bots_negative_miss",
-            "EXPLAIN SELECT b.bot_uuid FROM bcs_bots b WHERE b.env=? AND b.is_deleted=0 AND b.actor_kind='bot' AND b.agent_code=? ORDER BY b.bot_uuid LIMIT 2",
+            "agent_bots_implicit_only",
+            "EXPLAIN SELECT b.bot_uuid, b.name, b.bot_info, b.created_by, b.status, b.agent_code AS matched_agent_code, \
+             COALESCE(b.provider_id, binding.provider_id) AS provider_id, COALESCE(b.provider_bot_ref, binding.provider_bot_ref) AS provider_bot_ref, \
+             p.config AS provider_config, p.disabled AS provider_disabled, binding.disabled AS binding_disabled, \
+             binding.provider_id AS binding_provider_id, binding.provider_bot_ref AS binding_provider_bot_ref \
+             FROM bcs_bots b LEFT JOIN bcs_provider_bot_bindings binding ON binding.bot_uuid=b.bot_uuid AND binding.env=b.env \
+             LEFT JOIN bcs_providers p ON p.provider_id=COALESCE(b.provider_id,binding.provider_id) AND p.env=b.env \
+             WHERE b.env=? AND b.is_deleted=0 AND b.actor_kind='bot' AND b.agent_code=? \
+             AND (COALESCE(b.provider_id,binding.provider_id) IS NULL OR JSON_UNQUOTE(JSON_EXTRACT(p.config, '$.downlink.auth_mode'))='agentpass') \
+             ORDER BY b.bot_uuid LIMIT 2",
+            vec![DbValue::from(env.as_str()), DbValue::from("agent-code-plan-hot")],
+            40_i64,
+        ),
+        (
+            "agent_bots_negative_miss_limit_1",
+            "EXPLAIN SELECT b.bot_uuid, b.name, b.bot_info, b.created_by, b.status, b.agent_code AS matched_agent_code, \
+             COALESCE(b.provider_id, binding.provider_id) AS provider_id, COALESCE(b.provider_bot_ref, binding.provider_bot_ref) AS provider_bot_ref, \
+             p.config AS provider_config, p.disabled AS provider_disabled, binding.disabled AS binding_disabled, \
+             binding.provider_id AS binding_provider_id, binding.provider_bot_ref AS binding_provider_bot_ref \
+             FROM bcs_bots b LEFT JOIN bcs_provider_bot_bindings binding ON binding.bot_uuid=b.bot_uuid AND binding.env=b.env \
+             LEFT JOIN bcs_providers p ON p.provider_id=COALESCE(b.provider_id,binding.provider_id) AND p.env=b.env \
+             WHERE b.env=? AND b.is_deleted=0 AND b.actor_kind='bot' AND b.agent_code=? ORDER BY b.bot_uuid LIMIT 1",
             vec![DbValue::from(env.as_str()), DbValue::from("agent-code-plan-nonexistent")],
             10_i64,
         ),
     ];
     for (label, sql, params, max_rows) in explain_cases {
         let rows = db.query(DbStatement::with_params(sql, params)).await?;
-        let key = db_get_column::<String>(&rows[0], "key")?;
+        let key = bcs_db_api::db_get_column_opt::<String>(&rows[0], "key")?.unwrap_or_default();
         let access_type = db_get_column::<String>(&rows[0], "type")?;
         let examined = db_get_column::<i64>(&rows[0], "rows")?;
         assert_eq!(key, "idx_agent_code", "{label}: expected idx_agent_code, got key={key} type={access_type} rows={examined}");
@@ -533,6 +553,15 @@ async fn assert_agent_code_lookup_plans(db: Arc<dyn DbPlugin>) -> Result<()> {
         Some("agent-code-plan-1501".to_string()),
     );
     assert!(repo.find_agent_registration("agent-code-plan-legacy-only").await?.is_none());
+    let implicit_page = repo.query_agent_bots(&AgentBotQuery {
+        agent_code: "agent-code-plan-hot".into(),
+        bot_uuid: None,
+        provider_id: None,
+        cursor: None,
+        limit: 2,
+        implicit_only: true,
+    }).await?;
+    assert_eq!(implicit_page.len(), 2);
     let end_page = repo.query_agent_bots(&AgentBotQuery {
         agent_code: "agent-code-plan-hot".into(),
         bot_uuid: None,

@@ -39,8 +39,10 @@ SQL fallback was retired after backfilling legacy rows so MySQL/OceanBase querie
 use `idx_agent_code` directly without scanning unindexed JSON payloads. Any
 deployment with unbackfilled `agent_code IS NULL` rows must run the backfill
 checklist in `apps/bcs/docs/agent-code-column-lookup-rollout.md` before upgrading
-(WS reconnect backfill also self-heals unbackfilled rows when `load_from_storage`
-observes a NULL column).
+(WS reconnect backfill only self-heals unaffiliated, non-Provider rows when
+reconnecting with both non-empty `agent_token` and `agent_code_header`;
+Provider-affiliated unbackfilled rows are rejected by
+`BotCore::protect_provider_identity` and require Step 2 SQL backfill).
 
 Legacy Bots can have null `name` or `summary`. Provider ID and reference come
 from persisted affiliation. Legacy delivery binding metadata is used only

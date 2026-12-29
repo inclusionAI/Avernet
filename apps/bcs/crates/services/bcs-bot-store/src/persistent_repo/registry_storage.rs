@@ -60,7 +60,7 @@ pub(super) fn project_capabilities_columns(
     };
     let bot_info_json = serde_json::to_string(&bot_info)
         .map_err(|e| ServiceError::InternalError(e.to_string()))?;
-    let (bot_info_assignment, bot_info_params) = bot_info_json_set(vec![
+    let mut json_updates = vec![
         ("$.summary", serde_json::to_value(&bot_info.summary)?),
         ("$.domains", serde_json::to_value(&bot_info.domains)?),
         ("$.skills", serde_json::to_value(&bot_info.skills)?),
@@ -69,9 +69,18 @@ pub(super) fn project_capabilities_columns(
             "$.binding_channels",
             serde_json::to_value(&bot_info.binding_channels)?,
         ),
-        ("$.agent_code", serde_json::to_value(&bot_info.agent_code)?),
         ("$.agent_token", serde_json::to_value(&bot_info.agent_token)?),
-    ])?;
+    ];
+    // Preserve any existing `bot_info.$.agent_code` on UPDATE when
+    // `caps.agent_code` is `None` (e.g. an unbackfilled row whose dedicated
+    // column is NULL and decoded to `None`), so routine reconnect/register/save
+    // writes do not permanently erase the legacy JSON value before backfill.
+    // Whole-row INSERTs still serialize the complete `bot_info` document via
+    // `bot_info_json`.
+    if bot_info.agent_code.is_some() {
+        json_updates.push(("$.agent_code", serde_json::to_value(&bot_info.agent_code)?));
+    }
+    let (bot_info_assignment, bot_info_params) = bot_info_json_set(json_updates)?;
     Ok(CapabilitiesColumns {
         name: caps.name.as_deref().unwrap_or(bot_uuid).to_string(),
         visibility: if caps.visibility.is_empty() {
@@ -367,10 +376,13 @@ impl PersistentBotRepo {
         };
 
         // `bcs_bots.agent_code` is the sole authoritative Agent identity column
-        // across all SQL read paths (lookup, discovery, and registry reload).
-        // Returning `None` when the column is NULL also lets `ws_dispatch`'s
-        // credential backfill self-heal unbackfilled rows on reconnect instead
-        // of skipping writes due to a stale JSON-only value.
+        // across SQL lookup, discovery, and registry reload paths
+        // (`control_plane_record_from_row` retains its legacy display fallback).
+        // Returning `None` when the column is NULL allows `ws_dispatch`'s
+        // credential backfill to self-heal unaffiliated (non-Provider) rows on
+        // reconnect when both non-empty `agent_token` and `agent_code_header`
+        // are present. Provider-affiliated unbackfilled rows are rejected by
+        // `BotCore::protect_provider_identity` and must be backfilled via SQL.
         let col_agent_code: Option<String> = db_get_column_opt(row, "agent_code").ok().flatten();
         let agent_code = match (col_agent_code, bot_info.agent_code) {
             (Some(code), _) => {
@@ -386,7 +398,7 @@ impl PersistentBotRepo {
                     request_id = %bcs_observability::CurrentRequestId,
                     bot_uuid = %bot_uuid,
                     source = "column_missing_legacy_json",
-                    "load_from_mysql: agent_code column is NULL despite legacy bot_info.agent_code; ignoring JSON fallback (run backfill or reconnect to heal)"
+                    "load_from_mysql: agent_code column is NULL despite legacy bot_info.agent_code; ignoring JSON fallback (run SQL backfill; WS reconnect self-heal only applies to unaffiliated bots)"
                 );
                 None
             }

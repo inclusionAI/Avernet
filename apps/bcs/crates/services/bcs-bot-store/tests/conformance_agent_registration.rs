@@ -135,10 +135,10 @@ async fn legacy_json_only_row_recovers_after_column_backfill_or_self_heal_save()
     let repo = PersistentBotRepo::with_sql_flavor(db.clone(), DbSqlFlavor::Sqlite);
     let env = bcs_config::resolve_env_str();
 
-    // Unbackfilled legacy row (agent_code column NULL, JSON carries agent_code).
+    // Unbackfilled unaffiliated legacy row (agent_code column NULL, JSON carries agent_code).
     insert(db.as_ref(), "legacy-1", "agent-upgrade", &env).await;
     db.execute(DbStatement::with_params(
-        "UPDATE bcs_bots SET agent_code=NULL, session_token=?, \
+        "UPDATE bcs_bots SET agent_code=NULL, provider_id=NULL, provider_bot_ref=NULL, session_token=?, \
          bot_info='{\"agent_code\":\"agent-upgrade\",\"summary\":\"before backfill\"}' WHERE bot_uuid='legacy-1'",
         vec!["legacy-upgrade".into()],
     )).await.unwrap();
@@ -149,10 +149,24 @@ async fn legacy_json_only_row_recovers_after_column_backfill_or_self_heal_save()
     assert!(repo.find_agent_registration("agent-upgrade").await.unwrap().is_none());
     assert!(repo.query_agent_bots(&query).await.unwrap().is_empty());
 
-    // Self-heal path (matching ws_dispatch::AgentCredentialBackfill): load_from_storage
-    // reports agent_code = None, so reconnect does not skip writing the dedicated column.
+    // Routine save_to_storage UPDATE when caps.agent_code is None must preserve
+    // the legacy bot_info.$.agent_code value instead of overwriting it with null.
     let mut caps = repo.load_from_storage("legacy-1").await.unwrap();
     assert_eq!(caps.agent_code, None);
+    caps.summary = Some("updated before backfill".into());
+    repo.save_to_storage("legacy-1", &caps).await.unwrap();
+    let raw_rows = db.query(DbStatement::new(
+        "SELECT bot_info FROM bcs_bots WHERE bot_uuid='legacy-1'",
+    )).await.unwrap();
+    let raw_bot_info: serde_json::Value = serde_json::from_str(
+        &raw_rows[0].get_string("bot_info").unwrap().unwrap(),
+    ).unwrap();
+    assert_eq!(raw_bot_info["agent_code"], "agent-upgrade");
+    assert_eq!(raw_bot_info["summary"], "updated before backfill");
+
+    // Self-heal path (matching ws_dispatch::AgentCredentialBackfill for unaffiliated rows):
+    // load_from_storage reports agent_code = None, so reconnect does not skip writing
+    // the dedicated column.
     caps.agent_code = Some("agent-upgrade".into());
     repo.save_to_storage("legacy-1", &caps).await.unwrap();
 

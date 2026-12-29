@@ -17,17 +17,27 @@ when both affiliation columns are null. Name/summary and unaffiliated Provider
 fields may be null. No writes, tokens, cache population or schema changes occur.
 SQLite conformance verifies isolation, errors and bounded query/row counts.
 The dedicated `bcs_bots.agent_code` column is the sole authoritative identity
-source for SQL reads (`find_agent_registration`, `query_agent_bots`,
-`lookup_bot_token` and `decode_registry_row`): the legacy `bot_info.agent_code`
-SQL OR fallback and `COALESCE(is_deleted/actor_kind)` wrappers have been removed
-so MySQL/OceanBase lookups use `idx_agent_code` directly. A row with
-`agent_code IS NULL` is invisible to `agent_code` lookups even if
-`bot_info.agent_code` is populated (mixed column + JSON-only rows resolve the
-column-populated row rather than conflicting). Returning `None` from
-`decode_registry_row` when the column is NULL also allows WS reconnect backfill
-(`ws_dispatch::AgentCredentialBackfill`) to self-heal unbackfilled rows instead
-of skipping writes. Pre-deployment backfill verification, monitoring and revert
-steps are documented in `apps/bcs/docs/agent-code-column-lookup-rollout.md`.
+source for SQL identity lookup and registry reload paths
+(`find_agent_registration`, `query_agent_bots`, `lookup_bot_token`, and
+`decode_registry_row` — which also backs `load_from_db` and cache-miss
+`get_agent_credentials`; `control_plane_record_from_row` in `control_plane.rs`
+retains its legacy `bot_info.agent_code` display fallback). The legacy
+`bot_info.agent_code` SQL OR fallback and `COALESCE(is_deleted/actor_kind)`
+wrappers have been removed so MySQL/OceanBase lookups use `idx_agent_code`
+directly. A row with `agent_code IS NULL` is invisible to `agent_code` lookups
+even if `bot_info.agent_code` is populated (mixed column + JSON-only rows
+resolve the column-populated row rather than conflicting). When `save_to_db`
+performs an UPDATE with `caps.agent_code == None`, it omits `$.agent_code` from
+`JSON_SET` so routine writes preserve any existing legacy `bot_info.$.agent_code`
+until backfill completes. Returning `None` from `decode_registry_row` when the
+column is NULL allows WS reconnect backfill
+(`ws_dispatch::AgentCredentialBackfill`) to self-heal unaffiliated
+(non-Provider) rows when reconnecting with both non-empty `agent_token` and
+`agent_code_header`; Provider-affiliated unbackfilled rows are rejected by
+`BotCore::protect_provider_identity` (`Provider Bot parent identity is immutable`)
+and must be backfilled via SQL. Pre-deployment backfill verification (MySQL and
+SQLite), monitoring and revert steps are documented in
+`apps/bcs/docs/agent-code-column-lookup-rollout.md`.
 
 `registered_bot_ids` projects only IDs of nondeleted Bots in the current environment.
 Session creation uses this read instead of cached Bot metadata: an offline registration
