@@ -44,6 +44,19 @@ impl PersistentBotRepo {
                 e
             })?;
 
+        // When populating a cold cache entry for a DB-existing Bot without a
+        // caller-supplied `agent_code`, preserve the persisted dedicated column
+        // so memory cannot shadow DB with `None`.
+        let preserved_agent_code = if capabilities.agent_code.is_none()
+            && !self.bots.read().await.contains_key(&bot_id)
+        {
+            self.load_from_db(&bot_id, false)
+                .await
+                .and_then(|(caps, ..)| caps.agent_code)
+        } else {
+            None
+        };
+
         // Update memory
         let mut bots = self.bots.write().await;
 
@@ -79,6 +92,9 @@ impl PersistentBotRepo {
             let mut caps = capabilities;
             if caps.visibility.is_empty() {
                 caps.visibility = "private".to_string();
+            }
+            if caps.agent_code.is_none() {
+                caps.agent_code = preserved_agent_code;
             }
             bots.insert(
                 bot_id.clone(),
@@ -125,6 +141,16 @@ impl PersistentBotRepo {
         self.sync_binding_channel_index(&bot_id, &capabilities)
             .await;
 
+        let preserved_agent_code = if capabilities.agent_code.is_none()
+            && !self.bots.read().await.contains_key(&bot_id)
+        {
+            self.load_from_db(&bot_id, false)
+                .await
+                .and_then(|(caps, ..)| caps.agent_code)
+        } else {
+            None
+        };
+
         let previous_token = {
             let mut bots = self.bots.write().await;
 
@@ -162,6 +188,9 @@ impl PersistentBotRepo {
                 let mut caps = capabilities;
                 if caps.visibility.is_empty() {
                     caps.visibility = "private".to_string();
+                }
+                if caps.agent_code.is_none() {
+                    caps.agent_code = preserved_agent_code;
                 }
                 bots.insert(
                     bot_id.clone(),

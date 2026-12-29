@@ -122,8 +122,16 @@ impl BotRepoPort for PersistentBotRepo {
         let updated_in_memory = {
             let mut bots = self.bots.write().await;
             if let Some(existing) = bots.get_mut(bot_id) {
+                let preserved_code = existing.capabilities.agent_code.take();
+                let preserved_runtime_cred = existing.capabilities.agent_token.take();
                 existing.last_heartbeat = Instant::now();
                 existing.capabilities = capabilities;
+                if let Some(code) = preserved_code {
+                    existing.capabilities.agent_code.get_or_insert(code);
+                }
+                if let Some(cred) = preserved_runtime_cred {
+                    existing.capabilities.agent_token.get_or_insert(cred);
+                }
                 info!(bot_id = %bot_id, "update_capabilities: replaced capabilities in memory");
                 true
             } else {

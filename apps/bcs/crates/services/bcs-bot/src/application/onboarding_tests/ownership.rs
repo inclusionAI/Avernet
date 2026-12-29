@@ -172,6 +172,45 @@ async fn ensure_bot_preserves_existing_metadata_when_request_omits_them() {
 }
 
 #[tokio::test]
+async fn ensure_bot_preserves_existing_agent_code_binding() {
+    let registry = Arc::new(StaticRegistry::new(vec![bot(
+        "bot-85020",
+        BotCapabilities {
+            name: Some("Existing".to_string()),
+            summary: Some("existing summary".to_string()),
+            visibility: "protected".to_string(),
+            agent_code: Some("agent-code-preserve".to_string()),
+            ..Default::default()
+        },
+    )]));
+    let relation = Arc::new(RecordingRelationCoreService::default());
+    let service = BotOnboarding::new(registry.clone(), relation, true, None);
+
+    for _ in 0..2 {
+        let result = service
+            .ensure_bot(EnsureBotCommand {
+                bot_uuid: "bot-85020".to_string(),
+                name: String::new(),
+                summary: None,
+                visibility: String::new(),
+                actor_identity: Some(OnboardActorIdentity {
+                    staff_no: "85020".to_string(),
+                    nick_name: None,
+                }),
+            })
+            .await
+            .unwrap();
+        assert!(result.ensured);
+        assert!(!result.created);
+        let stored = registry.get("bot-85020").await.unwrap();
+        assert_eq!(
+            stored.capabilities.agent_code.as_deref(),
+            Some("agent-code-preserve")
+        );
+    }
+}
+
+#[tokio::test]
 async fn ensure_bot_empty_staff_no_skips_owner_binding() {
     let registry = Arc::new(StaticRegistry::new(vec![]));
     let relation = Arc::new(RecordingRelationCoreService::default());

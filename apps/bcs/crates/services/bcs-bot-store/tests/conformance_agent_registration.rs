@@ -193,6 +193,95 @@ async fn legacy_json_only_row_recovers_after_column_backfill_or_self_heal_save()
 }
 
 #[tokio::test]
+async fn backfilled_row_preserves_agent_code_column_and_json_on_none_updates() {
+    use bcs_service_api::BotCapabilities;
+    use bcs_service_api::types::agent_registration::AgentBotQuery;
+
+    let db = database::sqlite().await;
+    let repo = PersistentBotRepo::with_sql_flavor(db.clone(), DbSqlFlavor::Sqlite);
+    let env = bcs_config::resolve_env_str();
+
+    // Unaffiliated, already-backfilled row: both dedicated column and legacy JSON hold agent_code.
+    db.execute(DbStatement::with_params(
+        "INSERT INTO bcs_bots (bot_uuid, env, agent_code, name, bot_info, status, actor_kind, is_deleted) \
+         VALUES (?, ?, ?, ?, ?, 'online', 'bot', 0)",
+        vec![
+            "backfilled-plain".into(),
+            env.into(),
+            "agent-keep".into(),
+            "Plain Bot".into(),
+            r#"{"agent_code":"agent-keep","summary":"initial"}"#.into(),
+        ],
+    ))
+    .await
+    .unwrap();
+
+    let query = AgentBotQuery {
+        agent_code: "agent-keep".into(),
+        bot_uuid: None,
+        provider_id: None,
+        cursor: None,
+        limit: 2,
+        implicit_only: true,
+    };
+
+    // register, save_to_storage, and update_capabilities with agent_code = None must preserve
+    // BOTH the dedicated agent_code column and bot_info.$.agent_code (no (NULL, A) drift).
+    for (label, summary) in [
+        ("register", "after-register"),
+        ("save_to_storage", "after-save"),
+        ("update_capabilities", "after-update"),
+    ] {
+        let caps = BotCapabilities {
+            name: Some("Plain Bot".into()),
+            summary: Some(summary.into()),
+            visibility: "protected".into(),
+            agent_code: None,
+            ..Default::default()
+        };
+        match label {
+            "register" => repo.register("backfilled-plain".into(), caps).await.unwrap(),
+            "save_to_storage" => repo.save_to_storage("backfilled-plain", &caps).await.unwrap(),
+            "update_capabilities" => repo.update_capabilities("backfilled-plain", caps).await.unwrap(),
+            _ => unreachable!(),
+        }
+
+        let rows = db
+            .query(DbStatement::new(
+                "SELECT agent_code, bot_info FROM bcs_bots WHERE bot_uuid='backfilled-plain'",
+            ))
+            .await
+            .unwrap();
+        assert_eq!(
+            rows[0].get_string("agent_code").unwrap().as_deref(),
+            Some("agent-keep"),
+            "{label}: dedicated agent_code column must not be cleared",
+        );
+        let raw_info: serde_json::Value =
+            serde_json::from_str(&rows[0].get_string("bot_info").unwrap().unwrap()).unwrap();
+        assert_eq!(
+            raw_info["agent_code"], "agent-keep",
+            "{label}: legacy bot_info.$.agent_code must remain in sync",
+        );
+        assert_eq!(raw_info["summary"], summary);
+        assert_eq!(
+            repo.find_agent_registration("agent-keep").await.unwrap().unwrap().bot_id,
+            "backfilled-plain",
+            "{label}: column lookup must still resolve bot",
+        );
+        let bots = repo.query_agent_bots(&query).await.unwrap();
+        assert_eq!(bots.len(), 1, "{label}: query_agent_bots must still resolve bot");
+        assert_eq!(bots[0].bot.bot_id, "backfilled-plain");
+        assert_eq!(bots[0].agent_code, "agent-keep");
+        assert_eq!(
+            repo.try_get("backfilled-plain").await.unwrap().unwrap().capabilities.agent_code.as_deref(),
+            Some("agent-keep"),
+            "{label}: cached/loaded capabilities must keep agent_code",
+        );
+    }
+}
+
+#[tokio::test]
 async fn multiple_mappings_conflict_with_one_bounded_query() {
     let (db, count, repo) = fixture().await;
     for index in 0..25 {

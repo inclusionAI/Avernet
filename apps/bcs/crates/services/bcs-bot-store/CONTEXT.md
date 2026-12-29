@@ -27,9 +27,11 @@ wrappers have been removed so MySQL/OceanBase lookups use `idx_agent_code`
 directly. A row with `agent_code IS NULL` is invisible to `agent_code` lookups
 even if `bot_info.agent_code` is populated (mixed column + JSON-only rows
 resolve the column-populated row rather than conflicting). When `save_to_db`
-performs an UPDATE with `caps.agent_code == None`, it omits `$.agent_code` from
-`JSON_SET` so routine writes preserve any existing legacy `bot_info.$.agent_code`
-until backfill completes. Returning `None` from `decode_registry_row` when the
+performs an UPDATE with `caps.agent_code == None`, it omits both the dedicated
+`agent_code` column and `$.agent_code` from `JSON_SET` (and `ensure_bot` carries
+forward any existing `agent_code` binding), so repeated `ensure` or routine
+writes preserve both persisted values in sync without clearing the column or
+erasing legacy JSON before backfill completes. Returning `None` from `decode_registry_row` when the
 column is NULL allows WS reconnect backfill
 (`ws_dispatch::AgentCredentialBackfill`) to self-heal unaffiliated
 (non-Provider) rows when reconnecting with both non-empty `agent_token` and

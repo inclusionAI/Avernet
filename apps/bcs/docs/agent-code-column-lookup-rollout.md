@@ -245,7 +245,9 @@ After deploying the new BCS binary, monitor the following signals for at least 3
 ## Step 4: Rollback / Revert Procedure
 
 This change introduces **no database schema migration** and makes **no destructive writes**
-(routine UPDATEs with `caps.agent_code == None` preserve any existing `bot_info.$.agent_code`).
+(routine UPDATEs and repeated `POST /admin/bots/{bot_uuid}/ensure` calls with
+`caps.agent_code == None` preserve both the dedicated `agent_code` column and
+`bot_info.$.agent_code` in sync).
 If an unexpected environment exhibits unbackfilled rows after rollout:
 
 1. **Single-commit revert**: revert this PR's squashed commit (or roll back the BCS

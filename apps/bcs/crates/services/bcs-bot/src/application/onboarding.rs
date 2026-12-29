@@ -311,6 +311,9 @@ impl BotOnboarding {
             name: Some(effective_name),
             summary: effective_summary,
             visibility: effective_visibility,
+            agent_code: existing_bot
+                .as_ref()
+                .and_then(|bot| bot.capabilities.agent_code.clone()),
             ..Default::default()
         };
 

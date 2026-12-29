@@ -71,10 +71,10 @@ pub(super) fn project_capabilities_columns(
         ),
         ("$.agent_token", serde_json::to_value(&bot_info.agent_token)?),
     ];
-    // Preserve any existing `bot_info.$.agent_code` on UPDATE when
-    // `caps.agent_code` is `None` (e.g. an unbackfilled row whose dedicated
-    // column is NULL and decoded to `None`), so routine reconnect/register/save
-    // writes do not permanently erase the legacy JSON value before backfill.
+    // Preserve both `bcs_bots.agent_code` and `bot_info.$.agent_code` on UPDATE
+    // when `caps.agent_code` is `None` (e.g. re-ensure without identity change,
+    // or routine reconnect/save on an unbackfilled row whose column is NULL),
+    // so neither column nor legacy JSON is wiped or drifts out of sync.
     // Whole-row INSERTs still serialize the complete `bot_info` document via
     // `bot_info_json`.
     if bot_info.agent_code.is_some() {
@@ -177,38 +177,36 @@ impl PersistentBotRepo {
             // use update_created_by_in_db() / save_created_by() for that.
             // Only overwrite session_token when we have a value; None means
             // the caller doesn't know the token — preserve whatever is in DB.
+            // Only overwrite the dedicated `agent_code` column when
+            // `caps.agent_code` is `Some(...)`, matching `project_capabilities_columns`
+            // (which omits `$.agent_code` when `None`), so routine saves / re-ensure
+            // calls that omit identity preserve both column and JSON in sync.
             // Update only lifecycle-owned JSON fields so private control-plane
             // attributes and forward-compatible keys remain authoritative.
-            let bot_info_assignment = columns.bot_info_assignment;
-            let bot_info_params = columns.bot_info_params;
+            let mut set_clauses = vec![
+                "name = CASE WHEN agent_card IS NULL THEN ? ELSE name END".to_string(),
+                columns.bot_info_assignment,
+            ];
+            let mut params = vec![Value::from(columns.name.as_str())];
+            params.extend(columns.bot_info_params);
             if let Some(token) = session_token {
-                let sql = format!(
-                    "UPDATE bcs_bots SET name = CASE WHEN agent_card IS NULL THEN ? ELSE name END, {bot_info_assignment}, session_token = ?, visibility = ?, agent_code = ?, updated_at = CURRENT_TIMESTAMP WHERE bot_uuid = ? AND env = ?"
-                );
-                let mut params = vec![Value::from(columns.name.as_str())];
-                params.extend(bot_info_params);
-                params.extend([
-                    Value::from(token),
-                    Value::from(columns.visibility.as_str()),
-                    columns.agent_code.clone(),
-                    Value::from(bot_uuid),
-                    Value::from(env.as_str()),
-                ]);
-                self.db_execute_affected(&sql, params).await
-            } else {
-                let sql = format!(
-                    "UPDATE bcs_bots SET name = CASE WHEN agent_card IS NULL THEN ? ELSE name END, {bot_info_assignment}, visibility = ?, agent_code = ?, updated_at = CURRENT_TIMESTAMP WHERE bot_uuid = ? AND env = ?"
-                );
-                let mut params = vec![Value::from(columns.name.as_str())];
-                params.extend(bot_info_params);
-                params.extend([
-                    Value::from(columns.visibility.as_str()),
-                    columns.agent_code.clone(),
-                    Value::from(bot_uuid),
-                    Value::from(env.as_str()),
-                ]);
-                self.db_execute_affected(&sql, params).await
+                set_clauses.push("session_token = ?".to_string());
+                params.push(Value::from(token));
             }
+            set_clauses.push("visibility = ?".to_string());
+            params.push(Value::from(columns.visibility.as_str()));
+            if let Some(agent_code) = caps.agent_code.as_deref() {
+                set_clauses.push("agent_code = ?".to_string());
+                params.push(Value::from(agent_code));
+            }
+            set_clauses.push("updated_at = CURRENT_TIMESTAMP".to_string());
+            params.push(Value::from(bot_uuid));
+            params.push(Value::from(env.as_str()));
+            let sql = format!(
+                "UPDATE bcs_bots SET {} WHERE bot_uuid = ? AND env = ?",
+                set_clauses.join(", ")
+            );
+            self.db_execute_affected(&sql, params).await
         } else {
             // INSERT new record — None maps to SQL NULL.
             // P.6: explicitly write status='online' on first INSERT (do NOT rely

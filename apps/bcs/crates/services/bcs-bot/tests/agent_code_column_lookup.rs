@@ -246,3 +246,159 @@ async fn provider_affiliated_unbackfilled_row_is_rejected_by_protect_provider_id
         .expect("row exists");
     assert_eq!(reloaded.agent_code.as_deref(), Some("agent-affiliated"));
 }
+
+#[tokio::test]
+async fn repeated_ensure_bot_preserves_agent_code_column_and_json_while_protecting_provider_identity() {
+    use bcs_bot::BotOnboarding;
+    use bcs_service_api::{
+        BotCapabilities, BotOnboardingService, EnsureBotCommand, OnboardActorIdentity,
+    };
+
+    let (db, _repo, core) = sqlite_core().await;
+    let core = Arc::new(core);
+    let relation = Arc::new(bcs_relation::RelationCore::memory());
+    let onboarding = BotOnboarding::new(core.clone(), relation, false, None);
+    let env = bcs_config::resolve_env_str();
+
+    // 1. Already-backfilled, unaffiliated ordinary Bot.
+    db.execute(DbStatement::with_params(
+        "INSERT INTO bcs_bots (bot_uuid, env, name, bot_info, session_token, created_by, visibility, status, actor_kind, is_deleted, agent_code) \
+         VALUES (?, ?, ?, ?, ?, ?, 'protected', 'online', 'bot', 0, ?)",
+        vec![
+            "plain-backfilled".into(),
+            env.clone().into(),
+            "Plain Backfilled Bot".into(),
+            r#"{"agent_code":"agent-plain-001","summary":"plain summary"}"#.into(),
+            uuid::Uuid::new_v4().to_string().into(),
+            "85020".into(),
+            "agent-plain-001".into(),
+        ],
+    ))
+    .await
+    .unwrap();
+
+    // Call ensure_bot twice with only the original owner's staff_no.
+    for attempt in 1..=2 {
+        let result = onboarding
+            .ensure_bot(EnsureBotCommand {
+                bot_uuid: "plain-backfilled".into(),
+                name: "plain-backfilled".into(),
+                summary: None,
+                visibility: String::new(),
+                actor_identity: Some(OnboardActorIdentity {
+                    staff_no: "85020".into(),
+                    nick_name: None,
+                }),
+            })
+            .await
+            .unwrap();
+        assert!(result.ensured, "attempt {attempt}: ensured should be true");
+        assert!(!result.created, "attempt {attempt}: created should be false");
+        assert_eq!(
+            read_agent_code_col(db.as_ref(), "plain-backfilled").await.as_deref(),
+            Some("agent-plain-001"),
+            "attempt {attempt}: dedicated agent_code column must be preserved",
+        );
+        let raw = read_raw_bot_info(db.as_ref(), "plain-backfilled").await;
+        assert_eq!(
+            raw["agent_code"], "agent-plain-001",
+            "attempt {attempt}: bot_info.$.agent_code must remain in sync",
+        );
+        let implicit = core
+            .resolve_agent_bot("agent-plain-001", None)
+            .await
+            .unwrap()
+            .expect("implicit AgentPass lookup must still resolve bot");
+        assert_eq!(implicit.bot.bot_id, "plain-backfilled");
+        assert_eq!(implicit.agent_code, "agent-plain-001");
+        let explicit = core
+            .resolve_agent_bot("agent-plain-001", Some("plain-backfilled"))
+            .await
+            .unwrap()
+            .expect("explicit Actor AgentPass lookup must still resolve bot");
+        assert_eq!(explicit.bot.bot_id, "plain-backfilled");
+        assert_eq!(explicit.agent_code, "agent-plain-001");
+    }
+
+    // Direct register / save_to_storage with caps.agent_code = None must also preserve both.
+    let caps_without_identity = BotCapabilities {
+        name: Some("Plain Backfilled Bot".into()),
+        summary: Some("routine-none-write".into()),
+        visibility: "protected".into(),
+        agent_code: None,
+        ..Default::default()
+    };
+    core.register("plain-backfilled".into(), caps_without_identity.clone())
+        .await
+        .unwrap();
+    core.save_to_storage("plain-backfilled", &caps_without_identity)
+        .await
+        .unwrap();
+    assert_eq!(
+        read_agent_code_col(db.as_ref(), "plain-backfilled").await.as_deref(),
+        Some("agent-plain-001"),
+    );
+    assert_eq!(
+        read_raw_bot_info(db.as_ref(), "plain-backfilled").await["agent_code"],
+        "agent-plain-001",
+    );
+
+    // 2. Backfilled Provider-affiliated Bot: repeated ensure preserves identity,
+    //    while reparenting through register/save_to_storage remains blocked.
+    db.execute(DbStatement::with_params(
+        "INSERT INTO bcs_providers (provider_id, env, name, config, disabled, created_by, owners) \
+         VALUES ('provider-ensure', ?, 'Provider Ensure', '{\"downlink\":{\"auth_mode\":\"agentpass\"}}', 0, '85020', '[]')",
+        vec![env.clone().into()],
+    ))
+    .await
+    .unwrap();
+    db.execute(DbStatement::with_params(
+        "INSERT INTO bcs_bots (bot_uuid, env, name, bot_info, session_token, created_by, visibility, status, actor_kind, is_deleted, agent_code, provider_id, provider_bot_ref, connection_mode) \
+         VALUES (?, ?, ?, ?, ?, ?, 'protected', 'online', 'bot', 0, ?, 'provider-ensure', 'ref-ensure', 'plugin')",
+        vec![
+            "provider-backfilled".into(),
+            env.into(),
+            "Provider Backfilled Bot".into(),
+            r#"{"agent_code":"agent-provider-001","summary":"provider summary"}"#.into(),
+            uuid::Uuid::new_v4().to_string().into(),
+            "85020".into(),
+            "agent-provider-001".into(),
+        ],
+    ))
+    .await
+    .unwrap();
+
+    let result = onboarding
+        .ensure_bot(EnsureBotCommand {
+            bot_uuid: "provider-backfilled".into(),
+            name: "provider-backfilled".into(),
+            summary: None,
+            visibility: String::new(),
+            actor_identity: Some(OnboardActorIdentity {
+                staff_no: "85020".into(),
+                nick_name: None,
+            }),
+        })
+        .await
+        .unwrap();
+    assert!(result.ensured && !result.created);
+    assert_eq!(
+        read_agent_code_col(db.as_ref(), "provider-backfilled").await.as_deref(),
+        Some("agent-provider-001"),
+    );
+    assert_eq!(
+        read_raw_bot_info(db.as_ref(), "provider-backfilled").await["agent_code"],
+        "agent-provider-001",
+    );
+
+    let mut reparent = caps_without_identity;
+    reparent.agent_code = Some("agent-hijack".into());
+    let err = core
+        .register("provider-backfilled".into(), reparent)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, ServiceError::Unauthorized(ref msg) if msg.contains("Provider Bot parent identity is immutable")),
+        "expected immutable provider identity error, got {err:?}",
+    );
+}
