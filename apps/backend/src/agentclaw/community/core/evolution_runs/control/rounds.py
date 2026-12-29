@@ -67,6 +67,7 @@ def finish_round(journal, row, payload, *, store=None):
     child = {
         "io_mode": "mount_v1",
         "phase": "pending",
+        "recover_start": True,
         "spec": spec | {"api": next_api},
         "operator": payload["operator"],
         "loop_key": payload["loop_key"],

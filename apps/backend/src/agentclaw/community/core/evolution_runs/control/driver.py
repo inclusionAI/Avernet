@@ -4,12 +4,14 @@ import json
 import logging
 import time
 from dataclasses import replace
+from uuid import uuid4
 
 from agentclaw.community.core.evolution_runs.mount_driver import (
     MountRunDriver,
     MountRunState,
 )
 
+from ..protocols import dispatch_rows
 from . import bot_profiles, datasets, feedback, receipts, scoring
 from .experience_dataset import (
     SnapshotStore,
@@ -107,6 +109,25 @@ class ApiMountDriver(MountRunDriver):
             )
         if spec.baseline:
             self._check_baseline(spec, self._freeze_repos(spec))
+        # Recover a lost SQL acknowledgement before restaging any mutable files.
+        guarded = p.get("recover_start") and isinstance(self._store, SnapshotStore)
+        launch = spec.run_oss_prefix() + "/host/strategy-start"
+        if guarded:
+            raw = self._store.read_bytes(launch + ".json")
+            if raw is not None:
+                state = MountRunState.from_dict(json.loads(raw))
+                require(
+                    state.run_id == spec.run_id
+                    and state.phase == "strategy_running"
+                    and state.sandbox_id
+                    and state.ownership.get("rsi_run") == spec.run_id,
+                    "invalid_launch_receipt",
+                )
+                return state
+            if self._store.read_bytes(launch + ".intent") is not None:
+                # An in-flight CREATE cannot safely be repeated. Keep polling its
+                # receipt under the original journal deadline.
+                return MountRunState(run_id=spec.run_id, phase="pending", deadline_ts=0)
         root = f"rsi/registry/{segment(api['environment'])}/control/{segment(api['tenant'])}/{segment(api['owner'])}/blobs/"
         for entry in api["manifest"]:
             data = self._store.read_bytes(root + segment(entry["sha256"]))
@@ -153,7 +174,15 @@ class ApiMountDriver(MountRunDriver):
                     **inputs,
                 },
             )
-        return super().start_strategy(spec, now=now, prior_evaluation=None)
+        if guarded:
+            intent = uuid4().hex.encode()
+            self._store.create_once(launch + ".intent", intent)
+            if self._store.read_bytes(launch + ".intent") != intent:
+                return MountRunState(run_id=spec.run_id, phase="pending", deadline_ts=0)
+        state = super().start_strategy(spec, now=now, prior_evaluation=None)
+        if guarded:
+            self._store.create_once(launch + ".json", encode(state.to_dict()))
+        return state
 
     @staticmethod
     def _check_baseline(spec, frozen):
@@ -368,8 +397,7 @@ class ApiMountDriver(MountRunDriver):
     def cancel_pending(self, scope):
         # Called under the same scope lease as start/poll. Cancelling by
         # replacing the row during start could lose the ARCA ownership receipt.
-        _, rows = self.journal.page(scope, 1, 20)
-        for row in rows:
+        for row in dispatch_rows(self.journal, scope):
             p = row["payload"]
             if row["state"] != "running" or not (p.get("spec") or {}).get("api"):
                 continue

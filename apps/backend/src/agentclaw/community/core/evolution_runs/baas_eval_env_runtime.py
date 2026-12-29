@@ -30,6 +30,9 @@ from agentclaw.community.core.evolution_runs.eval_runtime_protocol import (
     UnsupportedEvalTargetError,
 )
 
+from .protocols import RunConflict
+from .recovery import ArmCheckpoint, CheckpointError
+
 _UNSUPPORTED_BOT_TYPES = frozenset({"desktop", "desktop_bot"})
 _UNSUPPORTED_ENGINES = frozenset({"hermes", "aicoding", "aicoding_app"})
 _MIN_TTL_MINUTES = 30
@@ -135,6 +138,7 @@ class BaasEvalEnvRuntime(EvalTargetRuntimeProtocol):
         session_api: BotSessionApiClientProtocol,
         scorer: RolloutScorerProtocol,
         renew_every_n_cases: int | None = 5,
+        recovery: ArmCheckpoint | None = None,
         on_outcome: Callable[[CaseRolloutOutcome], Awaitable[None]] | None = None,
     ) -> None:
         if renew_every_n_cases is not None and renew_every_n_cases < 1:
@@ -145,6 +149,7 @@ class BaasEvalEnvRuntime(EvalTargetRuntimeProtocol):
         self._scorer = scorer
         self._renew_every = renew_every_n_cases
         self._on_outcome = on_outcome
+        self._recovery = recovery
 
     def _checkpoint_path(
         self, checkpoint_dir: Path | None, revision_id: str, case_id: str
@@ -180,7 +185,14 @@ class BaasEvalEnvRuntime(EvalTargetRuntimeProtocol):
     ) -> list[CaseRolloutOutcome]:
         outcomes: list[CaseRolloutOutcome] = []
         executed_since_renew = 0
-        for case in request.cases:
+        for index, case in enumerate(request.cases):
+            if self._recovery:
+                restored = await self._recovery.begin(index, case, revision_id)
+                if restored is not None:
+                    outcomes.append(restored)
+                    if self._on_outcome:
+                        await self._on_outcome(restored)
+                    continue
             ckpt = self._checkpoint_path(
                 request.checkpoint_dir, revision_id, case.case_id
             )
@@ -224,6 +236,8 @@ class BaasEvalEnvRuntime(EvalTargetRuntimeProtocol):
                     passed=passed,
                     score=score,
                 )
+            except (CheckpointError, RunConflict):
+                raise
             except Exception as exc:  # noqa: BLE001 - record per-case error as unknown/failed
                 outcome = CaseRolloutOutcome(
                     case_id=case.case_id,
@@ -235,6 +249,8 @@ class BaasEvalEnvRuntime(EvalTargetRuntimeProtocol):
                     error=f"{type(exc).__name__}: {exc}",
                 )
 
+            if self._recovery:
+                await self._recovery.finish(outcome)
             executed_since_renew += 1
             if ckpt is not None:
                 ckpt.parent.mkdir(parents=True, exist_ok=True)
@@ -360,6 +376,8 @@ class BaasEvalEnvRuntime(EvalTargetRuntimeProtocol):
             sessions = [o.session_id for o in parent + child if o.error is None]
             if not all(sessions) or len(set(sessions)) != len(sessions):
                 raise ValueError("missing or reused paired evaluation session")
+            if self._recovery:
+                await self._recovery.checkpoint.save("pair_finished", True)
         return self._compare(request, parent, child), parent, child
 
     @staticmethod

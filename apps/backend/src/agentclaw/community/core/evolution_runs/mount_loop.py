@@ -9,11 +9,19 @@ outbound credential rules in the database.
 from __future__ import annotations
 
 import hashlib
+import json
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
+
+from avernet_evolution.core.evolution_strategy.models import RepoPatch
+from avernet_evolution.core.evolution_verify.rsi_gate import (
+    BenchmarkMode,
+    PromotionAction,
+    PromotionCeiling,
+)
 
 from agentclaw.community.core.evolution_runs.control import (
     bot_feedback,
@@ -37,13 +45,8 @@ from agentclaw.community.core.evolution_runs.mount_run_coordinator import (
 from agentclaw.community.core.evolution_runs.protocols import (
     RunConflict,
     RunJournal,
+    dispatch_rows,
     key,
-)
-from avernet_evolution.core.evolution_strategy.models import RepoPatch
-from avernet_evolution.core.evolution_verify.rsi_gate import (
-    BenchmarkMode,
-    PromotionAction,
-    PromotionCeiling,
 )
 
 _MAX_REPORT_BYTES = 64 * 1024
@@ -303,6 +306,7 @@ def enqueue_mounted(
         "io_mode": "mount_v1",
         "phase": "pending",
         "spec": spec,
+        "recover_start": bool(spec.get("api")),
         "operator": spec["operator"],
         "loop_key": loop_key,
         "round_index": 1,
@@ -396,11 +400,13 @@ class MountRunLoopService:
         ts = time.time() if now is None else now
 
         # 1. First advance any already-running mount_v1 run in this scope.
-        _, rows = self._journal.page(scope, 1, 20)
+        rows = dispatch_rows(self._journal, scope)
         for row in rows:
             payload = row.get("payload") or {}
             if row.get("state") == "running" and payload.get("io_mode") == "mount_v1":
-                if payload.get("phase") in ("snapshot_pending", "snapshot_ready"):
+                if payload.get("phase") in ("snapshot_pending", "snapshot_ready") or (
+                    payload.get("phase") == "pending" and payload.get("recover_start")
+                ):
                     return self._start_claimed(
                         row,
                         driver=driver,
@@ -494,6 +500,8 @@ class MountRunLoopService:
             state = driver.start_strategy(
                 spec, now=now, prior_evaluation=prior_evaluation
             )
+            if state.phase == "pending" and payload.get("recover_start"):
+                return row
             if state.phase == "snapshot_pending" and payload["phase"] == state.phase:
                 return row
             if state.phase == "snapshot_ready":
@@ -569,6 +577,13 @@ class MountRunLoopService:
                 return self._journal.move(row, "completed", updated)
 
             if mount_state.phase == "eval_queued":
+                if store and payload.get("eval_completion"):
+                    # Same trusted marker as the worker, after both environments retired.
+                    key_path = spec.run_oss_prefix() + "/eval/output/result.json"
+                    if store.read_bytes(key_path) is None:
+                        store.write_bytes(
+                            key_path, json.dumps(payload["eval_completion"]).encode()
+                        )
                 patches = _patches_from_payload(payload)
                 next_state, eval_settlement = driver.poll_evaluation(
                     mount_state, spec, repo_patches=patches, now=now
