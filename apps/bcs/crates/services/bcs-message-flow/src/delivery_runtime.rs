@@ -65,6 +65,11 @@ fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 
+fn private_result(row: &PersistedMessageDelivery) -> bool {
+    row.flow_kind == bcs_domain::message_delivery::DeliveryFlowKind::System
+        && row.semantic_projection_json["state_machine_run_result"].is_string()
+}
+
 const TASK_ABORT_RESERVE: Duration = Duration::from_secs(5 * 60);
 
 fn run_timeout_for(row: &PersistedMessageDelivery, provider_timeout: Duration) -> Duration {
@@ -120,13 +125,13 @@ impl DeliveryRuntime {
     async fn get(&self, id: &str) -> Result<Option<PersistedMessageDelivery>, ManagedDeliveryError> {
         Ok(self.service.lookup(DeliveryLookup::Id(id.into())).await?.into_iter().next())
     }
-    async fn bot_available(&self, bot_id: &str) -> bool {
+    async fn bot_available(&self, bot_id: &str) -> ServiceResult<bool> {
         tokio::time::timeout(
             self.config.io_timeout,
-            self.preparation.is_available(bot_id),
+            self.preparation.try_is_available(bot_id),
         )
         .await
-        .unwrap_or(false)
+        .map_err(|_| bcs_service_api::ServiceError::InternalError("Bot availability timed out".into()))?
     }
 
     async fn transition(
@@ -147,6 +152,28 @@ impl DeliveryRuntime {
             Err(error) => Err(error),
         }
     }
+    // Run on a separate task: dispatch may wait for the same Bot guard
+    // while a promotion is awaiting a commit. The epoch owns both tasks.
+    async fn capacity_loop(&self) {
+        let mut backoff = Duration::from_millis(250);
+        loop {
+            match self.service.recover_capacity(self.preparation.as_ref(), self.config.io_timeout).await {
+                Ok(()) => {
+                    backoff = Duration::from_millis(250);
+                    tokio::select! {
+                        _ = self.service.capacity_released() => tokio::time::sleep(self.config.tick).await,
+                        _ = tokio::time::sleep(Duration::from_secs(1)) => {}
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "RunResult capacity scan failed, retaining durable work");
+                    tokio::time::sleep(backoff).await;
+                    backoff = (backoff * 2).min(Duration::from_secs(5));
+                }
+            }
+        }
+    }
+
     /// Deployment guarantees one scheduler per database. A
     /// shutdown aborts owned I/O futures and reconciles possible sends to Unknown.
     pub async fn run(
@@ -190,11 +217,15 @@ impl DeliveryRuntime {
         let mut expiry_ticker = tokio::time::interval(self.config.expiry_tick);
         expiry_ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut last_bot = String::new();
+        let mut capacity = JoinSet::new();
+        let worker = self.clone();
+        capacity.spawn(async move { worker.capacity_loop().await });
         let outcome = async {
         loop {
             if *shutdown.borrow() { break; }
             tokio::select! {
                 _ = shutdown.changed() => { break; }
+                _ = capacity.join_next() => return Err(ManagedDeliveryError::Conflict),
                 _ = expiry_ticker.tick() => {
                     let expired = storage!(self.service.work_batch(DeliveryWorkBatch::Expired, now_ms(), "", 100));
                     for row in expired { storage!(self.transition(event(&row, Event::QueueExpired))); }
@@ -274,7 +305,13 @@ impl DeliveryRuntime {
                         if entries.is_empty() { continue; }
                         let rate_ready = epoch.elapsed().as_millis() as u64 >= last_send.get(&bot).copied().unwrap_or(0).saturating_add(policy.min_send_interval_ms);
                         let transport_ready = !paused && active < policy.max_running && rate_ready;
-                        let online = if transport_ready { self.bot_available(&bot).await } else { true };
+                        let now = now_ms();
+                        // A deferred head needs no routing reads until its retry time.
+                        if entries.iter().all(|d| d.available_at_ms > now && d.expire_at_ms.is_none_or(|t| t > now)) {
+                            continue;
+                        }
+                        let availability = if transport_ready { self.bot_available(&bot).await } else { Ok(true) };
+                        let online = matches!(availability, Ok(true));
                         let selected = MessageDeliveryCore.select(DeliveryScheduleSnapshot {
                             entries: &entries, max_running: policy.max_running.saturating_sub(active).max(1), bot_online: online,
                             paused, now_ms: now_ms(), monotonic_now_ms: epoch.elapsed().as_millis() as u64,
@@ -288,19 +325,29 @@ impl DeliveryRuntime {
                         if selected.action.is_none()
                             && transport_ready
                             && !online
-                            && epoch.elapsed() >= self.config.startup_recovery_grace
+                            && (availability.is_err() || epoch.elapsed() >= self.config.startup_recovery_grace)
                         {
                             let offline_ids: BTreeSet<_> = selected.waiting.iter()
                                 .filter(|(_, reason)| *reason == bcs_domain::message_delivery::DeliveryWaitReason::BotOffline)
                                 .map(|(id, _)| id.clone())
                                 .collect();
-                            let waiting: Vec<_> = selected.waiting.iter()
+                            let mut waiting: Vec<_> = selected.waiting.iter()
                                 .filter(|(id, _)| !offline_ids.contains(id))
                                 .cloned()
                                 .collect();
-                            storage!(self.service.update_wait_reasons(waiting.clone(), now_ms()));
                             for delivery_id in offline_ids {
                                 let Some(row) = storage!(self.get(&delivery_id)) else { continue; };
+                                if row.state.status != Status::Queued { continue; }
+                                if availability.is_err() && private_result(&row) {
+                                    if row.available_at_ms <= now_ms() {
+                                        storage!(self.service.defer_preparation(row.clone()));
+                                    }
+                                    continue;
+                                }
+                                if epoch.elapsed() < self.config.startup_recovery_grace {
+                                    waiting.push((delivery_id, bcs_domain::message_delivery::DeliveryWaitReason::BotOffline));
+                                    continue;
+                                }
                                 tracing::warn!(
                                     delivery_id = %row.delivery_id,
                                     bot_id = %row.target_bot_id,
@@ -309,6 +356,7 @@ impl DeliveryRuntime {
                                 );
                                 storage!(self.transition(event(&row, Event::PreparationFailed)));
                             }
+                            storage!(self.service.update_wait_reasons(waiting.clone(), now_ms()));
                             continue;
                         }
                         storage!(self.service.update_wait_reasons(selected.waiting.clone(), now_ms()));
@@ -342,6 +390,12 @@ impl DeliveryRuntime {
                             if row.state.state_version != prepared_row.state.state_version || row.state.status != Status::Queued { continue; }
                             let mut prepared = match result {
                                 Ok(prepared) => prepared,
+                                Err(bcs_service_api::ServiceError::InternalError(_))
+                                    if private_result(row) => {
+                                    tracing::warn!(delivery_id = %row.delivery_id, "RunResult preparation unavailable");
+                                    storage!(self.service.defer_preparation(row.clone()));
+                                    continue;
+                                }
                                 Err(_) => { storage!(self.transition(event(row, Event::PreparationFailed))); continue; }
                             };
                             let bot = &row.target_bot_id;
@@ -353,7 +407,8 @@ impl DeliveryRuntime {
                             let excluded = entries.iter().filter(|e| e.delivery_id != row.delivery_id).map(|e| e.delivery_id.clone()).collect();
                             let rate_ready = epoch.elapsed().as_millis() as u64 >= last_send.get(bot).copied().unwrap_or(0).saturating_add(policy.min_send_interval_ms);
                             let transport_ready = !paused && rate_ready;
-                            let online = if transport_ready { self.bot_available(bot).await } else { true };
+                            let availability = if transport_ready { self.bot_available(bot).await } else { Ok(true) };
+                            let online = matches!(availability, Ok(true));
                             let selected = MessageDeliveryCore.select(DeliveryScheduleSnapshot {
                                 entries: &entries, max_running: policy.max_running, bot_online: online,
                                 paused, now_ms: now_ms(), monotonic_now_ms: epoch.elapsed().as_millis() as u64,
@@ -361,6 +416,10 @@ impl DeliveryRuntime {
                             })?;
                             if matches!(selected.action, Some(DeliveryScheduleAction::Expire { .. })) {
                                 storage!(self.transition(event(row, Event::QueueExpired)));
+                                continue;
+                            }
+                            if availability.is_err() && private_result(row) {
+                                storage!(self.service.defer_preparation(row.clone()));
                                 continue;
                             }
                             if selected.action.is_none()
@@ -378,7 +437,10 @@ impl DeliveryRuntime {
                                 continue;
                             }
                             if !matches!(selected.action, Some(DeliveryScheduleAction::Prepare { ref delivery_id, .. }) if delivery_id == &row.delivery_id) { continue; }
-                            if !tokio::time::timeout(self.config.io_timeout, self.preparation.still_valid(&prepared)).await.unwrap_or(false) { continue; }
+                            if !tokio::time::timeout(self.config.io_timeout, self.preparation.still_valid(&prepared)).await.unwrap_or(false) {
+                                if private_result(row) { storage!(self.service.defer_preparation(row.clone())); }
+                                continue;
+                            }
                             if prepared.command.target_bot_id() != bot || prepared.command.run_id.as_str() != row.run_id.as_deref().unwrap_or("")
                                 || prepared.transport_context_json.get("provider_route_headers").cloned().unwrap_or_else(|| serde_json::json!([]))
                                     != serde_json::json!(prepared.command.provider_bypass_headers) { return Err(ManagedDeliveryError::Conflict); }
@@ -473,6 +535,7 @@ impl DeliveryRuntime {
         }
         Ok::<(), ManagedDeliveryError>(())
         }.await;
+        capacity.shutdown().await;
         work.abort_all();
         abort_work.abort_all();
         while work.join_next().await.is_some() {}

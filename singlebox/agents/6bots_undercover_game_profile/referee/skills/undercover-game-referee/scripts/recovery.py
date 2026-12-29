@@ -5,18 +5,27 @@ artifact or raw server error is included in the safe status projection.
 """
 from contextlib import contextmanager
 import fcntl
-import json
 import os
 import shlex
 import uuid
 
 MAX_RETRIES = 2
+FAILURE_REASONS = ("node_failed", "human_timeout", "startup_failed", "publication_failed")
 RUNNING = {"SPEAK_RUNNING": "speak", "PK_SPEAK_RUNNING": "speak",
            "VOTE_RUNNING": "vote", "PK_VOTE_RUNNING": "vote"}
 
 
 def scope(state, kind):
-    return f"{state['round']}:{'pk' if state['phase'].startswith('PK_') or state['phase'].startswith('AWAIT_PK_') else 'regular'}:{kind}"
+    pk = state["phase"].startswith(("PK_", "AWAIT_PK_"))
+    if state["phase"] == "FINISHED":  # The phase no longer distinguishes the final ballot.
+        pk = bool(state["rounds"] and state["rounds"][-1].get("pk"))
+    return f"{state['round']}:{'pk' if pk else 'regular'}:{kind}"
+
+
+def matches_submission(current, run):
+    correlation = current.get("correlation")
+    nonce = correlation.get("nonce") if isinstance(correlation, dict) else None
+    return isinstance(nonce, str) and bool(nonce) and run.get("client_reference") == nonce
 
 
 def safe_status(state):
@@ -64,10 +73,62 @@ class Recovery:
         code, out, _ = self.api.bcs_cli("--json", "collaborate", "query", "--run", run_id, "--result")
         view = self.api.last_json(out)
         run = view or {}
-        if code or run.get("run_id") != run_id or run.get("session_id") != state["session_id"] \
+        if code or "status" not in run or run.get("run_id") != run_id or run.get("session_id") != state["session_id"] \
                 or run.get("group_id") != state["group_id"] or run.get("created_by") != state["referee_uuid"]:
             self.api.die("RUN_FACTS_UNAVAILABLE", "无法核实本局主持人提交的运行，停止恢复；请维护者核对服务端事实。")
+        # A terminal status lookup can also refer to an older Run. Only the
+        # current ballot is bound to this submission's client reference.
+        if state["phase"] == "FINISHED":
+            current = state.get("recovery", {}).get("current") or {}
+            if current.get("run_id") == run_id:
+                if not matches_submission(current, run):
+                    self.api.die("SUBMISSION_UNCERTAIN", "无法核对终局投票的提交标识，停止发布和揭晓。")
+                if run["status"] not in ("failed", "aborted") and run.get("terminal_result") is not None:
+                    self.api.die("RUN_RESULT_UNAVAILABLE", "投票状态与终态摘要不一致，停止发布和揭晓。")
         return run, run.get("terminal_result")
+
+    def terminal_reason(self, run, terminal):
+        if (not isinstance(terminal, dict) or terminal.get("run_id") != run["run_id"]
+                or terminal.get("status") != run["status"] or "reason_category" not in terminal
+                or type(terminal.get("schema_version")) is not int or terminal["schema_version"] != 1):
+            self.api.die("RUN_RESULT_UNAVAILABLE", "服务端缺少可信终态摘要，停止自动恢复。")
+        reason = terminal["reason_category"]
+        if reason not in (*FAILURE_REASONS, "user_aborted", None):
+            self.api.die("RUN_RESULT_UNAVAILABLE", "未知终态原因，停止自动恢复。")
+        return reason
+
+    def final_vote(self, state):
+        current = state["recovery"].get("current")
+        if (not isinstance(current, dict) or current.get("state") != "submitted"
+                or not isinstance(current.get("run_id"), str) or not current["run_id"]
+                or current.get("kind") != "vote" or current.get("scope") != scope(state, "vote")
+                or type(current.get("attempt")) is not int
+                or current["attempt"] != self.api.current_stage(state).get("renders", {}).get("vote")):
+            self.api.die("SUBMISSION_UNCERTAIN", "无法确认终局投票运行，不发布或揭晓。")
+        return current
+
+    def require_reveal(self, state):
+        """Called under the state lock. A local win can precede cancellation of the tally."""
+        if "recovery" not in state:  # Legacy games and offline renders have no BCS submission.
+            return
+        saved = state["recovery"]
+        if saved.get("stopped"):
+            self.api.die("RECOVERY_STOPPED", "本局已停止，不发布或揭晓终局结果。")
+        current = self.final_vote(state)
+        run, terminal = self.facts(state, current["run_id"])
+        # The tally normally reveals while still running.
+        if run["status"] in ("running", "completed") and terminal is None:
+            return
+        if run["status"] in ("aborted", "failed"):
+            reason = self.terminal_reason(run, terminal)
+            if run["status"] == "aborted" or reason == "user_aborted" or reason is None:
+                saved["stopped"] = {"run_id": current["run_id"], "reason": reason or "scope_invalid"}
+                self.api.save_state(state)
+                self.api.die("RECOVERY_STOPPED", "终局投票运行已中止或范围失效，不发布或揭晓。")
+            # A staged file may need reconciliation after the tally node failed.
+            if state.get("public_result"):
+                return
+        self.api.die("RUN_RESULT_UNAVAILABLE", "无法核实终局投票状态，不发布或揭晓。")
 
     def check(self, session, failed_run, *, read_only=False, ordinary=False):
         state = self.api.load_state(session)
@@ -84,9 +145,8 @@ class Recovery:
                     "failed_run_id": run_id, "phase": state["phase"], **extra}
         # A lost submission response can only be reconciled against the nonce
         # persisted before sending and echoed in the server's original input.
-        if current and current["state"] == "uncertain":
-            marker = run.get("client_reference")
-            if not marker or marker != current.get("correlation", {}).get("nonce"):
+        if current and current.get("state") == "uncertain":
+            if not matches_submission(current, run):
                 self.api.die("SUBMISSION_UNCERTAIN", "运行不匹配未确认提交，停止；不能再次盲目提交。")
             if read_only:
                 current.update(run_id=run_id, state="submitted")
@@ -101,24 +161,24 @@ class Recovery:
             return {"action": "duplicate", "failed_run_id": run_id, "phase": state["phase"]}
         if not current or current.get("run_id") != run_id:
             return {"action": "stale", "failed_run_id": run_id, "phase": state["phase"]}
+        if state["phase"] == "FINISHED":
+            self.final_vote(state)
         if run["status"] not in ("failed", "aborted"):
             if read_only and run["status"] in ("pending", "running", "completed"):
                 return {"action": "wait" if run["status"] != "completed" else "follow-status",
                         "run_id": run_id, "phase": state["phase"]}
             self.api.die("RUN_NOT_TERMINAL", "该运行仍未失败或中止，不能重开；继续等待。")
-        if not isinstance(terminal, dict) or terminal.get("run_id") != run_id \
-                or terminal.get("status") != run["status"] or terminal.get("schema_version") != 1:
-            self.api.die("RUN_RESULT_UNAVAILABLE", "服务端缺少可信终态摘要，停止自动恢复。")
-        reason = terminal.get("reason_category")
+        reason = self.terminal_reason(run, terminal)
         if run["status"] == "aborted" or reason == "user_aborted" or reason is None:
             if not read_only:
                 with self.api.locked(session):
                     state = self.api.load_state(session)
                     state["recovery"]["stopped"] = {"run_id": run_id, "reason": reason or "scope_invalid"}
                     self.api.save_state(state)
-            return stop("stopped", "RECOVERY_STOPPED", "运行已中止或范围失效，不自动重开。")
-        if reason not in ("node_failed", "human_timeout", "startup_failed", "publication_failed"):
-            self.api.die("RUN_RESULT_UNAVAILABLE", "未知终态原因，停止自动恢复。")
+            message = "运行已中止或范围失效，不自动重开。"
+            if state["phase"] == "FINISHED":
+                message = "终局投票已中止或范围失效，不发布、不揭晓、不关闭会话。"
+            return stop("stopped", "RECOVERY_STOPPED", message)
         phase = state["phase"]
         current_scope = scope(state, current["kind"])
         if current["scope"] != current_scope:
@@ -145,8 +205,12 @@ class Recovery:
     def inspect(self, session, failed_run=None):
         with self.serial(session):
             state = self.api.load_state(session)
+            stopped = state.get("recovery", {}).get("stopped")
+            if state["phase"] == "FINISHED" and stopped:
+                return {"action": "stopped", "code": "RECOVERY_STOPPED", "phase": state["phase"],
+                        "failed_run_id": stopped["run_id"], "message": "本局已停止，不发布或揭晓终局结果。"}
+            current = state.get("recovery", {}).get("current")
             if not failed_run:
-                current = state.get("recovery", {}).get("current")
                 if not current or state["phase"] == "FINISHED":
                     return None
                 if current["state"] == "uncertain" and not current.get("run_id"):
@@ -155,7 +219,14 @@ class Recovery:
                 # Normal handoff after an already handled run needs no query.
                 if current.get("run_id") in state.get("recovery", {}).get("processed", {}):
                     return None
-            return self.check(session, failed_run, read_only=True, ordinary=not failed_run)
+            decision = self.check(session, failed_run, read_only=True, ordinary=not failed_run)
+            # A read-only lookup can identify a cancellation, but cannot
+            # persist the Run ID required to authorize a later reveal.
+            if (state["phase"] == "FINISHED" and current and current.get("state") == "uncertain"
+                    and decision["action"] in ("wait", "follow-status")):
+                return {"action": "uncertain", "code": "SUBMISSION_UNCERTAIN", "failed_run_id": failed_run,
+                        "phase": state["phase"], "message": "本地未确认终局投票提交，停止并请维护者核对。"}
+            return decision
 
     def open(self, args, kind):
         api = self.api
@@ -192,35 +263,27 @@ class Recovery:
                 api.require_phase(state, *allowed)
             busy = None if args.retry else api.self_lock_hint(session, "AWAIT_NEXT_ROUND" if kind == "speak" else "AWAIT_VOTE_START")
             api.require_run_slot(session, busy)
-            # Reserve before rendering too: a crash between phase mutation and
-            # submission cannot leave an apparently safe new submission slot.
-            nonce = uuid.uuid4().hex
-            with api.locked(session):
-                state = api.load_state(session)
-                saved = state.setdefault("recovery", {})
-                saved["current"] = {"state": "uncertain", "run_id": None, "kind": kind, "scope": scope(state, kind),
-                                    "attempt": None, "correlation": {"nonce": nonce}}
-                api.save_state(state)
-            prepare = api.prepare_speak_run if kind == "speak" else api.prepare_vote_run
-            payload = prepare(session, args.retry)
-            correlation = {"nonce": nonce, "round": payload["round"],
-                           "stage": "pk" if payload["phase"].startswith("PK_") else "regular",
-                           "kind": kind, "attempt": payload["attempt"]}
-            with api.locked(session):
-                state = api.load_state(session)
-                saved = state["recovery"]
+            # prepare_* validates the latest phase under the state lock and
+            # saves once, after writing the files. Stage the reservation in
+            # that same snapshot so a local failure leaves the old run usable.
+            def reserve(state, run_input, attempt):
+                nonce = uuid.uuid4().hex
+                run_input["bcs_client_reference"] = nonce
                 key = scope(state, kind)
-                saved["current"].update(scope=key, attempt=payload["attempt"], correlation=correlation)
+                correlation = {"nonce": nonce, "round": state["round"],
+                               "stage": "pk" if state["phase"].startswith("PK_") else "regular",
+                               "kind": kind, "attempt": attempt}
+                saved = state.setdefault("recovery", {})
+                saved["current"] = {"state": "uncertain", "run_id": None, "kind": kind,
+                                    "scope": key, "attempt": attempt, "correlation": correlation}
                 if failed_run:
                     saved.setdefault("processed", {})[failed_run] = nonce
                 if args.retry:
-                    saved.setdefault("retries", {})[key] = saved.get("retries", {}).get(key, 0) + 1
-                api.save_state(state)
-            with open(payload["input_path"], encoding="utf-8") as source:
-                data = json.load(source)
-            data["bcs_client_reference"] = nonce
-            with open(payload["input_path"], "w", encoding="utf-8") as target:
-                json.dump(data, target, ensure_ascii=False)
+                    retries = saved.setdefault("retries", {})
+                    retries[key] = retries.get(key, 0) + 1
+
+            prepare = api.prepare_speak_run if kind == "speak" else api.prepare_vote_run
+            payload = prepare(session, args.retry, reserve=reserve)
             # Uncertainty is persisted before the external request. Any failure,
             # timeout, malformed response or process death leaves it in place.
             result = api.submit_run(session, payload["yaml_path"], payload["input_path"],

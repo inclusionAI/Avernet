@@ -148,29 +148,29 @@ pub(crate) fn plan_admission(
     command: &AdmitMessageDeliveries,
     seq: i64,
     existing: &[PersistedMessageDelivery],
-    queued_counts: Option<&std::collections::BTreeMap<String, usize>>,
+    counts: Option<&std::collections::BTreeMap<String, capacity::Occupancy>>,
+    run_result: bool,
 ) -> Result<(Vec<PersistedMessageDelivery>, Vec<DeliveryCompareAndSet>), MessageDeliveryRepoError> {
     validate_admission(command)?;
     let mut admitted = Vec::new();
     let mut changes = Vec::new();
     for target in &command.targets {
-        let queued = queued_counts.and_then(|counts| counts.get(&target.target_bot_id).copied()).unwrap_or_else(|| existing
-            .iter()
-            .filter(|d| {
-                d.env == env
-                    && d.target_bot_id == target.target_bot_id
-                    && d.state.kind == DeliveryType::Send
-                    && d.state.status == Status::Queued
-            })
-            .count());
+        let used = counts.and_then(|map| map.get(&target.target_bot_id).copied())
+            .unwrap_or_else(|| capacity::occupancy(existing.iter(), env, &target.target_bot_id, &command.message.session_id));
         let status = if target.rejection.is_some() {
             Status::Failed
         } else if target.kind == DeliveryType::Inject {
             Status::PendingContext
-        } else if queued >= target.max_queued as usize {
-            Status::RejectedCapacity
-        } else {
+        } else if used.can_queue(target.max_queued) {
+            // Outstanding waiters reserve future slots, including between
+            // release and the scheduler's next admission pass. Never admit
+            // behind a waiter in this lane: shrinking capacity before its
+            // promotion could otherwise leave two Sends blocking each other.
             Status::Queued
+        } else if run_result && used.waiting < u64::from(target.max_queued) {
+            Status::WaitingCapacity
+        } else {
+            Status::RejectedCapacity
         };
         let run_id = (target.kind == DeliveryType::Send).then(|| {
             if command.flow_kind == bcs_domain::message_delivery::DeliveryFlowKind::DirectA2a { command.message.run_id.clone() }
@@ -197,9 +197,13 @@ pub(crate) fn plan_admission(
                 state_version: 1,
                 may_have_been_sent: false,
             },
-            wait_reason: None,
+            wait_reason: (status == Status::WaitingCapacity)
+                .then_some(bcs_domain::message_delivery::DeliveryWaitReason::BotCapacity),
             available_at_ms: command.now_ms,
-            expire_at_ms: if target.kind == DeliveryType::Inject && target.semantic_projection_json.get("required_context").and_then(|v| v.as_bool()) == Some(true) { None } else { command.expire_at_ms },
+            expire_at_ms: if (run_result && status != Status::WaitingCapacity)
+                || (target.kind == DeliveryType::Inject && target.semantic_projection_json.get("required_context").and_then(|v| v.as_bool()) == Some(true)) {
+                None
+            } else { command.expire_at_ms },
             created_at_ms: command.now_ms,
             updated_at_ms: command.now_ms,
             idempotency_key: run_id.clone(),

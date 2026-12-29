@@ -23,11 +23,47 @@ export function spriteUrl(sprite: SpriteCoordinate): string {
   return url;
 }
 
+function cell<A extends AtlasName, X extends number, Y extends number, S extends number = 32>(
+  atlas: A, x: X, y: Y, size?: S,
+) {
+  const side = size ?? 32;
+  return { atlas, x, y, width: side, height: side } as const;
+}
+
 export const sprites = {
-  wall:{atlas:'room',x:0,y:0,width:32,height:32},floor:{atlas:'room',x:32,y:0,width:32,height:32},rug:{atlas:'room',x:64,y:0,width:32,height:32},table:{atlas:'room',x:96,y:0,width:32,height:32},
-  chairFront:{atlas:'room',x:128,y:0,width:32,height:32},chairRear:{atlas:'room',x:160,y:0,width:32,height:32},chairLeft:{atlas:'room',x:192,y:0,width:32,height:32},chairRight:{atlas:'room',x:224,y:0,width:32,height:32},
-  podium:{atlas:'room',x:0,y:32,width:32,height:32},window:{atlas:'room',x:32,y:32,width:32,height:32},lamp:{atlas:'room',x:64,y:32,width:32,height:32},clock:{atlas:'room',x:96,y:32,width:32,height:32},shelf:{atlas:'room',x:128,y:40,width:16,height:16},plant:{atlas:'room',x:160,y:40,width:16,height:16},shadow:{atlas:'room',x:224,y:32,width:32,height:32},
-  humanFrame:{atlas:'character',x:128,y:0,width:32,height:32},actorShadow:{atlas:'character',x:192,y:0,width:32,height:32},speakingAlt:{atlas:'character',x:224,y:0,width:32,height:32},
-  viewer:{atlas:'ui',x:0,y:0,width:32,height:32},action:{atlas:'ui',x:32,y:0,width:32,height:32},speaking:{atlas:'ui',x:64,y:0,width:32,height:32},completed:{atlas:'ui',x:96,y:0,width:32,height:32},voted:{atlas:'ui',x:128,y:0,width:32,height:32},eliminated:{atlas:'ui',x:160,y:0,width:32,height:32},retrying:{atlas:'ui',x:192,y:0,width:32,height:32},error:{atlas:'ui',x:224,y:0,width:32,height:32},bubble:{atlas:'ui',x:0,y:32,width:32,height:32},secretCard:{atlas:'ui',x:32,y:32,width:32,height:32},voteCard:{atlas:'ui',x:64,y:32,width:32,height:32},
+  wall: cell('room', 0, 0),
+  floor: cell('room', 32, 0),
+  rug: cell('room', 64, 0),
+  table: cell('room', 96, 0),
+
+  chairFront: cell('room', 128, 0),
+  chairRear: cell('room', 160, 0),
+  chairLeft: cell('room', 192, 0),
+  chairRight: cell('room', 224, 0),
+
+  podium: cell('room', 0, 32),
+  window: cell('room', 32, 32),
+  lamp: cell('room', 64, 32),
+  clock: cell('room', 96, 32),
+  shelf: cell('room', 128, 40, 16),
+  plant: cell('room', 160, 40, 16),
+  shadow: cell('room', 224, 32),
+
+  humanFrame: cell('character', 128, 0),
+  actorShadow: cell('character', 192, 0),
+  speakingAlt: cell('character', 224, 0),
+
+  viewer: cell('ui', 0, 0),
+  action: cell('ui', 32, 0),
+  speaking: cell('ui', 64, 0),
+  completed: cell('ui', 96, 0),
+  voted: cell('ui', 128, 0),
+  eliminated: cell('ui', 160, 0),
+  retrying: cell('ui', 192, 0),
+  error: cell('ui', 224, 0),
+  bubble: cell('ui', 0, 32),
+  secretCard: cell('ui', 32, 32),
+  voteCard: cell('ui', 64, 32),
+
 } as const satisfies Record<string, SpriteCoordinate>;
 export function botSprite(index:number):SpriteCoordinate{return{atlas:'character',x:(index%4)*32,y:Math.floor(index/4)*32,width:32,height:32}}

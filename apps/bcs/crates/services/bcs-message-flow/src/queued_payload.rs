@@ -55,6 +55,37 @@ pub async fn read_bounded_queued_payload(
     max_bytes: u64,
     project: impl Fn(&PersistedMessageDelivery, &str) -> Result<String, String> + Send + Sync,
 ) -> Result<QueuedPayload, String> {
+    checked_payload(repo, carrier, None, contexts, total, max_messages, max_bytes, project)
+        .await.map_err(|err| match err {
+            PayloadError::Read(message) => message.into(),
+            PayloadError::Invalid(message) => message,
+        })
+}
+
+// A failed read carries no evidence that the canonical payload is invalid.
+pub(crate) enum PayloadError {
+    Read(&'static str),
+    Invalid(String),
+}
+
+impl From<String> for PayloadError {
+    fn from(message: String) -> Self { Self::Invalid(message) }
+}
+
+impl From<&str> for PayloadError {
+    fn from(message: &str) -> Self { Self::Invalid(message.into()) }
+}
+
+pub(crate) async fn checked_payload(
+    repo: &dyn MessageRepoPort,
+    carrier: &PersistedMessageDelivery,
+    authorized: Option<&bcs_domain::PersistedMessage>,
+    contexts: &[PersistedMessageDelivery],
+    total: u64,
+    max_messages: u32,
+    max_bytes: u64,
+    project: impl Fn(&PersistedMessageDelivery, &str) -> Result<String, String> + Send + Sync,
+) -> Result<QueuedPayload, PayloadError> {
     if carrier.state.kind != DeliveryType::Send
         || carrier.state.status != MessageDeliveryStatus::Queued
     {
@@ -97,7 +128,8 @@ pub async fn read_bounded_queued_payload(
         let previous = saved.as_ref().and_then(|s| s.selected.iter().find(|s| s.delivery_id == row.delivery_id));
         if saved.is_some() && previous.is_none() { break; }
         if previous.is_some_and(|s| s.state_version != row.state.state_version) { return Err("stale context version".into()); }
-        let message = repo.get_message_by_id(&carrier.session_id, &row.source_message_id).await.map_err(|_| "canonical message read failed")?.ok_or("canonical message missing")?;
+        let message = repo.get_message_by_id(&carrier.session_id, &row.source_message_id).await
+            .map_err(|_| PayloadError::Read("canonical message read failed"))?.ok_or("canonical message missing")?;
         if message.group_id != row.group_id || message.session_seq != row.source_session_seq {
             return Err("canonical message scope or sequence mismatch".into());
         }
@@ -162,9 +194,16 @@ pub async fn read_bounded_queued_payload(
     selection.selected.sort_by_key(|item| std::cmp::Reverse(context_order[&item.delivery_id]));
     if selection.history_bytes > max_bytes { return Err("context wrapper exceeds budget".into()); }
     if saved.as_ref().is_some_and(|s| s != &selection) { return Err("context selection changed".into()); }
-    let source = repo.get_message_by_id(&carrier.session_id, &carrier.source_message_id).await.map_err(|_| "canonical source read failed")?.ok_or("canonical source missing")?;
-    if source.group_id != carrier.group_id || source.session_seq != carrier.source_session_seq { return Err("canonical source scope mismatch".into()); }
-    let body = project(carrier, canonical_text(&source)?)?;
+    let loaded;
+    let source = if let Some(message) = authorized { message } else {
+        loaded = repo.get_message_by_id(&carrier.session_id, &carrier.source_message_id).await
+            .map_err(|_| PayloadError::Read("canonical source read failed"))?.ok_or("canonical source missing")?;
+        &loaded
+    };
+    if source.group_id != carrier.group_id || source.session_seq != carrier.source_session_seq
+        || source.session_id != carrier.session_id || source.message_id != carrier.source_message_id
+    { return Err("canonical source scope mismatch".into()); }
+    let body = project(carrier, canonical_text(source)?)?;
     if !text.is_empty() { text.push_str("\n当前请求：\n"); }
     text.push_str(&body);
     let files: Vec<Attachment> = source.content.get("attachments").map(|v| serde_json::from_value(v.clone())).transpose().map_err(|_| "canonical attachments are invalid")?.unwrap_or_default();

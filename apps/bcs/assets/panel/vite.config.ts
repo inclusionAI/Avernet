@@ -1,7 +1,8 @@
+import { packStyles } from './scripts/pack-styles.mjs';
 import { panelLiterals } from './scripts/panelLiterals';
 
 export default ({ command }: { command: string }) => ({
-  plugins: [panelLiterals],
+  plugins: [packStyles(), panelLiterals],
   define: {
     'process.env.NODE_ENV': JSON.stringify('production'),
   },

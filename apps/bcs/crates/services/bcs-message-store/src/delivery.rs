@@ -14,6 +14,8 @@ use bcs_service_api::port::repo::message_delivery::*;
 use std::collections::BTreeSet;
 use tracing::Instrument;
 
+pub(crate) mod capacity;
+
 /// Capacity keys sort before session keys. All keys are deduplicated and acquired
 /// in one order, including multi-session transitions and multi-target replies.
 #[derive(Default)]
@@ -156,7 +158,7 @@ pub(crate) fn active(d: &PersistedMessageDelivery) -> bool {
     d.state.kind == DeliveryType::Send && matches!(d.state.status, Status::Dispatching | Status::Running | Status::Unknown | Status::Cancelling | Status::CancelUnknown)
 }
 pub(crate) fn unfinished(d: &PersistedMessageDelivery) -> bool {
-    matches!(d.state.status, Status::Queued | Status::Dispatching | Status::Running | Status::Unknown | Status::Cancelling | Status::CancelUnknown | Status::PendingContext | Status::Bound)
+    matches!(d.state.status, Status::WaitingCapacity | Status::Queued | Status::Dispatching | Status::Running | Status::Unknown | Status::Cancelling | Status::CancelUnknown | Status::PendingContext | Status::Bound)
 }
 
 
@@ -180,6 +182,21 @@ pub(crate) fn apply_changes(
             .ok_or(MessageDeliveryRepoError::Conflict)?;
         if !seen.insert(&next.delivery_id)
             || old.state.state_version != change.expected_state_version
+        {
+            return Err(MessageDeliveryRepoError::Conflict);
+        }
+        // Ordinary CAS may defer or terminate a waiter. Only the guarded
+        // capacity transaction may promote it, and terminal rows never wait.
+        if next.state.status == Status::WaitingCapacity {
+            capacity::validate_change(&old.env, change, Status::WaitingCapacity)?;
+            if !capacity::matches_waiter(old, change) {
+                return Err(MessageDeliveryRepoError::Conflict);
+            }
+            capacity::apply_deferral(old, next);
+            continue;
+        }
+        if old.state.status == Status::WaitingCapacity
+            && !matches!(next.state.status, Status::Failed | Status::Expired | Status::Cancelled)
         {
             return Err(MessageDeliveryRepoError::Conflict);
         }
@@ -310,6 +327,12 @@ fn insert_delivery(
 fn update_delivery(
     change: &DeliveryCompareAndSet,
 ) -> Result<DbTransactionStep, MessageDeliveryRepoError> {
+    if change.delivery.state.status == Status::WaitingCapacity {
+        return Ok(DbTransactionStep::ExecuteChecked {
+            statement: capacity::defer_statement(change)?,
+            expected_affected_rows: 1,
+        });
+    }
     let mut params = values(&change.delivery)?;
     params.extend([
         DbValue::from(change.delivery.env.as_str()),
@@ -377,10 +400,32 @@ impl MySqlMessageStore {
     /// events share one commit. Never perform network I/O in this transaction.
     pub async fn compose_delivery_transaction(
         &self,
+        changes: Vec<DeliveryCompareAndSet>,
+        admission: Vec<AdmitMessageDeliveries>,
+        steps: Vec<DbTransactionStep>,
+        events: Vec<bcs_service_api::port::repo::AppendEventRecord>,
+    ) -> Result<Vec<DeliveryAdmissionResult>, MessageDeliveryRepoError> {
+        self.compose(changes, admission, steps, events, false).await
+    }
+
+    /// Only the Collaboration Store may opt a validated abnormal Run result
+    /// into waiting. Ordinary admissions cannot opt in via projection fields.
+    pub async fn compose_run_result_transaction(
+        &self,
+        admission: Option<AdmitMessageDeliveries>,
+        steps: Vec<DbTransactionStep>,
+        events: Vec<bcs_service_api::port::repo::AppendEventRecord>,
+    ) -> Result<Vec<DeliveryAdmissionResult>, MessageDeliveryRepoError> {
+        self.compose(Vec::new(), admission.into_iter().collect(), steps, events, true).await
+    }
+
+    async fn compose(
+        &self,
         mut changes: Vec<DeliveryCompareAndSet>,
         admission: Vec<AdmitMessageDeliveries>,
         mut steps: Vec<DbTransactionStep>,
         mut events: Vec<bcs_service_api::port::repo::AppendEventRecord>,
+        run_result: bool,
     ) -> Result<Vec<DeliveryAdmissionResult>, MessageDeliveryRepoError> {
         if admission.windows(2).any(|w| w[0].message.session_id != w[1].message.session_id || (w[0].flow_kind == bcs_domain::message_delivery::DeliveryFlowKind::DirectA2a) != (w[1].flow_kind == bcs_domain::message_delivery::DeliveryFlowKind::DirectA2a)) { return Err(MessageDeliveryRepoError::Invalid("batch must share a session".into())); }
         let waiting = WriterTimer::new("repository.writer_wait");
@@ -407,6 +452,13 @@ impl MySqlMessageStore {
         async {
         for command in &admission {
             validate_admission(command)?;
+            if run_result { capacity::validate_result(command)?; }
+        }
+        if admission.is_empty() && steps.is_empty() && events.is_empty() && !changes.is_empty()
+            && changes.iter().all(|c| c.delivery.state.status == Status::WaitingCapacity)
+        {
+            self.defer_waiters(changes, _guards, true).await?;
+            return Ok(vec![]);
         }
         let mut rows: Vec<PersistedMessageDelivery> = Vec::new();
         for change in &changes {
@@ -424,20 +476,16 @@ impl MySqlMessageStore {
                 "environment mismatch".into(),
             ));
         }
+        let has_transition = !changes.is_empty() || !steps.is_empty();
+        let released = capacity::releases(&rows, &changes);
+        let (mut counts, guards) = self.admission_counts(&admission, &rows, &changes, &mut steps).await?;
         apply_changes(&mut rows, &changes)?;
-        let mut queued_counts = std::collections::BTreeMap::new();
         for command in &admission {
             for target in &command.targets {
                 if target.kind != DeliveryType::Send { continue; }
-                let counts = self.db.query(DbStatement::with_params("SELECT COUNT(*) AS n FROM bcs_message_deliveries WHERE env = ? AND target_bot_id = ? AND kind = 'send' AND status = 'queued'", vec![self.env.as_str().into(), target.target_bot_id.as_str().into()])).await.map_err(storage)?;
-                let mut count: i64 = db_get_column(&counts[0], "n").map_err(storage)?;
-                // Reflect primary/context CAS changes that have not committed yet.
-                for change in changes.iter().filter(|c| c.delivery.target_bot_id == target.target_bot_id && c.delivery.state.kind == DeliveryType::Send) {
-                    if let Some(old) = self.get_delivery(&change.delivery.delivery_id).await? {
-                        count += i64::from(change.delivery.state.status == Status::Queued) - i64::from(old.state.status == Status::Queued);
-                    }
-                }
-                queued_counts.insert(target.target_bot_id.clone(), count.max(0) as usize);
+                // A terminal transaction has one Send. Only direct admission
+                // needs the pending rows here. Promotion binds them in SQL.
+                if run_result && !counts[&target.target_bot_id].can_queue(target.max_queued) { continue; }
                 let context = self.db.query(DbStatement::with_params("SELECT * FROM bcs_message_deliveries WHERE env = ? AND target_bot_id = ? AND session_id = ? AND kind = 'inject' AND status = 'pending_context' AND (expire_at_ms IS NULL OR expire_at_ms > ?)", vec![self.env.as_str().into(), target.target_bot_id.as_str().into(), command.message.session_id.as_str().into(), command.now_ms.into()])).await.map_err(storage)?;
                 for row in context { let row = row_to_delivery(row)?; if !rows.iter().any(|d| d.delivery_id == row.delivery_id) { rows.push(row); } }
             }
@@ -445,7 +493,6 @@ impl MySqlMessageStore {
         let mut admitted = Vec::new();
         let mut staged_seq = None;
         let mut staged_messages: Vec<PersistedMessage> = Vec::new();
-        let has_transition = !changes.is_empty() || !steps.is_empty();
         for command in admission {
             // Sender-scoped idempotency lookup, including env. Re-entry returns
             // the old target outcomes, never inserts a fresh set of deliveries.
@@ -504,13 +551,18 @@ impl MySqlMessageStore {
                 .checked_add(1 + i64::from(command.display_message.is_some()))
                 .ok_or_else(|| storage("session sequence exhausted"))?;
             staged_seq = Some(seq);
+            let mut params = vec![seq.into(), self.env.as_str().into(), command.message.session_id.as_str().into(), old_seq.into()];
+            let mut policy_guard = String::new();
+            if run_result && let Some(version) = command.targets[0].semantic_projection_json["policy_version"].as_u64() {
+                policy_guard = format!(" AND {} = ?", self.policy_expression());
+                params.extend([DbValue::from(self.env.as_str()), version.into()]);
+            }
             steps.push(DbTransactionStep::ExecuteChecked {
-                statement: DbStatement::with_params(format!("UPDATE {table} SET current_msg_seq = ? WHERE env = ? AND session_id = ? AND current_msg_seq = ?{type_filter}"),
-                    vec![seq.into(), self.env.as_str().into(), command.message.session_id.as_str().into(), old_seq.into()]),
+                statement: DbStatement::with_params(format!("UPDATE {table} SET current_msg_seq = ? WHERE env = ? AND session_id = ? AND current_msg_seq = ?{type_filter}{policy_guard}"), params),
                 expected_affected_rows: 1,
             });
             let message = canonical(&command, seq);
-            let (deliveries, bound) = plan_admission(&self.env, &command, seq, &rows, Some(&queued_counts))?;
+            let (deliveries, bound) = plan_admission(&self.env, &command, seq, &rows, Some(&counts), run_result)?;
             if let Some(display) = canonical_display(&command, seq - 1) {
                 steps.push(insert_message(&display, &self.env, &command.message)?);
             }
@@ -519,9 +571,16 @@ impl MySqlMessageStore {
             // ordered CAS steps rather than collapsing versions.
             apply_changes(&mut rows, &bound)?;
             changes.extend(bound);
-            for delivery in &deliveries {
-                steps.push(insert_delivery(delivery)?);
-                if delivery.state.kind == DeliveryType::Send && delivery.state.status == Status::Queued { *queued_counts.entry(delivery.target_bot_id.clone()).or_default() += 1; }
+            for (delivery, target) in deliveries.iter().zip(&command.targets) {
+                if matches!(delivery.state.status, Status::Queued | Status::WaitingCapacity)
+                    || (run_result && delivery.state.status == Status::RejectedCapacity)
+                {
+                    let used = counts.entry(delivery.target_bot_id.clone()).or_default();
+                    steps.push(capacity::checked_insert(delivery, &guards[&delivery.target_bot_id], *used, target.max_queued)?);
+                    used.add(delivery.state.status, true);
+                } else {
+                    steps.push(insert_delivery(delivery)?);
+                }
             }
             rows.extend(deliveries.clone());
             staged_messages.push(message.clone());
@@ -539,6 +598,9 @@ impl MySqlMessageStore {
         }
         for change in &changes {
             steps.push(update_delivery(change)?);
+        }
+        for (bot, (now, slots)) in released {
+            steps.push(capacity::wake(&self.env, &bot, now, slots));
         }
         for event in events {
             let plan = bcs_event_store::EventAppendTransactionPlan::build(
@@ -569,6 +631,17 @@ impl MySqlMessageStore {
 
 #[async_trait]
 impl MessageDeliveryRepoPort for MySqlMessageStore {
+    async fn waiting_capacity(&self, now_ms: i64, limit: usize) -> Result<Vec<WaitingCapacityCandidate>, MessageDeliveryRepoError> {
+        self.due_waiters(now_ms, limit).await
+    }
+    async fn defer_waiting(&self, changes: Vec<DeliveryCompareAndSet>) -> Result<(), MessageDeliveryRepoError> {
+        let guards = self.delivery_writer.acquire(changes.iter()
+            .map(|c| (0, c.delivery.target_bot_id.clone())).collect()).await;
+        self.defer_waiters(changes, guards, false).await
+    }
+    async fn promote_waiting(&self, change: DeliveryCompareAndSet, policy_version: u64, max_queued: u32) -> Result<bool, MessageDeliveryRepoError> {
+        self.claim_waiter(change, policy_version, max_queued).await
+    }
     async fn bounded_contexts(&self, carrier: &str, limit: usize) -> Result<BoundDeliveryContexts, MessageDeliveryRepoError> {
         let count = self.db.query(DbStatement::with_params("SELECT COUNT(*) AS total FROM bcs_message_deliveries WHERE env = ? AND bound_to_delivery_id = ? AND status = 'bound'", vec![self.env.as_str().into(), carrier.into()])).await.map_err(storage)?;
         let total: i64 = db_get_column(count.first().ok_or_else(|| storage("missing bound count"))?, "total").map_err(storage)?;
@@ -595,9 +668,9 @@ impl MessageDeliveryRepoPort for MySqlMessageStore {
                 return self.db.query(DbStatement::with_params("SELECT * FROM bcs_message_deliveries WHERE env = ? AND target_bot_id = ? AND run_id = ? UNION SELECT * FROM bcs_message_deliveries WHERE env = ? AND target_bot_id = ? AND request_id = ? UNION SELECT * FROM bcs_message_deliveries WHERE env = ? AND target_bot_id = ? AND downstream_run_id = ?", params)).await.map_err(storage)?.into_iter().map(row_to_delivery).collect();
             }
             DeliveryLookup::Bound(id) => { params.push(id.into()); "bound_to_delivery_id = ? AND status = 'bound'" }
-            DeliveryLookup::Lane { bot, session } => { params.extend([bot.into(), session.into()]); "target_bot_id = ? AND session_id = ? AND kind = 'send' AND status IN ('queued','dispatching','running','unknown','cancelling','cancel_unknown')" }
-            DeliveryLookup::BotPending(bot) => { params.push(bot.into()); "target_bot_id = ? AND kind = 'send' AND status IN ('queued','dispatching','running','unknown','cancelling','cancel_unknown') LIMIT 1" }
-            DeliveryLookup::LanePending { bot, session } => { params.extend([bot.into(), session.into()]); "target_bot_id = ? AND session_id = ? AND kind = 'send' AND status IN ('queued','dispatching','running','unknown','cancelling','cancel_unknown') LIMIT 1" }
+            DeliveryLookup::Lane { bot, session } => { params.extend([bot.into(), session.into()]); "target_bot_id = ? AND session_id = ? AND kind = 'send' AND status IN ('queued','waiting_capacity','dispatching','running','unknown','cancelling','cancel_unknown')" }
+            DeliveryLookup::BotPending(bot) => { params.push(bot.into()); "target_bot_id = ? AND kind = 'send' AND status IN ('queued','waiting_capacity','dispatching','running','unknown','cancelling','cancel_unknown') LIMIT 1" }
+            DeliveryLookup::LanePending { bot, session } => { params.extend([bot.into(), session.into()]); "target_bot_id = ? AND session_id = ? AND kind = 'send' AND status IN ('queued','waiting_capacity','dispatching','running','unknown','cancelling','cancel_unknown') LIMIT 1" }
             DeliveryLookup::BotPendingContexts(bot) => { params.push(bot.into()); "target_bot_id = ? AND kind = 'inject' AND status = 'pending_context' LIMIT 100" }
             DeliveryLookup::LanePendingContexts { bot, session } => { params.extend([bot.into(), session.into()]); "target_bot_id = ? AND session_id = ? AND kind = 'inject' AND status = 'pending_context' LIMIT 100" }
             DeliveryLookup::LanePendingContextCarrier { bot, session, now_ms } => { params.extend([bot.into(), session.into(), now_ms.into()]); "target_bot_id = ? AND session_id = ? AND kind = 'inject' AND status = 'pending_context' AND (expire_at_ms IS NULL OR expire_at_ms > ?) LIMIT 1" }
@@ -618,10 +691,10 @@ impl MessageDeliveryRepoPort for MySqlMessageStore {
         Ok(n as u64)
     }
     async fn lane_blocked(&self, row: &PersistedMessageDelivery) -> Result<bool, MessageDeliveryRepoError> {
-        Ok(!self.db.query(DbStatement::with_params("SELECT delivery_id FROM bcs_message_deliveries WHERE env = ? AND target_bot_id = ? AND session_id = ? AND kind = 'send' AND delivery_id <> ? AND ((status = 'queued' AND source_session_seq < ?) OR status IN ('dispatching','running','unknown','cancelling','cancel_unknown')) LIMIT 1", vec![self.env.as_str().into(), row.target_bot_id.as_str().into(), row.session_id.as_str().into(), row.delivery_id.as_str().into(), row.source_session_seq.into()])).await.map_err(storage)?.is_empty())
+        Ok(!self.db.query(DbStatement::with_params("SELECT delivery_id FROM bcs_message_deliveries WHERE env = ? AND target_bot_id = ? AND session_id = ? AND kind = 'send' AND delivery_id <> ? AND ((status IN ('queued','waiting_capacity') AND source_session_seq < ?) OR status IN ('dispatching','running','unknown','cancelling','cancel_unknown')) LIMIT 1", vec![self.env.as_str().into(), row.target_bot_id.as_str().into(), row.session_id.as_str().into(), row.delivery_id.as_str().into(), row.source_session_seq.into()])).await.map_err(storage)?.is_empty())
     }
     async fn queued_heads(&self, bot: &str, after_session: &str, limit: usize) -> Result<Vec<bcs_service_api::core::message_delivery::DeliveryScheduleEntry>, MessageDeliveryRepoError> {
-        self.db.query(DbStatement::with_params("SELECT q.delivery_id, q.session_id, q.source_session_seq, q.state_version, q.may_have_been_sent, q.available_at_ms, q.expire_at_ms FROM bcs_message_deliveries q WHERE q.env = ? AND q.target_bot_id = ? AND q.kind = 'send' AND q.status = 'queued' AND q.session_id > ? AND NOT EXISTS (SELECT 1 FROM bcs_message_deliveries p WHERE p.env = q.env AND p.target_bot_id = q.target_bot_id AND p.session_id = q.session_id AND p.kind = 'send' AND p.status IN ('queued','dispatching','running','unknown','cancelling','cancel_unknown') AND p.source_session_seq < q.source_session_seq) ORDER BY q.session_id LIMIT ?", vec![self.env.as_str().into(), bot.into(), after_session.into(), (limit.min(64) as i64).into()])).await.map_err(storage)?.iter().map(|r| Ok(bcs_service_api::core::message_delivery::DeliveryScheduleEntry {
+        self.db.query(DbStatement::with_params("SELECT q.delivery_id, q.session_id, q.source_session_seq, q.state_version, q.may_have_been_sent, q.available_at_ms, q.expire_at_ms FROM bcs_message_deliveries q WHERE q.env = ? AND q.target_bot_id = ? AND q.kind = 'send' AND q.status = 'queued' AND q.session_id > ? AND NOT EXISTS (SELECT 1 FROM bcs_message_deliveries p WHERE p.env = q.env AND p.target_bot_id = q.target_bot_id AND p.session_id = q.session_id AND p.kind = 'send' AND p.status IN ('queued','waiting_capacity','dispatching','running','unknown','cancelling','cancel_unknown') AND p.source_session_seq < q.source_session_seq) ORDER BY q.session_id LIMIT ?", vec![self.env.as_str().into(), bot.into(), after_session.into(), (limit.min(64) as i64).into()])).await.map_err(storage)?.iter().map(|r| Ok(bcs_service_api::core::message_delivery::DeliveryScheduleEntry {
             delivery_id: db_get_column(r, "delivery_id").map_err(storage)?, session_id: db_get_column(r, "session_id").map_err(storage)?, source_session_seq: db_get_column::<i64>(r, "source_session_seq").map_err(storage)? as u64,
             state: MessageDeliveryState { kind: DeliveryType::Send, status: Status::Queued, state_version: db_get_column::<i64>(r, "state_version").map_err(storage)? as u64, may_have_been_sent: db_get_column::<i64>(r, "may_have_been_sent").map_err(storage)? != 0 },
             available_at_ms: db_get_column(r, "available_at_ms").map_err(storage)?, expire_at_ms: r.get("expire_at_ms").and_then(DbValue::as_i64),
@@ -660,7 +733,7 @@ impl MessageDeliveryRepoPort for MySqlMessageStore {
             // Successful transitions remove rows; no OFFSET or full due-set sort.
             let mut rows = Vec::new();
             let limit = limit.min(200);
-            let statuses = ["queued", "pending_context", "unknown", "cancel_unknown"];
+            let statuses = ["queued", "pending_context", "unknown", "cancel_unknown", "waiting_capacity"];
             for (index, status) in statuses.into_iter().enumerate() {
                 let remaining_statuses = statuses.len() - index;
                 let size = (limit - rows.len()).div_ceil(remaining_statuses);
@@ -674,7 +747,7 @@ impl MessageDeliveryRepoPort for MySqlMessageStore {
         }
         let mut params = vec![self.env.as_str().into(), after.into()];
         let predicate = match kind {
-            DeliveryWorkBatch::Expired => { params.push(now_ms.into()); "status IN ('queued','pending_context','unknown','cancel_unknown') AND expire_at_ms <= ?" }
+            DeliveryWorkBatch::Expired => { params.push(now_ms.into()); "status IN ('queued','waiting_capacity','pending_context','unknown','cancel_unknown') AND expire_at_ms <= ?" }
             DeliveryWorkBatch::Control => unreachable!("control classes handled above"),
             DeliveryWorkBatch::Recovery => "status IN ('dispatching','running','cancelling')",
         };
@@ -683,7 +756,7 @@ impl MessageDeliveryRepoPort for MySqlMessageStore {
         self.db.query(DbStatement::with_params(format!("SELECT {columns} FROM bcs_message_deliveries WHERE env = ? AND delivery_id > ? AND {predicate} ORDER BY delivery_id LIMIT ?"), params)).await.map_err(storage)?.into_iter().map(row_to_delivery).collect()
     }
     async fn queue_statistics(&self) -> Result<Vec<DeliveryQueueStatistic>, MessageDeliveryRepoError> {
-        self.db.query(DbStatement::with_params("SELECT flow_kind, kind, status, COALESCE(wait_reason, 'none') AS wait_reason, COUNT(*) AS n, MIN(created_at_ms) AS oldest FROM bcs_message_deliveries WHERE env = ? AND status IN ('queued','dispatching','running','unknown','cancelling','cancel_unknown','pending_context','bound') GROUP BY flow_kind, kind, status, wait_reason", vec![self.env.as_str().into()])).await.map_err(storage)?.iter().map(|r| Ok(DeliveryQueueStatistic {
+        self.db.query(DbStatement::with_params("SELECT flow_kind, kind, status, COALESCE(wait_reason, 'none') AS wait_reason, COUNT(*) AS n, MIN(created_at_ms) AS oldest FROM bcs_message_deliveries WHERE env = ? AND status IN ('queued','waiting_capacity','dispatching','running','unknown','cancelling','cancel_unknown','pending_context','bound') GROUP BY flow_kind, kind, status, wait_reason", vec![self.env.as_str().into()])).await.map_err(storage)?.iter().map(|r| Ok(DeliveryQueueStatistic {
             flow_kind: db_get_column(r, "flow_kind").map_err(storage)?, kind: db_get_column(r, "kind").map_err(storage)?, status: db_get_column(r, "status").map_err(storage)?, wait_reason: db_get_column(r, "wait_reason").map_err(storage)?, count: db_get_column::<i64>(r, "n").map_err(storage)? as u64, oldest_created_at_ms: r.get("oldest").and_then(DbValue::as_i64),
         })).collect()
     }
@@ -734,7 +807,7 @@ impl MessageDeliveryRepoPort for MySqlMessageStore {
         &self,
     ) -> Result<Vec<PersistedMessageDelivery>, MessageDeliveryRepoError> {
         self.db.query(DbStatement::with_params(
-            "SELECT * FROM bcs_message_deliveries WHERE env = ? AND status IN ('queued','dispatching','running','unknown','cancelling','cancel_unknown','pending_context','bound') ORDER BY source_session_seq, delivery_id",
+            "SELECT * FROM bcs_message_deliveries WHERE env = ? AND status IN ('queued','waiting_capacity','dispatching','running','unknown','cancelling','cancel_unknown','pending_context','bound') ORDER BY source_session_seq, delivery_id",
             vec![self.env.as_str().into()],
         )).await.map_err(storage)?.into_iter().map(row_to_delivery).collect()
     }

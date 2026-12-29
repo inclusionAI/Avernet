@@ -208,7 +208,9 @@ class RunFailureStory(ResultQueueStory):
         # Reading again and replaying cancellation must not create another result.
         if mode == "failure":
             self.exercise_human_rerun(run_id, result)
-            print(f"Human rerun, queue={queued}: late output ignored, replay stable, parent result isolated", flush=True)
+            print(f"Human rerun, queue={queued}: replay stable, parent result isolated", flush=True)
+            if self.args.sqlite:
+                print("SQLite confirmed late output ignored and no private child message or Send", flush=True)
         elif mode == "abort":
             self.post(path + "/cancel", {"reason": "duplicate cancellation"})
             assert self.result(run_id) == result

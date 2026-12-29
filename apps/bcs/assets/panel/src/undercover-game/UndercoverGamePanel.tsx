@@ -4,6 +4,8 @@ import { ApiRequestError, fetchNodeDetail, fetchPendingHumanNodes, fetchRunGraph
 import { parsePrivateActionContext, serializeVoteAbstain, serializeVoteTarget, unicodeLength, validateSpeech } from './actionContext';
 import { DEFAULT_POLLING_INTERVAL, PanelParamsError, normalizePanelParams } from './contracts';
 import { completedMappedNodes, normalizeCurrentRoundUpstream, publicEventFromNodeDetail } from './currentRound';
+import { NightBanquetScene } from './NightBanquetScene';
+import { Workflow } from './Workflow';
 import { RoomScene } from './RoomScene';
 import { ReturnLine } from './ReturnLine';
 import { useRejectedInput, useReturnPoint, type LineMark } from './returnPoint';
@@ -14,6 +16,8 @@ import { notebookChrome } from './notebookStyle';
 import { nightRadioChrome } from './nightRadioStyle';
 import { TribunalLedgerScene } from './TribunalLedgerScene';
 import { ledgerChrome } from './tribunalLedgerStyle';
+import { AccessibleScene } from './AccessibleScene';
+import { accessibleChrome } from './accessibleStyle';
 import { GameOverDialog } from './GameOverDialog';
 import { fetchPublicGameResult, publicGameResultView, type PublicGameResult } from './publicResult';
 import { gameResult } from './gameResult';
@@ -41,11 +45,41 @@ const Container = styled.section`
  ${lineChrome}
  ${ledgerChrome}
  ${nightRadioChrome}
+ ${accessibleChrome}
+ &[data-panel-theme="night"]{background:linear-gradient(#442336,#141521);
+   summary,h1{color:#ffda93}
+   .flow,.step ul{display:flex;gap:5px;flex-wrap:wrap;padding:0;list-style:none}
+   .node{display:grid;background:#281a27;border:1px solid #866546;padding:4px 7px;border-radius:5px}
+   .node[data-node-status=running],.node[data-node-status=ready]{border-color:#ffdb88;color:#ffdb88}
+   .node[data-node-status=completed]{color:#96e4d1}
+   [data-region=panel-scene]>[role=status]{padding:2px 6px;margin:0 0 2px}
+   header[data-game-content]{padding-bottom:6px}
+   &[data-layout=narrow] header[data-game-content]{
+     h1{font-size:19px;margin:0}
+     progress{margin-top:2px}
+     nav button{padding:4px 8px;min-height:32px}
+   }
+   nav [aria-pressed=true]{background:#f5cb88;color:#321626}
+   &:not([data-short]) [data-region=panel-scene]{container:night-view / size}
+   &[data-action-active=true] [data-region=action-dock]{flex-basis:min(41%,290px);margin-top:6px}
+   [data-region=dock-header],[data-region=dock-footer]{padding:5px 10px}
+   [data-region=dock-header] [data-turn-label]{display:none}
+   [data-region=dock-body]{padding:2px 10px}
+   [role=radiogroup]{grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:4px}
+   [role=radiogroup] label{padding:4px;gap:4px;min-height:32px}
+   [role=radiogroup] span[aria-hidden]{display:none}
+   [data-region=dock-body]>div{gap:4px}
+   [data-region=dock-body] [data-private-word]{padding:2px 6px}
+   textarea{min-height:46px;padding:4px 8px}
+   [data-region=action-dock]{background:#2b2032}
+   [data-region=dock-footer]{background:#1f1828}
+ }
+
  header[data-game-content] > nav { display:flex;gap:4px;flex-wrap:wrap }
  &[data-layout=narrow] header[data-game-content] > nav {
    display:grid;grid-template-columns:1fr 1fr;
    button { min-height:30px;padding:2px 6px;font-size:12px }
-   button:last-child { grid-column:1/-1 }
+   button:last-child:nth-child(odd) { grid-column:1/-1 }
  }
  /* In very short hosts, let all themes scroll past the action dock. */
  &[data-short][data-layout][data-panel-theme] {
@@ -118,7 +152,7 @@ function voteFocus(root?: Element | null) {
 }
 
 function GamePanel({params,customInterval,className,style,onInteraction,onAction}:{params:UndercoverGamePanelParams;customInterval:boolean;className?:string;style?:CSSProperties;onInteraction?:UndercoverGamePanelProps['onInteraction'];onAction?:UndercoverGamePanelProps['onAction']}){
- const [graph,setGraph]=useState<Awaited<ReturnType<typeof fetchRunGraph>>>(); const [pending,setPending]=useState<Awaited<ReturnType<typeof fetchPendingHumanNodes>>>([]); const [resolvedEvents,setResolvedEvents]=useState<PublicOutputEvent[]>([]); const [loading,setLoading]=useState(true); const [refreshing,setRefreshing]=useState(false); const [error,setError]=useState<string|null>(null); const [selected,setSelected]=useState<string|null>(null); const [detail,setDetail]=useState<StateMachineNodeDetailResponse|null>(null); const [speech,setSpeech]=useState(''); const [vote,setVote]=useState(''); const [confirmed,setConfirmed]=useState(false); const [actionError,setActionError]=useState<string|null>(null); const [showWord,setShowWord]=useState(false); const [composition,setComposition]=useState<RoomComposition>('wide'); const [recovery,setRecovery]=useState<'idle'|'sending'|'accepted'|'failed'|'unavailable'>('idle');
+ const [graph,setGraph]=useState<Awaited<ReturnType<typeof fetchRunGraph>>>(); const [pending,setPending]=useState<Awaited<ReturnType<typeof fetchPendingHumanNodes>>>([]); const [resolvedEvents,setResolvedEvents]=useState<PublicOutputEvent[]>([]); const [loading,setLoading]=useState(true); const [refreshing,setRefreshing]=useState(false); const [error,setError]=useState<string|null>(null); const [selected,setSelected]=useState<string|null>(null); const [detail,setDetail]=useState<StateMachineNodeDetailResponse|null>(null); const [speech,setSpeech]=useState(''); const [vote,setVote]=useState(''); const [confirmed,setConfirmed]=useState(false); const [actionError,setActionError]=useState<string|null>(null); const [revealed,setReveal]=useState<object>(); const [composition,setComposition]=useState<RoomComposition>('wide'); const [recovery,setRecovery]=useState<'idle'|'sending'|'accepted'|'failed'|'unavailable'>('idle');
  const rootRef=useRef<HTMLElement|null>(null); const requestRef=useRef<AbortController|null>(null); const snapshotRef=useRef<{runId:string;model:UndercoverGameViewModel;stamp:string;changed:number;read:number}|null>(null);
  const foreground=useRef(false); const inputRef=useRef<HTMLTextAreaElement|null>(null); const closeRef=useRef<HTMLButtonElement|null>(null); const returnFocusRef=useRef<HTMLElement|null>(null); const focusedActionRef=useRef(''); const recoverySendingRef=useRef(false); const outputCacheRef=useRef(new Map<string,PublicOutputEvent>()); const outputRequestsRef=useRef(new Map<string,Promise<PublicOutputEvent|undefined>>()); const pollTimerRef=useRef<number|null>(null); const pollGenerationRef=useRef(0);
  const [publishedResult,setPublishedResult]=useState<{runId:string;value:PublicGameResult}|null>(null);
@@ -217,7 +251,7 @@ function GamePanel({params,customInterval,className,style,onInteraction,onAction
    outputCacheRef.current.clear();outputRequestsRef.current.clear();
    publicResultRef.current=undefined;terminalResultPolls.current=0;
    setError(null);setPublishedResult(null);setResultError(null);setResolvedEvents([]);
-   setSpeech('');setVote('');setConfirmed(false);setShowWord(false);setActionError(null);
+   setSpeech('');setVote('');setConfirmed(false);setShowWord(false);setActionError(null);setCancelKey('');
    focusedActionRef.current='';
    let sampledVotes=0;
    let midpoint=false;
@@ -249,7 +283,7 @@ function GamePanel({params,customInterval,className,style,onInteraction,onAction
      pollTimerRef.current=null;
      requestRef.current?.abort();
    };
- },[params.runId,params.phase,params.attempt,params.autoRefresh,params.pollingInterval,params.sessionId,params.gameSessionId,params.currentViewerActorId,params.resultFile,params.host.actorId,params.apiBaseUrl]);
+ },[params.runId,params.phase,params.attempt,params.round,params.currentAction?.nodeId,params.currentAction?.type,params.currentAction?.actorId,params.autoRefresh,params.pollingInterval,params.sessionId,params.gameSessionId,params.currentViewerActorId,params.resultFile,params.host.actorId,params.apiBaseUrl]);
  const currentGraph=graph?.run.run_id===params.runId?graph:undefined;
  const model=useMemo(()=>normalizeUndercoverGameViewModel(params,currentGraph,currentGraph?pending:[],[],currentGraph?resolvedEvents:[]),[params,currentGraph,pending,resolvedEvents]); const fallback=snapshotRef.current?.runId===params.runId?snapshotRef.current.model:null; const snapshot=error?(fallback??model):model;
  const currentResult=publishedResult?.runId===params.runId&&publishedResult.value.gameSessionId===(params.gameSessionId??params.sessionId)&&publishedResult.value.hostActorId===params.host.actorId&&publishedResult.value.round===params.round&&publishedResult.value.attempt===params.attempt?publishedResult.value:undefined;
@@ -263,10 +297,12 @@ function GamePanel({params,customInterval,className,style,onInteraction,onAction
    return actor;
  })}),[snapshot,error,currentResult]);
  const {theme,setTheme:chooseTheme,mark,setMark,step}=useReturnPoint(shown);
- const notebook=theme==='notebook', ledger=theme==='ledger', line=theme==='line', radio=theme==='radio';
+ const A11Y='accessible-high-contrast';
+ const notebook=theme==='notebook', ledger=theme==='ledger', line=theme==='line', night=theme==='night', radio=theme==='radio', a11y=theme===A11Y;
  const away=line&&Boolean(mark);
  const [returning,setReturning]=useState(false);
  const [short,setShort]=useState(false);
+ const [cancelKey,setCancelKey]=useState('');
  useEffect(()=>{foreground.current=line&&!customInterval&&!error},[line,customInterval,error]);
  useEffect(()=>{
    const node=rootRef.current;
@@ -290,6 +326,9 @@ function GamePanel({params,customInterval,className,style,onInteraction,onAction
    return ()=>window.removeEventListener('resize',handler);
  },[loading,theme]);
  const input=params.currentViewerActorId&&shown.pendingHumanActorId===params.currentViewerActorId?shown.pendingHumanNode:undefined;
+ const revealToken=useMemo(()=>({}),[input?.instruction,theme]);
+ const showWord=revealed===revealToken;
+ const setShowWord=(visible:boolean)=>setReveal(visible?revealToken:undefined);
  const node=currentGraph?.nodes.find(n=>n.node_id===input?.node_id);
  const deadline=input?.timeout_deadline_ms??params.currentAction?.deadlineAt??params.deadlineAt;
  const parsed=useMemo(()=>parsePrivateActionContext(input?.instruction),[input?.instruction]);
@@ -317,7 +356,7 @@ function GamePanel({params,customInterval,className,style,onInteraction,onAction
  useEffect(()=>{
    if(currentKey.current===actionKey)return;
    currentKey.current=actionKey;setDraftKey(actionKey);
-   setSpeech('');setVote('');setConfirmed(false);setShowWord(false);setActionError(null);
+   setSpeech('');setVote('');setConfirmed(false);setShowWord(false);setActionError(null);setCancelKey('');
  },[actionKey]);
  useEffect(()=>{
    if(!deadline||!actionKey||receipt||deadline-Date.now()>2147483647)return;
@@ -330,7 +369,7 @@ function GamePanel({params,customInterval,className,style,onInteraction,onAction
  // A theme change cannot make a stale pending item actionable.
  const invalid=Boolean(input && (shown.terminal || !viewer || eliminated || viewer.isHuman===false ||
    !node || !['running','ready'].includes(node.status??'') || !params.turnOrder.includes(viewer.actorId) ||
-   (params.currentAction && params.currentAction.nodeId!==input.node_id) ||
+   (params.currentAction && (params.currentAction.nodeId!==input.node_id || params.currentAction.actorId!==viewer.actorId || params.currentAction.type!==actionKind)) ||
    (input.run_id!=null && input.run_id!==params.runId) ||
    (input.attempt!=null && node.attempt!=null && input.attempt!==node.attempt) ||
    (ctx && (ctx.round!==params.round || ctx.seatNumber!==viewer.seatNumber ||
@@ -391,6 +430,7 @@ function GamePanel({params,customInterval,className,style,onInteraction,onAction
  const recoveryControls=<><SecondaryButton type="button" onClick={()=>void recover()} disabled={recovery==='sending'}>{recovery==='sending'?'正在通知…':'告诉主持人卡住了'}</SecondaryButton>{recovery==='accepted'&&<Small role="status">主持人已收到“卡住了”。</Small>}{recovery==='unavailable'&&<Small role="status">当前面板没有可用的主持人消息桥。</Small>}{recovery==='failed'&&<Small role="alert">通知失败，请稍后重试或回到聊天发送“卡住了”。</Small>}</>;
  const voteOpening=!result&&params.phase.toLowerCase().includes('vot')&&params.openingAnnouncement&&graph?.run.run_id===params.runId&&shown.status==='running'?(graph.nodes.some(node=>node.node_id==='vote_start'&&node.status==='completed')?params.openingAnnouncement:'主持人正在开启投票，请稍候。'):null;
  const terminalCopy=result?'本局已结束，点击「查看终局」重温主持人的公开复盘。':shown.terminal?transitionText(params,shown.status):null;
+ const TableScene=night&&actors.length===6?NightBanquetScene:RoomScene;
  const active=Boolean(!result&&action&&!submitted&&!stale&&!parsed.error);
  const jump=(region:string)=>{
    const target=rootRef.current?.querySelector<HTMLElement>('[data-region="'+region+'"]');
@@ -426,28 +466,36 @@ function GamePanel({params,customInterval,className,style,onInteraction,onAction
  };
  const setTheme=(next:string)=>{
    if(returning)return;
-   setShowWord(false);
+   setShowWord(false);setCancelKey('');
    if(away)resume(next);else chooseTheme(next);
  };
- return <Container ref={rootRef} className={className} style={style} data-layout={composition} data-short={short&&!showResult||undefined} data-action-active={!away&&active} data-panel-viewport="true" data-panel-theme={theme}>
-  <div aria-live="polite" style={{position:'absolute',width:1,height:1,overflow:'hidden'}}>{active?`轮到你${actionKind==='vote'?'投票':'发言'}`:`${shown.completedTurns}/${shown.totalTurns} 位玩家已完成`}</div>
-  <Header aria-hidden={showResult||undefined} data-game-content="true"><div><Eyebrow>{line?'RETURN LINE':notebook?'谁是卧底 · 玩家手记':ledger?'谁是卧底 · 证词台账':radio?'谁是卧底 · 夜航电台':'THE UNDERCOVER CLUB'}</Eyebrow><Title>{line?'回到现场':notebook?'夹页手记':ledger?'裁决台账':radio?'夜航电台':'谁是卧底'}</Title><Meta><Phase>第 {shown.round} 轮 · {result?'终局':phaseLabel}</Phase>{shown.completedTurns}/{shown.totalTurns} 已完成</Meta><Progress aria-label="本轮完成进度" value={shown.completedTurns} max={Math.max(1,shown.totalTurns)}/></div><nav aria-label="面板工具">
+ const onPanelKeyDown=(e:React.KeyboardEvent)=>{
+   if(e.key==='Escape'&&!selectedActor&&!showResult&&!away&&actionKind==='vote'&&action&&!submitting&&!submitted&&(vote||confirmed)){
+     e.preventDefault();setVote('');setConfirmed(false);setActionError(null);setCancelKey(actionKey);
+   }
+ };
+ return <Container ref={rootRef} className={className} style={style} data-layout={composition} data-short={short&&!showResult||undefined} data-action-active={!away&&active} data-panel-viewport="true" data-panel-theme={theme} onKeyDown={onPanelKeyDown}>
+  <div aria-live="polite" style={{position:'absolute',width:1,height:1,overflow:'hidden'}}>{active&&!away&&!vote&&cancelKey===actionKey?'已取消当前投票选择':active?`轮到你${actionKind==='vote'?'投票':'发言'}`:`${shown.completedTurns}/${shown.totalTurns} 位玩家已完成`}</div>
+  <Header aria-hidden={showResult||undefined} data-game-content="true"><div><Eyebrow>{night?'MIDNIGHT BANQUET':line?'RETURN LINE':notebook?'谁是卧底 · 玩家手记':ledger?'谁是卧底 · 证词台账':radio?'谁是卧底 · 夜航电台':a11y?'谁是卧底 · 无障碍高对比大字版':'THE UNDERCOVER CLUB'}</Eyebrow><Title>{night?'夜宴':line?'回到现场':notebook?'夹页手记':ledger?'裁决台账':radio?'夜航电台':a11y?'谁是卧底 · 大字版':'谁是卧底'}</Title><Meta><Phase>第 {shown.round} 轮 · {result?'终局':phaseLabel}</Phase>{shown.completedTurns}/{shown.totalTurns} 已完成</Meta><Progress aria-label="本轮完成进度" value={shown.completedTurns} max={Math.max(1,shown.totalTurns)}/></div><nav aria-label="面板工具">
    <SecondaryButton type="button" aria-disabled={returning||undefined} aria-pressed={notebook} onClick={()=>setTheme(notebook?'room':'notebook')}>夹页手记</SecondaryButton>
    <SecondaryButton type="button" aria-disabled={returning||undefined} aria-pressed={ledger} onClick={()=>setTheme(ledger?'room':'ledger')}>裁决台账</SecondaryButton>
    <SecondaryButton type="button" aria-disabled={returning||undefined} aria-pressed={radio} onClick={()=>setTheme(radio?'room':'radio')}>夜航电台</SecondaryButton>
+   <SecondaryButton type="button" aria-disabled={returning||undefined} aria-pressed={a11y} onClick={()=>setTheme(a11y?'room':A11Y)}>无障碍大字</SecondaryButton>
    <SecondaryButton type="button" aria-disabled={returning||undefined} onClick={()=>setTheme(line?'room':'line')}>{line?'返回圆桌':'回到现场'}</SecondaryButton>
+   <SecondaryButton type="button" aria-disabled={returning||undefined} aria-pressed={night} onClick={()=>setTheme(night?'room':'night')}>夜宴</SecondaryButton>
    {line&&composition==='narrow'&&<SecondaryButton type="button" onClick={()=>jump('workflow')}>看协作 ↓</SecondaryButton>}
    <SecondaryButton type="button" aria-label="刷新游戏状态" onClick={()=>{onInteraction?.({type:'refresh',runId:params.runId});void refresh(false)}} disabled={refreshing}>{refreshing?'同步中':'↻ 刷新'}</SecondaryButton></nav></Header>
   <Scene aria-hidden={showResult||undefined} data-game-content="true" data-region="panel-scene">
   {error&&<ErrorBox role="alert">刷新失败：{line?'请重试':error}。{fallback?'显示上次同步的状态。':''}</ErrorBox>}{resultError&&<ErrorBox role="alert">{line?'终局加载失败':resultError.message}。请刷新重试。</ErrorBox>}{terminalCopy&&(!line||!result)&&<Notice role="status">{terminalCopy}</Notice>}{!line&&voteOpening&&<Notice role="status">{voteOpening}</Notice>}
-  {line?<ReturnLine step={step} key={resultKey} model={shown} graph={currentGraph} finished={Boolean(result)} active={active} expired={!shown.terminal&&(invalid||stale)} offline={Boolean(error)} checking={returning} mark={mark} onMark={onMark} announcement={voteOpening} onTop={composition==='narrow'?()=>jump('return-line'):undefined}/>:notebook?<NotebookScene key={resultKey} model={shown} graph={currentGraph} finished={Boolean(result)}/>:ledger?<TribunalLedgerScene key={resultKey} model={shown} graph={currentGraph} finished={Boolean(result)}/>:radio?<NightRadioScene key={resultKey} model={shown} graph={currentGraph} finished={Boolean(result)}/>:<RoomScene pkCandidates={params.pkCandidates} finished={Boolean(result)} composition={composition} actors={actors} host={host} currentViewerActorId={params.currentViewerActorId} voting={params.phase.toLowerCase().includes('vot')} showHostOutput={params.display?.showHostOutput!==false} onOpen={openDetail}/>}
+  {night&&<details key={params.runId}><summary>本轮协作流程</summary><Workflow model={shown} graph={currentGraph}/></details>}
+  {line?<ReturnLine step={step} key={resultKey} model={shown} graph={currentGraph} finished={Boolean(result)} active={active} expired={!shown.terminal&&(invalid||stale)} offline={Boolean(error)} checking={returning} mark={mark} onMark={onMark} announcement={voteOpening} onTop={composition==='narrow'?()=>jump('return-line'):undefined}/>:notebook?<NotebookScene key={resultKey} model={shown} graph={currentGraph} finished={Boolean(result)}/>:ledger?<TribunalLedgerScene key={resultKey} model={shown} graph={currentGraph} finished={Boolean(result)}/>:radio?<NightRadioScene key={resultKey} model={shown} graph={currentGraph} finished={Boolean(result)}/>:a11y?<AccessibleScene key={resultKey} model={shown} graph={currentGraph} finished={Boolean(result)} showHostOutput={params.display?.showHostOutput!==false} onOpen={openDetail}/>:<TableScene pkCandidates={params.pkCandidates} finished={Boolean(result)} composition={composition} actors={actors} host={host} currentViewerActorId={params.currentViewerActorId} voting={params.phase.toLowerCase().includes('vot')} showHostOutput={params.display?.showHostOutput!==false} onOpen={openDetail}/>}
   {!line&&params.voteHistory?.length?<details data-region="vote-history"><summary>查看已公布票面</summary>{params.voteHistory.map(r=><div key={`${r.round}-${r.stage}`}><strong>第 {r.round} 轮 · {r.stage==='pk'?'PK 投票':'常规投票'}</strong><History>{r.votes.map(v=><li key={v.seatNumber}>{v.seatNumber}号 {v.displayName}：{v.text}</li>)}</History><Small>{r.counts.length?r.counts.map(c=>`${c.seatNumber}号 ${c.votes}票`).join(' · '):'零有效票'}</Small></div>)}</details>:null}
   </Scene>
-  {(!away||result)&&<Dock aria-hidden={showResult||undefined} data-game-content="true" $expanded={active} aria-label="玩家操作区" data-region="action-dock"><DockHead data-region="dock-header"><div><Eyebrow>{line&&!active?'玩家状态':'YOUR TURN · 玩家操作'}</Eyebrow><DockTitle>{result?'本局落幕，感谢参与':submitted?'✓ 已提交，等待其他玩家':invalid||stale?'操作已过期':error||returning?'等待重新同步':action?(actionKind==='vote'?'谁最可疑？投出你的判断':pk?'轮到你 PK，补充描述或辩解':'轮到你了，描述你的词'):shown.terminal?(shown.status==='failed'||shown.status==='aborted'?'本阶段未正常完成':'本阶段已完成') :line&&eliminated?'你已出局，可继续旁观':'观察发言，寻找破绽'}</DockTitle></div>{!result&&!stale&&action&&deadline&&<Small role="status">{deadlineText(deadline)}</Small>}</DockHead>
-   {result?<><DockBody data-region="dock-body"><Small>{result.title} · 第 {shown.round} 轮</Small></DockBody><DockFooter data-region="dock-footer"><Button data-result-trigger="true" type="button" onClick={()=>setDismissedGame(null)}>查看终局</Button></DockFooter></>:parsed.error?<><DockBody data-region="dock-body"><ErrorBox role="alert">{parsed.error}</ErrorBox></DockBody></>:action&&!submitted&&!stale?<DockForm onSubmit={submit}><DockBody data-region="dock-body"><Grid>{actionKind==='speech'?<>{parsed.context?.word&&<Word><strong>你的词：</strong>{showWord?parsed.context.word:'••••'} <SecondaryButton type="button" aria-pressed={showWord} onClick={()=>setShowWord(v=>!v)}>{showWord?'隐藏':'显示'}</SecondaryButton></Word>}<Small>不超过 {parsed.context?.action==='speech'?parsed.context.maxChars:params.rules.speechMaxChars??25} 个字{params.rules.bluntness?` · 本轮钝度 ${params.rules.bluntness}`:''} · 不要说出自己的词</Small>{!line&&upstream.length?<div><strong>本轮此前发言</strong><History>{upstream.map(x=><li key={`${x.nodeId}-${x.actorId}`}>{x.seatNumber}号 {x.displayName}：{x.text}</li>)}</History></div>:null}{!line&&params.publicHistory.length?<details><summary>查看历轮公开发言</summary>{params.publicHistory.map(r=><div key={`${r.round}-${r.stage??'regular'}`}><strong>第 {r.round} 轮{r.stage==='pk'?' · PK 发言':' · 常规发言'}</strong><History>{r.speeches.map(x=><li key={`${r.round}-${x.actorId}`}>{x.seatNumber}号 {x.displayName}：{x.text}</li>)}</History></div>)}</details>:null}<TextArea placeholder="说说它的特点，但别直接说出那个词…" ref={inputRef} value={speech} onChange={e=>{setSpeech(e.target.value);setActionError(null)}} aria-label="你的公开发言" disabled={submitting}/><Small>{unicodeLength(speech)} / {parsed.context?.action==='speech'?parsed.context.maxChars:params.rules.speechMaxChars??25} 字</Small></>:<><Candidates role="radiogroup" aria-label="选择投票对象">{candidates.map(c=><Candidate key={c.actorId} $selected={vote===c.actorId}><input name="vote-choice" type="radio" value={c.actorId} checked={vote===c.actorId} onChange={()=>{setVote(c.actorId);setConfirmed(false)}} disabled={submitting}/><span aria-hidden="true" style={{width:32,height:32,flex:'0 0 auto',backgroundImage:`url(\"${atlasUrls.character}\")`,backgroundSize:'256px 128px',backgroundPosition:`-${botSprite(appearances[c.actorId]??0).x}px -${botSprite(appearances[c.actorId]??0).y}px`,imageRendering:'pixelated'}}/>{c.seatNumber}号 · {c.displayName}</Candidate>)}<>{allowAbstain&&<Candidate $selected={vote==='__abstain__'}><input name="vote-choice" type="radio" value="__abstain__" checked={vote==='__abstain__'} onChange={()=>{setVote('__abstain__');setConfirmed(false)}} disabled={submitting}/>弃权</Candidate>}</></Candidates><Candidate $selected={confirmed}><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} disabled={!vote||submitting}/>确认：{vote==='__abstain__'?'本轮弃权':candidates.find(c=>c.actorId===vote)?`投给 ${candidates.find(c=>c.actorId===vote)?.seatNumber}号 ${candidates.find(c=>c.actorId===vote)?.displayName}`:'尚未选择'}</Candidate></>}{actionError&&<ErrorBox role="alert">{actionError}</ErrorBox>}</Grid></DockBody><DockFooter data-region="dock-footer"><Button type="submit" disabled={submitting||(actionKind==='vote'&&(!vote||!confirmed))}>{submitting?'提交中…':actionKind==='vote'?'确认并投票':'提交发言'}</Button>{recoveryControls}</DockFooter></DockForm>:<><DockBody data-region="dock-body"><Notice>{invalid||stale?'操作已失效，请等待刷新后的新操作。':submitted?'提交成功，等待其他玩家和主持人。':terminalCopy??(line&&eliminated?'等待主持人公布结果。':'游戏仍在进行，操作区会在轮到你时自动切换。')}</Notice></DockBody></>}
+  {(!away||result)&&<Dock aria-hidden={showResult||undefined} data-game-content="true" $expanded={active} aria-label="玩家操作区" data-region="action-dock"><DockHead data-region="dock-header"><div><Eyebrow data-turn-label>{a11y?(result?'本局已结束':active?'轮到你操作':eliminated?'观战中':'等待他人'):line&&!active?'玩家状态':'YOUR TURN · 玩家操作'}</Eyebrow><DockTitle>{result?'本局落幕，感谢参与':submitted?'✓ 已提交，等待其他玩家':invalid||stale?'操作已过期':error||returning?'等待重新同步':action?(actionKind==='vote'?'谁最可疑？投出你的判断':pk?'轮到你 PK，补充描述或辩解':'轮到你了，描述你的词'):shown.terminal?(shown.status==='failed'||shown.status==='aborted'?'本阶段未正常完成':'本阶段已完成') :line&&eliminated?'你已出局，可继续旁观':'观察发言，寻找破绽'}</DockTitle></div>{!result&&!stale&&action&&deadline&&<Small role="status">{deadlineText(deadline)}</Small>}</DockHead>
+   {result?<><DockBody data-region="dock-body"><Small>{result.title} · 第 {shown.round} 轮</Small></DockBody><DockFooter data-region="dock-footer"><Button data-result-trigger="true" type="button" onClick={()=>setDismissedGame(null)}>查看终局</Button></DockFooter></>:parsed.error?<><DockBody data-region="dock-body"><ErrorBox role="alert">{parsed.error}</ErrorBox></DockBody></>:action&&!submitted&&!stale?<DockForm onSubmit={submit}><DockBody data-region="dock-body"><Grid>{actionKind==='speech'?<>{parsed.context?.word&&<Word data-private-word><strong>你的词：</strong>{showWord?parsed.context.word:'••••'} <SecondaryButton type="button" aria-pressed={showWord} onClick={()=>setShowWord(!showWord)}>{showWord?'隐藏':'显示'}</SecondaryButton></Word>}<Small>不超过 {parsed.context?.action==='speech'?parsed.context.maxChars:params.rules.speechMaxChars??25} 个字{params.rules.bluntness?` · 本轮钝度 ${params.rules.bluntness}`:''} · 不要说出自己的词</Small>{!line&&upstream.length?<div><strong>本轮此前发言</strong><History>{upstream.map(x=><li key={`${x.nodeId}-${x.actorId}`}>{x.seatNumber}号 {x.displayName}：{x.text}</li>)}</History></div>:null}{!line&&params.publicHistory.length?<details><summary>查看历轮公开发言</summary>{params.publicHistory.map(r=><div key={`${r.round}-${r.stage??'regular'}`}><strong>第 {r.round} 轮{r.stage==='pk'?' · PK 发言':' · 常规发言'}</strong><History>{r.speeches.map(x=><li key={`${r.round}-${x.actorId}`}>{x.seatNumber}号 {x.displayName}：{x.text}</li>)}</History></div>)}</details>:null}<TextArea placeholder="说说它的特点，但别直接说出那个词…" ref={inputRef} value={speech} onChange={e=>{setSpeech(e.target.value);setActionError(null)}} aria-label="你的公开发言" disabled={submitting}/><Small>{unicodeLength(speech)} / {parsed.context?.action==='speech'?parsed.context.maxChars:params.rules.speechMaxChars??25} 字</Small></>:<><Candidates role="radiogroup" aria-label="选择投票对象">{candidates.map(c=><Candidate key={c.actorId} $selected={vote===c.actorId}><input name="vote-choice" type="radio" value={c.actorId} checked={vote===c.actorId} onChange={()=>{setVote(c.actorId);setConfirmed(false)}} disabled={submitting}/><span aria-hidden="true" style={{width:32,height:32,flex:'0 0 auto',backgroundImage:`url(\"${atlasUrls.character}\")`,backgroundSize:'256px 128px',backgroundPosition:`-${botSprite(appearances[c.actorId]??0).x}px -${botSprite(appearances[c.actorId]??0).y}px`,imageRendering:'pixelated'}}/>{c.seatNumber}号 · {c.displayName}</Candidate>)}<>{allowAbstain&&<Candidate $selected={vote==='__abstain__'}><input name="vote-choice" type="radio" value="__abstain__" checked={vote==='__abstain__'} onChange={()=>{setVote('__abstain__');setConfirmed(false)}} disabled={submitting}/>弃权</Candidate>}</></Candidates><Candidate $selected={confirmed}><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} disabled={!vote||submitting}/>确认：{vote==='__abstain__'?'本轮弃权':candidates.find(c=>c.actorId===vote)?`投给 ${candidates.find(c=>c.actorId===vote)?.seatNumber}号 ${candidates.find(c=>c.actorId===vote)?.displayName}`:'尚未选择'}</Candidate></>}{actionError&&<ErrorBox role="alert">{actionError}</ErrorBox>}</Grid></DockBody><DockFooter data-region="dock-footer"><Button type="submit" disabled={submitting||(actionKind==='vote'&&(!vote||!confirmed))}>{submitting?'提交中…':actionKind==='vote'?'确认并投票':'提交发言'}</Button>{recoveryControls}</DockFooter></DockForm>:<><DockBody data-region="dock-body"><Notice>{invalid||stale?'操作已失效，请等待刷新后的新操作。':submitted?'提交成功，等待其他玩家和主持人。':terminalCopy??(line&&eliminated?'等待主持人公布结果。':'游戏仍在进行，操作区会在轮到你时自动切换。')}</Notice></DockBody></>}
    {!result&&(!action||submitted||stale||parsed.error)&&<DockFooter data-region="dock-footer">{recoveryControls}</DockFooter>}
   </Dock>}
-  {result&&showResult&&<GameOverDialog ledger={ledger} line={line} notebook={notebook} radio={radio} result={result} round={shown.round} onClose={()=>setDismissedGame(resultKey)}/>}
+  {result&&showResult&&<GameOverDialog night={night} accessible={a11y} ledger={ledger} line={line} notebook={notebook} radio={radio} result={result} round={shown.round} onClose={()=>setDismissedGame(resultKey)}/>}
   {!showResult&&selectedActor&&<ModalBackdrop data-region="panel-overlay" onMouseDown={e=>{if(e.target===e.currentTarget)closeDetail()}}><Modal role="dialog" aria-modal="true" aria-label={`${selectedActor.actor.displayName} 详情`}><div style={{display:'flex',justifyContent:'space-between'}}><DockTitle>{selectedActor.actor.displayName}</DockTitle><SecondaryButton ref={closeRef} type="button" onClick={closeDetail}>关闭</SecondaryButton></div><Detail><dt>座位与身份</dt><dd>{selectedActor.kind==='host'?'主持人':`${(selectedActor.actor as PlayerActor).seatNumber}号 · ${(selectedActor.actor as PlayerActor).isHuman?'Human 玩家':'Bot 玩家'}`}</dd><dt>公开状态</dt><dd>{selectedActor.kind==='host'?'主持中':LABELS[selectedActor.state as PlayerState]}</dd><dt>最近发言</dt><dd>{selectedActor.latestOutput?.text??selectedActor.publicHistory[selectedActor.publicHistory.length-1]?.text??'暂无'}</dd></Detail>{selectedActor.publicHistory.length>0&&<><strong>公开历史</strong><History>{selectedActor.publicHistory.map((x,i)=><li key={`${x.actorId}-${i}`}>第 {params.publicHistory.find(r=>r.speeches.includes(x))?.round??'?'} 轮{params.publicHistory.find(r=>r.speeches.includes(x))?.stage==='pk'?' PK':''}：{x.text}</li>)}</History></>}<details><summary>技术详情</summary><Detail><dt>节点</dt><dd>{selectedActor.node?.node_id??'无'}</dd><dt>尝试</dt><dd>{selectedActor.node?.attempt??params.attempt}</dd><dt>状态</dt><dd>{selectedActor.node?.status??'unknown'}</dd><dt>开始时间</dt><dd>{startedAt?new Date(startedAt).toLocaleString():'未提供'}</dd></Detail></details></Modal></ModalBackdrop>}
  </Container>
 }

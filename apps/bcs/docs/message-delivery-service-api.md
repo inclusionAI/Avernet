@@ -438,7 +438,7 @@ active Provider 的精确 delivery 取消返回 `exact_abort_not_supported`，�
 
 ## 状态与通知
 
-- send：`queued`、`dispatching`、`running`、`unknown`、`cancelling`、`cancel_unknown`，
+- send：`waiting_capacity`、`queued`、`dispatching`、`running`、`unknown`、`cancelling`、`cancel_unknown`，
   以及终态 `completed`、`failed`、`cancelled`、`expired`、`rejected_capacity`。
 - inject：`pending_context`、`bound`、`consumed`，不独立启动 Bot，也不承诺模型采用了上下文。
 - 等待原因：`prior_message_running`、`bot_capacity`、`rate_limited`、`bot_offline`、
@@ -448,6 +448,24 @@ active Provider 的精确 delivery 取消返回 `exact_abort_not_supported`，�
 只向应用层选出的当前可见 Session 成员发送，无匿名、整群或 run fallback 扩大投递。
 这是提交后 best-effort 事件，不是持久化事件流；客户端按版本去重并通过查询校准。
 Private owner 的 Human 代理读取仍以授权查询为准，不扩大私有消息实时广播范围。
+
+### 异常 RunResult 等待准入
+
+Rust 的 `bcs-service-api` 从 1.0.0 升至 2.0.0。投递生命周期增加了事件，托管投递服务增加了恢复、唤醒和延迟准备的方法。外部实现及对状态或事件穷举匹配的调用方需适配后共同编译。插件 API 未改变。下述 v1 指 HTTP 和 WS 的投递视图。
+
+v1 状态枚举增加 `waiting_capacity`。仅终态事务写入的 System 私有 Send 可进入此状态，条件见[异常终态契约](../specs/2026-10-29-state-machine-run-result/spec.md)。初始等待原因是 `bot_capacity`，尝试数为零，没有请求 ID、发送或终结时间。对每个 Bot，最多额外等待 `max_queued` 条。等待超限仍拒绝。HTTP 查询和 WS 事件使用相同的可见性、版本和 DTO。取消仍须满足原发送者权限，收到系统通知并不赋予取消权限。
+
+恢复独立于现有 queued Bot 列表和普通消息准入开关。暂停派发时仍可晋升、取消或过期。降容不驱逐已有工作。等待项重新核验当前成员资格并取得槽位后原位进入 `queued`，之后才由正常派发链路处理。持久化失败不得创建另一个 Send，提交确认丢失时从原记录核对身份和版本。恢复不重开任何终态或不确定的传输尝试。
+
+调度器启动或接管时立即扫描，之后通过槽位释放通知和 1 秒轮询恢复。每次按 `idx_delivery_schedule` 查询最多 32 个等待队首，空页只查一次。非空页按 Bot 合并已占槽位的计数。仍满时跳过权限读取，在一个事务内按版本批量更新下次检查时间，退避从 500 毫秒逐次翻倍，最多 5 秒。到期扫描独立执行。释放槽位时可提前唤醒等待项。
+
+有空间时每页最多并发核验 4 条，整页共享一次 I/O 超时时间。Bot 按首个到期队首的顺序检查。超时后尚未开始核验且仍有空位的队首保留原检查时间，下一轮可立即检查。同一 Bot 按扫描顺序分配空位，多个独立会话可分别完成核验和晋升，只有成功晋升才扣减本页的可用数。空位用完后，同页其余队首直接退避。核验读取会话、群授权快照、原消息和目标 Bot。群状态取自权威存储，会话成员资格由当前 Chat 决定。会话读取失败必须返回错误，不能当作会话不存在。每次晋升在同一事务内读取当前策略版本和占用，条件更新原行，并一次绑定所有符合条件的上下文。
+
+满载入队时跳过上下文读取。事务复核总占用及同会话等待项，槽位已释放时重新判断准入及期限。释放槽位只唤醒等待容量的队首，不重置权限查询的退避时间。一次唤醒后，在下次退避前重复释放不会再次改变同一等待项的版本。`defer_waiting` 批量写入独立的检查时间，过时的版本仅跳过本条，存储错误仍向上传递。常规 `commit_transition` 继续保证整批原子提交。
+
+准备服务的 `try_is_available` 区分临时查询失败与明确离线，已有的无错误探测实现可沿用默认方法。发送前读取暂时失败或探测超时，私有结果记录 `run_result_check_unavailable` 并退避，不消耗发送次数。等待期间范围明确失效记录 `run_result_scope_invalid` 并停止。已确认离线时仍按原有启动宽限规则处理。
+
+**混合版本和回退**　增加枚举值会影响穷举解码的读端。先部署能读取和调度新状态的版本，再切换终态写入端。无法分阶段部署时需停写并协调升级，不允许旧调度器与新写入端共用数据库。回退时先停止新增等待项，保留兼容的读取和恢复逻辑，排空且确认无 `waiting_capacity` 后才回退旧读端。禁止重置历史拒绝或批量删除记录。
 
 ### DeliveryStatusView 字段
 
@@ -645,12 +663,12 @@ message-delivery.log.YYYY-MM-DD；同名已存在时追加唯一后缀避免覆�
   3 pending_context Inject、4 bound Inject、5 uncertain Send、6 最老 queued 秒数、
   7 不确定阻塞 lane 数、8 scheduler available（0/1）、9 paused（0/1）、
   10 policy version、11 writer 丢弃快照累计次数、12 文件写入/轮转/清理/flush 错误累计次数。
-  1～10 为 gauge，11～12 为进程 counter；第 11～13 列为 0。
+  13 等待容量的 Send 数、14 最老等待容量秒数。1～10 和 13～14 为 gauge，11～12 为进程 counter。第 11～13 列为 0。
   active 包括 dispatching/running/unknown/cancelling/cancel_unknown，不等于模型正在计算。
   单 lane 一个 active 不变量下 code=7 等于 code=5。
 - **type=1 深度分组**：code=0；value 为相应 flow/kind/status/wait_reason 当前条数；
   第 11～13 列为 0。wait_reason 为最近一次候选检查结果，不保证批外消息实时更新。
-- **type=2 事件**：code=1 admitted、2 started、3 terminal；value 为提交成功后的事件累计数，
+- **type=2 事件**：code=1 admitted、2 started、3 terminal、4 等待晋升、5 等待过期、6 等待取消、7 范围失效、8 晋升或终结冲突。value 为事件累计数，
   通过 flow/kind/status 区分准入成功/拒绝及终态。admitted + rejected_capacity 是拒绝，
   不是成功接收；started 每次 send-start 都计数，包含安全重试。
   started 的 count/sum/max 描述创建到本次发送的排队秒数；terminal 描述最近 send-start
@@ -661,7 +679,7 @@ message-delivery.log.YYYY-MM-DD；同名已存在时追加唯一后缀避免覆�
   value 为累计返回行数/观察量，count 为调用次数，sum/max 为耗时秒数。
   code 顺序：1 lane_blocked、2 lookup、3 queued_bots、4 active_count、5 queued_heads、
   6 expiry_batch、7 control_batch、8 recovery_batch、9 queue_statistics、
-  10 budget_exhausted、11 tick、12 bounded_contexts。
+  10 budget_exhausted、11 tick、12 bounded_contexts、13 capacity_batch。
   active_count/lane_blocked 的 rows 为成功读取记 1，不是占用条数；tick/budget_exhausted
   的 rows 为该次 worker 工作集合大小。budget_exhausted 的 count 表示软预算/任务槽耗尽次数。
   queue_statistics 超时被取消时可能没有产生完成 hook，须结合第 14 列和错误日志判断。
@@ -677,7 +695,7 @@ message-delivery.log.YYYY-MM-DD；同名已存在时追加唯一后缀避免覆�
 通用 flow 编码：1 group、2 direct_a2a、3 task、4 system、5 state_machine。
 通用 status 编码：1 queued、2 dispatching、3 running、4 unknown、5 cancelling、
 6 cancel_unknown、7 completed、8 failed、9 cancelled、10 expired、11 rejected_capacity、
-12 pending_context、13 bound、14 consumed、15 discarded_context。
+12 pending_context、13 bound、14 consumed、15 discarded_context、16 waiting_capacity。
 wait_reason 编码：0 无/未知、1 prior_message_running、2 bot_capacity、3 rate_limited、
 4 bot_offline、5 retry_backoff、6 paused。
 

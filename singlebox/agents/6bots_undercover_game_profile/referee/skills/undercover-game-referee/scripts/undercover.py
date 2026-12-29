@@ -307,6 +307,9 @@ def load_state(session_id: str) -> dict[str, Any]:
             f"这个状态文件属于另一局（{got}），不是你要的 {session_id}。"
             "不要继续，先确认 --session 传对了。",
         )
+    saved = state.get("recovery", {})
+    if not isinstance(saved, dict) or not isinstance(saved.get("current", {}), dict):
+        die("SUBMISSION_UNCERTAIN", "本局提交记录损坏，停止操作，请维护者核对。")
     return state
 
 
@@ -519,15 +522,14 @@ def require_run_slot(session_id: str, busy: tuple[str, str] | None = None) -> No
     退避扛的只是「上一个运行刚收尾」那几秒的竞态。扛不过去时故障就换了一种性质，
     所以 `busy` 让调用方替换退避用尽之后的错误码和文案——见 SELF_LOCK。
     """
-    reason: Any = None
+    # CLI diagnostics can echo private node inputs. Only return local guidance.
     for attempt in range(RUN_SLOT_RETRIES):
-        code, out, err = bcs_cli("collaborate", "permission", "--session", session_id)
+        code, out, _ = bcs_cli("collaborate", "permission", "--session", session_id)
         data = last_json(out)
         if code != 0 or data is None or not isinstance(data.get("allowed"), bool):
             die("PERMISSION_UNREADABLE", "协作权限查询失败或响应不符合契约。停止本次激活，由维护者检查 CLI 与服务版本。")
         if data["allowed"]:
             return
-        reason = data.get("reason") or data.get("message") or code
         if attempt < RUN_SLOT_RETRIES - 1:
             time.sleep(RUN_SLOT_WAIT_S)
     err_code, tail = busy or (
@@ -536,7 +538,7 @@ def require_run_slot(session_id: str, busy: tuple[str, str] | None = None) -> No
     )
     die(
         err_code,
-        f"等了 {RUN_SLOT_RETRIES} 次服务端仍不放行，reason={reason}。" + tail,
+        f"等了 {RUN_SLOT_RETRIES} 次服务端仍不放行。" + tail,
         waited_seconds=RUN_SLOT_WAIT_S * (RUN_SLOT_RETRIES - 1),
     )
 
@@ -595,12 +597,12 @@ def submit_run(
         "--panel-tab-title", panel_tab["title"],
         "--panel-tab-closable", "false",
     ]
-    code, out, err = bcs_cli(*args)
+    code, out, _ = bcs_cli(*args)
     data = last_json(out)
     if code != 0 or data is None:
         die(
             "SUBMIT_FAILED",
-            f"提交运行失败（exit={code}）：{(err or out)[:300]}。"
+            f"提交运行失败（exit={code}）。"
             "不要重复提交，先告诉人类，再走卡住诊断。",
         )
     return data
@@ -730,7 +732,7 @@ def publish_public_result(state: dict[str, Any]) -> None:
                                "--prefix", name, "--limit", "100", "--offset", str(offset))
         page = last_json(out)
         if code or not isinstance(page, dict) or not isinstance(page.get("items"), list) or not isinstance(page.get("total"), int):
-            die("RESULT_PUBLISH_FAILED", "无法核对终局文件；修复后重试原命令。")
+            die("RESULT_PUBLISH_FAILED", "无法核对终局文件，请维护者核对投票运行和文件状态后再处理。")
         for item in page["items"]:
             if (item.get("file_name") != name or item.get("session_id") != session
                     or str(item.get("status", "")).lower() != "ready"
@@ -760,6 +762,8 @@ def publish_public_result(state: dict[str, Any]) -> None:
     with tempfile.TemporaryDirectory() as directory:
         target = Path(directory) / name
         target.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+        # File lookup may have raced a cancellation since the caller's check.
+        recovery().require_reveal(state)
         code, out, _ = bcs_cli("--json", "session", "file", "upload", "--session", session,
                                "--path", str(target), "--name", name, "--mime", "application/json")
     uploaded = last_json(out)
@@ -768,7 +772,7 @@ def publish_public_result(state: dict[str, Any]) -> None:
             or uploaded.get("session_id") != session or uploaded.get("file_name") != name
             or str(uploaded.get("owner", {}).get("actor_kind", "")).lower() != "bot"
             or uploaded.get("owner", {}).get("actor_id") != state["referee_uuid"]):
-        die("RESULT_PUBLISH_FAILED", "终局文件发布未确认；修复后重试原命令，脚本会核对已上传结果。")
+        die("RESULT_PUBLISH_FAILED", "终局文件发布未确认，请先核对投票运行。重试时脚本会核对已上传结果。")
     state["result_file_id"] = uploaded["file_id"]
     save_state(state)
 

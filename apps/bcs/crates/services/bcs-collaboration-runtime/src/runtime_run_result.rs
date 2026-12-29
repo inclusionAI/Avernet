@@ -19,7 +19,7 @@ impl CollaborationRuntime {
         let now = startup.as_ref().map(|c| c.failed_at_ms).unwrap_or_else(bcs_protocol::now_ms);
         let session = self.sessions.get(&run.session_id).await
             .map_err(|e| CollaborationRuntimeError::Internal(ServiceError::InternalError(e.to_string())))?;
-        let group = self.groups.get(&run.group_id).await;
+        let group = self.groups.try_get(&run.group_id).await?;
         let scope_valid = !internal_scope_invalid && session.as_ref().is_some_and(|s| s.group_id == run.group_id && s.status == SessionStatus::Running)
             && group.as_ref().is_some_and(|g| g.status != GroupStatus::Closed);
         let snapshot = self.definitions.get_run_snapshot(&run.run_id).await?;

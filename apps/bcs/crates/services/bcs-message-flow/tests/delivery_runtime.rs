@@ -25,6 +25,8 @@ use std::time::Duration;
 
 #[path = "support/failing_delivery.rs"]
 mod failing_delivery;
+#[path = "support/run_result_availability.rs"]
+mod run_result_availability;
 
 #[tokio::test]
 async fn storage_outages_retry_without_stopping_or_repeating_send_and_abort() -> Result<(), Box<dyn std::error::Error>> {

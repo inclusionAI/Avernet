@@ -27,14 +27,26 @@ fn validate(run: &StateMachineRun, c: &Command) -> ServiceResult<()> {
         return Err(error("invalid safe Run result"));
     }
     if let Some(a) = &c.admission {
-        if a.message_id != r.message_id() || a.message.client_msg_id.as_deref() != Some(a.message_id.as_str())
-            || a.message.run_id != run.run_id
+        // Only this transaction can reserve capacity for the original creator.
+        // A missing reason denotes scope cleanup and can never carry a Send.
+        let [target] = a.targets.as_slice() else { return Err(error("Run result requires exactly one recipient")); };
+        let projection = &target.semantic_projection_json;
+        if r.reason_category.is_none() || a.flow_kind != bcs_domain::message_delivery::DeliveryFlowKind::System
+            || a.message_id != r.message_id() || a.message.client_msg_id.as_deref() != Some(a.message_id.as_str())
+            || a.message.run_id != run.run_id || a.message.message_type != "system"
             || a.message.group_id != run.group_id || a.message.session_id != run.session_id
+            || a.message.created_at != c.completed_at_ms || a.now_ms != c.completed_at_ms as i64
             || a.message.sender_id != "system" || a.message.sender_type != bcs_domain::SenderType::System
-            || a.targets.len() != 1 || run.created_by.as_deref() != Some(a.targets[0].target_bot_id.as_str())
-            || a.targets[0].kind != bcs_domain::DeliveryType::Send || a.event.is_some() || a.display_message.is_some()
-            || a.message.audience.as_ref() != Some(&bcs_domain::MessageAudience::directed([a.targets[0].target_bot_id.clone()]).map_err(error)?)
-            || a.message.content["text"].as_str() != Some(r.text()?.as_str()) {
+            || run.created_by.as_deref() != Some(target.target_bot_id.as_str()) || a.message.owner_bot_id != run.created_by
+            || target.kind != bcs_domain::DeliveryType::Send || target.run_id.is_some() || a.event.is_some() || a.display_message.is_some()
+            || a.message.visibility_domain != bcs_domain::MessageVisibilityDomain::ManagerWorker
+            || a.message.audience.as_ref() != Some(&bcs_domain::MessageAudience::directed([target.target_bot_id.clone()]).map_err(error)?)
+            || a.message.content != serde_json::json!({"text": r.text()?})
+            || projection["version"] != 1 || projection["drain_context"] != true
+            || projection["state_machine_run_result"].as_str() != Some(run.run_id.as_str())
+            || !projection["task"].is_null() || !projection["caller_execution"].is_null()
+            || !projection["participants"].as_array().is_some_and(|members| members.iter().any(|p|
+                p["id"].as_str() == Some(target.target_bot_id.as_str()) && p["is_bot"] == true)) {
             return Err(error("Run result admission identity mismatch"));
         }
     }
@@ -93,9 +105,12 @@ impl MemoryCollaborationStore {
         }
         let events = c.event.into_iter().collect::<Vec<_>>();
         if let Some(messages) = &self.message_store {
-            messages.compose_delivery_transaction(Vec::new(), c.admission.into_iter().collect(), events, true, || {
+            messages.compose_run_result_transaction(c.admission, events, || {
                 *inner = staged; Ok(())
-            }).await.map_err(error)?;
+            }).await.map_err(|e| match e {
+                MessageDeliveryRepoError::Conflict => ServiceError::Conflict("Run terminal transaction changed concurrently".into()),
+                other => error(other),
+            })?;
         } else if c.admission.is_some() {
             return Err(error("message store composition is not configured"));
         } else if !events.is_empty() {
@@ -149,7 +164,7 @@ impl MySqlCollaborationStore {
                 "INSERT INTO bcs_collaboration_delivery_checkpoints (env, operation_key, aggregate_kind, aggregate_id, operation_kind, payload_json, status, created_at_ms) VALUES (?, ?, 'state_machine_run', ?, ?, ?, 'failed', ?)",
                 vec![self.env.as_str().into(), identity.into(), c.run_id.as_str().into(), operation.into(), value.into(), c.completed_at_ms.into()])));
         }
-        match self.message_store.compose_delivery_transaction(Vec::new(), c.admission.into_iter().collect(), steps, c.event.into_iter().collect()).await {
+        match self.message_store.compose_run_result_transaction(c.admission, steps, c.event.into_iter().collect()).await {
             Ok(_) => Ok(true),
             Err(MessageDeliveryRepoError::Conflict) => {
                 if self.get_run(&c.run_id).await?.is_some_and(|r| !active(&r)) { Ok(false) }

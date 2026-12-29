@@ -171,9 +171,10 @@ impl Fixture {
             sender_bot_id: CREATOR.into(), content: summary.text().unwrap(),
             created_at_ms: bcs_protocol::now_ms(),
         }).await.unwrap().unwrap();
-        // The terminal transaction uses store admission directly, preserving
-        // the RunResult projection and its absence of an initial queue TTL.
-        let admitted = self.repo.admit(admission).await.unwrap();
+        // Use the terminal path so an immediately queued result has no
+        // capacity deadline, even when Unknown has a configured TTL.
+        let results = self.repo.compose_run_result_transaction(Some(admission), vec![], vec![]).await.unwrap();
+        let [admitted] = results.as_slice() else { panic!("expected one RunResult admission") };
         assert!(!admitted.duplicate);
         assert_eq!(admitted.message.message_id, summary.message_id());
         let [send] = admitted.deliveries.as_slice() else { panic!("expected one Send") };

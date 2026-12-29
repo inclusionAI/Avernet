@@ -17,7 +17,7 @@ GroupContext 里抄。
 
 | 命令 | `--session` |
 | --- | --- |
-| `status` `begin` `init` `reveal` `finish` `my-word` | **必须给。** 它们是一局的入口和出口，也是新会话里第一条会被调用的命令 |
+| `status` `begin` `init` `reveal` `publish-result` `finish` `my-word` | **必须给。** 它们是一局的入口和出口，也是新会话里第一条会被调用的命令 |
 | 其余（`open-*`、`*-set`、`render-*`、`mask`、`parse-vote`） | 主持人同样必须显式给。CLI 仅为维护者保留单局省略兼容；有多局时报 `AMBIGUOUS_SESSION`，不能用于主持人猜测会话 |
 
 `--group` 一律可以省：取会话 ID 冒号前面那一段（`bcs_grp_xxxx:yyyy` → `bcs_grp_xxxx`）。
@@ -50,7 +50,7 @@ GroupContext 获取并显式传入会话 ID。新会话没有状态文件时，�
 
 | 命令 | 输出里有词吗 |
 | --- | --- |
-| `status` `speeches-set` `votes-set` `parse-vote` `render-ping` `mask` `finish` | **没有**，可以放心引用 |
+| `status` `speeches-set` `votes-set` `parse-vote` `render-ping` `mask` `publish-result` `finish` | **没有**，可以放心引用 |
 | `init`（`human_word` 字段）`my-word` | 只有**人类玩家自己那个词**，只能说给他一个人听 |
 | `render-speak-run` `render-vote-run` | 只有文件路径，词在文件里，我不读也不贴 |
 | `reveal` | 有，且只有终局才能调 |
@@ -98,6 +98,12 @@ uc init --session S --referee-uuid R --human human_123 \
 `open-round` / `open-vote` 可加 `--failed-run RUN_ID` 关联通知；重开必须同时加
 `--retry`。脚本持久化每阶段最多两次的限制，重复结果不再次提交。用户取消或提交结果
 不确定时停止，不通过重新渲染或底层命令绕过验证。
+
+有投票运行记录的对局进入 `FINISHED` 后，未揭晓时 `status --full` 返回 `result: null`。
+普通查询不访问服务端，即使已有暂存文件也不能据此重试。恢复前用本局终局投票的
+`run_id` 显式执行 `uc status --session S --failed-run RUN_ID`。若返回 `stopped`，
+停止补发、揭晓和关闭。查询本身不写停止记录，后续执行命令会重新核验。
+执行命令确认已停止后会保存标记，之后的查询直接返回 `stopped`，不再给出重试命令。
 
 默认返回压成一行的字段：`phase`、`round`（"1/6"）、`alive`、`pending_ping`、`next_action`、`referee_uuid`（已开局时）。
 **每次被唤醒的第一件事。**
@@ -217,7 +223,9 @@ JSON 字符串时原样保留；如果上游提供对象，先用 `json.dumps()`
 - `votes[]`：`seat` / `player` / `label` / `text`（**规范化后的票面**）/ `target_seat` / `target_player` / `target_label` / `violation` / `note`
 - `counts[]`：按票数降序的 `seat` / `player` / `label` / `votes`
 - `tie`、`eliminated`（带 `label`）、`alive[]`（带 `label`）
-- `verdict`：`pk`、`continue` 或 `finished`；`winner`、`win_reason`
+- `verdict` 取 `pk`、`continue` 或 `finished`。有投票运行记录的对局判胜时，仅在本地保存胜负，
+  命令返回 `winner: null` 和空的 `win_reason`。等待本次 `reveal` 成功后再公布胜方和原因。
+  没有运行记录的旧局和离线渲染仍返回原来的胜负字段值。
 - `ping`：继续时给出该派谁、派什么类型
 - phase 推到 `AWAIT_PK_SPEAK_START`、`AWAIT_NEXT_ROUND` 或 `FINISHED`
 
@@ -280,9 +288,16 @@ uc mask --session S --seat N --text "遗言原话" [--max-chars 35]
 ### `reveal`
 
 只能在 `FINISHED` 调。每局成功揭晓一次：成功后再次执行返回 `ALREADY_REVEALED`。
+有运行记录的对局核对本轮常规或 PK 投票的提交状态、尝试次数、运行 ID、会话、群和主持人。
+提交时保存的 `correlation.nonce` 必须与服务端 `client_reference` 一致。缺失或错配时返回
+`SUBMISSION_UNCERTAIN`。计票节点仍在运行时可以揭晓。
+若运行已中止或范围失效，返回 `RECOVERY_STOPPED`，不得继续上传、念稿或关闭会话。
+无法确认提交或核实服务端结果时也停止。没有运行记录的旧局和离线渲染沿用本地校验。
+
 新版投票运行先保存公开结果快照，再通过 BCS 会话文件接口发布。发布失败返回
-`RESULT_PUBLISH_FAILED`，尚未确认揭晓；修复后重试 `reveal` 会核对同名文件，
-避免上传响应丢失导致重复发布。公开结果只包含终局事实，不包含原始投票和隐藏发言。
+`RESULT_PUBLISH_FAILED`，尚未确认揭晓。先按上方 `status` 步骤核验投票运行。
+仅在明确提示重试且维护者确认修复后重试 `reveal`。重试时核对同会话、同名、同主持人的
+已有文件及其内容，避免上传响应丢失后重复发布。公开结果只包含终局事实，不包含原始投票和隐藏发言。
 返回 `winner`、`win_reason`、`words`、每个座位的身份与词、每轮的发言与投票流向，
 以及主持稿应原样使用的两行 `finale_header`。
 
@@ -297,6 +312,11 @@ uc publish-result --session S
 ```
 
 仅重试由 `reveal` 已生成的公开结果发布，不重新判胜、不重复主持稿、不关闭会话。
+暂存后发生可核实的非取消类失败，仍可核对并补发。尚未揭晓时，`reveal` 和
+`publish-result` 在发布前、实际上传前、确认上传或复用文件后都会核验投票运行。
+若最后一次核验发现取消，已发出的文件无法撤回。脚本保留已确认的文件 ID，返回
+`RECOVERY_STOPPED`，不报告成功、不返回主持稿。暂时无法查询也会停止本次操作，
+但不写永久停止标记。恢复后重新核验，可复用已确认的文件。
 已有结果内容必须一致；冲突或无法验证时失败，不覆盖。旧局没有结果快照时拒绝发布，
 由副屏的旧播报兼容逻辑展示。
 
@@ -308,7 +328,8 @@ uc finish --session S
 
 在 `FINISHED` 且已执行 `reveal` 后关闭 BCS 会话，成功返回 `completed=true`。
 脚本统一准备 CLI 环境，认证仍由 CLI 自动发现。失败如实报告；维护者修复后可只重试
-此命令，服务端接受重复关闭。不会再次公布答案，也不会修改本地 reveal 记录。
+此命令，服务端接受重复关闭。已确认揭晓和文件 ID 时，重试关闭不再查询投票运行或上传文件，
+也不会再次公布答案或修改本地 reveal 记录。
 
 ### `parse-vote`
 
