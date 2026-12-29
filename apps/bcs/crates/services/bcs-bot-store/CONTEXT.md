@@ -16,10 +16,18 @@ Provider affiliation is authoritative, with legacy binding metadata used only
 when both affiliation columns are null. Name/summary and unaffiliated Provider
 fields may be null. No writes, tokens, cache population or schema changes occur.
 SQLite conformance verifies isolation, errors and bounded query/row counts.
-The dedicated agent_code takes precedence; historical JSON agent_code is used
-only when that column is null. Both sources participate in conflict detection.
-The legacy branch can examine unbackfilled rows; LIMIT bounds rows returned,
-not total database work. No automatic backfill or migration is introduced.
+The dedicated `bcs_bots.agent_code` column is the sole authoritative identity
+source for SQL reads (`find_agent_registration`, `query_agent_bots`,
+`lookup_bot_token` and `decode_registry_row`): the legacy `bot_info.agent_code`
+SQL OR fallback and `COALESCE(is_deleted/actor_kind)` wrappers have been removed
+so MySQL/OceanBase lookups use `idx_agent_code` directly. A row with
+`agent_code IS NULL` is invisible to `agent_code` lookups even if
+`bot_info.agent_code` is populated (mixed column + JSON-only rows resolve the
+column-populated row rather than conflicting). Returning `None` from
+`decode_registry_row` when the column is NULL also allows WS reconnect backfill
+(`ws_dispatch::AgentCredentialBackfill`) to self-heal unbackfilled rows instead
+of skipping writes. Pre-deployment backfill verification, monitoring and revert
+steps are documented in `apps/bcs/docs/agent-code-column-lookup-rollout.md`.
 
 `registered_bot_ids` projects only IDs of nondeleted Bots in the current environment.
 Session creation uses this read instead of cached Bot metadata: an offline registration
@@ -107,7 +115,10 @@ See docs/provider-bot-storage-migration.md for rollout limitations.
 `query_agent_bots` and `lookup_bot_token` return authoritative identity records
 with joined Provider/binding state. Exact Actor/token reads return at most one
 row; implicit ordinary selection returns at most two candidates; discovery reads
-at most 101 rows. SQL predicates isolate environment and deleted actors. Memory
+at most 101 rows. SQL predicates filter `b.agent_code = ?`, `b.is_deleted = 0`
+and `b.actor_kind = 'bot'` directly (using `idx_agent_code` on MySQL/OceanBase
+without legacy JSON fallback or `COALESCE` wrappers) and isolate environment and
+deleted actors. Memory
 storage persists a credential-free affiliation marker and fails closed when
 Provider metadata is missing after restart. Existing columns and uniqueness
 constraints are reused; no migration or additional credential cache is added.

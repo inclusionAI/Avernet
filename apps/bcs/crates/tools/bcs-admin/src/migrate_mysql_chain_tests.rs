@@ -236,6 +236,7 @@ async fn check_full_mysql_chain(db: Arc<dyn DbPlugin>, global: &MigrateGlobalArg
         assert_chain_columns(db).await?;
         assert_direct_queue_indexes(db).await?;
         assert_history_lookup_plans(db).await?;
+        assert_agent_code_lookup_plans(migrated_db.clone()).await?;
         task_handle_contract::verify(migrated_db.clone(), false).await?;
         history_window_tests::verify_history_windows(global).await?;
         let records = chain_history(db).await?;
@@ -451,6 +452,99 @@ async fn assert_history_lookup_plans(db: &dyn DbPlugin) -> Result<()> {
             println!("history identity lookup: column={column} keys={count} index={index} rows={}", db_get_column::<i64>(&rows[0], "rows")?);
         }
     }
+    Ok(())
+}
+
+async fn assert_agent_code_lookup_plans(db: Arc<dyn DbPlugin>) -> Result<()> {
+    use bcs_service_api::{BotRepoPort, types::agent_registration::AgentBotQuery};
+    let env = bcs_config::resolve_env_str();
+    // Populate 2,000 Bots (distinct agent_codes, 20-subbot high-duplication parent,
+    // and NULL agent_code rows) so MySQL EXPLAIN reflects realistic index selection.
+    for start in (0..2_000).step_by(200) {
+        let values = (start..start + 200).map(|i| {
+            let ac = if i < 20 {
+                "'agent-code-plan-hot'".to_string()
+            } else if i % 10 == 0 {
+                "NULL".to_string()
+            } else {
+                format!("'agent-code-plan-{i}'")
+            };
+            format!(
+                "('agent-code-plan-{i:04}', 'Bot {i}', '{{\"summary\":\"ok\",\"agent_code\":null}}', '{}', 'online', 'bot', 0, {ac})",
+                env.replace('\'', "''")
+            )
+        }).collect::<Vec<_>>().join(",");
+        db.execute(DbStatement::new(format!(
+            "INSERT INTO bcs_bots (bot_uuid, name, bot_info, env, status, actor_kind, is_deleted, agent_code) VALUES {values}"
+        ))).await?;
+    }
+    db.execute(DbStatement::with_params(
+        "UPDATE bcs_bots SET bot_info = '{\"agent_code\":\"agent-code-plan-legacy-only\",\"summary\":\"legacy\"}' WHERE bot_uuid = 'agent-code-plan-0020'",
+        vec![],
+    )).await?;
+    db.query(DbStatement::new("ANALYZE TABLE bcs_bots")).await?;
+
+    // Verify both find_agent_registration and query_agent_bots SQL plans use idx_agent_code
+    // with bounded rows examined (including point, high-duplication, end-page, and miss).
+    let explain_cases = [
+        (
+            "registration_point",
+            "EXPLAIN SELECT b.bot_uuid, b.agent_code AS matched_agent_code, b.name, b.bot_info, b.provider_id, b.provider_bot_ref, \
+             p.provider_id AS legacy_provider_id, p.provider_bot_ref AS legacy_provider_bot_ref \
+             FROM bcs_bots b LEFT JOIN bcs_provider_bot_bindings p ON p.bot_uuid = b.bot_uuid AND p.env = b.env \
+             WHERE b.agent_code = ? AND b.env = ? AND b.is_deleted = 0 AND b.actor_kind = 'bot' LIMIT 2",
+            vec![DbValue::from("agent-code-plan-1501"), DbValue::from(env.as_str())],
+            10_i64,
+        ),
+        (
+            "agent_bots_hot_parent_end_page",
+            "EXPLAIN SELECT b.bot_uuid, b.name, b.bot_info, b.created_by, b.status, b.agent_code AS matched_agent_code, \
+             COALESCE(b.provider_id, binding.provider_id) AS provider_id, COALESCE(b.provider_bot_ref, binding.provider_bot_ref) AS provider_bot_ref, \
+             p.config AS provider_config, p.disabled AS provider_disabled, binding.disabled AS binding_disabled, \
+             binding.provider_id AS binding_provider_id, binding.provider_bot_ref AS binding_provider_bot_ref \
+             FROM bcs_bots b LEFT JOIN bcs_provider_bot_bindings binding ON binding.bot_uuid=b.bot_uuid AND binding.env=b.env \
+             LEFT JOIN bcs_providers p ON p.provider_id=COALESCE(b.provider_id,binding.provider_id) AND p.env=b.env \
+             WHERE b.env=? AND b.is_deleted=0 AND b.actor_kind='bot' AND b.agent_code=? AND b.bot_uuid>? ORDER BY b.bot_uuid LIMIT 2",
+            vec![DbValue::from(env.as_str()), DbValue::from("agent-code-plan-hot"), DbValue::from("agent-code-plan-0019")],
+            40_i64,
+        ),
+        (
+            "agent_bots_negative_miss",
+            "EXPLAIN SELECT b.bot_uuid FROM bcs_bots b WHERE b.env=? AND b.is_deleted=0 AND b.actor_kind='bot' AND b.agent_code=? ORDER BY b.bot_uuid LIMIT 2",
+            vec![DbValue::from(env.as_str()), DbValue::from("agent-code-plan-nonexistent")],
+            10_i64,
+        ),
+    ];
+    for (label, sql, params, max_rows) in explain_cases {
+        let rows = db.query(DbStatement::with_params(sql, params)).await?;
+        let key = db_get_column::<String>(&rows[0], "key")?;
+        let access_type = db_get_column::<String>(&rows[0], "type")?;
+        let examined = db_get_column::<i64>(&rows[0], "rows")?;
+        assert_eq!(key, "idx_agent_code", "{label}: expected idx_agent_code, got key={key} type={access_type} rows={examined}");
+        assert_ne!(access_type, "ALL", "{label}: unexpected full table scan");
+        assert!(examined <= max_rows, "{label}: expected <= {max_rows} rows examined, got {examined}");
+        println!("agent_code lookup plan: case={label} key={key} type={access_type} rows={examined}");
+    }
+
+    // Exercise actual PersistentBotRepo MySQL reads against the populated table.
+    let repo = bcs_bot_store::PersistentBotRepo::with_sql_flavor(db.clone(), bcs_db_api::DbSqlFlavor::Mysql);
+    assert_eq!(
+        repo.find_agent_registration("agent-code-plan-1501").await?.map(|b| b.bot_id),
+        Some("agent-code-plan-1501".to_string()),
+    );
+    assert!(repo.find_agent_registration("agent-code-plan-legacy-only").await?.is_none());
+    let end_page = repo.query_agent_bots(&AgentBotQuery {
+        agent_code: "agent-code-plan-hot".into(),
+        bot_uuid: None,
+        provider_id: None,
+        cursor: Some("agent-code-plan-0019".into()),
+        limit: 2,
+        implicit_only: false,
+    }).await?;
+    assert!(end_page.is_empty());
+
+    // Remove synthetic rows so subsequent phase 2 contracts see a clean bcs_bots table.
+    db.execute(DbStatement::new("DELETE FROM bcs_bots WHERE bot_uuid LIKE 'agent-code-plan-%'")).await?;
     Ok(())
 }
 

@@ -33,10 +33,14 @@ the current BCN environment. Bot liveness or disabled status does not cancel
 registration. Two matching rows produce a conflict instead of choosing the
 first. Database and decoding failures remain errors.
 
-The dedicated `agent_code` column takes precedence. For historical rows with
-a null column, the existing `bot_info.agent_code` identity is retained; both
-sources participate in duplicate detection. This does not backfill or mutate
-old records.
+The dedicated `bcs_bots.agent_code` column is the sole authoritative source for
+SQL registration lookup and duplicate detection. The historical `bot_info.agent_code`
+SQL fallback was retired after backfilling legacy rows so MySQL/OceanBase queries
+use `idx_agent_code` directly without scanning unindexed JSON payloads. Any
+deployment with unbackfilled `agent_code IS NULL` rows must run the backfill
+checklist in `apps/bcs/docs/agent-code-column-lookup-rollout.md` before upgrading
+(WS reconnect backfill also self-heals unbackfilled rows when `load_from_storage`
+observes a NULL column).
 
 Legacy Bots can have null `name` or `summary`. Provider ID and reference come
 from persisted affiliation. Legacy delivery binding metadata is used only
@@ -79,15 +83,15 @@ published. The `AgentIdentityPort` contract and implementation selection remain
 unchanged, including fail-closed behavior when no verifier is installed.
 
 Each accepted credential costs one identity verification followed by one
-bounded registration DB read (`LIMIT 2`, at most two candidate rows returned).
+bounded registration DB read (`LIMIT 2`, at most two candidate rows returned)
+keyed on `bcs_bots.agent_code` (`idx_agent_code` on MySQL/OceanBase) with direct
+`b.is_deleted = 0` and `b.actor_kind = 'bot'` predicates.
 The Provider projection is part of that read. No transaction is held across
 identity verification. Authentication failures perform no registration read;
 storage failures are returned without retries. There are no writes or new
 caches. Concurrent requests each incur this cost, including repeated reads
-after a failure; this change establishes bounded query shape, not load-test
-evidence about connection-pool capacity or the rows examined by the database.
-The compatibility predicate may examine unbackfilled JSON-identity rows in the
-current environment; `LIMIT 2` bounds results, not the number of rows examined.
+after a failure; native MySQL full-chain CI verifies `EXPLAIN` selects
+`idx_agent_code` with bounded rows examined on populated tables.
 
 ## Validation
 

@@ -86,10 +86,16 @@ async fn agent_code_column_is_authoritative_without_legacy_json_fallback() {
     use bcs_service_api::types::agent_registration::AgentBotQuery;
     let (db, count, repo) = fixture().await;
     db.execute(DbStatement::with_params("UPDATE bcs_providers SET config = ?", vec![r#"{"downlink":{"auth_mode":"agentpass"}}"#.into()])).await.unwrap();
-    db.execute(DbStatement::new("ALTER TABLE bcs_providers ADD COLUMN disabled INTEGER DEFAULT 0")).await.unwrap();
     let env = bcs_config::resolve_env_str();
+    // 1. Legacy JSON-only single row: invisible to agent_code lookups, static token
+    //    resolves the bot with empty agent_code, and load_from_storage reports None
+    //    so WS reconnect backfill will not skip writing the dedicated column.
     insert(db.as_ref(), "legacy", "agent-001", &env).await;
-    db.execute(DbStatement::new("UPDATE bcs_bots SET agent_code=NULL,bot_info='{\"agent_code\":\"agent-001\",\"summary\":\"legacy\"}'")).await.unwrap();
+    db.execute(DbStatement::with_params(
+        "UPDATE bcs_bots SET agent_code=NULL, session_token=?, \
+         bot_info='{\"agent_code\":\"agent-001\",\"summary\":\"legacy\"}' WHERE bot_uuid='legacy'",
+        vec!["legacy-static".into()],
+    )).await.unwrap();
     assert!(repo.find_agent_registration("agent-001").await.unwrap().is_none());
     assert_eq!(count.queries.load(Ordering::SeqCst), 1);
     let query = AgentBotQuery {
@@ -98,11 +104,20 @@ async fn agent_code_column_is_authoritative_without_legacy_json_fallback() {
     };
     assert!(repo.query_agent_bots(&query).await.unwrap().is_empty());
     assert_eq!(count.queries.load(Ordering::SeqCst), 2);
+    let static_bot = repo.lookup_bot_token("legacy-static", Some("legacy")).await.unwrap().unwrap();
+    assert_eq!(static_bot.bot.bot_id, "legacy");
+    assert_eq!(static_bot.agent_code, "");
+    let loaded_caps = repo.load_from_storage("legacy").await.unwrap();
+    assert_eq!(loaded_caps.agent_code, None);
+
+    // 2. Mixed rows (legacy JSON-only + column-populated): selects the column row
+    //    instead of reporting a dual-source conflict.
     insert(db.as_ref(), "current", "agent-001", &env).await;
     assert_eq!(repo.find_agent_registration("agent-001").await.unwrap().unwrap().bot_id, "current");
     let bots = repo.query_agent_bots(&query).await.unwrap();
     assert_eq!(bots.len(), 1);
     assert_eq!(bots[0].bot.bot_id, "current");
+
     for sql in count.sqls.lock().unwrap().iter() {
         assert!(!sql.contains("json_extract(b.bot_info"), "unexpected legacy JSON fallback in SQL: {sql}");
         assert!(!sql.contains("JSON_EXTRACT(b.bot_info"), "unexpected legacy JSON fallback in SQL: {sql}");
@@ -110,6 +125,57 @@ async fn agent_code_column_is_authoritative_without_legacy_json_fallback() {
         assert!(!sql.contains("COALESCE(b.is_deleted"), "unexpected COALESCE(is_deleted) in SQL: {sql}");
         assert!(!sql.contains("COALESCE(b.actor_kind"), "unexpected COALESCE(actor_kind) in SQL: {sql}");
     }
+}
+
+#[tokio::test]
+async fn legacy_json_only_row_recovers_after_column_backfill_or_self_heal_save() {
+    use bcs_service_api::types::agent_registration::AgentBotQuery;
+    let db = database::sqlite().await;
+    db.execute(DbStatement::with_params("UPDATE bcs_providers SET config = ?", vec![r#"{"downlink":{"auth_mode":"agentpass"}}"#.into()])).await.unwrap();
+    let repo = PersistentBotRepo::with_sql_flavor(db.clone(), DbSqlFlavor::Sqlite);
+    let env = bcs_config::resolve_env_str();
+
+    // Unbackfilled legacy row (agent_code column NULL, JSON carries agent_code).
+    insert(db.as_ref(), "legacy-1", "agent-upgrade", &env).await;
+    db.execute(DbStatement::with_params(
+        "UPDATE bcs_bots SET agent_code=NULL, session_token=?, \
+         bot_info='{\"agent_code\":\"agent-upgrade\",\"summary\":\"before backfill\"}' WHERE bot_uuid='legacy-1'",
+        vec!["legacy-upgrade".into()],
+    )).await.unwrap();
+    let query = AgentBotQuery {
+        agent_code: "agent-upgrade".into(), bot_uuid: None,
+        provider_id: None, cursor: None, limit: 2, implicit_only: false,
+    };
+    assert!(repo.find_agent_registration("agent-upgrade").await.unwrap().is_none());
+    assert!(repo.query_agent_bots(&query).await.unwrap().is_empty());
+
+    // Self-heal path (matching ws_dispatch::AgentCredentialBackfill): load_from_storage
+    // reports agent_code = None, so reconnect does not skip writing the dedicated column.
+    let mut caps = repo.load_from_storage("legacy-1").await.unwrap();
+    assert_eq!(caps.agent_code, None);
+    caps.agent_code = Some("agent-upgrade".into());
+    repo.save_to_storage("legacy-1", &caps).await.unwrap();
+
+    assert_eq!(repo.find_agent_registration("agent-upgrade").await.unwrap().unwrap().bot_id, "legacy-1");
+    let bots = repo.query_agent_bots(&query).await.unwrap();
+    assert_eq!(bots.len(), 1);
+    assert_eq!(bots[0].bot.bot_id, "legacy-1");
+    assert_eq!(bots[0].agent_code, "agent-upgrade");
+    let token_bot = repo.lookup_bot_token("legacy-upgrade", Some("legacy-1")).await.unwrap().unwrap();
+    assert_eq!(token_bot.agent_code, "agent-upgrade");
+
+    // A second row backfilled via SQL with the same agent_code triggers conflict as expected.
+    insert(db.as_ref(), "legacy-2", "agent-upgrade", &env).await;
+    db.execute(DbStatement::new(
+        "UPDATE bcs_bots SET agent_code=NULL, bot_info='{\"agent_code\":\"agent-upgrade\",\"summary\":\"row2\"}' WHERE bot_uuid='legacy-2'",
+    )).await.unwrap();
+    assert_eq!(repo.find_agent_registration("agent-upgrade").await.unwrap().unwrap().bot_id, "legacy-1");
+    db.execute(DbStatement::new(
+        "UPDATE bcs_bots SET agent_code = json_extract(bot_info, '$.agent_code') \
+         WHERE agent_code IS NULL AND json_type(bot_info, '$.agent_code') = 'text'",
+    )).await.unwrap();
+    assert!(matches!(repo.find_agent_registration("agent-upgrade").await, Err(ServiceError::Conflict(_))));
+    assert_eq!(repo.query_agent_bots(&query).await.unwrap().len(), 2);
 }
 
 #[tokio::test]
@@ -197,7 +263,6 @@ async fn actor_static_and_implicit_identity_reads_are_bounded() {
     use bcs_service_api::types::agent_registration::AgentBotQuery;
     let (db,count,repo)=fixture().await;
     db.execute(DbStatement::with_params("UPDATE bcs_providers SET config = ?", vec![r#"{"downlink":{"auth_mode":"agentpass"}}"#.into()])).await.unwrap();
-    db.execute(DbStatement::new("ALTER TABLE bcs_providers ADD COLUMN disabled INTEGER DEFAULT 0")).await.unwrap();
     for i in 0..25 { insert(db.as_ref(),&format!("bot-{i:02}"),"parent",&bcs_config::resolve_env_str()).await; }
     db.execute(DbStatement::new("UPDATE bcs_bots SET session_token='static' WHERE bot_uuid='bot-00'")).await.unwrap();
     let mut query=AgentBotQuery { agent_code:"parent".into(),bot_uuid:Some("bot-00".into()),
@@ -216,8 +281,7 @@ async fn actor_static_and_implicit_identity_reads_are_bounded() {
 
 #[tokio::test]
 async fn pending_ws_token_lookup_has_bounded_reads_and_no_writes() {
-    let (db, count, repo) = fixture().await;
-    db.execute(DbStatement::new("ALTER TABLE bcs_providers ADD COLUMN disabled INTEGER DEFAULT 0")).await.unwrap();
+    let (_db, count, repo) = fixture().await;
     let token = repo.connect_or_promote_streaming("pending".into()).await.unwrap();
     count.queries.store(0, Ordering::SeqCst);
     count.rows.store(0, Ordering::SeqCst);

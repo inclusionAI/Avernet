@@ -366,9 +366,11 @@ impl PersistentBotRepo {
             _ => bcs_service_api::ActorKind::Bot,
         };
 
-        // agent_code transition: prefer the dedicated `agent_code` column;
-        // fall back to the legacy `bot_info.agent_code` JSON for rows written
-        // before the column existed (historical data not yet backfilled).
+        // `bcs_bots.agent_code` is the sole authoritative Agent identity column
+        // across all SQL read paths (lookup, discovery, and registry reload).
+        // Returning `None` when the column is NULL also lets `ws_dispatch`'s
+        // credential backfill self-heal unbackfilled rows on reconnect instead
+        // of skipping writes due to a stale JSON-only value.
         let col_agent_code: Option<String> = db_get_column_opt(row, "agent_code").ok().flatten();
         let agent_code = match (col_agent_code, bot_info.agent_code) {
             (Some(code), _) => {
@@ -379,19 +381,19 @@ impl PersistentBotRepo {
                 );
                 Some(code)
             }
-            (None, Some(code)) => {
+            (None, Some(_)) => {
                 warn!(
                     request_id = %bcs_observability::CurrentRequestId,
                     bot_uuid = %bot_uuid,
-                    source = "bot_info_fallback",
-                    "load_from_mysql: agent_code missing in column, fell back to bot_info JSON"
+                    source = "column_missing_legacy_json",
+                    "load_from_mysql: agent_code column is NULL despite legacy bot_info.agent_code; ignoring JSON fallback (run backfill or reconnect to heal)"
                 );
-                Some(code)
+                None
             }
             (None, None) => {
                 info!(
                     bot_uuid = %bot_uuid,
-                    "load_from_mysql: agent_code absent in both column and bot_info"
+                    "load_from_mysql: agent_code absent in dedicated column"
                 );
                 None
             }
