@@ -9,7 +9,7 @@ check_existing_bot_session() {
     if [ -e "$session_file" ] || [ -L "$session_file" ]; then
         if [ ! -f "$session_file" ] || ! _session_has_local_token "$session_file"; then
             fail "Cannot resume profile $profile: unusable session at $session_file. Refusing to overwrite it."
-            fail "Inspect $session_file or run $(singlebox_cmd clean bcs_bots) to reset the local stack."
+            fail "Inspect $session_file or run $(bot_reset_hint) to reset this stack's local identities."
             return 1
         fi
     fi

@@ -37,6 +37,11 @@ def relevant(path: str) -> bool:
     return (path.startswith('apps/bcs/')
             or path == 'rust-toolchain.toml'
             or path == '.github/workflows/unit-tests.yml'
+            or path == 'singlebox/singlebox.sh'
+            or path == 'singlebox/env/utils.sh'
+            or path.startswith('singlebox/modules/')
+            or path in ('singlebox/verity/test_singlebox_cleanup.py',
+                        'singlebox/verity/test_hybrid.sh')
             or path == 'singlebox/ci/tests/test_unit_test_workflow_diff.py'
             or (path.startswith('singlebox/ci/tests/')
                 and Path(path).name.startswith('test_bcs_')))

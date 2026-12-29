@@ -174,19 +174,37 @@ esac''')
                 config = json.loads((self.root / (".openclaw-" + profile) / "openclaw.json").read_text())
                 self.assertEqual(config["channels"]["bcs"]["botId"], "saved-" + profile)
 
-        # reset-bots and clean explicitly remove profiles, workspaces, and logs.
-        for command in ("reset-bots", "clean"):
-            with self.subTest(command=command):
-                self.seed_bot_files(with_openclaw_json=True)
-                (self.logs / "bcs.log").write_text("bcs log")
-                probes.write_text("")
-                self.launch(command, check_bot_files=False)
-                self.assertEqual(len(probes.read_text().splitlines()), 10 if command.endswith("-bots") else 12)
-                for profile, bot_name in BOTS.items():
-                    self.assertFalse((self.root / (".openclaw-" + profile)).exists(), profile)
-                    self.assertFalse((self.root / "workspace" / profile / "workspace").exists(), profile)
-                    self.assertFalse((self.logs / (bot_name + ".log")).exists(), bot_name)
-                self.assertEqual((self.logs / "bcs.log").exists(), command != "clean")
+        # clean also preserves profiles, sessions, and workspaces (removes only logs)
+        # so clean + start never registers duplicate identities against a preserved DB.
+        for _ in range(2):
+            for bot_name in BOTS.values():
+                (self.logs / (bot_name + ".log")).write_text(bot_name + " log")
+            (self.logs / "bcs.log").write_text("bcs log")
+            probes.write_text("")
+            self.launch("clean", check_bot_files=False)
+            self.assertEqual(len(probes.read_text().splitlines()), 12)
+            for profile, bot_name in BOTS.items():
+                self.assertTrue((self.root / (".openclaw-" + profile) / ".bcs/session.json").is_file(), profile)
+                self.assertTrue((self.root / "workspace" / profile / "workspace/MEMORY.md").is_file(), profile)
+                self.assertFalse((self.logs / (bot_name + ".log")).exists(), bot_name)
+            self.assertFalse((self.logs / "bcs.log").exists())
+
+            self.launch("start", check_bot_files=False)
+            for profile in BOTS:
+                config = json.loads((self.root / (".openclaw-" + profile) / "openclaw.json").read_text())
+                self.assertEqual(config["channels"]["bcs"]["botId"], "saved-" + profile)
+
+        # reset-bots explicitly removes profiles, workspaces, and bot logs (preserving bcs.db & bcs.log).
+        self.seed_bot_files(with_openclaw_json=True)
+        (self.logs / "bcs.log").write_text("bcs log")
+        probes.write_text("")
+        self.launch("reset-bots", check_bot_files=False)
+        self.assertEqual(len(probes.read_text().splitlines()), 10)
+        for profile, bot_name in BOTS.items():
+            self.assertFalse((self.root / (".openclaw-" + profile)).exists(), profile)
+            self.assertFalse((self.root / "workspace" / profile / "workspace").exists(), profile)
+            self.assertFalse((self.logs / (bot_name + ".log")).exists(), bot_name)
+        self.assertTrue((self.logs / "bcs.log").exists())
 
     def test_clean_propagates_deletion_failures(self):
         cases = [
@@ -240,8 +258,35 @@ esac''')
         ws_link = self.root / "ws_root_link"
         ws_link.symlink_to(real_target)
         output = self.launch("reset-bots", expected=1, check_bot_files=False, OPENCLAW_WORKSPACE_ROOT=str(ws_link))
-        self.assertIn("symlinked bot workspace root", output)
+        self.assertIn("unsafe bot workspace root", output)
         self.assertEqual((real_target / "keep.txt").read_text(), "do not delete")
+
+        # Symlinked STANDALONE_OPENCLAW_ROOT must be rejected even when profiles/ is a real subdir.
+        standalone_real = self.root / "standalone_real"
+        (standalone_real / "profiles").mkdir(parents=True)
+        (standalone_real / "workspaces").mkdir(parents=True)
+        (standalone_real / "profiles/keep.txt").write_text("standalone keep")
+        standalone_link = self.root / "standalone_link"
+        standalone_link.symlink_to(standalone_real)
+        output = self.launch(
+            "reset-bots",
+            expected=1,
+            check_bot_files=False,
+            STANDALONE_OPENCLAW_ROOT=str(standalone_link),
+            OPENCLAW_PROFILE_ROOT=str(standalone_link / "profiles"),
+            OPENCLAW_WORKSPACE_ROOT=str(standalone_link / "workspaces"),
+        )
+        self.assertIn("unsafe STANDALONE_OPENCLAW_ROOT", output)
+        self.assertEqual((standalone_real / "profiles/keep.txt").read_text(), "standalone keep")
+
+        # Dot-dot path traversal segments must also be rejected.
+        output = self.launch(
+            "reset-bots",
+            expected=1,
+            check_bot_files=False,
+            OPENCLAW_WORKSPACE_ROOT=str(self.root / "workspace/../workspace"),
+        )
+        self.assertIn("unsafe bot workspace root", output)
 
     def test_start_preserves_workspace_files_and_allows_missing_session(self):
         # Preserve existing workspace files across start even when session is present.
@@ -280,6 +325,8 @@ esac''')
         output = self.launch("start-bots+onboard", expected=1, check_bot_files=False, REJECT_TOKEN="1")
         self.assertIn("refusing to clear session", output)
         self.assertNotIn("purge bots", output)
+        self.assertNotIn("clean bots", output)
+        self.assertIn("start_bcs_bots.sh reset-bots", output)
         for profile in BOTS:
             session = self.root / (".openclaw-" + profile) / ".bcs/session.json"
             self.assertEqual(session.read_text(), self.bot_files[session])
@@ -292,10 +339,17 @@ esac''')
         self.assertIn("bot_uuid unreadable", output)
         self.assertNotIn("purge bots", output)
 
-        # Start must refuse to overwrite an existing corrupt session.
+        # Direct legacy launcher start must refuse to overwrite an existing corrupt session
+        # and point to this launcher (not a potentially different singlebox instance).
         start_output = self.launch("start", expected=1, check_bot_files=True)
         self.assertIn("unusable session", start_output)
+        self.assertIn("start_bcs_bots.sh reset-bots", start_output)
+        self.assertNotIn("singlebox.sh clean bcs_bots", start_output)
         self.assertEqual(corrupt.read_text(), '{"token":"dummy-session"')
+
+        # When invoked via singlebox, the hint points to singlebox.sh clean bcs_bots.
+        sb_output = self.launch("start", expected=1, check_bot_files=True, SINGLEBOX_COMMAND="start")
+        self.assertIn("singlebox.sh clean bcs_bots", sb_output)
 
     def test_status_and_help_without_installed_plugin(self):
         for command in ("status", "help", "--help", "-h"):

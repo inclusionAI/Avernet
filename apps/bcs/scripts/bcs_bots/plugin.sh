@@ -4,6 +4,15 @@
 _bcs_bot_path_has_symlink() {
     local target="$1" stop="${2:-}"
     [ -n "$target" ] && [ "$target" != / ] || return 0
+    case "/$target/" in
+        */../*) return 0 ;;
+    esac
+    if [ -n "$stop" ]; then
+        case "/$stop/" in
+            */../*) return 0 ;;
+        esac
+        [ -L "${stop%/}" ] && return 0
+    fi
     local cur="${target%/}"
     stop="${stop%/}"
     [ -n "$cur" ] || return 0
@@ -21,12 +30,26 @@ clean_profiles() {
     info "Cleaning profile directories..."
     local profile_root="${OPENCLAW_PROFILE_ROOT:-$HOME}"
     local workspace_root="${OPENCLAW_WORKSPACE_ROOT:-$BOTS_BASE_DIR}"
-    if [ -L "$profile_root" ]; then
-        fail "Refusing to clean symlinked bot profile root: ${profile_root}"
+    local profile_stop="$profile_root"
+    local workspace_stop="$workspace_root"
+    if [ -n "${STANDALONE_OPENCLAW_ROOT:-}" ]; then
+        if _bcs_bot_path_has_symlink "${STANDALONE_OPENCLAW_ROOT}"; then
+            fail "Refusing to clean unsafe STANDALONE_OPENCLAW_ROOT: ${STANDALONE_OPENCLAW_ROOT}"
+            return 1
+        fi
+        case "${profile_root%/}/" in
+            "${STANDALONE_OPENCLAW_ROOT%/}/"*) profile_stop="${STANDALONE_OPENCLAW_ROOT}" ;;
+        esac
+        case "${workspace_root%/}/" in
+            "${STANDALONE_OPENCLAW_ROOT%/}/"*) workspace_stop="${STANDALONE_OPENCLAW_ROOT}" ;;
+        esac
+    fi
+    if _bcs_bot_path_has_symlink "$profile_root" "$profile_stop"; then
+        fail "Refusing to clean unsafe bot profile root: ${profile_root}"
         return 1
     fi
-    if [ -L "$workspace_root" ]; then
-        fail "Refusing to clean symlinked bot workspace root: ${workspace_root}"
+    if _bcs_bot_path_has_symlink "$workspace_root" "$workspace_stop"; then
+        fail "Refusing to clean unsafe bot workspace root: ${workspace_root}"
         return 1
     fi
     local bot_specs=(
@@ -44,11 +67,11 @@ clean_profiles() {
         profile_source="${rest#*:}"
         profile_dir="$(profile_dir_for "$profile")"
         workspace_dir="$(workspace_dir_for "$bot_id" "$profile" "$profile_source")"
-        if _bcs_bot_path_has_symlink "$profile_dir" "$profile_root"; then
+        if _bcs_bot_path_has_symlink "$profile_dir" "$profile_stop"; then
             fail "Refusing to clean unsafe bot profile directory: ${profile_dir}"
             return 1
         fi
-        if _bcs_bot_path_has_symlink "$workspace_dir" "$workspace_root"; then
+        if _bcs_bot_path_has_symlink "$workspace_dir" "$workspace_stop"; then
             fail "Refusing to clean unsafe bot workspace directory: ${workspace_dir}"
             return 1
         fi

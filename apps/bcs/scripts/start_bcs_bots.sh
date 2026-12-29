@@ -233,6 +233,18 @@ singlebox_cmd() {
     echo "./singlebox/singlebox.sh ${action} ${target}"
 }
 
+bot_reset_hint() {
+    if [ -n "${SINGLEBOX_COMMAND:-}" ]; then
+        if [ -n "${BOTS_PROFILE_DIR:-}" ]; then
+            echo "$(singlebox_cmd clean bcs_bots) --profile-dir ${BOTS_PROFILE_DIR}"
+        else
+            singlebox_cmd clean bcs_bots
+        fi
+    else
+        echo "./apps/bcs/scripts/start_bcs_bots.sh reset-bots (together with resetting this stack's BCS database)"
+    fi
+}
+
 health_ready() {
     local port="$1"
     curl --noproxy '*' --connect-timeout 1 --max-time 2 -s "http://127.0.0.1:${port}/health" > /dev/null 2>&1
@@ -910,11 +922,10 @@ case "${1:-start}" in
         if [ "$1" = clean ]; then
             for port in $BCS_PORT $BOT1_PORT $BOT2_PORT $BOT3_PORT $BOT4_PORT $BOT5_PORT; do
                 if port_is_occupied "$port"; then
-                    fail "Port $port is still occupied after stop; refusing to clean local bot profiles"
+                    fail "Port $port is still occupied after stop; refusing to clean launcher logs"
                     exit 1
                 fi
             done
-            clean_profiles || exit 1
             clean_bot_logs || exit 1
             rm -f -- "$BCS_LOG" || exit 1
         fi
@@ -983,8 +994,8 @@ case "${1:-start}" in
 
     *)
         echo "Usage: $0 COMMAND"
-        echo "Start, stop, stop-bots, and clean-bots preserve bot profiles, sessions, workspaces, and the BCS database."
-        echo "Use reset-bots (paired with BCS DB cleanup) or clean to remove local bot profiles, workspaces, and logs."
+        echo "Start, stop, stop-bots, clean, and clean-bots preserve bot profiles, sessions, workspaces, and the BCS database."
+        echo "Use reset-bots ONLY when also resetting the matching BCS database (reset-bots does not delete bcs.db; leaving bcs.db intact will register duplicate bot identities on next start)."
         echo ""
         echo "Commands:"
         echo "  start            - Setup and start BCS + all 5 OpenClaw bots"
@@ -995,8 +1006,8 @@ case "${1:-start}" in
         echo "  stop-bots        - Stop only the 5 OpenClaw bot gateways (preserves profiles, sessions, and workspaces)"
         echo "  force-stop-bots  - Force stop bot gateways by port"
         echo "  clean-bots       - Stop bot gateways and remove only bot launcher logs (preserves profiles, sessions, and workspaces)"
-        echo "  reset-bots       - Stop bot gateways and remove local bot profiles, workspaces, and bot logs"
-        echo "  clean            - Stop all services and remove local bot profiles, workspaces, and launcher logs"
+        echo "  reset-bots       - Stop bot gateways and remove local bot profiles, workspaces, and logs (does NOT delete bcs.db; pair with BCS DB reset)"
+        echo "  clean            - Stop all services and remove only launcher logs (preserves profiles, sessions, workspaces, and BCS DB)"
         echo "  status           - Show service status"
         echo "  onboard          - Complete bot onboarding with BCS"
         echo "  build            - Build BCS, BCS CLI, and BCS Admin binaries"

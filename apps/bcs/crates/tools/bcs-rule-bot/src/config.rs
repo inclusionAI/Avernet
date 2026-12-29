@@ -31,6 +31,9 @@ pub struct BotProfile {
     pub skills: String,
     #[serde(default)]
     pub scopes: Option<String>,
+    /// Accepted for backward compatibility with pre-5663 manifests; ignored at runtime.
+    #[serde(default)]
+    pub lifecycle: Option<String>,
     #[serde(default)]
     pub runtime: RuntimeConfig,
 }
@@ -783,6 +786,55 @@ mod tests {
             let behavior: BehaviorConfig = serde_json::from_value(value)
                 .unwrap_or_else(|error| panic!("behavior should parse: {error}"));
             assert_eq!(behavior.name(), expected);
+        }
+    }
+
+    #[test]
+    fn accepts_legacy_lifecycle_field_and_rejects_unknown_fields() {
+        let manifest = parse(serde_json::json!({
+            "version": 2,
+            "name": "legacy-rules",
+            "bots": [{
+                "profile": "rule",
+                "name": "Rule",
+                "summary": "Rule bot",
+                "domains": "utility",
+                "skills": "reply",
+                "lifecycle": "resident",
+                "runtime": {
+                    "type": "rule",
+                    "behavior": {
+                        "type": "fixed",
+                        "replies": ["你好"]
+                    }
+                }
+            }]
+        }))
+        .unwrap_or_else(|error| panic!("legacy lifecycle field should parse: {error}"));
+        assert_eq!(manifest.bots[0].lifecycle.as_deref(), Some("resident"));
+
+        let result = parse(serde_json::json!({
+            "version": 2,
+            "name": "bad-rules",
+            "bots": [{
+                "profile": "rule",
+                "name": "Rule",
+                "summary": "Rule bot",
+                "domains": "utility",
+                "skills": "reply",
+                "unknown_extra": true,
+                "runtime": {
+                    "type": "rule",
+                    "behavior": {
+                        "type": "fixed",
+                        "replies": ["你好"]
+                    }
+                }
+            }]
+        }));
+        match result {
+            Ok(_) => panic!("unknown fields must still be rejected"),
+            Err(err) => assert!(err.to_string().contains("unknown_extra"), "{err}"),
         }
     }
 }

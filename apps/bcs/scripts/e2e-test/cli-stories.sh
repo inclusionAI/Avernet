@@ -282,6 +282,12 @@ runtime:
     }
     group_id=$(json_path "$BCS_CLI_STDOUT" "id")
     assert_not_empty "custom collaboration group returns an id" "$group_id"
+    if [[ -n "$group_id" ]]; then
+        group_fixture_track "$group_id" "$BOT_PM_UUID" || {
+            rm -f "$yaml_file"
+            return
+        }
+    fi
     assert_contains "custom collaboration group contains its driver" "$BCS_CLI_STDOUT" "$BOT_PM_UUID"
     assert_contains "custom collaboration group contains its reviewer" "$BCS_CLI_STDOUT" "$BOT_ENG_UUID"
     rm -f "$yaml_file"

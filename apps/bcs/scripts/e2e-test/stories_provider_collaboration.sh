@@ -252,9 +252,11 @@ print(json.dumps({
     group_id=$(json_path "$RESPONSE" "data.group_id")
     subscription_id=$(json_path "$RESPONSE" "data.event_subscriptions.0.subscription_id")
     assert_not_empty "Event Webhook Group has an id" "$group_id"
+    if [[ -n "$group_id" ]]; then
+        group_fixture_track "$group_id" "$BOT_PM_UUID" || return
+    fi
     assert_not_empty "inline Event Subscription is returned" "$subscription_id"
     [[ -n "$group_id" && -n "$subscription_id" ]] || return
-    group_fixture_track "$group_id" "$BOT_PM_UUID" || return
 
     local webhook_request
     if webhook_request=$(wait_for_event_webhook_type "group.created" "$group_id"); then

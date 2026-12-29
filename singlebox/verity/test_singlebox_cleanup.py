@@ -588,11 +588,11 @@ class SingleboxCleanupTests(unittest.TestCase):
         events = self.root / 'events.log'
         proc = self.run_bash(
             f'EVENTS="{events}"\n'
+            'bcs_clean_preflight() { echo preflight:bcs >> "$EVENTS"; }\n'
+            'bcs_clean_delete_files() { echo clean:bcs >> "$EVENTS"; return 1; }\n'
             'bots_reset_local_state() { echo reset:bots >> "$EVENTS"; }\n'
             'for svc in "${STOP_ORDER[@]}"; do\n'
-            '  if [ "$svc" = bcs ]; then\n'
-            '    eval "${svc}_clean() { echo clean:$svc >> \\"$EVENTS\\"; return 1; }"\n'
-            '  else\n'
+            '  if [ "$svc" != bcs ]; then\n'
             '    eval "${svc}_clean() { echo clean:$svc >> \\"$EVENTS\\"; }"\n'
             '  fi\n'
             'done\n'
@@ -601,10 +601,200 @@ class SingleboxCleanupTests(unittest.TestCase):
         )
         self.assertNotEqual(proc.returncode, 0)
         called = events.read_text().splitlines()
+        self.assertIn('preflight:bcs', called)
         self.assertIn('clean:bcsfuse', called)
         self.assertIn('clean:bcs', called)
         self.assertIn('reset:bots', called)
         self.assertIn('clean:baas', called)
+        self.assertLess(called.index('preflight:bcs'), called.index('reset:bots'))
+        self.assertLess(called.index('reset:bots'), called.index('clean:bcs'))
+
+    def test_bcs_bots_clean_and_all_clean_preserve_bots_when_bcs_preflight_fails(self):
+        self.write_dynamic_manifest('openclaw')
+        profile = self.openclaw_root / 'profiles' / 'helper'
+        workspace = self.openclaw_root / 'workspaces' / 'helper' / 'workspace'
+        (profile / '.bcs').mkdir(parents=True)
+        session = profile / '.bcs' / 'session.json'
+        session.write_text('{"bot_uuid":"bot_keep","token":"tok"}')
+        workspace.mkdir(parents=True)
+        (workspace / 'MEMORY.md').write_text('keep-memory')
+        db = self.bcs_data / 'bcs.db'
+        db.write_text('keep-db')
+
+        for cmd in ('bcs_bots_clean', 'all_clean'):
+            with self.subTest(cmd=cmd):
+                proc = self.run_bash(
+                    f'BCS_DATA_DIR="{self.bcs_data}"\n'
+                    f'BCS_RUNTIME_CONFIG_DIR="{self.bcs_config_dir}"\n'
+                    f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+                    f'OPENCLAW_PROFILE_ROOT="{self.openclaw_root / "profiles"}"\n'
+                    'OPENCLAW_PROFILE_PREFIX=""\n'
+                    f'OPENCLAW_WORKSPACE_ROOT="{self.openclaw_root / "workspaces"}"\n'
+                    'bcs_stop() { return 0; }\n'
+                    'port_is_listening() { [ "$1" = "${BCS_PORT}" ]; }\n'
+                    'bcsfuse_clean() { return 0; }\n'
+                    'frontend_clean() { return 0; }\n'
+                    'gateway_clean() { return 0; }\n'
+                    'demo_bot_clean() { return 0; }\n'
+                    'backend_clean() { return 0; }\n'
+                    'baas_clean() { return 0; }\n'
+                    f'{cmd}',
+                    check=False,
+                )
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertTrue(session.exists(), f'{cmd} must not delete bot sessions when BCS preflight fails')
+                self.assertTrue((workspace / 'MEMORY.md').exists())
+                self.assertTrue(db.exists(), f'{cmd} must not delete bcs.db when BCS preflight fails')
+
+    def test_bcs_clean_checks_persisted_port_from_generated_config(self):
+        db = self.bcs_data / 'bcs.db'
+        db.write_text('live-db')
+        cfg = self.bcs_config_dir / 'bcs-config.toml'
+        cfg.write_text('port = 21001\n[redis]\nport = 6379\n')
+
+        # Omitting --bcs-port leaves BCS_PORT=21000, which is idle, but persisted
+        # port 21001 is still occupied -> bcs_clean must refuse to delete bcs.db.
+        proc = self.run_bash(
+            f'BCS_DATA_DIR="{self.bcs_data}"\n'
+            f'BCS_RUNTIME_CONFIG_DIR="{self.bcs_config_dir}"\n'
+            'BCS_PORT=21000\n'
+            'bcs_stop() { return 0; }\n'
+            'stop_port_processes_if_owned() { return 0; }\n'
+            'port_is_listening() { [ "$1" = "21001" ]; }\n'
+            'bcs_clean',
+            check=False,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertTrue(db.exists())
+
+        # Corrupt persisted top-level port must fail closed before deleting bcs.db.
+        cfg.write_text('port = "not-a-port"\n')
+        proc_corrupt = self.run_bash(
+            f'BCS_DATA_DIR="{self.bcs_data}"\n'
+            f'BCS_RUNTIME_CONFIG_DIR="{self.bcs_config_dir}"\n'
+            'BCS_PORT=21000\n'
+            'bcs_stop() { return 0; }\n'
+            'port_is_listening() { return 1; }\n'
+            'bcs_clean',
+            check=False,
+        )
+        self.assertNotEqual(proc_corrupt.returncode, 0)
+        self.assertIn('unreadable persisted port', proc_corrupt.stdout + proc_corrupt.stderr)
+        self.assertTrue(db.exists())
+
+    def test_clean_bcs_bots_accepts_profile_dir_and_dynamic_hint_includes_profile_dir(self):
+        self.write_dynamic_manifest('openclaw')
+        profile = self.openclaw_root / 'profiles' / 'helper'
+        (profile / '.bcs').mkdir(parents=True)
+        (profile / '.bcs' / 'session.json').write_text('{corrupt')
+
+        # Preflight error hint must include --profile-dir so the suggested command is reachable.
+        proc_hint = self.run_bash(
+            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+            f'OPENCLAW_PROFILE_ROOT="{self.openclaw_root / "profiles"}"\n'
+            'OPENCLAW_PROFILE_PREFIX=""\n'
+            'bots_dynamic_preflight_existing_sessions',
+            check=False,
+        )
+        self.assertNotEqual(proc_hint.returncode, 0)
+        self.assertIn(f'clean bcs_bots --profile-dir {self.profile_dir}', proc_hint.stdout + proc_hint.stderr)
+
+        # CLI whitelist must accept `clean bcs_bots --profile-dir <dir>` and reset both.
+        db = self.standalone_runtime / 'bcs_data' / 'bcs.db'
+        db.parent.mkdir(parents=True, exist_ok=True)
+        db.write_text('db')
+        env = os.environ.copy()
+        env.update(
+            STANDALONE_RUNTIME_DIR=str(self.standalone_runtime),
+            STANDALONE_OPENCLAW_ROOT=str(self.openclaw_root),
+            BCS_PORT='39991',
+        )
+        proc_cli = subprocess.run(
+            ['bash', './singlebox/singlebox.sh', 'clean', 'bcs_bots', '--profile-dir', str(self.profile_dir)],
+            cwd=self.root,
+            env=env,
+            text=True,
+            capture_output=True,
+        )
+        self.assertEqual(proc_cli.returncode, 0, proc_cli.stdout + proc_cli.stderr)
+        self.assertFalse(profile.exists())
+        self.assertFalse(db.exists())
+
+    def test_bots_clean_preserves_attached_claude_runtime_while_reset_removes_it(self):
+        self.write_dynamic_manifest('openclaw')
+        called = self.root / 'hybrid_called.log'
+        self.run_bash(
+            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+            f'CALLED="{called}"\n'
+            'hybrid_clean_attached_claude_runtime() { echo hybrid >> "$CALLED"; }\n'
+            'bots_dynamic_stop() { return 0; }\n'
+            'bots_clean'
+        )
+        self.assertFalse(called.exists(), 'bots_clean must not remove attached Claude runtime')
+
+        self.run_bash(
+            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+            f'CALLED="{called}"\n'
+            f'OPENCLAW_PROFILE_ROOT="{self.openclaw_root / "profiles"}"\n'
+            'OPENCLAW_PROFILE_PREFIX=""\n'
+            f'OPENCLAW_WORKSPACE_ROOT="{self.openclaw_root / "workspaces"}"\n'
+            'hybrid_clean_attached_claude_runtime() { echo hybrid >> "$CALLED"; }\n'
+            'bots_dynamic_stop() { return 0; }\n'
+            'port_is_listening() { return 1; }\n'
+            'bots_reset_local_state'
+        )
+        self.assertEqual(called.read_text().strip(), 'hybrid')
+
+    def test_removed_rule_bot_host_is_still_stopped_and_live_pid_is_preserved_on_stop_failure(self):
+        fake_bin = self.root / 'fake-bcs-rule-bot'
+        fake_bin.write_text('#!/usr/bin/env bash\nsleep 60\n')
+        fake_bin.chmod(0o755)
+        # Start rule host under a manifest, then switch manifest to openclaw-only (rule bot removed).
+        self.write_dynamic_manifest('rule')
+        manifest_path = self.profile_dir / 'bots.json'
+        child = subprocess.Popen(
+            [str(fake_bin), 'run', '--manifest', str(manifest_path)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        self.addCleanup(lambda: (child.kill() if child.poll() is None else None, child.wait()))
+        pid_file = Path(self.run_bash(
+            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+            'bots_dynamic_rule_pid_file'
+        ).stdout.strip())
+        pid_file.write_text(f'{child.pid}\n')
+
+        # Rewrite manifest without any rule bot.
+        self.write_dynamic_manifest('openclaw')
+
+        # If stop fails, bots_dynamic_clean must fail and preserve the live PID file.
+        proc_fail = self.run_bash(
+            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+            f'BCS_RULE_BOT_BIN="{fake_bin}"\n'
+            'bots_dynamic_stop_rule_host() { return 1; }\n'
+            'bots_dynamic_clean',
+            check=False,
+        )
+        self.assertNotEqual(proc_fail.returncode, 0)
+        self.assertTrue(pid_file.exists())
+
+        # Real bots_dynamic_clean stops the orphaned rule host even though manifest has no rule bot.
+        self.run_bash(
+            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+            f'BCS_RULE_BOT_BIN="{fake_bin}"\n'
+            'port_is_listening() { return 1; }\n'
+            'bots_dynamic_clean'
+        )
+        child.wait(timeout=5)
+        self.assertIsNotNone(child.poll(), 'Orphaned rule host must be stopped even after removal from manifest')
+        self.assertFalse(pid_file.exists())
+
+    def test_path_is_safe_cleanup_target_rejects_dotdot_components(self):
+        proc = self.run_bash(
+            f'path_is_safe_cleanup_target "{self.root}/a/../b" "{self.root}"',
+            check=False,
+        )
+        self.assertNotEqual(proc.returncode, 0)
 
     def test_all_clean_preserves_bcs_db_when_bots_clean_fails(self):
         db = self.bcs_data / 'bcs.db'

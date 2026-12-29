@@ -213,6 +213,7 @@ jobs:
           PYTHONDONTWRITEBYTECODE: "1"
         run: |
           bash apps/bcs/scripts/ci/tests/test_bot_fixture.sh
+          bash singlebox/verity/test_hybrid.sh
           python3 -m unittest \
             apps/bcs/scripts/ci/tests/test_e2e_deployment.py \
             apps/bcs/scripts/ci/tests/test_legacy_bot_cleanup.py \

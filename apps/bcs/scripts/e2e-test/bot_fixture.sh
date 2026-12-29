@@ -277,18 +277,28 @@ group_fixture_track() {
 }
 
 group_fixture_cleanup() {
-    local i id driver status rc=0 _API_TIMEOUT=20
+    local i id driver status attempt cleaned rc=0 _API_TIMEOUT=20
+    local retry_delay="${GROUP_FIXTURE_CLEANUP_RETRY_DELAY:-1}"
     for i in "${!_group_pending[@]}"; do
         id=${_group_pending[$i]%%:*}
         driver=${_group_pending[$i]#*:}
-        api_delete "/groups/$id?bot_id=$driver"
-        status=$HTTP_STATUS
-        if [[ $status == 200 || $status == 404 ]]; then
-            api_get "/groups/$id"
-            if [[ $HTTP_STATUS == 404 ]]; then
-                unset '_group_pending[i]'
-                continue
+        cleaned=false
+        status=''
+        for attempt in 1 2 3; do
+            api_delete "/groups/$id?bot_id=$driver"
+            status=$HTTP_STATUS
+            if [[ $status == 200 || $status == 404 ]]; then
+                api_get "/groups/$id"
+                if [[ $HTTP_STATUS == 404 ]]; then
+                    cleaned=true
+                    break
+                fi
             fi
+            [[ $attempt -lt 3 ]] && sleep "$retry_delay"
+        done
+        if [[ $cleaned == true ]]; then
+            unset '_group_pending[i]'
+            continue
         fi
         assert_ok "group cleanup failed id=$id DELETE=$status" false
         rc=1

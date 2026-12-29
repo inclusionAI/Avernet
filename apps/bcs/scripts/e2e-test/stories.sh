@@ -569,6 +569,7 @@ _story_connect_with_group_session_jwt() {
     group_id=$(json_path "$RESPONSE" "data.group_id")
     assert_not_empty "public collaboration group has an id" "$group_id"
     [[ -n "$group_id" ]] || return
+    group_fixture_track "$group_id" "$BOT_PM_UUID" || return
 
     api_request_headers GET "${public_prefix}/groups?view_bot_id=${BOT_PM_UUID}&kind=all&membership=direct&limit=20" "" \
         "X-Avernet-Principal: ${principal}"

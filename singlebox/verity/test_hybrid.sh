@@ -446,8 +446,18 @@ test_clean_bots_removes_attached_claude_runtime() (
 
     bcs_baas_provider_clean() { printf '%s\n' provider >> "$events"; }
     claude_relays_clean() { printf '%s\n' relay >> "$events"; }
+    bots_dynamic_stop() { :; }
     log_info() { :; }
 
+    # Regular clean bots must preserve attached Claude config and workspace.
+    bots_clean
+    [ ! -e "$events" ]
+    [ -f "$config_dir/settings.json" ]
+    [ -f "$workspace/work.txt" ]
+    [ -f "$CLAUDE_BOTS_STATE_FILE" ]
+    [ -f "$HYBRID_STATE_FILE" ]
+
+    # Coordinated reset removes attached Claude runtime data.
     hybrid_clean_attached_claude_runtime
     [ "$(cat "$events")" = $'provider\nrelay' ]
     [ ! -e "$config_dir" ]

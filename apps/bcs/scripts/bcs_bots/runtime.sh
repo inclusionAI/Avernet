@@ -346,7 +346,7 @@ cmd_onboard() {
                 printf '%s\n' "$onboard_output"
                 if printf '%s\n' "$onboard_output" | grep -Eq 'valid bot token is required|401 Unauthorized'; then
                     fail "Token for $bot_id was rejected by BCS; refusing to clear session during onboard"
-                    fail "Run $(singlebox_cmd clean bots) or $(singlebox_cmd clean bcs_bots) if you intend to reset bot identity"
+                    fail "Inspect the session or run $(bot_reset_hint) if you intend to reset bot identities"
                     return 1
                 fi
 

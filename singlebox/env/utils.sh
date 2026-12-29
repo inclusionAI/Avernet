@@ -305,13 +305,23 @@ require_port_available_after_owned_stop() {
     return 1
 }
 
-# Verify that a cleanup target is non-empty, non-root, and has no symlink
-# component at the target or any intermediate parent below trusted_root
-# (or below / when no trusted_root is provided).
+# Verify that a cleanup target is non-empty, non-root, free of `..` path
+# traversal components, and has no symlink component at the target or any
+# intermediate parent below trusted_root (or below / when no trusted_root is
+# provided).
 path_is_safe_cleanup_target() {
     local target="$1"
     local trusted_root="${2:-}"
     [ -n "$target" ] && [ "$target" != / ] || return 1
+    case "/$target/" in
+        */../*) return 1 ;;
+    esac
+    if [ -n "$trusted_root" ]; then
+        case "/$trusted_root/" in
+            */../*) return 1 ;;
+        esac
+        [ -L "${trusted_root%/}" ] && return 1
+    fi
     local cur="${target%/}"
     local stop="${trusted_root%/}"
     [ -n "$cur" ] || return 1

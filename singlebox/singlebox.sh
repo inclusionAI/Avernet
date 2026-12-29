@@ -373,6 +373,16 @@ validate_standalone_root() {
             exit 1
             ;;
     esac
+    case "/$root/" in
+        */../*)
+            log_error "Unsafe standalone OpenClaw root (contains '..'): ${root}"
+            exit 1
+            ;;
+    esac
+    if [ -L "${root%/}" ]; then
+        log_error "Unsafe symlinked standalone OpenClaw root: ${root}"
+        exit 1
+    fi
 }
 
 apply_singlebox_mode_defaults() {
@@ -457,7 +467,7 @@ show_help() {
     echo "  --bcn-plugin-source source|npm  BCN plugin source: build from repo (source, default) or install"
     echo "                                  @avernet-plugin/openclaw-channel-bcn (npm). Env: BCN_PLUGIN_SOURCE,"
     echo "                                  BCN_PLUGIN_VERSION (npm mode, default latest)"
-    echo "  --profile-dir DIR            Bot persona source dir for bots, hybrid, bcs_frontend, or bcsfuse; requires DIR/bots.json"
+    echo "  --profile-dir DIR            Bot persona source dir for bots, bcs_bots, hybrid, bcs_frontend, or bcsfuse; requires DIR/bots.json"
     echo "  --exclusive-profile-dir SOURCE Exclude one OpenClaw profile source; only valid for hybrid with --claude-profile-dir"
     echo "  --claude-profile-dir DIR     Optional Claude Code profile source dir for hybrid; requires --exclusive-profile-dir"
     echo "                                  Hybrid env controls: HYBRID_USE_CLAUDE_CODE=yes|no,"
@@ -820,14 +830,14 @@ main() {
     apply_hybrid_profile_defaults "$command" "${services[@]}" || exit 1
     if [ -n "${BOTS_PROFILE_DIR:-}" ]; then
         for svc in "${services[@]}"; do
-            # --profile-dir / BOTS_PROFILE_DIR is primarily for the bots target,
-            # but bcs_frontend and bcsfuse are allowed because they are started
+            # --profile-dir / BOTS_PROFILE_DIR is primarily for bots / bcs_bots,
+            # and bcs_frontend / bcsfuse are allowed because they are started
             # before bots and need the same profile dir to be wired into BCS.
             case "$svc" in
-                bots|bcs_frontend|bcsfuse|hybrid|merchant_hybrid)
+                bots|bcs_bots|bcs_frontend|bcsfuse|hybrid|merchant_hybrid)
                     ;;
                 *)
-                    log_error "--profile-dir only supports the bots target (or bcs_frontend/bcsfuse when the same profile dir is needed), for example: ./singlebox/singlebox.sh $(singlebox_mode_option) start bots --profile-dir <dir>"
+                    log_error "--profile-dir only supports bots, bcs_bots, hybrid, bcs_frontend, or bcsfuse, for example: ./singlebox/singlebox.sh $(singlebox_mode_option) start bots --profile-dir <dir>"
                     exit 1
                     ;;
             esac

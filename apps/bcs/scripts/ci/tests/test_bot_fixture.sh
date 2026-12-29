@@ -48,6 +48,7 @@ if [[ ${1:-} == --child ]]; then
         fi
         case "$2" in
             "/bots/$first"|"/bots/$middle"|"/bots/$last") printf '%s' "$1" >> "$TMPDIR/${2#/bots/}" ;;
+            "/groups/grp_retry"*) printf '%s' "$1" >> "$TMPDIR/grp_retry" ;;
             *) touch "$TMPDIR/unexpected"; die 'unexpected or resident bot request' ;;
         esac
     }
@@ -88,6 +89,9 @@ if [[ ${1:-} == --child ]]; then
         HTTP_STATUS=$mock_delete_status
         if [[ $scenario == retry && $1 != "/bots/$middle" ]]; then HTTP_STATUS=200; fi
         if [[ $scenario == cli_retry* && $1 == "/bots/$middle" && $(<"$TMPDIR/$middle") == D ]]; then
+            HTTP_STATUS=500
+        fi
+        if [[ $scenario == group_retry && $1 == '/groups/grp_retry?bot_id='* && $(<"$TMPDIR/grp_retry") == D ]]; then
             HTTP_STATUS=500
         fi
         RESPONSE='{}'
@@ -317,6 +321,12 @@ if [[ ${1:-} == --child ]]; then
         INT|TERM) kill -s "$scenario" "$$"; die 'signal ignored' ;;
         original) mock_get_status=403; exit 42 ;;
         cleanup_error) mock_get_status=403; exit 0 ;;
+        group_retry)
+            GROUP_FIXTURE_CLEANUP_RETRY_DELAY=0
+            group_fixture_track grp_retry "$BOT_PM_UUID"
+            bot_fixture_end || die 'group cleanup retry failed'
+            [[ $(<"$TMPDIR/grp_retry") == DDG ]] || die 'expected transient retry sequence DDG for group cleanup'
+            exit 0 ;;
         *) die 'unknown scenario' ;;
     esac
     exit 0
@@ -387,4 +397,5 @@ run_case INT 130
 run_case TERM 143
 run_case original 42
 run_case cleanup_error nonzero
+run_case group_retry 0
 echo '[bot-fixture] PASS'

@@ -194,13 +194,14 @@ curl --noproxy '*' -fsS "${BCS_HTTP_URL}/health"
 清理本地中间状态：
 
 ```bash
-./singlebox/singlebox.sh clean bots      # 仅停 Bot 并清理运行日志（保留会话与工作区）
-./singlebox/singlebox.sh clean bcs       # 停 BCS 并删除本地 SQLite 数据库与生成配置
-./singlebox/singlebox.sh clean bcs_bots  # 联合重置本地 Bot（profile/session/workspace）与 BCS 数据库
-./singlebox/singlebox.sh clean all       # 全栈本地重置（Bot、BCS 数据库、BCSFuse 运行态）
+./singlebox/singlebox.sh clean bots                           # 仅停 Bot 并清理运行日志（保留会话与工作区）
+./singlebox/singlebox.sh clean bcs                            # 停 BCS 并删除本地 SQLite 数据库与生成配置
+./singlebox/singlebox.sh clean bcs_bots                       # 联合重置默认本地 Bot（profile/session/workspace）与 BCS 数据库
+./singlebox/singlebox.sh clean bcs_bots --profile-dir <dir>   # 联合重置指定动态 Bot 组与 BCS 数据库
+./singlebox/singlebox.sh clean all                            # 全栈本地重置（Bot、BCS 数据库、BCSFuse 运行态）
 ```
 
-普通 `start` / `restart` 与 `clean bots` 均保留 `bcs.db*`、Bot 会话与工作区；`clean bcs_frontend` 与 `clean bbs_demo` 仅清理 BCS 生成配置、不删除数据库。需要彻底重建本地环境时请执行 `clean bcs_bots` 或 `clean all`。
+普通 `start` / `restart` 与 `clean bots`（含混合部署附带的 Claude 工作区）均保留 `bcs.db*`、Bot 会话与工作区；`clean bcs_frontend` 与 `clean bbs_demo` 仅清理 BCS 生成配置、不删除数据库。需要彻底重建本地环境时请执行 `clean bcs_bots`（动态组请携带 `--profile-dir <dir>`）或 `clean all`。
 
 ## 9. 常见问题
 

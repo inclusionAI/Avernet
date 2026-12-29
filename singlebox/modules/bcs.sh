@@ -477,7 +477,7 @@ diagnose_bcs_local_stack_failure() {
             log_error "  ${line}"
         done
         log_error "Solution: prefer an isolated stack: ./singlebox/singlebox.sh --standalone restart all"
-        log_error "  If those bot profiles are disposable, first clean them with: $(singlebox_cmd clean bots)"
+        log_error "  If those bot profiles and local BCS DB are disposable, reset them together with: $(singlebox_cmd clean bcs_bots)"
         log_error "  Then rerun: $(singlebox_cmd restart all)"
         rm -f "$clean_log"
         return 0
@@ -829,6 +829,51 @@ remove_owned_bcn_plugin_symlink() {
     fi
 }
 
+bcs_persisted_ports() {
+    local dir="${BCS_RUNTIME_CONFIG_DIR:-}"
+    local file line port seen=""
+    for file in "${dir}/bcs-config.toml" "${dir}/bcs-config-local.toml"; do
+        [ -f "$file" ] || continue
+        line="$(awk '
+            /^[[:space:]]*\[/ { exit }
+            /^[[:space:]]*port[[:space:]]*=/ { print; exit }
+        ' "$file" 2>/dev/null || true)"
+        [ -n "$line" ] || continue
+        port="$(printf '%s\n' "$line" | sed -n 's/^[[:space:]]*port[[:space:]]*=[[:space:]]*\([0-9][0-9]*\)[[:space:]]*\(#.*\)\{0,1\}$/\1/p')"
+        if [ -z "$port" ] || [ "$port" -lt 1 ] || [ "$port" -gt 65535 ]; then
+            log_error "Refusing to clean BCS: unreadable persisted port in ${file}: ${line}"
+            return 1
+        fi
+        case " ${seen} " in
+            *" ${port} "*) ;;
+            *)
+                seen="${seen} ${port}"
+                printf '%s\n' "$port"
+                ;;
+        esac
+    done
+}
+
+bcs_stop_and_verify_clean_ports() {
+    local persisted_ports port seen=" ${BCS_PORT} "
+    persisted_ports="$(bcs_persisted_ports)" || return 1
+
+    check_command lsof || { log_error "Cannot verify BCS shutdown on port ${BCS_PORT} without lsof"; return 1; }
+    bcs_stop || return $?
+    require_port_available_after_owned_stop "${BCS_PORT}" "BCS" "use --bcs-port <port>" || return 1
+
+    while IFS= read -r port; do
+        [ -n "$port" ] || continue
+        case "$seen" in
+            *" ${port} "*) continue ;;
+        esac
+        seen="${seen}${port} "
+        log_info "Checking persisted BCS port ${port} before cleanup..."
+        stop_port_processes_if_owned "${port}" "${PROJECT_ROOT}" "BCS" || return $?
+        require_port_available_after_owned_stop "${port}" "BCS" "use --bcs-port ${port}" || return 1
+    done <<< "$persisted_ports"
+}
+
 bcs_clean_config() {
     log_info "Cleaning BCS generated runtime config..."
 
@@ -838,17 +883,13 @@ bcs_clean_config() {
         return 1
     fi
 
-    bcs_stop || return $?
-    check_command lsof || { log_error "Cannot verify BCS shutdown on port ${BCS_PORT} without lsof"; return 1; }
-    require_port_available_after_owned_stop "${BCS_PORT}" "BCS" "use --bcs-port <port>" || return 1
+    bcs_stop_and_verify_clean_ports || return $?
 
     rm -f -- "$dir/bcs-config.toml" "$dir/bcs-config-local.toml" "$dir/catalog-labels.toml" || return $?
     log_info "BCS generated config cleaned; database preserved"
 }
 
-bcs_clean() {
-    log_info "Cleaning BCS local runtime data..."
-
+bcs_clean_preflight() {
     if [ -z "${BCS_DATA_DIR:-}" ] && [ -z "${DEP_DIR:-}" ]; then
         log_error "Refusing to clean unsafe BCS data directory"
         return 1
@@ -866,14 +907,21 @@ bcs_clean() {
         return 1
     fi
 
-    bcs_stop || return $?
-    check_command lsof || { log_error "Cannot verify BCS shutdown on port ${BCS_PORT} without lsof"; return 1; }
-    require_port_available_after_owned_stop "${BCS_PORT}" "BCS" "use --bcs-port <port>" || return 1
+    bcs_stop_and_verify_clean_ports || return $?
+}
 
+bcs_clean_delete_files() {
+    local bcs_data="${BCS_DATA_DIR:-${DEP_DIR}/bcs_data}"
+    local dir="${BCS_RUNTIME_CONFIG_DIR:-}"
     rm -f -- "${bcs_data}/bcs.db" "${bcs_data}/bcs.db-shm" "${bcs_data}/bcs.db-wal" || return $?
     rm -f -- "$dir/bcs-config.toml" "$dir/bcs-config-local.toml" "$dir/catalog-labels.toml" || return $?
-
     log_info "BCS local runtime data cleaned"
+}
+
+bcs_clean() {
+    log_info "Cleaning BCS local runtime data..."
+    bcs_clean_preflight || return $?
+    bcs_clean_delete_files
 }
 
 bcs_status() {

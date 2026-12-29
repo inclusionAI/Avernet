@@ -401,8 +401,9 @@ story_cli_operator_validates_group_and_collaboration_config() {
     local collab_group_id
     collab_group_id=$(json_path "$BCS_CLI_STDOUT" "id")
     assert_not_empty "validated collaboration create returns a group id" "$collab_group_id"
-    [[ -n "$collab_group_id" ]] || return 1
     rm -f "$yaml_file"
+    [[ -n "$collab_group_id" ]] || return 1
+    group_fixture_track "$collab_group_id" "$BOT_PM_UUID" || return 1
 
     # Group-context policy validation before any persistence.
     _cli_story_create_pm_group "CLI context validation $$" || return 1
