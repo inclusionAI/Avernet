@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>无障碍高对比大字版 · 五态预览</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #e8ebf0; font: 14px/1.5 system-ui, -apple-system, "PingFang SC", sans-serif; color: #0b0f17; }
+    main { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; padding: 12px; gap: 10px; }
+    main > header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center; min-width: 0; font-weight: 600; color: #1f2937; }
+    select { font: inherit; min-height: 36px; padding: 4px 10px; color: #0b0f17; background: #fff; border: 1.5px solid #0b0f17; border-radius: 6px; font-weight: 700; }
+    select:focus-visible { outline: 3px solid #0b0f17; outline-offset: 2px; box-shadow: 0 0 0 6px #ffbf00; }
+    #frame { border: 1px solid #c5ccd6; border-radius: 14px; box-shadow: 0 12px 32px rgba(11, 15, 23, 0.12); max-width: 100%; overflow: hidden; background: #f6f5f0; }
+    main > header, #frame { width: min(var(--w, 760px), 100%); }
+    #frame { height: var(--h, 960px); }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <span>无障碍高对比大字版 · 本地预览</span>
+      <label>对局状态 <select id="scenes"></select></label>
+    </header>
+    <div id="frame"></div>
+  </main>
+  <script type="module" src="./accessible-preview.tsx"></script>
+</body>
+</html>
