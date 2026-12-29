@@ -6,6 +6,8 @@ from typing import Any
 
 import pytest
 
+from agentclaw.community.core.spaces.errors import SpaceAccessDeniedError
+from agentclaw.community.core.spaces.models import SpaceRole
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     AdjustTypeEnum,
     StatusEnum,
@@ -122,11 +124,12 @@ class _Todos:
 
 
 class _Spaces:
-    def require_space_member(self, **_: Any) -> None:
-        return None
+    def require_space_member(self, *, space_id: int, user_id: str, **_: Any) -> None:
+        if space_id != 7 or user_id not in {"owner_1", "member_1"}:
+            raise SpaceAccessDeniedError("space membership required")
 
-    def get_space_role(self, **_: Any) -> str:
-        return "member"
+    def get_space_role(self, **_: Any) -> SpaceRole:
+        return SpaceRole.MEMBER
 
 
 class _Progress:
@@ -309,7 +312,10 @@ def _service(
     )
 
 
-def test_hidden_manual_review_reports_acceptance_to_protocol_event() -> None:
+@pytest.mark.parametrize("actor_id", ["owner_1", "member_1"])
+def test_hidden_manual_review_reports_acceptance_to_protocol_event(
+    actor_id: str,
+) -> None:
     products = _Products()
     service, todos, _products, progress = _service(
         _todo(product_collet_id=22, owner_id="owner_1"), products
@@ -319,7 +325,7 @@ def test_hidden_manual_review_reports_acceptance_to_protocol_event() -> None:
         service.complete_human_stage(
             todo_id="todo_1",
             stage_instance_id="approval_stage",
-            actor_id="owner_1",
+            actor_id=actor_id,
             summary="人工审核通过",
             idempotency_key="review-pass-1",
             result={"approved": True},
@@ -356,6 +362,60 @@ def test_hidden_manual_review_reports_acceptance_to_protocol_event() -> None:
             },
         }
     ]
+
+
+def test_non_member_cannot_approve_product_review() -> None:
+    service, todos, products, progress = _service(_todo(), _Products())
+
+    with pytest.raises(SpaceAccessDeniedError):
+        asyncio.run(
+            service.complete_human_stage(
+                todo_id="todo_1",
+                stage_instance_id="approval_stage",
+                actor_id="outsider",
+                summary="人工审核通过",
+                idempotency_key="review-outsider",
+                result={"approved": True},
+            )
+        )
+
+    assert products.calls == progress.calls == todos.outcome_calls == []
+
+
+@pytest.mark.parametrize(
+    ("stage_key", "result"),
+    [
+        ("stage_1__approval", {"approved": False}),
+        ("stage_1__approval", {}),
+        ("stage_1__approval", {"approved": 1}),
+        ("planned_human", {"approved": True}),
+    ],
+)
+def test_member_permission_is_limited_to_explicit_product_approval(
+    stage_key: str, result: dict[str, Any]
+) -> None:
+    service, todos, products, progress = _service(
+        _todo(current_stage_instance_id="human_stage"), _Products()
+    )
+    todos.stage = _stage(
+        stage_instance_id="human_stage",
+        stage_key=stage_key,
+        status=TodoStageStatus.IN_PROGRESS,
+    )
+
+    with pytest.raises(TodoStateConflictError, match="stage owner"):
+        asyncio.run(
+            service.complete_human_stage(
+                todo_id="todo_1",
+                stage_instance_id="human_stage",
+                actor_id="member_1",
+                summary="人工审核",
+                idempotency_key="review-member",
+                result=result,
+            )
+        )
+
+    assert products.calls == progress.calls == todos.outcome_calls == []
 
 
 def test_hidden_manual_review_requires_run_finished_runtime_stage() -> None:

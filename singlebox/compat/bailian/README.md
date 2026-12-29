@@ -118,8 +118,7 @@ marker matches, lengths, status codes and tool-call counts enter the report.
 This distinguishes model output from later engine rendering when a discrepancy
 recurs; a passing sample does not retrospectively explain an earlier failure.
 
-The daily schedule runs at 01:17 UTC (09:17 China time) once this workflow is on
-the repository's default branch. GitHub may delay scheduled runs. A runtime/plugin
+Use **Run workflow** for on-demand compatibility checks. A runtime/plugin
 version rejection is a compatibility failure, not a successful skip; the workflow
 does not grant DSH version exemptions. Temporary fixed versions are explicit
 in the workflow matrix and readiness report.
@@ -132,14 +131,14 @@ and BCS build. Explicit failures produce `NOT_READY`; missing evidence stays
 non-ready result fails the final job. This reports compatibility signals, not
 a guarantee of every BCS capability.
 
-## DingTalk daily report
+## DingTalk compatibility report
 
-Scheduled and manually dispatched runs send one Markdown report after
+Manually dispatched runs send one Markdown report after
 all compatibility jobs finish, on both success and failure. Push runs do not
 send group messages. The report includes exact engine/plugin versions and tested BCS/bridge commit, fixed
 versus latest selection, smoke/E2E readiness, blocking stages, unsuccessful
 jobs and the Actions run link. Package versions and the BCS/bridge commit compare with the most recent
-prior completed scheduled run on the same branch (not necessarily yesterday).
+historical scheduled run that completed on the same branch, if available.
 Missing/expired previous artifacts are labelled as no baseline. Missing current
 evidence is UNKNOWN, never a successful result.
 
@@ -165,5 +164,4 @@ notification job can send a duplicate. No @all mention is sent.
 Use **Run workflow** after configuring Secrets to verify real delivery from a
 GitHub-hosted runner; this also performs the paid engine checks. Local tests use
 mock HTTP responses only. Cancellation of the entire workflow or a GitHub outage
-can prevent notification; this is completion reporting, not an independent
-monitor of missing scheduled runs.
+can prevent the completion report from being sent.

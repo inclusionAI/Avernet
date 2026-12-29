@@ -170,6 +170,58 @@ The gateway starts on port 8888 by default and exposes:
 - `http://127.0.0.1:8888/docs` — OpenAPI documentation (when enabled)
 - `http://127.0.0.1:8888/api/test` — connectivity test endpoint
 
+## Registering an Application (`POST /admin/apps`)
+
+`POST /admin/apps` registers a third-party application and returns its API key
+once. The caller must be logged in: the gateway resolves them through the
+configured `AuthPlugin` (`plugins.auth`), passing the request's `Cookie` and
+`Referer` headers to `get_login_user`, and stores the user's `display_name` as
+the application's `owners`.
+
+```bash
+curl -X POST http://127.0.0.1:8888/admin/apps \
+  -H 'Content-Type: application/json' \
+  -d '{"app_name": "Demo", "app_type": "assistant", "tenant": "t", "creator": "admin"}'
+```
+
+`owners` is not a request field. A body that still sends one is accepted and the
+value is ignored, whatever it is; the `owners` in the 201 response is the name
+that was stored.
+
+Refusals use the standard error envelope, and none of them writes anything:
+
+| Status | `code`   | Meaning                                                                                  |
+|--------|----------|------------------------------------------------------------------------------------------|
+| 401    | `401001` | Not logged in — the plugin raised `AuthError`.                                           |
+| 403    | `403001` | Logged in, but the user has no `display_name`. The id or username is never used instead. |
+| 503    | `503001` | The login lookup failed — the plugin raised anything other than `AuthError`.             |
+| 503    | `503002` | No usable login provider: `plugins.auth` is `stub` outside a local environment.          |
+
+### Local and single-box setups
+
+The default `plugins.auth: "stub"` checks no credential and names every caller
+`Bare User`. It is accepted **only when `SERVER_ENV` is `local`, `dev` or
+`test`**; with any other value, or none, registration answers `503002`. A
+deployment that is not local must configure a real `AuthPlugin` before it can
+register applications through this route. So should a `dev` or `test`
+deployment that untrusted callers can reach: a real `AuthPlugin` is never gated
+by `SERVER_ENV`.
+
+Singlebox (`singlebox/modules/gateway.sh`) and the single-box Docker image
+(`docker/ocb-entrypoint.sh`) already default `SERVER_ENV` to `local`. A gateway
+started by hand does not, so set it explicitly:
+
+```bash
+scripts/app.sh start --env local        # app.sh
+SERVER_ENV=local just start             # just (app.sh inherits SERVER_ENV)
+SERVER_ENV=local python -m gateway.community.main --mode bare
+```
+
+`SERVER_ENV=local` is not specific to this route. It also loads
+`configs/application-local.yaml`, enables the `dev_cookie` strategy and the
+`/_dev/login` page, and — through `app.sh` — exports the development principal
+signing key.
+
 ## Browser Access (CORS)
 
 The gateway is the origin a browser talks to, so it answers CORS itself: a

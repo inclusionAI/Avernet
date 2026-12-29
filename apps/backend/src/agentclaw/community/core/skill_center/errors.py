@@ -143,8 +143,20 @@ class ActiveSkillSetReferenceError(RuntimeError):
 class SkillRuntimeNameConflictError(DomainError):
     """A Skill would create an ambiguous runtime entry name."""
 
-    def __init__(self) -> None:
-        super().__init__("SKILL_RUNTIME_NAME_CONFLICT")
+    def __init__(
+        self,
+        detail: str = "SKILL_RUNTIME_NAME_CONFLICT",
+        *,
+        error_code: str = "SKILL_RUNTIME_NAME_CONFLICT",
+        public_message: str | None = None,
+        conflicting_skill_id: str | None = None,
+        conflicting_name: str | None = None,
+    ) -> None:
+        super().__init__(detail)
+        self.error_code = error_code
+        self.public_message = public_message
+        self.conflicting_skill_id = conflicting_skill_id
+        self.conflicting_name = conflicting_name
 
 
 class SkillEngineNotSupportedError(Exception):

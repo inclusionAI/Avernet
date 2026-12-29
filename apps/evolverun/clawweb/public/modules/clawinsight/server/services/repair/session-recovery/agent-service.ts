@@ -159,12 +159,13 @@ export class SessionRecoveryAgentService extends RuntimeAgent<RecoveryStoredTask
       await this.recovery.business().observe(task.taskId, task.version, judgment, [], body.final_summary, source);
     } else if (body.kind === "plan") {
       const input = body.plan as RecoveryPlan & { notification?: unknown };
-      // A misplaced suggestion must neither authorize a merge nor change the approved plan digest.
+      // Prefer the top-level suggestion and keep notification advice out of the approval digest.
+      const { notification = input?.notification } = body;
       const misplaced = !!input && typeof input === "object" && Object.hasOwn(input, "notification");
       const plan = misplaced ? { ...input } : input;
       if (misplaced) delete plan.notification;
       validatePlanTransport(task,plan);
-      await this.recovery.business().plan(task.taskId, task.version, plan, body.final_summary, source, body.notification);
+      await this.recovery.business().plan(task.taskId, task.version, plan, body.final_summary, source, notification);
     }
     else if (body.kind === "apply") {
       if (typeof body.applicable !== "boolean" || typeof body.success !== "boolean" || typeof body.summary !== "string") fail(422, "执行回报格式无效");

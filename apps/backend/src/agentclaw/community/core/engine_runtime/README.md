@@ -180,6 +180,18 @@ a 180-second budget rather than the ordinary 30-second request deadline;
 callers must allow the same budget and may then confirm engine status. A
 transport timeout is still a failure, not proof that the restart completed.
 
+## Session create forward budget
+
+Both session-create forwards — the public sessions route and the expert-chat
+runtime — pin `SESSION_CREATE_BUDGET_SECONDS = 70.0` (the engine's 60-second
+`sessions.patch` contract, 5 seconds for connection-info resolution and a
+5-second queue margin). Without the pin they inherit the
+ordinary 30-second device budget and turn legitimate slow creates into public
+504s after the session was already created. Session detail reads, updates,
+deletes and worker probes keep the ordinary budget (`timeout is None` in the
+relay), and a genuinely hanging call still returns the existing timeout error
+and public 504.
+
 ## Session ID path transport
 
 The public HTTP session routes accept raw IDs by default. IDs containing `/`,

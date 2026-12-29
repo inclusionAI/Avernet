@@ -100,3 +100,16 @@ for writes, accepting an optional `ChatLogDatabases | None` constructor argument
 that defaults to `ChatLogDatabases()`. `experience_exporter.py` uses
 `@log_operation()`. Keep this mechanism separate from product query
 authorization, and do not persist ORM sessions in the context cache.
+
+## OTEL write guards
+
+OTEL trace and observation writes bound `name` to the first 256 Unicode code
+points because both columns are `VARCHAR(256)`; absent or empty trace names still
+default to `bot_chat` and absent or empty observation names to `""`. On MySQL with the
+`mysqlconnector` driver only, changed `name`, `input`, `output`,
+`metadata_json` and observation `status_message` values have the `m`/`M` in
+`DELIMITER` followed by ASCII whitespace replaced with `_` (for example,
+`DELI_ITER $$`), so mysql-connector does not parse stored span text as SQL
+script commands. The substitution is irreversible, applies even inside longer
+words or JSON keys, and can affect exact searches; ordinary SQL bindings,
+queries and the source span/digest are unchanged.

@@ -108,13 +108,19 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
               {cli.memberError && '部分能力集 CLI 加载失败。'}
               {cli.stateError === 'engine_outdated'
                 ? '当前 Bot 引擎版本过旧，暂不支持 CLI 管理，请重启或升级引擎后重试。'
-                : cli.stateError
-                  ? 'CLI 装机状态加载失败。'
-                  : null}
+                : cli.stateError === 'engine_unsupported'
+                  ? '当前 Bot 引擎不支持 CLI 管理。'
+                  : cli.stateError
+                    ? 'CLI 装机状态加载失败。'
+                    : null}
             </p>
-            <Button size="sm" variant="outline" onClick={cli.reload}>
-              重新加载 CLI
-            </Button>
+            {/* 引擎类型决定不支持时重载永远不会恢复，不给「重新加载 CLI」按钮； */}
+            {/* 版本过旧(重启/升级可恢复)与普通失败保持原有重载入口。 */}
+            {(cli.memberError || cli.stateError !== 'engine_unsupported') && (
+              <Button size="sm" variant="outline" onClick={cli.reload}>
+                重新加载 CLI
+              </Button>
+            )}
           </div>
         )}
         {sets.length ? (

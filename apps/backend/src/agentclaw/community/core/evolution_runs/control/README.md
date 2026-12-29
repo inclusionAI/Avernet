@@ -214,7 +214,69 @@ for outstanding filesystem work on cancellation and removes only the owned stage
 The [workspace tests](../../../../../../tests/community/core/evolution_runs/test_bot_workspace.py)
 run without an external device.
 
+### Repeat evolution from a publication
+
+With a publication resolver, each submission binds the successful publication
+ID and version, the existing upgrade draft ID (if any), both Genome refs and
+a separate capture of the editor. The strategy sees published bytes only for
+supported documents in scope that have an editable counterpart. A draft-only
+file or a policy-pinned document is excluded. If a requested scope has no such document, submission fails
+closed. Capturing content-addressed revisions never moves a ref.
+
+Local files absent from the published workspace are never strategy inputs
+or write targets. They stay in the captured editor revision, so a later
+addition or edit still triggers the whole-draft guard. A scope with no
+published target returns `no_published_documents`.
+
+A draft must match the current publication across all shared editable documents
+or match a verified RSI candidate that started from a clean publication.
+The whole-draft check does not expand the strategy's read or write scope.
+An older merged draft can contain manual work, so restore or publish it first.
+An unchanged, unpublished RSI candidate does not require a reset. Submission checks
+the full editor revision against the prior verified delivery for this Bot,
+publication and draft. If the user edited it, even outside the requested scope,
+submission fails with `draft_edit_conflict` (HTTP 409). The owner can restore
+the draft to the published version or publish the edits and start again.
+The server never performs either action on the owner's behalf.
+
+The worker rechecks the publication, permissions, editor capture and refs
+before writing. A new draft created by this job is pinned across retries.
+Only the approved, passing candidate is delivered. Its revision becomes the
+draft ref directly. Within the authorized scope, a previous edit omitted by
+this winner returns to its published value. Outside that scope the editor
+is unchanged. An intervening edit stops delivery.
+Failed writes are compensated from the original draft while the guards hold.
+A competing edit stops compensation and requires manual recovery. Publishing
+the result remains a separate owner action.
+
 ### Experience selection
+
+Optionally set `params.include_candidates` to true for a paired Bot run with
+a strategy declaring `experience.candidates@1`. The host freezes sanitized
+prior changes and candidate scores at submission. The strategy reads them
+through `await ctx.experience.candidates(limit=5)`. These observations cannot
+select a starting revision. The switch defaults to false.
+
+```json
+{
+  "params": {
+    "goal": "Ask for missing details before diagnosing a problem",
+    "include_candidates": true,
+    "candidate_history": {"selection": "best_and_recent", "days": 30, "limit": 5}
+  }
+}
+```
+
+The example shows the defaults. The host examines up to 1,000 recent runs
+in the Bot scope. Only completed, comparable results for the same tenant,
+environment, owner, Bot, document scope and evaluation conditions qualify.
+Choose 1–90 days and 1–10 records. `recent` follows creation order, `best`
+ranks by the paired gate and score, and `best_and_recent` places the winner
+first. For `explicit`, supply a unique ordered `candidate_ids` list within
+the limit. An unavailable ID fails the request. With automatic selection,
+an empty history is valid. Retries and subsequent rounds use the same
+snapshot. A clone makes a fresh selection.
+
 
 The owner can request `params.include_sessions` and `params.include_feedback`
 separately. Both default to false. The window is 1–90 days (default 14), and
@@ -346,8 +408,10 @@ does not delete publications or move the active Genome reference.
 
 The [editor](draft_editor.py) checks the current owner, edit permission,
 publication, active and draft refs, paired evidence, patch and captured
-workspace. When collaborative locking is enabled the owner must hold the
-edit lock. Only evaluated edits to existing persona Markdown files, local
+workspace. Edit permission is required for every delivery (`owner_required`
+otherwise); when the edit-lock service reports `need_lock`, the owner must
+hold the edit lock, or delivery fails with `edit_lock_required` before a
+draft version is created. Only evaluated edits to existing persona Markdown files, local
 Skill members and eligible data resources can be written. A local Skill
 is replaced as a validated package, preserving its other files. A fresh
 capture must match the evaluated revision before moving the Genome draft

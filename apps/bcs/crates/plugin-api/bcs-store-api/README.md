@@ -216,7 +216,9 @@ silently restart. Namespace retirement is an explicit future protocol.
 
 Groups deliver new records and register pending ownership atomically. Creating an
 existing group never resets its cursor or pending list. ACK removes pending entries,
-not log data; a missing group has zero entries to acknowledge and returns zero. Idle reclamation returns a bounded page and continuation; deleted
+not log data; a missing group has zero entries to acknowledge and returns zero. A group
+read of a missing group or stream returns `GroupMissing` without waiting, so a consumer
+can create the group and read again. Idle reclamation returns a bounded page and continuation; deleted
 payloads are reported separately. Group ownership is not a business execution
 fence and does not make remote calls exactly-once. Cancelling a group read may leave
 pending delivery behind; it differs from cancelling a plain non-destructive read.

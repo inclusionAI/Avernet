@@ -13,7 +13,7 @@ from agentclaw.community.adapters.http.skill_center.schemas import (
     FixGitPathRequest,
     FixGitPathResponse,
     MCPServerInSetResponse,
-    MessageResponse,
+    RemoveMCPResponse,
     SkillSetMCPsResponse,
 )
 from agentclaw.community.api.skill_service_factory import SkillServiceFactoryProtocol
@@ -252,6 +252,33 @@ async def get_skill_set_mcps(
     )
 
 
+def _extract_mcp_runtime_projection(
+    result: object,
+    *,
+    default_message: str,
+    pending_fallback_message: str,
+) -> tuple[str, Optional[str], Optional[dict]]:
+    """Surface structured runtime projection status without breaking legacy wire."""
+    projection = (
+        result.get("runtime_projection")
+        if isinstance(result, dict) and isinstance(result.get("runtime_projection"), dict)
+        else None
+    )
+    if projection is None:
+        return default_message, None, None
+    status = projection.get("status")
+    if status in {"PENDING", "DEGRADED"}:
+        issues = projection.get("issues") or []
+        first_reason = (
+            issues[0].get("reason")
+            if isinstance(issues, list) and issues and isinstance(issues[0], dict)
+            else None
+        )
+        sync_error = first_reason or pending_fallback_message
+        return sync_error, sync_error, projection
+    return default_message, None, projection
+
+
 @router.post("/{skill_set_id}/mcps", response_model=AddMCPResponse)
 @with_interceptors(
     CollaboratorPermissionInterceptor(
@@ -299,21 +326,28 @@ async def add_mcp_to_skill_set(
         control_plane=control_plane,
     )
 
-    await control_plane.add_mcp(
+    mutation_result = await control_plane.add_mcp(
         bot_id=effective_bot_id,
         owner_id=effective_entity_id,
         user_id=_legacy_actor(ctx, entity_id),
         set_id=skill_set_id,
         server_code=request.server_code,
     )
+    message, sync_error, runtime_projection = _extract_mcp_runtime_projection(
+        mutation_result,
+        default_message="MCP server added to skill set successfully",
+        pending_fallback_message="MCP 已保存到能力集，但运行环境暂未完成同步",
+    )
     return AddMCPResponse(
         success=True,
-        message="MCP server added to skill set successfully",
+        message=message,
         server_code=request.server_code,
+        sync_error=sync_error,
+        runtime_projection=runtime_projection,
     )
 
 
-@router.delete("/{skill_set_id}/mcps/{server_code}", response_model=MessageResponse)
+@router.delete("/{skill_set_id}/mcps/{server_code}", response_model=RemoveMCPResponse)
 @with_interceptors(
     CollaboratorPermissionInterceptor(
         bot_id="$bot_id",
@@ -339,7 +373,7 @@ async def remove_mcp_from_skill_set(
     control_plane: SkillSetManagementServiceProtocol = Injected(
         SkillSetManagementServiceProtocol
     ),
-) -> MessageResponse:
+) -> RemoveMCPResponse:
     """Remove an MCP server from a skill set."""
     # Get effective path parameters
     (
@@ -360,13 +394,20 @@ async def remove_mcp_from_skill_set(
         control_plane=control_plane,
     )
 
-    await control_plane.remove_mcp(
+    mutation_result = await control_plane.remove_mcp(
         bot_id=effective_bot_id,
         owner_id=effective_entity_id,
         user_id=_legacy_actor(ctx, entity_id),
         set_id=skill_set_id,
         server_code=server_code,
     )
-    return MessageResponse(
-        success=True, message="MCP server removed from skill set successfully"
+    message, _, runtime_projection = _extract_mcp_runtime_projection(
+        mutation_result,
+        default_message="MCP server removed from skill set successfully",
+        pending_fallback_message="MCP 已从能力集移除，但运行环境暂未完成同步",
+    )
+    return RemoveMCPResponse(
+        success=True,
+        message=message,
+        runtime_projection=runtime_projection,
     )

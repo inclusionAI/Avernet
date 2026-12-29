@@ -66,7 +66,12 @@ not the serving Bot state. On synchronous release failure (`stop_bot` returning
 in `RecycleReleaseFailed` without modifying `BotService.stop_bot`. Passport freeze
 failures do not revert a completed `RECYCLED` transition; instead they record
 `ext["dormant_passport_freeze"]` and a `PASSPORT_FREEZE_FAILED` error audit (no
-automatic retry), and activation clears the marker after a successful unfreeze.
+automatic retry), and activation clears the marker after a successful unfreeze. Activation retries
+only `PassportError` on the unfreeze call: up to three attempts with 1s and 2s
+backoff, logging a WARNING per failed attempt; other errors fail fast. A
+persistent failure re-raises into the existing activation rollback (status
+returns to RECYCLED, no additional freeze is attempted, the freeze marker is
+not cleared, and `start_bot` is not called).
 A successful release call proceeds directly to completion; there is no additional
 physical-status polling. In-flight operations veto conflicting lifecycle operations
 for every engine. Completion/audit atomicity belongs to the recycle repository, not

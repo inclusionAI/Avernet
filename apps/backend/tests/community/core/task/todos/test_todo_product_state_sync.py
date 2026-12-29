@@ -40,6 +40,7 @@ from agentclaw.community.core.task.todos.product_interaction_models import (
 )
 from agentclaw.community.core.task.todos.notification_models import (
     TodoNotificationEvent,
+    build_todo_notification_delivery_key,
     TodoNotificationPublishResult,
     TodoNotificationPublishStatus,
     TodoNotificationType,
@@ -916,8 +917,16 @@ async def test_state_sync_fans_out_to_owner_and_active_followers_once() -> None:
     assert summary["delivery_attempts"] == 1
     recipients = [event.recipient_id for event in notifications.events]
     assert recipients == ["owner_1", "follower_1"]
-    for event in notifications.events:
-        assert event.delivery_key.endswith(f":{event.recipient_id}")
+    owner_event, follower_event = notifications.events
+    base_delivery_key = build_todo_notification_delivery_key(
+        todo_id=owner_event.todo_id,
+        notification_type=owner_event.notification_type,
+        rollout_revision=owner_event.rollout_revision,
+        stage_rollout_id=owner_event.stage_rollout_id,
+        action_version=owner_event.action_version,
+    )
+    assert owner_event.delivery_key == base_delivery_key
+    assert follower_event.delivery_key == f"{base_delivery_key}:follower_1"
 
 
 @pytest.mark.asyncio

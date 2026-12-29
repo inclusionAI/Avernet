@@ -11,6 +11,14 @@
 //! - The group is created from the beginning, so a hint posted before any
 //!   Connector existed is not skipped. Re-reading an old hint is harmless: the
 //!   claim checks the dispatch document.
+//! - `open` creates the group on every partition unless
+//!   `DispatchBoardConfig::create_groups_on_open` is `false`. Either way, a
+//!   group read that answers `GroupMissing` (the group or the whole stream is
+//!   absent) creates that partition's group and reads again. Each partition
+//!   has its own read, so a missing group never fails or delays another
+//!   partition's read by more than the one creation command. Until then
+//!   idle takeover of that partition fails and is only logged, and an ack
+//!   acknowledges nothing; neither creates or changes anything.
 //!
 //! Keys and values:
 //!
@@ -119,8 +127,9 @@ pub struct StoreCommandFeed {
 }
 
 impl StoreCommandFeed {
-    /// Builds the partition keys and joins (creates if needed) the group on
-    /// every partition. Fails if a key is invalid or a group cannot be created.
+    /// Builds the partition keys and, unless `create_groups_on_open` is off,
+    /// joins (creates if needed) the group on every partition. Fails if a key
+    /// is invalid or a group cannot be created.
     pub(crate) async fn open(shared: Arc<Shared>, pool: PoolId, me: &Instance) -> Result<Self, StoreError> {
         // Validates the instance (no ':' inside its parts).
         let consumer = bcs_dist_store::layout::KeyLayout::instance_text(me)?;
@@ -142,8 +151,13 @@ impl StoreCommandFeed {
             keys,
             shared,
         };
-        for key in &feed.keys {
-            create_group(&feed.shared, key).await?;
+        let create_groups = feed.shared.config.create_groups_on_open;
+        tracing::info!(pool = %feed.pool.0, consumer = %feed.consumer, partitions = feed.keys.len(),
+            group = GROUP, create_groups_on_open = create_groups, "command feed opening");
+        if create_groups {
+            for key in &feed.keys {
+                create_group(&feed.shared, key).await?;
+            }
         }
         Ok(feed)
     }
@@ -356,7 +370,10 @@ impl CommandFeedPort for StoreCommandFeed {
                     self.accept(partition, entries, false).await;
                 }
                 Err(PluginError::GroupMissing) => {
-                    // The stream was recreated: join again from the beginning.
+                    // The group was never created (`create_groups_on_open`
+                    // off) or the stream was recreated: join from the
+                    // beginning. Another Connector doing the same at once is
+                    // fine: an existing group is left untouched.
                     let (shared, key) = (self.shared.clone(), self.keys[partition].clone());
                     create_group(&shared, &key).await.inspect_err(|error| {
                         tracing::warn!(partition, pool = %self.pool.0, consumer = %self.consumer,

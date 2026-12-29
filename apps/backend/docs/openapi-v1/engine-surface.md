@@ -129,6 +129,12 @@ the `Envelope[T]` / `Page[T]` shapes from `openapi_v1/contracts.py`.
 | PUT | `…/{bot_id}/sessions/{session_id}/favorite` | `PUT /api/session-favorites/{encoded_session_id}` | idempotently favorite → `Envelope[SessionFavorite]` |
 | DELETE | `…/{bot_id}/sessions/{session_id}/favorite` | `DELETE /api/session-favorites/{encoded_session_id}` | idempotently unfavorite → `Envelope[SessionFavorite]` |
 
+Session creation (`POST …/sessions`, and the expert-chat runtime session
+create) forwards with a 70-second engine budget (the engine's 60-second
+`POST /api/sessions` plus connection-info and queue margin); detail reads,
+updates, deletes and worker probes keep the ordinary 30-second budget. A
+genuine engine hang still ends as a timeout and public `504`.
+
 ### Subject-scoped session files
 
 Non-TeClaw conversation subjects support the same session-file lifecycle:

@@ -1,4 +1,4 @@
-import { useEvolveLessons } from '../../api/hooks'
+import { useEvolveLessons, useWorkflowAccess } from '../../api/hooks'
 
 const REMEDY_STATUS: Record<string, { label: string; cls: string }> = {
   draft: { label: '草稿', cls: 'bg-gray-100 text-gray-600' },
@@ -19,9 +19,19 @@ export const REMEDY_KIND: Record<string, string> = {
 }
 
 export default function RemediesPanel({ workflowId }: { workflowId: string }) {
-  const { data, isLoading, isError, refetch } = useEvolveLessons({ workflowId, limit: 100 })
+  // The lessons endpoint authorizes by owner-level workflow view permission,
+  // while the workspace stays reachable via shared-Bot run grants
+  // (bot_owner_id='*' rows). Firing the lessons GET for run-visible-only
+  // users produced guaranteed 403s; gate it fail-closed on the workflow
+  // access probe first: probe pending or denied both keep the query off.
+  const { data: accessData, isFetched: accessFetched } = useWorkflowAccess(workflowId)
+  const lessonsEnabled = accessFetched && (accessData?.canView ?? false)
+  const { data, isLoading, isError, refetch } = useEvolveLessons({ workflowId, limit: 100, enabled: lessonsEnabled })
   const lessons = data?.lessons ?? []
+  const lessonsAccessDenied = accessFetched && !lessonsEnabled
 
+  if (!accessFetched) return <div className="p-4 text-xs text-gray-500">加载经验库...</div>
+  if (lessonsAccessDenied) return <div className="p-4 text-xs text-slate-500">当前账号对该工作流的经验数据无查看权限</div>
   if (isLoading) return <div className="p-4 text-xs text-gray-500">加载经验库...</div>
   if (isError) return <div role="alert" className="rounded-lg bg-red-50 p-4 text-sm text-red-700">经验加载失败，暂时无法确认是否有可复用经验。
     <button type="button" className="ml-2 underline" onClick={() => void refetch()}>重试经验</button></div>

@@ -582,6 +582,11 @@ class AddMCPResponse(BaseModel):
     sync_error: Optional[str] = None
     requires_api_key: bool = False
     requires_permission: bool = False
+    runtime_projection: Optional[Dict[str, Any]] = None
+
+
+class RemoveMCPResponse(MessageResponse):
+    runtime_projection: Optional[Dict[str, Any]] = None
 
 
 class SetSkillSetActiveResponse(BaseModel):

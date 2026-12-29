@@ -145,8 +145,11 @@ business types keep their existing workflows.
 
 Bot editor applications request ADMIN access. Manual approval, policy auto-approval
 and generic AUTO completion grant ADMIN when creating a collaborator relation.
-Existing collaborator relations and Space member roles are not rewritten; direct
-editor CRUD defaults are unchanged.
+All three grant sites persist the collaborator display name from the request's
+stored `biz_data.applicant_name` (trimmed, truncated to the 100-character
+`user_name` column), falling back to the raw applicant work number when the
+name is absent or blank. Existing collaborator relations and Space member roles
+are not rewritten; direct editor CRUD defaults are unchanged.
 
 ## Friend-request withdrawal reconciliation
 

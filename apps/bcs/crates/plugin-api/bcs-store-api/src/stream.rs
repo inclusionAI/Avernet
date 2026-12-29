@@ -147,6 +147,8 @@ pub trait StreamStorePlugin: StorePlugin {
     /// Delivers new entries and registers pending ownership atomically. Consumer
     /// is an opaque unique process incarnation, not a lease or execution fence.
     /// Timeout/disconnect after possible delivery is OutcomeUnknown (PEL may change).
+    /// A missing group, or a missing stream, is GroupMissing at once: no wait and
+    /// no empty answer, so a caller can create the group and read again.
     async fn read_group(
         &self,
         key: &str,

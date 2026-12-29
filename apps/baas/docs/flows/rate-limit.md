@@ -27,9 +27,10 @@ BaaS has two independent rate-limit boundaries at the OpenAPI message entry:
    (per second) plus `burst`. `plugins.message_rate_limit_policy` selects the
    policy provider (`config_file` by default, or `bot_qpm_config`), and
    `plugins.message_rate_limiter` selects the limiter provider (community ships
-   only `noop`; an enterprise overlay registers the real limiter). Enabling
-   admission with `noop`, or with `config_file` and no `default`, is a
-   `ConfigError` at composition time. When disabled, the service admits
+   only `noop`; the enterprise overlay registers `zcache`, an atomic ZCache Lua
+   token bucket, and selects it with `bot_qpm_config` on prepub and prod).
+   Enabling admission with `noop`, or with `config_file` and no `default`, is
+   a `ConfigError` at composition time. When disabled, the service admits
    directly without resolving a policy.
 2. **Policy resolution.** `config_file` returns the override for an exact
    normalized `bot_id`, otherwise `default`. `bot_qpm_config` reads
@@ -105,8 +106,10 @@ BaaS has two independent rate-limit boundaries at the OpenAPI message entry:
   session admission and mid-stream LLM-call limits.
 - Message admission is per request, not per run: it rejects before a run record
   exists and does not write `RATE_LIMIT` run status. Its `Retry-After` comes
-  from the limiter provider; for a fixed-window backend it is window-granular
-  and a window boundary can admit up to about twice the burst.
+  from the limiter provider. The enterprise `zcache` provider refills a
+  server-side token bucket at `rate` capped at `burst` and derives
+  `Retry-After` from the deficit's refill time, rounded up to whole seconds
+  (at least 1); see [ADR-0025](../adr/0025-enterprise-message-rate-limiter-zcache.md).
 - A rate-limited run is terminal. Polling
   `GET /openapi/v1/messages/{message_id}` returns `status=RATE_LIMIT` and the
   stored code, falling back to `"DEFAULT"` when none was stored. `FAILED`
@@ -118,6 +121,7 @@ BaaS has two independent rate-limit boundaries at the OpenAPI message entry:
 ## Contracts and evidence
 
 - Message admission: [ADR-0024](../adr/0024-openapi-message-rate-limiting.md),
+  [ADR-0025](../adr/0025-enterprise-message-rate-limiter-zcache.md),
   [OpenAPI dependency](../../src/secbaas/community/adapters/web/routers/open_api/dependencies.py),
   [service](../../src/secbaas/community/core/service/message_rate_limit/_service.py),
   [composition](../../src/secbaas/community/core/service/message_rate_limit/_builder.py),
@@ -138,6 +142,6 @@ BaaS has two independent rate-limit boundaries at the OpenAPI message entry:
   `tests/unit/plugins/message_rate_limit_policy/test_config_file.py` and
   `tests/unit/plugins/message_rate_limit_policy/test_bot_qpm_config.py`.
 
-Verified against Avernet dev `b694f177`. Source and tests at the target
+Verified against Avernet dev `f8af457ed`. Source and tests at the target
 revision are authoritative; deployed upstream limits and runtime observations
 must be checked separately.

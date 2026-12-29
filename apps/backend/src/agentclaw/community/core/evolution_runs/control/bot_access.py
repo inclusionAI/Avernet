@@ -93,7 +93,15 @@ def owner_request(cfg, request):
     require(
         isinstance(params, dict)
         and set(params)
-        <= {"goal", "include_sessions", "include_feedback", "days", "limit"},
+        <= {
+            "goal",
+            "include_sessions",
+            "include_feedback",
+            "include_candidates",
+            "candidate_history",
+            "days",
+            "limit",
+        },
         "invalid_parameters",
     )
     mode = request.get("execution_mode", "strategy_and_eval")

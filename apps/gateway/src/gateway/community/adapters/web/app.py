@@ -124,6 +124,7 @@ def create_app() -> FastAPI:
     app.state.access_key_issuer = bs.access_key_issuer
     app.state.app_registrar = bs.app_registrar
     app.state.baas_key_migrator = bs.baas_key_migrator
+    app.state.login_plugin_provider = bs.login_plugin_provider
 
     _default_openapi = app.openapi
 
@@ -155,7 +156,8 @@ def create_app() -> FastAPI:
             )
 
     # Admin endpoints (credential issuance/registration) — explicit routes, so
-    # they win over the catch-all forward. Unauthenticated (single-box/dev only).
+    # they win over the catch-all forward. App registration requires a login
+    # user; access-key issuance is still unauthenticated (single-box/dev only).
     app.include_router(admin_router, prefix="/admin")
 
     # Local dev-login page (sets the dev_cookie strategy's cookies). Explicit

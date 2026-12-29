@@ -130,6 +130,59 @@ class CheckAgentDocsTest(unittest.TestCase):
             result.stderr,
         )
 
+    def test_broken_link_in_app_module_readme_fails(self):
+        self.write(
+            "apps/backend/pkg/README.md", "# Pkg\n\n[Missing](missing.py)\n"
+        )
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "apps/backend/pkg/README.md:3: missing relative link: missing.py",
+            result.stderr,
+        )
+
+    def test_broken_link_in_baas_app_reference_doc_fails(self):
+        self.write("apps/baas/docs/guide.md", "[Missing](../missing.md)\n")
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "apps/baas/docs/guide.md:1: missing relative link: ../missing.md",
+            result.stderr,
+        )
+
+    def test_broken_anchor_in_app_reference_doc_fails(self):
+        self.write("apps/backend/pkg/guide.md", "# Guide\n")
+        self.write(
+            "apps/backend/docs/guide.md",
+            "[Guide](../pkg/guide.md#missing-section)\n",
+        )
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "apps/backend/docs/guide.md:1: missing Markdown anchor: "
+            "../pkg/guide.md#missing-section",
+            result.stderr,
+        )
+
+    def test_historical_specs_and_app_tests_are_not_link_gated(self):
+        self.write("apps/backend/specs/old/spec.md", "[Missing](../../missing.md)\n")
+        self.write("apps/backend/tests/README.md", "[Missing](../missing.md)\n")
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_other_apps_are_not_link_gated(self):
+        self.write("apps/gateway/README.md", "[Missing](missing.md)\n")
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_reference_docs_are_link_only(self):
+        self.write(
+            "apps/backend/pkg/README.md",
+            "`scripts/missing.sh`\n\nCurrent: 1389 tests.\n",
+        )
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_root_review_rules_exceeding_budget_fails(self):
         self.write("REVIEW.md", "# Review rules\n" + "x" * 8000 + "\n")
         result = self.run_gate()
@@ -205,6 +258,7 @@ class CheckAgentDocsTest(unittest.TestCase):
             "missing-test.py",
             result.stderr,
         )
+        self.assertEqual(result.stderr.count("missing relative link"), 1)
 
     def test_broken_anchor_in_boundary_readme_fails(self):
         self.write("apps/backend/skill_center/guide.md", "# Guide\n")

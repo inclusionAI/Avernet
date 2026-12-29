@@ -100,6 +100,16 @@ pub struct DispatchBoardConfig {
     /// Used by the held handle's transitions (read, decide, write; a rejected
     /// write re-reads and tries again). Must be above 0. Default 5.
     pub write_attempts: u32,
+    /// Whether opening the command feed creates the consumer group on every
+    /// partition (one command per partition, answered "already exists" when
+    /// the group is there). Default `true`.
+    ///
+    /// With `false` opening sends no group-creation command. A group or
+    /// stream that is missing is then created by the feed's first read of
+    /// that partition, from the beginning of the stream, so no hint is
+    /// skipped. This needs a store whose group read of a missing group or
+    /// stream answers `GroupMissing` (part of the `StreamGroups` contract).
+    pub create_groups_on_open: bool,
 }
 
 impl DispatchBoardConfig {
@@ -114,6 +124,7 @@ impl DispatchBoardConfig {
             reclaim_every: Duration::from_secs(10),
             reclaim_min_idle: Duration::from_secs(30),
             write_attempts: 5,
+            create_groups_on_open: true,
         }
     }
 }

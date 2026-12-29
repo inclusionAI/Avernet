@@ -8,6 +8,7 @@ from agentclaw.community.core.bot_collaborator.models import BotCollaboratorMode
 from agentclaw.community.core.repository.implementations.spaces.space import (
     SpaceRepository,
 )
+from agentclaw.community.core.repository.implementations.work_orders import bot_editor
 from agentclaw.community.core.repository.implementations.work_orders.work_order import (
     WorkOrderRepository,
 )
@@ -530,6 +531,7 @@ def test_bot_editor_request_approval_grants_admin_without_changing_existing_role
         )
         assert collaborator.role == (existing_role or "admin")
         assert collaborator.operator_id == "owner-1"
+        assert collaborator.user_name == "Applicant"
         member = (
             session.query(SpaceMemberModel)
             .filter_by(space_id=team.id, user_id="applicant-1", env="dev")
@@ -549,6 +551,15 @@ def test_bot_editor_request_approval_grants_admin_without_changing_existing_role
     )
     assert total == 1
     assert items[0].work_order.id == record.id
+
+
+def test_reviewed_grant_helper_treats_all_blank_names_as_missing() -> None:
+    """Tab/newline/full-width-space only names and a nickname identical to the
+    work number resolve exactly like the raw work number."""
+    display_name = bot_editor._BotEditorWorkOrderRepository._applicant_display_name
+    for blank in ("\t", "\n", "　", " \t \n "):
+        assert display_name({"applicant_name": blank}, "103892") == "103892"
+    assert display_name({"applicant_name": "103892"}, "103892") == "103892"
 
 
 def test_friend_approval_context_and_reviewed_event_use_original_applied_event(

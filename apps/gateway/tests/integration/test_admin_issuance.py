@@ -10,6 +10,7 @@ from gateway.community.adapters.web.app import create_app
 from gateway.community.bootstrap import get_container
 from gateway.community.core.access_key import AccessKeyRepository
 from gateway.community.core.app import APIKeyGenerator, AppRepository, AppRow
+from gateway.community.spi.auth import AuthenticatedUser, AuthError
 
 # Access keys are signed with the gateway's principal signing key, so these
 # tests provision one the way a deployment does. They previously decoded with
@@ -40,6 +41,21 @@ def _schema_creation(monkeypatch: pytest.MonkeyPatch) -> None:
 
     bootstrap_mod._container = None
     monkeypatch.setenv("SOFAPY_CONFIG_OVERLAY", "e2e-sqlite")
+
+
+@pytest.fixture(autouse=True)
+def _local_login(monkeypatch: pytest.MonkeyPatch) -> None:
+    """App registration needs a login user; the stub supplies one only where
+    ``SERVER_ENV`` is local, dev or test (``bootstrap/_login.py``)."""
+    monkeypatch.setenv("SERVER_ENV", "test")
+
+
+def _app_rows() -> list[AppRow]:
+    db = get_container().plugins().database()
+    with db.orm_session() as session:
+        rows = list(session.query(AppRow).all())
+        session.expunge_all()
+        return rows
 
 
 async def test_issue_access_key_via_http() -> None:
@@ -91,6 +107,8 @@ async def test_register_app_via_http() -> None:
     assert isinstance(body["id"], int)
     assert body["app_name"] == "Http App"
     assert body["tenant"] == "t"
+    # The stub login's display name, not the ``owners`` the client sent.
+    assert body["owners"] == "Bare User"
     assert body["status"] == "ACTIVE"
 
     # An API key, not a JWT — and the plaintext appears only in this response.
@@ -103,6 +121,7 @@ async def test_register_app_via_http() -> None:
         row = session.get(AppRow, body["id"])
         assert row is not None
         assert row.token is None
+        assert row.owners == "Bare User"
         assert row.api_key_prefix == api_key[:8]
         assert api_key not in (row.api_key_hash or "")
 
@@ -204,3 +223,83 @@ async def test_register_app_rejects_unusable_statuses(status: str) -> None:
             },
         )
     assert resp.status_code == 422
+
+
+_APP_BODY = {
+    "app_name": "Refused App",
+    "owners": "org-1",
+    "app_type": "assistant",
+    "tenant": "t",
+    "creator": "admin",
+}
+
+
+@pytest.mark.parametrize("server_env", [None, "", "prod", "prepub", "staging"])
+async def test_register_app_refuses_the_stub_login_outside_local_envs(
+    server_env: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The default ``plugins.auth: stub`` authenticates nobody, so outside a
+    local environment — or with no ``SERVER_ENV`` at all — it names no caller."""
+    if server_env is None:
+        monkeypatch.delenv("SERVER_ENV", raising=False)
+    else:
+        monkeypatch.setenv("SERVER_ENV", server_env)
+    app = create_app()
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.post("/admin/apps", json=_APP_BODY)
+
+    assert resp.status_code == 503
+    assert resp.json()["code"] == 503002
+    assert server_env is None or server_env == "" or server_env not in resp.text
+    assert _app_rows() == []
+
+
+class _ScriptedLogin:
+    def __init__(self, outcome: AuthenticatedUser | Exception) -> None:
+        self._outcome = outcome
+
+    async def get_login_user(
+        self, cookie: str | None = None, referer: str | None = None
+    ) -> AuthenticatedUser:
+        if isinstance(self._outcome, Exception):
+            raise self._outcome
+        return self._outcome
+
+
+@pytest.mark.parametrize(
+    ("outcome", "status", "code"),
+    [
+        (AuthError("no session"), 401, 401001),
+        (RuntimeError("identity backend down"), 503, 503001),
+        (AuthenticatedUser(id="u-1", username="ada", display_name="  "), 403, 403001),
+        (AuthenticatedUser(id="u-1", username="ada"), 403, 403001),
+    ],
+    ids=["not-logged-in", "lookup-failed", "blank-display-name", "no-display-name"],
+)
+async def test_register_app_refusals_leave_the_table_empty(
+    outcome: AuthenticatedUser | Exception, status: int, code: int
+) -> None:
+    """Every login refusal is answered before anything reaches the database."""
+    app = create_app()
+    app.state.login_plugin_provider = lambda: _ScriptedLogin(outcome)
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.post("/admin/apps", json=_APP_BODY)
+
+    assert resp.status_code == status
+    assert resp.json()["code"] == code
+    assert _app_rows() == []
+
+
+async def test_register_app_stores_a_real_plugins_display_name() -> None:
+    app = create_app()
+    user = AuthenticatedUser(id="u-1", username="ada", display_name="Ada Lovelace")
+    app.state.login_plugin_provider = lambda: _ScriptedLogin(user)
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.post("/admin/apps", json=_APP_BODY)
+
+    assert resp.status_code == 201
+    assert resp.json()["owners"] == "Ada Lovelace"
+    assert [row.owners for row in _app_rows()] == ["Ada Lovelace"]

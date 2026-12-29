@@ -316,7 +316,7 @@ it("does not count environment-plan approval as a confirmed permission-handling 
   expect((await current(task.taskId)).interventionStatus).toBe("none");
 });
 
-it("carries agent-written problem summaries from a top-level suggestion through a muted merge", async () => {
+it.each(["top-level", "nested"])("carries a %s suggestion through a muted merge without changing the plan", async location => {
   const problem = { basis: "工作区缺少项目索引", summary: "重新生成项目索引文件", scope: "当前工作区的搜索索引" };
   let mergeInto: string | null = null;
   for (const event_id of ["first", "repeat"]) {
@@ -336,11 +336,16 @@ it("carries agent-written problem summaries from a top-level suggestion through 
     expect(context).not.toHaveProperty("planNotificationProtocol");
     expect(context).toMatchObject({ planNotificationCandidates: mergeInto ? [{ ...problem, issueId: mergeInto }] : [] });
     const notification = { mergeInto, reason: "核实相同修改范围", problem };
-    await agent.report(planning, { kind: "plan", phase: "plan", plan: mergeInto ? { ...plan, notification } : plan, notification });
+    const report = location === "nested"
+      ? { plan: { ...plan, notification } }
+      : { plan: mergeInto ? { ...plan, notification: { ...notification, mergeInto: null } } : plan, notification };
+    await agent.report(planning, { kind: "plan", phase: "plan", ...report });
     await vi.waitFor(async () => expect(await tasks.planObservations.find(task.taskId)).toMatchObject(
       mergeInto ? { operation: "merge", issue_id: mergeInto } : { operation: "create" }));
     const stored = await current(task.taskId);
     expect(stored.status).toBe("waiting_owner");
+    expect(stored.plan).not.toHaveProperty("notification");
+    expect(stored.plan?.digest).toBe(createHash("sha256").update(JSON.stringify(plan)).digest("hex"));
     expect((await service.detail(task.taskId, actor)).timeline).toStrictEqual(stored.timeline);
     expect(stored.timeline.some(event => event.kind === "notification")).toBe(false);
     mergeInto = (await tasks.planObservations.find(task.taskId)).issue_id;
