@@ -109,7 +109,42 @@ and no tool call. Never search past a newer turn. Allow up to seven checks
 An expired cache, ambiguous session or missing identity fails closed.
 Recovery never sends the prompt again. The host keeps
 the original deadline, cancellation checks and lease throughout recovery.
-This covers a disconnected worker socket, not a lost worker process.
+### Backend restarts
+
+For new mounted API runs the [driver](driver.py) records a launch intent and
+the resulting sandbox identity outside the plugin output directory. Reuse a
+confirmed launch. Evaluation forks use a separate immutable receipt with
+the first dispatch deadline and request hash. If only the intent exists, wait
+for the original receipt under the run deadline. Do not issue a second create.
+A non-atomic run store cannot safely resume an uncertain pending launch.
+
+[Execution leases](../recovery.py) use the run journal fence. The owner renews
+every 15 seconds. A successor can claim a released lease or take over after
+90 seconds without renewal. A stale writer cannot advance the SQL cursor.
+Cancellation and the existing deadlines still apply. The dispatch query also
+checks for running mounts outside the recent history page.
+
+A recoverable strategy slot persists the session, binding, digest and send
+time before dispatch. A replacement worker can reattach to the verified
+session or use the completed receipt. Do not resend an uncertain prompt.
+The first evaluation claim pins an absolute execution deadline bounded by the
+configured run deadline. A restart consumes this budget and cannot extend it.
+The built-in keyword profile allows up to 16200 seconds per evaluation.
+Direct provider requests without a remote handle can finish during a short
+shutdown drain. An unknown result still expires under its original claim.
+
+[Bot evaluation](bot_evaluation.py) saves private content by hash and commits
+the hash under the lease. Check the run, conditions, revisions and patch
+before restoring prior turns, grades and outcomes. On a verified replacement
+device, replay a complete saved transcript locally for scoring. Start a partial
+case in a fresh session and isolate its message receipts from the old attempt.
+An unverified binding is never a valid replacement. A sealed SQL completion
+can repair a missing result marker without creating an environment. External
+repository evaluations keep their existing pinned requests and polling rules.
+
+Drain legacy workers before switching writers. Started slots and evaluations
+without recovery metadata cannot be safely reconstructed. Retain private
+checkpoints with their run. Do not reset deadlines or reopen terminal runs.
 
 Run the [control tests](../../../../../../tests/community/core/evolution_runs/)
 and [mounted lifecycle tests](../../../../../../tests/community/contracts/test_mount_v1_e2e_driver.py)

@@ -29,8 +29,12 @@ class ModelRelay:
 
     async def shutdown(self) -> None:
         tasks = list(self.tasks.values())
-        for task in tasks:
-            task.cancel()
+        # Give in-flight providers a bounded chance to persist their response.
+        # This port has no remote handle for reattachment after a hard exit.
+        if tasks:
+            _, pending = await asyncio.wait(tasks, timeout=5)
+            for task in pending:
+                task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
 
     async def advance(self, row: dict) -> None:
