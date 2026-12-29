@@ -396,10 +396,10 @@ class MountRunLoopService:
         ts = time.time() if now is None else now
 
         # 1. First advance any already-running mount_v1 run in this scope.
-        _, rows = self._journal.page(scope, 1, 20)
+        rows = self._journal.list_states(scope, ("running",), size=20)
         for row in rows:
             payload = row.get("payload") or {}
-            if row.get("state") == "running" and payload.get("io_mode") == "mount_v1":
+            if payload.get("io_mode") == "mount_v1":
                 if payload.get("phase") in ("snapshot_pending", "snapshot_ready"):
                     return self._start_claimed(
                         row,
@@ -411,19 +411,25 @@ class MountRunLoopService:
                 return self._advance_running(row, driver=driver, store=store, now=ts)
 
         # 2. Otherwise claim the oldest queued run (if it is mount_v1).
-        prior_eval = self._latest_evaluation_feedback(rows)
-        for row in reversed(rows):
+        queued_rows = self._journal.list_states(scope, ("queued",), size=20)
+        for row in reversed(queued_rows):
             payload = row.get("payload") or {}
-            if row.get("state") == "queued" and payload.get("io_mode") == "mount_v1":
+            if payload.get("io_mode") == "mount_v1":
                 claimed = self._journal.claim(scope)
                 if claimed is None or claimed["payload"].get("io_mode") != "mount_v1":
                     return None
+                # Evaluation feedback keeps the recent any-state window; claim()
+                # mutates only state and fence, so reading it after the claim
+                # is equivalent to the pre-claim snapshot page() produced.
+                _, recent = self._journal.page(scope, 1, 20)
                 if claimed["payload"]["spec"].get("api"):
                     prior_eval = None
                 elif claimed["payload"]["spec"].get("bot_experience"):
                     # Never pass a different target's judgments to the strategy.
                     parent = claimed["payload"].get("parent_run_id")
-                    prior_eval = self._latest_evaluation_feedback([r for r in rows if r["id"] == parent])
+                    prior_eval = self._latest_evaluation_feedback([r for r in recent if r["id"] == parent])
+                else:
+                    prior_eval = self._latest_evaluation_feedback(recent)
                 return self._start_claimed(
                     claimed,
                     driver=driver,

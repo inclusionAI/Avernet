@@ -103,6 +103,15 @@ class Journal(dict):
         rows = [row for row in self.values() if row["scope"] == scope]
         return len(rows), rows
 
+    def list_states(self, scope, states, size=20):
+        rows = [
+            row
+            for row in self.values()
+            if row["scope"] == scope and row.get("state") in states
+        ]
+        rows.sort(key=lambda r: (r.get("created") or 0, r.get("id") or ""), reverse=True)
+        return rows[:size]
+
     def move(self, row, state, payload):
         updated = row | {"state": state, "payload": payload}
         self[row["id"]] = updated

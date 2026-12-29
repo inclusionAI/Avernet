@@ -80,6 +80,10 @@ def run():
     journal = Mock()
     journal.get.return_value = row
     journal.page.return_value = (1, [row])
+    journal.list_states.side_effect = lambda scope, states, size=20: (
+        [row] if row.get("state") in states else []
+    )
+    journal.claim.return_value = None
 
     def move(current, state, payload):
         current.update(state=state, payload=payload)
