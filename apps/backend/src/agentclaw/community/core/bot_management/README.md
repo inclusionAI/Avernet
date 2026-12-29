@@ -551,17 +551,33 @@ discovered targets were skipped and none updated, the public result is
 missing-binding error. See the
 [Passport lifecycle tests](../../../../../tests/community/services/test_passport_lifecycle.py).
 
-A preview `verify` binding also skips a batch whose every failed device is a
-confirmed dead-device connection loss. Classification is fail-closed:
-`is_dead_device_connection_failure` requires an `httpx.HTTPStatusError` with
-status 502 and safe BaaS error code `DEVICE_CONNECTION_FAILED` in the cause
-chain, and `batch_all_dead_device_connection_failures` accepts only a batch
-updater verdict attached to that chain when every failure matched (wrappers
-preserve the verdict). Only `binding_key == "verify"` converts this verdict to
-a WARNING `dead-device batch skipped` log and increments `skipped_targets`;
-online, caller and draft targets and all other verify failures stay fatal.
-Lower layers keep their ERROR logs. Preview sandboxes can be reclaimed while
-their device entry still reports `ACTIVE`. See
+A preview `verify` binding also skips a batch where every failed device is a
+provider-confirmed dead device. The devices module exposes two typed verdicts,
+both fail-closed:
+
+- Narrow 502-only: `is_dead_device_connection_failure` requires an
+  `httpx.HTTPStatusError` with status 502 and safe BaaS error code
+  `DEVICE_CONNECTION_FAILED` in the cause chain; the batch-level
+  `all_dead_device_connection_failures` / `batch_all_dead_device_connection_failures`
+  verdict is True only when every failure in the batch matched that signal
+  (wrappers preserve the verdict through the cause chain). A batch containing
+  any 404 absence is NOT a connection-loss batch and keeps this verdict False.
+- Broad: `is_dead_device_failure` matches the provider's confirmed dead-device
+  signals — HTTP 502 `DEVICE_CONNECTION_FAILED` or HTTP 404 `DEVICE_NOT_FOUND`
+  (sandbox deleted/reclaimed while its device entry still reports `ACTIVE`) —
+  as exact status/code pairs; the batch-level `all_dead_device_failures` /
+  `batch_all_dead_device_failures` verdict is True only when every failure in
+  the batch matched one of those pairs. The `verify` skip reads this broad
+  verdict.
+
+Only `binding_key == "verify"` converts the broad verdict to a WARNING
+`dead-device batch skipped` log (with the structured `error_code` from
+`safe_baas_error_code`) and increments `skipped_targets`; online, caller and
+draft targets and all other verify failures stay fatal. Batch summaries in
+the device updater stay ERROR for every batch shape — including pure 404
+absence batches — so live-sandbox outage visibility never depends on error
+classification. Preview sandboxes can be reclaimed while their device entry
+still reports `ACTIVE`. See
 [`devices/errors.py`](../devices/errors.py).
 
 ## BCN A2A capability advertisement
