@@ -202,17 +202,23 @@ class StrategyBotRuntime(StrategyBotLease, ABC):
 
         # Claim before a long transfer. A second poll must never rewrite an active Bot's files.
         prepared = None if recoverable or "workspace_v1" in request else await prepare()
-        remaining = row["payload"]["mount_state"]["deadline_ts"] - time.time()
-        timeout = (
-            remaining - PROMPT_SETTLEMENT_S if prompt_mode else min(600, remaining - 10)
-        )
-        if timeout <= 0:
-            raise StrategyBotError("strategy_deadline")
-        until = (
-            row["payload"]["mount_state"]["deadline_ts"]
-            if prepared is None
-            else time.time() + timeout + 5
-        )
+        # Freeze one absolute work deadline, including preparation. Reconnecting
+        # must neither grant a fresh slot nor consume the settlement reserve.
+        now = time.time()
+        reserve = PROMPT_SETTLEMENT_S if prompt_mode else 10
+        until = row["payload"]["mount_state"]["deadline_ts"] - reserve
+        if not prompt_mode:
+            until = min(until, now + 600)
+        if prior is not None:
+            until = min(until, prior["until"])
+
+        def remaining():
+            seconds = until - time.time()
+            if seconds <= 0:
+                raise StrategyBotError("strategy_deadline")
+            return seconds
+
+        remaining()
         lease = None
         if recoverable:
             lease = await RunLease.claim(journal, row, f"strategy/{slot}")
@@ -232,10 +238,9 @@ class StrategyBotRuntime(StrategyBotLease, ABC):
                 if claim == ObjectCreateResult.ALREADY_EXISTS:
                     return None
                 raise StrategyBotError("strategy_delivery_uncertain")
-        else:
-            until = min(until, prior["until"])
 
         async def invoke():
+            nonlocal until
             await self._validate_binding(row, journal, bot)
             if lease:
                 sent = await asyncio.to_thread(storage.read_object, key + ".sent")
@@ -249,19 +254,18 @@ class StrategyBotRuntime(StrategyBotLease, ABC):
                         or proof["engine"] != bot["active_engine"]
                     ):
                         raise StrategyBotError("strategy_binding_mismatch")
-                    async with asyncio.timeout(until - time.time()):
+                    if not prompt_mode:
+                        # Older markers only carried the stage deadline.
+                        until = min(until, proof["sent_at_ms"] / 1000 + 600)
+                    async with asyncio.timeout(remaining()):
                         return await self._resume_chat(row, journal, bot, proof)
                 if sent.status != ObjectReadStatus.NOT_FOUND:
                     raise StrategyBotError("strategy_receipt_unavailable")
             if prepared is None:
-                async with asyncio.timeout(timeout):
+                async with asyncio.timeout(remaining()):
                     session, prompt = await prepare()
-                chat_timeout = min(timeout, until - time.time() - PROMPT_SETTLEMENT_S)
-                if chat_timeout <= 0:
-                    raise StrategyBotError("strategy_deadline")
             else:
                 session, prompt = prepared
-                chat_timeout = timeout
             if lease:
                 await lease.check()
                 proof = dict(
@@ -281,7 +285,7 @@ class StrategyBotRuntime(StrategyBotLease, ABC):
                 if saved != ObjectCreateResult.CREATED:
                     raise StrategyBotError("strategy_receipt_unavailable")
             return await self._exchange_prompt(
-                row, journal, bot, session, prompt, chat_timeout
+                row, journal, bot, session, prompt, remaining()
             )
 
         async def exchange():

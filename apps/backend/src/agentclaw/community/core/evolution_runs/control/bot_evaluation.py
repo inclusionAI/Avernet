@@ -348,6 +348,7 @@ class MountedBotEvaluation(ABC):
         self.max_duration_s = max_duration_s
         self.complete = complete
         self.tasks: dict[str, asyncio.Task] = {}
+        self._active_leases: dict[str, RunLease] = {}
 
     @abstractmethod
     def resolve(self, spec: BotExperienceSnapshotSpec) -> BotRef:
@@ -481,10 +482,20 @@ class MountedBotEvaluation(ABC):
             self._execute(lease, journal, store), name=f"rsi-eval-{rid}"
         )
         self.tasks[rid] = task
-        task.add_done_callback(lambda _: self.tasks.pop(rid, None))
+        self._active_leases[rid] = lease
+
+        def finished(_):
+            self.tasks.pop(rid, None)
+            self._active_leases.pop(rid, None)
+
+        task.add_done_callback(finished)
 
     async def shutdown(self):
         tasks = list(self.tasks.values())
+        # Only dispatcher shutdown should preserve a live environment. A task
+        # unwinding an asyncio timeout also observes cancelling() > 0.
+        for lease in self._active_leases.values():
+            lease.stopping = True
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
