@@ -206,9 +206,12 @@ business templates; DI explicitly installs the resulting definitions and later
 selection negotiates the installed capabilities. Commission's
 [`init_product_profile`](../products/task_commission/profile.py) calls this
 operation with its authored command, preserving its selected publication policy.
-The [creation tests](../../../../../../../tests/community/core/task/context_collab/test_l6_product_profile_operations.py)
-cover successful creation, immutability, exact versions, both admission strategies,
-non-installation and shared rejection rules.
+Current creation coverage lives in the
+[product creation tests](../../../../../../../tests/community/repository/task/context_collab/test_product_creation.py)
+and
+[participant scope tests](../../../../../../../tests/community/repository/task/context_collab/test_participant_scope.py);
+instantiation coverage lives in the
+[instantiation tests](../../../../../../../tests/community/repository/task/context_collab/test_product_instantiation.py).
 
 L6 pure modules consume L2–L5 value contracts and the installed L5 profile
 catalog. They do not import concrete product definitions/services, DI,
@@ -781,46 +784,39 @@ harness signs a local principal; it does not verify gateway forwarding or actual
 outbound receipt. Outbound still uses local `MockA2aDelivery`. Open handles
 admission; progress/submission remain L4 Work, never Open operations.
 
-The separate [protocol/persistence integration suite](../../../../../../../tests/community/core/task/context_collab/products/test_task_commission_protocol_integration.py)
-retains pinned ProductInstance/role checks, the single Open binding,
-publisher-mediated ADMITTED-before-dispatch checks, A2A envelope/bridge
-correlation and independent repository/SQL reads. Its observing delivery mock
-also verifies that Work actions do not republish or redispatch. Companion cases
-cover rejection/resubmission, cancellation, unchanged instance/admission facts
-and rejected operations without writes. These are implementation-integration
-checks, not assertions required in the product user journey.
-
 Run from `apps/backend/`:
 
 ```sh
-# Product user journey only.
 DEPLOY_PROFILE=test .venv/bin/python -m pytest \
   tests/community/core/task/context_collab/products/test_task_commission_end_to_end.py \
   tests/community/core/task/context_collab/products/test_task_commission_open_single.py -q
-
-# Internal protocol/persistence integration.
-DEPLOY_PROFILE=test .venv/bin/python -m pytest \
-  tests/community/core/task/context_collab/products/test_task_commission_protocol_integration.py -q
 ```
 
-The journey adds local HTTP/signature verification for simulated Bot reports;
-the protocol suite remains service-level integration. Neither verifies live
-remote A2A, autonomous Bot/LLM execution, artifact upload, production-database
-behavior or durable MethodStore restart. The journey creates temporary plan/code/test/PR-proposal files and runs three
-local code checks; their URIs are references, not transferred/uploaded artifacts
-or proof of a real remote PR. L5 MethodStore still uses its existing single-tenant
-axes; SQL signed-tenant tests do not establish full MethodStore multitenancy.
+The journey adds local HTTP/signature verification for simulated Bot reports.
+It does not verify live remote A2A, autonomous Bot/LLM execution, artifact
+upload, production-database behavior or durable MethodStore restart. The journey
+creates temporary plan/code/test/PR-proposal files and runs three local code
+checks; their URIs are references, not transferred/uploaded artifacts or proof
+of a real remote PR. L5 MethodStore still uses its existing single-tenant axes;
+SQL signed-tenant tests do not establish full MethodStore multitenancy.
 
 Verification owners:
 
-- [Commission declaration/adapter tests](../../../../../../../tests/community/core/task/context_collab/products/test_task_commission_l6.py).
-- [L6 dependency/installation gates](../../../../../../../tests/community/core/task/context_collab/test_l6_layering.py): no reverse imports from concrete products, DI or legacy compatibility entrypoints.
-- [L6 service placement/compatibility tests](../../../../../../../tests/community/core/task/context_collab/test_l6_service_placement.py): product orchestration ownership, canonical type identity and inherited L5 operations.
-- [DI singleton wiring](../../../../../../../tests/community/core/task/context_collab/test_service_real_repository.py).
-- [Optional-profile runtime tests](../../../../../../../tests/community/core/task/context_collab/test_optional_product_profiles.py): both contract modes, action/role/acceptance fences, exact machine selection, JSON validation and recovery without renegotiation.
-- [HTTP profile-version translation tests](../../../../../../../tests/community/adapters/http/task/test_commission_profile_versions.py): canonical positive versions, malformed selectors and oversized integer validation.
-- [Definition/compatibility tests](../../../../../../../tests/community/core/task/context_collab/test_l6_contracts.py).
-- [SQLite runtime/bypass/selection tests](../../../../../../../tests/community/core/task/context_collab/test_l6_runtime_contract.py).
+- [Product creation tests](../../../../../../../tests/community/repository/task/context_collab/test_product_creation.py)
+  and [instantiation tests](../../../../../../../tests/community/repository/task/context_collab/test_product_instantiation.py):
+  public L4/L6 orchestration, pinned selections, rollback and recovery.
+- [L4 dependency gates](../../../../../../../tests/community/architecture/test_context_collab_l4_dependencies.py)
+  and [L5 dependency gates](../../../../../../../tests/community/architecture/test_context_collab_l5_dependencies.py):
+  dependency directions.
+- [Layer operation tests](../../../../../../../tests/community/core/task/context_collab/test_layer_operations.py):
+  operation ownership, canonical type identity and legacy exports.
+- [DI wiring tests](../../../../../../../tests/community/di/test_task_module.py):
+  singleton bindings and protocol resolution.
+- [ProductProfileService tests](../../../../../../../tests/community/core/task/context_collab/product_profile_service/test_service.py)
+  and [YAML model tests](../../../../../../../tests/community/core/task/context_collab/product_profile_service/test_models_yaml.py):
+  profile validation, compatibility and service behavior.
+- [L6 runtime contract tests](../../../../../../../tests/community/core/task/context_collab/test_l6_runtime_contract.py):
+  pinned selections, legacy rows, Work fences and recovery.
 - Existing `tests/community/core/task/context_collab/products/` tests enforce
   product behavior and the product import whitelist; architecture tests enforce
   transport/framework/dependency boundaries.
@@ -899,7 +895,7 @@ role refs match those facts exactly, including after SQL reload. Stage matching
 consumes these L4 refs without importing L6. See the
 [L5 Swarm handoff contract](../l5_methods/README.md#swarm-stage-handoff-and-role-matching).
 
-The [Swarm coding test](../../../../../../../tests/community/core/task/context_collab/products/test_task_commission_end_to_end_swarm.py)
+The [Swarm coding test](../../../../../../../tests/community/core/task/context_collab/products/test_task_commission_end_to_end_open_swarm.py)
 first authors a Swarm-only ProductProfile, injects it through an isolated
 ProductCatalog, and calls new-Collet L6 Instantiate, which creates the Collet
 internally and binds five scoped Agents/roles and its ACTIVE top-level Swarm

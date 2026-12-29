@@ -8,10 +8,13 @@ repository root. Backend and other module guides select the affected checks.
 Moving guidance can break existing links to files or sections. The E2E quality
 workflow checks active agent docs, including the root and app-local
 `docs/agents/*.md` guides, for relative links, Markdown heading anchors, and
-local script paths. Run `python3 -I scripts/check_agent_docs.py` after moving
-guidance. The same check verifies app ADR numbering and flags test-count
-and coverage snapshots in active guides and Context Boundary READMEs.
-Keep explicit thresholds in prose and read current results from CI.
+local script paths. It also checks relative links and anchors in non-historical
+Backend/BaaS app Markdown outside historical `specs/`/`tests/` paths and dependency
+directories (`.venv`, `node_modules`). Run
+`python3 -I scripts/check_agent_docs.py` after moving guidance. The same check
+verifies app ADR numbering and flags test-count and coverage snapshots in active
+guides and Context Boundary READMEs. Keep explicit thresholds in prose and read
+current results from CI.
 
 Run the remaining documentation checks from the repository root. The
 OpenAPI comparison uses the same contract dump as the E2E workflow.
