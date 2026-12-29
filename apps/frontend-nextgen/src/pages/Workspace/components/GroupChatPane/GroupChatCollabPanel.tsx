@@ -17,8 +17,10 @@ export function GroupChatCollabPanel({
   cancellingDeliveryIds,
   onCancelDelivery,
   connected = true,
+  historyOnly = false,
 }: {
   connected?: boolean;
+  historyOnly?: boolean;
   panel: CollabPanelState;
   session: SessionView | null;
   group: GroupView | null;
@@ -30,6 +32,14 @@ export function GroupChatCollabPanel({
   cancellingDeliveryIds?: ReadonlySet<string>;
   onCancelDelivery?: (messageId: string, deliveryId: string) => Promise<void>;
 }) {
+  // 未加入时仅展示已授权的 HTTP 投递快照，不从历史残留的 streaming 消息推断实时活动。
+  const readOnly = historyOnly || panel.humanAbsentOnly;
+  const actions = {
+    abortingBotIds,
+    cancellingDeliveryIds,
+    onAbortBot: readOnly ? undefined : abortBot,
+    onCancelDelivery: readOnly ? undefined : onCancelDelivery,
+  };
   if (session && group?.kind === 'task_master_slave') {
     const managers = session.participants.filter((participant) => participant.kind === 'bot' && participant.role === 'manager');
     const isManagerMessage = (delivery: DeliveryStatusView) =>
@@ -42,14 +52,11 @@ export function GroupChatCollabPanel({
             <GroupChatActiveRuns
               key={`manager-${session.sessionId}`}
               managerMode
-              messages={managerMessages}
+              messages={readOnly ? [] : managerMessages}
               participants={managers}
-              abortingBotIds={abortingBotIds}
-              onAbortBot={abortBot}
+              {...actions}
               queuedDeliveries={queuedDeliveries?.filter(isManagerMessage)}
               processingDeliveries={processingDeliveries?.filter(isManagerMessage)}
-              cancellingDeliveryIds={cancellingDeliveryIds}
-              onCancelDelivery={onCancelDelivery}
             />
             <ManagerWorkerTasks key={session.sessionId} session={session} messages={messages} connected={connected} />
           </div>
@@ -65,14 +72,11 @@ export function GroupChatCollabPanel({
         session ? (
           <GroupChatActiveRuns
             key={session.sessionId}
-            messages={messages}
+            messages={readOnly ? [] : messages}
             participants={session.participants}
-            abortingBotIds={abortingBotIds}
-            onAbortBot={abortBot}
+            {...actions}
             queuedDeliveries={queuedDeliveries}
             processingDeliveries={processingDeliveries}
-            cancellingDeliveryIds={cancellingDeliveryIds}
-            onCancelDelivery={onCancelDelivery}
           />
         ) : undefined
       }

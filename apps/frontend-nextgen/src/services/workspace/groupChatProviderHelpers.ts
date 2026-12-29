@@ -2,6 +2,7 @@
  * GroupChatProvider 纯函数辅助——WS URL 构造、human 身份标识格式化、群聊 ws 帧 payload 装配。
  * 从 groupChatProvider.ts 拆出，便于独立单测并控制 Provider 文件体积。
  */
+import type { DeliveryStatusView } from '@/domain/collaboration/types';
 import type { GroupChatInput } from '@tc-chat/adapters';
 import { resolveUserId } from './botSessionService';
 import type { GroupChatRequest } from './groupChatProvider';
@@ -136,17 +137,9 @@ export function parseTaskDeliveryView(value: unknown): import('@/domain/collabor
   return { ...task, task_id } as unknown as import('@/domain/collaboration/types').TaskDeliveryView;
 }
 
-/**
- * 从 message.delivery.updated 事件帧中安全提取 DeliveryStatusView 载荷。
- * 帧形为 { method/event/type: 'message.delivery.updated', params/payload: DeliveryStatusView }。
- */
-export function parseDeliveryStatusView(
-  frame: unknown,
-): import('@/domain/collaboration/types').DeliveryStatusView | null {
-  if (!frame || typeof frame !== 'object') return null;
-  const f = frame as Record<string, unknown>;
-  const payload = (f.params ?? f.payload) as Record<string, unknown> | undefined;
-  if (!payload || typeof payload !== 'object') return null;
+function parseDelivery(value: unknown): DeliveryStatusView | null {
+  if (!value || typeof value !== 'object') return null;
+  const payload = value as Record<string, unknown>;
   // 必要字段校验
   if (
     typeof payload.delivery_id !== 'string' ||
@@ -171,6 +164,30 @@ export function parseDeliveryStatusView(
     admission_error: typeof payload.admission_error === 'string' ? payload.admission_error : null,
     content_preview: typeof payload.content_preview === 'string' ? payload.content_preview : null,
   };
+}
+
+/**
+ * 从 message.delivery.updated 事件帧中安全提取 DeliveryStatusView 载荷。
+ * 帧形为 { method/event/type: 'message.delivery.updated', params/payload: DeliveryStatusView }。
+ */
+export function parseDeliveryStatusView(frame: unknown): DeliveryStatusView | null {
+  if (!frame || typeof frame !== 'object') return null;
+  const f = frame as Record<string, unknown>;
+  return parseDelivery(f.params ?? f.payload);
+}
+
+/** 仅处理匹配本连接 chat.send 的成功响应。注入上下文不产生待回复项。 */
+export function parseQueueAdmission(response: unknown, preview: string): DeliveryStatusView[] {
+  const admission = (response as { queue_admission?: { message_id?: string; deliveries?: unknown[] } } | null)?.queue_admission;
+  if (!Array.isArray(admission?.deliveries)) return [];
+  const result: DeliveryStatusView[] = [];
+  for (const raw of admission.deliveries) {
+    const row = parseDelivery(raw);
+    if (row && row.message_id === admission.message_id && row.flow_kind === 'group' && row.kind === 'send') {
+      result.push({ ...row, content_preview: row.content_preview ?? preview });
+    }
+  }
+  return result;
 }
 
 /**

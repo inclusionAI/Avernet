@@ -7,7 +7,7 @@ import { ReplyProgressIndicator } from './ReplyProgressIndicator';
 
 export interface GroupChatActivityActions {
   abortingBotIds: ReadonlySet<string>;
-  onAbortBot: (botId: string) => Promise<void>;
+  onAbortBot?: (botId: string) => Promise<void>;
   cancellingDeliveryIds?: ReadonlySet<string>;
   onCancelDelivery?: (messageId: string, deliveryId: string) => Promise<void>;
 }
@@ -40,7 +40,7 @@ export function StopBotReply({
   abortingBotIds,
   onAbortBot,
 }: { bot: BotActivityItem } & Pick<GroupChatActivityActions, 'abortingBotIds' | 'onAbortBot'>) {
-  if (!isBotReplying(bot)) return null;
+  if (!onAbortBot || !isBotReplying(bot)) return null;
   const aborting = abortingBotIds.has(bot.botId);
   return (
     <Button

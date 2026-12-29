@@ -91,6 +91,7 @@ export function GroupChatActiveRuns({
               <span className="size-1.5 rounded-full bg-primary" />
             </span>
             <span>
+              {!actions.onAbortBot && '上次加载时 · '}
               {replyingCount > 0
                 ? `${replyingCount} 个 Bot 处理中 · ${queuedCount} 项待处理`
                 : `${queuedCount} 项待处理`}
@@ -107,7 +108,7 @@ export function GroupChatActiveRuns({
                 查看处理列表
               </Button>
             </PopoverTrigger>
-            {replyingCount > 0 ? (
+            {actions.onAbortBot && replyingCount > 0 ? (
               <Button
                 variant="ghost"
                 size="sm"
