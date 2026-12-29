@@ -160,8 +160,11 @@ async def test_delete_file_calls_remove():
 
 @pytest.mark.asyncio
 async def test_delete_file_returns_false_on_error():
+    # Refusals stay single-shot: a 403 is the engine refusing the delete, not
+    # reporting its own failure, so it is never replayed. (A persistent 500
+    # — the engine's own failure — is the retried case covered below.)
     fs, baas = _fs()
-    baas.invoke_http.return_value = _FakeResponse(status_code=500)
+    baas.invoke_http.return_value = _FakeResponse(status_code=403)
     assert await fs.delete_file(_DEVICE_PATH) is False
     baas.invoke_http.assert_called_once()
 
@@ -222,6 +225,33 @@ async def test_delete_file_returns_false_when_retry_also_fails():
     assert baas.invoke_http.call_count == 2
 
 
+@pytest.mark.asyncio
+async def test_delete_file_retries_once_on_engine_server_error():
+    # A 5xx is the engine reporting that its own attempt failed — not a
+    # refusal of an idempotent delete — so it shares the single bounded retry.
+    fs, baas = _fs()
+    baas.invoke_http.side_effect = [
+        _FakeResponse(status_code=500),
+        _FakeResponse(),
+    ]
+    assert await fs.delete_file(_DEVICE_PATH) is True
+    assert [c.kwargs["path"] for c in baas.invoke_http.call_args_list] == [
+        "/api/v1/file/remove", "/api/v1/file/remove",
+    ]
+    assert [c.kwargs["json"] for c in baas.invoke_http.call_args_list] == [
+        {"target_path": _ENGINE_PATH}, {"target_path": _ENGINE_PATH},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_delete_file_returns_false_when_server_error_persists():
+    fs, baas = _fs()
+    baas.invoke_http.return_value = _FakeResponse(status_code=500)
+    assert await fs.delete_file(_DEVICE_PATH) is False
+    # the retry budget is the production constant, not a restated number
+    assert baas.invoke_http.call_count == teclaw_device_filesystem._REMOVE_MAX_ATTEMPTS
+
+
 # ── delete_tree (one recursive-capable remove call) ──────────────────
 
 
@@ -238,7 +268,7 @@ async def test_delete_tree_calls_remove_once_for_the_complete_directory():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status_code", [302, 404, 500])
+@pytest.mark.parametrize("status_code", [302, 404])
 async def test_delete_tree_returns_false_on_any_non_2xx_without_fallback(status_code):
     fs, baas = _fs()
     baas.invoke_http.return_value = _FakeResponse(status_code=status_code)
@@ -297,6 +327,66 @@ async def test_delete_tree_retry_404_without_readable_body_stays_false():
     baas.invoke_http.side_effect = [
         httpx.ReadTimeout("HTTP transport failure"),
         _FakeResponse(status_code=404),  # unparseable/absent body — ambiguous
+    ]
+    assert await fs.delete_tree(_DEVICE_DIR) is False
+    assert baas.invoke_http.call_count == 2
+
+
+# ── delete_tree: the engine's own 5xx shares the bounded retry ──────
+# Live incident (2026-12-29 13:00:15 production window, a manifest resources
+# clear): the one-shot remove answered 500, the same remove succeeded when
+# re-issued minutes later. A 5xx is the engine's own-failure report for an idempotent
+# call, not a refusal — so it gets the one bounded retry, in the same budget
+# as transport failures. Refusals (302/404 above) stay single-shot.
+
+
+@pytest.mark.asyncio
+async def test_delete_tree_retries_once_on_engine_server_error():
+    fs, baas = _fs()
+    baas.invoke_http.side_effect = [
+        _FakeResponse(status_code=500),
+        _FakeResponse(),
+    ]
+    assert await fs.delete_tree(_DEVICE_DIR) is True
+    assert [c.kwargs["path"] for c in baas.invoke_http.call_args_list] == [
+        "/api/v1/file/remove", "/api/v1/file/remove",
+    ]
+    assert [c.kwargs["json"] for c in baas.invoke_http.call_args_list] == [
+        {"target_path": _ENGINE_DIR}, {"target_path": _ENGINE_DIR},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_delete_tree_returns_false_when_server_error_persists():
+    fs, baas = _fs()
+    baas.invoke_http.return_value = _FakeResponse(status_code=500)
+    assert await fs.delete_tree(_DEVICE_DIR) is False
+    # the retry budget is the production constant, not a restated number
+    assert baas.invoke_http.call_count == teclaw_device_filesystem._REMOVE_MAX_ATTEMPTS
+
+
+@pytest.mark.asyncio
+async def test_delete_tree_server_error_retry_treats_engine_not_found_as_success():
+    # First attempt 500: the engine's recursive attempt failed, possibly after
+    # removing part of the tree. The retry answers the engine's FileNotFoundError
+    # 404 for the same path — the tree is gone, the delete's goal is met.
+    fs, baas = _fs()
+    baas.invoke_http.side_effect = [
+        _FakeResponse(status_code=500),
+        _FakeResponse(status_code=404, json_data={"detail": _ENGINE_NOT_FOUND_DETAIL}),
+    ]
+    assert await fs.delete_tree(_DEVICE_DIR) is True
+    assert baas.invoke_http.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_delete_tree_server_error_then_generic_404_stays_false():
+    # After a 500, a retry 404 that does NOT name the missing path is route
+    # ambiguity, not the engine's not-found verdict — fail closed.
+    fs, baas = _fs()
+    baas.invoke_http.side_effect = [
+        _FakeResponse(status_code=500),
+        _FakeResponse(status_code=404, json_data={"detail": "Not Found"}),
     ]
     assert await fs.delete_tree(_DEVICE_DIR) is False
     assert baas.invoke_http.call_count == 2
