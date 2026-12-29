@@ -130,7 +130,7 @@ export function createInternalWorkflowReadsRouter(
         return;
       }
       const row = await workflowSpecRepo.findByWorkflowId(input.workflowId);
-      if (!row) {
+      if (!row || row.workflow_id !== input.workflowId) {
         res.status(404).json({ success: false, error: "Not Found", message: "Workflow not found" });
         return;
       }

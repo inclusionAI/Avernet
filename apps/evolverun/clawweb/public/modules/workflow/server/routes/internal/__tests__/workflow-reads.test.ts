@@ -209,6 +209,22 @@ describe("internal workflow reads", () => {
     expect(await denied.json()).toMatchObject({ success: false, error: "Forbidden" });
   });
 
+  it("returns 404 when a non-binary workflow store returns a collation-aliased row", async () => {
+    seedWorkflows();
+    grant("bot", "owner", "alpha");
+    const row = await repo.findByWorkflowId("alpha");
+    if (!row) throw new Error("seeded workflow is missing");
+    const exactLookup = vi.spyOn(repo, "findByWorkflowId")
+      .mockResolvedValueOnce({ ...row, workflow_id: "ALPHA" });
+
+    const response = await post("/reads/workflow-spec", {
+      botOwnerId: "owner", botId: "bot", workflowId: "alpha",
+    });
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ success: false, error: "Not Found" });
+    expect(exactLookup).toHaveBeenCalledWith("alpha");
+  });
+
   it("reports an authorized but missing workflow as not found and rejects malformed spec input", async () => {
     seedWorkflows();
     grant("bot", "owner", "alpha");
