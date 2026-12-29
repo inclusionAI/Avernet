@@ -58,9 +58,9 @@ class RunRecoveryTest(unittest.TestCase):
         self.record(run_id, "failed", "node_failed", marker)
         return {"run": {"run_id": run_id}}
 
-    def invoke(self, kind, run_id, retry=True):
+    def invoke(self, kind, run_id, retry=True, *, on_slot=None):
         command = uc.cmd_open_round if kind == "speak" else uc.cmd_open_vote
-        with patch.object(uc, "bcs_cli", side_effect=self.cli), patch.object(uc, "require_run_slot"), \
+        with patch.object(uc, "bcs_cli", side_effect=self.cli), patch.object(uc, "require_run_slot", side_effect=on_slot), \
              patch.object(uc, "self_lock_hint", return_value=None), patch.object(uc, "submit_run", side_effect=self.submit), \
              patch.object(uc, "emit") as emit:
             command(argparse.Namespace(session=self.session, retry=retry, failed_run=run_id))
@@ -207,10 +207,66 @@ class RunRecoveryTest(unittest.TestCase):
         self.assertEqual(after["recovery"]["current"]["run_id"],
                          state["recovery"]["current"]["run_id"])
 
+    def test_failed_initial_preparation_leaves_round_unopened(self):
+        state = copy.deepcopy(self.base)
+        state.update(phase="AWAIT_START", round=0, rounds=[])
+        uc.save_state(state)
+        with patch.object(uc, "write_run_files", side_effect=OSError("disk full")), \
+                self.assertRaises(OSError):
+            self.invoke("speak", None, retry=False)
+        self.assertEqual(uc.load_state(self.session), state)
+        self.assertEqual(self.submissions, [])
+        first = self.invoke("speak", None, retry=False)
+        self.assertEqual((first["round"], first["attempt"]), (1, 1))
+        self.assertEqual(self.submissions, [first["run_id"]])
+
+    def test_local_write_failure_preserves_retry_and_allows_one_resubmission(self):
+        for kind in ("speak", "vote"):
+            for pk in (False, True):
+                with self.subTest(kind=kind, pk=pk):
+                    self.submissions.clear()
+                    key = self.prepare(kind, pk)
+                    before = uc.state_path(self.session).read_bytes()
+                    with patch.object(uc, "write_run_files", side_effect=OSError("disk full")), \
+                            self.assertRaises(OSError):
+                        self.invoke(kind, "old-run")
+                    self.assertEqual(self.submissions, [])
+                    self.assertEqual(uc.state_path(self.session).read_bytes(), before)
+                    self.assertEqual(self.status()[0]["run_result_action"]["action"], "retry-" + kind)
+
+                    retry = self.invoke(kind, "old-run")
+                    self.assertEqual(retry["attempt"], 2)
+                    self.assertEqual(self.invoke(kind, "old-run")["action"], "duplicate")
+                    self.assertEqual(self.submissions, [retry["run_id"]])
+                    self.assertEqual(uc.load_state(self.session)["recovery"]["retries"], {key: 1})
+
+    def test_collect_during_slot_wait_preserves_handoff_to_vote(self):
+        self.prepare("speak")
+
+        def collect(session, busy):
+            state = uc.load_state(session)
+            speeches = {str(n): "日常能见到" for n in uc.current_stage(state)["order"]}
+            uc.cmd_speeches_set(argparse.Namespace(session=session, round=state["round"],
+                stage="regular", attempt=1, json=json.dumps(speeches), flag=[]))
+
+        with self.assertRaises(SystemExit):
+            self.invoke("speak", "old-run", on_slot=collect)
+        self.assertEqual(self.submissions, [])
+        self.assertEqual(self.status()[0]["run_result_action"]["action"], "open-vote")
+        self.assertTrue(self.invoke("vote", "old-run", retry=False)["submitted"])
+        self.assertEqual(len(self.submissions), 1)
+        self.assertEqual(uc.load_state(self.session)["recovery"]["retries"], {})
+
     def test_lost_response_is_reconciled_by_nonce_without_blind_resubmission(self):
         self.prepare("speak")
         def lost(session, yaml, input_path, *other):
             marker = json.loads(Path(input_path).read_text())["bcs_client_reference"]
+            saved = uc.load_state(session)["recovery"]
+            self.assertEqual(saved["current"]["state"], "uncertain")
+            self.assertEqual(saved["current"]["attempt"], 2)
+            self.assertEqual(saved["current"]["correlation"]["nonce"], marker)
+            self.assertEqual(saved["processed"]["old-run"], marker)
+            self.assertEqual(saved["retries"], {"1:regular:speak": 1})
             self.record("accepted-but-lost", "failed", "node_failed", marker)
             raise RuntimeError("response lost")
         with patch.object(uc, "bcs_cli", side_effect=self.cli), patch.object(uc, "require_run_slot"), \
