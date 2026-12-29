@@ -21,6 +21,6 @@ class BotPinRecord:
     scope: str
     bot_id: str
     sort_order: int
-    env: str | None
+    env: str
     gmt_created: datetime | None = None
     gmt_modified: datetime | None = None
