@@ -297,6 +297,7 @@ from agentclaw.community.core.errors import (  # noqa: E402
     ValidationError,
 )
 from agentclaw.community.adapters.http.error_logging import (  # noqa: E402
+    is_public_server_error,
     params_suffix,
 )
 from agentclaw.community.adapters.http.openapi_v1.errors import (  # noqa: E402
@@ -769,8 +770,10 @@ async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSON
     if mapped is not None:
         # Level still tracks status — an expected client-side refusal is not a
         # 5xx — but the traceback is emitted either way, matching how the
-        # DomainError handler now treats every status.
-        if mapped.status_code < 500:
+        # DomainError handler now treats every status. A deterministic
+        # capability refusal that answers 501 is also not an outage (see
+        # ``is_public_server_error``), so it joins the 4xx warning branch.
+        if not is_public_server_error(exc, mapped.status_code):
             logger.warning(
                 "[Public %s] %s on %s %s%s",
                 mapped.status_code, type(exc).__name__, request.method,
