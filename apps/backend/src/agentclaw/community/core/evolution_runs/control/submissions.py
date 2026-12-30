@@ -253,7 +253,7 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
                     }
                 }
         require(not validate(args, schema), "invalid_parameters")
-    refs, manifest = ctx.objects.bindings(
+    input_refs, manifest = ctx.objects.bindings(
         request.get("inputs", []),
         files,
         seed,
@@ -455,7 +455,7 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
     spec["max_rounds"] = rounds
     spec["api"] = ctx.ownership | {
         "request": request,
-        "inputs": refs,
+        "inputs": input_refs,
         "manifest": manifest,
         "release_id": info["release_id"],
         "template": info.get("template"),

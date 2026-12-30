@@ -473,7 +473,7 @@ ref by compare-and-swap. The active ref and publication are left alone.
 ## Bot execution policy
 
 A Bot prompt or bundle registration can provide partial `run_defaults` under
-`budget`, `evaluation`, `early_stop` and `delivery.min_judge_gain`.
+`budget`, `evaluation`, `early_stop` and the `delivery.min_passed_gain` and `delivery.min_judge_gain` thresholds.
 Defaults cannot authorize writes. A new Bot run resolves each field in order from the
 host defaults, registered defaults and the explicit run request. Read
 `bot_policy` on the strategy-input view for the frozen values. A restart or

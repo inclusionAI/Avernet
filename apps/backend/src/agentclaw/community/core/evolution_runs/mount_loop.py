@@ -606,18 +606,13 @@ class MountRunLoopService:
                     and not settlement.repo_patches
                     and not updated.get("blocked_reason")
                 ):
-                    if spec.paired_bot_eval and bot_profiles.disabled_at_execution(store, updated["spec"]):
-                        return rounds.complete(
-                            self._journal,
-                            row,
-                            updated
-                            | {
-                                "loop_status": "stopped:profile_disabled",
-                                "recommendation": "hold",
-                            },
-                        )
                     return rounds.finish_no_change(
-                        self._journal, row, updated, store=store
+                        self._journal,
+                        row,
+                        updated,
+                        store=store,
+                        disabled=spec.paired_bot_eval
+                        and bot_profiles.disabled_at_execution(store, updated["spec"]),
                     )
                 if is_loop(updated):
                     updated["loop_status"] = (
@@ -688,12 +683,23 @@ class MountRunLoopService:
                         updated["feedback"] = bot_feedback.archive(
                             store, spec, mount_state, updated
                         )
+                        if (
+                            is_loop(updated) or rounds.controls(updated)
+                        ) and bot_profiles.disabled_at_execution(
+                            store, updated["spec"]
+                        ):
+                            updated.update(
+                                phase="completed",
+                                recommendation="hold",
+                                loop_status="stopped:profile_disabled",
+                            )
+                            if rounds.controls(updated):
+                                updated["consecutive_no_change"] = 0
+                            return rounds.complete(self._journal, row, updated)
                         if is_loop(updated):
-                            if bot_profiles.disabled_at_execution(store, updated["spec"]):
-                                updated.update(phase="completed", recommendation="hold",
-                                               loop_status="stopped:profile_disabled")
-                                return rounds.complete(self._journal, row, updated)
-                            return finish_round(self._journal, row, updated, store=store)
+                            return finish_round(
+                                self._journal, row, updated, store=store
+                            )
                         if rounds.controls(updated):
                             return rounds.complete(self._journal, row, updated)
                     if updated["phase"] == "await_human_approval":

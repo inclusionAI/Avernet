@@ -168,3 +168,15 @@ def test_registration_and_submission_merge_only_bot_controls(api):
     assert policy["budget"]["output_retry_count"] == 2
     assert policy["evaluation"]["case_max_retries"] == 0
     assert not policy["delivery"]["auto_apply_best_to_draft"]
+
+
+def test_legacy_genome_refs_are_not_input_bindings(api):
+    rid = api.request("POST", "/runs", 202, json=owner(api))["run_id"]
+    spec = api.journal[rid]["payload"]["spec"]
+    assert spec["api"]["inputs"] == []
+    api.request("POST", f"/runs/{rid}:cancel", 202)
+    spec["api"]["inputs"] = {"active": "legacy"}
+    retry = api.request("POST", f"/runs/{rid}:retry", 202)["run_id"]
+    assert api.journal[retry]["payload"]["spec"]["api"]["inputs"] == []
+    spec["api"]["request"]["inputs"] = [{"alias": "lost", "input_id": "unavailable"}]
+    api.request("POST", f"/runs/{rid}:retry", 409)

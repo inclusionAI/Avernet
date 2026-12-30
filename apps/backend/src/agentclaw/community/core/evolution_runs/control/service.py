@@ -477,7 +477,17 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
             "not_retryable",
             Failure.CONFLICT,
         )
-        for entry in api["inputs"]:
+        bindings = api["inputs"]
+        if spec.get("bot_experience") and isinstance(bindings, dict):
+            # Older Bot runs stored genome refs here. Only an input-free
+            # request can be retried without the original binding records.
+            require(
+                not api["request"].get("inputs"),
+                "input_snapshot_unavailable",
+                Failure.CONFLICT,
+            )
+            bindings = []
+        for entry in bindings:
             require(
                 objects.read("inputs/" + entry["input_id"])["status"] == "ready",
                 "input_archived",
@@ -494,13 +504,17 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
                 "target_changed",
             )
         frozen = deepcopy(spec)
+        frozen["api"]["inputs"] = deepcopy(bindings)
         # A retry replays only the failed round, with the same frozen inputs.
         frozen["max_rounds"] = 1
         if "loop_policy" in frozen["api"]:
             frozen["api"]["loop_policy"]["budget"]["max_rounds"] = 1
         frozen["api"]["origin"] = row["id"]
         if "bot_policy" in frozen["api"]:
-            frozen["api"]["bot_policy"]["delivery"]["auto_apply_best_to_draft"] = False
+            bot_policy = frozen["api"]["bot_policy"]
+            if "budget" in bot_policy:
+                bot_policy["budget"]["max_rounds"] = 1
+            bot_policy["delivery"]["auto_apply_best_to_draft"] = False
             frozen["api"]["request"].pop("delivery", None)
         if api.get("experience_version"):
             pin_retry(ctx, row, frozen)

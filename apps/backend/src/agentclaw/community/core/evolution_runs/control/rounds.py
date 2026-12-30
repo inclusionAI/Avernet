@@ -58,7 +58,7 @@ def finish_round(journal, row, payload, *, store=None):
     return _finish(journal, row, payload, stop_reason(payload), ref, store)
 
 
-def finish_no_change(journal, row, payload, *, store=None):
+def finish_no_change(journal, row, payload, *, store=None, disabled=False):
     count = payload.get("consecutive_no_change", 0) + 1
     payload = payload | {
         "consecutive_no_change": count,
@@ -66,7 +66,9 @@ def finish_no_change(journal, row, payload, *, store=None):
         "recommendation": "hold",
     }
     reason = None
-    if count >= controls(payload)["consecutive_no_change"]:
+    if disabled:
+        reason = "profile_disabled"
+    elif count >= controls(payload)["consecutive_no_change"]:
         reason = "consecutive_no_change"
     elif payload["round_index"] >= payload["spec"]["max_rounds"]:
         reason = "max_rounds_reached"
