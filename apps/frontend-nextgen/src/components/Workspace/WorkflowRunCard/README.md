@@ -41,8 +41,11 @@ the recognized wire fragment, not the surrounding body. A duplicate-only receipt
 ConversationInteractiveStage. The stage's owner supplies formal drawer navigation.
 DebugChatPanel uses the same TaskEscortPanel and opens the exact run in its own
 memory history, scoped to the current Human, space, Bot, runtime and session.
-It enables run reads and navigation only after the current chat history is
-ready, and waits for space resolution before enabling the details action. On a
+The Bot editor keeps the debug session mounted at narrow widths, but its
+history cards subscribe only while the pane is visible (`lg` or fullscreen).
+Opening the workflow binding panel alone does not require run history.
+Cards wait for the current chat history before reading runs, and for space
+resolution before enabling the details action. On a
 wide pane the drawer reserves space alongside the chat. WorkflowRunCard owns no
 URL, editor, panel mutex or workflow mutation.
 
@@ -84,7 +87,12 @@ read. Last unsubscribe aborts and evicts; removing the last polling subscriber
 stops the timer even if detail stays mounted. Stable SDK renderer identity means
 callback changes do not remount cards or reset readers.
 
-Only known active states poll. Terminal/unknown states and **all read failures**
+The card and formal detail show run and node read errors with an inline retry,
+not a page-wide notification. A missing historical run (404) stops the read
+before nodes or topology are requested. An unverifiable snapshot (409) does
+not invalidate an otherwise successful run read. Login gates still apply.
+
+Only known active states poll. Terminal/unknown states and **progress read failures**
 stop automatic work until explicit retry. Fatal 4xx/auth errors clear previously
 read evidence; other failures label retained evidence as stale. Requests are
 serial, abortable and disposed-response guarded. View tokens mask old state on
@@ -102,10 +110,12 @@ cleanup. Card and detail never race independent caches.
   real SDK Bubble/MessageRenderer/MarkdownRenderer, body/tool/file preservation,
   references and callback.
 - `test/components/BotWorkshop/DebugChatPanel.workflowRun.test.tsx`: debug-chat
-  rendering, reserved-tag handling, and exact-run drawer navigation.
+  visibility, rendering, reserved-tag handling, and exact-run drawer navigation.
+- `test/components/Workspace/WorkflowRunCard/errorNotifications.test.tsx`:
+  real HTTP client and notification queue with simulated run, node and snapshot responses.
 - Existing ChatPanel, ConversationInteractiveStage and TaskEscort run-detail
   suites cover the assembly and formal consumer.
 
-Tests isolate the real service boundary with recorded reads; they do not prove
+Tests use simulated responses; they do not prove
 live backend permission or production/browser deployment. Independent review
 and browser fixture validation remain separate owner-run passes.

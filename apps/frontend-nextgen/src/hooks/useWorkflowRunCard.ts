@@ -6,6 +6,7 @@ import { useWorkflowRunProgress } from './useWorkflowRunCard/useWorkflowRunProgr
 
 export function useWorkflowRunCard(options: {
   reference: WorkflowRunReference;
+  ready?: boolean;
   authenticatedUserId: string | null | undefined;
   conversationKey: string;
 }) {

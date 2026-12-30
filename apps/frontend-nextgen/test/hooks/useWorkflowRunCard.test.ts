@@ -157,6 +157,37 @@ const context = {
   workflowId: 'wf',
 } as TaskEscortParityContext;
 
+test('a missing historical run shares the inline error and explicit retry between card and detail', async () => {
+  read
+    .mockRejectedValueOnce({ status: 404, data: { error: 'Run not found', code: 'NOT_FOUND' } })
+    .mockResolvedValueOnce(detail('succeeded'));
+  const card = renderHook(() => useWorkflowRunCard(options));
+  await flush();
+  const drawer = renderHook(() => useTaskEscortRunDetail(context, 'r1'));
+  expect(card.result.current.error).toBe('未找到这次工作流的运行记录。');
+  expect(drawer.result.current.error).toBe(card.result.current.error);
+  expect(card.result.current.data).toBeNull();
+  await tick(60_000);
+  expect(read).toHaveBeenCalledTimes(1);
+
+  await act(async () => drawer.result.current.refresh());
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(card.result.current.error).toBeNull();
+  expect(drawer.result.current.error).toBeNull();
+  expect(card.result.current.data?.run.status).toBe('succeeded');
+  expect(drawer.result.current.data).toBe(card.result.current.data);
+});
+
+test.each([
+  [404, 'Workflow not found'],
+  [500, 'Run not found'],
+] as const)('preserves other run read errors (%s: %s)', async (status, error) => {
+  read.mockRejectedValueOnce({ status, data: { error, code: 'NOT_FOUND' } });
+  const { result } = renderHook(() => useWorkflowRunCard(options));
+  await flush();
+  expect(result.current.error).toBe(error);
+});
+
 test('formal detail shares in-flight/cache, receives polling updates, and manual refresh updates both readers', async () => {
   let finish!: (value: unknown) => void;
   read

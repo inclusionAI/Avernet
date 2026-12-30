@@ -8,20 +8,23 @@ import { runStatus } from './runStatus';
 
 export function WorkflowRunCard({
   reference,
+  ready = true,
   authenticatedUserId,
   conversationKey,
   onOpenWorkflowRun,
 }: {
   reference: WorkflowRunReference;
+  ready?: boolean;
   authenticatedUserId?: string | null;
   conversationKey: string;
   onOpenWorkflowRun?: (reference: WorkflowRunReference) => void;
 }) {
-  const state = useWorkflowRunCard({ reference, authenticatedUserId, conversationKey });
+  const state = useWorkflowRunCard({ reference, ready, authenticatedUserId, conversationKey });
   const run = state.data?.run;
   const status = run && runStatus(run.status);
   return (
     <section
+      hidden={!ready}
       aria-label="工作流运行卡片"
       className="my-2 w-[38rem] min-w-0 max-w-full rounded-xl border border-border bg-card p-4 text-card-foreground shadow-sm"
     >
