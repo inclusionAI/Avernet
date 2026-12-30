@@ -261,12 +261,12 @@ async def list_files(
     try:
         items = await file_svc.list_dir(
             entity_id=eid, bot_id=ebid, engine_type=eeng, path=path, publish_id=publish_id,
-            device_uuid=device_uuid,
+            device_uuid=device_uuid, checked=True,
         )
     except (DeviceOfflineError, DeviceConnectionUnavailableError) as e:
-        # Same contract as the read/download/preview handlers in this router:
-        # a device-layer temporary unavailability is a 503 for the caller, not
-        # an unhandled 500.
+        # Same translation as ``download_file``/``preview_file``: the checked
+        # seam classified the transport failure as device unavailability, so the
+        # listing must answer with a retryable 503 rather than an opaque 500.
         raise HTTPException(status_code=503, detail="Device temporarily unavailable") from e
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))

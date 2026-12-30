@@ -46,12 +46,19 @@ def _make_transport(*, response=None, side_effect=None):
 
 @pytest.mark.asyncio
 async def test_read_file_calls_transport_post():
-    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    from agentclaw.community.core.devices.services.baas_device_filesystem import (
+        _TRANSIENT_READ_ATTEMPT_TIMEOUT_SECONDS,
+        BaasDeviceFileSystem,
+    )
     transport = _make_transport(response=_ok_response(content=b"hello world"))
     fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
     result = await fs.read_file("/path/to/foo")
     assert result == b"hello world"
-    transport.post.assert_called_once_with("/api/file/read", json={"file_path": "/path/to/foo"})
+    transport.post.assert_called_once_with(
+        "/api/file/read",
+        json={"file_path": "/path/to/foo"},
+        timeout=_TRANSIENT_READ_ATTEMPT_TIMEOUT_SECONDS,
+    )
 
 
 @pytest.mark.asyncio
@@ -223,14 +230,21 @@ async def test_delete_file_calls_transport_post():
 
 @pytest.mark.asyncio
 async def test_list_dir_calls_transport_post():
-    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    from agentclaw.community.core.devices.services.baas_device_filesystem import (
+        _TRANSIENT_READ_ATTEMPT_TIMEOUT_SECONDS,
+        BaasDeviceFileSystem,
+    )
     transport = _make_transport(
         response=_ok_response(json_body={"data": {"files": [{"name": "a"}]}})
     )
     fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
     files = await fs.list_dir("/dir", recursive=True)
     assert files == [{"name": "a"}]
-    transport.post.assert_called_once_with("/api/file/list", json={"dir_path": "/dir", "recursive": True})
+    transport.post.assert_called_once_with(
+        "/api/file/list",
+        json={"dir_path": "/dir", "recursive": True},
+        timeout=_TRANSIENT_READ_ATTEMPT_TIMEOUT_SECONDS,
+    )
 
 
 @pytest.mark.asyncio
@@ -435,11 +449,17 @@ def test_desktop_baas_device_filesystem_inherits_from_baas():
 @pytest.mark.asyncio
 async def test_desktop_baas_device_filesystem_uses_same_logic():
     """Desktop 子类业务逻辑跟父类一致。"""
-    from agentclaw.community.core.devices.services.baas_device_filesystem import DesktopBaasDeviceFileSystem
+    from agentclaw.community.core.devices.services.baas_device_filesystem import (
+        _TRANSIENT_READ_ATTEMPT_TIMEOUT_SECONDS,
+        DesktopBaasDeviceFileSystem,
+    )
     transport = _make_transport(response=_ok_response(content=b"x"))
     fs = DesktopBaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
     await fs.read_file("/foo")
-    transport.post.assert_called_once_with("/api/file/read", json={"file_path": "/foo"})
+    transport.post.assert_called_once_with(
+        "/api/file/read", json={"file_path": "/foo"},
+        timeout=_TRANSIENT_READ_ATTEMPT_TIMEOUT_SECONDS,
+    )
 
 
 # ── reads surface errors (no swallow); deletes stay best-effort idempotent ──────
@@ -514,13 +534,25 @@ async def test_exists_recovers_when_file_appears_before_directory_probe():
     fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
 
     assert await fs.exists("/workspace/install_coship_tools.py") is True
+    from agentclaw.community.core.devices.services.baas_device_filesystem import (
+        _TRANSIENT_READ_ATTEMPT_TIMEOUT_SECONDS as _t,
+    )
     assert transport.post.call_args_list == [
-        call("/api/file/read", json={"file_path": "/workspace/install_coship_tools.py"}),
+        call(
+            "/api/file/read",
+            json={"file_path": "/workspace/install_coship_tools.py"},
+            timeout=_t,
+        ),
         call(
             "/api/file/list",
             json={"dir_path": "/workspace/install_coship_tools.py", "recursive": False},
+            timeout=_t,
         ),
-        call("/api/file/read", json={"file_path": "/workspace/install_coship_tools.py"}),
+        call(
+            "/api/file/read",
+            json={"file_path": "/workspace/install_coship_tools.py"},
+            timeout=_t,
+        ),
     ]
 
 
@@ -813,9 +845,15 @@ async def test_retry_applies_mapper_exactly_once(no_retry_backoff):
 
     calls = transport.post.call_args_list
     assert transport.post.call_count == _TRANSIENT_READ_ATTEMPTS
+    from agentclaw.community.core.devices.services.baas_device_filesystem import (
+        _TRANSIENT_READ_ATTEMPT_TIMEOUT_SECONDS,
+    )
     for call in calls:
         assert call.args == ("/api/file/read",)
-        assert call.kwargs == {"json": {"file_path": "/devices/staff_x/openclaw/workspace/IDENTITY.md"}}
+        assert call.kwargs == {
+            "json": {"file_path": "/devices/staff_x/openclaw/workspace/IDENTITY.md"},
+            "timeout": _TRANSIENT_READ_ATTEMPT_TIMEOUT_SECONDS,
+        }
 
 
 @pytest.mark.asyncio
@@ -924,6 +962,132 @@ async def test_list_dir_checked_maps_desktop_no_devices_to_offline():
 
     with pytest.raises(DeviceOfflineError):
         await fs.list_dir_checked("/ws")
+
+
+# --- budget-aware retry timing: attempts stay south of the ~60 s gateway cut ---
+
+_GATEWAY_CUT_SECONDS = 60.0
+
+
+@pytest.mark.asyncio
+async def test_transient_retry_budget_stays_below_gateway_cut(no_retry_backoff):
+    """Attempt 1 + jittered backoff + attempt 2 must fit under the ~60 s cut.
+
+    The gateway in front of these routes severs connections at ~60 s
+    (``directory_download_guards`` documents the same cut for downloads), so a
+    2 × 30 s default-timeout retry — 60.5 s worst case — returned a dangling
+    connection instead of the classified 502/503. The constants themselves are
+    asserted, not a test-local twin, so shrinking the margin trips this test.
+    """
+    from agentclaw.community.core.devices.services import baas_device_filesystem as mod
+
+    worst_case = (
+        mod._TRANSIENT_READ_ATTEMPTS * mod._TRANSIENT_READ_ATTEMPT_TIMEOUT_SECONDS
+        + mod._TRANSIENT_READ_RETRY_BACKOFF_SECONDS * 1.5  # jitter ceiling (×U[0.5,1.5))
+    )
+    assert worst_case < _GATEWAY_CUT_SECONDS
+    # And the budget reaches the transport: every attempt is capped.
+    transport = _make_transport(side_effect=[_read_timeout(), _read_timeout()])
+    fs = mod.BaasDeviceFileSystem(
+        transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p
+    )
+    with pytest.raises(httpx.ReadTimeout):
+        await fs.list_dir("/ws")
+    for call in transport.post.call_args_list:
+        assert call.kwargs.get("timeout") == mod._TRANSIENT_READ_ATTEMPT_TIMEOUT_SECONDS
+
+
+@pytest.mark.asyncio
+async def test_retry_backoff_is_jittered_not_lockstep(monkeypatch):
+    """Same-burst retries must not realign on one fixed delay.
+
+    The observed stalls cluster across unrelated bots in the same second; a
+    fixed backoff would send every timed-out request back to the stalled proxy
+    at the same instant. Two different jitter draws (stubbed ``random.random``)
+    must produce two different sleeps, both inside the jittered band — proving
+    both the multiplication and the U[0.5, 1.5) factor.
+    """
+    import asyncio as _asyncio
+
+    from agentclaw.community.core.devices.services import baas_device_filesystem as mod
+
+    recorded_sleeps: list[float] = []
+
+    async def record_sleep(seconds: float):
+        recorded_sleeps.append(seconds)
+
+    draws = iter([0.0, 0.9])
+    monkeypatch.setattr(_asyncio, "sleep", record_sleep)
+    monkeypatch.setattr(
+        mod.random, "random", lambda: next(draws)
+    )
+    transport = _make_transport(side_effect=[_read_timeout(), _read_timeout()] * 2)
+    fs = mod.BaasDeviceFileSystem(
+        transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p
+    )
+    for _ in range(2):
+        with pytest.raises(httpx.ReadTimeout):
+            await fs.list_dir("/ws")
+
+    base = mod._TRANSIENT_READ_RETRY_BACKOFF_SECONDS
+    assert recorded_sleeps == [base * 0.5, base * 1.4]
+    assert recorded_sleeps[0] != recorded_sleeps[1]
+    for sleep in recorded_sleeps:
+        assert base * 0.5 <= sleep < base * 1.5
+
+
+@pytest.mark.asyncio
+async def test_list_dir_logs_classified_transient_as_warning_not_error(
+    no_retry_backoff, caplog,
+):
+    """Exhausted transient timeouts are classified blips: WARNING, not ERROR.
+
+    The online-error signature this bug series closes on is the
+    ``[BaasDeviceFileSystem.list_dir] error:`` ERROR log — once the checked
+    seam classifies the failure into DeviceConnectionUnavailableError → 502/503,
+    re-emitting it at ERROR grade keeps alarm-grade noise alive for a bounded
+    blip. ``caplog`` pins the actual levels emitted.
+    """
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+
+    transport = _make_transport(side_effect=[_read_timeout(), _read_timeout()])
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+
+    with pytest.raises(httpx.ReadTimeout):
+        await fs.list_dir("/ws")
+
+    error_records = [
+        r for r in caplog.records
+        if r.levelname == "ERROR" and "list_dir] error:" in r.getMessage()
+    ]
+    transient_records = [
+        r for r in caplog.records if r.levelname == "WARNING"
+    ]
+    assert error_records == []
+    assert any("transient transport failure" in r.getMessage() for r in transient_records)
+
+
+@pytest.mark.asyncio
+async def test_list_dir_keeps_error_grade_for_unclassified_failures(caplog):
+    """Negative counterexample: what raise_if_unavailable does NOT own stays ERROR.
+
+    A programming error (or hard unexpected exception) reaching ``list_dir``
+    must keep the ERROR + stacktrace the fail-closed contract demands — the
+    WARNING downgrade is reserved for the transient transport class the
+    classifier actually owns, and must not become a blanket silence.
+    """
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+
+    transport = _make_transport(side_effect=ValueError("not a transport error"))
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+
+    with pytest.raises(ValueError):
+        await fs.list_dir("/ws")
+
+    assert any(
+        r.levelname == "ERROR" and "list_dir] error:" in r.getMessage()
+        for r in caplog.records
+    )
 
 
 @pytest.mark.asyncio
