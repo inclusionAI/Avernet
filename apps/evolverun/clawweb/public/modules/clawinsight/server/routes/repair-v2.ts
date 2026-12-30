@@ -9,7 +9,6 @@ import { AgentToolError } from "../services/repair/common/agent-tools/errors.js"
 import { logRepairEvent, repairLogError } from "../services/repair/common/logging.js";
 import type { RecoveryActor } from "../services/repair/common/execution-contracts.js";
 import type { RuntimeRepairRuntime } from "../services/repair/repair-v2/index.js";
-import { ticketView } from "../services/repair/repair-v2/ticket.js";
 import { withRequestCancellation } from "./request-cancellation.js";
 import { mountAgentExecutions } from "./agent-execution.js";
 
@@ -32,6 +31,7 @@ export function createRepairRouter(
   });
   router.post(internal, json({ limit: "32kb", inflate: false }), async (req, res, next) => {
     try {
+      await tasks.requireApiAccess(await actor(req));
       const { task_id } = await withRequestCancellation(req, res, (signal) => tasks.submit(req.body, signal));
       res.status(202).json({ task_id, status: "accepted" });
     } catch (error) {
@@ -40,8 +40,9 @@ export function createRepairRouter(
   });
   router.get(internal + "/:taskId", async (req, res, next) => {
     try {
-      const task = await tasks.detail(String(req.params.taskId), await actor(req));
-      const { ticketId, taskId, ...view } = ticketView(task, runtime.publicBaseUrl);
+      const { ticketId, taskId, ...view } = await tasks.apiResult(
+        String(req.params.taskId), await actor(req), runtime.publicBaseUrl,
+      );
       res.json({ event_id: ticketId, task_id: taskId, ...view });
     } catch (error) {
       next(error);
