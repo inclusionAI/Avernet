@@ -73,13 +73,14 @@ export function subscribeRunReader(
             (error: unknown) => {
               if (!current.disposed && !controller.signal.aborted) {
                 const status = getErrorStatus(error);
+                const message = extractFriendlyErrorMessage(error, '运行进度读取失败，请重试');
                 const fatal =
                   (error instanceof Error && error.name === 'AceLoginRedirectError') ||
                   (status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429);
                 current.snapshot = {
                   data: fatal ? null : current.snapshot.data,
                   loading: false,
-                  error: extractFriendlyErrorMessage(error, '运行进度读取失败，请重试'),
+                  error: status === 404 && message === 'Run not found' ? '未找到这次工作流的运行记录。' : message,
                 };
                 notify(current);
               }

@@ -1,5 +1,5 @@
 /** Verified clawweb read protocols only. Validation and Domain mapping belong to Service. */
-import { backendRequest } from '../httpClient';
+import { backendRequest, type BackendRequestOptions } from '../httpClient';
 
 export interface OverviewIdentityParams {
   user_id?: string;
@@ -114,14 +114,21 @@ const BASE = '/openapi/v1/harnessflow/api';
 const workflowPath = (id: string) => `${BASE}/workflows/${encodeURIComponent(id)}`;
 const runPath = (id: string) => `${BASE}/runs/${encodeURIComponent(id)}`;
 const archivePath = (id: string) => `${BASE}/run-archives/${encodeURIComponent(id)}`;
-function get<T>(url: string, params: object, signal?: AbortSignal): Promise<T> {
+function get<T>(
+  url: string,
+  params: object,
+  signal?: AbortSignal,
+  options: Pick<BackendRequestOptions, 'suppressErrorNotification'> = {},
+): Promise<T> {
   // Explicitly disable global identity injection even while context is being cleared.
-  return backendRequest<T>(url, { method: 'GET', params: { ...params }, signal, injectUserId: false });
+  return backendRequest<T>(url, { method: 'GET', params: { ...params }, signal, injectUserId: false, ...options });
 }
 export const overviewController: OverviewController = {
   runs: (params, signal) => get(`${BASE}/runs`, params, signal),
-  run: (id, params, signal) => get(runPath(id), params, signal),
-  nodes: (id, params, signal) => get(`${runPath(id)}/nodes`, { ...params, full: true }, signal),
+  // The shared run reader surfaces both failures inline with a retry action.
+  run: (id, params, signal) => get(runPath(id), params, signal, { suppressErrorNotification: true }),
+  nodes: (id, params, signal) =>
+    get(`${runPath(id)}/nodes`, { ...params, full: true }, signal, { suppressErrorNotification: true }),
   // This route rejects *all* query parameters, including an injected user_id. The session authorizes it.
   runSnapshot: (id, signal) =>
     backendRequest(`${runPath(id)}/workflow-snapshot`, {
