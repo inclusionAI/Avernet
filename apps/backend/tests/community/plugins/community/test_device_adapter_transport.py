@@ -481,6 +481,63 @@ def test_invoke_multipart_maps_http_504_to_timeout_error():
     assert isinstance(caught.value.__cause__, httpx.HTTPStatusError)
 
 
+def test_invoke_multipart_maps_sandbox_unavailable_500_to_device_offline():
+    """``invoke_multipart`` 与 ``invoke`` 共用 ``_map_status_error``，下游沙箱已
+    回收/不存在时同样把确定性 500 信封翻译为 provider-neutral ``DeviceOfflineError``，
+    而非 ``DeviceAdapterHTTPStatusError`` 一路上抛落 ERROR。封 README "invoke /
+    invoke_multipart 经此翻译" 的真实 seam 回归。"""
+    transport, baas = _transport()
+    baas.get_http_info.return_value = HttpConnectionInfo(
+        http_url="https://proxy.example/api/skills/local/apply",
+        token="token-1",
+        target="device",
+    )
+    client = MagicMock()
+    client.__enter__.return_value = client
+    client.__exit__.return_value = False
+    client.post.return_value = _response(500, dict(_SANDBOX_NOT_EXIST_BODY))
+
+    with (
+        patch("httpx.Client", return_value=client),
+        pytest.raises(DeviceOfflineError) as caught,
+    ):
+        asyncio.run(
+            transport.invoke_multipart(
+                {"binding_id": 1, "engine_port": 20003},
+                "/api/skills/local/apply",
+                files={"file": ("weather.zip", b"zip", "application/zip")},
+                data={"skill_name": "weather"},
+            )
+        )
+    # 翻译为 provider-neutral DeviceOfflineError 且保留原文供诊断。
+    assert "sandbox info not exist" in str(caught.value)
+    assert isinstance(caught.value.__cause__, httpx.HTTPStatusError)
+
+
+def test_invoke_multipart_keeps_device_adapter_error_for_other_500_bodies():
+    """无结构化沙箱信封的 500 在 multipart 路径上仍按 DeviceAdapterHTTPStatusError
+    上抛，保留 ERROR 可见性，与 invoke 路径口径一致。"""
+    transport, baas = _transport()
+    baas.get_http_info.return_value = HttpConnectionInfo(
+        http_url="https://proxy.example/upload", token="token-1", target="device"
+    )
+    client = MagicMock()
+    client.__enter__.return_value = client
+    client.__exit__.return_value = False
+    client.post.return_value = _response(500, {"detail": "internal error"})
+
+    with (
+        patch("httpx.Client", return_value=client),
+        pytest.raises(DeviceAdapterHTTPStatusError) as caught,
+    ):
+        asyncio.run(
+            transport.invoke_multipart(
+                {"binding_id": 1}, "/upload", files={}, data={}
+            )
+        )
+    assert caught.value.status_code == 500
+
+
 @pytest.mark.parametrize("timeout", [None, 1.0])
 def test_stream_maps_timeout_and_closes_client(timeout):
     transport, baas = _transport()
