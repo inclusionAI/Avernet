@@ -11,10 +11,31 @@
 -- This idempotent, one-time backfill inserts a scope epoch row for every
 -- bcs_groups row across all environments. The NOT EXISTS guard keeps it a
 -- no-op for groups that already have a row, leaves the existing epoch value
--- untouched, and makes re-runs safe. Concurrent appends during the backfill
--- window are unaffected: they either see the row or fail closed exactly as
--- before, and this INSERT can never overwrite a live epoch.
-INSERT INTO bcs_event_scope_epochs (env, scope_type, scope_id, epoch)
+-- untouched, and makes re-runs safe. INSERT IGNORE additionally tolerates a
+-- concurrent provisioning/group-create insert that races the NOT EXISTS read
+-- for the same key (a 1062 that would otherwise abort the migration); that
+-- concurrent row already satisfies the invariant, so dropping it is the
+-- intended outcome. Concurrent appends during the backfill window are
+-- unaffected: they either see the row or fail closed exactly as before, and
+-- this INSERT can never overwrite a live epoch.
+--
+-- Deployment gate (MySQL/OceanBase is NOT auto-migrated at service startup,
+-- see bootstrap/bcs/src/lib.rs `run`): a binary that ships before this
+-- migration makes every pre-existing group's first event append fail closed
+-- (`QueryRowsMissing`). Apply this migration BEFORE the cut-over using
+-- `bcs-admin`, and confirm zero stragglers remain before starting the new
+-- binary:
+--     SELECT g.env, g.group_id
+--     FROM bcs_groups g
+--     WHERE NOT EXISTS (
+--       SELECT 1 FROM bcs_event_scope_epochs e
+--       WHERE e.env = g.env AND e.scope_type = 'group' AND e.scope_id = g.group_id
+--     );
+-- The result set must be empty. If not, re-run this migration; groups still
+-- missing after a re-run were created during the backfill window and will be
+-- covered by the creation-time epoch write once the new binary is the only
+-- writer.
+INSERT IGNORE INTO bcs_event_scope_epochs (env, scope_type, scope_id, epoch)
 SELECT env, 'group', group_id, 0
 FROM bcs_groups g
 WHERE NOT EXISTS (

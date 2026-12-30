@@ -390,6 +390,80 @@ async fn dm_insert_loser_participant_steps_are_guarded_by_group_row() {
 }
 
 #[tokio::test]
+async fn dm_insert_scope_epoch_step_is_guarded_by_canonical_group_row() {
+    // CR fix (1205 rework, follow-up): the DM creation epoch-row step must be
+    // guarded by the caller's canonical `bcs_groups` row, so a pair-key race
+    // loser — whose candidate `group_id` never wins the unique index — writes
+    // no scope epoch row instead of an orphan row for a nonexistent group.
+    // Mirrors the §3.2 participant-insert guard: the epoch INSERT must
+    // SELECT FROM bcs_groups under group_id+env+dm_pair_key rather than emit
+    // the row-agnostic `VALUES (...)` upsert that a loser would run on every
+    // attempt.
+    let db = Arc::new(RecordingDbPlugin::with_first_execute_affected_rows(0));
+    let repo = MySqlGroupStore::new(db.clone(), "race".to_string());
+    let pair_key = Group::compute_dm_pair_key("alice", "bob");
+    let participants = vec![
+        Participant {
+            bot_uuid: "alice".to_string(),
+            bot_name: None,
+            kind: None,
+            role: ParticipantRole::Driver,
+            actor_kind: ActorKind::Bot,
+            mode: None,
+            tags: Vec::new(),
+            message_view_scope: MessageViewScope::Full,
+        },
+        Participant {
+            bot_uuid: "bob".to_string(),
+            bot_name: None,
+            kind: None,
+            role: ParticipantRole::Consultant,
+            actor_kind: ActorKind::Bot,
+            mode: None,
+            tags: Vec::new(),
+            message_view_scope: MessageViewScope::Full,
+        },
+    ];
+    let mut group = Group::new("loser-group", "alice", participants);
+    group.group_kind = bcs_domain::GroupKind::Dm;
+    group.dm_pair_key = Some(pair_key);
+    repo.insert_dm_group_if_absent(group)
+        .await
+        .expect("insert dm group");
+
+    let sql = db.transaction_sql.lock().expect("transaction sql");
+    let epoch_step = sql
+        .iter()
+        .find(|statement| statement.contains("bcs_event_scope_epochs"))
+        .expect("scope epoch step must be in the DM creation transaction");
+    assert!(
+        epoch_step.contains("INSERT") && epoch_step.contains("FROM bcs_groups"),
+        "epoch step must be guarded by the canonical group row, got {epoch_step:?}"
+    );
+    assert!(
+        epoch_step.contains("group_id = ?")
+            && epoch_step.contains("env = ?")
+            && epoch_step.contains("dm_pair_key = ?"),
+        "epoch guard must key on group_id+env+dm_pair_key, got {epoch_step:?}"
+    );
+    assert!(
+        !epoch_step.contains("VALUES ("),
+        "epoch step must not be the unguarded row-agnostic upsert, got {epoch_step:?}"
+    );
+    // The guard mirrors the §3.2 participant insert: same target columns,
+    // same WHERE clause shape.
+    let participant_sql: Vec<_> = sql
+        .iter()
+        .filter(|statement| statement.contains("bcs_group_participants"))
+        .collect();
+    assert!(participant_sql.iter().all(|statement| {
+        statement.contains("FROM bcs_groups")
+            && statement.contains("group_id = ?")
+            && statement.contains("dm_pair_key = ?")
+    }));
+}
+
+#[tokio::test]
 async fn dm_insert_persists_the_requested_context() {
     let db = Arc::new(RecordingDbPlugin::with_first_execute_affected_rows(1));
     let repo = MySqlGroupStore::new(db.clone(), "local".to_string());

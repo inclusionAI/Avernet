@@ -155,13 +155,19 @@ impl MySqlGroupStore {
         // 3.1.1 CR fix (1205 rework, blocker): create the group-scope epoch
         // row in the same unit of work as the DM group row (§18.3). The
         // append plan's shared epoch lock is fail-closed (`QueryRequired`),
-        // so without this step a DM's first append would abort. Idempotent:
-        // for a DM that already exists this is a no-op, mirroring the
-        // migration backfill for存量 groups. Step index 1; the participant
-        // row accounting below skips both leading writes.
-        steps.push(bcs_event_store::group_scope_epoch_upsert_step(
+        // so without this step a DM's first append would abort. The epoch
+        // insert is guarded by the caller's canonical row, exactly like the
+        // participant inserts below (§3.2): it SELECTs from `bcs_groups`
+        // under `group_id` + `env` + `dm_pair_key`, so a pair-key race loser
+        // — whose candidate `group_id` never wins the unique index — writes
+        // no epoch row instead of leaving an orphan row for a nonexistent
+        // group. The winner sees its own just-inserted group row within the
+        // transaction and inserts exactly one epoch row. Step index 1; the
+        // participant row accounting below skips both leading writes.
+        steps.push(bcs_event_store::group_scope_epoch_upsert_dm_creation_step(
             env.as_str(),
             g_id.as_str(),
+            pair_key.as_str(),
             self.flavor,
         ));
 

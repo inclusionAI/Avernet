@@ -808,6 +808,50 @@ pub fn group_scope_epoch_upsert_step(
     ))
 }
 
+/// Guarded group-scope epoch row creation for the DM creation path.
+///
+/// Unlike `group_scope_epoch_upsert_step`, this only inserts the epoch row
+/// when the caller's candidate `group_id` actually became the canonical DM
+/// group row in the SAME transaction (it SELECTs from `bcs_groups` guarded
+/// by `group_id`, `env` and `dm_pair_key`, mirroring the participant-insert
+/// guard). A pair-key race loser — whose candidate `group_id` never wins the
+/// unique index — therefore writes no epoch row at all, instead of leaving
+/// an orphan `bcs_event_scope_epochs` row for a nonexistent group. The
+/// winner sees its own just-inserted group row within the transaction and
+/// inserts exactly one epoch row.
+pub fn group_scope_epoch_upsert_dm_creation_step(
+    env: &str,
+    group_id: &str,
+    dm_pair_key: &str,
+    flavor: DbSqlFlavor,
+) -> DbTransactionStep {
+    DbTransactionStep::Execute(DbStatement::with_params(
+        scope_epoch_insert_dm_creation_sql(flavor),
+        vec![
+            DbValue::from(group_id),
+            DbValue::from(env),
+            DbValue::from(dm_pair_key),
+        ],
+    ))
+}
+
+fn scope_epoch_insert_dm_creation_sql(flavor: DbSqlFlavor) -> &'static str {
+    match flavor {
+        DbSqlFlavor::Mysql => {
+            "INSERT INTO bcs_event_scope_epochs (env, scope_type, scope_id, epoch) \
+             SELECT env, 'group', group_id, 0 FROM bcs_groups \
+             WHERE group_id = ? AND env = ? AND dm_pair_key = ? \
+             ON DUPLICATE KEY UPDATE epoch = epoch"
+        }
+        DbSqlFlavor::Sqlite => {
+            "INSERT INTO bcs_event_scope_epochs (env, scope_type, scope_id, epoch) \
+             SELECT env, 'group', group_id, 0 FROM bcs_groups \
+             WHERE group_id = ? AND env = ? AND dm_pair_key = ? \
+             ON CONFLICT(env, scope_type, scope_id) DO NOTHING"
+        }
+    }
+}
+
 fn scope_epoch_lock_sql(flavor: DbSqlFlavor) -> &'static str {
     match flavor {
         DbSqlFlavor::Mysql => {
