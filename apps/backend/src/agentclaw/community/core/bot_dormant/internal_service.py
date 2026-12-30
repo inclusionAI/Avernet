@@ -8,10 +8,11 @@ list_pending:
       push_allowlist_owners. When push_scope='allowlist' and allowlist is empty,
       returns an empty list; non-allowlisted rows remain pending until
       superseded or stale.
-    - For recycle notifications, joins ac_bots and filters out rows whose
-      bot.status is no longer 'RECYCLED' (the user already activated). These
-      filtered rows are marked send_status='cancelled' in the same call so
-      they never appear again.
+    - For recycle notifications, joins ac_bots (scoped to current env,
+      avernet_tenant, and is_delete=0, newest by gmt_modified DESC, id DESC)
+      and filters out rows whose bot is missing or status is no longer
+      'RECYCLED' (the user already activated). These filtered rows are marked
+      send_status='cancelled' in the same call so they never appear again.
 
 mark_sent:
     - Pending rows transition to 'sent' (success=True, clears error_msg) or
@@ -43,6 +44,8 @@ from agentclaw.community.core.bot_dormant.scan_policy import (
 from agentclaw.community.core.bot_dormant.sqlite_models import DormantNotifyLog
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.plugin_api.models import BotModel
+from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
+from agentclaw.community.utils.env_utils import get_current_env
 from agentclaw.community.log import get_logger
 
 logger = get_logger()
@@ -134,19 +137,26 @@ class DormantInternalService:
             q = q.order_by(DormantNotifyLog.gmt_create.asc()).limit(limit)
             rows: list[DormantNotifyLog] = q.all()
 
+            current_env = get_current_env()
+            current_tenant = get_current_avernet_tenant()
             result: list[dict] = []
             for row in rows:
                 # Recycle gate: skip + cancel if bot no longer RECYCLED.
-                # Match by (bot_id, owner_id) — bot_id='default' is per-owner,
-                # so a bot_id-only lookup would pick the first default bot
-                # in the table and misjudge other owners' state.
+                # Match by (bot_id, owner_id, env, is_delete=0, avernet_tenant)
+                # with deterministic newest-row ordering — ac_bots is shared
+                # across pre/prod and retains soft-deleted rows, and
+                # bot_id='default' is per-owner.
                 if row.notify_type == "recycle":
                     bot = (
                         session.query(BotModel)
                         .filter(
                             BotModel.bot_id == row.bot_id,
                             BotModel.owner_id == row.owner_id,
+                            BotModel.env == current_env,
+                            BotModel.is_delete == 0,
+                            BotModel.avernet_tenant == current_tenant,
                         )
+                        .order_by(BotModel.gmt_modified.desc(), BotModel.id.desc())
                         .first()
                     )
                     if bot is None or bot.status != "RECYCLED":
@@ -156,8 +166,8 @@ class DormantInternalService:
                         )
                         logger.info(
                             "[DormantInternalService.list_pending] cancelled "
-                            "recycle notify id=%s bot_id=%s owner_id=%s (status=%s)",
-                            row.id, row.bot_id, row.owner_id,
+                            "recycle notify id=%s bot_id=%s owner_id=%s env=%s (status=%s)",
+                            row.id, row.bot_id, row.owner_id, current_env,
                             (bot.status if bot else "MISSING"),
                         )
                         continue

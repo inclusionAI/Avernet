@@ -72,14 +72,19 @@ class FakeDB:
 
 def _insert_bot(
     session, bot_id: str, status: str = "RECYCLED", owner_id: str = "ow",
-    entity_id: str = "123",
+    entity_id: str = "123", *, env: str | None = None, is_delete: int = 0,
+    gmt_modified: datetime | None = None,
 ) -> None:
-    session.add(BotModel(
+    now = datetime.now()
+    kwargs = dict(
         bot_id=bot_id, entity_id=entity_id, entity_type="staff",
         creator_id=owner_id, owner_id=owner_id, bot_name=bot_id,
-        bot_type="personal", status=status, is_delete=0,
-        gmt_create=datetime.now(), gmt_modified=datetime.now(),
-    ))
+        bot_type="personal", status=status, is_delete=is_delete,
+        gmt_create=now, gmt_modified=gmt_modified or now,
+    )
+    if env is not None:
+        kwargs["env"] = env
+    session.add(BotModel(**kwargs))
     session.commit()
 
 
@@ -225,6 +230,178 @@ def test_list_pending_recycle_gate_isolates_default_bot_per_owner():
              .filter(DormantNotifyLog.id == b_nid).first())
     assert a_row.send_status == "cancelled"
     assert b_row.send_status == "pending"
+
+
+@pytest.mark.unit
+def test_list_pending_recycle_gate_ignores_other_env_active_row(monkeypatch):
+    """Cross-env isolation: pre ACTIVE row (even with newer gmt_modified) must
+    not cancel prod RECYCLED notification when current env is prod."""
+    monkeypatch.setenv("SERVER_ENV", "prod")
+    monkeypatch.delenv("REAL_SERVER_ENV", raising=False)
+    monkeypatch.delenv("ALIPAY_APP_ENV", raising=False)
+
+    now = utc_now_naive()
+    session = _make_session()
+    _insert_bot(
+        session, "default", owner_id="200176", entity_id="200176",
+        status="ACTIVE", env="pre", gmt_modified=now + timedelta(minutes=5),
+    )
+    _insert_bot(
+        session, "default", owner_id="200176", entity_id="200176",
+        status="RECYCLED", env="prod", gmt_modified=now,
+    )
+    nid = _insert_notify(
+        session, bot_id="default", owner_id="200176",
+        notify_type="recycle", send_status="pending",
+    )
+
+    svc = _make_svc(session)
+    rows = svc.list_pending(limit=10)
+    assert [r["id"] for r in rows] == [nid]
+
+    row = (
+        session.query(DormantNotifyLog)
+        .filter(DormantNotifyLog.id == nid)
+        .first()
+    )
+    assert row.send_status == "pending"
+
+
+@pytest.mark.unit
+def test_list_pending_recycle_gate_cancels_when_current_env_active_despite_other_env_recycled(
+    monkeypatch,
+):
+    """Reverse cross-env: pre RECYCLED row (even with newer gmt_modified) must
+    not keep prod ACTIVE bot's recycle notification alive when current env is prod."""
+    monkeypatch.setenv("SERVER_ENV", "prod")
+    monkeypatch.delenv("REAL_SERVER_ENV", raising=False)
+    monkeypatch.delenv("ALIPAY_APP_ENV", raising=False)
+
+    now = utc_now_naive()
+    session = _make_session()
+    _insert_bot(
+        session, "default", owner_id="200176", entity_id="200176",
+        status="RECYCLED", env="pre", gmt_modified=now + timedelta(minutes=5),
+    )
+    _insert_bot(
+        session, "default", owner_id="200176", entity_id="200176",
+        status="ACTIVE", env="prod", gmt_modified=now,
+    )
+    nid = _insert_notify(
+        session, bot_id="default", owner_id="200176",
+        notify_type="recycle", send_status="pending",
+    )
+
+    svc = _make_svc(session)
+    rows = svc.list_pending(limit=10)
+    assert rows == []
+
+    row = (
+        session.query(DormantNotifyLog)
+        .filter(DormantNotifyLog.id == nid)
+        .first()
+    )
+    assert row.send_status == "cancelled"
+
+
+@pytest.mark.unit
+def test_list_pending_recycle_gate_cancels_when_only_other_env_recycled_row_exists(
+    monkeypatch,
+):
+    """If only another env has a RECYCLED row and current env has none, the
+    recycle notification must be cancelled."""
+    monkeypatch.setenv("SERVER_ENV", "prod")
+    monkeypatch.delenv("REAL_SERVER_ENV", raising=False)
+    monkeypatch.delenv("ALIPAY_APP_ENV", raising=False)
+
+    session = _make_session()
+    _insert_bot(
+        session, "default", owner_id="200176", entity_id="200176",
+        status="RECYCLED", env="pre",
+    )
+    nid = _insert_notify(
+        session, bot_id="default", owner_id="200176",
+        notify_type="recycle", send_status="pending",
+    )
+
+    svc = _make_svc(session)
+    rows = svc.list_pending(limit=10)
+    assert rows == []
+
+    row = (
+        session.query(DormantNotifyLog)
+        .filter(DormantNotifyLog.id == nid)
+        .first()
+    )
+    assert row.send_status == "cancelled"
+
+
+@pytest.mark.unit
+def test_list_pending_recycle_gate_ignores_soft_deleted_row(monkeypatch):
+    """A soft-deleted ACTIVE row in the same env (even with newer gmt_modified)
+    must be ignored when a live RECYCLED row exists."""
+    monkeypatch.setenv("SERVER_ENV", "prod")
+    monkeypatch.delenv("REAL_SERVER_ENV", raising=False)
+    monkeypatch.delenv("ALIPAY_APP_ENV", raising=False)
+
+    now = utc_now_naive()
+    session = _make_session()
+    _insert_bot(
+        session, "default", owner_id="200176", entity_id="ent_deleted",
+        status="ACTIVE", env="prod", is_delete=1,
+        gmt_modified=now + timedelta(minutes=5),
+    )
+    _insert_bot(
+        session, "default", owner_id="200176", entity_id="ent_live",
+        status="RECYCLED", env="prod", is_delete=0, gmt_modified=now,
+    )
+    nid = _insert_notify(
+        session, bot_id="default", owner_id="200176",
+        notify_type="recycle", send_status="pending",
+    )
+
+    svc = _make_svc(session)
+    rows = svc.list_pending(limit=10)
+    assert [r["id"] for r in rows] == [nid]
+
+    row = (
+        session.query(DormantNotifyLog)
+        .filter(DormantNotifyLog.id == nid)
+        .first()
+    )
+    assert row.send_status == "pending"
+
+
+@pytest.mark.unit
+def test_list_pending_recycle_gate_cancels_when_only_soft_deleted_row_exists(
+    monkeypatch,
+):
+    """If the current env only has a soft-deleted row (even RECYCLED), the
+    recycle notification must be cancelled."""
+    monkeypatch.setenv("SERVER_ENV", "prod")
+    monkeypatch.delenv("REAL_SERVER_ENV", raising=False)
+    monkeypatch.delenv("ALIPAY_APP_ENV", raising=False)
+
+    session = _make_session()
+    _insert_bot(
+        session, "default", owner_id="200176", entity_id="ent_deleted",
+        status="RECYCLED", env="prod", is_delete=1,
+    )
+    nid = _insert_notify(
+        session, bot_id="default", owner_id="200176",
+        notify_type="recycle", send_status="pending",
+    )
+
+    svc = _make_svc(session)
+    rows = svc.list_pending(limit=10)
+    assert rows == []
+
+    row = (
+        session.query(DormantNotifyLog)
+        .filter(DormantNotifyLog.id == nid)
+        .first()
+    )
+    assert row.send_status == "cancelled"
 
 
 @pytest.mark.unit
