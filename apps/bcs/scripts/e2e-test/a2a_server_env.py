@@ -48,13 +48,13 @@ def peer_tls(root):
 
 
 @contextmanager
-def bcs_server(binary, story, root, config, env):
+def bcs_server(binary, story, root, config, env, *, extra_args=()):
     path = root / "bcs-config-pre.json"
     (root / "catalog-labels.toml").write_bytes((Path(__file__).resolve().parents[2] / "configs/catalog-labels.toml").read_bytes())
     path.write_text(json.dumps(config))
     log_path = root / "server.log"
     with log_path.open("w") as log:
-        process = subprocess.Popen([binary, "-c", str(path)], cwd=root, env=env,
+        process = subprocess.Popen([binary, "-c", str(path), *extra_args], cwd=root, env=env,
                                    stdout=log, stderr=log)
         try:
             for _ in range(150):
