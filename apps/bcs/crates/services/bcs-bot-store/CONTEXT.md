@@ -31,7 +31,9 @@ and without `session_token`), it omits both the dedicated `agent_code` column
 and `$.agent_code` from `JSON_SET`. `ensure_bot` omits the cached identity
 so an owner update cannot replay a stale binding over another node's
 change. The store leaves both persisted values untouched, including legacy
-JSON awaiting backfill. Whole-document INSERTs
+JSON awaiting backfill. First Card attachment with no declared identity
+omits the column assignment, preserving any pre-existing Gateway identity.
+Whole-document INSERTs
 omit the `"agent_code"` JSON key on `None` via `skip_serializing_if`. SQLite
 uses `idx_bots_agent_code` and `json_extract`, while MySQL/OceanBase uses
 `idx_agent_code` and `JSON_UNQUOTE(JSON_EXTRACT(...))`; native MySQL CI

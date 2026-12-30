@@ -750,3 +750,54 @@ async fn owner_only_ensure_does_not_replay_a_cached_identity_after_another_node_
     first_task.abort();
     second_task.abort();
 }
+
+#[tokio::test]
+async fn first_gateway_card_preserves_registered_agentpass_identity() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("first-card.sqlite");
+    let mut config = sqlite_server_config(dir.path(), &path);
+    config.security.outbound_url.block_private_networks = false;
+    config.security.outbound_url.allow_loopback = true;
+    let (addr, server, state) = BcsServer::new_with_storage(config).await.unwrap()
+        .run_on_random_port_with_state().await.unwrap();
+    let providers = &state.services.provider_management;
+    let provider = providers.register_provider(bcs_service_api::RegisterProviderCommand {
+        name: "Gateway provider".into(), slug: Some("gateway-provider".into()),
+        webhook_url: Some("https://example.test/provider".into()), admin_callback_url: None,
+        auth_mode: bcs_service_api::ProviderAuthMode::AgentPass, created_by: OWNER_STAFF_NO.into(),
+        protocol_version: None, coordination: None, collaboration_scope: None,
+        caller_capabilities: None, a2a: None,
+    }).await.unwrap();
+    let bot = providers.register_provider_bot(bcs_service_api::RegisterProviderBotCommand {
+        provider_id: provider.provider_id.clone(), provider_admin_token: provider.provider_admin_token.clone(),
+        name: "GatewayBot".into(), summary: None, owners: vec![OWNER_STAFF_NO.into()],
+        provider_bot_ref: "gateway-ref".into(), webhook_url: None,
+        domains: vec![], skills: vec![], scopes: vec![], bot_uuid: None, reject_existing_bot_uuid: true,
+        connection_mode: bcs_service_api::ProviderBotConnectionMode::Gateway,
+        avatar: bcs_service_api::types::bot_profile::AvatarChange::Keep, a2a_supported: false,
+    }).await.unwrap();
+    let id = &bot.bot_uuid;
+    let db = LocalSqliteDbPlugin::new_file(&path).unwrap();
+    let seeded = db.execute(DbStatement::with_params(
+        "UPDATE bcs_bots SET agent_code=?, bot_info=json_set(bot_info,'$.agent_code',?) \
+         WHERE bot_uuid=? AND agent_card IS NULL",
+        vec![PROVIDER_AGENT_CODE.into(), PROVIDER_AGENT_CODE.into(), id.clone().into()],
+    )).await.unwrap();
+    assert_eq!(seeded.affected_rows, 1);
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    assert_db_agent_code_synced(&db, id, PROVIDER_AGENT_CODE, "before card").await;
+    assert_bots_me_registered(&client, addr, "gateway", "before card", PROVIDER_AGENTPASS, id, PROVIDER_AGENT_CODE).await;
+
+    let response = client.put(format!("http://{addr}/providers/{}/bots/{id}/a2a", provider.provider_id))
+        .bearer_auth(&provider.provider_admin_token)
+        .json(&json!({"agent_card": {
+            "name":"GatewayBot", "description":"First card", "version":"1.0",
+            "supportedInterfaces":[{"url":"http://127.0.0.1:9/agent","protocolBinding":"HTTP+JSON","protocolVersion":"1.0"}],
+            "capabilities":{"streaming":true}, "defaultInputModes":["text/plain"], "defaultOutputModes":["text/plain"],
+            "skills":[{"id":"lookup","name":"Lookup","description":"Lookup","tags":[]}]
+        }})).send().await.unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::OK, "{}", response.text().await.unwrap());
+    assert_db_agent_code_synced(&db, id, PROVIDER_AGENT_CODE, "after card").await;
+    assert_bots_me_registered(&client, addr, "gateway", "after card", PROVIDER_AGENTPASS, id, PROVIDER_AGENT_CODE).await;
+    server.abort();
+}
