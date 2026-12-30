@@ -111,7 +111,9 @@ describe('ConversationSidebar pin identity', () => {
       expect(screen.getByRole('button', { name: '取消置顶' })).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: '取消置顶' }));
+    const unpinButton = screen.getByRole('button', { name: '取消置顶' });
+    expect(unpinButton).not.toHaveClass('text-warning');
+    fireEvent.click(unpinButton);
     await waitFor(() =>
       expect(setPin).toHaveBeenCalledWith('conversation:managed', 'bot-b', false),
     );

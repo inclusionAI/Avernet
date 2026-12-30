@@ -192,8 +192,7 @@ export function ConversationBotItemActions(props: ConversationBotItemActionsProp
           loading={pinPending}
           icon={pinActive ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
           className={cn(
-            'h-6 w-6 rounded-md hover:bg-muted',
-            pinActive ? 'text-warning' : 'text-muted-foreground hover:text-foreground',
+            'h-6 w-6 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground',
             iconVisibility,
           )}
           onClick={(event) => {
