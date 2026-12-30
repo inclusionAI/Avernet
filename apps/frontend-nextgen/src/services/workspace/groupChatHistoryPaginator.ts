@@ -1,3 +1,4 @@
+import type { DeliveryStatusView } from '@/domain/collaboration/types';
 import { querySessionDeliveries } from '@/services/backendApi/collaboration/deliveryController';
 import { listSessionMessages } from '@/services/backendApi/collaboration/sessionController';
 import type { ChatMessage } from '@tc-chat/core';
@@ -34,10 +35,20 @@ export class GroupChatHistoryPaginator {
   private loadingMoreFlag = false;
   /** 向上翻页游标：当前已加载消息中最旧的时间戳（毫秒），作为下次请求的 `before`。 */
   private cursor: number | null = null;
+  private deliveryScope = 0;
 
-  constructor(sessionId: string, identityId: string) {
+  constructor(
+    sessionId: string,
+    identityId: string,
+    private readonly onDelivery?: (delivery: DeliveryStatusView) => void,
+  ) {
     this.sessionId = sessionId;
     this.identityId = identityId;
+  }
+
+  /** 视角切换后，旧页面即使稍后返回也不能向新视角发布预览。 */
+  invalidateDeliveryScope(): void {
+    this.deliveryScope += 1;
   }
 
   /** 是否还有更早的历史消息可加载（供 Hook / UI 控制顶部「加载更多」显隐）。 */
@@ -101,6 +112,7 @@ export class GroupChatHistoryPaginator {
    * 当前身份 identityId（bot/human 的 bot_id），供后端按身份视角返回消息。
    */
   private async fetchPage(before?: number): Promise<{ mapped: ChatMessage[]; rawCount: number }> {
+    const scope = this.deliveryScope;
     const params: { limit: number; view_bot_id: string; include_pending: boolean; before?: string } = {
       limit: GROUP_MESSAGE_PAGE_SIZE,
       view_bot_id: this.identityId,
@@ -111,23 +123,32 @@ export class GroupChatHistoryPaginator {
     const rawCount = resp?.data?.length ?? 0;
     const items = [...(resp?.data ?? [])].reverse();
     const mapped = mapGroupHistoryMessages(items, this.sessionId);
-    return { mapped: await this.annotateAbortedRuns(mapped), rawCount };
+    return { mapped: await this.loadDeliveryStatus(mapped, scope), rawCount };
   }
 
   /**
-   * 按投递终态补标历史中的「已终止」消息：历史 DTO 不含 run 终止字段，
-   * 但后端投递状态机持久化了 cancelled 终态（按源消息 ID 可查）。
+   * 复用已授权的本页查询恢复排队状态、补标已终止消息，避免重进会话后等待下一次 WS 变更。
    * delivery 查询接口裸返回数组（无信封），失败经 HTTP 非 2xx 抛出；
    * 任何查询失败降级为原样返回，不阻塞历史加载。
    */
-  private async annotateAbortedRuns(messages: ChatMessage[]): Promise<ChatMessage[]> {
+  private async loadDeliveryStatus(messages: ChatMessage[], scope: number): Promise<ChatMessage[]> {
     const userMessageIds = messages.filter((m) => m.role === 'user').map((m) => m.id);
     if (userMessageIds.length === 0) return messages;
+    let deliveries: DeliveryStatusView[];
     try {
-      const deliveries = await querySessionDeliveries(this.sessionId, userMessageIds);
-      return annotateAbortedRunsFromDeliveries(messages, deliveries);
+      deliveries = await querySessionDeliveries(this.sessionId, userMessageIds);
     } catch {
       return messages;
     }
+    if (!Array.isArray(deliveries)) return messages;
+    if (scope === this.deliveryScope && this.onDelivery) {
+      const visibleIds = new Set(userMessageIds);
+      for (const row of deliveries) {
+        if (row.flow_kind === 'group' && row.kind === 'send' && visibleIds.has(row.message_id)) {
+          this.onDelivery(row);
+        }
+      }
+    }
+    return annotateAbortedRunsFromDeliveries(messages, deliveries);
   }
 }

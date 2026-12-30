@@ -27,6 +27,7 @@ export function useWsReconnectNonce(provider: GroupChatProvider | null, onReconn
     if (wsReconnectNonce === lastNonceRef.current) return;
     lastNonceRef.current = wsReconnectNonce;
     if (!provider) return;
+    provider.invalidateDeliveryScope?.();
     void provider
       .reconnect()
       .then(() => onReconnected?.())

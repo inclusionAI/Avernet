@@ -270,6 +270,21 @@ ManagerWorker groups, only the manager Bot can be selected; worker Bots remain
 listed with their role badges and `ALL-Bots` is not offered. Bot avatars reuse the
 same configured image and ID-based fallback as the member list.
 
+The [processing list](src/pages/Workspace/components/GroupChatPane/GroupChatCollabPanel.tsx)
+shows authorized deliveries for Human viewers, including members with a legacy
+`auto` or `muted` mode. The [delivery hook](src/pages/Workspace/hooks/useMessageDeliveries.ts)
+merges send acknowledgments, live events and status snapshots for loaded messages
+by delivery ID and version. An `absent` viewer can see a read-only snapshot when
+available. Changing identity or message scope clears previous previews.
+See [queue visibility tests](test/pages/Workspace/components/GroupChatPane/GroupChatQueueVisibility.test.tsx)
+and [delivery synchronization tests](test/services/workspace/groupChatDeliverySync.test.ts).
+
+The [group message filter](src/services/workspace/groupSilentReply.ts) suppresses
+standalone assistant `NO_REPLY` markers and temporarily holds potential streaming
+prefixes. A completed `NO` remains visible unless the original final frame
+confirms a silent reply. SDK completion and other messages in the same run are
+preserved. See [message visibility tests](test/pages/Workspace/hooks/groupChatVisibility.test.ts).
+
 ## Group message sender identity
 
 The [group Provider](src/services/workspace/groupChatProvider.ts) normalizes live
