@@ -614,12 +614,13 @@ class TestGuardService:
 
 class TestOrchestrator:
     @staticmethod
-    def _mk_orchestrator(script: list[str] | None = None):
+    def _mk_orchestrator(script: list[str] | None = None, spawn_keys: bool = False):
         stub = StubLLMProvider(script=script or [])
         parser = DecisionParser()
         guards = GuardService()
         config = AgentSwarmConfig(
-            orchestration=AgentSwarmOrchestrationConfig(repair_max=2),
+            orchestration=AgentSwarmOrchestrationConfig(
+                repair_max=2, spawn_keys_enabled=spawn_keys),
         )
         return Orchestrator(llm=stub, parser=parser, guards=guards, config=config)
 
@@ -637,6 +638,45 @@ class TestOrchestrator:
         assert len(result["spawn"]) == 1
         assert result["spawn"][0].name == "researcher1"
 
+    def test_gate_hides_keys_while_the_fleet_cannot_decode_them(self):
+        # Rollout gate: with the field off, nothing about keys reaches the
+        # model, the stored decision, or the dispatched envelope — a
+        # volunteered key is dropped rather than written.
+        script = [json.dumps({
+            "kind": "spawn_agent",
+            "agents": [{"name": "researcher1", "objective": "do task A",
+                        "key": "t01-01"}],
+        })]
+        orch = self._mk_orchestrator(script)
+        run = _mk_run()
+        state = RunState(run=run)
+        exchange: list[dict] = []
+
+        asyncio.run(orch.decide_turn(
+            run, state, lambda rid: [],
+            on_llm_exchange=lambda s, u, raw, usage, decision: exchange.append(decision),
+        ))
+
+        assert orch._system_prompt(run).find("key") == -1
+        assert "key" not in orch._build_prompt(run, state, lambda rid: [])
+        assert "key" not in exchange[0]["agents"][0]
+
+    def test_gate_on_asks_for_keys_and_keeps_them(self):
+        script = [json.dumps({
+            "kind": "spawn_agent",
+            "agents": [{"name": "researcher1", "objective": "do task A",
+                        "key": "t01-01"}],
+        })]
+        orch = self._mk_orchestrator(script, spawn_keys=True)
+        run = _mk_run()
+        state = RunState(run=run)
+
+        result = asyncio.run(orch.decide_turn(run, state, lambda rid: []))
+
+        assert result["spawn"][0].key == "t01-01"
+        assert '"key":"..."' in orch._build_prompt(run, state, lambda rid: [])
+        assert "Give every spawn a key" in orch._system_prompt(run)
+
     def test_one_batch_retrying_the_same_failed_subtask_spawns_once(self):
         # Both copies name a work item whose worker failed, so the objective
         # and the key are both retired and both dedup paths let a retry
@@ -652,7 +692,7 @@ class TestOrchestrator:
                      "key": "t01-01"},
                 ],
             }),
-        ])
+        ], spawn_keys=True)
         run = _mk_run()
         state = RunState(run=run)
         state.spawned_keys = {"t01-01"}
@@ -1656,7 +1696,7 @@ class TestOrchestrator:
     def test_prompt_names_the_live_agents(self):
         # A count cannot tell the model which subtasks are already being
         # worked on, which is what made it re-dispatch them; the roster can.
-        orch = self._mk_orchestrator([])
+        orch = self._mk_orchestrator([], spawn_keys=True)
         run = _mk_run()
         state = RunState(run=run)
         roster = (
@@ -1687,7 +1727,8 @@ class TestOrchestrator:
         assert "(6 more not shown)" in prompt
 
     def test_decide_turn_passes_the_live_roster_to_the_prompt(self):
-        orch = self._mk_orchestrator([json.dumps({"kind": "wait", "refs": []})])
+        orch = self._mk_orchestrator(
+            [json.dumps({"kind": "wait", "refs": []})], spawn_keys=True)
         run = _mk_run()
         state = RunState(run=run)
         asked: list[str] = []
@@ -1719,7 +1760,7 @@ class TestOrchestrator:
                             "objective": "reworded: research it again",
                             "key": "t01-01"}],
             }),
-        ])
+        ], spawn_keys=True)
         run = _mk_run()
         state = RunState(run=run)
         state.spawned_keys = {"t01-01"}

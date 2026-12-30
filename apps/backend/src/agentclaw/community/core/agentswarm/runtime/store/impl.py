@@ -48,6 +48,7 @@ def _failed_view(agent: Agent) -> dict[str, str]:
     return {
         "name": agent.name,
         "objective": agent.task_spec.objective,
+        "key": agent.task_spec.key,
         "error": agent.error or "",
     }
 

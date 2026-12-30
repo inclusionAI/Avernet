@@ -145,7 +145,8 @@ class DecisionParser:
                     return DecisionParse(decision=None, error="spawn requires name and objective")
                 boundaries = a.get("boundaries") or ""
                 parent_goal = a.get("parent_goal") or ""
-                key = a.get("key") or ""
+                key_raw = a.get("key")
+                key = "" if key_raw is None else key_raw
                 if not isinstance(key, str):
                     return DecisionParse(decision=None, error="spawn key must be a string")
                 for field_name, value in (

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from agentclaw.community.log import get_logger
 import time
 import uuid
@@ -166,7 +167,7 @@ def decision_to_dict(decision: Decision) -> dict[str, Any]:
                     "output_schema": e.output_schema,
                     "boundaries": e.boundaries,
                     "parent_goal": e.parent_goal,
-                    "key": e.key,
+                    **({"key": e.key} if e.key else {}),
                 }
                 for e in decision.agents
             ],
@@ -180,6 +181,14 @@ def decision_to_dict(decision: Decision) -> dict[str, Any]:
     if isinstance(decision, FinishDecision):
         return {"kind": decision.kind.value, "answer": decision.answer}
     return {"kind": getattr(decision, "kind", None)}
+
+
+def _without_spawn_keys(parse: DecisionParse) -> DecisionParse:
+    """The parsed turn as it would have arrived before ``key`` existed."""
+    if not isinstance(parse.decision, SpawnDecision):
+        return parse
+    return replace(parse, decision=SpawnDecision(
+        agents=tuple(replace(a, key="") for a in parse.decision.agents)))
 
 
 class Orchestrator:
@@ -205,6 +214,10 @@ class Orchestrator:
         # provider costs one call, not one per turn.
         self._summaries: dict[str, dict[str, str]] = {}
         self._summary_attempts: set[tuple[str, str]] = set()
+        # Rollout gate: keys are written, asked for and deduped on only when
+        # every reader can decode them (see AgentSwarmOrchestrationConfig).
+        self._spawn_keys = bool(
+            getattr(config.orchestration, "spawn_keys_enabled", False))
 
     async def decide_turn(
         self,
@@ -545,6 +558,11 @@ class Orchestrator:
                     )
                     continue
 
+            if not self._spawn_keys:
+                # The gate: nothing downstream may see a key while the fleet
+                # cannot decode one, so the turn behaves exactly as before the
+                # field existed — the stored decision included.
+                parse = _without_spawn_keys(parse)
             if on_llm_exchange is not None:
                 on_llm_exchange(
                     request.system_prompt, request.user_prompt,
@@ -699,8 +717,10 @@ class Orchestrator:
             shown = state.failed_agents[-_PROMPT_MAX_FAILED:]
             rendered = "; ".join(
                 f"agent={f.get('name')!r} "
-                f"objective={_one_line(f.get('objective'), 160)!r} "
-                f"error={_one_line(f.get('error'), _PROMPT_MAX_FAILED_ERROR_CHARS)!r}"
+                f"objective={_one_line(f.get('objective'), 160)!r}"
+                + (f" key={_one_line(f['key'], _PROMPT_MAX_KEY_CHARS)!r}"
+                   if self._spawn_keys and f.get("key") else "")
+                + f" error={_one_line(f.get('error'), _PROMPT_MAX_FAILED_ERROR_CHARS)!r}"
                 for f in shown
             )
             hidden = len(state.failed_agents) - len(shown)
@@ -723,7 +743,7 @@ class Orchestrator:
                 objective = _one_line(
                     a.get("objective"), _PROMPT_MAX_IN_FLIGHT_OBJECTIVE_CHARS)
                 part = f"agent={a.get('name', '')!r} objective={objective!r}"
-                if a.get("key"):
+                if self._spawn_keys and a.get("key"):
                     part += f" key={_one_line(a['key'], _PROMPT_MAX_KEY_CHARS)!r}"
                 parts.append(part)
             hidden = len(in_flight_agents) - len(shown)
@@ -747,7 +767,7 @@ class Orchestrator:
             f"{cap_note_line}"
             f"\n"
             f"Respond with one JSON decision only.\n"
-            f'{{"kind":"spawn_agent","agents":[{{"name":"...","objective":"...","key":"..."}}]}} or\n'
+            f'{{"kind":"spawn_agent","agents":[{{"name":"...","objective":"..."{self._key_example()}}}]}} or\n'
             f'{{"kind":"wait","refs":["agent_name"],"mode":"all"}} (or "refs":[] to wait for every agent still in flight) or\n'
             f'{{"kind":"handoff","target":"agent_role"}} or\n'
             f'{{"kind":"finish","answer":"..."}}'
@@ -791,7 +811,7 @@ class Orchestrator:
             f"{head}"
             f"Error: {error}\n\n"
             f"Please respond with exactly one JSON object matching one of:\n"
-            f'{{"kind":"spawn_agent","agents":[{{"name":"...","objective":"..."}}]}}\n'
+            f'{{"kind":"spawn_agent","agents":[{{"name":"...","objective":"..."{self._key_example()}}}]}}\n'
             f'{{"kind":"wait","refs":["..."],"mode":"all"}}  (or "refs":[] for all in flight)\n'
             f'{{"kind":"handoff","target":"..."}}\n'
             f'{{"kind":"finish","answer":"..."}}\n\n'
@@ -813,17 +833,13 @@ class Orchestrator:
             "into sub-tasks, spawn agents to execute them in parallel, wait for their "
             "results, and finish with a coherent answer. The user prompt reports "
             "routed_results (results delivered), in_flight_agents (spawned agents "
-            "still running) with the in_flight list naming each one's objective "
-            "and key, failed_agents (agents that ended in failure and will "
+            "still running) with the in_flight list naming each one's objective"
+            "{key_roster}, failed_agents (agents that ended in failure and will "
             "never deliver a result), and recent_guard_rejections (spawn entries "
             "the safety guards skipped — those agents were dropped, not "
             "scheduled). Work already in the in_flight list is NOT free to "
             "re-dispatch: wait for it, and only replace it once it appears in "
-            "failed_agents. Give every spawn a key naming its unit of work and "
-            "reuse that exact key if the work has to be retried later: a key "
-            "that matches a live or delivered agent is dropped as a duplicate, "
-            "which is how a re-planned objective is kept from becoming a second "
-            "agent for the same subtask. A failure does not un-ask the subtask: "
+            "failed_agents.{key_rule} A failure does not un-ask the subtask: "
             "if the goal still "
             "needs that part, dispatch a replacement agent for it (its objective "
             "is free to reuse — a failed agent no longer holds one); if the "
@@ -851,7 +867,8 @@ class Orchestrator:
             "You have no pre-authored plan; "
             "you decide what to do next. Available agent roles: {names}. "
             "Respond with exactly one JSON decision per turn — no other text."
-        ).format(names=names)
+        ).format(names=names, key_roster=self._key_roster(),
+                 key_rule=self._key_rule())
         persona = state.active_persona if state is not None else None
         if persona is None:
             return base
@@ -859,6 +876,23 @@ class Orchestrator:
         if persona.instructions:
             prefix += f" Follow these instructions: {persona.instructions}"
         return f"{prefix} {base}"
+
+    def _key_roster(self) -> str:
+        return " and key" if self._spawn_keys else ""
+
+    def _key_rule(self) -> str:
+        if not self._spawn_keys:
+            return ""
+        return (
+            " Give every spawn a key naming its unit of work and reuse that "
+            "exact key if the work has to be retried later: a key that matches "
+            "a live or delivered agent is dropped as a duplicate, which is how "
+            "a re-planned objective is kept from becoming a second agent for "
+            "the same subtask."
+        )
+
+    def _key_example(self) -> str:
+        return ',"key":"..."' if self._spawn_keys else ""
 
     @staticmethod
     def _resolve_persona(run: Run, target: str) -> Any:
