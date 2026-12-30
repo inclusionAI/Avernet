@@ -10,6 +10,7 @@ from agentclaw.community.core.bot_management.services.bot_service import (
     BotNotFoundError,
 )
 from agentclaw.community.core.engine_runtime.bot_lookup import RuntimeBotLookup
+from agentclaw.community.core.engine_runtime.relay import EngineRuntimeRelay
 from agentclaw.community.core.engine_runtime.stage import resolve_stage_device_context
 from tests.community.core.engine_runtime.test_connection import _Devices, _svc
 from tests.community.core.engine_runtime.test_relay import (
@@ -71,7 +72,7 @@ def make_runtime():
     publishes = _PublishRepo(
         {PK: [_PublishRecord({"binding": {"online": 930, "verify": 920}})]}
     )
-    bindings = _BindingStatusRepo({920: "ACTIVE"})
+    bindings = _BindingStatusRepo({1: "ACTIVE", 920: "ACTIVE", 930: "ACTIVE"})
     relay = _relay(
         bot_service=bots,
         resolver=resolver,
@@ -80,6 +81,9 @@ def make_runtime():
         publish_repo=publishes,
         binding_repo=bindings,
     )
+    # The relay under test is the production forwarding path itself, not a
+    # stand-in for it; the binding rows above model live (ACTIVE) runtimes.
+    assert isinstance(relay, EngineRuntimeRelay)
     return SimpleNamespace(
         rows=rows,
         bots=bots,

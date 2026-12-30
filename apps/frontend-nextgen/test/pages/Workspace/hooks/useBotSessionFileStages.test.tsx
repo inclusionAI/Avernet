@@ -22,13 +22,20 @@ beforeEach(() => {
   jest.clearAllMocks();
   service.loadReady.mockResolvedValue({ ok: true, data: { items: [], total: 0 } });
   service.remove.mockResolvedValue({ ok: true, data: true });
+  service.fetchBlob.mockResolvedValue({ ok: true, data: new Blob(['content']) });
+  Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: jest.fn(() => 'blob:download') });
+  Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: jest.fn() });
   service.resolveContentUrl.mockReturnValue('/content');
   service.resolveExternalDownloadUrl.mockResolvedValue('/external');
   jest.mocked(isLargeBotSessionFile).mockReturnValue(false);
   jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
   jest.spyOn(window, 'open').mockImplementation(() => null);
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+  jest.restoreAllMocks();
+  Reflect.deleteProperty(URL, 'createObjectURL');
+  Reflect.deleteProperty(URL, 'revokeObjectURL');
+});
 
 it.each(['online', undefined] as const)('文件列表/删除/下载/预览 stage=%p，与现有缺省请求兼容', async (stage) => {
   const args = stage ? ([stage] as const) : [];
@@ -44,7 +51,7 @@ it.each(['online', undefined] as const)('文件列表/删除/下载/预览 stage
   await act(async () => {
     await result.current.downloadFile(file);
   });
-  expect(service.resolveContentUrl).toHaveBeenLastCalledWith(
+  expect(service.fetchBlob).toHaveBeenLastCalledWith(
     'bot',
     's1',
     'r1',
@@ -55,6 +62,8 @@ it.each(['online', undefined] as const)('文件列表/删除/下载/预览 stage
     undefined,
     undefined,
   );
+  expect(URL.createObjectURL).toHaveBeenCalledWith(expect.any(Blob));
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:download');
   await act(async () => {
     await result.current.previewFile(file);
   });

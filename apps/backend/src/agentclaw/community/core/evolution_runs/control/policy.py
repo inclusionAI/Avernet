@@ -4,6 +4,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 
+BOT_EVALUATION_SECONDS = 4 * 3600 + 30 * 60
 BOT_KEYWORDS = "bot-keywords@1.0.0"
 
 
@@ -12,7 +13,7 @@ def bot_evaluation_profiles(evaluator_ref: str) -> dict[str, dict]:
         BOT_KEYWORDS: {
             "kind": "bot",
             "total": None,
-            "timeout_s": 3000,
+            "timeout_s": BOT_EVALUATION_SECONDS,
             "evaluator_ref": evaluator_ref,
         }
     }
@@ -54,6 +55,7 @@ class MountedPolicy:
     dynamic_bot_targets: bool = False
     self_service_bot_profile: str = ""
     self_service_max_active_runs: int = 3
+    bot_run_defaults: dict = field(default_factory=dict)
     bot_strategy_sources: Mapping[str, str] = field(default_factory=dict)
 
     def default_evaluator_ref(self, kind: str) -> str:

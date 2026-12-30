@@ -78,6 +78,16 @@ are load-bearing and must survive any refactor:
 Adding a group means adding a router, not a relay method: `call()` is a generic
 forward on purpose.
 
+### Active binding gate
+
+Before any dial, the relay re-reads the resolved binding through
+`DeviceBindingRepository` and accepts only `ACTIVE` status (the same whitelist as
+`stage._binding_is_active`). A `PENDING` binding, a missing or unreadable row,
+or any other stored status fails closed with `EngineDeviceNotReadyError` (409
+`"Bot device is not ready"`, retryable) instead of forwarding and surfacing a
+502. Refusals log INFO; a lookup failure logs ERROR and still answers the same
+not-ready error.
+
 ### Opt-in session source windows
 
 `SessionSourceListingService` consumes the existing relay after the operator
@@ -207,3 +217,14 @@ bundled adapter's `decode_session_key`. This prevents an ID from changing the
 relay URL's path or query. Ordinary colon-bearing IDs retain their wire form.
 See the [public API contract](../../../../../docs/openapi-v1/README.md#session-id-path-transport)
 and [transport regression tests](../../../../../tests/community/adapters/http/openapi_v1/engine_runtime/test_session_id_transport.py).
+
+### Released online bindings
+
+A historical successful publication does not make a RELEASED online binding
+usable. Runtime resolution rejects that binding with EngineStageNotLiveError
+(the existing stage-unavailable response), without falling back to older
+publications or the draft workspace. Catalog online availability excludes the
+same released bindings. The conversation directory and global search request
+the online-stage catalog, so service Bots without an available online binding
+are excluded before session loading. Bot management remains a separate catalog
+and continues to expose lifecycle operations for unavailable Bots.

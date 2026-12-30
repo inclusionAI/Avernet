@@ -79,6 +79,7 @@ async fn a_live_partition_owner_is_not_displaced_and_hands_over_on_request() {
         from: owned.clone(),
         target: instance("b"),
         grace: Duration::from_secs(5),
+        resume_cursor: None,
     };
     let HandoffOutcome::Accepted(record) = connectors.handoff(request).await.unwrap() else {
         panic!("handoff");

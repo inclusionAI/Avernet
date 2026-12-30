@@ -183,7 +183,9 @@ class BotCreateEngineProperties(BaseModel):
     )
     template_config: dict[str, Any] = Field(
         description=(
-            "Template configuration. Either hand-written application-coding "
+            "Template configuration. For a registered personal cloud OpenClaw "
+            "profile send its template_type and an empty object. Otherwise "
+            "either hand-written application-coding "
             "properties, or a template-factory snapshot (identified by "
             "template_key + template_uid) echoed verbatim from "
             "bot-templates/available-tc-list; platform-managed identity and "

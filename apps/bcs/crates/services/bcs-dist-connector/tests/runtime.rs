@@ -302,7 +302,8 @@ async fn the_registration_is_kept_alive_during_the_drain_grace_period() {
 #[tokio::test]
 async fn a_feed_outage_does_not_let_the_registration_expire() {
     use bcs_service_api::port::repo::distributed::dispatch::{
-        ClaimOutcome, CommandDelivery, CommandFeedPort, DispatchClaimRequest, DispatchQueuePort, ResumeOwnedDispatch,
+        ClaimOutcome, CommandDelivery, CommandFeedPort, DispatchClaimRequest, DispatchQueuePort,
+        PartitionAssignment, ResumeOwnedDispatch,
     };
     /// A queue whose command feed fails on every read.
     struct BrokenFeed;
@@ -311,10 +312,7 @@ async fn a_feed_outage_does_not_let_the_registration_expire() {
         async fn receive(&mut self, _: std::num::NonZeroU32, _: Duration) -> Result<Vec<CommandDelivery>, StoreError> {
             Err(StoreError::NotApplied { code: "store_not_applied".into() })
         }
-        async fn ack(&mut self, _: &CommandDelivery) -> Result<(), StoreError> {
-            Ok(())
-        }
-        fn assign(&mut self, _: &[u32]) {}
+        fn assign(&mut self, _: &[PartitionAssignment]) {}
     }
     struct BrokenQueue;
     #[async_trait]

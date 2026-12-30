@@ -116,12 +116,21 @@ worker cannot trigger duplicate allocations or overwrite a newer claim.
     owners are returned and an empty list returns `[]`; non-allowlisted rows remain
     `pending` until superseded by a newer warn or expired by the 24h TTL.
   - Pending `recycle` rows whose Bot is no longer `RECYCLED` are cancelled.
+- `POST /api/internal/dormant/mark-sent` transitions notification delivery status:
+  - `pending` + `success=true` → `sent` (`error_msg=None`); `pending` + `success=false` → `failed` (requires `error_msg`).
+  - `failed` + `success=true` idempotently promotes the row to `sent` and clears `error_msg` for non-`warn` notifications and for `warn` notifications within the 24-hour `WARN_STALE_TTL_HOURS` window so a subsequent same-day retry that delivers the notification is recognized by the delivered-warn cooldown gate; stale `failed` `warn` rows older than 24 hours and `failed` + `success=false` return `already_resolved` without mutating state.
+  - `sent` and `cancelled` are terminal states and always return `already_resolved` without mutating state.
 - Recycle cooldown timing uses the earliest delivered warn in `ac_bot_dormant_notify_log`
   (`notify_type='warn'`, `notify_source='internal_scan'`, `dry_run=0`,
   `send_status='sent'`, `gmt_create > last_active`, `gmt_create >= gate_effective_from`)
-  on a unified naive UTC clock. When `gate_effective_from` is missing or invalid,
-  auto-recycle fails safe (enqueues warn only). `ac_bot_dormant_check_audit` is
-  audit-only and no longer participates in recycle gating.
+  on a unified naive UTC clock. `cooldown_days` is computed by
+  `datetime_utils.compute_cooldown_days()` with a 10-minute scheduled-scan
+  startup jitter tolerance (`COOLDOWN_JITTER_TOLERANCE = timedelta(minutes=10)`)
+  so small daily cron timing drift does not truncate elapsed cooldown days,
+  while `days_inactive` remains strict `(now - last_active).days`. When
+  `gate_effective_from` is missing or invalid, auto-recycle fails safe (enqueues
+  warn only). `ac_bot_dormant_check_audit` is audit-only and no longer
+  participates in recycle gating.
 - `POST /api/internal/dormant/trigger-scan` shares the database-backed
   distributed scan lock in `ac_bot_restart_lock` (`(__system__, dormant_scan)`,
   acquired, renewed via `BotRestartLockRepositoryProtocol.renew`, and reclaimed

@@ -83,7 +83,8 @@ export function useWorkOrders() {
         void fetchList(); // 竞态：可能已被他人处理，刷新以同步按钮显隐
         return false;
       }
-      toast.success('已同意');
+      if (r.notice) toast.info(r.notice);
+      else toast.success('已同意');
       removeItem(workOrderId);
       void refreshUnreadCount();
       return true;

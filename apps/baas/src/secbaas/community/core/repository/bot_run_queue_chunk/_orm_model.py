@@ -2,7 +2,6 @@ from sqlalchemy import (
     TIMESTAMP,
     BigInteger,
     Column,
-    Index,
     Integer,
     String,
     Text,
@@ -31,10 +30,7 @@ class BotRunQueueChunkModel(Base):
     content = Column(Text, nullable=True)
     metadata_ = Column("metadata", Text, nullable=True)
 
-    __table_args__ = (
-        UniqueConstraint("run_id", "seq", name="uk_run_seq"),
-        Index("idx_run_seq", "run_id", "seq"),
-    )
+    __table_args__ = (UniqueConstraint("run_id", "seq", name="uk_run_seq"),)
 
     def to_record(self) -> BotRunQueueChunkRecord:
         return BotRunQueueChunkRecord(

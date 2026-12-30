@@ -229,8 +229,9 @@ class TestGetBotBindingPublic:
         assert "token" not in bot["ext"]
         assert bot["ext"]["arch_domain"] == "测试架构域"
 
+    @pytest.mark.parametrize("binding_status", ["ACTIVE", "RELEASED"])
     def test_service_bot_returns_online_binding_by_default(
-        self, client, mock_bot_repo, mock_publish_repo, mock_binding_repo
+        self, client, mock_bot_repo, mock_publish_repo, mock_binding_repo, binding_status
     ):
         mock_bot_repo.get_unique_by_id.return_value = {
             "id": 10,
@@ -249,12 +250,17 @@ class TestGetBotBindingPublic:
             )
         ]
 
+        mock_binding_repo.get_by_id.return_value = SimpleNamespace(id=2002, status=binding_status)
         resp = client.get("/api/public/bots/service_001/binding")
 
         assert resp.status_code == 200
-        assert resp.json()["data"]["binding_id"] == 2002
+        if binding_status == "RELEASED":
+            assert resp.json()["success"] is False
+            assert resp.json()["data"] is None
+        else:
+            assert resp.json()["data"]["binding_id"] == 2002
         mock_publish_repo.list_by_source_bot.assert_called_once_with(10, "prod")
-        mock_binding_repo.get_by_id.assert_not_called()
+        mock_binding_repo.get_by_id.assert_called_once_with(2002)
 
     def test_service_bot_can_request_draft_binding(
         self, client, mock_bot_repo, mock_publish_repo

@@ -19,6 +19,7 @@ from agentclaw.community.core.skill_center.services.skill_publish_service import
     SkillPublishService,
     VALID_TRANSITIONS,
 )
+from agentclaw.community.plugin_api.skill_center_gateway import SkillCenterVisibility
 from agentclaw.community.plugins.local.oss_storage import MockObjectStoragePlugin
 
 
@@ -247,6 +248,29 @@ class TestPublish:
 
         payload = sc_client.upload_and_publish.call_args[0][0]
         assert payload["skillCode"] == ""
+
+    def test_publish_payload_visibility_is_private(self):
+        """SC 发布 wire 契约仅接受 PUBLIC/PRIVATE；payload 不得携带 INTERNAL。
+
+        旧行为硬编码 ``"visibility": "INTERNAL"``，被 SkillCenter 以
+        400 ILLEGAL_PARAMETER ``visibility must be PUBLIC or PRIVATE`` 拒绝，
+        发布 100% 失败。修复后引用生产枚举常量并 fail-closed 默认 PRIVATE，
+        与 space_skill_publication_task 的既有生产发布路径一致。
+        """
+        skill = _make_skill()
+        svc, _, sc_client, _, _ = _make_service(skill=skill)
+
+        result = svc.publish("1")
+
+        assert result["success"] is True
+        payload = sc_client.upload_and_publish.call_args[0][0]
+        assert "visibility" in payload
+        # 字面断言（期望值不得由被测生产常量派生）
+        assert payload["visibility"] == "PRIVATE"
+        # 负向反例：根因值必须消失
+        assert payload["visibility"] != "INTERNAL"
+        # 契约词表 pin：值域来自生产枚举
+        assert payload["visibility"] in {e.value for e in SkillCenterVisibility}
 
 
 # ── query_status() ───────────────────────────────────────────────────

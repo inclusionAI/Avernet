@@ -49,8 +49,12 @@ API 入口为 `GET /api/bench/compression/runs`、`GET /api/bench/compression/ru
 ## 数据口径
 
 - 事件和实例聚合由 `/api/runs/:flowId/compression`、`/api/compression/overview` 读取。
+- 运行时间线在 `evidence.compression.structuredContext.stats.steps` 有上报时，按原顺序展示最多 64 个步骤的技术、输入/输出 token、耗时和触发规则。步骤来自事件记录，合并已有投影时保留；只有旧版 `stepsApplied` 技术名称时，仍显示原有标签，不推断分步指标。步骤不计入事件数或聚合 token。
 - `flow_runs` 是实例覆盖率的分母；没有 compression observation 的运行显示为「未观测」，不等同于压缩率为 0。
 - `fallback`、`error`、`skipped` 和「已进入 prompt」等状态来自上报事件；前端不会从普通运行日志猜测压缩结果。
+- 运行详情的「压缩实验分组」来自该条结构化上下文事件的 `evidence.compression.structuredContext.stats.arm`（`baseline` 或 `experiment`），不是整条运行的全局分组。未上报或取值无效时不显示标签，不据此推断是否压缩、生效或提升质量，也不改变聚合指标或离线实验结果。
+- 运行时间线只从 `evidence.compression.structuredContext.stats.evidence` 读取「关键字段一致性」。单次运行 API 的 `events[].compression.evidenceFields` 最多返回 32 个有效条目，每条包含 `field`、可选的 `consumer`、`status` 和 `missingLayers`。有事件投影时合并保留，未部署投影表时仍可从事件日志读取；不从旧版根级统计、会话或投影元数据推断，也不返回摘要、源路径或原值。
+- 这项检查只比较**压缩后结构化值 → 构建器序列化的同一字段 → 主调用交给 OpenClaw 宿主的同一字段**；不验证压缩前内容或模型提供商是否收到。三层都观测到才有「一致」(`match`) 或「不一致」(`mismatch`)；任一层缺失则为「无法核对」(`unavailable`)，并列出 `structured`、`prompt`、`finalRequest` 中缺失的观测层。未上报或没有有效条目的历史运行不显示该区块。字段条目不计入聚合指标，也不进入大盘或离线实验。
 - 读 API 不可用时，页面显示能力不可用原因，不展示伪造的指标。
 
 ## 入口变更

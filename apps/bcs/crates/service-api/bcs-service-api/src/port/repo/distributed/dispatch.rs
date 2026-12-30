@@ -182,6 +182,23 @@ pub trait DispatchQueuePort: Send + Sync {
     ) -> Result<Vec<Did>, StoreError>;
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartitionAssignment {
+    /// Exact ownership claim (partition and epoch) for this assigned partition.
+    pub claim: super::ownership::ShardClaim,
+    /// Optional canonical stream cursor (`<major>-<minor>`) from a planned handoff.
+    /// Applied only when the partition transitions to this assignment; ignored if
+    /// this exact claim is already assigned.
+    pub resume_cursor: Option<String>,
+}
+
+impl PartitionAssignment {
+    /// The command partition number (`claim.shard.0`).
+    pub fn partition(&self) -> u32 {
+        self.claim.shard.0
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct CommandDelivery {
     pub hop: HopMetadata,
@@ -201,11 +218,29 @@ pub trait CommandFeedPort: Send {
         max: NonZeroU32,
         timeout: Duration,
     ) -> Result<Vec<CommandDelivery>, StoreError>;
-    /// Reliable takeover/no-action determination, NOT remote completion.
-    async fn ack(&mut self, delivery: &CommandDelivery) -> Result<(), StoreError>;
-    /// Read only these partitions from now on (the ones this instance owns).
-    /// Reads already in flight may still deliver; the claim decides.
-    fn assign(&mut self, partitions: &[u32]);
+    /// Read only these partition assignments from now on (the ones this instance owns).
+    /// Revoked partitions stop reading immediately; already-assigned partitions with
+    /// the same `ShardClaim` keep their in-memory cursors and in-flight read.
+    fn assign(&mut self, assignments: &[PartitionAssignment]);
+    /// Synchronous local completion hook (zero store I/O). Marks `delivery` handled
+    /// and returns the partition's current contiguous handled cursor (`<major>-<minor>`)
+    /// bound to its currently assigned `ShardClaim`, if any.
+    fn mark_handled(
+        &mut self,
+        delivery: &CommandDelivery,
+    ) -> Option<(super::ownership::ShardClaim, String)> {
+        let _ = delivery;
+        None
+    }
+    /// Current contiguous handled cursor (`<major>-<minor>`) for `partition`,
+    /// bound to the `ShardClaim` currently assigned to this feed. Zero store I/O.
+    fn handled_cursor(
+        &self,
+        partition: u32,
+    ) -> Option<(super::ownership::ShardClaim, String)> {
+        let _ = partition;
+        None
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

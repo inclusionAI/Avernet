@@ -7,7 +7,7 @@
 //   跳转带 Bot 名称过滤(装配层 ?keyword)定位到该 Bot;
 // - 筛选菜单打开期间经触发器 data-state=open 在行容器上钉住操作区显隐与标题让位(group-has 变体);
 // - 显隐下沉到 icon 级(2026-11-04 重构):操作组仅 hover/键盘/触屏显示,展开态不再整组钉住;
-//   收起按钮与会话操作同组显隐(2026-11-05 回归修正:鼠标移开应与其它操作一起隐藏);
+//   展开箭头由左侧 Bot 行承载，右侧仅保留会话与管理动作。
 //   激活了特殊条件的单个 icon 常显(🔍 检索/实例标记、归属/范围筛选非默认项),其余 hover 才出现。
 //   容器不再整体 opacity(父子相乘会把常显 icon 一并隐藏),群发条件逐 icon 重复保持等价语义。
 // - 操作组钉住(2026-12-21,产品反转 #3614):选中行 + 展开行整组常驻(pinned,「点开即操作」),
@@ -16,7 +16,7 @@ import type { ConversationOrigin, ConversationSessionScope } from '@/domain/conv
 import { IconButton } from '@/components/ui';
 import type { ChatBotView } from '@/services/workspace/botSessionService';
 import { cn } from '@/utils/cn';
-import { Bot, ChevronDown, Plus, UserMinus } from 'lucide-react';
+import { Bot, Plus, UserMinus } from 'lucide-react';
 import { Points } from '@/tracking/points';
 import { Tracert } from '@/utils/tracert';
 import { ConversationOriginFilter } from './ConversationOriginFilter';
@@ -25,8 +25,6 @@ import { ConversationSessionSearchIconButton } from './ConversationSessionSearch
 export interface ConversationBotItemActionsProps {
   /** 行 Bot:筛选 botId / 埋点参数 / 「Bot 管理」菜单项回调透传。 */
   bot: ChatBotView;
-  /** 当前 Bot 是否展开；展开时在操作组首位展示收起入口。 */
-  expanded: boolean;
   /** 他人发起只读视角:新建入口不渲染(检索/筛选/「Bot 管理」保留,后者是管理动作非会话动作)。 */
   isOthers: boolean;
   /** Bot 非可用态(FAILED/PENDING):会话类入口不渲染;「更多操作」入口常驻显示(2026-10-21 运维直达)。 */
@@ -53,8 +51,6 @@ export interface ConversationBotItemActionsProps {
   scope: ConversationSessionScope;
   onOriginChange(origin: ConversationOrigin): void;
   onScopeChange(scope: ConversationSessionScope): void;
-  /** 收起当前 Bot 的会话列表。 */
-  onCollapse(): void;
   /** 新建会话(新建埋点随入口内聚)。 */
   onCreateSession(): void;
   /** 新建会话在途：按钮转 loading 并禁用，避免重复提交。 */
@@ -75,7 +71,6 @@ export interface ConversationBotItemActionsProps {
 export function ConversationBotItemActions(props: ConversationBotItemActionsProps) {
   const {
     bot,
-    expanded,
     isOthers,
     unavailable,
     pinned,
@@ -92,7 +87,6 @@ export function ConversationBotItemActions(props: ConversationBotItemActionsProp
     scope,
     onOriginChange,
     onScopeChange,
-    onCollapse,
     onCreateSession,
     createSessionPending = false,
     onSearchToggle,
@@ -117,28 +111,12 @@ export function ConversationBotItemActions(props: ConversationBotItemActionsProp
         'absolute top-1/2 right-2 z-10 flex -translate-y-1/2 items-center gap-0.5 pl-2.5',
         'mask-[linear-gradient(to_right,transparent,black_10px)]',
         // 遮盖底撤除:按钮 hover 自带 muted 底,操作区不再叠一层与行底不一致的底色;
-        // right-2 贴行右缘(#2990 紧凑单行形态:行尾不再保留展开箭头位,折叠角标为
-        // 名称行内元素;按钮间保持 gap-0.5 一致的 2px 间隙)。
+        // right-2 贴行右缘;展开箭头位于主 Bot 按钮左侧,按钮间保留 2px 间隙。
         // 渐隐区 20px→10px(2026-11-03 紧凑化):4 按钮让位 122→112px、3 按钮 96→86px,
         // 让出的宽度归还名称(用户反馈 hover/展开后名称近零)。
         // 容器常渲染不整体隐藏(2026-11-04 显隐下沉 icon 级,激活 icon 常显需要父级透明)。
       )}
     >
-      {/* 展开态的结构控制与其余会话操作并排，避免宽侧栏下角标与操作组视觉脱节。
-          2026-11-05 回归修正:它不是常驻状态指示,而是普通行操作;鼠标移开时应与新
-          建/检索/筛选/更多操作一起隐藏,hover、键盘聚焦、触屏和菜单打开时同组显示。 */}
-      {expanded && !unavailable && (
-        <IconButton
-          label="收起会话列表"
-          size="sm"
-          icon={<ChevronDown className="h-3.5 w-3.5" />}
-          className={cn('h-6 w-6 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground', iconVisibility)}
-          onClick={(event) => {
-            event.stopPropagation();
-            onCollapse();
-          }}
-        />
-      )}
       {/* 会话类入口(新建/检索/筛选)仅可用 Bot 渲染:不可用 Bot 的会话操作无意义(2026-10-21)。 */}
       {!isOthers && !unavailable && (
         <IconButton

@@ -171,8 +171,6 @@ class TestMessageRateLimitPolicySelector:
         assert policy.burst == 1
 
 
-
-
 class TestBotQpmConfigPolicySelector:
     """bot_qpm_config selector wires the repository-backed provider."""
 

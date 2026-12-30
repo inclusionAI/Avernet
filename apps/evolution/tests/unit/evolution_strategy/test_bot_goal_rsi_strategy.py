@@ -9,6 +9,8 @@ import zipfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from avernet_genome.text_edits import apply_unified_diff
+
 from avernet_evolution.core.evolution_strategy import Completion
 from avernet_evolution.plugins.mount_step import execute_mounted
 from avernet_evolution.plugins.plugin_bundle import stage_plugin_bundle
@@ -20,7 +22,7 @@ def test_bot_goal_rsi_mounted_roundtrip_and_analysis_only(tmp_path: Path) -> Non
     staged = tmp_path / "plugin"
     manifest, plugin_sha, file_count = stage_plugin_bundle(BOT_GOAL_DIR, staged)
     assert manifest.ref == "examples/bot-goal-rsi@1.0.0"
-    assert file_count == 3
+    assert file_count == 5
     assert (staged / "skills/goal-analysis/SKILL.md").is_file()
 
     shared = tmp_path / "shared"
@@ -125,7 +127,7 @@ def test_bot_goal_rsi_mounted_roundtrip_and_analysis_only(tmp_path: Path) -> Non
             raw = request.read_bytes()
             call = json.loads(raw)
             assert call["role"] == "skill/goal-analysis"
-            assert "goal-analysis" in call["skill"]
+            assert "goal-analysis" in call["skill"] and "不虚构历史" in call["skill"]
             assert len(raw) < 96000
             assert "超长" not in raw.decode()
             files = {
@@ -162,40 +164,91 @@ def test_bot_goal_rsi_mounted_roundtrip_and_analysis_only(tmp_path: Path) -> Non
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(value + "\n")
     multi = tmp_path / "multi"
+
+    def freeze(value):
+        raw = json.dumps(value).encode()
+        digest = hashlib.sha256(raw).hexdigest()
+        (run_in / "evaluation" / (digest + ".json")).write_bytes(raw)
+        return digest
+
+    (run_in / "evaluation").mkdir()
+    inherited = "sha256:" + "b" * 64
+    current = 'identity\nPrior round: `{"answer": 42}`\n'
+    feedback = {
+        "schema_version": "evaluation.feedback/v1",
+        "summary": {"candidate_revision": inherited},
+        "root_causes": {"note": "Check the final format."},
+    }
     multi_job = remote_job | {
         "run_id": "multi_goal",
+        "frozen": {
+            "feedback_sha256": freeze(feedback),
+            "candidate_genome_sha256": freeze(
+                {"base": "sha256:" + "a" * 64, "revision": inherited, "files": {"persona/AGENTS.md": current}}
+            ),
+        },
         "paths": job["paths"] | {"output_dir": str(multi), "work_dir": str(tmp_path / "multi-work")},
         "params": remote_job["params"] | {"allowed_genes": ["persona", "skills/demo", "resources"]},
     }
 
     async def roundtrip():
-        async def reply():
-            request = multi / "agent/0.request.json"
+        async def reply(slot):
+            request = multi / f"agent/{slot}.request.json"
             while not request.exists():
                 await asyncio.sleep(0.01)
             raw = request.read_bytes()
             call = json.loads(raw)
             assert call["role"] == "agent" and not call["skill"]
             assert call["workspace_v1"][0]["name"] == "genome.zip"
-            with zipfile.ZipFile(multi / "agent/0.workspace/0/0") as archive:
+            prompt = json.loads(call["input"])["prompt"]
+            assert "OUTPUT_FORMAT.md" in prompt and "output.schema.json" in prompt
+            assert "仅可编辑" in prompt and "本轮进化目标" in prompt and "上轮评测反馈" in prompt
+            assert ("上次输出格式有误" in prompt) == bool(slot)
+            with zipfile.ZipFile(multi / f"agent/{slot}.workspace/0/0") as archive:
+                for name in ("OUTPUT_FORMAT.md", "output.schema.json"):
+                    assert archive.read(name) == (staged / name).read_bytes()
                 for asset, value in assets.items():
-                    assert archive.read("genome/" + asset).decode() == value + "\n"
+                    expected = current if asset == "persona/AGENTS.md" else value + "\n"
+                    assert archive.read("genome/" + asset).decode() == expected
+                assert json.loads(archive.read("evidence/root-causes.json")) == feedback["root_causes"]
                 assert json.loads(archive.read("evidence/candidates.jsonl")) == history
                 assert json.loads(archive.read("evidence/feedback.jsonl"))["id"] == "fb-1"
             decision = {
                 "should_change": True,
                 "rationale": "improve",
+                "findings": [],
                 "evidence": ["feedback:fb-1"],
-                "changes": [{"path": k, "content": v + " improved\n"} for k, v in assets.items()],
+                "changes": [
+                    {"path": "persona/AGENTS.md", "operation": "append", "content": "Check format.\n"},
+                    {
+                        "path": "skills/demo/SKILL.md",
+                        "operation": "replace",
+                        "match": "skill",
+                        "content": "improved skill",
+                    },
+                    {"path": "resources/data/help.md", "operation": "append", "content": "More help.\n"},
+                ],
             }
-            request.with_name("0.response.json").write_text(
-                json.dumps({"digest": hashlib.sha256(raw).hexdigest(), "content": json.dumps(decision)})
+            content = json.dumps(decision) if slot else '{"changes":[{"path":"incomplete...'
+            request.with_name(f"{slot}.response.json").write_text(
+                json.dumps({"digest": hashlib.sha256(raw).hexdigest(), "content": content})
             )
 
-        async with asyncio.timeout(8):
-            receipt, _ = await asyncio.gather(execute_mounted(multi_job), reply())
+        async with asyncio.timeout(12):
+            receipt, _, _ = await asyncio.gather(execute_mounted(multi_job), reply(0), reply(1))
             assert receipt["status"] == "ok", receipt
 
     asyncio.run(roundtrip())
     patch = json.loads((multi / "candidate/genome_patch.json").read_bytes())
+    assert patch["base"] == "sha256:" + "a" * 64
+    applied = {
+        op["target"]: apply_unified_diff(assets[op["target"]] + "\n", op["edits"][0]["diff"])
+        for op in patch["ops"]
+    }
+    assert applied == {
+        "persona/AGENTS.md": current + "Check format.\n",
+        "skills/demo/SKILL.md": "improved skill\n",
+        "resources/data/help.md": "resource\nMore help.\n",
+    }
+    assert not (multi / "agent/2.request.json").exists()
     assert {op["target"] for op in patch["ops"] if op["op"] == "file.edit"} == set(assets)

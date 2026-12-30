@@ -14,6 +14,8 @@ import pytest
 
 from secbaas.community.core.repository.device_binding import (
     DeviceBindingRecord,
+)
+from secbaas.community.core.repository.device_binding._orm_repository import (
     OrmDeviceBindingRepository,
 )
 
@@ -693,7 +695,7 @@ class TestUpdateDevicePropsTtl:
 class TestGetBindingBySandboxId:
     def test_found(self, repository, mock_session):
         model = _make_binding_model(id_val=1)
-        mock_session.query.return_value.filter.return_value.first.return_value = model
+        mock_session.query.return_value.filter.return_value.order_by.return_value.first.return_value = model
 
         result = repository.get_binding_by_sandbox_id(sandbox_id="sbx-1")
 
@@ -701,36 +703,47 @@ class TestGetBindingBySandboxId:
         assert result.id == 1
 
     def test_not_found(self, repository, mock_session):
-        mock_session.query.return_value.filter.return_value.first.return_value = None
+        mock_session.query.return_value.filter.return_value.order_by.return_value.first.return_value = None
 
         result = repository.get_binding_by_sandbox_id(sandbox_id="nonexistent")
 
         assert result is None
 
+    def test_like_pattern_is_right_anchored(self, repository, mock_session):
+        """The sandbox match predicate must not reintroduce a leading %.
 
-# ==================== get_binding_by_sandbox_id_like Tests ====================
+        The production defect this method fixes was a leading-wildcard LIKE on
+        the JSON column; assert the predicate literals never contain a '%'
+        prefix and that the right-anchored '<base>@%' pattern is present.
+        """
+        repository.get_binding_by_sandbox_id(sandbox_id="sbx-base")
 
-
-class TestGetBindingBySandboxIdLike:
-    def test_found(self, repository, mock_session):
-        model = _make_binding_model(id_val=1)
-        mock_session.query.return_value.filter.return_value.order_by.return_value.first.return_value = model
-
-        result = repository.get_binding_by_sandbox_id_like(
-            sandbox_id_prefix="sbx-prefix"
+        literals: list[str] = []
+        for call in mock_session.query.return_value.filter.call_args_list:
+            for arg in call.args:
+                literals.extend(_clause_literals(arg))
+        assert "sbx-base@%" in literals, "right-anchored '<base>@%' missing"
+        assert "sbx-base" in literals, "exact equality literal missing"
+        assert not any(literal.startswith("%") for literal in literals), (
+            "leading-wildcard pattern reintroduced in filter"
         )
 
-        assert result is not None
-        assert result.id == 1
 
-    def test_not_found(self, repository, mock_session):
-        mock_session.query.return_value.filter.return_value.order_by.return_value.first.return_value = None
-
-        result = repository.get_binding_by_sandbox_id_like(
-            sandbox_id_prefix="nonexistent"
-        )
-
-        assert result is None
+def _clause_literals(clause, _depth: int = 0) -> list[str]:
+    """Collect string literal values reachable from a SQLAlchemy clause."""
+    if clause is None or _depth > 8:
+        return []
+    literals: list[str] = []
+    value = getattr(clause, "value", None)
+    if isinstance(value, str):
+        literals.append(value)
+    for side in ("left", "right"):
+        literals.extend(_clause_literals(getattr(clause, side, None), _depth + 1))
+    elements = getattr(clause, "clauses", None)
+    if elements is not None:
+        for sub in list(elements):
+            literals.extend(_clause_literals(sub, _depth + 1))
+    return literals
 
 
 # ==================== list_by_device_id Tests ====================

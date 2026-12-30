@@ -22,6 +22,85 @@ if TYPE_CHECKING:
 
 logger = get_logger("core-bot-run")
 
+# Same cadence as TaskMessageDispatcher._watch_abort; the run row is the
+# cross-instance abort signal for direct streams, which are not tracked tasks.
+ABORT_POLL_SECONDS = 1.0
+
+
+def _run_aborted(repo: BotRunRepository, run_id: str) -> bool:
+    try:
+        run = repo.get_by_run_id(run_id)
+    except Exception:
+        logger.warning("abort poll failed run_id=%s", run_id, exc_info=True)
+        return False
+    return run is not None and run.status == "ABORTED"
+
+
+async def aclose_stream(stream: AsyncIterator[StreamChunk]) -> None:
+    """Close the engine stream without re-running the abort handshake."""
+    aclose = getattr(stream, "aclose", None)
+    if aclose is None:
+        return
+    try:
+        await aclose()
+    except Exception:
+        logger.warning("closing aborted engine stream failed", exc_info=True)
+
+
+async def iter_with_abort_poll(
+    source: AsyncIterator[StreamChunk], repo: BotRunRepository, run_id: str
+) -> AsyncIterator[StreamChunk]:
+    """Yields chunks from ``source`` while polling the run row at a fixed
+    wall-clock cadence. Each read runs in its own task so a silent engine
+    (long thinking, tool call, or an engine ignoring ``chat.abort``) cannot
+    starve the poll; a busy engine does not either, because the check is
+    driven by time rather than by read timeouts. On ``ABORTED`` the in-flight
+    read is cancelled, any chunk it already produced is dropped, the engine
+    stream is closed and a single ``aborted`` terminal chunk ends the stream,
+    mirroring engine-reported aborts.
+    """
+    loop = asyncio.get_running_loop()
+    next_check = loop.time() + ABORT_POLL_SECONDS
+    pending: asyncio.Task[StreamChunk] | None = None
+    try:
+        while True:
+            if pending is None:
+                pending = asyncio.ensure_future(source.__anext__())
+            done, _ = await asyncio.wait(
+                {pending}, timeout=max(0.0, next_check - loop.time())
+            )
+            now = loop.time()
+            if now >= next_check:
+                next_check = now + ABORT_POLL_SECONDS
+                if _run_aborted(repo, run_id):
+                    pending.cancel()
+                    await asyncio.gather(pending, return_exceptions=True)
+                    await aclose_stream(source)
+                    logger.info(
+                        "[stream_disconnect] run aborted while streaming, closed "
+                        "engine stream run_id=%s",
+                        run_id,
+                    )
+                    yield StreamChunk(type="aborted", content="run aborted")
+                    return
+            if not done:
+                continue
+            try:
+                chunk = pending.result()
+            except StopAsyncIteration:
+                return
+            pending = None
+            yield chunk
+    finally:
+        # Consumer cancelled or disconnected: never leak an in-flight read, and
+        # let the engine stream's own cancellation cleanup settle the run first
+        # so the dispatcher's disconnect path does not notify the engine twice.
+        if pending is not None and not pending.done():
+            pending.cancel()
+            with CancelScope(shield=True):
+                await asyncio.gather(pending, return_exceptions=True)
+
+
 # Only direct streams opt in. Queue workers own their own cancellation protocol.
 # Pooled transport tasks can inherit the context and outlive the request.
 _current_stream: ContextVar[ReferenceType[DirectStream] | None] = ContextVar(
@@ -138,6 +217,12 @@ class DirectStream:
         self.handled = True
         await finish_disconnect(self._cleanup)
 
+    async def aclose(self) -> None:
+        """Close the engine stream without re-running the abort handshake."""
+        aclose = getattr(self._stream, "aclose", None)
+        if aclose is not None:
+            await aclose()
+
 
 @asynccontextmanager
 async def _abort_guard(
@@ -162,13 +247,33 @@ async def _abort_guard(
         await asyncio.sleep(0.1)
 
 
+def _log_if_not_running(repo: BotRunRepository, run_id: str) -> bool:
+    run = repo.get_by_run_id(run_id)
+    if run is not None and run.status == "RUNNING":
+        return False
+    logger.info(
+        "[stream_disconnect.abort_stream] run_id=%s abort_sent=False "
+        "reason=not_running status=%s",
+        run_id,
+        run.status if run is not None else None,
+    )
+    return True
+
+
 async def abort_stream(
     repo: BotRunRepository,
     locks: DistributedLockService | None,
     run_id: str,
     notify: Callable[[], Awaitable[None]],
 ) -> None:
-    """Serialize with explicit run aborts. Publish terminal only after notification."""
+    """Serialize with explicit run aborts. Publish terminal only after notification.
+
+    A run that already left RUNNING has nothing left to publish; returning
+    before the lock avoids waiting behind an in-flight explicit abort whose
+    engine RPC may be slow.
+    """
+    if _log_if_not_running(repo, run_id):
+        return
     async with _abort_guard(locks, run_id) as acquired:
         if not acquired:
             repo.update_error(run_id=run_id, error="stream abort lock timeout")
@@ -178,14 +283,7 @@ async def abort_stream(
                 run_id,
             )
             return
-        run = repo.get_by_run_id(run_id)
-        if run is None or run.status != "RUNNING":
-            logger.info(
-                "[stream_disconnect.abort_stream] run_id=%s abort_sent=False "
-                "reason=not_running status=%s",
-                run_id,
-                run.status if run is not None else None,
-            )
+        if _log_if_not_running(repo, run_id):
             return
         abort_sent = False
         try:

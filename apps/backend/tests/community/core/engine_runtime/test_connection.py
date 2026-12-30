@@ -73,6 +73,9 @@ class _Bindings:
         self.raises = raises
         self.calls: list[tuple[str, str]] = []
 
+    def get_by_id(self, binding_id):
+        return SimpleNamespace(id=binding_id, status="ACTIVE")
+
     def get_active_by_bot_and_owner(self, bot_id, owner_id):
         self.calls.append((bot_id, owner_id))
         if self.raises:
@@ -1179,3 +1182,23 @@ def test_a_bare_target_provider_reporting_unavailable_is_not_ready():
     devices = _arca(available=False, message="sandbox stopped")
     with pytest.raises(EngineDeviceNotReadyError):
         _build(_svc(devices=devices))
+
+
+def test_released_online_socket_never_reaches_device_provider():
+    from agentclaw.community.core.engine_runtime.errors import EngineStageNotLiveError
+    from tests.community.core.engine_runtime.test_stage import _Record
+
+    class ReleasedBindings(_Bindings):
+        def get_by_id(self, binding_id):
+            assert binding_id == 77
+            return SimpleNamespace(id=binding_id, status="RELEASED")
+
+    devices = _Devices()
+    with pytest.raises(EngineStageNotLiveError):
+        _build(_svc(
+            bots=_Bots(bot_type="service"),
+            bindings=ReleasedBindings(raises=AssertionError("draft fallback")),
+            devices=devices,
+            publish_repo=_PublishRepo({100: [_Record({"binding": {"online": 77}}, "success")]}),
+        ), stage="online")
+    assert devices.kwargs is None

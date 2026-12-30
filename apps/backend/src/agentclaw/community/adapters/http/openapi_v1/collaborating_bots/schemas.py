@@ -37,6 +37,7 @@ class CollaboratingBot(BaseModel):
     bot_desc: str = Field(description="Human-readable description of the Bot.")
     entity_id: str = Field(description="Entity that the Bot record belongs to.")
     owner_id: str = Field(description="User who owns the Bot.")
+    owner_name: str | None = Field(default=None, description="Display name of the current Bot Owner.")
     engine: str = Field(description="Engine currently selected for the Bot.")
     cluster_name: str = Field(
         description="Public cluster associated with the selected engine."

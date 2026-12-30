@@ -1,8 +1,7 @@
-import Database from "better-sqlite3";
 import { describe, expect, it, vi } from "vitest";
-import { SqliteDatabase } from "@avernet/clawweb-shared/server/db";
 import type { IDatabase } from "@avernet/clawweb-shared/server/db";
 import { CompressionRepository, normalizeCompressionEvidence } from "../compression-repository.js";
+import { baseMs, digestA, digestB, matchDigests, simpleLegacy, sqliteFixture } from "./compression-repository-fixture.js";
 
 function row(id: number, flowId: string, payload: unknown, eventId = `EVT-${id}`) {
   return {
@@ -59,6 +58,13 @@ describe("CompressionRepository", () => {
               durationMs: 14,
               algorithmId: "priority-evict",
               stepsApplied: ["dedup", "priority-evict"],
+              steps: [
+                { stepId: "configured-step-1", technique: "dedup", inputTokens: 1000, outputTokens: 650,
+                  durationMs: 0, triggeredRules: ["configured", "private-rule"], output: "raw step output" },
+                { stepId: "overflow", technique: "priority-evict", inputTokens: 650, outputTokens: 600, durationMs: 14 },
+                { stepId: "private-step", technique: "private-technique", inputTokens: -1, outputTokens: 2.5,
+                  durationMs: 100_000_000, triggeredRules: ["private-rule"] },
+              ],
               prompt: "nested prompt must never be returned",
             },
             session: {
@@ -106,7 +112,13 @@ describe("CompressionRepository", () => {
       compressionRatio: 0.6,
       algorithmId: "priority-evict",
       stepsApplied: ["dedup", "priority-evict"],
+      steps: [
+        { stepId: "configured-step-1", technique: "dedup", inputTokens: 1000, outputTokens: 650,
+          durationMs: 0, triggeredRules: ["configured"] },
+        { stepId: "overflow", technique: "priority-evict", inputTokens: 650, outputTokens: 600, durationMs: 14 },
+      ],
     });
+    expect(JSON.stringify(events)).not.toMatch(/raw step output|private-step|private-technique|private-rule/);
     expect(events.events[2]).toMatchObject({ phase: "tool-output-prepass", inputTokens: 900, outputTokens: 700 });
     expect(events.events[3]).toMatchObject({ phase: "sliding-window", wasCompressed: true });
     expect(JSON.stringify(events)).not.toContain("raw prompt must never be returned");
@@ -292,6 +304,61 @@ describe("CompressionRepository", () => {
     ]);
   });
 
+  it("keeps aggregate token totals null when a primary event omits input or output tokens", async () => {
+    const db = database([
+      row(1, "flow-input-only", {
+        evidence: { compression: { structuredContext: { stats: { inputTokens: 100, algorithmId: "input-only" } } } },
+      }),
+      row(2, "flow-output-only", {
+        evidence: { compression: { structuredContext: { stats: { outputTokens: 60, algorithmId: "output-only" } } } },
+      }),
+    ]);
+
+    const overview = await new CompressionRepository(db).listOverview({ workflowId: "wf-1" });
+
+    expect(overview.summary).toMatchObject({
+      sourceEventCount: 2,
+      metricEventCount: 2,
+      inputTokens: null,
+      outputTokens: null,
+      savedTokens: null,
+    });
+  });
+
+  it("counts source and primary metric events separately without adding detail or phase rows to primary totals", async () => {
+    const db = database([
+      row(1, "flow-1", {
+        evidence: {
+          compression: {
+            structuredContext: {
+              stats: { inputTokens: 100, outputTokens: 60, savedTokens: 40, algorithmId: "pipeline" },
+            },
+            session: {
+              summary: { inputTokens: 900, outputTokens: 100, savedTokens: 800, algorithmId: "summary" },
+              phases: [{ phase: "detail", inputTokens: 700, outputTokens: 50, savedTokens: 650, algorithmId: "phase" }],
+            },
+          },
+        },
+      }),
+    ]);
+
+    const overview = await new CompressionRepository(db).listOverview({ workflowId: "wf-1" });
+
+    expect(overview.summary).toMatchObject({
+      eventCount: 3,
+      sourceEventCount: 3,
+      metricEventCount: 1,
+      inputTokens: 100,
+      outputTokens: 60,
+      savedTokens: 40,
+    });
+    expect(overview.events).toEqual([
+      expect.objectContaining({ source: "structuredContext.stats", primary: true }),
+      expect.objectContaining({ source: "session.summary", primary: false }),
+      expect.objectContaining({ source: "session.phase", primary: false }),
+    ]);
+  });
+
   it("provides algorithm comparison metrics and flowCount for overview queries", async () => {
     const db = database([
       row(1, "flow-1", {
@@ -352,6 +419,62 @@ describe("CompressionRepository", () => {
       }),
     ]);
   });
+  it("keeps token aggregates unavailable when any primary event omits the required token field", async () => {
+    const overview = await new CompressionRepository(database([
+      row(1, "flow-missing-input", {
+        evidence: { compression: { outputTokens: 60, algorithmId: "pipeline" } },
+      }),
+      row(2, "flow-missing-output", {
+        evidence: { compression: { inputTokens: 100, algorithmId: "pipeline" } },
+      }),
+    ])).listOverview({ workflowId: "wf-1" });
+
+    expect(overview.summary).toMatchObject({
+      eventCount: 2,
+      sourceEventCount: 2,
+      metricEventCount: 2,
+      inputTokens: null,
+      outputTokens: null,
+      savedTokens: null,
+      tokensSaved: null,
+    });
+    expect(overview.summary.instances).toEqual(expect.arrayContaining([
+      expect.objectContaining({ flowId: "flow-missing-input", inputTokens: null, outputTokens: 60, savedTokens: null }),
+      expect.objectContaining({ flowId: "flow-missing-output", inputTokens: 100, outputTokens: null, savedTokens: null }),
+    ]));
+  });
+
+  it("separates source-event counts and keeps phase detail out of primary token totals", async () => {
+    const overview = await new CompressionRepository(database([
+      row(1, "flow-phases", {
+        evidence: {
+          compression: {
+            inputTokens: 100,
+            outputTokens: 60,
+            algorithmId: "pipeline",
+            session: {
+              phases: [
+                { phase: "prepass", inputTokens: 1_000, outputTokens: 1, algorithmId: "prepass" },
+              ],
+            },
+          },
+        },
+      }),
+    ])).listOverview({ workflowId: "wf-1" });
+
+    expect(overview.summary).toMatchObject({
+      eventCount: 2,
+      sourceEventCount: 2,
+      metricEventCount: 1,
+      inputTokens: 100,
+      outputTokens: 60,
+      savedTokens: 40,
+    });
+    expect(overview.summary.instances).toEqual([
+      expect.objectContaining({ flowId: "flow-phases", eventCount: 1, inputTokens: 100, outputTokens: 60, savedTokens: 40 }),
+    ]);
+  });
+
   it("prefers projected observations and keeps unprojected legacy evidence visible", async () => {
     const payload = {
       evidence: {
@@ -389,6 +512,7 @@ describe("CompressionRepository", () => {
       fallback_reason: null,
       skip_reason: null,
       steps_applied_json: '["dedup"]',
+      metadata_json: null,
       occurred_at_ms: 1_700_000_000_001,
     };
     const legacy = row(1, "flow-1", payload, "EVT-1");
@@ -402,10 +526,51 @@ describe("CompressionRepository", () => {
     const result = await new CompressionRepository(db).listByFlowId("flow-1");
 
     expect(result.events).toHaveLength(2);
+    expect(result.events[0].steps).toBeUndefined();
     expect(result.events).toEqual([
       expect.objectContaining({ eventId: "EVT-1", algorithmId: "projected", source: "structuredContext.stats", primary: true }),
       expect.objectContaining({ algorithmId: "legacy-phase", phase: "before_prompt_build", primary: false }),
     ]);
+  });
+
+  it("restores bounded projected steps without exposing raw context", async () => {
+    const f = sqliteFixture();
+    try {
+      f.run("run", "wf-1", "Bot:Owner");
+      f.evidence("run", "wf-1", "steps-event", 1, baseMs, {
+        evidence: {
+          compression: {
+            structuredContext: {
+              stats: {
+                inputTokens: 100,
+                outputTokens: 60,
+                algorithmId: "pipeline",
+                steps: [{ stepId: "configured-step-1", technique: "dedup", inputTokens: 100, outputTokens: 60 }],
+              },
+            },
+          },
+        },
+      });
+      f.observation("run", "wf-1", "steps-event", 1, baseMs, {
+        algorithm: "pipeline",
+        phase: "structured-context",
+        input: 100,
+        output: 60,
+        metadata: {
+          source: "structuredContext.stats",
+          steps: [{ stepId: "configured-step-1", technique: "dedup", inputTokens: 100, outputTokens: 60 }],
+        },
+      });
+
+      const detail = await f.repo.listByFlowId("run");
+      expect(detail.events[0].steps).toEqual([
+        { stepId: "configured-step-1", technique: "dedup", inputTokens: 100, outputTokens: 60 },
+      ]);
+      expect(JSON.stringify(detail)).not.toContain("prompt");
+      expect(JSON.stringify(detail)).not.toContain("session");
+    } finally {
+      await f.db.close();
+    }
   });
 
   it("keeps unobserved workflow runs in coverage and instance rollups", async () => {
@@ -454,61 +619,116 @@ describe("CompressionRepository", () => {
     expect(overview.summaryTruncated).toBe(false);
   });
 
+  it("wires arm, step, integrity, cost, and rate summaries without leaking arm or changing legacy totals", async () => {
+    const db = database([
+      row(1, "flow-baseline", {
+        evidence: { compression: { structuredContext: { stats: {
+          arm: "baseline",
+          inputTokens: 100,
+          outputTokens: 60,
+          savedTokens: 40,
+          rawSavedTokens: 40,
+          netSavedTokens: 30,
+          ratio: 0.6,
+          durationMs: 10,
+          algorithmId: "pipeline:dedup",
+          sidecarWritten: true,
+          hostRestoredAsHistory: true,
+          effectiveInPrompt: true,
+          protectedReceipt: true,
+          collisionDetected: false,
+          prefixCacheDestructionLoss: 2,
+          contextAssemblyRetryCost: 3,
+          replayCallCost: 4,
+          humanWaitCost: 5,
+          steps: [{ stepId: "configured-step-1", technique: "dedup", inputTokens: 1_000, outputTokens: 600, durationMs: 4 }],
+          evidence: [
+            { field: "approvalId", status: "match", layerDigests: matchDigests },
+            { field: "riskRef", status: "unavailable", layerDigests: { prompt: digestA } },
+          ],
+        } } } },
+      }),
+      row(2, "flow-experiment", {
+        evidence: { compression: { structuredContext: { stats: {
+          arm: "experiment",
+          inputTokens: 200,
+          outputTokens: 100,
+          savedTokens: 100,
+          rawSavedTokens: 150,
+          netSavedTokens: 80,
+          ratio: 0.5,
+          durationMs: 20,
+          algorithmId: "pipeline:dedup",
+          fallback: true,
+          sidecarWritten: false,
+          hostRestoredAsHistory: false,
+          effectiveInPrompt: false,
+          protectedReceipt: false,
+          collisionDetected: true,
+          prefixCacheDestructionLoss: 4,
+          contextAssemblyRetryCost: 6,
+          replayCallCost: 8,
+          humanWaitCost: 10,
+          steps: [{ stepId: "configured-step-1", technique: "dedup", inputTokens: 200, outputTokens: 120, durationMs: 8 }],
+          evidence: [{ field: "approvalId", status: "mismatch", layerDigests: { ...matchDigests, finalRequest: digestB } }],
+        } } } },
+      }),
+    ]);
+
+    const overview = await new CompressionRepository(db).listOverview({ workflowId: "wf-1" });
+
+    expect(overview.events).toHaveLength(2);
+    expect(overview.events.every((event) => event.arm === undefined && event.compression.arm === undefined)).toBe(true);
+    expect(overview.summary).toMatchObject({
+      eventCount: 2,
+      inputTokens: 300,
+      outputTokens: 160,
+      savedTokens: 140,
+      rawSavedTokens: 190,
+      netSavedTokens: 110,
+      prefixCacheDestructionLoss: 6,
+      contextAssemblyRetryCost: 9,
+      replayCallCost: 12,
+      humanWaitCost: 15,
+      sidecarWriteRate: 0.5,
+      hostRestoreRate: 0.5,
+      effectivePromptRate: 0.5,
+      protectedReceiptRate: 0.5,
+      egressCollisionRate: 0.5,
+    });
+    expect(overview.summary.armSummaries).toEqual([
+      expect.objectContaining({
+        arm: "baseline",
+        eventCount: 1,
+        flowCount: 1,
+        inputTokens: 100,
+        outputTokens: 60,
+        savedTokens: 40,
+        rawSavedTokens: 40,
+        netSavedTokens: 30,
+        effectiveCount: 1,
+        fallbackCount: 0,
+      }),
+      expect.objectContaining({
+        arm: "experiment",
+        eventCount: 1,
+        flowCount: 1,
+        inputTokens: 200,
+        outputTokens: 100,
+        savedTokens: 100,
+        rawSavedTokens: 150,
+        netSavedTokens: 80,
+        effectiveCount: 0,
+        fallbackCount: 1,
+      }),
+    ]);
+    expect(overview.summary.stepSummaries).toEqual([
+      { stepId: "configured-step-1", technique: "dedup", count: 2, inputTokens: 1_200, outputTokens: 720, durationMs: 12 },
+    ]);
+    expect(overview.summary.evidenceIntegrity).toEqual({ total: 3, match: 1, mismatch: 1, unavailable: 1 });
+  });
+
 });
-
-const baseMs = 1_700_000_000_000;
-const projectionTable = `CREATE TABLE workflow_compression_observations (
-  id INTEGER PRIMARY KEY, observation_id TEXT NOT NULL UNIQUE, event_id TEXT, event_seq INTEGER,
-  flow_id TEXT NOT NULL, workflow_id TEXT NOT NULL, node_id TEXT, origin_bot_id TEXT,
-  producer TEXT NOT NULL DEFAULT 'clawmind', phase TEXT, algorithm_id TEXT NOT NULL, algorithm_version TEXT,
-  schema_version TEXT, status TEXT NOT NULL DEFAULT 'observed', input_tokens INTEGER, output_tokens INTEGER,
-  saved_tokens INTEGER, compression_ratio REAL, duration_ms REAL, input_messages INTEGER, output_messages INTEGER,
-  effective_in_prompt INTEGER, was_compressed INTEGER, fallback INTEGER, fallback_reason TEXT, skip_reason TEXT,
-  steps_applied_json TEXT, metadata_json TEXT, occurred_at_ms INTEGER NOT NULL
-)`;
-
-function sqliteFixture() {
-  // NOCASE mirrors a common deployed non-binary collation. The repository
-  // must still match workflow IDs and Bot/Owner grants byte-for-byte.
-  const raw = new Database(":memory:");
-  raw.exec(`CREATE TABLE flow_runs (
-    flow_id TEXT COLLATE NOCASE PRIMARY KEY, workflow_id TEXT COLLATE NOCASE NOT NULL,
-    status TEXT NOT NULL DEFAULT 'succeeded', started_at INTEGER NOT NULL DEFAULT 1700000000,
-    origin_bot_id TEXT COLLATE NOCASE
-  );
-  CREATE TABLE workflow_run_evidence_events (
-    id INTEGER PRIMARY KEY, event_id TEXT NOT NULL UNIQUE, event_seq INTEGER NOT NULL,
-    flow_id TEXT COLLATE NOCASE NOT NULL, workflow_id TEXT COLLATE NOCASE NOT NULL,
-    node_id TEXT NOT NULL DEFAULT 'agent', event_type TEXT NOT NULL DEFAULT 'node.completed',
-    producer TEXT NOT NULL DEFAULT 'controller', occurred_at_ms INTEGER NOT NULL, payload_json TEXT
-  );
-  ${projectionTable};`);
-  const db = new SqliteDatabase(raw);
-  return {
-    raw, db, repo: new CompressionRepository(db),
-    run(flowId: string, workflowId: string, origin: string | null) {
-      raw.prepare("INSERT INTO flow_runs (flow_id, workflow_id, origin_bot_id) VALUES (?, ?, ?)").run(flowId, workflowId, origin);
-    },
-    evidence(flowId: string, workflowId: string, eventId: string, seq: number, at: number, compression?: unknown) {
-      raw.prepare(`INSERT INTO workflow_run_evidence_events (flow_id, workflow_id, event_id, event_seq, occurred_at_ms, payload_json)
-        VALUES (?, ?, ?, ?, ?, ?)`).run(flowId, workflowId, eventId, seq, at, JSON.stringify({ evidence: { compression } }));
-    },
-    observation(flowId: string, workflowId: string, eventId: string | null, seq: number, at: number, options: {
-      id?: string; origin?: string; phase?: string; algorithm?: string; input?: number; output?: number;
-      fallback?: boolean; metadata?: Record<string, unknown> | string;
-    } = {}) {
-      const { id = `obs-${eventId}`, origin = null, phase = "compression", algorithm = "projected", input = 100, output = 50,
-        fallback = null, metadata = { source: "event" } } = options;
-      raw.prepare(`INSERT INTO workflow_compression_observations (observation_id, event_id, event_seq, flow_id,
-        workflow_id, node_id, origin_bot_id, phase, algorithm_id, input_tokens, output_tokens, fallback, metadata_json, occurred_at_ms)
-        VALUES (?, ?, ?, ?, ?, 'agent', ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(id, eventId, seq, flowId, workflowId, origin, phase, algorithm, input, output,
-          fallback == null ? null : Number(fallback), typeof metadata === "string" ? metadata : JSON.stringify(metadata), at);
-    },
-  };
-}
-
-const simpleLegacy = { inputTokens: 40, outputTokens: 25, algorithmId: "legacy" };
 
 describe("CompressionRepository on SQLite", () => {
   it("authorizes detail, overview and coverage against exact trusted run identities, not projection origins", async () => {
@@ -667,15 +887,51 @@ describe("CompressionRepository on SQLite", () => {
     }
   });
 
-  it("does not turn unexpected projection SQL failures into evidence-only responses", async () => {
+  it("keeps valid explicit experiment arms on their structured-context events only", async () => {
     const f = sqliteFixture();
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      f.raw.exec("ALTER TABLE workflow_compression_observations RENAME COLUMN metadata_json TO incompatible_metadata");
-      await expect(f.repo.listByFlowId("run")).rejects.toThrow(/metadata_json/);
+      f.run("run", "wf-1", "Bot:Owner");
+      f.evidence("run", "wf-1", "baseline", 1, baseMs, {
+        arm: "experiment",
+        stats: { arm: "experiment" },
+        structuredContext: { stats: { arm: "baseline", inputTokens: 100, outputTokens: 100 } },
+        session: { phases: [{ phase: "pre-run", arm: "baseline", inputTokens: 10 }] },
+      });
+      f.observation("run", "wf-1", "baseline", 1, baseMs, { phase: "structured-context", input: 100, output: 100,
+        metadata: { source: "structuredContext.stats", arm: "experiment" } });
+      f.evidence("run", "wf-1", "experiment", 2, baseMs + 1, {
+        structuredContext: { stats: { arm: "experiment", inputTokens: 100, outputTokens: 80 } },
+      });
+      f.evidence("run", "wf-1", "invalid", 3, baseMs + 2, {
+        stats: { arm: "baseline" },
+        structuredContext: { stats: { arm: "private-not-an-arm", inputTokens: 50, outputTokens: 50 } },
+      });
+      f.evidence("run", "wf-1", "arm-only", 4, baseMs + 3, { structuredContext: { stats: { arm: "experiment" } } });
+      f.observation("run", "wf-1", null, 5, baseMs + 4, { id: "standalone", input: 30, output: 30,
+        metadata: { source: "structuredContext.stats", arm: "experiment" } });
+
+      const detail = await f.repo.listByFlowId("run");
+      expect(detail.events.map((event) => [event.eventId, event.compression.arm])).toEqual([
+        ["baseline", "baseline"], ["baseline:session-phase:1", undefined], ["experiment", "experiment"],
+        ["invalid", undefined], ["compression-observation:standalone", undefined],
+      ]);
+      expect(detail.events[0]).toMatchObject({ arm: "baseline", inputTokens: 100, outputTokens: 100 });
+      expect(JSON.stringify(detail)).not.toContain("private-not-an-arm");
+      const overview = await f.repo.listOverview({ limit: 10 });
+      expect(overview.events).toHaveLength(5);
+      expect(overview.events.every((event) => event.arm === undefined && event.compression.arm === undefined)).toBe(true);
+      expect(overview.summary).toMatchObject({ eventCount: 5, inputTokens: 280, outputTokens: 260 });
+
+      f.raw.exec("DROP TABLE workflow_compression_observations");
+      const journalOnly = await f.repo.listByFlowId("run");
+      expect(journalOnly.events.map((event) => [event.eventId, event.compression.arm])).toEqual([
+        ["baseline", "baseline"], ["baseline:session-phase:1", undefined], ["experiment", "experiment"],
+        ["invalid", undefined],
+      ]);
     } finally {
-      warn.mockRestore();
       await f.db.close();
     }
   });
+
+
 });

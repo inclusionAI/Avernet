@@ -2,6 +2,7 @@ import type { BotDomain } from '@/services/botWorkshop';
 import { getBotCollaborationMode } from '@/services/botWorkshop';
 import {
   botManagementService,
+  BotEditorRequestPendingError,
   type BotCollaborator,
   type BotSpaceMember,
   type BotSpaceOption,
@@ -229,6 +230,11 @@ export function useBotWorkshopAccess(currentUserId: string | undefined, reload: 
         }
         setAccess({ spaces: [], members: [], loading: false });
       } catch (error) {
+        if (error instanceof BotEditorRequestPendingError) {
+          toast.info('你已申请该 Bot 的编辑权限，等待 Owner 审批。可在通知中心「我发起的」查看进度。');
+          setAccess({ spaces: [], members: [], loading: false });
+          return;
+        }
         toast.error(error instanceof Error ? error.message : '操作权限申请失败');
         setAccess((value) => ({ ...value, operation: undefined }));
       }

@@ -7,6 +7,7 @@ export interface WorkflowAuthoringModificationDto {
 export interface WorkflowAuthoringUnifiedSaveDto {
   requestId: string; sourceVersion: 'draft' | 'current'; sourceCommit: string;
   expectedSavedHead: string | null; expectedDraftToken: string; specJson: string; changes: never[];
+  preserveDraft?: true;
 }
 const BASE = '/openapi/v1/harnessflow/api';
 const workflow = (id: string) => `/workflows/${encodeURIComponent(id)}`;

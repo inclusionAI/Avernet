@@ -1,7 +1,7 @@
 import { Button } from '@/components/ui/Button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover';
 import type { EngineVersionUpdateAvailability } from '@/domain/botEngineVersion';
-import type { BotDomain } from '@/services/botWorkshop';
+import { hasBotCollaborationStanding, type BotDomain } from '@/services/botWorkshop';
 import { isDormantPersonalBot } from '@/services/botWorkshop/botDormantService';
 import { Points } from '@/tracking/points';
 import { Tracert } from '@/utils/tracert';
@@ -14,6 +14,7 @@ import { actionIcon, actionLabel, type BotCardManagementAction } from './config'
 import { ActionHelp, MenuSection } from './menuPrimitives';
 interface BotManagementMenuProps {
   bot: BotDomain;
+  currentUserId?: string;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   collaborationMode?: 'authorize' | 'request';
@@ -40,6 +41,7 @@ interface BotManagementMenuProps {
 export function BotManagementMenu(props: BotManagementMenuProps) {
   const {
     bot,
+    currentUserId,
     copyAvailability,
     onCopy,
     collaborationMode,
@@ -65,6 +67,10 @@ export function BotManagementMenu(props: BotManagementMenuProps) {
   const [confirmAction, setConfirmAction] = useState<BotCardManagementAction>();
   const isAgentCodingBot = bot.runtime.isAgentCodingBot;
   const dormant = isDormantPersonalBot(bot);
+  const canLeaveCollaboration = Boolean(
+    currentUserId && bot.ownerId && bot.ownerId !== currentUserId &&
+    bot.spaceKind === 'team' && hasBotCollaborationStanding(bot),
+  );
   const scheduledTasksEntry =
     onOpenTaskInstances && (isAgentCodingBot || canOpenTaskInstances) ? (
       <Button
@@ -82,7 +88,8 @@ export function BotManagementMenu(props: BotManagementMenuProps) {
         定时任务
       </Button>
     ) : null;
-  if (bot.lifecycle === 'deploying') return null;
+  const deploying = bot.lifecycle === 'deploying';
+  if (deploying && !canLeaveCollaboration) return null;
   return (
     <>
       <Popover open={open} onOpenChange={setOpen}>
@@ -98,7 +105,7 @@ export function BotManagementMenu(props: BotManagementMenuProps) {
         {/* dmore 复核：宽 w-52→w-48 收窄；分割线缺少稳定分组逻辑先移除；sm 按钮默认 text-xs 提级为 text-sm。 */}
         <PopoverContent align="end" className="w-48 space-y-1 rounded-lg p-1.5 [&_button]:text-sm">
           {/* 配置类：Bot 的配置与形态变更操作（验收修正：配置类同组置顶） */}
-          {!dormant ? (
+          {!dormant && !deploying ? (
             <>
               <MenuSection>
                 {copyAvailability?.visible && onCopy ? (
@@ -224,8 +231,24 @@ export function BotManagementMenu(props: BotManagementMenuProps) {
               {/* 发布与运行态操作：按相同的权限和实例规则集中处理。 */}
             </>
           ) : null}
-          {dormant && scheduledTasksEntry ? <MenuSection>{scheduledTasksEntry}</MenuSection> : null}
-          <BotManagementRuntimeItems
+          {dormant && !deploying && scheduledTasksEntry ? <MenuSection>{scheduledTasksEntry}</MenuSection> : null}
+          {canLeaveCollaboration ? (
+            <MenuSection>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="w-full justify-start text-destructive hover:text-destructive"
+                leftIcon={actionIcon.leave_collaboration}
+                onClick={() => {
+                  setOpen(false);
+                  setConfirmAction('leave_collaboration');
+                }}
+              >
+                退出协作
+              </Button>
+            </MenuSection>
+          ) : null}
+          {!deploying ? <BotManagementRuntimeItems
             bot={bot}
             lockedByOther={lockedByOther}
             onClose={() => setOpen(false)}
@@ -233,7 +256,7 @@ export function BotManagementMenu(props: BotManagementMenuProps) {
             onManagePublication={onManagePublication}
             onOpenEvaluation={onOpenEvaluation}
             onOpenEvalHistory={onOpenEvalHistory}
-          />
+          /> : null}
         </PopoverContent>
       </Popover>
       <BotManagementConfirmDialog

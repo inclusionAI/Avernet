@@ -230,6 +230,7 @@ async fn handoff_defers_source_then_transfers_without_resetting_checkpoint() {
         from: a.clone(),
         target: instance("b"),
         grace: Duration::from_secs(30),
+        resume_cursor: None,
     };
     let HandoffOutcome::Accepted(record) = s.handoff(request.clone()).await.unwrap() else {
         panic!()
@@ -294,6 +295,7 @@ async fn failed_receiver_is_replaced_and_old_handoff_removed_atomically() {
         from: a,
         target: instance("b"),
         grace: Duration::from_secs(30),
+        resume_cursor: None,
     };
     s.handoff(request).await.unwrap();
     s.retire(&blease).await.unwrap();
@@ -406,6 +408,7 @@ async fn same_request_different_target_is_rejected_and_late_handoff_cannot_downg
         from: a,
         target: instance("b"),
         grace: Duration::from_secs(30),
+        resume_cursor: None,
     };
     let HandoffOutcome::Accepted(b) = s.handoff(h.clone()).await.unwrap() else {
         panic!()
@@ -437,6 +440,7 @@ async fn source_done_cleanup_does_not_collide_with_next_epoch() {
         from: a,
         target: instance("b"),
         grace: Duration::from_secs(30),
+        resume_cursor: None,
     };
     let HandoffOutcome::Accepted(b) = s.handoff(h.clone()).await.unwrap() else {
         panic!()
@@ -491,6 +495,7 @@ async fn lost_timer_does_not_restart_handoff_wait() {
         from: a,
         target: instance("b"),
         grace: Duration::from_secs(30),
+        resume_cursor: None,
     };
     let HandoffOutcome::Accepted(b) = s.handoff(h.clone()).await.unwrap() else {
         panic!()
@@ -823,6 +828,7 @@ async fn transfer_releases_source_cache_without_dropping_new_local_owner() {
             from: a,
             target: instance("b"),
             grace: Duration::from_secs(5),
+            resume_cursor: None,
         })
         .await
         .unwrap()
@@ -867,6 +873,7 @@ async fn deferred_observations_do_not_fill_receiver_cache() {
             from: a,
             target: instance("b"),
             grace: Duration::from_secs(60),
+            resume_cursor: None,
         })
         .await
         .unwrap()
@@ -927,6 +934,7 @@ async fn deferred_and_fenced_observations_do_not_consume_receiver_capacity() {
             from: a,
             target: instance("b"),
             grace: Duration::from_secs(60),
+            resume_cursor: None,
         })
         .await
         .unwrap()

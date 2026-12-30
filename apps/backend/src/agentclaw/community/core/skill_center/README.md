@@ -360,6 +360,12 @@ retry, Attempt, persistence, and materialization decisions remain above it.
 Public version/download reads use an explicit scope and verify public visibility
 before crossing the exact-version boundary.
 
+Skill publication requires a contract-valid visibility. Both single-skill
+publish and batch sync send `SkillCenterVisibility.PRIVATE` (`"PRIVATE"`), never
+`"INTERNAL"`; SC accepts only `PUBLIC`/`PRIVATE` and rejects other values with
+`400 ILLEGAL_PARAMETER`. The typed gateway's publish request defaults to
+`PRIVATE`.
+
 The catalogue Gateway, Space Publication, SC Public Reference, materialized-only
 Sync, and Track Latest application modules now consume the typed seams above.
 Track Latest repairs Skill delivery with a Skill-only projection when the

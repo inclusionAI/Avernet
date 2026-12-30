@@ -599,3 +599,14 @@ async def test_followup_leaves_room_for_slow_socket_cleanup(monkeypatch):
         await asyncio.sleep(0.05)  # The caller must still verify the binding.
     assert result == "saved report"
     assert closed.is_set()
+
+
+@pytest.mark.asyncio
+async def test_bot_idle_wake_stops_at_format_boundary():
+    probe = AsyncMock(return_value=(None, wake.SessionState.IDLE))
+    send = AsyncMock(side_effect=["working", "RSI_FINAL_JSON={truncated"])
+    assert (
+        await wake.run_prompt(send, probe, "goal", 3, idle=0, bot=True)
+        == "RSI_FINAL_JSON={truncated"
+    )
+    assert send.await_count == 2 and probe.await_count == 1

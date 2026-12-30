@@ -8,17 +8,17 @@ import {
   selectQueuedDeliveries,
   useMessageDeliveryStore,
 } from '@/stores/messageDeliveryStore';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 /** 终态投递在 store 中保留的毫秒数（让 UI 短暂展示最终状态）。 */
 const TERMINAL_RETENTION_MS = 3_000;
 
 /**
- * 消息投递状态 Hook——订阅 WS delivery 事件，写入 store，提供取消能力。
+ * 消息投递状态 Hook——合并 HTTP 快照、发送回执与实时事件，提供取消能力。
  *
  * 数据流：
- *   WS message.delivery.updated → provider.subscribeToDeliveryUpdates → upsertDelivery → store
+ *   provider.subscribeToDeliveryUpdates → 按投递版本去重 → upsertDelivery → store
  *   用户点击取消 → cancelDeliveryApi → WS 确认状态变更 → store 更新 → UI 刷新
  */
 export function useMessageDeliveries(
@@ -28,7 +28,6 @@ export function useMessageDeliveries(
 ) {
   const [cancellingDeliveryIds, setCancellingDeliveryIds] = useState<Set<string>>(() => new Set());
   const cancellingRef = useRef(new Set<string>());
-  const terminalTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const scopeRef = useRef<object | null>(null);
   useEffect(() => {
     scopeRef.current = {};
@@ -40,39 +39,44 @@ export function useMessageDeliveries(
     };
   }, [provider, sessionId]);
 
-  // 订阅 WS delivery 事件
-  useEffect(() => {
+  // 同会话更换查看身份时，同步解绑旧身份，隔离投递预览和操作。
+  useLayoutEffect(() => {
     if (!provider || !sessionId) return;
     // 防御：mock provider 或旧版 SDK 可能未实现 subscribeToDeliveryUpdates
     if (typeof provider.subscribeToDeliveryUpdates !== 'function') return;
+    // 终态移出 store 后仍拒绝迟到的旧回执/历史快照。
+    const terminalVersions = new Map<string, number>();
+    const timers = new Map<string, ReturnType<typeof setTimeout>>();
+    const reset = () => {
+      timers.forEach((timer) => clearTimeout(timer));
+      timers.clear();
+      terminalVersions.clear();
+      useMessageDeliveryStore.getState().clearSession(sessionId);
+    };
     const unsubscribe = provider.subscribeToDeliveryUpdates((delivery: DeliveryStatusView) => {
       const store = useMessageDeliveryStore.getState();
-      store.upsertDelivery(sessionId, delivery);
-
-      // 终态投递延迟移除
+      const id = delivery.delivery_id;
+      const previous = store.deliveriesBySessionId[sessionId]?.[id];
+      const version = previous?.state_version ?? terminalVersions.get(id);
+      if (version !== undefined && version >= delivery.state_version) return;
+      clearTimeout(timers.get(id));
+      timers.delete(id);
       if (!delivery.task && !isActiveDelivery(delivery.status)) {
-        const existingTimer = terminalTimersRef.current.get(delivery.delivery_id);
-        if (existingTimer) clearTimeout(existingTimer);
-        const timer = setTimeout(() => {
-          useMessageDeliveryStore.getState().removeDelivery(sessionId, delivery.delivery_id);
-          terminalTimersRef.current.delete(delivery.delivery_id);
-        }, TERMINAL_RETENTION_MS);
-        terminalTimersRef.current.set(delivery.delivery_id, timer);
+        terminalVersions.set(id, delivery.state_version);
+        // 历史中已结束的投递无需逐条写入 store 或创建清理定时器。
+        if (!previous) return;
+        timers.set(id, setTimeout(() => {
+          useMessageDeliveryStore.getState().removeDelivery(sessionId, id);
+          timers.delete(id);
+        }, TERMINAL_RETENTION_MS));
       }
-    });
-    return unsubscribe;
-  }, [provider, sessionId]);
-
-  // 会话切换时清空 store 与定时器
-  useEffect(() => {
+      store.upsertDelivery(sessionId, delivery);
+    }, reset);
     return () => {
-      if (sessionId) {
-        useMessageDeliveryStore.getState().clearSession(sessionId);
-      }
-      terminalTimersRef.current.forEach((timer) => clearTimeout(timer));
-      terminalTimersRef.current.clear();
+      unsubscribe();
+      reset();
     };
-  }, [sessionId]);
+  }, [provider, sessionId]);
 
   // 取消单个投递
   const cancelDelivery = useCallback(

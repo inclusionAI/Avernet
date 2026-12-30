@@ -109,7 +109,42 @@ and no tool call. Never search past a newer turn. Allow up to seven checks
 An expired cache, ambiguous session or missing identity fails closed.
 Recovery never sends the prompt again. The host keeps
 the original deadline, cancellation checks and lease throughout recovery.
-This covers a disconnected worker socket, not a lost worker process.
+### Backend restarts
+
+For new mounted API runs the [driver](driver.py) records a launch intent and
+the resulting sandbox identity outside the plugin output directory. Reuse a
+confirmed launch. Evaluation forks use a separate immutable receipt with
+the first dispatch deadline and request hash. If only the intent exists, wait
+for the original receipt under the run deadline. Do not issue a second create.
+A non-atomic run store cannot safely resume an uncertain pending launch.
+
+[Execution leases](../recovery.py) use the run journal fence. The owner renews
+every 15 seconds. A successor can claim a released lease or take over after
+90 seconds without renewal. A stale writer cannot advance the SQL cursor.
+Cancellation and the existing deadlines still apply. The dispatch query also
+checks for running mounts outside the recent history page.
+
+A recoverable strategy slot persists the session, binding, digest and send
+time before dispatch. A replacement worker can reattach to the verified
+session or use the completed receipt. Do not resend an uncertain prompt.
+The first evaluation claim pins an absolute execution deadline bounded by the
+configured run deadline. A restart consumes this budget and cannot extend it.
+The built-in keyword profile allows up to 16200 seconds per evaluation.
+Direct provider requests without a remote handle can finish during a short
+shutdown drain. An unknown result still expires under its original claim.
+
+[Bot evaluation](bot_evaluation.py) saves private content by hash and commits
+the hash under the lease. Check the run, conditions, revisions and patch
+before restoring prior turns, grades and outcomes. On a verified replacement
+device, replay a complete saved transcript locally for scoring. Start a partial
+case in a fresh session and isolate its message receipts from the old attempt.
+An unverified binding is never a valid replacement. A sealed SQL completion
+can repair a missing result marker without creating an environment. External
+repository evaluations keep their existing pinned requests and polling rules.
+
+Drain legacy workers before switching writers. Started slots and evaluations
+without recovery metadata cannot be safely reconstructed. Retain private
+checkpoints with their run. Do not reset deadlines or reopen terminal runs.
 
 Run the [control tests](../../../../../../tests/community/core/evolution_runs/)
 and [mounted lifecycle tests](../../../../../../tests/community/contracts/test_mount_v1_e2e_driver.py)
@@ -434,6 +469,43 @@ ref by compare-and-swap. The active ref and publication are left alone.
   matching the attempted writes can be restored. Inspect `recovery_required`
   manually against the evaluated diff before continuing. A legacy
   `reference_only` receipt does not attest to editor contents.
+
+## Bot execution policy
+
+A Bot prompt or bundle registration can provide partial `run_defaults` under
+`budget` and `evaluation`. A new Bot run resolves each field in order from the
+host defaults, registered defaults and the explicit run request. Read
+`bot_policy` on the strategy-input view for the frozen values. A restart or
+retry uses the saved budgets. A new evaluation can override its own limits.
+These settings do not change the approved cases or grading rubric.
+
+| Run field | Default | Bounds |
+| --- | --- | --- |
+| `budget.max_rounds` | 1 | 1–10, multi-round requires evaluation feedback |
+| `budget.max_strategy_wakeups` | 1 | 0–3 per strategy slot |
+| `budget.strategy_idle_timeout_s` | 120 | 30–600 |
+| `budget.output_retry_count` | 1 | 0–3 format repairs in a supporting strategy |
+| `evaluation.case_timeout_s` | 1200 | 30–3600 per inference turn |
+| `evaluation.case_max_retries` | 1 | 0–3 confirmed provider timeouts per case and arm |
+| `evaluation.empty_answer_max_retries` | 1 | 0–3 confirmed empty answers per case and arm |
+| `evaluation.judge_timeout_s` | 90 | 10–600 |
+| `evaluation.judge_max_retries` | 1 | 0–3 additional calls on the same transcript |
+
+Wakeups require a verified idle session. Format repair uses another agent
+slot and shares the strategy deadline. Registered bundles own their own parser
+and must declare the repair parameter to use it. Updating a default never
+rewrites a pinned bundle. A lost send acknowledgement only permits reading
+the original message. A valid low score is final. The evaluation deadline
+bounds all retries. The host controls heartbeats and leases.
+
+Only the owner can opt into `delivery.auto_apply_best_to_draft` on a new
+evaluated Bot run. It defaults to false and is never inherited by a clone,
+retry or evaluation-only fork. Hosts using the draft reconciler re-read the
+settled chain, verify the winning PASS against the approved profile, and
+enqueue the normal guarded draft job. A cancellation or incomplete result
+holds delivery. Read `auto_draft` on the final run and `delivery_status` on
+the selected run. Submission to the queue does not imply draft acceptance.
+No official version is published.
 
 ## Run timeouts
 

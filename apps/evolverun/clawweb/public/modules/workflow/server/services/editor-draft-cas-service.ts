@@ -15,7 +15,11 @@ export class EditorDraftCasError extends Error {
   }
 }
 export type EditorDraftCasResult = { workflowId: string; packId: string | null; specJson: string; draftToken: string };
-export type EditorDraftCasSaveInput = { workflowId: string; actorId: string; expectedDraftToken: string; spec: unknown; packId?: string };
+export type EditorDraftCasSaveInput = {
+  workflowId: string; actorId: string; expectedDraftToken: string; spec: unknown; packId?: string;
+  /** Internal unified-save precondition: confirm these exact bytes without writing. */
+  preserveSpecJson?: string;
+};
 type DraftRow = { id: number; workflow_id: string; pack_id: string | null; spec_json: string; version: number | null;
   title: string | null; owner_id: string | null; gmt_create: number | string; gmt_modified: number | string };
 const fields = 'id, workflow_id, pack_id, spec_json, version, title, owner_id, gmt_create, gmt_modified';
@@ -95,6 +99,10 @@ export class EditorDraftCasService {
         await assertNoUnresolvedLegacyPackOperation(tx, input.workflowId);
         // Workflow edit permission alone does not authorize binding another Pack.
         if (input.packId !== undefined && input.packId !== current.pack_id) return fail(403, 'FORBIDDEN');
+        if (input.preserveSpecJson !== undefined) {
+          if (current.spec_json !== input.preserveSpecJson) return fail(409, 'DRAFT_CONFLICT');
+          return resultFor(current);
+        }
         if (current.spec_json === specJson) return resultFor(current);
         const updated = await tx.exec('UPDATE workflow_specs SET spec_json = ?, title = ?, owner_id = ?, gmt_modified = ? WHERE workflow_id = ? AND id = ?',
           [specJson, title, input.actorId, tx.dialect.now(), input.workflowId, current.id]);

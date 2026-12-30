@@ -105,11 +105,16 @@ authorization, and do not persist ORM sessions in the context cache.
 
 OTEL trace and observation writes bound `name` to the first 256 Unicode code
 points because both columns are `VARCHAR(256)`; absent or empty trace names still
-default to `bot_chat` and absent or empty observation names to `""`. On MySQL with the
-`mysqlconnector` driver only, changed `name`, `input`, `output`,
-`metadata_json` and observation `status_message` values have the `m`/`M` in
-`DELIMITER` followed by ASCII whitespace replaced with `_` (for example,
-`DELI_ITER $$`), so mysql-connector does not parse stored span text as SQL
-script commands. The substitution is irreversible, applies even inside longer
-words or JSON keys, and can affect exact searches; ordinary SQL bindings,
-queries and the source span/digest are unchanged.
+default to `bot_chat` and absent or empty observation names to `""`. On MySQL
+with the `mysqlconnector` driver only, if the connector rejects a write before
+sending because stored span text parses as a script directive (`InterfaceError`
+or `UnicodeDecodeError` raised in its statement splitter), the write is retried
+once in a fresh ORM session on the same datasource. Only on that retry are the
+`m`/`M` in `DELIMITER` followed by ASCII whitespace replaced with `_` (for
+example, `DELI_ITER $$`) on the changed `name`, `input`, `output`,
+`metadata_json` and observation `status_message` values, so mysql-connector does
+not parse them as SQL script commands. Ordinary writes keep the stored text
+byte-for-byte; the retry refuses to switch between INSERT and UPDATE, logs one
+INFO outcome, and re-raises the original error when nothing changed. Other SQL
+errors, including plain syntax errors, are never retried. Bindings, queries and
+the source span/digest are unchanged.

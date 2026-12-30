@@ -270,6 +270,21 @@ ManagerWorker groups, only the manager Bot can be selected; worker Bots remain
 listed with their role badges and `ALL-Bots` is not offered. Bot avatars reuse the
 same configured image and ID-based fallback as the member list.
 
+The [processing list](src/pages/Workspace/components/GroupChatPane/GroupChatCollabPanel.tsx)
+shows authorized deliveries for Human viewers, including members with a legacy
+`auto` or `muted` mode. The [delivery hook](src/pages/Workspace/hooks/useMessageDeliveries.ts)
+merges send acknowledgments, live events and status snapshots for loaded messages
+by delivery ID and version. An `absent` viewer can see a read-only snapshot when
+available. Changing identity or message scope clears previous previews.
+See [queue visibility tests](test/pages/Workspace/components/GroupChatPane/GroupChatQueueVisibility.test.tsx)
+and [delivery synchronization tests](test/services/workspace/groupChatDeliverySync.test.ts).
+
+The [group message filter](src/services/workspace/groupSilentReply.ts) suppresses
+standalone assistant `NO_REPLY` markers and temporarily holds potential streaming
+prefixes. A completed `NO` remains visible unless the original final frame
+confirms a silent reply. SDK completion and other messages in the same run are
+preserved. See [message visibility tests](test/pages/Workspace/hooks/groupChatVisibility.test.ts).
+
 ## Group message sender identity
 
 The [group Provider](src/services/workspace/groupChatProvider.ts) normalizes live
@@ -802,14 +817,28 @@ inner Provider and outer Chat completion/error callbacks and discards foreign
 run/session terminals. A2A keeps its own recovery and cancellation implementation.
 
 WS requests opt into the existing `resumeEnabled` protocol. A server-issued
-read ticket stays in memory and enables `chat.status` after a 15-second event
-silence. Running status does not complete the UI. Reconnection waits for the
-protocol handshake, then uses `chat.resume`; replay sequence numbers prevent
-duplicate content. Neither status checks nor reconnect resend the user message.
-Older runtimes without tickets receive no status probes; they still require a
-chat terminal or explicit stop. Exhausted reconnect or failed recovery reports
-an error rather than pretending the engine finished successfully. A missing or
-expired recovery record does not prove the underlying work stopped.
+read ticket is persisted in tab-scoped `sessionStorage` keyed by Bot, runtime
+stage, instance, subject scope and session key, and enables `chat.status` after
+a 15-second event silence. Switching away disconnects the WebSocket while
+retaining unfinished run metadata; returning to an OpenClaw session attempts
+`chat.resume` after the protocol handshake (preferring the stored ticket and
+falling back to ticketless `chat.resume({ sessionKey })` when absent or stale),
+buffering pre-response replay events and reconciling against `GET /messages`
+history in either completion order so live streams are never overwritten or
+duplicated. History deduplication separates WS `runId` from
+`history_meta.conversationRoundId` and supports both plain-text and tool-call
+turns; once a resumed run settles (or when an empty first-turn history snapshot
+lags behind an active resume), a bounded silent history refresh converges the
+UI onto authoritative persisted user and assistant messages without losing
+streamed output. `NO_ACTIVE_RUN`, `CACHE_LIMIT`, unsupported adapters and
+non-OpenClaw engines settle quietly without errors or reconnect loops. Terminal
+events (`final`, `error`, `aborted`) and explicit stops clear the persisted
+record. Neither status checks nor reconnect/re-entry resume resend the user
+message. Older runtimes without tickets receive no status probes; they still
+require a chat terminal or explicit stop. Exhausted reconnect or failed
+mid-stream recovery reports an error rather than pretending the engine finished
+successfully. A missing or expired recovery record does not prove the
+underlying work stopped.
 
 The [run indicator](src/components/Workspace/ChatPanel/ChatRunIndicator.tsx)
 provides animated dots and elapsed wait time independently of message blocks,
@@ -820,6 +849,10 @@ only that small component. Read-only history has no run controls. There is no
 text-based completion inference or per-token polling.
 
 Regression coverage: [lifecycle](test/services/workspace/botChatRunLifecycle.test.ts),
+[session resume lifecycle](test/services/workspace/botChatRunLifecycle.resume.test.ts),
+[resume storage](test/services/workspace/botChatRunResumeStorage.test.ts),
+[history reconciliation](test/services/workspace/botChatResumeReconcile.test.ts),
+[useBotChat switch-back integration](test/pages/Workspace/hooks/useBotChat.sessionResume.test.tsx),
 [real SDK state transitions](test/services/workspace/botChatRunLifecycle.sdk.test.ts)
 and [silent-run controls](test/components/Workspace/ChatRunIndicator.test.tsx).
 Production diagnosis still requires matching run IDs, receive times and UI state;
@@ -1059,8 +1092,11 @@ before changing the Bot's assignment.
 
 ## Caller conversation preparation and recovery
 
-The conversation directory uses its existing `call_type` metadata for the Caller
-badge. An online independent Caller (service Bot, excluding Teclaw's shared
+The conversation directory uses its existing `call_type` metadata for the
+brand-colored Caller badge. The Bot row's expansion chevron precedes the
+avatar in all Bot sections and toggles with the row; the right action group
+reserves space only for its actual operations. In narrow rows the engine badge
+yields space while the Caller identity remains visible. An online independent Caller (service Bot, excluding Teclaw's shared
 runtime and Coding Bot hosts) receives a background status observation. The
 page renders without waiting for these reads, with at most two queued health
 checks in flight and no continuous polling of idle Bots. Expanding a row can
@@ -1087,3 +1123,11 @@ Both new endpoints must be deployed before the frontend.
 - `POST /openapi/v1/bots/{bot_id}/caller-instance/restart?poll=false|true`
 
 Regression coverage: [runtime hook](test/pages/Workspace/Chat/hooks/useCallerConversationRuntime.test.tsx).
+
+
+Bot management's Space migration dialog shows the current Space, Owner and
+editor roster before selection. Team Space collaborators can leave through
+the existing editor self-delete operation. The inventory reloads after
+success, so Space membership and the Bot's remaining use permissions govern
+the row. Collaboration navigation shows the current Owner name and user ID
+from the collaboration directory when Space access is unavailable.

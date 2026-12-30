@@ -15,9 +15,7 @@ class BotQpmRepository(Protocol):
         """查询某 bot 的 QPM 配置。"""
         ...
 
-    def upsert(
-        self, *, bot_id: str, qpm: int, ingress_qpm: int | None = None
-    ) -> None:
+    def upsert(self, *, bot_id: str, qpm: int, ingress_qpm: int | None = None) -> None:
         """设置/更新某 bot 的 QPM 与可选 OpenAPI 入口 QPM（运营端用）。"""
         ...
 

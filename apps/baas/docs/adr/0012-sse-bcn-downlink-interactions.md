@@ -40,8 +40,8 @@ layer:
   `_bcn_service.py`) — resolution is an API action, not implicit state;
 - every downlink interaction uses a **public interaction id** (distinct from
   internal record ids) so external consumers can poll/cite/abort safely;
-- abort is **bot-dimension scoped** via `BotRunAbortSurface` — an abort
-  targets one bot's current run, not the tenant or the stream
+- abort is **bot-dimension scoped** via `BotRunAbortService.abort_by_session_id`
+  — an abort targets one bot's current run, not the tenant or the stream
   (`ChatAbortInput` / `ChatAbortResult` in `_bcn_service.py`), and
   interaction warnings during resolution are logged with the public id.
 
@@ -65,7 +65,7 @@ use ask-user values.
 ## Evidence
 
 - community: `src/secbaas/community/core/service/sse/` — SSE converter registry and default converter
-- community: `src/secbaas/community/core/service/bcn/_bcn_service.py` and `bcn/uplink/` — interaction resolution, `ChatAbortInput/Result`, `BotRunAbortSurface`, `baas_interaction_id`
+- community: `src/secbaas/community/core/service/bcn/_bcn_service.py` and `bcn/uplink/` — interaction resolution, `ChatAbortInput/Result`, `BotRunAbortService`, `baas_interaction_id`
 - community: `src/secbaas/community/api/sse/` and `api/bcn/`, `api/bot_interaction/` — downlink routes
 - community: `docs/2026-08-19-baas-bcn-interaction-sse-design.md` — SSE interaction design
 - community: `docs/2026-08-20-bcn-answer-header-design.md`, `docs/2026-08-20-bcn-interaction-resolve-design.md` — header framing and resolution semantics

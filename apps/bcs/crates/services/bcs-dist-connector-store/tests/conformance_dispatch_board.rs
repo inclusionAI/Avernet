@@ -27,7 +27,7 @@ async fn conformance_store_command_feed() {
     let worker = WorkerFixture::new(&store);
     worker.notify().await;
     let mut feed = queue(&store).notifications(pool(), instance("conn-03")).await.unwrap();
-    feed.assign(&[0]);
+    feed.assign(&[assignment(0, "conn-03", 1, None)]);
     command_feed_port_contract_tests(feed.as_mut(), &did()).await.unwrap();
 }
 
