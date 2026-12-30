@@ -75,7 +75,7 @@ export function BotBasicInfoDialog({
   const avatarDirty = !!stagedAvatar && stagedAvatar !== (bot.avatarUrl ?? '');
   const dirty = avatarDirty || name.trim() !== bot.name || description.trim() !== (bot.description ?? '');
   const canSubmit = editable && !saving && !submitting && !avatarOverlayOpen && avatarStatus === 'idle' && !!name.trim() && dirty;
-  const engineLabel = getBotEngineLabel(bot.runtime.engine);
+  const engineLabel = bot.runtime.profileLabel ?? getBotEngineLabel(bot.runtime.engine);
   const avatarUrl = stagedAvatar ?? (bot.avatarUrl || generateBotAvatar(bot.id || bot.name));
   // 名片实时预览：清空输入时回退到旧名称，避免预览区闪空。
   const previewName = name.trim() || bot.name;

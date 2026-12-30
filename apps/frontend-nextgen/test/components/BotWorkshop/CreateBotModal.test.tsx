@@ -73,6 +73,35 @@ afterEach(() => {
   });
 });
 
+test('云端 OpenClaw 变体会清除服务开关，不影响普通 OpenClaw', () => {
+  extendCapabilities({
+    getBotEngineOptions: () => ({
+      status: 'available',
+      value: [
+        { value: 'openclaw', label: 'OpenClaw' },
+        { value: 'openclaw_demo', label: 'Demo', openClawProfile: true },
+      ],
+    }),
+  });
+  render(
+    <CreateBotModal
+      scenario="cloud"
+      spaces={[{ id: '10001', name: '个人空间', ownership: 'personal', canCreate: true }]}
+      creating={false}
+      onClose={jest.fn()}
+      onSubmit={jest.fn()}
+    />,
+  );
+  const toggle = screen.getByRole('switch', { name: '是否提供服务' });
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute('aria-checked', 'true');
+  fireEvent.click(screen.getByRole('button', { name: 'Demo' }));
+  expect(toggle).toBeDisabled();
+  expect(toggle).toHaveAttribute('aria-checked', 'false');
+  fireEvent.click(screen.getByRole('button', { name: 'OpenClaw' }));
+  expect(toggle).toBeEnabled();
+});
+
 test('创建云端 Bot（Open Core 形态）卡片化展示 OpenClaw + Claude Code，不渲染内部引擎和引擎下拉', () => {
   render(
     <CreateBotModal
