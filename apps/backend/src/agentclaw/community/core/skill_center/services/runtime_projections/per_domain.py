@@ -171,6 +171,18 @@ class PerDomainRuntimeProjection(EngineRuntimeProjection):
                     else "unknown"
                 )
                 if is_recoverable_reconcile_failure(exc):
+                    # One recoverable failure per batch is a WARNING: the next
+                    # batch retries the same pending mappings against the same
+                    # pending result below, so a single poorly converged batch
+                    # must not become a fleet-wide ERROR storm. The per-batch
+                    # WARNING line carries bot_id/engine/cause, so a SUSTAINED
+                    # WARNING rate per bot_id/engine is the observable for a
+                    # recoverable failure that stops converging (a chronic
+                    # 503/500 downstream, or a device that never comes back):
+                    # surface it with an alert on that stream, not by replaying
+                    # the error-level traceback every batch. An unexpected cause
+                    # keeps the fail-closed ERROR branch below and is always
+                    # counted at error level.
                     logger.warning(
                         "[PerDomainRuntimeProjection] skill projection reconcile "
                         "failed, will converge at the next batch "

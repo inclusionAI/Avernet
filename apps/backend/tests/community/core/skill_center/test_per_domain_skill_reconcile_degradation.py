@@ -1,12 +1,35 @@
 """PerDomainRuntimeProjection Skill-half reconcile failure classification tests.
 
-Every projection-level case below drives the real delivery boundary
-(``SkillRuntimeDelivery.deliver`` down ``_apply_pool_mappings``) with a pool
-runtime whose ``publish_mappings`` raises the failure under test, so the wrap,
-the carried cause and the projection's classification all run for real — no
-``deliver`` stubbing. Only the single unchained-wrap counterexample stubs, to
-prove the projection stays fail-closed against a wrap that carries no cause at
-all.
+Two layers are exercised, and the difference matters for reading these cases:
+
+1. Production routing of a recoverable downstream failure.
+   ``SkillsPoolRuntime.publish_mappings``/``verify_mappings`` (and ``probe``)
+   do NOT propagate an adapter ``DeviceAdapterHTTPStatusError``/timeout: each
+   catches it internally, logs and returns a PENDING publish/verify result, so
+   ``SkillRuntimeDelivery._apply_pool_mappings`` takes the normal
+   ``_mapping_result`` path and ``deliver`` returns a PENDING result without
+   raising — the next batch retries the same pending mappings. That is the
+   real production recovery contract for one poorly converged batch, and it
+   never reaches the per-batch error counters. ``_SwallowingPublishPoolRuntime``
+   mirrors that swallow and the
+   ``test_recoverable_adapter_5xx_swallowed_by_publish_converges_pending`` case
+   proves it converges as PENDING with no WARNING downgrade and no ERROR — i.e.
+   the recoverable failure does NOT storm.
+
+2. The reconcile wrapper's defensive classifier.
+   ``_apply_pool_mappings`` still wraps its whole body in
+   ``raise SkillSetRuntimeReconcileError(cause_type=type(exc)) from exc``, so
+   the moment an exception actually escapes one of those runtime calls (a
+   future adapter that stops swallowing, a contract/respose builder raising,
+   or any other unexpected exception), the projection must classify the
+   carried cause — never trusting the wrapper type, because the boundary wraps
+   whatever the underlying call raised. The ``_RaisingPoolRuntime`` cases drive
+   that wrap for real: ``apply_mappings`` routes ``deliver`` into
+   ``_apply_pool_mappings`` and ``publish_mappings`` raises the failure under
+   test, so the wrap, the carried cause and the projection's classification all
+   run for real — no ``deliver`` stubbing. Only the single unchained-wrap
+   counterexample stubs, to prove the projection stays fail-closed against a
+   wrap that carries no cause at all.
 """
 from __future__ import annotations
 
@@ -35,7 +58,12 @@ from agentclaw.community.core.skill_center.services.runtime_projections.skill_ru
     SkillRuntimeDelivery,
     is_recoverable_reconcile_failure,
 )
-from agentclaw.community.core.skills_pool.models import PoolSkillMapping
+from agentclaw.community.core.skills_pool.models import (
+    MappingProjectionStatus,
+    MappingPublishResult,
+    MappingVerificationResult,
+    PoolSkillMapping,
+)
 from agentclaw.community.core.skills_pool.ports import (
     LegacyMappingApplyRequired,
 )
@@ -64,7 +92,14 @@ class _RaisingPoolRuntime:
     ``apply_mappings`` demands the legacy route the same way a pre-V3 adapter
     does, so ``deliver`` really enters ``_apply_pool_mappings`` and the test
     failure is raised where production failures are raised: below the mapping
-    wrapper, wrapped with its real cause chained.
+    wrapper, wrapped with its real cause chained. This exercises the
+    reconcile wrap's *defensive* classifier: the wrap fires only when an
+    exception actually escapes ``publish_mappings``/``verify_mappings``. The
+    production ``SkillsPoolRuntime`` swallows those adapter errors itself (see
+    ``_SwallowingPublishPoolRuntime``), so the wrap fires here deliberately —
+    the production routing of a recoverable 5xx is covered by the swallow test
+    instead, and these cases characterize how the wrap classifies the carried
+    cause once an exception does reach it.
     """
 
     def __init__(self, publish_error: BaseException) -> None:
@@ -83,6 +118,54 @@ class _RaisingPoolRuntime:
 
     async def probe(self, **_kwargs):  # pragma: no cover - not on this route
         raise AssertionError("probe must not run for non-center mappings")
+
+
+class _SwallowingPublishPoolRuntime:
+    """Pool runtime that mirrors what production ``SkillsPoolRuntime`` does on
+    a downstream adapter 5xx at the publish endpoint.
+
+    ``publish_mappings`` catches the adapter HTTP error itself and returns the
+    same PENDING, "runtime mapping publish unavailable" result the real runtime
+    returns, instead of propagating — exactly the swallow at
+    ``runtime.py``'s ``except DeviceAdapterHTTPStatusError``/``except Exception``
+    inside ``publish_mappings``. ``verify_mappings`` mirrors the matching
+    swallow. So ``deliver`` returns a PENDING result through the normal
+    ``_mapping_result`` path with no exception, which is the production recovery
+    contract for a single poorly converged batch. The carried ``publish_error``
+    is the failure the publish endpoint would have raised; it is swallowed here
+    rather than propagated, recording which failure was swallowed.
+    """
+
+    def __init__(self, publish_error: BaseException) -> None:
+        self._publish_error = publish_error
+        self.publish_calls = 0
+        self.verify_calls = 0
+
+    async def apply_mappings(self, **_kwargs):
+        raise LegacyMappingApplyRequired()
+
+    async def publish_mappings(self, **_kwargs):
+        self.publish_calls += 1
+        return self._unavailable_publish_result()
+
+    async def verify_mappings(self, **_kwargs):
+        self.verify_calls += 1
+        return MappingVerificationResult(
+            valid=False,
+            status=MappingProjectionStatus.PENDING,
+            evidence={"reason": "runtime_mapping_verify_unavailable"},
+        )
+
+    async def probe(self, **_kwargs):  # pragma: no cover - not on this route
+        raise AssertionError("probe must not run for non-center mappings")
+
+    @staticmethod
+    def _unavailable_publish_result() -> MappingPublishResult:
+        return MappingPublishResult(
+            published=False,
+            status=MappingProjectionStatus.PENDING,
+            evidence={"reason": "runtime_mapping_publish_unavailable"},
+        )
 
 
 class _PoolLayouts:
@@ -107,6 +190,21 @@ def _delivery_with_publish_error(
     publish_error: BaseException,
 ) -> tuple[SkillRuntimeDelivery, _RaisingPoolRuntime]:
     pool_runtime = _RaisingPoolRuntime(publish_error)
+    delivery = SkillRuntimeDelivery(
+        pool_runtime=pool_runtime,
+        pool_layouts=_PoolLayouts(),
+        device_contexts=Mock(
+            resolve_for_bot=Mock(return_value=SimpleNamespace(bot_type="server"))
+        ),
+        center_content=Mock(),
+    )
+    return delivery, pool_runtime
+
+
+def _delivery_with_swallowing_publish(
+    publish_error: BaseException,
+) -> tuple[SkillRuntimeDelivery, _SwallowingPublishPoolRuntime]:
+    pool_runtime = _SwallowingPublishPoolRuntime(publish_error)
     delivery = SkillRuntimeDelivery(
         pool_runtime=pool_runtime,
         pool_layouts=_PoolLayouts(),
@@ -148,6 +246,51 @@ def _assert_pending_convergence(result) -> None:
     assert result.status is RuntimeProjectionStatus.PENDING
     assert result.delivery_uncertain is True
     assert result.issues[0].code == "SKILL_RUNTIME_UNAVAILABLE"
+
+
+@pytest.mark.asyncio
+async def test_recoverable_adapter_5xx_swallowed_by_publish_converges_pending(
+    caplog,
+):
+    """Production routing of a recoverable downstream 5xx: the real
+    ``SkillsPoolRuntime`` catches an adapter ``DeviceAdapterHTTPStatusError``
+    *inside* ``publish_mappings`` and returns a PENDING publish result, so
+    ``deliver`` returns a PENDING result through the normal ``_mapping_result``
+    path — the failure never reaches the reconcile wrapper, never produces the
+    "reconcile failed, will converge" WARNING downgrade, and never produces an
+    ERROR. The next batch retries the same pending mappings; one poorly
+    converged batch stays out of the error counters. ``_SwallowingPublishPoolRuntime``
+    mirrors that swallow, so this case documents where a recoverable 5xx
+    actually goes in production — the reconcile WARNING downgrade tested below
+    guards a different, rarer case, where an exception escapes the runtime's
+    own swallow boundaries and reaches the wrap."""
+    delivery, pool_runtime = _delivery_with_swallowing_publish(
+        DeviceAdapterHTTPStatusError(503, "baasUnavailable")
+    )
+    projection = PerDomainRuntimeProjection(skill_delivery=delivery)
+
+    with caplog.at_level(logging.WARNING):
+        result = await projection.apply(
+            plan=_skill_only_plan(),
+            scope=_skill_scope(),
+            service_factory=Mock(),
+        )
+
+    # publish swallowed the 5xx and verify still ran against the pending publish.
+    assert pool_runtime.publish_calls == 1
+    assert pool_runtime.verify_calls == 1
+    # Normal-path pending convergence, not the reconcile wrapper's result.
+    assert result.status is RuntimeProjectionStatus.PENDING
+    # No ERROR storm: a swallowed 5xx is ordinary pending convergence.
+    assert not [record for record in caplog.records if record.levelno >= logging.ERROR]
+    # No reconcile-downgrade WARNING: the failure never reached the wrap, so the
+    # classifier branch was not even entered.
+    assert not [
+        record
+        for record in caplog.records
+        if "[PerDomainRuntimeProjection]" in record.getMessage()
+        and "reconcile failed" in record.getMessage()
+    ]
 
 
 @pytest.mark.asyncio
