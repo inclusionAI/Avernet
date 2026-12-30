@@ -1,6 +1,14 @@
+import Database from 'better-sqlite3';
 import { afterEach, expect, it, vi } from 'vitest';
+import type { IDatabase } from '../../db.js';
+import { mysqlDialect } from '../../db/dialect.js';
+import { SqliteDatabase } from '../../db/sqlite-database.js';
 import { lockFixture, lockOptions } from '../../__tests__/distributed-lock-fixture.js';
-import { DistributedLeaseLostError, DistributedLockRepository } from '../distributed-lock-repository.js';
+import {
+  DistributedLeaseLostError,
+  DistributedLockRepository,
+  resetDistributedLockSchemaCache,
+} from '../distributed-lock-repository.js';
 
 const fixtures: Array<Awaited<ReturnType<typeof lockFixture>>> = [];
 async function fixture() { const f = await lockFixture(); fixtures.push(f); return f; }
@@ -139,5 +147,207 @@ it('preserves creation time and refreshes the standard audit timestamp on claim,
     expect(row.gmt_create).toBe(1);
     expect(row.gmt_modified).toBeGreaterThan(1);
     expect(row.gmt_modified).toBeLessThanOrEqual(row.db_now);
+  }
+});
+
+function deferred<T = void>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+
+function createMysqlMockDb(onFirstSchemaQuery?: () => Promise<void>): {
+  db: IDatabase;
+  schemaQueries: string[];
+} {
+  const schemaQueries: string[] = [];
+  const columns = [
+    { name: 'id', data_type: 'bigint', capacity: null, is_nullable: 'NO', extra: 'auto_increment', generation_expression: null },
+    { name: 'lock_id', data_type: 'varchar', capacity: 64, is_nullable: 'NO', extra: '', generation_expression: null },
+    { name: 'environment', data_type: 'varchar', capacity: 16, is_nullable: 'NO', extra: '', generation_expression: null },
+    { name: 'scene', data_type: 'varchar', capacity: 64, is_nullable: 'NO', extra: '', generation_expression: null },
+    { name: 'tenant_id', data_type: 'varchar', capacity: 128, is_nullable: 'NO', extra: '', generation_expression: null },
+    { name: 'resource_key', data_type: 'varchar', capacity: 256, is_nullable: 'NO', extra: '', generation_expression: null },
+    { name: 'owner_token', data_type: 'varchar', capacity: 64, is_nullable: 'YES', extra: '', generation_expression: null },
+    { name: 'lease_ms', data_type: 'bigint', capacity: null, is_nullable: 'NO', extra: '', generation_expression: null },
+    { name: 'expires_at_ms', data_type: 'bigint', capacity: null, is_nullable: 'NO', extra: '', generation_expression: null },
+    { name: 'next_acquire_at_ms', data_type: 'bigint', capacity: null, is_nullable: 'NO', extra: '', generation_expression: null },
+    { name: 'version', data_type: 'bigint', capacity: null, is_nullable: 'NO', extra: '', generation_expression: null },
+    { name: 'gmt_create', data_type: 'timestamp', capacity: null, is_nullable: 'NO', extra: '', generation_expression: null },
+    { name: 'gmt_modified', data_type: 'timestamp', capacity: null, is_nullable: 'NO', extra: '', generation_expression: null },
+  ];
+  const indexes = [
+    { name: 'PRIMARY', column_name: 'id', sub_part: null, seq: 1 },
+    { name: 'uk_clawweb_distributed_lock', column_name: 'lock_id', sub_part: null, seq: 1 },
+  ];
+  const rows = new Map<string, {
+    lock_id: string; owner_token: string | null; version: number; lease_ms: number;
+    expires_at_ms: number; next_acquire_at_ms: number; db_now_ms: number;
+  }>();
+  const db: IDatabase = {
+    dbType: 'mysql',
+    dialect: mysqlDialect,
+    async query<T>(sql: string, params?: unknown[]): Promise<T[]> {
+      if (sql.includes('information_schema.COLUMNS')) {
+        schemaQueries.push('COLUMNS');
+        if (schemaQueries.length === 1 && onFirstSchemaQuery) await onFirstSchemaQuery();
+        return columns as T[];
+      }
+      if (sql.includes('information_schema.STATISTICS')) {
+        schemaQueries.push('STATISTICS');
+        return indexes as T[];
+      }
+      if (sql.includes('information_schema.TABLES')) {
+        schemaQueries.push('TABLES');
+        return [{ engine: 'InnoDB' }] as T[];
+      }
+      if (sql.includes('FROM clawweb_distributed_locks WHERE lock_id = ?')) {
+        const row = rows.get(String(params?.[0]));
+        return (row ? [{ ...row }] : []) as T[];
+      }
+      return [] as T[];
+    },
+    async exec(sql: string, params?: unknown[]) {
+      if (sql.startsWith('INSERT INTO clawweb_distributed_locks')) {
+        const lockId = String(params?.[0]);
+        if (rows.has(lockId)) {
+          throw Object.assign(new Error('Duplicate entry'), { code: 'ER_DUP_ENTRY', errno: 1062 });
+        }
+        rows.set(lockId, {
+          lock_id: lockId, owner_token: null, version: 0, lease_ms: 0,
+          expires_at_ms: 0, next_acquire_at_ms: 0, db_now_ms: 1_000_000,
+        });
+        return { affectedRows: 1, insertId: rows.size };
+      }
+      if (sql.startsWith('UPDATE clawweb_distributed_locks SET owner_token = ?')) {
+        const [ownerToken, leaseMs, expiresDelta, nextDelta, lockId, expectedVersion] = params as [
+          string, number, number, number, string, number,
+        ];
+        const row = rows.get(lockId);
+        if (!row || row.version !== expectedVersion || row.expires_at_ms > row.db_now_ms || row.next_acquire_at_ms > row.db_now_ms) {
+          return { affectedRows: 0 };
+        }
+        row.owner_token = ownerToken;
+        row.lease_ms = leaseMs;
+        row.expires_at_ms = row.db_now_ms + expiresDelta;
+        row.next_acquire_at_ms = row.db_now_ms + nextDelta;
+        row.version += 1;
+        return { affectedRows: 1 };
+      }
+      return { affectedRows: 0 };
+    },
+    async transaction<T>(fn: (tx: IDatabase) => Promise<T>) { return fn(db); },
+    async close() {},
+  };
+  return { db, schemaQueries };
+}
+
+it('caches schema readiness per db across sequential and concurrent repository instances', async () => {
+  const f = await fixture();
+  const query = vi.spyOn(f.db, 'query');
+  const concurrent = await Promise.all([
+    new DistributedLockRepository(f.db).claim({ ...lockOptions, resourceKey: 'k1' }),
+    new DistributedLockRepository(f.db).claim({ ...lockOptions, resourceKey: 'k2' }),
+    new DistributedLockRepository(f.db).claim({ ...lockOptions, resourceKey: 'k3' }),
+  ]);
+  expect(concurrent.every(Boolean)).toBe(true);
+  expect(await new DistributedLockRepository(f.db).claim({ ...lockOptions, resourceKey: 'k4' })).not.toBeNull();
+  const pragmaChecks = query.mock.calls.filter(([sql]) => sql.includes('PRAGMA table_xinfo(clawweb_distributed_locks)'));
+  expect(pragmaChecks).toHaveLength(1);
+});
+
+it('shares one in-flight information_schema check across concurrent and subsequent MySQL callers', async () => {
+  const gate = deferred();
+  const entered = deferred();
+  const { db, schemaQueries } = createMysqlMockDb(async () => {
+    entered.resolve();
+    await gate.promise;
+  });
+  const pending = Promise.all([
+    new DistributedLockRepository(db).claim({ ...lockOptions, resourceKey: 'm1' }),
+    new DistributedLockRepository(db).claim({ ...lockOptions, resourceKey: 'm2' }),
+    new DistributedLockRepository(db).claim({ ...lockOptions, resourceKey: 'm3' }),
+  ]);
+  await entered.promise;
+  expect(schemaQueries).toEqual(['COLUMNS']);
+  gate.resolve();
+  const results = await pending;
+  expect(results.every(Boolean)).toBe(true);
+  expect(await new DistributedLockRepository(db).claim({ ...lockOptions, resourceKey: 'm4' })).not.toBeNull();
+  expect(schemaQueries).toEqual(['COLUMNS', 'STATISTICS', 'TABLES']);
+});
+
+it('evicts a rejected schema check so subsequent retries recover cleanly', async () => {
+  const f = await fixture();
+  const failure = new Error('transient metadata timeout');
+  const originalQuery = f.db.query.bind(f.db);
+  let failOnce = true;
+  const query = vi.spyOn(f.db, 'query').mockImplementation((sql, params) => {
+    if (failOnce && sql.includes('PRAGMA table_xinfo(clawweb_distributed_locks)')) {
+      failOnce = false;
+      return Promise.reject(failure);
+    }
+    return originalQuery(sql, params);
+  });
+  const firstWave = await Promise.allSettled([
+    new DistributedLockRepository(f.db).claim({ ...lockOptions, resourceKey: 'r1' }),
+    new DistributedLockRepository(f.db).claim({ ...lockOptions, resourceKey: 'r2' }),
+  ]);
+  expect(firstWave).toEqual([
+    { status: 'rejected', reason: failure },
+    { status: 'rejected', reason: failure },
+  ]);
+  expect(await new DistributedLockRepository(f.db).claim({ ...lockOptions, resourceKey: 'r1' })).not.toBeNull();
+  expect(await new DistributedLockRepository(f.db).claim({ ...lockOptions, resourceKey: 'r2' })).not.toBeNull();
+  const pragmaChecks = query.mock.calls.filter(([sql]) => sql.includes('PRAGMA table_xinfo(clawweb_distributed_locks)'));
+  expect(pragmaChecks).toHaveLength(2);
+});
+
+it('does not delete a newer cached readiness promise when an older in-flight check rejects', async () => {
+  const f = await fixture();
+  const staleCheck = deferred<unknown[]>();
+  const staleStarted = deferred();
+  const originalQuery = f.db.query.bind(f.db);
+  let interceptFirst = true;
+  const query = vi.spyOn(f.db, 'query').mockImplementation((sql, params) => {
+    if (interceptFirst && sql.includes('PRAGMA table_xinfo(clawweb_distributed_locks)')) {
+      interceptFirst = false;
+      staleStarted.resolve();
+      return staleCheck.promise as ReturnType<typeof originalQuery>;
+    }
+    return originalQuery(sql, params);
+  });
+
+  const staleAttempt = new DistributedLockRepository(f.db).claim({ ...lockOptions, resourceKey: 'stale' });
+  await staleStarted.promise;
+  resetDistributedLockSchemaCache(f.db);
+
+  expect(await new DistributedLockRepository(f.db).claim({ ...lockOptions, resourceKey: 'fresh' })).not.toBeNull();
+
+  const staleError = new Error('stale schema reflection failed');
+  staleCheck.reject(staleError);
+  await expect(staleAttempt).rejects.toBe(staleError);
+
+  expect(await new DistributedLockRepository(f.db).claim({ ...lockOptions, resourceKey: 'after' })).not.toBeNull();
+  const pragmaChecks = query.mock.calls.filter(([sql]) => sql.includes('PRAGMA table_xinfo(clawweb_distributed_locks)'));
+  expect(pragmaChecks).toHaveLength(2);
+});
+
+it('isolates cached schema readiness across distinct db instances', async () => {
+  const f = await fixture();
+  const dbQuery = vi.spyOn(f.db, 'query');
+  const otherQuery = vi.spyOn(f.other, 'query');
+
+  expect(await new DistributedLockRepository(f.db).claim({ ...lockOptions, resourceKey: 'a' })).not.toBeNull();
+  expect(await new DistributedLockRepository(f.other).claim({ ...lockOptions, resourceKey: 'b' })).not.toBeNull();
+  expect(dbQuery.mock.calls.filter(([sql]) => sql.includes('PRAGMA table_xinfo(clawweb_distributed_locks)'))).toHaveLength(1);
+  expect(otherQuery.mock.calls.filter(([sql]) => sql.includes('PRAGMA table_xinfo(clawweb_distributed_locks)'))).toHaveLength(1);
+
+  const invalidDb = new SqliteDatabase(new Database(':memory:'));
+  try {
+    await expect(new DistributedLockRepository(invalidDb).claim(lockOptions)).rejects.toThrow('Incompatible clawweb_distributed_locks');
+  } finally {
+    await invalidDb.close();
   }
 });
