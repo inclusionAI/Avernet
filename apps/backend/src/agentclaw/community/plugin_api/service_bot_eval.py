@@ -99,6 +99,8 @@ class ServiceBotEvalPlugin(Plugin, Protocol):
         context: ServiceBotEvalContext,
         *,
         default_tag: str = "eval",
+        env_name: str | None = None,
+        instance_count: int = 1,
         ttl_minutes: int = 120,
     ) -> dict[str, Any]:
         """Create or request one server-managed standard evaluation environment."""
@@ -109,6 +111,7 @@ class ServiceBotEvalPlugin(Plugin, Protocol):
         context: ServiceBotEvalContext,
         *,
         default_tag: str = "eval",
+        eval_env_id: str | None = None,
     ) -> dict[str, Any]:
         """Read the latest server-managed evaluation environment status."""
         ...
@@ -118,6 +121,7 @@ class ServiceBotEvalPlugin(Plugin, Protocol):
         context: ServiceBotEvalContext,
         *,
         default_tag: str = "eval",
+        eval_env_id: str | None = None,
         reason: str = "standard_eval_finished",
     ) -> dict[str, Any]:
         """Destroy the server-managed evaluation environment after the task."""

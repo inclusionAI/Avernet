@@ -52,11 +52,14 @@ class PublishFlowServiceProtocol(Protocol):
         docker_image: str | None = None,
         resource_spec: ResourceSpecification | None = None,
         device_count: int = 1,
+        *,
+        eval_env_id: str | None = None,
     ) -> dict[str, Any]:
         """Submit an eval deployment without advancing the main publication.
 
         Callers validate resource addressing and authorize the actor separately.
-        Submission success is not readiness.
+        Submission success is not readiness. eval_env_id scopes the CREATE request
+        to one lifecycle; the TeClaw delivery uses default_tag, not a name.
         ttl_seconds overrides the safety-net teardown delay from task enqueue;
         None uses 86400 seconds (24 hours). It does not renew provider leases.
         resource_spec replaces template resource settings for this deployment only;

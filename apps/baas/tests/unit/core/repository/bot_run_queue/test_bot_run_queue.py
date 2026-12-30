@@ -451,3 +451,49 @@ def test_find_terminal_by_bot_session_returns_target_bot_done_only(
     assert repo.find_terminal_by_bot_session("sess-group", "bot-none") == []
     assert repo.find_terminal_by_bot_session("", "bot-A") == []
     assert repo.find_terminal_by_bot_session("sess-group", "") == []
+
+
+@pytest.mark.parametrize(
+    "method", ["dispatch_send", "dispatch_inject", "dispatch_send_stream"]
+)
+async def test_same_session_is_independent_across_eval_targets(repo, method):
+    from unittest.mock import Mock
+
+    from secbaas.community.api.bot_runtime import BotBindingInfo
+    from secbaas.community.api.eval_env import EvalEnvContext
+    from secbaas.community.core.service.bot_run._queue_task_message_dispatcher import (
+        QueueTaskMessageDispatcher,
+    )
+
+    async def chunks(*args, **kwargs):
+        yield "done"
+
+    dispatcher = QueueTaskMessageDispatcher(Mock(), repo, Mock(), Mock())
+    dispatcher._poll_chunks = chunks
+    targets = [["a", 1, "BOT-a"], ["b", 2, "BOT-b"], [None, 3, "BOT-main"]]
+    for idx, target in enumerate(targets):
+        call = getattr(dispatcher, method)(
+            bot_service=Mock(),
+            run_id=f"run-{idx}",
+            bot_id="bot:owner",
+            session_id="shared",
+            message="hello",
+            binding_info=BotBindingInfo(
+                bot_id="bot",
+                entity_id="owner",
+                binding_id=target[1],
+                device_id=target[2],
+            ),
+            run_metadata=EvalEnvContext(
+                default_tag="eval" if target[0] else "default", env_id=target[0]
+            ).to_metadata(),
+        )
+        if method == "dispatch_send_stream":
+            assert [chunk async for chunk in call] == ["done"]
+        else:
+            await call
+
+    for idx, target in enumerate(targets):
+        row = repo.get_by_run_id(f"run-{idx}")
+        assert row.session_id == "shared"
+        assert row.meta["eval_target"] == target

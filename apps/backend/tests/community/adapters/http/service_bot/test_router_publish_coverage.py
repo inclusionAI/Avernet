@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 from unittest.mock import AsyncMock, MagicMock
 
+from fastapi import FastAPI
 import pytest
 
 from agentclaw.community.adapters.http.auth.models import AuthenticatedUser
@@ -227,6 +228,59 @@ async def test_get_bot_stage_binding_info_paths(caplog):
         "bot", "owner-1", "online", publish_service=service,
     )
     assert_error(resp, 500, "查询绑定信息失败")
+
+
+@pytest.mark.unit
+def test_binding_endpoint_exposes_lifecycle_id_as_query_only():
+    app = FastAPI()
+    app.include_router(router_publish.router)
+    operation = app.openapi()["paths"]["/api/service-bot/publish/{bot_id}/binding"]["get"]
+    parameters = {parameter["name"]: parameter["in"] for parameter in operation["parameters"]}
+
+    assert parameters["eval_env_id"] == "query"
+    assert "X-Eval-Env-Id" not in parameters
+    eval_env_parameter = next(
+        parameter for parameter in operation["parameters"]
+        if parameter["name"] == "eval_env_id"
+    )
+    schema = eval_env_parameter["schema"]
+    schemas = schema.get("anyOf", [schema])
+    assert any(
+        item.get("pattern") == r"^[A-Za-z0-9_-]{1,32}$" for item in schemas
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_get_bot_stage_binding_info_forwards_query_lifecycle_id():
+    service = MagicMock()
+    service.get_bot_stage_binding_info.return_value = {"binding_id": 1}
+
+    resp = await router_publish.get_bot_stage_binding_info(
+        "bot", "owner-1", "eval", eval_env_id="env-a", publish_service=service
+    )
+
+    assert resp.success is True
+    service.get_bot_stage_binding_info.assert_called_once_with(
+        bot_id="bot",
+        owner_id="owner-1",
+        stage="eval",
+        default_tag=None,
+        eval_env_id="env-a",
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_get_bot_stage_binding_info_rejects_invalid_lifecycle_id():
+    service = MagicMock()
+
+    resp = await router_publish.get_bot_stage_binding_info(
+        "bot", "owner-1", "eval", eval_env_id="env!", publish_service=service
+    )
+
+    assert_error(resp, 400, "Invalid or inconsistent evaluation environment ID")
+    service.get_bot_stage_binding_info.assert_not_called()
 
 
 @pytest.mark.unit

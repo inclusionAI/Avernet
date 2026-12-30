@@ -396,6 +396,8 @@ def build_chat_metadata(
         run_id=run_id,
     )
     # 在 enrich 之后写入，避免 Plugin 返回新 dict 时丢失
+    if metadata.get("eval_env_id"):
+        chat_metadata["eval_env_id"] = metadata["eval_env_id"]
     if metadata.get("title"):
         chat_metadata["title"] = str(metadata["title"])
     if metadata.get("model"):

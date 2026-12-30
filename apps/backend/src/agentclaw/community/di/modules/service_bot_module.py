@@ -37,6 +37,7 @@ from agentclaw.community.core.digital_employee.contracts import DigitalEmployeeP
 from typing import Annotated, Callable
 from agentclaw.community.api.publish_ignore_service import PublishIgnoreServiceProtocol
 from agentclaw.community.api.file_count_service import FileCountServiceProtocol
+from agentclaw.community.plugin_api.eval_env import EvalBindingResolverProtocol
 from agentclaw.community.plugin_api.file_count_runtime import FileCountRuntime
 from agentclaw.community.api.build_ignore_service import BuildIgnoreServiceProtocol
 from agentclaw.community.core.repository.protocols.build_ignore import BuildIgnoreRepositoryProtocol
@@ -542,6 +543,12 @@ class ServiceBotModule(Module):
             common_config_service=common_config_service,
             passport_plugin=passport_plugin,
             publish_flow_service_provider=lambda: injector.get(PublishFlowService),
+            # Profiles without a lifecycle registry only support the legacy tag lookup.
+            eval_resolver_provider=(
+                (lambda: injector.get(EvalBindingResolverProtocol))
+                if injector.binder.has_explicit_binding_for(EvalBindingResolverProtocol)
+                else None
+            ),
         )
 
     @provider

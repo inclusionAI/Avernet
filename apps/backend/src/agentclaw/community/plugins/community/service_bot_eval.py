@@ -133,6 +133,8 @@ class CommunityServiceBotEval(ServiceBotEvalPlugin):
         context: ServiceBotEvalContext,
         *,
         default_tag: str = "eval",
+        env_name: str | None = None,
+        instance_count: int = 1,
         ttl_minutes: int = 120,
     ) -> dict[str, Any]:
         return {
@@ -147,6 +149,7 @@ class CommunityServiceBotEval(ServiceBotEvalPlugin):
         context: ServiceBotEvalContext,
         *,
         default_tag: str = "eval",
+        eval_env_id: str | None = None,
     ) -> dict[str, Any]:
         return {
             "supported": False,
@@ -160,6 +163,7 @@ class CommunityServiceBotEval(ServiceBotEvalPlugin):
         context: ServiceBotEvalContext,
         *,
         default_tag: str = "eval",
+        eval_env_id: str | None = None,
         reason: str = "standard_eval_finished",
     ) -> dict[str, Any]:
         return {

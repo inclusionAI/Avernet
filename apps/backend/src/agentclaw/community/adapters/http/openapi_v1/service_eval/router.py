@@ -18,6 +18,7 @@ from agentclaw.community.adapters.http.openapi_v1.contracts import BotIdPath, En
 from agentclaw.community.adapters.http.openapi_v1.engine_runtime.params import OwnerIdDep
 from agentclaw.community.adapters.http.openapi_v1.principal import UserIdDep
 from agentclaw.community.adapters.http.openapi_v1.responses import envelope, envelope_errors
+from agentclaw.community.adapters.http.service_bot.eval_env_selection import eval_env_selector
 from agentclaw.community.adapters.http.service_bot.eval_files import read_upload_files
 from .schemas import (
     ServiceBotEvalSubmissionForm,
@@ -26,6 +27,7 @@ from .schemas import (
     ServiceBotStandardEvalTaskForm,
 )
 from agentclaw.community.api.service_bot_eval import ServiceBotEvalServiceProtocol
+from agentclaw.community.core.service_bot.errors import ServicePublicationConflictError
 from agentclaw.community.di import Injected
 
 router = APIRouter(
@@ -33,6 +35,15 @@ router = APIRouter(
     tags=["service-bot-evaluation"],
     route_class=PublicAPIRoute,
 )
+
+def _environment_selector(request: Request, eval_env_id: str | None) -> dict[str, str]:
+    try:
+        return eval_env_selector(
+            eval_env_id, *request.headers.getlist("X-Eval-Env-Id")
+        )
+    except ValueError as exc:
+        raise ServicePublicationConflictError(str(exc)) from exc
+
 
 BotVersionPath = Annotated[str, Path(min_length=1, description="服务Bot版本号")]
 SubmissionIdPath = Annotated[str, Path(min_length=1, description="评测提交ID")]
@@ -254,7 +265,7 @@ async def create_standard_environment(
         bot_version,
         actor_id=actor_id,
         owner_id=owner_id,
-        environment=payload.model_dump(),
+        environment=payload.model_dump(exclude_none=True),
     )
     return envelope(result, request, message="评测环境创建请求已提交，请轮询构建状态")
 
@@ -270,6 +281,10 @@ async def get_current_standard_environment(
     request: Request,
     actor_id: UserIdDep,
     owner_id: OwnerIdDep,
+    eval_env_id: Annotated[
+        str | None,
+        Query(description="Exact standard evaluation environment lifecycle ID; omit to select the zone's main environment"),
+    ] = None,
     service: ServiceBotEvalServiceProtocol = Injected(ServiceBotEvalServiceProtocol),
 ) -> Envelope[dict[str, Any]]:
     """Read the current server-managed standard evaluation environment."""
@@ -278,6 +293,7 @@ async def get_current_standard_environment(
         bot_version,
         actor_id=actor_id,
         owner_id=owner_id,
+        **_environment_selector(request, eval_env_id),
     )
     return envelope(result, request)
 
@@ -297,6 +313,10 @@ async def destroy_standard_environment(
         str,
         Query(max_length=256, description="The business reason recorded for destroying the evaluation environment"),
     ] = "standard_eval_finished",
+    eval_env_id: Annotated[
+        str | None,
+        Query(description="Exact standard evaluation environment lifecycle ID; omit to select the zone's main environment"),
+    ] = None,
     service: ServiceBotEvalServiceProtocol = Injected(ServiceBotEvalServiceProtocol),
 ) -> Envelope[dict[str, Any]]:
     """Destroy the current server-managed evaluation environment after use."""
@@ -305,6 +325,7 @@ async def destroy_standard_environment(
         bot_version,
         actor_id=actor_id,
         owner_id=owner_id,
+        **_environment_selector(request, eval_env_id),
         reason=reason,
     )
     return envelope(result, request, message="评测环境销毁请求已处理")

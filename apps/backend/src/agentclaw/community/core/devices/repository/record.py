@@ -8,6 +8,8 @@ from dataclasses import dataclass, asdict
 from datetime import datetime
 from typing import Any
 
+from agentclaw.community.plugin_api.eval_env import DYNAMIC_ENV_TAG_KEY
+
 
 _CAPABILITY_RELEASE_PREFIX = "_local_skill_retirements:"
 PASSPORT_RECOVERY_PROPERTY = "passport_recovery"
@@ -57,6 +59,24 @@ class DeviceBindingRecord:
     last_alive_at: datetime | None
     gmt_create: datetime | None
     gmt_modified: datetime | None
+
+    def eval_tag_for_legacy_lookup(self, *, bot_id: str) -> str | None:
+        """按标签选择评测 binding 时，返回该记录可被选中的标签；不可选返回 None。
+
+        只允许标准分区的主环境和旧标签参与按标签选择：bot_id 不匹配，
+        或 ``default``/``eval`` 分区下不是主环境（``*-main``）的自定义环境，
+        均不可只凭标签选中。
+        """
+        props = self.device_props or {}
+        if props.get("bot_id", bot_id) != bot_id:
+            return None
+        tag = props.get(DYNAMIC_ENV_TAG_KEY)
+        if tag in ("default", "eval"):
+            # 历史主环境 binding 没有 env_name，默认视为该分区的主环境。
+            main = f"{tag}-main"
+            if props.get("env_name", main) != main:
+                return None
+        return tag
 
     def to_dict(self) -> dict[str, Any]:
         """Convert to dict — compatible with Pydantic model_dump()."""

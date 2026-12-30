@@ -25,6 +25,7 @@ class EvalBindingResolverProtocol(Plugin, Protocol):
         entity_id: str,
         env: str,
         default_tag: str,
+        eval_env_id: str | None = None,
     ) -> int | None:
         """解析评测环境的 binding_id。
 
@@ -38,11 +39,13 @@ class EvalBindingResolverProtocol(Plugin, Protocol):
             环境标识。
         default_tag : str
             评测路由标签。
+        eval_env_id : str | None
+            标准评测的生命周期 ID；缺省只选分区主环境。
 
         Returns
         -------
         int | None
-            评测 binding_id，无匹配时返回 ``None``（降级走生产）。
+            评测 binding_id，无匹配时返回 ``None``（标准评测不可降级）。
         """
         ...
 

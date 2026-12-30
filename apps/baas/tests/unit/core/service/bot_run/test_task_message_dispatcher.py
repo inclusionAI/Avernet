@@ -356,6 +356,41 @@ class TestTaskMessageDispatcherInject:
 
 class TestTaskMessageDispatcherSendStream:
     @pytest.mark.asyncio
+    async def test_eval_stream_setup_failure_cleans_unstarted_abort_watcher(
+        self, mock_bot_service, mock_run_repo, arca_binding, context
+    ):
+        from secbaas.community.api.sse import StreamChunk
+
+        async def _fake_stream(**kwargs):
+            yield StreamChunk(type="delta", content="partial")
+
+        mock_bot_service.send_message_stream = _fake_stream
+        dispatcher = TaskMessageDispatcher(run_repository=mock_run_repo, task_pool=None)
+        dispatcher._build_direct_stream = MagicMock(
+            side_effect=RuntimeError("direct stream setup failed")
+        )
+
+        stream = dispatcher.dispatch_send_stream(
+            bot_service=mock_bot_service,
+            run_id="eval-setup-failure",
+            session_id="sess-001",
+            message="hello",
+            binding_info=arca_binding,
+            context=context,
+            timeout=30.0,
+            run_metadata={
+                "default_tag": "eval",
+                "bot_options": {"lifecycle_stage": "eval"},
+            },
+        )
+        chunk = await anext(stream)
+        assert chunk.type == "error"
+        await stream.aclose()
+
+        await asyncio.sleep(0)
+        assert "eval-setup-failure" not in dispatcher._tasks
+
+    @pytest.mark.asyncio
     async def test_stream_completed_no_extra_error(
         self, mock_bot_service, mock_run_repo, arca_binding, context
     ):

@@ -10,6 +10,24 @@ legacy owner/entity lookup; service-source mismatches fail closed.
 
 Service-bot domain — bot publication facade, BAAS service binding, sub-resource management.
 
+## Evaluation binding selection
+
+For `stage=eval`, the binding API accepts `eval_env_id` alongside `default_tag`.
+The configured `EvalBindingResolverProtocol` validates the existing Bot/owner,
+deployment and zone before returning a ready binding. No selector means the
+zone's main environment; an explicit miss never probes another binding or stage.
+Without a registered resolver, Community keeps the legacy tag lookup and rejects
+explicit lifecycle IDs. The tag-only eligibility check is `DeviceBindingRecord.eval_tag_for_legacy_lookup` in
+`core/devices/repository/record.py`.
+exclude named standard bindings, even as fallback candidates for legacy tags.
+
+Standard evaluation responses expose the lifecycle ID, name and capacity, not
+infrastructure credentials or routing headers. Environment names stay in Backend.
+TeClaw CREATE uses the existing `engine_ext.default_tag` delivery stamp. For
+`eval` this is required even on artifacts that predate stage stamping. BaaS uses
+its own Bot UUID as `logical_id` for every Eval-zone CREATE, including the main
+slot. `default` keeps the original CREATE parameters.
+
 ## TeClaw Owner identity on delivery
 
 TeClaw `engine_ext.owner_id` identifies the current Bot Owner for engine
@@ -443,6 +461,10 @@ then starts MASA and polls `/eval/progress`. Progress polling is adaptive:
 the 30-minute bound applies only to environment preparation, not to a running
 evaluation. Intermediate progress is persisted only when it differs from the
 stored `ext`, so long runs do not write on every poll.
+
+Once preparation returns an `eval_env_id`, every poll uses that ID, including
+after a `not_found` response with no ID. A different ID or an `active` response
+without the pinned ID fails the task rather than adopting a replacement.
 
 `standard_eval_snapshots.py` derives the five client-facing steps — create
 environment, confirm sample set, execute evaluation, evaluation report, save

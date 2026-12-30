@@ -17,6 +17,11 @@ stored session only when it is a nonblank string. A stored `FAILED` run
 without a usable session returns the routers' existing `Session not exist`
 business error instead of a success with an empty `session_id`.
 
+For standard evaluation runs, retries must keep the original tag and environment
+ID. Polling still uses `message_id`. On `/abort`, the optional
+`X-Agentclaw-Default-Tag` and `X-Eval-Env-Id` headers can confirm the stored
+target but cannot change it.
+
 When `data` is present, `data.error_code` is always included by the new
 polling handler:
 

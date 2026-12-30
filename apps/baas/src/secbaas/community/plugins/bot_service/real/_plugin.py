@@ -197,6 +197,7 @@ class AiohttpBotServicePlugin(BotServicePlugin):
         stage: str,
         *,
         default_tag: str | None = None,
+        eval_env_id: str | None = None,
     ) -> BotBindingData:
         """GET /api/service-bot/publish/{bot_id}/binding with error propagation.
 
@@ -205,11 +206,15 @@ class AiohttpBotServicePlugin(BotServicePlugin):
         单次请求与瞬时错误退避重试拆分到 _binding_http helper；整体
         预算 _BINDING_RETRY_DEADLINE_SECONDS 保证重试链路时长有上界，
         预算耗尽即停止重试并给出可归因错误（P2）。
+
+        评测场景下 ``eval_env_id`` 非空时额外透传，用于精确定位一个评测环境。
         """
         url = f"{self._base_url.rstrip('/')}/api/service-bot/publish/{bot_id}/binding"
         params: dict[str, str] = {"owner_id": owner_id, "stage": stage}
         if default_tag:
             params["default_tag"] = default_tag
+        if eval_env_id is not None:
+            params["eval_env_id"] = eval_env_id
         headers: dict[str, str] = {}
         get_http_header_plugin().inject_header(headers)
         deadline = time.monotonic() + _BINDING_RETRY_DEADLINE_SECONDS
@@ -254,7 +259,13 @@ class AiohttpBotServicePlugin(BotServicePlugin):
         )
 
     async def get_binding(
-        self, bot_id: str, owner_id: str, stage: str, *, default_tag: str | None = None
+        self,
+        bot_id: str,
+        owner_id: str,
+        stage: str,
+        *,
+        default_tag: str | None = None,
+        eval_env_id: str | None = None,
     ) -> BotBindingData:
         """Query bot binding info via GET /api/service-bot/publish/{bot_id}/binding.
 
@@ -267,6 +278,8 @@ class AiohttpBotServicePlugin(BotServicePlugin):
             stage: Lifecycle stage (online, verify, draft, or all).
             default_tag: 评测环境 binding 标签，仅透传给后端按
                          default_tag 查询评测 binding（None 不追加参数）。
+            eval_env_id: 可选的评测环境 ID，仅透传给后端精确定位 default_tag
+                         所在分区内的一个环境（None 不追加参数）。
 
         Returns:
             BotBindingData with binding details.
@@ -289,7 +302,11 @@ class AiohttpBotServicePlugin(BotServicePlugin):
             _stage_t0 = time.monotonic()
             try:
                 data = await self._get_binding_raw(
-                    bot_id, owner_id, s, default_tag=default_tag
+                    bot_id,
+                    owner_id,
+                    s,
+                    default_tag=default_tag,
+                    **({"eval_env_id": eval_env_id} if eval_env_id is not None else {}),
                 )
             except PaasError as e:
                 _stage_ms = (time.monotonic() - _stage_t0) * 1000

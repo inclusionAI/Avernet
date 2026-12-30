@@ -33,6 +33,7 @@ class StubBotServicePlugin(BotServicePlugin):
         stage: str,
         *,
         default_tag: str | None = None,
+        eval_env_id: str | None = None,
     ) -> BotBindingData:
         """Return deterministic stub BotBindingData, or simulate failures.
 
