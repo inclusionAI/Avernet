@@ -43,17 +43,47 @@ RUN_RESULT 独立于节点任务、回灌和 worker 消息。主持人先执行 
 `open-*` 会在写入不确定提交占位前完成本地阶段校验。输错命令只返回 `WRONG_PHASE`，
 不会改变 `recovery.current`，修正命令可以直接继续。显式查询旧 run 仍返回 `stale` 并禁止
 重开；普通 `status` 在旧 run 已跨阶段时保留当前阶段的 `next_action`，例如平票进入
-`AWAIT_PK_SPEAK_START` 后继续提示 `open-round`。
+`AWAIT_PK_SPEAK_START` 后继续提示 `open-round`。PK 投票在 `tally` 落盘推进到
+`AWAIT_NEXT_ROUND` 后若发生非取消类失败，`scope` 同样按本轮是否含 PK 记录匹配
+`{round}:pk:vote`，返回 `follow-status` 保留下一轮交接指引，同时拒绝同轮更早的常规投票。
+
+非终局阶段绑定了运行记录时，普通交接命令（`open-round`、`open-vote`、`render-ping`）
+在推进下一阶段或派发遗言前同样核验前序绑定运行未被用户取消或范围失效；若前序运行
+在等待槽位前仍处于 `pending`/`running`，槽位释放后会再次复核，避免等待期间被取消的
+运行继续推进。一旦持久化 `recovery.stopped`，全阶段 `status` 和 `open-*` 直接短路停止
+且隐藏 `pending_ping`，迟到的 `speeches-set`/`votes-set` 写入与底层 `render-*` 渲染均
+拒绝执行，保持状态文件不变。
 
 CLI 入口按职责拆为规则、YAML/副屏渲染和命令处理模块；依赖由原入口注入，所有现有命令、
 文件位置和状态版本保持兼容。拆分是满足每个修改源文件不超过 1,000 行的要求。
 
 ## 主持人激活失败的后续方案
 
-Send 完成只能证明投递链路完成，不能证明主持人处理了结果或提交了后继 run。
-后续可引入独立的处理回执，区分“已投递”“已处理且停止”和“已关联后继 run”；补偿前
-重新核验原 run、会话范围及后继关联标识，持久化唯一补偿任务并有界退避。不能因缺少
-回执直接重复执行游戏动作，也不能由 BCS 选择重试次数。该方案涉及新契约，本次仅分析。
+Send 完成只能证明投递链路完成，不能证明主持人处理了结果或提交了后继 run。按发生窗口
+可划分为四类典型故障：
+
+| 失败窗口 | 平台已观测状态 | 主持人本地状态 | 当前边界与风险 |
+| --- | --- | --- | --- |
+| 1. Send 已完成但激活未执行/半途报错 | `run-result:{run_id}` Send `completed`，无后继 run | 未变更，`current` 仍指向失败 run | 无再次唤醒，需人类「卡住了」触发 `status` 核验后恢复 |
+| 2. 已跑 `status` 拿到恢复命令后崩溃 | 同上（`status` 只读不写状态） | 未扣重试次数，仍可安全重放 | 同上，若能有界重唤醒则完全幂等 |
+| 3. 写入 `uncertain` 与 `nonce` 后崩溃/失联 | 可能已创建后继 run，也可能未发出 | `current.state=uncertain`、`run_id=null` | 不能盲目重提；需按 `nonce`（`client_reference`）核对服务端是否存在匹配的后继 run |
+| 4. 末节点落盘后失败（无 ECHO）且处理 `RUN_RESULT` 失败 | 原 run `failed`（如 `publication_failed`），无后继 run | 已进入 `AWAIT_*`（含 PK `AWAIT_NEXT_ROUND`） | 再次唤醒后 `status` 依据服务端事实返回 `open-vote` 或 `follow-status` 即可接续 |
+
+后续如需在不破坏现有分层边界的前提下自动收敛窗口 1/2/4 并辅助对账窗口 3，可引入独立
+的处理回执状态机（而非修改 Send 语义或把游戏重试策略上移到 BCS）：
+
+1. **三态处理回执**：在协作结果检查点之外维护 manager 处理状态，区分 `delivered`（仅投递完成）、
+   `handled_stopped`（manager 显式回报因取消/耗尽/人工介入停止）与 `superseded_by_successor`
+   （会话内出现了同一 `created_by` 的后继运行，或显式关联了该 `run_id`）。
+2. **有界幂等补偿**：后台补偿扫描仅在 `delivered` 超过宽限窗口后触发，且补偿前必须重新核验：
+   原 run 仍为非取消类 `failed`、Chat 会话仍 `running` 且群未关闭、创建者仍为会话 Bot、且会话内
+   尚无后继 run 与活跃运行槽位占用。满足全部前置条件时，写入持久化补偿记录（按
+   `run-result-nudge:{run_id}:{attempt}` 幂等，设置严格上限如 2 次与指数退避），投递一条轻量
+   提醒消息唤醒 manager 重新执行 `uc status --failed-run`。
+3. **不越权与不确定保护**：平台补偿绝不决定游戏阶段重试次数，也不替 manager 自动提交新 run；
+   若 manager 本地已处于 `uncertain`，重唤醒后可通过新增按 `(session_id, created_by, client_reference)`
+   受限查询最小 run ID 的只读对账端点完成去重确认，仍无法关联则停机交维护者。该方案涉及新契约
+   与新存储记录，本次仅分析不实现。
 
 ## 数据访问
 
