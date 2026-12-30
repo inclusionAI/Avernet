@@ -358,6 +358,14 @@ impl StateMachineDefinitionRepoPort for MySqlCollaborationStore {
         &self,
         run_id: &str,
     ) -> ServiceResult<Option<StateMachineRunSnapshot>> {
+        // The snapshot is immutable once written, so the deserialized form is
+        // reused across the per-step completion/views/recovery/rerun/terminal-IM
+        // reads that dominate this lookup. Only positive results are cached;
+        // missing/error returns fall through to the DB on every call (see
+        // `run_snapshot_cache` for the correctness rationale and bounds).
+        if let Some(cached) = self.run_snapshot_cache.get(run_id) {
+            return Ok(Some(cached));
+        }
         let sql = "SELECT snapshot_json, resolved_participant_bindings_json, execution_plan_json, \
                           execution_plan_content_hash, execution_plan_compiler_version \
                    FROM bcs_state_machine_definition_snapshots \
@@ -404,6 +412,8 @@ impl StateMachineDefinitionRepoPort for MySqlCollaborationStore {
             .map(|raw| serde_json::from_str(&raw))
             .transpose()
             .map_err(|error| ServiceError::InternalError(format!("snapshot participant bindings: {error}")))?;
-        Ok(Some(StateMachineRunSnapshot { definition, execution_plan, resolved_participant_bindings }))
+        let snapshot = StateMachineRunSnapshot { definition, execution_plan, resolved_participant_bindings };
+        self.run_snapshot_cache.insert(run_id.to_string(), snapshot.clone());
+        Ok(Some(snapshot))
     }
 }

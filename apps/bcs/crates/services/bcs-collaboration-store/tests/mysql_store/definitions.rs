@@ -302,3 +302,62 @@ async fn mysql_legacy_empty_snapshot_keeps_the_existing_missing_snapshot_result(
     let store = MySqlCollaborationStore::new(db, "test".into());
     assert!(store.get_run_snapshot("legacy-run").await.unwrap().is_none());
 }
+
+#[tokio::test]
+async fn mysql_run_snapshot_is_served_from_cache_after_first_read() {
+    // The snapshot is immutable once written, so repeat lookups for the same
+    // run id must reuse the deserialized form instead of re-querying.
+    let snapshot = fixed_loop_snapshot_fixture();
+    let db = Arc::new(RecordingDb::default());
+    let store = MySqlCollaborationStore::new(db.clone(), "test".into());
+    store.save_run_snapshot(&test_run(), 7, &snapshot.definition, snapshot.resolved_participant_bindings.as_ref(), snapshot.execution_plan.as_ref()).await.unwrap();
+    let writes = db.executes.lock().await;
+    let statement = &writes[0];
+    *db.snapshot_json.lock().await = Some(statement.params()[8].as_str().unwrap().into());
+    let mut columns = db.snapshot_extra_columns.lock().await;
+    for (index, name) in [(9, "resolved_participant_bindings_json"), (10, "execution_plan_json"), (11, "execution_plan_content_hash"), (12, "execution_plan_compiler_version")] {
+        columns.insert(name.into(), statement.params()[index].clone());
+    }
+    drop(columns);
+    drop(writes);
+
+    // save_run_snapshot only writes (execute), it does not query, so the first
+    // get_run_snapshot is the first and only snapshot SELECT.
+    db.queries.lock().await.clear();
+    let first = store.get_run_snapshot("sm-run-1").await.unwrap().unwrap();
+    assert_eq!(db.queries.lock().await.len(), 1, "first read hits the DB exactly once");
+
+    // Subsequent reads for the same run id must be served from the cache and
+    // issue no extra DB queries.
+    let second = store.get_run_snapshot("sm-run-1").await.unwrap().unwrap();
+    assert_eq!(db.queries.lock().await.len(), 1, "second read is served from the in-process cache");
+    assert_snapshot_eq(&first, &second);
+}
+
+#[tokio::test]
+async fn mysql_run_snapshot_cache_never_serves_a_stale_missing_lookup() {
+    // A missing snapshot is not cached: a later write for the same run id (as
+    // happens when create_rerun copies the source snapshot into a child run)
+    // must be observed on the next read instead of a stale `None`.
+    let snapshot = fixed_loop_snapshot_fixture();
+    let db = Arc::new(RecordingDb::default());
+    let store = MySqlCollaborationStore::new(db.clone(), "test".into());
+
+    // First read: the row is absent, so the snapshot is missing.
+    assert!(store.get_run_snapshot("sm-run-1").await.unwrap().is_none());
+
+    // Seed the persisted snapshot for the same run id.
+    store.save_run_snapshot(&test_run(), 7, &snapshot.definition, snapshot.resolved_participant_bindings.as_ref(), snapshot.execution_plan.as_ref()).await.unwrap();
+    let writes = db.executes.lock().await;
+    let statement = &writes[0];
+    *db.snapshot_json.lock().await = Some(statement.params()[8].as_str().unwrap().into());
+    let mut columns = db.snapshot_extra_columns.lock().await;
+    for (index, name) in [(9, "resolved_participant_bindings_json"), (10, "execution_plan_json"), (11, "execution_plan_content_hash"), (12, "execution_plan_compiler_version")] {
+        columns.insert(name.into(), statement.params()[index].clone());
+    }
+    drop(columns);
+    drop(writes);
+
+    let loaded = store.get_run_snapshot("sm-run-1").await.unwrap().unwrap();
+    assert_snapshot_eq(&loaded, &snapshot);
+}
