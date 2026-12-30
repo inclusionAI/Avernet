@@ -24,6 +24,14 @@ from agentclaw.community.core.events.types import (
     DeviceActivatedEvent,
     RuntimeProjectionRequestedEvent,
 )
+from agentclaw.community.core.skill_center.errors import SkillRuntimeNameConflictError
+from agentclaw.community.core.skill_center.runtime_resolver import RuntimeNameConflictError
+from agentclaw.community.core.skill_center.version_resolution_contract import (
+    SkillVersionResolutionError,
+)
+from agentclaw.community.core.skills_pool.mapping_intent import (
+    RuntimeMappingNameConflictError,
+)
 from agentclaw.community.kernel.lifecycle import LifecycleBase
 from agentclaw.community.log import get_logger
 
@@ -37,6 +45,22 @@ logger = get_logger()
 
 _TRANSITION_AUTHORITY = "transition"
 _RuntimeReadyEvent = DeviceActivatedEvent | RuntimeProjectionRequestedEvent
+
+# Deterministic, non-retryable desired-state plan errors. A Skill name
+# conflict (two assets of different identity claim one runtime target, e.g.
+# "duplicate managed target: skill-validator") reflects invalid product/
+# installation state rather than a device or runtime outage. The Product
+# command path maps these to a non-retryable DEGRADED issue instead of an
+# outage (see ``_mutation_flow._classify_projection_error`` and the rule
+# book note "name conflicts map to SKILL_RUNTIME_NAME_CONFLICT"). The
+# listener projection follows the same rule so a duplicate historical Skill
+# name surfaces as a degraded warning rather than a handler ERROR.
+_DETERMINISTIC_PLAN_ERRORS: tuple[type[BaseException], ...] = (
+    RuntimeNameConflictError,
+    RuntimeMappingNameConflictError,
+    SkillRuntimeNameConflictError,
+    SkillVersionResolutionError,
+)
 
 
 def _run_reconcile_blocking(coro: Any) -> Any:
@@ -254,6 +278,21 @@ class SkillSymlinkListener(LifecycleBase):
                 "unavailable after runtime wake: device_id=%s binding_id=%s",
                 event.device_id,
                 event.binding_id,
+            )
+        except _DETERMINISTIC_PLAN_ERRORS as exc:
+            # A non-retryable desired-state plan error is not a device/runtime
+            # outage: the runtime simply cannot carry the conflicting desired
+            # state until the duplicate Skill name is cleaned up. Degrade to a
+            # warning instead of letting it fall through to the generic handler
+            # ERROR path, matching the MutationProjectionFlow contract.
+            logger.warning(
+                "[skill_symlink_listener] projection degraded: non-retryable "
+                "plan error, awaiting desired-state cleanup: device_id=%s "
+                "binding_id=%s error_type=%s error=%s",
+                event.device_id,
+                event.binding_id,
+                type(exc).__name__,
+                exc,
             )
         except Exception as exc:
             logger.exception(

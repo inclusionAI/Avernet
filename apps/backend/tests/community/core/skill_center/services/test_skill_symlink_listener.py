@@ -245,6 +245,47 @@ class TestHandleDeviceActivated:
         assert completed == [("default", "u001")]
         dispatcher.dispatch.assert_not_called()
 
+    def test_runtime_reconcile_deterministic_name_conflict_is_degraded(self, caplog):
+        from agentclaw.community.core.skill_center.runtime_resolver import (
+            RuntimeNameConflictError,
+        )
+
+        event = _make_event(device_provider="baas")
+        bot_query = MagicMock()
+        bot_query.get_by_binding_id.return_value = {
+            "bot_id": "default",
+            "owner_id": "u001",
+            "bot_type": "service",
+        }
+
+        def raise_name_conflict(bot_id, owner_id):
+            raise RuntimeNameConflictError(
+                "duplicate managed target: skill-validator"
+            )
+
+        listener, _, dispatcher, _ = _make_listener(
+            bot_query=bot_query, runtime_reconcile=raise_name_conflict,
+        )
+
+        with caplog.at_level("WARNING"):
+            # A non-retryable Skill name conflict must not surface as the
+            # generic handler-failed ERROR; it degrades to a warning and the
+            # handler returns without raising.
+            listener.handle(event)
+
+        assert any(
+            record.levelname == "WARNING"
+            and "projection degraded" in record.getMessage()
+            and "duplicate managed target: skill-validator" in record.getMessage()
+            and "RuntimeNameConflictError" in record.getMessage()
+            for record in caplog.records
+        )
+        assert not any(
+            record.levelname == "ERROR" and "handler failed" in record.getMessage()
+            for record in caplog.records
+        )
+        dispatcher.dispatch.assert_not_called()
+
     def test_happy_path_syncs_symlinks(self):
         event = _make_event()
 
