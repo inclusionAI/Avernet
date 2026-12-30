@@ -420,7 +420,12 @@ class SingleboxCleanupTests(unittest.TestCase):
                 session.write_text('{"bot_uuid":"bot_rule"}')
 
                 child = subprocess.Popen(
-                    [str(fake_bin), 'run', '--manifest', str(manifest_path)],
+                    [
+                        str(fake_bin), 'run',
+                        '--manifest', str(manifest_path),
+                        '--bcs-url', 'ws://127.0.0.1:21000/ws/bot',
+                        '--profile-root', str(self.openclaw_root / 'profiles'),
+                    ],
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                 )
@@ -756,7 +761,12 @@ class SingleboxCleanupTests(unittest.TestCase):
         self.write_dynamic_manifest('rule')
         manifest_path = self.profile_dir / 'bots.json'
         child = subprocess.Popen(
-            [str(fake_bin), 'run', '--manifest', str(manifest_path)],
+            [
+                str(fake_bin), 'run',
+                '--manifest', str(manifest_path),
+                '--bcs-url', 'ws://127.0.0.1:21000/ws/bot',
+                '--profile-root', str(self.openclaw_root / 'profiles'),
+            ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
@@ -966,8 +976,18 @@ class SingleboxCleanupTests(unittest.TestCase):
             stderr=subprocess.DEVNULL,
             text=True,
         )
-        self.addCleanup(lambda: (server.kill() if server.poll() is None else None, server.wait()))
+        self.addCleanup(lambda: (
+            server.kill() if server.poll() is None else None,
+            server.wait(),
+            server.stdout.close() if server.stdout else None,
+        ))
         port = int(server.stdout.readline().strip())
+        port_probe_stub = (
+            f'port_listening_pids() {{\n'
+            f'  if [ "$1" = "{port}" ]; then printf "%s\\n" "{server.pid}"; return 0; fi\n'
+            f'  return 1\n'
+            f'}}\n'
+        )
 
         # 1) BCS persisted port reused by another same-repo service: must NOT kill python3, must fail & keep DB.
         db = self.bcs_data / 'bcs.db'
@@ -977,10 +997,12 @@ class SingleboxCleanupTests(unittest.TestCase):
             f'BCS_PORT=39993\n'
             f'BCS_DATA_DIR="{self.bcs_data}"\n'
             f'BCS_RUNTIME_CONFIG_DIR="{self.bcs_config_dir}"\n'
+            f'{port_probe_stub}'
             'bcs_clean',
             check=False,
         )
         self.assertNotEqual(proc_bcs.returncode, 0)
+        self.assertIn('command does not match expected service', proc_bcs.stdout + proc_bcs.stderr)
         self.assertIsNone(server.poll(), 'Same-repo non-BCS listener on persisted port must not be killed')
         self.assertTrue(db.exists())
 
@@ -994,10 +1016,12 @@ class SingleboxCleanupTests(unittest.TestCase):
             f'OPENCLAW_PROFILE_ROOT="{self.openclaw_root / "profiles"}"\n'
             'OPENCLAW_PROFILE_PREFIX=""\n'
             f'OPENCLAW_WORKSPACE_ROOT="{self.openclaw_root / "workspaces"}"\n'
+            f'{port_probe_stub}'
             'bots_dynamic_reset',
             check=False,
         )
         self.assertNotEqual(proc_bot.returncode, 0)
+        self.assertIn('command does not match expected service', proc_bot.stdout + proc_bot.stderr)
         self.assertIsNone(server.poll(), 'Same-repo non-OpenClaw listener on saved port must not be killed')
         self.assertTrue((profile / 'openclaw.json').exists())
 
@@ -1110,7 +1134,12 @@ class SingleboxCleanupTests(unittest.TestCase):
         self.write_dynamic_manifest('rule')
         manifest_path = self.profile_dir / 'bots.json'
         child = subprocess.Popen(
-            [str(fake_bin), 'run', '--manifest', str(manifest_path)],
+            [
+                str(fake_bin), 'run',
+                '--manifest', str(manifest_path),
+                '--bcs-url', 'ws://127.0.0.1:21000/ws/bot',
+                '--profile-root', str(self.openclaw_root / 'profiles'),
+            ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
@@ -1231,6 +1260,397 @@ class SingleboxCleanupTests(unittest.TestCase):
             check=False,
         )
         self.assertNotEqual(proc_missing_res.returncode, 0)
+
+    # ---- R7 review regression tests (F1-F6) ----
+
+    def test_lsof_probe_error_rc2_fails_closed_and_preserves_data(self):
+        fake_bin = self.root / 'fake_lsof_bin'
+        fake_bin.mkdir(parents=True, exist_ok=True)
+        lsof_stub = fake_bin / 'lsof'
+        lsof_stub.write_text('#!/usr/bin/env bash\nexit 2\n')
+        lsof_stub.chmod(0o755)
+        extra_env = {'PATH': f'{fake_bin}:{os.environ.get("PATH", "")}'}
+
+        db = self.bcs_data / 'bcs.db'
+        db.write_text('keep-on-lsof-rc2')
+        cfg = self.bcs_config_dir / 'bcs-config.toml'
+        cfg.write_text('port = 21000\n')
+
+        proc_bcs = self.run_bash(
+            f'BCS_DATA_DIR="{self.bcs_data}"\n'
+            f'BCS_RUNTIME_CONFIG_DIR="{self.bcs_config_dir}"\n'
+            'bcs_clean',
+            extra_env=extra_env,
+            check=False,
+        )
+        self.assertNotEqual(proc_bcs.returncode, 0)
+        self.assertTrue(db.exists())
+        self.assertTrue(cfg.exists())
+
+        self.write_dynamic_manifest('openclaw')
+        profile = self.openclaw_root / 'profiles' / 'helper'
+        workspace = self.openclaw_root / 'workspaces' / 'helper' / 'workspace'
+        (profile / '.bcs').mkdir(parents=True)
+        session = profile / '.bcs' / 'session.json'
+        session.write_text('{"bot_uuid":"bot_keep","token":"tok"}')
+        workspace.mkdir(parents=True)
+        (workspace / 'MEMORY.md').write_text('keep-memory')
+
+        proc_bots = self.run_bash(
+            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+            f'OPENCLAW_PROFILE_ROOT="{self.openclaw_root / "profiles"}"\n'
+            'OPENCLAW_PROFILE_PREFIX=""\n'
+            f'OPENCLAW_WORKSPACE_ROOT="{self.openclaw_root / "workspaces"}"\n'
+            'bots_dynamic_reset',
+            extra_env=extra_env,
+            check=False,
+        )
+        self.assertNotEqual(proc_bots.returncode, 0)
+        self.assertTrue(session.exists())
+        self.assertTrue((workspace / 'MEMORY.md').exists())
+
+    def test_assign_bot_ports_fails_on_probe_error_and_enforces_65535_cap(self):
+        # 1) Legacy assign_bot_ports with lsof rc=2 must fail immediately (no infinite loop).
+        config_checks = REPO / 'apps/bcs/scripts/bcs_bots/config_checks.sh'
+        ports_file = self.root / 'assigned_ports.env'
+        harness = f'''
+set -euo pipefail
+fail() {{ echo "FAIL: $*" >&2; }}
+warn() {{ echo "WARN: $*" >&2; }}
+info() {{ echo "INFO: $*" >&2; }}
+BCS_BOT_PORT_AUTO=1
+BCS_BOT_PORTS_FILE="{ports_file}"
+BOT1_ID=CEO BOT1_PROFILE=ceo BOT1_PROFILE_SOURCE=ceo BOT1_PORT="${{TEST_BOT1_PORT:-30001}}"
+BOT2_ID=PM BOT2_PROFILE=pm BOT2_PROFILE_SOURCE=pm BOT2_PORT=30011
+BOT3_ID=ENG BOT3_PROFILE=eng BOT3_PROFILE_SOURCE=eng BOT3_PORT=30021
+BOT4_ID=QA BOT4_PROFILE=qa BOT4_PROFILE_SOURCE=qa BOT4_PORT=30031
+BOT5_ID=CS BOT5_PROFILE=cs BOT5_PROFILE_SOURCE=cs BOT5_PORT=30041
+port_already_assigned() {{ case " ${{_ASSIGNED_BOT_PORTS:-}} " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }}
+bot_runtime_matches_local() {{ return 1; }}
+port_is_occupied() {{ return "${{TEST_PROBE_RC:-2}}"; }}
+source "{config_checks}"
+assign_bot_ports
+'''
+        proc_err = subprocess.run(
+            ['bash', '-c', harness],
+            env={**os.environ, 'TEST_PROBE_RC': '2'},
+            text=True,
+            capture_output=True,
+            timeout=5,
+        )
+        self.assertNotEqual(proc_err.returncode, 0)
+        self.assertIn('probe failed', proc_err.stderr)
+        self.assertFalse(ports_file.exists())
+
+        # 2) Occupied at 65535 must stop at the 65535 upper bound instead of looping forever.
+        proc_cap = subprocess.run(
+            ['bash', '-c', harness],
+            env={**os.environ, 'TEST_BOT1_PORT': '65535', 'TEST_PROBE_RC': '0'},
+            text=True,
+            capture_output=True,
+            timeout=5,
+        )
+        self.assertNotEqual(proc_cap.returncode, 0)
+        self.assertIn('65535', proc_cap.stderr)
+        self.assertFalse(ports_file.exists())
+
+    def test_zero_byte_whitespace_and_non_object_openclaw_json_fail_closed(self):
+        self.write_dynamic_manifest('openclaw')
+        profile = self.openclaw_root / 'profiles' / 'helper'
+        workspace = self.openclaw_root / 'workspaces' / 'helper' / 'workspace'
+        (profile / '.bcs').mkdir(parents=True)
+        (profile / '.bcs' / 'session.json').write_text('{"bot_uuid":"bot_keep","token":"tok"}')
+        workspace.mkdir(parents=True)
+
+        for label, content in (
+            ('zero-byte', ''),
+            ('whitespace-only', '   \n\t  \n'),
+            ('json-null', 'null'),
+            ('json-array', '[]'),
+        ):
+            with self.subTest(case=label):
+                (profile / 'openclaw.json').write_text(content)
+                proc = self.run_bash(
+                    f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+                    f'OPENCLAW_PROFILE_ROOT="{self.openclaw_root / "profiles"}"\n'
+                    'OPENCLAW_PROFILE_PREFIX=""\n'
+                    f'OPENCLAW_WORKSPACE_ROOT="{self.openclaw_root / "workspaces"}"\n'
+                    'bots_dynamic_stop() { return 0; }\n'
+                    'port_is_listening() { return 1; }\n'
+                    'bots_dynamic_reset',
+                    check=False,
+                )
+                self.assertNotEqual(proc.returncode, 0, f'Expected {label} openclaw.json to fail closed')
+                self.assertTrue((profile / '.bcs' / 'session.json').exists())
+                self.assertTrue(workspace.exists())
+
+    def test_same_repo_python_http_server_with_apps_bcs_arg_is_not_killed_as_bcs(self):
+        (self.root / 'apps' / 'bcs').mkdir(parents=True, exist_ok=True)
+        # Find an ephemeral free port, then run `python3 -m http.server --directory apps/bcs`.
+        import socket
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1', 0))
+            port = sock.getsockname()[1]
+
+        server = subprocess.Popen(
+            ['python3', '-m', 'http.server', str(port), '--bind', '127.0.0.1', '--directory', 'apps/bcs'],
+            cwd=self.root,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        self.addCleanup(lambda: (server.kill() if server.poll() is None else None, server.wait()))
+        # Wait until listening.
+        import time
+        for _ in range(30):
+            with socket.socket() as probe:
+                if probe.connect_ex(('127.0.0.1', port)) == 0:
+                    break
+            time.sleep(0.1)
+
+        db = self.bcs_data / 'bcs.db'
+        db.write_text('keep-bcs-db')
+        proc = self.run_bash(
+            f'BCS_PORT={port}\n'
+            f'BCS_DATA_DIR="{self.bcs_data}"\n'
+            f'BCS_RUNTIME_CONFIG_DIR="{self.bcs_config_dir}"\n'
+            f'port_listening_pids() {{ [ "$1" = "{port}" ] && {{ printf "%s\\n" "{server.pid}"; return 0; }}; return 1; }}\n'
+            'bcs_clean',
+            check=False,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn('command does not match expected service', proc.stdout + proc.stderr)
+        self.assertIsNone(server.poll(), 'python3 -m http.server --directory apps/bcs must NOT be stopped as BCS')
+        self.assertTrue(db.exists())
+
+    def test_other_profile_openclaw_is_not_stopped_and_cleanup_fails_closed(self):
+        # Start a fake same-repo openclaw listener with `--profile other`.
+        listener_code = (
+            'import socket, time; '
+            's = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); '
+            's.bind(("127.0.0.1", 0)); s.listen(1); '
+            'print(s.getsockname()[1], flush=True); '
+            'time.sleep(60)'
+        )
+        other_oc = subprocess.Popen(
+            ['bash', '-c', 'exec -a openclaw python3 -c "$1" -- --profile other gateway run', '_', listener_code],
+            cwd=self.root,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
+        self.addCleanup(lambda: (
+            other_oc.kill() if other_oc.poll() is None else None,
+            other_oc.wait(),
+            other_oc.stdout.close() if other_oc.stdout else None,
+        ))
+        port = int(other_oc.stdout.readline().strip())
+
+        self.write_dynamic_manifest('openclaw')
+        profile = self.openclaw_root / 'profiles' / 'helper'
+        workspace = self.openclaw_root / 'workspaces' / 'helper' / 'workspace'
+        (profile / '.bcs').mkdir(parents=True)
+        (profile / '.bcs' / 'session.json').write_text('{"bot_uuid":"bot_keep","token":"tok"}')
+        (profile / 'openclaw.json').write_text(json.dumps({'gateway': {'port': port}}))
+        workspace.mkdir(parents=True)
+
+        # Exercise F1 ownership check on both manifest port (31001) and saved port without
+        # relying on sandbox lsof TCP port resolution.
+        proc = self.run_bash(
+            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+            f'OPENCLAW_PROFILE_ROOT="{self.openclaw_root / "profiles"}"\n'
+            'OPENCLAW_PROFILE_PREFIX=""\n'
+            f'OPENCLAW_WORKSPACE_ROOT="{self.openclaw_root / "workspaces"}"\n'
+            f'port_listening_pids() {{ if [ "$1" = "31001" ] || [ "$1" = "{port}" ]; then printf "%s\\n" "{other_oc.pid}"; return 0; fi; return 1; }}\n'
+            'bots_dynamic_config_matches() { return 0; }\n'
+            'bots_dynamic_reset',
+            check=False,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn('command does not match expected service', proc.stdout + proc.stderr)
+        self.assertIsNone(other_oc.poll(), 'OpenClaw with --profile other must NOT be stopped when resetting helper')
+        self.assertTrue((profile / '.bcs' / 'session.json').exists())
+        self.assertTrue(workspace.exists())
+
+    def test_rule_host_with_spaces_in_paths_matches_and_stops(self):
+        fake_bin = self.root / 'Team Bin' / 'bcs-rule-bot'
+        fake_bin.parent.mkdir(parents=True, exist_ok=True)
+        fake_bin.write_text('#!/usr/bin/env bash\ntrap "exit 0" TERM INT\nwhile true; do sleep 1; done\n')
+        fake_bin.chmod(0o755)
+
+        spaced_manifest_dir = self.root / 'Team Alpha'
+        spaced_manifest_dir.mkdir(parents=True, exist_ok=True)
+        manifest = {
+            'version': 2,
+            'name': 'spaced-rule',
+            'bots': [{
+                'profile': 'helper',
+                'name': 'Helper',
+                'summary': 'helper bot',
+                'domains': 'utility',
+                'skills': 'reply',
+                'runtime': {'type': 'rule', 'behavior': {'type': 'fixed', 'replies': ['ok']}},
+            }],
+        }
+        manifest_path = spaced_manifest_dir / 'bots.json'
+        manifest_path.write_text(json.dumps(manifest))
+        spaced_profile_root = self.root / 'My Profiles'
+        spaced_profile_root.mkdir(parents=True, exist_ok=True)
+
+        for force_ps in ('0', '1'):
+            with self.subTest(force_ps_parse=force_ps):
+                child = subprocess.Popen(
+                    [
+                        str(fake_bin), 'run',
+                        '--manifest', str(manifest_path),
+                        '--bcs-url', 'ws://127.0.0.1:21000/ws/bot',
+                        '--profile-root', str(spaced_profile_root),
+                        '--profile-prefix', '',
+                        '--status-file', str(self.log_dir / 'status.json'),
+                    ],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                self.addCleanup(lambda p=child: (p.kill() if p.poll() is None else None, p.wait()))
+                pid_file = Path(self.run_bash(
+                    f'BOTS_PROFILE_DIR="{spaced_manifest_dir}"\n'
+                    'bots_dynamic_rule_pid_file'
+                ).stdout.strip())
+                pid_file.write_text(f'{child.pid}\n')
+
+                proc = self.run_bash(
+                    f'BOTS_PROFILE_DIR="{spaced_manifest_dir}"\n'
+                    f'BCS_RULE_BOT_BIN="{fake_bin}"\n'
+                    f'OPENCLAW_PROFILE_ROOT="{spaced_profile_root}"\n'
+                    'OPENCLAW_PROFILE_PREFIX=""\n'
+                    f'BOTS_RULE_FORCE_PS_PARSE={force_ps}\n'
+                    'bots_dynamic_clean',
+                )
+                self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                child.wait(timeout=5)
+                self.assertIsNotNone(child.poll(), f'Rule host with spaces should stop (force_ps={force_ps})')
+                self.assertFalse(pid_file.exists())
+
+    def test_other_instance_rule_host_is_not_stopped_and_pid_file_is_not_treated_as_stale(self):
+        fake_bin = self.root / 'fake-bcs-rule-bot'
+        fake_bin.write_text('#!/usr/bin/env bash\ntrap "exit 0" TERM INT\nwhile true; do sleep 1; done\n')
+        fake_bin.chmod(0o755)
+        self.write_dynamic_manifest('rule')
+        manifest_path = self.profile_dir / 'bots.json'
+
+        other_profile_root = self.root / 'other_instance_profiles'
+        other_profile_root.mkdir(parents=True, exist_ok=True)
+        other_child = subprocess.Popen(
+            [
+                str(fake_bin), 'run',
+                '--manifest', str(manifest_path),
+                '--bcs-url', 'ws://127.0.0.1:21999/ws/bot',
+                '--profile-root', str(other_profile_root),
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        self.addCleanup(lambda: (other_child.kill() if other_child.poll() is None else None, other_child.wait()))
+
+        # Case 1: Other instance's live PID sits in our canonical PID file -> must refuse,
+        # keep the process alive, keep the PID file, and keep local bot data.
+        profile = self.openclaw_root / 'profiles' / 'helper'
+        (profile / '.bcs').mkdir(parents=True)
+        (profile / '.bcs' / 'session.json').write_text('{"bot_uuid":"bot_keep","token":"tok"}')
+        canon_pid = Path(self.run_bash(
+            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+            'bots_dynamic_rule_pid_file'
+        ).stdout.strip())
+        canon_pid.write_text(f'{other_child.pid}\n')
+
+        proc_canon = self.run_bash(
+            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+            f'BCS_RULE_BOT_BIN="{fake_bin}"\n'
+            'BCS_PORT=21000\n'
+            f'OPENCLAW_PROFILE_ROOT="{self.openclaw_root / "profiles"}"\n'
+            'OPENCLAW_PROFILE_PREFIX=""\n'
+            'bots_dynamic_reset',
+            check=False,
+        )
+        self.assertNotEqual(proc_canon.returncode, 0)
+        self.assertIsNone(other_child.poll(), 'Another instance rule host must not be killed')
+        self.assertTrue(canon_pid.exists(), 'Live non-matching PID file must not be removed as stale')
+        self.assertTrue((profile / '.bcs' / 'session.json').exists())
+
+        # Case 2: Other instance's live PID sits in a different bots_*_rule.pid (fallback scan) ->
+        # must NOT kill it or remove its PID file.
+        canon_pid.unlink()
+        other_pid_file = self.dep_dir / 'bots_other_instance_rule.pid'
+        other_pid_file.write_text(f'{other_child.pid}\n')
+        proc_fallback = self.run_bash(
+            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+            f'BCS_RULE_BOT_BIN="{fake_bin}"\n'
+            'BCS_PORT=21000\n'
+            f'OPENCLAW_PROFILE_ROOT="{self.openclaw_root / "profiles"}"\n'
+            'OPENCLAW_PROFILE_PREFIX=""\n'
+            'bots_dynamic_clean',
+        )
+        self.assertEqual(proc_fallback.returncode, 0, proc_fallback.stdout + proc_fallback.stderr)
+        self.assertIsNone(other_child.poll(), 'Fallback scan must not stop another instance rule host')
+        self.assertTrue(other_pid_file.exists())
+
+    def test_readonly_bcs_db_dir_preflight_fails_before_deleting_bots_local_state(self):
+        self.write_dynamic_manifest('openclaw')
+        profile = self.openclaw_root / 'profiles' / 'helper'
+        workspace = self.openclaw_root / 'workspaces' / 'helper' / 'workspace'
+        (profile / '.bcs').mkdir(parents=True)
+        session = profile / '.bcs' / 'session.json'
+        session.write_text('{"bot_uuid":"bot_keep","token":"tok"}')
+        workspace.mkdir(parents=True)
+        (workspace / 'MEMORY.md').write_text('keep-memory')
+        db = self.bcs_data / 'bcs.db'
+        db.write_text('readonly-db')
+
+        # 1) Root-independent check: failing mktemp simulates a read-only filesystem
+        # during the preflight probe (runs under both root and non-root).
+        fake_mktemp_bin = self.root / 'fake_mktemp_bin'
+        fake_mktemp_bin.mkdir(parents=True, exist_ok=True)
+        mktemp_stub = fake_mktemp_bin / 'mktemp'
+        mktemp_stub.write_text('#!/usr/bin/env bash\nexit 1\n')
+        mktemp_stub.chmod(0o755)
+        rofs_env = {'PATH': f'{fake_mktemp_bin}:{os.environ.get("PATH", "")}'}
+
+        modes = [('rofs-mktemp', rofs_env, False)]
+        # 2) On non-root hosts, also verify real chmod 0555 directory permissions.
+        if os.geteuid() != 0:
+            modes.append(('chmod-0555', None, True))
+
+        for mode_label, extra_env, use_chmod in modes:
+            if use_chmod:
+                self.bcs_data.chmod(0o555)
+            try:
+                for cmd in ('bcs_bots_clean', 'all_clean'):
+                    with self.subTest(mode=mode_label, cmd=cmd):
+                        proc = self.run_bash(
+                            f'BCS_DATA_DIR="{self.bcs_data}"\n'
+                            f'BCS_RUNTIME_CONFIG_DIR="{self.bcs_config_dir}"\n'
+                            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+                            f'OPENCLAW_PROFILE_ROOT="{self.openclaw_root / "profiles"}"\n'
+                            'OPENCLAW_PROFILE_PREFIX=""\n'
+                            f'OPENCLAW_WORKSPACE_ROOT="{self.openclaw_root / "workspaces"}"\n'
+                            'bcs_stop() { return 0; }\n'
+                            'port_is_listening() { return 1; }\n'
+                            'bcsfuse_clean() { return 0; }\n'
+                            'frontend_clean() { return 0; }\n'
+                            'gateway_clean() { return 0; }\n'
+                            'demo_bot_clean() { return 0; }\n'
+                            'backend_clean() { return 0; }\n'
+                            'baas_clean() { return 0; }\n'
+                            f'{cmd}',
+                            extra_env=extra_env,
+                            check=False,
+                        )
+                        self.assertNotEqual(proc.returncode, 0)
+                        self.assertTrue(session.exists(), f'{cmd} ({mode_label}) must preserve bot session')
+                        self.assertTrue((workspace / 'MEMORY.md').exists())
+                        self.assertTrue(db.exists())
+            finally:
+                if use_chmod:
+                    self.bcs_data.chmod(0o755)
 
 
 if __name__ == '__main__':

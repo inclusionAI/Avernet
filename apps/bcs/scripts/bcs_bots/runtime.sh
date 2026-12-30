@@ -25,12 +25,19 @@ start_bcs() {
     fi
 
     # Kill any existing BCS process on the port
-    local existing_pid
-    existing_pid="$(port_pids "$BCS_PORT")"
-    if [ -n "$existing_pid" ]; then
-        stop_port_if_owned "$BCS_PORT" "existing BCS" >&2
-        if port_is_occupied "$BCS_PORT"; then
-            fail "BCS port $BCS_PORT is in use by a process outside this checkout. Stop it manually or use a different BCS_PORT." >&2
+    local existing_pid="" probe_rc=0
+    existing_pid="$(port_pids "$BCS_PORT")" || probe_rc=$?
+    if [ "$probe_rc" -gt 1 ]; then
+        return 1
+    fi
+    if [ "$probe_rc" -eq 0 ] && [ -n "$existing_pid" ]; then
+        stop_port_if_owned "$BCS_PORT" "existing BCS" "$(bcs_cmd_pattern)" >&2 || return 1
+        probe_rc=0
+        port_is_occupied "$BCS_PORT" || probe_rc=$?
+        if [ "$probe_rc" -ne 1 ]; then
+            if [ "$probe_rc" -eq 0 ]; then
+                fail "BCS port $BCS_PORT is in use by a process outside this checkout. Stop it manually or use a different BCS_PORT." >&2
+            fi
             return 1
         fi
     fi
@@ -110,11 +117,15 @@ start_openclaw() {
     profile_dir="$(profile_dir_for "$profile")"
     local workspace_dir
     workspace_dir="$(workspace_dir_for "$bot_id" "$profile" "$profile_source")"
-    local existing_pids
-    existing_pids="$(port_pids "$port")"
+    local existing_pids="" probe_rc=0
+    existing_pids="$(port_pids "$port")" || probe_rc=$?
     local bcs_cli_dir="$PROJECT_ROOT/target/debug"
 
-    if [ -n "$existing_pids" ]; then
+    if [ "$probe_rc" -gt 1 ]; then
+        echo ""
+        return 1
+    fi
+    if [ "$probe_rc" -eq 0 ] && [ -n "$existing_pids" ]; then
         if bot_runtime_matches_local "$bot_id" "$profile" "$port" "$profile_source"; then
             pass "OpenClaw ($bot_id) already running on port $port with matching local profile/workspace; reusing it" >&2
             START_OPENCLAW_PID="$(echo "$existing_pids" | head -1)"
@@ -183,10 +194,15 @@ stop_all() {
 
     if [ "$force" = "true" ]; then
         # Kill by port
+        local port pids probe_rc
         for port in $BCS_PORT $BOT1_PORT $BOT2_PORT $BOT3_PORT $BOT4_PORT $BOT5_PORT; do
-            local pids
-            pids="$(port_pids "$port")"
-            if [ -n "$pids" ]; then
+            pids=""
+            probe_rc=0
+            pids="$(port_pids "$port")" || probe_rc=$?
+            if [ "$probe_rc" -gt 1 ]; then
+                return 1
+            fi
+            if [ "$probe_rc" -eq 0 ] && [ -n "$pids" ]; then
                 info "Force stopping processes on port $port: $pids"
                 echo "$pids" | xargs kill 2>/dev/null || true
                 sleep 1
@@ -202,8 +218,17 @@ stop_all() {
         pkill -f "target/debug/bcs" 2>/dev/null || true
         pkill -f "target/release/bcs" 2>/dev/null || true
     else
-        for port in $BCS_PORT $BOT1_PORT $BOT2_PORT $BOT3_PORT $BOT4_PORT $BOT5_PORT; do
-            stop_port_if_owned "$port" "local BCS stack process"
+        stop_port_if_owned "$BCS_PORT" "local BCS process" "$(bcs_cmd_pattern)" || return 1
+        local spec port profile
+        for spec in \
+            "$BOT1_PORT:$BOT1_PROFILE" \
+            "$BOT2_PORT:$BOT2_PROFILE" \
+            "$BOT3_PORT:$BOT3_PROFILE" \
+            "$BOT4_PORT:$BOT4_PROFILE" \
+            "$BOT5_PORT:$BOT5_PROFILE"; do
+            port="${spec%%:*}"
+            profile="${spec#*:}"
+            stop_port_if_owned "$port" "OpenClaw bot" "$(openclaw_cmd_pattern "$profile")" || return 1
         done
     fi
 
@@ -215,19 +240,30 @@ stop_bots() {
 
     info "Stopping OpenClaw bots..."
 
-    local port
-    for port in $BOT1_PORT $BOT2_PORT $BOT3_PORT $BOT4_PORT $BOT5_PORT; do
+    local spec port profile pids probe_rc
+    for spec in \
+        "$BOT1_PORT:$BOT1_PROFILE" \
+        "$BOT2_PORT:$BOT2_PROFILE" \
+        "$BOT3_PORT:$BOT3_PROFILE" \
+        "$BOT4_PORT:$BOT4_PROFILE" \
+        "$BOT5_PORT:$BOT5_PROFILE"; do
+        port="${spec%%:*}"
+        profile="${spec#*:}"
         if [ "$force" = "true" ]; then
-            local pids
-            pids="$(port_pids "$port")"
-            if [ -n "$pids" ]; then
+            pids=""
+            probe_rc=0
+            pids="$(port_pids "$port")" || probe_rc=$?
+            if [ "$probe_rc" -gt 1 ]; then
+                return 1
+            fi
+            if [ "$probe_rc" -eq 0 ] && [ -n "$pids" ]; then
                 info "Force stopping OpenClaw bot process(es) on port $port: $pids"
                 echo "$pids" | xargs kill 2>/dev/null || true
                 sleep 1
                 echo "$pids" | xargs kill -9 2>/dev/null || true
             fi
         else
-            stop_port_if_owned "$port" "OpenClaw bot"
+            stop_port_if_owned "$port" "OpenClaw bot" "$(openclaw_cmd_pattern "$profile")" || return 1
         fi
     done
 

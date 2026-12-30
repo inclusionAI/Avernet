@@ -165,9 +165,13 @@ save_bot_ports() {
 
 assign_bot_ports() {
     [ "$BCS_BOT_PORT_AUTO" = "1" ] || return 0
+    if ! command -v lsof >/dev/null 2>&1; then
+        fail "lsof is required for BCS_BOT_PORT_AUTO=1 port assignment"
+        return 1
+    fi
 
     _ASSIGNED_BOT_PORTS=""
-    local var label bot_id profile profile_source preferred port
+    local spec var label bot_id profile profile_source preferred port probe_rc
     for spec in \
         "BOT1_PORT|$BOT1_ID|$BOT1_ID|$BOT1_PROFILE|$BOT1_PROFILE_SOURCE" \
         "BOT2_PORT|$BOT2_ID|$BOT2_ID|$BOT2_PROFILE|$BOT2_PROFILE_SOURCE" \
@@ -176,15 +180,46 @@ assign_bot_ports() {
         "BOT5_PORT|$BOT5_ID|$BOT5_ID|$BOT5_PROFILE|$BOT5_PROFILE_SOURCE"; do
         IFS='|' read -r var label bot_id profile profile_source <<< "$spec"
         eval "preferred=\${$var}"
+        case "$preferred" in
+            ''|*[!0-9]*)
+                fail "Invalid preferred port for $label: $preferred"
+                return 1
+                ;;
+        esac
+        if [ "$preferred" -lt 1 ] || [ "$preferred" -gt 65535 ]; then
+            fail "Preferred port for $label is out of range (1..65535): $preferred"
+            return 1
+        fi
         port="$preferred"
+        probe_rc=1
 
-        while port_already_assigned "$port" || { port_is_occupied "$port" && ! bot_runtime_matches_local "$bot_id" "$profile" "$port" "$profile_source"; }; do
-            port=$((port + 1))
+        while :; do
+            if [ "$port" -gt 65535 ]; then
+                fail "No available port found for $label starting at $preferred (exceeded 65535)"
+                return 1
+            fi
+            if port_already_assigned "$port"; then
+                port=$((port + 1))
+                continue
+            fi
+            probe_rc=0
+            port_is_occupied "$port" || probe_rc=$?
+            if [ "$probe_rc" -eq 1 ]; then
+                break
+            elif [ "$probe_rc" -eq 0 ]; then
+                if bot_runtime_matches_local "$bot_id" "$profile" "$port" "$profile_source"; then
+                    break
+                fi
+                port=$((port + 1))
+            else
+                fail "Aborting automatic port assignment for $label: port $port probe failed (exit=$probe_rc)"
+                return 1
+            fi
         done
 
         if [ "$port" != "$preferred" ]; then
             warn "$label port $preferred is in use; using $port because BCS_BOT_PORT_AUTO=1"
-        elif port_is_occupied "$port"; then
+        elif [ "$probe_rc" -eq 0 ]; then
             info "$label port $port already has matching local OpenClaw runtime; keeping it"
         fi
 

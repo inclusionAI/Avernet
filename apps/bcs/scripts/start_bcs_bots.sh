@@ -257,22 +257,126 @@ require_lsof_for_cleanup() {
     fi
 }
 
-port_is_occupied() {
-    local pids rc=0
-    pids="$(lsof -tiTCP:"$1" -sTCP:LISTEN 2>/dev/null)" || rc=$?
-    if [ -n "$pids" ]; then
+# Tri-state listener probe:
+#   rc=0: one or more listeners found (PIDs written to stdout)
+#   rc=1: confirmed no listener on this port
+#   rc=2: probe failed (invalid port, lsof missing, or lsof exited != 0/1)
+port_pids() {
+    local port="$1" pids="" rc=0
+    case "$port" in
+        ''|*[!0-9]*)
+            fail "Invalid port for listener probe: $port" >&2
+            return 2
+            ;;
+    esac
+    if [ "$port" -lt 1 ] || [ "$port" -gt 65535 ]; then
+        fail "Port out of range (1..65535) for listener probe: $port" >&2
+        return 2
+    fi
+    if ! command -v lsof >/dev/null 2>&1; then
+        fail "lsof is required to probe port $port" >&2
+        return 2
+    fi
+    pids="$(lsof -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null)" || rc=$?
+    if [ "$rc" -eq 0 ] && [ -n "$pids" ]; then
+        printf '%s\n' "$pids"
         return 0
     fi
-    # lsof exits 1 when no process matches; any other non-zero exit (e.g. 127)
-    # means the probe failed and we must not treat the port as free.
-    if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then
-        return 0
+    if [ "$rc" -eq 1 ] && [ -z "$pids" ]; then
+        return 1
     fi
-    return 1
+    fail "Failed to probe listening processes on port $port (lsof exit=$rc)" >&2
+    return 2
 }
 
-port_pids() {
-    lsof -tiTCP:"$1" -sTCP:LISTEN 2>/dev/null || true
+# Tri-state port occupancy check:
+#   rc=0: listening (occupied)
+#   rc=1: confirmed free (no listener)
+#   rc=2: probe failed
+port_is_occupied() {
+    local rc=0
+    port_pids "$1" >/dev/null || rc=$?
+    return "$rc"
+}
+
+require_port_free_for_cleanup() {
+    local port="$1" label="$2" action="$3" probe_rc=0
+    port_is_occupied "$port" || probe_rc=$?
+    if [ "$probe_rc" -eq 1 ]; then
+        return 0
+    elif [ "$probe_rc" -eq 0 ]; then
+        fail "$label port $port is still occupied after stop; refusing to $action"
+        return 1
+    else
+        fail "Cannot confirm $label port $port is stopped (probe exit=$probe_rc); refusing to $action"
+        return 1
+    fi
+}
+
+saved_gateway_port_for() {
+    local profile="$1" config_file raw=""
+    config_file="$(profile_dir_for "$profile")/openclaw.json"
+    [ -e "$config_file" ] || [ -L "$config_file" ] || return 0
+    if [ ! -f "$config_file" ] || [ -L "$config_file" ]; then
+        fail "Refusing to read non-regular OpenClaw config: $config_file" >&2
+        return 1
+    fi
+    if ! command -v jq >/dev/null 2>&1; then
+        fail "jq is required to inspect persisted gateway port in $config_file" >&2
+        return 1
+    fi
+    if ! raw="$(jq -s -r '
+        if length != 1 or (.[0] | type != "object") then
+            error("not a single JSON object")
+        else
+            .[0]
+            | if (has("gateway") | not) or .gateway == null then
+                ""
+              elif (.gateway | type != "object") then
+                error("gateway is not an object")
+              elif (.gateway | has("port") | not) or .gateway.port == null then
+                ""
+              elif (.gateway.port | type != "number") or (.gateway.port != (.gateway.port | floor)) then
+                error("gateway.port is not an integer")
+              else
+                (.gateway.port | tostring)
+              end
+        end
+    ' "$config_file" 2>/dev/null)"; then
+        fail "Refusing to proceed with empty, unreadable, or corrupted OpenClaw config: $config_file" >&2
+        return 1
+    fi
+    [ -n "$raw" ] || return 0
+    case "$raw" in
+        ''|*[!0-9]*)
+            fail "Invalid saved gateway port in $config_file: $raw" >&2
+            return 1
+            ;;
+    esac
+    if [ "$raw" -lt 1 ] || [ "$raw" -gt 65535 ]; then
+        fail "Saved gateway port out of range (1..65535) in $config_file: $raw" >&2
+        return 1
+    fi
+    printf '%s\n' "$raw"
+}
+
+bcs_cmd_pattern() {
+    local bin_name escaped
+    bin_name="${BCS_BIN:-bcs}"
+    bin_name="${bin_name##*/}"
+    if [ -n "$bin_name" ] && [ "$bin_name" != "bcs" ]; then
+        escaped="$(printf '%s' "$bin_name" | sed 's/[.[\\*^$()+?{|]/\\&/g')"
+        printf '^[[:space:]]*([^[:space:]]*/)?(bcs|%s)([[:space:]]|$)\n' "$escaped"
+    else
+        printf '^[[:space:]]*([^[:space:]]*/)?bcs([[:space:]]|$)\n'
+    fi
+}
+
+openclaw_cmd_pattern() {
+    local profile="${1:-}" escaped_profile
+    [ -n "$profile" ] || return 1
+    escaped_profile="$(printf '%s' "$profile" | sed 's/[.[\\*^$()+?{|]/\\&/g')"
+    printf '^[[:space:]]*(([^[:space:]]*/)?openclaw(-gateway)?|([^[:space:]]*/)?node[[:space:]]+([^[:space:]]*/)?openclaw(-gateway|\\.[[:alnum:]]+|/[^[:space:]]*)?)[[:space:]](.*[[:space:]])?--profile([[:space:]]+|=)%s([[:space:]]|$)\n' "$escaped_profile"
 }
 
 port_already_assigned() {
@@ -344,7 +448,8 @@ terminate_process() {
 stop_pid_if_owned() {
     local pid="$1"
     local label="$2"
-    local cwd
+    local cmd_pattern="${3:-}"
+    local cwd command
 
     if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
         return 0
@@ -356,24 +461,40 @@ stop_pid_if_owned() {
         return 1
     fi
 
-    if path_is_under_dir "$cwd" "$REPO_ROOT"; then
-        terminate_process "$pid" "$label"
-        return 0
+    if ! path_is_under_dir "$cwd" "$REPO_ROOT"; then
+        warn "Skipping $label PID $pid: process is outside current checkout (cwd=$cwd)"
+        return 1
     fi
 
-    warn "Skipping $label PID $pid: process is outside current checkout (cwd=$cwd)"
-    return 1
+    if [ -n "$cmd_pattern" ]; then
+        command="$(process_command "$pid")"
+        if [ -z "$command" ] || ! [[ "$command" =~ $cmd_pattern ]]; then
+            warn "Skipping $label PID $pid: command does not match expected service (${command:-unknown})"
+            return 1
+        fi
+    fi
+
+    terminate_process "$pid" "$label"
+    return 0
 }
 
 stop_port_if_owned() {
     local port="$1"
     local label="$2"
-    local pids
+    local cmd_pattern="${3:-}"
+    local pids=""
     local pid
+    local probe_rc=0
 
-    pids=$(lsof -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null || true)
+    pids="$(port_pids "$port")" || probe_rc=$?
+    if [ "$probe_rc" -eq 1 ]; then
+        return 0
+    fi
+    if [ "$probe_rc" -ne 0 ]; then
+        return 1
+    fi
     for pid in $pids; do
-        stop_pid_if_owned "$pid" "$label on port $port" || true
+        stop_pid_if_owned "$pid" "$label on port $port" "$cmd_pattern" || true
     done
 }
 
@@ -540,9 +661,12 @@ check_prerequisites() {
         rest="${rest#*:}"
         local port="${rest%%:*}"
         local profile_source="${rest#*:}"
-        local pids
-        pids="$(port_pids "$port")"
-        if [ -n "$pids" ]; then
+        local pids="" probe_rc=0
+        pids="$(port_pids "$port")" || probe_rc=$?
+        if [ "$probe_rc" -gt 1 ]; then
+            return 1
+        fi
+        if [ "$probe_rc" -eq 0 ] && [ -n "$pids" ]; then
             if bot_runtime_matches_local "$bot_id" "$profile" "$port" "$profile_source"; then
                 pass "$bot_id port $port already has matching local OpenClaw runtime; will reuse it"
             else
@@ -938,13 +1062,10 @@ case "${1:-start}" in
         if [ "$1" = clean ]; then
             require_lsof_for_cleanup "$1" || exit 1
         fi
-        stop_all false
+        stop_all false || exit 1
         if [ "$1" = clean ]; then
             for port in $BCS_PORT $BOT1_PORT $BOT2_PORT $BOT3_PORT $BOT4_PORT $BOT5_PORT; do
-                if port_is_occupied "$port"; then
-                    fail "Port $port is still occupied after stop; refusing to clean launcher logs"
-                    exit 1
-                fi
+                require_port_free_for_cleanup "$port" "Service" "clean launcher logs" || exit 1
             done
             clean_bot_logs || exit 1
             rm -f -- "$BCS_LOG" || exit 1
@@ -956,21 +1077,36 @@ case "${1:-start}" in
         if [ "$1" = clean-bots ] || [ "$1" = reset-bots ]; then
             require_lsof_for_cleanup "$1" || exit 1
         fi
-        stop_bots false
+        stop_bots false || exit 1
         if [ "$1" = clean-bots ]; then
             for port in $BOT1_PORT $BOT2_PORT $BOT3_PORT $BOT4_PORT $BOT5_PORT; do
-                if port_is_occupied "$port"; then
-                    fail "Bot port $port is still occupied after stop; refusing to clean bot logs"
-                    exit 1
-                fi
+                require_port_free_for_cleanup "$port" "Bot" "clean bot logs" || exit 1
             done
             clean_bot_logs || exit 1
         elif [ "$1" = reset-bots ]; then
-            for port in $BOT1_PORT $BOT2_PORT $BOT3_PORT $BOT4_PORT $BOT5_PORT; do
-                if port_is_occupied "$port"; then
-                    fail "Bot port $port is still occupied after stop; refusing to reset local bot profiles"
-                    exit 1
+            _reset_ports=" $BOT1_PORT $BOT2_PORT $BOT3_PORT $BOT4_PORT $BOT5_PORT "
+            _extra_saved_specs=""
+            _extra_saved_ports=""
+            for _profile in "$BOT1_PROFILE" "$BOT2_PROFILE" "$BOT3_PROFILE" "$BOT4_PROFILE" "$BOT5_PROFILE"; do
+                _saved_port="$(saved_gateway_port_for "$_profile")" || exit 1
+                if [ -n "$_saved_port" ]; then
+                    case "$_reset_ports" in
+                        *" $_saved_port "*) ;;
+                        *)
+                            _reset_ports="${_reset_ports}${_saved_port} "
+                            _extra_saved_specs="${_extra_saved_specs} ${_profile}:${_saved_port}"
+                            _extra_saved_ports="${_extra_saved_ports} ${_saved_port}"
+                            ;;
+                    esac
                 fi
+            done
+            for _spec in $_extra_saved_specs; do
+                _profile="${_spec%%:*}"
+                _saved_port="${_spec#*:}"
+                stop_port_if_owned "$_saved_port" "OpenClaw bot (saved port)" "$(openclaw_cmd_pattern "$_profile")" || exit 1
+            done
+            for port in $BOT1_PORT $BOT2_PORT $BOT3_PORT $BOT4_PORT $BOT5_PORT $_extra_saved_ports; do
+                require_port_free_for_cleanup "$port" "Bot" "reset local bot profiles" || exit 1
             done
             clean_profiles || exit 1
             clean_bot_logs || exit 1

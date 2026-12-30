@@ -224,7 +224,9 @@ bcs_binaries_stale() {
 }
 
 bcs_port_is_occupied() {
-    lsof -tiTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1
+    local rc=0
+    port_is_listening "$1" || rc=$?
+    return "$rc"
 }
 
 bcs_port_already_assigned() {
@@ -263,9 +265,13 @@ bcs_save_bot_ports() {
 
 bcs_assign_bot_ports() {
     [ "${BCS_BOT_PORT_AUTO}" = "1" ] || return 0
+    if ! check_command lsof; then
+        log_error "lsof is required for BCS_BOT_PORT_AUTO=1 port assignment"
+        return 1
+    fi
 
     _BCS_ASSIGNED_BOT_PORTS=""
-    local var label preferred port
+    local spec var label preferred port probe_rc
     for spec in \
         "BOT1_PORT:CEO" \
         "BOT2_PORT:产品经理" \
@@ -275,10 +281,37 @@ bcs_assign_bot_ports() {
         var="${spec%%:*}"
         label="${spec#*:}"
         eval "preferred=\${$var}"
+        case "$preferred" in
+            ''|*[!0-9]*)
+                log_error "Invalid preferred port for ${label}: ${preferred}"
+                return 1
+                ;;
+        esac
+        if [ "$preferred" -lt 1 ] || [ "$preferred" -gt 65535 ]; then
+            log_error "Preferred port for ${label} out of range (1..65535): ${preferred}"
+            return 1
+        fi
         port="$preferred"
 
-        while bcs_port_is_occupied "$port" || bcs_port_already_assigned "$port"; do
-            port=$((port + 1))
+        while :; do
+            if [ "$port" -gt 65535 ]; then
+                log_error "No available port found for ${label} starting at ${preferred} (exceeded 65535)"
+                return 1
+            fi
+            if bcs_port_already_assigned "$port"; then
+                port=$((port + 1))
+                continue
+            fi
+            probe_rc=0
+            bcs_port_is_occupied "$port" || probe_rc=$?
+            if [ "$probe_rc" -eq 1 ]; then
+                break
+            elif [ "$probe_rc" -eq 0 ]; then
+                port=$((port + 1))
+            else
+                log_error "Aborting automatic port assignment for ${label}: port ${port} probe failed (exit=${probe_rc})"
+                return 1
+            fi
         done
 
         if [ "$port" != "$preferred" ]; then
@@ -672,9 +705,15 @@ start_bcs_binary() {
         fi
     fi
 
-    stop_port_processes_if_owned "${BCS_PORT}" "${PROJECT_ROOT}" "existing BCS"
-    if port_is_listening "${BCS_PORT}"; then
-        log_error "BCS port ${BCS_PORT} is already in use by a process outside this checkout. Stop it manually or override BCS_PORT."
+    stop_port_processes_if_owned "${BCS_PORT}" "${PROJECT_ROOT}" "existing BCS" "$(bcs_process_cmd_pattern)" || return 1
+    local bcs_port_rc=0
+    port_is_listening "${BCS_PORT}" || bcs_port_rc=$?
+    if [ "$bcs_port_rc" -ne 1 ]; then
+        if [ "$bcs_port_rc" -eq 0 ]; then
+            log_error "BCS port ${BCS_PORT} is already in use by a process outside this checkout. Stop it manually or override BCS_PORT."
+        else
+            log_error "Cannot verify BCS port ${BCS_PORT} is free before starting (probe exit=${bcs_port_rc})."
+        fi
         return 1
     fi
 
@@ -800,9 +839,9 @@ bcs_process_cmd_pattern() {
     if [ -n "$bin_name" ] && [ "$bin_name" != "bcs" ]; then
         local escaped
         escaped="$(printf '%s' "$bin_name" | sed 's/[.[\\*^$()+?{|]/\\&/g')"
-        printf '(^|[[:space:]/])(bcs|%s)([[:space:]]|$)\n' "$escaped"
+        printf '^[[:space:]]*([^[:space:]]*/)?(bcs|%s)([[:space:]]|$)\n' "$escaped"
     else
-        printf '(^|[[:space:]/])bcs([[:space:]]|$)\n'
+        printf '^[[:space:]]*([^[:space:]]*/)?bcs([[:space:]]|$)\n'
     fi
 }
 
@@ -895,6 +934,38 @@ bcs_stop_and_verify_clean_ports() {
     done <<< "$persisted_ports"
 }
 
+bcs_dir_allows_file_deletion() {
+    local dir="$1" label="$2"
+    shift 2
+    if [ ! -e "$dir" ] && [ ! -L "$dir" ]; then
+        return 0
+    fi
+    if [ ! -d "$dir" ]; then
+        log_error "Refusing to clean ${label}: path is not a directory: ${dir}"
+        return 1
+    fi
+    if [ ! -w "$dir" ] || [ ! -x "$dir" ]; then
+        log_error "Refusing to clean ${label}: directory is not writable/searchable: ${dir}"
+        return 1
+    fi
+    local target
+    for target in "$@"; do
+        if [ -d "${dir}/${target}" ] && [ ! -L "${dir}/${target}" ]; then
+            log_error "Refusing to clean ${label}: expected file but found directory: ${dir}/${target}"
+            return 1
+        fi
+    done
+    local probe=""
+    if ! probe="$(mktemp "${dir}/.bcs-clean-preflight.XXXXXX" 2>/dev/null)"; then
+        log_error "Refusing to clean ${label}: directory is not writable (read-only filesystem or permission denied): ${dir}"
+        return 1
+    fi
+    rm -f -- "$probe" || {
+        log_error "Refusing to clean ${label}: failed to remove preflight probe in ${dir}"
+        return 1
+    }
+}
+
 bcs_clean_config() {
     log_info "Cleaning BCS generated runtime config..."
 
@@ -905,6 +976,7 @@ bcs_clean_config() {
         log_error "Refusing to clean unsafe BCS runtime config directory: ${dir}"
         return 1
     fi
+    bcs_dir_allows_file_deletion "$dir" "BCS runtime config directory" "bcs-config.toml" "bcs-config-local.toml" "catalog-labels.toml" || return 1
 
     bcs_stop_and_verify_clean_ports || return $?
 
@@ -931,6 +1003,9 @@ bcs_clean_preflight() {
         log_error "Refusing to clean unsafe BCS runtime config directory: ${dir}"
         return 1
     fi
+
+    bcs_dir_allows_file_deletion "$bcs_data" "BCS data directory" "bcs.db" "bcs.db-shm" "bcs.db-wal" || return 1
+    bcs_dir_allows_file_deletion "$dir" "BCS runtime config directory" "bcs-config.toml" "bcs-config-local.toml" "catalog-labels.toml" || return 1
 
     bcs_stop_and_verify_clean_ports || return $?
 }

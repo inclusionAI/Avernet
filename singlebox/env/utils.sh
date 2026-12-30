@@ -261,19 +261,19 @@ stop_process_if_owned() {
 
     cwd="$(process_cwd "$pid")"
     if [ -z "$cwd" ]; then
-        log_warn "Skipping ${label} PID ${pid}: cannot verify process cwd"
+        log_error "Refusing to stop ${label} PID ${pid}: cannot verify process cwd"
         return 1
     fi
 
     if ! path_is_under_dir "$cwd" "$owner_dir"; then
-        log_warn "Skipping ${label} PID ${pid}: process is outside current checkout (cwd=${cwd})"
+        log_error "Refusing to stop ${label} PID ${pid}: process is outside current checkout (cwd=${cwd})"
         return 1
     fi
 
     if [ -n "$cmd_pattern" ]; then
         command="$(process_command "$pid")"
         if [ -z "$command" ] || ! [[ "$command" =~ $cmd_pattern ]]; then
-            log_warn "Skipping ${label} PID ${pid}: command does not match expected service (${command:-unknown})"
+            log_error "Refusing to stop ${label} PID ${pid}: command does not match expected service (${command:-unknown})"
             return 1
         fi
     fi
@@ -287,26 +287,38 @@ stop_port_processes_if_owned() {
     local owner_dir="$2"
     local label="${3:-process}"
     local cmd_pattern="${4:-}"
-    local pids
+    local pids=""
     local pid
+    local probe_rc=0
+    local stop_rc=0
 
-    pids="$(lsof -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null || true)"
-    if [ -z "$pids" ]; then
+    pids="$(port_listening_pids "$port")" || probe_rc=$?
+    if [ "$probe_rc" -eq 1 ]; then
         return 0
+    fi
+    if [ "$probe_rc" -ne 0 ]; then
+        return "$probe_rc"
     fi
 
     for pid in $pids; do
-        stop_process_if_owned "$pid" "$owner_dir" "${label} on port ${port}" "$cmd_pattern" || true
+        stop_process_if_owned "$pid" "$owner_dir" "${label} on port ${port}" "$cmd_pattern" || stop_rc=1
     done
+    return "$stop_rc"
 }
 
 require_port_available_after_owned_stop() {
     local port="$1"
     local service_name="$2"
     local override_hint="${3:-choose another port}"
+    local probe_rc=0
 
-    if ! port_is_listening "$port"; then
+    port_is_listening "$port" || probe_rc=$?
+    if [ "$probe_rc" -eq 1 ]; then
         return 0
+    fi
+    if [ "$probe_rc" -ne 0 ]; then
+        log_error "Cannot verify port ${port} is free after stopping owned ${service_name} processes (probe exit=${probe_rc})."
+        return 1
     fi
 
     log_error "Port ${port} is still in use by a process outside this checkout after stopping owned ${service_name} processes."
@@ -396,10 +408,43 @@ kill_process_by_path() {
     fi
 }
 
-# 检查端口是否在监听
+# Tri-state TCP listener PID lookup using lsof:
+#   rc=0: one or more listeners found (PIDs printed to stdout)
+#   rc=1: confirmed no listener on this port
+#   rc=2: probe failed (invalid port, lsof missing, or lsof exited != 0/1)
+port_listening_pids() {
+    local port="$1" pids="" rc=0
+    case "$port" in
+        ''|*[!0-9]*)
+            log_error "Invalid port for listener probe: ${port}"
+            return 2
+            ;;
+    esac
+    if [ "$port" -lt 1 ] || [ "$port" -gt 65535 ]; then
+        log_error "Port out of range (1..65535) for listener probe: ${port}"
+        return 2
+    fi
+    if ! command -v lsof >/dev/null 2>&1; then
+        log_error "Cannot probe port ${port}: lsof not found"
+        return 2
+    fi
+    pids="$(lsof -nP -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null)" || rc=$?
+    if [ "$rc" -eq 0 ] && [ -n "$pids" ]; then
+        printf '%s\n' "$pids"
+        return 0
+    fi
+    if [ "$rc" -eq 1 ] && [ -z "$pids" ]; then
+        return 1
+    fi
+    log_error "Failed to probe listening processes on port ${port} (lsof exit=${rc})"
+    return 2
+}
+
+# 检查端口是否在监听 (tri-state: 0=监听中, 1=确认无监听, 2=探测失败)
 port_is_listening() {
-    local port="$1"
-    lsof -nP -iTCP:"$port" -sTCP:LISTEN > /dev/null 2>&1
+    local port="$1" rc=0
+    port_listening_pids "$port" >/dev/null || rc=$?
+    return "$rc"
 }
 
 port_listener_summary() {
@@ -456,10 +501,14 @@ find_available_port_near() {
     esac
 
     port=$((start_port + 1))
-    while [ "$scanned" -lt "$max_scan" ]; do
-        if ! port_is_listening "$port"; then
+    while [ "$scanned" -lt "$max_scan" ] && [ "$port" -le 65535 ]; do
+        local probe_rc=0
+        port_is_listening "$port" || probe_rc=$?
+        if [ "$probe_rc" -eq 1 ]; then
             echo "$port"
             return 0
+        elif [ "$probe_rc" -ne 0 ]; then
+            return 1
         fi
         port=$((port + 1))
         scanned=$((scanned + 1))
@@ -744,15 +793,12 @@ check_python3_version() {
     [ "$py_major" -ge 3 ] && [ "$py_minor" -ge 12 ]
 }
 
-# 检查端口是否可用 (未被占用返回 0, 已被占用返回 1)
+# 检查端口是否可用 (确认未被占用返回 0, 已被占用或探测失败返回 1)
 # 用法: check_port_available 8888 && echo "available" || echo "in use"
 check_port_available() {
-    local port="$1"
-    if port_is_listening "$port"; then
-        return 1
-    else
-        return 0
-    fi
+    local port="$1" rc=0
+    port_is_listening "$port" || rc=$?
+    [ "$rc" -eq 1 ]
 }
 
 # 检查指定服务列表的前置依赖

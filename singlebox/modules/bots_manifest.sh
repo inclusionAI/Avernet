@@ -130,44 +130,257 @@ bots_dynamic_rule_binary() {
     esac
 }
 
-bots_dynamic_rule_pid_matches_file() {
+_bots_dynamic_canonical_path() {
+    local target="$1" pid="${2:-}" proc_cwd="" dir base canon_dir
+    [ -n "$target" ] || return 1
+    case "$target" in
+        /*) ;;
+        *)
+            if [ -n "$pid" ]; then
+                proc_cwd="$(process_cwd "$pid" 2>/dev/null || true)"
+            fi
+            if [ -n "$proc_cwd" ]; then
+                target="${proc_cwd%/}/${target}"
+            fi
+            ;;
+    esac
+    if [ -d "$target" ]; then
+        (CDPATH= cd -P -- "$target" 2>/dev/null && pwd -P)
+        return $?
+    fi
+    while [ "$target" != / ] && [ "${target%/}" != "$target" ]; do
+        target="${target%/}"
+    done
+    dir="${target%/*}"
+    base="${target##*/}"
+    [ -n "$dir" ] || dir="/"
+    if [ -d "$dir" ]; then
+        canon_dir="$(CDPATH= cd -P -- "$dir" 2>/dev/null && pwd -P)" || return 1
+        if [ "$canon_dir" = / ]; then
+            printf '/%s\n' "$base"
+        else
+            printf '%s/%s\n' "$canon_dir" "$base"
+        fi
+        return 0
+    fi
+    printf '%s\n' "$target"
+}
+
+_bots_dynamic_exec_matches_binary() {
+    local exec_token="$1" binary="$2" pid="${3:-}" canon_exec canon_bin
+    [ -n "$exec_token" ] && [ -n "$binary" ] || return 1
+    if [ "$exec_token" = "$binary" ]; then
+        return 0
+    fi
+    canon_exec="$(_bots_dynamic_canonical_path "$exec_token" "$pid" 2>/dev/null || true)"
+    canon_bin="$(_bots_dynamic_canonical_path "$binary" "" 2>/dev/null || true)"
+    [ -n "$canon_exec" ] && [ -n "$canon_bin" ] && [ "$canon_exec" = "$canon_bin" ]
+}
+
+_bots_dynamic_extract_rule_args_from_ps() {
+    local command="$1" binary="$2" pid="${3:-}" prefix rest interp after_interp env_next
+    prefix="${command%% run *}"
+    [ "$prefix" != "$command" ] || return 1
+    rest="${command#* run }"
+    prefix="${prefix#"${prefix%%[![:space:]]*}"}"
+
+    if ! _bots_dynamic_exec_matches_binary "$prefix" "$binary" "$pid"; then
+        interp="${prefix%%[[:space:]]*}"
+        after_interp="${prefix#"$interp"}"
+        after_interp="${after_interp#"${after_interp%%[![:space:]]*}"}"
+        case "$interp" in
+            bash|*/bash|sh|*/sh)
+                _bots_dynamic_exec_matches_binary "$after_interp" "$binary" "$pid" || return 1
+                ;;
+            env|*/env)
+                env_next="${after_interp%%[[:space:]]*}"
+                after_interp="${after_interp#"$env_next"}"
+                after_interp="${after_interp#"${after_interp%%[![:space:]]*}"}"
+                case "$env_next" in
+                    bash|sh)
+                        _bots_dynamic_exec_matches_binary "$after_interp" "$binary" "$pid" || return 1
+                        ;;
+                    *) return 1 ;;
+                esac
+                ;;
+            *) return 1 ;;
+        esac
+    fi
+
+    awk -v rest="$rest" '
+        function extract_flag(s, target,    i, best_pos, sep, next_pos, p, f, flen, val, flags) {
+            flags[1] = "--manifest"
+            flags[2] = "--bcs-url"
+            flags[3] = "--profile-root"
+            flags[4] = "--profile-prefix"
+            flags[5] = "--status-file"
+            s = " " s
+            best_pos = 0
+            for (i = 1; i <= length(s); i++) {
+                if (substr(s, i, 1) ~ /[ \t]/ && substr(s, i + 1, length(target)) == target) {
+                    sep = substr(s, i + 1 + length(target), 1)
+                    if (sep == " " || sep == "\t" || sep == "=") {
+                        best_pos = i + 1 + length(target) + 1
+                        break
+                    }
+                }
+            }
+            if (best_pos == 0) return ""
+            if (sep != "=") {
+                while (best_pos <= length(s) && substr(s, best_pos, 1) ~ /[ \t]/) {
+                    best_pos++
+                }
+            }
+            next_pos = length(s) + 1
+            for (p = best_pos; p <= length(s); p++) {
+                if (substr(s, p, 1) ~ /[ \t]/) {
+                    for (f = 1; f <= 5; f++) {
+                        flen = length(flags[f])
+                        if (substr(s, p + 1, flen) == flags[f]) {
+                            sep = substr(s, p + 1 + flen, 1)
+                            if (sep == "" || sep == " " || sep == "\t" || sep == "=") {
+                                next_pos = p
+                                break
+                            }
+                        }
+                    }
+                    if (next_pos != length(s) + 1) break
+                }
+            }
+            val = substr(s, best_pos, next_pos - best_pos)
+            sub(/[ \t]+$/, "", val)
+            return val
+        }
+        BEGIN {
+            printf "%s\037%s\037%s\n",
+                extract_flag(rest, "--manifest"),
+                extract_flag(rest, "--bcs-url"),
+                extract_flag(rest, "--profile-root")
+        }
+    '
+}
+
+_bots_dynamic_read_rule_args() {
+    local pid="$1" binary="$2"
+    if [ "${BOTS_RULE_FORCE_PS_PARSE:-0}" != "1" ] && [ -r "/proc/${pid}/cmdline" ]; then
+        local argv=() arg="" argc idx=0
+        local cmd_manifest="" cmd_bcs_url="" cmd_profile_root=""
+        while IFS= read -r -d '' arg; do
+            argv+=("$arg")
+        done < "/proc/${pid}/cmdline"
+        [ -n "$arg" ] && argv+=("$arg")
+        argc="${#argv[@]}"
+        if [ "$argc" -ge 2 ] && _bots_dynamic_exec_matches_binary "${argv[0]}" "$binary" "$pid" && [ "${argv[1]}" = "run" ]; then
+            idx=2
+        elif [ "$argc" -ge 3 ]; then
+            case "${argv[0]}" in
+                bash|*/bash|sh|*/sh)
+                    if _bots_dynamic_exec_matches_binary "${argv[1]}" "$binary" "$pid" && [ "${argv[2]}" = "run" ]; then
+                        idx=3
+                    fi
+                    ;;
+                env|*/env)
+                    if [ "$argc" -ge 4 ]; then
+                        case "${argv[1]}" in
+                            bash|sh)
+                                if _bots_dynamic_exec_matches_binary "${argv[2]}" "$binary" "$pid" && [ "${argv[3]}" = "run" ]; then
+                                    idx=4
+                                fi
+                                ;;
+                        esac
+                    fi
+                    ;;
+            esac
+        fi
+        [ "$idx" -gt 0 ] || return 1
+        while [ "$idx" -lt "$argc" ]; do
+            case "${argv[$idx]}" in
+                --manifest)
+                    idx=$((idx + 1))
+                    [ "$idx" -lt "$argc" ] || return 1
+                    cmd_manifest="${argv[$idx]}"
+                    ;;
+                --manifest=*)
+                    cmd_manifest="${argv[$idx]#--manifest=}"
+                    ;;
+                --bcs-url)
+                    idx=$((idx + 1))
+                    [ "$idx" -lt "$argc" ] || return 1
+                    cmd_bcs_url="${argv[$idx]}"
+                    ;;
+                --bcs-url=*)
+                    cmd_bcs_url="${argv[$idx]#--bcs-url=}"
+                    ;;
+                --profile-root)
+                    idx=$((idx + 1))
+                    [ "$idx" -lt "$argc" ] || return 1
+                    cmd_profile_root="${argv[$idx]}"
+                    ;;
+                --profile-root=*)
+                    cmd_profile_root="${argv[$idx]#--profile-root=}"
+                    ;;
+            esac
+            idx=$((idx + 1))
+        done
+        printf '%s\037%s\037%s\n' "$cmd_manifest" "$cmd_bcs_url" "$cmd_profile_root"
+        return 0
+    fi
+
+    local command
+    command="$(ps -ww -p "$pid" -o command= 2>/dev/null || true)"
+    [ -n "$command" ] || return 1
+    _bots_dynamic_extract_rule_args_from_ps "$command" "$binary" "$pid"
+}
+
+# Tri-state rule host PID file inspection:
+#   rc=0: live rule host matching this instance (binary, --manifest, --bcs-url, --profile-root)
+#   rc=1: PID file absent or PID is confirmed dead (stale)
+#   rc=2: PID file corrupt/non-regular, or PID is alive but does not match this instance / unverifiable
+bots_dynamic_rule_pid_state() {
     local pid_file="$1"
     local expected_manifest="$2"
-    local pid command binary cmd_manifest cmd_dir canon_dir
-    [ -f "$pid_file" ] || return 1
+    local pid binary expected_bcs_url expected_profile_root
+    local parsed="" parse_rc=0 cmd_manifest="" cmd_bcs_url="" cmd_profile_root=""
+    local canon_manifest="" canon_profile_root=""
+
+    [ -e "$pid_file" ] || [ -L "$pid_file" ] || return 1
+    if [ ! -f "$pid_file" ] || [ -L "$pid_file" ]; then
+        return 2
+    fi
     pid="$(cat "$pid_file" 2>/dev/null || true)"
     case "$pid" in
-        ''|*[!0-9]*) return 1 ;;
+        ''|*[!0-9]*) return 2 ;;
     esac
-    kill -0 "$pid" 2>/dev/null || return 1
+    if ! kill -0 "$pid" 2>/dev/null; then
+        return 1
+    fi
 
-    command="$(ps -p "$pid" -o command= 2>/dev/null || true)"
     binary="$(bots_dynamic_rule_binary)"
-    case "$command" in
-        *"${binary}"*" run "*"--manifest ${expected_manifest}"*) return 0 ;;
-        *"${binary}"*" run "*"--manifest "*)
-            cmd_manifest="$(printf '%s\n' "$command" | sed -n 's/.*--manifest \([^[:space:]]*\).*/\1/p')"
-            if [ -n "$cmd_manifest" ] && [ ! -f "$cmd_manifest" ]; then
-                case "$cmd_manifest" in
-                    /*) ;;
-                    *)
-                        local proc_cwd
-                        proc_cwd="$(process_cwd "$pid" 2>/dev/null || true)"
-                        if [ -n "$proc_cwd" ] && [ -f "${proc_cwd}/${cmd_manifest}" ]; then
-                            cmd_manifest="${proc_cwd}/${cmd_manifest}"
-                        fi
-                        ;;
-                esac
-            fi
-            if [ -n "$cmd_manifest" ] && [ -f "$cmd_manifest" ]; then
-                cmd_dir="$(dirname "$cmd_manifest")"
-                canon_dir="$(CDPATH= cd -P -- "$cmd_dir" 2>/dev/null && pwd -P)" || return 1
-                [ "${canon_dir}/$(basename "$cmd_manifest")" = "$expected_manifest" ] && return 0
-            fi
-            return 1
-            ;;
-        *) return 1 ;;
-    esac
+    expected_bcs_url="ws://127.0.0.1:${BCS_PORT}/ws/bot"
+    expected_profile_root="$(_bots_dynamic_canonical_path "${OPENCLAW_PROFILE_ROOT:-$HOME}" "")" || return 2
+
+    parsed="$(_bots_dynamic_read_rule_args "$pid" "$binary")" || parse_rc=$?
+    if [ "$parse_rc" -ne 0 ]; then
+        return 2
+    fi
+    IFS=$'\x1f' read -r cmd_manifest cmd_bcs_url cmd_profile_root <<< "$parsed"
+
+    [ -n "$cmd_manifest" ] && [ -n "$cmd_bcs_url" ] && [ -n "$cmd_profile_root" ] || return 2
+    [ "$cmd_bcs_url" = "$expected_bcs_url" ] || return 2
+
+    canon_manifest="$(_bots_dynamic_canonical_path "$cmd_manifest" "$pid")" || return 2
+    [ "$canon_manifest" = "$expected_manifest" ] || return 2
+
+    canon_profile_root="$(_bots_dynamic_canonical_path "$cmd_profile_root" "$pid")" || return 2
+    [ "$canon_profile_root" = "$expected_profile_root" ] || return 2
+
+    return 0
+}
+
+bots_dynamic_rule_pid_matches_file() {
+    local rc=0
+    bots_dynamic_rule_pid_state "$1" "$2" || rc=$?
+    [ "$rc" -eq 0 ]
 }
 
 bots_dynamic_active_rule_pid_file() {
@@ -312,14 +525,66 @@ bots_dynamic_start_rule_host() {
 }
 
 bots_dynamic_stop_rule_host() {
-    local pid_file active_pid_file pid waited=0 manifest
+    local pid_file raw_dir canon_dir raw_pid="" active_pid_file="" pid waited=0 manifest state=0
     pid_file="$(bots_dynamic_rule_pid_file)"
     manifest="$(bots_dynamic_manifest)" || return 1
-    if ! active_pid_file="$(bots_dynamic_active_rule_pid_file)"; then
+
+    # 1. Inspect canonical PID file first; never treat a live foreign or
+    # unverifiable PID as stale.
+    bots_dynamic_rule_pid_state "$pid_file" "$manifest" || state=$?
+    if [ "$state" -eq 0 ]; then
+        active_pid_file="$pid_file"
+    elif [ "$state" -eq 2 ]; then
+        pid="$(cat "$pid_file" 2>/dev/null || true)"
+        log_error "Refusing to stop or remove rule bot PID file ${pid_file}: PID ${pid:-invalid} is alive or unverifiable and does not match this instance"
+        return 1
+    fi
+
+    # 2. Backward compatibility: check PID file from uncanonicalized spelling.
+    if [ -z "$active_pid_file" ]; then
+        canon_dir="$(bots_dynamic_profile_dir)" || return 1
+        raw_dir="$(bots_dynamic_raw_profile_dir 2>/dev/null || true)"
+        if [ -n "$raw_dir" ] && [ "$raw_dir" != "$canon_dir" ]; then
+            raw_pid="${DEP_DIR}/bots_$(bots_dynamic_group_key_for_dir "$raw_dir")_rule.pid"
+            state=0
+            bots_dynamic_rule_pid_state "$raw_pid" "$manifest" || state=$?
+            if [ "$state" -eq 0 ]; then
+                active_pid_file="$raw_pid"
+            elif [ "$state" -eq 2 ]; then
+                pid="$(cat "$raw_pid" 2>/dev/null || true)"
+                log_error "Refusing to stop or remove rule bot PID file ${raw_pid}: PID ${pid:-invalid} is alive or unverifiable and does not match this instance"
+                return 1
+            fi
+        fi
+    fi
+
+    # 3. Fallback scan for historical spellings in DEP_DIR (matches only when
+    # binary, --manifest, --bcs-url, and --profile-root all match this instance).
+    if [ -z "$active_pid_file" ]; then
+        local candidate
+        for candidate in "${DEP_DIR}"/bots_*_rule.pid; do
+            [ -f "$candidate" ] || continue
+            [ "$candidate" = "$pid_file" ] && continue
+            [ -n "$raw_pid" ] && [ "$candidate" = "$raw_pid" ] && continue
+            state=0
+            bots_dynamic_rule_pid_state "$candidate" "$manifest" || state=$?
+            if [ "$state" -eq 0 ]; then
+                active_pid_file="$candidate"
+                break
+            fi
+        done
+    fi
+
+    if [ -z "$active_pid_file" ]; then
         if [ -f "$pid_file" ]; then
             log_warn "Removing stale rule bot PID file: ${pid_file}"
+            rm -f "$pid_file" || return 1
         fi
-        rm -f "$pid_file" "$(bots_dynamic_rule_status_file)"
+        if [ -n "$raw_pid" ] && [ -f "$raw_pid" ]; then
+            log_warn "Removing stale rule bot PID file: ${raw_pid}"
+            rm -f "$raw_pid" || return 1
+        fi
+        rm -f "$(bots_dynamic_rule_status_file)" || return 1
         return 0
     fi
 

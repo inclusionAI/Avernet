@@ -395,32 +395,50 @@ bots_dynamic_start() {
 }
 
 bots_openclaw_process_cmd_pattern() {
-    printf '(^|[[:space:]/])openclaw(-gateway)?([[:space:]]|$)\n'
+    local profile="${1:-}" escaped_profile
+    [ -n "$profile" ] || return 1
+    escaped_profile="$(printf '%s' "$profile" | sed 's/[.[\\*^$()+?{|]/\\&/g')"
+    printf '^[[:space:]]*(([^[:space:]]*/)?openclaw(-gateway)?|([^[:space:]]*/)?node[[:space:]]+([^[:space:]]*/)?openclaw(-gateway|\\.[[:alnum:]]+|/[^[:space:]]*)?)[[:space:]](.*[[:space:]])?--profile([[:space:]]+|=)%s([[:space:]]|$)\n' "$escaped_profile"
 }
 
 bots_dynamic_stop() {
     bots_dynamic_validate_manifest || return 1
     mkdir -p "${LOG_DIR}" || return 1
 
-    local name profile port source summary domains skills scopes runtime profile_dir saved_port openclaw_pattern
-    openclaw_pattern="$(bots_openclaw_process_cmd_pattern)"
+    local name profile port source summary domains skills scopes runtime profile_dir saved_port openclaw_pattern probe_rc
     log_info "Stopping dynamic bot runtime(s) from ${BOTS_PROFILE_DIR}..."
     # Always stop any running rule host tracked for this profile dir, even if
     # rule bots were removed from bots.json after startup.
     bots_dynamic_stop_rule_host || return 1
     while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime; do
         profile_dir="$(bcs_bot_profile_dir "$profile")"
+        openclaw_pattern="$(bots_openclaw_process_cmd_pattern "$profile")" || return 1
         if [ "$runtime" = "openclaw" ]; then
-            if bots_dynamic_runtime_matches "$name" "$profile" "$port" "$source"; then
-                stop_port_processes_if_owned "$port" "${PROJECT_ROOT}" "${name} OpenClaw bot" "$openclaw_pattern" || return 1
-            elif port_is_listening "$port"; then
-                log_warn "Skipping ${name} port ${port}: listener does not match this --profile-dir bot config"
+            probe_rc=0
+            port_is_listening "$port" || probe_rc=$?
+            if [ "$probe_rc" -eq 0 ]; then
+                if bots_dynamic_config_matches "$name" "$profile" "$port" "$source"; then
+                    stop_port_processes_if_owned "$port" "${PROJECT_ROOT}" "${name} OpenClaw bot" "$openclaw_pattern" || return 1
+                else
+                    log_error "Refusing to stop ${name} port ${port}: listener does not match this --profile-dir bot config"
+                    return 1
+                fi
+            elif [ "$probe_rc" -ne 1 ]; then
+                log_error "Failed to probe ${name} port ${port} while stopping dynamic bots (probe exit=${probe_rc})"
+                return 1
             fi
         fi
         if [ -e "${profile_dir}/openclaw.json" ] || [ -L "${profile_dir}/openclaw.json" ]; then
             saved_port="$(bots_dynamic_saved_gateway_port "${profile_dir}/openclaw.json")" || return 1
-            if [ -n "$saved_port" ] && { [ "$runtime" != "openclaw" ] || [ "$saved_port" != "$port" ]; } && port_is_listening "$saved_port"; then
-                stop_port_processes_if_owned "$saved_port" "${PROJECT_ROOT}" "${name} OpenClaw bot (saved port)" "$openclaw_pattern" || return 1
+            if [ -n "$saved_port" ] && { [ "$runtime" != "openclaw" ] || [ "$saved_port" != "$port" ]; }; then
+                probe_rc=0
+                port_is_listening "$saved_port" || probe_rc=$?
+                if [ "$probe_rc" -eq 0 ]; then
+                    stop_port_processes_if_owned "$saved_port" "${PROJECT_ROOT}" "${name} OpenClaw bot (saved port)" "$openclaw_pattern" || return 1
+                elif [ "$probe_rc" -ne 1 ]; then
+                    log_error "Failed to probe ${name} saved gateway port ${saved_port} while stopping dynamic bots (probe exit=${probe_rc})"
+                    return 1
+                fi
             fi
         fi
     done < <(bots_dynamic_specs)
@@ -430,12 +448,29 @@ bots_dynamic_stop() {
 bots_dynamic_saved_gateway_port() {
     local config_file="$1" raw
     [ -e "$config_file" ] || [ -L "$config_file" ] || return 0
-    if [ ! -f "$config_file" ]; then
+    if [ ! -f "$config_file" ] || [ -L "$config_file" ]; then
         log_error "Refusing to read non-regular OpenClaw config: ${config_file}"
         return 1
     fi
-    if ! raw="$(jq -r 'if has("gateway") and (.gateway | type == "object") and (.gateway | has("port")) and .gateway.port != null then (.gateway.port | tostring) else "" end' "$config_file" 2>/dev/null)"; then
-        log_error "Refusing to proceed with unreadable or corrupted OpenClaw config: ${config_file}"
+    if ! raw="$(jq -s -r '
+        if length != 1 or (.[0] | type != "object") then
+            error("not a single JSON object")
+        else
+            .[0]
+            | if (has("gateway") | not) or .gateway == null then
+                ""
+              elif (.gateway | type != "object") then
+                error("gateway is not an object")
+              elif (.gateway | has("port") | not) or .gateway.port == null then
+                ""
+              elif (.gateway.port | type != "number") or (.gateway.port != (.gateway.port | floor)) then
+                error("gateway.port is not an integer")
+              else
+                (.gateway.port | tostring)
+              end
+        end
+    ' "$config_file" 2>/dev/null)"; then
+        log_error "Refusing to proceed with empty, unreadable, or corrupted OpenClaw config: ${config_file}"
         return 1
     fi
     [ -n "$raw" ] || return 0
@@ -546,19 +581,32 @@ bots_dynamic_reset_preflight() {
 
     # Verify all configured runtimes (including any previously persisted gateway
     # port in openclaw.json, even if the profile switched to rule runtime) are stopped.
+    local probe_rc
     while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime; do
         profile_dir="$(bcs_bot_profile_dir "$profile")"
         if [ "$runtime" = "openclaw" ]; then
-            if port_is_listening "$port"; then
+            probe_rc=0
+            port_is_listening "$port" || probe_rc=$?
+            if [ "$probe_rc" -eq 0 ]; then
                 log_error "Refusing to reset ${name} (${profile}): port ${port} is still listening"
+                return 1
+            elif [ "$probe_rc" -ne 1 ]; then
+                log_error "Refusing to reset ${name} (${profile}): failed to verify port ${port} is stopped (probe exit=${probe_rc})"
                 return 1
             fi
         fi
         if [ -e "${profile_dir}/openclaw.json" ] || [ -L "${profile_dir}/openclaw.json" ]; then
             saved_port="$(bots_dynamic_saved_gateway_port "${profile_dir}/openclaw.json")" || return 1
-            if [ -n "$saved_port" ] && { [ "$runtime" != "openclaw" ] || [ "$saved_port" != "$port" ]; } && port_is_listening "$saved_port"; then
-                log_error "Refusing to reset ${name} (${profile}): saved gateway port ${saved_port} is still listening"
-                return 1
+            if [ -n "$saved_port" ] && { [ "$runtime" != "openclaw" ] || [ "$saved_port" != "$port" ]; }; then
+                probe_rc=0
+                port_is_listening "$saved_port" || probe_rc=$?
+                if [ "$probe_rc" -eq 0 ]; then
+                    log_error "Refusing to reset ${name} (${profile}): saved gateway port ${saved_port} is still listening"
+                    return 1
+                elif [ "$probe_rc" -ne 1 ]; then
+                    log_error "Refusing to reset ${name} (${profile}): failed to verify saved gateway port ${saved_port} is stopped (probe exit=${probe_rc})"
+                    return 1
+                fi
             fi
         fi
     done <<< "$specs"

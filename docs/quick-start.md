@@ -241,29 +241,34 @@ Clean intermediate state:
 ```bash
 ./singlebox/singlebox.sh clean bots                           # Stop bots and clean runtime logs only (preserves sessions & workspaces)
 ./singlebox/singlebox.sh clean bcs                            # Stop BCS and remove local SQLite DB + generated config
-./singlebox/singlebox.sh clean bcs_bots                       # Coordinated reset of default local bots (profiles/sessions) and BCS database
-./singlebox/singlebox.sh clean bcs_bots --profile-dir <dir>   # Coordinated reset of a dynamic bot group and BCS database
-./singlebox/singlebox.sh clean all                            # Full local stack reset (bots, BCS database, BCSFuse runtime)
+./singlebox/singlebox.sh clean bcs_bots                       # Coordinated reset of default 5 local bots (profiles/sessions) and BCS database
+./singlebox/singlebox.sh clean bcs_bots --profile-dir <dir>   # Coordinated reset of a dynamic bot group (plus matching attached Claude runtime) and BCS database
+./singlebox/singlebox.sh clean all                            # Full local reset of the default 5-bot stack, BCS database, and BCSFuse runtime (rejects --profile-dir)
 ```
 
 Normal `start` / `restart` and `clean bots` (including attached hybrid Claude
 workspaces) preserve `bcs.db*`, bot sessions, and workspaces. `clean bcs_frontend`
-and `clean bbs_demo` clean generated BCS config only without deleting `bcs.db*`.
-Use `clean bcs_bots` (with `--profile-dir <dir>` for dynamic bot groups) or
-`clean all` when you want a coordinated full local reset.
+cleans generated BCS config only (without deleting `bcs.db*` or frontend logs),
+and `clean bbs_demo` cleans generated BCS config and BCSFuse runtime data
+without deleting `bcs.db*`. Use `clean bcs_bots` (with `--profile-dir <dir>` for
+dynamic/hybrid bot groups) or `clean all` (default 5-bot stack only; `--profile-dir`
+is rejected) when you want a coordinated full local reset.
 
 | Target | Logs | Bot sessions & workspaces | BCS database (`bcs.db*`) & config |
 | --- | --- | --- | --- |
 | `clean bots` | Cleans bot runtime logs | Preserved (including attached Claude workspaces) | Preserved |
 | `clean bcs` | Preserved | Preserved | Removes `bcs.db*` and generated BCS config |
-| `clean bcs_bots` | Cleans bot runtime logs | Removes local bot profiles, sessions, workspaces, and attached Claude runtime | Removes `bcs.db*` and generated BCS config |
-| `clean bcs_frontend` / `clean bbs_demo` | Service logs cleaned | Preserved | Removes generated BCS config only (`bcs.db*` preserved) |
-| `clean all` | Cleans all stack logs | Removes local bot profiles, sessions, workspaces, and attached Claude runtime | Removes `bcs.db*`, generated BCS config, and BCSFuse runtime data |
+| `clean bcs_bots` | Cleans bot runtime logs | Removes default 5-bot profiles, sessions, and workspaces (with `--profile-dir <dir>`, removes that dynamic group and matching attached Claude runtime) | Removes `bcs.db*` and generated BCS config |
+| `clean bcs_frontend` | Preserved (does not clean frontend logs) | Preserved | Removes generated BCS config only (`bcs.db*` preserved) |
+| `clean bbs_demo` | Cleans BCSFuse runtime logs | Preserved | Removes generated BCS config and BCSFuse runtime data (`bcs.db*` preserved) |
+| `clean all` | Cleans default 5-bot and BCSFuse runtime logs | Removes default 5-bot profiles, sessions, and workspaces (rejects `--profile-dir`; does not remove attached hybrid Claude runtime) | Removes `bcs.db*`, generated BCS config, and BCSFuse runtime data |
 
-> Note: `--profile-dir <dir>` scopes which local bot profiles/workspaces are
-> removed, while `clean bcs_bots` still deletes the current instance's shared
-> `bcs.db*`, which may invalidate local sessions for other bot groups sharing
-> that database.
+> Note: `--profile-dir <dir>` is only supported for `bots`, `bcs_bots`, `hybrid`,
+> `bcs_frontend`, and `bcsfuse` (rejected by `clean all`). For `clean bcs_bots`,
+> `--profile-dir <dir>` scopes which local bot profiles/workspaces (and matching
+> attached hybrid Claude runtime, which requires a non-empty `BOTS_PROFILE_DIR`)
+> are removed, while still deleting the current instance's shared `bcs.db*`,
+> which may invalidate local sessions for other bot groups sharing that database.
 
 ## Troubleshooting
 

@@ -176,12 +176,17 @@ bots_dynamic_check_profile_configs() {
 
 bots_dynamic_check_ports_free() {
     local has_error=false
-    local name profile port source summary domains skills scopes runtime listener
+    local name profile port source summary domains skills scopes runtime listener probe_rc
     while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime; do
         [ "$runtime" = "openclaw" ] || continue
-        if port_is_listening "$port"; then
+        probe_rc=0
+        port_is_listening "$port" || probe_rc=$?
+        if [ "$probe_rc" -eq 0 ]; then
             listener="$(port_listener_summary "$port")"
             log_error "${name} port ${port} is already in use. Current listener: ${listener}"
+            has_error=true
+        elif [ "$probe_rc" -ne 1 ]; then
+            log_error "Failed to probe ${name} port ${port} (probe exit=${probe_rc})"
             has_error=true
         fi
     done < <(bots_dynamic_specs)

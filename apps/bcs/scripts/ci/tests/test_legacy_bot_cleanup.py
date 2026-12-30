@@ -108,7 +108,7 @@ esac''')
             }))
             self.protect(self.bot_files, base / "local.txt", profile)
             if with_openclaw_json:
-                self.protect(self.bot_files, base / "openclaw.json", profile)
+                self.protect(self.bot_files, base / "openclaw.json", "{}")
             self.protect(self.bot_files, workspace / "MEMORY.md", "modified memory " + profile)
             self.protect(self.bot_files, workspace / "skills/bcs-coordination/local.txt", profile)
             log_file = self.logs / (bot_name + ".log")
@@ -401,6 +401,105 @@ esac''')
                     self.assertIn("reset-bots", output)
                     self.assertIn("preserves profiles, sessions, and workspaces", output)
                     self.assertIn("remove local bot profiles, workspaces", output)
+
+    def test_cleanup_fails_closed_when_lsof_returns_probe_error_rc2(self):
+        lsof_path = self.root / "bin/lsof"
+        original_lsof = lsof_path.read_text()
+        self.addCleanup(lambda: (lsof_path.write_text(original_lsof), lsof_path.chmod(0o700)))
+        self.stub(lsof_path, 'echo probe >> "$HOME/probes"; exit 2')
+
+        for command in ("clean", "clean-bots", "reset-bots"):
+            with self.subTest(command=command):
+                self.seed_bot_files(with_openclaw_json=True)
+                (self.logs / "bcs.log").write_text("bcs log")
+                output = self.launch(command, expected=1, check_bot_files=True)
+                self.assertIn("lsof exit=2", output)
+                self.assertEqual((self.logs / "bcs.log").read_text(), "bcs log")
+
+    def test_reset_bots_refuses_delete_when_saved_gateway_port_is_listening_or_probe_fails(self):
+        lsof_path = self.root / "bin/lsof"
+        original_lsof = lsof_path.read_text()
+        self.addCleanup(lambda: (lsof_path.write_text(original_lsof), lsof_path.chmod(0o700)))
+
+        # Saved gateway.port in openclaw.json drifted to 30999 (not in BOT1-5 ports).
+        saved_cfg = json.dumps({"gateway": {"port": 30999}})
+        self.seed_bot_files(with_openclaw_json=False)
+        ceo_cfg = self.root / ".openclaw-ceo/openclaw.json"
+        self.protect(self.bot_files, ceo_cfg, saved_cfg)
+
+        # 1) Saved gateway port 30999 is still listening -> must refuse reset-bots and keep all bot files.
+        self.stub(lsof_path, '''
+echo probe >> "$HOME/probes"
+case "$*" in
+    *:30999*) echo "999999"; exit 0 ;;
+    *) exit 1 ;;
+esac''')
+        output_busy = self.launch("reset-bots", expected=1, check_bot_files=True)
+        self.assertIn("30999", output_busy)
+        self.assertIn("still occupied", output_busy)
+
+        # 2) Probing saved gateway port 30999 fails with lsof rc=2 -> must fail closed and keep all bot files.
+        self.stub(lsof_path, '''
+echo probe >> "$HOME/probes"
+case "$*" in
+    *:30999*) exit 2 ;;
+    *) exit 1 ;;
+esac''')
+        output_err = self.launch("reset-bots", expected=1, check_bot_files=True)
+        self.assertIn("30999", output_err)
+
+    def test_reset_bots_fails_closed_on_empty_corrupt_invalid_or_symlink_openclaw_json(self):
+        for label, content in (
+            ("zero-byte", ""),
+            ("whitespace-only", "   \n\t "),
+            ("corrupt-json", "{not-json"),
+            ("non-object", "[]"),
+            ("invalid-port", json.dumps({"gateway": {"port": 70000}})),
+        ):
+            with self.subTest(case=label):
+                self.seed_bot_files(with_openclaw_json=True)
+                ceo_cfg = self.root / ".openclaw-ceo/openclaw.json"
+                self.protect(self.bot_files, ceo_cfg, content)
+                output = self.launch("reset-bots", expected=1, check_bot_files=True)
+                self.assertIn("openclaw.json", output)
+
+        # Symlinked openclaw.json must also fail closed before removing anything.
+        self.seed_bot_files(with_openclaw_json=True)
+        target_cfg = self.root / "external_openclaw.json"
+        target_cfg.write_text("{}")
+        ceo_cfg = self.root / ".openclaw-ceo/openclaw.json"
+        ceo_cfg.unlink()
+        ceo_cfg.symlink_to(target_cfg)
+        self.bot_files.pop(ceo_cfg, None)
+        output_link = self.launch("reset-bots", expected=1, check_bot_files=True)
+        self.assertIn("non-regular OpenClaw config", output_link)
+        self.assertTrue(ceo_cfg.is_symlink())
+        self.assertEqual(target_cfg.read_text(), "{}")
+
+    def test_assign_bot_ports_under_set_u_handles_probe_error_and_65535_cap(self):
+        lsof_path = self.root / "bin/lsof"
+        original_lsof = lsof_path.read_text()
+        self.addCleanup(lambda: (lsof_path.write_text(original_lsof), lsof_path.chmod(0o700)))
+
+        # 1) lsof rc=2 during BCS_BOT_PORT_AUTO=1 must fail quickly without infinite loop.
+        self.stub(lsof_path, 'exit 2')
+        output_err = self.launch("start", expected=1, check_bot_files=False, BCS_BOT_PORT_AUTO="1")
+        self.assertIn("lsof exit=2", output_err)
+
+        # 2) Port 65535 occupied under BCS_BOT_PORT_AUTO=1 must hit the 65535 cap cleanly under set -u.
+        self.stub(lsof_path, '''
+case "$*" in
+    *:65535*) echo "999999"; exit 0 ;;
+    *) exit 1 ;;
+esac''')
+        output_cap = self.launch(
+            "start",
+            expected=1,
+            check_bot_files=False,
+            BCS_BOT_PORT_AUTO="1",
+            BOT1_PORT="65535",
+        )
+        self.assertIn("65535", output_cap)
 
 
 if __name__ == "__main__":
