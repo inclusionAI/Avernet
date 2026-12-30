@@ -21,7 +21,9 @@ from agentclaw.community.core.agentswarm.config.settings import (
 from agentclaw.community.plugin_api.agentswarm.llm import LLMProvider
 from agentclaw.community.core.agentswarm.orchestration.decision_parser import DecisionParser
 from agentclaw.community.core.agentswarm.orchestration.guards import GuardService
-from agentclaw.community.core.agentswarm.orchestration.state import RunState
+from agentclaw.community.core.agentswarm.orchestration.state import (
+    RunState, normalize_objective,
+)
 
 logger = get_logger("agentswarm")
 
@@ -63,6 +65,13 @@ _SUMMARY_SYSTEM = (
 # flattened to one bounded line because this prompt is re-sent every turn.
 _PROMPT_MAX_FAILED = 20
 _PROMPT_MAX_FAILED_ERROR_CHARS = 240
+# Same treatment for the live roster. In-flight is the half of the state the
+# model kept getting wrong — a bare count cannot tell it which subtasks are
+# already being worked on, so it re-dispatched them. Widths above 16 can only
+# come from duplicates, which is exactly when the cap keeps this line bounded.
+_PROMPT_MAX_IN_FLIGHT = 24
+_PROMPT_MAX_IN_FLIGHT_OBJECTIVE_CHARS = 200
+_PROMPT_MAX_KEY_CHARS = 64
 
 
 def _one_line(text: Any, limit: int) -> str:
@@ -157,6 +166,7 @@ def decision_to_dict(decision: Decision) -> dict[str, Any]:
                     "output_schema": e.output_schema,
                     "boundaries": e.boundaries,
                     "parent_goal": e.parent_goal,
+                    "key": e.key,
                 }
                 for e in decision.agents
             ],
@@ -203,6 +213,7 @@ class Orchestrator:
         result_getter: Any,
         on_progress: Any = None,
         on_llm_exchange: Any = None,
+        in_flight_getter: Any = None,
     ) -> dict[str, Any]:
         """Decide one orchestration turn (a planning turn inside the
         run's bounded slice).
@@ -231,8 +242,15 @@ class Orchestrator:
             "defer_refs": [],
         }
 
+        # The live roster the prompt and the dedup guard both need: durable
+        # rows, not a census the slice maintains by hand.
+        in_flight: tuple[dict[str, str], ...] = ()
+        if in_flight_getter is not None:
+            in_flight = tuple(await in_flight_getter(run.run_id))
+
         parse: DecisionParse = await self._decide_with_repair(
             run, state, result_getter, on_llm_exchange, result["guard_events"],
+            in_flight=in_flight,
         )
         if parse.decision is None:
             result["terminate"] = TerminationReason.NO_DECISION
@@ -303,7 +321,10 @@ class Orchestrator:
                 )
                 guard = self._guards.check_name(state, envelope)
                 if guard is None:
-                    guard = self._guards.check_dedup(state, envelope.objective)
+                    guard = self._guards.check_dedup(
+                        state, envelope.objective, key=envelope.key,
+                        in_flight=in_flight,
+                    )
                 if guard is None:
                     guard = self._guards.check_depth(state, _ORCHESTRATOR_SPAWN_DEPTH)
                 if guard is None:
@@ -333,6 +354,8 @@ class Orchestrator:
                     continue
                 result["spawn"].append(envelope)
                 state.last_spawn_objectives.append(envelope.objective)
+                if envelope.key:
+                    state.spawned_keys.add(normalize_objective(envelope.key))
                 state.total_agents_spawned += 1
             # P0-8: a fully guard-rejected batch is transient congestion
             # (width/depth) or overlap (dedupe), not a verdict on the run:
@@ -369,6 +392,7 @@ class Orchestrator:
     async def _decide_with_repair(
         self, run: Run, state: RunState, result_getter: Any,
         on_llm_exchange: Any = None, guard_events: list[GuardEvent] | None = None,
+        in_flight: tuple[dict[str, str], ...] = (),
     ) -> DecisionParse:
         results = (
             list(result_getter(run.run_id))
@@ -376,7 +400,8 @@ class Orchestrator:
             else []
         )
         await self._ensure_summaries(run, results)
-        prompt = self._build_prompt(run, state, result_getter, results=results)
+        prompt = self._build_prompt(run, state, result_getter, results=results,
+                                    in_flight_agents=in_flight)
         last_parse: DecisionParse | None = None
         for attempt in range(self._config.orchestration.repair_max + 1):
             request = CompletionRequest(
@@ -422,6 +447,7 @@ class Orchestrator:
                 )
                 prompt = self._repair_prompt(
                     run, state, result_getter, parse.error, truncated=truncated,
+                    in_flight=in_flight,
                 )
                 continue
 
@@ -465,6 +491,7 @@ class Orchestrator:
                 )
                 prompt = self._repair_prompt(
                     run, state, result_getter, last_parse.error,
+                    in_flight=in_flight,
                 )
                 continue
 
@@ -506,6 +533,7 @@ class Orchestrator:
                     )
                     prompt = self._repair_prompt(
                         run, state, result_getter, last_parse.error,
+                        in_flight=in_flight,
                     )
                     continue
 
@@ -612,7 +640,8 @@ class Orchestrator:
         return _cut_utf8(text, min(limit_bytes, _SUMMARY_MAX_BYTES))
 
     def _build_prompt(self, run: Run, state: RunState, result_getter: Any,
-                      results: list[dict[str, Any]] | None = None) -> str:
+                      results: list[dict[str, Any]] | None = None,
+                      in_flight_agents: tuple[dict[str, str], ...] = ()) -> str:
         if results is None:
             results = list(result_getter(run.run_id)) if result_getter else []
         summaries = self._summaries.get(run.run_id, {})
@@ -678,12 +707,30 @@ class Orchestrator:
         # being worked on.
         in_flight = (state.total_agents_spawned - state.routed_result_count
                      - state.terminal_without_result)
+        in_flight_line = "in_flight=[]\n"
+        if in_flight_agents:
+            shown = in_flight_agents[:_PROMPT_MAX_IN_FLIGHT]
+            parts = []
+            for a in shown:
+                objective = _one_line(
+                    a.get("objective"), _PROMPT_MAX_IN_FLIGHT_OBJECTIVE_CHARS)
+                part = f"agent={a.get('name', '')!r} objective={objective!r}"
+                if a.get("key"):
+                    part += f" key={_one_line(a['key'], _PROMPT_MAX_KEY_CHARS)!r}"
+                parts.append(part)
+            hidden = len(in_flight_agents) - len(shown)
+            in_flight_line = (
+                f"in_flight=[{'; '.join(parts)}]"
+                + (f" ({hidden} more not shown)" if hidden else "")
+                + "\n"
+            )
         return (
             f"goal={run.goal!r}\n"
             f"turns_used={state.turn_count}\n"
             f"agents_spawned={state.total_agents_spawned}\n"
             f"routed_results={state.routed_result_count}\n"
             f"in_flight_agents={in_flight}\n"
+            f"{in_flight_line}"
             f"{failed_line}"
             f"available_agents={[a.name for a in run.agent_catalog]}\n"
             f"{persona_line}"
@@ -692,7 +739,7 @@ class Orchestrator:
             f"{cap_note_line}"
             f"\n"
             f"Respond with one JSON decision only.\n"
-            f'{{"kind":"spawn_agent","agents":[{{"name":"...","objective":"..."}}]}} or\n'
+            f'{{"kind":"spawn_agent","agents":[{{"name":"...","objective":"...","key":"..."}}]}} or\n'
             f'{{"kind":"wait","refs":["agent_name"],"mode":"all"}} (or "refs":[] to wait for every agent still in flight) or\n'
             f'{{"kind":"handoff","target":"agent_role"}} or\n'
             f'{{"kind":"finish","answer":"..."}}'
@@ -721,8 +768,10 @@ class Orchestrator:
         return options.resolved_max_tokens(configured)
 
     def _repair_prompt(self, run: Run, state: RunState, result_getter: Any,
-                       error: str | None, truncated: bool = False) -> str:
-        base = self._build_prompt(run, state, result_getter)
+                       error: str | None, truncated: bool = False,
+                       in_flight: tuple[dict[str, str], ...] = ()) -> str:
+        base = self._build_prompt(run, state, result_getter,
+                                  in_flight_agents=in_flight)
         head = "Your previous response failed to parse.\n"
         if truncated:
             head = (
@@ -756,10 +805,18 @@ class Orchestrator:
             "into sub-tasks, spawn agents to execute them in parallel, wait for their "
             "results, and finish with a coherent answer. The user prompt reports "
             "routed_results (results delivered), in_flight_agents (spawned agents "
-            "still running), failed_agents (agents that ended in failure and will "
+            "still running) with the in_flight list naming each one's objective "
+            "and key, failed_agents (agents that ended in failure and will "
             "never deliver a result), and recent_guard_rejections (spawn entries "
             "the safety guards skipped — those agents were dropped, not "
-            "scheduled). A failure does not un-ask the subtask: if the goal still "
+            "scheduled). Work already in the in_flight list is NOT free to "
+            "re-dispatch: wait for it, and only replace it once it appears in "
+            "failed_agents. Give every spawn a key naming its unit of work and "
+            "reuse that exact key if the work has to be retried later: a key "
+            "that matches a live or delivered agent is dropped as a duplicate, "
+            "which is how a re-planned objective is kept from becoming a second "
+            "agent for the same subtask. A failure does not un-ask the subtask: "
+            "if the goal still "
             "needs that part, dispatch a replacement agent for it (its objective "
             "is free to reuse — a failed agent no longer holds one); if the "
             "remaining results are enough, finish and say in the answer which "

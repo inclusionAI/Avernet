@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from dataclasses import replace
 
 import pytest
 from sqlalchemy import create_engine
@@ -41,6 +42,10 @@ from tests.community.core.agentswarm.test_coverage_gaps import _mk_agent
 
 FENCE_WORKER = "fence-worker-1"
 RECLAIMER = "fence-reclaimer-1"
+
+
+def _with_key(agent: dm.Agent, key: str) -> dm.Agent:
+    return replace(agent, task_spec=replace(agent.task_spec, key=key))
 
 
 class TestPersistCompletionClaimFence:
@@ -751,6 +756,27 @@ class TestRehydrate:
         _, _, interrupted = asyncio.run(self._store(db).rehydrate(run))
 
         assert interrupted == []
+
+    def test_rehydrate_rebuilds_spawn_keys_and_the_live_roster(self, db):
+        # A resumed slice must know which keys are live, which a death
+        # retired, and who is still running — the prompt and the dedup guard
+        # both read this from durable rows, never from the dead slice's memory.
+        run = _mk_run(goal="rehydrate-keys")
+        RunRepository(db).create(run)
+        live = _with_key(_mk_agent(run, "a1"), "t01-01")
+        dead = _with_key(_mk_agent(run, "a2"), "t01-02")
+        AgentRepository(db).create(live)
+        AgentRepository(db).create(dead)
+        self._fail_agent(db, run, dead, error="boom")
+        store = self._store(db)
+
+        state, _, _ = asyncio.run(store.rehydrate(run))
+
+        assert state.spawned_keys == {"t01-01", "t01-02"}
+        assert state.dead_keys == {"t01-02"}
+        assert asyncio.run(store.in_flight_agents(run.run_id, TENANT)) == (
+            {"name": "a1", "objective": "objective-a1", "key": "t01-01"},
+        )
 
     def test_revive_cap_stops_respawn_after_burned_budget(self, db):
         # The ledger rows are the DB-recorded retry history: once an agent

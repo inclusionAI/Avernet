@@ -7,7 +7,7 @@ from agentclaw.community.core.agentswarm.domain.models import Run, AgentSpec
 
 
 def normalize_objective(text: Any) -> str:
-    """The comparison key the dedup guard uses for a spawn objective.
+    """The comparison key the dedup guard uses for a spawn objective or key.
 
     One definition, three readers: the guard that rejects a duplicate, the
     store that retires a failed agent's entry, and the handler that decides
@@ -41,6 +41,10 @@ class RunState:
     # duplicate of work in flight — it is work that never landed — so the
     # orchestrator must be free to dispatch a replacement for it.
     dead_objectives: set[str] = field(default_factory=set)
+    # Spawn keys ever accepted, and the ones a dead agent retired — same shape
+    # as the objective pair above, for the dedup case text cannot settle.
+    spawned_keys: set[str] = field(default_factory=set)
+    dead_keys: set[str] = field(default_factory=set)
     # Every decide_turn observation, charged or not: the no-progress
     # window keys on this, while turn_count stays budgeted work only
     # (Wait/fully-deferred turns charge nothing — see orchestrator).
