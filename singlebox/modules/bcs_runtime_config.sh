@@ -190,9 +190,14 @@ prepare_bcs_runtime_config_resources() {
     fi
 }
 
+bcs_effective_config_dir() {
+    printf '%s\n' "${BCS_CONFIG_DIR:-${BCS_RUNTIME_CONFIG_DIR:-}}"
+}
+
 prepare_bcs_runtime_config() {
     local template="${BCS_DIR}/configs/bcs-config-local.toml"
-    local config_dir="${BCS_CONFIG_DIR:-${BCS_RUNTIME_CONFIG_DIR}}"
+    local config_dir
+    config_dir="$(bcs_effective_config_dir)"
     local base_config="${config_dir}/bcs-config.toml"
     local local_config="${config_dir}/bcs-config-local.toml"
     local bcs_url="http://127.0.0.1:${BCS_PORT}"

@@ -853,12 +853,174 @@ bcs_cleanup_trusted_root() {
     fi
 }
 
+_bcs_extract_process_env_var() {
+    local pid="$1" var_name="$2"
+    if [ -r "/proc/${pid}/environ" ]; then
+        tr '\0' '\n' < "/proc/${pid}/environ" 2>/dev/null | sed -n "s/^${var_name}=//p" | head -1
+        return 0
+    fi
+    if [ "$(uname -s)" = Darwin ]; then
+        ps eww -p "$pid" -o command= 2>/dev/null |
+            awk -v key="${var_name}=" '
+                {
+                    s = " " $0 " "
+                    pos = index(s, " " key)
+                    if (pos > 0) {
+                        rest = substr(s, pos + 1 + length(key))
+                        sub(/[[:space:]].*$/, "", rest)
+                        print rest
+                        exit 0
+                    }
+                }'
+    fi
+}
+
+_bcs_extract_process_config_dir() {
+    local pid="$1" val=""
+    if [ -r "/proc/${pid}/cmdline" ]; then
+        local argv=() arg="" argc idx=0
+        while IFS= read -r -d '' arg; do
+            argv+=("$arg")
+        done < "/proc/${pid}/cmdline"
+        [ -n "$arg" ] && argv+=("$arg")
+        argc="${#argv[@]}"
+        while [ "$idx" -lt "$argc" ]; do
+            case "${argv[$idx]}" in
+                --config-dir)
+                    idx=$((idx + 1))
+                    if [ "$idx" -lt "$argc" ]; then
+                        val="${argv[$idx]}"
+                    fi
+                    break
+                    ;;
+                --config-dir=*)
+                    val="${argv[$idx]#--config-dir=}"
+                    break
+                    ;;
+            esac
+            idx=$((idx + 1))
+        done
+    else
+        local cmd
+        cmd="$(ps -ww -p "$pid" -o command= 2>/dev/null || true)"
+        if [ -n "$cmd" ]; then
+            val="$(printf '%s\n' "$cmd" | awk '
+                {
+                    for (i = 1; i <= NF; i++) {
+                        if ($i == "--config-dir" && i < NF) { print $(i + 1); exit }
+                        if (index($i, "--config-dir=") == 1) { print substr($i, 14); exit }
+                    }
+                }')"
+        fi
+    fi
+    if [ -z "$val" ]; then
+        val="$(_bcs_extract_process_env_var "$pid" "BCS_CONFIG_DIR")"
+    fi
+    printf '%s\n' "$val"
+}
+
+_bcs_canonical_proc_path() {
+    local target="$1" pid="$2" proc_cwd=""
+    [ -n "$target" ] || return 1
+    case "$target" in
+        /*) ;;
+        *)
+            proc_cwd="$(process_cwd "$pid" 2>/dev/null || true)"
+            if [ -n "$proc_cwd" ]; then
+                target="${proc_cwd%/}/${target}"
+            fi
+            ;;
+    esac
+    canonical_dir "$target"
+}
+
+bcs_process_matches_instance() {
+    local pid="$1" require_verified="${2:-false}"
+    local expected_cfg expected_data proc_cfg proc_data canon_cfg canon_data verified=false
+
+    expected_cfg="$(canonical_dir "$(bcs_effective_config_dir)")"
+    expected_data="$(canonical_dir "${BCS_DATA_DIR:-${DEP_DIR}/bcs_data}")"
+
+    proc_cfg="$(_bcs_extract_process_config_dir "$pid")"
+    proc_data="$(_bcs_extract_process_env_var "$pid" "BCS_DATA_DIR")"
+
+    if [ -n "$proc_cfg" ]; then
+        canon_cfg="$(_bcs_canonical_proc_path "$proc_cfg" "$pid")"
+        if [ "$canon_cfg" != "$expected_cfg" ]; then
+            log_error "Refusing to stop BCS PID ${pid}: process config dir (${canon_cfg}) does not match this instance (${expected_cfg})"
+            return 1
+        fi
+        verified=true
+    fi
+
+    if [ -n "$proc_data" ]; then
+        canon_data="$(_bcs_canonical_proc_path "$proc_data" "$pid")"
+        if [ "$canon_data" != "$expected_data" ]; then
+            log_error "Refusing to stop BCS PID ${pid}: process data dir (${canon_data}) does not match this instance (${expected_data})"
+            return 1
+        fi
+        verified=true
+    fi
+
+    if [ "$require_verified" = true ] && [ "$verified" != true ]; then
+        log_error "Refusing to stop BCS PID ${pid}: cannot verify config/data directory ownership for persisted port"
+        return 1
+    fi
+
+    return 0
+}
+
+bcs_stop_port_processes_if_owned() {
+    local port="$1" label="$2" policy="${3:-strict}" require_verified="${4:-false}"
+    local cmd_pattern pids="" pid probe_rc=0 stop_rc=0 cwd command
+    cmd_pattern="$(bcs_process_cmd_pattern)"
+
+    pids="$(port_listening_pids "$port")" || probe_rc=$?
+    if [ "$probe_rc" -eq 1 ]; then
+        return 0
+    fi
+    if [ "$probe_rc" -ne 0 ]; then
+        return "$probe_rc"
+    fi
+
+    for pid in $pids; do
+        if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
+            continue
+        fi
+        cwd="$(process_cwd "$pid")"
+        if [ -z "$cwd" ]; then
+            log_error "Refusing to stop ${label} on port ${port} PID ${pid}: cannot verify process cwd"
+            stop_rc=1
+            continue
+        fi
+        if ! path_is_under_dir "$cwd" "${PROJECT_ROOT}"; then
+            log_error "Refusing to stop ${label} on port ${port} PID ${pid}: process is outside current checkout (cwd=${cwd})"
+            stop_rc=1
+            continue
+        fi
+        command="$(process_command "$pid")"
+        if ! [[ "$command" =~ $cmd_pattern ]]; then
+            log_error "Refusing to stop ${label} on port ${port} PID ${pid}: command does not match expected service (${command:-unknown})"
+            stop_rc=1
+            continue
+        fi
+        if ! bcs_process_matches_instance "$pid" "$require_verified"; then
+            stop_rc=1
+            continue
+        fi
+        terminate_process "$pid" "${label} on port ${port}"
+    done
+
+    [ "$policy" = strict ] || return 0
+    return "$stop_rc"
+}
+
 bcs_stop() {
     log_info "Stopping BCS service..."
     mkdir -p "${LOG_DIR}" || return $?
 
     local rc=0
-    stop_port_processes_if_owned "${BCS_PORT}" "${PROJECT_ROOT}" "BCS" "$(bcs_process_cmd_pattern)" strict || rc=$?
+    bcs_stop_port_processes_if_owned "${BCS_PORT}" "BCS" strict false || rc=$?
     if [ "$rc" -eq 1 ]; then
         log_error "Owner: $(port_listener_summary "$BCS_PORT"). Stop it manually or use --bcs-port <port>."
     fi
@@ -894,34 +1056,52 @@ remove_owned_bcn_plugin_symlink() {
 }
 
 bcs_persisted_ports() {
-    local dir="${BCS_RUNTIME_CONFIG_DIR:-}"
-    local file line port seen=""
-    for file in "${dir}/bcs-config.toml" "${dir}/bcs-config-local.toml"; do
-        [ -f "$file" ] || continue
-        line="$(awk '
-            /^[[:space:]]*\[/ { exit }
-            /^[[:space:]]*port[[:space:]]*=/ { print; exit }
-        ' "$file" 2>/dev/null || true)"
-        [ -n "$line" ] || continue
-        port="$(printf '%s\n' "$line" | sed -n 's/^[[:space:]]*port[[:space:]]*=[[:space:]]*\([0-9][0-9]*\)[[:space:]]*\(#.*\)\{0,1\}$/\1/p')"
-        if [ -z "$port" ] || [ "$port" -lt 1 ] || [ "$port" -gt 65535 ]; then
-            log_error "Refusing to clean BCS: unreadable persisted port in ${file}: ${line}"
-            return 1
-        fi
-        case " ${seen} " in
-            *" ${port} "*) ;;
-            *)
-                seen="${seen} ${port}"
-                printf '%s\n' "$port"
-                ;;
-        esac
+    local effective_dir runtime_dir dirs=() d file line port seen="" awk_rc
+    effective_dir="$(bcs_effective_config_dir)"
+    runtime_dir="${BCS_RUNTIME_CONFIG_DIR:-}"
+    [ -n "$effective_dir" ] && dirs+=("$effective_dir")
+    if [ -n "$runtime_dir" ] && [ "$runtime_dir" != "$effective_dir" ]; then
+        dirs+=("$runtime_dir")
+    fi
+
+    for d in "${dirs[@]+"${dirs[@]}"}"; do
+        for file in "${d}/bcs-config.toml" "${d}/bcs-config-local.toml"; do
+            if [ ! -e "$file" ] && [ ! -L "$file" ]; then
+                continue
+            fi
+            if [ ! -f "$file" ] || [ -L "$file" ] || [ ! -r "$file" ]; then
+                log_error "Refusing to clean BCS: unreadable or non-regular config file: ${file}"
+                return 1
+            fi
+            awk_rc=0
+            line="$(awk '
+                /^[[:space:]]*\[/ { exit }
+                /^[[:space:]]*port[[:space:]]*=/ { print; exit }
+            ' "$file" 2>/dev/null)" || awk_rc=$?
+            if [ "$awk_rc" -ne 0 ]; then
+                log_error "Refusing to clean BCS: failed to read config file: ${file}"
+                return 1
+            fi
+            [ -n "$line" ] || continue
+            port="$(printf '%s\n' "$line" | sed -n 's/^[[:space:]]*port[[:space:]]*=[[:space:]]*\([0-9][0-9]*\)[[:space:]]*\(#.*\)\{0,1\}$/\1/p')"
+            if [ -z "$port" ] || [ "$port" -lt 1 ] || [ "$port" -gt 65535 ]; then
+                log_error "Refusing to clean BCS: unreadable persisted port in ${file}: ${line}"
+                return 1
+            fi
+            case " ${seen} " in
+                *" ${port} "*) ;;
+                *)
+                    seen="${seen} ${port}"
+                    printf '%s\n' "$port"
+                    ;;
+            esac
+        done
     done
 }
 
 bcs_stop_and_verify_clean_ports() {
-    local persisted_ports port seen=" ${BCS_PORT} " cmd_pattern
+    local persisted_ports port seen=" ${BCS_PORT} "
     persisted_ports="$(bcs_persisted_ports)" || return 1
-    cmd_pattern="$(bcs_process_cmd_pattern)"
 
     check_command lsof || { log_error "Cannot verify BCS shutdown on port ${BCS_PORT} without lsof"; return 1; }
     bcs_stop || return $?
@@ -934,7 +1114,7 @@ bcs_stop_and_verify_clean_ports() {
         esac
         seen="${seen}${port} "
         log_info "Checking persisted BCS port ${port} before cleanup..."
-        stop_port_processes_if_owned "${port}" "${PROJECT_ROOT}" "BCS" "$cmd_pattern" || return $?
+        bcs_stop_port_processes_if_owned "${port}" "BCS" strict true || return $?
         require_port_available_after_owned_stop "${port}" "BCS" "use --bcs-port ${port}" || return 1
     done <<< "$persisted_ports"
 }

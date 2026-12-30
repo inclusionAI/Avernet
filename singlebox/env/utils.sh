@@ -272,8 +272,16 @@ stop_process_if_owned() {
 
     if [ -n "$cmd_pattern" ]; then
         command="$(process_command "$pid")"
-        if ! [[ "$command" =~ $cmd_pattern ]] &&
-            { [ -z "$profile_dir" ] || ! openclaw_gateway_matches_state_dir "$pid" "$command" "$profile_dir"; }; then
+        if [ -n "$profile_dir" ]; then
+            if ! [[ "$command" =~ $cmd_pattern ]] && [ "$command" != openclaw-gateway ]; then
+                log_error "Refusing to stop ${label} PID ${pid}: command does not match expected service (${command:-unknown})"
+                return 1
+            fi
+            if ! openclaw_process_matches_state_dir "$pid" "$profile_dir"; then
+                log_error "Refusing to stop ${label} PID ${pid}: command does not match expected service (${command:-unknown}; OPENCLAW_STATE_DIR does not match ${profile_dir})"
+                return 1
+            fi
+        elif ! [[ "$command" =~ $cmd_pattern ]]; then
             log_error "Refusing to stop ${label} PID ${pid}: command does not match expected service (${command:-unknown})"
             return 1
         fi
@@ -412,12 +420,105 @@ kill_process_by_path() {
     fi
 }
 
+# Pre-check that a target path (and any nested directory tree) can be removed
+# cleanly before starting destructive multi-component cleanup.
+path_allows_recursive_deletion() {
+    local target="$1"
+    local label="${2:-path}"
+    if [ ! -e "$target" ] && [ ! -L "$target" ]; then
+        return 0
+    fi
+
+    local parent probe=""
+    parent="$(dirname "$target")"
+    if [ ! -d "$parent" ] || [ ! -w "$parent" ] || [ ! -x "$parent" ]; then
+        log_error "Refusing to clean ${label}: parent directory is not writable/searchable: ${parent}"
+        return 1
+    fi
+    if ! probe="$(mktemp "${parent}/.singlebox-rm-preflight.XXXXXX" 2>/dev/null)"; then
+        log_error "Refusing to clean ${label}: parent directory is not writable: ${parent}"
+        return 1
+    fi
+    rm -f -- "$probe" || {
+        log_error "Refusing to clean ${label}: failed to remove preflight probe in ${parent}"
+        return 1
+    }
+
+    if [ -L "$target" ] || [ ! -d "$target" ]; then
+        return 0
+    fi
+
+    if [ ! -r "$target" ] || [ ! -w "$target" ] || [ ! -x "$target" ]; then
+        log_error "Refusing to clean ${label}: directory is not readable/writable/searchable: ${target}"
+        return 1
+    fi
+    if ! probe="$(mktemp "${target}/.singlebox-rm-preflight.XXXXXX" 2>/dev/null)"; then
+        log_error "Refusing to clean ${label}: directory is not writable (read-only filesystem or permission denied): ${target}"
+        return 1
+    fi
+    rm -f -- "$probe" || {
+        log_error "Refusing to clean ${label}: failed to remove preflight probe in ${target}"
+        return 1
+    }
+
+    local sub="" find_err="" find_rc=0
+    find_err="$(mktemp "${TMPDIR:-/tmp}/singlebox-find-err.XXXXXX" 2>/dev/null)" || {
+        log_error "Refusing to clean ${label}: cannot create temporary file for permission preflight"
+        return 1
+    }
+    while IFS= read -r -d '' sub; do
+        if [ ! -r "$sub" ] || [ ! -w "$sub" ] || [ ! -x "$sub" ]; then
+            rm -f -- "$find_err"
+            log_error "Refusing to clean ${label}: nested directory is not writable/searchable: ${sub}"
+            return 1
+        fi
+    done < <(find "$target" -type d -print0 2>"$find_err") || find_rc=$?
+    if [ "$find_rc" -ne 0 ] || [ -s "$find_err" ]; then
+        rm -f -- "$find_err"
+        log_error "Refusing to clean ${label}: failed to inspect directory permissions under ${target}"
+        return 1
+    fi
+    rm -f -- "$find_err"
+    return 0
+}
+
+# Cross-check kernel TCP listener table when lsof reports no listener.
+#   rc=0: kernel reports a listener on this port (contradicts empty lsof)
+#   rc=1: kernel confirms no listener on this port
+#   rc=2: kernel table unavailable or unreadable
+_tcp_port_has_kernel_listener() {
+    local port="$1" hex_port file
+    printf -v hex_port '%04X' "$port"
+    if [ -e /proc/net/tcp ] || [ -e /proc/net/tcp6 ]; then
+        local readable=0
+        for file in /proc/net/tcp /proc/net/tcp6; do
+            [ -e "$file" ] || continue
+            [ -r "$file" ] || return 2
+            readable=1
+            if grep -qE "^[[:space:]]*[0-9]+:[[:space:]]*[0-9A-Fa-f]+:${hex_port}[[:space:]]+[0-9A-Fa-f]+:[0-9A-Fa-f]+[[:space:]]+0A([[:space:]]|$)" "$file" 2>/dev/null; then
+                return 0
+            fi
+        done
+        [ "$readable" -eq 1 ] && return 1
+        return 2
+    fi
+    if [ "$(uname -s)" = Darwin ] && command -v netstat >/dev/null 2>&1; then
+        local ns_out=""
+        ns_out="$(netstat -an -p tcp 2>/dev/null)" || return 2
+        if printf '%s\n' "$ns_out" | grep -Eq "[.:]${port}[[:space:]].*[[:space:]]LISTEN([[:space:]]|$)"; then
+            return 0
+        fi
+        return 1
+    fi
+    return 2
+}
+
 # Tri-state TCP listener PID lookup using lsof:
 #   rc=0: one or more listeners found (PIDs printed to stdout)
 #   rc=1: confirmed no listener on this port
-#   rc=2: probe failed (invalid port, lsof missing, or lsof exited != 0/1)
+#   rc=2: probe failed (invalid port, lsof missing, lsof error, or kernel mismatch)
 port_listening_pids() {
-    local port="$1" pids="" rc=0
+    local port="$1" pids="" rc=0 err_file="" err_msg="" kernel_rc=0
     case "$port" in
         ''|*[!0-9]*)
             log_error "Invalid port for listener probe: ${port}"
@@ -432,15 +533,30 @@ port_listening_pids() {
         log_error "Cannot probe port ${port}: lsof not found"
         return 2
     fi
-    pids="$(lsof -nP -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null)" || rc=$?
+    err_file="$(mktemp "${TMPDIR:-/tmp}/lsof-probe.XXXXXX" 2>/dev/null)" || {
+        log_error "Failed to create temporary file while probing port ${port}"
+        return 2
+    }
+    pids="$(lsof -w -nP -tiTCP:"$port" -sTCP:LISTEN 2>"$err_file")" || rc=$?
+    err_msg="$(cat "$err_file" 2>/dev/null || true)"
+    rm -f -- "$err_file"
     if [ "$rc" -eq 0 ] && [ -n "$pids" ]; then
         printf '%s\n' "$pids"
         return 0
     fi
     if [ "$rc" -eq 1 ] && [ -z "$pids" ]; then
+        if [ -n "$err_msg" ]; then
+            log_error "Failed to probe listening processes on port ${port} (lsof stderr: ${err_msg})"
+            return 2
+        fi
+        _tcp_port_has_kernel_listener "$port" || kernel_rc=$?
+        if [ "$kernel_rc" -eq 0 ]; then
+            log_error "Failed to probe listening processes on port ${port}: lsof reported no listener, but kernel TCP table still shows a listener"
+            return 2
+        fi
         return 1
     fi
-    log_error "Failed to probe listening processes on port ${port} (lsof exit=${rc})"
+    log_error "Failed to probe listening processes on port ${port} (lsof exit=${rc}${err_msg:+; ${err_msg}})"
     return 2
 }
 

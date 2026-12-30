@@ -167,30 +167,38 @@ _bots_dynamic_canonical_path() {
 }
 
 _bots_dynamic_exec_matches_binary() {
-    local exec_token="$1" binary="$2" pid="${3:-}" canon_exec canon_bin
+    local exec_token="$1" binary="$2" pid="${3:-}" mode="${4:-exact}" canon_exec canon_bin
     [ -n "$exec_token" ] && [ -n "$binary" ] || return 1
     if [ "$exec_token" = "$binary" ]; then
         return 0
     fi
     canon_exec="$(_bots_dynamic_canonical_path "$exec_token" "$pid" 2>/dev/null || true)"
     canon_bin="$(_bots_dynamic_canonical_path "$binary" "" 2>/dev/null || true)"
-    [ -n "$canon_exec" ] && [ -n "$canon_bin" ] && [ "$canon_exec" = "$canon_bin" ]
+    if [ -n "$canon_exec" ] && [ -n "$canon_bin" ] && [ "$canon_exec" = "$canon_bin" ]; then
+        return 0
+    fi
+    if [ "$mode" = "any_rule" ]; then
+        local exec_base="${exec_token##*/}" bin_base="${binary##*/}"
+        [ "$exec_base" = "bcs-rule-bot" ] || [ "$exec_base" = "$bin_base" ]
+        return $?
+    fi
+    return 1
 }
 
 _bots_dynamic_extract_rule_args_from_ps() {
-    local command="$1" binary="$2" pid="${3:-}" prefix rest interp after_interp env_next
+    local command="$1" binary="$2" pid="${3:-}" mode="${4:-exact}" prefix rest interp after_interp env_next
     prefix="${command%% run *}"
     [ "$prefix" != "$command" ] || return 1
     rest="${command#* run }"
     prefix="${prefix#"${prefix%%[![:space:]]*}"}"
 
-    if ! _bots_dynamic_exec_matches_binary "$prefix" "$binary" "$pid"; then
+    if ! _bots_dynamic_exec_matches_binary "$prefix" "$binary" "$pid" "$mode"; then
         interp="${prefix%%[[:space:]]*}"
         after_interp="${prefix#"$interp"}"
         after_interp="${after_interp#"${after_interp%%[![:space:]]*}"}"
         case "$interp" in
             bash|*/bash|sh|*/sh)
-                _bots_dynamic_exec_matches_binary "$after_interp" "$binary" "$pid" || return 1
+                _bots_dynamic_exec_matches_binary "$after_interp" "$binary" "$pid" "$mode" || return 1
                 ;;
             env|*/env)
                 env_next="${after_interp%%[[:space:]]*}"
@@ -198,7 +206,7 @@ _bots_dynamic_extract_rule_args_from_ps() {
                 after_interp="${after_interp#"${after_interp%%[![:space:]]*}"}"
                 case "$env_next" in
                     bash|sh)
-                        _bots_dynamic_exec_matches_binary "$after_interp" "$binary" "$pid" || return 1
+                        _bots_dynamic_exec_matches_binary "$after_interp" "$binary" "$pid" "$mode" || return 1
                         ;;
                     *) return 1 ;;
                 esac
@@ -261,7 +269,7 @@ _bots_dynamic_extract_rule_args_from_ps() {
 }
 
 _bots_dynamic_read_rule_args() {
-    local pid="$1" binary="$2"
+    local pid="$1" binary="$2" mode="${3:-exact}"
     if [ "${BOTS_RULE_FORCE_PS_PARSE:-0}" != "1" ] && [ -r "/proc/${pid}/cmdline" ]; then
         local argv=() arg="" argc idx=0
         local cmd_manifest="" cmd_bcs_url="" cmd_profile_root=""
@@ -270,12 +278,12 @@ _bots_dynamic_read_rule_args() {
         done < "/proc/${pid}/cmdline"
         [ -n "$arg" ] && argv+=("$arg")
         argc="${#argv[@]}"
-        if [ "$argc" -ge 2 ] && _bots_dynamic_exec_matches_binary "${argv[0]}" "$binary" "$pid" && [ "${argv[1]}" = "run" ]; then
+        if [ "$argc" -ge 2 ] && _bots_dynamic_exec_matches_binary "${argv[0]}" "$binary" "$pid" "$mode" && [ "${argv[1]}" = "run" ]; then
             idx=2
         elif [ "$argc" -ge 3 ]; then
             case "${argv[0]}" in
                 bash|*/bash|sh|*/sh)
-                    if _bots_dynamic_exec_matches_binary "${argv[1]}" "$binary" "$pid" && [ "${argv[2]}" = "run" ]; then
+                    if _bots_dynamic_exec_matches_binary "${argv[1]}" "$binary" "$pid" "$mode" && [ "${argv[2]}" = "run" ]; then
                         idx=3
                     fi
                     ;;
@@ -283,7 +291,7 @@ _bots_dynamic_read_rule_args() {
                     if [ "$argc" -ge 4 ]; then
                         case "${argv[1]}" in
                             bash|sh)
-                                if _bots_dynamic_exec_matches_binary "${argv[2]}" "$binary" "$pid" && [ "${argv[3]}" = "run" ]; then
+                                if _bots_dynamic_exec_matches_binary "${argv[2]}" "$binary" "$pid" "$mode" && [ "${argv[3]}" = "run" ]; then
                                     idx=4
                                 fi
                                 ;;
@@ -329,19 +337,20 @@ _bots_dynamic_read_rule_args() {
     local command
     command="$(ps -ww -p "$pid" -o command= 2>/dev/null || true)"
     [ -n "$command" ] || return 1
-    _bots_dynamic_extract_rule_args_from_ps "$command" "$binary" "$pid"
+    _bots_dynamic_extract_rule_args_from_ps "$command" "$binary" "$pid" "$mode"
 }
 
 # Rule host PID file inspection:
 #   rc=0: live rule host matching this instance (binary, --manifest, --bcs-url, --profile-root)
 #   rc=1: PID file absent or PID is confirmed dead (stale)
-#   rc=2: PID file corrupt/non-regular, or PID is alive but does not match this instance / unverifiable
-#   rc=3: same manifest and profile root, but a different BCS URL or no permission to signal
+#   rc=2: PID file corrupt/non-regular, unrelated reused PID, or live rule host with an independent --profile-root
+#   rc=3: live rule host sharing this --profile-root (different binary/CARGO_TARGET_DIR, manifest, BCS URL, or EPERM)
 bots_dynamic_rule_pid_state() {
     local pid_file="$1"
     local expected_manifest="$2"
     local pid binary expected_bcs_url expected_profile_root can_signal=true
-    local parsed="" parse_rc=0 cmd_manifest="" cmd_bcs_url="" cmd_profile_root=""
+    local parsed="" parse_rc=0 exact_binary=true
+    local cmd_manifest="" cmd_bcs_url="" cmd_profile_root=""
     local canon_manifest="" canon_profile_root=""
 
     [ -e "$pid_file" ] || [ -L "$pid_file" ] || return 1
@@ -367,18 +376,30 @@ bots_dynamic_rule_pid_state() {
     expected_bcs_url="ws://127.0.0.1:${BCS_PORT}/ws/bot"
     expected_profile_root="$(_bots_dynamic_canonical_path "${OPENCLAW_PROFILE_ROOT:-$HOME}" "")" || return 2
 
-    parsed="$(_bots_dynamic_read_rule_args "$pid" "$binary")" || parse_rc=$?
+    parsed="$(_bots_dynamic_read_rule_args "$pid" "$binary" exact)" || parse_rc=$?
     if [ "$parse_rc" -ne 0 ]; then
-        return 2
+        exact_binary=false
+        parse_rc=0
+        parsed="$(_bots_dynamic_read_rule_args "$pid" "$binary" any_rule)" || parse_rc=$?
+        if [ "$parse_rc" -ne 0 ]; then
+            return 2
+        fi
     fi
     IFS=$'\x1f' read -r cmd_manifest cmd_bcs_url cmd_profile_root <<< "$parsed"
 
-    [ -n "$cmd_manifest" ] && [ -n "$cmd_bcs_url" ] && [ -n "$cmd_profile_root" ] || return 2
-    canon_manifest="$(_bots_dynamic_canonical_path "$cmd_manifest" "$pid")" || return 2
-    [ "$canon_manifest" = "$expected_manifest" ] || return 2
-
-    canon_profile_root="$(_bots_dynamic_canonical_path "$cmd_profile_root" "$pid")" || return 2
+    [ -n "$cmd_profile_root" ] || return 3
+    canon_profile_root="$(_bots_dynamic_canonical_path "$cmd_profile_root" "$pid")" || return 3
+    # An active rule host targeting a distinct profile root cannot touch our
+    # profiles; treat it as an independent instance (rc=2) rather than a conflict.
     [ "$canon_profile_root" = "$expected_profile_root" ] || return 2
+
+    # Same profile root: any mismatch in binary path (e.g. switched
+    # CARGO_TARGET_DIR), manifest, BCS URL, or signal permission must block
+    # destructive reset (rc=3) instead of being silently skipped.
+    [ "$exact_binary" = true ] || return 3
+    [ -n "$cmd_manifest" ] && [ -n "$cmd_bcs_url" ] || return 3
+    canon_manifest="$(_bots_dynamic_canonical_path "$cmd_manifest" "$pid")" || return 3
+    [ "$canon_manifest" = "$expected_manifest" ] || return 3
     [ "$cmd_bcs_url" = "$expected_bcs_url" ] && [ "$can_signal" = true ] || return 3
 
     return 0

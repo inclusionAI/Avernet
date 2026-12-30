@@ -535,14 +535,15 @@ bots_dynamic_reset_preflight() {
         return 1
     fi
 
-    # Pre-check all paths, saved openclaw.json configs, and lsof availability
-    # before stopping or deleting anything.
+    # Pre-check all paths, directory writability, saved openclaw.json configs,
+    # and lsof availability before stopping or deleting anything.
     while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime; do
         profile_dir="$(bcs_bot_profile_dir "$profile")"
         if ! path_is_safe_cleanup_target "$profile_dir" "$profile_stop"; then
             log_error "Refusing to reset unsafe bot profile directory: ${profile_dir}"
             return 1
         fi
+        path_allows_recursive_deletion "$profile_dir" "${name} bot profile directory" || return 1
         if [ -e "${profile_dir}/openclaw.json" ] || [ -L "${profile_dir}/openclaw.json" ]; then
             needs_lsof=true
             bots_dynamic_saved_gateway_port "${profile_dir}/openclaw.json" >/dev/null || return 1
@@ -557,6 +558,7 @@ bots_dynamic_reset_preflight() {
                 log_error "Refusing to reset unsafe bot workspace directory: ${workspace_dir}"
                 return 1
             fi
+            path_allows_recursive_deletion "$workspace_dir" "${name} bot workspace directory" || return 1
         fi
     done <<< "$specs"
 
@@ -1083,6 +1085,12 @@ bots_reset_local_state() {
     if type -t hybrid_clean_attached_claude_runtime_preflight >/dev/null; then
         hybrid_clean_attached_claude_runtime_preflight || return 1
     fi
+
+    local spec_name spec_profile spec_port spec_profile_dir
+    while IFS='|' read -r spec_name spec_profile spec_port; do
+        spec_profile_dir="$(bcs_bot_profile_dir "$spec_profile")"
+        path_allows_recursive_deletion "$spec_profile_dir" "${spec_name} bot profile directory" || return 1
+    done < <(bots_specs)
 
     mkdir -p "${LOG_DIR}" || return 1
     bcs_load_bot_ports || return 1

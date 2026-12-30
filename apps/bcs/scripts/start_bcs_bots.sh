@@ -257,12 +257,39 @@ require_lsof_for_cleanup() {
     fi
 }
 
+_tcp_port_has_kernel_listener() {
+    local port="$1" hex_port file
+    printf -v hex_port '%04X' "$port"
+    if [ -e /proc/net/tcp ] || [ -e /proc/net/tcp6 ]; then
+        local readable=0
+        for file in /proc/net/tcp /proc/net/tcp6; do
+            [ -e "$file" ] || continue
+            [ -r "$file" ] || return 2
+            readable=1
+            if grep -qE "^[[:space:]]*[0-9]+:[[:space:]]*[0-9A-Fa-f]+:${hex_port}[[:space:]]+[0-9A-Fa-f]+:[0-9A-Fa-f]+[[:space:]]+0A([[:space:]]|$)" "$file" 2>/dev/null; then
+                return 0
+            fi
+        done
+        [ "$readable" -eq 1 ] && return 1
+        return 2
+    fi
+    if [ "$(uname -s)" = Darwin ] && command -v netstat >/dev/null 2>&1; then
+        local ns_out=""
+        ns_out="$(netstat -an -p tcp 2>/dev/null)" || return 2
+        if printf '%s\n' "$ns_out" | grep -Eq "[.:]${port}[[:space:]].*[[:space:]]LISTEN([[:space:]]|$)"; then
+            return 0
+        fi
+        return 1
+    fi
+    return 2
+}
+
 # Tri-state listener probe:
 #   rc=0: one or more listeners found (PIDs written to stdout)
 #   rc=1: confirmed no listener on this port
-#   rc=2: probe failed (invalid port, lsof missing, or lsof exited != 0/1)
+#   rc=2: probe failed (invalid port, lsof missing, lsof error, or kernel mismatch)
 port_pids() {
-    local port="$1" pids="" rc=0
+    local port="$1" pids="" rc=0 err_file="" err_msg="" kernel_rc=0
     case "$port" in
         ''|*[!0-9]*)
             fail "Invalid port for listener probe: $port" >&2
@@ -277,15 +304,30 @@ port_pids() {
         fail "lsof is required to probe port $port" >&2
         return 2
     fi
-    pids="$(lsof -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null)" || rc=$?
+    err_file="$(mktemp "${TMPDIR:-/tmp}/lsof-probe.XXXXXX" 2>/dev/null)" || {
+        fail "Failed to create temporary file while probing port $port" >&2
+        return 2
+    }
+    pids="$(lsof -w -nP -tiTCP:"$port" -sTCP:LISTEN 2>"$err_file")" || rc=$?
+    err_msg="$(cat "$err_file" 2>/dev/null || true)"
+    rm -f -- "$err_file"
     if [ "$rc" -eq 0 ] && [ -n "$pids" ]; then
         printf '%s\n' "$pids"
         return 0
     fi
     if [ "$rc" -eq 1 ] && [ -z "$pids" ]; then
+        if [ -n "$err_msg" ]; then
+            fail "Failed to probe listening processes on port $port (lsof stderr: $err_msg)" >&2
+            return 2
+        fi
+        _tcp_port_has_kernel_listener "$port" || kernel_rc=$?
+        if [ "$kernel_rc" -eq 0 ]; then
+            fail "Failed to probe listening processes on port $port: lsof reported no listener, but kernel TCP table still shows a listener" >&2
+            return 2
+        fi
         return 1
     fi
-    fail "Failed to probe listening processes on port $port (lsof exit=$rc)" >&2
+    fail "Failed to probe listening processes on port $port (lsof exit=$rc${err_msg:+; $err_msg})" >&2
     return 2
 }
 
@@ -463,8 +505,16 @@ stop_pid_if_owned() {
 
     if [ -n "$cmd_pattern" ]; then
         command="$(process_command "$pid")"
-        if ! [[ "$command" =~ $cmd_pattern ]] &&
-            ! openclaw_gateway_matches_state_dir "$pid" "$command" "$profile_dir"; then
+        if [ -n "$profile_dir" ]; then
+            if ! [[ "$command" =~ $cmd_pattern ]] && [ "$command" != openclaw-gateway ]; then
+                warn "Skipping $label PID $pid: command does not match expected service (${command:-unknown})"
+                return 1
+            fi
+            if ! openclaw_process_matches_state_dir "$pid" "$profile_dir"; then
+                warn "Skipping $label PID $pid: command does not match expected service (${command:-unknown}; OPENCLAW_STATE_DIR does not match ${profile_dir})"
+                return 1
+            fi
+        elif ! [[ "$command" =~ $cmd_pattern ]]; then
             warn "Skipping $label PID $pid: command does not match expected service (${command:-unknown})"
             return 1
         fi

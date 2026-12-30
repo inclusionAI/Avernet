@@ -38,6 +38,7 @@ def relevant(path: str) -> bool:
             or path == 'rust-toolchain.toml'
             or path == '.github/workflows/unit-tests.yml'
             or path == 'singlebox/singlebox.sh'
+            or path == 'singlebox/standalone.sh'
             or path == 'singlebox/env/utils.sh'
             or path.startswith('singlebox/modules/')
             or path in ('singlebox/verity/test_singlebox_cleanup.py',

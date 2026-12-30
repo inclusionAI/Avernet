@@ -1732,6 +1732,385 @@ class SingleboxCleanupTests(unittest.TestCase):
                 if use_chmod:
                     self.bcs_data.chmod(0o755)
 
+    def test_lsof_rc1_with_stderr_or_silent_kernel_mismatch_fails_closed(self):
+        import socket
+        self.write_dynamic_manifest('openclaw')
+        profile = self.openclaw_root / 'profiles' / 'helper'
+        (profile / '.bcs').mkdir(parents=True)
+        session = profile / '.bcs' / 'session.json'
+        session.write_text('{"bot_uuid":"bot_r9_01","token":"tok"}')
+
+        # 1) lsof exits 1 with stderr error text -> must fail closed (rc=2) and keep session.
+        fake_bin_err = self.root / 'fake_lsof_stderr'
+        fake_bin_err.mkdir()
+        (fake_bin_err / 'lsof').write_text('#!/usr/bin/env bash\necho "lsof: Too many open files" >&2\nexit 1\n')
+        (fake_bin_err / 'lsof').chmod(0o755)
+        proc_err = self.run_bash(
+            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+            f'OPENCLAW_PROFILE_ROOT="{self.openclaw_root / "profiles"}"\n'
+            'OPENCLAW_PROFILE_PREFIX=""\n'
+            f'OPENCLAW_WORKSPACE_ROOT="{self.openclaw_root / "workspaces"}"\n'
+            'bots_dynamic_reset',
+            extra_env={'PATH': f'{fake_bin_err}:{os.environ.get("PATH", "")}'},
+            check=False,
+        )
+        self.assertNotEqual(proc_err.returncode, 0)
+        self.assertTrue(session.exists())
+
+        # 2) Real listener active, lsof exits 1 with empty stdout/stderr -> kernel cross-check
+        # must detect the mismatch and fail closed (rc=2) while preserving session.
+        if Path('/proc/net/tcp').is_file():
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as srv:
+                srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                srv.bind(('127.0.0.1', 0))
+                srv.listen(1)
+                busy_port = srv.getsockname()[1]
+
+                fake_bin_silent = self.root / 'fake_lsof_silent'
+                fake_bin_silent.mkdir()
+                (fake_bin_silent / 'lsof').write_text('#!/usr/bin/env bash\nexit 1\n')
+                (fake_bin_silent / 'lsof').chmod(0o755)
+                proc_silent = self.run_bash(
+                    f'port_listening_pids {busy_port}',
+                    extra_env={'PATH': f'{fake_bin_silent}:{os.environ.get("PATH", "")}'},
+                    check=False,
+                )
+                self.assertEqual(proc_silent.returncode, 2, proc_silent.stdout + proc_silent.stderr)
+
+            # Counterexample: genuinely free port + lsof rc=1 with empty stderr -> confirmed free (rc=1).
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as tmp_sock:
+                tmp_sock.bind(('127.0.0.1', 0))
+                free_port = tmp_sock.getsockname()[1]
+            proc_free = self.run_bash(
+                f'port_listening_pids {free_port}',
+                extra_env={'PATH': f'{fake_bin_silent}:{os.environ.get("PATH", "")}'},
+                check=False,
+            )
+            self.assertEqual(proc_free.returncode, 1, proc_free.stdout + proc_free.stderr)
+
+    def test_bcs_persisted_port_preserves_other_instance_and_stops_own(self):
+        import socket
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1', 0))
+            persisted_port = sock.getsockname()[1]
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1', 0))
+            current_port = sock.getsockname()[1]
+
+        (self.bcs_config_dir / 'bcs-config.toml').write_text(f'port = {persisted_port}\n')
+        other_cfg = self.root / 'other-bcs-config'
+        other_cfg.mkdir()
+        fake_bcs = self.root / 'bcs'
+        fake_bcs.write_text('#!/usr/bin/env python3\nimport time\ntime.sleep(60)\n')
+        fake_bcs.chmod(0o755)
+
+        import shutil
+        python_bin = shutil.which('python3')
+        self.assertIsNotNone(python_bin)
+
+        # 1) Same-repo BCS process with a different --config-dir must NOT be stopped.
+        other_proc = subprocess.Popen(
+            [str(fake_bcs), '-c', 'import time; time.sleep(60)', '--config-dir', str(other_cfg)],
+            executable=python_bin,
+            cwd=self.root,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        self.addCleanup(lambda: (other_proc.kill() if other_proc.poll() is None else None, other_proc.wait()))
+
+        db = self.bcs_data / 'bcs.db'
+        db.write_text('keep-bcs-db')
+        proc_other = self.run_bash(
+            f'BCS_PORT={current_port}\n'
+            f'BCS_DATA_DIR="{self.bcs_data}"\n'
+            f'BCS_RUNTIME_CONFIG_DIR="{self.bcs_config_dir}"\n'
+            f'port_listening_pids() {{ [ "$1" = "{persisted_port}" ] && {{ printf "%s\\n" "{other_proc.pid}"; return 0; }}; return 1; }}\n'
+            'bcs_clean',
+            check=False,
+        )
+        self.assertNotEqual(proc_other.returncode, 0)
+        self.assertIn('does not match this instance', proc_other.stdout + proc_other.stderr)
+        self.assertIsNone(other_proc.poll(), 'Persisted port check must not stop another BCS instance')
+        self.assertTrue(db.exists())
+        other_proc.kill()
+        other_proc.wait()
+
+        # 2) Counterexample: our own BCS process with matching --config-dir IS stopped and DB cleaned.
+        own_proc = subprocess.Popen(
+            [str(fake_bcs), '-c', 'import time; time.sleep(60)', '--config-dir', str(self.bcs_config_dir)],
+            executable=python_bin,
+            cwd=self.root,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        self.addCleanup(lambda: (own_proc.kill() if own_proc.poll() is None else None, own_proc.wait()))
+
+        proc_own = self.run_bash(
+            f'BCS_PORT={current_port}\n'
+            f'BCS_DATA_DIR="{self.bcs_data}"\n'
+            f'BCS_RUNTIME_CONFIG_DIR="{self.bcs_config_dir}"\n'
+            f'port_listening_pids() {{ if [ "$1" = "{persisted_port}" ] && kill -0 {own_proc.pid} 2>/dev/null && ! ps -p {own_proc.pid} -o stat= 2>/dev/null | grep -q "^Z"; then printf "%s\\n" "{own_proc.pid}"; return 0; fi; return 1; }}\n'
+            'bcs_clean',
+            check=False,
+        )
+        self.assertEqual(proc_own.returncode, 0, proc_own.stdout + proc_own.stderr)
+        own_proc.wait(timeout=5)
+        self.assertIsNotNone(own_proc.poll(), 'Own BCS instance on persisted port must be stopped')
+        self.assertFalse(db.exists())
+
+    def test_openclaw_argv_preserving_process_checks_state_dir(self):
+        self.write_dynamic_manifest('openclaw')
+        profile_dir = self.openclaw_root / 'profiles' / 'helper'
+        other_state = self.root / 'other_state' / 'helper'
+        profile_dir.mkdir(parents=True)
+        other_state.mkdir(parents=True)
+        (profile_dir / 'openclaw.json').write_text(json.dumps({
+            'gateway': {'port': 31001},
+            'agents': {'defaults': {'workspace': str(self.openclaw_root / 'workspaces' / 'helper' / 'workspace')}},
+        }))
+
+        fake_openclaw = self.root / 'openclaw'
+        fake_openclaw.write_text('#!/usr/bin/env python3\nimport time\ntime.sleep(60)\n')
+        fake_openclaw.chmod(0o755)
+
+        import shutil
+        python_bin = shutil.which('python3')
+        self.assertIsNotNone(python_bin)
+
+        # 1) Same --profile helper argv, different OPENCLAW_STATE_DIR -> must NOT be stopped.
+        other_env = os.environ.copy()
+        other_env['OPENCLAW_STATE_DIR'] = str(other_state)
+        other_proc = subprocess.Popen(
+            [str(fake_openclaw), '-c', 'import time; time.sleep(60)', '--profile', 'helper', 'gateway', 'run'],
+            executable=python_bin,
+            cwd=self.root,
+            env=other_env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        self.addCleanup(lambda: (other_proc.kill() if other_proc.poll() is None else None, other_proc.wait()))
+
+        proc_refuse = self.run_bash(
+            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+            f'OPENCLAW_PROFILE_ROOT="{self.openclaw_root / "profiles"}"\n'
+            'OPENCLAW_PROFILE_PREFIX=""\n'
+            f'OPENCLAW_WORKSPACE_ROOT="{self.openclaw_root / "workspaces"}"\n'
+            'bots_dynamic_stop_rule_host() { return 0; }\n'
+            'bots_dynamic_config_matches() { return 0; }\n'
+            f'port_listening_pids() {{ [ "$1" = "31001" ] && {{ printf "%s\\n" "{other_proc.pid}"; return 0; }}; return 1; }}\n'
+            'bots_dynamic_stop',
+            check=False,
+        )
+        self.assertNotEqual(proc_refuse.returncode, 0)
+        self.assertIn('OPENCLAW_STATE_DIR does not match', proc_refuse.stdout + proc_refuse.stderr)
+        self.assertIsNone(other_proc.poll(), 'Same-profile OpenClaw with different OPENCLAW_STATE_DIR must not be stopped')
+        other_proc.kill()
+        other_proc.wait()
+
+        # 2) Counterexample: matching OPENCLAW_STATE_DIR -> stopped cleanly.
+        own_env = os.environ.copy()
+        own_env['OPENCLAW_STATE_DIR'] = str(profile_dir)
+        own_proc = subprocess.Popen(
+            [str(fake_openclaw), '-c', 'import time; time.sleep(60)', '--profile', 'helper', 'gateway', 'run'],
+            executable=python_bin,
+            cwd=self.root,
+            env=own_env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        self.addCleanup(lambda: (own_proc.kill() if own_proc.poll() is None else None, own_proc.wait()))
+
+        proc_own = self.run_bash(
+            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+            f'OPENCLAW_PROFILE_ROOT="{self.openclaw_root / "profiles"}"\n'
+            'OPENCLAW_PROFILE_PREFIX=""\n'
+            f'OPENCLAW_WORKSPACE_ROOT="{self.openclaw_root / "workspaces"}"\n'
+            'bots_dynamic_stop_rule_host() { return 0; }\n'
+            'bots_dynamic_config_matches() { return 0; }\n'
+            f'port_listening_pids() {{ if [ "$1" = "31001" ] && kill -0 {own_proc.pid} 2>/dev/null; then printf "%s\\n" "{own_proc.pid}"; return 0; fi; return 1; }}\n'
+            'bots_dynamic_stop',
+            check=False,
+        )
+        self.assertEqual(proc_own.returncode, 0, proc_own.stdout + proc_own.stderr)
+        self.assertIsNotNone(own_proc.poll(), 'Own OpenClaw process with matching OPENCLAW_STATE_DIR must be stopped')
+
+    def test_bcs_clean_reads_custom_config_dir_and_fails_closed_on_unreadable_config(self):
+        custom_cfg = self.root / 'custom-bcs-cfg'
+        custom_cfg.mkdir()
+        (custom_cfg / 'bcs-config.toml').write_text('port = 29123\n')
+        db = self.bcs_data / 'bcs.db'
+        db.write_text('keep-custom-cfg-db')
+
+        # 1) Custom BCS_CONFIG_DIR persisted port is occupied -> must fail closed and keep DB.
+        proc_custom = self.run_bash(
+            'BCS_PORT=29000\n'
+            f'BCS_CONFIG_DIR="{custom_cfg}"\n'
+            f'BCS_DATA_DIR="{self.bcs_data}"\n'
+            f'BCS_RUNTIME_CONFIG_DIR="{self.bcs_config_dir}"\n'
+            'bcs_stop() { return 0; }\n'
+            'port_listening_pids() { [ "$1" = "29123" ] && { echo 999999; return 0; }; return 1; }\n'
+            'bcs_clean',
+            check=False,
+        )
+        self.assertNotEqual(proc_custom.returncode, 0)
+        self.assertTrue(db.exists())
+
+        # 2) Symlinked (or unreadable) config file -> must fail closed and keep DB.
+        bad_cfg = self.root / 'bad-bcs-cfg'
+        bad_cfg.mkdir()
+        target_cfg = self.root / 'real-config.toml'
+        target_cfg.write_text('port = 29124\n')
+        (bad_cfg / 'bcs-config.toml').symlink_to(target_cfg)
+        proc_bad = self.run_bash(
+            'BCS_PORT=29000\n'
+            f'BCS_CONFIG_DIR="{bad_cfg}"\n'
+            f'BCS_DATA_DIR="{self.bcs_data}"\n'
+            f'BCS_RUNTIME_CONFIG_DIR="{self.bcs_config_dir}"\n'
+            'bcs_stop() { return 0; }\n'
+            'port_listening_pids() { return 1; }\n'
+            'bcs_clean',
+            check=False,
+        )
+        self.assertNotEqual(proc_bad.returncode, 0)
+        self.assertTrue(db.exists())
+
+    def test_rule_host_switched_target_dir_and_shared_profile_root_block_reset(self):
+        self.write_dynamic_manifest('rule')
+        profile_root = self.openclaw_root / 'profiles'
+        profile = profile_root / 'helper'
+        (profile / '.bcs').mkdir(parents=True)
+        session = profile / '.bcs' / 'session.json'
+        session.write_text('{"bot_uuid":"rule_keep","token":"tok"}')
+
+        old_target = self.root / 'target-old' / 'debug'
+        new_target = self.root / 'target-new' / 'debug'
+        old_target.mkdir(parents=True)
+        new_target.mkdir(parents=True)
+        old_bin = old_target / 'bcs-rule-bot'
+        new_bin = new_target / 'bcs-rule-bot'
+        for b in (old_bin, new_bin):
+            b.write_text('#!/usr/bin/env bash\nsleep 60\n')
+            b.chmod(0o755)
+
+        # 1) Rule host started from old CARGO_TARGET_DIR sharing same --profile-root -> must block reset.
+        old_proc = subprocess.Popen(
+            [str(old_bin), 'run', '--manifest', str(self.profile_dir / 'bots.json'),
+             '--bcs-url', 'ws://127.0.0.1:21000/ws/bot', '--profile-root', str(profile_root)],
+            cwd=self.root,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        self.addCleanup(lambda: (old_proc.kill() if old_proc.poll() is None else None, old_proc.wait()))
+        hist_pid = self.dep_dir / 'bots_hist_target_rule.pid'
+        hist_pid.write_text(f'{old_proc.pid}\n')
+
+        proc_target = self.run_bash(
+            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+            f'CARGO_TARGET_DIR="{self.root / "target-new"}"\n'
+            'BCS_PORT=21000\n'
+            f'OPENCLAW_PROFILE_ROOT="{profile_root}"\n'
+            'OPENCLAW_PROFILE_PREFIX=""\n'
+            'bots_dynamic_reset',
+            check=False,
+        )
+        self.assertNotEqual(proc_target.returncode, 0)
+        self.assertIsNone(old_proc.poll())
+        self.assertTrue(session.exists())
+        old_proc.kill()
+        old_proc.wait()
+        hist_pid.unlink()
+
+        # 2) Another manifest sharing same --profile-root -> must block reset.
+        other_manifest_dir = self.root / 'other_manifest'
+        other_manifest_dir.mkdir()
+        other_manifest = other_manifest_dir / 'bots.json'
+        other_manifest.write_text((self.profile_dir / 'bots.json').read_text())
+        shared_proc = subprocess.Popen(
+            [str(new_bin), 'run', '--manifest', str(other_manifest),
+             '--bcs-url', 'ws://127.0.0.1:21000/ws/bot', '--profile-root', str(profile_root)],
+            cwd=self.root,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        self.addCleanup(lambda: (shared_proc.kill() if shared_proc.poll() is None else None, shared_proc.wait()))
+        hist_pid.write_text(f'{shared_proc.pid}\n')
+
+        proc_shared = self.run_bash(
+            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+            f'CARGO_TARGET_DIR="{self.root / "target-new"}"\n'
+            'BCS_PORT=21000\n'
+            f'OPENCLAW_PROFILE_ROOT="{profile_root}"\n'
+            'OPENCLAW_PROFILE_PREFIX=""\n'
+            'bots_dynamic_reset',
+            check=False,
+        )
+        self.assertNotEqual(proc_shared.returncode, 0)
+        self.assertIsNone(shared_proc.poll())
+        self.assertTrue(session.exists())
+        shared_proc.kill()
+        shared_proc.wait()
+        hist_pid.unlink()
+
+        # 3) Counterexample: live rule host with an independent --profile-root -> reset succeeds.
+        indep_root = self.root / 'independent_profiles'
+        indep_root.mkdir()
+        indep_proc = subprocess.Popen(
+            [str(new_bin), 'run', '--manifest', str(other_manifest),
+             '--bcs-url', 'ws://127.0.0.1:21000/ws/bot', '--profile-root', str(indep_root)],
+            cwd=self.root,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        self.addCleanup(lambda: (indep_proc.kill() if indep_proc.poll() is None else None, indep_proc.wait()))
+        hist_pid.write_text(f'{indep_proc.pid}\n')
+
+        proc_indep = self.run_bash(
+            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+            f'CARGO_TARGET_DIR="{self.root / "target-new"}"\n'
+            'BCS_PORT=21000\n'
+            f'OPENCLAW_PROFILE_ROOT="{profile_root}"\n'
+            'OPENCLAW_PROFILE_PREFIX=""\n'
+            'bots_dynamic_reset',
+            check=False,
+        )
+        self.assertEqual(proc_indep.returncode, 0, proc_indep.stdout + proc_indep.stderr)
+        self.assertIsNone(indep_proc.poll(), 'Independent rule host must remain running')
+        self.assertFalse(session.exists())
+
+    def test_bots_reset_preflight_blocks_partial_delete_on_unwritable_openclaw_dir(self):
+        self.write_dynamic_manifest('openclaw')
+        profile = self.openclaw_root / 'profiles' / 'helper'
+        workspace = self.openclaw_root / 'workspaces' / 'helper' / 'workspace'
+        (profile / '.bcs').mkdir(parents=True)
+        session = profile / '.bcs' / 'session.json'
+        session.write_text('{"bot_uuid":"bot_ro","token":"tok"}')
+        workspace.mkdir(parents=True)
+        (workspace / 'MEMORY.md').write_text('keep-memory')
+        claude_marker = self.root / 'claude_deleted'
+
+        fake_mktemp_bin = self.root / 'fake_mktemp_bots'
+        fake_mktemp_bin.mkdir(parents=True, exist_ok=True)
+        (fake_mktemp_bin / 'mktemp').write_text('#!/usr/bin/env bash\nexit 1\n')
+        (fake_mktemp_bin / 'mktemp').chmod(0o755)
+
+        proc = self.run_bash(
+            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+            f'OPENCLAW_PROFILE_ROOT="{self.openclaw_root / "profiles"}"\n'
+            'OPENCLAW_PROFILE_PREFIX=""\n'
+            f'OPENCLAW_WORKSPACE_ROOT="{self.openclaw_root / "workspaces"}"\n'
+            'hybrid_clean_attached_claude_runtime_preflight() { return 0; }\n'
+            f'hybrid_clean_attached_claude_runtime() {{ touch "{claude_marker}"; return 0; }}\n'
+            'bots_dynamic_stop() { return 0; }\n'
+            'port_is_listening() { return 1; }\n'
+            'bots_reset_local_state',
+            extra_env={'PATH': f'{fake_mktemp_bin}:{os.environ.get("PATH", "")}'},
+            check=False,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertFalse(claude_marker.exists(), 'Claude runtime must not be deleted when OpenClaw dir preflight fails')
+        self.assertTrue(session.exists())
+        self.assertTrue((workspace / 'MEMORY.md').exists())
+
 
 if __name__ == '__main__':
     unittest.main()
