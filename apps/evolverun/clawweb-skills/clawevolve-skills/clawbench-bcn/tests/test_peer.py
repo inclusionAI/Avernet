@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from adapters.local.peer import PeerObserver, session_state, handoffs_settled
-from core.peer import freeze, peer_delivery
+from core.peer import freeze, peer_delivery, peer_timing
 from core.runner import run
 from outputs.file import FileOutput
 
@@ -68,6 +68,18 @@ class PeerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             freeze([dict(rows[0], session_id='foreign')], 's', 12)
 
+    def test_silent_turns_do_not_replace_the_answer_or_extend_delivery_time(self):
+        info = dict(entry_member='driver', members={'driver': 'A'})
+        silent = dict(sender='A', role='assistant', timestamp=49150, content=' NO_REPLY\n')
+        answer = dict(silent, timestamp=35520, content='BCN_ACK_K7m9P2nQ')
+        delivery = peer_delivery([answer, silent], info)
+        self.assertEqual(delivery['text'], answer['content'])
+        self.assertEqual(peer_timing(delivery, 1000, 181000),
+                         dict(delivery_seconds=34.52, observation_seconds=180))
+        self.assertIsNone(peer_delivery([silent], info))
+        self.assertIsNone(peer_timing(delivery, 40000, 181000)['delivery_seconds'])
+        self.assertEqual(peer_delivery([dict(answer, content='explain NO_REPLY')], info)['text'], 'explain NO_REPLY')
+
     def test_window_without_answer_is_gradable_only_with_complete_evidence(self):
         case = dict(meta=dict(id='test', timeout_seconds=1, grading_type='automated'),
                     entry_member='lead', sections={'Prompt': 'task'},
@@ -84,6 +96,8 @@ class PeerTests(unittest.TestCase):
                 output = FileOutput(tmp)
                 result = run(case, runtime, output)
                 self.assertEqual(result['peer_close_reason'], 'window')
+                self.assertIsNone(result['delivery_seconds'])
+                self.assertEqual(result['observation_seconds'], 1)
                 self.assertEqual(result['score'], 0 if complete else None)
                 self.assertEqual(result['grading_status'], 'completed' if complete else 'skipped')
                 self.assertEqual(json.loads((output.evidence / 'session.json').read_text()), native)

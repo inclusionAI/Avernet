@@ -21,6 +21,16 @@ def peer_delivery(rows, run):
     for row in reversed(rows):
         text = row.get('content')
         if (row.get('sender') == sender and row.get('role') == 'assistant'
-                and isinstance(text, str) and text.strip()):
+                and isinstance(text, str) and text.strip() not in ('', 'NO_REPLY')):
             return dict(sender=sender, timestamp=row['timestamp'], text=text.strip())
     return None
+
+
+def peer_timing(delivery, started_ms, cutoff_ms):
+    """Measure the candidate reply from dispatch, independently of grading and idle wait."""
+    elapsed = None
+    if delivery:
+        stamp = round(timestamp_key(delivery) * 1000)
+        if started_ms <= stamp <= cutoff_ms:
+            elapsed = (stamp - started_ms) / 1000
+    return dict(delivery_seconds=elapsed, observation_seconds=(cutoff_ms - started_ms) / 1000)

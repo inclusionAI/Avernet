@@ -50,7 +50,9 @@ Runner 负责本轮被测 Agent 的生命周期。基础服务由使用者管理
 - **Local** 通过各成员的 OpenClaw Gateway 查询本轮会话。全员执行结束后，连续观察至少 10 秒，期间出现新活动则重新计时。状态不明时等到案例时限。只清理本次创建的成员和临时群。
 - **Inhouse** 到达 `timeout_seconds` 后收卷，不终止远端 Bot 或群聊。Session 仍为 `running` 时也能评分。
 
-`peer_close_reason` 为 `idle`（本地空闲）或 `window`（窗口到期）。以 `peer_cutoff_ms` 为界，入口成员最后一条非空群答复作为交付候选。证据完整时，即使未作答也按案例规则评分。证据缺失或不稳定时跳过评分。
+`peer_close_reason` 为 `idle`（本地空闲）或 `window`（窗口到期）。以 `peer_cutoff_ms` 为界，入口成员最后一条非空群答复作为交付候选，跳过单独的 `NO_REPLY`。证据完整时，即使未作答也按案例规则评分。证据缺失或不稳定时跳过评分。
+
+`delivery_seconds` 从发题算到交付候选答复，缺少候选或时间不可核实时为 `null`。答复是否满足任务要求仍由案例评分判断。`observation_seconds` 记录观察时长，`bench_seconds` 记录 Runner 耗时（Local 不含独立评测 Agent，Inhouse 包含本次评分，离线重评不计归档等待时间）。
 
 Inhouse 离线重评仅支持使用采集时的 Runner 和原始 Case。跨版本对比请使用同一版本重新运行各组评测。
 

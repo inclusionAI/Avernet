@@ -11,7 +11,7 @@ from pathlib import Path
 
 from adapters.local.bcn import BcnAdapter
 from outputs.file import FileOutput
-from core.peer import freeze, peer_delivery
+from core.peer import freeze, peer_delivery, peer_timing
 
 
 class SandboxCLI(BcnAdapter):
@@ -188,6 +188,7 @@ def capture(job, members, output, client, strategy="manager-worker"):
 
 
 def evaluate(directory, bundle, output):
+    evaluation_start = time.monotonic()
     from inhouse_judge import score_rubric
     from core.grading import code_grade
     from core.transcript import build_transcript
@@ -250,6 +251,7 @@ def evaluate(directory, bundle, output):
             delivery = peer_delivery(messages, info)
             final = delivery['text'] if delivery else ''
             result.update(peer_delivery=delivery, peer_cutoff_ms=cutoff, peer_close_reason='window')
+            result.update(peer_timing(delivery, int(bundle['started_at'] * 1000), cutoff))
             bundle = dict(bundle, messages=messages, peer_answer=final)
         output.write_text('artifacts/final.md', final)
     output.write_json('artifacts/bcn-evidence.json', dict(run=info, result=result, messages=messages, session=session))
@@ -269,6 +271,10 @@ def evaluate(directory, bundle, output):
                 score_rubric(case, bundle, result)
         except (OSError, ValueError, KeyError, AttributeError, TypeError, subprocess.SubprocessError) as exc:
             result.update(grading_status='error', grading_error_type=type(exc).__name__)
+    if peer:
+        # Offline regrading excludes the gap between capture and evaluation.
+        capture_seconds = bundle['finished_at'] - bundle['started_at']
+        result['bench_seconds'] = round(capture_seconds + (time.monotonic() - evaluation_start), 3)
     output.write_json('run.json', info)
     output.write_json('result.json', result)
     output.progress(f"{status}; grading={result['grading_status']}; score={result['score']}; {output.directory}")
@@ -301,6 +307,10 @@ def render_report(bundle, result):
         lines.append(f"- 直连请求：{receipt['sender']} → {receipt['target']}")
     if 'peer_cutoff_ms' in result:
         lines.append(f"- P2P 评测窗口截止（毫秒）：{result['peer_cutoff_ms']}")
+        for key, label in [('delivery_seconds', '交付候选答复耗时'), ('observation_seconds', '观察时长'),
+                           ('bench_seconds', '采集与评分总耗时')]:
+            value = result.get(key)
+            lines.append(f'- {label}：{value:.2f} 秒' if value is not None else f'- {label}：暂无')
         final = (result.get('peer_delivery') or {}).get('text', '')
     else:
         final = final_text(session)

@@ -117,6 +117,14 @@ class StrategyTest(unittest.TestCase):
                 result = evaluate(case, bundle, FileOutput(root))
             self.assertEqual(result['breakdown']['automated']['connectivity'], expected)
             if strategy == 'peer-to-peer':
+                if expected:
+                    from inhouse import render_report
+                    self.assertEqual(result['delivery_seconds'], 34.52)
+                    self.assertEqual(result['observation_seconds'], 180)
+                    report = render_report(bundle, result)
+                    self.assertIn('34.52 秒', report)
+                    self.assertIn('> BCN_ACK_abcd1234', report)
+                    self.assertNotIn('NO_REPLY', report)
                 replay = json.loads((out.directory / 'capture.json').read_text())
                 with patch('inhouse_judge.score_rubric'):
                     self.assertEqual(evaluate(case, replay, FileOutput(root))['breakdown'], result['breakdown'])
@@ -177,7 +185,8 @@ class StrategyTest(unittest.TestCase):
         client.call.return_value = rows
         members = {'driver':'A','peer':'B'}
         self.exercise('peer-to-peer', 3, members, client, 0)
-        rows.append(dict(sender='A', timestamp=180000, role='assistant', content=ack))
+        rows.append(dict(sender='A', timestamp=34520, role='assistant', content=ack))
+        rows.append(dict(sender='A', timestamp=180000, role='assistant', content='NO_REPLY'))
         self.exercise('peer-to-peer', 3, members, client, 1)
         self.assertEqual(client.create.call_args.args[-1], 'peer-to-peer')
         rows[0]['content'] += ' Please echo ' + ack

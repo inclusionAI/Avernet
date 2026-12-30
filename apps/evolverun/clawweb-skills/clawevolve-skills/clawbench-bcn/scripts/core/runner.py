@@ -4,7 +4,7 @@ from .contracts import Runtime, Output
 from .grading import code_grade
 from .evaluation import evaluation_request
 from .transcript import build_transcript
-from .peer import freeze, peer_delivery
+from .peer import freeze, peer_delivery, peer_timing
 
 
 def run(case: dict, runtime: Runtime, output: Output, judge_timeout=120, poll_interval=2):
@@ -30,8 +30,10 @@ def run(case: dict, runtime: Runtime, output: Output, judge_timeout=120, poll_in
         output.write_json('run.json', info)
         started = time.monotonic()
         timeout = case['meta']['timeout_seconds']
-        deadline_ms = int((time.time() + timeout) * 1000)
+        submitted_at = time.time()
+        deadline_ms = int((submitted_at + timeout) * 1000)
         if info['strategy'] == 'peer_to_peer':
+            info['peer_started_ms'] = int(submitted_at * 1000)
             runtime.metadata['peer_deadline_ms'] = deadline_ms
         info.update(runtime.submit(case['sections']['Prompt'].strip(), case['entry_member']))
         info['phase'] = 'executing'
@@ -116,6 +118,7 @@ def run(case: dict, runtime: Runtime, output: Output, judge_timeout=120, poll_in
                 evidence['messages'] = rows
                 delivery = peer_delivery(rows, runtime.metadata)
                 result['peer_delivery'] = delivery
+                result.update(peer_timing(delivery, info['peer_started_ms'], result['peer_cutoff_ms']))
                 output.write_text('artifacts/final.md', delivery['text'] if delivery else '')
             output.write_json('evidence/session.json', evidence['session'])
             output.write_json('evidence/group-messages.json', evidence['messages'])
@@ -155,6 +158,10 @@ def run(case: dict, runtime: Runtime, output: Output, judge_timeout=120, poll_in
             progress('未满足正式收卷/证据条件，未评分；仍交接分析报告')
         result['report_status'] = 'awaiting_evaluation_agent'
         info.update(finished_at=time.time(), phase='finished')
+        if 'peer_cutoff_ms' in result:
+            result['bench_seconds'] = round(info['finished_at'] - info['started_at'], 3)
+            if not (result['evidence_stable'] and result['evidence_complete']):
+                result['delivery_seconds'] = None
         output.save_result(info, result)
         output.write_json('evaluation-request.json', evaluation_request(case))
         progress(f"执行={result['execution_status']}；评分={result['grading_status']}；得分={result['score'] if result['score'] is not None else '未评分'}")
