@@ -18,6 +18,8 @@
  * by the lossless projection, but its ORIGINAL spelling is hashed (including
  * whitespace, escapes, object order and numeric spelling). The projected JSON
  * is suitable for persistence but is not the fingerprint representation.
+ * A draft-preserving recovery appends a mode marker; ordinary save hashes
+ * retain their existing encoding.
  * The returned request is a synchronously copied, deeply frozen snapshot.
  * Subsequent candidate construction MUST use that snapshot, never the original
  * mutable input. This function does not store it or select Git configuration.
@@ -48,6 +50,8 @@ export type WorkflowSnapshotSaveRequest = Readonly<{
   requestId: string; actorId: string; workflowId: string; packId: string;
   repositoryId: string; sourceVersion: 'current' | 'draft'; sourceCommit: string;
   expectedSavedHead: string | null; expectedDraftToken: string; specJson: string; changes: readonly WorkflowSnapshotSaveChange[];
+  /** Reconcile Git against the exact existing database draft without modifying it. */
+  preserveDraft?: true;
 }>;
 export type WorkflowSnapshotSaveFingerprint = Readonly<{
   version: typeof WORKFLOW_SNAPSHOT_SAVE_REQUEST_VERSION;
@@ -58,10 +62,11 @@ export type WorkflowSnapshotSaveFingerprint = Readonly<{
 }>;
 
 function invalid(): never { throw new Error('Invalid workflow snapshot save request'); }
-function record(value: unknown, fields: readonly string[]): Record<string, unknown> {
+function record(value: unknown, required: readonly string[], optional?: string): Record<string, unknown> {
   if (!value || typeof value !== 'object' || types.isProxy(value) || Array.isArray(value)) return invalid();
   const proto = Object.getPrototypeOf(value);
   if (proto !== Object.prototype && proto !== null) return invalid();
+  const fields = optional && Object.hasOwn(value, optional) ? [...required, optional] : required;
   const keys = Reflect.ownKeys(value);
   if (keys.length !== fields.length || keys.some(key => typeof key !== 'string' || !fields.includes(key))) return invalid();
   const copy: Record<string, unknown> = Object.create(null);
@@ -96,7 +101,7 @@ function safePath(value: unknown): value is string {
 
 export function fingerprintWorkflowSnapshotSaveRequest(input: WorkflowSnapshotSaveRequest): WorkflowSnapshotSaveFingerprint {
   const v = record(input, ['requestId', 'actorId', 'workflowId', 'packId', 'repositoryId', 'sourceVersion',
-    'sourceCommit', 'expectedSavedHead', 'expectedDraftToken', 'specJson', 'changes']);
+    'sourceCommit', 'expectedSavedHead', 'expectedDraftToken', 'specJson', 'changes'], 'preserveDraft');
   if (typeof v.requestId !== 'string' || !REQUEST.test(v.requestId)
     || typeof v.actorId !== 'string' || !ACTOR.test(v.actorId)
     || !identifier(v.workflowId) || !identifier(v.packId)
@@ -111,6 +116,7 @@ export function fingerprintWorkflowSnapshotSaveRequest(input: WorkflowSnapshotSa
   if ((v.sourceVersion === 'draft' && v.expectedSavedHead !== v.sourceCommit)
     || (v.sourceVersion === 'current' && v.expectedSavedHead !== null && v.expectedSavedHead !== v.sourceCommit)) return invalid();
   const changes = array(v.changes);
+  if (Object.hasOwn(v, 'preserveDraft') && (v.preserveDraft !== true || v.sourceVersion !== 'draft' || changes.length)) return invalid();
   const seen = new Set<string>();
   const operations = new Map<string, 'delete' | 'create' | 'replace'>();
   let createCount = 0;
@@ -154,6 +160,7 @@ export function fingerprintWorkflowSnapshotSaveRequest(input: WorkflowSnapshotSa
     repositoryId: v.repositoryId, sourceVersion: v.sourceVersion, sourceCommit: v.sourceCommit,
     expectedSavedHead: typeof v.expectedSavedHead === 'string' ? v.expectedSavedHead : null,
     expectedDraftToken: v.expectedDraftToken, specJson: v.specJson, changes: Object.freeze(validatedChanges),
+    ...(v.preserveDraft === true ? { preserveDraft: true as const } : {}),
   });
   const projection = Object.freeze(projectWorkflowSnapshotJson(request.workflowId, request.specJson));
   // Every create/replace target is selected-Pack-relative and therefore its
@@ -168,7 +175,8 @@ export function fingerprintWorkflowSnapshotSaveRequest(input: WorkflowSnapshotSa
   const encoded = request.changes.map(change => change.operation === 'delete' ? [change.path, change.operation]
     : [change.path, change.operation, change.contentBase64, change.mode]);
   const encoding = JSON.stringify([request.actorId, request.workflowId, request.packId, request.repositoryId, request.sourceVersion,
-    request.sourceCommit, request.expectedSavedHead, request.expectedDraftToken, request.specJson, encoded]);
+    request.sourceCommit, request.expectedSavedHead, request.expectedDraftToken, request.specJson, encoded,
+    ...(request.preserveDraft ? ['preserveDraft'] : [])]);
   const inputHash = createHash('sha256').update(DOMAIN, 'utf8').update(encoding, 'utf8').digest('hex');
   return Object.freeze({ version: WORKFLOW_SNAPSHOT_SAVE_REQUEST_VERSION, inputHash, request, projection,
     operation: Object.freeze({ requestId: request.requestId, workflowId: request.workflowId, actorId: request.actorId, kind: 'save' as const, inputHash }) });

@@ -117,6 +117,19 @@ def _enrich(ctx, row, lookup, result):
     if not choice and not (spec.get("bot_experience") and spec.get("bot_eval_cases")):
         return result
     result.update(choice)
+    if (
+        spec["api"]
+        .get("bot_policy", {})
+        .get("delivery", {})
+        .get("auto_apply_best_to_draft")
+        and row["state"] == "completed"
+        and not p.get("next_round_run_id")
+    ):
+        result["auto_draft"] = (
+            (ctx.objects.read("auto-draft/" + row["id"], True) or {"status": "pending"})
+            if p.get("bot_eval_pair")
+            else {"status": "held", "reason": "no_evaluation"}
+        )
     if spec.get("bot_experience") and spec.get("bot_eval_cases"):
         try:
             profile = bot_profiles.lookup(ctx, spec)
@@ -605,6 +618,7 @@ def query_run(ctx, op, ids, q, row):
             for k in ("request", "inputs", "manifest", "release_id", "template_sha256")
         } | {
             **describe(ctx, row),
+            **({"bot_policy": api["bot_policy"]} if "bot_policy" in api else {}),
             "plugin_sha256": spec["plugin_sha256"],
             "runtime_sha256": spec["runtime_overlay_sha256"],
             "repo_pins": spec["repo_pins"],

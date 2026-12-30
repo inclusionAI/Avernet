@@ -1,4 +1,5 @@
 import type { GroupExecResolution } from '@/domain/collaboration/groupExecApprovals';
+import type { DeliveryStatusView } from '@/domain/collaboration/types';
 import { GroupExecApprovalService, type GroupExecApprovalSnapshot } from './groupExecApprovalService';
 import type { GroupQuestionResolution } from '@/domain/collaboration/groupQuestions';
 import { parseConnectSpeakingMode } from '@/domain/collaboration/speakingLease';
@@ -25,6 +26,7 @@ import {
   isDeliveryUpdatedFrame,
   isViewScopeChangedFrame,
   parseDeliveryStatusView,
+  parseQueueAdmission,
 } from './groupChatProviderHelpers';
 import { GroupQuestionService, type GroupQuestionSnapshot } from './groupQuestionService';
 
@@ -146,11 +148,10 @@ export class GroupChatProvider implements ChatProvider<GroupChatRequest> {
    */
   private pendingConnectFrameId?: string;
   /**
-   * 本连接周期在途的 chat.send 请求 id：服务端 ok:false 应答按 id 匹配后以
-   * chatSendError 广播给 UI（SDK 会静默吞掉请求失败——没有这层通知，用户
-   * 对"消息被服务端拒绝"毫无感知）。断开时整体清空。
+   * 本连接周期在途的 chat.send 请求 id 与消息预览。成功时合并入队回执，
+   * 失败时广播 chatSendError，断开时整体清空。
    */
-  private pendingChatSendFrameIds = new Set<string>();
+  private pendingChatSends = new Map<string, string>();
   private chatSendErrorListeners = new Set<(error: { code: string; message: string }) => void>();
   /**
    * 拥有问答状态的连接周期（inner 身份校验）：只有当前周期的 inner 能驱动 questionService。
@@ -162,7 +163,7 @@ export class GroupChatProvider implements ChatProvider<GroupChatRequest> {
   private connectionListeners = new Set<(event: ConnectionStatusEvent) => void>();
   private stateListeners = new Set<(state: GroupChatState) => void>();
   private viewScopeListeners = new Set<() => void>();
-  private deliveryListeners = new Set<(delivery: import('@/domain/collaboration/types').DeliveryStatusView) => void>();
+  private deliveryListeners = new Set<{ update: (delivery: DeliveryStatusView) => void; reset?: () => void }>();
   private unsubscribeInnerConnection?: () => void;
   private state: GroupChatState = { phase: 'idle', error: null };
   private bufferLiveEvents = true;
@@ -177,7 +178,9 @@ export class GroupChatProvider implements ChatProvider<GroupChatRequest> {
   constructor(options: GroupChatProviderOptions) {
     this.options = options;
     this.liveAllowed = options.liveEnabled ?? true;
-    this.historyPaginator = new GroupChatHistoryPaginator(options.sessionId, options.identityId);
+    this.historyPaginator = new GroupChatHistoryPaginator(options.sessionId, options.identityId, (row) => {
+      this.emitDeliveryUpdate(row);
+    });
     this.questionService = new GroupQuestionService({
       groupId: options.groupId,
       bcsSessionId: options.sessionId,
@@ -263,14 +266,23 @@ export class GroupChatProvider implements ChatProvider<GroupChatRequest> {
     };
   }
 
-  /** 订阅服务端 message.delivery.updated 投递状态变更事件。 */
+  /** 订阅历史快照、chat.send 回执与 message.delivery.updated，按同一投递版本合并。 */
   subscribeToDeliveryUpdates(
-    listener: (delivery: import('@/domain/collaboration/types').DeliveryStatusView) => void,
+    update: (delivery: DeliveryStatusView) => void,
+    reset?: () => void,
   ): () => void {
+    const listener = { update, reset };
     this.deliveryListeners.add(listener);
     return () => {
       this.deliveryListeners.delete(listener);
     };
+  }
+
+  /** 本地切换与服务端推送两条路径都先清除旧视角的预览和在途回执。 */
+  invalidateDeliveryScope(): void {
+    this.pendingChatSends.clear();
+    this.historyPaginator.invalidateDeliveryScope();
+    this.deliveryListeners.forEach((listener) => listener.reset?.());
   }
 
   /**
@@ -337,8 +349,8 @@ export class GroupChatProvider implements ChatProvider<GroupChatRequest> {
     this.viewScopeListeners.forEach((listener) => listener());
   }
 
-  private emitDeliveryUpdate(delivery: import('@/domain/collaboration/types').DeliveryStatusView): void {
-    this.deliveryListeners.forEach((listener) => listener(delivery));
+  private emitDeliveryUpdate(delivery: DeliveryStatusView): void {
+    this.deliveryListeners.forEach((listener) => listener.update(delivery));
   }
 
   /**
@@ -462,7 +474,10 @@ export class GroupChatProvider implements ChatProvider<GroupChatRequest> {
       if (target.method === 'connect') params.view_actor_id = this.options.identityId;
       if (target.method === 'chat.send') {
         params.sessionKey = sessionId;
-        if (typeof target.id === 'string') this.pendingChatSendFrameIds.add(target.id);
+        if (typeof target.id === 'string') {
+          const preview = typeof params.message === 'string' ? params.message.slice(0, 200) : '';
+          this.pendingChatSends.set(target.id, preview);
+        }
         // lease_required 会话：服务端要求 chat.send 携带本会有效租约；临期（≤5s）
         // 租约不注入——服务端逐条判定为权威，前端不据此放宽发送。
         const leaseParams = this.speakingLeaseService.usableLeaseParams(Date.now());
@@ -487,13 +502,18 @@ export class GroupChatProvider implements ChatProvider<GroupChatRequest> {
     const originalOnMessage = transport.onMessage.bind(transport);
     transport.onMessage = (msg: unknown) => {
       if (!this.liveAllowed || this.inner !== inner) return;
-      // chat.send 请求失败可见化：ok:false 应答按在途 id 匹配后广播错误。
+      // 按在途请求 id 关联入队回执及提交失败。
       // 不吃帧——SDK 照常收到应答，这里只做旁路通知。
       // 叠加兜底：id 追踪未接住（补丁时序/帧路径边角）但话术是已知提交侧
       // 拒绝（"speaking lease …"等只可能源自消息提交流）的失败帧同样广播。
-      if (this.isChatSendErrorResponse(msg) || isChatSendRejectionFrame(msg)) {
+      const pending = this.isPendingChatSendResponse(msg);
+      if (pending && msg.ok) {
+        const preview = this.pendingChatSends.get(msg.id) ?? '';
+        this.pendingChatSends.delete(msg.id);
+        for (const row of parseQueueAdmission(msg.payload, preview)) this.emitDeliveryUpdate(row);
+      } else if (pending || isChatSendRejectionFrame(msg)) {
         const frame = msg as { id?: string; error?: { code?: string; message?: string } };
-        if (typeof frame.id === 'string') this.pendingChatSendFrameIds.delete(frame.id);
+        if (typeof frame.id === 'string') this.pendingChatSends.delete(frame.id);
         const error = frame.error ?? {};
         this.chatSendErrorListeners.forEach((listener) =>
           listener({
@@ -517,6 +537,7 @@ export class GroupChatProvider implements ChatProvider<GroupChatRequest> {
         return;
       }
       if (isViewScopeChangedFrame(msg)) {
+        this.invalidateDeliveryScope();
         this.emitViewScopeChanged();
         void this.reconnect();
         return;
@@ -560,7 +581,7 @@ export class GroupChatProvider implements ChatProvider<GroupChatRequest> {
     this.transportGeneration += 1;
     this.questionScopeInner = null;
     this.pendingConnectFrameId = undefined;
-    this.pendingChatSendFrameIds.clear();
+    this.pendingChatSends.clear();
     this.questionService.resetConnection();
     this.execApprovalService.resetConnection();
     this.speakingLeaseService.resetConnection();
@@ -589,16 +610,17 @@ export class GroupChatProvider implements ChatProvider<GroupChatRequest> {
     );
   }
 
-  /** 在途 chat.send 的失败应答识别：res、ok=false、id 命中本周期在途集合。 */
-  private isChatSendErrorResponse(msg: unknown): msg is {
+  /** 只认本连接周期内尚未收到应答的 chat.send。 */
+  private isPendingChatSendResponse(msg: unknown): msg is {
     id: string;
-    error?: { code?: string; message?: string };
+    ok: boolean;
+    payload?: unknown;
   } {
     if (typeof msg !== 'object' || msg === null) return false;
     const candidate = msg as Record<string, unknown>;
-    if (candidate.type !== 'res' || candidate.ok !== false) return false;
+    if (candidate.type !== 'res' || typeof candidate.ok !== 'boolean') return false;
     return (
-      typeof candidate.id === 'string' && this.pendingChatSendFrameIds.has(candidate.id)
+      typeof candidate.id === 'string' && this.pendingChatSends.has(candidate.id)
     );
   }
 

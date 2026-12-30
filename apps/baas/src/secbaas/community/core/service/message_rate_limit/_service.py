@@ -16,8 +16,8 @@ from secbaas.community.spi.message_rate_limit_policy import (
 from secbaas.community.spi.message_rate_limiter import (
     BotMessageRateLimiter,
     MessageRateLimitDecision,
-    MessageRateLimitPolicy,
     MessageRateLimiterUnavailableError,
+    MessageRateLimitPolicy,
 )
 
 logger = get_logger("core-service")

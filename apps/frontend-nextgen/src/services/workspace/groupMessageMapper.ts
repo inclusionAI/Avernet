@@ -1,6 +1,7 @@
 import type { DeliveryStatusView } from '@/domain/collaboration/types';
 import type { SessionMessageData } from '@/services/backendApi/collaboration/sessionController';
 import type { Block, ChatMessage, TextBlock, ToolExecutionBlock, ToolStep } from '@tc-chat/core';
+import { isSilentReply } from './groupSilentReply';
 import { imageAttachmentsToBlocks } from './messageBlockBuilder';
 import { extractMessageContent, isToolError, normalizeTimestamp, stringifyToolValue, type ToolResultMeta } from './messageMapperHelpers';
 import { sessionFileService } from './sessionFileService';
@@ -154,6 +155,12 @@ export function mapGroupHistoryMessages(dtos: GroupHistoryDto[], sessionId?: str
     if (prev) {
       const newStep = isToolResult(dto) ? toolResultToToolStep(dto) : null;
       let blocks: Block[] = [...(prev.blocks ?? [])];
+      // 每条历史记录独立判定，避免控制词拼入同轮正文。单独的静默记录保留原 id 和分页时间戳。
+      const text = newStep || isSilentReply(content) ? '' : content;
+      if (text && isSilentReply(prev.content)) {
+        blocks = blocks.filter((block) => block.type !== 'text');
+        prev.content = '';
+      }
       blocks.push(
         ...imageAttachmentsToBlocks(dto.attachments, {
           resolveAttachmentUrl: (attachment) => {
@@ -166,11 +173,11 @@ export function mapGroupHistoryMessages(dtos: GroupHistoryDto[], sessionId?: str
       );
       if (newStep) {
         blocks = upsertToolStep(blocks, newStep);
-      } else if (content) {
-        blocks.push({ type: 'text', content } as TextBlock);
+      } else if (text) {
+        blocks.push({ type: 'text', content: text } as TextBlock);
+        prev.content = [prev.content, text].filter(Boolean).join('\n');
       }
       prev.blocks = blocks;
-      prev.content = [...(prev.content ? [prev.content] : []), content].filter(Boolean).join('\n');
       if (isPending) {
         prev.status = 'streaming';
         prev.extra = { ...prev.extra, bcsPending: true, metadata: dto.metadata };

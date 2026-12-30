@@ -2,7 +2,7 @@ import { UserSearchDropdown } from '@/components/Admin/SpaceMemberList/UserSearc
 import { Button } from '@/components/ui/Button';
 import { Empty } from '@/components/ui/Empty';
 import { Input } from '@/components/ui/Input';
-import { Modal, ModalContent, ModalFooter, ModalHeader, ModalTitle } from '@/components/ui/Modal';
+import { Modal, ModalContent, ModalDescription, ModalFooter, ModalHeader, ModalTitle } from '@/components/ui/Modal';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/Select';
 import { Switch } from '@/components/ui/Switch';
 import type { BotDomain } from '@/domain/botWorkshop';
@@ -82,59 +82,87 @@ export function BotAccessModal(props: Props) {
     <Modal open onOpenChange={(open) => !open && !(mode === 'space' && loading) && onClose()}>
       <ModalContent size="lg">
         <ModalHeader>
-          <ModalTitle>
-            {title} · {bot.name}
-          </ModalTitle>
+          <ModalTitle>{mode === 'space' ? title : `${title} · ${bot.name}`}</ModalTitle>
+          {mode === 'space' ? <ModalDescription>{bot.name}</ModalDescription> : null}
         </ModalHeader>
         {mode === 'space' ? (
-          <div className="space-y-4">
-            <div className="flex rounded-lg bg-muted p-1">
-              <Button
-                variant={spaceMode === 'existing' ? 'secondary' : 'ghost'}
-                size="sm"
-                className="flex-1"
-                disabled={loading || Boolean(props.createdSpace)}
-                onClick={() => setSpaceMode('existing')}
-              >
-                迁移到已有团队
-              </Button>
-              <Button
-                variant={spaceMode === 'create' ? 'secondary' : 'ghost'}
-                size="sm"
-                className="flex-1"
-                disabled={loading}
-                onClick={() => setSpaceMode('create')}
-              >
-                创建新团队
-              </Button>
-            </div>
-            {spaceMode === 'existing' ? (
-              <Select value={spaceId} onValueChange={setSpaceId}>
-                <SelectTrigger aria-label="目标空间">
-                  <SelectValue placeholder="请选择目标空间" />
-                </SelectTrigger>
-                <SelectContent>
-                  {spaces.map((space) => (
-                    <SelectItem key={space.id} value={String(space.id)}>
-                      {space.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            ) : (
-              <div className="space-y-2">
-                <Input
-                  disabled={loading || Boolean(props.createdSpace)}
-                  value={teamName}
-                  onChange={(event) => setTeamName(event.target.value)}
-                  placeholder="新团队名称"
+          <div className="space-y-6">
+            <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-3 text-sm">
+              <dt className="text-muted-foreground">当前归属</dt>
+              <dd className="m-0">{bot.spaceName || (bot.spaceKind === 'personal' ? '个人空间' : '团队空间')}</dd>
+              <dt className="text-muted-foreground">负责人</dt>
+              <dd className="m-0">{bot.ownerName || bot.ownerId || '—'}</dd>
+              <dt className="text-muted-foreground">{bot.needsSpaceMigration ? '协作成员（历史）' : '协作成员'}</dt>
+              <dd className="m-0 break-words">
+                {loading ? '加载中…' : props.migrationError ? '加载失败' : collaborators
+                  .filter((member) => member.userId !== bot.ownerId)
+                  .map((member) => `${member.name}（${member.role === 'admin' ? '共同管理员' : '编辑者'}）`)
+                  .join('、') || '无'}
+              </dd>
+            </dl>
+            <fieldset className="grid grid-cols-1 gap-4 border-t border-border pt-5 sm:grid-cols-2">
+              <legend className="sr-only">变更方式</legend>
+              <label className="flex items-center gap-2.5 text-sm">
+                <input
+                  type="radio"
+                  name="bot-migration-mode"
+                  className="accent-primary"
+                  checked={spaceMode === 'create'}
+                  disabled={loading}
+                  onChange={() => setSpaceMode('create')}
                 />
-                <p className="m-0 text-xs text-muted-foreground">将创建团队空间，添加成员后把 Bot 迁入该团队。</p>
+                创建新团队空间
+              </label>
+              <label className="flex items-center gap-2.5 text-sm">
+                <input
+                  type="radio"
+                  name="bot-migration-mode"
+                  className="accent-primary"
+                  checked={spaceMode === 'existing'}
+                  disabled={loading || Boolean(props.createdSpace)}
+                  onChange={() => setSpaceMode('existing')}
+                />
+                迁移到已有团队空间
+              </label>
+            </fieldset>
+            {spaceMode === 'existing' ? (
+              <div className="space-y-3">
+                <label htmlFor="bot-migration-target" className="text-sm font-medium">目标团队空间</label>
+                <Select value={spaceId} onValueChange={setSpaceId}>
+                  <SelectTrigger id="bot-migration-target" aria-label="目标空间">
+                    <SelectValue placeholder="请选择目标空间" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {spaces.map((space) => (
+                      <SelectItem key={space.id} value={String(space.id)}>
+                        {space.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-sm leading-relaxed text-muted-foreground">
+                  编辑 Bot 须同时具备目标空间访问权限和 Bot 编辑权限。
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-5">
+                <div className="space-y-2">
+                  <label htmlFor="bot-migration-name" className="text-sm font-medium">新团队空间名称</label>
+                  <Input
+                    id="bot-migration-name"
+                    maxLength={128}
+                    disabled={loading || Boolean(props.createdSpace)}
+                    value={teamName}
+                    onChange={(event) => setTeamName(event.target.value)}
+                    placeholder="请输入新团队空间名称"
+                  />
+                </div>
+                <p className="m-0 text-sm leading-relaxed text-muted-foreground">将创建团队空间，添加成员后把 Bot 迁入该团队。</p>
                 {props.migrationError ? <p role="alert" className="text-sm text-destructive">{props.migrationError}，请关闭后重试。</p> : null}
                 {props.createdSpace ? <p className="text-sm text-muted-foreground">团队已创建，确认可继续添加成员及迁移。关闭后已创建的团队和已添加的成员会保留。</p> : null}
-                <section className="space-y-2 border-t border-border pt-3" aria-label="新团队空间成员">
-                  <p className="text-sm font-medium">新团队空间成员（待添加）</p>
-                  <p className="text-xs text-muted-foreground">{bot.ownerName || bot.ownerId} · 团队空间管理员</p>
+                <section className="space-y-4 border-t border-border pt-5" aria-label="新团队空间成员">
+                  <p className="text-sm font-medium">新团队空间成员</p>
+                  <p className="text-xs text-muted-foreground">{bot.ownerName || bot.ownerId} · Bot 负责人 / 团队空间管理员</p>
                   <UserSearchDropdown
                     disabled={loading || Boolean(props.migrationError)}
                     disabledUserIds={[bot.ownerId ?? '', ...migrationMembers.map((member) => member.userId)]}
@@ -142,9 +170,10 @@ export function BotAccessModal(props: Props) {
                       user.userId === bot.ownerId || items.some((item) => item.userId === user.userId)
                         ? items : [...items, { userId: user.userId, name: user.nickName || user.displayName || user.userId }])}
                   />
-                  <div className="max-h-44 space-y-1 overflow-y-auto">
+                  {migrationMembers.length > 0 ? <p className="text-sm font-medium">待添加成员</p> : null}
+                  <div className="max-h-52 space-y-2 overflow-y-auto">
                     {migrationMembers.map((member) => (
-                      <div key={member.userId} className="flex items-center justify-between gap-2 rounded-md border border-border p-2">
+                      <div key={member.userId} className="flex items-center justify-between gap-2 rounded-md border border-border px-3 py-2.5">
                         <span className="truncate text-sm">{member.name}（{member.userId}）</span>
                         <Button variant="ghost" size="icon" aria-label={`移除待添加成员 ${member.name}`}
                           disabled={loading || Boolean(props.addedMigrationMemberIds?.includes(member.userId))}
@@ -312,7 +341,7 @@ export function BotAccessModal(props: Props) {
                   : props.onRequestAccess(reason.trim()))
               }
             >
-              {loading || operation === 'request' ? '处理中…' : '确认'}
+              {loading || operation === 'request' ? '处理中…' : mode === 'space' ? '确认变更' : '确认'}
             </Button>
           ) : null}
         </ModalFooter>

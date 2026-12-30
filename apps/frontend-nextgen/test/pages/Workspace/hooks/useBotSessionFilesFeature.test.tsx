@@ -182,6 +182,27 @@ it('对话资源面板点击外部收起，入口再次点击不会先关闭又�
   expect(drawer).toHaveStyle({ width: '0px' });
 });
 
+it('botResourceTab:false（Bot 编辑调试抽屉口径）不渲染「资源来源」Tab，数据源保持停用', () => {
+  function Fixture() {
+    const feature = useBotSessionFilesFeature(bot, session, 'human_900003', jest.fn(), undefined, {
+      subjectScoped: false,
+      botResourceTab: false,
+    });
+    return (
+      <>
+        <button type="button" onClick={feature.openFileDrawer}>资源入口</button>
+        {feature.featureNode}
+      </>
+    );
+  }
+  render(<Fixture />);
+  fireEvent.click(screen.getByText('资源入口'));
+  // 单视图：无来源 Tab；会话文件的列表视图原样。
+  expect(screen.queryByRole('tablist', { name: '资源来源' })).not.toBeInTheDocument();
+  // 数据源 hook 收到 enabled:false——抽屉打开也不探测根目录。
+  expect(mockedUseBotSessionBotResources.mock.calls.at(-1)?.[0]).toMatchObject({ enabled: false });
+});
+
 it('资源目录文件「引用」：路径文本直插输入框收件位并收抽屉提示（替代 复制→关面板→粘贴）', () => {
   // mockReturnValue 而非 Once：开抽屉/切 Tab 触发多次重渲染，Once 会在第二次调用后
   // 回落到 beforeEach 的空目录默认值，目录树渲染成「工作区为空」。

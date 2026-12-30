@@ -143,12 +143,6 @@ class DeviceBindingRepository(Protocol):
         sandbox_id: str,
     ) -> "DeviceBindingRecord | None": ...
 
-    def get_binding_by_sandbox_id_like(
-        self,
-        *,
-        sandbox_id_prefix: str,
-    ) -> "DeviceBindingRecord | None": ...
-
     def list_by_device_id(
         self,
         *,

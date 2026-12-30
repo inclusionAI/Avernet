@@ -129,8 +129,7 @@ CREATE TABLE IF NOT EXISTS `baas_bot_run_queue_chunk` (
   `content` mediumtext DEFAULT NULL COMMENT 'chunk 内容 (JSON 或纯文本)',
   `metadata` text DEFAULT NULL COMMENT 'chunk 元数据 JSON (engine_frame 等)',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_run_seq` (`run_id`, `seq`) ,
-  KEY `idx_run_seq` (`run_id`, `seq`)
+  UNIQUE KEY `uk_run_seq` (`run_id`, `seq`)
 ) COMMENT = 'Bot 队列流式 chunk';
 
 CREATE TABLE IF NOT EXISTS `baas_bot_session` (

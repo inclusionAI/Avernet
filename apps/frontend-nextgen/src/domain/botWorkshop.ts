@@ -387,7 +387,8 @@ export type BotManagementVerb =
   | 'engine_restart'
   | 'upgrade'
   | 'open_folder'
-  | 'activate';
+  | 'activate'
+  | 'leave_collaboration';
 
 /** 重启发布的发布阶段：仅 prestable/online 存在已发布 runtime（Avernet #1911 词表口径）。 */
 export type BotPublishRestartStage = 'prestable' | 'online';

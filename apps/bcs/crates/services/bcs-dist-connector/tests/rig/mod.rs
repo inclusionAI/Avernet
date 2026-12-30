@@ -329,6 +329,8 @@ pub struct LocalPeers {
     pub engines: Mutex<HashMap<String, ConnectorEngine>>,
     /// Every handoff offered, as `<partition> -> <target node>`.
     pub offers: Mutex<Vec<String>>,
+    /// Every raw `HandoffRequest` offered, in order.
+    pub requests: Mutex<Vec<bcs_service_api::port::repo::distributed::ownership::HandoffRequest>>,
     /// While set, an offer never gets an answer.
     pub hang: std::sync::atomic::AtomicBool,
     /// Nodes whose offers never get an answer (listed peers that hang).
@@ -352,6 +354,7 @@ impl bcs_service_api::port::dist_runtime::DistPeerPort for LocalPeers {
             .lock()
             .unwrap()
             .push(format!("{} -> {}", request.from.shard.0, target.instance.node));
+        self.requests.lock().unwrap().push(request.clone());
         let silent = self.silent.lock().unwrap().contains(&target.instance.node);
         if silent || self.hang.load(std::sync::atomic::Ordering::SeqCst) {
             std::future::pending::<()>().await;
@@ -430,11 +433,7 @@ impl Rig {
     }
 
     pub fn board_config(&self) -> bcs_dist_connector_store::DispatchBoardConfig {
-        let mut board = config(self.partitions);
-        // This Connector also takes over its own unacked hints quickly.
-        board.reclaim_every = Duration::from_millis(20);
-        board.reclaim_min_idle = Duration::from_millis(20);
-        board
+        config(self.partitions)
     }
 
     pub fn inbox(&self) -> Arc<StoreInboxProducer> {

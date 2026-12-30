@@ -7,7 +7,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Optional
 
 from agentclaw.community.core.bot_management.addressing import BotAddressResolverProtocol, ResolvedBotContext
-from agentclaw.community.core.bot_collaborator.errors import BotNotFoundError
+from agentclaw.community.core.bot_collaborator.errors import BotNotFoundError, PermissionDeniedError
 from agentclaw.community.core.bot_management.errors import BotAddressNotFoundError
 
 from sqlalchemy.exc import IntegrityError
@@ -352,6 +352,18 @@ class CollaboratorLockService(CollaboratorLockServiceProtocol):
         """生成会话锁键：session:{bot_id}:{owner_id}:{session_id}。"""
         return f"session:{bot_id}:{owner_id}:{session_id}"
 
+    def _authorized_session_lock_key(
+        self, bot_id: str, owner_id: str, session_id: str, user_id: str,
+    ) -> str:
+        address = self._resolve_address(bot_id=bot_id, legacy_owner_id=owner_id)
+        permission = self._collab_service.check_collaborator_permission(
+            bot_id=bot_id, owner_id=owner_id, user_id=user_id, required_level=PermissionLevel.MEMBER,
+        )
+        if not permission["has_permission"]:
+            logger.warning("[session_lock] Member access denied: bot_id=%s, user=%s", bot_id, user_id)
+            raise PermissionDeniedError("无权访问该 Bot 的会话锁")
+        return self._make_session_lock_key(bot_id, address.entity_id, session_id)
+
     def acquire_session_lock(
         self,
         bot_id: str,
@@ -365,9 +377,7 @@ class CollaboratorLockService(CollaboratorLockServiceProtocol):
         2. 锁已存在但他人持有 -> 返回 None
         3. 锁不存在 -> 获取并返回；并发冲突返回 None
         """
-        lock_key = self._make_session_lock_key(bot_id, self._resolve_address(
-            bot_id=bot_id, legacy_owner_id=owner_id
-        ).entity_id, session_id)
+        lock_key = self._authorized_session_lock_key(bot_id, owner_id, session_id, user_id)
         existing = self._lock_repo.get_by_key(lock_key)
         if existing:
             if existing.holder_user_id == user_id:
@@ -406,9 +416,7 @@ class CollaboratorLockService(CollaboratorLockServiceProtocol):
         force: bool = False,
     ) -> bool:
         """释放会话锁。仅持有者可释放（force=True 除外）。锁不存在视为已释放，返回 True。"""
-        lock_key = self._make_session_lock_key(bot_id, self._resolve_address(
-            bot_id=bot_id, legacy_owner_id=owner_id
-        ).entity_id, session_id)
+        lock_key = self._authorized_session_lock_key(bot_id, owner_id, session_id, user_id)
         lock = self._lock_repo.get_by_key(lock_key)
         if not lock:
             return True
@@ -430,9 +438,7 @@ class CollaboratorLockService(CollaboratorLockServiceProtocol):
         user_id: str,
     ) -> BotCollabLockRecord:
         """原子抢夺会话锁，替换当前持锁者。"""
-        lock_key = self._make_session_lock_key(bot_id, self._resolve_address(
-            bot_id=bot_id, legacy_owner_id=owner_id
-        ).entity_id, session_id)
+        lock_key = self._authorized_session_lock_key(bot_id, owner_id, session_id, user_id)
         existing = self._lock_repo.get_by_key(lock_key)
         previous_holder = existing.holder_user_id if existing else None
         lock = self._lock_repo.steal(lock_key, user_id)
@@ -451,9 +457,7 @@ class CollaboratorLockService(CollaboratorLockServiceProtocol):
     ) -> SessionLockInfoResult:
         """获取会话锁状态。直接按 lock_key 查锁，不依赖"是否有协作者"短路。"""
 
-        lock_key = self._make_session_lock_key(bot_id, self._resolve_address(
-            bot_id=bot_id, legacy_owner_id=owner_id
-        ).entity_id, session_id)
+        lock_key = self._authorized_session_lock_key(bot_id, owner_id, session_id, user_id)
         lock = self._lock_repo.get_by_key(lock_key)
         if not lock:
             return SessionLockInfoResult(locked=False, lock=None, holder_name=None, is_mine=False)

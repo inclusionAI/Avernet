@@ -113,12 +113,15 @@ impl Host {
                 let partition = self.queue.partition_of(&did);
                 let proof = self.own_partition(partition, &me).await?;
                 let mut hints = self.queue.notifications(pool.clone(), me.clone()).await?;
-                hints.assign(&[partition]);
+                hints.assign(&[PartitionAssignment {
+                    claim: proof.clone(),
+                    resume_cursor: None,
+                }]);
                 for hint in hints
                     .receive(NonZeroU32::new(16).unwrap_or(NonZeroU32::MIN), Duration::from_millis(50))
                     .await?
                 {
-                    hints.ack(&hint).await?;
+                    hints.mark_handled(&hint);
                 }
                 let ClaimOutcome::Acquired(mut held) = self
                     .queue
@@ -324,6 +327,7 @@ impl Host {
                 from: current.claim,
                 target: me.clone(),
                 grace: Duration::from_secs(5),
+                resume_cursor: None,
             })
             .await?
         else {

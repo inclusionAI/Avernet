@@ -4,9 +4,12 @@
 message delivery. The [polling handler](../../src/secbaas/community/adapters/web/routers/open_api/message_router.py)
 checks the API key, bot policy, and stored key prefix before returning run data.
 The same router also exposes `POST /openapi/v1/messages/{message_id}/abort`,
-which resolves the stored run and delegates to the transport-neutral
-`BotRunAbortService`; it does **not** import the BCN protocol or call the
-engine client directly.
+which validates ownership and delegates to the transport-neutral
+`BotRunAbortService.abort_by_run_id(bot_id, message_id)`; it does **not** import
+the BCN protocol or call the engine client directly. It cancels PENDING/RUNNING
+runs found by exact run ID, including runs without a queue row. A terminal run
+returns HTTP 410 `{"code": "run_terminated", ...}` carrying the stored session;
+an unknown run returns HTTP 404.
 An absent run still produces HTTP 404; a key-prefix mismatch still produces a
 business error with `data: null`.
 An idempotent duplicate delivery (`message_id` already stored) returns the

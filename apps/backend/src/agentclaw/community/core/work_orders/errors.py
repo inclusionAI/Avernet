@@ -77,6 +77,10 @@ class WorkOrderFriendRequestTerminalError(WorkOrderError):
     pass
 
 
+class WorkOrderFriendBotUnavailableError(WorkOrderFriendRequestTerminalError):
+    """BCN explicitly reports that a Bot required by the request no longer exists."""
+
+
 class WorkOrderLocalFinalizeError(WorkOrderError):
     """Remote decision confirmed, local persistence failed or outcome is uncertain."""
 

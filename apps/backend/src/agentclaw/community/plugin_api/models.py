@@ -155,6 +155,23 @@ class BotModel(Base):
             "is_delete",
             "id",
         ),
+        # The create_all mirror of the operator migration
+        # core/bot_management/sql/2026_12_29_search_bots_gmt_create_index.sql:
+        # covers BotRepository.search_bots (repository
+        # implementations/bot/search.py) equality filters on
+        # (avernet_tenant, env, bot_type, is_delete) — with avernet_tenant
+        # injected by the repo-wide read guard — followed by ORDER BY
+        # gmt_create DESC, avoiding full-table scans on ac_bots.
+        # Existing databases require the operator SQL migration; create_all
+        # only creates this index on new tables.
+        Index(
+            "idx_bots_search_gc",
+            "avernet_tenant",
+            "env",
+            "bot_type",
+            "is_delete",
+            "gmt_create",
+        ),
         UniqueConstraint(
             "bot_id",
             "entity_id",

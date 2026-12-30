@@ -12,6 +12,7 @@ from agentclaw.community.core.evolution_runs.experience_exporter import (
 from ..mount_loop import enqueue_mounted
 from . import (
     bot_catalog,
+    bot_run_policy,
     candidate_history,
     bot_profiles,
     datasets,
@@ -24,7 +25,7 @@ from .cases import conditions, parse_cases
 from .catalog import resolve
 from .deployed_runtime import runtime_dir
 from .objects import digest, encode, require
-from .policy import MountedPolicy
+from .policy import BOT_EVALUATION_SECONDS, MountedPolicy
 from .protocols import Failure, MountRuntime, Rejected, RoundJournal, RuntimeDigest
 from .bot_access import owner_enabled, owner_request, target_address
 from .releases import identity_owner
@@ -163,7 +164,7 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
     require(
         set(request)
         <= set(
-            "name strategy_ref release_id execution_mode target inputs dataset feedback params budget evaluation".split()
+            "name strategy_ref release_id execution_mode target inputs dataset feedback params budget evaluation delivery".split()
         )
     )
     owner = ctx.actor.owner
@@ -184,6 +185,7 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
     kind = target["kind"]
     require(kind in ("repo", "bot"))
     is_repo = kind == "repo"
+    require(not is_repo or "delivery" not in request, "invalid_delivery")
     mode = request["execution_mode"]
     require(
         mode in ("strategy_only", "strategy_and_eval")
@@ -251,7 +253,8 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
         info.get("input_schema", {}).get("required_aliases", []),
         info.get("resources"),
     )
-    budget = request.get("budget", {})
+    policy = None if is_repo else bot_run_policy.resolve(cfg, info, request)
+    budget = policy["budget"] if policy else request.get("budget", {})
     require(isinstance(budget, dict), "invalid_budget")
     try:
         wakes = wakeup_limit(budget)
@@ -260,8 +263,11 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
     rounds = budget.get("max_rounds", 1)
     timeout = budget.get("strategy_timeout_s", cfg.strategy_timeout_s)
     require(
-        set(budget) <= {"strategy_timeout_s", "max_rounds", "max_strategy_wakeups"}
-        and (is_repo or "max_strategy_wakeups" not in budget)
+        (
+            not is_repo
+            or set(budget)
+            <= {"strategy_timeout_s", "max_rounds", "max_strategy_wakeups"}
+        )
         and type(rounds) is int
         and 1 <= rounds <= 10
         and type(timeout) is int
@@ -347,6 +353,7 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
         bot = ctx.resolve_bot(BotExperienceSnapshotSpec(**exp))
         if (
             automatic
+            or policy["delivery"]["auto_apply_best_to_draft"]
             or history
             or options["include_sessions"]
             or options["include_feedback"]
@@ -375,6 +382,9 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
         require(isinstance(goal, str) and 0 < len(goal.strip()) <= 4000, "invalid_goal")
         params = {
             "agent_backend": "host",
+            **bot_run_policy.strategy_args(
+                info, args, budget, datasets.strategy_manifest(ctx, approved)
+            ),
             "goal": goal,
             "target_path": cfg.bot_target_path,
             "days": options["days"],
@@ -387,7 +397,13 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
         }
     config = request.get("evaluation")
     if config is not None:
+        if policy:
+            config = bot_run_policy.bind_config(config, policy)
+            if automatic:
+                config.setdefault("timeout_s", BOT_EVALUATION_SECONDS)
         config, ev = _bind_evaluation(ctx, kind, config)
+        if policy:
+            policy["evaluation"]["timeout_s"] = ev["eval_timeout_s"]
         request = request | {"evaluation": config}
     else:
         ev = {
@@ -433,6 +449,8 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
         "origin": origin,
         "mode": mode,
     }
+    if policy:
+        spec["api"]["bot_policy"] = policy
     if automatic:
         spec["api"]["owner_source"] = True
         if config:
@@ -519,7 +537,22 @@ def append(ctx, source, body, seed, fingerprint):
     require(not api.get("parent_run_id"))
     config = {k: v for k, v in body.items() if k != "candidate_id"}
     kind = api["request"]["target"]["kind"]
+    if kind == "bot":
+        # The target profile owns its deadline. A retry supplies its own
+        # frozen timeout explicitly, even when the source used a different one.
+        prior = {
+            k: v
+            for k, v in api.get("bot_policy", {}).get("evaluation", {}).items()
+            if k in bot_run_policy.RETRIES
+        }
+        options = bot_run_policy.resolve(
+            ctx.cfg, {"run_defaults": {"evaluation": prior}}, {"evaluation": config}
+        )
+        api.setdefault("bot_policy", options)["evaluation"] = options["evaluation"]
+        config = bot_run_policy.bind_config(config, options)
     config, ev = _bind_evaluation(ctx, kind, config)
+    if kind == "bot":
+        api["bot_policy"]["evaluation"]["timeout_s"] = ev["eval_timeout_s"]
     options = ev.pop("scoring", None)
     api.pop("profile_publisher", None)
     api.pop("shared_profile_ref", None)
@@ -553,6 +586,9 @@ def append(ctx, source, body, seed, fingerprint):
             Failure.CONFLICT,
         )
         api["baseline"] = baseline
+    if "bot_policy" in api:
+        api["bot_policy"]["delivery"] = {"auto_apply_best_to_draft": False}
+        api["request"].pop("delivery", None)
     api.update(parent_run_id=source["id"], mode="evaluation", candidate_id=cid)
     api["request"]["evaluation"] = config
     data = enqueue(

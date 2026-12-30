@@ -263,6 +263,11 @@ async def list_files(
             entity_id=eid, bot_id=ebid, engine_type=eeng, path=path, publish_id=publish_id,
             device_uuid=device_uuid,
         )
+    except (DeviceOfflineError, DeviceConnectionUnavailableError) as e:
+        # Same contract as the read/download/preview handlers in this router:
+        # a device-layer temporary unavailability is a 503 for the caller, not
+        # an unhandled 500.
+        raise HTTPException(status_code=503, detail="Device temporarily unavailable") from e
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return FileListResponse(path=path, items=[FileItem(**i) for i in items])

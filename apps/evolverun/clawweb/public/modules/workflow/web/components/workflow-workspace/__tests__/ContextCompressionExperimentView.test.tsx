@@ -90,9 +90,10 @@ describe('ContextCompressionExperimentView', () => {
     const allMetrics = screen.getByRole('region', { name: '算法对比' })
     const row = within(allMetrics).getAllByRole('row')[1]
     expect(within(row).getByRole('rowheader', { name: 'summary' })).toBeInTheDocument()
-    expect(within(row).getAllByRole('cell').map(cell => cell.textContent).slice(3, 16)).toEqual([
-      '60.0% (n=1)', '1 (n=1)', '40 ms (n=2)', '1,000 (n=1)', '400 (n=1)', '600 (n=1)', '40.0% (n=1)',
-      '0.92 (n=1)', '0.75 (n=2)', '1 (n=2)', '1 (n=2)', '0 (n=2)', '12 ms (n=2)',
+    expect(within(row).getAllByRole('cell').map(cell => cell.textContent).slice(3, -1)).toEqual([
+      '60.0% (n=1)', '1 (n=1)', '40 ms (n=2)', '1,000 (n=1)', '400 (n=1)', '600 (n=1)',
+      '40.0% (n=1)', '600 (n=1)', '—', '—', '—', '0.92 (n=1)', '0.75 (n=2)',
+      '1 (n=2)', '1 (n=2)', '0 (n=2)', '12 ms (n=2)',
     ])
 
     fireEvent.click(tab('Case 明细'))
@@ -142,7 +143,7 @@ describe('ContextCompressionExperimentView', () => {
     await screen.findByText(/Case 明细仅显示当前页/)
 
     fireEvent.click(pager('Case').getByRole('button', { name: '下一页' }))
-    expect((await screen.findAllByText('case-page-two')).length).toBeGreaterThan(0)
+    expect(await screen.findAllByText('case-page-two')).toHaveLength(2)
     expect(pager('Case').getByRole('button', { name: '下一页' })).toBeDisabled()
     expect(request).toHaveBeenCalledWith(`${apiPath}/bench-1/cases?offset=2&limit=2`, { credentials: 'include' })
     fireEvent.click(screen.getByRole('button', { name: '查看 case' }))
@@ -157,7 +158,7 @@ describe('ContextCompressionExperimentView', () => {
     expect(screen.getByLabelText('location')).toHaveTextContent('benchMetricOffset=1')
     fireEvent.click(tab('Case 明细'))
     fireEvent.click(pager('Case').getByRole('button', { name: '上一页' }))
-    expect((await screen.findAllByText('case-a')).length).toBeGreaterThan(0)
+    expect(await screen.findAllByText('case-a')).toHaveLength(2)
 
     fireEvent.click(pager('运行列表').getByRole('button', { name: '下一页' }))
     expect(await screen.findByRole('heading', { name: '第二页实验' })).toBeInTheDocument()

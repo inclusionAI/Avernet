@@ -8,16 +8,20 @@ import '@testing-library/jest-dom/jest-globals';
 import { act, renderHook, waitFor } from '@testing-library/react';
 
 const mockLoadReady = jest.fn();
-const mockToastError = jest.fn();
+const mockFetchBlob = jest.fn();
 
 jest.mock('@/services/workspace/botSessionFileService', () => ({
   botSessionFileService: {
     loadReady: (...args: unknown[]) => mockLoadReady(...(args as [])),
+    fetchBlob: (...args: unknown[]) => mockFetchBlob(...(args as [])),
   },
   isLargeBotSessionFile: () => false,
 }));
 
-jest.mock('sonner', () => ({ toast: { error: mockToastError } }));
+// sonner mock 工厂不得引用任何外部变量（含 @jest/globals 的 jest，hoist 时序坑）：
+// 用例内经 require('sonner') 反向取回同一 mock 对象再 spyOn。
+jest.mock('sonner', () => ({ toast: { error: () => undefined } }));
+
 
 function makeFile(resourceId: string, displayName: string): BotSessionFileView {
   return {
@@ -42,7 +46,6 @@ function readyFiles(): string[] {
 describe('useBotSessionFiles（单聊会话文件 hook）', () => {
   beforeEach(() => {
     mockLoadReady.mockReset();
-    mockToastError.mockClear();
     useBotSessionFileStore.getState().resetForSession();
     useBotSessionFileStore.setState({ isLoadingList: false });
   });
@@ -197,4 +200,62 @@ it('文件列表透传 online stage', async () => {
     await result.current.refresh();
   });
   expect(mockLoadReady).toHaveBeenLastCalledWith('bot', 's1', 'viewer', 'entity', 'viewer', 'online', undefined);
+});
+
+describe('downloadFile（小文件 blob 落地，替代直链锚点）', () => {
+  const clickSpies: HTMLAnchorElement[] = [];
+  const objectUrls: string[] = [];
+
+  const originalCreateObjectURL = URL.createObjectURL;
+  const originalRevokeObjectURL = URL.revokeObjectURL;
+
+  beforeEach(() => {
+    mockFetchBlob.mockReset();
+    useBotSessionFileStore.getState().resetForSession();
+    objectUrls.length = 0;
+    clickSpies.length = 0;
+    // jsdom 无 blob URL：本地桩 + 捕获锚点点击目标，断言 download 语义不再依赖跨域直链。
+    // createObjectURL/revokeObjectURL 在 jsdom 未实现（undefined），直接桩上函数而非 spyOn。
+    URL.createObjectURL = () => {
+      const url = `blob:mock-${objectUrls.length}`;
+      objectUrls.push(url);
+      return url;
+    };
+    URL.revokeObjectURL = () => undefined;
+    jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function mockClick(this: HTMLAnchorElement) {
+      clickSpies.push(this);
+    });
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    URL.createObjectURL = originalCreateObjectURL;
+    URL.revokeObjectURL = originalRevokeObjectURL;
+  });
+
+  it('以 attachment 口径取 blob，经 objectURL 锚点 download 触发本地下载', async () => {
+    mockFetchBlob.mockResolvedValue({ ok: true, data: new Blob(['x']) });
+    const { result } = renderHook(() => useBotSessionFiles('bot', 's1', 'u1', 'owner-1', 'u1'));
+    const file = makeFile('r1', '结果报告.json');
+    await act(async () => {
+      await result.current.downloadFile(file);
+    });
+    expect(mockFetchBlob).toHaveBeenCalledWith('bot', 's1', 'r1', 'u1', 'owner-1', 'attachment', undefined, undefined, 'u1');
+    expect(clickSpies).toHaveLength(1);
+    expect(clickSpies[0].download).toBe('结果报告.json');
+    expect(clickSpies[0].href).toContain('blob:mock-0');
+  });
+
+  it('取 blob 失败走错误提示，不触发下载', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { toast } = require('sonner') as { toast: { error: (msg: string) => void } };
+    const toastErrorSpy = jest.spyOn(toast, 'error');
+    mockFetchBlob.mockResolvedValue({ ok: false, error: { code: 'x', friendlyMessage: '下载失败', canRetry: false } });
+    const { result } = renderHook(() => useBotSessionFiles('bot', 's1', 'u1'));
+    await act(async () => {
+      await result.current.downloadFile(makeFile('r1', 'a.json'));
+    });
+    expect(toastErrorSpy).toHaveBeenCalledWith('下载失败');
+    expect(clickSpies).toHaveLength(0);
+  });
 });

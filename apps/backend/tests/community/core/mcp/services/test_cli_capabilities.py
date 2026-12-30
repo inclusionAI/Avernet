@@ -12,8 +12,27 @@ from agentclaw.community.core.mcp.services.cli_capabilities import (
     CliCapabilityManifestResolver,
     merge_cli_scope,
 )
-from agentclaw.community.core.mcp.services._defaults import get_default_cli_items
+from agentclaw.community.core.mcp.services._defaults import (
+    clear_registered_default_capabilities,
+    get_default_cli_items,
+    register_default_cli_items,
+)
 from agentclaw.community.plugin_api.passport import extract_cli_items
+
+
+@pytest.fixture
+def injected_aicoding_cli_defaults():
+    clear_registered_default_capabilities()
+    register_default_cli_items(
+        "aicoding",
+        (
+            {"cli_code": "injected-cli", "cli_name": "injected-cli", "cli_desc": "Injected CLI"},
+        ),
+    )
+    try:
+        yield
+    finally:
+        clear_registered_default_capabilities()
 
 
 MANIFEST = (
@@ -69,9 +88,12 @@ def test_supported_profiles_resolve_default_clis() -> None:
     assert resolver.is_supported_profile("openclaw", None) is True
 
 
-def test_generalcc_preserves_legacy_aicoding_clis_at_creation() -> None:
+def test_generalcc_preserves_legacy_aicoding_clis_at_creation(
+    injected_aicoding_cli_defaults,
+) -> None:
     """YAML registration supplements, rather than replaces, the create-time defaults."""
     assert get_default_cli_items("claude_code", "generalCC") == get_default_cli_items("aicoding")
+    assert [item["cli_code"] for item in get_default_cli_items("aicoding")] == ["injected-cli"]
 
 
 def test_history_wins_while_sparse_caller_override_wins_identity() -> None:

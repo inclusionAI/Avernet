@@ -27,9 +27,7 @@ from agentclaw.community.core.bot_collaborator.services.collaborator_lock_servic
 from agentclaw.community.core.bot_collaborator.services.collaborator_service import (
     CollaboratorService,
 )
-from agentclaw.community.core.bot_inventory.policies.combo_policy import (
-    assert_service_upgrade,
-)
+from agentclaw.community.core.bot_inventory.policies.combo_policy import assert_service_upgrade
 from agentclaw.community.core.bot_management.services.bot_service import BotService
 from agentclaw.community.core.bot_management.engines.registry import resolve_published_status_ext
 from agentclaw.community.core.devices.errors import (
@@ -515,7 +513,9 @@ class ServicePublicationFacade(ServicePublicationFacadeRollbackMixin, ServicePub
         )
         if bot.get("bot_type") == "service":
             raise ServicePublicationConflictError("bot is already a service bot")
-        decision = assert_service_upgrade(str(bot.get("active_engine") or ""))
+        decision = assert_service_upgrade(
+            str(bot.get("active_engine") or ""), template_type=bot.get("template_type")
+        )
         if bot.get("bot_type") == "desktop" or not decision.ok:
             raise ServicePublicationUnsupportedError(
                 decision.reason or "local bots cannot be serviced"

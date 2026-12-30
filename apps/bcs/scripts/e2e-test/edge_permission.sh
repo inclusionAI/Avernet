@@ -174,10 +174,9 @@ test_ep_bot_search() {
     _api_authed "GET" "/bots/search?tc_bot=false&limit=50" "" "$ceo_token"
     warn "bots/search?tc_bot=false: status=$HTTP_STATUS"
 
-    # Anonymous: no Bearer → forced public scope, empty friend set.
+    # Anonymous search must succeed without a Bearer token.
     _api_authed "GET" "/bots/search?limit=10" "" ""
-    warn "bots/search anonymous (public scope): status=$HTTP_STATUS"
-    TESTS_TOTAL=$((TESTS_TOTAL + 1))
+    assert_status "bots/search anonymous returns 200" 200
 
     # Bad-param branches (BadRequest validation paths) — still hit the endpoint.
     _api_authed "GET" "/bots/search?limit=999" "" "$ceo_token"

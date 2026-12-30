@@ -86,11 +86,18 @@ async def test_delete_uses_one_parent_listing(entry, listing_status, status, del
         records.delete_file_record.assert_awaited_once_with(path="scripts/sql")
     else:
         if listing_status == 500 and file_system is BaasDeviceFileSystem:
+            # Since the list_dir 5xx classification, this path raises the typed
+            # DeviceConnectionUnavailableError instead of a raw httpx error, so
+            # the openapi_v1 envelope table (responses.py) reports its own
+            # message for that class. Status code and business code stay
+            # 502/502000; nothing is deleted and the parent listing is still
+            # the only device call — the Teclaw row below keeps the generic
+            # no-classification counterexample.
             response = await delete()
             assert response.status_code == status
             assert json.loads(response.body) == {
                 "code": 502000,
-                "message": "Upstream service error",
+                "message": "Device connection temporarily unavailable",
                 "data": None,
                 "request_id": "",
             }

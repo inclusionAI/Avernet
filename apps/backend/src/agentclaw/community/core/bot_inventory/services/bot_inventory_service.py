@@ -38,6 +38,7 @@ from agentclaw.community.core.bot_collaborator.models import PermissionLevel
 from agentclaw.community.core.bot_collaborator.collaboration_scope import is_personal_cloud_collaboration_candidate
 from agentclaw.community.core.workspace.runtime_identity import (
     AICODING_ENGINE_FORM,
+    is_openclaw_profile,
     normalize_runtime_engine,
     uses_aicoding_runtime,
 )
@@ -307,7 +308,8 @@ class BotInventoryService(BotInventoryServiceProtocol):
         engine: str | None,
         bot_ids: list[str] | None = None,
     ) -> list[Mapping[str, Any]]:
-        engines = _cloud_fetch_engines(engine)
+        profile_filter = is_openclaw_profile("openclaw", engine)
+        engines = ["openclaw"] if profile_filter else _cloud_fetch_engines(engine)
         rows: list[Mapping[str, Any]] = []
         for eng in engines:
             rows.extend(
@@ -326,6 +328,11 @@ class BotInventoryService(BotInventoryServiceProtocol):
             rows = _select_aicoding_runtime_rows(rows)
         visible: list[Mapping[str, Any]] = []
         for row in rows:
+            # Split runtime variants before pagination, never on a single page.
+            if profile_filter and row.get("template_type") != engine:
+                continue
+            if engine == "openclaw" and is_openclaw_profile(engine, row.get("template_type")):
+                continue
             if row.get("bot_type") not in (None, "", "personal", "service"):
                 continue
             try:

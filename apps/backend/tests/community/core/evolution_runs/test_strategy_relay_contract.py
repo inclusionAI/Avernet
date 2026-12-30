@@ -425,3 +425,209 @@ async def test_follow_up_belongs_to_the_original_slot(run, monkeypatch, mode):
     assert [c.args[0] for c in runtime.chat.await_args_list] == [REQUEST["input"]] + (
         [strategy_wakeup.WAKE_MESSAGE] if enabled else []
     )
+
+
+@pytest.mark.parametrize("mismatch", [False, True])
+async def test_dispatcher_shutdown_reattaches_confirmed_slot(run, mismatch):
+    import asyncio
+    from uuid import uuid4
+
+    run.row["deadline"] = time.time() + 3600
+
+    def move(row, state, payload):
+        assert run.row["fence"] == row["fence"]
+        run.row = row | {"state": state, "payload": payload, "fence": uuid4().hex}
+        return run.row
+
+    journal = NS(get=lambda *_: run.row, move=move)
+    started = asyncio.Event()
+
+    async def block(prompt):
+        started.set()
+        await asyncio.Event().wait()
+
+    first = Runtime(run.store)
+    first.chat.side_effect = block
+    first._resume_chat = AsyncMock()
+    task = asyncio.create_task(first.run_slot(run.row, journal, 0, "pin", REQUEST))
+    await asyncio.wait_for(started.wait(), 5)
+    second = Runtime(run.store)
+    second._resume_chat = AsyncMock(return_value="resumed")
+    assert await second.run_slot(run.row, journal, 0, "pin", REQUEST) is None
+    await first.shutdown()
+    await asyncio.gather(task, return_exceptions=True)
+    assert run.row["payload"]["execution_lease"]["until"] == 0
+    if mismatch:
+        second.child["device_id"] = "changed"
+        with pytest.raises(StrategyBotError, match="binding_mismatch"):
+            await second.run_slot(run.row, journal, 0, "pin", REQUEST)
+        second._resume_chat.assert_not_awaited()
+    else:
+        for _ in range(2):
+            assert (
+                await second.run_slot(run.row, journal, 0, "pin", REQUEST) == "resumed"
+            )
+        second._resume_chat.assert_awaited_once()
+        assert second._resume_chat.await_args.args[-1]["session"] == "session"
+    first.chat.assert_awaited_once()
+    second.chat.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "scope,seconds,limit", [("bot", 60, 50), ("bot", 3600, 600), ("repo", 200, 110)]
+)
+async def test_recovery_preserves_slot_budget(run, scope, seconds, limit, monkeypatch):
+    import asyncio
+    from uuid import uuid4
+    from agentclaw.community.core.evolution_runs.control import strategy_runtime
+
+    now = time.time()
+    clock = NS(now=now)
+    monkeypatch.setattr(strategy_runtime, "time", NS(time=lambda: clock.now))
+    run.row.update(scope=scope, deadline=now + seconds)
+    run.row["payload"]["mount_state"]["deadline_ts"] = now + seconds
+
+    def move(row, state, payload):
+        run.row = row | {"state": state, "payload": payload, "fence": uuid4().hex}
+        return run.row
+
+    journal = NS(get=lambda *_: run.row, move=move)
+    runtime = Runtime(run.store)
+    runtime._resume_chat = AsyncMock(return_value="resumed")
+    runtime._exchange_prompt = AsyncMock(return_value="answer")
+    assert await runtime.run_slot(run.row, journal, 0, "pin", REQUEST) == "answer"
+    assert runtime._exchange_prompt.await_args.args[-1] == limit
+    key = ROOT + "/strategy-chat/0"
+    assert json.loads(run.store[key + ".started"])["until"] == now + limit
+    del run.store[key + ".result"]
+    clock.now += 20
+    observed = []
+
+    def timed(duration):
+        observed.append(duration)
+        return asyncio.timeout(duration)
+
+    monkeypatch.setattr(
+        strategy_runtime,
+        "asyncio",
+        NS(
+            timeout=timed,
+            create_task=asyncio.create_task,
+            wait=asyncio.wait,
+            to_thread=asyncio.to_thread,
+        ),
+    )
+    assert await runtime.run_slot(run.row, journal, 0, "pin", REQUEST) == "resumed"
+    assert observed == pytest.approx([limit - 20], abs=0.002)
+    runtime._exchange_prompt.assert_awaited_once()
+    runtime._resume_chat.assert_awaited_once()
+
+
+@pytest.mark.parametrize("scope,seconds", [("bot", 10), ("repo", 90)])
+async def test_expired_slot_does_not_claim_or_prepare(run, scope, seconds):
+    run.row.update(scope=scope, deadline=time.time() + seconds)
+    run.row["payload"]["mount_state"]["deadline_ts"] = run.row["deadline"]
+    runtime = Runtime(run.store)
+    runtime._resume_chat = AsyncMock()
+    runtime._prepare = AsyncMock()
+    with pytest.raises(StrategyBotError, match="strategy_deadline"):
+        await runtime.run_slot(run.row, NS(get=lambda *_: run.row), 0, "pin", REQUEST)
+    runtime._prepare.assert_not_awaited()
+    assert ROOT + "/strategy-chat/0.started" not in run.store
+
+
+async def test_poll_during_result_settlement_waits_for_lease_owner(run, monkeypatch):
+    import asyncio
+    from uuid import uuid4
+    from agentclaw.community.core.evolution_runs.control import strategy_runtime
+
+    now = time.time()
+    clock = NS(now=now)
+    monkeypatch.setattr(strategy_runtime, "time", NS(time=lambda: clock.now))
+    run.row.update(deadline=now + 60)
+    run.row["payload"]["mount_state"]["deadline_ts"] = now + 60
+
+    def move(row, state, payload):
+        run.row = row | {"state": state, "payload": payload, "fence": uuid4().hex}
+        return run.row
+
+    journal = NS(get=lambda *_: run.row, move=move)
+    first = Runtime(run.store)
+    second = Runtime(run.store)
+    first._resume_chat = second._resume_chat = AsyncMock()
+    settling, release = asyncio.Event(), asyncio.Event()
+    validate = first._validate_binding
+
+    async def pause(*args):
+        if first.chat.await_count:
+            settling.set()
+            await release.wait()
+        await validate(*args)
+
+    first._validate_binding = pause
+    task = asyncio.create_task(first.run_slot(run.row, journal, 0, "pin", REQUEST))
+    await asyncio.wait_for(settling.wait(), 5)
+    try:
+        for elapsed in (50, 52, 56):
+            clock.now = now + elapsed
+            assert await second.run_slot(run.row, journal, 0, "pin", REQUEST) is None
+    finally:
+        release.set()
+        await task
+    assert await second.run_slot(run.row, journal, 0, "pin", REQUEST) == "answer"
+    first.chat.assert_awaited_once()
+    second.chat.assert_not_awaited()
+    second._resume_chat.assert_not_awaited()
+
+
+async def test_unleased_slot_settles_without_new_dispatch(run, monkeypatch):
+    from agentclaw.community.core.evolution_runs.control import strategy_runtime
+
+    now = time.time()
+    clock = NS(now=now)
+    monkeypatch.setattr(strategy_runtime, "time", NS(time=lambda: clock.now))
+    key = ROOT + "/strategy-chat/0"
+    run.store[key + ".started"] = json.dumps({"digest": "pin", "until": now}).encode()
+    runtime = Runtime(run.store)
+    args = run.row, NS(get=lambda *_: run.row), 0, "pin", REQUEST
+    for elapsed in (0, 4.99):
+        clock.now = now + elapsed
+        assert await runtime.run_slot(*args) is None
+    clock.now = now + 5
+    with pytest.raises(StrategyBotError, match="strategy_delivery_uncertain"):
+        await runtime.run_slot(*args)
+    runtime.chat.assert_not_awaited()
+
+
+async def test_bot_slot_persists_each_wake_and_stops_on_json(run, monkeypatch):
+    from contextlib import asynccontextmanager
+    from agentclaw.community.core.evolution_runs.control import strategy_wakeup
+
+    runtime = Runtime(run.store)
+    row = run.row
+    row["payload"]["spec"]["api"] = {
+        "manifest": [],
+        "request": {"budget": {}},
+        "bot_policy": {
+            "budget": {"max_strategy_wakeups": 2, "strategy_idle_timeout_s": 0.01}
+        },
+    }
+    journal = NS(get=lambda *_: row)
+    result = 'RSI_FINAL_JSON={"should_change":false}'
+    runtime.chat.side_effect = ["working", result]
+
+    @asynccontextmanager
+    async def rpc(bot):
+        yield AsyncMock()
+
+    runtime._session_rpc = rpc
+    probe = AsyncMock(return_value=(None, strategy_wakeup.SessionState.IDLE))
+    monkeypatch.setattr(
+        "agentclaw.community.core.evolution_runs.control.strategy_runtime.inspect_session",
+        probe,
+    )
+    for _ in range(2):
+        assert await runtime.run_slot(row, journal, 0, "digest", REQUEST) == result
+    assert runtime.chat.await_count == 2
+    assert probe.await_args.kwargs == {"idle": 0.01, "bot": True}
+    assert len([k for k in run.store if k.endswith(".wake-1")]) == 1

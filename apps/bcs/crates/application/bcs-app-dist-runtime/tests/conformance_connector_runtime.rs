@@ -86,6 +86,7 @@ async fn a_handoff_is_forwarded_only_from_the_source_owner_to_this_incarnation()
         },
         target: instance(target),
         grace: Duration::from_secs(1),
+        resume_cursor: None,
     };
     let wrong_source = facade.accept_handoff(instance("conn-02"), request("conn-03")).await.unwrap_err();
     assert_eq!(wrong_source.code, "peer_instance_mismatch");

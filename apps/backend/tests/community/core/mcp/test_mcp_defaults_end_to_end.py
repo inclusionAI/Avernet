@@ -18,9 +18,33 @@ from unittest.mock import MagicMock
 import pytest
 
 from agentclaw.community.core.skill_center.capability_state_contract import BotCapabilitySnapshot
+from agentclaw.community.core.mcp.services._defaults import (
+    clear_registered_default_capabilities,
+    register_default_mcp_servers,
+)
 
 
 BCS_MCP_SERVER_CODE = "mcp.ant.agentclawscs.bcs_mcp"
+
+_INJECTED_AICODING_MCP_SERVERS = (
+    {"server_code": "mcp.injected.alpha", "name": "Injected Alpha", "description": "injected alpha"},
+    {"server_code": BCS_MCP_SERVER_CODE, "name": "BCN协作服务", "description": "用于BCN群聊中bot间协作"},
+    {"server_code": "hitl"},
+    {"server_code": "clawmind"},
+)
+_INJECTED_AICODING_CODES = tuple(s["server_code"] for s in _INJECTED_AICODING_MCP_SERVERS)
+
+
+@pytest.fixture(autouse=True)
+def _clean_registered_defaults():
+    clear_registered_default_capabilities()
+    yield
+    clear_registered_default_capabilities()
+
+
+@pytest.fixture
+def injected_aicoding_mcp_defaults():
+    register_default_mcp_servers("aicoding", _INJECTED_AICODING_MCP_SERVERS)
 
 
 class TestMcpDefaultsPerEngineEndToEnd:
@@ -73,9 +97,9 @@ class TestMcpDefaultsPerEngineEndToEnd:
     # ------------------------------------------------------------------
 
     def test_collect_bot_active_mcps_aicoding_returns_aicoding_defaults(
-        self, mock_skill_set_repo, mock_skill_repo, tmp_path
+        self, injected_aicoding_mcp_defaults, mock_skill_set_repo, mock_skill_repo, tmp_path
     ):
-        """aicoding engine must load its own default MCP list."""
+        """aicoding engine must load its registered default MCP list."""
         service = self._make_service(
             "aicoding", mock_skill_set_repo, mock_skill_repo, tmp_path
         )
@@ -84,21 +108,20 @@ class TestMcpDefaultsPerEngineEndToEnd:
         )
         codes = [m["server_code"] for m in mcps]
 
-        # Must contain aicoding-specific servers
-        assert "mcp.ant.arkai.assistantmcpserver" in codes
-        assert "mcp.ant.arkai.dimamcpserver" in codes
-        assert BCS_MCP_SERVER_CODE in codes
-        # Removed legacy server must no longer be present
-        assert "mcp.ant.secaibase.secknowledgemcpserver" not in codes
-        # AICoding now intentionally keeps the full coding default MCP list.
-        assert "mcp.ant.antcodemcp.code.mcpserver" in codes
-        assert "mcp.ant.antprocessai.anttaskmcp" in codes
-        assert "mcp.ant.homistudio.meetmcp" in codes
-        assert "hitl" in codes
-        assert "clawmind" in codes
-        assert "mcp.ant.faas.aixjiter.CodeUserMCP" in codes
-        assert codes.count("mcp.ant.faas.aixjiter.AixArchBotMCP") == 1
-        assert len(codes) == 22
+        assert codes == list(_INJECTED_AICODING_CODES)
+        assert {m["server_code"]: m for m in mcps}["mcp.injected.alpha"]["name"] == "Injected Alpha"
+
+    def test_collect_bot_active_mcps_aicoding_without_registration_is_empty(
+        self, mock_skill_set_repo, mock_skill_repo, tmp_path
+    ):
+        """aicoding has no built-in roster; unregistered is fail-closed empty."""
+        service = self._make_service(
+            "aicoding", mock_skill_set_repo, mock_skill_repo, tmp_path
+        )
+        mcps = service.collect_bot_active_mcps(
+            entity_id="u1", bot_id="b1", user_id="u1", engine_type="aicoding"
+        )
+        assert mcps == []
 
     def test_collect_bot_active_mcps_openclaw_returns_openclaw_defaults(
         self, mock_skill_set_repo, mock_skill_repo, tmp_path
@@ -136,7 +159,7 @@ class TestMcpDefaultsPerEngineEndToEnd:
         assert mcps == []
 
     def test_collect_bot_active_mcps_engine_type_overrides_service_default(
-        self, mock_skill_set_repo, mock_skill_repo, tmp_path
+        self, injected_aicoding_mcp_defaults, mock_skill_set_repo, mock_skill_repo, tmp_path
     ):
         """When service is openclaw but call uses aicoding, must use aicoding list."""
         # Service initialized as openclaw
@@ -149,20 +172,14 @@ class TestMcpDefaultsPerEngineEndToEnd:
         )
         codes = [m["server_code"] for m in mcps]
 
-        # Must return aicoding list, including the full coding defaults.
-        assert "mcp.ant.arkai.assistantmcpserver" in codes
-        assert "mcp.ant.antprocessai.anttaskmcp" in codes
-        assert "mcp.ant.antcodemcp.code.mcpserver" in codes
-        assert BCS_MCP_SERVER_CODE in codes
-        assert "hitl" in codes
-        assert "clawmind" in codes
+        assert codes == list(_INJECTED_AICODING_CODES)
 
     # ------------------------------------------------------------------
     # collect_bot_mcps
     # ------------------------------------------------------------------
 
     def test_collect_bot_mcps_aicoding_returns_aicoding_defaults(
-        self, mock_skill_set_repo, mock_skill_repo, tmp_path
+        self, injected_aicoding_mcp_defaults, mock_skill_set_repo, mock_skill_repo, tmp_path
     ):
         """collect_bot_mcps with aicoding must load aicoding defaults."""
         service = self._make_service(
@@ -173,18 +190,8 @@ class TestMcpDefaultsPerEngineEndToEnd:
         )
         codes = [m["server_code"] for m in mcps]
 
-        assert "mcp.ant.arkai.assistantmcpserver" in codes
-        assert "mcp.ant.arkai.dimamcpserver" in codes
-        assert BCS_MCP_SERVER_CODE in codes
-        assert "mcp.ant.secaibase.secknowledgemcpserver" not in codes
-        assert "mcp.ant.antcodemcp.code.mcpserver" in codes
-        assert "mcp.ant.antprocessai.anttaskmcp" in codes
-        assert "hitl" in codes
-        assert "clawmind" in codes
-        assert "mcp.ant.faas.aixjiter.AixCodingMemoryMCP" in codes
-        assert "mcp.ant.faas.aixjiter.CodeUserMCP" in codes
-        assert codes.count("mcp.ant.faas.aixjiter.AixArchBotMCP") == 1
-        assert len(codes) == 22
+        assert codes == list(_INJECTED_AICODING_CODES)
+        assert {m["server_code"]: m for m in mcps}["mcp.injected.alpha"]["description"] == "injected alpha"
 
     def test_collect_bot_mcps_openclaw_returns_openclaw_defaults(
         self, mock_skill_set_repo, mock_skill_repo, tmp_path
@@ -209,7 +216,7 @@ class TestMcpDefaultsPerEngineEndToEnd:
     # ------------------------------------------------------------------
 
     def test_get_set_mcp_servers_aicoding_with_default_skill_set(
-        self, mock_skill_set_repo, mock_skill_repo, tmp_path
+        self, injected_aicoding_mcp_defaults, mock_skill_set_repo, mock_skill_repo, tmp_path
     ):
         """get_set_mcp_servers with aicoding engine_type on default skill set returns aicoding defaults."""
         service = self._make_service(
@@ -225,15 +232,7 @@ class TestMcpDefaultsPerEngineEndToEnd:
         )
         codes = [m["server_code"] for m in mcps]
 
-        assert "mcp.ant.arkai.assistantmcpserver" in codes
-        assert "mcp.ant.secaibase.secknowledgemcpserver" not in codes
-        assert BCS_MCP_SERVER_CODE in codes
-        assert "hitl" in codes
-        assert "mcp.ant.faas.aixjiter.AixCodingMemoryMCP" in codes
-        assert "mcp.ant.faas.aixjiter.CodeUserMCP" in codes
-        assert codes.count("mcp.ant.faas.aixjiter.AixArchBotMCP") == 1
-        assert "clawmind" in codes
-        assert len(codes) == 22
+        assert codes == list(_INJECTED_AICODING_CODES)
 
     def test_get_set_mcp_servers_openclaw_with_default_skill_set(
         self, mock_skill_set_repo, mock_skill_repo, tmp_path

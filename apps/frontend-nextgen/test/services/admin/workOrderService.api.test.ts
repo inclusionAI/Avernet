@@ -165,3 +165,13 @@ describe('审批详情分类不依赖可选事件字段', () => {
     expect((await workOrderService.getDetail(30001)).data).toBeUndefined();
   });
 });
+
+
+it('returns the terminal remark when approval closes a missing-Bot request', async () => {
+  wc.submitWorkOrderApproval.mockResolvedValue({
+    data: { status: 'REJECTED', review_remark: '相关 Bot 已不存在，该好友申请已失效' },
+  });
+  expect(await workOrderService.approve(681)).toEqual({
+    data: true, notice: '相关 Bot 已不存在，该好友申请已失效',
+  });
+});

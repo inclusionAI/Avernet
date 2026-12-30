@@ -122,6 +122,8 @@ pub struct Host {
     /// The Direct story's Connectors, in start order, reachable by each
     /// other through this channel.
     pub connectors: Arc<ConnectorPeers>,
+    /// Live state for the dual-Connector abnormal membership-loss E2E branch.
+    pub connector_loss_stage: Option<super::direct_connector_e2e::MembershipLossStage>,
     pub runner: Arc<Runner>,
     pub workers: Vec<Worker>,
     pub supervisor: DispatchSupervisor,
@@ -240,6 +242,7 @@ impl Host {
             send_permit_clock,
             partitions,
             connectors: Arc::new(ConnectorPeers::default()),
+            connector_loss_stage: None,
             dispatch,
             runner: Arc::new(Runner::default()),
             workers: vec![],

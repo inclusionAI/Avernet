@@ -99,8 +99,14 @@ archive and successful responses delete it after streaming, with the root folder
 prefixed to each archive member. OpenAPI limits are 5000 files, 100 MB per file
 and 500 MB total, enforced from listing sizes before reads and again over
 streamed bytes; exceeding them returns 413 `"Directory too large to download"`.
-A provider 404 for a missing directory becomes HTTP 404 `"Resource not found"`,
-while other provider failures map to 502.
+The walk also has a soft 45-second wall-clock budget
+(`directory_download_guards.DIRECTORY_DOWNLOAD_TIME_BUDGET_SECONDS`, checked
+before each device round-trip; `time_budget=None` opts out) and stops when the
+caller disconnects. A spent budget answers HTTP 503 with the public envelope
+`Service Unavailable` (the internal detail is `"Directory download exceeded the
+time budget"`), and a disconnected caller gets a bare 499 response; abort-probe
+failures are fail-open. A provider 404 for a missing directory becomes HTTP 404
+`"Resource not found"`, while other provider failures map to 502.
 
 `ResourceFileService.iter_directory_files` walks the device filesystem
 level-by-level and applies the directory-download filter: dotfiles are skipped
@@ -109,5 +115,7 @@ at every level, hidden system names only when archiving the workspace root, and
 `*.pyc` bytes). A plain file named `__pycache__` is not pruned; system-named
 directories still descend; interactive listings are unaffected. Vanished
 entries mid-walk are skipped, while an entry error aborts the download. The
+per-file read does not repeat the size pre-check: the listing cap and the
+streamed-bytes recount still enforce it with one fewer device round-trip. The
 legacy zip route has its own older size caps and consumes the same shared
 search policy rather than these OpenAPI caps.

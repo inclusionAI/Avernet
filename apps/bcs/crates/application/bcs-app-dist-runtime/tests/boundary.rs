@@ -42,6 +42,7 @@ fn request() -> HandoffRequest {
         },
         target: instance("b"),
         grace: Duration::from_secs(5),
+        resume_cursor: None,
     }
 }
 #[async_trait]

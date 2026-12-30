@@ -2,6 +2,10 @@
 //! every `drain` waits for, the heartbeat stop, and stopping the actors.
 
 use super::{ConnectorEngine, Inner, failed, lock};
+use crate::config::Backoff;
+use crate::observer::ConnectorEvent;
+use bcs_service_api::port::repo::distributed::common::StoreError;
+use bcs_service_api::port::repo::distributed::ownership::{Renewal, RuntimeRole};
 use bcs_service_api::types::dist_runtime::{DrainOutcome, RuntimeError};
 use futures::FutureExt;
 use futures::future::{BoxFuture, Shared};
@@ -274,5 +278,130 @@ impl ConnectorEngine {
         tracing::info!(node = %me.node, incarnation = %me.incarnation, ?outcome, calls_stopped = stopped, orphans,
             partitions_left = left, main_loop_running = looping, elapsed_ms, "Connector drain finished");
         Ok(outcome)
+    }
+
+    /// Registers this instance before anything is claimed.
+    pub(super) async fn register(&self) -> Result<(), RuntimeError> {
+        let inner = &self.inner;
+        let config = &inner.config;
+        let mut backoff = Backoff::new(config);
+        let started = Instant::now();
+        let mut retried = false;
+        loop {
+            if inner.draining.load(Ordering::SeqCst) {
+                return Ok(());
+            }
+            let registered = inner
+                .ports
+                .membership
+                .register(
+                    config.me.clone(),
+                    RuntimeRole::Connector,
+                    config.control_address.clone(),
+                    config.membership_ttl,
+                )
+                .await;
+            match registered {
+                Ok(lease) => {
+                    *lock(&inner.lease) = Some(lease.clone());
+                    if inner.draining.load(Ordering::SeqCst) {
+                        if let Err(error) = inner.ports.membership.set_draining(&lease).await {
+                            tracing::warn!(?error, "could not mark the registration as draining");
+                        }
+                        return Ok(());
+                    }
+                    if retried && !self.renew().await {
+                        return Err(failed("membership_lost"));
+                    }
+                    return Ok(());
+                }
+                Err(error @ (StoreError::Invalid { .. } | StoreError::UnsupportedFormat { .. })) => {
+                    tracing::error!(?error, "membership registration refused");
+                    return Err(failed("membership_registration_refused"));
+                }
+                Err(error) => {
+                    if started.elapsed() >= config.membership_ttl {
+                        tracing::error!(?error, "membership registration not confirmed within its lifetime");
+                        return Err(failed("membership_lost"));
+                    }
+                    tracing::warn!(?error, "membership registration failed; retrying before any claim");
+                    retried = true;
+                }
+            }
+            tokio::select! {
+                () = backoff.wait() => {}
+                () = inner.stop.notified() => {}
+            }
+        }
+    }
+
+    /// Renews the registration every `membership_renew` on its own task.
+    pub(super) fn start_heartbeat(&self) {
+        if lock(&self.inner.lease).is_none() {
+            return;
+        }
+        let engine = self.clone();
+        let task = tokio::spawn(async move {
+            let inner = &engine.inner;
+            let period = inner.config.membership_renew;
+            let mut interval = tokio::time::interval_at(Instant::now() + period, period);
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                interval.tick().await;
+                if inner.quiet.load(Ordering::SeqCst) {
+                    return;
+                }
+                if !engine.renew().await {
+                    inner.lost.store(true, Ordering::SeqCst);
+                    inner.stop.notify_one();
+                    inner.wake.notify_waiters();
+                    return;
+                }
+            }
+        });
+        *lock(&self.inner.heartbeat) = Some(task);
+        if self.inner.quiet.load(Ordering::SeqCst) {
+            silence_heartbeat(&self.inner);
+        }
+    }
+
+    /// `false` when the registration is definitely lost.
+    async fn renew(&self) -> bool {
+        let Some(lease) = lock(&self.inner.lease).clone() else {
+            return true;
+        };
+        let started = Instant::now();
+        let renewal = self.inner.ports.membership.renew(&lease, self.inner.config.membership_ttl).await;
+        self.observe(ConnectorEvent::Renewal { outcome: renewal.as_ref().ok().copied(), elapsed: started.elapsed() });
+        match renewal {
+            Ok(Renewal::Renewed) => true,
+            Ok(Renewal::Lost) => {
+                tracing::error!("membership lost; no new claims (held calls stay fenced by their dispatch)");
+                false
+            }
+            Err(error) => {
+                tracing::warn!(?error, "membership renewal failed");
+                true
+            }
+        }
+    }
+
+    /// Ends this instance's registration for good (drain only).
+    pub(super) async fn retire(&self) -> bool {
+        silence_heartbeat(&self.inner);
+        let Some(lease) = lock(&self.inner.lease).clone() else {
+            return true;
+        };
+        match self.inner.ports.membership.retire(&lease).await {
+            Ok(()) => {
+                tracing::info!(node = %lease.instance.node, incarnation = %lease.instance.incarnation,
+                    "membership retired");
+                true
+            }
+            Err(error) => {
+                tracing::warn!(?error, "membership retire failed; the registration expires on its own");
+                false
+            }
+        }
     }
 }

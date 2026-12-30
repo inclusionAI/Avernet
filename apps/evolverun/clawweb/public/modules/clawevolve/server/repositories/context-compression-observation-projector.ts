@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { IDatabase } from "@avernet/clawweb-shared/server/db";
 import { canonicalJson } from "../services/evolution/contracts.js";
 import type { WorkflowRunEvidenceInput } from "./workflow-evolution-repository.js";
+import { normalizeCompressionSteps } from "@avernet/clawweb-shared/server/compression-steps";
 
 type RecordValue = Record<string, unknown>;
 type Projection = {
@@ -150,8 +151,19 @@ function phaseProjection(source: RecordValue, fallback: RecordValue | null, phas
 function phaseEntries(compression: RecordValue, fallback: RecordValue | null): Array<{ source: RecordValue; phase: string; metadata: RecordValue }> {
   const entries: Array<{ source: RecordValue; phase: string; metadata: RecordValue }> = [];
   const structured = record(compression.structuredContext);
-  const structuredStats = record(structured?.stats) ?? record(compression.stats);
-  if (structuredStats) entries.push({ source: structuredStats, phase: "structured-context", metadata: { source: "structuredContext.stats" } });
+  const structuredStats = record(structured?.stats);
+  const stats = structuredStats ?? record(compression.stats);
+  if (stats) {
+    const steps = structuredStats ? normalizeCompressionSteps(structuredStats.steps) : [];
+    entries.push({
+      source: stats,
+      phase: "structured-context",
+      metadata: {
+        source: "structuredContext.stats",
+        ...(steps.length > 0 ? { steps } : {}),
+      },
+    });
+  }
   const session = record(compression.session) ?? record(structured?.session);
   const summary = record(session?.summary);
   if (summary && (integer(summary.phaseCount) ?? 0) > 0) {

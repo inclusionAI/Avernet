@@ -17,8 +17,8 @@ function path(value: unknown): string {
   if (/^[A-Za-z]:/.test(text) || /[\\\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(text) || text.split('/').some(part => !part || part === '.' || part === '..' || part.toLowerCase() === '.git')) throw new Error('Pack 文件路径无效');
   return text;
 }
-export function decodeWorkflowAuthoringFile(file: WorkflowAuthoringFile): string {
-  return new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(atob(file.contentBase64), char => char.charCodeAt(0)));
+export function decodeWorkflowAuthoringFile(file: WorkflowAuthoringFile, keepBom = false): string {
+  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: keepBom }).decode(Uint8Array.from(atob(file.contentBase64), char => char.charCodeAt(0)));
 }
 export function authoringSnapshot(value: unknown, id: string, version: 'draft' | 'current'): WorkflowAuthoringSnapshot {
   const row = authoringRecord(value);
@@ -44,7 +44,7 @@ export function authoringSnapshot(value: unknown, id: string, version: 'draft' |
   return { workflowId: id, packId, baseRef, baseCommit, draftHead, versionFiles,
     ...(typeof row.packPath === 'string' ? { packPath: row.packPath } : {}) };
 }
-export function workflowFromAuthoringPack(snapshot: WorkflowAuthoringSnapshot): { spec: WorkflowAuthoringSpec; path: string } {
+export function workflowFromAuthoringPack(snapshot: WorkflowAuthoringSnapshot): { spec: WorkflowAuthoringSpec; path: string; yaml: string } {
   const manifestFile = snapshot.versionFiles.find(file => file.path === 'workflow.pack.yaml');
   if (!manifestFile) throw new Error('Pack manifest 缺失');
   const manifest = authoringRecord(load(decodeWorkflowAuthoringFile(manifestFile), { schema: JSON_SCHEMA }));
@@ -54,9 +54,20 @@ export function workflowFromAuthoringPack(snapshot: WorkflowAuthoringSnapshot): 
   const filename = path(typeof entries[0] === 'string' ? `workflows/${snapshot.workflowId}.yaml` : authoringRecord(entries[0]).file);
   const file = snapshot.versionFiles.find(item => item.path === filename);
   if (!file) throw new Error('Pack 工作流文件缺失');
-  const spec = parseWorkflowAuthoringYaml(decodeWorkflowAuthoringFile(file));
+  const yaml = decodeWorkflowAuthoringFile(file, true);
+  // Match the existing BOM-stripping decoder for parsing, but retain the raw
+  // text above for review safety checks.
+  const spec = parseWorkflowAuthoringYaml(yaml.replace(/^\uFEFF/, ''), 'pack-snapshot');
   if (spec.id !== snapshot.workflowId) throw new Error('Pack 工作流身份无效');
-  return { spec, path: filename };
+  return { spec, path: filename, yaml };
+}
+export function sameAuthoringPackInventory(before: WorkflowAuthoringFile[], after: WorkflowAuthoringFile[]): boolean {
+  if (before.length !== after.length) return false;
+  const previous = new Map(before.map(file => [file.path, file]));
+  return after.every(file => {
+    const old = previous.get(file.path);
+    return old?.mode === file.mode && old.contentBase64 === file.contentBase64;
+  });
 }
 export function sameAuthoringExecution(a: WorkflowAuthoringSpec, b: WorkflowAuthoringSpec): boolean {
   const execution = (spec: WorkflowAuthoringSpec) => ({ ...spec, nodes: spec.nodes.map(source => {

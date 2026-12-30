@@ -56,6 +56,79 @@ def test_parent_and_child_commit_together():
     engine.dispose()
 
 
+@pytest.fixture
+def clocked_journal(monkeypatch):
+    """A real journal whose wall clock is a deterministic counter."""
+    import agentclaw.community.core.repository.implementations.evolution_runs as impl
+
+    clock = {"t": 1700000000}
+    monkeypatch.setattr(impl, "time", lambda: clock["t"])
+
+    def tick():
+        clock["t"] += 1
+
+    engine = create_engine("sqlite://")
+    EvolutionRunModel.__table__.create(engine)
+    sessions = sessionmaker(bind=engine)
+    journal = SqlRunJournal(
+        SimpleNamespace(orm_session=sessions, transactional_orm_session=sessions.begin)
+    )
+    yield journal, tick, engine
+    engine.dispose()
+
+
+def test_list_states_pushes_state_into_sql_without_count(clocked_journal):
+    from sqlalchemy import event
+
+    journal, tick, engine = clocked_journal
+    journal.submit("example", "sub-a", "a", {"n": 1}, 60)
+    tick()
+    journal.submit("example", "sub-b", "b", {"n": 2}, 60)
+
+    seen: list[str] = []
+    event.listen(
+        engine,
+        "before_cursor_execute",
+        lambda conn, cursor, statement, parameters, context, executemany: seen.append(
+            statement
+        ),
+    )
+    rows = journal.list_states("example", ("queued",))
+    assert [r["payload"]["n"] for r in rows] == [2, 1]
+    assert [r["state"] for r in rows] == ["queued", "queued"]
+    selects = [s for s in seen if s.lstrip().upper().startswith("SELECT")]
+    assert len(selects) == 1, selects
+    sql = selects[0].lower()
+    # The state predicate belongs in SQL (index-pushdown), not in Python.
+    assert "state in" in sql, sql
+    assert "count(" not in sql, sql
+    assert "order by" in sql, sql
+
+
+def test_list_states_limits_to_recent_window(clocked_journal):
+    journal, tick, _ = clocked_journal
+    for i in range(3):
+        journal.submit("example", f"sub-{i}", f"fp-{i}", {"n": i}, 60)
+        tick()
+    rows = journal.list_states("example", ("queued",), size=2)
+    assert [r["payload"]["n"] for r in rows] == [2, 1]
+    assert journal.list_states("example", ("failed",)) == []
+
+
+def test_list_states_expires_overdue_rows_before_filtering(clocked_journal):
+    journal, tick, _ = clocked_journal
+    rid = journal.submit("example", "sub-a", "a", {"n": 1}, 1)
+    tick()
+    tick()
+    assert journal.list_states("example", ("queued",)) == []
+    expired = journal.list_states("example", ("expired", "failed", "cancelled"))
+    assert [r["id"] for r in expired] == [rid]
+    # The expired flip also drains the state used by the control loop's
+    # running-set query.
+    assert journal.list_states("example", ("running",)) == []
+    assert journal.get("example", rid)["state"] == "expired"
+
+
 def test_legacy_journal_preserves_completed_round_without_unsafe_enqueue():
     from agentclaw.community.core.evolution_runs.control.rounds import finish_round
     from agentclaw.community.core.evolution_runs.protocols import RunJournal

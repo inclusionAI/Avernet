@@ -82,6 +82,7 @@ def owner_request(cfg, request):
             "params",
             "evaluation",
             "budget",
+            "delivery",
         },
         "invalid_owner_request",
     )
@@ -128,7 +129,7 @@ def owner_request(cfg, request):
             "profile_not_active",
             Failure.DENIED,
         )
-        normalized["evaluation"] = {"timeout_s": 2880} | evaluation
+        normalized["evaluation"] = evaluation
     return normalized
 
 

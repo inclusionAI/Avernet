@@ -57,6 +57,26 @@ class DirectoryTooLargeError(ValueError):
     """
 
 
+class DirectoryDownloadTimeoutError(ValueError):
+    """Raised when a directory download exceeds its wall-clock budget.
+
+    The walk is bounded by elapsed time, not only by the caps, so it fails
+    with a classified verdict instead of being cut off by the gateway in
+    front of the route while server-side work keeps running.
+    """
+
+
+class ClientDisconnectedError(Exception):
+    """Raised when a directory download's caller left before it finished.
+
+    A route that passes ``should_abort`` to
+    ``ResourceFileService.iter_directory_files`` MUST catch this and answer
+    itself — it deliberately has no ``responses.ENVELOPE_ERRORS`` entry, so
+    an uncaught escape would answer a departed client with a bare 500 and
+    fresh alarm noise.
+    """
+
+
 class InvalidResourcePathError(ValueError):
     """Raised when a caller-supplied path is not addressable inside the workspace.
 

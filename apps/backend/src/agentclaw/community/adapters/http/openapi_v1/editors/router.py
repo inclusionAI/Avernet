@@ -30,6 +30,7 @@ from agentclaw.community.api.collaborator_service import CollaboratorServiceProt
 from agentclaw.community.api.collaborator_lock_service import (
     CollaboratorLockServiceProtocol,
 )
+from agentclaw.community.core.bot_collaborator.errors import CollaboratorNotFoundError
 from agentclaw.community.core.bot_collaborator.models import CollaboratorRecord
 from agentclaw.community.di import Injected
 from agentclaw.community.log import get_logger
@@ -232,11 +233,13 @@ async def leave_editors(
         owner_id=owner_id,
         actor_id=actor_id,
     )
-    service.leave_editors(
+    removed = service.leave_editors(
         bot_id=bot_id,
         owner_id=owner_id,
         user_id=actor_id,
     )
+    if not removed:
+        raise CollaboratorNotFoundError("Editor relation was not deleted")
     _cleanup_removed_holder(
         locks,
         bot_id=bot_id,

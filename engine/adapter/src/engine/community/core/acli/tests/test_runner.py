@@ -16,6 +16,8 @@ from pathlib import Path
 import pytest
 from engine.community.config import ACLI_DEFAULT_CLI_ALIASES
 from engine.community.core.acli.runner import (
+    NPM_CONFIG_CACHE_DIR,
+    XDG_CACHE_HOME_DIR,
     AcliError,
     AcliRunner,
     acli_home_for,
@@ -39,7 +41,33 @@ async def test_install_runs_fixed_argv_under_persisted_home(fake_acli, install_d
     ]
     home = acli_home_for(Path(install_dir))
     assert call["home"] == str(home)
+    assert call["acli_home"] == str(home)
+    assert call["npm_config_cache"] == NPM_CONFIG_CACHE_DIR
+    assert call["xdg_cache_home"] == XDG_CACHE_HOME_DIR
     assert home.is_dir()
+
+
+async def test_cache_env_overrides_parent_environ_while_preserving_acli_home(fake_acli, tmp_path):
+    fake, calls = fake_acli
+    install_dir = tmp_path / "opt-agentclaw" / "bin"
+    runner = AcliRunner(
+        environ={
+            **os.environ,
+            "NPM_CONFIG_CACHE": "/should-be-overridden/npm",
+            "XDG_CACHE_HOME": "/should-be-overridden/xdg",
+        },
+        install_dir=str(install_dir),
+        executable=fake.executable,
+    )
+
+    await runner.install("deepinsight-cli")
+
+    [call] = calls()
+    expected_home = str(install_dir.parent / "acli-home")
+    assert call["home"] == expected_home
+    assert call["acli_home"] == expected_home
+    assert call["npm_config_cache"] == "/tmp/agentclaw-npm-cache"
+    assert call["xdg_cache_home"] == "/tmp/agentclaw-cache"
 
 
 @pytest.mark.parametrize("action", ["install", "remove"])
