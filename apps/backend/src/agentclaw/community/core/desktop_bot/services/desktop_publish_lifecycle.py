@@ -552,13 +552,19 @@ class DesktopPublishLifecycle:
                 expected_bot_ext=raw_ext,
                 bot_ext=terminal_ext,
             )
-        except Exception:
-            logger.exception(
+        except Exception as error:
+            # The poll loop retries this terminal transition until it commits or
+            # reaches the poll timeout, so a raise here (e.g. a transient guarded
+            # transaction lock failure) is a recoverable retry, not a terminal
+            # ERROR. Keep the breadcrumb at WARNING and let the persistent failure
+            # surface via the poll-timeout ERROR log downstream.
+            logger.warning(
                 "[DesktopPublishLifecycle] guarded restart terminal transition "
-                "failed: bot_id=%s publish_id=%s status=%s",
+                "failed (will retry): bot_id=%s publish_id=%s status=%s error=%r",
                 bot_id,
                 publish_id,
                 status,
+                error,
             )
             return DesktopTerminalTransitionStatus.RETRY
         if committed:
