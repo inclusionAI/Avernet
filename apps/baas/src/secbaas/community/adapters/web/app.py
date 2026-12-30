@@ -77,6 +77,7 @@ from secbaas.community.api.bcn import BcnError
 from secbaas.community.api.device_manage import (
     DEVICE_CREATION_ERROR_TO_HTTP_STATUS,
     DeviceCreationError,
+    device_creation_error_is_availability_state,
 )
 from secbaas.community.bootstrap import (
     ApplicationContainer,
@@ -164,6 +165,57 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
     )
 
 
+async def device_creation_exception_handler(
+    request: Request, exc: DeviceCreationError
+) -> JSONResponse:
+    """Map ``DeviceCreationError`` to its HTTP status and log by severity.
+
+    HTTP status is resolved through ``DEVICE_CREATION_ERROR_TO_HTTP_STATUS``.
+    Log severity follows the status except for codes in
+    ``DEVICE_CREATION_ERROR_AVAILABILITY_CODES``: those carry a 5xx HTTP
+    status to clients (correct "upstream daemon unreachable" signal) but
+    describe a normal device lifecycle state, so they are logged at
+    WARNING instead of ERROR to avoid polluting error-level health
+    monitoring with non-actionable machine-offline noise.
+    """
+    status_code = DEVICE_CREATION_ERROR_TO_HTTP_STATUS.get(str(exc.error_code), 500)
+    error_code = str(exc.error_code)
+    if (
+        status_code == 500
+        and error_code not in DEVICE_CREATION_ERROR_TO_HTTP_STATUS
+    ):
+        logger.warning(
+            "DeviceCreationError has unmapped error_code='%s' at %s, defaulting to 500",
+            exc.error_code,
+            request.url.path,
+        )
+    if status_code < 500 or device_creation_error_is_availability_state(error_code):
+        logger.warning(
+            "DeviceCreationError at %s: %s - %s",
+            request.url.path,
+            exc.error_code,
+            exc.message,
+        )
+    else:
+        logger.error(
+            "DeviceCreationError at %s: %s - %s",
+            request.url.path,
+            exc.error_code,
+            exc.message,
+            exc_info=True,
+        )
+    detail: dict = {
+        "error_code": str(exc.error_code),
+        "message": exc.message,
+    }
+    config = getattr(request.app.state, "config", None)
+    if exc.context is not None and config and config.user_config.get("app", {}).get(
+        "local_debug", False
+    ):
+        detail["diagnostic"] = exc.context
+    return JSONResponse(status_code=status_code, content={"detail": detail})
+
+
 def create_app() -> FastAPI:
     """Create and configure the FastAPI application.
 
@@ -199,45 +251,7 @@ def create_app() -> FastAPI:
         return await bcn_exception_handler(request, exc)
 
     app.add_exception_handler(DomainError, domain_exception_handler)
-
-    @app.exception_handler(DeviceCreationError)
-    async def device_creation_exception_handler(
-        request: Request, exc: DeviceCreationError
-    ) -> JSONResponse:
-        status_code = DEVICE_CREATION_ERROR_TO_HTTP_STATUS.get(str(exc.error_code), 500)
-        if (
-            status_code == 500
-            and str(exc.error_code) not in DEVICE_CREATION_ERROR_TO_HTTP_STATUS
-        ):
-            logger.warning(
-                "DeviceCreationError has unmapped error_code='%s' at %s, defaulting to 500",
-                exc.error_code,
-                request.url.path,
-            )
-        if status_code < 500:
-            logger.warning(
-                "DeviceCreationError at %s: %s - %s",
-                request.url.path,
-                exc.error_code,
-                exc.message,
-            )
-        else:
-            logger.error(
-                "DeviceCreationError at %s: %s - %s",
-                request.url.path,
-                exc.error_code,
-                exc.message,
-                exc_info=True,
-            )
-        detail: dict = {
-            "error_code": str(exc.error_code),
-            "message": exc.message,
-        }
-        if exc.context is not None and config.user_config.get("app", {}).get(
-            "local_debug", False
-        ):
-            detail["diagnostic"] = exc.context
-        return JSONResponse(status_code=status_code, content={"detail": detail})
+    app.add_exception_handler(DeviceCreationError, device_creation_exception_handler)
 
     @app.exception_handler(RequestValidationError)
     async def request_validation_exception_handler(

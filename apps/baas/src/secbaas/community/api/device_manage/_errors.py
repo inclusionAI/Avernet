@@ -287,3 +287,34 @@ DEVICE_CREATION_ERROR_TO_HTTP_STATUS: dict[str, int] = {
     "TIMEOUT": 502,
     "WORKER_OFFLINE": 502,
 }
+
+
+# Device-availability error codes whose (5xx) HTTP status reflects an
+# *expected* runtime state of the managed device rather than a secbaas
+# service fault:
+#   - MACHINE_OFFLINE:        device registered but its mng daemon is down
+#   - MACHINE_NOT_CONNECTED: device registered but its WebSocket dropped
+# Such states occur on every normal machine lifecycle (laptop sleep,
+# daemon restart, network blip). They keep their 502 HTTP response to
+# clients (correct "upstream daemon unreachable" signal) but their log
+# severity is downgraded from ERROR to WARNING so the normal machine
+# lifecycle does not pollute error-level health monitoring with
+# non-actionable noise.
+DEVICE_CREATION_ERROR_AVAILABILITY_CODES: frozenset[str] = frozenset(
+    {
+        "MACHINE_OFFLINE",
+        "MACHINE_NOT_CONNECTED",
+    }
+)
+
+
+def device_creation_error_is_availability_state(error_code: str) -> bool:
+    """Return whether an error code describes an expected device state.
+
+    Codes in :data:`DEVICE_CREATION_ERROR_AVAILABILITY_CODES` represent a
+    registered device being momentarily disconnected from its mng daemon
+    rather than a secbaas service fault; despite mapping to a 5xx HTTP
+    status they should be logged at WARNING level.
+    """
+    return error_code in DEVICE_CREATION_ERROR_AVAILABILITY_CODES
+
