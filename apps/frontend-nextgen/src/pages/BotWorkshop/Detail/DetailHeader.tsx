@@ -4,6 +4,7 @@ import BotAvatar from '@/components/BotWorkshop/BotAvatar';
 import { BotBasicInfoDialog } from '@/components/BotWorkshop/BotBasicInfoDialog';
 import { Badge, type BadgeTone } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/Tooltip';
 import { serviceBotStageLabel, type BotDomain, type BotRuntimeStage } from '@/domain/botWorkshop';
 import { generateBotAvatar } from '@/services/botWorkshop/botAvatarGenerator';
 import { ArrowLeft, ChevronRight, SlidersHorizontal, SquarePen } from 'lucide-react';
@@ -71,19 +72,25 @@ export function DetailHeader({
           无色不与 header/content 抢戏；唯一的品牌色与动效都留给箭头 hover 微移 2px
           ——动效即语义（指明离去方向），motion-safe 尊重 reduce-motion。
           负 margin 保持贴 header 左缘，圆角沿用编辑按钮 10px 规格。 */}
-      <Button
-        variant="secondary"
-        size="sm"
-        className="group -ml-2 gap-1.5 rounded-[10px] border-border/60 bg-muted/45 text-content-strong hover:border-border hover:bg-muted hover:text-foreground active:bg-muted/80 sm:-ml-3"
-        aria-label="返回 Bot 管理"
-        title="返回 Bot 管理"
-        onClick={onBack}
-        leftIcon={
-          <ArrowLeft className="size-4 transition-[color,transform] duration-150 motion-safe:group-hover:-translate-x-0.5 motion-safe:group-hover:text-brand" />
-        }
-      >
-        返回
-      </Button>
+      <TooltipProvider>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="group -ml-2 gap-1.5 rounded-[10px] border-border/60 bg-muted/45 text-content-strong hover:border-border hover:bg-muted hover:text-foreground active:bg-muted/80 sm:-ml-3"
+              aria-label="返回 Bot 管理"
+              onClick={onBack}
+              leftIcon={
+                <ArrowLeft className="size-4 transition-[color,transform] duration-150 motion-safe:group-hover:-translate-x-0.5 motion-safe:group-hover:text-brand" />
+              }
+            >
+              返回
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>返回 Bot 管理</TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
       <div className="hidden items-center gap-1 text-sm text-muted-foreground sm:flex">
         <span>Bot 管理</span>
         <ChevronRight className="size-3.5" aria-hidden />

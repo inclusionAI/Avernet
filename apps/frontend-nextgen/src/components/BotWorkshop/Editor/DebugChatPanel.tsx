@@ -4,6 +4,7 @@ import { getCapabilities } from '@/capabilities';
 import { generateBotAvatar } from '@/services/botWorkshop/botAvatarGenerator';
 import { DebugChatInput } from '@/components/BotWorkshop/Editor/DebugChatInput';
 import { DebugChatFileFeatureScope } from '@/components/BotWorkshop/Editor/DebugChatFileFeatureScope';
+import { DebugChatPanelHeader } from '@/components/BotWorkshop/Editor/DebugChatPanelHeader';
 import { DebugChatPanelSlot, readDebugPanelWidthPx } from '@/components/BotWorkshop/Editor/DebugChatPanelSlot';
 import { useDebugTaskExecution } from '@/components/BotWorkshop/Editor/DebugChatTaskExecution';
 import { DebugUserMessage } from '@/components/BotWorkshop/Editor/DebugUserMessage';
@@ -15,16 +16,10 @@ import {
 import { BotModelSelector } from '@/components/Workspace/ChatPanel/BotModelSelector';
 import { ChatMessageSkeleton } from '@/components/Workspace/ChatPanel/ChatMessageSkeleton';
 import { TaskEscortPanel } from '@/components/Workspace/TaskEscortPanel';
-import { TaskEscortTrigger } from '@/components/Workspace/TaskEscortPanel/TaskEscortTrigger';
 import { useTaskEscortPanelNavigation } from '@/components/Workspace/TaskEscortPanel/useTaskEscortPanelNavigation';
 import { WorkflowRunMessageScope } from '@/components/Workspace/WorkflowRunCard/messageRenderers';
-import { Badge } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
-import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Empty } from '@/components/ui/Empty';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/Select';
 import { Spin } from '@/components/ui/Spin';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/Tooltip';
 import type { BotDomain, BotRuntimeStage } from '@/domain/botWorkshop';
 import { projectWorkflowRunMessages, type WorkflowRunReference } from '@/domain/workflowRunCard';
 import { useSpaceContext } from '@/hooks/useSpaceContext';
@@ -48,9 +43,8 @@ import type { BridgeInputRef, PanelAction, PanelHandle } from '@tc-chat/core';
 // 深路径与 workspace ChatPanel/index.tsx:20 同款——ChatLayout 是 root + Panel 的组合入口。
 import { ChatLayout } from '@tc-chat/ui/es/ChatLayout';
 import type { SenderRef } from '@tc-chat/ui/es/Sender';
-import { FolderOpen, Loader2, Maximize2, MessagesSquare, Minimize2, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { RefObject } from 'react';
+import type { MouseEventHandler, RefObject } from 'react';
 import { toast } from 'sonner';
 
 interface DebugMessageLike {
@@ -334,165 +328,44 @@ export function DebugChatPanel({
       ? { text: '连接中', tone: 'warning' as const }
       : { text: '未连接', tone: 'neutral' as const };
 
+  // 任务护航入口点击:开则走关闭编排,关则记下触发器并按 escort 展开态切抽屉(TaskEscortPanel 归焦用)。
+  const handleEscortTriggerClick: MouseEventHandler<HTMLButtonElement> = (event) => {
+    if (workflowRunOpen) closeWorkflowRun();
+    else {
+      workflowRunTriggerRef.current = event.currentTarget;
+      setOpenEscortHistory(escortHistory);
+    }
+  };
   const renderDebugPane = (files: UseBotSessionFilesFeatureResult | null) => (
     <aside className="flex h-full min-w-0 flex-1 flex-col bg-card">
       {/* 标题区:h:14 与左侧 Bot 名称所在行同一基准线,顶部与左侧 header 同起点(对话区整体到顶)。
-          下边框用 --divider(暗色态较 --border 亮一阶)——对 ChatArea/PanelArea 取直圆角后
-          标题区与下方内容失去天然分界,补 1px 分割线对齐主/副屏竖向 1px 实线的观感。
-          布局口径:会话选择框在 header 右侧、按钮组的左边(flex-1 标题占位推右),操作按钮统一在行末。 */}
-      <div className="flex h-14 shrink-0 items-center gap-3 border-b border-divider px-5">
-        {/* 列头换功能性 icon 位：左侧配置列 header 已有头像+名称+状态，本列紧邻再摆头像
-            无新信息（头像密度过高）；此列身份是功能而非 Bot 身份，换成「对话」语义的
-            muted icon tile（RenderScreenPanel:98 同款规格缩至 size-7），与标题「调试对话」
-            互为图义，size-7 保持与左列头像同一光学基准。 */}
-        <div aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted text-content-soft">
-          <MessagesSquare className="size-4" />
-        </div>
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <p className="m-0 truncate text-base font-semibold">调试对话</p>
-          <Badge tone={connection.tone}>{connection.text}</Badge>
-        </div>
-        <Select
-          value={session?.sessionId ?? ''}
-          onValueChange={(id) => {
-            setSession(sessions.find((item) => item.sessionId === id) ?? null);
-          }}
-        >
-          <SelectTrigger className="w-44" aria-label="历史会话" disabled={creatingSession || deletingSession || runtimeBlocked}>
-            <SelectValue placeholder="历史会话" />
-          </SelectTrigger>
-          <SelectContent>
-            {sessions.length === 0 ? (
-              // 空列表也要打开即见反馈:给下一步动作指引,避免下拉面板空白。
-              <p className="m-0 px-3 py-4 text-center text-xs text-muted-foreground">
-                暂无调试会话,点击右侧「新建会话」开始调试
-              </p>
-            ) : (
-              sessions.map((item) => (
-                <SelectItem key={item.sessionId} value={item.sessionId}>
-                  {item.title}
-                </SelectItem>
-              ))
-            )}
-          </SelectContent>
-        </Select>
-        <TooltipProvider delayDuration={0}>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="新建会话"
-                disabled={creatingSession || deletingSession || runtimeBlocked || composerDisabled}
-                leftIcon={
-                  creatingSession ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />
-                }
-                onClick={() => void create()}
-              />
-            </TooltipTrigger>
-            <TooltipContent>新建会话</TooltipContent>
-          </Tooltip>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="刷新调试会话"
-                leftIcon={<RefreshCw className="size-4" />}
-                disabled={deletingSession}
-                onClick={() => void loadSessions()}
-              />
-            </TooltipTrigger>
-            <TooltipContent>刷新调试会话</TooltipContent>
-          </Tooltip>
-          {files?.filesSupported && !composerDisabled ? (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label="资源管理"
-                  aria-pressed={files.fileDrawerOpen}
-                  leftIcon={<FolderOpen className="size-4" />}
-                  onClick={files.fileDrawerOpen ? files.closeFileDrawer : files.openFileDrawer}
-                />
-              </TooltipTrigger>
-              <TooltipContent>会话资源</TooltipContent>
-            </Tooltip>
-          ) : null}
-          {onToggleFullscreen ? (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={fullscreen ? '还原调试对话窗口' : '全屏调试对话窗口'}
-                  aria-pressed={fullscreen}
-                  leftIcon={fullscreen ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
-                  onClick={onToggleFullscreen}
-                />
-              </TooltipTrigger>
-              <TooltipContent>{fullscreen ? '还原' : '全屏'}</TooltipContent>
-            </Tooltip>
-          ) : null}
-          <Tooltip
-            open={deleteTooltipOpen && deleteTarget === null}
-            onOpenChange={setDeleteTooltipOpen}
-          >
-            <TooltipTrigger asChild>
-              <span className="inline-flex">
-                <ConfirmDialog
-                  title="删除会话"
-                  description={`确认删除「${deleteTarget?.title ?? session?.title ?? '当前会话'}」？删除后无法恢复。`}
-                  open={deleteTarget !== null}
-                  loading={deletingSession}
-                  confirmText="删除"
-                  confirmVariant="destructive"
-                  onCancel={() => setDeleteTarget(null)}
-                  onConfirm={removeSession}
-                >
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label="删除当前会话"
-                    disabled={!session || !identityId || loading || creatingSession || deletingSession || debug.chat.isRequesting || composerDisabled}
-                    leftIcon={<Trash2 className="size-4" />}
-                    onClick={() => {
-                      // 点击即收回 tooltip 状态:确认浮层关闭后不因 hover 遗留态复现气泡。
-                      setDeleteTooltipOpen(false);
-                      setDeleteTarget(session);
-                    }}
-                  />
-                </ConfirmDialog>
-              </span>
-            </TooltipTrigger>
-            <TooltipContent>删除当前会话</TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
-        <TaskEscortTrigger
-          open={workflowRunOpen}
-          onClick={(event) => {
-            if (workflowRunOpen) closeWorkflowRun();
-            else {
-              workflowRunTriggerRef.current = event.currentTarget;
-              setOpenEscortHistory(escortHistory);
-            }
-          }}
-        />
-        {onClose ? (
-          <>
-            {/* 关闭前的短分割线:与常规 icon 区隔,呼应左侧 header 的行末收口。 */}
-            <span aria-hidden className="h-5 w-px shrink-0 bg-divider" />
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="关闭调试对话"
-              leftIcon={<X className="size-4" />}
-              onClick={onClose}
-            />
-          </>
-        ) : null}
-      </div>
+          DOM 上停驻 DebugChatPanelHeader(标题/连接徽标/会话选择框/行末按钮组),状态与编排全在本面板。 */}
+      <DebugChatPanelHeader
+        connection={connection}
+        sessions={sessions}
+        session={session}
+        loading={loading}
+        identityId={identityId}
+        creatingSession={creatingSession}
+        deletingSession={deletingSession}
+        runtimeBlocked={runtimeBlocked}
+        composerDisabled={composerDisabled}
+        isRequesting={debug.chat.isRequesting}
+        files={files}
+        fullscreen={fullscreen}
+        deleteTooltipOpen={deleteTooltipOpen}
+        deleteTarget={deleteTarget}
+        onDeleteTooltipOpenChange={setDeleteTooltipOpen}
+        onDeleteTargetChange={setDeleteTarget}
+        onSessionChange={setSession}
+        onCreateSession={create}
+        onReloadSessions={loadSessions}
+        onRemoveSession={removeSession}
+        onToggleFullscreen={onToggleFullscreen}
+        onClose={onClose}
+        workflowRunOpen={workflowRunOpen}
+        onEscortTriggerClick={handleEscortTriggerClick}
+      />
       {/* 调试列本地 ChatLayout 树：children = 消息区 + Composer，尾部挂 Panel——SDK root
           完成 PanelContext 提供、containerWidth/dynamicWidth cloneElement 注入与 ResizeHandle
           三段布局（消息 | 拖宽条 | 副屏），副屏完全内嵌调试列不遮蔽左侧配置列。
