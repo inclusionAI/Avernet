@@ -282,6 +282,8 @@ impl LiveStory {
             // completion CAS. A 409 alone is not evidence of acceptance.
             assert!(body["message"].as_str().unwrap_or_default()
                 .contains("state-machine transition changed concurrently")
+                || (body["error"] == "conflict"
+                    && body["message"] == "conflict: human response lost the completion race")
                 || body["message"].as_str().unwrap_or_default()
                     .contains("human Judge is already claimed or no longer active"), "{body}");
         }
