@@ -2445,6 +2445,33 @@ class TestDelete:
         result = service.delete(bot_id="desktop_bot_001", user_id="u001")
 
         assert result["status"] == "DELETED"
+        mocks["bot_service"]._sync_provider_bot_delete_to_bcn.assert_not_called()
+        mocks["bot_service"]._cleanup_bot_associated_data.assert_not_called()
+
+    def test_delete_skips_destructive_cleanup_when_soft_delete_returns_false(self):
+        service, mocks = _make_service_with_mocks()
+        _setup_local_lookup(mocks, bot_id="desktop_bot_001", device_id="m-001")
+        mocks["baas"].destroy_bot.return_value = {}
+        mocks["bot_repo"].soft_delete_by_owner.return_value = False
+
+        result = service.delete(bot_id="desktop_bot_001", user_id="u001")
+
+        assert result["status"] == "DELETED"
+        mocks["bot_repo"].soft_delete_by_owner.assert_called_once()
+        mocks["bot_service"]._sync_provider_bot_delete_to_bcn.assert_not_called()
+        mocks["bot_service"]._cleanup_bot_associated_data.assert_not_called()
+
+    def test_delete_skips_destructive_cleanup_when_soft_delete_raises(self):
+        service, mocks = _make_service_with_mocks()
+        _setup_local_lookup(mocks, bot_id="desktop_bot_001", device_id="m-001")
+        mocks["baas"].destroy_bot.return_value = {}
+        mocks["bot_repo"].soft_delete_by_owner.side_effect = RuntimeError("DB write failed")
+
+        result = service.delete(bot_id="desktop_bot_001", user_id="u001")
+
+        assert result["status"] == "DELETED"
+        mocks["bot_service"]._sync_provider_bot_delete_to_bcn.assert_not_called()
+        mocks["bot_service"]._cleanup_bot_associated_data.assert_not_called()
 
     def test_delete_baas_destroy_failure_still_cleans_local(self):
         """BaaS destroy 500 时不阻塞本地清理，用户数据照删。"""

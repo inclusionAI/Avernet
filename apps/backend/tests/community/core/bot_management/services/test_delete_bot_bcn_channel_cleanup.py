@@ -385,6 +385,7 @@ class TestDesktopBotDeleteBcnAndChannelCleanup:
             "ext": {},
         }
         mocks["bot_repo"].get_by_id_and_owner.return_value = bot
+        mocks["bot_repo"].soft_delete_by_owner.return_value = True
         mocks["binding_repo"].get_by_id.return_value = binding
         mocks["baas"].destroy_bot.return_value = {"publish_id": 5}
         mocks["baas"].approve_publish.return_value = {"status": "SUCCESS"}
@@ -428,6 +429,7 @@ class TestDesktopBotDeleteBcnAndChannelCleanup:
             "ext": {},
         }
         mocks["bot_repo"].get_by_id_and_owner.return_value = bot
+        mocks["bot_repo"].soft_delete_by_owner.return_value = True
         mocks["binding_repo"].get_by_id.return_value = binding
         mocks["baas"].destroy_bot.return_value = {}
         mocks["bot_service"]._sync_provider_bot_delete_to_bcn.side_effect = (
@@ -438,3 +440,76 @@ class TestDesktopBotDeleteBcnAndChannelCleanup:
 
         assert result["status"] == "DELETED"
         mocks["bot_service"]._cleanup_bot_associated_data.assert_called_once()
+
+    def test_desktop_delete_skips_bcn_and_associated_cleanup_when_release_binding_raises(
+        self,
+    ):
+        service, mocks = _make_desktop_service_with_mocks()
+        binding = MagicMock(
+            id=1,
+            bot_id="desktop_bot_001",
+            device_id="m-001",
+            entity_id="staff_u001",
+            entity_type="staff",
+            status="ACTIVE",
+            device_props={},
+        )
+        bot = {
+            "bot_id": "desktop_bot_001",
+            "device_id": "m-001",
+            "binding_id": 1,
+            "owner_id": "u001",
+            "entity_id": "staff_u001",
+            "bot_type": "desktop",
+            "env": "pre",
+            "ext": {},
+        }
+        mocks["bot_repo"].get_by_id_and_owner.return_value = bot
+        mocks["binding_repo"].get_by_id.return_value = binding
+        mocks["binding_repo"].release_binding.side_effect = RuntimeError("DB down")
+        mocks["baas"].destroy_bot.return_value = {}
+
+        result = service.delete(bot_id="desktop_bot_001", user_id="u001")
+
+        assert result["status"] == "DELETED"
+        mocks["bot_repo"].soft_delete_by_owner.assert_not_called()
+        mocks["bot_service"]._sync_provider_bot_delete_to_bcn.assert_not_called()
+        mocks["bot_service"]._cleanup_bot_associated_data.assert_not_called()
+
+    def test_desktop_delete_skips_bcn_and_associated_cleanup_when_soft_delete_not_confirmed(
+        self,
+    ):
+        service, mocks = _make_desktop_service_with_mocks()
+        binding = MagicMock(
+            id=1,
+            bot_id="desktop_bot_001",
+            device_id="m-001",
+            entity_id="staff_u001",
+            entity_type="staff",
+            status="ACTIVE",
+            device_props={},
+        )
+        bot = {
+            "bot_id": "desktop_bot_001",
+            "device_id": "m-001",
+            "binding_id": 1,
+            "owner_id": "u001",
+            "entity_id": "staff_u001",
+            "bot_type": "desktop",
+            "env": "pre",
+            "ext": {},
+        }
+        mocks["bot_repo"].get_by_id_and_owner.return_value = bot
+        mocks["bot_repo"].soft_delete_by_owner.return_value = False
+        mocks["binding_repo"].get_by_id.return_value = binding
+        mocks["baas"].destroy_bot.return_value = {}
+
+        result = service.delete(bot_id="desktop_bot_001", user_id="u001")
+
+        assert result["status"] == "DELETED"
+        mocks["bot_repo"].soft_delete_by_owner.assert_called_once_with(
+            bot_id="desktop_bot_001",
+            owner_id="staff_u001",
+        )
+        mocks["bot_service"]._sync_provider_bot_delete_to_bcn.assert_not_called()
+        mocks["bot_service"]._cleanup_bot_associated_data.assert_not_called()

@@ -1260,31 +1260,42 @@ class DesktopBotService(DesktopBotServiceProtocol):
             )
 
         # 本地数据清理 — 始终执行
+        local_bot_deleted = False
         try:
             self._binding_repo.release_binding(
                 binding_id=binding.id,
                 release_reason="Desktop bot deleted",
                 released_by=user_id,
             )
-            self._bot_repo.soft_delete_by_owner(
-                bot_id=bot_id,
-                owner_id=binding.entity_id,
+            local_bot_deleted = bool(
+                self._bot_repo.soft_delete_by_owner(
+                    bot_id=bot_id,
+                    owner_id=binding.entity_id,
+                )
             )
             logger.info(
-                "[DesktopBotService.delete] bot_id=%s binding_id=%s",
-                bot_id, binding.id,
+                "[DesktopBotService.delete] bot_id=%s binding_id=%s local_bot_deleted=%s",
+                bot_id, binding.id, local_bot_deleted,
             )
         except Exception as e:
             logger.warning(
                 "[DesktopBotService.delete] local update failed: %s", e,
             )
 
-        self._cleanup_deleted_bot_bcn_and_channels(
-            bot=bot,
-            bot_id=bot_id,
-            user_id=user_id,
-            entity_id=binding.entity_id,
-        )
+        if local_bot_deleted:
+            self._cleanup_deleted_bot_bcn_and_channels(
+                bot=bot,
+                bot_id=bot_id,
+                user_id=user_id,
+                entity_id=binding.entity_id,
+            )
+        else:
+            logger.warning(
+                "[DesktopBotService.delete] event=bcn_and_channel_cleanup_skipped "
+                "reason=local_soft_delete_not_confirmed bot_id=%s user_id=%s",
+                bot_id,
+                user_id,
+            )
 
         return {
             "device_id": device_id,
