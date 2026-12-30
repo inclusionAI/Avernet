@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use bcs_db_api::{
@@ -76,36 +77,43 @@ pub struct MySqlMessageStore {
 }
 
 impl MySqlMessageStore {
-    /// Transaction runner for group message appends with a bounded lock-wait
-    /// retry budget.
-    ///
-    /// A MySQL/OceanBase lock wait timeout (1205) through ZDAS aborts the
-    /// failing statement before it takes effect and rolls the whole
-    /// transaction back, so replaying the identical steps is safe: both
-    /// stable keys (`message_id`, `event_id`) are bound per attempt, and an
-    /// attempt that actually committed would surface as a duplicate-key
-    /// error instead of double-writing. Every other failure — including
-    /// commit outcomes that are not clearly rolled back — fails closed with
-    /// no retry.
-    ///
-    /// CR fix (1205 rework, major): the loop itself now lives in
-    /// `bcs_db_api::transaction_with_lock_wait_retry` so every shared-lock
-    /// append call site shares one retry implementation instead of only this
-    /// store; the budget and fail-closed semantics are unchanged.
-    async fn transaction_with_lock_wait_retry(
+    /// Idempotency lookup for a message's `client_msg_id`; `None` for messages
+    /// without one. Re-run before every bounded append attempt: after a
+    /// confirmed 1205/1213 rollback a concurrent commit of the same key may
+    /// land during the backoff, and replaying the byte-identical INSERT
+    /// (a fresh `message_id`; no unique key guards `client_msg_id`) would
+    /// otherwise write a second row.
+    async fn find_existing_by_client_msg_id(
         &self,
-        steps: Vec<DbTransactionStep>,
-    ) -> Result<Vec<bcs_db_api::DbTransactionStepResult>, MessageRepoError> {
-        bcs_db_api::transaction_with_lock_wait_retry(
-            self.db.as_ref(),
-            steps,
-            bcs_db_api::LockWaitRetryBudget {
-                max_attempts: GROUP_APPEND_LOCK_WAIT_RETRY_MAX_ATTEMPTS,
-                backoff_ms: &GROUP_APPEND_LOCK_WAIT_RETRY_BACKOFF_MS,
-            },
-        )
-        .await
-        .map_err(|error| MessageRepoError::StorageError(format!("transaction: {error}")))
+        msg: &NewMessage,
+    ) -> Result<Option<PersistedMessage>, MessageRepoError> {
+        let client_msg_id = match msg.client_msg_id.as_deref() {
+            Some(id) => id,
+            None => return Ok(None),
+        };
+        let sql = format!(
+            "SELECT {SELECT_COLS} FROM bcs_messages \
+             WHERE env = ? AND group_id = ? AND session_id = ? \
+               AND sender_id = ? AND client_msg_id = ? LIMIT 1"
+        );
+        let rows = self
+            .db
+            .query(DbStatement::with_params(
+                sql,
+                vec![
+                    DbValue::from(self.env.as_str()),
+                    DbValue::from(msg.group_id.as_str()),
+                    DbValue::from(msg.session_id.as_str()),
+                    DbValue::from(msg.sender_id.as_str()),
+                    DbValue::from(client_msg_id),
+                ],
+            ))
+            .await
+            .map_err(|error| MessageRepoError::StorageError(error.to_string()))?;
+        match rows.first() {
+            Some(row) => row_to_message(row).map(Some),
+            None => Ok(None),
+        }
     }
 
     async fn append_with_identity(
@@ -451,30 +459,10 @@ impl MessageRepoPort for MySqlMessageStore {
                 "message Event does not match the persisted logical message".to_string(),
             ));
         }
-        if let Some(client_msg_id) = msg.client_msg_id.as_deref() {
-            let sql = format!(
-                "SELECT {SELECT_COLS} FROM bcs_messages \
-                 WHERE env = ? AND group_id = ? AND session_id = ? \
-                   AND sender_id = ? AND client_msg_id = ? LIMIT 1"
-            );
-            let rows = self
-                .db
-                .query(DbStatement::with_params(
-                    sql,
-                    vec![
-                        DbValue::from(self.env.as_str()),
-                        DbValue::from(msg.group_id.as_str()),
-                        DbValue::from(msg.session_id.as_str()),
-                        DbValue::from(msg.sender_id.as_str()),
-                        DbValue::from(client_msg_id),
-                    ],
-                ))
-                .await
-                .map_err(|error| MessageRepoError::StorageError(error.to_string()))?;
-            if let Some(row) = rows.first() {
-                return row_to_message(row);
-            }
-        }
+        // The `client_msg_id` idempotency lookup is re-run before every bounded
+        // attempt in the replay loop below, not once here, so a concurrent
+        // commit of the same key during the backoff is restored instead of
+        // being double-written by the replay.
 
         let sender_type = match msg.sender_type {
             SenderType::Bot => "bot",
@@ -529,34 +517,88 @@ impl MessageRepoPort for MySqlMessageStore {
             MessageRepoError::StorageError(format!("prepare message Event append: {error}"))
         })?;
         steps.extend(event_plan.steps);
-        let results = self.transaction_with_lock_wait_retry(steps).await?;
-        let session_seq = match results.get(1) {
-            Some(bcs_db_api::DbTransactionStepResult::Rows(rows)) => {
-                let row = rows
-                    .first()
-                    .ok_or_else(|| MessageRepoError::SessionNotFound(msg.session_id.clone()))?;
-                db_get_column(row, "current_msg_seq")
-                    .map_err(|error| MessageRepoError::StorageError(error.to_string()))?
-            }
-            _ => return Err(MessageRepoError::SessionNotFound(msg.session_id.clone())),
+
+        // Re-validate the `client_msg_id` idempotency key before every bounded
+        // attempt within the shared lock-wait budget. The prior shape ran the
+        // lookup once outside the transaction and delegated to the shared
+        // replay helper, so after a confirmed 1205/1213 rollback a concurrent
+        // commit of the same `client_msg_id` during the backoff left a second
+        // row after the replayed INSERT (fresh `message_id`, no unique key on
+        // `client_msg_id`). Re-running the lookup restores the duplicate; a
+        // duplicate that wins the lookup-vs-INSERT race still surfaces as a
+        // duplicate-key error, which is also restored. Any other failure
+        // (including an ambiguous commit outcome) fails closed with no replay.
+        let budget = bcs_db_api::LockWaitRetryBudget {
+            max_attempts: GROUP_APPEND_LOCK_WAIT_RETRY_MAX_ATTEMPTS,
+            backoff_ms: &GROUP_APPEND_LOCK_WAIT_RETRY_BACKOFF_MS,
         };
-        Ok(PersistedMessage {
-            message_id: command.message_id,
-            group_id: msg.group_id,
-            session_id: msg.session_id,
-            session_seq,
-            sender_id: msg.sender_id,
-            sender_type: msg.sender_type,
-            message_type: msg.message_type,
-            content: msg.content,
-            client_msg_id: msg.client_msg_id,
-            owner_bot_id: msg.owner_bot_id,
-            visibility_domain: Some(msg.visibility_domain),
-            audience: msg.audience,
-            status: PersistedMessageStatus::Normal,
-            created_at: msg.created_at,
-            run_id: msg.run_id,
-        })
+        let mut attempt = 0;
+        loop {
+            if let Some(existing) = self.find_existing_by_client_msg_id(&msg).await? {
+                debug!(message_id = %existing.message_id, attempt, "idempotent client_msg_id duplicate restored during append-event replay");
+                return Ok(existing);
+            }
+            match self.db.transaction(steps.clone()).await {
+                Ok(results) => {
+                    let session_seq = match results.get(1) {
+                        Some(bcs_db_api::DbTransactionStepResult::Rows(rows)) => {
+                            let row = rows.first().ok_or_else(|| {
+                                MessageRepoError::SessionNotFound(msg.session_id.clone())
+                            })?;
+                            db_get_column(row, "current_msg_seq").map_err(|error| {
+                                MessageRepoError::StorageError(error.to_string())
+                            })?
+                        }
+                        _ => {
+                            return Err(MessageRepoError::SessionNotFound(
+                                msg.session_id.clone(),
+                            ))
+                        }
+                    };
+                    return Ok(PersistedMessage {
+                        message_id: command.message_id,
+                        group_id: msg.group_id,
+                        session_id: msg.session_id,
+                        session_seq,
+                        sender_id: msg.sender_id,
+                        sender_type: msg.sender_type,
+                        message_type: msg.message_type,
+                        content: msg.content,
+                        client_msg_id: msg.client_msg_id,
+                        owner_bot_id: msg.owner_bot_id,
+                        visibility_domain: Some(msg.visibility_domain),
+                        audience: msg.audience,
+                        status: PersistedMessageStatus::Normal,
+                        created_at: msg.created_at,
+                        run_id: msg.run_id,
+                    });
+                }
+                Err(error) => {
+                    if attempt + 1 < budget.max_attempts && error.is_lock_wait_timeout() {
+                        let backoff =
+                            budget.backoff_ms.get(attempt).copied().unwrap_or_default();
+                        if backoff > 0 {
+                            tokio::time::sleep(Duration::from_millis(backoff)).await;
+                        }
+                        attempt += 1;
+                        continue;
+                    }
+                    // A concurrent request committed the same `client_msg_id`
+                    // between this attempt's lookup and the INSERT; restore its
+                    // result instead of surfacing a duplicate-key error.
+                    if error.is_duplicate_key() {
+                        if let Some(existing) =
+                            self.find_existing_by_client_msg_id(&msg).await?
+                        {
+                            return Ok(existing);
+                        }
+                    }
+                    return Err(MessageRepoError::StorageError(format!(
+                        "transaction: {error}"
+                    )));
+                }
+            }
+        }
     }
 
     async fn query_messages(

@@ -583,3 +583,147 @@
             "no replay for failures that do not roll back cleanly"
         );
     }
+
+    /// Builds an [`AppendMessageWithEvent`] command carrying a `client_msg_id`
+    /// so the idempotency-during-retry path is exercised.
+    fn append_message_with_event_command_with_client_msg(
+        message_id: &str,
+        client_msg_id: &str,
+    ) -> AppendMessageWithEvent {
+        let mut command = append_message_with_event_command(message_id);
+        command.message.client_msg_id = Some(client_msg_id.to_string());
+        command
+    }
+
+    /// Simulates a concurrent commit of the same `client_msg_id` during this
+    /// append's 1205 backoff (R2, major): the first idempotency lookup sees no
+    /// duplicate; the 1205 confirms a rollback; the second lookup — the
+    /// per-attempt re-validation before the retry — returns the message the
+    /// concurrent request committed, so the replayed INSERT is never issued.
+    struct ConcurrentCommitDb {
+        transaction_calls: std::sync::atomic::AtomicUsize,
+        idempotency_queries: std::sync::atomic::AtomicUsize,
+    }
+
+    impl ConcurrentCommitDb {
+        fn existing_row() -> DbRow {
+            let mut row = BTreeMap::new();
+            row.insert("message_id".to_string(), DbValue::from("concurrent-msg"));
+            row.insert("group_id".to_string(), DbValue::from("group-1"));
+            row.insert("session_id".to_string(), DbValue::from("group-1:session"));
+            row.insert("session_seq".to_string(), DbValue::from(42_i64));
+            row.insert("env".to_string(), DbValue::from("dev"));
+            row.insert("sender_id".to_string(), DbValue::from("bot-worker"));
+            row.insert("sender_type".to_string(), DbValue::from("bot"));
+            row.insert("message_type".to_string(), DbValue::from("chat"));
+            row.insert("content".to_string(), DbValue::from("hello"));
+            row.insert("client_msg_id".to_string(), DbValue::from("client-1"));
+            row.insert("status".to_string(), DbValue::from("normal"));
+            row.insert("owner_bot_id".to_string(), DbValue::from("bot-worker"));
+            row.insert("visibility_domain".to_string(), DbValue::from("chat"));
+            row.insert("audience_kind".to_string(), DbValue::Null);
+            row.insert("audience_actor_ids_json".to_string(), DbValue::Null);
+            row.insert("created_at".to_string(), DbValue::from(2_i64));
+            row.insert("run_id".to_string(), DbValue::from("run-1"));
+            DbRow::new(row)
+        }
+    }
+
+    #[async_trait]
+    impl DbPlugin for ConcurrentCommitDb {
+        async fn query(&self, statement: DbStatement) -> DbResult<Vec<DbRow>> {
+            // The only `client_msg_id = ?` lookup in this flow is the idempotency
+            // pre-check run before each attempt.
+            if statement.sql().contains("client_msg_id = ?") {
+                let n = self
+                    .idempotency_queries
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                    + 1;
+                if n >= 2 {
+                    // A concurrent request committed the same client_msg_id
+                    // during this append's 1205 backoff.
+                    return Ok(vec![Self::existing_row()]);
+                }
+            }
+            Ok(Vec::new())
+        }
+
+        async fn execute(&self, _statement: DbStatement) -> DbResult<DbExecuteResult> {
+            Ok(DbExecuteResult::default())
+        }
+
+        async fn transaction(
+            &self,
+            _steps: Vec<DbTransactionStep>,
+        ) -> DbResult<Vec<DbTransactionStepResult>> {
+            let calls = self
+                .transaction_calls
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                + 1;
+            // First attempt: confirmed-rollback 1205. A second attempt would
+            // succeed, but the per-retry idempotency re-validation short-
+            // circuits before the transaction is re-run.
+            if calls == 1 {
+                return Err(DbError::LockWaitTimeout(
+                    "tx.error: ERROR HY000 (1205): Lock wait timeout exceeded".to_string(),
+                ));
+            }
+            let mut row = BTreeMap::new();
+            row.insert("current_msg_seq".to_string(), DbValue::from(7_i64));
+            Ok(vec![
+                DbTransactionStepResult::Executed(DbExecuteResult {
+                    affected_rows: 1,
+                    last_insert_id: None,
+                }),
+                DbTransactionStepResult::Rows(vec![DbRow::new(row)]),
+                DbTransactionStepResult::Executed(DbExecuteResult {
+                    affected_rows: 1,
+                    last_insert_id: None,
+                }),
+            ])
+        }
+
+        async fn health_check(&self) -> DbResult<DbHealth> {
+            Ok(DbHealth::healthy())
+        }
+    }
+
+    #[tokio::test]
+    async fn append_message_with_event_restores_concurrent_client_msg_id_instead_of_rewriting() {
+        // R2 major: the idempotency lookup used to run once, before the
+        // transaction. After a confirmed 1205 rollback, a different request
+        // that committed the same `client_msg_id` during the backoff left its
+        // row in place; replaying the byte-identical INSERT (a fresh
+        // `message_id`, no unique key on `client_msg_id`) then wrote a second
+        // row. Re-running the lookup before every bounded attempt now restores
+        // the duplicate and never re-runs the insert transaction.
+        let db = Arc::new(ConcurrentCommitDb {
+            transaction_calls: std::sync::atomic::AtomicUsize::new(0),
+            idempotency_queries: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let store = MySqlMessageStore::new(db.clone(), "dev".to_string());
+
+        let persisted = store
+            .append_message_with_event(append_message_with_event_command_with_client_msg(
+                "msg-evt-4",
+                "client-1",
+            ))
+            .await
+            .expect("the concurrent duplicate is restored, not double-written");
+
+        assert_eq!(
+            persisted.message_id, "concurrent-msg",
+            "the concurrently committed message is returned, not the new message_id"
+        );
+        assert_eq!(persisted.session_seq, 42);
+        assert_eq!(
+            db.transaction_calls.load(std::sync::atomic::Ordering::Relaxed),
+            1,
+            "the replayed INSERT is never issued after the idempotency re-validation"
+        );
+        assert_eq!(
+            db.idempotency_queries.load(std::sync::atomic::Ordering::Relaxed),
+            2,
+            "the idempotency lookup re-ran before the retry and found the duplicate"
+        );
+    }
