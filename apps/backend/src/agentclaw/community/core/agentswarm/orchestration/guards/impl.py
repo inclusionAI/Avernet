@@ -55,8 +55,12 @@ class GuardService:
         # objective reads nothing like the original, so only a caller-supplied
         # key can say "this is the same job".
         normalized_key = normalize_objective(key)
-        if (normalized_key and normalized_key in state.spawned_keys
-                and normalized_key not in state.dead_keys):
+        live_keys = {normalize_objective(a.get("key")) for a in in_flight
+                     if a.get("key")}
+        if normalized_key and (
+                normalized_key in live_keys
+                or (normalized_key in state.spawned_keys
+                    and normalized_key not in state.dead_keys)):
             return self._dedupe_reject(state, objective, key, in_flight,
                                        "a spawn with this key is live or done")
         normalized = normalize_objective(objective)
