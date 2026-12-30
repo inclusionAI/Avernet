@@ -107,10 +107,15 @@ connection temporarily unavailable"（业务 code 502000 不变），legacy prev
 保持原裸异常形态。
 
 Teclaw 的 `delete_file` 与 `delete_tree` 共用 `/api/v1/file/remove`。每轮最多
-尝试 2 次；只有 `httpx.RequestError` 在 1 秒后重试一次，引擎返回的 HTTP
-状态判定不重放。首次 404 不算成功；重试时若 404 响应体中的 `detail` 是非空
-且不同于通用路由缺失 `Not Found` 的字符串（引擎已指出缺失路径），才视为首次
-删除已生效并成功，其余失败返回 `False`。见
+尝试 2 次；`httpx.RequestError` 与引擎自身的 5xx（其递归尝试失败，而非拒绝一个
+幂等删除）在 1 秒后共用这唯一一次重试，引擎返回的其余 HTTP 状态判定不重放。
+删除幂等性按"已缺失即成功"的契约记账：任意一次尝试（首次或重试）拿到引擎对
+**本次请求路径**的证明性 404 即记成功并以 INFO 回报。判别式为：404 响应体
+`detail` 必须是引擎 `FileNotFoundError` 文本且把本次要删的 `engine_path` 作为
+**整段路径 token** 点名（两端落在引号/空白/串首串尾边界上；`/` 不作为后边界，
+故对子路径 `engine_path + "/child"` 与超串 `engine_path + ".bak"` 一律不命中）。
+通用路由缺失 `Not Found`、不可解析正文、点名他路径或仅以 `engine_path` 为
+后缀的转换路径均为歧义，fail-closed 返回 `False`。其余失败同样返回 `False`。见
 [文件系统测试](../../../../../../tests/community/plugins/prod/test_teclaw_device_filesystem.py)。
 
 ## BaaS 连接查询的环境隔离与错误分级

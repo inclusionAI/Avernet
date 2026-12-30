@@ -77,30 +77,70 @@ _REMOVE_RETRY_BACKOFF_SECONDS = 1.0
 # FastAPI's default body for an unrouted 404 — ``{"detail": "Not Found"}`` —
 # is NOT the engine file router's not-found verdict (an ``HTTPException`` whose
 # detail is the ``FileNotFoundError`` text naming the path). Only the latter
-# proves a delete's goal met on a retry; the generic text is route-level
-# ambiguity and fails closed. The proxy gateway never injects a 404 of its
-# own (it answers 400/401/502 and forwards the engine's status unchanged).
+# proves a delete's goal met; the generic text is route-level ambiguity and
+# fails closed. The proxy gateway never injects a 404 of its own (it answers
+# 400/401/502 and forwards the engine's status unchanged).
 _ROUTE_MISS_404_DETAIL = "Not Found"
 
 
-def _engine_names_the_missing_path(response: httpx.Response) -> bool:
-    """Whether a 404 body is the engine's not-found verdict, not a route miss.
+def _detail_names_engine_path(detail: str, engine_path: str) -> bool:
+    """Whether *detail* contains *engine_path* as a whole path token.
+
+    A match must sit on both sides against a path boundary — start or end of
+    string, a quote, or whitespace — so a 404 that names a descendant
+    (``engine_path + "/child"``) or a longer name (``engine_path + ".bak"`` or
+    ``engine_path + "bar"``) is NOT read as proof this path is gone. ``/`` is
+    deliberately not a trailing boundary: a ``delete_tree`` whose recursive
+    remove hits a vanishing descendant would otherwise look like the requested
+    tree is absent and report success with stale files still on disk. The
+    leading ``/`` of an engine path means a parent path that merely *ends* in
+    *engine_path* is rejected too — its preceding character is a path
+    character, not a boundary.
+    """
+    if not engine_path:
+        return False
+    start = 0
+    length = len(engine_path)
+    while True:
+        idx = detail.find(engine_path, start)
+        if idx == -1:
+            return False
+        before = detail[idx - 1] if idx > 0 else ""
+        after = detail[idx + length] if idx + length < len(detail) else ""
+        before_ok = before == "" or before in "\"'" or before.isspace()
+        after_ok = after == "" or after in "\"'" or after.isspace()
+        if before_ok and after_ok:
+            return True
+        start = idx + 1
+
+
+def _engine_names_the_missing_path(
+    response: httpx.Response, engine_path: str
+) -> bool:
+    """Whether a 404 body is the engine's not-found verdict for ``engine_path``.
 
     The engine file router maps a missing target to
     ``HTTPException(404, detail=str(FileNotFoundError))`` — an error text that
-    names the path — while an unrouted path answers FastAPI's default
-    ``{"detail": "Not Found"}``. Anything unparseable, empty, or the generic
-    route-miss text is ambiguity and must not be read as "already deleted".
+    quotes the requested path (e.g. ``[Errno 2] No such file or directory:
+    '/workspace/...'``) — while an unrouted path answers FastAPI's default
+    ``{"detail": "Not Found"}``. Only a detail that names the very path this
+    delete asked the engine to remove — as a whole path token, not as a
+    substring — is proof the target is absent; a 404 naming a child
+    (``engine_path + "/descendant"``) or a longer name (``engine_path + ".bak"``)
+    is ambiguity, as is anything unparseable, empty, generic, or naming some
+    other path. All such cases fail closed and must not be read as "already
+    deleted"; if the engine ever echoes a converted/mounted path that merely
+    contains ``engine_path`` as a suffix, that too fails closed (safe).
     """
     try:
         detail = response.json().get("detail")
     except Exception:
         return False
-    return (
-        isinstance(detail, str)
-        and bool(detail.strip())
-        and detail != _ROUTE_MISS_404_DETAIL
-    )
+    if not isinstance(detail, str) or not detail.strip():
+        return False
+    if detail == _ROUTE_MISS_404_DETAIL:
+        return False
+    return _detail_names_engine_path(detail, engine_path)
 
 
 class TeclawDeviceFileSystem(DeviceFileSystem):
@@ -159,7 +199,9 @@ class TeclawDeviceFileSystem(DeviceFileSystem):
     async def delete_file(self, file_path: str) -> bool:
         """Forward a single-file delete to the engine (``/api/v1/file/remove``).
 
-        A delete is idempotent, so one transport-level failure — or one engine
+        The delete is idempotent (the contract counts "already absent" as
+        success), so the engine's own not-found 404 for the requested path is
+        success on any attempt; one transport-level failure — or one engine
         5xx, its report that its own attempt failed — gets a single bounded
         retry (:meth:`_remove_idempotent`); every other failure keeps the
         historical single-shot ``False``.
@@ -174,16 +216,18 @@ class TeclawDeviceFileSystem(DeviceFileSystem):
     async def delete_tree(self, dir_path: str) -> bool:
         """Ask teclaw to remove the complete directory tree in one operation.
 
-        On the first attempt only a 2xx response counts as success — the
-        engine's refusal answers are never replayed. A transport-level
-        failure is different: it says nothing about whether the engine landed
-        the request, so it gets exactly one bounded retry; the engine's own
-        5xx — its report that its recursive attempt failed, not a refusal —
-        shares that single retry (the 2026-12-29 incident class recovered on
-        the identical re-issuance). When the retry answers the engine's
-        not-found 404 (proven by body, not by status alone — see
-        :meth:`_remove_idempotent`), the first attempt is taken to have
-        landed and the tree is gone.
+        On any attempt only a 2xx response or the engine's not-found 404 for
+        the requested tree (proven by body, not by status alone — see
+        :meth:`_remove_idempotent`) counts as success; the contract allows an
+        unambiguously absent directory to count, and every other 404 fails
+        closed as before. The engine's own refusal answers are never replayed.
+        A transport-level failure is different: it says nothing about whether
+        the engine landed the request, so it gets exactly one bounded retry;
+        the engine's own 5xx — its report that its recursive attempt failed,
+        not a refusal — shares that single retry (the 2026-12-29 incident
+        class recovered on the identical re-issuance). When the retry answers
+        the engine's not-found 404, the first attempt is taken to have landed
+        and the tree is gone.
         """
         engine_dir = self._path_mapper(dir_path)
         return await self._remove_idempotent(
@@ -216,15 +260,21 @@ class TeclawDeviceFileSystem(DeviceFileSystem):
 
         The engine's refusal answers are final on the attempt that produced
         them: 2xx success stands, and 401/403 authorization, 400 validation
-        and 404 are never replayed — replaying would re-run a mutating call
-        against the engine's refusal or mask its verdict. The one nuance
-        is the retry's 404: the engine file router answers a missing target
-        with ``HTTPException(404, detail=str(FileNotFoundError))`` while an
+        and a 404 that does not name the requested path are never replayed —
+        replaying would re-run a mutating call against the engine's refusal
+        or mask its verdict. The one nuance is the engine's not-found 404:
+        the engine file router answers a missing target with
+        ``HTTPException(404, detail=str(FileNotFoundError))`` while an
         unrouted path answers FastAPI's ``{"detail": "Not Found"}``, and the
-        proxy never injects a 404 of its own — so a retry-404 whose body
-        detail is a non-empty string other than the generic route-miss text
-        proves the first attempt landed (the target is gone: the delete's goal
-        is met). Any other 404 body is ambiguity and stays ``False``.
+        proxy never injects a 404 of its own — so a 404 whose body detail
+        names the very ``engine_path`` this delete asked to remove proves
+        the target is absent, on any attempt: on a retry it proves the first
+        attempt landed; on a first attempt it proves another actor already
+        removed a still-listed target. The delete's goal is met either way
+        (the idempotent contract counts "already absent" as success), so it
+        is answered with ``True`` at info level. Any other 404 body —
+        generic route-miss text, unreadable, or naming some other path — is
+        ambiguity and stays ``False`` fail-closed.
         """
         for attempt in range(_REMOVE_MAX_ATTEMPTS):
             try:
@@ -237,12 +287,12 @@ class TeclawDeviceFileSystem(DeviceFileSystem):
                 return True
             except httpx.HTTPStatusError as e:
                 if (
-                    attempt > 0
-                    and e.response.status_code == 404
-                    and _engine_names_the_missing_path(e.response)
+                    e.response.status_code == 404
+                    and _engine_names_the_missing_path(e.response, engine_path)
                 ):
                     logger.info(
-                        "[TeclawDeviceFileSystem.%s] %s already removed on retry",
+                        "[TeclawDeviceFileSystem.%s] %s already absent "
+                        "(engine 404 names the requested path)",
                         op, engine_path,
                     )
                     return True
