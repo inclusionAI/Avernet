@@ -857,7 +857,12 @@ bcs_stop() {
     log_info "Stopping BCS service..."
     mkdir -p "${LOG_DIR}" || return $?
 
-    stop_port_processes_if_owned "${BCS_PORT}" "${PROJECT_ROOT}" "BCS" "$(bcs_process_cmd_pattern)" || return $?
+    local rc=0
+    stop_port_processes_if_owned "${BCS_PORT}" "${PROJECT_ROOT}" "BCS" "$(bcs_process_cmd_pattern)" strict || rc=$?
+    if [ "$rc" -eq 1 ]; then
+        log_error "Owner: $(port_listener_summary "$BCS_PORT"). Stop it manually or use --bcs-port <port>."
+    fi
+    [ "$rc" -eq 0 ] || return "$rc"
 
     log_info "BCS stopped"
 }

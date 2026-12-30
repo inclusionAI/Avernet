@@ -143,7 +143,7 @@ EOF
     stop_rc=0
     stop_out="$(
         GATEWAY_DIR="$gw_dir" GATEWAY_PORT="$foreign_port" LOG_DIR="$TEMP" DEP_DIR="$TEMP" \
-        PROJECT_ROOT="$ROOT" bash -c '
+        PROJECT_ROOT="$ROOT" bash -ec '
             # shellcheck source=/dev/null
             source "${1}/env/utils.sh"
             # shellcheck source=/dev/null

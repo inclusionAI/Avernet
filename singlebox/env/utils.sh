@@ -252,7 +252,7 @@ stop_process_if_owned() {
     local pid="$1"
     local owner_dir="$2"
     local label="${3:-process}"
-    local cmd_pattern="${4:-}"
+    local cmd_pattern="${4:-}" profile_dir="${5:-}"
     local cwd command
 
     if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
@@ -272,7 +272,8 @@ stop_process_if_owned() {
 
     if [ -n "$cmd_pattern" ]; then
         command="$(process_command "$pid")"
-        if [ -z "$command" ] || ! [[ "$command" =~ $cmd_pattern ]]; then
+        if ! [[ "$command" =~ $cmd_pattern ]] &&
+            { [ -z "$profile_dir" ] || ! openclaw_gateway_matches_state_dir "$pid" "$command" "$profile_dir"; }; then
             log_error "Refusing to stop ${label} PID ${pid}: command does not match expected service (${command:-unknown})"
             return 1
         fi
@@ -282,11 +283,13 @@ stop_process_if_owned() {
     return 0
 }
 
+# Ordinary stop skips foreign listeners. Start and cleanup callers verify
+# the port afterwards. Always propagate a failed probe (rc=2).
 stop_port_processes_if_owned() {
     local port="$1"
     local owner_dir="$2"
     local label="${3:-process}"
-    local cmd_pattern="${4:-}"
+    local cmd_pattern="${4:-}" policy="${5:-skip}" profile_dir="${6:-}"
     local pids=""
     local pid
     local probe_rc=0
@@ -301,8 +304,9 @@ stop_port_processes_if_owned() {
     fi
 
     for pid in $pids; do
-        stop_process_if_owned "$pid" "$owner_dir" "${label} on port ${port}" "$cmd_pattern" || stop_rc=1
+        stop_process_if_owned "$pid" "$owner_dir" "${label} on port ${port}" "$cmd_pattern" "$profile_dir" || stop_rc=1
     done
+    [ "$policy" = strict ] || return 0
     return "$stop_rc"
 }
 

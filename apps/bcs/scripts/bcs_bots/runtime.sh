@@ -228,7 +228,7 @@ stop_all() {
             "$BOT5_PORT:$BOT5_PROFILE"; do
             port="${spec%%:*}"
             profile="${spec#*:}"
-            stop_port_if_owned "$port" "OpenClaw bot" "$(openclaw_cmd_pattern "$profile")" || return 1
+            stop_port_if_owned "$port" "OpenClaw bot" "$(openclaw_cmd_pattern "$profile")" "$(profile_dir_for "$profile")" || return 1
         done
     fi
 
@@ -263,7 +263,7 @@ stop_bots() {
                 echo "$pids" | xargs kill -9 2>/dev/null || true
             fi
         else
-            stop_port_if_owned "$port" "OpenClaw bot" "$(openclaw_cmd_pattern "$profile")" || return 1
+            stop_port_if_owned "$port" "OpenClaw bot" "$(openclaw_cmd_pattern "$profile")" "$(profile_dir_for "$profile")" || return 1
         fi
     done
 

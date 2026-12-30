@@ -394,14 +394,8 @@ bots_dynamic_start() {
     fi
 }
 
-bots_openclaw_process_cmd_pattern() {
-    local profile="${1:-}" escaped_profile
-    [ -n "$profile" ] || return 1
-    escaped_profile="$(printf '%s' "$profile" | sed 's/[.[\\*^$()+?{|]/\\&/g')"
-    printf '^[[:space:]]*(([^[:space:]]*/)?openclaw(-gateway)?|([^[:space:]]*/)?node[[:space:]]+([^[:space:]]*/)?openclaw(-gateway|\\.[[:alnum:]]+|/[^[:space:]]*)?)[[:space:]](.*[[:space:]])?--profile([[:space:]]+|=)%s([[:space:]]|$)\n' "$escaped_profile"
-}
-
 bots_dynamic_stop() {
+    source "$(dirname "${BASH_SOURCE[0]}")/../../apps/bcs/scripts/bcs_bots/openclaw_process.sh" || return 1
     bots_dynamic_validate_manifest || return 1
     mkdir -p "${LOG_DIR}" || return 1
 
@@ -412,13 +406,13 @@ bots_dynamic_stop() {
     bots_dynamic_stop_rule_host || return 1
     while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime; do
         profile_dir="$(bcs_bot_profile_dir "$profile")"
-        openclaw_pattern="$(bots_openclaw_process_cmd_pattern "$profile")" || return 1
+        openclaw_pattern="$(openclaw_cmd_pattern "$profile")" || return 1
         if [ "$runtime" = "openclaw" ]; then
             probe_rc=0
             port_is_listening "$port" || probe_rc=$?
             if [ "$probe_rc" -eq 0 ]; then
                 if bots_dynamic_config_matches "$name" "$profile" "$port" "$source"; then
-                    stop_port_processes_if_owned "$port" "${PROJECT_ROOT}" "${name} OpenClaw bot" "$openclaw_pattern" || return 1
+                    stop_port_processes_if_owned "$port" "${PROJECT_ROOT}" "${name} OpenClaw bot" "$openclaw_pattern" strict "$profile_dir" || return 1
                 else
                     log_error "Refusing to stop ${name} port ${port}: listener does not match this --profile-dir bot config"
                     return 1
@@ -434,7 +428,7 @@ bots_dynamic_stop() {
                 probe_rc=0
                 port_is_listening "$saved_port" || probe_rc=$?
                 if [ "$probe_rc" -eq 0 ]; then
-                    stop_port_processes_if_owned "$saved_port" "${PROJECT_ROOT}" "${name} OpenClaw bot (saved port)" "$openclaw_pattern" || return 1
+                    stop_port_processes_if_owned "$saved_port" "${PROJECT_ROOT}" "${name} OpenClaw bot (saved port)" "$openclaw_pattern" strict "$profile_dir" || return 1
                 elif [ "$probe_rc" -ne 1 ]; then
                     log_error "Failed to probe ${name} saved gateway port ${saved_port} while stopping dynamic bots (probe exit=${probe_rc})"
                     return 1
@@ -573,6 +567,7 @@ bots_dynamic_reset_preflight() {
         fi
     fi
 
+    bots_dynamic_check_rule_profile_ownership || return 1
     bots_dynamic_stop || return 1
     if bots_dynamic_rule_process_matches; then
         log_error "Refusing to reset dynamic bots while rule host is still running"
@@ -742,15 +737,20 @@ bots_dynamic_prereqs() {
             return 1
         fi
 
-        local name profile port source summary domains skills scopes runtime listener
+        local name profile port source summary domains skills scopes runtime listener probe_rc
         while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime; do
             [ "$runtime" = "openclaw" ] || continue
-            if port_is_listening "$port"; then
+            probe_rc=0
+            port_is_listening "$port" || probe_rc=$?
+            if [ "$probe_rc" -eq 0 ]; then
                 listener="$(port_listener_summary "$port")"
                 prereq_error "${name} port ${port} is in use. Current listener: ${listener}"
                 has_error=true
-            else
+            elif [ "$probe_rc" -eq 1 ]; then
                 prereq_ok "${name} port ${port} available"
+            else
+                prereq_error "Failed to probe ${name} port ${port} (probe exit=${probe_rc})"
+                has_error=true
             fi
         done < <(bots_dynamic_specs)
     fi
@@ -944,11 +944,11 @@ bots_setup() {
 
     setup_bcn_plugin || return 1
 
-    bcs_load_bot_ports
+    bcs_load_bot_ports || return 1
     if [ "${BCS_BOT_PORT_AUTO}" = "1" ]; then
-        bcs_assign_bot_ports
+        bcs_assign_bot_ports || return 1
     else
-        bcs_save_bot_ports
+        bcs_save_bot_ports || return 1
     fi
 
     log_info "5 local OpenClaw bots setup complete"

@@ -462,6 +462,7 @@ esac''')
                 self.protect(self.bot_files, ceo_cfg, content)
                 output = self.launch("reset-bots", expected=1, check_bot_files=True)
                 self.assertIn("openclaw.json", output)
+                self.assertFalse((self.root / "probes").exists())
 
         # Symlinked openclaw.json must also fail closed before removing anything.
         self.seed_bot_files(with_openclaw_json=True)
@@ -481,25 +482,44 @@ esac''')
         original_lsof = lsof_path.read_text()
         self.addCleanup(lambda: (lsof_path.write_text(original_lsof), lsof_path.chmod(0o700)))
 
-        # 1) lsof rc=2 during BCS_BOT_PORT_AUTO=1 must fail quickly without infinite loop.
-        self.stub(lsof_path, 'exit 2')
-        output_err = self.launch("start", expected=1, check_bot_files=False, BCS_BOT_PORT_AUTO="1")
-        self.assertIn("lsof exit=2", output_err)
+        # The first probes are prerequisites. Only assignment loads this file.
+        preferred = self.root / "preferred.env"
+        preferred.write_text("BOT1_PORT=65535\n")
+        for response, message in (("exit 2", "probe failed"), ("echo 999999", "exceeded 65535")):
+            with self.subTest(message=message):
+                self.stub(lsof_path, f'case "$*" in *:65535*) {response} ;; *) exit 1 ;; esac')
+                output = self.launch(
+                    "start", expected=1, BCS_BOT_PORT_AUTO="1", BCS_BOT_PORTS_FILE=str(preferred),
+                )
+                self.assertIn(message, output)
+                self.assertEqual(preferred.read_text(), "BOT1_PORT=65535\n")
 
-        # 2) Port 65535 occupied under BCS_BOT_PORT_AUTO=1 must hit the 65535 cap cleanly under set -u.
-        self.stub(lsof_path, '''
+    def test_reset_stops_retitled_gateway_on_another_bots_current_port(self):
+        profile = self.root / ".openclaw-ceo"
+        (profile / "openclaw.json").write_text('{"gateway":{"port":30011}}')
+        # Only listener discovery and cwd are synthetic. Use a real Node
+        # process to exercise process.title, ps, environment lookup and stop.
+        for tool in ("ps", "uname", "awk"):
+            (self.root / "bin" / tool).symlink_to(shutil.which(tool))
+        with subprocess.Popen(
+            [shutil.which("node"), "-e", 'process.title="openclaw-gateway";console.log("ready");setTimeout(()=>{},30000)',
+             "--", "--profile", "ceo", "gateway", "run"],
+            cwd=self.root, env={"OPENCLAW_STATE_DIR": str(profile), "OPENCLAW_CONFIG_PATH": str(profile / "openclaw.json")},
+            stdout=subprocess.PIPE, text=True,
+        ) as child:
+            try:
+                self.assertEqual(child.stdout.readline().strip(), "ready")
+                self.stub(self.root / "bin/lsof", f"""
 case "$*" in
-    *:65535*) echo "999999"; exit 0 ;;
+    *"-d cwd"*) echo "n$HOME" ;;
+    *:30011*) ps -p {child.pid} -o command= | grep -q openclaw-gateway || exit 1; echo {child.pid} ;;
     *) exit 1 ;;
-esac''')
-        output_cap = self.launch(
-            "start",
-            expected=1,
-            check_bot_files=False,
-            BCS_BOT_PORT_AUTO="1",
-            BOT1_PORT="65535",
-        )
-        self.assertIn("65535", output_cap)
+esac""")
+                self.launch("reset-bots", check_bot_files=False)
+                self.assertIsNotNone(child.poll())
+                self.assertFalse(profile.exists())
+            finally:
+                child.kill()
 
 
 if __name__ == "__main__":

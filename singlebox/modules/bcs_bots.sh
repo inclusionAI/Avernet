@@ -29,7 +29,7 @@ bcs_bots_restart() {
 bcs_bots_clean() {
     # Coordinated reset: verify paths and stop BCS first (non-destructive),
     # then reset local bot profiles/sessions, and only then delete the local
-    # BCS database so a failure on either side never leaves orphaned identities.
+    # BCS database. Preflight failures leave local bot identities intact.
     bcs_clean_preflight || return $?
     BCS_BAAS_PROVIDER_LOCAL_ONLY=1 bots_reset_local_state || return $?
     bcs_clean_delete_files

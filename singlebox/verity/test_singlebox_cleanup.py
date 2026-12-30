@@ -25,6 +25,7 @@ class SingleboxCleanupTests(unittest.TestCase):
             'singlebox/modules/*.sh',
             'singlebox/lib/*.sh',
             'apps/bcs/scripts/local_principal_env.sh',
+            'apps/bcs/scripts/bcs_bots/openclaw_process.sh',
         ):
             for source in REPO.glob(pattern):
                 target = self.root / source.relative_to(REPO)
@@ -1309,50 +1310,87 @@ class SingleboxCleanupTests(unittest.TestCase):
         self.assertTrue(session.exists())
         self.assertTrue((workspace / 'MEMORY.md').exists())
 
-    def test_assign_bot_ports_fails_on_probe_error_and_enforces_65535_cap(self):
-        # 1) Legacy assign_bot_ports with lsof rc=2 must fail immediately (no infinite loop).
-        config_checks = REPO / 'apps/bcs/scripts/bcs_bots/config_checks.sh'
-        ports_file = self.root / 'assigned_ports.env'
-        harness = f'''
-set -euo pipefail
-fail() {{ echo "FAIL: $*" >&2; }}
-warn() {{ echo "WARN: $*" >&2; }}
-info() {{ echo "INFO: $*" >&2; }}
-BCS_BOT_PORT_AUTO=1
-BCS_BOT_PORTS_FILE="{ports_file}"
-BOT1_ID=CEO BOT1_PROFILE=ceo BOT1_PROFILE_SOURCE=ceo BOT1_PORT="${{TEST_BOT1_PORT:-30001}}"
-BOT2_ID=PM BOT2_PROFILE=pm BOT2_PROFILE_SOURCE=pm BOT2_PORT=30011
-BOT3_ID=ENG BOT3_PROFILE=eng BOT3_PROFILE_SOURCE=eng BOT3_PORT=30021
-BOT4_ID=QA BOT4_PROFILE=qa BOT4_PROFILE_SOURCE=qa BOT4_PORT=30031
-BOT5_ID=CS BOT5_PROFILE=cs BOT5_PROFILE_SOURCE=cs BOT5_PORT=30041
-port_already_assigned() {{ case " ${{_ASSIGNED_BOT_PORTS:-}} " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }}
-bot_runtime_matches_local() {{ return 1; }}
-port_is_occupied() {{ return "${{TEST_PROBE_RC:-2}}"; }}
-source "{config_checks}"
-assign_bot_ports
-'''
-        proc_err = subprocess.run(
-            ['bash', '-c', harness],
-            env={**os.environ, 'TEST_PROBE_RC': '2'},
-            text=True,
-            capture_output=True,
-            timeout=5,
-        )
-        self.assertNotEqual(proc_err.returncode, 0)
-        self.assertIn('probe failed', proc_err.stderr)
-        self.assertFalse(ports_file.exists())
+    def test_bots_setup_propagates_auto_port_failures_inside_conditionals(self):
+        for probe, message in (
+            ('check_command() { return 1; }', 'lsof is required'),
+            ('lsof() { return 2; }', 'probe failed'),
+            ('lsof() { echo 123; }', 'exceeded 65535'),
+        ):
+            with self.subTest(message=message):
+                proc = self.run_bash(
+                    'setup_bcn_plugin() { :; }\n'
+                    'BCS_BOT_PORT_AUTO=1 BOT1_PORT=65535\n'
+                    'BCS_BOT_PORTS_FILE="$LOG_DIR/ports.env"\n'
+                    f'{probe}\n'
+                    'if bots_setup; then exit 0; else exit 1; fi',
+                    check=False,
+                )
+                self.assertEqual(proc.returncode, 1)
+                self.assertIn(message, proc.stdout + proc.stderr)
+                self.assertFalse((self.log_dir / 'ports.env').exists())
 
-        # 2) Occupied at 65535 must stop at the 65535 upper bound instead of looping forever.
-        proc_cap = subprocess.run(
-            ['bash', '-c', harness],
-            env={**os.environ, 'TEST_BOT1_PORT': '65535', 'TEST_PROBE_RC': '0'},
-            text=True,
-            capture_output=True,
-            timeout=5,
+    def test_dynamic_prereqs_never_reports_a_failed_probe_as_free(self):
+        self.write_dynamic_manifest()
+        proc = self.run_bash(
+            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+            'check_bcs_cli_binary() { :; }\n'
+            'check_openclaw_installed() { :; }\n'
+            'bcn_plugin_mode() { echo npm; }\n'
+            'port_is_listening() { return 2; }\n'
+            'bots_dynamic_prereqs',
+            check=False,
         )
-        self.assertNotEqual(proc_cap.returncode, 0)
-        self.assertIn('65535', proc_cap.stderr)
-        self.assertFalse(ports_file.exists())
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn('probe exit=2', proc.stdout + proc.stderr)
+        self.assertNotIn('31001 available', proc.stdout + proc.stderr)
+
+    def test_gateway_stop_tolerates_foreign_listener_but_propagates_probe_error(self):
+        proc = self.run_bash(
+            'set -e\n'
+            'port_listening_pids() { echo "$$"; }\n'
+            'process_cwd() { echo /outside; }\n'
+            'stop_matching_processes_if_owned() { :; }\n'
+            'gateway_stop\n'
+            'port_listening_pids() { return 2; }\n'
+            'stop_port_processes_if_owned 8889 "$PROJECT_ROOT" gateway',
+            check=False,
+        )
+        self.assertIn('outside this checkout', proc.stdout + proc.stderr)
+        self.assertEqual(proc.returncode, 2)
+
+    def test_gateway_title_requires_exact_state_directory(self):
+        self.write_dynamic_manifest()
+        profile = self.openclaw_root / 'profiles' / 'helper'
+        for state in [None, str(profile) + ' other', str(profile)]:
+            with self.subTest(state=state):
+                env = {'PATH': os.environ['PATH']}
+                if state:
+                    env.update(OPENCLAW_STATE_DIR=state, OPENCLAW_CONFIG_PATH=state + '/openclaw.json')
+                with subprocess.Popen(
+                    ['node', '-e', 'process.title="openclaw-gateway";console.log("ready");setTimeout(()=>{},30000)',
+                     '--', '--profile', 'helper', 'gateway', 'run'],
+                    cwd=self.root, env=env, stdout=subprocess.PIPE, text=True,
+                ) as child:
+                    try:
+                        self.assertEqual(child.stdout.readline().strip(), 'ready')
+                        proc = self.run_bash(
+                            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+                            f'port_listening_pids() {{ echo {child.pid}; }}\n'
+                            'bots_dynamic_config_matches() { return 0; }\n'
+                            'terminate_process() { echo "would stop $1"; }\n'
+                            'bots_dynamic_stop',
+                            check=False,
+                        )
+                        output = proc.stdout + proc.stderr
+                        if state == str(profile):
+                            self.assertEqual(proc.returncode, 0, output)
+                            self.assertIn(f'would stop {child.pid}', output)
+                        else:
+                            self.assertNotEqual(proc.returncode, 0)
+                            self.assertIn('command does not match expected service', output)
+                            self.assertNotIn('would stop', output)
+                    finally:
+                        child.kill()
 
     def test_zero_byte_whitespace_and_non_object_openclaw_json_fail_closed(self):
         self.write_dynamic_manifest('openclaw')
@@ -1529,6 +1567,48 @@ assign_bot_ports
                 child.wait(timeout=5)
                 self.assertIsNotNone(child.poll(), f'Rule host with spaces should stop (force_ps={force_ps})')
                 self.assertFalse(pid_file.exists())
+
+    def test_reset_preserves_profiles_used_by_historical_rule_host_on_another_port(self):
+        self.write_dynamic_manifest('rule')
+        profile_root = self.openclaw_root / 'profiles'
+        session = profile_root / 'helper' / '.bcs' / 'session.json'
+        session.parent.mkdir(parents=True)
+        session.write_text('{}')
+        fake_bin = self.root / 'fake-bcs-rule-bot'
+        fake_bin.write_text('#!/usr/bin/env bash\nwhile true; do sleep 1; done\n')
+        fake_bin.chmod(0o755)
+        child = subprocess.Popen([
+            str(fake_bin), 'run', '--manifest', str(self.profile_dir / 'bots.json'),
+            '--bcs-url', 'ws://127.0.0.1:21001/ws/bot', '--profile-root', f'{profile_root}/',
+        ])
+        self.addCleanup(lambda: (child.kill() if child.poll() is None else None, child.wait()))
+        legacy_pid = self.dep_dir / 'bots_legacy_rule.pid'
+        legacy_pid.write_text(f'{child.pid}\n')
+        setup = (
+            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+            f'BCS_RULE_BOT_BIN="{fake_bin}"\n'
+            'BCS_PORT=21000\n'
+        )
+        proc = self.run_bash(setup + 'bots_dynamic_reset', check=False)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn('--bcs-port', proc.stdout + proc.stderr)
+        self.assertEqual(session.read_text(), '{}')
+
+        # The same historical PID must not block an independent profile root.
+        other = self.openclaw_root / 'other'
+        (other / 'helper').mkdir(parents=True)
+        self.run_bash(setup + f'OPENCLAW_PROFILE_ROOT="{other}"\nbots_dynamic_reset')
+        self.assertFalse((other / 'helper').exists())
+        self.assertIsNone(child.poll())
+        self.assertEqual(legacy_pid.read_text().strip(), str(child.pid))
+
+    def test_rule_pid_denied_signal_is_not_stale(self):
+        setup = f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+        pid_file = Path(self.run_bash(setup + 'bots_dynamic_rule_pid_file').stdout.strip())
+        pid_file.write_text(f'{os.getpid()}\n')
+        proc = self.run_bash(setup + 'kill() { return 1; }\nbots_dynamic_stop_rule_host', check=False)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertEqual(pid_file.read_text().strip(), str(os.getpid()))
 
     def test_other_instance_rule_host_is_not_stopped_and_pid_file_is_not_treated_as_stale(self):
         fake_bin = self.root / 'fake-bcs-rule-bot'

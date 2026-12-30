@@ -332,14 +332,15 @@ _bots_dynamic_read_rule_args() {
     _bots_dynamic_extract_rule_args_from_ps "$command" "$binary" "$pid"
 }
 
-# Tri-state rule host PID file inspection:
+# Rule host PID file inspection:
 #   rc=0: live rule host matching this instance (binary, --manifest, --bcs-url, --profile-root)
 #   rc=1: PID file absent or PID is confirmed dead (stale)
 #   rc=2: PID file corrupt/non-regular, or PID is alive but does not match this instance / unverifiable
+#   rc=3: same manifest and profile root, but a different BCS URL or no permission to signal
 bots_dynamic_rule_pid_state() {
     local pid_file="$1"
     local expected_manifest="$2"
-    local pid binary expected_bcs_url expected_profile_root
+    local pid binary expected_bcs_url expected_profile_root can_signal=true
     local parsed="" parse_rc=0 cmd_manifest="" cmd_bcs_url="" cmd_profile_root=""
     local canon_manifest="" canon_profile_root=""
 
@@ -352,7 +353,14 @@ bots_dynamic_rule_pid_state() {
         ''|*[!0-9]*) return 2 ;;
     esac
     if ! kill -0 "$pid" 2>/dev/null; then
-        return 1
+        # EPERM also fails kill -0. Only a missing process is stale.
+        local ps_rc=0
+        ps -p "$pid" >/dev/null 2>&1 || ps_rc=$?
+        case "$ps_rc" in
+            0) can_signal=false ;;
+            1) return 1 ;;
+            *) return 2 ;;
+        esac
     fi
 
     binary="$(bots_dynamic_rule_binary)"
@@ -366,14 +374,29 @@ bots_dynamic_rule_pid_state() {
     IFS=$'\x1f' read -r cmd_manifest cmd_bcs_url cmd_profile_root <<< "$parsed"
 
     [ -n "$cmd_manifest" ] && [ -n "$cmd_bcs_url" ] && [ -n "$cmd_profile_root" ] || return 2
-    [ "$cmd_bcs_url" = "$expected_bcs_url" ] || return 2
-
     canon_manifest="$(_bots_dynamic_canonical_path "$cmd_manifest" "$pid")" || return 2
     [ "$canon_manifest" = "$expected_manifest" ] || return 2
 
     canon_profile_root="$(_bots_dynamic_canonical_path "$cmd_profile_root" "$pid")" || return 2
     [ "$canon_profile_root" = "$expected_profile_root" ] || return 2
+    [ "$cmd_bcs_url" = "$expected_bcs_url" ] && [ "$can_signal" = true ] || return 3
 
+    return 0
+}
+
+bots_dynamic_check_rule_profile_ownership() {
+    local manifest candidate state
+    manifest="$(bots_dynamic_manifest)" || return 1
+    # Check every historical spelling, even if we also have a current host.
+    for candidate in "${DEP_DIR}"/bots_*_rule.pid; do
+        [ -f "$candidate" ] || continue
+        state=0
+        bots_dynamic_rule_pid_state "$candidate" "$manifest" || state=$?
+        if [ "$state" -eq 3 ]; then
+            log_error "Refusing to reset profiles in use by rule host ${candidate}. Stop it first as its owner with the matching --bcs-port."
+            return 1
+        fi
+    done
     return 0
 }
 
@@ -534,7 +557,7 @@ bots_dynamic_stop_rule_host() {
     bots_dynamic_rule_pid_state "$pid_file" "$manifest" || state=$?
     if [ "$state" -eq 0 ]; then
         active_pid_file="$pid_file"
-    elif [ "$state" -eq 2 ]; then
+    elif [ "$state" -gt 1 ]; then
         pid="$(cat "$pid_file" 2>/dev/null || true)"
         log_error "Refusing to stop or remove rule bot PID file ${pid_file}: PID ${pid:-invalid} is alive or unverifiable and does not match this instance"
         return 1
@@ -550,7 +573,7 @@ bots_dynamic_stop_rule_host() {
             bots_dynamic_rule_pid_state "$raw_pid" "$manifest" || state=$?
             if [ "$state" -eq 0 ]; then
                 active_pid_file="$raw_pid"
-            elif [ "$state" -eq 2 ]; then
+            elif [ "$state" -gt 1 ]; then
                 pid="$(cat "$raw_pid" 2>/dev/null || true)"
                 log_error "Refusing to stop or remove rule bot PID file ${raw_pid}: PID ${pid:-invalid} is alive or unverifiable and does not match this instance"
                 return 1
