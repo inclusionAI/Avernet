@@ -922,7 +922,7 @@ class BotHealthCheckerService(BotHealthCheckerServiceProtocol):
         Raises:
             BotHealthCheckerError: 查询失败
         """
-        # 去掉 @0 后缀进行模糊查询
+        # 去掉 @0 后缀，按无端口基串做精确反查（避免 JSON 列前导通配全表扫描）
         sandbox_id_prefix = sandbox_id.split("@")[0]
 
         logger.info(
@@ -932,8 +932,8 @@ class BotHealthCheckerService(BotHealthCheckerServiceProtocol):
 
         try:
             # 1. 优先查询 ac_entity_device_binding 表
-            binding = self._device_binding_repo.get_binding_by_sandbox_id_like(
-                sandbox_id_prefix=sandbox_id_prefix
+            binding = self._device_binding_repo.get_binding_by_sandbox_id(
+                sandbox_id=sandbox_id_prefix
             )
 
             if binding is not None:

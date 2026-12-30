@@ -470,53 +470,37 @@ class OrmDeviceBindingRepository(OrmConnectionMixin, DeviceBindingRepository):
     def get_binding_by_sandbox_id(
         self, *, sandbox_id: str
     ) -> DeviceBindingRecord | None:
-        log.info("get_binding_by_sandbox_id: sandbox_id=%s", sandbox_id)
-        from sqlalchemy import func, text
+        """Exact reverse lookup of an ACTIVE binding by port-less sandbox base.
 
+        Matches ``device_props.sandbox_id`` stored either as the bare base or
+        as ``<base>@<port>``. The only pattern is right-anchored ``<base>@%``:
+        a leading-wildcard LIKE on the JSON column must not be reintroduced.
+        The comparison uses the ``->>`` operator so the extracted scalar is
+        unquoted on every supported dialect — ``CAST(json_extract(...) AS
+        CHAR)`` keeps the JSON double quotes on MySQL, which would break both
+        branches. Without a functional index the extraction still runs per
+        row; the generated-column option stays the escalation path.
+        """
+        log.info("get_binding_by_sandbox_id: sandbox_id=%s", sandbox_id)
+        from sqlalchemy import or_
+
+        stored = DeviceBindingModel.device_props.op("->>")("$.sandbox_id")
         row = (
             self._session.query(DeviceBindingModel)
             .filter(
                 DeviceBindingModel.status == "ACTIVE",
                 DeviceBindingModel.device_props.isnot(None),
-                func.json_extract(
-                    DeviceBindingModel.device_props, text("'$.sandbox_id'")
-                )
-                == sandbox_id,
-            )
-            .first()
-        )
-        result = self._model_to_record(row)
-        log.info(
-            "[device-binding:get_binding_by_sandbox_id] result: %s",
-            result.id if result else "None",
-        )
-        return result
-
-    @with_orm_session
-    def get_binding_by_sandbox_id_like(
-        self, *, sandbox_id_prefix: str
-    ) -> DeviceBindingRecord | None:
-        log.info(
-            "get_binding_by_sandbox_id_like: sandbox_id_prefix=%s", sandbox_id_prefix
-        )
-        from sqlalchemy import String, func, text
-
-        row = (
-            self._session.query(DeviceBindingModel)
-            .filter(
-                DeviceBindingModel.device_props.isnot(None),
-                func.json_extract(
-                    DeviceBindingModel.device_props, text("'$.sandbox_id'")
-                )
-                .cast(String)
-                .like(f"%{sandbox_id_prefix}%"),
+                or_(
+                    stored == sandbox_id,
+                    stored.like(f"{sandbox_id}@%"),
+                ),
             )
             .order_by(DeviceBindingModel.id.desc())
             .first()
         )
         result = self._model_to_record(row)
         log.info(
-            "[device-binding:get_binding_by_sandbox_id_like] result: %s",
+            "[device-binding:get_binding_by_sandbox_id] result: %s",
             result.id if result else "None",
         )
         return result

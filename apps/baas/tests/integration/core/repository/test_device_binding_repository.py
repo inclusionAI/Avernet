@@ -7,7 +7,7 @@ Covers all 30 methods across these categories:
     update_status_and_alive_at, reuse_binding
   - List/Search: list_bindings, count_non_released_bindings,
     exists_device_id, get_released_binding,
-    get_binding_by_sandbox_id, get_binding_by_sandbox_id_like
+    get_binding_by_sandbox_id
   - TTL / Baas Device: update_device_props_ttl,
     update_device_props_ttl_by_paas_device_id, update_baas_device_ttl,
     update_baas_device_ttl_by_id, update_device_props_refresh_fail_count,
@@ -33,8 +33,10 @@ import pytest
 from secbaas.community.core.repository.device import DeviceRepository
 from secbaas.community.core.repository.device_binding import (
     DeviceBindingRecord,
-    DeviceBindingRepository,
     DeviceBindingStatus,
+)
+from secbaas.community.core.repository.device_binding._protocol import (
+    DeviceBindingRepository,
 )
 from secbaas.community.core.utils.env_utils import get_current_env
 
@@ -460,31 +462,24 @@ class TestDeviceBindingRepositoryProtocol:
             is None
         )
 
-    def test_get_binding_by_sandbox_id_like_prefix_match(
+    def test_get_binding_by_sandbox_id_matches_port_suffix_storage(
         self,
         device_binding_repository: DeviceBindingRepository,
         db_transaction,
     ):
-        """get_binding_by_sandbox_id_like: fuzzy prefix match on sandbox_id."""
+        """get_binding_by_sandbox_id: '<base>@<port>' storage matches exactly.
+
+        Guards the ->> unquoted extraction on the production MariaDB/MySQL
+        dialect: a quoted CAST would break the right-anchored '<base>@%'
+        branch, so this shape must stay covered by the SQL-backed suite.
+        """
         repo = device_binding_repository
-        prefix = f"sbx-prefix-{_uid()[:8]}"
-        _insert(repo, device_props=_make_device_props(sandbox_id=f"{prefix}@0"))
+        base = f"sbx-port-{_uid()[:8]}"
+        _insert(repo, device_props=_make_device_props(sandbox_id=f"{base}@8080"))
 
-        record = repo.get_binding_by_sandbox_id_like(sandbox_id_prefix=prefix)
+        record = repo.get_binding_by_sandbox_id(sandbox_id=base)
         assert record is not None
-        assert prefix in record.device_props["sandbox_id"]
-
-    def test_get_binding_by_sandbox_id_like_returns_none(
-        self,
-        device_binding_repository: DeviceBindingRepository,
-        db_transaction,
-    ):
-        assert (
-            device_binding_repository.get_binding_by_sandbox_id_like(
-                sandbox_id_prefix="zzz-nonexistent"
-            )
-            is None
-        )
+        assert record.device_props["sandbox_id"] == f"{base}@8080"
 
     # ==================================================================
     # TTL / BAAS DEVICE
