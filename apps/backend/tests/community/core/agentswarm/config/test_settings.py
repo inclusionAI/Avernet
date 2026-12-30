@@ -119,7 +119,8 @@ class TestDefensiveParsing:
         cfg = AgentSwarmConfig.from_block({
             "orchestration": {"max_turns": 3, "slice_max_seconds": 12.5,
                               "setup_timeout": 5, "per_attempt_timeout": 5,
-                              "result_summary_enabled": False},
+                              "result_summary_enabled": False,
+                              "spawn_keys_enabled": True},
             "retention": {"artifact_ttl_days": 30},
             "message_retention_tail": 10,
             "artifact_store_root": "/var/agentswarm",
@@ -128,6 +129,7 @@ class TestDefensiveParsing:
         assert cfg.orchestration.max_turns == 3
         assert cfg.orchestration.slice_max_seconds == 12.5
         assert cfg.orchestration.result_summary_enabled is False
+        assert cfg.orchestration.spawn_keys_enabled is True
         assert cfg.retention.artifact_ttl_days == 30
         assert cfg.message_retention_tail == 10
         assert cfg.artifact_store_root == "/var/agentswarm"

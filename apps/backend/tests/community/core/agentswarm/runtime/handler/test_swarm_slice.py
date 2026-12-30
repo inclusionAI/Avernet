@@ -239,10 +239,12 @@ def _with_policy(run, policy: str):
     return run
 
 
-def _spawn_decision(name, objective, schema=None) -> str:
+def _spawn_decision(name, objective, schema=None, key=None) -> str:
     agent = {"name": name, "objective": objective}
     if schema is not None:
         agent["output_schema"] = schema
+    if key is not None:
+        agent["key"] = key
     return json.dumps({"kind": "spawn_agent", "agents": [agent]})
 
 

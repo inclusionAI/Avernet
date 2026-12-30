@@ -71,10 +71,10 @@ class GuardService:
             return self._dedupe_reject(state, objective, key, roster,
                                        "a spawn with this key is live or done")
         if normalized and normalized in {
-                normalize_objective(a.get("objective", "")) for a in batch}:
-            # The objective below is exempt once its worker failed, so the
-            # batch is the only thing standing between one failure and two
-            # workers for it.
+                normalize_objective(a.get("objective", "")) for a in roster}:
+            # The objective below is exempt once its worker failed, so a live
+            # or just-accepted holder is the only thing standing between one
+            # failure and two workers for it.
             return self._dedupe_reject(state, objective, key, roster,
                                        "this objective is live or done")
         if normalized in state.dead_objectives:
@@ -96,8 +96,9 @@ class GuardService:
         normalized = normalize_objective(objective)
 
         def is_holder(a: dict[str, str]) -> bool:
-            if normalized_key and a.get("key"):
-                return normalize_objective(a["key"]) == normalized_key
+            if normalized_key and a.get("key") and \
+                    normalize_objective(a["key"]) == normalized_key:
+                return True
             return bool(normalized) and \
                 normalize_objective(a.get("objective")) == normalized
 

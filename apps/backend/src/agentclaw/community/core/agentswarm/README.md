@@ -194,6 +194,16 @@ the rest of that batch, before any row exists. Both the roster and the key sets
 are rebuilt from agent rows at rehydrate, so a resumed slice enforces the same
 thing without any in-memory history.
 
+Keys are gated by `orchestration.spawn_keys_enabled` (default off). An image
+that predates the field builds `TaskEnvelope(**raw)` and raises on a stored
+`key`, so during a rolling upgrade — or a rollback to the previous image — a
+row carrying one is unreadable to the other pod. With the switch off, nothing
+key-related reaches the prompt, the guard or the rows; a key the model
+volunteers anyway is dropped before it is stored. Turn it on only once this
+build (whose reader whitelists fields) is on every pod and is the rollback
+baseline; the writer is safe in the other direction already, because an unset
+key is omitted and a keyless row is byte-identical to the pre-key form.
+
 ### Worker recovery model
 
 | Decision | Behavior |
