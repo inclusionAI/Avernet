@@ -1,4 +1,4 @@
-"""Authenticate product Entry calls without granting Bot identity to ordinary Collets."""
+"""Resolve and verify internal Task Entry calls on network-admitted /api/v1 ingress."""
 
 from __future__ import annotations
 
@@ -9,17 +9,22 @@ from dataclasses import replace
 from fastapi import HTTPException, Request
 
 from agentclaw.community.api.expert_chat_service import ExpertChatServiceProtocol
+from agentclaw.community.core.task.context_collab.errors import (
+    ContextCollabNotFoundError,
+)
+from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
+    current_actor_context,
+)
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.candidate_scope import (
     TASK_BUSINESS_CANDIDATE_HOOK,
 )
 from agentclaw.community.core.task.domain.errors import TaskStateError
+from agentclaw.community.core.task.domain.identity import parse_scoped_bot_identity
 from agentclaw.community.core.task.domain.models import TaskSourceType
 from agentclaw.community.core.task.domain.requests import TaskInfoRequest
 from agentclaw.community.core.task.task_center import collab_entry
 from agentclaw.community.core.task.task_center.collab_sync import CollaborationSync
 from agentclaw.community.core.task.task_context.collab_projection import MODE, owns
-from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
-from .commission_a2a_auth import require_commission_bot
 
 
 def formal(key):
@@ -34,36 +39,38 @@ def formal(key):
     )
 
 
-async def authenticated_bot(request: Request, expected):
-    bot = await require_commission_bot(request)
-    if bot.tenant != get_current_avernet_tenant() or bot.bot_uuid != expected:
+def _parse_bot_identity(bot_uuid: str | None) -> tuple[str, str]:
+    parsed = parse_scoped_bot_identity(bot_uuid or "")
+    if parsed is None:
         raise HTTPException(403, "Entry identity mismatch")
-    return bot
+    return parsed
 
 
 async def verify_session(request, sync, entry):
-    bot = await authenticated_bot(request, entry.owner_bot_id)
+    bot_id, owner_id = _parse_bot_identity(entry.owner_bot_id)
     sid = entry.execution_config.get("main_session_id")
     visitor = entry.owner_user_id
     if not isinstance(sid, str) or not re.fullmatch(
         r"agent:[^:\s]+:session:[^:\s]+:user:" + re.escape(visitor), sid
     ):
         raise HTTPException(403, "Entry session mismatch")
-    if visitor == bot.owner_id:
-        runtime = await sync.bot.get_session_runtime_status(sid, bot_id=bot.bot_uuid)
+    if visitor == owner_id:
+        runtime = await sync.bot.get_session_runtime_status(
+            sid, bot_id=entry.owner_bot_id
+        )
         valid = runtime.found is True and runtime.session_id == sid
     else:
         chat = request.app.state.injector.get(ExpertChatServiceProtocol)
         session = await chat.get_owned_chat_session(
             user_id=visitor,
-            bot_id=bot.bot_uuid.partition(":")[0],
-            owner_id=bot.owner_id,
+            bot_id=bot_id,
+            owner_id=owner_id,
             session_key=sid,
         )
         valid = session.get("id") == sid
     if not valid:
         raise HTTPException(403, "Entry session not owned")
-    return bot.bot_uuid
+    return entry.owner_bot_id
 
 
 async def register_goal_entry(request, entry):
@@ -108,11 +115,11 @@ async def create_registered(request, service, body, options, binding):
         raise TaskStateError(
             "formal HandOff requires the registered business candidate policy"
         )
-    bot = await authenticated_bot(request, body.initiator_bot_uuid)
+    _parse_bot_identity(body.initiator_bot_uuid)
     sync = request.app.state.injector.get(CollaborationSync)
     return await collab_entry._create_registered(
         sync,
-        bot.bot_uuid,
+        body.initiator_bot_uuid,
         service,
         body.content,
         options,
@@ -143,11 +150,7 @@ async def control(request, graph, *, stopping=False):
     entry = owner_entry(graph)
     config = entry.execution_config
     q = request.query_params
-    if (
-        stopping
-        and not request.headers.get("X-Avernet-Principal")
-        and not q.get("main_session_id")
-    ):
+    if stopping and not q.get("main_session_id"):
         # The existing panel stops the current Goal, not a specific execution attempt.
         from agentclaw.community.adapters.http.auth.dependencies import get_current_user
         from agentclaw.community.plugin_api.auth import AuthPlugin
@@ -175,3 +178,43 @@ async def control(request, graph, *, stopping=False):
             config[name] = int(q[name])
     config["user_replied"] = q.get("user_replied") == "true"
     return entry
+
+
+def _bound_task_id(storage, cid: int) -> str | None:
+    with storage.transaction() as session:
+        bound = collab_entry.bindings(storage, session).filter_by(collet_id=cid).one_or_none()
+        return bound.task_id if bound is not None else None
+
+
+async def authorize_product_access(
+    request: Request,
+    *,
+    collet_id: int | None = None,
+    rollout_id: int | None = None,
+    stage_rollout_id: int | None = None,
+) -> None:
+    injector = getattr(getattr(request.app, "state", None), "injector", None)
+    if injector is None or not injector.binder.has_explicit_binding_for(CollaborationSync):
+        return
+    sync = injector.get(CollaborationSync)
+    cid = collet_id
+    if cid is None:
+        kind, identity = (
+            ("rollout", rollout_id) if rollout_id is not None else ("stage", stage_rollout_id)
+        )
+        try:
+            cid = await asyncio.to_thread(sync.storage.locate, kind, identity)
+        except ContextCollabNotFoundError:
+            return
+    task_id = await asyncio.to_thread(_bound_task_id, sync.storage, cid)
+    if task_id is None:
+        return
+    entry = owner_entry(await asyncio.to_thread(sync.graph.query_task_dashboard, task_id))
+    actor = current_actor_context()
+    if actor.source == "api" and actor.actor.principal_type == "human":
+        if actor.actor.principal_id != entry.owner_user_id:
+            raise HTTPException(403, "not the Goal owner")
+        return
+    if request.query_params.get("main_session_id") != entry.execution_config["main_session_id"]:
+        raise HTTPException(403, "not the original session")
+    await verify_session(request, sync, entry)

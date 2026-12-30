@@ -656,18 +656,11 @@ def entry_app(case, monkeypatch):
     h.sync.frontend = SimpleNamespace(get=lambda: "https://example.org")
     h.artifacts = TaskArtifactApiService(h.repo, TaskArtifactRepository(h.storage.db))
     h.sync.artifact_reader = h.dsl.artifact_reader = HostArtifacts(h.storage)
-    h.principal = SimpleNamespace(
-        bot_uuid="entry:1",
-        owner_id="visitor",
-        tenant=goal_entry.get_current_avernet_tenant(),
-    )
     h.bot.get_session_runtime_status.return_value = SimpleNamespace(
         session_id=h.sid, found=True
     )
     h.chat = AsyncMock()
     h.chat.get_owned_chat_session.return_value = {"id": h.sid}
-    h.auth = AsyncMock(return_value=h.principal)
-    monkeypatch.setattr(goal_entry, "require_commission_bot", h.auth)
     injector = Injector(auto_bind=False)
     for k, v in [
         (ProductProfileServiceProtocol, h.facade),
@@ -806,17 +799,23 @@ def test_http_goal_auth_and_stop(case, entry_app):
     h = case
     with TestClient(entry_app) as client:
         assert client.post(CREATE, json=h.obj).status_code >= 400
-        h.principal.bot_uuid = "other:1"
-        assert client.post(TASKS + "/execute", json=h.registration).status_code == 403
-        h.principal.bot_uuid = "entry:1"
+        assert (
+            client.post(
+                TASKS + "/execute",
+                json={**h.registration, "owner_bot_id": "bare"},
+            ).status_code
+            >= 400
+        )
         h.bot.get_session_runtime_status.return_value.found = False
-        assert client.post(TASKS + "/execute", json=h.registration).status_code == 403
-        h.principal.owner_id = "other"
+        assert (
+            client.post(
+                TASKS + "/execute",
+                json={**h.registration, "owner_bot_id": "entry:visitor"},
+            ).status_code
+            == 403
+        )
         post(client, TASKS + "/execute", h.registration)
         h.chat.get_owned_chat_session.assert_awaited_once()
-        h.principal.tenant = "foreign"
-        assert client.post(CREATE, json=h.obj).status_code == 403
-        h.principal.tenant = h.storage.axes()["avernet_tenant"]
         params = dict(main_session_id=h.sid, request_id=FIRST_KEY)
         assert post(client, TASKS + "/goal-1/stop", {}, params)["status"] == "CANCELLED"
         assert client.post(CREATE, json=h.obj).status_code >= 400
@@ -836,30 +835,17 @@ def test_product_listener_is_wired_to_shared_runtime(test_injector):
     assert sync.products is test_injector.get(ProductProfileServiceProtocol)
 
 
-def test_unsigned_and_unscoped_execution_cannot_claim_registration(
-    case, entry_app, monkeypatch
+def test_unscoped_and_mismatched_bot_cannot_claim_registration(
+    case, entry_app
 ):
-    from agentclaw.community.adapters.http.task import commission_a2a_auth, goal_entry
-    from agentclaw.community.core.gateway_principal import PrincipalVerifierConfig
-
     h = case
     with TestClient(entry_app) as client:
         post(client, TASKS + "/execute", h.registration)
         body = dict(h.obj)
         body.pop("candidate_scope_hook")
         assert client.post(CREATE, json=body).status_code >= 400
-        monkeypatch.setattr(
-            goal_entry,
-            "require_commission_bot",
-            commission_a2a_auth.require_commission_bot,
-        )
-        monkeypatch.setattr(
-            commission_a2a_auth,
-            "get_principal_verifier_config",
-            lambda: PrincipalVerifierConfig("", "backend", "gateway"),
-        )
-        assert client.post(CREATE, json=h.obj).status_code == 401
-        assert client.post(TASKS + "/execute", json=h.registration).status_code == 401
+        mismatch = dict(h.obj, initiator_bot_uuid="other:1")
+        assert client.post(CREATE, json=mismatch).status_code >= 400
         with h.storage.transaction() as db:
             assert db.query(TaskColletBinding).one().collet_id is None
 
@@ -915,3 +901,103 @@ async def test_http_block_resume_owner_stop_and_repair(case, entry_app, monkeypa
         assert h.storage.read(cid, h.actor).collet["stopped"]
         assert not h.sync.due()
         assert goal_entry.formal("goal-not-a-reservation") is False
+
+
+@pytest.mark.asyncio
+async def test_http_registered_goal_query_fallback_and_session_isolation(case, entry_app):
+    import json
+
+    h = case
+    h.registration["task_spec"]["goal"]["objective"] = "clean goal query"
+    h.obj["collaboration"]["parameters"].pop("target_bot")
+    h.obj["content"] = "用户原话：clean goal query\n背景：400字已完成的前序排查过程"
+    with TestClient(entry_app) as client:
+        post(client, TASKS + "/execute", h.registration)
+        cid = post(client, CREATE, h.obj)["id"]
+        assert (
+            h.storage.read(cid, h.actor).snapshot["task_recruitment"]["initial_search_query"]
+            == "clean goal query"
+        )
+        await h.dsl.worker.drive(cid, product_actor())
+        state = h.storage.read(cid, h.actor)
+        rid = state.heads()[0]["id"]
+        sid_stage = state.stages[0]["id"]
+
+        for bad_params in (None, {"main_session_id": "agent:main:session:other:user:visitor"}):
+            assert client.get(f"{CREATE}/{cid}/rollouts", params=bad_params).status_code == 403
+            assert (
+                client.get(
+                    f"/api/v1/collaboration/task/products/stages/{sid_stage}/messages",
+                    params=bad_params,
+                ).status_code
+                == 403
+            )
+            assert (
+                client.post(
+                    f"/api/v1/collaboration/task/products/rollouts/{rid}/interactive",
+                    params=bad_params,
+                    json={
+                        "interactive_uuid": "other-stop",
+                        "interactive_context": json.dumps({"kind": "stop"}),
+                    },
+                ).status_code
+                == 403
+            )
+        assert not h.storage.read(cid, h.actor).collet["stopped"]
+
+        owner_params = {"main_session_id": h.sid}
+        assert client.get(f"{CREATE}/{cid}/rollouts", params=owner_params).status_code == 200
+        assert (
+            client.get(
+                f"/api/v1/collaboration/task/products/stages/{sid_stage}/messages",
+                params=owner_params,
+            ).status_code
+            == 200
+        )
+        assert (
+            client.post(
+                f"/api/v1/collaboration/task/products/rollouts/{rid}/interactive",
+                params=owner_params,
+                json={
+                    "interactive_uuid": "owner-stop",
+                    "interactive_context": json.dumps({"kind": "stop"}),
+                },
+            ).status_code
+            == 200
+        )
+        assert h.storage.read(cid, h.actor).collet["stopped"]
+        from fastapi import HTTPException
+        from agentclaw.community.adapters.http.task import goal_entry
+        from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
+            ActorContext,
+        )
+        from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
+            PrincipalRef,
+        )
+
+        await goal_entry.authorize_product_access(
+            SimpleNamespace(app=entry_app), stage_rollout_id=999999
+        )
+
+        with actor_context_scope(ActorContext(PrincipalRef("human", "wrong"), "api")):
+            with pytest.raises(HTTPException) as exc:
+                await goal_entry.authorize_product_access(
+                    SimpleNamespace(app=entry_app), stage_rollout_id=sid_stage
+                )
+            assert exc.value.status_code == 403
+        with actor_context_scope(ActorContext(PrincipalRef("human", "visitor"), "api")):
+            await goal_entry.authorize_product_access(
+                SimpleNamespace(app=entry_app), stage_rollout_id=sid_stage
+            )
+
+        ordinary = {
+            "initiator_bot_uuid": "entry:1",
+            "content": "ordinary",
+            "collaboration": {
+                "mode": "CollabModeHandOff",
+                "request_id": "ordinary-collet-1",
+                "parameters": {"max_rollout_num": 1, "max_stages": 8},
+            },
+        }
+        ordinary_cid = post(client, CREATE, ordinary)["id"]
+        assert client.get(f"{CREATE}/{ordinary_cid}/rollouts").status_code == 200

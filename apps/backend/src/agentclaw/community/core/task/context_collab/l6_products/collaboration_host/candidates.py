@@ -1,6 +1,7 @@
 """Scope-confined discovery and observed active skill/runtime mapping checks."""
 
 import asyncio
+from dataclasses import replace
 import time
 from agentclaw.community.core.bot_public.bot_discover_service_protocol import (
     BotDiscoverServiceProtocol,
@@ -252,12 +253,17 @@ class HostCandidates:
         if self.semantic is None:
             raise Invalid("semantic discovery is unavailable")
         filters = _DISPATCH_CATALOG_FILTERS
+        catalog_filters = replace(
+            filters,
+            viewer_actor_type="bot",
+            viewer_actor_id=payload["delegator"],
+        )
         data = self.semantic.search_by_keyword(
-            keyword=payload["objective"],
+            keyword=payload.get("search_query") or payload["objective"],
             user_id="",
             top_k=10,
             filters={"availability": list(filters.visibility), "runtime_state": ["online"]},
-            catalog_filters=filters,
+            catalog_filters=catalog_filters,
         )
         items = data.get("items")
         if (

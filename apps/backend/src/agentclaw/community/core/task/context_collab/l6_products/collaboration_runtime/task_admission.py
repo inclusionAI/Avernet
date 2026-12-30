@@ -54,4 +54,6 @@ def freeze_task(admission, scoped_host, skills):
         if target not in scope.bot_ids:
             raise Invalid("unavailable task target")
         result["initial_target_uuid"] = target
+    elif admission.search_query:
+        result["initial_search_query"] = admission.search_query
     return result
