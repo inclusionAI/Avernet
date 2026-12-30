@@ -454,6 +454,16 @@ class TestGuardService:
         assert ge.details["in_flight_agent"] == "worker_a_1"
         assert "wait for that agent" in ge.details["hint"]
 
+    def test_dedup_rejects_a_key_held_by_a_live_agent_even_if_untracked(self):
+        # The roster is the authority on "still running": a death that has not
+        # reached state.dead_keys yet must not let a second worker through.
+        g = GuardService()
+        state = RunState(run=_mk_run())
+        assert g.check_dedup(
+            state, "reworded", key="t01-01",
+            in_flight=({"name": "w", "objective": "other", "key": "t01-01"},),
+        ) is not None
+
     def test_dedup_hint_matches_the_live_agent_by_key(self):
         # The reworded objective cannot name the holder; the key can.
         g = GuardService()
