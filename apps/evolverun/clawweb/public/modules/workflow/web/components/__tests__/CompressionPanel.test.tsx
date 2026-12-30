@@ -137,6 +137,81 @@ describe('CompressionPanel', () => {
     expect(within(panel).getByText('预算不足')).toBeInTheDocument()
   })
 
+  it('keeps phase detail visible without adding it to primary token or cost totals', () => {
+    const events: CompressionObservation[] = [
+      {
+        eventId: 'compression-primary',
+        source: 'structuredContext.stats',
+        primary: true,
+        inputTokens: 100,
+        outputTokens: 60,
+        savedTokens: 40,
+        prefixCacheDestructionLoss: 2,
+        contextAssemblyRetryCost: 3,
+        replayCallCost: 4,
+        humanWaitCost: 5,
+      },
+      {
+        eventId: 'compression-phase',
+        source: 'session.phase',
+        primary: false,
+        phase: 'detail phase',
+        inputTokens: 1_000,
+        outputTokens: 1,
+        savedTokens: 999,
+        prefixCacheDestructionLoss: 100,
+        contextAssemblyRetryCost: 100,
+        replayCallCost: 100,
+        humanWaitCost: 100,
+      },
+    ]
+    runCompressionMock.mockReturnValue(runQuery({ data: { available: true, events } }))
+
+    renderPanel()
+
+    const panel = screen.getByRole('region', { name: '上下文压缩' })
+    const inputMetric = within(panel).getByText('输入 token').parentElement as HTMLElement
+    const savedMetric = within(panel).getByText('节省 token').parentElement as HTMLElement
+    expect(inputMetric).toHaveTextContent('100')
+    expect(inputMetric).not.toHaveTextContent('1,100')
+    expect(savedMetric).toHaveTextContent('40')
+    expect(savedMetric).not.toHaveTextContent('1,039')
+    expect(within(panel).getByText('detail phase')).toBeInTheDocument()
+
+    const benefit = within(panel).getByRole('region', { name: '压缩收益' })
+    expect(benefit).toHaveTextContent('9 tokens')
+    expect(benefit).not.toHaveTextContent('309 tokens')
+  })
+
+  it('does not promote explicitly labeled legacy phase rows when primary is absent', () => {
+    const events: CompressionObservation[] = [
+      {
+        eventId: 'legacy-event',
+        source: 'event',
+        inputTokens: 100,
+        outputTokens: 60,
+        savedTokens: 40,
+      },
+      {
+        eventId: 'legacy-phase',
+        source: 'session.phase',
+        phase: 'legacy detail',
+        inputTokens: 1_000,
+        outputTokens: 1,
+        savedTokens: 999,
+      },
+    ]
+    runCompressionMock.mockReturnValue(runQuery({ data: { available: true, events } }))
+
+    renderPanel()
+
+    const panel = screen.getByRole('region', { name: '上下文压缩' })
+    const inputMetric = within(panel).getByText('输入 token').parentElement as HTMLElement
+    expect(inputMetric).toHaveTextContent('100')
+    expect(inputMetric).not.toHaveTextContent('1,100')
+    expect(within(panel).getByText('legacy detail')).toBeInTheDocument()
+  })
+
   it('renders skipped and error lifecycle statuses distinctly', () => {
     const events: CompressionObservation[] = [
       { eventId: 'compression-skipped', phase: '预算判断', status: 'skipped', skipReason: 'under-budget' },

@@ -9,7 +9,16 @@ const payload = {
   evidence: {
     compression: {
       schemaVersion: 1,
-      structuredContext: { stats: { inputTokens: 1000, outputTokens: 600, stepsApplied: ["dedup", "truncate"], wasCompressed: true } },
+      structuredContext: { stats: {
+        inputTokens: 1000,
+        outputTokens: 600,
+        stepsApplied: ["dedup", "truncate"],
+        steps: [
+          { stepId: "s-1", technique: "dedup", inputTokens: 1000, outputTokens: 800, durationMs: 12, triggeredRules: ["duplicate-tool", "oldest-first"] },
+          { stepId: "x".repeat(129), technique: "\u0000private", inputTokens: -1, triggeredRules: Array.from({ length: 25 }, () => "rule") },
+        ],
+        wasCompressed: true,
+      } },
       session: {
         summary: { phaseCount: 1, inputTokens: 500, outputTokens: 400, algorithmId: "session-compaction" },
         phases: [{ phase: "pre-run", status: "compressed", inputTokens: 500, outputTokens: 400 }],
@@ -54,6 +63,19 @@ describe("context compression observation ingestion", () => {
       expect(rows[0]).toMatchObject({
         algorithm_id: "pipeline:dedup+truncate", schema_version: "context-compression/v1",
         status: "compressed", saved_tokens: 400, compression_ratio: 0.6,
+      });
+      expect(JSON.parse(String(rows[0].metadata_json))).toEqual({
+        source: "structuredContext.stats",
+        steps: [{
+          stepId: "s-1",
+          technique: "dedup",
+          inputTokens: 1000,
+          outputTokens: 800,
+          durationMs: 12,
+          triggeredRules: ["duplicate-tool", "oldest-first"],
+        }, {
+          triggeredRules: Array.from({ length: 20 }, () => "rule"),
+        }],
       });
       expect(rows[1]).toMatchObject({ phase: "session-summary", metadata_json: '{"source":"session.summary"}' });
       expect(rows[2]).toMatchObject({ phase: "pre-run", status: "compressed" });

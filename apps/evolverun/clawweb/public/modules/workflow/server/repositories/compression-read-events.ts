@@ -5,6 +5,17 @@ import {
   COMPRESSION_FIELD_LAYERS, MAX_COMPRESSION_EVIDENCE_FIELDS, readCompressionFieldParity,
 } from "../../shared/compression-field-parity.js";
 
+export type CompressionEvidenceDigest = {
+  field: string;
+  consumer?: string;
+  status?: "match" | "mismatch" | "unavailable" | string;
+  layerDigests?: {
+    structured?: string;
+    prompt?: string;
+    finalRequest?: string;
+  };
+};
+
 export type CompressionObservationRow = {
   id: number;
   observation_id: string;
@@ -75,6 +86,12 @@ const NUMBER_ALIASES: ReadonlyArray<readonly [string, readonly string[]]> = [
   ["contextTokens", ["contextTokens", "context_tokens"]],
   ["sessionTokens", ["sessionTokens", "session_tokens"]],
   ["maxTokens", ["maxTokens", "max_tokens", "budgetTokens", "budget_tokens"]],
+  ["rawSavedTokens", ["rawSavedTokens", "raw_saved_tokens"]],
+  ["prefixCacheDestructionLoss", ["prefixCacheDestructionLoss", "prefix_cache_destruction_loss"]],
+  ["contextAssemblyRetryCost", ["contextAssemblyRetryCost", "context_assembly_retry_cost"]],
+  ["replayCallCost", ["replayCallCost", "replay_call_cost"]],
+  ["humanWaitCost", ["humanWaitCost", "human_wait_cost"]],
+  ["netSavedTokens", ["netSavedTokens", "net_saved_tokens"]],
 ];
 
 const BOOLEAN_ALIASES: ReadonlyArray<readonly [string, readonly string[]]> = [
@@ -83,6 +100,11 @@ const BOOLEAN_ALIASES: ReadonlyArray<readonly [string, readonly string[]]> = [
   ["wasCompressed", ["wasCompressed", "was_compressed", "compressed", "compressionApplied", "compression_applied"]],
   ["sidecarWritten", ["sidecarWritten", "sidecar_written"]],
   ["effectiveInPrompt", ["effectiveInPrompt", "effective_in_prompt", "effective", "applied"]],
+  ["hostRestoredAsHistory", ["hostRestoredAsHistory", "host_restored_as_history"]],
+  ["restoredAsSessionHistory", ["restoredAsSessionHistory", "restored_as_session_history"]],
+  ["cachePrefixStable", ["cachePrefixStable", "cache_prefix_stable"]],
+  ["protectedReceipt", ["protectedReceipt", "protected_receipt"]],
+  ["collisionDetected", ["collisionDetected", "collision_detected", "egressCollision", "egress_collision"]],
 ];
 
 const STRING_ALIASES: ReadonlyArray<readonly [string, readonly string[]]> = [
@@ -312,7 +334,7 @@ function flattenCompressionSources(compression: Record<string, unknown>, include
     if (includeDetailMetadata) {
       const steps = readCompressionSteps(structuredStats?.steps);
       if (steps.length) statsValues.steps = steps;
-      const evidenceFields = readEvidenceFields(structuredStats?.evidence);
+      const evidenceFields = readEvidenceFields(structuredStats?.evidence ?? structuredStats?.evidenceCritical ?? structuredStats?.evidence_critical);
       if (evidenceFields.length) statsValues.evidenceFields = evidenceFields;
     }
     sources.push({ values: statsValues, source: "structuredContext.stats", primary: false });
@@ -387,7 +409,12 @@ function toObservationSource(row: CompressionObservationRow): { source: Source; 
   const metadata = asRecord(row.metadata_json) ?? {};
   const phase = safeString(row.phase);
   const source = observationSource(metadata, phase);
-  const values: CompressionEvidence = source === "session.phase" ? phaseLabels(metadata) : {};
+  const values: CompressionEvidence = {
+    ...normalizeSafeMetrics(metadata, phase ?? undefined, row.schema_version ?? undefined),
+    ...(source === "session.phase" ? phaseLabels(metadata) : {}),
+  };
+  const metadataSteps = readCompressionSteps(metadata.steps);
+  if (metadataSteps.length) values.steps = metadataSteps;
   if (source === "session.phase" && metadata.source !== "session.phase") {
     const phaseSource = phaseLabel(metadata.source);
     if (phaseSource) values.phaseSource = phaseSource;
@@ -477,15 +504,21 @@ function matchLegacy(entries: Entry[], source: Source, values: CompressionEviden
     ?? matches.find((entry) => entry.values.algorithmId === values.algorithmId);
 }
 
-export function mergeCompressionEvents(rows: CompressionRawRow[], order: CompressionOrder): ReadCompressionEvent[] {
+export function mergeCompressionEvents(
+  rows: CompressionRawRow[],
+  order: CompressionOrder,
+  options: { includeArm?: boolean; includeDetailMetadata?: boolean } = {},
+): ReadCompressionEvent[] {
   const groups = new Map<string, { anchor: CompressionRawRow; entries: Entry[] }>();
+  const includeArm = options.includeArm === true;
+  const includeDetailMetadata = options.includeDetailMetadata ?? order === "flow";
   // Process evidence first so a projection can replace its matching entry in place.
   for (const row of rows) {
     const key = JSON.stringify([row.flow_id, row.workflow_id, evidenceId(row), standaloneId(row)]);
     const group = groups.get(key) ?? { anchor: row, entries: [] };
     groups.set(key, group);
     if (!isObservation(row)) {
-      group.entries.push(...readEvidence(row.payload_json, order === "flow").map(({ source, values }, index) => ({
+      group.entries.push(...readEvidence(row.payload_json, includeDetailMetadata).map(({ source, values }, index) => ({
         source, values, row,
         eventId: index === 0 ? row.event_id : `${row.event_id}:${source.replace(/[^a-z0-9]+/gi, "-")}:${index}`,
       })));
@@ -507,7 +540,7 @@ export function mergeCompressionEvents(rows: CompressionRawRow[], order: Compres
     .flatMap(([key, { anchor, entries }]) => entries.sort((a, b) => sourcePriority[a.source] - sourcePriority[b.source])
       .map(({ source, values, row, eventId }, index): ReadCompressionEvent => {
         const compression: CompressionEvidence = { ...values, source, primary: index === 0 };
-        if (order === "overview") delete compression.arm;
+        if (order === "overview" && !includeArm) delete compression.arm;
         return {
           [envelope]: key,
           id: Number(row.id), event_id: eventId, flow_id: row.flow_id, workflow_id: row.workflow_id, node_id: row.node_id,
