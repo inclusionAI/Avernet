@@ -55,4 +55,4 @@ Solo 与直接 A2A 使用本轮运行标识构造短回执。对等群 Case 查�
 
   该脚本校验评分并保留执行事实。不要直接覆盖执行状态、代码检查结果或被测团队成本。
 
-群模式以 BCS 正式收卷为准：根 Session 已完成、output 非空且无错误。主从由 Manager 调用 bcs_task_complete；对等群由 driver 调用 bcs-cli session complete。Solo 使用本次 OpenClaw 直接运行终态和非空交付，并核对精确会话证据。看似最终答案的回复不等于正式完成；即使已有合理答案，超时仍然是超时，不进行质量评分。不能用 Manager 的转述替代 Worker 的真实回复。
+群模式以 BCS 正式收卷为准：根 Session 已完成、output 非空且无错误。主从由 Manager 调用 bcs_task_complete；对等群由 Driver 汇总结果，评测端读取根 Session 的实际状态。Solo 使用本次 OpenClaw 直接运行终态和非空交付，并核对精确会话证据。看似最终答案的回复不等于正式完成；即使已有合理答案，超时仍然是超时，不进行质量评分。不能用 Manager 的转述替代 Worker 的真实回复。

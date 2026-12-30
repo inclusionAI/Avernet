@@ -50,7 +50,7 @@ python3 "$BENCH" run --mode local --strategy peer-to-peer --bench-dir "$CASE"
 python3 "$BENCH" run --mode local --strategy a2a --bench-dir "$CASE"
 ```
 
-Solo 直接启动一次隔离 OpenClaw 本地运行，使用 Profile 中的业务指令、材料和显式 Skill 名单。默认 BCN 插件、渠道及协作 Skill 关闭，单成员配置不会注册 BCN Bot。主从与对等群复用已启动的基础服务。对等群默认注入最低限度的运行说明，成员使用 bcs_route 互询，driver 用 session complete 提交有效 JSON 交付。
+Solo 直接启动一次隔离 OpenClaw 本地运行，使用 Profile 中的业务指令、材料和显式 Skill 名单。默认 BCN 插件、渠道及协作 Skill 关闭，单成员配置不会注册 BCN Bot。主从与对等群复用已启动的基础服务。对等群默认注入最低限度的运行说明，成员使用 bcs_route 互询，Driver 汇总交付。评测端停止本次成员后，按已观测的根 Session 状态判断证据是否稳定。仍在运行的会话会标记为清理未确认。
 
 task_04_peer_connectivity 检查两成员路由往返；task_00_connectivity 继续用于原主从链路检查。task_03_quote_selection 的四模式都能读取相同报价，业务评分检查最终 JSON，而非讨论过程中的数字。
 

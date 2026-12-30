@@ -353,38 +353,6 @@ pub(super) enum Commands {
         command: ChatRunCommands,
     },
 
-    /// Update group status (coordinator/originator only)
-    /// Use this to mark a group as completed or closed.
-    GroupStatus {
-        /// Authentication token (auto-discovered if not provided)
-        #[arg(short, long)]
-        token: Option<String>,
-
-        /// Group ID
-        #[arg(short, long)]
-        group: String,
-
-        /// New status (active/completed/closed/inactive)
-        #[arg(short, long)]
-        status: String,
-
-        /// Optional reason for status change
-        #[arg(short, long)]
-        reason: Option<String>,
-    },
-
-    /// Terminate a group session (driver only)
-    /// This marks the group as completed and broadcasts termination to participants.
-    TerminateGroup {
-        /// Authentication token (auto-discovered if not provided)
-        #[arg(short, long)]
-        token: Option<String>,
-
-        /// Group ID
-        #[arg(short, long)]
-        group: String,
-    },
-
     /// Manage Group Context entries through the BCN-compatible HTTP API.
     GroupContext {
         /// Authentication credential (auto-discovered if not provided)

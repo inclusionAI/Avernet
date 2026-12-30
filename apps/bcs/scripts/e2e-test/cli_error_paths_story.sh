@@ -164,7 +164,7 @@ runtime:
 
 #
 # Flow: group -> sessions in terminal mode through every mutation ->
-# complete (twice) -> malformed --input/--meta literals -> unknown session.
+# malformed --input/--meta literals -> unknown session.
 # Critical assertions:
 #   - Every terminal-mode print line matches the documented human contract.
 #   - JSON read-back (bcs_cli_json) reflects the patched title.
@@ -238,16 +238,6 @@ story_cli_operator_runs_a_session_in_terminal_mode() {
         "$session_id" "$BOT_QA_UUID" || { _cli_story_scrub_group "$group_id" "$session_id"; return 1; }
     assert_contains "terminal remove-member reports the removal" \
         "$BCS_CLI_STDOUT" "✓ Removed member $BOT_QA_UUID from $session_id"
-
-    _cli_story_run_terminal "operator completes the session in terminal mode" PM session complete \
-        "$session_id" --output '{"summary":"terminal approval"}' || { _cli_story_scrub_group "$group_id" "$session_id"; return 1; }
-    assert_contains "terminal completion reports the completed status" \
-        "$BCS_CLI_STDOUT" "✓ Completed: $session_id status=completed"
-
-    _cli_story_run_terminal "operator re-completes the terminal session" PM session complete \
-        "$session_id" || { _cli_story_scrub_group "$group_id" "$session_id"; return 1; }
-    assert_contains "terminal re-completion follows the already-completed contract" \
-        "$BCS_CLI_STDOUT" "↺ Already completed: $session_id"
 
     # Malformed input handling — no request may reach BCS for a bad literal.
     _cli_story_expect_fail \

@@ -420,8 +420,6 @@ story_user_operates_group_workspace() {
     test_group_add_member_via_cli
     test_group_get_via_cli
     test_group_fuse_via_cli
-    test_group_status_via_cli
-    test_group_terminate_via_cli
     _story_group_metadata_without_workspace || return
 }
 

@@ -17,8 +17,6 @@ E2E_TESTS_GROUP=(
     "test_group_add_member_via_cli"
     "test_group_get_via_cli"
     "test_group_fuse_via_cli"
-    "test_group_status_via_cli"
-    "test_group_terminate_via_cli"
     "test_group_session_via_cli"
     # --- share cases (group invite-link via API; session invite-link via CLI) ---
     "test_group_invite_link"
@@ -350,42 +348,6 @@ test_group_fuse_via_cli() {
         else
             fail "fuse exited $BCS_CLI_EXIT with no payload"; TESTS_FAILED=$((TESTS_FAILED+1))
         fi
-    fi
-    TESTS_TOTAL=$((TESTS_TOTAL+1)); api_delete "/groups/$gid" >/dev/null 2>&1
-}
-
-test_group_status_via_cli() {
-    info "Group(CLI): bcs-cli group-status"
-    ensure_cli_token PM || { skip_case "no token"; TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
-    local gid; gid="$(_cli_create_group)"
-    [[ -z "$gid" ]] && { fail "setup create-group failed"; TESTS_FAILED=$((TESTS_FAILED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
-    if bcs_cli PM group-status --group "$gid" --status completed; then
-        bcs_cli PM get-group --id "$gid" >/dev/null 2>&1 || true
-        if _cli_contains "$BCS_CLI_STDOUT" "completed"; then
-            pass "group-status via CLI ok"; TESTS_PASSED=$((TESTS_PASSED+1))
-        else
-            fail "group did not reflect completed"; TESTS_FAILED=$((TESTS_FAILED+1))
-        fi
-    else
-        fail "group-status exited $BCS_CLI_EXIT"; TESTS_FAILED=$((TESTS_FAILED+1))
-    fi
-    TESTS_TOTAL=$((TESTS_TOTAL+1)); api_delete "/groups/$gid" >/dev/null 2>&1
-}
-
-test_group_terminate_via_cli() {
-    info "Group(CLI): bcs-cli terminate-group"
-    ensure_cli_token PM || { skip_case "no token"; TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
-    local gid; gid="$(_cli_create_group)"
-    [[ -z "$gid" ]] && { fail "setup create-group failed"; TESTS_FAILED=$((TESTS_FAILED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
-    if bcs_cli PM terminate-group --group "$gid"; then
-        bcs_cli PM get-group --id "$gid" >/dev/null 2>&1 || true
-        if _cli_contains "$BCS_CLI_STDOUT" "completed" || _cli_contains "$BCS_CLI_STDOUT" "closed" || _cli_contains "$BCS_CLI_STDOUT" "terminated"; then
-            pass "terminate-group via CLI ok"; TESTS_PASSED=$((TESTS_PASSED+1))
-        else
-            pass "terminate-group via CLI returned exit 0"; TESTS_PASSED=$((TESTS_PASSED+1))
-        fi
-    else
-        fail "terminate-group exited $BCS_CLI_EXIT"; TESTS_FAILED=$((TESTS_FAILED+1))
     fi
     TESTS_TOTAL=$((TESTS_TOTAL+1)); api_delete "/groups/$gid" >/dev/null 2>&1
 }

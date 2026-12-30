@@ -28,7 +28,6 @@ class LocalRuntime:
                          'model_id': config.get('model_id'),
                          'answer_isolation': 'Prompt only; same-host filesystem is not a security boundary'}
         self.stopped = False
-        self.group_terminated = None
 
     def prepare(self):
         self.services.start(self.output.progress)
@@ -78,14 +77,10 @@ class LocalRuntime:
                 self.output.progress('警告：本次Bot停止未确认，证据不视为稳定')
             finally:
                 self.metadata['agent_processes'] = [p.pid for p in self.team.processes.children]
-        if self.client and self.gid and not self.group_terminated:
-            try:
-                self.client.call('terminate-group', '--group', self.gid, as_json=False)
-                self.group_terminated = True
-            except Exception:
-                self.group_terminated = False
-        return {'evidence_stable': bool(self.stopped and self.group_terminated),
-                'bots_stopped': self.stopped, 'group_terminated': self.group_terminated}
+        # Only the observed session state can establish a terminal boundary.
+        terminal = self.session.get('status') == 'completed'
+        return {'evidence_stable': self.stopped and terminal,
+                'bots_stopped': self.stopped, 'session_terminal': terminal}
 
     def collect(self):
         if not self.sid:
@@ -126,18 +121,11 @@ class LocalRuntime:
         # Always attempt service cleanup even if an Agent failed to stop.
         details = {}
         try:
-            if self.client and self.gid and not self.group_terminated:
-                try:
-                    self.client.call('terminate-group', '--group', self.gid, as_json=False)
-                    self.group_terminated = True
-                except Exception:
-                    self.group_terminated = False
             if self.team and not self.stopped:
                 self.team.command('stop'); self.team.verify_stopped(); self.stopped = True
         finally:
             self.services.stop()
-        details.update(bots_stopped=self.stopped if self.team else True, services_cleaned=True,
-                       group_terminated=self.group_terminated)
-        details['resources_released'] = (details['bots_stopped'] and (not self.gid or bool(self.group_terminated))
+        details.update(bots_stopped=self.stopped if self.team else True, services_cleaned=True)
+        details['resources_released'] = (details['bots_stopped'] and (not self.gid or self.session.get('status') == 'completed')
                                          and self.metadata.get('submission_status') != 'uncertain')
         return details
