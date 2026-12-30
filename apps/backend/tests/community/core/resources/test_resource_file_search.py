@@ -1,8 +1,12 @@
 """Bounded traversal behavior for provider-agnostic resource search."""
 from unittest.mock import AsyncMock, MagicMock
 
+import httpx
 import pytest
 
+from agentclaw.community.core.devices.services.device_context import (
+    DeviceConnectionUnavailableError,
+)
 from agentclaw.community.core.devices.services.device_filesystem import (
     DevicePathForbiddenError,
     DevicePathIsNotDirectoryError,
@@ -189,11 +193,32 @@ async def test_search_incidental_child_non_permission_error_propagates():
     """Only the classified listing-denied verdict is advisory for children.
 
     An incidental directory whose listing fails for any *other* reason — a bare
-    ``PermissionError``, the classified not-a-directory verdict, a transport
-    failure — must propagate: silently skipping it would hide real failures
-    behind an empty-looking search result.
+    ``PermissionError``, the classified not-a-directory verdict, a transient
+    upstream fault (``>=500`` re-raised by the device layer as
+    ``DeviceConnectionUnavailableError``), the proxy's raw 401 token rejection,
+    or a transport timeout — must propagate: silently skipping it would hide
+    real failures behind an empty-looking search result. Only the engine's own
+    403 authorization verdict (``DevicePathForbiddenError``) is the curated
+    "incidental, skip with a WARNING" case — every other failure is fail-closed.
     """
-    for boom in (PermissionError("os-level read denied"), DevicePathIsNotDirectoryError("path is a file")):
+
+    def _upstream_status_error(status_code: int) -> httpx.HTTPStatusError:
+        request = httpx.Request("POST", "http://fake/api/file/list")
+        response = httpx.Response(status_code=status_code, request=request)
+        return httpx.HTTPStatusError(
+            f"Server error '{status_code}' for url '...'",
+            request=request,
+            response=response,
+        )
+
+    booms = (
+        PermissionError("os-level read denied"),
+        DevicePathIsNotDirectoryError("path is a file"),
+        DeviceConnectionUnavailableError("upstream HTTP 500, classified"),
+        _upstream_status_error(401),
+        httpx.TimeoutException("read timed out"),
+    )
+    for boom in booms:
         device_fs = MagicMock()
 
         async def _list_dir(logical, _boom=boom):
