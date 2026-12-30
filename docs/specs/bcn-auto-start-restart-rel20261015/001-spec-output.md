@@ -97,7 +97,7 @@ start/restart 调用方必须明确选择自动入网语义；create 默认调�
 | apps/backend/tests/community/core/bot_management/services/test_bot_service_create_bcn_register.py | 修改（必要时） | create未扩大且DRM仍有效 |
 | apps/backend/tests/community/core/bot_management/services/test_bcn_service_register_provider.py | 修改 | HTTP载荷/幂等/失败日志凭据保护 |
 | apps/backend/tests/community/core/bot_management/aicoding/ 下相关restart测试 | 修改/新增 | coding准备路径及恢复早返验证 |
-| src/backend/specs/bcn-auto-start-restart-rel20261015/ | 新增 | 本任务spec、编码/评审/回归/PR报告 |
+| docs/specs/bcn-auto-start-restart-rel20261015/ | 新增 | 本任务spec、编码/评审/回归/PR报告 |
 | /Users/helloworld/Desktop/codes/teamclaw/log.md | 追加 | 根agent记录本次改动与交付结果 |
 
 ### 验收标准
