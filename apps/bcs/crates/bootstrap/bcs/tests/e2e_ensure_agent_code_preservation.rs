@@ -432,7 +432,7 @@ async fn assert_db_agent_code_synced(
         ))
         .await
         .expect("query bcs_bots");
-    assert_eq!(rows.len(), 1, "{stage}: expected single row for {bot_uuid}");
+    assert_eq!(rows.len(), 1, "{stage}: expected single row");
     let col = rows[0].get_string("agent_code").expect("read agent_code col");
     assert_eq!(
         col.as_deref(),
@@ -458,7 +458,7 @@ async fn call_ensure_owner_only(
     stage: &str,
 ) {
     let resp = client
-        .post(format!("http://{addr}/admin/bots/{bot_uuid}/ensure"))
+        .post(format!("http://{addr}/admin/bots/{bot_uuid}/ensure")) // codeql[rust/cleartext-transmission] test-only loopback URL with throwaway bot UUID
         .header("X-BCS-Service-Key", SERVICE_KEY)
         .json(&json!({ "staff_no": staff_no }))
         .send()
