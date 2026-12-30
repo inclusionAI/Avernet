@@ -20,6 +20,7 @@ from secbaas.community.core.service.bot_run._baas_service import (
 )
 from secbaas.community.core.service.bot_run._stream_disconnect import (
     should_abort_on_disconnect,
+    until_aborted,
 )
 from secbaas.community.core.service.bot_run._task_message_dispatcher import (
     TaskMessageDispatcher,
@@ -109,6 +110,38 @@ async def test_close_joins_abort_before_publishing_terminal(repo, fails, caplog)
         f"[stream_disconnect.abort_stream] run_id=run abort_sent={not fails}" in m
         for m in infos
     ), caplog.text
+
+
+async def test_until_aborted_consumer_close_does_not_yield_during_generator_exit():
+    closed = asyncio.Event()
+
+    async def source():
+        try:
+            yield StreamChunk(type="delta", content="text")
+            await asyncio.Event().wait()
+        finally:
+            closed.set()
+
+    signal = asyncio.get_running_loop().create_future()
+    watched = until_aborted(source(), signal)
+
+    assert (await anext(watched)).type == "delta"
+    await watched.aclose()
+    await asyncio.wait_for(closed.wait(), 2)
+
+
+async def test_until_aborted_signal_close_yields_aborted_marker():
+    async def source():
+        yield StreamChunk(type="delta", content="text")
+        await asyncio.Event().wait()
+
+    signal = asyncio.get_running_loop().create_future()
+    watched = until_aborted(source(), signal)
+
+    assert (await anext(watched)).type == "delta"
+    signal.cancel()
+    assert (await anext(watched)).type == "aborted"
+    await watched.aclose()
 
 
 @pytest.mark.parametrize("close", [True, False])
