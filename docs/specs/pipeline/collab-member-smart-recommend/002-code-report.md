@@ -95,7 +95,7 @@ iteration: 1
 
 ## Git 状态
 
-未 stage、未 commit、未 push。工作区另含本需求 Spec 与本报告（spec/pipeline/collab-member-smart-recommend/）待随代码一并提交。
+未 stage、未 commit、未 push。工作区另含本需求 Spec 与本报告（docs/specs/pipeline/collab-member-smart-recommend/）待随代码一并提交。
 
 ## 变更记录
 

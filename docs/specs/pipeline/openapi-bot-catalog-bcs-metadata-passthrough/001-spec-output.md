@@ -84,7 +84,7 @@ type PublicBot = {
 
 - 修改：`src/backend/docs/openapi-v1/bot-public-catalog-api.zh-CN.md`
 - 修改：`src/gateway/configs/schemas/bots.openapi.json`
-- 创建：`spec/pipeline/openapi-bot-catalog-bcs-metadata-passthrough/002-code-report.md`
+- 创建：`docs/specs/pipeline/openapi-bot-catalog-bcs-metadata-passthrough/002-code-report.md`
 
 - [x] 更新前端文档，标记这七个字段仅适用于 Catalog Search，且仅在 BCS 当前页提供时出现。
 - [x] 以 Backend OpenAPI schema 为语义来源，对 Gateway schema 只写入新增字段的最小变更。

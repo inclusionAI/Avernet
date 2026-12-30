@@ -68,7 +68,7 @@ iteration: 1
 
 - 修改：`src/backend/docs/openapi-v1/bot-public-catalog-api.zh-CN.md`
 - 修改：`src/gateway/configs/schemas/bots.openapi.json`
-- 修改：`spec/pipeline/openapi-bot-catalog-is-friend-passthrough/002-code-report.md`
+- 修改：`docs/specs/pipeline/openapi-bot-catalog-is-friend-passthrough/002-code-report.md`
 
 - [x] 更新前端文档，声明该字段仅在 BCS 当前项提供时出现，并保持 caller-relative 语义。
 - [x] 用 Backend OpenAPI 输出的 `PublicBot` schema 更新 gateway schema 的最小语义差异，并为 optional boolean 写/更新断言。
