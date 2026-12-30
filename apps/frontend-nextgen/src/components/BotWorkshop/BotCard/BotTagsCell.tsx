@@ -29,7 +29,7 @@ const BotTagsCell: React.FC<BotTagsCellProps> = ({ bot, engineVersionState, onOp
   const isAgentCodingBot = bot.runtime.isAgentCodingBot;
   const engineLabel = isAgentCodingBot
     ? bot.runtime.templateName ?? bot.runtime.templateType ?? 'AgentCoding'
-    : bot.runtime.engine;
+    : bot.runtime.profileLabel ?? bot.runtime.engine;
 
   return (
     <div className="flex items-center gap-1.5 overflow-hidden [&>*]:shrink-0">

@@ -6,6 +6,11 @@ import type { AvernetBotCreateRequest, BotCreateInput, BotCreateSpace } from './
 const PUBLIC_ENGINES = new Set(['openclaw', 'claude_code', 'aicoding', 'hermes', 'teclaw']);
 const SERVICE_ENGINES = new Set(['openclaw', 'claude_code', 'teclaw']);
 
+export function openClawProfile(value?: string) {
+  if (!value) return undefined;
+  return getCapabilities().getBotEngineOptions().value.find((option) => option.openClawProfile && option.value === value);
+}
+
 function nativeClaudeCodeSelectable(): boolean {
   return getCapabilities()
     .getBotEngineOptions()
@@ -31,7 +36,11 @@ export function validateBotCreate(input: BotCreateInput) {
   if (!name) throw new Error('请输入 Bot 名称');
   if (name.includes('@')) throw new Error('Bot 名称不能包含 @');
   if (name.length > BOT_NAME_MAX_LEN) throw new Error(`Bot 名称不能超过 ${BOT_NAME_MAX_LEN} 个字符`);
-  if (!PUBLIC_ENGINES.has(input.engine)) throw new Error('请选择可用的公开引擎');
+  const profile = openClawProfile(input.engine);
+  if (!PUBLIC_ENGINES.has(input.engine) && !profile) throw new Error('请选择可用的公开引擎');
+  if (profile && (input.scenario !== 'cloud' || input.serviceMode === 'service' || input.agentCoding?.template)) {
+    throw new Error(`${profile.label} 仅支持云端非服务 Bot`);
+  }
   if (input.scenario === 'cloud' && input.serviceMode === 'service') {
     if (input.engine === 'aicoding') {
       const template = input.agentCoding?.template as AgentCodingTemplate | undefined;
@@ -63,7 +72,8 @@ export function validateBotCreate(input: BotCreateInput) {
 
 export function toBotCreateRequest(input: BotCreateInput): AvernetBotCreateRequest {
   validateBotCreate(input);
-  const engine = input.agentCoding?.template?.engine || input.engine;
+  const profile = openClawProfile(input.engine);
+  const engine = profile ? 'openclaw' : input.agentCoding?.template?.engine || input.engine;
   return {
     bot_name: input.name.trim(),
     bot_desc: input.description.trim(),
@@ -71,6 +81,7 @@ export function toBotCreateRequest(input: BotCreateInput): AvernetBotCreateReque
     cluster_name: engine === 'teclaw' ? 'ANDC' : 'ACRA',
     bot_type: input.serviceMode === 'service' ? 'service' : 'personal',
     space_id: input.spaceId || undefined,
+    ...(profile ? { engine_properties: { template_type: profile.value, template_config: {} } } : {}),
     ...(input.agentCoding?.template
       ? agentCodingTemplateService.toCreateFields(
           input.agentCoding.template as never,

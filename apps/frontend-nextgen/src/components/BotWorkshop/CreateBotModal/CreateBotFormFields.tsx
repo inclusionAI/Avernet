@@ -65,10 +65,13 @@ export function CreateBotFormFields({
   const isApplicationCoding = values.agentCoding?.kind === 'applicationCoding';
   const templateSupportsService = supportsServiceBot(values.agentCoding?.template as AgentCodingTemplate | undefined);
   const agentCodingServiceDisabled = isApplicationCoding || !templateSupportsService;
-  const serviceDisabled = isLocal || values.engine === 'hermes' || (isAgentCoding && agentCodingServiceDisabled);
+  const profile = engineOptions.find((option) => option.value === values.engine && option.openClawProfile);
+  const serviceDisabled = isLocal || !!profile || values.engine === 'hermes' || (isAgentCoding && agentCodingServiceDisabled);
   const nameHasInvalidCharacter = botNameHasInvalidCharacter(values.name);
   const serviceHint = isLocal
     ? '本地 Bot 暂不支持'
+    : profile
+    ? `${profile.label} 暂不支持服务化`
     : values.engine === 'hermes'
     ? 'Hermes 暂不支持'
     : isApplicationCoding || (isAgentCoding && !templateSupportsService)
@@ -81,7 +84,10 @@ export function CreateBotFormFields({
       ...current,
       engine,
       agentCoding: engine === 'aicoding' ? current.agentCoding : undefined,
-      serviceMode: ['hermes', 'aicoding'].includes(engine) ? 'non-service' : current.serviceMode,
+      serviceMode:
+        ['hermes', 'aicoding'].includes(engine) || engineOptions.some((o) => o.value === engine && o.openClawProfile)
+          ? 'non-service'
+          : current.serviceMode,
     }));
   };
 

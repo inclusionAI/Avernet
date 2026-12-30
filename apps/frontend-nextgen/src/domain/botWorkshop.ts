@@ -40,6 +40,7 @@ export interface BotLock {
 
 export interface BotRuntimeDomain extends BotRuntime {
   engine: string;
+  profileLabel?: string;
   capabilityProfile: {
     canPublish: boolean;
     canEdit: boolean;
@@ -323,7 +324,7 @@ export function canCopyBot(
   enabled: boolean;
   disabledReason?: string;
 } {
-  if (bot.runtime?.engine !== 'openclaw') return { visible: false, enabled: false };
+  if (bot.runtime?.engine !== 'openclaw' || bot.runtime.profileLabel) return { visible: false, enabled: false };
   const isOwner = Boolean(currentUserId && bot.ownerId === currentUserId);
 
   // 个人 Bot(非服务):仅 owner 可复制。

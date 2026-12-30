@@ -64,7 +64,7 @@ const BotWorkshopToolbar: React.FC<BotWorkshopToolbarProps> = ({
           引擎类型
         </span>
         <Select value={engine || 'all'} onValueChange={(value) => onEngineChange(value === 'all' ? '' : value)}>
-          <SelectTrigger className="w-full sm:w-[132px]" aria-labelledby="bot-filter-engine-label">
+          <SelectTrigger className="w-full sm:w-[166px]" aria-labelledby="bot-filter-engine-label">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
