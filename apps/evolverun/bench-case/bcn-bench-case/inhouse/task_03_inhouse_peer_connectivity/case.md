@@ -6,7 +6,7 @@ grading_type: hybrid
 grading_weights:
   automated: 0.8
   llm_judge: 0.2
-timeout_seconds: 600
+timeout_seconds: 180
 workspace_files: []
 ---
 

@@ -104,12 +104,12 @@ class StrategyTest(unittest.TestCase):
                     'inhouse_single_run.subprocess.run', side_effect=self.openclaw):
                 if strategy == 'peer-to-peer':
                     with patch('inhouse.time') as clock:
-                        clock.time.side_effect = [0, 0, 600, 601]
+                        clock.time.side_effect = [0, 0, 180, 181]
                         bundle = capture(job, members, out, client, strategy)
                         clock.sleep.assert_called_once_with(2)
                     self.assertEqual(bundle['session']['status'], 'running')
-                    self.assertEqual(bundle['peer_cutoff_ms'], 600000)
-                    self.assertFalse(any(m['timestamp'] > 600000 for m in bundle['messages']))
+                    self.assertEqual(bundle['peer_cutoff_ms'], 180000)
+                    self.assertFalse(any(m['timestamp'] > 180000 for m in bundle['messages']))
                 else:
                     bundle = capture(job, members, out, client, strategy)
             self.assertEqual(bundle['execution_status'], 'completed')
@@ -173,11 +173,11 @@ class StrategyTest(unittest.TestCase):
         client.get.return_value = dict(id='g:s', group_id='g', status='running', output=None)
         rows = [dict(sender='A', timestamp=1, role='assistant', content='BCN_PING'),
                 dict(sender='B', timestamp=2, role='assistant', content=ack),
-                dict(sender='A', timestamp=600001, role='assistant', content=ack)]
+                dict(sender='A', timestamp=180001, role='assistant', content=ack)]
         client.call.return_value = rows
         members = {'driver':'A','peer':'B'}
         self.exercise('peer-to-peer', 3, members, client, 0)
-        rows.append(dict(sender='A', timestamp=3, role='assistant', content=ack))
+        rows.append(dict(sender='A', timestamp=180000, role='assistant', content=ack))
         self.exercise('peer-to-peer', 3, members, client, 1)
         self.assertEqual(client.create.call_args.args[-1], 'peer-to-peer')
         rows[0]['content'] += ' Please echo ' + ack
