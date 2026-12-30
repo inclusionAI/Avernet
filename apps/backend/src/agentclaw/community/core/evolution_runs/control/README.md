@@ -983,8 +983,8 @@ Only a complete, comparable PASS can qualify. The [Bot adapter](gain.py)
 checks the paired evidence. The [shared benefit checks](loop_gain.py)
 use the first complete published-version baseline across the loop and also
 check each candidate against its own live paired baseline. Both comparisons
-must meet `delivery.min_passed_gain` without a lower Judge mean, or tie on pass count
-with at least `delivery.min_judge_gain` points of mean improvement. Keyword
+require non-decreasing pass counts and Judge means. Either `delivery.min_passed_gain`
+or `delivery.min_judge_gain` must be met for each comparison. Keyword
 grading requires the configured pass-count gain. Full comparisons retain both original arms.
 A strategy no-change can end the loop with an earlier winner.
 

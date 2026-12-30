@@ -173,3 +173,91 @@ def test_pass_then_no_change_writes_only_the_winning_draft(delivery):
     assert result["status"] == "draft" and result["delivery"]["editor_verified"]
     assert d.case.refs["draft"] == d.case.candidate
     assert d.case.refs["active"] == d.case.base
+
+
+@pytest.mark.parametrize("reason", ["blocked", "no_evaluation"])
+def test_unevaluated_stop_after_no_change_retains_winner(monkeypatch, reason):
+    from types import SimpleNamespace as NS
+    from unittest.mock import Mock
+
+    from agentclaw.community.core.evolution_runs import mount_loop
+    from agentclaw.community.core.evolution_runs.mount_driver import MountRunState
+    from agentclaw.community.core.evolution_runs.mount_run_coordinator import (
+        StrategySettlement,
+    )
+
+    rows = judged([(6, 6)] * 3, [(8, 6)] * 3)
+    for rid in ("b", "c"):
+        p = rows[rid]["payload"]
+        for key in (
+            "candidate",
+            "candidate_revision",
+            "gate",
+            "comparison",
+            "feedback",
+            "bot_eval_pair",
+        ):
+            p.pop(key)
+        p["consecutive_no_change"] = 1
+    row = rows["c"]
+    row["state"] = "running"
+    p.pop("loop_status")
+    p["prior_evaluation_run_id"] = "a"
+    p["mount_state"] = MountRunState(
+        run_id="c", phase="strategy_running", deadline_ts=100
+    ).to_dict()
+    spec = NS(bot_experience=True, paired_bot_eval=True, params={})
+    monkeypatch.setattr(mount_loop, "_spec_from_payload", lambda *_: spec)
+    journal = Mock()
+    journal.get.side_effect = lambda scope, rid: rows[rid]
+    journal.move.side_effect = lambda source, state, payload: (
+        source | {"state": state, "payload": payload}
+    )
+    driver = Mock()
+    candidate = {"patch_sha256": "c"} if reason == "no_evaluation" else None
+    mode = NS(blocked_reason="policy") if reason == "blocked" else None
+    driver.poll_strategy.return_value = (
+        MountRunState(run_id="c", phase="completed", deadline_ts=100),
+        StrategySettlement(0, {}, candidate, (), mode),
+    )
+    rows["c"] = mount_loop.MountRunLoopService(journal)._advance_running(
+        row, driver=driver, store=None, now=5
+    )
+    done = rows["c"]["payload"]
+    assert done["loop_status"] == "stopped:" + reason
+    assert done["consecutive_no_change"] == 0
+    choice = selection(rows["a"], rows.get)
+    assert choice == done["loop_selection"] and choice["selection_final"]
+    assert choice["best_candidate"]["run_id"] == "a"
+    assert choice["delivery_decision"]["reason"] == reason
+    assert not selected(choice, "a")
+    journal.complete_and_enqueue.assert_not_called()
+
+
+def test_a_better_candidate_cannot_lose_the_judge_gain():
+    rows = judged([(5, 5)] * 3, [(6, 6), (8, 6), (5, 5)])
+    for row in rows.values():
+        row["payload"]["spec"]["api"]["bot_policy"]["delivery"]["min_passed_gain"] = 2
+    choice = selection(rows["a"], rows.get)
+    assert choice["best_candidate"]["run_id"] == "b"
+    assert selected(choice, "b")
+    assert choice["delivery_decision"]["reason"] == "judge_gain"
+
+
+@pytest.mark.parametrize(
+    "passed,mean,reason,eligible",
+    [
+        (2, 6.5, "judge_gain", True),
+        (2, 6.25, "below_min_passed_gain", False),
+        (3, 6, "more_passed", True),
+        (3, 5.75, "judge_declined", False),
+        (0, 6.75, "fewer_passed", False),
+    ],
+)
+def test_either_gain_can_qualify_without_regression(passed, mean, reason, eligible):
+    base = {"passed": 1, "judge_mean": 6}
+    score = dict(
+        run_id="x", round=1, gate="PASS", passed=passed, judge_mean=mean, total=4
+    )
+    result = loop_gain.compare(score, base, base, 0.5, 2)
+    assert result["reason"] == reason and result["eligible"] is eligible

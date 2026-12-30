@@ -366,7 +366,7 @@ def describe(op, method, path):
                         "description": "Repository only. Cannot override a failed gate.",
                     },
                     "min_judge_gain": {
-                        "description": "Bot Judge only. Applies when pass counts tie.",
+                        "description": "Bot Judge only. Either gain threshold may qualify if neither metric declines.",
                         "type": "number",
                         "exclusiveMinimum": 0,
                         "maximum": 9,

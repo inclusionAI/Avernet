@@ -614,6 +614,8 @@ class MountRunLoopService:
                         disabled=spec.paired_bot_eval
                         and bot_profiles.disabled_at_execution(store, updated["spec"]),
                     )
+                if rounds.controls(updated):
+                    return rounds.finish_unevaluated(self._journal, row, updated)
                 if is_loop(updated):
                     updated["loop_status"] = (
                         "stopped:no_candidate"

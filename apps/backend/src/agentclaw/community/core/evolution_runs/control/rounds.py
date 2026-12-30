@@ -75,6 +75,26 @@ def finish_no_change(journal, row, payload, *, store=None, disabled=False):
     return _finish(journal, row, payload, reason, None, store)
 
 
+def finish_unevaluated(journal, row, payload):
+    """An interrupted strategy cannot extend a no-change streak or authorize delivery."""
+    reason = "no_candidate"
+    if payload.get("blocked_reason"):
+        reason = "blocked"
+    elif payload.get("candidate") or payload.get("repo_patches"):
+        reason = "no_evaluation"
+    return complete(
+        journal,
+        row,
+        payload
+        | {
+            "phase": "completed",
+            "recommendation": "hold",
+            "consecutive_no_change": 0,
+            "loop_status": "stopped:" + reason,
+        },
+    )
+
+
 def complete(journal, row, payload):
     if controls(payload):
         from .selection import selection

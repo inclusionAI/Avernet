@@ -32,6 +32,8 @@ def bot_baseline(row, score):
 
 _REASONS = {
     "no_candidate": "策略未产生可评测的候选",
+    "blocked": "末轮执行被阻止，之前的候选仅供查看",
+    "no_evaluation": "末轮候选未完成评测，之前的候选仅供查看",
     "below_min_passed_gain": "新增通过题数未达到阈值",
     "candidate_only": "单边打分没有配对基线，只能选优",
     "full_evaluation_required": "评测配置不满足完整评测审批要求",
@@ -40,7 +42,7 @@ _REASONS = {
     "incomplete_evaluation": "没有证据完整且可比较的评测结果",
     "gate_not_passed": "候选未通过配对评测门禁",
     "more_passed": "通过题数增加，且可用的评审均分未下降",
-    "judge_gain": "通过题数持平，评审均分增幅达到阈值",
+    "judge_gain": "通过题数未下降，评审均分增幅达到阈值",
     "fewer_passed": "通过题数下降",
     "judge_declined": "评审均分下降",
     "no_gain": "通过题数和可用的评审分数均未提升",
@@ -67,6 +69,11 @@ def decision(best, final, had_candidate):
         detail = f"第 {result['round']} 轮与{label}相比，通过题数从 {base['passed']} 到 {result['candidate_passed']}（共 {result['total']} 题）"
         if base["judge_mean"] is not None:
             detail += f"，评审均分从 {base['judge_mean']:.2f} 到 {result['candidate_judge_mean']:.2f}"
+        if (
+            result["reason"] == "below_min_passed_gain"
+            and base["judge_mean"] is not None
+        ):
+            why = f"新增通过题数和评审均分增幅均未达标（均分需提升 {result['min_judge_gain']} 分）"
         if result["reason"] in ("below_min_judge_gain", "judge_gain"):
             detail += f"（提升阈值 {result['min_judge_gain']} 分）"
         if result["reason"] in ("below_min_passed_gain", "more_passed"):

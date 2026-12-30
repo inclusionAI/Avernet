@@ -4,22 +4,25 @@ from decimal import Decimal
 
 
 def _gain(score, base, threshold, min_passed_gain):
-    if score["passed"] < base["passed"]:
+    passed_delta = score["passed"] - base["passed"]
+    if passed_delta < 0:
         return False, "fewer_passed"
-    more = score["passed"] > base["passed"]
-    if more and score["passed"] - base["passed"] < min_passed_gain:
-        return False, "below_min_passed_gain"
+    judge_delta = 0
     if base["judge_mean"] is not None:
         # Judge marks are integers. Compare totals so 8.2 -> 8.7 meets 0.5 exactly.
         total = score["total"]
-        delta = round(score["judge_mean"] * total) - round(base["judge_mean"] * total)
-        if delta < 0:
+        judge_delta = round(score["judge_mean"] * total) - round(
+            base["judge_mean"] * total
+        )
+        if judge_delta < 0:
             return False, "judge_declined"
-        if not more and delta > 0:
-            if delta >= Decimal(str(threshold)) * total:
-                return True, "judge_gain"
-            return False, "below_min_judge_gain"
-    return (True, "more_passed") if more else (False, "no_gain")
+    if passed_delta >= min_passed_gain:
+        return True, "more_passed"
+    if judge_delta > 0 and judge_delta >= Decimal(str(threshold)) * score["total"]:
+        return True, "judge_gain"
+    if passed_delta > 0:
+        return False, "below_min_passed_gain"
+    return False, "below_min_judge_gain" if judge_delta > 0 else "no_gain"
 
 
 def compare(score, reference, paired, threshold, min_passed_gain=1):
