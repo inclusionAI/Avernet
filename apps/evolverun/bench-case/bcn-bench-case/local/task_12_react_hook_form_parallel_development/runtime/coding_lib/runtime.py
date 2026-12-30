@@ -32,6 +32,11 @@ class CodingRuntime:
 
     def quiesce(self, reason):
         result = self.delegate.quiesce(reason)
+        if 'peer_cutoff_ms' in self.metadata and result.get('evidence_stable') is True:
+            from adapters.local.peer import check_trees
+            roots = [workspace / name for workspace in self.workspaces.values()
+                     for name in ('repo/src', '.coding/exports')]
+            check_trees(result, roots, self.metadata['peer_cutoff_ms'])
         self.frozen = result.get('evidence_stable') is True
         return result
 

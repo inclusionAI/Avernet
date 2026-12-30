@@ -31,6 +31,8 @@ def run(case: dict, runtime: Runtime, output: Output, judge_timeout=120, poll_in
         started = time.monotonic()
         timeout = case['meta']['timeout_seconds']
         deadline_ms = int((time.time() + timeout) * 1000)
+        if info['strategy'] == 'peer_to_peer':
+            runtime.metadata['peer_deadline_ms'] = deadline_ms
         info.update(runtime.submit(case['sections']['Prompt'].strip(), case['entry_member']))
         info['phase'] = 'executing'
         output.write_json('run.json', info)
@@ -95,6 +97,8 @@ def run(case: dict, runtime: Runtime, output: Output, judge_timeout=120, poll_in
         try:
             boundary = runtime.quiesce(result['execution_status'])
             result['evidence_stable'] = boundary.get('evidence_stable') is True
+            if boundary.get('peer_cutoff_error'):
+                progress(f"P2P 工件无法按截止时间确认，跳过评分：{boundary['peer_cutoff_error']}")
             result['cleanup'] = boundary
         except Exception as error:
             result['cleanup'] = {'quiesce_error': type(error).__name__}

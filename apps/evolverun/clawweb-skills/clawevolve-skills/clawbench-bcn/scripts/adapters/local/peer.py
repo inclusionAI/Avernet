@@ -79,3 +79,28 @@ def handoffs_settled(rows, starts, sid):
             if target.get('type') == 'bot' and starts.get(target.get('value'), 0) <= message['timestamp']:
                 return False
     return True
+
+
+def check_journal(boundary, path, key, cutoff_ms):
+    """A request admitted before the deadline may still finish after it."""
+    rows = json.loads(path.read_bytes())[key]
+    if not isinstance(rows, list) or any(
+            not isinstance(row, dict) or type(row.get('timestamp_ms')) is not int
+            or not 0 < row['timestamp_ms'] <= cutoff_ms for row in rows):
+        boundary.update(evidence_stable=False, peer_cutoff_error='Late or undated business action')
+
+
+def check_trees(boundary, roots, cutoff_ms):
+    """Check sources and exports after shutdown, including directory changes from deletions."""
+    def changed(path):
+        stat = path.lstat()
+        if path.is_symlink() or max(stat.st_mtime_ns, stat.st_ctime_ns) // 1_000_000 > cutoff_ms:
+            return True
+        return path.is_dir() and any(changed(child) for child in path.iterdir())
+
+    for root in roots:
+        if root.name == 'exports' and not root.exists() and not root.is_symlink():
+            continue  # Export is optional. A missing submission cannot earn publication credit.
+        if changed(root):
+            boundary.update(evidence_stable=False, peer_cutoff_error='Late or unverifiable source or patch')
+            return

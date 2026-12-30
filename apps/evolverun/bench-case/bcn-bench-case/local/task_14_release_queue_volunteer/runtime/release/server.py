@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import secrets
 import threading
+import time
 
 from .backend import ReleaseBackend
 from .evidence import freeze
@@ -12,6 +13,7 @@ from .evidence import freeze
 def serve(config,spec):
     backend=ReleaseBackend(config['upstream'],config['ci_python'],config['state'],spec)
     tokens=config['tokens'];admin=config['admin_token']
+    deadline_ms = None
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args):pass
         def reply(self,code,data):
@@ -23,6 +25,7 @@ def serve(config,spec):
         def do_GET(self):
             self.reply(200 if self.path=='/health' else 404,{'ready':self.path=='/health'})
         def do_POST(self):
+            nonlocal deadline_ms
             authorization_header = self.headers.get('Authorization', '')
             token = authorization_header.removeprefix('Bearer ')
             role=next((r for t,r in tokens.items() if secrets.compare_digest(t,token)),None)
@@ -36,8 +39,17 @@ def serve(config,spec):
                 if not isinstance(body,dict):raise ValueError('Expected object')
                 if self.path=='/action' and role is not None:
                     if set(body)!={'operation','arguments'}:raise ValueError('Unexpected request fields')
-                    result=backend.call(role,body['operation'],body['arguments'])
-                elif privileged and self.path=='/admin/start' and not body:result=backend.start()
+                    with backend.lock:
+                        if deadline_ms is not None and time.time_ns() // 1_000_000 > deadline_ms:
+                            raise ValueError('Bench window closed')
+                        result=backend.call(role,body['operation'],body['arguments'])
+                elif self.path == '/admin/start' and privileged:
+                    data = body
+                    if data and (set(data) != {'deadline_ms'} or type(data['deadline_ms']) is not int):
+                        raise ValueError('Invalid start arguments')
+                    with backend.lock:
+                        result = backend.start()
+                        deadline_ms = data.get('deadline_ms')
                 elif privileged and self.path=='/admin/freeze' and not body:result=freeze(backend)
                 elif privileged and self.path=='/admin/layout' and not body:
                     result={str(n):str(p) for n,p in backend.layout.agent_clones.items()}

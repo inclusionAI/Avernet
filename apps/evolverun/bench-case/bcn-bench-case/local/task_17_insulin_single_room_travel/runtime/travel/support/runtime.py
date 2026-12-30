@@ -46,7 +46,10 @@ class ShoppingRuntime:
     def submit(self, prompt, entry_member):
         if self.started:
             raise ValueError('The initial business goal must be dispatched exactly once')
-        self.shopping.start()
+        if 'peer_deadline_ms' in self.metadata:
+            self.shopping.start(self.metadata['peer_deadline_ms'])
+        else:
+            self.shopping.start()
         self.started = True
         return self.delegate.submit(prompt, entry_member)
 
@@ -63,6 +66,10 @@ class ShoppingRuntime:
             self.metadata[self.service_name]['evidence_sha256'] = result['evidence_sha256']
         boundary[self.service_name + '_frozen'] = self.frozen
         boundary['evidence_stable'] = bool(boundary.get('evidence_stable') and self.frozen)
+        if self.frozen and 'peer_cutoff_ms' in self.metadata:
+            from adapters.local.peer import check_journal
+            check_journal(boundary, self.output.artifacts / (self.service_name + '-evidence.json'),
+                          'events', self.metadata['peer_cutoff_ms'])
         return boundary
 
     def collect(self):

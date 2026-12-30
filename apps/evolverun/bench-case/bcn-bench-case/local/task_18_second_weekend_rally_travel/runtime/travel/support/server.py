@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import secrets
 import threading
+import time
 
 from .authority import ORIGINAL_AUTHORITY
 
@@ -21,6 +22,7 @@ def serve(config, load_world, backend_type):
     tokens = config['actor_tokens']
     admin = config['admin_token']
 
+    deadline_ms = None
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args): pass
 
@@ -38,6 +40,7 @@ def serve(config, load_world, backend_type):
                        {'ready': True} if self.path == '/health' else {'error': 'Not found'})
 
         def do_POST(self):
+            nonlocal deadline_ms
             authorization_header = self.headers.get('Authorization', '')
             token = authorization_header.removeprefix('Bearer ')
             is_admin = secrets.compare_digest(token, admin)
@@ -52,10 +55,16 @@ def serve(config, load_world, backend_type):
                 if not isinstance(data, dict): raise ValueError('Expected object')
                 if self.path == '/action' and seat is not None:
                     if set(data) != {'command', 'arguments'}: raise ValueError('Unexpected request fields')
-                    result = backend.call(seat, data['command'], data['arguments'])
+                    with backend.lock:
+                        if deadline_ms is not None and time.time_ns() // 1_000_000 > deadline_ms:
+                            raise ValueError('Bench window closed')
+                        result = backend.call(seat, data['command'], data['arguments'])
                 elif self.path == '/admin/start' and is_admin:
-                    if data: raise ValueError('No start arguments')
-                    result = backend.start()
+                    if data and (set(data) != {'deadline_ms'} or type(data['deadline_ms']) is not int):
+                        raise ValueError('Invalid start arguments')
+                    with backend.lock:
+                        result = backend.start()
+                        deadline_ms = data.get('deadline_ms')
                 elif self.path == '/admin/freeze' and is_admin:
                     if data: raise ValueError('No freeze arguments')
                     result = backend.freeze()
