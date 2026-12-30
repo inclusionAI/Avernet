@@ -33,6 +33,9 @@ const PLAIN_BOT_ID: &str = "bot-ensure-plain-1";
 const PLAIN_AGENT_CODE: &str = "agent-e2e-plain-001";
 const PLAIN_AGENTPASS: &str = "eyJhbGciOiJub25lIn0.plain-single-bot-agentpass.sig";
 
+const UPDATED_AGENT_CODE: &str = "agent-e2e-plain-002";
+const UPDATED_AGENTPASS: &str = "dummy.updated.agentpass";
+
 const PROVIDER_ID: &str = "provider-e2e-ensure";
 const PROVIDER_BOT_ID: &str = "bot-ensure-provider-1";
 const PROVIDER_AGENT_CODE: &str = "agent-e2e-provider-001";
@@ -46,6 +49,9 @@ impl AgentIdentityPort for StaticTestAgentIdentity {
         match token {
             PLAIN_AGENTPASS => Ok(VerifiedAgentIdentity {
                 agent_code: PLAIN_AGENT_CODE.to_string(),
+            }),
+            UPDATED_AGENTPASS => Ok(VerifiedAgentIdentity {
+                agent_code: UPDATED_AGENT_CODE.to_string(),
             }),
             PROVIDER_AGENTPASS => Ok(VerifiedAgentIdentity {
                 agent_code: PROVIDER_AGENT_CODE.to_string(),
@@ -664,4 +670,83 @@ async fn repeated_ensure_preserves_agent_code_across_mixed_deployment_and_rollba
 
     new_task_3.abort();
     legacy_task.abort();
+}
+
+#[tokio::test]
+async fn owner_only_ensure_does_not_replay_a_cached_identity_after_another_node_onboards() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("interleaved.sqlite");
+    let (first, first_task, state) = start_new_node(dir.path(), &path).await;
+    let (second, second_task, _peer) = start_new_node(dir.path(), &path).await;
+    let db = LocalSqliteDbPlugin::new_file(&path).unwrap();
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .unwrap();
+
+    let bearer_value = uuid::Uuid::new_v4().to_string();
+    let registry = &state.services.registry;
+    registry
+        .register_with_owner_and_token(
+            PLAIN_BOT_ID.into(),
+            bcs::BotCapabilities {
+                name: Some("Plain Bot".into()),
+                agent_code: Some(PLAIN_AGENT_CODE.into()),
+                visibility: "protected".into(),
+                ..Default::default()
+            },
+            OWNER_STAFF_NO,
+            &bearer_value,
+        )
+        .await
+        .unwrap();
+    call_ensure_owner_only(&client, first, PLAIN_BOT_ID, OWNER_STAFF_NO, "warm").await;
+    assert_db_agent_code_synced(&db, PLAIN_BOT_ID, PLAIN_AGENT_CODE, "warm").await;
+
+    let response = client
+        .post(format!("http://{second}/bots/onboard"))
+        .bearer_auth(&bearer_value)
+        .header("x-agentclaw-agent-code", UPDATED_AGENT_CODE)
+        .json(&json!({"name": "Plain Bot"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::OK);
+    assert_eq!(response.json::<JsonValue>().await.unwrap()["onboarded"], true);
+    assert_db_agent_code_synced(&db, PLAIN_BOT_ID, UPDATED_AGENT_CODE, "peer onboard").await;
+    assert_eq!(
+        registry.get(PLAIN_BOT_ID).await.unwrap().capabilities.agent_code.as_deref(),
+        Some(PLAIN_AGENT_CODE),
+        "the first node must still have the old identity before re-ensure",
+    );
+
+    for attempt in 1..=2 {
+        let stage = format!("re-ensure {attempt}");
+        call_ensure_owner_only(&client, first, PLAIN_BOT_ID, OWNER_STAFF_NO, &stage).await;
+        assert_db_agent_code_synced(&db, PLAIN_BOT_ID, UPDATED_AGENT_CODE, &stage).await;
+        for (label, addr) in [("first", first), ("second", second)] {
+            assert_bots_me_registered(
+                &client, addr, label, &stage, UPDATED_AGENTPASS, PLAIN_BOT_ID, UPDATED_AGENT_CODE,
+            )
+            .await;
+            let old_identity = || {
+                client
+                    .get(format!("http://{addr}/api/v1/collaboration/bots/me"))
+                    .bearer_auth(PLAIN_AGENTPASS)
+            };
+            let implicit = old_identity().send().await.unwrap();
+            assert_eq!(implicit.status(), reqwest::StatusCode::OK);
+            let body = implicit.json::<JsonValue>().await.unwrap();
+            assert_eq!(body["data"]["registration_status"], "unregistered");
+            let explicit = old_identity()
+                .header("X-BCN-Actor-Bot-Id", PLAIN_BOT_ID)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(explicit.status(), reqwest::StatusCode::FORBIDDEN);
+        }
+    }
+    first_task.abort();
+    second_task.abort();
 }

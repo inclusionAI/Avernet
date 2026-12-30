@@ -38,10 +38,11 @@ SQL registration lookup and duplicate detection. The historical `bot_info.agent_
 SQL fallback was retired after backfilling legacy rows so MySQL/OceanBase queries
 use `idx_agent_code` directly (SQLite uses `idx_bots_agent_code`) without scanning
 unindexed JSON payloads. Routine UPDATEs with `caps.agent_code == None` omit both
-the dedicated `agent_code` column and `bot_info.$.agent_code` from `JSON_SET` (and
-`BotOnboarding::ensure_bot` carries forward any existing `agent_code` binding),
-so repeated `ensure` calls or stale capability snapshots keep column and JSON in
-sync across mixed deployments and rollback. Any deployment with unbackfilled
+the dedicated column assignment and the `$.agent_code` path in `JSON_SET`.
+`BotOnboarding::ensure_bot` omits the cached identity from registration. If
+another node changes an unaffiliated Bot's identity, repeated owner-only
+`ensure` calls must preserve the new binding in both the column and JSON.
+Any deployment with unbackfilled
 `agent_code IS NULL` rows must run the backfill checklist in
 `apps/bcs/docs/agent-code-column-lookup-rollout.md` before upgrading (WS reconnect
 backfill only self-heals unaffiliated, non-Provider rows when reconnecting with

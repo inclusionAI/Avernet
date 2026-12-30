@@ -36,12 +36,11 @@ of falling back to a full table scan (on SQLite, the planner could previously us
     (they do **not** write `"agent_code": null`).
   - **Conditional UPDATE** (`save_to_db` UPDATE branch, both with and without
     `session_token`): when `caps.agent_code == None`, `save_to_db` omits **both** the
-    dedicated `agent_code = ?` column assignment and `$.agent_code` from `JSON_SET`
-    (and `BotOnboarding::ensure_bot` also carries forward any existing `agent_code`
-    binding), so repeated `POST /admin/bots/{bot_uuid}/ensure`, stale capability
-    snapshots, or routine reconnect/save writes preserve both column and JSON in sync
-    without clearing an already-backfilled column or overwriting legacy JSON before
-    Step 2 backfill completes.
+    dedicated `agent_code = ?` column assignment and `$.agent_code` from `JSON_SET`.
+    `POST /admin/bots/{bot_uuid}/ensure` omits the cached `agent_code` when
+    registering the Bot. For ordinary unaffiliated Bots, this preserves a newer
+    binding written by another node and leaves legacy JSON intact until Step 2.
+    Provider identity checks still apply.
   - **MySQL vs OceanBase verification boundary**: native MySQL CI
     (`full_mysql_migration_chain_applies_and_preserves_history`) captures the exact
     SQL emitted by `PersistentBotRepo` for the `EXPLAIN` plan gate and verifies that

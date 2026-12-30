@@ -172,7 +172,7 @@ async fn ensure_bot_preserves_existing_metadata_when_request_omits_them() {
 }
 
 #[tokio::test]
-async fn ensure_bot_preserves_existing_agent_code_binding() {
+async fn ensure_bot_omits_cached_agent_code_from_registration() {
     let registry = Arc::new(StaticRegistry::new(vec![bot(
         "bot-85020",
         BotCapabilities {
@@ -202,11 +202,10 @@ async fn ensure_bot_preserves_existing_agent_code_binding() {
             .unwrap();
         assert!(result.ensured);
         assert!(!result.created);
-        let stored = registry.get("bot-85020").await.unwrap();
-        assert_eq!(
-            stored.capabilities.agent_code.as_deref(),
-            Some("agent-code-preserve")
-        );
+        // StaticRegistry records the register payload verbatim. The real store
+        // preserves the live binding when this field is absent.
+        let submitted = registry.get("bot-85020").await.unwrap();
+        assert!(submitted.capabilities.agent_code.is_none());
     }
 }
 
