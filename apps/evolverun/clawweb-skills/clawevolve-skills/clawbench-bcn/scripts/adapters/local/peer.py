@@ -99,8 +99,6 @@ def check_trees(boundary, roots, cutoff_ms):
         return path.is_dir() and any(changed(child) for child in path.iterdir())
 
     for root in roots:
-        if root.name == 'exports' and not root.exists() and not root.is_symlink():
-            continue  # Export is optional. A missing submission cannot earn publication credit.
-        if changed(root):
+        if not root.is_dir() or changed(root):
             boundary.update(evidence_stable=False, peer_cutoff_error='Late or unverifiable source or patch')
             return

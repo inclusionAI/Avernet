@@ -2,6 +2,7 @@
 import importlib
 import json
 from pathlib import Path
+import shutil
 import sys
 import tempfile
 import time
@@ -85,6 +86,7 @@ class PeerCutoffTests(unittest.TestCase):
                 workspace = Path(root)
                 src = workspace / 'repo/src'
                 src.mkdir(parents=True)
+                (workspace / '.coding/exports').mkdir(parents=True)
                 delegate = Mock(metadata=dict(strategy='peer_to_peer'))
                 delegate.quiesce.side_effect = lambda _: {'evidence_stable': True}
                 runtime = case_module(n, 'coding_lib.runtime').CodingRuntime(delegate, None, None, None)
@@ -99,3 +101,29 @@ class PeerCutoffTests(unittest.TestCase):
                     os.utime(path, ns=(stamp * 1_000_000,) * 2)
                     self.assertFalse(runtime.quiesce('completed')['evidence_stable'])
                     path.unlink()
+
+    def test_removed_export_directory_is_not_an_empty_submission(self):
+        for n in (11, 12):
+            with self.subTest(task=n), tempfile.TemporaryDirectory() as root:
+                workspace = Path(root)
+                (workspace / 'repo/src').mkdir(parents=True)
+                (workspace / '.coding').mkdir()
+                delegate = Mock(metadata=dict(strategy='peer_to_peer'))
+                delegate.quiesce.side_effect = lambda _: {'evidence_stable': True}
+                env = Mock(manifest={'base_commit': 'base'}, metadata={'python_version': '3', 'node_version': '22'})
+                runtime = case_module(n, 'coding_lib.runtime').CodingRuntime(
+                    delegate, env, lambda: {'developer_a': workspace}, None)
+                runtime.prepare()
+                exports = workspace / '.coding/exports'
+                self.assertTrue(exports.is_dir())
+                delegate.metadata['peer_cutoff_ms'] = time.time_ns() // 1_000_000
+                self.assertTrue(runtime.quiesce('completed')['evidence_stable'])
+                (exports / 'developer_a').mkdir()
+                (exports / 'developer_a/change.patch').write_text('submitted')
+                delegate.metadata['peer_cutoff_ms'] = time.time_ns() // 1_000_000
+                self.assertTrue(runtime.quiesce('completed')['evidence_stable'])
+                shutil.rmtree(exports)
+                result = runtime.quiesce('completed')
+                self.assertFalse(result['evidence_stable'])
+                self.assertIn('peer_cutoff_error', result)
+                self.assertFalse(runtime.frozen)

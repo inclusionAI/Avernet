@@ -18,6 +18,9 @@ class CodingRuntime:
             # One model workspace, matching the Solo developer profile.
             self.workspaces = {'developer': self.workspaces['solo']}
         self.environment.prepare(self.workspaces)
+        if self.metadata.get('strategy') == 'peer_to_peer':
+            for workspace in self.workspaces.values():
+                (workspace / '.coding/exports').mkdir()
         self.metadata['coding_source_copies'] = len(self.workspaces)
         self.metadata['coding'] = {'base_commit': self.environment.manifest['base_commit'],
                                    'asset_manifest_sha256': self.environment.manifest_sha,
