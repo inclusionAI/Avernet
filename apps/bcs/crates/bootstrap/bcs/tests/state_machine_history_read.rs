@@ -1,4 +1,4 @@
-//! Passive HTTP acceptance: no server tasks, external Bots, or workflow reads.
+//! HTTP history reads require no server tasks, external Bots, or workflow reads.
 use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
 use async_trait::async_trait;
 use axum::{body::{Body, to_bytes}, http::{HeaderMap, Request, StatusCode, Uri}, Router};
@@ -16,13 +16,45 @@ use bcs_services_container::Services;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
-struct ReadOnlyHistoryDb { inner: Arc<dyn DbPlugin>, reads: AtomicUsize, allow_workflow: bool }
+#[path = "state_machine_history_read/vote.rs"]
+mod vote;
+#[path = "state_machine_history_read/multi_human.rs"]
+mod multi_human;
+
+// Same order as the legacy and OpenAPI routers returned by routers().
+const ROUTES: [&str; 2] = ["", "/openapi/v1/collaboration"];
+
+struct ReadOnlyHistoryDb {
+    inner: Arc<dyn DbPlugin>,
+    reads: AtomicUsize,
+    message_reads: AtomicUsize,
+    allow_workflow: bool,
+}
+
+impl ReadOnlyHistoryDb {
+    fn new(inner: Arc<dyn DbPlugin>, allow_workflow: bool) -> Self {
+        Self {
+            inner,
+            reads: AtomicUsize::new(0),
+            message_reads: AtomicUsize::new(0),
+            allow_workflow,
+        }
+    }
+
+    fn reset_counts(&self) {
+        self.reads.store(0, Ordering::SeqCst);
+        self.message_reads.store(0, Ordering::SeqCst);
+    }
+}
 #[async_trait]
 impl DbPlugin for ReadOnlyHistoryDb {
     async fn query(&self, statement: DbStatement) -> DbResult<Vec<DbRow>> {
         let sql = statement.sql().to_ascii_lowercase();
         assert!(self.allow_workflow || (!sql.contains("bcs_state_machine") && !sql.contains("bcs_collaboration")), "history accessed workflow storage");
         self.reads.fetch_add(1, Ordering::SeqCst);
+        if sql.contains("bcs_messages") {
+            self.message_reads.fetch_add(1, Ordering::SeqCst);
+        }
         self.inner.query(statement).await
     }
     async fn execute(&self, _: DbStatement) -> DbResult<DbExecuteResult> { panic!("history wrote data") }
@@ -79,16 +111,14 @@ fn routers(db: Arc<ReadOnlyHistoryDb>, env: &str, user: &str, cutoff: u64) -> [R
         messages, Arc::new(UnusedPorts), session_repo.clone(), services.group.clone(), services.registry.clone(),
         services.session_files.clone(), Arc::new(UnusedPorts), 0, 0, 100, 50, 100, 600,
     ).with_persisted_state_machine_history(true, cutoff));
-    // These read-only history routes exercise Session
-    // reads and Group views; the facades still get a
-    // REAL (empty) authority chain so the
-    // control-owned entries fail closed if they are
-    // ever consulted from these routes.
     let authority: Arc<
         dyn bcs_service_api::port::bot_authority::BotAuthorityPort,
     > = bcs_test_support::authority_hook_for(Arc::new(
         bcs_bot_store::MemoryBotRepo::new(),
     ));
+    // Legacy also checks Bot control before denying a non-member on a
+    // StateMachine session. Use the same empty authority store as OpenAPI.
+    services.bot_authority_hook = authority.clone();
     let facade = Arc::new(SessionServiceImpl::new(services.session_launch.clone(), services.session_management.clone(),
         services.group.clone(), services.registry.clone(), services.friend.clone(), session_repo.clone(),
         services.group_message_history.clone(), services.collaboration_runtime.clone(), services.system_message.clone(),
@@ -125,28 +155,28 @@ async fn page(app: &Router, prefix: &str, sid: &str, query: &str) -> (StatusCode
     (status, body)
 }
 async fn verify(db: Arc<dyn DbPlugin>, env: &str, user: &str, sessions: &[String], cutoff: u64) {
-    let guarded = Arc::new(ReadOnlyHistoryDb { inner: db, reads: AtomicUsize::new(0), allow_workflow: false });
+    let guarded = Arc::new(ReadOnlyHistoryDb::new(db, false));
     let apps = routers(guarded.clone(), env, user, cutoff);
-    let prefixes = ["", "/openapi/v1/collaboration"];
-    for sid in sessions {
+    for (index, sid) in sessions.iter().enumerate() {
         let mut reference = None;
-        for (app, prefix) in apps.iter().zip(prefixes) {
-            guarded.reads.store(0, Ordering::SeqCst);
+        for (app, prefix) in apps.iter().zip(ROUTES) {
+            guarded.reset_counts();
             let (status, body) = page(app, prefix, sid, "limit=100").await;
             assert_eq!(status, StatusCode::OK, "route failed: {prefix}");
             let rows = if prefix.is_empty() { &body } else { &body["data"] }.as_array().expect("message page");
             let ids = rows.iter().map(|row| row["id"].as_str().unwrap()).collect::<std::collections::BTreeSet<_>>();
             assert_eq!(ids.len(), rows.len(), "duplicate public IDs");
             assert!(rows.windows(2).all(|pair| pair[0]["timestamp"].as_u64() >= pair[1]["timestamp"].as_u64()));
-            assert!(rows.iter().filter(|row| row["metadata"].get("state_machine").is_some()).all(|row| row["run_id"].as_str().unwrap_or("").is_empty()));
-            if let Some(expected) = reference.as_ref() { assert_eq!(rows, expected, "HTTP projections differ"); }
+            assert!(rows.iter().filter(|row| row["metadata"].get("state_machine").is_some())
+                .all(|row| row.get("run_id").is_none_or(|value| value == "")));
+            if let Some(expected) = reference.as_ref() { assert!(rows == expected, "HTTP projections differ"); }
             else { reference = Some(rows.clone()); }
             assert!(guarded.reads.load(Ordering::SeqCst) <= 8, "history query count must stay bounded");
-            println!("session={sid} route={prefix:?} messages={} sql_reads={}", rows.len(), guarded.reads.load(Ordering::SeqCst));
+            println!("session_index={index} route={prefix:?} messages={} sql_reads={}", rows.len(), guarded.reads.load(Ordering::SeqCst));
             let (status, first) = page(app, prefix, sid, "limit=2").await;
             assert_eq!(status, StatusCode::OK);
             let first_rows = if prefix.is_empty() { &first } else { &first["data"] }.as_array().unwrap();
-            assert_eq!(first_rows, &rows[..rows.len().min(2)]);
+            assert!(first_rows == &rows[..rows.len().min(2)], "first page differs for {prefix}");
             if let Some(cursor) = first_rows.last().and_then(|row| row["timestamp"].as_u64()) {
                 let (status, older) = page(app, prefix, sid, &format!("limit=100&before={cursor}")).await;
                 assert_eq!(status, StatusCode::OK);
@@ -155,10 +185,18 @@ async fn verify(db: Arc<dyn DbPlugin>, env: &str, user: &str, sessions: &[String
             }
         }
     }
-    let outsider = routers(guarded, env, "history-outsider", cutoff);
-    for (app, prefix) in outsider.iter().zip(prefixes) {
-        let (status, _) = page(app, prefix, &sessions[0], "limit=100").await;
-        assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+async fn verify_outsider(db: Arc<dyn DbPlugin>, env: &str, sessions: &[String], cutoff: u64) {
+    let guarded = Arc::new(ReadOnlyHistoryDb::new(db, false));
+    let outsider = routers(guarded.clone(), env, "history-outsider", cutoff);
+    for (index, sid) in sessions.iter().enumerate() {
+        for (app, prefix) in outsider.iter().zip(ROUTES) {
+            guarded.reset_counts();
+            let (status, _) = page(app, prefix, sid, "limit=100").await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "session_index={index} route={prefix}");
+            assert_eq!(guarded.message_reads.load(Ordering::SeqCst), 0, "denied read accessed messages");
+        }
     }
 }
 
@@ -172,16 +210,23 @@ async fn both_http_apis_read_only_messages_for_full_and_participant_views() {
     let sessions = bcs_session_store::MySqlSessionStore::sqlite(db.clone(), "local".into());
     let messages = bcs_message_store::MySqlMessageStore::sqlite(db.clone(), "local".into());
     let mut ids = Vec::new();
+    let mut pure_sid = None;
     for (name, strategy, scope) in [("pure", GroupStrategy::StateMachine, MessageViewScope::Full),
         ("mixed-full", GroupStrategy::ManagerWorker, MessageViewScope::Full),
         ("mixed-participant", GroupStrategy::ManagerWorker, MessageViewScope::Participant)] {
         let mut human = Participant::human("human_1", ParticipantRole::Observer);
         human.message_view_scope = scope;
-        let mut group = Group::new(name, "human_1", vec![human.clone()]);
+        let sid = format!("{name}:abcdef12");
+        let mut participants = vec![human];
+        if strategy == GroupStrategy::StateMachine {
+            // Exercise the outsider's Bot-control check in verify_outsider().
+            pure_sid = Some(sid.clone());
+            participants.push(Participant::bot("bot-1", ParticipantRole::Worker));
+        }
+        let mut group = Group::new(name, "human_1", participants.clone());
         group.group_strategy = strategy;
         groups.upsert(group).await.unwrap();
-        let sid = format!("{name}:abcdef12");
-        sessions.create(name, NewSessionParams { id: Some(sid.clone()), participants: vec![human], ..Default::default() }).await.unwrap();
+        sessions.create(name, NewSessionParams { id: Some(sid.clone()), participants, ..Default::default() }).await.unwrap();
         for (index, kind, audience) in [(0, "state_machine_panel", MessageAudience::Public),
             (1, "state_machine_output", MessageAudience::FullOnly),
             (2, "state_machine_human_input_prompt", MessageAudience::Directed { actor_ids: vec!["human_1".into()] }),
@@ -196,14 +241,18 @@ async fn both_http_apis_read_only_messages_for_full_and_participant_views() {
         }
         ids.push(sid);
     }
-    let cutoff = sessions.get(&ids[0]).await.unwrap().created_at;
-    verify(db.clone(), "local", "1", &ids, 0).await;
-    verify(db.clone(), "local", "1", &ids, cutoff).await;
+    let pure_sid = pure_sid.expect("pure StateMachine fixture");
+    let cutoff = sessions.get(&pure_sid).await.unwrap().created_at;
+    for boundary in [0, cutoff] {
+        verify(db.clone(), "local", "1", &ids, boundary).await;
+        // The pure StateMachine route performs its own admission check.
+        verify_outsider(db.clone(), "local", std::slice::from_ref(&pure_sid), boundary).await;
+    }
     // Before the cutoff, the pure StateMachine Session still uses its legacy
     // workflow source. This fixture has persisted messages but no legacy Run.
-    let guarded = Arc::new(ReadOnlyHistoryDb { inner: db, reads: AtomicUsize::new(0), allow_workflow: true });
-    for (app, prefix) in routers(guarded, "local", "1", cutoff + 1).iter().zip(["", "/openapi/v1/collaboration"]) {
-        let (status, body) = page(app, prefix, &ids[0], "limit=100").await;
+    let guarded = Arc::new(ReadOnlyHistoryDb::new(db, true));
+    for (app, prefix) in routers(guarded, "local", "1", cutoff + 1).iter().zip(ROUTES) {
+        let (status, body) = page(app, prefix, &pure_sid, "limit=100").await;
         assert_eq!(status, StatusCode::OK);
         let rows = if prefix.is_empty() { &body } else { &body["data"] }.as_array().unwrap();
         assert!(rows.is_empty(), "pre-cutoff Session must keep the runtime source in {prefix}");
@@ -217,5 +266,7 @@ async fn snapshot_messages_http_acceptance() {
     let sessions = std::env::var("BCS_HISTORY_ACCEPTANCE_SESSIONS").expect("comma separated Session IDs").split(',').map(str::to_string).collect::<Vec<_>>();
     let user = std::env::var("BCS_HISTORY_ACCEPTANCE_USER").unwrap_or_else(|_| "001".into());
     let env = std::env::var("BCS_HISTORY_ACCEPTANCE_ENV").unwrap_or_else(|_| "local".into());
-    verify(Arc::new(LocalSqliteDbPlugin::new_file(path).unwrap()), &env, &user, &sessions, 0).await;
+    let db = Arc::new(LocalSqliteDbPlugin::new_file(path).unwrap());
+    verify(db.clone(), &env, &user, &sessions, 0).await;
+    verify_outsider(db, &env, &sessions, 0).await;
 }
