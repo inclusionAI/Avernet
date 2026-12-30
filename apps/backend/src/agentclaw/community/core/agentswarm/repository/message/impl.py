@@ -1,13 +1,15 @@
 """MessageRepository — ac_agent_swarm_message persistence (D19 no-await-in-session)."""
 from __future__ import annotations
 
-from dataclasses import asdict
 from typing import Any
 
 from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 
 from agentclaw.community.core.agentswarm.domain import models as dm
+from agentclaw.community.core.agentswarm.repository.decode import (
+    _decode_task_envelope, _encode_task_envelope,
+)
 from agentclaw.community.core.agentswarm.repository.message import model as om
 from agentclaw.community.core.agentswarm.repository.message.protocol import (
     MessageRepositoryProtocol,
@@ -30,15 +32,15 @@ def _encode_decision(decision: dm.Decision) -> dict[str, Any]:
     Lossless inverse of `_decode_decision`. Raw `decision.__dict__`
     through `_dumps(default=str)` serialized every TaskEnvelope in a
     SpawnDecision to its repr string — unreadable on the way back out —
-    so spawn entries are expanded to plain dicts via `asdict` here and
-    rebuilt as TaskEnvelopes on decode. Wait/handoff/finish key/value
+    so spawn entries are stored as plain dicts (see `_encode_task_envelope`)
+    and rebuilt as TaskEnvelopes on decode. Wait/handoff/finish key/value
     shapes are unchanged: StrEnum members already json-encode as their
     values, and tuples as lists.
     """
     if isinstance(decision, dm.SpawnDecision):
         return {
             "kind": dm.DecisionKind.SPAWN_AGENT.value,
-            "agents": [asdict(env) for env in decision.agents],
+            "agents": [_encode_task_envelope(env) for env in decision.agents],
         }
     if isinstance(decision, dm.WaitDecision):
         return {
@@ -91,7 +93,7 @@ def _decode_decision(raw: dict | None) -> dm.Decision | None:
                 "repr-encoded rows cannot be restored to TaskEnvelopes"
             )
         return dm.SpawnDecision(
-            agents=tuple(dm.TaskEnvelope(**agent) for agent in agents)
+            agents=tuple(_decode_task_envelope(agent) for agent in agents)
         )
     return None
 

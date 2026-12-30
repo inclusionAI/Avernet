@@ -477,6 +477,44 @@ class TestGuardService:
         assert ge.details["in_flight_agent"] == "worker_t01-01_ab12"
         assert "worker_t01-01_ab12 is already on it" in ge.details["hint"]
 
+    def test_dedup_rejects_a_second_copy_accepted_in_the_same_batch(self):
+        # The failure retired the objective and the key, so both dedup paths
+        # exempt it; nothing but the batch itself knows the first copy was
+        # already accepted this turn.
+        g = GuardService()
+        state = RunState(run=_mk_run())
+        state.spawned_keys = {"t01-01"}
+        state.dead_keys = {"t01-01"}
+        state.dead_objectives = {"do task a"}
+        first = {"name": "worker_t01-01_aa", "objective": "do task A",
+                 "key": "t01-01"}
+        ge = g.check_dedup(state, "do task A", key="t01-01", batch=(first,))
+        assert ge is not None
+        assert ge.details["in_flight_agent"] == "worker_t01-01_aa"
+
+    def test_dedup_rejects_a_keyless_objective_the_batch_holds(self):
+        # Without a key, the rewritten objective is the only handle, and the
+        # batch copy is what tells a genuine retry from a second dispatch.
+        g = GuardService()
+        state = RunState(run=_mk_run())
+        state.dead_objectives = {"do task a"}
+        ge = g.check_dedup(
+            state, "do task A",
+            batch=({"name": "worker_a_aa", "objective": "do task A",
+                    "key": ""},),
+        )
+        assert ge is not None
+        assert ge.details["in_flight_agent"] == "worker_a_aa"
+
+    def test_dedup_allows_a_retry_the_batch_does_not_hold(self):
+        g = GuardService()
+        state = RunState(run=_mk_run())
+        state.dead_objectives = {"do task a"}
+        assert g.check_dedup(
+            state, "do task A", key="t01-01",
+            batch=({"name": "w", "objective": "other", "key": "t01-02"},),
+        ) is None
+
     def test_name_rejects_non_catalog_name(self):
         # The PRE incident shape: "rust_coder" carries the language first
         # and matches no catalog name ("coder"/"tester"/"reviewer").
@@ -598,6 +636,36 @@ class TestOrchestrator:
         assert result["terminate"] is None
         assert len(result["spawn"]) == 1
         assert result["spawn"][0].name == "researcher1"
+
+    def test_one_batch_retrying_the_same_failed_subtask_spawns_once(self):
+        # Both copies name a work item whose worker failed, so the objective
+        # and the key are both retired and both dedup paths let a retry
+        # through. The second copy must still be refused: its sibling was
+        # accepted in this same turn and will hold the work once dispatched.
+        orch = self._mk_orchestrator([
+            json.dumps({
+                "kind": "spawn_agent",
+                "agents": [
+                    {"name": "researcher1", "objective": "do task A",
+                     "key": "t01-01"},
+                    {"name": "researcher2", "objective": "do task A",
+                     "key": "t01-01"},
+                ],
+            }),
+        ])
+        run = _mk_run()
+        state = RunState(run=run)
+        state.spawned_keys = {"t01-01"}
+        state.dead_keys = {"t01-01"}
+        state.dead_objectives = {"do task a"}
+
+        result = asyncio.run(orch.decide_turn(run, state, lambda rid: []))
+
+        assert [e.name for e in result["spawn"]] == ["researcher1"]
+        rejected = [g for g in result["guard_events"]
+                    if g.kind.value == "dedupe_reject"]
+        assert len(rejected) == 1
+        assert rejected[0].details["in_flight_agent"] == "researcher1"
 
     def test_finish_decision_with_results(self):
         orch = self._mk_orchestrator([

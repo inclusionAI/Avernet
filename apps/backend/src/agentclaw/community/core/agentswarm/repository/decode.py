@@ -63,3 +63,37 @@ def _decode_termination_reason(val: str | None) -> dm.TerminationReason | None:
         return dm.TerminationReason(val)
     except ValueError:
         return dm.TerminationReason.ERROR
+
+
+# The fields a stored TaskEnvelope may carry. Kept explicit because both the
+# agent row and the spawn decision message store envelopes as JSON, and an
+# image that does not know a field must ignore it rather than fail: the older
+# readers build TaskEnvelope(**raw), which raises on an unknown key.
+_TASK_ENVELOPE_FIELDS = (
+    "name", "objective", "output_schema", "boundaries", "parent_goal", "key",
+)
+
+
+def _encode_task_envelope(env: dm.TaskEnvelope) -> dict:
+    """The stored form of an envelope; ``key`` is written only when it is set.
+
+    A spawn without a key must store byte-identically to the rows written
+    before keys existed, so the field is omitted rather than written empty.
+    """
+    stored = {
+        "name": env.name,
+        "objective": env.objective,
+        "output_schema": env.output_schema,
+        "boundaries": env.boundaries,
+        "parent_goal": env.parent_goal,
+    }
+    if env.key:
+        stored["key"] = env.key
+    return stored
+
+
+def _decode_task_envelope(raw: dict) -> dm.TaskEnvelope:
+    return dm.TaskEnvelope(
+        **{name: value for name, value in raw.items()
+           if name in _TASK_ENVELOPE_FIELDS}
+    )

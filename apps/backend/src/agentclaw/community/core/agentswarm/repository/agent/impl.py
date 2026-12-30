@@ -12,7 +12,8 @@ from agentclaw.community.core.agentswarm.repository.agent.protocol import (
     AgentRepositoryProtocol,
 )
 from agentclaw.community.core.agentswarm.repository.decode import (
-    _decode_agent_status, _decode_bot_state,
+    _decode_agent_status, _decode_bot_state, _decode_task_envelope,
+    _encode_task_envelope,
 )
 from agentclaw.community.core.agentswarm.repository.types import _dumps, _loads, _now_ms
 from agentclaw.community.plugin_api.database import DatabasePlugin
@@ -36,14 +37,7 @@ class AgentRepository(AgentRepositoryProtocol):
                 name=agent.name,
                 role=agent.role,
                 kind=agent.kind.value,
-                task_spec=_dumps({
-                    "name": agent.task_spec.name,
-                    "objective": agent.task_spec.objective,
-                    "output_schema": agent.task_spec.output_schema,
-                    "boundaries": agent.task_spec.boundaries,
-                    "parent_goal": agent.task_spec.parent_goal,
-                    "key": agent.task_spec.key,
-                }),
+                task_spec=_dumps(_encode_task_envelope(agent.task_spec)),
                 spawn_round=agent.spawn_round,
                 status=agent.status.value,
                 attempts=agent.attempts,
@@ -216,7 +210,7 @@ class AgentRepository(AgentRepositoryProtocol):
             name=row.name,
             role=row.role or "",
             kind=dm.AgentKind(row.kind),
-            task_spec=dm.TaskEnvelope(**ts_raw),
+            task_spec=_decode_task_envelope(ts_raw),
             spawn_round=row.spawn_round,
             status=_decode_agent_status(row.status),
             attempts=row.attempts,

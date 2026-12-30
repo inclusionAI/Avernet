@@ -301,6 +301,11 @@ class Orchestrator:
             return result
 
         if isinstance(decision, SpawnDecision):
+            # Spawns accepted earlier in this turn hold their work even though
+            # no row exists until _dispatch_spawn runs, and a retried objective
+            # is exempt from the objective dedup (its failure retired it): two
+            # copies in one batch would otherwise both dispatch.
+            accepted: list[dict[str, str]] = []
             for envelope in decision.agents:
                 # Two orthogonal guard axes, never the census: depth is
                 # the spawn's lineage level — the flat swarm spawns only
@@ -323,7 +328,7 @@ class Orchestrator:
                 if guard is None:
                     guard = self._guards.check_dedup(
                         state, envelope.objective, key=envelope.key,
-                        in_flight=in_flight,
+                        in_flight=in_flight, batch=tuple(accepted),
                     )
                 if guard is None:
                     guard = self._guards.check_depth(state, _ORCHESTRATOR_SPAWN_DEPTH)
@@ -353,6 +358,9 @@ class Orchestrator:
                                 refs=(envelope.name,), mode=WaitMode.ALL)
                     continue
                 result["spawn"].append(envelope)
+                accepted.append({"name": envelope.name,
+                                 "objective": envelope.objective,
+                                 "key": envelope.key})
                 state.last_spawn_objectives.append(envelope.objective)
                 if envelope.key:
                     state.spawned_keys.add(normalize_objective(envelope.key))

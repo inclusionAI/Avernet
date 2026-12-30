@@ -52,6 +52,23 @@ def _failed_view(agent: Agent) -> dict[str, str]:
     }
 
 
+def _retire(state: RunState, agent: Agent) -> None:
+    """Mark an agent's work as dead: the orchestrator owes it a replacement."""
+    state.dead_objectives.add(
+        normalize_objective(agent.task_spec.objective))
+    if agent.task_spec.key:
+        state.dead_keys.add(normalize_objective(agent.task_spec.key))
+
+
+def _unretire(state: RunState, agent: Agent) -> None:
+    """The work landed: its key and objective are live-or-delivered again."""
+    state.dead_objectives.discard(
+        normalize_objective(agent.task_spec.objective))
+    if agent.task_spec.key:
+        state.dead_keys.discard(
+            normalize_objective(agent.task_spec.key))
+
+
 def _clip_reply(text: Any) -> str:
     """Bound a stored raw orchestrator reply, keeping head and tail.
 
@@ -167,6 +184,12 @@ class SliceStore:
             await self._record_injection(run_id, tenant, agent_id, payload)
             await self._create_result(run_id, tenant, agent_id, payload,
                                      artifact_key, state)
+            if state is not None:
+                done = await run_blocking(
+                    self._agent_repo.get, run_id, agent_id, tenant,
+                )
+                if done is not None:
+                    _unretire(state, done)
         elif status is AgentStatus.FAILED and state is not None:
             # Charge the failure to the in-slice census immediately: the
             # rehydrate prologue does this for a resumed slice, and a slice
@@ -180,11 +203,7 @@ class SliceStore:
             )
             if failed is not None:
                 state.failed_agents.append(_failed_view(failed))
-                state.dead_objectives.add(
-                    normalize_objective(failed.task_spec.objective))
-                if failed.task_spec.key:
-                    state.dead_keys.add(
-                        normalize_objective(failed.task_spec.key))
+                _retire(state, failed)
 
         content: dict[str, Any] = {"status": status.value}
         if payload is not None:
@@ -750,15 +769,30 @@ class SliceStore:
         # are dead, not just how many slots freed. slice_lost rows are
         # excluded — the revival loop below respawns them under their D16
         # identity, so they are not dead branches.
+        dead_keys: set[str] = set()
+        dead_objectives: set[str] = set()
         for agent in agents:
             if agent.status not in (AgentStatus.FAILED, AgentStatus.KILLED):
                 continue
             if agent.status is AgentStatus.FAILED and agent.error == _SLICE_LOST_ERROR:
                 continue
             state.failed_agents.append(_failed_view(agent))
-            state.dead_objectives.add(normalize_objective(agent.task_spec.objective))
+            dead_objectives.add(normalize_objective(agent.task_spec.objective))
             if agent.task_spec.key:
-                state.dead_keys.add(normalize_objective(agent.task_spec.key))
+                dead_keys.add(normalize_objective(agent.task_spec.key))
+        # A failure that was retried and landed is not dead work: the row that
+        # is live or delivered decides. Without this subtraction a historical
+        # FAILED row keeps its key retired for the rest of the run, and dedup
+        # waves a second worker through for work that already has one.
+        held = [a for a in agents
+                if a.status in (AgentStatus.QUEUED, AgentStatus.RUNNING,
+                                AgentStatus.COMPLETED)]
+        state.dead_objectives = dead_objectives - {
+            normalize_objective(a.task_spec.objective) for a in held
+        }
+        state.dead_keys = dead_keys - {
+            normalize_objective(a.task_spec.key) for a in held if a.task_spec.key
+        }
 
         done_pairs: set[tuple[str, str]] = set()
         interrupted: list[Agent] = []
