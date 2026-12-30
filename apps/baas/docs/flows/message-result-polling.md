@@ -18,9 +18,15 @@ without a usable session returns the routers' existing `Session not exist`
 business error instead of a success with an empty `session_id`.
 
 For standard evaluation runs, retries must keep the original tag and environment
-ID. Polling still uses `message_id`. On `/abort`, the optional
+ID (a mismatch is rejected instead of reusing the stored run); see
+[standard evaluation environment routing](eval-environment-routing.md).
+Polling still uses `message_id`. On `/abort`, the optional
 `X-Agentclaw-Default-Tag` and `X-Eval-Env-Id` headers can confirm the stored
-target but cannot change it.
+target but cannot change it: omitted headers keep the stored target, a
+conflicting header returns HTTP 400, a malformed ID returns HTTP 422 after
+ownership is checked, and `X-Eval-Id` is observation only. Worker abort
+notification is fenced to the stored queue target so a replaced environment is
+not cancelled.
 
 When `data` is present, `data.error_code` is always included by the new
 polling handler:
