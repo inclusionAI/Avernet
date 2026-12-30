@@ -9,6 +9,7 @@ import pytest
 from unittest.mock import MagicMock, Mock
 from sqlalchemy.exc import IntegrityError
 
+from agentclaw.community.core.bot_collaborator.errors import PermissionDeniedError
 from agentclaw.community.core.bot_collaborator.services.collaborator_lock_service import (
     CollaboratorLockService,
     LockNotHeldError,
@@ -30,16 +31,9 @@ def lock_repo():
 
 @pytest.fixture
 def collab_service():
-    """Create a mock collaborator service.
-
-    ``check_collaborator_permission`` 默认拒绝：零行短路前的空间授予探针
-    走它，truthy 的 MagicMock 返回值会把任何调用者当成员放行——测试想要
-    "无授予"，就要把话说清楚。
-    """
+    """Default to effective member access for session lock tests."""
     service = Mock()
-    service.check_collaborator_permission.return_value = {
-        "has_permission": False, "level": "NONE", "level_value": 0,
-    }
+    service.check_collaborator_permission.return_value = {"has_permission": True}
     return service
 
 
@@ -175,6 +169,7 @@ def test_get_lock_info_no_collaborators_returns_early(service, lock_repo, collab
     """Test get_lock_info returns early when no collaborators, without checking lock."""
     lock_repo.get_by_key.return_value = _make_lock_record("bot-123", "owner-001", "owner-001")
     bot_service.get_bot.return_value = {"owner_name": "Owner Name"}
+    collab_service.check_collaborator_permission.return_value = {"has_permission": False}
     collab_service.list_collaborators.return_value = []  # No collaborators
 
     result = service.get_lock_info("bot-123", "owner-001", "user-001")
@@ -276,6 +271,7 @@ def test_get_lock_info_returns_record_with_collab_name(service, lock_repo, colla
 def test_get_lock_info_returns_none(service, lock_repo, collab_service):
     """Test get_lock_info returns LockInfoResult with None lock when not held."""
     lock_repo.get_by_key.return_value = None
+    collab_service.check_collaborator_permission.return_value = {"has_permission": False}
     collab_service.list_collaborators.return_value = []  # No collaborators
 
     result = service.get_lock_info("bot-123", "owner-001", "user-001")
@@ -303,6 +299,7 @@ def test_get_lock_info_has_collaborators_true(service, lock_repo, collab_service
 def test_get_lock_info_has_collaborators_false(service, lock_repo, collab_service):
     """Test get_lock_info returns has_collaborators=False when bot has no collaborators."""
     lock_repo.get_by_key.return_value = None
+    collab_service.check_collaborator_permission.return_value = {"has_permission": False}
     collab_service.list_collaborators.return_value = []  # No collaborators
 
     result = service.get_lock_info("bot-123", "owner-001", "user-001")
@@ -408,7 +405,7 @@ class _InMemSqliteDB:
 
 
 @pytest.fixture
-def real_lock_service(monkeypatch):
+def real_lock_service(monkeypatch, collab_service):
     monkeypatch.setenv("SERVER_ENV", "dev")
     engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
     from agentclaw.community.core.base import Base
@@ -416,7 +413,7 @@ def real_lock_service(monkeypatch):
     return CollaboratorLockService(
         bot_addresses=_UnchangedBotAddresses(),
         lock_repo=BotCollabLockRepository(_InMemSqliteDB(engine)),
-        collab_service=MagicMock(),
+        collab_service=collab_service,
         bot_service=MagicMock(),
     )
 
@@ -694,3 +691,22 @@ def test_get_lock_info_owner_with_zero_rows_keeps_the_owner_short_circuit(
     assert result.has_collaborators is False
     assert result.lock is None
     collab_service.check_collaborator_permission.assert_not_called()
+
+
+@pytest.mark.parametrize(("operation", "kwargs"), [
+    ("acquire_session_lock", {}),
+    ("get_session_lock_info", {}),
+    ("steal_session_lock", {}),
+    ("release_session_lock", {}),
+    ("release_session_lock", {"force": True}),
+])
+def test_session_lock_rejects_non_member_before_storage(
+    service, lock_repo, collab_service, operation, kwargs
+):
+    collab_service.check_collaborator_permission.return_value = {"has_permission": False}
+    with pytest.raises(PermissionDeniedError):
+        getattr(service, operation)("bot-123", "owner-001", "sess-abc", "other", **kwargs)
+    collab_service.check_collaborator_permission.assert_called_once_with(
+        bot_id="bot-123", owner_id="owner-001", user_id="other", required_level=PermissionLevel.MEMBER,
+    )
+    assert not lock_repo.mock_calls
