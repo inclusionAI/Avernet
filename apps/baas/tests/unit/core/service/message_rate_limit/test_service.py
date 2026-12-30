@@ -10,12 +10,16 @@ from pydantic import ValidationError
 
 from secbaas.community.api import ConfigError
 from secbaas.community.core.service.message_rate_limit import (
-    BotMessageRateLimitService,
     MessageRateLimitSettings,
     build_bot_message_rate_limit_service,
 )
+from secbaas.community.core.service.message_rate_limit._service import (
+    BotMessageRateLimitService,
+)
 from secbaas.community.plugins.message_rate_limit_policy import (
     BotQpmConfigMessageRateLimitPolicyProvider,
+)
+from secbaas.community.plugins.message_rate_limit_policy.config_file._config_file import (
     ConfigFileMessageRateLimitPolicyProvider,
 )
 from secbaas.community.plugins.message_rate_limiter import NoopMessageRateLimiter
@@ -57,6 +61,7 @@ class _TokenBucketLimiter:
         )
 
     async def close(self) -> None:
+        """Test-local no-op stub; deliberately distinct from production."""
         return None
 
 
@@ -65,6 +70,7 @@ class _UnavailableLimiter:
         raise MessageRateLimiterUnavailableError("backend down", ambiguous=True)
 
     async def close(self) -> None:
+        """Test-local no-op stub; deliberately distinct from production."""
         return None
 
 
@@ -119,6 +125,7 @@ def test_builder_requires_default_for_config_file_provider() -> None:
 def test_builder_allows_bot_qpm_config_without_default() -> None:
     class _Repo:
         def get_by_bot_id(self, bot_id: str):
+            """Test-local stub; deliberately distinct from production."""
             return None
 
     service = build_bot_message_rate_limit_service(

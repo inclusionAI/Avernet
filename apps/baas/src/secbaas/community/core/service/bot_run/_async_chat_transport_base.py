@@ -14,7 +14,11 @@ from secbaas.community.api.bot_interaction import InteractionResolution
 from secbaas.community.logger import get_logger
 
 from ._async_chat_client_transport import ChatTransportCallbacks, TokenMinter
-from ._chat_errors import ChatRequestError, NotConnectedError
+from ._chat_errors import (
+    ChatCredentialRefreshError,
+    ChatRequestError,
+    NotConnectedError,
+)
 from ._interaction_protocol import EngineInteractionResolveExchange
 
 logger = get_logger("core-bot-run")
@@ -119,10 +123,15 @@ class ChatTransportBase:
         Replaying the construction-time snapshot is rejected by the proxy
         once the token TTL has lapsed (WS handshakes enforce the JWT), so
         a reconnect must present an on-demand freshly minted token. Mint
-        exceptions, timeouts and empty results (direct or credential-less
-        targets) keep the last-known token for this attempt; the existing
-        retry budget still surfaces the final failure explicitly and a
-        valid header is never silently cleared.
+        exceptions and timeouts raise ``ChatCredentialRefreshError`` so
+        the attempt fails on the refresh itself: an idle pool connection
+        is older than the token TTL, so replaying the stale header would
+        only trade the refresh failure for a deterministic HTTP 403
+        rejection at the handshake (production evidence: fleet reconnect
+        bursts under sandbox maintenance all failed 403 after a refresh
+        failure). Empty results (direct or credential-less targets) keep
+        the last-known header and never raise; a valid header is never
+        silently cleared.
         """
         if self._proxypass_token_minter is None:
             return
@@ -131,12 +140,14 @@ class ChatTransportBase:
                 self._proxypass_token_minter(),
                 timeout=_MINT_TIMEOUT_SECONDS,
             )
-        except Exception:
+        except Exception as exc:
             logger.warning(
-                "proxypass re-mint on reconnect failed; using last-known token",
+                "proxypass re-mint on reconnect failed; stale token not replayed",
                 exc_info=True,
             )
-            return
+            raise ChatCredentialRefreshError(
+                "proxypass re-mint failed on reconnect"
+            ) from exc
         if token:
             self.headers["x-proxypass-token"] = token
 

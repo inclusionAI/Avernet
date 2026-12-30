@@ -38,11 +38,16 @@ The credential snapshot is owned by `ChatTransportBase`. A main reconnect
 re-mints that snapshot through the same token minter the pool already
 injects into the transport factory before rebuilding the wire client
 (`_refresh_minted_auth`, one mint per reconnect attempt, bounded by
-`asyncio.wait_for(…, 10.0)`). Mint failure, timeout or an empty result
-(direct/no-proxy deployments) logs a warning and keeps the last-known
-token so the attempt proceeds and consumes the existing retry budget
-explicitly. The off-mode bootstrap selection no longer drops the injected
-minter, and the A2A transport forwards it to the base class.
+`asyncio.wait_for(…, 10.0)`). Mint failure or timeout logs a warning and
+raises `ChatCredentialRefreshError` so the attempt fails on the refresh
+itself instead of replaying a snapshot that is known to be rejected; an
+empty result (direct/no-proxy deployments) keeps the last-known token and
+never raises. The reconnect loop classifies a terminus that never reached
+the wire handshake (`Reconnect abandoned: no fresh proxypass credential
+available`, WARNING) apart from real handshake budget exhaustion
+(`All N reconnect attempts exhausted, giving up`, ERROR). The off-mode
+bootstrap selection no longer drops the injected minter, and the A2A
+transport forwards it to the base class.
 
 Request legs keep the never-mint invariant unchanged; the WS fallback leg
 still never mints and inherits the refreshed snapshot; WS still receives
@@ -64,9 +69,22 @@ no per-request HTTP auth refresh and no A2A resolve arguments.
 
 **Risks:**
 
-- A minter outage no longer fails fast on the mint itself: the attempt
-  proceeds with the last-known token and fails on the handshake exactly
-  as before the change (explicit exhaustion, unchanged budget).
+- A minter outage now fails the reconnect on the mint itself. If the
+  failure is brief and the last-known token would still have been valid
+  (dropped far inside the token TTL), the old replay once reconnected
+  where the refresh error now terminates the connection; the pool rebuilds
+  on demand instead. Post-fix production sampling of every refresh
+  failure observed idle connections past the TTL failing 403 on replay,
+  so the fallback was never load-bearing in the fleet wave samples.
+
+**Evidence (refresh-failure replay, Dec 2026 reopen rounds):**
+
+- Production chain (Beijing 2026-12-28 10:15:59, multiple hosts in the
+  same second): `Reconnect attempt 1/1` → `proxypass re-mint on reconnect
+  failed; using last-known token` (resolve answered `No active devices`,
+  `device_statuses=['UPDATING']` during a sandbox maintenance wave) →
+  connect replayed the 44-minute-old snapshot → HTTP 403 → exhaustion
+  ERROR at fleet scale (≥11 hosts per second).
 
 ## Evidence
 

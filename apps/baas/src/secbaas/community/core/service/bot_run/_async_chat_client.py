@@ -31,6 +31,7 @@ from ._async_chat_client_transport import (
 )
 from ._async_chat_events import AsyncChatEvents, _capture_trace_context
 from ._chat_errors import (
+    ChatCredentialRefreshError,
     ChatRequestError,
     build_chat_request_error,
     chat_request_error_chunk,
@@ -680,52 +681,82 @@ class AsyncChatClient(AsyncChatEvents):
                 break
 
             self._reconnecting = True
-            reconnected = False
-
-            for attempt in range(1, self._max_retries + 1):
-                backoff = self._retry_base_backoff * (2 ** (attempt - 1))
-                logger.info(
-                    "[AsyncChatClient] Reconnect attempt %d/%d after %.1fs (uri=%s)",
-                    attempt,
-                    self._max_retries,
-                    backoff,
-                    self.uri,
-                )
-                await asyncio.sleep(backoff)
-
-                if self._closed_intentionally:
-                    break
-
-                try:
-                    # Replace only the main transport connection. Secondary
-                    # running tasks and their ownership survive this operation.
-                    await self._chat_transport.reconnect()
-                    self._disconnect_event.clear()
-                    reconnected = True
-                    logger.info(
-                        "[AsyncChatClient] Reconnected successfully "
-                        "on attempt %d (uri=%s)",
-                        attempt,
-                        self.uri,
-                    )
-                    break
-                except Exception as retry_exc:
-                    logger.warning(
-                        "[AsyncChatClient] Reconnect attempt %d failed: %s",
-                        attempt,
-                        retry_exc,
-                    )
+            reconnected, reached_wire = await self._attempt_reconnects()
 
             self._reconnecting = False
 
             if not reconnected:
                 # 重试耗尽，在途请求会通过自身 timeout 自然超时
-                logger.error(
-                    "[AsyncChatClient] All %d reconnect attempts exhausted, "
-                    "giving up (uri=%s)",
-                    self._max_retries,
-                    self.uri,
-                )
+                if reached_wire:
+                    logger.error(
+                        "[AsyncChatClient] All %d reconnect attempts exhausted, "
+                        "giving up (uri=%s)",
+                        self._max_retries,
+                        self.uri,
+                    )
+                else:
+                    # Every attempt failed before the wire handshake because
+                    # no fresh credential could be minted (e.g. the target
+                    # sandbox is temporarily not serving). The connection is
+                    # still terminal, but reporting it as a rejected
+                    # reconnect misattributes an environment-side refresh
+                    # outage to the proxy's auth path.
+                    logger.warning(
+                        "[AsyncChatClient] Reconnect abandoned: no fresh "
+                        "proxypass credential available (uri=%s)",
+                        self.uri,
+                    )
                 break
 
             # 重连成功，继续监控循环
+
+    async def _attempt_reconnects(self) -> tuple[bool, bool]:
+        """按指数退避逐次重建主传输连接。
+
+        每次尝试经 ``ChatTransportBase.reconnect`` 先重签凭据再握手；
+        返回 ``(reconnected, reached_wire)``：凭据刷新失败在握手前失败，
+        终止态据此区分「服务端拒绝后的耗尽」与「无新凭据而放弃」。
+        """
+        reconnected = False
+        reached_wire = False
+        for attempt in range(1, self._max_retries + 1):
+            backoff = self._retry_base_backoff * (2 ** (attempt - 1))
+            logger.info(
+                "[AsyncChatClient] Reconnect attempt %d/%d after %.1fs (uri=%s)",
+                attempt,
+                self._max_retries,
+                backoff,
+                self.uri,
+            )
+            await asyncio.sleep(backoff)
+            if self._closed_intentionally:
+                break
+            try:
+                # Replace only the main transport connection. Secondary
+                # running tasks and their ownership survive this operation.
+                await self._chat_transport.reconnect()
+                self._disconnect_event.clear()
+                reconnected = True
+                logger.info(
+                    "[AsyncChatClient] Reconnected successfully on attempt %d (uri=%s)",
+                    attempt,
+                    self.uri,
+                )
+                break
+            except ChatCredentialRefreshError:
+                # The stale token was NOT replayed to the proxy: no wire
+                # handshake happened for this budget slot.
+                logger.warning(
+                    "[AsyncChatClient] Reconnect attempt %d aborted: "
+                    "fresh proxypass credential unavailable (uri=%s)",
+                    attempt,
+                    self.uri,
+                )
+            except Exception as retry_exc:
+                reached_wire = True
+                logger.warning(
+                    "[AsyncChatClient] Reconnect attempt %d failed: %s",
+                    attempt,
+                    retry_exc,
+                )
+        return reconnected, reached_wire
