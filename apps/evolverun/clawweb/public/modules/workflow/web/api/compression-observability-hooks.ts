@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import {
+  asRecord,
   buildSummary,
   extractObservations,
   readCompressionEndpoint,
@@ -8,28 +9,29 @@ import {
   type CompressionReadResult,
 } from "./compression-observability-model";
 
+const RUN_COMPRESSION_EVENT_LIMIT = 500;
+
 export function useRunCompression(flowId: string) {
   return useQuery<CompressionReadResult>({
     queryKey: ["run-compression", flowId],
     queryFn: async () => {
+      // Live events can shift offsets between reads. Use a single bounded page.
       const payload = await readCompressionEndpoint(
-        `/api/runs/${encodeURIComponent(flowId)}/compression`,
+        `/api/runs/${encodeURIComponent(flowId)}/compression?limit=${RUN_COMPRESSION_EVENT_LIMIT}`,
       );
-      if (
-        payload &&
-        typeof payload === "object" &&
-        (payload as Record<string, unknown>).available === false
-      ) {
+      const page = asRecord(payload);
+      if (page?.available === false) {
         return {
           available: false,
           events: [],
-          reason: String(
-            (payload as Record<string, unknown>).reason ??
-              "当前 ClawWeb 未提供上下文压缩观测 API",
-          ),
+          reason: String(page.reason ?? "当前 ClawWeb 未提供上下文压缩观测 API"),
         };
       }
-      return { available: true, events: extractObservations(payload) };
+      return {
+        available: true,
+        events: extractObservations(payload),
+        truncated: page?.hasMore === true,
+      };
     },
     enabled: Boolean(flowId),
     staleTime: 15_000,

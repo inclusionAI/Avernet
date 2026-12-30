@@ -101,6 +101,19 @@ describe('CompressionPanel', () => {
     expect(screen.queryByText('观测事件')).not.toBeInTheDocument()
   })
 
+  it('marks displayed run metrics as partial when the observation read is capped', () => {
+    runCompressionMock.mockReturnValue(runQuery({ data: {
+      available: true,
+      truncated: true,
+      events: [{ eventId: 'first-page', primary: true, inputTokens: 100, outputTokens: 60 }],
+    } }))
+
+    renderPanel()
+
+    expect(screen.getByRole('status')).toHaveTextContent('仅展示并统计已读取的压缩观测，不代表整个运行。')
+    expect(screen.getByText('输入 token').parentElement).toHaveTextContent('100')
+  })
+
   it('renders aggregate metrics from structured compression events', () => {
     const events: CompressionObservation[] = [
       {
