@@ -359,6 +359,9 @@ from agentclaw.community.core.service_bot.errors import (
     ServicePublicationNotFoundError,
     ServicePublicationUnsupportedError,
 )
+from agentclaw.community.core.service_bot.baas_service_errors import (
+    BaasNoActiveDevicesError,
+)
 from agentclaw.community.plugin_api.skill_center_client import (
     SkillCenterMarketSearchError,
     SkillCenterPublishStatusError,
@@ -625,6 +628,21 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     # Catch-all for other ConnInfoBuildError subclasses — upstream dependency
     # problem, hence 502 like the other downstream-service mappings.
     ConnInfoBuildError: (502, "Device service error"),
+    # BaaS confirmed the bot has no active device — device still coming up, a
+    # self-healing business state (see ``baas_service.get_ws_info_by_bot_uuid``:
+    # NO_ACTIVE_DEVICES is logged at INFO, not ERROR). The BaaS builders and the
+    # connection service already translate this leaf to ``DeviceOfflineError`` /
+    # ``EngineDeviceNotReadyError`` on the routes they own, but it can reach a
+    # handler un-decoded — a read path whose resolver/transport leg raises it
+    # before a translator runs (e.g. ``GET .../sessions/{id}/messages`), which
+    # otherwise escapes ``@envelope_errors`` and lands as a noisy, contract-less
+    # ``[Unhandled exception]`` 500. Registering it here lets the app-level
+    # backstop in ``app.py`` answer the same retryable 409 the connection service
+    # returns for the identical error, instead of crashing — defence in depth,
+    # one table two entry points. 502 ("offline") is wrong: the provider itself
+    # is up, only the device is not active yet, so 409 ("not ready", retryable)
+    # is the honest answer and matches ``EngineDeviceNotReadyError``.
+    BaasNoActiveDevicesError: (409, "Bot device is not ready"),
     # The passport service answered with nothing at all — upstream problem, not
     # a caller mistake, and not an unhandled crash.
     AuthStatusUnavailableError: (502, "Authorization service error"),
