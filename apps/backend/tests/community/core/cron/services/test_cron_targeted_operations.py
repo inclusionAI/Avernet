@@ -21,6 +21,9 @@ from agentclaw.community.core.runtime_binding.errors import CallerInstanceNotRea
 from agentclaw.community.plugin_api.device_adapter_transport import (
     DeviceAdapterHTTPStatusError,
 )
+from agentclaw.community.plugins.community.device_adapter_transport import (
+    is_runtime_sandbox_unavailable_response,
+)
 
 
 def service(*, caller=False, provider="baas", devices=("instance-a", "instance-b")):
@@ -872,124 +875,87 @@ async def test_list_running_crons_transport_failures_classified_through_real_fet
         log.error.assert_called_once()
 
 
-# 下游 Arca 沙箱已回收/不存在时，engine adapter 把 cron 读请求转成 HTTP 500
-# {"success":false,"message":"报错类型: 沙箱信息前置校验失败, 原始信息:
-# sandbox info not exist","code":"11-50003",...}。该 bot 无可运行 runtime 自然
-# 无 cron 可列，属确定性“无可列任务”而非链路 5xx 故障：按 device_unavailable
-# 同口径降级为 WARNING + runtime_sandbox_unavailable，避免线上 5xx 噪音告警。
+# 下游 Arca 沙箱已回收/不存在时，engine adapter 以 HTTP 500 + 结构化信封回包，
+# 经 transport 边界 (is_runtime_sandbox_unavailable_response -> _map_status_error)
+# 翻译为 provider-neutral 的 DeviceOfflineError（见 plugins/community/
+# device_adapter_transport）。复用 transport 的判定函数驱动真实 list_all_crons
+# 的 caller_binding -> classify_cron_fetch_exception 分支：DeviceOfflineError
+# 降级为 WARNING + device_unavailable，而通用 5xx 信封仍保持 ERROR + cron_api_failed。
 _SANDBOX_NOT_EXIST_BODY = (
     '{"success":false,"message":"报错类型: 沙箱信息前置校验失败, '
     '原始信息: sandbox info not exist","code":"11-50003","data":null}'
 )
-
-
-@pytest.mark.parametrize(
-    ("status_code", "response_text", "expected"),
-    [
-        (500, _SANDBOX_NOT_EXIST_BODY, True),
-        (500, '{"success":false,"message":"sandbox info not exist"}', True),
-        (500, '{"success":false,"code":"11-50003"}', True),
-        (500, '{"detail":"upstream failure"}', False),
-        (502, _SANDBOX_NOT_EXIST_BODY, False),
-        (404, '{"detail":"Not Found"}', False),
-    ],
-)
-def test_is_runtime_sandbox_unavailable_error_signature(status_code, response_text, expected):
-    from agentclaw.community.core.cron.services.cron_runtime_targets import (
-        _is_runtime_sandbox_unavailable_error,
-    )
-
-    assert (
-        _is_runtime_sandbox_unavailable_error(
-            DeviceAdapterHTTPStatusError(status_code, response_text)
-        )
-        is expected
-    )
-
-
-@pytest.mark.parametrize(
-    ("exc", "reason", "level", "label"),
-    [
-        (
-            DeviceAdapterHTTPStatusError(500, _SANDBOX_NOT_EXIST_BODY),
-            "runtime_sandbox_unavailable",
-            "warning",
-            "Runtime sandbox unavailable",
-        ),
-        (
-            DeviceAdapterHTTPStatusError(500, '{"detail":"upstream failure"}'),
-            "cron_api_failed",
-            "error",
-            "Failed to fetch crons",
-        ),
-        (
-            DeviceAdapterHTTPStatusError(502, _SANDBOX_NOT_EXIST_BODY),
-            "cron_api_failed",
-            "error",
-            "Failed to fetch crons",
-        ),
-    ],
-)
-def test_classify_cron_fetch_exception_ranks_sandbox_unavailability(exc, reason, level, label):
-    """沙箱已回收/不存在的 adapter 500 降级为 WARNING + runtime_sandbox_unavailable；
-    其余非超时/非下线异常保持 ERROR + cron_api_failed 的既有可见性。"""
-    from agentclaw.community.core.cron.services.cron_runtime_targets import (
-        classify_cron_fetch_exception,
-    )
-
-    assert classify_cron_fetch_exception(exc) == (reason, level, label)
+_GENERIC_500_BODY = '{"detail":"upstream failure"}'
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("exc", "reason", "warns", "errors"),
+    ("transport_body", "reason", "warns"),
     [
-        (DeviceAdapterHTTPStatusError(500, _SANDBOX_NOT_EXIST_BODY),
-         "runtime_sandbox_unavailable", True, False),
-        (DeviceAdapterHTTPStatusError(500, '{"detail":"upstream failure"}'),
-         "cron_api_failed", False, True),
+        (_SANDBOX_NOT_EXIST_BODY, "device_unavailable", True),
+        (_GENERIC_500_BODY, "cron_api_failed", False),
     ],
 )
-async def test_list_running_crons_sandbox_unavailable_is_degraded_through_real_fetch_path(
-    monkeypatch, exc, reason, warns, errors,
+async def test_list_all_crons_caller_binding_sandbox_envelope_degraded(
+    monkeypatch, transport_body, reason, warns
 ):
-    """经真实 _fetch_runtime_target_crons 验证:沙箱已回收/不存在的 adapter 500 按
-    runtime_sandbox_unavailable 降级(WARNING,不产生 ERROR 告警);其余 5xx 保持
-    cron_api_failed + ERROR。"""
-    from agentclaw.community.core.cron.services import cron_runtime_targets
+    """经真实 list_all_crons 的 caller_binding -> classify_cron_fetch_exception 分支
+    验证：transport 边界把沙箱不存在信封经 is_runtime_sandbox_unavailable_response
+    识别并翻译为 DeviceOfflineError 后，cron 聚合降级为 device_unavailable
+    (WARNING，无 ERROR 告警)；其余 5xx 信封保持 cron_api_failed + ERROR。"""
+    from agentclaw.community.core.cron.services import cron_relay
+
+    # 复用 transport 边界的判定函数：沙箱不存在信封被识别为 True，其余 5xx 为 False。
+    assert is_runtime_sandbox_unavailable_response(transport_body) is (
+        reason == "device_unavailable"
+    )
 
     log = MagicMock()
-    monkeypatch.setattr(cron_runtime_targets, "logger", log)
-    svc = service(provider="local", devices=("instance-a",))
-    bot = dict(
-        svc._bot_provider.get_bot.return_value,
-        bot_id="personal",
-        bot_type="personal",
-        call_type="owner",
-        binding_id=2,
+    monkeypatch.setattr(cron_relay, "logger", log)
+    svc = service(caller=True, provider="local")
+    caller = dict(svc._bot_provider.get_bot.return_value)
+    personal = dict(
+        caller, bot_id="personal", bot_type="personal", call_type="owner", binding_id=2
     )
-    svc._bot_provider.get_bot.return_value = bot
+    svc._bot_provider.list_bots_by_owner_or_collaborator.return_value = {
+        "items": [personal, caller]
+    }
     svc._device_provider.get_device.side_effect = lambda *, binding_id: {
         "status": "ACTIVE", "device_provider": "local", "device_id": "sandbox"
     }
     svc._resolver.resolve_for_bot.return_value = SimpleNamespace(conn_info={"binding": 2})
-    svc._transport.invoke = AsyncMock(side_effect=exc)
-
-    result = await svc.list_running_crons(
-        user_id="owner", nick_name="Owner", bot_id="personal"
+    svc._resolver.resolve_for_binding = MagicMock(
+        side_effect=lambda binding, *args, **kwargs: SimpleNamespace(
+            conn_info={"binding": binding}
+        )
     )
 
-    assert result["data"] == []
-    failed = result["failed_targets"]
-    assert len(failed) == 1
-    assert failed[0]["reason"] == reason
+    async def invoke(conn, *args, **kwargs):
+        if conn.get("binding") != 99:
+            return {"success": True, "data": [{"id": "personal-job"}]}
+        if is_runtime_sandbox_unavailable_response(transport_body):
+            raise DeviceOfflineError(
+                "Adapter runtime sandbox unavailable: " + transport_body
+            )
+        raise DeviceAdapterHTTPStatusError(500, transport_body)
+
+    svc._transport.invoke = AsyncMock(side_effect=invoke)
+
+    result = await svc.list_all_crons(
+        user_id="owner", nick_name="Owner", bot_id="all", authenticated_user_id="viewer",
+    )
+
+    assert [row["id"] for row in result["data"]] == ["personal-job"]
+    assert [f["reason"] for f in result["failed_targets"]] == [reason]
     output = "\n".join(call.args[0] % call.args[1:] for call in log.mock_calls if call.args)
     if warns:
-        assert "[_fetch_runtime_target_crons] Runtime sandbox unavailable" in output
+        assert "[list_all_crons] Device unavailable" in output
         log.error.assert_not_called()
     else:
-        assert "[_fetch_runtime_target_crons] Adapter request failed" in output
+        assert "[list_all_crons] Failed to fetch crons" in output
         log.error.assert_called_once()
+
+
 
 
 @pytest.mark.asyncio
