@@ -38,7 +38,9 @@ router = APIRouter(
 
 def _environment_selector(request: Request, eval_env_id: str | None) -> dict[str, str]:
     try:
-        return eval_env_selector(eval_env_id, request.headers.get("X-Eval-Env-Id"))
+        return eval_env_selector(
+            eval_env_id, *request.headers.getlist("X-Eval-Env-Id")
+        )
     except ValueError as exc:
         raise ServicePublicationConflictError(str(exc)) from exc
 

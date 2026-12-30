@@ -171,6 +171,7 @@ class TaskMessageDispatcher:
         abort_on_disconnect = should_abort_on_disconnect(
             self._system_config_service, binding_info.engine_type
         )
+        signal: asyncio.Future[None] | None = None
         direct: DirectStream | None = None
         watched = None
         try:
@@ -214,6 +215,8 @@ class TaskMessageDispatcher:
             record_run_failure(self._run_repository, run_id, e)
             yield StreamChunk(type="error", content=str(e))
         finally:
+            if signal is not None and not signal.done():
+                signal.cancel()
             if watched is not None:
                 await watched.aclose()
 

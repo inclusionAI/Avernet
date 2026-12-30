@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from unittest.mock import Mock
 
+import pytest
+
 from agentclaw.community.api.service_bot_eval import ServiceBotEvalServiceProtocol
 from agentclaw.community.core.devices.repository.record import DeviceBindingRecord
 from agentclaw.community.core.repository.protocols.devices import DeviceBindingRepository
@@ -56,3 +58,20 @@ def test_community_eval_lookup_keeps_legacy_main_but_never_guesses_an_explicit_t
     assert service._find_eval_binding_by_default_tag(**target) is main
     assert service._find_eval_binding_by_default_tag(**target, eval_env_id="missing") is None
     assert lookup.call_count == 1
+
+
+@pytest.mark.parametrize("profile", [DeployProfile.TEST, DeployProfile.SINGLEBOX])
+def test_noop_eval_resolver_keeps_legacy_tag_lookup(profile, monkeypatch):
+    injector = build_injector(profile=profile)
+    repository = injector.get(DeviceBindingRepository)
+    props = {"AGENTCLAW_DEFAULT_TAG": "eval", "bot_id": "bot"}
+    main = _binding(2, props)
+    monkeypatch.setattr(repository, "list_bindings", Mock(return_value=(1, [main])))
+    service = injector.get(BotPublishService)
+
+    assert (
+        service._find_eval_binding_by_default_tag(
+            bot_id="bot", owner_id="owner", default_tag="eval"
+        )
+        is main
+    )

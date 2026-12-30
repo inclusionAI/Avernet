@@ -1,6 +1,7 @@
 """Direct SSE cancellation and durable state, using the real SQLite repository."""
 
 import asyncio
+import gc
 import logging
 from contextlib import contextmanager
 from types import SimpleNamespace
@@ -142,6 +143,40 @@ async def test_until_aborted_signal_close_yields_aborted_marker():
     signal.cancel()
     assert (await anext(watched)).type == "aborted"
     await watched.aclose()
+
+
+async def test_until_aborted_consumes_completed_read_exception_when_signal_wins():
+    started = asyncio.Event()
+    release = asyncio.Event()
+    errors = []
+    loop = asyncio.get_running_loop()
+    previous_handler = loop.get_exception_handler()
+    loop.set_exception_handler(lambda _loop, context: errors.append(context))
+
+    async def source():
+        if False:
+            yield StreamChunk(type="delta", content="never")
+        started.set()
+        await release.wait()
+        raise RuntimeError("engine read failed")
+
+    signal = loop.create_future()
+    watched = until_aborted(source(), signal)
+    reading = asyncio.create_task(anext(watched))
+    try:
+        await asyncio.wait_for(started.wait(), 2)
+        signal.cancel()
+        release.set()
+        assert (await reading).type == "aborted"
+        await watched.aclose()
+        gc.collect()
+        await asyncio.sleep(0)
+        assert not any(
+            "Task exception was never retrieved" in context.get("message", "")
+            for context in errors
+        )
+    finally:
+        loop.set_exception_handler(previous_handler)
 
 
 @pytest.mark.parametrize("close", [True, False])

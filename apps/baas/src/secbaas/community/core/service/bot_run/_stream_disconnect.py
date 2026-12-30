@@ -204,6 +204,8 @@ async def until_aborted(
                 if not read.done():
                     read.cancel()
                     await asyncio.gather(read, return_exceptions=True)
+                elif not read.cancelled():
+                    read.exception()
             if chunk is None:
                 return
             yield chunk

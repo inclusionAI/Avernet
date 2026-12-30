@@ -12,7 +12,6 @@ from uuid import uuid4
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Request
-from agentclaw.community.adapters.http.service_bot.eval_env_selection import EvalEnvHeader, eval_env_selector
 from agentclaw.community.api.build_ignore_service import BuildIgnoreServiceProtocol
 from agentclaw.community.kernel.build_ignore import BuildIgnoreCommand, BuildIgnoreQuery, BuildIgnoreError
 from agentclaw.community.adapters.http.service_bot.schemas_publish import BuildIgnoreRequest
@@ -55,7 +54,6 @@ from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.bot_management.services.bot_service import (
     BotNotFoundError as BotManagementNotFoundError,
 )
-from agentclaw.community.core.bot_management.services.engine_resolver import resolve_runtime_engine_for_bot
 from agentclaw.community.api.engine_config_service import EngineConfigServiceProtocol
 from agentclaw.community.core.repository.protocols.publishing import BotPublishRepositoryProtocol
 from agentclaw.community.core.service_bot.repository.models import PublishStatus
@@ -305,7 +303,6 @@ async def get_bot_stage_binding_info(
     stage: str,
     default_tag: str | None = None,
     eval_env_id: str | None = None,
-    header_env_id: EvalEnvHeader = None,
     publish_service: BotPublishServiceProtocol = Injected(BotPublishServiceProtocol),
 ) -> ApiResponse:
     """查询 bot 在指定阶段对应的 binding / BaaS 信息.
@@ -319,16 +316,12 @@ async def get_bot_stage_binding_info(
             f"owner_id={owner_id}, default_tag={default_tag}"
         )
 
-        try:
-            selector = eval_env_selector(eval_env_id, header_env_id)
-        except ValueError as exc:
-            return ApiResponse(success=False, message=str(exc), error_code=400, data=None)
         result = publish_service.get_bot_stage_binding_info(
             bot_id=bot_id,
             owner_id=owner_id,
             stage=stage,
             default_tag=default_tag,
-            **selector,
+            **({"eval_env_id": eval_env_id} if eval_env_id is not None else {}),
         )
 
         return ApiResponse(

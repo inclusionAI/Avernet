@@ -741,10 +741,14 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
             binding_id = self._eval_resolver_provider().resolve_eval_binding(
                 bot_id=bot_id, entity_id=owner_id, env=env, default_tag=default_tag, eval_env_id=eval_env_id
             )
-            if not binding_id:
+            if binding_id:
+                binding = self.get_device_binding_by_id(binding_id)
+                return binding if binding and binding.status == DeviceBindingStatus.ACTIVE.value else None
+            # An explicit lifecycle ID is authoritative and must not fall back
+            # to a legacy tag scan. Tag-only requests retain the old lookup when
+            # the configured resolver is a no-op or has no main binding.
+            if eval_env_id is not None:
                 return None
-            binding = self.get_device_binding_by_id(binding_id)
-            return binding if binding and binding.status == DeviceBindingStatus.ACTIVE.value else None
         if eval_env_id is not None:
             return None
         _page = 1
