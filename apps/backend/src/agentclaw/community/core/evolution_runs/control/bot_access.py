@@ -82,6 +82,7 @@ def owner_request(cfg, request):
             "params",
             "evaluation",
             "budget",
+            "early_stop",
             "delivery",
         },
         "invalid_owner_request",

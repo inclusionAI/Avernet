@@ -1,6 +1,7 @@
 """Select a candidate from the durable, bounded chain without moving its evidence."""
 
-from .rounds import is_loop
+from . import gain as gains
+from .rounds import controls, is_loop
 from .submissions import candidate_id
 
 
@@ -90,6 +91,13 @@ def _identity(row):
         api.get("environment"),
         api.get("release_id"),
         s.get("bot_experience"),
+        api.get("bot_policy"),
+        api.get("loop_policy"),
+        api.get("approval_profile"),
+        api.get("evaluation_total"),
+        api["request"].get("delivery"),
+        s.get("bot_eval_cases"),
+        s.get("bot_plan"),
         s.get("repo_pins"),
         api.get("baseline"),
         api.get("scoring"),
@@ -101,22 +109,27 @@ def _identity(row):
 def selection(row, lookup):
     """Read only authorized linked runs. Never rank forks, retries or partial chains."""
     p = row["payload"]
-    if not is_loop(p):
+    settings = controls(p)
+    loop = is_loop(p)
+    if not loop and not settings:
         return {}
     empty = {"best_candidate": None, "selection_final": False}
     root = p.get("loop_root_run_id", row["id"])
     rid = root
     limit = p["spec"]["max_rounds"]
-    if not p.get("loop_key") or not 2 <= limit <= 10:
+    if not p.get("loop_key") or not 1 <= limit <= 10:
         return empty
     seen = set()
-    best = previous = release = None
+    best = previous = release = prior_eval = None
+    reference = benefit = best_rank = None
+    had_candidate = False
+    streak = 0
     identity = _identity(row)
     for index in range(1, limit + 1):
         current = row if rid == row["id"] else lookup(rid)
         if (
             not current
-            or not is_loop(current["payload"])
+            or is_loop(current["payload"]) != loop
             or _identity(current) != identity
         ):
             return empty
@@ -126,29 +139,62 @@ def selection(row, lookup):
             or rid in seen
             or payload.get("round_index") != index
             or payload.get("parent_run_id") != previous
-            or payload.get("prior_evaluation_run_id") != previous
+            or payload.get("prior_evaluation_run_id") != prior_eval
         ):
             return empty
         seen.add(rid)
         score = _score(current)
+        if settings:
+            had_candidate |= bool(candidate_id(current))
+            if current["state"] == "completed" and payload.get("consecutive_no_change"):
+                streak += 1
+                if (
+                    payload["consecutive_no_change"] != streak
+                    or candidate_id(current)
+                    or payload.get("bot_eval_pair")
+                    or payload.get("scores")
+                    or payload.get("final_cases")
+                    or payload.get("blocked_reason")
+                    or (
+                        payload.get("next_round_run_id")
+                        and streak >= settings["consecutive_no_change"]
+                    )
+                ):
+                    return empty
+            else:
+                streak = 0
+                prior_eval = rid
+        else:
+            prior_eval = rid
         if score:
             pair = payload.get("bot_eval_pair")
             if pair:
+                if pair.get("publish_id") is None or pair.get("version") is None:
+                    return empty
                 pin = (pair["publish_id"], pair["version"])
                 if release is not None and pin != release:
                     return empty
                 release = pin
-            if not best or _rank(score) > _rank(best):
-                best = score
+            gain = None
+            if settings:
+                reference, gain = gains.assess(current, score, reference)
+            if not settings or gain:
+                rank = (bool(gain and gain["eligible"]), _rank(score))
+                if best_rank is None or rank > best_rank:
+                    best, best_rank, benefit = score, rank, gain
         previous, rid = rid, payload.get("next_round_run_id")
         if not rid:
             if row["id"] not in seen:
                 return empty
-            return {
-                "best_candidate": best,
-                "selection_final": current["state"] == "completed"
-                and payload.get("loop_status", "").startswith("stopped:"),
-            }
+            final = current["state"] == "completed" and (
+                not loop or payload.get("loop_status", "").startswith("stopped:")
+            )
+            result = {"best_candidate": best, "selection_final": final}
+            if settings and final:
+                result["delivery_decision"] = gains.decision(
+                    benefit, payload, had_candidate
+                )
+            return result
         if (
             current["state"] != "completed"
             or payload.get("loop_status") != "continued_next_round"
@@ -160,5 +206,6 @@ def selection(row, lookup):
 def selected(result, rid):
     return (
         result.get("selection_final")
+        and result.get("delivery_decision", {}).get("eligible", True)
         and (result.get("best_candidate") or {}).get("run_id") == rid
     )

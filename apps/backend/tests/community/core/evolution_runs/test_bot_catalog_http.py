@@ -136,7 +136,10 @@ def test_bot_registrations_freeze_versions_and_isolate_owners(api):
     from agentclaw.community.core.evolution_runs.control.protocols import Rejected
 
     row["state"] = "completed"
+    row["payload"]["bot_eval_pair"].update(publish_id=42, version=1)
     row["payload"].update(
+        feedback={"evaluation_id": rid, "sha256": "verified"},
+        parent_revision=spec["bot_experience"]["revision_ref"],
         gate={"verdict": "PASS"},
         comparison={
             "comparison_mode": "paired",

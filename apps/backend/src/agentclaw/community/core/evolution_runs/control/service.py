@@ -477,7 +477,17 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
             "not_retryable",
             Failure.CONFLICT,
         )
-        for entry in api["inputs"]:
+        bindings = api["inputs"]
+        if spec.get("bot_experience") and isinstance(bindings, dict):
+            # Older Bot runs stored genome refs here. Only an input-free
+            # request can be retried without the original binding records.
+            require(
+                not api["request"].get("inputs"),
+                "input_snapshot_unavailable",
+                Failure.CONFLICT,
+            )
+            bindings = []
+        for entry in bindings:
             require(
                 objects.read("inputs/" + entry["input_id"])["status"] == "ready",
                 "input_archived",
@@ -494,13 +504,17 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
                 "target_changed",
             )
         frozen = deepcopy(spec)
+        frozen["api"]["inputs"] = deepcopy(bindings)
         # A retry replays only the failed round, with the same frozen inputs.
         frozen["max_rounds"] = 1
+        if "loop_policy" in frozen["api"]:
+            frozen["api"]["loop_policy"]["budget"]["max_rounds"] = 1
         frozen["api"]["origin"] = row["id"]
         if "bot_policy" in frozen["api"]:
-            frozen["api"]["bot_policy"]["delivery"] = {
-                "auto_apply_best_to_draft": False
-            }
+            bot_policy = frozen["api"]["bot_policy"]
+            if "budget" in bot_policy:
+                bot_policy["budget"]["max_rounds"] = 1
+            bot_policy["delivery"]["auto_apply_best_to_draft"] = False
             frozen["api"]["request"].pop("delivery", None)
         if api.get("experience_version"):
             pin_retry(ctx, row, frozen)
@@ -512,6 +526,13 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
             "resubmit_inline_parts",
         )
         original = {k: v for k, v in api["request"].items() if k != "delivery"}
+        thresholds = {
+            k: v
+            for k, v in api["request"].get("delivery", {}).items()
+            if k in {"min_passed_gain", "min_judge_gain", "max_regressions"}
+        }
+        if thresholds:
+            original["delivery"] = thresholds
         if api.get("owner_source") and api.get("inherit_candidate"):
             # A successor carries server-generated feedback, not a user input.
             original = {k: v for k, v in original.items() if k != "feedback"}

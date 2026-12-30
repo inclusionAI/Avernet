@@ -7,7 +7,7 @@ from .delivery import deliver
 from .objects import require
 from .protocols import Actor, Failure, Rejected
 from .review import review
-from .rounds import is_loop
+from .rounds import controls, is_loop
 from .selection import selection
 from .submissions import candidate_id
 
@@ -82,15 +82,22 @@ def _settle_locked(ctx, rid):
 def _apply(ctx, final):
     p = final["payload"]
     winner = final
-    if is_loop(p):
+    if is_loop(p) or controls(p):
         choice = selection(final, ctx.row)
         best = choice.get("best_candidate") or {}
-        if (
-            p.get("loop_status")
-            not in ("stopped:max_rounds_reached", "stopped:all_passed")
-            or not choice.get("selection_final")
-            or best.get("gate") != "PASS"
+        if controls(p):
+            decision = choice.get("delivery_decision") or {}
+            if not decision.get("eligible"):
+                return {
+                    "status": "held",
+                    "reason": decision.get("reason", "incomplete_chain"),
+                }
+        elif p.get("loop_status") not in (
+            "stopped:max_rounds_reached",
+            "stopped:all_passed",
         ):
+            return {"status": "held", "reason": "no_eligible_winner"}
+        if not choice.get("selection_final") or best.get("gate") != "PASS":
             return {"status": "held", "reason": "no_eligible_winner"}
         winner = ctx.row(best["run_id"])
     item = winner["payload"]
@@ -98,6 +105,8 @@ def _apply(ctx, final):
         return {"status": "held", "reason": "no_eligible_winner"}
     rid = winner["id"]
     reason = "Automatic draft delivery for completed Bot run " + final["id"]
+    if controls(p):
+        reason += f" (round {best['round']}, {decision['reason']})"
 
     def cancelled():
         return any(
