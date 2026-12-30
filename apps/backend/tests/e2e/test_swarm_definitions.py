@@ -48,6 +48,11 @@ def test_definition_history(signed_api, resource_registry, e2e_recorder):
         "instructions": "Review the revised draft",
     }
     current = command("update", change)
+    e2e_recorder.expect(
+        "revision allocates its own row",
+        current["definition_row_id"] != first["definition_row_id"],
+        True,
+    )
     command("update", change, 409)
     e2e_recorder.expect(
         "winning revision", command("get", key)["instructions"], change["instructions"]
