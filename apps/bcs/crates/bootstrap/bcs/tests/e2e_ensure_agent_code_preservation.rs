@@ -421,14 +421,14 @@ async fn assert_bots_me_registered(
 
 async fn assert_db_agent_code_synced(
     db: &LocalSqliteDbPlugin,
-    bot_uuid: &str,
+    bot_handle: &str,
     expected_agent_code: &str,
     stage: &str,
 ) {
     let rows = db
         .query(DbStatement::with_params(
             "SELECT agent_code, bot_info FROM bcs_bots WHERE bot_uuid = ?",
-            vec![bot_uuid.into()],
+            vec![bot_handle.into()],
         ))
         .await
         .expect("query bcs_bots");
@@ -453,17 +453,17 @@ async fn assert_db_agent_code_synced(
 async fn call_ensure_owner_only(
     client: &reqwest::Client,
     addr: SocketAddr,
-    bot_uuid: &str,
+    bot_handle: &str,
     staff_no: &str,
     stage: &str,
 ) {
     let resp = client
-        .post(format!("http://{addr}/admin/bots/{bot_uuid}/ensure")) // codeql[rust/cleartext-transmission] test-only loopback URL with throwaway bot UUID
+        .post(format!("http://{addr}/admin/bots/{bot_handle}/ensure"))
         .header("X-BCS-Service-Key", SERVICE_KEY)
         .json(&json!({ "staff_no": staff_no }))
         .send()
         .await
-        .expect("POST /admin/bots/{bot_uuid}/ensure");
+        .expect("POST /admin/bots/{bot_handle}/ensure");
     let status = resp.status();
     let body: JsonValue = resp.json().await.expect("decode ensure JSON");
     assert_eq!(
