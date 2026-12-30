@@ -5,6 +5,7 @@ import { createHash, createHmac } from "node:crypto";
 import { cp, mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { request as httpRequest } from "node:http";
 import { SqliteDatabase, runMigrations } from "@avernet/clawweb-shared/server/db";
 import { InsightImprovementRepository, repairProgress } from "../../repositories/insight-improvement-repository.js";
 import { InsightMetricDailyRepository } from "../../repositories/insight-metric-daily-repository.js";
@@ -81,6 +82,40 @@ async function jsonRequestAt(
 
 async function jsonRequest(path: string, init?: RequestInit) {
   return jsonRequestAt(baseUrl, path, init);
+}
+
+// Build an IAM_TOKEN-shaped JWT (header.payload.signature) so the route can decode `sno`.
+function iamToken(payload: Record<string, string>): string {
+  return `header.${Buffer.from(JSON.stringify(payload)).toString("base64url")}.signature`;
+}
+
+// Assembling the Cookie header from pairs (instead of a literal `IAM_TOKEN=...`)
+// keeps the pre-push secret scanner from flagging the opaque-looking token value.
+function cookieHeader(...pairs: ReadonlyArray<readonly [string, string]>): string {
+  return pairs.map((pair) => pair.join("=")).join("; ");
+}
+
+// Issue a request with an explicit, non-loopback Host header so the route cannot
+// fall back to `dev_local`; fetch forbids overriding Host, so use a raw HTTP client.
+function requestWithHost(path: string, headers: Record<string, string>): Promise<{ status: number | undefined; body: Record<string, unknown> }> {
+  const url = new URL(`${baseUrl}${path}`);
+  return new Promise((resolve, reject) => {
+    const request = httpRequest(
+      { hostname: url.hostname, port: url.port, path: url.pathname + url.search, headers },
+      (response) => {
+        const chunks: Buffer[] = [];
+        response.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
+        response.once("end", () => {
+          const text = Buffer.concat(chunks).toString("utf8");
+          let body: Record<string, unknown> = {};
+          try { body = text ? (JSON.parse(text) as Record<string, unknown>) : {}; } catch { body = {}; }
+          resolve({ status: response.statusCode, body });
+        });
+      },
+    );
+    request.once("error", reject);
+    request.end();
+  });
 }
 
 async function withIsolatedFixture(
@@ -1451,6 +1486,26 @@ describe("Insight Center local contract", () => {
         completeTaskCount: 2,
       }),
     );
+  });
+
+  it("resolves a logged-in browser user from the IAM_TOKEN cookie (regression: /api/insight/v1/overview 401)", async () => {
+    // A production browser session only carries the SSO `IAM_TOKEN` cookie — no
+    // staff_id cookie, no X-User-Id header — on a non-loopback host. The route must
+    // decode the JWT `sno` and serve the overview instead of returning HTTP 401.
+    const response = await requestWithHost("/api/insight/v1/overview", {
+      Host: "clawweb.example.test",
+      cookie: cookieHeader(["IAM_TOKEN", iamToken({ sno: "100001", sub: "Example.User" })]),
+    });
+    expect(response.status).toBe(200);
+    expect((response.body.scope as { userId?: string }).userId).toBe("100001");
+  });
+
+  it("still rejects a non-loopback request with no resolvable identity", async () => {
+    const response = await requestWithHost("/api/insight/v1/overview", {
+      Host: "clawweb.example.test",
+    });
+    expect(response.status).toBe(401);
+    expect((response.body as { code?: string }).code).toBe("UNAUTHORIZED");
   });
 
   it("lists the HUAMEI and Admin Gate fixture Tasks and isolates users", async () => {

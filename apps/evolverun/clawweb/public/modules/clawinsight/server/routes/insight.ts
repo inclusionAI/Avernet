@@ -2,6 +2,7 @@ import { createMonitoringRouter } from "./monitoring.js";
 import type { MonitoringRuntime } from "../services/monitoring/monitoring-runtime.js";
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { asyncHandler } from "@avernet/clawweb-shared/server/middleware/async-handler";
+import { decodeJwtPayload, getRequestCookie } from "@avernet/clawweb-shared/server/middleware/admin-auth";
 import {
   InsightConflictError,
   InsightNotFoundError,
@@ -61,14 +62,25 @@ function stringValue(value: unknown): string | undefined {
 }
 
 function resolveUserId(req: Request): string {
-  const cookies = req.cookies as Record<string, string> | undefined;
-  const userId = [
+  // Mirrors `collectIdentityCandidates` / `resolveWorkflowActorId`: a production
+  // browser session carries the SSO consent cookie (`IAM_TOKEN` / `_CHIPS-IAM_TOKEN`),
+  // not the `staff_id` cookie that only internal dev hosts set. The JWT payload `sno`
+  // (工号) is the canonical logged-in identity, and `getRequestCookie` reads it
+  // whether or not cookie-parser has populated `req.cookies`. Without this fallback
+  // a logged-in browser user gets HTTP 401 on `/api/insight/v1/overview`.
+  const headerUserId = [
     req.header("X-Staff-Id"),
     req.header("staff_id"),
     req.header("X-User-Id"),
-    cookies?.staff_id,
+    getRequestCookie(req, "staff_id"),
   ].map((value) => value?.trim()).find(Boolean);
-  if (userId) return userId;
+  if (headerUserId) return headerUserId;
+
+  const iamToken = getRequestCookie(req, "IAM_TOKEN") ?? getRequestCookie(req, "_CHIPS-IAM_TOKEN");
+  if (iamToken) {
+    const sno = decodeJwtPayload(iamToken)?.sno?.trim();
+    if (sno) return sno;
+  }
 
   const host = req.get("host") ?? "";
   if (host.includes("localhost") || host.includes("127.0.0.1")) return "dev_local";
