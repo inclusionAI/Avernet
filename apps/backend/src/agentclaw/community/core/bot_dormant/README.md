@@ -115,7 +115,12 @@ worker cannot trigger duplicate allocations or overwrite a newer claim.
     `push_allowlist_owners` gate delivery. Under `"allowlist"`, only allowlisted
     owners are returned and an empty list returns `[]`; non-allowlisted rows remain
     `pending` until superseded by a newer warn or expired by the 24h TTL.
-  - Pending `recycle` rows whose Bot is no longer `RECYCLED` are cancelled.
+  - Pending `recycle` rows created before `policy.gate_effective_from` or older
+    than 72h (`RECYCLE_STALE_TTL_HOURS`) are bulk-cancelled before push-scope
+    filtering so historical backlog rows cannot resurface on full rollout.
+  - Pending `recycle` rows whose matching non-deleted (`is_delete=0`) Bot in
+    the current `env` and `avernet_tenant` (latest by `gmt_modified DESC, id DESC`)
+    is missing or no longer `RECYCLED` are cancelled.
 - `POST /api/internal/dormant/mark-sent` transitions notification delivery status:
   - `pending` + `success=true` → `sent` (`error_msg=None`); `pending` + `success=false` → `failed` (requires `error_msg`).
   - `failed` + `success=true` idempotently promotes the row to `sent` and clears `error_msg` for non-`warn` notifications and for `warn` notifications within the 24-hour `WARN_STALE_TTL_HOURS` window so a subsequent same-day retry that delivers the notification is recognized by the delivered-warn cooldown gate; stale `failed` `warn` rows older than 24 hours and `failed` + `success=false` return `already_resolved` without mutating state.

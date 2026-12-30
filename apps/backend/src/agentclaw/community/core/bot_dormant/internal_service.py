@@ -4,14 +4,19 @@ list_pending:
     - Returns send_status='pending' AND dry_run=0 rows ordered by gmt_create ASC
     - Warn rows older than 24h are marked send_status='cancelled' (stale) and
       not returned.
+    - Recycle rows before policy.gate_effective_from or older than 72h
+      (RECYCLE_STALE_TTL_HOURS) are marked send_status='cancelled' (stale)
+      before push-scope filtering so historical backlog rows cannot resurface
+      on full rollout.
     - Respects scan_policy.push_scope ('allowlist' default | 'all') and
       push_allowlist_owners. When push_scope='allowlist' and allowlist is empty,
       returns an empty list; non-allowlisted rows remain pending until
       superseded or stale.
-    - For recycle notifications, joins ac_bots and filters out rows whose
-      bot.status is no longer 'RECYCLED' (the user already activated). These
-      filtered rows are marked send_status='cancelled' in the same call so
-      they never appear again.
+    - For recycle notifications, joins ac_bots (scoped to current env,
+      avernet_tenant, and is_delete=0, newest by gmt_modified DESC, id DESC)
+      and filters out rows whose bot is missing or status is no longer
+      'RECYCLED' (the user already activated). These filtered rows are marked
+      send_status='cancelled' in the same call so they never appear again.
 
 mark_sent:
     - Pending rows transition to 'sent' (success=True, clears error_msg) or
@@ -43,11 +48,14 @@ from agentclaw.community.core.bot_dormant.scan_policy import (
 from agentclaw.community.core.bot_dormant.sqlite_models import DormantNotifyLog
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.plugin_api.models import BotModel
+from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
+from agentclaw.community.utils.env_utils import get_current_env
 from agentclaw.community.log import get_logger
 
 logger = get_logger()
 
 WARN_STALE_TTL_HOURS = 24
+RECYCLE_STALE_TTL_HOURS = 72
 
 
 class DormantInternalService:
@@ -77,6 +85,9 @@ class DormantInternalService:
         Side effects:
           - Warn rows older than 24h are marked ``send_status='cancelled'``
             (``error_msg='stale: warn older than 24h'``) and not returned.
+          - Recycle rows created before ``policy.gate_effective_from`` or older
+            than ``RECYCLE_STALE_TTL_HOURS`` (72h) are marked
+            ``send_status='cancelled'`` and not returned.
           - Recycle rows whose bot is no longer RECYCLED get
             ``send_status='cancelled'`` and are not returned.
 
@@ -115,6 +126,63 @@ class DormantInternalService:
                     stale_row.gmt_create,
                 )
 
+            # 1b. Converge pre-cutover and stale pending recycles (> 72h) via
+            # bulk UPDATE before push-scope filtering so historical backlog rows
+            # can never resurface when switching push_scope from allowlist to all.
+            recycle_ttl_cutoff = now - timedelta(hours=RECYCLE_STALE_TTL_HOURS)
+            if policy.gate_effective_from is not None:
+                pre_cutover_q = session.query(DormantNotifyLog).filter(
+                    DormantNotifyLog.send_status == "pending",
+                    DormantNotifyLog.notify_type == "recycle",
+                    DormantNotifyLog.gmt_create < policy.gate_effective_from,
+                )
+                if not include_dry_run:
+                    pre_cutover_q = pre_cutover_q.filter(DormantNotifyLog.dry_run == 0)
+                if dt:
+                    pre_cutover_q = pre_cutover_q.filter(DormantNotifyLog.dt == dt)
+                pre_cutover_cnt = pre_cutover_q.update(
+                    {
+                        DormantNotifyLog.send_status: "cancelled",
+                        DormantNotifyLog.error_msg: (
+                            "stale: recycle before gate_effective_from"
+                        ),
+                    },
+                    synchronize_session=False,
+                )
+                if pre_cutover_cnt > 0:
+                    logger.info(
+                        "[DormantInternalService.list_pending] cancelled %d "
+                        "pre-cutover pending recycle rows (before %s)",
+                        pre_cutover_cnt,
+                        policy.gate_effective_from,
+                    )
+
+            stale_recycle_q = session.query(DormantNotifyLog).filter(
+                DormantNotifyLog.send_status == "pending",
+                DormantNotifyLog.notify_type == "recycle",
+                DormantNotifyLog.gmt_create < recycle_ttl_cutoff,
+            )
+            if not include_dry_run:
+                stale_recycle_q = stale_recycle_q.filter(DormantNotifyLog.dry_run == 0)
+            if dt:
+                stale_recycle_q = stale_recycle_q.filter(DormantNotifyLog.dt == dt)
+            stale_recycle_cnt = stale_recycle_q.update(
+                {
+                    DormantNotifyLog.send_status: "cancelled",
+                    DormantNotifyLog.error_msg: (
+                        f"stale: recycle older than {RECYCLE_STALE_TTL_HOURS}h"
+                    ),
+                },
+                synchronize_session=False,
+            )
+            if stale_recycle_cnt > 0:
+                logger.info(
+                    "[DormantInternalService.list_pending] cancelled %d "
+                    "stale pending recycle rows (older than %dh)",
+                    stale_recycle_cnt,
+                    RECYCLE_STALE_TTL_HOURS,
+                )
+
             # 2. Enforce push_scope allowlist (fail-safe: empty allowlist => []).
             if policy.push_scope != PUSH_SCOPE_ALL and not policy.push_allowlist_owners:
                 session.commit()
@@ -134,19 +202,26 @@ class DormantInternalService:
             q = q.order_by(DormantNotifyLog.gmt_create.asc()).limit(limit)
             rows: list[DormantNotifyLog] = q.all()
 
+            current_env = get_current_env()
+            current_tenant = get_current_avernet_tenant()
             result: list[dict] = []
             for row in rows:
                 # Recycle gate: skip + cancel if bot no longer RECYCLED.
-                # Match by (bot_id, owner_id) — bot_id='default' is per-owner,
-                # so a bot_id-only lookup would pick the first default bot
-                # in the table and misjudge other owners' state.
+                # Match by (bot_id, owner_id, env, is_delete=0, avernet_tenant)
+                # with deterministic newest-row ordering — ac_bots is shared
+                # across pre/prod and retains soft-deleted rows, and
+                # bot_id='default' is per-owner.
                 if row.notify_type == "recycle":
                     bot = (
                         session.query(BotModel)
                         .filter(
                             BotModel.bot_id == row.bot_id,
                             BotModel.owner_id == row.owner_id,
+                            BotModel.env == current_env,
+                            BotModel.is_delete == 0,
+                            BotModel.avernet_tenant == current_tenant,
                         )
+                        .order_by(BotModel.gmt_modified.desc(), BotModel.id.desc())
                         .first()
                     )
                     if bot is None or bot.status != "RECYCLED":
@@ -156,8 +231,8 @@ class DormantInternalService:
                         )
                         logger.info(
                             "[DormantInternalService.list_pending] cancelled "
-                            "recycle notify id=%s bot_id=%s owner_id=%s (status=%s)",
-                            row.id, row.bot_id, row.owner_id,
+                            "recycle notify id=%s bot_id=%s owner_id=%s env=%s (status=%s)",
+                            row.id, row.bot_id, row.owner_id, current_env,
                             (bot.status if bot else "MISSING"),
                         )
                         continue
