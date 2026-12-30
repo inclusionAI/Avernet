@@ -1252,3 +1252,71 @@ async def test_delete_dir_is_the_engines_tree_delete_with_no_probe():
     device_fs.list_dir.assert_not_awaited()
     device_fs.delete_tree = AsyncMock(return_value=False)
     assert await svc.delete_dir(**_COORDS, path="data") is False
+
+
+@pytest.mark.asyncio
+async def test_list_dir_checked_routes_transported_timeout_to_unavailable():
+    """The service's checked listing wires the fs-level classification seam.
+
+    ``checked=True`` must send the listing through ``checked_list_dir``, so a
+    transient transport timeout surfaces as classified device unavailability;
+    the default ``checked=False`` keeps today's raw propagation.
+    """
+    import httpx
+
+    from agentclaw.community.core.devices.services.baas_device_filesystem import (
+        _TRANSIENT_READ_ATTEMPTS,
+        BaasDeviceFileSystem,
+    )
+    from agentclaw.community.core.devices.services.device_context import (
+        DeviceConnectionUnavailableError,
+    )
+
+    def _timeout() -> httpx.ReadTimeout:
+        return httpx.ReadTimeout("HTTP transport failure")
+
+    def _baas_fs() -> BaasDeviceFileSystem:
+        # The filesystem dispatches the transport call via asyncio.to_thread,
+        # so the double must be a *sync* mock raising on call.
+        transport = MagicMock()
+        transport.post = MagicMock(side_effect=[_timeout(), _timeout()])
+        return BaasDeviceFileSystem(
+            transport=transport, conn_info={}, path_mapper=lambda p: p
+        )
+
+    svc, _ = _svc(provider="baas", device_fs=_baas_fs())
+
+    with pytest.raises(DeviceConnectionUnavailableError):
+        await svc.list_dir(checked=True, path="ws", **_COORDS)
+
+    svc_raw, _ = _svc(provider="baas", device_fs=_baas_fs())
+    with pytest.raises(httpx.ReadTimeout):
+        await svc_raw.list_dir(path="ws", **_COORDS)
+
+
+@pytest.mark.asyncio
+async def test_list_dir_checked_attempt_budget_is_bounded():
+    import httpx
+
+    from agentclaw.community.core.devices.services.baas_device_filesystem import (
+        _TRANSIENT_READ_ATTEMPTS,
+        BaasDeviceFileSystem,
+    )
+
+    def _timeout() -> httpx.ReadTimeout:
+        return httpx.ReadTimeout("HTTP transport failure")
+
+    transport = MagicMock()
+    transport.post = MagicMock(side_effect=[_timeout(), _timeout()])
+    device_fs = BaasDeviceFileSystem(
+        transport=transport, conn_info={}, path_mapper=lambda p: p
+    )
+    svc, _ = _svc(provider="baas", device_fs=device_fs)
+
+    from agentclaw.community.core.devices.services.device_context import (
+        DeviceConnectionUnavailableError,
+    )
+
+    with pytest.raises(DeviceConnectionUnavailableError):
+        await svc.list_dir(checked=True, path="ws", **_COORDS)
+    assert transport.post.call_count == _TRANSIENT_READ_ATTEMPTS

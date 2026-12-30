@@ -70,6 +70,36 @@ class CheckedDirectoryExistence(Protocol):
     async def directory_exists_checked(self, dir_path: str) -> bool: ...
 
 
+@runtime_checkable
+class CheckedDirectoryListing(Protocol):
+    """Opt-in listing capability separating absence from runtime failure."""
+
+    async def list_dir_checked(
+        self, dir_path: str, *, recursive: bool = False
+    ) -> list[dict[str, Any]] | None:
+        """Return entries or confirmed absence; classify other errors."""
+        ...
+
+
+async def checked_list_dir(
+    filesystem: object, path: str, *, recursive: bool = False
+) -> list[dict[str, Any]] | None:
+    """List through an explicitly supported error-classifying capability.
+
+    Capable providers (``BaasDeviceFileSystem``) classify transport failure as
+    device unavailability, which the HTTP adapters map to a stable 5xx; a
+    ``None`` stays the contract's authoritative-absence answer. Legacy
+    providers keep today's plain ``list_dir`` semantics: their transport
+    errors propagate raw, exactly as before this seam existed.
+    """
+    if isinstance(filesystem, CheckedDirectoryListing):
+        return await filesystem.list_dir_checked(path, recursive=recursive)
+    legacy_list = getattr(filesystem, "list_dir", None)
+    if not callable(legacy_list):
+        raise RuntimeError("Device filesystem does not support directory listings")
+    return await legacy_list(path, recursive=recursive)
+
+
 class DeviceFileSystem(Protocol):
     """Read / write / delete files on a device filesystem."""
 
