@@ -379,6 +379,41 @@ class CheckAgentDocsTest(unittest.TestCase):
         result = self.run_gate()
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_modified_test_count_and_coverage_are_snapshots(self):
+        self.write(
+            "apps/backend/skill_center/README.md",
+            "## Context Boundary\n\n"
+            "There are 1,389 unit tests and 94% test coverage.\n",
+        )
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stderr.count("volatile snapshot metric"), 1)
+
+    def test_year_after_date_preposition_before_tests_is_not_a_count(self):
+        self.write(
+            "apps/backend/skill_center/README.md",
+            "## Context Boundary\n\n"
+            "Since 2023 tests have been required for every adapter.\n",
+        )
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_historical_test_path_boundary_readme_is_not_gated(self):
+        self.write(
+            "apps/backend/tests/fixtures/README.md",
+            "## Context Boundary\n\n[Missing](gone.md) 96.83% coverage.\n",
+        )
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_dependency_directory_boundary_readme_is_not_gated(self):
+        self.write(
+            "apps/backend/node_modules/pkg/README.md",
+            "## Context Boundary\n\n[Missing](gone.md) 96.83% coverage.\n",
+        )
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_snapshot_in_active_doc_fails(self):
         self.write("AGENTS.md", "# Agents\n\nCurrent: 1389 tests.\n")
         result = self.run_gate()

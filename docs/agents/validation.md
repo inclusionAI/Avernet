@@ -13,8 +13,10 @@ Backend/BaaS app Markdown outside historical `specs/`/`tests/` paths and depende
 directories (`.venv`, `node_modules`). Run
 `python3 -I scripts/check_agent_docs.py` after moving guidance. The same check
 verifies app ADR numbering and flags test-count and coverage snapshots in active
-guides and Context Boundary READMEs. Keep explicit thresholds in prose and read
-current results from CI.
+guides and Context Boundary READMEs. Context Boundary READMEs follow the same
+historical-path and dependency-directory exclusions. Snapshot detection covers
+qualified test-count and coverage labels while allowing date-preposition year
+mentions. Keep explicit thresholds in prose and read current results from CI.
 
 Run the remaining documentation checks from the repository root. The
 OpenAPI comparison uses the same contract dump as the E2E workflow.
