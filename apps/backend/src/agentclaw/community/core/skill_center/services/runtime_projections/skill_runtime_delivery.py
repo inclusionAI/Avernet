@@ -100,14 +100,23 @@ def is_recoverable_reconcile_failure(
     projections already converge as pending, and an adapter HTTP status the
     layout probe also classifies as transient (>= 500 or 408/425/429). A
     carried adapter-status class without its instance cannot prove the
-    status was transient, so it never qualifies. Everything else —
-    programming errors like ``TypeError``, ``ValueError`` or
-    ``AttributeError``, and any unchained wrap without a carried cause — is
-    unexpected and answers ``False`` so callers stay fail-closed.
+    status was transient, so it never qualifies. A ``501`` is excluded even
+    though it sits in the 5xx range: the publish/verify semantics map it to
+    ``ENGINE_SKILL_MAPPING_UNSUPPORTED``, a permanent "this Engine cannot
+    serve skill mappings" condition an Engine upgrade, not a batch retry,
+    would fix — so it is a hard, non-retryable rejection, not a recoverable
+    transient. Everything else — programming errors like ``TypeError``,
+    ``ValueError`` or ``AttributeError``, and any unchained wrap without a
+    carried cause — is unexpected and answers ``False`` so callers stay
+    fail-closed.
     """
     cause = error.__cause__
     if isinstance(cause, BaseException):
         if isinstance(cause, DeviceAdapterHTTPStatusError):
+            # 501 = ENGINE_SKILL_MAPPING_UNSUPPORTED (permanent,
+            # non-retryable): excluded from the recoverable 5xx range.
+            if cause.status_code == 501:
+                return False
             return (
                 cause.status_code >= 500
                 or cause.status_code in _TRANSIENT_ADAPTER_HTTP_STATUSES

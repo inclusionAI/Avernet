@@ -170,31 +170,56 @@ class PerDomainRuntimeProjection(EngineRuntimeProjection):
                     if exc.__cause__ is not None
                     else "unknown"
                 )
+                # The recoverable-cause path below fires only when an exception
+                # actually escapes the runtime's own swallow boundaries and
+                # reaches this wrap: the production-bound ``SkillsPoolRuntime``
+                # swallows a recoverable adapter 5xx/timeout into a PENDING
+                # publish/verify result before it can propagate, so a
+                # recoverable failure converges as PENDING without ever reaching
+                # this handler (see the real-runtime reproduction in the
+                # degrade suite). That keeps the WARNING downgrade a defensive
+                # guard for the rare escape, not the per-batch storm reducer.
                 if is_recoverable_reconcile_failure(exc):
                     # One recoverable failure per batch is a WARNING: the next
                     # batch retries the same pending mappings against the same
                     # pending result below, so a single poorly converged batch
                     # must not become a fleet-wide ERROR storm. The per-batch
-                    # WARNING line carries bot_id/engine/cause, so a SUSTAINED
-                    # WARNING rate per bot_id/engine is the observable for a
-                    # recoverable failure that stops converging (a chronic
-                    # 503/500 downstream, or a device that never comes back):
-                    # surface it with an alert on that stream, not by replaying
-                    # the error-level traceback every batch. An unexpected cause
-                    # keeps the fail-closed ERROR branch below and is always
-                    # counted at error level.
+                    # WARNING line carries bot_id/engine/cause plus the cause
+                    # message, so a SUSTAINED WARNING rate per bot_id/engine is
+                    # the observable for a recoverable failure that stops
+                    # converging (a chronic 503/500 downstream, or a device that
+                    # never comes back): surface it with an alert on that
+                    # stream, not by replaying the error-level traceback every
+                    # batch. The message keeps the historical
+                    # ``skill projection unavailable`` prefix so the existing
+                    # alert grouping keyed on that message keeps matching, only
+                    # at a corrected level; an unexpected cause keeps the
+                    # fail-closed ERROR branch below and is always counted at
+                    # error level.
+                    cause_msg = (
+                        str(exc.__cause__) if exc.__cause__ is not None else ""
+                    )
                     logger.warning(
-                        "[PerDomainRuntimeProjection] skill projection reconcile "
-                        "failed, will converge at the next batch "
-                        "bot_id=%s engine=%s cause=%s",
+                        "[PerDomainRuntimeProjection] skill projection "
+                        "unavailable, reconcile failed, will converge at the "
+                        "next batch bot_id=%s engine=%s cause=%s msg=%s",
                         plan.bot_id,
                         plan.engine,
                         cause_name,
+                        cause_msg,
                     )
                 else:
+                    # Keeps the ``skill projection unavailable`` prefix the
+                    # baseline catch-all used, so the alert grouping keyed on
+                    # that message still matches an unexpected wrapped cause;
+                    # the full chained traceback is preserved via
+                    # ``logger.exception`` so a programming error stays
+                    # diagnosable and counted at error level (the same
+                    # fail-closed outcome the baseline branch produced, retired
+                    # here only for the classified-recoverable subset above).
                     logger.exception(
-                        "[PerDomainRuntimeProjection] skill projection reconcile "
-                        "failed with an unexpected cause "
+                        "[PerDomainRuntimeProjection] skill projection "
+                        "unavailable, reconcile failed with an unexpected cause "
                         "bot_id=%s engine=%s cause=%s",
                         plan.bot_id,
                         plan.engine,
