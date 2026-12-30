@@ -24,6 +24,7 @@ from agentclaw.community.core.service_bot.baas_service_errors import (
 from agentclaw.community.core.devices.services import mcp_device_transport as mcp_transport
 from agentclaw.community.core.devices.services.mcp_device_payload import (
     DeviceMCPConfig,
+    McpDeliveryReasonError,
     format_safe_mcp_error_digest,
     is_already_exists_error,
 )
@@ -773,16 +774,42 @@ class TestBaasClassificationDeclareDeleteBranches:
         )
 
     def test_remove_mcp_baas_api_rejection_still_reports_failure(self, caplog):
-        # 对照例：bot 级 BaasServiceError 拒绝不是离线稳态。_delete_mcp 的
-        # except Exception 把它吞为失败日志（不重抛），remove_mcp 因此不进入
-        # 离线分支——拒绝必须进 ERROR 通道且原始 BaaS message 不得落日志。
+        # 对照例：bot 级 BaasServiceError 拒绝不是离线稳态。重试层把它归一为
+        # McpDeliveryReasonError(BAAS_API_ERROR)，_delete_mcp 须透传类型化 reason
+        # （不被 catch-all 吞成仅类名摘要）。删除失败必须如实记为失败（False），
+        # 而非被吞为成功；digest 透出 reason + 原始类名，原始 BaaS message / URL /
+        # 凭据不落日志。
         t = FakeTransport(BaasServiceError("BaaS API error: bot is not active"))
         with caplog.at_level(logging.ERROR):
-            mcp_transport.remove_mcp(t, "mcp.test.server")
+            assert mcp_transport.remove_mcp(t, "mcp.test.server") is False
         assert len(t.calls) == 1
         errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
         assert errors, "bot-level BaaS rejection on the Delete path must reach the ERROR channel"
-        assert "bot is not active" not in " ".join(errors)
+        joined = " ".join(errors)
+        assert "bot is not active" not in joined, "raw BaaS message must not leak into logs"
+        assert "BAAS_API_ERROR" in joined, (
+            "typed reason must surface verbatim in the safe digest on the Delete path"
+        )
+        assert "BaasServiceError" in joined, (
+            "bounded origin (original class name) must surface in the safe digest"
+        )
+
+    def test_remove_mcp_baas_transient_reports_failure_with_typed_reason(self, caplog):
+        # 瞬时重试耗尽的对照例：BaasTransientServiceError 进 1+2+4 有界窗口后归一
+        # 为 McpDeliveryReasonError(BAAS_TRANSIENT_ERROR, origin=
+        # BaasTransientServiceError)。删除同样如实记失败（False，不被吞成功），
+        # digest 透出 BAAS_TRANSIENT_ERROR 与 origin，且 raw BaaS message 不落日志。
+        t = FakeTransport(BaasTransientServiceError("BaaS 503 transient: backend not ready"))
+        with patch.object(mcp_transport, "time") as time_mock, \
+                caplog.at_level(logging.ERROR):
+            assert mcp_transport.remove_mcp(t, "mcp.test.server") is False
+        assert len(t.calls) == 4, "transient failure exhausts the 1+2+4 retry window"
+        assert [c.args[0] for c in time_mock.sleep.call_args_list] == [1, 2, 4]
+        errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+        joined = " ".join(errors)
+        assert "BAAS_TRANSIENT_ERROR" in joined
+        assert "BaasTransientServiceError" in joined
+        assert "backend not ready" not in joined, "raw BaaS message must not leak into logs"
 
 
 class TestRemoveMcp:
@@ -826,10 +853,14 @@ class TestDeleteMcp:
     def test_404_is_success(self):
         mcp_transport._delete_mcp(FakeTransport(_resp(404)), "x")
 
-    def test_retry_exhausted_swallows(self):
+    def test_retry_exhausted_raises_typed_reason(self):
+        # HTTP 500 重试耗尽归类为 McpDeliveryReasonError(HTTP_500)。_delete_mcp 必须
+        # 透传该类型化 reason（不再被 catch-all 吞成 None 让 remove_mcp 误记删除成功），
+        # 由 remove_mcp 据此如实记失败。锁定 1+2+4 重试窗口与透传语义。
         t = FakeTransport(_resp(500, text="err"))
         with patch("time.sleep") as sleep:
-            mcp_transport._delete_mcp(t, "x")  # logs + returns
+            with pytest.raises(McpDeliveryReasonError, match="HTTP_500"):
+                mcp_transport._delete_mcp(t, "x")
 
         assert len(t.calls) == 4
         assert [call.args[0] for call in sleep.call_args_list] == [1, 2, 4]

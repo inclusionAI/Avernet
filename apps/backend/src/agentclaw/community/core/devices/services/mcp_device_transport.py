@@ -372,6 +372,17 @@ def remove_mcp(
             server_code,
         )
         return False
+    except McpDeliveryReasonError as error:
+        # 类型化删除失败（bot 级 BaaS 拒绝 / 瞬时耗尽等）必须如实记为失败（False），
+        # 而非被 _delete_mcp 的 catch-all 吞成删除成功。_delete_mcp 已把类型化 reason
+        # 透传上来,此处记录凭据安全的 digest（与 Create 路径在 push_single_mcp 落
+        # digest 一致）：reason + 原始类名,不落原始 BaaS message / URL / 凭据。
+        logger.error(
+            "[mcp_transport] Failed to remove MCP %s from device: %s",
+            server_code,
+            format_safe_mcp_error_digest(error),
+        )
+        return False
     except Exception as e:
         logger.error("[mcp_transport] Failed to remove MCP %s from device: %s", server_code, e)
         return False
@@ -429,6 +440,12 @@ def _delete_mcp(transport: Any, server_code: str):
         logger.warning(
             "[_delete_mcp] Device offline while deleting MCP %s", server_code
         )
+        raise
+    except McpDeliveryReasonError:
+        # 保留重试层的类型化 reason（BAAS_API_ERROR / BAAS_TRANSIENT_ERROR）与
+        # bounded origin 并上抛，不进下方 catch-all 被吞成仅类名摘要。上抛后由
+        # remove_mcp 以凭据安全的 digest 记录（与 Create 路径在 push_single_mcp
+        # 落 digest 一致），并如实记失败。原始 BaaS message / URL / 凭据不落日志。
         raise
     except Exception as error:
         logger.error("[_delete_mcp] Failed: %s", error)
