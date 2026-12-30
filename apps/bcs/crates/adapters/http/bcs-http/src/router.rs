@@ -184,6 +184,10 @@ fn build_api_routes() -> Router<HttpAppState> {
                 .patch(routes::providers::patch_provider_bot),
         )
         .route(
+            "/providers/{provider_id}/bots/{provider_bot_ref}/channel-bindings",
+            delete(routes::providers::delete_provider_bot_channel_bindings),
+        )
+        .route(
             "/providers/{provider_id}/bots/{provider_bot_ref}/caller",
             get(routes::providers::get_provider_bot_caller_config)
                 .patch(routes::providers::patch_provider_bot_caller_config),

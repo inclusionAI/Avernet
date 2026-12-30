@@ -811,6 +811,17 @@ print("1" if any(i.get("bot_uuid") == target for i in d.get("items", [])) else "
     require_status "re-enabled provider remains discoverable" "200" || return
     assert_json_eq "slug discovery reports re-enabled provider" "$RESPONSE" "enabled" "true"
 
+    api_request_headers DELETE "/providers/${provider_id}/bots/${provider_bot_ref}/channel-bindings" "" \
+        "Authorization: Bearer ${admin_token}"
+    require_status "operator idempotently cleans provider bot channel bindings" "200" || return
+    assert_json_eq "channel-bindings cleanup keeps provider id" "$RESPONSE" "provider_id" "$provider_id"
+    assert_json_eq "channel-bindings cleanup keeps provider ref" "$RESPONSE" "provider_bot_ref" "$provider_bot_ref"
+    assert_json_eq "channel-bindings cleanup reports zero bindings when unbound" "$RESPONSE" "deleted_count" "0"
+
+    api_request_headers DELETE "/providers/${provider_id}/bots/unregistered-orphan:u1/channel-bindings" "" \
+        "Authorization: Bearer ${admin_token}"
+    require_status "unapproved provider cannot clean unregistered bot channel bindings" "403" || return
+
     api_request_headers DELETE "/providers/${provider_id}/bots/${provider_bot_ref}" "" \
         "Authorization: Bearer ${admin_token}"
     require_status "operator retires the provider-backed agent" "200" || return

@@ -34,7 +34,12 @@ from agentclaw.community.core.bot_management.engines.provisioning import held_re
 from agentclaw.community.core.caller_identity.scheduled_refresh import ScheduledCallerRefreshProtocol
 from agentclaw.community.core.common_config.bot_config_protocol import BotStoragePolicyProtocol
 from agentclaw.community.core.bot_management.avatar import validate_avatar_storage
-from agentclaw.community.core.bot_management.bcn_identity import bcn_bot_reference, provider_address_kwargs
+from agentclaw.community.core.bot_management.bcn_identity import (
+    bcn_bot_reference,
+    bcn_channel_binding_targets,
+    channel_cleanup_identity_ids,
+    provider_address_kwargs,
+)
 from agentclaw.community.core.bot_management.bcn_engine_capabilities import resolve_bcn_a2a_supported
 from agentclaw.community.core.bot_management.capabilities import (
     is_template_factory_config,
@@ -4507,7 +4512,9 @@ class BotService(BotServiceProtocol):
             if bot_id != "default":
                 self._sweep_startup_script_that_raced_the_deletion(bot_id, bot)
 
-            self._sync_provider_bot_delete_to_bcn(bot_id, user_id, **provider_address)
+            self._sync_provider_bot_delete_to_bcn(
+                bot_id, user_id, bot=bot, **provider_address
+            )
 
             # soft_delete 已成立后向 accs 发权威注销（出受管队、登记注销屏
             # 障；架构 Bot 同时归档其专属队）；与 BCN 同档 best-effort。
@@ -4517,7 +4524,13 @@ class BotService(BotServiceProtocol):
             # default bot 是用户的默认 Bot，删除它通常是"重启"逻辑，应保留技能和配置
             if bot_id != "default":
                 try:
-                    self._cleanup_bot_associated_data(bot_id, resource_owner_id)
+                    self._cleanup_bot_associated_data(
+                        bot_id,
+                        resource_owner_id,
+                        channel_identity_ids=channel_cleanup_identity_ids(
+                            bot, user_id, (resource_owner_id,)
+                        ),
+                    )
                     logger.info(f"[bot_service.delete_bot] Cleaned up associated data for bot {bot_id}")
                 except Exception as cleanup_error:
                     # 清理失败不影响删除结果，只记录日志
@@ -4804,28 +4817,87 @@ class BotService(BotServiceProtocol):
             )
 
     def _sync_provider_bot_delete_to_bcn(
-        self, bot_id: str, user_id: str, *, provider_bot_ref: str | None = None,
+        self,
+        bot_id: str,
+        user_id: str,
+        *,
+        provider_bot_ref: str | None = None,
+        bot: Dict[str, Any] | None = None,
     ) -> None:
-        """Best-effort sync of local bot deletion to BCN provider bot deletion."""
+        """Best-effort sync of local bot deletion and BCN channel-binding cleanup."""
+        address = {} if provider_bot_ref is None else {"provider_bot_ref": provider_bot_ref}
+        primary_ref = (
+            provider_bot_ref if provider_bot_ref is not None else f"{bot_id}:{user_id}"
+        )
+        delete_failed = False
+        skipped = False
         try:
-            address = {} if provider_bot_ref is None else {"provider_bot_ref": provider_bot_ref}
             result = self._bcn_service.delete_provider_bot(
                 teamclaw_bot_uuid=bot_id,
                 owner_workno=user_id,
                 **address,
             )
+            skipped = bool(isinstance(result, dict) and result.get("skipped"))
             logger.info(
-                f"[bot_service._sync_provider_bot_delete_to_bcn] "
-                f"provider bot delete synced: bot_id={bot_id}, "
-                f"owner_workno={user_id}, result={result}"
+                "[bot_service._sync_provider_bot_delete_to_bcn] "
+                "provider bot delete synced: bot_id=%s owner_workno=%s result=%s",
+                bot_id,
+                user_id,
+                result,
             )
         except Exception as e:
+            delete_failed = True
             logger.error(
-                f"[bot_service._sync_provider_bot_delete_to_bcn] "
-                f"Failed to sync provider bot delete, ignored: "
-                f"bot_id={bot_id}, owner_workno={user_id}, error={e}",
+                "[bot_service._sync_provider_bot_delete_to_bcn] "
+                "event=bcn_provider_bot_delete_failed "
+                "bot_id=%s owner_workno=%s provider_bot_ref=%s error_type=%s error=%s",
+                bot_id,
+                user_id,
+                primary_ref,
+                type(e).__name__,
+                e,
                 exc_info=True,
             )
+
+        if skipped or bot_id == "default":
+            return
+
+        cleanup_targets: list[str] = []
+        if delete_failed:
+            cleanup_targets.append(primary_ref)
+        if bot is not None:
+            for extra_ref in bcn_channel_binding_targets(bot, user_id, primary_ref):
+                if extra_ref not in cleanup_targets:
+                    cleanup_targets.append(extra_ref)
+
+        for target_ref in cleanup_targets:
+            try:
+                cleanup_result = self._bcn_service.delete_provider_bot_channel_bindings(
+                    teamclaw_bot_uuid=bot_id,
+                    owner_workno=user_id,
+                    provider_bot_ref=target_ref,
+                )
+                logger.info(
+                    "[bot_service._sync_provider_bot_delete_to_bcn] "
+                    "event=bcn_channel_bindings_cleanup_synced "
+                    "bot_id=%s owner_workno=%s provider_bot_ref=%s result=%s",
+                    bot_id,
+                    user_id,
+                    target_ref,
+                    cleanup_result,
+                )
+            except Exception as cleanup_error:
+                logger.error(
+                    "[bot_service._sync_provider_bot_delete_to_bcn] "
+                    "event=bcn_channel_bindings_cleanup_failed "
+                    "bot_id=%s owner_workno=%s provider_bot_ref=%s error_type=%s error=%s",
+                    bot_id,
+                    user_id,
+                    target_ref,
+                    type(cleanup_error).__name__,
+                    cleanup_error,
+                    exc_info=True,
+                )
 
     def _sweep_startup_script_that_raced_the_deletion(
         self, bot_id: str, bot: Dict[str, Any]
@@ -4898,9 +4970,15 @@ class BotService(BotServiceProtocol):
             entity_id=entity_id, bot_id=bot_id
         )
 
-    def _cleanup_bot_associated_data(self, bot_id: str, user_id: str) -> Dict[str, Any]:
+    def _cleanup_bot_associated_data(
+        self,
+        bot_id: str,
+        user_id: str,
+        *,
+        channel_identity_ids: list[str] | None = None,
+    ) -> Dict[str, Any]:
         """
-        清理 Bot 关联的脏数据（技能、技能集、资源等）
+        清理 Bot 关联的脏数据（技能、技能集、渠道配置、资源等）
 
         注意：此方法仅应在确认 Bot 真正被删除时调用（非 default bot 的重启场景）
 
@@ -4910,6 +4988,7 @@ class BotService(BotServiceProtocol):
         Args:
             bot_id: Bot ID
             user_id: 用户ID
+            channel_identity_ids: 需要清理 ac_channel_config 的额外 identity_id 集合
 
         Returns:
             清理结果统计
@@ -4922,6 +5001,7 @@ class BotService(BotServiceProtocol):
             "resources_deleted": 0,
             "skill_installations_deleted": 0,
             "mcp_installations_deleted": 0,
+            "channels_deleted": 0,
             "errors": []
         }
 
@@ -4938,7 +5018,33 @@ class BotService(BotServiceProtocol):
             result["mcp_installations_deleted"] = cleanup_result.get(
                 "mcp_installations_deleted", 0
             )
+            result["channels_deleted"] = cleanup_result.get("channels_deleted", 0)
             result["errors"].extend(cleanup_result.get("errors", []))
+
+            # 补清非 resource_owner_id 维度（如 owner_id != entity_id）的本地渠道残留行，
+            # 以及 installations 失败提前返回时跳过的本地渠道行。
+            if channel_identity_ids:
+                ran_default_channel_cleanup = "channels_deleted" in cleanup_result and not any(
+                    err.startswith("Cleanup installations error")
+                    for err in cleanup_result.get("errors", [])
+                )
+                remaining_identities = (
+                    [item for item in channel_identity_ids if item != user_id]
+                    if ran_default_channel_cleanup
+                    else list(channel_identity_ids)
+                )
+                if remaining_identities:
+                    try:
+                        extra_deleted = self._cleanup_service.cleanup_bot_channels(
+                            bot_id=bot_id,
+                            identity_ids=remaining_identities,
+                        )
+                        if isinstance(extra_deleted, int):
+                            result["channels_deleted"] += extra_deleted
+                    except Exception as ch_err:
+                        error_msg = f"Cleanup channels error for bot {bot_id}: {ch_err}"
+                        logger.error(f"[bot_service._cleanup_bot_associated_data] {error_msg}")
+                        result["errors"].append(error_msg)
 
             if result["errors"]:
                 logger.warning(
@@ -4951,7 +5057,7 @@ class BotService(BotServiceProtocol):
                 logger.info(
                     f"[bot_service._cleanup_bot_associated_data] Cleanup completed for bot {bot_id}: "
                     f"skills={result['skills_deleted']}, skill_sets={result['skill_sets_deleted']}, "
-                    f"resources={result['resources_deleted']}"
+                    f"channels={result['channels_deleted']}, resources={result['resources_deleted']}"
                 )
 
         except Exception as e:

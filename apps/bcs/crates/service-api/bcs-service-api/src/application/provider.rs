@@ -155,6 +155,21 @@ pub struct DeleteProviderBotOutcome {
     pub deleted: bool,
 }
 
+#[derive(Debug, Clone)]
+pub struct DeleteProviderBotChannelBindingsCommand {
+    pub provider_id: String,
+    pub provider_admin_token: String,
+    pub provider_bot_ref: String,
+    pub allow_unbound_owner_suffixed_bot: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct DeleteProviderBotChannelBindingsOutcome {
+    pub provider_id: String,
+    pub provider_bot_ref: String,
+    pub deleted_count: u64,
+}
+
 /// Command for partially updating a provider-managed bot.
 ///
 /// Each `Option` is a PATCH field: `Some` replaces (empty `Vec` clears),
@@ -385,6 +400,17 @@ pub trait ProviderManagementService: Send + Sync {
         &self,
         command: DeleteProviderBotCommand,
     ) -> ServiceResult<DeleteProviderBotOutcome>;
+
+    async fn delete_provider_bot_channel_bindings(
+        &self,
+        command: DeleteProviderBotChannelBindingsCommand,
+    ) -> ServiceResult<DeleteProviderBotChannelBindingsOutcome> {
+        let _ = command;
+        Err(crate::ServiceError::InvalidOperation {
+            message: "delete_provider_bot_channel_bindings is not configured".to_string(),
+            request_id: None,
+        })
+    }
 
     async fn update_provider_bot(
         &self,

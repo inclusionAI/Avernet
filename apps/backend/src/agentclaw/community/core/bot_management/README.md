@@ -51,6 +51,8 @@ provides:
   - CollaborationRepairService
   - notify_bot_ownership_sync
   - bcn_bot_reference
+  - bcn_channel_binding_targets
+  - channel_cleanup_identity_ids
   - provider_address_kwargs
   - "OwnerHandoffServiceProtocol and durable OwnerHandoffService"
   - "BotService"
@@ -99,6 +101,7 @@ consumes:
   - "SpaceAccessServiceProtocol"
   - "CachePlugin quota lock"
   - "CapabilityDesiredStateRepositoryProtocol"
+  - "ChannelRepository"
   - "BotManagerSyncProtocol (api) — best-effort manager-set refresh after an owner handoff commits or a Bot's Space assignment changes"
 internal_dependencies:
   - agentclaw.community.core.bot_dormant
@@ -114,6 +117,7 @@ internal_dependencies:
   - agentclaw.community.core.bot_inventory
   - agentclaw.community.core.engine_runtime
   - agentclaw.community.core.repository.protocols.bot    # repository contracts consumed by this module
+  - agentclaw.community.core.repository.protocols.chat    # ChannelRepository for Bot deletion local channel cleanup
   - agentclaw.community.core.repository.protocols.devices    # repository contracts consumed by this module
   - agentclaw.community.core.repository.protocols.identity    # MCP execution identity carried into the restart Passport refresh
   - agentclaw.community.core.repository.protocols.platform    # repository contracts consumed by this module

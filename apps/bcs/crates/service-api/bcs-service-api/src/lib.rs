@@ -194,6 +194,7 @@ pub use onboard::{
 };
 pub use application::{
     ChatA2aGrayAdminService,
+    DeleteProviderBotChannelBindingsCommand, DeleteProviderBotChannelBindingsOutcome,
     DeleteProviderBotCommand, DeleteProviderBotOutcome,
     ProviderBotEventCommand, ProviderBotEventCredential,
     ProviderBotEventError, ProviderBotEventOutcome, ProviderBotEventService,

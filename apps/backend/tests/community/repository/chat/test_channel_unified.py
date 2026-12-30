@@ -281,3 +281,81 @@ def test_get_by_type_and_identity_ids_includes_stage(repo):
     stages = {r.identity_id: r.stage for r in rows}
     assert stages["user1"] == "verify"
     assert stages["user2"] == "online"
+
+
+def test_delete_by_bot_id_deletes_single_and_multiple_channels_scoped_strictly(repo):
+    # Target bot has multiple channel modes/types/stages across owner + entity identities.
+    ch_bcn_1 = _ins(
+        repo,
+        type="dingding",
+        identity_id="staff_u1",
+        bind_bot_id="bot_target",
+        config={"binding_mode": "bcn_gateway", "robot_code": "r1"},
+        stage="draft",
+    )
+    ch_bcn_2 = _ins(
+        repo,
+        type="dingding",
+        identity_id="u1",
+        bind_bot_id="bot_target",
+        config={"binding_mode": "bcn_gateway", "robot_code": "r2"},
+        stage=None,
+    )
+    ch_plugin = _ins(
+        repo,
+        type="feishu",
+        identity_id="staff_u1",
+        bind_bot_id="bot_target",
+        config={"binding_mode": "plugin"},
+        stage="online",
+    )
+    # Other bot for same user, shared default identity, and another user's bot must stay intact.
+    ch_other_bot = _ins(
+        repo,
+        type="dingding",
+        identity_id="staff_u1",
+        bind_bot_id="bot_other",
+        config={"binding_mode": "bcn_gateway", "robot_code": "r_other"},
+    )
+    ch_shared_default = _ins(
+        repo,
+        type="dingding",
+        identity_id="aideskdingding",
+        bind_bot_id="bot_target",
+        config={"binding_mode": "bcn_gateway"},
+    )
+    ch_other_user = _ins(
+        repo,
+        type="dingding",
+        identity_id="staff_u2",
+        bind_bot_id="bot_target",
+        config={"binding_mode": "bcn_gateway"},
+    )
+
+    deleted = repo.delete_by_bot_id(
+        bind_bot_id="bot_target",
+        identity_ids=["staff_u1", "u1"],
+    )
+    assert deleted == 3
+    assert repo.get_by_id(ch_bcn_1).deleted == 1
+    assert repo.get_by_id(ch_bcn_2).deleted == 1
+    assert repo.get_by_id(ch_plugin).deleted == 1
+    assert repo.get_by_id(ch_other_bot).deleted == 0
+    assert repo.get_by_id(ch_shared_default).deleted == 0
+    assert repo.get_by_id(ch_other_user).deleted == 0
+
+    # Repeat call is idempotent and returns 0.
+    assert (
+        repo.delete_by_bot_id(
+            bind_bot_id="bot_target",
+            identity_ids=["staff_u1", "u1"],
+        )
+        == 0
+    )
+
+
+def test_delete_by_bot_id_rejects_empty_scope(repo):
+    with pytest.raises(ValueError, match="bind_bot_id"):
+        repo.delete_by_bot_id(bind_bot_id="", identity_ids=["u1"])
+    with pytest.raises(ValueError, match="identity_ids"):
+        repo.delete_by_bot_id(bind_bot_id="bot1", identity_ids=["", "  "])

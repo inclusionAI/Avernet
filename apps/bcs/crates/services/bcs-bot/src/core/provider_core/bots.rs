@@ -222,6 +222,42 @@ impl ProviderBotCoreService for ProviderCore {
         self.bindings.get_binding_by_bot_uuid(bot_uuid).await
     }
 
+    async fn get_provider_bot_owner_by_bot_uuid(
+        &self,
+        bot_uuid: &str,
+    ) -> ServiceResult<Option<String>> {
+        if let Some(metadata) = &self.bot_providers {
+            if let Some(record) = metadata.get_provider_bot(bot_uuid).await? {
+                return Ok(Some(record.provider_id));
+            }
+        }
+        Ok(self
+            .bindings
+            .get_binding_by_bot_uuid(bot_uuid)
+            .await?
+            .map(|binding| binding.provider_id))
+    }
+
+    async fn get_provider_bot_uuid_by_ref(
+        &self,
+        provider_id: &str,
+        provider_bot_ref: &str,
+    ) -> ServiceResult<Option<String>> {
+        if let Some(metadata) = &self.bot_providers {
+            if let Some(record) = metadata
+                .get_provider_bot_by_ref(provider_id, provider_bot_ref)
+                .await?
+            {
+                return Ok(Some(record.bot_uuid));
+            }
+        }
+        Ok(self
+            .bindings
+            .get_binding_by_provider_ref(provider_id, provider_bot_ref)
+            .await?
+            .map(|binding| binding.bot_uuid))
+    }
+
     async fn authenticate_static_bearer_event(
         &self,
         provider_id: &str,

@@ -28,6 +28,7 @@ def _make_service() -> BotCleanupService:
             )
         ),
         startup_script_purge=MagicMock(delete=MagicMock(return_value=True)),
+        channel_repo=MagicMock(delete_by_bot_id=MagicMock(return_value=0)),
     )
 
 
@@ -113,3 +114,29 @@ def test_bot_cleanup_stops_when_installations_cannot_be_purged():
     ]
     service._skill_set_repo.delete_by_bot_id.assert_not_called()
     service._skill_repo.delete_by_bot_id.assert_not_called()
+    service._channel_repo.delete_by_bot_id.assert_not_called()
+
+
+def test_bot_cleanup_removes_local_channels_and_skips_shared_default_identity():
+    service = _make_service()
+    service._channel_repo.delete_by_bot_id.return_value = 2
+
+    result = service.cleanup_single_bot_data("bot1", "owner1")
+
+    assert result["channels_deleted"] == 2
+    service._channel_repo.delete_by_bot_id.assert_called_once_with(
+        bind_bot_id="bot1",
+        identity_ids=["owner1"],
+    )
+
+    service._channel_repo.delete_by_bot_id.reset_mock()
+    service._channel_repo.delete_by_bot_id.return_value = 1
+    deleted = service.cleanup_bot_channels(
+        bot_id="bot1",
+        identity_ids=["owner1", "aideskdingding", "staff_owner1", "owner1"],
+    )
+    assert deleted == 1
+    service._channel_repo.delete_by_bot_id.assert_called_once_with(
+        bind_bot_id="bot1",
+        identity_ids=["owner1", "staff_owner1"],
+    )

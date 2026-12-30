@@ -50,9 +50,12 @@ def lifecycle(publication):
     grants = Mock()
     grants.revoke_all_for_bot.return_value = 0
     bot_service._bot_app_grant_provider = lambda: grants
+    channel_repo = Mock()
+    channel_repo.delete_by_bot_id.return_value = 0
     bot_service._cleanup_service = BotCleanupService(
         skill_repo=skills, skill_set_repo=SkillSetRepository(publication.database),
         desired_state_repo=desired, startup_script_purge=purge,
+        channel_repo=channel_repo,
     )
     bot_service._bcn_service = Mock()
     bot_service._restart_lock_repo = Mock()

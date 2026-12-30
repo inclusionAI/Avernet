@@ -416,6 +416,27 @@ pub trait ProviderBotCoreService: Send + Sync {
         })
     }
 
+    async fn get_provider_bot_owner_by_bot_uuid(
+        &self,
+        bot_uuid: &str,
+    ) -> ServiceResult<Option<String>> {
+        Ok(self
+            .get_provider_bot_binding_by_bot_uuid(bot_uuid)
+            .await?
+            .map(|binding| binding.provider_id))
+    }
+
+    async fn get_provider_bot_uuid_by_ref(
+        &self,
+        provider_id: &str,
+        provider_bot_ref: &str,
+    ) -> ServiceResult<Option<String>> {
+        Ok(self
+            .get_provider_bot_binding_by_ref(provider_id, provider_bot_ref)
+            .await?
+            .map(|binding| binding.bot_uuid))
+    }
+
     async fn authenticate_static_bearer_event(
         &self,
         provider_id: &str,

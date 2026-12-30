@@ -24,6 +24,10 @@ from agentclaw.community.log import get_logger
 from agentclaw.community.plugin_api.http_client import HttpClient
 from agentclaw.community.utils.env_utils import get_current_env
 
+from agentclaw.community.core.bot_management.services.bcn_channel_cleanup import (
+    delete_provider_bot_channel_bindings_request,
+    delete_provider_bot_request,
+)
 from agentclaw.community.core.bot_management.services.bcn_roster import BcnRosterMixin
 # Typed transport definitions (moved out of this module and re-exported from
 # here so historical ``from ...bcn_service import BcnServiceError`` keeps
@@ -558,96 +562,38 @@ class BcnService(BcnRosterMixin):
         """逻辑删除 Provider Bot 绑定。
 
         调用 BCN 的 DELETE /providers/{provider_id}/bots/{provider_bot_ref} 接口。
-
-        Args:
-            provider_bot_ref: Stable service address supplied from a resolved Bot.
-                Omission preserves legacy Owner-qualified personal/desktop calls.
-            teamclaw_bot_uuid: TC 的 bot uuid (例如 "20260611_d5v7rui3")
-            owner_workno: bot 所有者工号 (例如 "100000")
-
-        Returns:
-            BCN 删除结果摘要。dev / local 环境无 provider 凭据时返回 skipped=True。
-
-        Raises:
-            BcnServiceError: 4xx/5xx / 超时 / 其他网络异常
         """
-        if provider_bot_ref is None:
-            provider_bot_ref = f"{teamclaw_bot_uuid}:{owner_workno}"
-        elif not provider_bot_ref.strip() or not provider_bot_ref.startswith(f"{teamclaw_bot_uuid}:"):
-            raise BcnServiceError("Invalid provider_bot_ref")
-        env = get_current_env()
-
-        provider_cfg = _get_provider_config(env, self._config)
-        if not provider_cfg:
-            logger.info(
-                f"[BcnService.delete_provider_bot] env={env} skipped "
-                f"(no provider credentials), provider_bot_ref={provider_bot_ref}"
-            )
-            return {
-                "deleted": False,
-                "provider_id": "",
-                "provider_bot_ref": provider_bot_ref,
-                "skipped": True,
-            }
-
-        provider_id = provider_cfg["provider_id"]
-        provider_admin_token = provider_cfg["provider_admin_token"]
-        path = f"/providers/{provider_id}/bots/{provider_bot_ref}"
-        headers = {
-            "Authorization": f"Bearer {provider_admin_token}",
-        }
-        logger.info(
-            f"[BcnService.delete_provider_bot] DELETE {path} "
-            f"provider_bot_ref={provider_bot_ref}"
+        return delete_provider_bot_request(
+            http=self._http,
+            config=self._config,
+            timeout=self._timeout,
+            env=get_current_env(),
+            teamclaw_bot_uuid=teamclaw_bot_uuid,
+            owner_workno=owner_workno,
+            provider_bot_ref=provider_bot_ref,
         )
 
-        try:
-            response = self._http.delete(path, headers=headers, timeout=self._timeout)
-            response.raise_for_status()
-            logger.info(
-                f"[BcnService.delete_provider_bot] OK "
-                f"provider_bot_ref={provider_bot_ref}"
-            )
-            return {
-                "deleted": True,
-                "provider_id": provider_id,
-                "provider_bot_ref": provider_bot_ref,
-            }
+    def delete_provider_bot_channel_bindings(
+        self,
+        *,
+        teamclaw_bot_uuid: str,
+        owner_workno: str,
+        provider_bot_ref: str | None = None,
+    ) -> Dict[str, Any]:
+        """幂等清理指定 Provider Bot 的 BCN 渠道绑定。
 
-        except httpx.HTTPStatusError as e:
-            error_body = e.response.text[:500] if e.response else "No response"
-            status = e.response.status_code if e.response else "N/A"
-            logger.error(
-                f"[BcnService.delete_provider_bot] HTTP error: "
-                f"status={status} body={error_body} "
-                f"provider_bot_ref={provider_bot_ref}"
-            )
-            raise bcn_http_error(
-                "BCN delete_provider_bot HTTP error",
-                e.response.status_code if e.response else None,
-            )
-        except httpx.TimeoutException as e:
-            logger.error(
-                f"[BcnService.delete_provider_bot] Timeout: {e} "
-                f"provider_bot_ref={provider_bot_ref}"
-            )
-            raise BcnRequestError(
-                DeliveryFailure.UNKNOWN,
-                "timeout",
-                f"BCN delete_provider_bot timeout: {e}",
-            )
-        except BcnServiceError:
-            raise
-        except Exception as e:
-            logger.error(
-                f"[BcnService.delete_provider_bot] Unexpected error: {e} "
-                f"provider_bot_ref={provider_bot_ref}"
-            )
-            raise BcnRequestError(
-                DeliveryFailure.UNKNOWN,
-                "unknown",
-                f"BCN delete_provider_bot error: {e}",
-            )
+        调用 BCN 的 DELETE /providers/{provider_id}/bots/{provider_bot_ref}/channel-bindings。
+        旧版 BCS 未暴露该接口返回 404 时平滑降级为 unsupported=True。
+        """
+        return delete_provider_bot_channel_bindings_request(
+            http=self._http,
+            config=self._config,
+            timeout=self._timeout,
+            env=get_current_env(),
+            teamclaw_bot_uuid=teamclaw_bot_uuid,
+            owner_workno=owner_workno,
+            provider_bot_ref=provider_bot_ref,
+        )
 
     def sync_bot_caller_config(
         self,

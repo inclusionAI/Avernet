@@ -7,7 +7,9 @@ use bcs_service_api::types::{ProviderBotDetail, ProviderBotLookup};
 use bcs_service_api::{
     ActorKind, BotCatalogCleanupPort, BotControlPlaneCoreService, BotRegistryCoreService,
     BotTaskModesQuery,
-    ChannelBindingCleanupPort, DeleteProviderBotCommand, DeleteProviderBotOutcome,
+    ChannelBindingCleanupPort,
+    DeleteProviderBotChannelBindingsCommand, DeleteProviderBotChannelBindingsOutcome,
+    DeleteProviderBotCommand, DeleteProviderBotOutcome,
     NoopBotCatalogCleanupPort, NoopChannelBindingCleanupPort,
     ProviderBotBinding,
     ProviderBotCoreService,
@@ -68,10 +70,63 @@ impl ProviderManagement {
         self
     }
 
-    async fn cleanup_deleted_bot(&self, bot_uuid: &str) -> ServiceResult<()> {
+    async fn has_foreign_provider_binding(
+        &self,
+        provider_id: &str,
+        bot_id: &str,
+    ) -> ServiceResult<bool> {
+        Ok(self
+            .provider_bot_core
+            .get_provider_bot_owner_by_bot_uuid(bot_id)
+            .await?
+            .is_some_and(|owner_provider_id| owner_provider_id != provider_id))
+    }
+
+    async fn can_clean_extra_provider_ref_bindings(
+        &self,
+        provider_id: &str,
+        provider_bot_ref: &str,
+        allow_unbound_owner_suffixed_bot: bool,
+    ) -> ServiceResult<bool> {
+        if provider_bot_ref.trim().is_empty() {
+            return Ok(false);
+        }
+        if self.has_foreign_provider_binding(provider_id, provider_bot_ref).await? {
+            return Ok(false);
+        }
+        if allow_unbound_owner_suffixed_bot
+            && bcs_service_api::core::provider::is_owner_suffixed_bot_id(provider_bot_ref)
+        {
+            return Ok(true);
+        }
+        // For non-allowlisted providers, only clean bindings stored under
+        // provider_bot_ref when no distinct active bot owns that exact ID.
+        Ok(self.registry.try_get(provider_bot_ref).await?.is_none())
+    }
+
+    async fn cleanup_deleted_bot_with_ref(
+        &self,
+        bot_uuid: &str,
+        provider_id: &str,
+        provider_bot_ref: &str,
+        allow_unbound_owner_suffixed_bot: bool,
+    ) -> ServiceResult<()> {
         self.channel_binding_cleanup
             .delete_bindings_for_bot(bot_uuid)
             .await?;
+        if provider_bot_ref != bot_uuid
+            && self
+                .can_clean_extra_provider_ref_bindings(
+                    provider_id,
+                    provider_bot_ref,
+                    allow_unbound_owner_suffixed_bot,
+                )
+                .await?
+        {
+            self.channel_binding_cleanup
+                .delete_bindings_for_bot(provider_bot_ref)
+                .await?;
+        }
         self.bot_catalog_cleanup.delete_bot(bot_uuid).await
     }
 
@@ -600,7 +655,7 @@ impl ProviderManagementService for ProviderManagement {
         // authority cleanup and retire audit in one store
         // transaction. No ordinary delete is chained after a
         // committed Provider deletion.
-        let retirement = self
+        let retirement = match self
             .provider_bot_core
             .retire_registered_bot(RetireProviderBotParams {
                 provider_id: command.provider_id.clone(),
@@ -608,7 +663,43 @@ impl ProviderManagementService for ProviderManagement {
                 provider_bot_ref: command.provider_bot_ref.clone(),
                 allow_unbound_owner_suffixed_bot: command.allow_unbound_owner_suffixed_bot,
             })
-            .await?;
+            .await
+        {
+            Ok(retirement) => retirement,
+            Err(err @ (ServiceError::BotNotFound(_) | ServiceError::BotNotRegistered(_))) => {
+                // Even when the bot was never registered in BCS, clean any
+                // orphaned channel bindings targeting this allowlisted
+                // provider's owner-suffixed ref (without touching foreign
+                // providers' bots).
+                if command.allow_unbound_owner_suffixed_bot
+                    && bcs_service_api::core::provider::is_owner_suffixed_bot_id(
+                        &command.provider_bot_ref,
+                    )
+                    && !self
+                        .has_foreign_provider_binding(
+                            &command.provider_id,
+                            &command.provider_bot_ref,
+                        )
+                        .await?
+                {
+                    let deleted_bindings = self
+                        .channel_binding_cleanup
+                        .delete_bindings_for_bot(&command.provider_bot_ref)
+                        .await?;
+                    if deleted_bindings > 0 {
+                        tracing::info!(
+                            request_id = %bcs_observability::CurrentRequestId,
+                            provider_id = %command.provider_id,
+                            provider_bot_ref = %command.provider_bot_ref,
+                            deleted_bindings,
+                            "cleaned orphaned channel bindings for unregistered provider bot"
+                        );
+                    }
+                }
+                return Err(err);
+            }
+            Err(error) => return Err(error),
+        };
 
         // Post-commit (spec §7.1): invalidate the
         // runtime/token/metadata caches FIRST — a stale
@@ -616,7 +707,15 @@ impl ProviderManagementService for ProviderManagement {
         // before the tombstone — then run the existing
         // external cleanup.
         self.registry.soft_delete(&retirement.bot_id).await;
-        if let Err(error) = self.cleanup_deleted_bot(&retirement.bot_id).await {
+        if let Err(error) = self
+            .cleanup_deleted_bot_with_ref(
+                &retirement.bot_id,
+                &command.provider_id,
+                &command.provider_bot_ref,
+                command.allow_unbound_owner_suffixed_bot,
+            )
+            .await
+        {
             // Stable `retirement_cleanup_pending`: the
             // durable retirement is committed and is NEVER
             // rolled back, but the caller does NOT get a
@@ -645,6 +744,100 @@ impl ProviderManagementService for ProviderManagement {
             provider_id: command.provider_id,
             provider_bot_ref: command.provider_bot_ref,
             deleted: retirement.changed,
+        })
+    }
+
+    async fn delete_provider_bot_channel_bindings(
+        &self,
+        command: DeleteProviderBotChannelBindingsCommand,
+    ) -> ServiceResult<DeleteProviderBotChannelBindingsOutcome> {
+        self.ensure_provider_admin_active(&command.provider_id, &command.provider_admin_token)
+            .await?;
+        let provider_bot_ref = command.provider_bot_ref.as_str();
+        let valid_ref = !provider_bot_ref.is_empty()
+            && provider_bot_ref.len() <= 256
+            && provider_bot_ref
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | ':'));
+        if !valid_ref {
+            return Err(ServiceError::InvalidOperation {
+                message: format!("invalid provider_bot_ref: '{provider_bot_ref}'"),
+                request_id: None,
+            });
+        }
+
+        let mut targets: Vec<String> = Vec::new();
+        if let Some(bot_uuid) = self
+            .provider_bot_core
+            .get_provider_bot_uuid_by_ref(&command.provider_id, provider_bot_ref)
+            .await?
+        {
+            if !targets.contains(&bot_uuid) {
+                targets.push(bot_uuid);
+            }
+        }
+        if let Some(control_plane) = self.control_plane.as_ref() {
+            let env = bcs_config::resolve_env_str();
+            if let Some(detail) = control_plane
+                .find_provider_bot(
+                    &command.provider_id,
+                    &ProviderBotLookup::ProviderBotRef(provider_bot_ref.to_string()),
+                    &env,
+                )
+                .await?
+            {
+                if !targets.contains(&detail.bot_uuid) {
+                    targets.push(detail.bot_uuid);
+                }
+            }
+        }
+
+        if !targets.is_empty() {
+            if !targets.iter().any(|target| target == provider_bot_ref)
+                && self
+                    .can_clean_extra_provider_ref_bindings(
+                        &command.provider_id,
+                        provider_bot_ref,
+                        command.allow_unbound_owner_suffixed_bot,
+                    )
+                    .await?
+            {
+                targets.push(provider_bot_ref.to_string());
+            }
+        } else {
+            if !command.allow_unbound_owner_suffixed_bot {
+                return Err(ServiceError::Forbidden(
+                    "provider is not allowed to clean channel bindings for an unregistered bot target"
+                        .to_string(),
+                ));
+            }
+            if !bcs_service_api::core::provider::is_owner_suffixed_bot_id(provider_bot_ref) {
+                return Err(ServiceError::InvalidOperation {
+                    message: "provider_bot_ref must be owner-suffixed for unbound channel binding cleanup"
+                        .to_string(),
+                    request_id: None,
+                });
+            }
+            if self
+                .has_foreign_provider_binding(&command.provider_id, provider_bot_ref)
+                .await?
+            {
+                return Err(ServiceError::Forbidden("provider_id_mismatch".to_string()));
+            }
+            targets.push(provider_bot_ref.to_string());
+        }
+
+        let mut deleted_count = 0u64;
+        for target in &targets {
+            deleted_count += self
+                .channel_binding_cleanup
+                .delete_bindings_for_bot(target)
+                .await?;
+        }
+        Ok(DeleteProviderBotChannelBindingsOutcome {
+            provider_id: command.provider_id,
+            provider_bot_ref: command.provider_bot_ref,
+            deleted_count,
         })
     }
 

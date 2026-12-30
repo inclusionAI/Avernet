@@ -17,6 +17,7 @@ from agentclaw.community.core.repository.protocols.skill_center import SkillRepo
 from agentclaw.community.core.repository.protocols.capability_desired_state import (
     CapabilityDesiredStateRepositoryProtocol,
 )
+from agentclaw.community.core.repository.protocols.chat import ChannelRepository
 from agentclaw.community.utils.env_utils import get_current_env
 
 logger = get_logger()
@@ -32,6 +33,7 @@ class BotCleanupService:
         skill_set_repo: SkillSetRepository,
         desired_state_repo: CapabilityDesiredStateRepositoryProtocol,
         startup_script_purge: StartupScriptPurgeProtocol,
+        channel_repo: ChannelRepository,
     ):
         """
         Args:
@@ -40,11 +42,29 @@ class BotCleanupService:
             desired_state_repo: Bot lifecycle 的 Skill/MCP Installation 清理入口
             startup_script_purge: 启动脚本的删除side。必填而非可选——漏接的后果
                 是脚本行静默残留，正是本次要修的问题本身。
+            channel_repo: ChannelRepository 实例（支持 delete_by_bot_id）
         """
         self._skill_repo = skill_repo
         self._skill_set_repo = skill_set_repo
         self._desired_state_repo = desired_state_repo
         self._startup_script_purge = startup_script_purge
+        self._channel_repo = channel_repo
+
+    def cleanup_bot_channels(self, *, bot_id: str, identity_ids: list[str]) -> int:
+        """逻辑删除指定 Bot 在 ac_channel_config 中的全部渠道配置记录。"""
+        scoped = list(
+            dict.fromkeys(
+                item.strip()
+                for item in identity_ids
+                if item and item.strip() and item.strip() != "aideskdingding"
+            )
+        )
+        if not scoped:
+            return 0
+        return self._channel_repo.delete_by_bot_id(
+            bind_bot_id=bot_id,
+            identity_ids=scoped,
+        )
 
     def purge_startup_script(self, *, entity_id: str, bot_id: str) -> bool:
         """删除 Bot 存储的启动脚本。**失败向上抛，不吞。**
@@ -87,6 +107,7 @@ class BotCleanupService:
             "resources_deleted": 0,
             "skill_installations_deleted": 0,
             "mcp_installations_deleted": 0,
+            "channels_deleted": 0,
             "errors": [],
         }
 
@@ -123,9 +144,21 @@ class BotCleanupService:
             logger.error(f"[BotCleanupService] {error_msg}")
             result["errors"].append(error_msg)
 
+        # 4. Logical delete local channel rows bound to this Bot + owner scope.
+        try:
+            result["channels_deleted"] = self.cleanup_bot_channels(
+                bot_id=bot_id,
+                identity_ids=[user_id],
+            )
+        except Exception as e:
+            error_msg = f"Cleanup channels error for bot {bot_id}: {e}"
+            logger.error(f"[BotCleanupService] {error_msg}")
+            result["errors"].append(error_msg)
+
         logger.info(
             f"[BotCleanupService] Cleanup completed for bot {bot_id}: "
-            f"skills={result['skills_deleted']}, skill_sets={result['skill_sets_deleted']}"
+            f"skills={result['skills_deleted']}, skill_sets={result['skill_sets_deleted']}, "
+            f"channels={result['channels_deleted']}"
         )
 
         return result
