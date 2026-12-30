@@ -47,6 +47,7 @@ from agentclaw.community.core.mcp.services.repositories import BotMCPProvider
 from agentclaw.community.core.devices.services.device_sync import DeviceSync
 from agentclaw.community.core.devices.services.mcp_device_payload import (
     format_safe_mcp_error_digest,
+    is_payload_prep_delivery_failure,
 )
 from agentclaw.community.core.repository.protocols.bot import UserMCPConfigRepository
 from agentclaw.community.plugin_api.mcp_center import MCPCenterPlugin
@@ -751,10 +752,22 @@ class MCPSyncService(MCPSyncServiceProtocol):
                 except DeviceOfflineError as exc:
                     return offline_bot_sync_result(bot_id, exc)
                 except Exception as e:
-                    logger.error(
-                        "[MCPSyncService] 同步到 bot=%s 异常: %s",
-                        bot_id, format_safe_mcp_error_digest(e),
-                    )
+                    # A payload-prep delivery failure (e.g. MISSING_ENDPOINT —
+                    # the MCP Center has no usable endpoint for the target env)
+                    # is a steady-state config skip, not a runtime fault; treat
+                    # it like a offline device and warn instead of ERROR so it
+                    # does not pollute the CDO ONLINE_ERROR alert channel.
+                    if is_payload_prep_delivery_failure(e):
+                        logger.warning(
+                            "[MCPSyncService] 跳过 bot=%s MCP 同步: error=%s "
+                            "(no usable endpoint; check MCP Center config)",
+                            bot_id, format_safe_mcp_error_digest(e),
+                        )
+                    else:
+                        logger.error(
+                            "[MCPSyncService] 同步到 bot=%s 异常: %s",
+                            bot_id, format_safe_mcp_error_digest(e),
+                        )
                     return {"bot_id": bot_id, "synced": False, "error": str(e)}
 
         sync_results = list(await asyncio.gather(*(_sync_one(bot_id) for bot_id in bot_ids)))

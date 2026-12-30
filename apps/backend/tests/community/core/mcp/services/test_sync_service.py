@@ -13,6 +13,7 @@ state persists and each delivery outcome is returned to the caller.
 The plugin's MCP methods are **synchronous** (the service wraps them in
 ``asyncio.to_thread``), so the doubles use plain ``MagicMock``.
 """
+import logging
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -1852,3 +1853,46 @@ class TestErrorDigestInLogs:
         joined = "\n".join(messages)
         for forbidden in ("secret-token-xyz", "sk-test-999", "example.com"):
             assert forbidden not in joined
+
+    @pytest.mark.asyncio
+    async def test_per_bot_payload_prep_reason_logs_warning_not_error(self, caplog):
+        # MISSING_ENDPOINT (the MCP Center has no usable endpoint for the
+        # target env) is a steady-state config skip, not a runtime fault. The
+        # per-bot fan-out must not put it on the ERROR/CDO ONLINE_ERROR channel;
+        # the bot still records a failed delivery with the typed reason text.
+        from agentclaw.community.core.devices.services.mcp_device_payload import (
+            McpDeliveryReasonError,
+        )
+
+        plugin = _make_plugin(sync_single_mcp=MagicMock(
+            side_effect=McpDeliveryReasonError(
+                "MISSING_ENDPOINT",
+                "MCP服务器 mcp.x 没有可用的PROD环境端点(OFFICE/INTERNET网络)，请检查MCP Center配置",
+            )
+        ))
+        resolver, dispatcher, _ = _make_resolver_and_dispatcher(plugin=plugin)
+        bot_repo = MagicMock()
+        bot_repo.list_by_entity.return_value = (1, [{"bot_id": "bot1"}])
+        service = _make_sync_service(
+            bot_repository=bot_repo, resolver=resolver, dispatcher=dispatcher,
+        )
+
+        with caplog.at_level("DEBUG"):
+            result = await service.sync_mcp_detail_to_all_bots(
+                user_id="u1", server_code="mcp.x", mcp_data={"server_code": "mcp.x"},
+                entity_id="100", entity_type="staff",
+            )
+
+        assert result["success"] is True  # multi-bot fan-out is best-effort
+        item = result["sync_results"][0]
+        assert item["synced"] is False
+        assert "没有可用的PROD环境端点" in item["error"]
+        assert not [
+            rec for rec in caplog.records if rec.levelno >= logging.ERROR
+        ], "MISSING_ENDPOINT is a steady-state config skip, not a runtime fault"
+        assert any(
+            rec.levelno == logging.WARNING
+            and "no usable endpoint" in rec.getMessage()
+            and "McpDeliveryReasonError (MISSING_ENDPOINT)" in rec.getMessage()
+            for rec in caplog.records
+        )

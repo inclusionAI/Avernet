@@ -27,6 +27,20 @@ ALLOWED_MCP_DELIVERY_REASONS: frozenset[str] = frozenset({
     "PAYLOAD_PREPARE_FAILED",
 })
 
+#: Typed delivery reasons raised *before* any device round trip — the
+#: requested MCP has no usable endpoint for the target env in MCP Center, or
+#: the payload could not be prepared from its config. These are deterministic
+#: config-level skips, not transport/runtime faults: MCP Center simply hasn't
+#: published the endpoint (and may never). Like a offline machine, they are a
+#: known steady state, so callers de-escalate them to WARNING instead of the
+#: ERROR alert channel (CDO ONLINE_ERROR 误报) — see ``DeviceOfflineError``
+#: handling. Transport-level reasons (HTTP_*, NETWORK_ERROR, TIMEOUT ...) stay
+#: ERROR, since they signal a real delivery failure worth aggregating.
+PAYLOAD_PREP_DELIVERY_REASONS: frozenset[str] = frozenset({
+    "MISSING_ENDPOINT",
+    "PAYLOAD_PREPARE_FAILED",
+})
+
 
 class McpDeliveryReasonError(RuntimeError):
     """Typed MCP delivery failure carrying a bounded, secret-free reason code.
@@ -62,6 +76,25 @@ def format_safe_mcp_error_digest(exc: BaseException) -> str:
     if isinstance(exc, McpDeliveryReasonError):
         return f"{type(exc).__name__} ({exc.safe_reason})"
     return type(exc).__name__
+
+
+def is_payload_prep_delivery_failure(exc: BaseException) -> bool:
+    """True if ``exc`` is a typed delivery failure caused by a config-level
+    payload-preparation skip rather than a transport/runtime fault.
+
+    The reason is one of :data:`PAYLOAD_PREP_DELIVERY_REASONS` (e.g.
+    ``MISSING_ENDPOINT`` — the MCP Center has no usable endpoint for the
+    requested env). The caller still re-raises ``exc`` so the per-MCP / per-Bot
+    projection records the skip, but logs it at WARNING — the same treatment
+    given a offline device — so a steady-state config gap does not pollute the
+    ERROR alert channel (CDO ONLINE_ERROR 误报). Transport-level
+    ``McpDeliveryReasonError`` reasons stay ERROR, since they signal a real
+    delivery failure worth aggregating.
+    """
+    return (
+        isinstance(exc, McpDeliveryReasonError)
+        and exc.safe_reason in PAYLOAD_PREP_DELIVERY_REASONS
+    )
 
 
 class DeviceMCPConfig:
