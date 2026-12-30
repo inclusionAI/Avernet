@@ -758,8 +758,8 @@ async fn first_gateway_card_preserves_registered_agentpass_identity() {
     let mut config = sqlite_server_config(dir.path(), &path);
     config.security.outbound_url.block_private_networks = false;
     config.security.outbound_url.allow_loopback = true;
-    let (addr, server, state) = BcsServer::new_with_storage(config).await.unwrap()
-        .run_on_random_port_with_state().await.unwrap();
+    let (addr, server, state, router) = BcsServer::new_with_storage(config).await.unwrap()
+        .run_on_random_port_with_state_and_router().await.unwrap();
     let providers = &state.services.provider_management;
     let provider = providers.register_provider(bcs_service_api::RegisterProviderCommand {
         name: "Gateway provider".into(), slug: Some("gateway-provider".into()),
@@ -788,15 +788,22 @@ async fn first_gateway_card_preserves_registered_agentpass_identity() {
     assert_db_agent_code_synced(&db, id, PROVIDER_AGENT_CODE, "before card").await;
     assert_bots_me_registered(&client, addr, "gateway", "before card", PROVIDER_AGENTPASS, id, PROVIDER_AGENT_CODE).await;
 
-    let response = client.put(format!("http://{addr}/providers/{}/bots/{id}/a2a", provider.provider_id))
-        .bearer_auth(&provider.provider_admin_token)
-        .json(&json!({"agent_card": {
+    let request = axum::http::Request::builder()
+        .method("PUT")
+        .uri(format!("/providers/{}/bots/{id}/a2a", provider.provider_id))
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {}", provider.provider_admin_token))
+        .body(axum::body::Body::from(json!({"agent_card": {
             "name":"GatewayBot", "description":"First card", "version":"1.0",
             "supportedInterfaces":[{"url":"http://127.0.0.1:9/agent","protocolBinding":"HTTP+JSON","protocolVersion":"1.0"}],
             "capabilities":{"streaming":true}, "defaultInputModes":["text/plain"], "defaultOutputModes":["text/plain"],
             "skills":[{"id":"lookup","name":"Lookup","description":"Lookup","tags":[]}]
-        }})).send().await.unwrap();
-    assert_eq!(response.status(), reqwest::StatusCode::OK, "{}", response.text().await.unwrap());
+        }}).to_string()))
+        .unwrap();
+    let response = tower::ServiceExt::oneshot(router.clone(), request).await.unwrap();
+    let status = response.status();
+    let body = axum::body::to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+    assert_eq!(status, axum::http::StatusCode::OK, "{}", String::from_utf8_lossy(&body));
     assert_db_agent_code_synced(&db, id, PROVIDER_AGENT_CODE, "after card").await;
     assert_bots_me_registered(&client, addr, "gateway", "after card", PROVIDER_AGENTPASS, id, PROVIDER_AGENT_CODE).await;
     server.abort();
