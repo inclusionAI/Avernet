@@ -194,6 +194,14 @@ def _definition_name_resolver(svc, tenant: str, owner_id: str):
     return resolve
 
 
+def _is_owned(run, owner_id: str) -> bool:
+    """Whether ``run`` belongs to ``owner_id``, or predates ownership records."""
+    if run is None:
+        return False
+    run_owner = (getattr(run, "owner_id", "") or "").strip()
+    return not run_owner or run_owner == owner_id
+
+
 def _owned_or_404(run, owner_id: str) -> None:
     """Refuse a run the caller does not own, exactly as if it did not exist.
 
@@ -202,10 +210,7 @@ def _owned_or_404(run, owner_id: str) -> None:
     ownership scoping is meant to withhold. Runs predating ``owner_id`` carry an
     empty value and stay readable rather than disappearing.
     """
-    if run is None:
-        raise HTTPException(status_code=404, detail="run not found")
-    run_owner = (getattr(run, "owner_id", "") or "").strip()
-    if run_owner and run_owner != owner_id:
+    if not _is_owned(run, owner_id):
         raise HTTPException(status_code=404, detail="run not found")
 
 
@@ -517,13 +522,17 @@ async def stream_run(
     tenant: TenantQuery,
     principal: PrincipalDep,
 ) -> StreamingResponse:
+    # Ownership rides the same answer as a missing run. This route reports
+    # "missing" inside the stream rather than at the status line, so refusing
+    # a non-owner with a 404 here would confirm to them that the id exists —
+    # the one thing the neighbouring single-run routes take care not to say.
     def _sse(event: str, data: dict) -> str:
         evt = StreamEventDTO(event=event, run_id=run_id, data=data)
         return f"event: {evt.event}\ndata: {evt.model_dump_json()}\n\n"
 
     async def generate():
         run = svc.get_run(run_id, tenant)
-        if run is None:
+        if not _is_owned(run, principal.user_id):
             yield "event: error\ndata: " + json.dumps({"error": "not found"}) + "\n\n"
             return
         yield _sse("status", {"status": run.status.value})
@@ -589,8 +598,7 @@ async def report(
     principal: PrincipalDep,
 ) -> HTMLResponse:
     run = svc.get_run(run_id, tenant)
-    if run is None:
-        raise HTTPException(status_code=404, detail="run not found")
+    _owned_or_404(run, principal.user_id)
     return HTMLResponse(
         _render_report(run),
         headers={"Cache-Control": "no-store"},

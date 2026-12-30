@@ -31,7 +31,6 @@ from agentclaw.community.core.agentswarm.domain import models as dm
 from tests.community.adapters.http.agentswarm.principal_doubles import (
     RejectingCaller,
     attach_caller,
-    verified_caller,
 )
 from agentclaw.community.core.agentswarm.service.protocols import (
     AgentSwarmConfigError, AgentDetailItem, AgentEvent, AgentMessageDetail,
@@ -349,6 +348,44 @@ class TestOwnershipIsolation:
         ).status_code == 404
         # The mutation is never attempted.
         assert stub.cancelled == []
+
+    def test_a_run_owned_by_someone_else_has_no_report(self, client, stub):
+        # The report is the widest read on this surface: goal, status and
+        # terminal reason in one document. A refusal must not smuggle any of
+        # it into the error body.
+        stub.run = _with_owner(stub.run, "someone-else")
+        resp = client.get(
+            "/openapi/v1/agentswarm/runs/run-1/report", params={"tenant": TENANT}
+        )
+        assert resp.status_code == 404
+        assert "analyze the build logs" not in resp.text
+
+    def test_a_run_owned_by_someone_else_has_no_event_stream(self, client, stub):
+        # Same answer an unknown id gets: this route reports "missing" in an
+        # event frame, so a richer refusal would confirm the run exists to a
+        # caller who cannot read it.
+        stub.run = _with_owner(stub.run, "someone-else")
+        with client.stream(
+            "GET", "/openapi/v1/agentswarm/runs/run-1/events",
+            params={"tenant": TENANT},
+        ) as resp:
+            events = _read_sse(resp)
+        assert events == [("error", {"error": "not found"})]
+        # Nothing about the run was read: no status, agent or gate frames.
+        assert stub.run_events_calls == []
+
+    def test_the_callers_own_run_still_streams_and_reports(self, client, stub):
+        stub.run = _with_owner(stub.run, "staff-1")
+        with client.stream(
+            "GET", "/openapi/v1/agentswarm/runs/run-1/events",
+            params={"tenant": TENANT},
+        ) as resp:
+            assert resp.status_code == 200
+            events = _read_sse(resp)
+        assert events[0][0] == "status"
+        assert client.get(
+            "/openapi/v1/agentswarm/runs/run-1/report", params={"tenant": TENANT}
+        ).status_code == 200
 
     def test_the_callers_own_run_is_served(self, client, stub):
         stub.run = _with_owner(stub.run, "staff-1")
