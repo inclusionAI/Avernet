@@ -143,7 +143,7 @@ describe('ContextCompressionExperimentView', () => {
     await screen.findByText(/Case 明细仅显示当前页/)
 
     fireEvent.click(pager('Case').getByRole('button', { name: '下一页' }))
-    expect((await screen.findAllByText('case-page-two')).length).toBeGreaterThan(0)
+    expect(await screen.findAllByText('case-page-two')).toHaveLength(2)
     expect(pager('Case').getByRole('button', { name: '下一页' })).toBeDisabled()
     expect(request).toHaveBeenCalledWith(`${apiPath}/bench-1/cases?offset=2&limit=2`, { credentials: 'include' })
     fireEvent.click(screen.getByRole('button', { name: '查看 case' }))
@@ -158,7 +158,7 @@ describe('ContextCompressionExperimentView', () => {
     expect(screen.getByLabelText('location')).toHaveTextContent('benchMetricOffset=1')
     fireEvent.click(tab('Case 明细'))
     fireEvent.click(pager('Case').getByRole('button', { name: '上一页' }))
-    expect((await screen.findAllByText('case-a')).length).toBeGreaterThan(0)
+    expect(await screen.findAllByText('case-a')).toHaveLength(2)
 
     fireEvent.click(pager('运行列表').getByRole('button', { name: '下一页' }))
     expect(await screen.findByRole('heading', { name: '第二页实验' })).toBeInTheDocument()
