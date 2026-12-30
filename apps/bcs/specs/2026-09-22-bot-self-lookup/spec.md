@@ -36,13 +36,18 @@ first. Database and decoding failures remain errors.
 The dedicated `bcs_bots.agent_code` column is the sole authoritative source for
 SQL registration lookup and duplicate detection. The historical `bot_info.agent_code`
 SQL fallback was retired after backfilling legacy rows so MySQL/OceanBase queries
-use `idx_agent_code` directly without scanning unindexed JSON payloads. Any
-deployment with unbackfilled `agent_code IS NULL` rows must run the backfill
-checklist in `apps/bcs/docs/agent-code-column-lookup-rollout.md` before upgrading
-(WS reconnect backfill only self-heals unaffiliated, non-Provider rows when
-reconnecting with both non-empty `agent_token` and `agent_code_header`;
-Provider-affiliated unbackfilled rows are rejected by
-`BotCore::protect_provider_identity` and require Step 2 SQL backfill).
+use `idx_agent_code` directly (SQLite uses `idx_bots_agent_code`) without scanning
+unindexed JSON payloads. Routine UPDATEs with `caps.agent_code == None` omit both
+the dedicated `agent_code` column and `bot_info.$.agent_code` from `JSON_SET` (and
+`BotOnboarding::ensure_bot` carries forward any existing `agent_code` binding),
+so repeated `ensure` calls or stale capability snapshots keep column and JSON in
+sync across mixed deployments and rollback. Any deployment with unbackfilled
+`agent_code IS NULL` rows must run the backfill checklist in
+`apps/bcs/docs/agent-code-column-lookup-rollout.md` before upgrading (WS reconnect
+backfill only self-heals unaffiliated, non-Provider rows when reconnecting with
+both non-empty `agent_token` and `agent_code_header`; Provider-affiliated
+unbackfilled rows are rejected by `BotCore::protect_provider_identity` and require
+Step 2 SQL backfill).
 
 Legacy Bots can have null `name` or `summary`. Provider ID and reference come
 from persisted affiliation. Legacy delivery binding metadata is used only
@@ -86,14 +91,16 @@ unchanged, including fail-closed behavior when no verifier is installed.
 
 Each accepted credential costs one identity verification followed by one
 bounded registration DB read (`LIMIT 2`, at most two candidate rows returned)
-keyed on `bcs_bots.agent_code` (`idx_agent_code` on MySQL/OceanBase) with direct
-`b.is_deleted = 0` and `b.actor_kind = 'bot'` predicates.
+keyed on `bcs_bots.agent_code` (`idx_agent_code` on MySQL/OceanBase,
+`idx_bots_agent_code` on SQLite) with direct `b.is_deleted = 0` and
+`b.actor_kind = 'bot'` predicates.
 The Provider projection is part of that read. No transaction is held across
 identity verification. Authentication failures perform no registration read;
 storage failures are returned without retries. There are no writes or new
 caches. Concurrent requests each incur this cost, including repeated reads
-after a failure; native MySQL full-chain CI verifies `EXPLAIN` selects
-`idx_agent_code` with bounded rows examined on populated tables.
+after a failure; native MySQL full-chain CI captures the exact SQL emitted by
+`PersistentBotRepo` and verifies `EXPLAIN` selects `idx_agent_code` with bounded
+rows examined on populated tables.
 
 ## Validation
 

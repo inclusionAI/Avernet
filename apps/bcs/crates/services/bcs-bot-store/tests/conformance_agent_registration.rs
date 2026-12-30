@@ -197,11 +197,66 @@ async fn backfilled_row_preserves_agent_code_column_and_json_on_none_updates() {
     use bcs_service_api::BotCapabilities;
     use bcs_service_api::types::agent_registration::AgentBotQuery;
 
+    struct RecordWrites {
+        db: Arc<LocalSqliteDbPlugin>,
+        exec_sqls: Mutex<Vec<String>>,
+    }
+
+    #[async_trait]
+    impl DbPlugin for RecordWrites {
+        async fn query(&self, statement: DbStatement) -> DbResult<Vec<DbRow>> {
+            self.db.query(statement).await
+        }
+        async fn execute(&self, statement: DbStatement) -> DbResult<DbExecuteResult> {
+            self.exec_sqls.lock().unwrap().push(statement.sql().to_string());
+            self.db.execute(statement).await
+        }
+        async fn transaction(&self, steps: Vec<DbTransactionStep>) -> DbResult<Vec<DbTransactionStepResult>> {
+            self.db.transaction(steps).await
+        }
+        async fn health_check(&self) -> DbResult<DbHealth> {
+            self.db.health_check().await
+        }
+    }
+
     let db = database::sqlite().await;
-    let repo = PersistentBotRepo::with_sql_flavor(db.clone(), DbSqlFlavor::Sqlite);
+    let recorder = Arc::new(RecordWrites {
+        db: db.clone(),
+        exec_sqls: Mutex::new(Vec::new()),
+    });
+    let repo = PersistentBotRepo::with_sql_flavor(recorder.clone(), DbSqlFlavor::Sqlite);
     let env = bcs_config::resolve_env_str();
 
-    // Unaffiliated, already-backfilled row: both dedicated column and legacy JSON hold agent_code.
+    // Whole-document INSERT with agent_code = None omits the JSON key (skip_serializing_if)
+    // rather than writing JSON null, while keeping the dedicated column NULL.
+    repo.register(
+        "fresh-no-identity".into(),
+        BotCapabilities {
+            name: Some("Fresh Bot".into()),
+            summary: Some("fresh".into()),
+            visibility: "protected".into(),
+            agent_code: None,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let fresh_rows = db
+        .query(DbStatement::new(
+            "SELECT agent_code, bot_info FROM bcs_bots WHERE bot_uuid='fresh-no-identity'",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(fresh_rows[0].get_string("agent_code").unwrap(), None);
+    let fresh_info: serde_json::Value =
+        serde_json::from_str(&fresh_rows[0].get_string("bot_info").unwrap().unwrap()).unwrap();
+    assert!(
+        !fresh_info.as_object().unwrap().contains_key("agent_code"),
+        "INSERT whole-document serialization must omit agent_code key when None: {fresh_info}",
+    );
+
+    // Unaffiliated, already-backfilled row: both dedicated column and legacy JSON hold agent_code,
+    // plus an unrelated sibling key to verify conditional JSON_SET preserves non-lifecycle fields.
     db.execute(DbStatement::with_params(
         "INSERT INTO bcs_bots (bot_uuid, env, agent_code, name, bot_info, status, actor_kind, is_deleted) \
          VALUES (?, ?, ?, ?, ?, 'online', 'bot', 0)",
@@ -210,11 +265,20 @@ async fn backfilled_row_preserves_agent_code_column_and_json_on_none_updates() {
             env.into(),
             "agent-keep".into(),
             "Plain Bot".into(),
-            r#"{"agent_code":"agent-keep","summary":"initial"}"#.into(),
+            r#"{"agent_code":"agent-keep","summary":"initial","custom_sibling":{"keep":true}}"#.into(),
         ],
     ))
     .await
     .unwrap();
+
+    // Capture a stale snapshot (agent_code = None) as a caller might hold before identity binding.
+    let stale_snapshot = BotCapabilities {
+        name: Some("Plain Bot".into()),
+        summary: Some("stale-snapshot".into()),
+        visibility: "protected".into(),
+        agent_code: None,
+        ..Default::default()
+    };
 
     let query = AgentBotQuery {
         agent_code: "agent-keep".into(),
@@ -225,26 +289,82 @@ async fn backfilled_row_preserves_agent_code_column_and_json_on_none_updates() {
         implicit_only: true,
     };
 
-    // register, save_to_storage, and update_capabilities with agent_code = None must preserve
-    // BOTH the dedicated agent_code column and bot_info.$.agent_code (no (NULL, A) drift).
+    // Cover both -session_token (cold cache register/save_to_storage/update_capabilities)
+    // and +session_token (register_with_owner_and_token + subsequent warm-token writes)
+    // as well as replaying the stale snapshot.
     for (label, summary) in [
-        ("register", "after-register"),
-        ("save_to_storage", "after-save"),
-        ("update_capabilities", "after-update"),
+        ("register_cold_no_token", "after-register-cold"),
+        ("save_to_storage_no_token", "after-save-no-token"),
+        ("update_capabilities_no_token", "after-update-no-token"),
+        ("register_with_owner_and_token", "after-register-with-token"),
+        ("register_warm_with_token", "after-register-warm"),
+        ("save_to_storage_with_token", "after-save-with-token"),
+        ("update_capabilities_with_token", "after-update-with-token"),
+        ("stale_snapshot_save", "stale-snapshot"),
     ] {
-        let caps = BotCapabilities {
-            name: Some("Plain Bot".into()),
-            summary: Some(summary.into()),
-            visibility: "protected".into(),
-            agent_code: None,
-            ..Default::default()
+        recorder.exec_sqls.lock().unwrap().clear();
+        let caps = if label == "stale_snapshot_save" {
+            stale_snapshot.clone()
+        } else {
+            BotCapabilities {
+                name: Some("Plain Bot".into()),
+                summary: Some(summary.into()),
+                visibility: "protected".into(),
+                agent_code: None,
+                ..Default::default()
+            }
         };
         match label {
-            "register" => repo.register("backfilled-plain".into(), caps).await.unwrap(),
-            "save_to_storage" => repo.save_to_storage("backfilled-plain", &caps).await.unwrap(),
-            "update_capabilities" => repo.update_capabilities("backfilled-plain", caps).await.unwrap(),
+            "register_cold_no_token" | "register_warm_with_token" => {
+                repo.register("backfilled-plain".into(), caps).await.unwrap()
+            }
+            "save_to_storage_no_token"
+            | "save_to_storage_with_token"
+            | "stale_snapshot_save" => {
+                repo.save_to_storage("backfilled-plain", &caps).await.unwrap()
+            }
+            "update_capabilities_no_token" | "update_capabilities_with_token" => {
+                repo.update_capabilities("backfilled-plain", caps).await.unwrap()
+            }
+            "register_with_owner_and_token" => {
+                repo.register_with_owner_and_token(
+                    "backfilled-plain".into(),
+                    caps,
+                    "85020",
+                    "session-token-preserve",
+                )
+                .await
+                .unwrap()
+            }
             _ => unreachable!(),
         }
+
+        let exec_sqls = recorder.exec_sqls.lock().unwrap().clone();
+        assert_eq!(exec_sqls.len(), 1, "{label}: expected one UPDATE statement");
+        assert!(
+            !exec_sqls[0].contains("agent_code = ?"),
+            "{label}: UPDATE must omit dedicated agent_code column when caps.agent_code is None: {}",
+            exec_sqls[0],
+        );
+        assert!(
+            !exec_sqls[0].contains("'$.agent_code'"),
+            "{label}: UPDATE JSON_SET must omit $.agent_code when caps.agent_code is None: {}",
+            exec_sqls[0],
+        );
+        let expect_token_clause = matches!(
+            label,
+            "register_with_owner_and_token"
+                | "register_warm_with_token"
+                | "save_to_storage_with_token"
+                | "update_capabilities_with_token"
+                | "stale_snapshot_save"
+        );
+        assert_eq!(
+            exec_sqls[0].contains("session_token = ?"),
+            expect_token_clause,
+            "{label}: unexpected session_token clause presence in {}",
+            exec_sqls[0],
+        );
 
         let rows = db
             .query(DbStatement::new(
@@ -262,6 +382,10 @@ async fn backfilled_row_preserves_agent_code_column_and_json_on_none_updates() {
         assert_eq!(
             raw_info["agent_code"], "agent-keep",
             "{label}: legacy bot_info.$.agent_code must remain in sync",
+        );
+        assert_eq!(
+            raw_info["custom_sibling"]["keep"], true,
+            "{label}: conditional JSON_SET must preserve unrelated sibling keys",
         );
         assert_eq!(raw_info["summary"], summary);
         assert_eq!(

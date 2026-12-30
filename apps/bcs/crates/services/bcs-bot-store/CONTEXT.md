@@ -26,12 +26,18 @@ retains its legacy `bot_info.agent_code` display fallback). The legacy
 wrappers have been removed so MySQL/OceanBase lookups use `idx_agent_code`
 directly. A row with `agent_code IS NULL` is invisible to `agent_code` lookups
 even if `bot_info.agent_code` is populated (mixed column + JSON-only rows
-resolve the column-populated row rather than conflicting). When `save_to_db`
-performs an UPDATE with `caps.agent_code == None`, it omits both the dedicated
-`agent_code` column and `$.agent_code` from `JSON_SET` (and `ensure_bot` carries
-forward any existing `agent_code` binding), so repeated `ensure` or routine
-writes preserve both persisted values in sync without clearing the column or
-erasing legacy JSON before backfill completes. Returning `None` from `decode_registry_row` when the
+resolve the column-populated row rather than conflicting). When `save_to_db` performs an UPDATE with `caps.agent_code == None` (both with
+and without `session_token`), it omits both the dedicated `agent_code` column
+and `$.agent_code` from `JSON_SET` (and `ensure_bot` carries forward any
+existing `agent_code` binding), so repeated `ensure`, stale snapshots, or
+routine writes preserve both persisted values in sync without clearing the
+column or erasing legacy JSON before backfill completes; whole-document INSERTs
+omit the `"agent_code"` JSON key on `None` via `skip_serializing_if`. SQLite
+uses `idx_bots_agent_code` and `json_extract`, while MySQL/OceanBase uses
+`idx_agent_code` and `JSON_UNQUOTE(JSON_EXTRACT(...))`; native MySQL CI
+verifies `EXPLAIN` on SQL captured directly from `PersistentBotRepo` and checks
+conditional `JSON_SET` object/sibling preservation (OceanBase is not directly
+exercised in CI). Returning `None` from `decode_registry_row` when the
 column is NULL allows WS reconnect backfill
 (`ws_dispatch::AgentCredentialBackfill`) to self-heal unaffiliated
 (non-Provider) rows when reconnecting with both non-empty `agent_token` and

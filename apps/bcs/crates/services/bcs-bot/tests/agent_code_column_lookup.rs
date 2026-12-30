@@ -320,18 +320,49 @@ async fn repeated_ensure_bot_preserves_agent_code_column_and_json_while_protecti
         assert_eq!(explicit.agent_code, "agent-plain-001");
     }
 
-    // Direct register / save_to_storage with caps.agent_code = None must also preserve both.
-    let caps_without_identity = BotCapabilities {
+    // Direct register / save_to_storage / update_capabilities / register_with_owner_and_token
+    // with caps.agent_code = None (both -session_token and +session_token, plus stale snapshot
+    // captured before identity binding) must preserve both column and JSON.
+    let stale_snapshot = BotCapabilities {
         name: Some("Plain Backfilled Bot".into()),
-        summary: Some("routine-none-write".into()),
+        summary: Some("stale-pre-bind-snapshot".into()),
         visibility: "protected".into(),
         agent_code: None,
         ..Default::default()
     };
-    core.register("plain-backfilled".into(), caps_without_identity.clone())
+    core.register("plain-backfilled".into(), stale_snapshot.clone())
         .await
         .unwrap();
-    core.save_to_storage("plain-backfilled", &caps_without_identity)
+    core.save_to_storage("plain-backfilled", &stale_snapshot)
+        .await
+        .unwrap();
+    core.update_capabilities("plain-backfilled", stale_snapshot.clone())
+        .await
+        .unwrap();
+    core.register_with_owner_and_token(
+        "plain-backfilled".into(),
+        stale_snapshot.clone(),
+        "85020",
+        "plain-backfilled-live-token",
+    )
+    .await
+    .unwrap();
+    // Repeated ensure_bot with +session_token now cached in memory must still preserve both.
+    let warm_ensure = onboarding
+        .ensure_bot(EnsureBotCommand {
+            bot_uuid: "plain-backfilled".into(),
+            name: "plain-backfilled".into(),
+            summary: None,
+            visibility: String::new(),
+            actor_identity: Some(OnboardActorIdentity {
+                staff_no: "85020".into(),
+                nick_name: None,
+            }),
+        })
+        .await
+        .unwrap();
+    assert!(warm_ensure.ensured && !warm_ensure.created);
+    core.save_to_storage("plain-backfilled", &stale_snapshot)
         .await
         .unwrap();
     assert_eq!(
@@ -342,6 +373,13 @@ async fn repeated_ensure_bot_preserves_agent_code_column_and_json_while_protecti
         read_raw_bot_info(db.as_ref(), "plain-backfilled").await["agent_code"],
         "agent-plain-001",
     );
+    let after_stale = core
+        .resolve_agent_bot("agent-plain-001", None)
+        .await
+        .unwrap()
+        .expect("bot must still resolve after stale snapshot and +session_token ensure");
+    assert_eq!(after_stale.bot.bot_id, "plain-backfilled");
+    let caps_without_identity = stale_snapshot;
 
     // 2. Backfilled Provider-affiliated Bot: repeated ensure preserves identity,
     //    while reparenting through register/save_to_storage remains blocked.

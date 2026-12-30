@@ -28,10 +28,30 @@ of falling back to a full table scan (on SQLite, the planner could previously us
 - **Mixed rows** (one column-populated row and one legacy JSON-only row sharing the
   same `agent_code`) resolve the column-populated row rather than returning `409 Conflict`.
   Two column-populated rows still return `409 Conflict`.
-- **Non-destructive UPDATE preservation**: when `save_to_db` performs an UPDATE with
-  `caps.agent_code == None`, it omits `$.agent_code` from `JSON_SET` so routine
-  reconnect/register/save writes preserve any existing legacy `bot_info.$.agent_code`
-  value rather than overwriting it with `null` before Step 2 backfill runs.
+- **Non-destructive UPDATE preservation & INSERT serialization distinction**:
+  - **Whole-document INSERT** (`save_to_db` INSERT branch): `BotInfo.agent_code` is
+    annotated with `#[serde(default, skip_serializing_if = "Option::is_none")]`, so
+    fresh INSERTs with `caps.agent_code == None` write SQL `NULL` to `bcs_bots.agent_code`
+    and **omit** the `"agent_code"` key from the serialized `bot_info` JSON object
+    (they do **not** write `"agent_code": null`).
+  - **Conditional UPDATE** (`save_to_db` UPDATE branch, both with and without
+    `session_token`): when `caps.agent_code == None`, `save_to_db` omits **both** the
+    dedicated `agent_code = ?` column assignment and `$.agent_code` from `JSON_SET`
+    (and `BotOnboarding::ensure_bot` also carries forward any existing `agent_code`
+    binding), so repeated `POST /admin/bots/{bot_uuid}/ensure`, stale capability
+    snapshots, or routine reconnect/save writes preserve both column and JSON in sync
+    without clearing an already-backfilled column or overwriting legacy JSON before
+    Step 2 backfill completes.
+  - **MySQL vs OceanBase verification boundary**: native MySQL CI
+    (`full_mysql_migration_chain_applies_and_preserves_history`) captures the exact
+    SQL emitted by `PersistentBotRepo` for the `EXPLAIN` plan gate and verifies that
+    conditional `JSON_SET` keeps `JSON_TYPE(bot_info) = 'OBJECT'` without stringifying
+    or dropping sibling keys and reads back consistently. Because `bot_info_json_set`
+    retains the legacy mixed-type `CASE ... THEN bot_info ELSE JSON_OBJECT() END`
+    expression (migrating legacy non-Card paths is out of scope for this PR) and CI
+    runs native MySQL rather than OceanBase, OceanBase-specific `CASE` coercion under
+    conditional `JSON_SET` is not directly exercised in CI and should be spot-checked
+    on staging/pre OceanBase (`JSON_TYPE(bot_info) = 'OBJECT'`) before prod rollout.
 - **WS reconnect self-healing (unaffiliated Bots only)**: because `decode_registry_row`
   now returns `None` (with a `column_missing_legacy_json` warning) instead of falling
   back to `bot_info.agent_code`, `ws_dispatch::AgentCredentialBackfill` can self-heal
@@ -59,7 +79,12 @@ Run the following read-only checks on **every** target database and environment
 
 > **Important MySQL / OceanBase Pitfall (`JSON_UNQUOTE` of JSON `null` and invalid JSON)**
 >
-> Rust's `BotInfo { agent_code: None }` serializes `"agent_code": null` in `bot_info`.
+> On **whole-document INSERT**, `BotInfo.agent_code` uses
+> `#[serde(default, skip_serializing_if = "Option::is_none")]`, so `None` omits the
+> `"agent_code"` key from `bot_info` rather than writing JSON `null`. However,
+> **historical UPDATE paths** (before conditional `JSON_SET` omitted `$.agent_code`
+> on `None`) or legacy/external writers could still have stored `"agent_code": null`
+> in `bot_info`.
 > In MySQL / OceanBase:
 > - `JSON_EXTRACT('{"agent_code": null}', '$.agent_code')` returns a JSON `null`
 >   value, which is **SQL `IS NOT NULL`**.
@@ -88,7 +113,9 @@ WHERE agent_code IS NULL
   AND JSON_EXTRACT(bot_info, '$.agent_code') IS NOT NULL
   AND JSON_TYPE(JSON_EXTRACT(bot_info, '$.agent_code')) != 'NULL';
 
--- 3. Column vs JSON value mismatches (MUST be 0)
+-- 3. Column vs JSON value mismatches (informational: does not block rollout;
+--    runtime lookup uses the dedicated column, and mismatches only affect
+--    control-plane display fallback if column becomes NULL on rollback)
 SELECT COUNT(*) AS col_json_mismatch_rows
 FROM bcs_bots
 WHERE agent_code IS NOT NULL
@@ -135,7 +162,8 @@ WHERE agent_code IS NULL
   AND json_type(bot_info, '$.agent_code') IS NOT NULL
   AND json_type(bot_info, '$.agent_code') != 'null';
 
--- 3. Column vs JSON value mismatches (MUST be 0)
+-- 3. Column vs JSON value mismatches (informational: does not block rollout;
+--    only affects control-plane display fallback if column != JSON)
 SELECT COUNT(*) AS col_json_mismatch_rows
 FROM bcs_bots
 WHERE agent_code IS NOT NULL

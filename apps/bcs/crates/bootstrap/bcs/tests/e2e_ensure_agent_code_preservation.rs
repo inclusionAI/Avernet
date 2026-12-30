@@ -305,18 +305,25 @@ impl BotRegistryCoreService for LegacyFallbackRegistry {
     }
 }
 
+fn ensure_test_signing_secret() {
+    static INIT: std::sync::Once = std::sync::Once::new();
+    INIT.call_once(|| {
+        // SAFETY: runs once at test startup before any server tasks spawn.
+        unsafe {
+            std::env::set_var(
+                "BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY",
+                "local-e2e-ensure-signing-key",
+            );
+        }
+    });
+}
+
 fn sqlite_server_config(dir: &std::path::Path, db_path: &std::path::Path) -> bcs::BcsConfig {
+    ensure_test_signing_secret();
     let mut config = helpers::create_test_config(&dir.join("bots"));
     config.database.sqlite.path = db_path.display().to_string();
     config.secret.provider = "env".into();
     let key_ref = "bcs-api-principal-signing-key";
-    // Single-test integration binary; set the test signing key before server startup.
-    unsafe {
-        std::env::set_var(
-            "BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY",
-            "local-e2e-ensure-signing-key",
-        );
-    }
     config.gateway_principal.signing_key_secret = Some(key_ref.into());
     config.group_session_ws.signing_key_secret = key_ref.into();
     config.api_keys = vec![ApiKeyEntry {
@@ -541,7 +548,11 @@ async fn repeated_ensure_preserves_agent_code_across_mixed_deployment_and_rollba
     let (new_addr_2, new_task_2, _state_2) = start_new_node(dir.path(), &db_path).await;
     let (legacy_addr, legacy_task) = start_legacy_http_node(&state_1, shared_db.clone()).await;
 
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .expect("build local HTTP client");
 
     for (label, bot_id, agent_code, agentpass) in [
         ("unaffiliated-plain-bot", PLAIN_BOT_ID, PLAIN_AGENT_CODE, PLAIN_AGENTPASS),
