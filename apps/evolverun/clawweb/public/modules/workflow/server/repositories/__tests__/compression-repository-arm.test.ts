@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { projectCompressionObservations } from "../../../../clawevolve/server/repositories/context-compression-observation-projector.js";
+import { projectCompressionObservations } from "@avernet/clawevolve/server/repositories/context-compression-observation-projector";
 import { baseMs, digestA, sqliteFixture } from "./compression-repository-fixture.js";
 
 describe("CompressionRepository arm totals", () => {
