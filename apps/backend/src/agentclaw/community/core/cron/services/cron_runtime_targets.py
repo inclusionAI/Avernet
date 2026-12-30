@@ -16,6 +16,9 @@ from agentclaw.community.core.devices.services.device_context import (
     DeviceOfflineError,
 )
 from agentclaw.community.log import get_logger
+from agentclaw.community.plugin_api.device_adapter_transport import (
+    DeviceAdapterHTTPStatusError,
+)
 
 logger = get_logger()
 
@@ -24,8 +27,9 @@ def classify_cron_fetch_exception(exc: Exception) -> tuple[str, str, str]:
     """把聚合层收到的单目标抓取异常映射为 (reason, 级别, 日志标签)。
 
     预期的部分失败形态 (读超时、bot 在 BaaS 侧已下线/回收/未发布的
-    DeviceOfflineError) 走 WARNING + 专用 reason，与 expansion 阶段的
-    ``device_unavailable`` 同类。DeviceConnectionUnavailableError 是
+    DeviceOfflineError、Arca 沙箱已回收/不存在致 adapter 返回 500 的
+    runtime_sandbox_unavailable) 走 WARNING + 专用 reason，与 expansion
+    阶段的 ``device_unavailable`` 同类。DeviceConnectionUnavailableError 是
     timeout/5xx 等无法确认设备状态的暂时连接故障 (见 devices/services/
     README.md)，与 DeviceOfflineError 语义不同，保持 ERROR +
     cron_api_failed 的既有可见性，不并入预期降级。
@@ -34,7 +38,27 @@ def classify_cron_fetch_exception(exc: Exception) -> tuple[str, str, str]:
         return "cron_api_timeout", "warning", "Adapter request timed out"
     if isinstance(exc, DeviceOfflineError):
         return "device_unavailable", "warning", "Device unavailable"
+    if _is_runtime_sandbox_unavailable_error(exc):
+        # 下游 Arca 沙箱已销毁/不存在：该 runtime 无 cron 可列，属预期业务态
+        # 而非 5xx 故障，按 device_unavailable 同口径降级，避免线上 5xx 噪音告警。
+        return "runtime_sandbox_unavailable", "warning", "Runtime sandbox unavailable"
     return "cron_api_failed", "error", "Failed to fetch crons"
+
+
+def _is_runtime_sandbox_unavailable_error(exc: Exception) -> bool:
+    """adapter 在 Arca 沙箱已回收/不存在时把 cron 读请求转成 HTTP 500。
+
+    响应体形如
+    ``{"success":false,"message":"报错类型: 沙箱信息前置校验失败, 原始信息:
+    sandbox info not exist","code":"11-50003",...}``。该 bot 没有可运行的
+    runtime，自然也没有 cron 可列，是确定性"无可列任务"而非链路 5xx 故障，
+    按预期降级处理；其余 5xx 仍走 ERROR + cron_api_failed 保留可见性。
+    """
+    status_code = getattr(exc, "status_code", None)
+    if status_code != 500:
+        return False
+    text = getattr(exc, "response_text", "") or str(exc)
+    return "11-50003" in text or "sandbox info not exist" in text
 
 
 RUNTIME_STAGE_DRAFT = "draft"
@@ -391,6 +415,30 @@ class CronRuntimeTargetMixin:
                 e,
             )
             return {"success": False, "reason": "device_unavailable", "error": str(e)}
+        except DeviceAdapterHTTPStatusError as e:
+            # 沙箱已回收/不存在属预期业务态时按 runtime_sandbox_unavailable 降级
+            # (WARNING)；其余 adapter 5xx/4xx 仍走 ERROR + cron_api_failed 保留可见性。
+            if _is_runtime_sandbox_unavailable_error(e):
+                logger.warning(
+                    "[_fetch_runtime_target_crons] Runtime sandbox unavailable for "
+                    "bot=%s stage=%s: %s",
+                    target.bot_id,
+                    target.runtime_stage,
+                    e,
+                )
+                return {
+                    "success": False,
+                    "reason": "runtime_sandbox_unavailable",
+                    "error": str(e),
+                }
+            logger.error(
+                "[_fetch_runtime_target_crons] Adapter request failed for "
+                "bot=%s stage=%s: %s",
+                target.bot_id,
+                target.runtime_stage,
+                e,
+            )
+            return {"success": False, "reason": "cron_api_failed", "error": str(e)}
         except Exception as e:
             logger.error(
                 "[_fetch_runtime_target_crons] Adapter request failed for "
