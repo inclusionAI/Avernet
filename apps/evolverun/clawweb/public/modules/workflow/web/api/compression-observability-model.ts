@@ -2,6 +2,11 @@ import {
   readCompressionArm,
   type CompressionArm,
 } from "../../shared/compression-arm";
+import {
+  readCompressionFieldParity,
+  type CompressionFieldParity,
+} from "../../shared/compression-field-parity";
+import { readCompressionSteps } from "../../shared/compression-step-observation";
 
 export type CompressionStepObservation = {
   stepId?: string;
@@ -51,6 +56,7 @@ export type CompressionObservation = {
   stepsApplied?: string[];
   steps?: CompressionStepObservation[];
   evidence?: CompressionEvidenceDigest[];
+  evidenceFields?: CompressionFieldParity[];
   hostRestoredAsHistory?: boolean | null;
   restoredAsSessionHistory?: boolean | null;
   cachePrefixStable?: boolean | null;
@@ -223,26 +229,7 @@ export function asRecord(value: unknown): Record<string, unknown> | null {
 }
 
 function normalizeSteps(value: unknown): CompressionStepObservation[] {
-  if (!Array.isArray(value)) return [];
-  return (value.slice(0, 64) as unknown[])
-    .map((item): CompressionStepObservation | null => {
-      const raw = asRecord(item);
-      if (!raw) return null;
-      return {
-        stepId: stringValue(raw.stepId ?? raw.step_id) ?? undefined,
-        technique: stringValue(raw.technique) ?? undefined,
-        inputTokens: numeric(raw.inputTokens ?? raw.input_tokens),
-        outputTokens: numeric(raw.outputTokens ?? raw.output_tokens),
-        durationMs: numeric(raw.durationMs ?? raw.duration_ms),
-        triggeredRules: Array.isArray(raw.triggeredRules ?? raw.triggered_rules)
-          ? ((raw.triggeredRules ?? raw.triggered_rules) as unknown[])
-              .slice(0, 20)
-              .map(stringValue)
-              .filter((rule): rule is string => rule !== null)
-          : [],
-      };
-    })
-    .filter((step): step is CompressionStepObservation => step !== null);
+  return readCompressionSteps(value).map((step) => ({ ...step }));
 }
 
 function normalizeEvidence(value: unknown): CompressionEvidenceDigest[] {
@@ -271,6 +258,10 @@ function normalizeEvidence(value: unknown): CompressionEvidenceDigest[] {
       (row): row is CompressionEvidenceDigest =>
         row !== null && row.field.length > 0,
     );
+}
+
+function normalizeEvidenceFields(value: unknown): CompressionFieldParity[] {
+  return readCompressionFieldParity(value);
 }
 
 export function normalizeObservation(value: unknown): CompressionObservation | null {
@@ -351,6 +342,9 @@ export function normalizeObservation(value: unknown): CompressionObservation | n
     evidence: normalizeEvidence(
       raw.evidence ?? raw.evidenceCritical ?? raw.evidence_critical,
     ),
+    evidenceFields: normalizeEvidenceFields(
+      raw.evidenceFields ?? raw.evidence_fields,
+    ),
     hostRestoredAsHistory: booleanValue(
       raw.hostRestoredAsHistory ?? raw.host_restored_as_history,
     ),
@@ -409,7 +403,8 @@ export function extractObservations(payload: unknown): CompressionObservation[] 
     .map((item) => {
       const event = asRecord(item);
       if (!event) return null;
-      const compression = asRecord(event.compression) ?? event;
+      const compressionRecord = asRecord(event.compression);
+      const compression = compressionRecord ?? event;
       return normalizeObservation({
         ...compression,
         eventId: event.eventId ?? event.event_id,
@@ -420,6 +415,9 @@ export function extractObservations(payload: unknown): CompressionObservation[] 
         timestamp:
           event.timestamp ?? event.occurredAtMs ?? event.occurred_at_ms,
         savedTokens: compression.savedTokens ?? compression.tokensSaved,
+        evidenceFields: compressionRecord
+          ? compression.evidenceFields ?? compression.evidence_fields
+          : undefined,
       });
     })
     .filter((value): value is CompressionObservation => value !== null);

@@ -1,3 +1,5 @@
+import { CompressionFieldParityList } from "./CompressionFieldParityList";
+import { CompressionSteps } from "./CompressionSteps";
 import { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -225,6 +227,10 @@ function CompressionTimeline({ events }: { events: CompressionObservation[] }) {
                 </span>
               )}
             </div>
+            {event.steps?.length ? <CompressionSteps steps={event.steps} /> : null}
+            {event.evidenceFields?.length ? (
+              <CompressionFieldParityList fields={event.evidenceFields} />
+            ) : null}
           </article>
         );
       })}

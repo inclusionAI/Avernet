@@ -104,18 +104,7 @@ export function CompressionStepTimeline({
       eventId: event.eventId,
     })),
   );
-  const legacySteps =
-    steps.length === 0
-      ? events.flatMap((event) =>
-          (event.stepsApplied ?? []).map((technique, index) => ({
-            stepId: `${event.eventId ?? event.phase ?? "event"}-${index + 1}`,
-            technique,
-            phase: event.phase,
-            eventId: event.eventId,
-          })),
-        )
-      : [];
-  const visible = steps.length > 0 ? steps : legacySteps;
+  const visible = steps;
   return (
     <section
       aria-label="压缩步骤流水线"

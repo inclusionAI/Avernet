@@ -1,3 +1,5 @@
+import type { CompressionStepObservation } from "../../shared/compression-step-observation.js";
+import type { CompressionFieldParity } from "../../shared/compression-field-parity.js";
 import type { IDatabase } from "@avernet/clawweb-shared/server/db";
 import type { CompressionStep } from "@avernet/clawweb-shared/server/compression-steps";
 import { exactText } from "@avernet/clawweb-shared/server/db/exact-text";
@@ -14,7 +16,17 @@ export const DEFAULT_COMPRESSION_LIMIT = 100;
 export const MAX_COMPRESSION_LIMIT = 500;
 export const MAX_COMPRESSION_AGGREGATE_ROWS = 20_000;
 
-export type CompressionEvidence = Record<string, number | boolean | string | string[] | CompressionStep[] | CompressionEvidenceDigest[]>;
+export type CompressionEvidence = Record<
+  string,
+  | number
+  | boolean
+  | string
+  | string[]
+  | CompressionStep[]
+  | CompressionStepObservation[]
+  | CompressionEvidenceDigest[]
+  | CompressionFieldParity[]
+> & { evidenceFields?: CompressionFieldParity[] };
 
 export type CompressionInstanceSummary = {
   flowId: string;
@@ -91,6 +103,7 @@ export type CompressionEvent = {
   event_seq: number;
   occurred_at_ms: number;
   compression: CompressionEvidence;
+  evidenceFields?: CompressionFieldParity[];
   eventId: string;
   flowId: string;
   workflowId: string;
@@ -477,7 +490,7 @@ function buildStepSummaries(events: ReadCompressionEvent[]): CompressionStepSumm
 function buildEvidenceIntegrity(events: ReadCompressionEvent[]): CompressionEvidenceIntegritySummary {
   const result: CompressionEvidenceIntegritySummary = { total: 0, match: 0, mismatch: 0, unavailable: 0 };
   for (const event of events) {
-    const evidence = event.compression.evidence;
+    const evidence = event.compression.evidenceFields ?? event.compression.evidence;
     if (!Array.isArray(evidence)) continue;
     for (const row of evidence) {
       if (!row || typeof row !== "object" || Array.isArray(row)) continue;
@@ -542,6 +555,7 @@ export class CompressionRepository {
       0,
       "overview",
       options.allowedBotOrigins,
+      true,
       true,
     );
     const aggregateEvents = aggregateResult.events;
@@ -689,6 +703,7 @@ export class CompressionRepository {
     order: CompressionOrder,
     allowedBotOrigins?: string[],
     includeArm = false,
+    includeDetailMetadata = order === "flow",
   ): Promise<CompressionListResult & { events: ReadCompressionEvent[] }> {
     try {
       const whereClauses = [...clauses];
@@ -746,7 +761,7 @@ export class CompressionRepository {
         const merged = mergeCompressionEvents(
           [...evidence.filter(complete), ...projections.filter(complete)],
           order,
-          { includeArm },
+          { includeArm, includeDetailMetadata },
         );
         if (merged.length > end || boundaries.length === 0 || take === maxScan) {
           return { events: merged.slice(offset, end), limit, offset, hasMore: merged.length > end || boundaries.length > 0 };
