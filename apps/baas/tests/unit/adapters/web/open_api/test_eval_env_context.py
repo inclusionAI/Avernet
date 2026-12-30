@@ -217,6 +217,14 @@ def test_message_rejects_malformed_environment_id_before_dispatch(api, stream, e
         ({"metadata": {"eval_env_id": "env_2"}}, {"X-Eval-Env-Id": "env_1"}),
         ({"metadata": {"bot_options": None}}, {"X-Eval-Env-Id": "env_1"}),
         ({"metadata": {"biz_scene": "rsi_eval"}}, {"X-Eval-Env-Id": "env_1"}),
+        (
+            {"metadata": {"user_id": "caller", "caller_token": "test-only"}},
+            {"X-Eval-Env-Id": "env_1"},
+        ),
+        (
+            {"metadata": {"user_id": "caller", "iam_token": "test-only"}},
+            {"X-Eval-Env-Id": "env_1"},
+        ),
     ],
 )
 def test_message_rejects_invalid_environment_before_dispatch(
@@ -228,6 +236,28 @@ def test_message_rejects_invalid_environment_before_dispatch(
     assert client.post(url, json=payload, headers=headers).status_code == 400
     runner.deliver_message.assert_not_awaited()
     runner.deliver_message_stream.assert_not_awaited()
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize(
+    "metadata,headers",
+    [
+        ({"user_id": "user"}, {"X-Eval-Env-Id": "env_1"}),
+        ({"user_id": "caller", "caller_token": "test-only"}, {}),
+        ({"user_id": "caller", "iam_token": "test-only"}, {}),
+    ],
+)
+def test_message_forwards_nonconflicting_caller_metadata(
+    api, stream, metadata, headers
+):
+    client, runner = api
+    url = "/openapi/v1/messages" + ("/stream" if stream else "")
+    payload = {"bot_id": "bot:owner", "message": "hello", "metadata": metadata}
+    assert client.post(url, json=payload, headers=headers).status_code == 200
+    send = runner.deliver_message_stream if stream else runner.deliver_message
+    forwarded = send.await_args.kwargs["metadata"]
+    assert metadata.items() <= forwarded.items()
+    assert forwarded.get("eval_env_id") == headers.get("X-Eval-Env-Id")
 
 
 @pytest.mark.parametrize("stream", [False, True])

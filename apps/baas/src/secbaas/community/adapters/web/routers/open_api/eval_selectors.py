@@ -124,6 +124,10 @@ def evaluation_metadata(
             or not isinstance(options, dict)
             or options.get("lifecycle_stage", "eval") != "eval"
             or metadata.get("biz_scene") == "rsi_eval"
+            or (
+                metadata.get("user_id")
+                and (metadata.get("caller_token") or metadata.get("iam_token"))
+            )
         ):
             raise HTTPException(
                 status_code=400, detail="Conflicting evaluation environment"
