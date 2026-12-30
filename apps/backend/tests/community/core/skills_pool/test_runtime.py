@@ -232,6 +232,62 @@ class ApplyTransport(FakeTransport):
         raise AssertionError(path)
 
 
+class _TransientAdapterTransport(FakeTransport):
+    """Raises a transient adapter HTTP status on the first N publish/verify calls.
+
+    The containerized engine adapter intermittently answers 5xx for a
+    sub-second window (e.g. a concurrent user skill edit races the symlink
+    write). This transport reproduces that signature: it fails the first
+    ``failures`` calls for the chosen layout path with
+    ``DeviceAdapterHTTPStatusError`` and otherwise returns the success
+    envelope the runtime ordinarily parses.
+    """
+
+    PUBLISH_PATH = "/api/skills/layout/mappings/publish"
+    VERIFY_PATH = "/api/skills/layout/mappings/verify"
+
+    def __init__(self, *, fail_path: str, status_code: int, failures: int) -> None:
+        super().__init__()
+        self.fail_path = fail_path
+        self.status_code = status_code
+        self.remaining_failures = failures
+
+    async def invoke(self, conn_info, method, path, *, body, timeout):
+        self.calls.append(
+            {
+                "conn_info": conn_info,
+                "method": method,
+                "path": path,
+                "body": body,
+                "timeout": timeout,
+            }
+        )
+        if path == self.fail_path and self.remaining_failures > 0:
+            self.remaining_failures -= 1
+            raise DeviceAdapterHTTPStatusError(self.status_code, "transient")
+        if path.endswith("/publish"):
+            return {"success": True, "data": {"published": True}}
+        return {"success": True, "data": {"valid": True}}
+
+
+class _AlwaysThrowTransport(FakeTransport):
+    def __init__(self, error: Exception) -> None:
+        super().__init__()
+        self.error = error
+
+    async def invoke(self, conn_info, method, path, *, body, timeout):
+        self.calls.append(
+            {
+                "conn_info": conn_info,
+                "method": method,
+                "path": path,
+                "body": body,
+                "timeout": timeout,
+            }
+        )
+        raise self.error
+
+
 @pytest.mark.asyncio
 async def test_daily_apply_uses_one_transport_call_and_parses_logical_item() -> None:
     transport = ApplyTransport()
@@ -783,3 +839,151 @@ async def test_pool_runtime_fails_closed_for_unknown_cleanup_status() -> None:
         "reason": "invalid_runtime_response",
         "raw_status": "FUTURE_STATUS",
     }
+
+
+_MAPPING_OPERATION_PATH = {
+    "publish_mappings": "/api/skills/layout/mappings/publish",
+    "verify_mappings": "/api/skills/layout/mappings/verify",
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "operation", list(_MAPPING_OPERATION_PATH), ids=["publish", "verify"]
+)
+@pytest.mark.parametrize("status_code", [500, 502, 503])
+async def test_mapping_invoke_retries_one_transient_adapter_5xx(
+    operation: str, status_code: int, caplog
+) -> None:
+    """One sub-second transient 5xx is absorbed within the same convergence pass.
+
+    The engine adapter self-heals inside a second (publish fails, then the
+    immediate verify against the same adapter succeeds); without an in-call
+    retry the convergence attempt fails noisily and recovery is deferred to a
+    later tick. A single bounded retry collapses that into a success.
+    """
+    transport = _TransientAdapterTransport(
+        fail_path=_MAPPING_OPERATION_PATH[operation],
+        status_code=status_code,
+        failures=1,
+    )
+    runtime = OpenClawSkillsPoolRuntime(
+        resolver=FakeResolver(),
+        adapter_transport=transport,
+        probe_service=FakeProbe(),
+    )
+    caplog.set_level(logging.WARNING)
+
+    result = await getattr(runtime, operation)(
+        bot_id="bot-1", user_id="owner-1", mappings=[]
+    )
+
+    assert bool(result) is True
+    invoked = [c for c in transport.calls if c["path"] == _MAPPING_OPERATION_PATH[operation]]
+    assert len(invoked) == 2
+    assert any(
+        "transient adapter" in record.getMessage()
+        and str(status_code) in record.getMessage()
+        for record in caplog.records
+    )
+    assert not any(
+        "HTTP failure" in record.getMessage()
+        and record.levelno >= logging.ERROR
+        for record in caplog.records
+    )
+
+
+@pytest.mark.asyncio
+async def test_publish_persistent_5xx_surfaces_after_one_retry(caplog) -> None:
+    """A 5xx that does not self-heal still surfaces as the existing failure.
+
+    The retry is bounded to a single attempt; a persistent failure keeps the
+    ERROR-level mapping-publish failure log and the PENDING (retryable)
+    result so convergence surfaces the genuinely-broken adapter instead of
+    looping silently.
+    """
+    transport = _TransientAdapterTransport(
+        fail_path="/api/skills/layout/mappings/publish",
+        status_code=500,
+        failures=5,
+    )
+    runtime = OpenClawSkillsPoolRuntime(
+        resolver=FakeResolver(),
+        adapter_transport=transport,
+        probe_service=FakeProbe(),
+    )
+    caplog.set_level(logging.DEBUG)
+
+    result = await runtime.publish_mappings(
+        bot_id="bot-1", user_id="owner-1", mappings=[]
+    )
+
+    assert result.published is False
+    assert result.status is MappingProjectionStatus.PENDING
+    invoked = [
+        c for c in transport.calls if c["path"] == "/api/skills/layout/mappings/publish"
+    ]
+    assert len(invoked) == 2
+    assert any(
+        "mapping publish HTTP failure" in record.getMessage()
+        and "status=500" in record.getMessage()
+        and record.levelno == logging.ERROR
+        for record in caplog.records
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "operation", list(_MAPPING_OPERATION_PATH), ids=["publish", "verify"]
+)
+@pytest.mark.parametrize("status_code", [409, 422])
+async def test_mapping_invoke_does_not_retry_non_transient_client_status(
+    operation: str, status_code: int
+) -> None:
+    """Validation/client errors are permanent contract rejections, not retries.
+
+    A 4xx is a definite adapter decision (not an unknown-timeout 504 and not
+    a transient 5xx); retrying would only echo the rejection. One call is
+    issued and the existing classification still wins.
+    """
+    transport = _TransientAdapterTransport(
+        fail_path=_MAPPING_OPERATION_PATH[operation],
+        status_code=status_code,
+        failures=1,
+    )
+    runtime = OpenClawSkillsPoolRuntime(
+        resolver=FakeResolver(),
+        adapter_transport=transport,
+        probe_service=FakeProbe(),
+    )
+
+    await getattr(runtime, operation)(bot_id="bot-1", user_id="owner-1", mappings=[])
+
+    invoked = [c for c in transport.calls if c["path"] == _MAPPING_OPERATION_PATH[operation]]
+    assert len(invoked) == 1
+
+
+@pytest.mark.asyncio
+async def test_publish_does_not_retry_timeout_with_unknown_commit() -> None:
+    """A 504/timeout has an unknown commit outcome and is never retried in-call.
+
+    The convergence loop re-runs the full snapshot on the next tick once the
+    outcome is known; an in-call retry on an unknown-commit timeout could
+    re-publish a snapshot that already committed.
+    """
+    transport = _AlwaysThrowTransport(DeviceAdapterTimeoutError("Adapter timed out"))
+    runtime = OpenClawSkillsPoolRuntime(
+        resolver=FakeResolver(),
+        adapter_transport=transport,
+        probe_service=FakeProbe(),
+    )
+
+    result = await runtime.publish_mappings(
+        bot_id="bot-1", user_id="owner-1", mappings=[]
+    )
+
+    assert result.published is False
+    assert result.status is MappingProjectionStatus.PENDING
+    assert [c["path"] for c in transport.calls] == [
+        "/api/skills/layout/mappings/publish"
+    ]
