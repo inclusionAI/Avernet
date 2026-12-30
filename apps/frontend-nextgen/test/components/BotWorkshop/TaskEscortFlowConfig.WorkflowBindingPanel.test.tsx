@@ -5,6 +5,7 @@ import '@testing-library/jest-dom';
 import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
+  allowed,
   botId,
   botOwnerId,
   nextRevision,
@@ -339,13 +340,15 @@ test('new-version badge opens the lock picker without changing the current lock 
   const selectDag = jest.fn();
   renderPanel(selectDag, 'service');
   await user.click(await screen.findByRole('button', { name: '新版本 V8 #29 · stable' }));
-  expect(screen.getByRole('option', { name: 'V8 #15' })).toHaveAttribute('data-state', 'checked');
+  expect(screen.getByRole('option', { name: 'V8 #15（线上）' })).toHaveAttribute('data-state', 'checked');
   await user.click(screen.getByRole('option', { name: 'V8 #29 · stable' }));
   const dialog = within(screen.getByRole('dialog'));
   expect(dialog.getByRole('combobox', { name: '锁定已发布版本' })).toHaveTextContent('V8 #29 · stable');
   expect(writes()).toEqual([]);
   await user.click(dialog.getByRole('button', { name: '保存绑定' }));
-  expect(await screen.findByText('锁定 V8 #29 · stable')).toBeInTheDocument();
+  expect(await screen.findByText('待发布版本：V8 #29 · stable')).toBeInTheDocument();
+  expect(screen.getByText('线上版本：V8 #15')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /新版本/ })).not.toBeInTheDocument();
   expect(writes()[0][1]?.data).toEqual({
     bindingEnabled: 1,
     versionMode: 'lock',
@@ -353,6 +356,109 @@ test('new-version badge opens the lock picker without changing the current lock 
     expectedRevision: priorRevision,
   });
   expect(selectDag).not.toHaveBeenCalled();
+  const card = within(screen.getByRole('group', { name: '风险处理器' }));
+  await user.click(card.getByRole('button', { name: '绑定态' }));
+  const reopened = within(screen.getByRole('dialog'));
+  expect(reopened.getByText(/待发布版本仅在确认切流后生效/)).toBeInTheDocument();
+  expect(reopened.getByText('线上版本：V8 #15')).toBeInTheDocument();
+  expect(reopened.getByText('待发布版本：V8 #29 · stable')).toBeInTheDocument();
+  expect(reopened.getByRole('combobox', { name: '锁定已发布版本' })).toHaveTextContent('V8 #29 · stable（待发布）');
+  expect(writes()).toHaveLength(1);
+});
+
+test.each([undefined, '102'])(
+  'an unchanged service picker cannot overwrite a concurrent draft (initial: %s)',
+  async (pendingReleaseId) => {
+    stubApi({ botType: 'service', lockedReleaseId: '101', pendingReleaseId });
+    const user = userEvent.setup();
+    renderPanel(jest.fn(), 'service');
+    const card = within(screen.getByRole('group', { name: '风险处理器' }));
+    await card.findByText('线上版本：V8 #15');
+    await user.click(card.getByRole('button', { name: '绑定态' }));
+    const save = within(screen.getByRole('dialog')).getByRole('button', { name: '保存绑定' });
+    expect(save).toBeDisabled();
+    await user.click(save);
+    expect(writes()).toEqual([]);
+  },
+);
+
+test('only explicitly saving the online release cancels a pending service lock, even outside the release page', async () => {
+  const onlineId = '90071992547409936';
+  const pendingId = '90071992547409937';
+  stubApi({ botType: 'service', lockedReleaseId: onlineId, pendingReleaseId: pendingId });
+  const user = userEvent.setup();
+  renderPanel(jest.fn(), 'service');
+  const card = within(screen.getByRole('group', { name: '风险处理器' }));
+  expect(await card.findByText(`线上版本：发布 ${onlineId}`)).toBeInTheDocument();
+  expect(card.getByText(`待发布版本：发布 ${pendingId}`)).toBeInTheDocument();
+  const toggle = card.getByRole('switch');
+  expect(toggle).toBeDisabled();
+  await user.click(toggle);
+  await user.click(card.getByRole('button', { name: '绑定态' }));
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getByText(`线上版本：发布 ${onlineId}`)).toBeInTheDocument();
+  expect(dialog.getByText(`待发布版本：发布 ${pendingId}`)).toBeInTheDocument();
+  expect(dialog.getByRole('switch')).toBeDisabled();
+  const picker = dialog.getByRole('combobox', { name: '锁定已发布版本' });
+  expect(picker).toHaveTextContent(`待发布版本 · ${pendingId}`);
+  await user.click(picker);
+  await user.click(screen.getByRole('option', { name: `线上版本（不在列表） · ${onlineId}` }));
+  expect(dialog.getByText(/保存后将取消暂存/)).toBeInTheDocument();
+  expect(writes()).toEqual([]);
+  await user.click(dialog.getByRole('button', { name: '保存绑定' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(writes()).toHaveLength(1);
+  expect(writes()[0][1]?.data).toEqual({
+    bindingEnabled: 1,
+    versionMode: 'lock',
+    primaryReleaseId: onlineId,
+    expectedRevision: priorRevision,
+  });
+  expect(card.getByText(`线上版本：发布 ${onlineId}`)).toBeInTheDocument();
+  expect(card.queryByText(/待发布版本/)).not.toBeInTheDocument();
+  expect(toggle).toBeEnabled();
+});
+
+test.each([0, 1] as const)(
+  'blocks changing a service lock with a disabled binding before or after editing (%i)',
+  async (bindingEnabled) => {
+    stubApi({ botType: 'service', lockedReleaseId: '101', bindingEnabled });
+    const user = userEvent.setup();
+    renderPanel(jest.fn(), 'service');
+    await user.click(await screen.findByRole('button', { name: '新版本 V8 #29 · stable' }));
+    await user.click(screen.getByRole('option', { name: 'V8 #29 · stable' }));
+    const dialog = within(screen.getByRole('dialog'));
+    const save = dialog.getByRole('button', { name: '保存绑定' });
+    expect(save).toHaveProperty('disabled', bindingEnabled === 0);
+    await user.click(dialog.getByRole('switch'));
+    expect(dialog.getByText(/换版时绑定必须保持启用/)).toBeInTheDocument();
+    expect(save).toBeDisabled();
+    await user.click(save);
+    expect(writes()).toEqual([]);
+  },
+);
+
+test('rejects a service version change that directly replaces the online lock instead of staging it', async () => {
+  stubApi({ botType: 'service', lockedReleaseId: '101' });
+  const user = userEvent.setup();
+  renderPanel(jest.fn(), 'service');
+  await user.click(await screen.findByRole('button', { name: '新版本 V8 #29 · stable' }));
+  await user.click(screen.getByRole('option', { name: 'V8 #29 · stable' }));
+  const dialog = within(screen.getByRole('dialog'));
+  const changed = {
+    ...allowed,
+    botType: 'service',
+    versionMode: 'lock',
+    primaryReleaseId: releases[0].releaseId,
+    pendingReleaseId: null,
+    bindingRevision: nextRevision,
+  };
+  request.mockResolvedValueOnce({ ok: true, permissionId: changed.id, ...changed }).mockResolvedValueOnce([changed]);
+  await user.click(dialog.getByRole('button', { name: '保存绑定' }));
+  expect(await dialog.findByRole('alert')).toHaveTextContent(/未能确认绑定保存/);
+  expect(dialog.getByText('线上版本：V8 #15')).toBeInTheDocument();
+  expect(dialog.getByRole('button', { name: '保存绑定' })).toBeDisabled();
+  expect(writes()).toHaveLength(1);
 });
 
 test('service defaults to the active published ID, not newest, even if history arrives after opening', async () => {
@@ -389,7 +495,7 @@ test('service defaults to the active published ID, not newest, even if history a
   await user.keyboard('{Escape}');
   await user.click(dialog.getByRole('switch'));
   await user.click(save);
-  expect(await card.findByText('锁定 V8 #15')).toBeInTheDocument();
+  expect(await card.findByText('线上版本：V8 #15')).toBeInTheDocument();
   expect(writes()[0][1]?.data).toEqual({
     bindingEnabled: 1,
     versionMode: 'lock',
@@ -402,7 +508,8 @@ test('unpublished service follow explains first-publish draft auto-pin without p
   stubApi({ botType: 'service', neverConfigured: true, releaseOptions: [], defaultRelease: null });
   renderPanel(jest.fn(), 'service');
   const card = within(screen.getByRole('group', { name: '风险处理器' }));
-  const hint = /从未发布.*暂可跟随.*标准编辑器首次发布工作流时.*草稿绑定已启用且仍在跟随.*自动锁定首发版本.*不会发布 Bot/;
+  const hint =
+    /从未发布.*暂可跟随.*标准编辑器首次发布工作流时.*草稿绑定已启用且仍在跟随.*自动锁定首发版本.*不会发布 Bot/;
   expect(await card.findByText(hint)).toBeInTheDocument();
   expect(writes()).toEqual([]);
   fireEvent.click(card.getByRole('switch'));
@@ -456,7 +563,7 @@ test('service quick enable previews and pins the actual default; later toggling 
   expect(await card.findByText('启用时将锁定当前默认版本 V8 #15。')).toBeInTheDocument();
   expect(writes()).toEqual([]);
   fireEvent.click(card.getByRole('switch'));
-  expect(await card.findByText('锁定 V8 #15')).toBeInTheDocument();
+  expect(await card.findByText('线上版本：V8 #15')).toBeInTheDocument();
   fireEvent.click(card.getByRole('switch'));
   expect(await card.findByText('已停用')).toBeInTheDocument();
   expect(writes().map(([, options]) => options?.data)).toEqual([

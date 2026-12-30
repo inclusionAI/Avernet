@@ -1,6 +1,8 @@
 import { backendRequest } from '../httpClient';
 
 import {
+  changesServiceLock,
+  unchangedServiceLock,
   workflowBindingBotRef,
   type WorkflowBindingConfig,
   type WorkflowBindingPermission,
@@ -39,6 +41,7 @@ function parsePermission(
     bindingEnabled,
     versionMode,
     primaryReleaseId,
+    pendingReleaseId,
     bindingRevision,
     lockUnavailable,
   } = row;
@@ -54,6 +57,15 @@ function parsePermission(
     (bindingEnabled !== 0 && bindingEnabled !== 1 && bindingEnabled !== null) ||
     (versionMode !== 'follow' && versionMode !== 'lock' && versionMode !== null) ||
     (primaryReleaseId !== null && !isReleaseId(primaryReleaseId)) ||
+    (pendingReleaseId !== undefined &&
+      pendingReleaseId !== null &&
+      (!isReleaseId(pendingReleaseId) ||
+        botType !== 'service' ||
+        versionMode !== 'lock' ||
+        bindingEnabled !== 1 ||
+        !primaryReleaseId ||
+        pendingReleaseId === primaryReleaseId ||
+        !bindingRevision)) ||
     (bindingRevision !== null && !isBindingRevision(bindingRevision)) ||
     (lockUnavailable !== undefined && typeof lockUnavailable !== 'boolean') ||
     (lockUnavailable === true && versionMode !== 'lock')
@@ -69,6 +81,7 @@ function parsePermission(
     bindingEnabled,
     versionMode,
     primaryReleaseId,
+    pendingReleaseId,
     bindingRevision,
     lockUnavailable,
   };
@@ -165,6 +178,11 @@ async function saveConfig(
   if (versionMode === 'lock' && permission.lockUnavailable && primaryReleaseId === permission.primaryReleaseId) {
     throw new Error('原锁定版本不属于当前工作流，请重新选版');
   }
+  if (unchangedServiceLock(permission, config)) throw new Error('绑定版本未修改');
+  const staging = versionMode === 'lock' && changesServiceLock(permission, primaryReleaseId);
+  if (staging && (permission.bindingEnabled !== 1 || bindingEnabled !== 1 || !expectedRevision)) {
+    throw new Error('请先单独启用现有绑定，再更换锁定版本');
+  }
   const result = await backendRequest<unknown>(
     `${bindingPath(workflowId)}/permissions/${permission.id}/version-config`,
     {
@@ -179,11 +197,38 @@ async function saveConfig(
     !isRecord(result) ||
     result.ok !== true ||
     result.permissionId !== permission.id ||
-    !isBindingRevision(result.bindingRevision) ||
-    result.bindingRevision === expectedRevision
+    !isBindingRevision(result.bindingRevision)
   )
     throw new Error('未确认绑定保存');
+  // Staging and cancellation leave the live lock and its revision untouched.
+  // Require the explicit draft receipt, not just an unchanged revision.
+  const liveId = staging ? permission.primaryReleaseId : primaryReleaseId;
+  const pendingId = staging ? primaryReleaseId : null;
+  const draftOnly =
+    staging ||
+    (permission.pendingReleaseId &&
+      permission.botType === 'service' &&
+      permission.versionMode === 'lock' &&
+      versionMode === 'lock' &&
+      permission.primaryReleaseId !== null &&
+      permission.bindingEnabled === bindingEnabled);
   const savedRevision = result.bindingRevision;
+  if (draftOnly) {
+    if (
+      savedRevision !== expectedRevision ||
+      result.pendingReleaseId !== pendingId ||
+      result.primaryReleaseId !== liveId ||
+      result.bindingEnabled !== bindingEnabled ||
+      result.versionMode !== versionMode
+    ) {
+      throw new Error('未确认绑定草稿保存');
+    }
+  } else if (
+    savedRevision === expectedRevision ||
+    (result.pendingReleaseId !== undefined && result.pendingReleaseId !== null)
+  ) {
+    throw new Error('未确认绑定保存');
+  }
   if (signal.aborted) throw new Error('已取消绑定读回');
   const saved = await getPermission(workflowId, target, signal);
   if (
@@ -193,7 +238,10 @@ async function saveConfig(
     saved.bindingRevision !== savedRevision ||
     saved.bindingEnabled !== bindingEnabled ||
     saved.versionMode !== versionMode ||
-    saved.primaryReleaseId !== primaryReleaseId
+    saved.primaryReleaseId !== liveId ||
+    (draftOnly
+      ? saved.pendingReleaseId !== pendingId
+      : saved.pendingReleaseId !== undefined && saved.pendingReleaseId !== null)
   )
     throw new Error('未确认绑定保存结果');
   return saved;

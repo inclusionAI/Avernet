@@ -34,6 +34,8 @@ export interface WorkflowBindingPermission extends WorkflowBindingTarget {
   versionMode: WorkflowBindingConfig['versionMode'] | null;
   primaryReleaseId: string | null;
   bindingRevision: string | null;
+  /** Service Bot draft for a future publication, not the live lock. */
+  pendingReleaseId?: string | null;
   /** Set by the server when the saved release no longer belongs to this workflow. */
   lockUnavailable?: boolean;
 }
@@ -69,6 +71,7 @@ export function canUseBindingRelease(
   if (!releaseId) return false;
   if (permission?.versionMode === 'lock' && permission.primaryReleaseId === releaseId)
     return !permission.lockUnavailable;
+  if (permission?.pendingReleaseId === releaseId) return true;
   return releases.some((release) => release.releaseId === releaseId);
 }
 
@@ -112,6 +115,27 @@ export function bindingVersionPolicy(
 
 type BindingVersionPolicy = ReturnType<typeof bindingVersionPolicy>;
 
+export function changesServiceLock(permission: WorkflowBindingPermission, releaseId: string): boolean {
+  return (
+    permission.botType === 'service' &&
+    permission.versionMode === 'lock' &&
+    permission.primaryReleaseId !== null &&
+    permission.primaryReleaseId !== releaseId
+  );
+}
+
+// Re-saving the live lock cancels a draft, even if another editor staged it
+// after this card loaded. Never send an untouched fixed-version selection.
+export function unchangedServiceLock(permission: WorkflowBindingPermission, config: WorkflowBindingConfig): boolean {
+  return (
+    permission.botType === 'service' &&
+    permission.versionMode === 'lock' &&
+    config.versionMode === 'lock' &&
+    permission.bindingEnabled === config.bindingEnabled &&
+    config.primaryReleaseId === (permission.pendingReleaseId ?? permission.primaryReleaseId)
+  );
+}
+
 export function toConfig(
   draft: BindingDraft,
   permission: WorkflowBindingPermission | null,
@@ -123,6 +147,8 @@ export function toConfig(
     return policy.allowFollow ? { bindingEnabled, versionMode: 'follow', primaryReleaseId: null } : null;
   }
   if (!canUseBindingRelease(draft.releaseId, permission, policy.options)) return null;
+  if (changesServiceLock(permission, draft.releaseId) && (!draft.enabled || permission.bindingEnabled !== 1))
+    return null;
   return { bindingEnabled, versionMode: 'lock', primaryReleaseId: draft.releaseId };
 }
 
@@ -132,6 +158,10 @@ export function draftFrom(permission: WorkflowBindingPermission | null, policy: 
     enabled: permission?.bindingEnabled === 1,
     mode: locked || !policy.allowFollow ? 'lock' : 'follow',
     // A missing or invalid existing pin requires explicit repair, even when the default is selectable.
-    releaseId: locked ? retainedLockId(permission) ?? '' : policy.allowFollow ? '' : policy.activeReleaseId ?? '',
+    releaseId: locked
+      ? permission.pendingReleaseId ?? retainedLockId(permission) ?? ''
+      : policy.allowFollow
+      ? ''
+      : policy.activeReleaseId ?? '',
   };
 }
