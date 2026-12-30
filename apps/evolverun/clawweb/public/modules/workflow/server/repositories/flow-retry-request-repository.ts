@@ -9,7 +9,7 @@
  * claimable again, so an engine dying mid-execution cannot wedge a request.
  */
 import type { IDatabase } from "@avernet/clawweb-shared/server/db";
-import { hasResultSaveFailure } from "./result-save-failure-marker.js";
+import { hasResultSaveFailure, isResultSaveFailureMarked } from "./result-save-failure-marker.js";
 import { resumeWithCheckpoint } from "./flow-run-retry-checkpoint.js";
 import { hasOpenWebRetry, hasWebRetryPrefix, LEGACY_REQUEST_ID_SQL, RunIdRetryMailboxRepository,
   type WebRetryClaim } from "./run-id-retry-mailbox.js";
@@ -74,6 +74,11 @@ export class FlowRetryRequestRepository {
    */
   async create(input: FlowRetryRequestInsert): Promise<FlowRetryRequestRow | null> {
     if (hasWebRetryPrefix(input.requestId)) throw new RetryRequestManagedElsewhereError('Reserved retry request ID');
+    // Fast path: a run already carrying the terminal result-save-failure marker can never be
+    // retried, so refuse before opening the parent-locked transaction and avoid contending on
+    // the flow_runs row lock when concurrent retry requests pile up on the same stuck run. A
+    // negative read is not authoritative; the in-transaction hasResultSaveFailure re-checks.
+    if (await isResultSaveFailureMarked(this.db, input.flowId)) throw new RetryRequestManagedElsewhereError('Unconfirmed execution result; this run cannot be retried');
     try {
       return await this.db.transaction(async tx => {
         // Lock the same run row as abort and other creators before deduping.

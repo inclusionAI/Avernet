@@ -1,5 +1,5 @@
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
-import { hasResultSaveFailure } from './result-save-failure-marker.js';
+import { hasResultSaveFailure, isResultSaveFailureMarked } from './result-save-failure-marker.js';
 
 /** Write decisions require the parent lock used by v2 registration. Read-only
  * displays may opt out of locking; use only original mailbox columns either way. */
@@ -35,8 +35,16 @@ export function legacyFlowScope(tx: IDatabase, flowId: string, parentFlowId?: st
  * Use the legacy UPDATE's collation to resolve the parent, not the v2 API's exact ID.
  * Preserve historical orphan writes, but still check for an ownership marker.
  * The callback must perform its SQL on tx, not on the root connection. */
-export function withLegacyFlowWrite<T>(db: IDatabase, flowId: string, blocked: T,
+export async function withLegacyFlowWrite<T>(db: IDatabase, flowId: string, blocked: T,
   write: (tx: IDatabase, parentFlowId: string | undefined) => Promise<T>): Promise<T> {
+  // Fast path: the result-save-failure marker is terminal and monotonic, so a run
+  // already marked can skip the parent-locked transaction entirely. This keeps the
+  // heavy result_json read and the parent row lock out of the hot path when concurrent
+  // closeout/callback/delete writes pile up on the same stuck run, which is what drove
+  // the flow_runs FOR UPDATE lock contention (peak 852ms / ~421 lock-wait retries / 2h).
+  // A negative read is not authoritative; the in-transaction hasResultSaveFailure below
+  // re-checks under the parent lock.
+  if (await isResultSaveFailureMarked(db, flowId)) return blocked;
   return db.transaction(async tx => {
     const [row] = await tx.query<{ flow_id: string }>(`SELECT flow_id FROM flow_runs
       WHERE flow_id = ?${tx.dialect.driver === 'mysql2' ? ' FOR UPDATE' : ''}`, [flowId]);

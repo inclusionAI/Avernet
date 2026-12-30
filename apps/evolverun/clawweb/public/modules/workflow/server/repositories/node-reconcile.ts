@@ -1,5 +1,5 @@
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
-import { hasResultSaveFailure } from './result-save-failure-marker.js';
+import { hasResultSaveFailure, isResultSaveFailureMarked } from './result-save-failure-marker.js';
 import { hasAuditedRetryOwner } from './legacy-retry-write-fence.js';
 import { isMissingRetryEpoch, matchesRetryEpoch, terminalStatuses } from './flow-run-write-fence.js';
 
@@ -12,6 +12,12 @@ export async function reconcileTerminalNodes(
   db: IDatabase, flowId: string, flowStatus: string, customErrorText?: string, retryEpoch?: number,
 ): Promise<number> {
   if (!terminalStatuses.includes(flowStatus)) throw new NodeReconcileConflict();
+  // Fast path: a run already carrying the terminal result-save-failure marker must not be
+  // reconciled, so refuse before opening the parent-locked transaction and avoid contending
+  // on the flow_runs row lock when concurrent reconciliation/closeout pile up on the same run.
+  // The current locked path also throws before any node UPDATE in this case, so this is
+  // outcome-equivalent; a negative read is still re-checked authoritatively under the lock.
+  if (await isResultSaveFailureMarked(db, flowId)) throw new NodeReconcileConflict();
   return db.transaction(async tx => {
     const lock = tx.dialect.driver === 'mysql2' ? ' FOR UPDATE' : '';
     const exact = (column: string) => tx.dialect.driver === 'mysql2'

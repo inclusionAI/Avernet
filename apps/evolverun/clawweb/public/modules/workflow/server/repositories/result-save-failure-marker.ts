@@ -26,11 +26,19 @@ export function readResultSaveFailure(json: unknown): Record<string, unknown> | 
 }
 
 /** Must be called while holding the parent lock. Old schemas without result_json
- * could never have stored this marker and retain legacy compatibility. */
+ * could never have stored this marker and retain legacy compatibility.
+ *
+ * The parent row lock is already held by the caller (documented precondition), so the
+ * large result_json field is read as a non-locking consistent read instead of a
+ * redundant FOR UPDATE: no concurrent writer can modify the row while the caller's
+ * X-lock is held, so the snapshot read is authoritative. This narrows the heavyweight
+ * result_json read out of the lock-acquisition path — re-running SELECT ... FOR UPDATE
+ * on the same row under the same transaction only added a second locking statement that
+ * dragged the big field through the locked critical section and elongated lock hold time
+ * for concurrent closeout/callback/retry on the same run. */
 export async function hasResultSaveFailure(tx: IDatabase, flowId: string): Promise<boolean> {
   try {
-    const lock = tx.dialect.driver === 'mysql2' ? ' FOR UPDATE' : '';
-    const rows = await tx.query<{ result_json: string | null }>(`SELECT result_json FROM flow_runs WHERE flow_id = ?${lock}`, [flowId]);
+    const rows = await tx.query<{ result_json: string | null }>(`SELECT result_json FROM flow_runs WHERE flow_id = ?`, [flowId]);
     return rows.some(row => !!readResultSaveFailure(row.result_json));
   } catch (error) {
     const { code, message } = (error ?? {}) as { code?: string; message?: string };
@@ -38,4 +46,38 @@ export async function hasResultSaveFailure(tx: IDatabase, flowId: string): Promi
     if (tx.dialect.driver === 'mysql2' && code === 'ER_BAD_FIELD_ERROR' && message === "Unknown column 'result_json' in 'field list'") return false;
     throw error;
   }
+}
+
+/** Non-locking fast path for the same marker check, run on the root connection BEFORE the
+ * retry-admission/closeout transaction opens. The result-save-failure marker is terminal
+ * and monotonic: it is written in the single update that transitions the run to 'failed'
+ * (see node-result-save-failed.ts), terminal status never moves off 'failed', and a marked
+ * run is rejected at retry admission before it can retry to 'running', so once present it
+ * stays present. Therefore a positive result here is durable — a run already marked can
+ * short-circuit the whole parent-locked transaction (no row lock taken, no big field read
+ * under lock), which removes the contention hot spot when concurrent closeout/callback/
+ * retry pile up on the same stuck run. A negative result is NOT authoritative (a concurrent
+ * failure marker could be written between this read and the parent-lock acquisition), so
+ * callers must still run the authoritative hasResultSaveFailure(tx, ...) under the parent
+ * lock. Read errors and legacy schemas without result_json return false so the caller falls
+ * back to the locked path. Old schemas could never have stored this marker. */
+export async function isResultSaveFailureMarked(db: IDatabase, flowId: string): Promise<boolean> {
+  try {
+    const rows = await db.query<{ result_json: string | null }>(`SELECT result_json FROM flow_runs WHERE flow_id = ?`, [flowId]);
+    return rows.some(row => !!readResultSaveFailure(row.result_json));
+  } catch (error) {
+    const { code, message } = (error ?? {}) as { code?: string; message?: string };
+    if (db.dbType === 'sqlite' && code === 'SQLITE_ERROR' && message === 'no such column: result_json') return false;
+    if (db.dialect.driver === 'mysql2' && code === 'ER_BAD_FIELD_ERROR' && message === "Unknown column 'result_json' in 'field list'") return false;
+    if (isMissingFlowRunsTable(db, error)) return false;
+    return false;
+  }
+}
+
+/** Only exact absence of the requested table is a supported old-schema fallback. */
+function isMissingFlowRunsTable(db: IDatabase, error: unknown): boolean {
+  const { code, errno, message } = (error ?? {}) as { code?: string; errno?: number; message?: string };
+  if (db.dbType === 'sqlite') return code === 'SQLITE_ERROR' && message === 'no such table: flow_runs';
+  if (db.dialect.driver !== 'mysql2' || (code !== 'ER_NO_SUCH_TABLE' && errno !== 1146) || typeof message !== 'string') return false;
+  return /^Table '[^']+' doesn't exist$/i.test(message) && message.toLowerCase().endsWith(".flow_runs' doesn't exist");
 }
