@@ -5,7 +5,7 @@ import re
 import time
 
 from .objects import digest, encode, now, page, require, segment
-from .protocols import Failure
+from .protocols import Failure, Rejected
 
 WRITES = {"dataset_create", "dataset_refresh"}
 READS = {"datasets", "dataset", "dataset_versions", "dataset_version"}
@@ -15,6 +15,27 @@ TTL = 3600
 def _stored_source(source):
     # Earlier imports implicitly used tasks/. Preserve the receipt request as stored.
     return {"path": "tasks", **source}
+
+
+def valid_source_part(value, *, branch=False):
+    """Use concrete names supported by the Git importer, never client patterns."""
+    return (
+        isinstance(value, str)
+        and len(value) <= 240
+        and ".." not in value
+        and re.fullmatch(
+            r"[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)*", value
+        )
+        is not None
+        and (
+            not branch
+            or (
+                value != "HEAD"
+                and not value.endswith(".")
+                and not any(part.endswith(".lock") for part in value.split("/"))
+            )
+        )
+    )
 
 
 def _source(ctx, source):
@@ -27,7 +48,14 @@ def _source(ctx, source):
     )
     path = source["path"].removesuffix("/")
     require(
-        (source["repository"], source["ref"], path) in ctx.cfg.dataset_sources,
+        valid_source_part(source["ref"], branch=True)
+        and valid_source_part(path)
+        and any(
+            repo == source["repository"]
+            and ref in ("*", source["ref"])
+            and directory in ("*", path)
+            for repo, ref, directory in ctx.cfg.dataset_sources
+        ),
         "unsupported_dataset_source",
     )
     return source | {"path": path}
@@ -105,7 +133,12 @@ def dispatch(ctx, op, ids, query, body, seed):
         ]
         for row in rows:
             row["source"] = _stored_source(row["source"])
-        return page(sorted(rows, key=lambda r: r["created_at"], reverse=True), query)
+        result = page(sorted(rows, key=lambda r: r["created_at"], reverse=True), query)
+        result["sources"] = [
+            {"repository": repo, "ref": ref, "path": directory}
+            for repo, ref, directory in ctx.cfg.dataset_sources
+        ]
+        return result
     if op == "dataset_create":
         require(
             set(body) == {"name", "source"}
@@ -202,3 +235,43 @@ def verify(store, version):
         or index.get(count) != version[count]
     ):
         raise ValueError("dataset_changed")
+
+
+def resolve_selector(ctx, selector):
+    """Resolve a name only within this actor's catalog. Freeze a ready version."""
+    require(ctx.cfg.dataset_sources, "datasets_disabled", Failure.UNAVAILABLE)
+    if isinstance(selector, str):
+        selector = {"name": selector}
+    require(
+        isinstance(selector, dict)
+        and selector.keys() <= {"name", "dataset_id", "version_id"}
+        and (("name" in selector) != ("dataset_id" in selector)),
+        "invalid_dataset_binding",
+    )
+    if "name" in selector:
+        name = selector["name"]
+        require(isinstance(name, str) and name.strip(), "dataset_required")
+        rows = [row for row in ctx.objects.list("datasets") if row["name"] == name]
+        require(rows, "dataset_not_found", Failure.MISSING)
+        require(len(rows) == 1, "ambiguous_dataset", Failure.CONFLICT)
+        did = rows[0]["dataset_id"]
+    else:
+        did = segment(selector["dataset_id"])
+    if "version_id" in selector:
+        ids = {"dataset_id": did, "version_id": segment(selector["version_id"])}
+        dispatch(ctx, "dataset", ids, {}, {}, "")
+        entry = ctx.objects.read("versions_" + did + "/" + ids["version_id"])
+        versions = [entry]
+    else:
+        ctx.objects.read("datasets/" + did)
+        versions = sorted(
+            ctx.objects.list("versions_" + did),
+            key=lambda r: (r["created_at"], r["request"]["version_id"]),
+            reverse=True,
+        )
+    for entry in versions:
+        version = _version(ctx, entry)
+        if version["status"] == "ready":
+            _source(ctx, version["source"])
+            return {"dataset_id": did, "version_id": version["version_id"]}
+    raise Rejected(Failure.CONFLICT, "dataset_not_ready")

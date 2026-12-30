@@ -2,6 +2,7 @@
 
 import asyncio
 
+from avernet_evolution.core.evolution_strategy.path_glob import matches
 from avernet_genome.errors import GenomeError
 from avernet_genome.gene_paths import covers, overlaps
 
@@ -24,6 +25,10 @@ def documents(registry, bot, revision):
 def freeze(ctx, bot, exp):
     """Deployments supply an authenticated publication resolver, never a caller path."""
     if not callable(getattr(type(ctx.bots), "published_workspace", None)):
+        require(
+            not any(r.startswith("glob:") for r in exp.get("allowed_genes", ())),
+            "published_scope_required",
+        )
         return {"revision_ref": ctx.parent(bot)}
     try:
         return _freeze(ctx, bot, exp)
@@ -57,6 +62,21 @@ def _freeze(ctx, bot, exp):
             # strategy input. Adding or editing one still changes that revision.
             continue
         full[gene] = data
+    if any(rule.startswith("glob:") for rule in rules):
+        # Resolve only after publication, pin and engine eligibility checks.
+        # No wildcard is ever passed to Genome or the draft editor.
+        selected = set()
+        for rule in rules:
+            if rule.startswith("glob:"):
+                found = {key for key in full if matches(rule[5:], key)}
+                require(found, "no_published_documents", Failure.CONFLICT)
+                selected.update(found)
+            else:
+                selected.add(rule)
+        require(len(selected) <= 64, "too_many_matching_genes")
+        rules = tuple(sorted(selected))
+        exp["allowed_genes"] = list(rules)
+    for gene, data in full.items():
         if ctx.bots.include_document(gene, rules):
             released[gene] = data
     require(

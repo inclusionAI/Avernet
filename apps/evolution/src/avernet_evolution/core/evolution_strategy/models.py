@@ -9,6 +9,8 @@ from typing import Any, Literal
 
 from avernet_genome.patch_models import GenomePatch
 
+from .path_glob import matches
+
 _HEX40 = re.compile(r"^[0-9a-f]{40}$")
 _SHA256 = re.compile(r"^(?:sha256:)?[0-9a-f]{64}$")
 ScopeMode = Literal["full", "repo_scoped"]
@@ -145,6 +147,10 @@ class RepoMutationScope:
         rule_repo, pattern = rule.split(":", 1)
         if rule_repo not in ("*", repo):
             return False
+        if pattern.startswith("glob:"):
+            # Wildcards cannot admit file names outside the reviewed repository
+            # delivery contract. Bot asset names use a separate policy.
+            return bool(re.fullmatch(r"[a-zA-Z0-9_+./-]+", path)) and matches(pattern[5:], path)
         if fnmatch.fnmatchcase(path, pattern):
             return True
         if pattern.startswith("**/"):

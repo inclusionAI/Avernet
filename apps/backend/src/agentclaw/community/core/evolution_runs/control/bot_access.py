@@ -22,7 +22,8 @@ from .protocols import Failure
 # Self-service is a narrow run capability, not a new platform operator.
 OWNER_OPERATIONS = frozenset(
     """
-    bot_profiles_list bot_profiles_show run_create runs run events resources
+    tasks task compare_tasks presets preset_create preset_versions preset_save
+    bot_profiles_list bot_profiles_show task_template task_preview run_create runs run events resources
     strategy_input strategy_output candidates candidate diff artifacts artifact
     cancel retry clone result review delivery apply evaluations evaluation cases
     case comparison feedback eval_cancel

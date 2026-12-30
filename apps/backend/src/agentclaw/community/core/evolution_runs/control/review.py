@@ -109,7 +109,7 @@ def review_evidence(ctx, row, evaluation):
     )
 
 
-def review(ctx, row, body):
+def review(ctx, row, body, *, before_save=None):
     evaluation = ctx.row(body["evaluation_id"])
     e = evaluation["payload"]
     require(
@@ -130,6 +130,8 @@ def review(ctx, row, body):
         )
     doc = {k: body[k] for k in ("candidate_id", "evaluation_id", "decision", "reason")}
     doc["evidence_sha256"] = evidence
+    if before_save:
+        before_save(ctx, row)
     saved = ctx.journal.record_review(
         row, doc | {"operator": ctx.actor.owner, "at": now()}
     )

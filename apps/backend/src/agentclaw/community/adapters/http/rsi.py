@@ -61,6 +61,15 @@ ROUTES = {
     "rollback": "POST /strategies/{sid}:rollback",
     "enable": "POST /strategies/{sid}:enable",
     "disable": "POST /strategies/{sid}:disable",
+    "tasks": "GET /tasks",
+    "task": "GET /tasks/{tid}",
+    "compare_tasks": "GET /experiments/compare",
+    "presets": "GET /task-configs",
+    "preset_create": "POST /task-configs",
+    "preset_versions": "GET /task-configs/{pid}/versions",
+    "preset_save": "POST /task-configs/{pid}/versions",
+    "task_template": "GET /task-templates/{kind}",
+    "task_preview": "POST /task-config:preview",
     "runs": "GET /runs",
     "run_create": "POST /runs",
     "run": "GET /runs/{rid}",
@@ -124,7 +133,13 @@ ASYNC = {
     "eval_retry",
     "eval_cancel",
 }
-CREATED = CATALOG_PUBLISH | {"upload", "publish", "version_create"}
+CREATED = CATALOG_PUBLISH | {
+    "preset_create",
+    "preset_save",
+    "upload",
+    "publish",
+    "version_create",
+}
 
 
 class InvalidRequest(Exception):
@@ -237,7 +252,7 @@ def describe(op, method, path):
         {"name": name, "in": "path", "required": True, "schema": {"type": "string"}}
         for name in re.findall(r"{(\w+)}", path)
     ]
-    if method != "GET":
+    if method != "GET" and op != "task_preview":
         params.append(
             {
                 "name": "Idempotency-Key",
@@ -246,15 +261,43 @@ def describe(op, method, path):
                 "schema": {"type": "string", "maxLength": 160},
             }
         )
-    if op in CATALOG_PUBLISH | CATALOG_ACTIVATE or op in ("version_create", "rollback"):
+    if op in CATALOG_PUBLISH | CATALOG_ACTIVATE or op in (
+        "version_create",
+        "rollback",
+        "preset_save",
+    ):
         params.append(
             {
                 "name": "If-Match",
                 "in": "header",
-                "required": op in CATALOG_ACTIVATE or op == "rollback",
+                "required": op in CATALOG_ACTIVATE or op in ("rollback", "preset_save"),
                 "schema": {"type": "string"},
             }
         )
+    if op == "compare_tasks":
+        params.append(
+            {
+                "in": "query",
+                "name": "ids",
+                "required": True,
+                "schema": {"type": "string"},
+                "description": "Two to ten distinct root task IDs, comma separated. The first is the reference.",
+            }
+        )
+    if op in ("tasks", "presets", "preset_versions"):
+        for key in (
+            ("cursor", "limit", "status", "kind")
+            if op == "tasks"
+            else ("cursor", "limit")
+        ):
+            params.append(
+                {
+                    "in": "query",
+                    "name": key,
+                    "required": False,
+                    "schema": {"type": "string"},
+                }
+            )
     if op == "feedback":
         params.append(
             {
@@ -266,6 +309,20 @@ def describe(op, method, path):
         )
     extra = {"parameters": params}
     content = {}
+    if op in ("preset_create", "preset_save"):
+        content["application/json"] = {
+            "schema": {
+                "type": "object",
+                "required": ["name", "config"],
+                "properties": {
+                    "name": {"type": "string", "maxLength": 100},
+                    "config": {
+                        "type": "object",
+                        "description": "Standard task V1 configuration",
+                    },
+                },
+            }
+        }
     if op == "dataset_create":
         content["application/json"] = {
             "schema": {
@@ -330,7 +387,9 @@ def describe(op, method, path):
                 "reason": {"type": "string", "minLength": 1, "maxLength": 512},
             },
         }
-    if op in ("run_create", "clone"):
+    if op == "task_preview":
+        content["application/json"] = {"schema": {"type": "object"}}
+    if op in ("run_create", "clone", "task_preview"):
         content["application/json"]["schema"]["properties"] = {
             "early_stop": {
                 "type": "object",
@@ -443,6 +502,80 @@ def describe(op, method, path):
                     },
                 },
             },
+        }
+    if op in ("run_create", "task_preview"):
+        schema = content["application/json"]["schema"]
+        fields = schema["properties"]
+        if op == "task_preview":
+            schema["required"] = ["config_version", "target"]
+            schema["description"] = (
+                "Read-only resolution. Submit the original v1 configuration to POST /runs."
+            )
+            del fields["feedback"]
+            fields["target"] = {
+                "type": "object",
+                "required": ["type"],
+                "properties": {},
+            }
+        fields.update(
+            config_version={
+                "type": "integer",
+                "enum": [1],
+                "description": "Select a standard task using GET /task-templates/{kind}.",
+            },
+            name={"type": "string", "maxLength": 160},
+            strategy={
+                "type": "object",
+                "properties": {
+                    "ref": {"type": "string"},
+                    "goal": {"type": "string"},
+                    "params": {"type": "object"},
+                },
+            },
+            evaluation={
+                "type": "object",
+                "properties": {
+                    "enabled": {"type": "boolean"},
+                    "profile_ref": {"type": "string"},
+                    "mode": {"type": "string"},
+                },
+            },
+        )
+        inputs = {
+            "type": "object",
+            "properties": {
+                "dataset": {"oneOf": [{"type": "string"}, {"type": "object"}]},
+                "evaluation_id": {"type": "string"},
+                "bindings": {"type": "array", "items": {"type": "object"}},
+                **{
+                    key: {"type": "boolean"}
+                    for key in (
+                        "include_sessions",
+                        "include_feedback",
+                        "include_candidates",
+                    )
+                },
+            },
+        }
+        fields["inputs"] = (
+            inputs
+            if op == "task_preview"
+            else {"oneOf": [inputs, {"type": "array", "items": {"type": "object"}}]}
+        )
+        paths = {"type": "array", "minItems": 1, "items": {"type": "string"}}
+        fields["target"]["properties"].update(
+            type={"enum": ["bot", "aicoding"]},
+            bot_id={"type": "string"},
+            version={"type": "string"},
+            scope={
+                "description": "* matches within a segment and ** matches zero or more segments.",
+                "oneOf": [paths, {"type": "object", "additionalProperties": paths}],
+            },
+        )
+        fields["delivery"]["properties"]["create_pr_after_approval"] = {
+            "type": "boolean",
+            "default": False,
+            "description": "Only for v1 paired repository tasks. Human approval queues PR creation, never merge.",
         }
     if op in ("upload", "publish", "version_create", "run_create", "clone"):
         name = {

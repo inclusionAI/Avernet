@@ -8,6 +8,53 @@ caller role and operation before opening storage or runtime. The default
 `RsiControl` with a trusted [policy](policy.py), runtime, journal and cache.
 The Gateway forwards signed requests and serves the generated schema.
 
+## Standard task configuration
+
+With the mounted control enabled, read `GET /task-templates/{kind}` for
+`bot` or the host-provided `aicoding` template. Set `config_version` to 1 and
+use `target`, `strategy`, `inputs`, `evaluation`, `budget`, `early_stop` and
+`delivery`. POST the JSON to `/task-config:preview` to resolve editable defaults
+without scheduling work. Submit it to `/runs` with an idempotency key.
+[Translation](task_config.py) runs after replay lookup. Existing unversioned
+requests retain their defaults and admission checks.
+
+Scope lists replace the template list. A single star matches inside one path
+segment. A complete double-star segment matches zero or more segments.
+[Published Bot assets](publication.py) are filtered before expansion and
+pinned to concrete editable paths. Linked repositories use a tagged SDK rule
+to keep legacy wildcard semantics intact. Strategy defaults cannot authorize
+delivery. Both write options require an explicit request flag.
+
+## Dataset registration
+
+`GET /datasets` includes the current operator’s source rules in `sources`.
+A policy value of `*` accepts a concrete branch or directory for that exact
+repository. Clients send literal names to `POST /datasets`. A successful
+request queues an import. Use `GET /datasets/{dataset_id}/versions` to find
+ready versions and pin a dataset ID and version ID in the task inputs.
+`POST /datasets/{dataset_id}/versions` imports a new snapshot using the same
+source. The host checks access again when binding a version.
+
+## Management API
+
+[Workbench](workbench.py) reuses the same actor, tenant, ownership checks and
+journal as the run endpoints. All paths below are relative to the RSI prefix.
+
+- `GET /tasks` lists root tasks with the latest round and available capabilities.
+  Follow `next_cursor` with `cursor`. Incomplete links are counted separately in
+  `incomplete_chains` and never yield a partial winner. `GET /tasks/{tid}` includes
+  round summaries, reusable V1 settings if present, and the winning round's receipt.
+  Review the winning run ID, even when the last round differs.
+- `GET /experiments/compare?ids=first,second` accepts two to ten distinct roots.
+  Only aligned frozen inputs, evaluation conditions, scope, budget and complete
+  results produce passed-count deltas. Otherwise inspect `differences`.
+  Additional host templates appear in `capabilities.experiments`.
+- `GET /task-configs` returns the latest personal versions. POST a name and
+  config to create one. GET `/task-configs/{pid}/versions` for history, or POST
+  a new version there with the latest etag in `If-Match`. Both writes require
+  `Idempotency-Key`. Saved settings grant no execution rights. Re-submit
+  through the regular preview and run endpoints.
+
 ## Context Boundary
 
 ```yaml
@@ -906,8 +953,11 @@ For a repository PR, the candidate must pass the existing gate on the full
 approval profile, with complete paired results for the same cases. Relative
 to both the first complete baseline and its own paired baseline, it must
 meet the minimum gain and stay within the regression limit. A threshold
-never relaxes the gate. Use the winning run's review endpoint, then
-`:create-pr` after manual approval. An eligible patch alone cannot create a PR.
+never relaxes the gate. Use the winning run's review endpoint. With the v1
+`delivery.create_pr_after_approval` flag, an approval queues the existing PR
+worker. [Recovery](auto_pr.py) rechecks the durable decision and evidence
+under the owner lock. Otherwise request `:create-pr` after approval. No path
+automatically merges the result.
 See [Bot delivery criteria](#bot-delivery-criteria) for draft handling.
 
 `selection_final` is true on a normally stopped chain. A running, failed,

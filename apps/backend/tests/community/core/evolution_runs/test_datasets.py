@@ -246,3 +246,56 @@ def test_file_strategy_requires_bound_version(enabled):
     store.read_bytes.return_value = index
     datasets.verify(store, version)
     assert store.read_bytes.call_args.args[0].endswith("/dataset-index.json")
+
+
+def test_repository_scoped_import_still_pins_a_concrete_source(enabled):
+    api = enabled
+    api.service.cfg = replace(api.policy, dataset_sources=(("archive", "*", "*"),))
+    source = SOURCE | {"ref": "experiments/review-v2", "path": "snapshots/tasks"}
+    assert api.request("GET", "/datasets")["sources"] == [
+        {"repository": "archive", "ref": "*", "path": "*"}
+    ]
+    result = api.request("POST", "/datasets", 202, json=CREATE | {"source": source})
+    root = "/datasets/" + result["dataset_id"]
+    new = api.request("POST", root + "/versions", 202, json={})
+    assert new["version_id"] != result["version_id"]
+    assert all(
+        row["source"] == source
+        for row in api.request("GET", root + "/versions")["items"]
+    )
+    api.service.cfg = replace(api.policy, dataset_sources=(("archive", "*", "tasks"),))
+    api.request("POST", root + "/versions", 422, json={})
+    api.request(
+        "POST", "/datasets", 202, json=CREATE | {"source": source | {"path": "tasks"}}
+    )
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"repository": "another"},
+        {"repository": "archive/other"},
+        {"repository": "*"},
+        {"ref": "*"},
+        {"ref": "HEAD"},
+        {"ref": "feature/../x"},
+        {"ref": "-branch"},
+        {"ref": "foo.lock/bar"},
+        {"ref": "main."},
+        {"ref": 123},
+        {"ref": "main:other"},
+        {"path": "*"},
+        {"path": ""},
+        {"path": ".git/config"},
+        {"path": "../tasks"},
+        {"path": "/tmp"},
+    ],
+)
+def test_repository_policy_rejects_untrusted_arguments(enabled, override):
+    enabled.service.cfg = replace(
+        enabled.policy, dataset_sources=(("archive", "*", "*"),)
+    )
+    enabled.request(
+        "POST", "/datasets", 422, json=CREATE | {"source": SOURCE | override}
+    )
+    assert not any("dataset-imports" in key for key in enabled.storage)

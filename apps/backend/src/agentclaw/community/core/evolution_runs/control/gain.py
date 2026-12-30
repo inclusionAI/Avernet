@@ -151,6 +151,8 @@ def assess(row, score, reference):
         resolved_delta=score["passed"] - first["passed"],
         paired_delta=score["passed"] - paired["passed"],
     )
+    if api.get("create_pr_after_approval"):
+        result["create_pr_after_approval"] = True
     if max(regressions, paired_regressions) > settings["max_regressions"]:
         result.update(eligible=False, reason="regression_limit")
     elif (
@@ -178,4 +180,6 @@ def repo_decision(result, why):
         if result["eligible"]
         else "不进入 PR 交付"
     )
+    if result["eligible"] and result.get("create_pr_after_approval"):
+        action = "在 RSI 审核通过后自动申请创建 PR，仍需人工合并"
     return result | {"auto_apply": False, "explanation": f"{why}。{action}。"}

@@ -94,6 +94,7 @@ def _identity(row):
         api.get("bot_policy"),
         api.get("loop_policy"),
         api.get("approval_profile"),
+        api.get("create_pr_after_approval"),
         api.get("evaluation_total"),
         api["request"].get("delivery"),
         s.get("bot_eval_cases"),
