@@ -55,6 +55,7 @@ class MountedPolicy:
     dynamic_bot_targets: bool = False
     self_service_bot_profile: str = ""
     self_service_max_active_runs: int = 3
+    bot_run_defaults: dict = field(default_factory=dict)
     bot_strategy_sources: Mapping[str, str] = field(default_factory=dict)
 
     def default_evaluator_ref(self, kind: str) -> str:

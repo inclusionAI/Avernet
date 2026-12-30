@@ -58,7 +58,20 @@ class ConversationJudge:
             raise ValueError("missing judge provider")
         self.rule, self.complete = rule, complete
 
-    async def grade(self, case, transcript):
+    async def grade(self, case, transcript, *, options=None, recovery=None):
+        options = options or {}
+        key = recovery.key + "/judge" if recovery else None
+        saved = (await recovery.checkpoint.load(key) if recovery else None) or {}
+        if "grade" in saved:
+            return saved["grade"]
+        grade = await self._grade(
+            case, transcript, options, recovery, key, saved.get("attempts", 0)
+        )
+        if recovery:
+            await recovery.checkpoint.save(key, {"grade": grade})
+        return grade
+
+    async def _grade(self, case, transcript, options, recovery, key, used):
         if not transcript or len(transcript) != 2 * len(case.turns):
             return {"error_code": "incomplete_conversation", "attempts": 0}
         prompt = json.dumps(
@@ -71,9 +84,12 @@ class ConversationJudge:
         )
         if len(prompt.encode()) > 256 * 1024:
             return {"error_code": "judge_context_too_large", "attempts": 0}
-        for attempt in (1, 2):
+        maximum = 1 + options.get("judge_max_retries", 1)
+        for attempt in range(used + 1, maximum + 1):
+            if recovery:
+                await recovery.checkpoint.save(key, {"attempts": attempt})
             try:
-                async with asyncio.timeout(90):
+                async with asyncio.timeout(options.get("judge_timeout_s", 90)):
                     text = await self.complete(self.rule["model"], SYSTEM, prompt)
                 if not isinstance(text, str) or len(text) > 8192:
                     raise ValueError("invalid judge response")
@@ -116,4 +132,4 @@ class ConversationJudge:
             except Exception:
                 # A bad upstream response is unknown, never a failing Bot answer.
                 continue
-        return {"error_code": "judge_failed", "attempts": 2}
+        return {"error_code": "judge_failed", "attempts": maximum}

@@ -76,12 +76,24 @@ class StrategyBotRuntime(StrategyBotLease, ABC):
     _session_rpc = None
     _resume_chat = None
 
-    async def _exchange_prompt(self, row, journal, bot, session, prompt, timeout):
+    async def _exchange_prompt(
+        self, row, journal, bot, session, prompt, timeout, *, wake_key=None
+    ):
         api = row["payload"]["spec"].get("api") or {}
         request = api.get("request")
-        if self._session_rpc is None or row["scope"] != self.repo_scope or not request:
+        workspace = row["scope"] == self.bot_scope and wake_key is not None
+        if (
+            self._session_rpc is None
+            or (row["scope"] != self.repo_scope and not workspace)
+            or not request
+        ):
             return await self._chat(row, journal, bot, session, prompt, timeout)
-        budget = request.get("budget", {})
+        budget = (
+            (api.get("bot_policy") or {}).get("budget", {})
+            if workspace
+            else request.get("budget", {})
+        )
+        idle = budget.get("strategy_idle_timeout_s")
         # Runs frozen before wakeups were introduced retain single-send behavior.
         if not budget.get("max_strategy_wakeups"):
             return await self._chat(row, journal, bot, session, prompt, timeout)
@@ -90,6 +102,16 @@ class StrategyBotRuntime(StrategyBotLease, ABC):
 
         async def send(message, attempt):
             await self._validate_binding(row, journal, bot)
+            if workspace and attempt:
+                # Create once before sending. Reattachment only observes the session.
+                result = await asyncio.to_thread(
+                    self.storage.get().create_object_if_absent,
+                    f"{wake_key}.wake-{attempt}",
+                    json.dumps({"session": session, "at": time.time()}).encode(),
+                )
+                if result != ObjectCreateResult.CREATED:
+                    raise StrategyBotError("strategy_receipt_unavailable")
+                await self._validate_binding(row, journal, bot)
             remaining = deadline - asyncio.get_running_loop().time()
             if remaining <= 0:
                 raise StrategyBotError("strategy_deadline")
@@ -103,10 +125,14 @@ class StrategyBotRuntime(StrategyBotLease, ABC):
         async def probe(since_ms):
             await self._validate_binding(row, journal, bot)
             async with self._session_rpc(bot) as rpc:
-                return await inspect_session(rpc, session, since_ms)
+                return await inspect_session(
+                    rpc, session, since_ms, idle=idle, bot=workspace
+                )
 
         async with asyncio.timeout(timeout):
-            result = await run_prompt(send, probe, prompt, limit, deadline=deadline)
+            result = await run_prompt(
+                send, probe, prompt, limit, deadline=deadline, idle=idle, bot=workspace
+            )
             await self._validate_binding(row, journal, bot)
             if not isinstance(result, str) or not 0 < len(result.encode()) <= 96000:
                 raise StrategyBotError("invalid_result")
@@ -295,7 +321,13 @@ class StrategyBotRuntime(StrategyBotLease, ABC):
             timeout = remaining()
             async with asyncio.timeout(timeout):
                 return await self._exchange_prompt(
-                    row, journal, bot, session, prompt, timeout
+                    row,
+                    journal,
+                    bot,
+                    session,
+                    prompt,
+                    timeout,
+                    wake_key=key if row["scope"] == self.bot_scope else None,
                 )
 
         async def exchange():

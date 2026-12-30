@@ -169,6 +169,7 @@ class BotEvalBinding(ABC):
         self.registry = registry
         self.judge: ConversationJudge | None = None
         self.grades = {}
+        self.evaluation_options = {}
         self.recovery: ArmCheckpoint | None = None
         self.transcripts: dict[str, list[dict[str, str]]] = {}
 
@@ -211,7 +212,12 @@ class BotEvalBinding(ABC):
 
     async def score(self, case, transcript):
         if self.judge:
-            grade = await self.judge.grade(case, transcript)
+            grade = await self.judge.grade(
+                case,
+                transcript,
+                options=self.evaluation_options,
+                recovery=self.recovery if self.evaluation_options else None,
+            )
             self.grades[case.case_id] = grade
             if "score" not in grade:
                 raise ValueError("unscored conversation")
@@ -681,6 +687,10 @@ class MountedBotEvaluation(ABC):
                 raise EvalParentMismatch("publication changed since submission")
             parent, child = bindings.parent, bindings.candidate
             parent.judge = child.judge = judge
+            options = (
+                (spec.get("api") or {}).get("bot_policy", {}).get("evaluation", {})
+            )
+            parent.evaluation_options = child.evaluation_options = options
             if checkpoint:
                 parent.recovery = ArmCheckpoint(checkpoint, "p", parent)
                 child.recovery = ArmCheckpoint(checkpoint, "c", child)
@@ -702,7 +712,9 @@ class MountedBotEvaluation(ABC):
             "diff_file": f"{root}/eval/output/{diff_path}",
             "publish_id": bindings.publish_id,
             "version": bindings.version,
-            "message_timeout_s": bindings.message_timeout_s,
+            "message_timeout_s": options.get(
+                "case_timeout_s", bindings.message_timeout_s
+            ),
             "parent": parent.evidence(before, request.cases),
             "candidate": child.evidence(after, request.cases),
             "patch_file": f"{root}/output/candidate/genome_patch.json",
