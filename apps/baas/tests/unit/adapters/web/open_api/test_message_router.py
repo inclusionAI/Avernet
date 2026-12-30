@@ -20,6 +20,7 @@ from secbaas.community.adapters.web.routers.open_api.message_router import (
 )
 from secbaas.community.api.api_gateway import APIKeyRecord
 from secbaas.community.api.bot_runtime import (
+    BotBindingNotFoundError,
     BotChatContext,
     BotNotAvailableError,
     BotNotFoundError,
@@ -413,6 +414,34 @@ class TestDeliverMessage:
         assert exc.value.detail["code"] == 60001
 
     @pytest.mark.asyncio
+    async def test_bot_binding_not_found_returns_404(self):
+        """BotBindingNotFoundError → 404（对齐 session/run 姊妹契约）。"""
+        api_key = _make_api_key_record(app_type="system")
+        ctx = _make_context()
+        req = _make_message_request()
+
+        mock_runner = AsyncMock()
+        mock_runner.deliver_message = AsyncMock(
+            side_effect=BotBindingNotFoundError("bot-1:entity-1")
+        )
+
+        with patch(
+            "secbaas.community.adapters.web.routers.open_api.message_router.validate_policy",
+            return_value="bot-1:entity-1",
+        ):
+            with pytest.raises(HTTPException) as exc:
+                await deliver_message(
+                    request=req,
+                    api_key_record=api_key,
+                    context=ctx,
+                    bot_runner=mock_runner,
+                    eval_session_log=_make_eval_session_log(),
+                )
+        assert exc.value.status_code == 404
+        assert exc.value.detail["code"] == 60001
+        assert "bot-1:entity-1" in exc.value.detail["message"]
+
+    @pytest.mark.asyncio
     async def test_bot_not_available_returns_4xx(self):
         """BotNotAvailableError → 409."""
         api_key = _make_api_key_record(app_type="system")
@@ -706,6 +735,62 @@ class TestDeliverMessageStream:
                     eval_session_log=_make_eval_session_log(),
                 )
         assert exc.value.status_code == 404
+
+    @pytest.mark.asyncio
+    async def test_bot_binding_not_found_returns_404(self):
+        """BotBindingNotFoundError → 404（与投递变体/姊妹契约一致）。"""
+        api_key = _make_api_key_record(app_type="system")
+        ctx = _make_context()
+        req = _make_stream_message_request()
+
+        mock_runner = AsyncMock()
+        mock_runner.deliver_message_stream = AsyncMock(
+            side_effect=BotBindingNotFoundError("bot-1:entity-1")
+        )
+
+        with patch(
+            "secbaas.community.adapters.web.routers.open_api.message_router.validate_policy",
+            return_value="bot-1:entity-1",
+        ):
+            with pytest.raises(HTTPException) as exc:
+                await deliver_message_stream(
+                    request=req,
+                    api_key_record=api_key,
+                    context=ctx,
+                    bot_runner=mock_runner,
+                    converter_factory=_make_converter_factory(),
+                    eval_session_log=_make_eval_session_log(),
+                )
+        assert exc.value.status_code == 404
+        assert exc.value.detail["code"] == 60001
+        assert "bot-1:entity-1" in exc.value.detail["message"]
+
+    @pytest.mark.asyncio
+    async def test_bot_service_error_returns_400(self):
+        """负向：通用 BotServiceError 仍 400（不被新 binding 分支误收）。"""
+        api_key = _make_api_key_record(app_type="system")
+        ctx = _make_context()
+        req = _make_stream_message_request()
+
+        mock_runner = AsyncMock()
+        mock_runner.deliver_message_stream = AsyncMock(
+            side_effect=BotServiceError("tenant is required")
+        )
+
+        with patch(
+            "secbaas.community.adapters.web.routers.open_api.message_router.validate_policy",
+            return_value="bot-1:entity-1",
+        ):
+            with pytest.raises(HTTPException) as exc:
+                await deliver_message_stream(
+                    request=req,
+                    api_key_record=api_key,
+                    context=ctx,
+                    bot_runner=mock_runner,
+                    converter_factory=_make_converter_factory(),
+                    eval_session_log=_make_eval_session_log(),
+                )
+        assert exc.value.status_code == 400
 
     @pytest.mark.asyncio
     async def test_sets_stream_metadata(self):
