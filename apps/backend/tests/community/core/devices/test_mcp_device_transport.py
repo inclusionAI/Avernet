@@ -822,6 +822,30 @@ class TestRemoveMcp:
         with patch.object(mcp_transport, "_delete_mcp", side_effect=Exception("boom")):
             assert mcp_transport.remove_mcp(FakeTransport(None), "x") is False
 
+    def test_non_2xx_delete_reports_failure_without_raw_body(self, caplog):
+        # 设备引擎对删除返回非 2xx（如 403）不应再被 _delete_mcp 的 catch-all
+        # 吞成「删除成功」(True)。_delete_mcp 把非 2xx 归一为有界 reason
+        # （HTTP_4XX）并透传，remove_mcp 据安全 digest 如实记失败（False），
+        # 原始 response.text（含凭据/URL）不落日志。锁定 1 次调用、不重试。
+        t = FakeTransport(_resp(403, text="secret-token-xyz@example.com not allowed"))
+        with patch("time.sleep") as sleep:
+            with caplog.at_level(logging.ERROR):
+                assert mcp_transport.remove_mcp(t, "mcp.test.server") is False
+
+        assert len(t.calls) == 1
+        sleep.assert_not_called()
+        errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+        assert errors, (
+            "non-2xx delete failure must reach the ERROR channel and not be swallowed as success"
+        )
+        joined = " ".join(errors)
+        assert "secret-token-xyz@example.com" not in joined, (
+            "raw response body / credentials must not leak into logs"
+        )
+        assert "HTTP_4XX" in joined, (
+            "non-2xx delete must surface the bounded HTTP_4XX reason in the safe digest"
+        )
+
 
 class TestUpdateMcp:
     def test_success(self):
@@ -852,6 +876,19 @@ class TestDeleteMcp:
 
     def test_404_is_success(self):
         mcp_transport._delete_mcp(FakeTransport(_resp(404)), "x")
+
+    def test_non_retryable_400_raises_typed_reason(self):
+        # DELETE 非 2xx、非 404（如 400/401/403）与 _create_mcp / _update_mcp 对齐，
+        # 归一为有界 reason（HTTP_4XX）并透传为 McpDeliveryReasonError，不再被下方
+        # catch-all 吞成 None 让 remove_mcp 误记删除成功。response.text（可能携带
+        # URL/body/凭据）不进异常字符串。锁定 1 次调用、不重试。
+        t = FakeTransport(_resp(400, text="bad request"))
+        with patch("time.sleep") as sleep:
+            with pytest.raises(McpDeliveryReasonError, match="Delete failed: 400"):
+                mcp_transport._delete_mcp(t, "x")
+
+        assert len(t.calls) == 1
+        sleep.assert_not_called()
 
     def test_retry_exhausted_raises_typed_reason(self):
         # HTTP 500 重试耗尽归类为 McpDeliveryReasonError(HTTP_500)。_delete_mcp 必须

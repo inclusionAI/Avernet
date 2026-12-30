@@ -384,7 +384,15 @@ def remove_mcp(
         )
         return False
     except Exception as e:
-        logger.error("[mcp_transport] Failed to remove MCP %s from device: %s", server_code, e)
+        # 非类型化、非离线的意外（如 transport 抛出 KeyError 等）：只记类型名
+        # （format_safe_mcp_error_digest 对非 typed 返回 type(e).__name__），不落
+        # 原始异常文本（可能携带 URL/凭据），并如实记失败（False），不再冒泡为
+        # 删除成功。与 Create 路径的 catch-all 摘要一致。
+        logger.error(
+            "[mcp_transport] Failed to remove MCP %s from device: %s",
+            server_code,
+            format_safe_mcp_error_digest(e),
+        )
         return False
 
 
@@ -434,7 +442,14 @@ def _delete_mcp(transport: Any, server_code: str):
         )
         if response.status_code in [200, 204, 404]:
             return
-        raise Exception(f"Delete failed: {response.status_code}, {response.text}")
+        # 与 _create_mcp / _update_mcp 对齐：非 2xx（如 400/401/403）也归一为有界
+        # reason（http_status_safe_reason），不把 response.text（可能携带
+        # URL/body/凭据）拼进异常字符串。该 typed reason 经下方
+        # McpDeliveryReasonError 分支透传 remove_mcp，据安全 digest 记失败。
+        raise McpDeliveryReasonError(
+            http_status_safe_reason(response.status_code),
+            f"Delete failed: {response.status_code}",
+        )
     except DeviceOfflineError:
         # 设备离线是稳态:让 remove_mcp 以 warning 处理，不进 ERROR 通道。
         logger.warning(
@@ -448,4 +463,9 @@ def _delete_mcp(transport: Any, server_code: str):
         # 落 digest 一致），并如实记失败。原始 BaaS message / URL / 凭据不落日志。
         raise
     except Exception as error:
-        logger.error("[_delete_mcp] Failed: %s", error)
+        # 不再吞掉删除失败让其冒泡为成功：透传给 remove_mcp 的 catch-all 据安全
+        # digest 如实记失败（False）。日志只记类型名，不落原始异常文本（可能
+        # 携带 URL/凭据）。404 已在上方 status check 作为成功返回，到这里的为
+        # 非稳态、非类型化的真正异常。
+        logger.error("[_delete_mcp] Failed: %s", format_safe_mcp_error_digest(error))
+        raise
