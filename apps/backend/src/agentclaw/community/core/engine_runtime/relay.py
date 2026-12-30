@@ -40,6 +40,7 @@ from agentclaw.community.core.devices.services.device_context import (
     ConnInfoBuildError,
     DeviceContext,
     DeviceNotBoundError,
+    DeviceOfflineError,
     UnknownProviderError,
 )
 from agentclaw.community.core.repository.protocols.devices import (
@@ -470,6 +471,21 @@ stage.resolve_stage_bind_id`'s rule, shared with the connection service so a
             raise EngineDeviceNotReadyError(
                 f"device not ready for {path}"
             ) from None
+        except DeviceOfflineError as exc:
+            # The transport boundary translates a deterministic
+            # "runtime/sandbox no longer exists" adapter 500 into the
+            # provider-neutral ``DeviceOfflineError`` (see the contract in
+            # ``core/devices/services/README.md``). That is exactly the same
+            # device-offline state the resolver raises at the resolve stage
+            # (``ConnInfoBuildError`` -> ``EngineDeviceNotReadyError``), so the
+            # transport-stage translation must degrade the same way: the runtime
+            # is gone, the caller should retry, and it must not escape here as a
+            # raw 500 (it is a ``RuntimeError``, not a ``ValueError``, so the
+            # ``ValueError`` clause below would not catch it). Non-matching 5xx
+            # still arrives as ``DeviceAdapterHTTPStatusError`` above.
+            raise EngineDeviceNotReadyError(
+                f"device not ready for bot={ctx.bot_id}"
+            ) from exc
         except ValueError:
             # The transport contract documents a bare ``ValueError`` for
             # transport/HTTP failure in the production implementation, and
