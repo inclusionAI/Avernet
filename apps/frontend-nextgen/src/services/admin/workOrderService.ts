@@ -22,6 +22,7 @@ import { extractFriendlyErrorMessage, formatApiPath } from '@/utils/requestError
 
 export interface WorkOrderServiceResult<T> {
   data?: T;
+  notice?: string;
   error?: ServiceError;
 }
 
@@ -106,11 +107,15 @@ export const workOrderService = {
     try {
       const params: { user_id: string; user_name?: string } = { user_id };
       if (user_name && user_name !== user_id) params.user_name = user_name;
-      await submitWorkOrderApproval(
+      const response = await submitWorkOrderApproval(
         workOrderId,
         { decision: 'APPROVED', review_remark: remark?.trim() || null },
         params,
       );
+      if (response.data?.status === 'REJECTED') {
+        const remark = response.data.review_remark;
+        return { data: true, notice: typeof remark === 'string' && remark.trim() ? remark : '该申请已失效，已结束处理' };
+      }
       return { data: true };
     } catch (e) {
       return { error: toServiceError(e) };

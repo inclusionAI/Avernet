@@ -47,7 +47,7 @@ class WorkOrderPublicErrorMessage(StrEnum):
     INVALID_REMARK = "Invalid review remark"
     FORBIDDEN = "Forbidden"
     NOT_FOUND = "Not found"
-    ALREADY_PENDING = "A pending application already exists"
+    ALREADY_PENDING = "你已有一条待审批的申请，无需重复提交。可在通知中心「我发起的」查看进度。"
     ALREADY_PROCESSED = "The work order has already been processed"
     APPLICANT_ALREADY_MEMBER = "Applicant is already a space member"
     NO_REVIEWER = "The space has no available approver"

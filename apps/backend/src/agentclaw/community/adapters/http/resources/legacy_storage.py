@@ -71,11 +71,18 @@ async def read_device_file(
             parent, _, name = path.rpartition("/")
             try:
                 entries = await device_fs.list_dir(parent)
-            except (httpx.HTTPError, device_filesystem.DevicePathIsNotDirectoryError):
+            except (
+                httpx.HTTPError,
+                device_filesystem.DevicePathIsNotDirectoryError,
+                DeviceConnectionUnavailableError,
+            ):
                 # Metadata is advisory. The checked download still enforces the
                 # device cap and distinguishes transport failure from absence.
                 # The classified "parent is a file" verdict gets the same
-                # treatment: it must not block the read itself.
+                # treatment: it must not block the read itself. A typed
+                # transient-unavailability from the listing is the same
+                # advisory-shaped failure — the read below is the source of
+                # truth for whether the device can serve this file.
                 entries = None
             for entry in entries or ():
                 size = entry.get("size")

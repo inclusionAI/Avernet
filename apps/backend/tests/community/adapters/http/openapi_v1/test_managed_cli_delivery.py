@@ -58,6 +58,10 @@ from agentclaw.community.core.mcp.services.cli_capabilities import (
 from agentclaw.community.core.mcp.services.cli_passport_scope import (
     CliPassportScopeReconciler,
 )
+from agentclaw.community.core.mcp.services._defaults import (
+    clear_registered_default_capabilities,
+    register_default_cli_items,
+)
 from agentclaw.community.core.models.skill import SkillSet
 from agentclaw.community.core.repository.implementations.bot.bot import BotRepository
 from agentclaw.community.core.repository.implementations.identity.caller_identity import (
@@ -105,6 +109,9 @@ from tests.community.repository.skill_center.capability_desired_state_support im
 BOT = "/openapi/v1/bots/bot"
 CLIS = f"{BOT}/clis"
 SETS = f"{BOT}/skill-sets"
+_TEST_AICODING_CLI_ITEMS = (
+    {"cli_code": "adev-cli", "cli_name": "adev-cli", "cli_desc": "Test Adev CLI"},
+)
 
 
 class _Passport:
@@ -393,6 +400,8 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(tasks, "POLL_SECONDS", 0)
     monkeypatch.setattr(service, "SYNC_WAIT_SECONDS", 0.02)
     monkeypatch.setattr(service, "WAIT_POLL_SECONDS", 0.005)
+    clear_registered_default_capabilities()
+    register_default_cli_items("aicoding", _TEST_AICODING_CLI_ITEMS)
 
     worlds = []
 
@@ -401,9 +410,12 @@ def world(tmp_path, monkeypatch):
         worlds.append(app)
         return app
 
-    yield build
-    for app in worlds:
-        app.runner.close()
+    try:
+        yield build
+    finally:
+        for app in worlds:
+            app.runner.close()
+        clear_registered_default_capabilities()
 
 
 def test_inactive_set_keeps_the_claim_until_membership_or_set_is_removed(world):
@@ -1272,3 +1284,155 @@ def test_inherited_caller_mode_is_read_only(world):
     )
     assert not app.passport.writes
     app.mcp_sync.sync_mcp_identity_to_agent_principal.assert_not_awaited()
+
+
+def test_managed_delivery_default_poll_interval_is_5s(tmp_path):
+    """Default managed_delivery poll interval is 5s when waiting on a running operation."""
+    assert managed_delivery.POLL_SECONDS == 5.0
+    clear_registered_default_capabilities()
+    app = _World(tmp_path / "poll5s.sqlite")
+    try:
+        app.engine.autorun = None
+        _data(app.client.post(f"{CLIS}?async=true", json={"cli_code": "slow-cli"}), 202)
+        delivery_handler = app.worker._registry.get(managed_delivery.CLI_DELIVERY_TASK_TYPE)
+        payload = {
+            "bot_pk": int(app.bot["id"]),
+            "bot_id": "bot",
+            "entity_id": "owner",
+            "tenant": "teamclaw",
+            "actor_id": "owner",
+            "stage": "draft",
+        }
+        first_outcome = delivery_handler.handle(payload)
+        assert getattr(first_outcome, "delay_seconds", None) == 5.0
+        second_outcome = delivery_handler.handle(payload)
+        assert getattr(second_outcome, "delay_seconds", None) == 5.0
+    finally:
+        app.runner.close()
+        clear_registered_default_capabilities()
+
+
+def test_managed_delivery_skips_redundant_bind_task_while_running_and_still_settles(
+    world, monkeypatch
+):
+    """Lock-free fast check avoids re-acquiring ac_bots FOR UPDATE on each running poll."""
+    from agentclaw.community.core.acli_clis.repository.models import AcliOperationModel
+
+    app = world()
+    app.engine.autorun = None
+    bind_calls: list[int] = []
+    settle_calls: list[int] = []
+    real_bind = CliDeliveryRepository.bind_task
+    real_settle = CliDeliveryRepository.settle
+
+    def tracked_bind(self, *, scope, bot_pk, stage, task):
+        bind_calls.append(task.id)
+        return real_bind(self, scope=scope, bot_pk=bot_pk, stage=stage, task=task)
+
+    def tracked_settle(self, *, scope, bot_pk, stage, task):
+        settle_calls.append(task.id)
+        return real_settle(self, scope=scope, bot_pk=bot_pk, stage=stage, task=task)
+
+    monkeypatch.setattr(CliDeliveryRepository, "bind_task", tracked_bind)
+    monkeypatch.setattr(CliDeliveryRepository, "settle", tracked_settle)
+
+    op = _data(app.client.post(f"{CLIS}?async=true", json={"cli_code": "slow-cli"}), 202)
+    # First drain enqueues the operation task and binds it once.
+    app.drain(rounds=2)
+    assert len(bind_calls) == 1
+    assert app.listed()["slow-cli"]["delivery_status"] == "running"
+
+    # Subsequent running polls must skip bind_task via lock-free fast check.
+    app.drain(rounds=4)
+    assert len(bind_calls) == 1
+    assert settle_calls == []
+
+    # Verify lock-free check returns False when task_id is unbound or delivery is still pending.
+    delivery_handler = app.worker._registry.get(managed_delivery.CLI_DELIVERY_TASK_TYPE)
+    task = delivery_handler.current_task(bot_pk=int(app.bot["id"]), stage=service.PublishStage.DRAFT)
+    assert task is not None
+    assert delivery_handler.repository.is_task_bound(
+        bot_pk=int(app.bot["id"]), stage="draft", task=task
+    ) is True
+
+    with app.db.transactional_orm_session() as session:
+        session.query(AcliOperationModel).filter_by(operation_id=op["operation_id"]).one().task_id = 0
+    assert delivery_handler.repository.is_task_bound(
+        bot_pk=int(app.bot["id"]), stage="draft", task=task
+    ) is False
+
+    with app.db.transactional_orm_session() as session:
+        session.query(AcliOperationModel).filter_by(operation_id=op["operation_id"]).one().task_id = task.id
+        session.query(BotCliDelivery).filter_by(
+            bot_pk=int(app.bot["id"]), cli_code="slow-cli"
+        ).one().status = "pending"
+    assert delivery_handler.repository.is_task_bound(
+        bot_pk=int(app.bot["id"]), stage="draft", task=task
+    ) is False
+
+    # Re-polling while pending calls bind_task again to transition back to running.
+    app.drain(rounds=1)
+    assert len(bind_calls) == 2
+    assert app.listed()["slow-cli"]["delivery_status"] == "running"
+
+    # If operation_id is superseded (last_operation_id != op_id), fast check skips bind_task.
+    with app.db.transactional_orm_session() as session:
+        session.query(AcliOperationModel).filter_by(operation_id=op["operation_id"]).one().task_id = task.id
+        session.query(BotCliDelivery).filter_by(
+            bot_pk=int(app.bot["id"]), cli_code="slow-cli"
+        ).one().last_operation_id = "superseded-op-id"
+    assert delivery_handler.repository.is_task_bound(
+        bot_pk=int(app.bot["id"]), stage="draft", task=task
+    ) is True
+
+    # Restore last_operation_id, finish engine op, and confirm settle still runs.
+    with app.db.transactional_orm_session() as session:
+        session.query(BotCliDelivery).filter_by(
+            bot_pk=int(app.bot["id"]), cli_code="slow-cli"
+        ).one().last_operation_id = op["operation_id"]
+    app.engine.finish(app.engine.active["draft"], "succeeded")
+    app.drain()
+    assert len(bind_calls) == 2
+    assert len(settle_calls) == 1
+    assert app.listed()["slow-cli"]["delivery_status"] == "succeeded"
+
+
+@pytest.mark.parametrize("error_code", ["list_failed", "bad_output"])
+@pytest.mark.parametrize("delivery_state", ["pending", "running"])
+def test_list_bot_clis_degrades_on_transient_list_error_while_delivery_in_flight(
+    world, error_code, delivery_state
+):
+    """GET /clis falls back to DB deliveries on list_failed/bad_output during pending/running delivery."""
+    app = world()
+    app.engine.autorun = None
+    op = _data(app.client.post(f"{CLIS}?async=true", json={"cli_code": "slow-cli"}), 202)
+    if delivery_state == "running":
+        app.drain(rounds=2)
+    assert app.listed()["slow-cli"]["delivery_status"] == delivery_state
+
+    # Transient list_failed / bad_output degrades to DB delivery state while in flight.
+    app.engine.errors["list"] = [AcliPortError(error_code, "container busy")]
+    listed = app.listed()
+    assert listed["slow-cli"]["delivery_status"] == delivery_state
+    assert listed["slow-cli"]["desired"] is True
+    assert listed["slow-cli"]["last_operation_id"] == op["operation_id"]
+
+    # Existing offline/timeout fallback still returns DB delivery state on managed draft.
+    app.engine.errors["list"] = [AcliPortError("not_running", "offline")]
+    assert app.listed()["slow-cli"]["delivery_status"] == delivery_state
+
+    # engine_outdated and engine_unsupported MUST still propagate even while in flight!
+    app.engine.errors["list"] = [AcliPortError("engine_outdated", "old engine")]
+    assert app.client.get(CLIS).status_code == 409
+    app.engine.errors["list"] = [AcliPortError("engine_unsupported", "unsupported")]
+    assert app.client.get(CLIS).status_code == 501
+
+    # Once delivery settles (no pending/running deliveries), list_failed/bad_output is NOT swallowed.
+    app.engine.autorun = "succeeded"
+    if "draft" in app.engine.active:
+        app.engine.finish(app.engine.active["draft"], "succeeded")
+    app.drain()
+    assert app.listed()["slow-cli"]["delivery_status"] == "succeeded"
+    app.engine.errors["list"] = [AcliPortError(error_code, "container error")]
+    failed = app.client.get(CLIS)
+    assert failed.status_code == 502

@@ -202,7 +202,8 @@ async def test_binding_isolates_sessions_and_scores_last_answer():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("registered", [False, True])
-async def test_public_runner_records_pair_only_after_both_bindings_retire(registered):
+@pytest.mark.parametrize("restart", [False, True])
+async def test_public_runner_records_pair_only_after_both_bindings_retire(registered, restart):
     """A deployment supplies device operations. It never computes scores or writes report objects."""
     base, candidate = ("sha256:" + c * 64 for c in "ab")
     target = "persona/AGENTS.md"
@@ -232,10 +233,13 @@ async def test_public_runner_records_pair_only_after_both_bindings_retire(regist
     registry.read_content.side_effect = lambda _, digest: blobs[digest]
     registry.commit_patch = AsyncMock(return_value=NS(revision=revisions[candidate]))
 
+    generation = 0
+
     class Binding(BotEvalBinding):
         async def create_environment(self, *args, default_tag, **kwargs):
             assert kwargs["ttl_minutes"] == 1440
-            self.tag = self.device_id = default_tag
+            self.tag = default_tag
+            self.device_id = f"{default_tag}-{generation}"
             self.version_id = self.binding_id = (
                 1 if default_tag.startswith("eval-p-") else 2
             )
@@ -285,7 +289,7 @@ async def test_public_runner_records_pair_only_after_both_bindings_retire(regist
     }
 
     def write(key, value):
-        if not key.endswith("bot-progress.json"):
+        if not key.endswith("bot-progress.json") and "/eval/recovery/" not in key:
             assert events[-1] == ("closed", None)
         objects[key] = value
 
@@ -363,7 +367,60 @@ async def test_public_runner_records_pair_only_after_both_bindings_retire(regist
         max_duration_s=120,
     )
     journal = Mock()
-    await runner.evaluate(row, journal, NS(read_bytes=objects.get, write_bytes=write))
+    store = NS(read_bytes=objects.get, write_bytes=write)
+    if restart:
+        import asyncio
+        import time
+        from uuid import uuid4
+
+        # Persist the pair, then interrupt the worker before sealing the result.
+        row.update(scope="bot", state="running", fence="first")
+        row["payload"].update(
+            phase="eval_queued", mount_state={"eval_deadline_ts": time.time() + 3600}
+        )
+        current = row
+
+        def move(previous, state, payload):
+            nonlocal current
+            assert current["fence"] == previous["fence"]
+            current = previous | dict(state=state, payload=payload, fence=uuid4().hex)
+            return current
+
+        journal.move.side_effect = move
+        journal.get.side_effect = lambda *_: current
+        original = runner.open_pair
+        ready = asyncio.Event()
+
+        @asynccontextmanager
+        async def pause(*args):
+            async with original(*args) as pair:
+                yield pair
+            ready.set()
+            await asyncio.Event().wait()
+
+        runner.open_pair = pause
+        await runner.launch(row, journal, store)
+        async with asyncio.timeout(60):
+            await ready.wait()
+        active_lease = runner._active_leases[row["id"]]
+        assert not active_lease.stopping
+        await runner.shutdown()
+        assert active_lease.stopping and not runner._active_leases
+        assert (
+            current["state"] == "running"
+            and "pair_finished" in current["payload"]["eval_checkpoints"]
+        )
+        assert current["payload"]["execution_lease"]["until"] == 0
+        events.clear()
+        generation += 1
+        runner.open_pair = original
+        await runner.launch(current, journal, store)
+        await asyncio.gather(*list(runner.tasks.values()))
+        assert current["state"] == "running", current["payload"].get("error")
+        assert current["payload"]["eval_completion"]["status"] == "completed"
+        registry.commit_patch.assert_awaited_once()
+    else:
+        await runner.evaluate(row, journal, store)
     assert events == [
         ("prepare", old),
         ("prepare", new),

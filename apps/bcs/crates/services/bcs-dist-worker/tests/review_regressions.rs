@@ -217,6 +217,7 @@ async fn deferred_retry_respects_hint_but_source_done_wakes_it() {
         from: claim,
         target: b.instance().clone(),
         grace: Duration::from_secs(60),
+        resume_cursor: None,
     };
     let HandoffOutcome::Accepted(record) = b.accept_handoff(request.clone()).await.unwrap() else {
         panic!()
@@ -480,6 +481,7 @@ async fn accepted_handoff_prioritizes_recovery_before_a_full_shard_rotation() {
         from: claim,
         target: b.instance().clone(),
         grace: Duration::from_secs(60),
+        resume_cursor: None,
     };
     let HandoffOutcome::Accepted(record) = b.accept_handoff(request.clone()).await.unwrap() else {
         panic!()
@@ -569,6 +571,7 @@ async fn foreign_shard_with_more_than_one_cleanup_batch_is_fully_released() {
         from: claim,
         target: b.instance().clone(),
         grace: Duration::from_secs(10),
+        resume_cursor: None,
     };
     assert!(matches!(
         b.accept_handoff(request).await.unwrap(),

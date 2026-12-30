@@ -164,7 +164,9 @@ class MessageContent:
 
 @dataclass(slots=True, frozen=True)
 class BotRunAbortResult:
-    """Result of aborting running runs for one bot/session pair."""
+    """Result of aborting runs for one bot/session pair or one exact run."""
 
     aborted: bool
     aborted_run_ids: list[str]
+    #: The target already finished; transports map this to a 410-style error.
+    had_terminal: bool = False

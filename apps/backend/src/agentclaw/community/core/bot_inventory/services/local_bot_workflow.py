@@ -238,7 +238,23 @@ class LocalBotWorkflowService(LocalBotWorkflowServiceProtocol):
             ) from exc
         if relationship is None:
             raise BotInventoryUpstreamError("authorization relationship write failed")
-        return LocalAuthStatusResult(status="ISSUED", bot=result)
+        # The desktop creation contract returns identifier fields only
+        # (``bot_uuid``/``binding_id``/``bot_id``/``agent_code``); the display
+        # fields the router's ``_to_local_bot`` projection reads never make the
+        # round trip, so serializing ``result`` alone yields ``bot_name: ""``
+        # and the frontend falls back to its unnamed-Bot label. Re-attach the
+        # display fields from the command the caller already supplied — keys
+        # the upstream ever starts returning stay authoritative.
+        bot = {
+            "bot_name": command.bot_name,
+            "bot_desc": command.bot_desc,
+            "engine": command.engine,
+            "machine_id": command.machine_id,
+            "mount_path": command.mount_path,
+            "avatar_url": command.avatar_url,
+            **result,
+        }
+        return LocalAuthStatusResult(status="ISSUED", bot=bot)
 
     def restart(
         self, *, owner_id: str, header_space_id: str | None, bot_id: str

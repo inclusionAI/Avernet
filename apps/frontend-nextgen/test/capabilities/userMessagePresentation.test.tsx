@@ -3,7 +3,7 @@ import { defaultCapabilities, extendCapabilities } from '@/capabilities';
 import { UserMessagePresentationHost } from '@/components/Workspace/UserMessagePresentationHost';
 import { DebugUserMessage } from '@/components/BotWorkshop/Editor/DebugUserMessage';
 import '@testing-library/jest-dom';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 
 const original = 'reference template\n<file-ref name="guide.md" path="/fixture"></file-ref>question';
 afterEach(() => extendCapabilities({ getUserMessagePresentation: defaultCapabilities.getUserMessagePresentation }));
@@ -30,13 +30,15 @@ it('projects historical and current content identically without changing the inp
   render(<UserMessagePresentationHost content={original}>{child}</UserMessagePresentationHost>);
   expect(presenter.mock.calls).toEqual([[original], [original]]);
 });
-it('debug projection keeps file cards and the user body', () => {
+it('debug projection keeps file cards and the user body', async () => {
   extendCapabilities({ getUserMessagePresentation: () => ({ status: 'available', value: (content) => ({
     content: content.replace('reference template\n', ''), header: <span>reference card</span>,
   }) }) });
   render(<DebugUserMessage content={original} />);
   expect(screen.getByText('reference card')).toBeVisible();
   expect(screen.getByText('guide.md')).toBeVisible();
-  expect(screen.getByText('question')).toBeVisible();
+  // 正文自接 MarkdownRenderer 起异步渲染（首帧骨架、extensionList effect 就绪后出正文）,
+  // 文本断言 await 真实渲染节奏。
+  await waitFor(() => expect(screen.getByText('question')).toBeVisible());
   expect(screen.queryByText(/reference template/)).not.toBeInTheDocument();
 });

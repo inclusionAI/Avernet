@@ -3,7 +3,7 @@
 mod registry;
 
 #[path = "../a2a_http_identity/loopback_peer.rs"]
-mod loopback_peer;
+pub(super) mod loopback_peer;
 
 use super::assembly::Host;
 use bcs::dist_agent_registry::RegisteredAgentResolver;

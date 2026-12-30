@@ -230,3 +230,19 @@ def test_stage_and_metadata_queries_keep_tenant_and_environment_scope(catalog):
         rows = repo.list_bots_by_owner_bot_pairs([("default", "owner")])[1]
         assert rows[0]["online_available"] is True
         assert rows[0]["live_version"] == 1
+
+
+def test_released_online_binding_is_not_searchable_as_live(catalog):
+    repo, db = catalog
+    source = bot(repo, "released-service")
+    publish(db, source, bindings={"online": 71})
+    with db.orm_session() as session:
+        session.add(EntityDeviceBinding(
+            id=71, entity_id="owner", entity_type="staff", device_id="retired-runtime",
+            device_provider="baas", env=get_current_env(), status="RELEASED", applied_by="owner",
+        ))
+    assert repo.list_by_conditions(owner_id="owner", stage="online")[0] == 0
+    from agentclaw.community.core.repository.implementations.bot.stage_catalog import stage_views
+    with db.orm_session() as session:
+        model = session.get(BotModel, source["id"])
+        assert stage_views(session, [model])[model.id]["online_available"] is False

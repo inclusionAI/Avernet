@@ -211,6 +211,7 @@ export function GroupChatPane(props: GroupChatPaneProps) {
           onInsertDraft={composerVisible ? insertDraft : undefined}
         />
         <GroupChatCollabPanel
+          historyOnly={historyOnly}
           connected={connectionStatus === 'connected'}
           group={group}
           panel={collabPanel}
@@ -238,7 +239,6 @@ export function GroupChatPane(props: GroupChatPaneProps) {
             以输入卡实际宽度为基准每侧窄 13px，且 py 零残留使帽条紧贴卡片顶。 */}
         {composerVisible ? (
           <div className="flex flex-col px-3 pb-2 sm:px-6 sm:pb-2.5">
-            {/* 帽条承载「退出会话」，仅 human 视角已加入（present）时渲染（同原 LeaveBar 可见条件）。 */}
             {statusBarVisible ? (
               <ComposerStatusBar
                 connectionStatus={connectionStatus}

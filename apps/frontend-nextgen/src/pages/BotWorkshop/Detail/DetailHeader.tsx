@@ -6,7 +6,7 @@ import { Badge, type BadgeTone } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { serviceBotStageLabel, type BotDomain, type BotRuntimeStage } from '@/domain/botWorkshop';
 import { generateBotAvatar } from '@/services/botWorkshop/botAvatarGenerator';
-import { ArrowLeft, ChevronRight, Save, SlidersHorizontal, SquarePen } from 'lucide-react';
+import { ArrowLeft, ChevronRight, SlidersHorizontal, SquarePen } from 'lucide-react';
 import { useState } from 'react';
 
 // 名称旁状态徽标配色，与列表页 BotStatusCell 的圆点口径一致（草稿黄/运行绿/预发蓝/失败红）。
@@ -98,7 +98,7 @@ export function DetailHeader({
           />
         ) : null}
       </div>
-      <Button
+      {!debugOpen ? <Button
         variant="outline"
         size="sm"
         className="hidden gap-2 lg:inline-flex"
@@ -107,9 +107,9 @@ export function DetailHeader({
         leftIcon={<SlidersHorizontal className="size-4" />}
       >
         调试对话
-      </Button>
-      <Button className="px-4" leftIcon={<Save className="size-4" />} onClick={onBack}>
-        保存
+      </Button> : null}
+      <Button className="px-4" leftIcon={<ArrowLeft className="size-4" />} onClick={onBack}>
+        返回
       </Button>
       <BotBasicInfoDialog
         bot={bot}

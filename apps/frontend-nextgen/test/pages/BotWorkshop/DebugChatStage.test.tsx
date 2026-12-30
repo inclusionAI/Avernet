@@ -80,7 +80,7 @@ it.each<[string, BotLifecycle, BotRuntimeStage | undefined, BotRuntimeStage]>([
   expect(editor.mock.calls[editor.mock.calls.length - 1][9]).toBe(expected);
   expect(editor.mock.calls[editor.mock.calls.length - 1][10]).toBe(false);
   expect(useBotChat).toHaveBeenLastCalledWith(expect.objectContaining({ runtimeStage: expected }),
-    expect.objectContaining({ sessionId: 'debug-session' }), undefined, expect.any(Function), 'viewer',
+    expect.objectContaining({ sessionId: 'debug-session' }), expect.any(Object), expect.any(Function), 'viewer',
     { subjectScoped: false });
   expect(useBotSessionFilesFeature).toHaveBeenLastCalledWith(
     expect.objectContaining({ runtimeStage: expected, ownerId: 'owner' }),
@@ -88,7 +88,8 @@ it.each<[string, BotLifecycle, BotRuntimeStage | undefined, BotRuntimeStage]>([
     'viewer',
     expect.any(Function),
     expected,
-    { subjectScoped: false },
+    // 调试抽屉不露「Bot 资源目录」Tab：目录已在同页「资源」tab 露出，此处保持无 Tab 单视图。
+    { subjectScoped: false, botResourceTab: false },
   );
 });
 

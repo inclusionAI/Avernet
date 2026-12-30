@@ -90,10 +90,21 @@ builder 仅算 conn_info，不做权限判断。BaaS builder 会把边界层结�
 
 `DevicePathIsNotDirectoryError`（`NotADirectoryError` 子类）表示目录列表命中
 已存在的文件路径。已分类 provider 抛出该错误：BaaS 文件系统将引擎列表请求
-的 HTTP 400 转为该错误；404（非 proxy routing）仍表示缺失并返回 `None`，
-其他 HTTP 错误保留原异常。旧 provider 仍可能把未分类失败折叠为 `None`。
+的 HTTP 400 转为该错误；404（非 proxy routing）仍表示缺失并返回 `None`；
+上游 5xx（状态码 >= 500）按上文"timeout、5xx 等暂时连接故障"分类为
+`DeviceConnectionUnavailableError`，与 `read_file` 的同型分类一致。其余
+HTTP 错误（401/403 客户端裁定、proxy routing 404）保留原异常。旧 provider
+仍可能把未分类失败折叠为 `None`。
 OpenAPI 资源列表将其映射为 HTTP 400 `path must refer to a directory`；通用
 400 只有经额外探测确认路径为文件时才返回该错误，404 返回空列表。
+
+该分类同样作用于 `list_dir` 的全部消费方：console 资源列表（`file_router`）
+按同文件 read/download/preview 分支映射为 503；公开面 openapi 删除路径经
+`ResourceFileService.lookup_path_is_dir` 调用父目录列举，列表 5xx 由
+openapi 错误映射表按 `DeviceConnectionUnavailableError` 输出 502 "Device
+connection temporarily unavailable"（业务 code 502000 不变），legacy preview
+的 advisory 列表豁免 typed 失败；未走该分类的路径（旧 provider、Teclaw）
+保持原裸异常形态。
 
 Teclaw 的 `delete_file` 与 `delete_tree` 共用 `/api/v1/file/remove`。每轮最多
 尝试 2 次；只有 `httpx.RequestError` 在 1 秒后重试一次，引擎返回的 HTTP
@@ -101,6 +112,12 @@ Teclaw 的 `delete_file` 与 `delete_tree` 共用 `/api/v1/file/remove`。每轮
 且不同于通用路由缺失 `Not Found` 的字符串（引擎已指出缺失路径），才视为首次
 删除已生效并成功，其余失败返回 `False`。见
 [文件系统测试](../../../../../../tests/community/plugins/prod/test_teclaw_device_filesystem.py)。
+
+## BaaS 连接查询的环境隔离与错误分级
+
+`BaasDeviceService.get_device_connection` 经 `fetch_baas_ws_info`（`baas_connection_guard.py`）统一校验和归类。传入 binding 记录时，先归一化其 `env`（`prod`/`gray`→`prod`，`pre`/`prepub`→`pre`，`stable`/`dev`→`dev`，其余转小写）并与当前环境比较：不一致记录 WARNING 并抛 `DeviceNotFoundError`；`RELEASED` 状态抛 `InvalidDeviceStatusError`。BaaS `get_ws_info` 失败按类型分级：`BaasNoActiveDevicesError` 与 `BaasNoDevicesFoundError`（后者记 WARNING）转 `BaasDeviceUnavailableError`；`BaasBotNotFoundError`、`BaasTransientServiceError` 记 WARNING 后转 `BaasDeviceServiceError`；其他 `BaasServiceError` 记 ERROR 后转 `BaasDeviceServiceError`。`path` 仅在提供时原样透传（保留前导斜杠）。
+
+两条内部连接路由（`GET /api/v1/devices/{binding_id}/connection` 和 `GET /api/v1/devices/bots/{bot_id}/connection`）在 `DeviceNotFoundError` 时返回 HTTP 404，body 仍为 `ApiResponse(success=false, error_code=40403, data=null)`；`InvalidDeviceStatusError`→40301、`ValueError`→40001、`NO_ACTIVE_DEVICES`→40303、其他 `DeviceServiceError`→50000，原有映射不变。
 
 ## 2 个 Dispatcher
 

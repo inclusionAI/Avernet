@@ -133,43 +133,41 @@ export interface CollabPanelProps {
 /**
  * 协作群会话底部协作面板（对齐 open-claw 我的协作 BottomPanel）：
  * - bot 视角:Bot控制 / 用户协作 双 tab;
- * - human 视角且 human 姿态为 absent:仅「未加入当前会话」提示条。
+ * - human 视角独立展示处理列表，absent 时另显示加入条。
  */
 export function CollabPanel({ panel, activeRuns }: CollabPanelProps) {
   const [tab, setTab] = useState<'bot' | 'human'>('bot');
   const [confirmJoin, setConfirmJoin] = useState(false);
 
-  if (!panel.visible) return null;
-
-  // human 视角 present：发言模式/连接状态已迁 index 的 ComposerStatusBar 帽条（design 决策 7/8）；
-  // 本面板仅保留活动 Bot 终止行——「终止入口固定在消息列表外、输入框上方」的既有约束不变。
-  const isHumanViewer = !panel.humanAbsentOnly && panel.humanJoined && !panel.botActorId;
-  if (isHumanViewer) {
-    if (!activeRuns) return null;
-    return (
-      <div className="bg-background px-3 pb-1 pt-1.5 sm:px-6" data-testid="collab-panel">
-        <div className="mx-auto w-[calc(100%-64px)] pl-3 pr-1.5">{activeRuns}</div>
-      </div>
-    );
-  }
+  // visible 只控制身份操作。历史会话可能给 Human 写入了 Bot 模式，仍需展示获准查看的投递。
+  if (!panel.visible && !panel.human) return null;
+  const activity = !panel.botActorId && activeRuns ? (
+    <div className="bg-background px-3 sm:px-6" data-testid="collab-panel">
+      <div className="mx-auto w-[calc(100%-64px)] pb-1 pl-3 pr-1.5 pt-1.5 empty:hidden">{activeRuns}</div>
+    </div>
+  ) : null;
+  if (!panel.visible || (!panel.botActorId && panel.humanJoined)) return activity;
 
   // human 视角 absent:未加入底卡接管 composer 区（dmore artboard-010 底区，96px≈py-3+72 卡）。
   if (panel.humanAbsentOnly) {
     return (
-      <div className="border-t border-divider bg-background px-3 pb-3 pt-3 sm:px-6">
-        <JoinBar joining={panel.joining} onJoin={() => setConfirmJoin(true)} humanName={panel.humanName} />
-        <JoinConfirmDialog
-          open={confirmJoin}
-          onOpenChange={setConfirmJoin}
-          joining={panel.joining}
-          onConfirm={(scope) => {
-            void panel.joinSession(scope).then((ok) => {
-              if (ok) setConfirmJoin(false);
-            });
-          }}
-          humanName={panel.humanName}
-        />
-      </div>
+      <>
+        {activity}
+        <div className="border-t border-divider bg-background px-3 pb-3 pt-3 sm:px-6">
+          <JoinBar joining={panel.joining} onJoin={() => setConfirmJoin(true)} humanName={panel.humanName} />
+          <JoinConfirmDialog
+            open={confirmJoin}
+            onOpenChange={setConfirmJoin}
+            joining={panel.joining}
+            onConfirm={(scope) => {
+              void panel.joinSession(scope).then((ok) => {
+                if (ok) setConfirmJoin(false);
+              });
+            }}
+            humanName={panel.humanName}
+          />
+        </div>
+      </>
     );
   }
 

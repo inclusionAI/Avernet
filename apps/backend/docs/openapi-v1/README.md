@@ -650,6 +650,15 @@ rebuild it. Everything below is category-agnostic and lives in
     name is not on that list, add the substring to `_SENSITIVE_NAME_PARTS`.**
   - An **unmapped** error is re-raised, and the arguments are stashed on the
     request scope so `app.py`'s handler logs the same detail from further out.
+- **Exception grading carve-out** — `adapters/http/http_exception_handler.py`
+  (re-exported as `app._http_exception_handler`) owns `HTTPException` grading
+  and public envelope routing. Every `5xx` logs ERROR, except the positive
+  `DeliberatelyDisabledHTTPError` family (`BackendRsiDisabledError` —
+  `"Backend RSI is not enabled"` when `EvolutionControlConfig.catalog_source`
+  is not `backend`; `EvolutionExecutionDisabledError` — `"Backend evolution
+  execution is not enabled"` when no execution lane is admitted). Those
+  configured-off 503s log WARNING with the traceback and `[Public 503]`,
+  keeping the wire envelope unchanged; any other 5xx keeps ERROR.
 - **`contracts.py`** — `Envelope[T]` / `Page[T]` / `Deleted` / `NameCheck` plus
   `ErrorEnvelope` and `ERROR_RESPONSES`. `ERROR_RESPONSES` is attached **once**
   in `openapi_v1/__init__.py::build_public_router()`, so every route on every
@@ -664,9 +673,12 @@ rebuild it. Everything below is category-agnostic and lives in
   derived on read and validated on create. Reuse if your category exposes a
   cluster; don't invent a second mapping.
 - **`errors.py`** — dependency-free public error types (`MissingPrincipalError`,
-  `ClusterMismatchError`, `UnsupportedEngineError`) so the schema / cluster modules
-  can raise without importing the service layer.
-- **`PUBLIC_API_PREFIX`** + the app-level handlers in `adapters/http/app.py` —
+  `ClusterMismatchError`, `UnsupportedEngineError`, and the
+  `DeliberatelyDisabledHTTPError` 503 family — `BackendRsiDisabledError` /
+  `EvolutionExecutionDisabledError` — whose wire envelope is unchanged) so the
+  schema / cluster modules can raise without importing the service layer.
+- **`PUBLIC_API_PREFIX`** + the app-level handlers (`adapters/http/app.py`, with
+  `HTTPException` grading in `adapters/http/http_exception_handler.py`) —
   `RequestValidationError`, `DomainError`, `StarletteHTTPException` and the
   catch-all are all path-scoped to the public prefix, so a failure raised
   *before* or *outside* a handler (unknown path, wrong method, body validation)
@@ -2108,7 +2120,8 @@ and apply system-name filtering only for a workspace-root archive; interactive
 listings still show those entries. Directory download caps are 5000 files,
 100 MB per file and 500 MB total (413 `Directory too large to download`), and
 the archive is built on disk before streaming so a walk failure does not leave
-a partial 200 response.
+a partial 200 response. The walk has a soft 45-second budget (503) and stops
+when the caller disconnects (499).
 
 _Note: upload is finalized as a raw `application/octet-stream` body (not
 multipart). This diverges from PR #363's multipart summary — implementation

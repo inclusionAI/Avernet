@@ -78,6 +78,7 @@ function toTeamBot(dto: CollaboratingBotDto): ChatBotView {
     realBotId,
     ownerId,
     engineOwnerId: dto.owner_id?.trim() || undefined,
+    ownerName: dto.owner_name?.trim() || undefined,
     isTeamBot: true,
     displayName: dto.bot_name?.trim() || realBotId,
     avatarUrl: resolveBotAvatarUrl(dto.avatar_url, dto.bot_id),

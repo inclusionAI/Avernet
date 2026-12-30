@@ -311,7 +311,7 @@ async def abort_run(
         else:
             session_id = ""
 
-        await bot_run_abort_service.abort_run(run_id)
+        await bot_run_abort_service.abort_by_run_id(run_info.bot_id, run_id)
 
         logger.info(f"abort_run accepted: run_id={run_id}, session_id={session_id}")
 

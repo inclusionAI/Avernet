@@ -125,7 +125,6 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
     origin,
     scope,
     sessionKey,
-    expanded,
     unavailable,
     hasSessionControls,
     supportsArchives,
@@ -151,7 +150,7 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
     <div
       aria-disabled={unavailable || undefined}
       className={cn(
-        'group relative mx-2 flex min-h-10 items-center gap-2 rounded-md px-2 transition-colors',
+        'group relative mx-2 flex min-h-10 items-center gap-2 rounded-md pl-0 pr-2 transition-colors',
         'hover:bg-muted/60',
         unavailable && 'opacity-60',
       )}
@@ -168,9 +167,17 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
           !interactive && !unavailable && 'opacity-50',
         )}
       >
-        {/* 头像 24px(2026-10-26 回退 #2990 紧凑单行形态):槽位保持 36px 不动 →
-              会话行 ml-[52px]+pl-2 的 60px 标题起点几何契约不受影响。 */}
-        <span className="relative flex h-9 w-9 shrink-0 items-center justify-center">
+        {/* PRD：箭头在头像左侧，由行按钮统一展开/收起；44px 槽位加缩短的
+            左内边距保持会话标题 60px 对齐契约。不可用 Bot 保留空槽。 */}
+        <span className="flex h-9 w-11 shrink-0 items-center gap-2">
+          <ChevronRight
+            aria-hidden
+            className={cn(
+              'h-3 w-3 shrink-0 text-muted-foreground transition-transform',
+              expanded && interactive && !unavailable && 'rotate-90',
+              (!interactive || unavailable) && 'invisible',
+            )}
+          />
           <AvatarTile
             src={bot.avatarUrl}
             label={bot.displayName}
@@ -188,8 +195,7 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
           className={cn(
             // 名称/tag 以扣除操作区让位后的内容盒为响应基准；沿用发布分支的紧凑 gap-1。
             'flex min-w-0 flex-1 items-center gap-1 @container/conversation-bot-title',
-            // 发布分支已把渐隐区由 20px 收紧到 10px。收起按钮并入操作组后，
-            // 4/5 个按钮分别预留 112/138px；收起态 3/4 个按钮分别为 86/112px。
+            // 左侧展开箭头不占右侧操作组空间；预留宽度只按实际操作按钮计算。
             stripVisible && !callerBlocked
               ? unavailable
                 ? 'pr-9'
@@ -207,8 +213,11 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
         >
           <span
             className={cn(
-              // 名称是主信息，保留最小可视宽；tag 使用剩余空间并优先收缩。
-              'min-w-12 truncate text-[13px] font-normal leading-[18px] tracking-[-0.08px] text-content-strong',
+              // 名称默认保留最小可视宽；Caller 狭窄行优先保住彩色身份标签。
+              'truncate text-[13px] font-normal leading-[18px] tracking-[-0.08px] text-content-strong',
+              bot.callType?.toLowerCase() === 'caller'
+                ? 'min-w-0 @min-[7rem]/conversation-bot-title:min-w-12'
+                : 'min-w-12',
               // 发布分支选中态回归中性深色，与会话选中胶囊保持一致。
               botSelected && !unavailable && 'text-foreground',
             )}
@@ -230,8 +239,7 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
             className={cn(
               stripVisible && !callerBlocked &&
                 'group-hover:hidden group-focus-within:hidden group-has-[[data-state=open]]:hidden [@media(hover:none)]:hidden',
-              // 仅不可用「更多」常驻时 badge 恒让位。展开态收起按钮现在只在 hover/键盘/
-              // 触屏/菜单打开时出现,由下方 group 变体按需让位,静默态不再为保留空间隐藏 badge。
+              // 不可用行的常驻管理动作仍优先于引擎徽章。
               stripVisible && unavailable && 'hidden',
               // 选中/展开行操作组常驻(2026-12-21):badge 恒让位给常驻操作组(拍板:让位隐藏,
               // 与不可用行同款;#3614 曾以此为由移除钉住,本次由选中+展开(至多两行)承担该代价)。
@@ -253,7 +261,6 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
       {stripVisible && (!callerBlocked || showMenu || showRemoveFriend) && (
         <ConversationBotItemActions
           bot={bot}
-          expanded={expanded}
           isOthers={isOthers}
           unavailable={unavailable || callerBlocked}
           pinned={actionsPinned}
@@ -269,7 +276,6 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
           scope={scope}
           onOriginChange={onOriginChange}
           onScopeChange={onScopeChange}
-          onCollapse={handleToggle}
           onCreateSession={onCreateSession}
           createSessionPending={createSessionPending}
           onSearchToggle={handleSearchToggle}

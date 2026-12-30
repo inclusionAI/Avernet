@@ -3,7 +3,7 @@ import type { TodoRecord } from '@/domain/todos/models';
 import { TodoDetailHeader } from '@/pages/Lab/Todos/components/TodoDetailHeader';
 import '@testing-library/jest-dom';
 import '@testing-library/jest-dom/jest-globals';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 
 jest.mock('@umijs/max', () => ({
   history: { push: jest.fn() },
@@ -21,6 +21,16 @@ const todo: TodoRecord = {
 };
 
 describe('TodoDetailHeader follow action', () => {
+  it('keeps follow and cancel together in one right-aligned action group', () => {
+    render(<TodoDetailHeader todo={todo} canCancel onToggleFollow={jest.fn()} />);
+
+    const actions = screen.getByRole('group', { name: '待办操作' });
+    expect(actions).toHaveClass('ml-auto', 'flex', 'gap-3');
+    for (const name of ['关注', '取消待办']) {
+      expect(within(actions).getByRole('button', { name })).not.toHaveClass('ml-auto');
+    }
+  });
+
   it('shows 关注 when not following and calls the toggle handler', () => {
     const onToggleFollow = jest.fn();
     render(

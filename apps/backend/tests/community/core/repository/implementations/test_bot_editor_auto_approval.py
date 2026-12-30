@@ -167,6 +167,7 @@ def test_auto_approval_atomically_grants_admin_and_notifies_applicant(setup):
     )
     with db.orm_session() as session:
         relation = session.query(BotCollaboratorModel).one()
+        assert relation.user_name == "Alice"
         assert (relation.user_id, relation.role, relation.operator_id) == (
             "alice",
             "admin",
@@ -307,3 +308,13 @@ def test_applicant_display_name_helper_contracts():
     display_name = bot_editor._BotEditorWorkOrderRepository._applicant_display_name
     assert display_name({"applicant_name": "  花花 "}, "103892") == "花花"
     assert display_name({"applicant_name": "花" * 128}, "103892") == "花" * 100
+
+
+@pytest.mark.parametrize(
+    "name,expected",
+    [(None, "alice"), ("", "alice"), ("  ", "alice"), (123, "alice"), (" 晓喻 ", "晓喻")],
+)
+def test_applicant_display_name_uses_snapshot_with_legacy_fallback(name, expected):
+    display_name = bot_editor._BotEditorWorkOrderRepository._applicant_display_name
+    assert display_name({"applicant_name": name}, "alice") == expected
+    assert display_name({}, "alice") == "alice"

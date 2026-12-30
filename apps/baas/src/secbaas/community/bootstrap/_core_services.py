@@ -883,14 +883,16 @@ class CoreServiceContainer(containers.DeclarativeContainer):
         config=bot_request_worker_config,
         engine_abort_notifier=engine_abort_notifier,
     )
+    # Unified run cancellation: durable state here, owners react by polling.
     bot_run_abort_service = providers.Singleton(
         DefaultBotRunAbortService,
-        abort_surface=bot_request_worker,
-        cancel_local_run=task_message_dispatcher.provided.cancel_run,
+        run_repository=bot_run_repository,
+        queue_repository=bot_run_queue_repository,
+        lock_service=distributed_lock_service,
+        engine_abort_notifier=engine_abort_notifier,
     )
 
-    # BCN 下行服务依赖 bot_request_worker 作为 chat.abort 的取消接入面
-    # （abort_surface）。bot_request_worker 在此之前定义，避免前向引用。
+    # BCN 下行服务按 (bot_id, session_id) 维度委派 chat.abort 到统一 abort service。
     bcn_downlink_service = providers.Singleton(
         DefaultBcnDownlinkService,
         bot_runner=bot_runner,
@@ -899,7 +901,7 @@ class CoreServiceContainer(containers.DeclarativeContainer):
         uplink_client=bcn_uplink_client,
         run_repository=bot_run_repository,
         interaction_service=bot_interaction_service,
-        abort_surface=bot_request_worker,
+        abort_service=bot_run_abort_service,
     )
 
     # ── Sandbox device management providers ───────────────────────────────────

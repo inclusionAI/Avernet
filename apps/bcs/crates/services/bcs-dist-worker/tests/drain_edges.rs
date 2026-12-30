@@ -196,6 +196,7 @@ async fn drain_renews_while_confirming_many_incoming_requests() {
             from: source.clone(),
             target: a.instance().clone(),
             grace: Duration::from_secs(20),
+            resume_cursor: None,
         };
         assert!(a.accept_handoff(request).await.is_err());
     }
@@ -226,6 +227,7 @@ async fn incoming_unknown_then_read_only_rejection_cannot_be_reported_drained() 
         from: source,
         target: a.instance().clone(),
         grace: Duration::from_secs(20),
+        resume_cursor: None,
     };
     assert!(a.accept_handoff(request.clone()).await.is_err());
     owners.reject.store(true, Ordering::SeqCst);
@@ -352,6 +354,7 @@ async fn same_id_incoming_retries_serialize_and_retired_waiters_only_confirm() {
         from: source,
         target: a.instance().clone(),
         grace: Duration::from_secs(20),
+        resume_cursor: None,
     };
     let first = {
         let a = a.clone();
@@ -392,6 +395,7 @@ async fn queued_retry_cannot_modify_a_replacement_incoming_entry() {
         from: source,
         target: a.instance().clone(),
         grace: Duration::from_secs(20),
+        resume_cursor: None,
     };
     let first = a.accept_handoff(request.clone());
     tokio::pin!(first);

@@ -385,10 +385,8 @@ __all__ = [
 __all__ += ["CODE_ACCEPTED", "CODE_CREATED", "CODE_OK", "Deleted", "Page"]
 
 
-
 class SkillCenterMarketplaceUnavailableError(RuntimeError):
     """A public Skill Center marketplace read could not be served."""
-
 
 # Domain error → (HTTP status, fixed public message). Only the specific leaf
 # errors are listed; anything unmapped propagates to the app's existing 500
@@ -988,6 +986,8 @@ def mapped_error_response(exc: Exception, request: Request) -> JSONResponse | No
         return unmapped_error_response(exc.error_code, request)
     for error_type, (http_status, message) in ENVELOPE_ERRORS.items():
         if isinstance(exc, error_type):
+            if error_type is BotOperationNotAllowedError and str(exc) == "不能删除首个创建的 Bot，该 Bot 受保护":
+                message = "该 Bot 是你首个创建的 Bot，受系统保护，无法删除。"
             return error_response_for(
                 http_status,
                 message,

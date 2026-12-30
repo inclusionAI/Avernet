@@ -662,10 +662,13 @@ def test_withdraw_friend_request_forwards_applicant_identity() -> None:
     )
 
 
-def test_terminal_friend_callback_closes_stale_work_order() -> None:
+@pytest.mark.parametrize("missing_bot", [False, True])
+def test_terminal_friend_callback_closes_stale_work_order(missing_bot) -> None:
+    from agentclaw.community.core.work_orders.errors import WorkOrderFriendBotUnavailableError
+    remark = "相关 Bot 已不存在，该好友申请已失效" if missing_bot else "Friend request is no longer pending"
     callbacks = MagicMock(spec=WorkOrderDecisionCallbackDispatcher)
     callbacks.requires_callback.return_value = True
-    callbacks.dispatch.side_effect = WorkOrderFriendRequestTerminalError()
+    callbacks.dispatch.side_effect = WorkOrderFriendBotUnavailableError() if missing_bot else WorkOrderFriendRequestTerminalError()
     service, repository, _, _, _ = _service(decision_callbacks=callbacks)
     context = _friend_context()
     repository.get_detail.return_value = _detail().model_copy(
@@ -677,7 +680,7 @@ def test_terminal_friend_callback_closes_stale_work_order() -> None:
         status=WorkOrderStatus.REJECTED,
         decision=WorkOrderDecision.REJECTED,
         reviewer_user_id="owner-1",
-        review_remark="Friend request is no longer pending",
+        review_remark=remark,
         reviewed_at=NOW,
     )
     repository.withdraw_friend_request_work_order.return_value = expected
@@ -695,7 +698,7 @@ def test_terminal_friend_callback_closes_stale_work_order() -> None:
         request_id="request-77",
         applicant_user_id="applicant-1",
         resolved_by_user_id="owner-1",
-        review_remark="Friend request is no longer pending",
+        review_remark=remark,
         env="dev",
     )
     repository.process_approval.assert_not_called()

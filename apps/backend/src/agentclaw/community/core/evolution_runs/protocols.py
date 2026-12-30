@@ -50,6 +50,27 @@ class RunJournal(Protocol):
     def move(self, row: dict, state: str, payload: dict[str, Any]) -> dict: ...
 
 
+@runtime_checkable
+class ActiveMountJournal(Protocol):
+    def running_mount(self, scope: str) -> dict | None: ...
+
+
+def dispatch_rows(journal: RunJournal, scope: str) -> list[dict]:
+    """Return active running rows via the indexed state query without hiding a live mount."""
+    rows = journal.list_states(scope, ("running",), size=20)
+    if (
+        len(rows) == 20
+        and isinstance(journal, ActiveMountJournal)
+        and not any(
+            (row.get("payload") or {}).get("io_mode") == "mount_v1" for row in rows
+        )
+    ):
+        active = journal.running_mount(scope)
+        if active:
+            return [active, *rows]
+    return rows
+
+
 def key(*parts):
     return hashlib.sha256(
         json.dumps(

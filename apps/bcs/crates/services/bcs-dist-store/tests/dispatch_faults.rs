@@ -117,11 +117,12 @@ async fn cancel_unknown_then_lost_write_replay_keeps_receipt_after_terminal() {
     }
 }
 #[tokio::test]
-async fn command_ack_retries_are_scoped_and_do_not_exhaust_the_feed() {
+async fn command_feed_tracks_contiguous_cursor_and_does_not_exhaust_the_feed() {
     let f = Fixture::new().await;
     f.create().await;
     let mut feed = f.queue.notifications(spec().pool, me()).await.unwrap();
     assign_all(feed.as_mut());
+    let partition = f.queue.partition_of(&spec().did);
     for _ in 0..130 {
         f.board.notify(&spec().pool, &spec().did).await.unwrap();
         let delivery = feed
@@ -129,28 +130,12 @@ async fn command_ack_retries_are_scoped_and_do_not_exhaust_the_feed() {
             .await
             .unwrap()
             .remove(0);
-        feed.ack(&delivery).await.unwrap();
-        feed.ack(&delivery).await.unwrap();
+        let first = feed.mark_handled(&delivery);
+        let second = feed.mark_handled(&delivery);
+        assert_eq!(first, second);
+        assert!(first.is_some());
+        assert_eq!(feed.handled_cursor(partition), first);
     }
-    let mut other = f
-        .queue
-        .notifications(
-            spec().pool,
-            Instance {
-                incarnation: "two".into(),
-                ..me()
-            },
-        )
-        .await
-        .unwrap();
-    assign_all(other.as_mut());
-    f.board.notify(&spec().pool, &spec().did).await.unwrap();
-    let delivery = feed
-        .receive(NonZeroU32::MIN, Duration::from_millis(50))
-        .await
-        .unwrap()
-        .remove(0);
-    assert!(other.ack(&delivery).await.is_err());
 }
 #[tokio::test]
 async fn receipt_capacity_is_reserved_before_an_intent_and_cancel_has_headroom() {
@@ -277,12 +262,18 @@ async fn scan_resumes_bounded_index_pages_at_thirty_ms_per_document_io() {
 }
 
 #[tokio::test]
-async fn duplicate_notifications_each_ack_their_physical_id() {
-    use bcs_store_api::stream::StreamStorePlugin;
+async fn duplicate_notifications_preserve_physical_ids_and_origin_flags() {
     let f = Fixture::new().await;
     f.create().await;
     let mut feed = f.queue.notifications(spec().pool, me()).await.unwrap();
     assign_all(feed.as_mut());
+    // Seed empty stream first so subsequent appends arrive via live XREAD (not tail dedup).
+    assert!(
+        feed.receive(NonZeroU32::new(128).unwrap(), Duration::from_millis(50))
+            .await
+            .unwrap()
+            .is_empty()
+    );
     f.base.storage.lose_write(1);
     assert!(f.board.notify_after_create(&spec().pool, &spec().did).await.is_err());
     f.reopen().notify_after_replay(&spec().pool, &spec().did).await.unwrap();
@@ -304,27 +295,17 @@ async fn duplicate_notifications_each_ack_their_physical_id() {
             .len(),
         3
     );
+    let mut last_cursor = None;
     for delivery in &first {
-        feed.ack(delivery).await.unwrap();
+        last_cursor = feed.mark_handled(delivery);
     }
-    let remaining = f
-        .base
-        .storage
-        .claim_idle(
-            &f.base.layout.command(&spec().pool, 0).unwrap(),
-            bcs_dist_store::command::GROUP,
-            "probe",
-            Duration::ZERO,
-            None,
-            NonZeroU32::new(128).unwrap(),
-        )
-        .await
-        .unwrap();
-    assert!(remaining.entries.is_empty());
+    let partition = f.queue.partition_of(&spec().did);
+    assert_eq!(feed.handled_cursor(partition), last_cursor);
+    assert!(first[2].opaque.ends_with(&last_cursor.unwrap().1));
 }
 
 #[tokio::test]
-async fn pending_redelivery_does_not_spawn_a_second_local_delivery() {
+async fn handled_delivery_does_not_redeliver_on_the_same_feed() {
     let f = Fixture::new().await;
     f.create().await;
     let mut feed = f.queue.notifications(spec().pool, me()).await.unwrap();
@@ -334,6 +315,7 @@ async fn pending_redelivery_does_not_spawn_a_second_local_delivery() {
         .receive(NonZeroU32::MIN, Duration::from_millis(50))
         .await
         .unwrap();
+    assert_eq!(original.len(), 1);
     f.base.storage.model.advance(Duration::from_secs(31));
     assert!(
         feed.receive(NonZeroU32::MIN, Duration::from_millis(50))
@@ -341,7 +323,7 @@ async fn pending_redelivery_does_not_spawn_a_second_local_delivery() {
             .unwrap()
             .is_empty()
     );
-    feed.ack(&original[0]).await.unwrap();
+    assert!(feed.mark_handled(&original[0]).is_some());
 }
 #[tokio::test]
 async fn one_permanently_hanging_dispatch_does_not_block_healthy_siblings() {

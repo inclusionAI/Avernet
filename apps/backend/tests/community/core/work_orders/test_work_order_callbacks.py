@@ -602,3 +602,21 @@ def test_callback_diagnostics_omit_echoed_secrets_and_review_reason(caplog):
     diagnostic_records = repr([record.__dict__ for record in caplog.records])
     assert "echo-private-body" not in diagnostic_records
     assert "private-review-reason" not in diagnostic_records
+
+
+@pytest.mark.parametrize("payload,terminal", [
+    ({"code": "bot_not_found", "message": "Bot not found"}, True),
+    ({"data": {"error_code": "bot_not_found"}}, True),
+    ({"code": "friend_request_not_found"}, False),
+    ({"message": "Not Found"}, False),
+])
+@pytest.mark.parametrize("decision", [WorkOrderDecision.APPROVED, WorkOrderDecision.REJECTED])
+def test_friend_bot_missing_is_terminal_but_unknown_404_is_not(payload, terminal, decision):
+    from agentclaw.community.core.work_orders.errors import WorkOrderFriendBotUnavailableError
+    http = MagicMock(spec=HttpClient)
+    http.post.return_value = _response(payload, status_code=404)
+    with pytest.raises(WorkOrderFriendBotUnavailableError if terminal else WorkOrderCallbackError):
+        _handler(http).handle(
+            context=_context(), decision=decision, review_remark="review",
+            credential=WorkOrderCallbackCredential(headers={}),
+        )

@@ -122,7 +122,8 @@ test('支持会话文件的引擎在选中会话后可从右上角打开会话�
     '197262',
     expect.any(Function),
     undefined,
-    { subjectScoped: false },
+    // 调试抽屉不露「Bot 资源目录」Tab（对话栏目的 Tab 不受影响）。
+    { subjectScoped: false, botResourceTab: false },
   );
 });
 
@@ -147,7 +148,7 @@ test('TeClaw、桌面 Bot 与正式运行只读调试不展示会话资源入口
     '197262',
     expect.any(Function),
     undefined,
-    { subjectScoped: false },
+    { subjectScoped: false, botResourceTab: false },
   ));
   expect(screen.queryByRole('button', { name: '资源管理' })).not.toBeInTheDocument();
 
