@@ -322,12 +322,13 @@ export function CompressionBenefitStrip({
   replayCallCost?: number | null;
   humanWaitCost?: number | null;
 }) {
-  const cost = [
+  const costValues = [
     prefixCacheDestructionLoss,
     contextAssemblyRetryCost,
     replayCallCost,
-    humanWaitCost,
-  ].some((value) => value != null);
+  ];
+  const cost = costValues.some((value) => value != null);
+  const costComplete = costValues.every((value) => value != null);
   return (
     <section
       aria-label="压缩收益"
@@ -347,13 +348,15 @@ export function CompressionBenefitStrip({
           ["net saved", formatTokenCount(netSavedTokens)],
           [
             "cache/retry/replay",
-            cost
+            costComplete
               ? formatTokenCount(
-                  (prefixCacheDestructionLoss ?? 0) +
-                    (contextAssemblyRetryCost ?? 0) +
-                    (replayCallCost ?? 0),
+                  prefixCacheDestructionLoss! +
+                    contextAssemblyRetryCost! +
+                    replayCallCost!,
                 )
-              : "—",
+              : cost
+                ? "部分成本不可用"
+                : "—",
           ],
           ["human wait", formatTokenCount(humanWaitCost)],
         ].map(([label, value]) => (
@@ -527,18 +530,21 @@ export function CompressionExperimentBenefit({
   partial?: boolean;
 }) {
   if (cases.length === 0) return null;
+  const completeSum = (read: (item: CompressionBenchCase) => number | null | undefined): number | null => {
+    const values = cases.map(read);
+    return values.length > 0 && values.every((value) => value != null)
+      ? values.reduce((sum, value) => sum + (value ?? 0), 0)
+      : null;
+  };
   const rows = [
     {
       label: "raw saved",
-      value: cases.reduce(
-        (sum, item) => sum + (item.rawSavedTokens ?? item.savedTokens ?? 0),
-        0,
-      ),
+      value: completeSum((item) => item.rawSavedTokens ?? item.savedTokens),
       tone: "bg-primary",
     },
     {
       label: "net saved",
-      value: cases.reduce((sum, item) => sum + (item.netSavedTokens ?? 0), 0),
+      value: completeSum((item) => item.netSavedTokens),
       tone: "bg-success",
     },
     {
@@ -552,7 +558,7 @@ export function CompressionExperimentBenefit({
       tone: "bg-primary/70",
     },
   ];
-  const max = Math.max(...rows.map((row) => Math.abs(row.value)), 1);
+  const max = Math.max(...rows.map((row) => Math.abs(row.value ?? 0)), 1);
   return (
     <section
       aria-label="实验净收益瀑布"

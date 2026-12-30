@@ -90,9 +90,10 @@ describe('ContextCompressionExperimentView', () => {
     const allMetrics = screen.getByRole('region', { name: '算法对比' })
     const row = within(allMetrics).getAllByRole('row')[1]
     expect(within(row).getByRole('rowheader', { name: 'summary' })).toBeInTheDocument()
-    expect(within(row).getAllByRole('cell').map(cell => cell.textContent).slice(3, 16)).toEqual([
-      '60.0% (n=1)', '1 (n=1)', '40 ms (n=2)', '1,000 (n=1)', '400 (n=1)', '600 (n=1)', '40.0% (n=1)',
-      '0.92 (n=1)', '0.75 (n=2)', '1 (n=2)', '1 (n=2)', '0 (n=2)', '12 ms (n=2)',
+    expect(within(row).getAllByRole('cell').map(cell => cell.textContent).slice(3, -1)).toEqual([
+      '60.0% (n=1)', '1 (n=1)', '40 ms (n=2)', '1,000 (n=1)', '400 (n=1)', '600 (n=1)',
+      '40.0% (n=1)', '600 (n=1)', '—', '—', '—', '0.92 (n=1)', '0.75 (n=2)',
+      '1 (n=2)', '1 (n=2)', '0 (n=2)', '12 ms (n=2)',
     ])
 
     fireEvent.click(tab('Case 明细'))

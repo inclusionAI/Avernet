@@ -371,6 +371,61 @@ describe("CompressionRepository", () => {
     ]);
   });
 
+  it("keeps aggregate token totals null when a primary event omits input or output tokens", async () => {
+    const db = database([
+      row(1, "flow-input-only", {
+        evidence: { compression: { structuredContext: { stats: { inputTokens: 100, algorithmId: "input-only" } } } },
+      }),
+      row(2, "flow-output-only", {
+        evidence: { compression: { structuredContext: { stats: { outputTokens: 60, algorithmId: "output-only" } } } },
+      }),
+    ]);
+
+    const overview = await new CompressionRepository(db).listOverview({ workflowId: "wf-1" });
+
+    expect(overview.summary).toMatchObject({
+      sourceEventCount: 2,
+      metricEventCount: 2,
+      inputTokens: null,
+      outputTokens: null,
+      savedTokens: null,
+    });
+  });
+
+  it("counts source and primary metric events separately without adding detail or phase rows to primary totals", async () => {
+    const db = database([
+      row(1, "flow-1", {
+        evidence: {
+          compression: {
+            structuredContext: {
+              stats: { inputTokens: 100, outputTokens: 60, savedTokens: 40, algorithmId: "pipeline" },
+            },
+            session: {
+              summary: { inputTokens: 900, outputTokens: 100, savedTokens: 800, algorithmId: "summary" },
+              phases: [{ phase: "detail", inputTokens: 700, outputTokens: 50, savedTokens: 650, algorithmId: "phase" }],
+            },
+          },
+        },
+      }),
+    ]);
+
+    const overview = await new CompressionRepository(db).listOverview({ workflowId: "wf-1" });
+
+    expect(overview.summary).toMatchObject({
+      eventCount: 3,
+      sourceEventCount: 3,
+      metricEventCount: 1,
+      inputTokens: 100,
+      outputTokens: 60,
+      savedTokens: 40,
+    });
+    expect(overview.events).toEqual([
+      expect.objectContaining({ source: "structuredContext.stats", primary: true }),
+      expect.objectContaining({ source: "session.summary", primary: false }),
+      expect.objectContaining({ source: "session.phase", primary: false }),
+    ]);
+  });
+
   it("provides algorithm comparison metrics and flowCount for overview queries", async () => {
     const db = database([
       row(1, "flow-1", {
@@ -431,6 +486,62 @@ describe("CompressionRepository", () => {
       }),
     ]);
   });
+  it("keeps token aggregates unavailable when any primary event omits the required token field", async () => {
+    const overview = await new CompressionRepository(database([
+      row(1, "flow-missing-input", {
+        evidence: { compression: { outputTokens: 60, algorithmId: "pipeline" } },
+      }),
+      row(2, "flow-missing-output", {
+        evidence: { compression: { inputTokens: 100, algorithmId: "pipeline" } },
+      }),
+    ])).listOverview({ workflowId: "wf-1" });
+
+    expect(overview.summary).toMatchObject({
+      eventCount: 2,
+      sourceEventCount: 2,
+      metricEventCount: 2,
+      inputTokens: null,
+      outputTokens: null,
+      savedTokens: null,
+      tokensSaved: null,
+    });
+    expect(overview.summary.instances).toEqual(expect.arrayContaining([
+      expect.objectContaining({ flowId: "flow-missing-input", inputTokens: null, outputTokens: 60, savedTokens: null }),
+      expect.objectContaining({ flowId: "flow-missing-output", inputTokens: 100, outputTokens: null, savedTokens: null }),
+    ]));
+  });
+
+  it("separates source-event counts and keeps phase detail out of primary token totals", async () => {
+    const overview = await new CompressionRepository(database([
+      row(1, "flow-phases", {
+        evidence: {
+          compression: {
+            inputTokens: 100,
+            outputTokens: 60,
+            algorithmId: "pipeline",
+            session: {
+              phases: [
+                { phase: "prepass", inputTokens: 1_000, outputTokens: 1, algorithmId: "prepass" },
+              ],
+            },
+          },
+        },
+      }),
+    ])).listOverview({ workflowId: "wf-1" });
+
+    expect(overview.summary).toMatchObject({
+      eventCount: 2,
+      sourceEventCount: 2,
+      metricEventCount: 1,
+      inputTokens: 100,
+      outputTokens: 60,
+      savedTokens: 40,
+    });
+    expect(overview.summary.instances).toEqual([
+      expect.objectContaining({ flowId: "flow-phases", eventCount: 1, inputTokens: 100, outputTokens: 60, savedTokens: 40 }),
+    ]);
+  });
+
   it("prefers projected observations and keeps unprojected legacy evidence visible", async () => {
     const payload = {
       evidence: {
