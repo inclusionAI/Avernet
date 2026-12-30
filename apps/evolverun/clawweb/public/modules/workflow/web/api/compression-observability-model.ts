@@ -422,7 +422,7 @@ function normalizeInstance(value: unknown): CompressionInstanceSummary | null {
   return {
     flowId,
     workflowId: stringValue(raw?.workflowId ?? raw?.workflow_id) ?? undefined,
-    observed: raw?.observed === undefined ? undefined : Boolean(raw.observed),
+    observed: booleanValue(raw?.observed) ?? undefined,
     status: stringValue(raw?.status) ?? undefined,
     startedAt: numeric(raw?.startedAt ?? raw?.started_at),
     eventCount: numeric(raw?.eventCount ?? raw?.event_count),

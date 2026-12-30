@@ -352,7 +352,7 @@ describe('CompressionObservabilityCard', () => {
     render(<CompressionObservabilityCard from={1} to={2} />)
     const card = screen.getByRole('region', { name: '上下文压缩观测' })
 
-    expect(within(card).getByText('观测事件')).toBeInTheDocument()
+    expect(within(card).getByText('指标事件')).toBeInTheDocument()
     expect(within(card).getByText('4')).toBeInTheDocument()
     expect(within(card).getByText(formatNumber(1_200))).toBeInTheDocument()
     expect(within(card).getByText('70.0%')).toBeInTheDocument()
