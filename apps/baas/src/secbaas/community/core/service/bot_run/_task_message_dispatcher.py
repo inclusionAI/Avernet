@@ -215,10 +215,15 @@ class TaskMessageDispatcher:
             record_run_failure(self._run_repository, run_id, e)
             yield StreamChunk(type="error", content=str(e))
         finally:
-            if signal is not None and not signal.done():
-                signal.cancel()
-            if watched is not None:
-                await watched.aclose()
+            await self._cleanup_stream_watchers(signal, watched)
+
+    async def _cleanup_stream_watchers(
+        self, signal: asyncio.Future[None] | None, watched: Any | None
+    ) -> None:
+        if signal is not None and not signal.done():
+            signal.cancel()
+        if watched is not None:
+            await watched.aclose()
 
     def _build_direct_stream(
         self,

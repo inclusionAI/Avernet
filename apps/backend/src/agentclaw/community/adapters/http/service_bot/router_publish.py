@@ -12,6 +12,10 @@ from uuid import uuid4
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Request
+from agentclaw.community.adapters.http.service_bot.eval_env_selection import (
+    EvalEnvQuery,
+    eval_env_selector,
+)
 from agentclaw.community.api.build_ignore_service import BuildIgnoreServiceProtocol
 from agentclaw.community.kernel.build_ignore import BuildIgnoreCommand, BuildIgnoreQuery, BuildIgnoreError
 from agentclaw.community.adapters.http.service_bot.schemas_publish import BuildIgnoreRequest
@@ -302,7 +306,7 @@ async def get_bot_stage_binding_info(
     owner_id: str,
     stage: str,
     default_tag: str | None = None,
-    eval_env_id: str | None = None,
+    eval_env_id: EvalEnvQuery = None,
     publish_service: BotPublishServiceProtocol = Injected(BotPublishServiceProtocol),
 ) -> ApiResponse:
     """查询 bot 在指定阶段对应的 binding / BaaS 信息.
@@ -316,12 +320,16 @@ async def get_bot_stage_binding_info(
             f"owner_id={owner_id}, default_tag={default_tag}"
         )
 
+        try:
+            selector = eval_env_selector(eval_env_id)
+        except ValueError as exc:
+            return ApiResponse(success=False, message=str(exc), error_code=400, data=None)
         result = publish_service.get_bot_stage_binding_info(
             bot_id=bot_id,
             owner_id=owner_id,
             stage=stage,
             default_tag=default_tag,
-            **({"eval_env_id": eval_env_id} if eval_env_id is not None else {}),
+            **selector,
         )
 
         return ApiResponse(

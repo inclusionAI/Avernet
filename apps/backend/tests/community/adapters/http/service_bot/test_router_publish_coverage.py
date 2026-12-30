@@ -223,6 +223,12 @@ async def test_get_bot_stage_binding_info_paths(caplog):
     )
     assert resp.error_code == 500
 
+    service.get_bot_stage_binding_info.side_effect = RuntimeError("boom")
+    resp = await router_publish.get_bot_stage_binding_info(
+        "bot", "owner-1", "online", publish_service=service,
+    )
+    assert_error(resp, 500, "查询绑定信息失败")
+
 
 @pytest.mark.unit
 def test_binding_endpoint_exposes_lifecycle_id_as_query_only():
@@ -254,11 +260,18 @@ async def test_get_bot_stage_binding_info_forwards_query_lifecycle_id():
         eval_env_id="env-a",
     )
 
-    service.get_bot_stage_binding_info.side_effect = RuntimeError("boom")
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_get_bot_stage_binding_info_rejects_invalid_lifecycle_id():
+    service = MagicMock()
+
     resp = await router_publish.get_bot_stage_binding_info(
-        "bot", "owner-1", "online", publish_service=service,
+        "bot", "owner-1", "eval", eval_env_id="env!", publish_service=service
     )
-    assert_error(resp, 500, "查询绑定信息失败")
+
+    assert_error(resp, 400, "Invalid or inconsistent evaluation environment ID")
+    service.get_bot_stage_binding_info.assert_not_called()
 
 
 @pytest.mark.unit

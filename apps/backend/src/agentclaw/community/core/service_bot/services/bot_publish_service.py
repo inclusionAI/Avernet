@@ -744,11 +744,9 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
             if binding_id:
                 binding = self.get_device_binding_by_id(binding_id)
                 return binding if binding and binding.status == DeviceBindingStatus.ACTIVE.value else None
-            # An explicit lifecycle ID is authoritative and must not fall back
-            # to a legacy tag scan. Tag-only requests retain the old lookup when
-            # the configured resolver is a no-op or has no main binding.
-            if eval_env_id is not None:
-                return None
+            # A registered resolver is authoritative, including for tag-only
+            # requests: a miss must not probe a legacy binding.
+            return None
         if eval_env_id is not None:
             return None
         _page = 1

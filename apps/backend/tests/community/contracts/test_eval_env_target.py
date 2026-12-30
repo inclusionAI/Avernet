@@ -74,3 +74,24 @@ def test_eval_stage_never_falls_back_on_miss():
     )
     assert resolver.resolve_eval_binding.call_args.kwargs["eval_env_id"] == "old"
     service._device_binding_repo.list_bindings.assert_not_called()
+
+def test_tag_only_eval_resolver_miss_does_not_fall_back_to_legacy_scan():
+    service = object.__new__(BotPublishService)
+    resolver = MagicMock()
+    service._eval_resolver_provider = lambda: resolver
+    service._device_binding_repo = MagicMock()
+    resolver.resolve_eval_binding.return_value = None
+
+    assert (
+        service._find_eval_binding_by_default_tag(
+            bot_id="bot", owner_id="owner", default_tag="eval"
+        )
+        is None
+    )
+    resolver.resolve_eval_binding.assert_called_once()
+    call_kwargs = resolver.resolve_eval_binding.call_args.kwargs
+    assert call_kwargs["bot_id"] == "bot"
+    assert call_kwargs["entity_id"] == "owner"
+    assert call_kwargs["default_tag"] == "eval"
+    assert call_kwargs["eval_env_id"] is None
+    service._device_binding_repo.list_bindings.assert_not_called()
