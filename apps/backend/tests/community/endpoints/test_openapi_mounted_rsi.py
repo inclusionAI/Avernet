@@ -52,6 +52,15 @@ _OPERATIONS = {
     "rollback": "POST /strategies/{sid}:rollback",
     "enable": "POST /strategies/{sid}:enable",
     "disable": "POST /strategies/{sid}:disable",
+    "tasks": "GET /tasks",
+    "task": "GET /tasks/{tid}",
+    "compare_tasks": "GET /experiments/compare",
+    "presets": "GET /task-configs",
+    "preset_create": "POST /task-configs",
+    "preset_versions": "GET /task-configs/{pid}/versions",
+    "preset_save": "POST /task-configs/{pid}/versions",
+    "task_template": "GET /task-templates/{kind}",
+    "task_preview": "POST /task-config:preview",
     "runs": "GET /runs",
     "run_create": "POST /runs",
     "run": "GET /runs/{rid}",
@@ -101,7 +110,12 @@ _OPERATIONS = {
 _CATALOG_BODIES = {
     "dataset_create": {
         "name": "history",
-        "source": {"kind": "git", "repository": "archive", "ref": "main", "path": "tasks"},
+        "source": {
+            "kind": "git",
+            "repository": "archive",
+            "ref": "main",
+            "path": "tasks",
+        },
     },
     "dataset_refresh": {},
     "bot_profiles_create": {"evaluation_id": "sample"},
@@ -120,6 +134,7 @@ _CATALOG_BODIES = {
     "bot_evaluators_activate": {"version": "1"},
 }
 _IF_MATCH = {
+    "preset_save",
     "bot_profiles_transition",
     "version_create",
     "rollback",
@@ -127,6 +142,8 @@ _IF_MATCH = {
     "bot_evaluators_activate",
 }
 _CREATED = {
+    "preset_create",
+    "preset_save",
     "bot_profiles_create",
     "upload",
     "publish",
@@ -276,3 +293,26 @@ def test_repository_wakeup_budget_schema(operation):
     field = budget["properties"]["max_strategy_wakeups"]
     assert field["type"] == "integer"
     assert (field["minimum"], field["maximum"], field["default"]) == (0, 3, 1)
+
+
+def test_standard_task_contract_distinguishes_preview_and_submission():
+    from agentclaw.community.adapters.http.rsi import describe
+
+    for op in ("task_preview", "run_create"):
+        method, path = _OPERATIONS[op].split()
+        spec = describe(op, method, _PREFIX + path)
+        headers = {item["name"] for item in spec["parameters"]}
+        assert ("Idempotency-Key" in headers) == (op == "run_create")
+        schema = spec["requestBody"]["content"]["application/json"]["schema"]
+        assert ("config_version" in schema.get("required", [])) == (
+            op == "task_preview"
+        )
+        fields = schema["properties"]
+        assert fields["config_version"]["enum"] == [1]
+        assert (
+            fields["delivery"]["properties"]["create_pr_after_approval"]["default"]
+            is False
+        )
+        target = fields["target"]["properties"]
+        assert target["type"]["enum"] == ["bot", "aicoding"]
+        assert {x["type"] for x in target["scope"]["oneOf"]} == {"array", "object"}

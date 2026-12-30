@@ -129430,6 +129430,36 @@
         ]
       }
     },
+    "/openapi/v1/rsi/experiments/compare": {
+      "get": {
+        "operationId": "rsi_compare_tasks",
+        "parameters": [
+          {
+            "description": "Two to ten distinct root task IDs, comma separated. The first is the reference.",
+            "in": "query",
+            "name": "ids",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Compare Tasks",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
     "/openapi/v1/rsi/inputs": {
       "get": {
         "operationId": "rsi_inputs",
@@ -129628,6 +129658,80 @@
                     },
                     "type": "object"
                   },
+                  "config_version": {
+                    "description": "Select a standard task using GET /task-templates/{kind}.",
+                    "enum": [
+                      1
+                    ],
+                    "type": "integer"
+                  },
+                  "delivery": {
+                    "additionalProperties": false,
+                    "description": "Gain thresholds never authorize publication. Automatic draft delivery is Bot-only.",
+                    "properties": {
+                      "auto_apply_best_to_draft": {
+                        "default": false,
+                        "type": "boolean"
+                      },
+                      "create_pr_after_approval": {
+                        "default": false,
+                        "description": "Only for v1 paired repository tasks. Human approval queues PR creation, never merge.",
+                        "type": "boolean"
+                      },
+                      "max_regressions": {
+                        "default": 0,
+                        "description": "Repository only. Cannot override a failed gate.",
+                        "maximum": 10000,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "min_judge_gain": {
+                        "default": 0.5,
+                        "description": "Bot Judge only. Either gain threshold may qualify if neither metric declines.",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9,
+                        "type": "number"
+                      },
+                      "min_passed_gain": {
+                        "default": 1,
+                        "maximum": 10000,
+                        "minimum": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "early_stop": {
+                    "additionalProperties": false,
+                    "description": "Bot and repository strategy_and_eval runs. No-change rounds consume the round budget.",
+                    "properties": {
+                      "consecutive_no_change": {
+                        "default": 2,
+                        "maximum": 10,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "stop_on_all_passed": {
+                        "default": true,
+                        "type": "boolean"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "evaluation": {
+                    "properties": {
+                      "enabled": {
+                        "type": "boolean"
+                      },
+                      "mode": {
+                        "type": "string"
+                      },
+                      "profile_ref": {
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
                   "feedback": {
                     "additionalProperties": false,
                     "properties": {
@@ -129641,8 +129745,72 @@
                     ],
                     "type": "object"
                   },
+                  "inputs": {
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "bindings": {
+                            "items": {
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "dataset": {
+                            "oneOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "object"
+                              }
+                            ]
+                          },
+                          "evaluation_id": {
+                            "type": "string"
+                          },
+                          "include_candidates": {
+                            "type": "boolean"
+                          },
+                          "include_feedback": {
+                            "type": "boolean"
+                          },
+                          "include_sessions": {
+                            "type": "boolean"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      {
+                        "items": {
+                          "type": "object"
+                        },
+                        "type": "array"
+                      }
+                    ]
+                  },
+                  "name": {
+                    "maxLength": 160,
+                    "type": "string"
+                  },
+                  "strategy": {
+                    "properties": {
+                      "goal": {
+                        "type": "string"
+                      },
+                      "params": {
+                        "type": "object"
+                      },
+                      "ref": {
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
                   "target": {
                     "properties": {
+                      "bot_id": {
+                        "type": "string"
+                      },
                       "kind": {
                         "enum": [
                           "bot",
@@ -129681,6 +129849,37 @@
                           "type": "object"
                         },
                         "type": "array"
+                      },
+                      "scope": {
+                        "description": "* matches within a segment and ** matches zero or more segments.",
+                        "oneOf": [
+                          {
+                            "items": {
+                              "type": "string"
+                            },
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          {
+                            "additionalProperties": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "type": "object"
+                          }
+                        ]
+                      },
+                      "type": {
+                        "enum": [
+                          "bot",
+                          "aicoding"
+                        ]
+                      },
+                      "version": {
+                        "type": "string"
                       }
                     },
                     "type": "object"
@@ -130975,6 +131174,548 @@
           }
         },
         "summary": "Rsi Rollback",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/task-config:preview": {
+      "post": {
+        "operationId": "rsi_task_preview",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "description": "Read-only resolution. Submit the original v1 configuration to POST /runs.",
+                "properties": {
+                  "budget": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "max_rounds": {
+                        "default": 1,
+                        "description": "Total rounds including the first. Multiple rounds require strategy_and_eval and evaluation.feedback@1. Linked repository strategies also require repos.readonly@1. Bot rounds inherit the previous candidate without publishing it.",
+                        "maximum": 10.0,
+                        "minimum": 1.0,
+                        "type": "integer"
+                      },
+                      "max_strategy_wakeups": {
+                        "default": 1,
+                        "description": "Repository targets only. Maximum follow-ups in a verified idle strategy session. Zero disables follow-ups.",
+                        "maximum": 3.0,
+                        "minimum": 0.0,
+                        "type": "integer"
+                      },
+                      "strategy_timeout_s": {
+                        "description": "Per-round strategy timeout, subject to the deployment limit.",
+                        "minimum": 180.0,
+                        "type": "integer"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "config_version": {
+                    "description": "Select a standard task using GET /task-templates/{kind}.",
+                    "enum": [
+                      1
+                    ],
+                    "type": "integer"
+                  },
+                  "delivery": {
+                    "additionalProperties": false,
+                    "description": "Gain thresholds never authorize publication. Automatic draft delivery is Bot-only.",
+                    "properties": {
+                      "auto_apply_best_to_draft": {
+                        "default": false,
+                        "type": "boolean"
+                      },
+                      "create_pr_after_approval": {
+                        "default": false,
+                        "description": "Only for v1 paired repository tasks. Human approval queues PR creation, never merge.",
+                        "type": "boolean"
+                      },
+                      "max_regressions": {
+                        "default": 0,
+                        "description": "Repository only. Cannot override a failed gate.",
+                        "maximum": 10000.0,
+                        "minimum": 0.0,
+                        "type": "integer"
+                      },
+                      "min_judge_gain": {
+                        "default": 0.5,
+                        "description": "Bot Judge only. Either gain threshold may qualify if neither metric declines.",
+                        "exclusiveMinimum": 0.0,
+                        "maximum": 9.0,
+                        "type": "number"
+                      },
+                      "min_passed_gain": {
+                        "default": 1,
+                        "maximum": 10000.0,
+                        "minimum": 1.0,
+                        "type": "integer"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "early_stop": {
+                    "additionalProperties": false,
+                    "description": "Bot and repository strategy_and_eval runs. No-change rounds consume the round budget.",
+                    "properties": {
+                      "consecutive_no_change": {
+                        "default": 2,
+                        "maximum": 10.0,
+                        "minimum": 1.0,
+                        "type": "integer"
+                      },
+                      "stop_on_all_passed": {
+                        "default": true,
+                        "type": "boolean"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "evaluation": {
+                    "properties": {
+                      "enabled": {
+                        "type": "boolean"
+                      },
+                      "mode": {
+                        "type": "string"
+                      },
+                      "profile_ref": {
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "inputs": {
+                    "properties": {
+                      "bindings": {
+                        "items": {
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "dataset": {
+                        "oneOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "object"
+                          }
+                        ]
+                      },
+                      "evaluation_id": {
+                        "type": "string"
+                      },
+                      "include_candidates": {
+                        "type": "boolean"
+                      },
+                      "include_feedback": {
+                        "type": "boolean"
+                      },
+                      "include_sessions": {
+                        "type": "boolean"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "name": {
+                    "maxLength": 160,
+                    "type": "string"
+                  },
+                  "strategy": {
+                    "properties": {
+                      "goal": {
+                        "type": "string"
+                      },
+                      "params": {
+                        "type": "object"
+                      },
+                      "ref": {
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "target": {
+                    "properties": {
+                      "bot_id": {
+                        "type": "string"
+                      },
+                      "scope": {
+                        "description": "* matches within a segment and ** matches zero or more segments.",
+                        "oneOf": [
+                          {
+                            "items": {
+                              "type": "string"
+                            },
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          {
+                            "additionalProperties": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "type": "object"
+                          }
+                        ]
+                      },
+                      "type": {
+                        "enum": [
+                          "bot",
+                          "aicoding"
+                        ]
+                      },
+                      "version": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "config_version",
+                  "target"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Task Preview",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/task-configs": {
+      "get": {
+        "operationId": "rsi_presets",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Presets",
+        "tags": [
+          "RSI"
+        ]
+      },
+      "post": {
+        "operationId": "rsi_preset_create",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 160,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "config": {
+                    "description": "Standard task V1 configuration",
+                    "type": "object"
+                  },
+                  "name": {
+                    "maxLength": 100,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "config"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Preset Create",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/task-configs/{pid}/versions": {
+      "get": {
+        "operationId": "rsi_preset_versions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Preset Versions",
+        "tags": [
+          "RSI"
+        ]
+      },
+      "post": {
+        "operationId": "rsi_preset_save",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 160,
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "config": {
+                    "description": "Standard task V1 configuration",
+                    "type": "object"
+                  },
+                  "name": {
+                    "maxLength": 100,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "config"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Preset Save",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/task-templates/{kind}": {
+      "get": {
+        "operationId": "rsi_task_template",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Task Template",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/tasks": {
+      "get": {
+        "operationId": "rsi_tasks",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Tasks",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/tasks/{tid}": {
+      "get": {
+        "operationId": "rsi_task",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Task",
         "tags": [
           "RSI"
         ]

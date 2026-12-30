@@ -179,6 +179,11 @@ def _summary(row):
     return {
         "run_id": api.get("parent_run_id", row["id"]),
         "name": api["request"].get("name"),
+        **(
+            {"create_pr_after_approval": True}
+            if api.get("create_pr_after_approval")
+            else {}
+        ),
         **({"dataset": api["dataset"]} if "dataset" in api else {}),
         "strategy_ref": p["spec"]["strategy_ref"],
         "release_id": api["release_id"],
@@ -679,6 +684,12 @@ def query_run(ctx, op, ids, q, row):
         receipt = p.get("delivery")
     else:
         receipt = ctx.objects.read("deliveries/" + row["id"], True)
+    if (
+        not receipt
+        and api.get("create_pr_after_approval")
+        and (p.get("review") or {}).get("decision") == "approve"
+    ):
+        receipt = {"status": "pending"}
     if receipt and receipt.get("job_id"):
         raw = ctx.registry.read(
             f"rsi/pr-results/{segment(ctx.environment)}/"

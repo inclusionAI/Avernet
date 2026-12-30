@@ -58,6 +58,10 @@ class MountedPolicy:
     bot_run_defaults: dict = field(default_factory=dict)
     bot_strategy_sources: Mapping[str, str] = field(default_factory=dict)
     repo_run_defaults: dict = field(default_factory=dict)
+    repo_task_template: dict = field(default_factory=dict)
+    experiment_templates: Mapping[str, dict] = field(default_factory=dict)
+    normalize_task_scope: Callable | None = None
+    snapshot_aliases: Mapping[str, str] = field(default_factory=dict)
 
     def default_evaluator_ref(self, kind: str) -> str:
         if kind == "bot" and BOT_KEYWORDS in self.profiles:

@@ -109,7 +109,9 @@ class Journal(dict):
             for row in self.values()
             if row["scope"] == scope and row.get("state") in states
         ]
-        rows.sort(key=lambda r: (r.get("created") or 0, r.get("id") or ""), reverse=True)
+        rows.sort(
+            key=lambda r: (r.get("created") or 0, r.get("id") or ""), reverse=True
+        )
         return rows[:size]
 
     def move(self, row, state, payload):
@@ -439,6 +441,14 @@ def test_full_gate_binds_review_to_evidence_and_candidate(api):
     api.storage[path] = json.dumps(report | {"baseline_id": "changed"}).encode()
     call("POST", root + ":create-pr", 409)
     assert call("GET", root + "/delivery")["status"] == "not_started"
+    # A strategy-only root may later be reviewed against an appended evaluation.
+    api.storage[path] = json.dumps(report).encode()
+    api.service.cfg = replace(api.policy, pr_delivery=True)
+    call("POST", root + ":create-pr", 200)
+    task = call("GET", "/tasks/" + rid)
+    assert task["delivery_status"] == "queued"
+    assert task["review"]["evaluation_id"] == eid
+    assert task["delivery"] == call("GET", root + "/delivery")["delivery"]
 
 
 def test_catalog_lifecycle_and_run_operations(api):

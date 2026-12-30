@@ -14,7 +14,17 @@ from agentclaw.community.core.evolution_runs.experience_exporter import (
 )
 from agentclaw.community.core.evolution_runs.protocols import RunConflict
 
-from . import bot_catalog, bot_profiles, catalog, datasets, submissions, views
+from . import (
+    auto_pr,
+    bot_catalog,
+    bot_profiles,
+    catalog,
+    datasets,
+    submissions,
+    task_config,
+    views,
+    workbench,
+)
 from .bot_access import OWNER_OPERATIONS, check_owner_capacity, owner_enabled
 from .delivery import deliver
 from .experience_dataset import pin_retry
@@ -26,7 +36,8 @@ from .repositories import independent, resolve_independent
 from .review import review
 
 WRITES = (
-    datasets.WRITES
+    workbench.WRITES
+    | datasets.WRITES
     | bot_catalog.WRITES
     | bot_profiles.WRITES
     | {
@@ -194,11 +205,14 @@ class Service:
             bots,
         )
 
-    @contextmanager
     def write_lock(self, ctx):
+        return self.object_lock(ctx.objects)
+
+    @contextmanager
+    def object_lock(self, objects):
         """Serialize owner writes from both HTTP and draft reconciliation."""
         cache = self.cache()
-        lock = "rsi:control:" + digest(ctx.objects.root.encode())
+        lock = "rsi:control:" + digest(objects.root.encode())
         token = cache.acquire_lock_strict(lock, ttl=180)
         require(token, "write_busy", Failure.CONFLICT)
         try:
@@ -271,7 +285,7 @@ class Service:
             with self.write_lock(ctx):
                 saved = ctx.objects.read("requests/" + seed, True)
                 if saved:
-                    if ctx.bot_only:
+                    if ctx.bot_only and operation not in workbench.WRITES:
                         rid = (
                             ids.get("rid")
                             or ids.get("eid")
@@ -435,7 +449,24 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
         )
     if ctx.bot_only and op in ("run_create", "clone", "retry"):
         check_owner_capacity(ctx)
+    if op in workbench.READS | workbench.WRITES:
+        return workbench.dispatch(ctx, op, ids, q, body, etag, seed)
+    if op == "task_template":
+        return task_config.template(ctx, ids["kind"])
+    if op == "task_preview":
+        return task_config.preview(ctx, body)
     if op == "run_create":
+        if "config_version" in body:
+            require(not files, "unexpected_upload")
+            task = task_config.normalize(ctx, body)
+            return submissions.submit(
+                ctx,
+                files=files,
+                seed=seed,
+                fingerprint=fingerprint,
+                standard_config=body,
+                **task,
+            )
         return submissions.submit(ctx, body, files, seed, fingerprint)
     if op == "runs":
         return views.run_page(ctx, q)
@@ -507,6 +538,8 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
         frozen["api"]["inputs"] = deepcopy(bindings)
         # A retry replays only the failed round, with the same frozen inputs.
         frozen["max_rounds"] = 1
+        frozen["api"].pop("create_pr_after_approval", None)
+        frozen["api"].pop("task_config", None)
         if "loop_policy" in frozen["api"]:
             frozen["api"]["loop_policy"]["budget"]["max_rounds"] = 1
         frozen["api"]["origin"] = row["id"]
@@ -566,6 +599,14 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
             "status": "cancelled" if row["state"] == "queued" else "cancelling",
         }
     if op == "review":
+        if auto_pr.requested(row) and body.get("decision") == "approve":
+            require(
+                body.get("evaluation_id") == row["id"],
+                "approval_not_ready",
+                Failure.CONFLICT,
+            )
+            saved = review(ctx, row, body, before_save=auto_pr.track)
+            return saved | {"delivery": auto_pr.after_approval(ctx, row["id"])}
         return review(ctx, row, body)
     if op == "create_pr":
         require(

@@ -3,6 +3,7 @@
 from copy import deepcopy
 
 from avernet_evolution.core.evolution_strategy.params_schema import validate
+from avernet_evolution.core.evolution_strategy.path_glob import valid_pattern
 from avernet_genome.gene_paths import split
 
 from agentclaw.community.core.evolution_runs.experience_exporter import (
@@ -28,7 +29,7 @@ from .deployed_runtime import runtime_dir
 from .objects import digest, encode, require
 from .policy import BOT_EVALUATION_SECONDS, MountedPolicy
 from .protocols import Failure, MountRuntime, Rejected, RoundJournal, RuntimeDigest
-from .bot_access import owner_enabled, owner_request, target_address
+from .bot_access import automatic_owner, owner_request, target_address
 from .releases import identity_owner
 from .repositories import independent, resolve_independent, resolve_targets
 from .strategy_wakeup import wakeup_limit
@@ -60,6 +61,16 @@ def bot_options(target, args):
         genes = []
         for rule in rules:
             require(isinstance(rule, str) and len(rule) <= 512, "invalid_allowlist")
+            if rule.startswith("glob:"):
+                pattern = rule[5:]
+                require(
+                    valid_pattern(pattern)
+                    and pattern.partition("/")[0] in {"persona", "skills", "resources"}
+                    and rule not in genes,
+                    "invalid_allowlist",
+                )
+                genes.append(rule)
+                continue
             gene = rule.removesuffix("/**")
             try:
                 category, parts = split(gene)
@@ -160,47 +171,11 @@ def runtime_pin(runtime: MountRuntime, fallback: str) -> str:
     return runtime.pin(fallback)
 
 
-def submit(ctx, request, files, seed, fingerprint, origin=None):
+def validate_inputs(ctx, request, info):
     cfg = ctx.cfg
-    require(
-        set(request)
-        <= set(
-            "name strategy_ref release_id execution_mode target inputs dataset feedback params budget evaluation delivery early_stop".split()
-        )
-    )
-    owner = ctx.actor.owner
-    configured = cfg.bot_strategy_sources.get(owner, cfg.strategy_identity)
-    automatic = ctx.bot_only or (
-        owner_enabled(cfg)
-        and isinstance(request.get("target"), dict)
-        and request["target"].get("kind") == "bot"
-        and (
-            "strategy_ref" not in request
-            or not configured
-            or configured.partition(":")[2] != owner
-        )
-    )
-    if automatic:
-        request = owner_request(cfg, request)
-    target = request["target"]
-    kind = target["kind"]
-    require(kind in ("repo", "bot"))
+    kind = request["target"]["kind"]
     is_repo = kind == "repo"
-    mode = request["execution_mode"]
-    require(
-        "early_stop" not in request or mode == "strategy_and_eval",
-        "invalid_early_stop",
-    )
-    require(
-        mode in ("strategy_only", "strategy_and_eval")
-        and ("evaluation" in request) == (mode == "strategy_and_eval"),
-        "invalid_mode",
-    )
-    require(
-        "delivery" not in request or mode == "strategy_and_eval", "invalid_delivery"
-    )
-    ref = request["strategy_ref"]
-    info = resolve(ctx, ref, request.get("release_id"))
+    ref, mode = request["strategy_ref"], request["execution_mode"]
     protocol = cfg.protocols[kind]
     require(info["protocol"] == protocol, "target_mismatch")
     approved = (
@@ -253,22 +228,11 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
                     }
                 }
         require(not validate(args, schema), "invalid_parameters")
-    input_refs, manifest = ctx.objects.bindings(
-        request.get("inputs", []),
-        files,
-        seed,
-        info.get("input_schema", {}).get("required_aliases", []),
-        info.get("resources"),
-    )
-    policy = None if is_repo else bot_run_policy.resolve(cfg, info, request)
-    repo_policy = (
-        loop_policy.repository(cfg, info, request)
-        if is_repo and mode == "strategy_and_eval"
-        else None
-    )
-    budget = policy["budget"] if policy else request.get("budget", {})
-    if repo_policy:
-        budget = budget | repo_policy["budget"]
+    return approved, args, dataset, history
+
+
+def validate_budget(ctx, budget, is_repo, mode, info, approved):
+    cfg = ctx.cfg
     require(isinstance(budget, dict), "invalid_budget")
     try:
         wakes = wakeup_limit(budget)
@@ -301,6 +265,70 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
             "loop_journal_unavailable",
             Failure.UNAVAILABLE,
         )
+    return rounds, timeout, wakes
+
+
+def submit(
+    ctx,
+    request,
+    files,
+    seed,
+    fingerprint,
+    origin=None,
+    *,
+    create_pr_after_approval=False,
+    standard_config=None,
+):
+    cfg = ctx.cfg
+    require(
+        set(request)
+        <= set(
+            "name strategy_ref release_id execution_mode target inputs dataset feedback params budget evaluation delivery early_stop".split()
+        )
+    )
+    owner = ctx.actor.owner
+    configured = cfg.bot_strategy_sources.get(owner, cfg.strategy_identity)
+    automatic = automatic_owner(ctx, request)
+    if automatic:
+        request = owner_request(cfg, request)
+    target = request["target"]
+    kind = target["kind"]
+    require(kind in ("repo", "bot"))
+    is_repo = kind == "repo"
+    mode = request["execution_mode"]
+    require(
+        "early_stop" not in request or mode == "strategy_and_eval",
+        "invalid_early_stop",
+    )
+    require(
+        mode in ("strategy_only", "strategy_and_eval")
+        and ("evaluation" in request) == (mode == "strategy_and_eval"),
+        "invalid_mode",
+    )
+    require(
+        "delivery" not in request or mode == "strategy_and_eval", "invalid_delivery"
+    )
+    ref = request["strategy_ref"]
+    info = resolve(ctx, ref, request.get("release_id"))
+    approved, args, dataset, history = validate_inputs(ctx, request, info)
+    protocol = cfg.protocols[kind]
+    input_refs, manifest = ctx.objects.bindings(
+        request.get("inputs", []),
+        files,
+        seed,
+        info.get("input_schema", {}).get("required_aliases", []),
+        info.get("resources"),
+    )
+    policy = None if is_repo else bot_run_policy.resolve(cfg, info, request)
+    repo_policy = (
+        loop_policy.repository(cfg, info, request)
+        if is_repo and mode == "strategy_and_eval"
+        else None
+    )
+    budget = policy["budget"] if policy else request.get("budget", {})
+    if repo_policy:
+        budget = budget | repo_policy["budget"]
+    rounds, timeout, wakes = validate_budget(ctx, budget, is_repo, mode, info, approved)
     source = cfg.strategy_identity if is_repo else configured
     if not automatic:
         identity_owner(source, owner)
@@ -310,6 +338,16 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
         "executor_unavailable",
         Failure.UNAVAILABLE,
     )
+    if standard_config:
+        from .task_config import project
+
+        editable = project(
+            ctx,
+            standard_config,
+            request,
+            policy or repo_policy,
+            create_pr_after_approval,
+        )
     scope = cfg.scopes.get(kind)
     require(scope, "executor_unavailable", Failure.UNAVAILABLE)
     kwargs = {}
@@ -404,7 +442,7 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
             "days": options["days"],
             "limit": options["limit"],
             **(
-                {"allowed_genes": options["allowed_genes"]}
+                {"allowed_genes": exp["allowed_genes"]}
                 if "allowed_genes" in options
                 else {}
             ),
@@ -465,6 +503,11 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
     }
     if policy:
         spec["api"]["bot_policy"] = policy
+    if standard_config:
+        spec["api"]["task_config"] = editable
+    if create_pr_after_approval:
+        require(is_repo and repo_policy and not options, "invalid_delivery")
+        spec["api"]["create_pr_after_approval"] = True
     if repo_policy:
         spec["api"]["loop_policy"] = repo_policy
         spec["api"]["approval_profile"] = cfg.approval_profiles["repo"]
@@ -551,6 +594,7 @@ def append(ctx, source, body, seed, fingerprint):
     spec = deepcopy(p["spec"])
     spec["max_rounds"] = 1
     api = spec["api"]
+    api.pop("create_pr_after_approval", None)
     require(not api.get("parent_run_id"))
     config = {k: v for k, v in body.items() if k != "candidate_id"}
     kind = api["request"]["target"]["kind"]

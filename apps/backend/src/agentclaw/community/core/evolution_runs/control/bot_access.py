@@ -22,7 +22,8 @@ from .protocols import Failure
 # Self-service is a narrow run capability, not a new platform operator.
 OWNER_OPERATIONS = frozenset(
     """
-    bot_profiles_list bot_profiles_show run_create runs run events resources
+    tasks task compare_tasks presets preset_create preset_versions preset_save
+    bot_profiles_list bot_profiles_show task_template task_preview run_create runs run events resources
     strategy_input strategy_output candidates candidate diff artifacts artifact
     cancel retry clone result review delivery apply evaluations evaluation cases
     case comparison feedback eval_cancel
@@ -62,6 +63,21 @@ def check_owner_capacity(ctx):
         if not rows or index * 100 >= total:
             return
         index += 1
+
+
+def automatic_owner(ctx, request):
+    cfg, owner = ctx.cfg, ctx.actor.owner
+    configured = cfg.bot_strategy_sources.get(owner, cfg.strategy_identity)
+    return ctx.bot_only or (
+        owner_enabled(cfg)
+        and isinstance(request.get("target"), dict)
+        and request["target"].get("kind") == "bot"
+        and (
+            "strategy_ref" not in request
+            or not configured
+            or configured.partition(":")[2] != owner
+        )
+    )
 
 
 def owner_request(cfg, request):

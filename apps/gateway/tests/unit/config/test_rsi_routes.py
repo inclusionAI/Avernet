@@ -36,6 +36,8 @@ def test_mounted_rsi_uses_user_routes():
     assert {
         "rsi_upload",
         "rsi_publish",
+        "rsi_task_template",
+        "rsi_task_preview",
         "rsi_run_create",
         "rsi_append",
         "rsi_review",
