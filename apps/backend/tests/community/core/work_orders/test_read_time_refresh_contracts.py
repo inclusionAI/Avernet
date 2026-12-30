@@ -402,3 +402,147 @@ def test_approval_write_contract_ignores_the_refreshed_copy() -> None:
         applicant_user_name="张三",
         env="dev",
     )
+
+
+_FRIEND_APPLIED_CONTENT = json.dumps(
+    {
+        "text": "我的星耀计划2作业申请添加你的 Bot「赛博念念」为好友，请及时处理。",
+        "applicant_name": "张三",
+        "applicant_actor_id": "human_199671",
+        "applicant_user_id": "199671",
+        "applicant_kind": "HUMAN",
+        "target_bot_name": "赛博念念",
+        "target_bot_id": "bot_cyber",
+        "target_bot_owner_name": "卓人",
+        "target_bot_owner_user_id": "owner-1",
+    },
+    ensure_ascii=False,
+)
+
+
+def _friend_approval_item(content: str = _FRIEND_APPLIED_CONTENT) -> WorkOrderListItem:
+    return WorkOrderListItem(
+        work_order=_work_order().model_copy(
+            update={
+                "biz_type": WorkOrderBizType.BOT_FRIEND,
+                "biz_id": "friend-request-1",
+                "applicant_user_id": "199671",
+            }
+        ),
+        notification=_notification().model_copy(
+            update={
+                "event_type": WorkOrderEventType.HUMAN2BOT_FRIEND_APPLIED,
+                "biz_type": WorkOrderBizType.BOT_FRIEND,
+                "biz_id": "friend-request-1",
+                "content": content,
+            }
+        ),
+        can_approve=True,
+    )
+
+
+def test_friend_approval_card_shows_applicant_and_target_bot_identity() -> None:
+    """AC-1/2/3/4: the pending card names the applicant (with staff no) and
+    the requested Bot with its Owner while keeping the original sentence."""
+    service, repository, _, _, _ = _service()
+    original = _friend_approval_item()
+    repository.list_items.return_value = (1, [original])
+
+    _, items = service.list_items(
+        actor_id="owner-1",
+        query_type=WorkOrderQueryType.PENDING_FOR_ME,
+        item_type=WorkOrderItemType.APPROVAL,
+        page_no=1,
+        page_size=20,
+    )
+
+    content = items[0].notification.content
+    assert content.splitlines()[0] == "我的星耀计划2作业申请添加你的 Bot「赛博念念」为好友，请及时处理。"
+    assert "发起人：张三（工号 199671，人工发起）" in content
+    assert "被申请 Bot：赛博念念（Owner：卓人）" in content
+    # Read-time refresh never writes back to the persisted row.
+    assert original.notification.content == _FRIEND_APPLIED_CONTENT
+
+
+def test_friend_approval_detail_refresh_matches_list_copy() -> None:
+    service, repository, _, _, _ = _service()
+    repository.get_detail.return_value = _detail().model_copy(
+        update={
+            "work_order": _work_order().model_copy(
+                update={
+                    "biz_type": WorkOrderBizType.BOT_FRIEND,
+                    "applicant_user_id": "199671",
+                }
+            ),
+            "event_type": WorkOrderEventType.HUMAN2BOT_FRIEND_APPLIED,
+            "content": _FRIEND_APPLIED_CONTENT,
+        }
+    )
+
+    detail = service.get_detail(work_order_id=11, actor_id="owner-1")
+
+    assert "发起人：张三（工号 199671，人工发起）" in detail.content
+    assert "被申请 Bot：赛博念念（Owner：卓人）" in detail.content
+
+
+def test_friend_approval_bot_applicant_is_marked_as_bot_origin() -> None:
+    """AC-2/5: a Bot applicant shows its Bot name and origin, never a fake staff no."""
+    content = json.dumps(
+        {
+            "text": "Bot「作业助手」申请添加你的 Bot「赛博念念」为好友，请及时处理。",
+            "applicant_name": "作业助手",
+            "applicant_actor_id": "bot_helper",
+            "applicant_kind": "BOT",
+            "target_bot_name": "赛博念念",
+            "target_bot_id": "bot_cyber",
+            "target_bot_owner_name": "卓人",
+        },
+        ensure_ascii=False,
+    )
+    service, repository, _, _, _ = _service()
+    repository.list_items.return_value = (
+        1,
+        [
+            _friend_approval_item(content).model_copy(
+                update={
+                    "notification": _notification().model_copy(
+                        update={
+                            "event_type": WorkOrderEventType.BOT2BOT_FRIEND_APPLIED,
+                            "biz_type": WorkOrderBizType.BOT_FRIEND,
+                            "content": content,
+                        }
+                    )
+                }
+            )
+        ],
+    )
+
+    _, items = service.list_items(
+        actor_id="owner-1",
+        query_type=WorkOrderQueryType.PENDING_FOR_ME,
+        item_type=WorkOrderItemType.APPROVAL,
+        page_no=1,
+        page_size=20,
+    )
+
+    rendered = items[0].notification.content
+    assert "发起人：Bot「作业助手」（账号 bot_helper，Bot 代发）" in rendered
+    assert "工号" not in rendered
+
+
+def test_friend_approval_legacy_content_is_not_reshaped() -> None:
+    """AC-6 compatibility: historical one-line rows and empty envelopes keep
+    their stored copy so the card still renders."""
+    service, repository, _, _, _ = _service()
+    historical = "我的星耀计划2作业申请添加你的 Bot「赛博念念」为好友，请及时处理。"
+    repository.list_items.return_value = (1, [_friend_approval_item(historical)])
+
+    _, items = service.list_items(
+        actor_id="owner-1",
+        query_type=WorkOrderQueryType.PENDING_FOR_ME,
+        item_type=WorkOrderItemType.APPROVAL,
+        page_no=1,
+        page_size=20,
+    )
+
+    assert items[0].notification.content == historical

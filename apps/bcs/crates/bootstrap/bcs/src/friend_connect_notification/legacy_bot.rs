@@ -124,7 +124,9 @@ mod tests {
                 authorization: None, cookie: None,
                 forwarded_headers: vec![(PRINCIPAL_HEADER.into(), token)],
             }),
-            applicant_name: None, target_bot_name: None, applicant_user_id: None,
+            applicant_name: None, target_bot_name: None,
+            target_bot_owner_name: None, target_bot_owner_user_id: None,
+            applicant_user_id: None,
         }
     }
 
