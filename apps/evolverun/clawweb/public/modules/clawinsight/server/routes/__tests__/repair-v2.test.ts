@@ -6,6 +6,7 @@ import { parseRepair, resolveRepair, repairTaskId } from "../../services/repair/
 import { recoveryLogWindow } from "../../services/repair/repair-v2/ticket.js";
 import { parseRequest } from "../../services/repair/session-recovery/validation.js";
 import type { RepairTask } from "../../services/repair/repair-v2/contracts.js";
+import { RepairTaskService } from "../../services/repair/repair-v2/task-service.js";
 import { RuntimeTaskError } from "../../services/repair/common/runtime-error.js";
 import { issueAgentExecutionTicket } from "../../services/repair/common/agent-execution.js";
 
@@ -123,14 +124,16 @@ async function listen(resolveSessionUrl?: () => string) {
   const taskId = repairTaskId(parsed.key);
   const stored = { request, taskId, controlPlaneEnvironment: "pre", timeline: [], version: 7,
     resultVersion: 3, status: "running", phase: "assess" } as unknown as RepairTask;
-  const tasks = {
-    submit: vi.fn().mockResolvedValue({ task_id: taskId }),
-    detail: vi.fn().mockResolvedValue(stored),
-  };
+  const find = vi.fn().mockResolvedValue(stored);
+  const findByKey = vi.fn().mockResolvedValue(null);
   const actor = { userId: "owner", isAdmin: false };
   const resolveActor = vi.fn().mockResolvedValue(actor);
   const agent = { verify: vi.fn().mockResolvedValue(stored), bootstrap: vi.fn().mockResolvedValue({ taskId }),
     report: vi.fn().mockResolvedValue({ ok: true }) };
+  const tasks = new RepairTaskService(...[
+    { find }, agent, {}, targets, "pre", monitoring, vi.fn(), 1000, { findByKey },
+  ] as unknown as ConstructorParameters<typeof RepairTaskService>);
+  const submit = vi.spyOn(tasks, "submit").mockResolvedValue({ task_id: taskId });
   const app = express().use("/api/insight/v1", createRepairRouter({
     plane: "pre", publicBaseUrl: "https://example.invalid", tasks, agent, resolveSessionUrl,
   } as unknown as Parameters<typeof createRepairRouter>[0], resolveActor));
@@ -144,18 +147,18 @@ async function listen(resolveSessionUrl?: () => string) {
     server.closeAllConnections();
     server.close();
   };
-  return { tasks, agent, actor, resolveActor, stored, taskId, post, url, close };
+  return { submit, find, findByKey, agent, actor, resolveActor, stored, taskId, post, url, close };
 }
 
 it("resolves the original session only for an authorized detail with a bound conversation", async () => {
   const sessionUrl = "https://chat.example.invalid/workspace/chat?session=original";
   const resolve = vi.fn(() => sessionUrl);
-  const { stored, taskId, tasks, url, close } = await listen(resolve);
+  const { stored, taskId, resolveActor, url, close } = await listen(resolve);
   try {
     const detail = url.replace("/internal/monitoring", "") + "/" + taskId;
     expect(await (await fetch(detail)).json()).not.toHaveProperty("sessionUrl");
     stored.request.session_key = "agent:main:session:original:user:other";
-    tasks.detail.mockRejectedValueOnce(new RuntimeTaskError(403, "repair_forbidden", "无权查看"));
+    resolveActor.mockResolvedValueOnce({ userId: "other", isAdmin: false });
     expect((await fetch(detail)).status).toBe(403);
     expect(resolve).not.toHaveBeenCalled();
     expect(await (await fetch(detail)).json()).toHaveProperty("sessionUrl", sessionUrl);
@@ -168,49 +171,94 @@ it("resolves the original session only for an authorized detail with a bound con
   }
 });
 
-it("submits the unmodified assignment and returns only the owner's repair status view", async () => {
-  const { tasks, actor, taskId, post, url, close } = await listen();
+it("lets an administrator submit and poll without an allowlist", async () => {
+  const { submit, findByKey, taskId, post, url, close, resolveActor } = await listen();
   try {
+    resolveActor.mockResolvedValue({ userId: "admin", isAdmin: true });
     const response = await post();
     expect(response.status).toBe(202);
     expect(await response.json()).toEqual({ task_id: taskId, status: "accepted" });
     expect(taskId).toMatch(/^RR-[a-f0-9]{48}$/);
-    expect(tasks.submit).toHaveBeenCalledWith(input, expect.any(AbortSignal));
+    expect(submit).toHaveBeenCalledWith(input, expect.any(AbortSignal));
     const result = await fetch(url + "/" + taskId);
     expect(result.status).toBe(200);
     const view = await result.json();
     expect(view).toMatchObject({ event_id: input.event_id, task_id: taskId, version: 3, outcome: "processing" });
     expect(view).not.toHaveProperty("request");
-    expect(tasks.detail).toHaveBeenCalledWith(taskId, actor);
-    tasks.submit.mockRejectedValueOnce(new RuntimeTaskError(409, "repair_event_conflict", "同一事件内容冲突"));
+    expect(findByKey).not.toHaveBeenCalled();
+    submit.mockRejectedValueOnce(new RuntimeTaskError(409, "repair_event_conflict", "同一事件内容冲突"));
     expect((await post(JSON.stringify({ ...input, description: "different" }))).status).toBe(409);
   } finally { close(); }
 });
 
-it("denies unauthenticated and unauthorized detail reads without exposing data", async () => {
-  const { tasks, resolveActor, taskId, url, close } = await listen();
+it("requires a verified user before dispatch or lookup, even for an idempotent request", async () => {
+  const { submit, find, findByKey, resolveActor, taskId, url, post, close } = await listen();
   try {
-    resolveActor.mockResolvedValueOnce(null);
-    expect((await fetch(url + "/" + taskId)).status).toBe(401);
-    expect(tasks.detail).not.toHaveBeenCalled();
-    const other = { userId: "other", isAdmin: false };
-    resolveActor.mockResolvedValueOnce(other);
-    tasks.detail.mockRejectedValueOnce(new RuntimeTaskError(403, "repair_forbidden", "无权查看"));
-    const denied = await fetch(url + "/" + taskId);
-    expect(denied.status).toBe(403);
-    expect(tasks.detail).toHaveBeenCalledWith(taskId, other);
-    expect(await denied.text()).not.toContain(input.description);
+    resolveActor.mockResolvedValue(null);
+    const headers = { "x-user-id": "owner", "x-is-admin": "true" };
+    expect((await post(undefined, headers)).status).toBe(401);
+    expect((await fetch(url + "/" + taskId, { headers })).status).toBe(401);
+    expect(find).not.toHaveBeenCalled();
+    expect(findByKey).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+  } finally { close(); }
+});
+
+it("admits exact allowlisted callers only for dispatch and the ticket view, and honors revocation", async () => {
+  const { submit, findByKey, resolveActor, taskId, url, post, close } = await listen();
+  try {
+    const caller = { userId: "123456", isAdmin: false };
+    resolveActor.mockResolvedValue(caller);
+    const config_json = JSON.stringify({ user_ids: [caller.userId] });
+    findByKey.mockResolvedValue({ enabled: 1, config_json });
+    expect((await post()).status).toBe(202);
+    expect(findByKey).toHaveBeenCalledWith("runtime_repair_api_allowlist");
+    const result = url + "/" + taskId;
+    const read = await fetch(result);
+    expect(read.status).toBe(200);
+    expect(await read.json()).not.toHaveProperty("request");
+    const detail = result.replace("/internal/monitoring", "");
+    expect((await fetch(detail)).status).toBe(403);
+    for (const path of ["/decision", "/owner-requests/todo/confirm", "/terminate"]) {
+      expect((await fetch(detail + path, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status).toBe(403);
+    }
+    expect(caller.isAdmin).toBe(false);
+    for (const row of [
+      null, { enabled: 0, config_json }, { enabled: 1, config_json: "{" },
+      { enabled: 1, config_json: '{"user_ids":"123456"}' },
+      { enabled: 1, config_json: '{"user_ids":["123456"],"unknown":true}' },
+      { enabled: 1, config_json: '{"user_ids":["123456",123456]}' },
+      { enabled: 1, config_json: '{"user_ids":["1234567"]}' },
+    ]) {
+      findByKey.mockResolvedValue(row);
+      expect((await post()).status).toBe(403);
+      const denied = await fetch(result);
+      expect(denied.status).toBe(403);
+      expect(await denied.text()).not.toContain(input.description);
+    }
+    expect(submit).toHaveBeenCalledOnce();
+  } finally { close(); }
+});
+
+it("keeps owner reads independent of allowlist availability without allowing owner dispatch", async () => {
+  const { submit, findByKey, taskId, url, post, close } = await listen();
+  try {
+    expect((await post()).status).toBe(403);
+    findByKey.mockRejectedValue(new Error("configuration unavailable"));
+    expect((await fetch(url + "/" + taskId)).status).toBe(200);
+    expect((await post()).status).toBe(503);
+    expect(submit).not.toHaveBeenCalled();
   } finally { close(); }
 });
 
 it("rejects unsupported encoding, oversized requests and malformed JSON before dispatch", async () => {
-  const { tasks, post, close } = await listen();
+  const { submit, post, close } = await listen();
   try {
     expect((await post(undefined, { "content-encoding": "unsupported" })).status).toBe(415);
     expect((await post(undefined, { "content-type": "application/json; charset=iso-8859-1" })).status).toBe(415);
     expect((await post(JSON.stringify({ description: "x".repeat(128 * 1024) }))).status).toBe(413);
     expect((await post("{")).status).toBe(422);
-    expect(tasks.submit).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
   } finally { close(); }
 });
 

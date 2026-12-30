@@ -11,7 +11,8 @@ import { logRepairEvent, repairLogError } from "../common/logging.js";
 import { RuntimeAgent, type RuntimeAgentDeps } from "../common/runtime-agent.js";
 import type { RecoveryActor } from "../common/execution-contracts.js";
 import { repairBootstrap } from "./bootstrap-context.js";
-import { recoveryLogWindow, relatedRecovery, type RelatedTasks } from "./ticket.js";
+import type { RecoveryAppConfigStore } from "../common/card-configuration.js";
+import { recoveryLogWindow, relatedRecovery, ticketView, type RelatedTasks } from "./ticket.js";
 import { parseRepair, repairTaskId, resolveRepair, type RepairSessionLookup } from "./intake.js";
 import { transition, conflict, invalid, repairReport, evidence, text } from "./task-state.js";
 import type { RepairTask } from "./contracts.js";
@@ -61,6 +62,21 @@ export class RepairAgent extends RuntimeAgent<RepairTask> {
   }
 }
 
+function isAllowlisted(raw: string, userId: string): boolean {
+  try {
+    const config = JSON.parse(raw);
+    const ids: unknown = config?.user_ids;
+    return (
+      Array.isArray(ids) &&
+      Object.keys(config).length === 1 &&
+      ids.every((id) => typeof id === "string" && id.length > 0 && id === id.trim()) &&
+      ids.includes(userId)
+    );
+  } catch {
+    return false;
+  }
+}
+
 export class RepairTaskService {
   private pending = new Set<Promise<void>>();
   constructor(
@@ -72,6 +88,7 @@ export class RepairTaskService {
     private monitoring: Pick<MonitoringRepository, "repairIncident">,
     private lookup: RepairSessionLookup,
     private observationMs: number,
+    private config: RecoveryAppConfigStore,
   ) {}
 
   async submit(body: unknown, signal: AbortSignal, onCreate?: (tx: IDatabase, taskId: string) => Promise<void>) {
@@ -130,9 +147,27 @@ export class RepairTaskService {
     await Promise.all(this.pending);
   }
 
-  async detail(id: string, actor: RecoveryActor) {
+  async requireApiAccess(actor: RecoveryActor) {
+    if (actor.isAdmin) return;
+    const row = await this.config.findByKey("runtime_repair_api_allowlist");
+    if (row?.enabled === 1 && isAllowlisted(row.config_json, actor.userId)) return;
+    throw new RuntimeTaskError(403, "repair_forbidden", "没有修复接口访问权限");
+  }
+
+  private async loadTask(id: string) {
     const task = /^RR-[a-f0-9]{48}$/.test(id) ? await this.store.find(id) : null;
     if (!task) throw new RuntimeTaskError(404, "repair_not_found", "修复任务不存在");
+    return task;
+  }
+
+  async apiResult(id: string, actor: RecoveryActor, publicBaseUrl: string) {
+    const task = await this.loadTask(id);
+    if (actor.userId !== task.request.target.entity_id) await this.requireApiAccess(actor);
+    return ticketView(task, publicBaseUrl);
+  }
+
+  async detail(id: string, actor: RecoveryActor) {
+    const task = await this.loadTask(id);
     if (actor.userId !== task.request.target.entity_id && !actor.isAdmin)
       throw new RuntimeTaskError(403, "repair_forbidden", "没有该任务的访问权限");
     return task;

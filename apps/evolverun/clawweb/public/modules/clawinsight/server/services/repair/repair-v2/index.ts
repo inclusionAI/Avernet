@@ -49,8 +49,9 @@ export function createRuntimeRepairRuntime(options: RepairOptions) {
   if (db.dbType === "noop" || !Number.isSafeInteger(snapshotId) || snapshotId <= 0) return undefined;
   const plane = getCurrentEnv() === "prod" ? "prod" : "pre";
   const store = new RuntimeRepairRepository(db, repo, artifactStore, plane);
+  const config = new AppConfigRepository(db);
   const notifier = new RepairNotifier(
-    new AppConfigRepository(db),
+    config,
     publicBaseUrl,
     options.notificationSender,
     options.resolveSessionUrl,
@@ -82,6 +83,7 @@ export function createRuntimeRepairRuntime(options: RepairOptions) {
     new MonitoringRepository(db),
     options.lookup,
     observationMs,
+    config,
   );
   const maintenance = createMaintenance(
     db,
