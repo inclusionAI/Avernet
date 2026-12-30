@@ -80,9 +80,9 @@ needed. Internal Python consumers use the canonical G2 import path.
 ## Detection and actions
 
 Each minute, the scheduler processes a page of up to 50 active Product Collets
-**created within the last 12 hours**. Eligibility uses the original
+**created within the last 7 days**. Eligibility uses the original
 `product_runtime.collet.created` audit in the current tenant/environment, with
-an inclusive window `[now - 12 hours, now]`. Older tasks, future creation times
+an inclusive window `[now - 7 days, now]`. Older tasks, future creation times
 and missing creation evidence are excluded. A successor rollout, a new Stage or
 human interaction does not renew the Collet's creation window. This prerequisite
 applies to all four actions below, during SQL scanning, claim reservation and
@@ -114,7 +114,7 @@ Missing state-entry evidence fails closed rather than guessing a historical age.
 | RUNNING / RUNNING | >10 minutes since Stage dispatch, and history empty/unavailable | Request `RE_DO` through `ProductProfileService.interactive` (see below) |
 | RUNNING / RUNNING | >20 minutes since Stage dispatch, and newest history message >10 minutes old | `ProductProfileService.interactive(..., "检测发现任务执行异常，请整体重试RE_DO")` (see below) |
 | RUNNING / RUNNING | >2 hours idle, at most 6 hours | Send a progress question to the Stage's existing working session |
-| RUNNING / RUNNING | >6 hours idle | `ProductProfileService.interactive(..., "任务为什么运行这么久还不结束")` |
+| RUNNING / RUNNING | >6 hours idle | `ProductProfileService.interactive(..., "任务为什么运行这么久还不结束？请尽快完成任务；如果当前遇到异常导致任务无法推进，请整体重新执行。")` |
 
 A qualifying missing-work intervention takes precedence over an ordinary idle
 intervention in the same tick. With nonempty history, the ordinary rules are
@@ -178,8 +178,17 @@ new engine execution fact or a guarantee that the original run has stopped.
 
 Diagnostics include `harness.history_checked` (message presence and attempt
 count) and `harness.history_query_failed` (attempt, maximum attempts and exception
-type), in addition to the existing claim/result audit and send/failure logs.
-Neither message bodies nor provider exception text are logged or persisted.
+type). The claim and outcome audit is mirrored by one stable INFO line per
+reserved action and recorded outcome:
+
+```text
+CONTEXT_COLLAB_HARNESS {kind} {claimed|sent|skipped|unknown} collet_id=... rollout_id=... stage_id=... action_id=...
+```
+
+The `{kind}` token is the `HarnessActionKind` value, and `action_id` is the ledger
+claimed `event_id` (the result event's `parent_event`); the ledger remains the
+authority if they ever disagree. Neither message bodies nor provider exception
+text are logged or persisted.
 
 ## Stale nonempty-session retry
 
@@ -312,7 +321,7 @@ The missing-work rule's SQL/consumer tests are in
 Stale-work checks, including prefix-limited multi-message history and message
 ordering, are covered in
 `tests/community/repository/task/context_collab/product_relational/test_harness_stale_work.py`.
-Together they exercise the 12-hour creation window (including expiry before
+Together they exercise the 7-day creation window (including expiry before
 delivery), thresholds, input receipt timing, persisted identity routing,
 concurrent claims, restart behavior, scope isolation, history-query retry bounds,
 state changes during queries, exact Stage feedback and lifecycle discovery.
@@ -329,7 +338,7 @@ admissions without a second prediction. The pure `mode_decision_due` policy is
 shared with the locked claim. Keyset pagination, a bounded process queue and
 persisted 240-second leases/fences keep restarts and replicas safe. This rule
 uses the explicit pending creation instant, not GMT modification/human activity,
-and has no twelve-hour upper cutoff. Exactly five minutes is not yet due.
+and has no seven-day upper cutoff. Exactly five minutes is not yet due.
 
 This recovery is separate from the four legacy intervention kinds: it needs no
 Stage or existing rollout, never calls legacy `interactive`, and cannot dispatch

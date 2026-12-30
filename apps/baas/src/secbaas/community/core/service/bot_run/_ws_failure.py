@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from ._chat_failure import nonblank_error_code
@@ -92,6 +93,22 @@ def event_matches_ack(event: WsFrame, ack: WsFrame | None, session_key: str) -> 
 
 def event_error_code(event: WsFrame) -> str | None:
     return nonblank_error_code(event.get("errorCode"))
+
+
+def frame_claim_owners(frame: WsFrame, sessions: Mapping[str, Any]) -> tuple[Any, bool]:
+    """Return ``(owner_state, ambiguous)`` for a WS error frame.
+
+    ``owner_state`` is the unique session whose settled ACK proves the frame;
+    ``ambiguous`` is True when more than one session claims it, in which case
+    COSEC forbids attaching the code to any claim.
+    """
+    owner = None
+    for key, state in sessions.items():
+        if event_matches_ack(frame, state.ws_ack, key):
+            if owner is not None:
+                return owner, True
+            owner = state
+    return owner, False
 
 
 def event_dict(payload: dict[str, Any], key: str) -> dict[str, Any]:

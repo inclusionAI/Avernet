@@ -10,7 +10,7 @@ from agentclaw.community.adapters.http.bot_collaborator.schemas import (
 )
 from agentclaw.community.api.collaborator_lock_service import CollaboratorLockServiceProtocol
 from agentclaw.community.core.bot_collaborator.services.collaborator_lock_service import LockReleaseDeniedError
-from agentclaw.community.core.bot_collaborator.services.collaborator_service import BotNotFoundError
+from agentclaw.community.core.bot_collaborator.errors import BotNotFoundError, PermissionDeniedError
 from agentclaw.community.di import Injected
 from agentclaw.community.log import get_logger
 
@@ -20,8 +20,7 @@ router = APIRouter()
 
 # 会话级锁（coding 应用）— key: session:{bot_id}:{owner_id}:{session_id}
 # 与上面的 bot 级协作锁同表（ac_bot_collab_lock）共存，互不影响。
-# 权限：调用方需为应用成员（owner 或协作者）。本期不在 OCB 强制（前端控制 +
-# 后续 engine chat.send 强制），故此处不挂 CollaboratorPermissionInterceptor。
+# 服务层校验有效成员权限，独立于 Bot 级编辑锁。
 @router.post("/session-lock/acquire", response_model=ApiResponse, summary="获取会话锁")
 async def acquire_session_lock(
     request: SessionLockRequest,
@@ -47,6 +46,8 @@ async def acquire_session_lock(
             data=SessionLockResponse(acquired=False, lock=None).model_dump(),
             message="会话锁被其他用户持有",
         )
+    except PermissionDeniedError as e:
+        return ApiResponse(success=False, message=str(e), error_code=403, data=None)
     except BotNotFoundError as e:
         logger.warning("[acquire_session_lock] Bot not found: %s", e)
         return ApiResponse(success=False, message=f"获取会话锁失败: {e}", error_code=404, data=None)
@@ -76,6 +77,8 @@ async def release_session_lock(
         )
     except LockReleaseDeniedError as e:
         return ApiResponse(success=False, message=str(e), error_code=403, data=None)
+    except PermissionDeniedError as e:
+        return ApiResponse(success=False, message=str(e), error_code=403, data=None)
     except BotNotFoundError as e:
         logger.warning("[release_session_lock] Bot not found: %s", e)
         return ApiResponse(success=False, message=f"释放会话锁失败: {e}", error_code=404, data=None)
@@ -103,6 +106,8 @@ async def steal_session_lock(
             data=SessionLockResponse(acquired=True, lock=_lock_info(lock)).model_dump(),
             message="抢锁成功",
         )
+    except PermissionDeniedError as e:
+        return ApiResponse(success=False, message=str(e), error_code=403, data=None)
     except BotNotFoundError as e:
         logger.warning("[steal_session_lock] Bot not found: %s", e)
         return ApiResponse(success=False, message=f"抢会话锁失败: {e}", error_code=404, data=None)
@@ -134,6 +139,8 @@ async def get_session_lock_info(
             ).model_dump(),
             message="查询成功",
         )
+    except PermissionDeniedError as e:
+        return ApiResponse(success=False, message=str(e), error_code=403, data=None)
     except BotNotFoundError as e:
         logger.warning("[get_session_lock_info] Bot not found: %s", e)
         return ApiResponse(success=False, message=f"查询会话锁失败: {e}", error_code=404, data=None)

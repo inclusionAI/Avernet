@@ -18,7 +18,14 @@ pub struct DirectA2aRunner;
 pub struct DirectA2aState {
     deadline: Option<TimestampMillis>,
     replies: u64,
-    awaiting: Option<InteractionId>,
+    #[serde(default)]
+    has_description: bool,
+    batch: Option<Digest>,
+    waiting_message: Option<Digest>,
+    waiting_message_id: Option<String>,
+    awaiting: Option<WaitingState>,
+    #[serde(default)]
+    seen: std::collections::BTreeSet<Digest>,
     artifacts: Artifacts,
 }
 
@@ -119,10 +126,21 @@ impl CollaborationModeRunnerService for DirectA2aRunner {
                         deadline,
                     }));
                 }
-                RunnerInput::HumanReply { tid: task, interaction, payload, .. } if task == tid => {
-                    if state.awaiting.as_ref() != Some(interaction) {
+                RunnerInput::HumanReply { tid: task, waiting_input_id, payload, input_id, .. } if task == tid => {
+                    if state.awaiting.as_ref().is_none_or(|wait| &wait.input_id != waiting_input_id) {
                         continue;
                     }
+                    let message = content(payload)?;
+                    let structured = message["extensions"].as_array().is_some_and(|a| a.iter().any(|v| v == HITL_V1));
+                    if structured != state.batch.is_some() || (structured && batch_digest(message, "resolve")? != state.batch) {
+                        return Err(invalid("stale_hitl_reply"));
+                    }
+                    let mut delivery = message.clone();
+                    if structured {
+                        delivery["waitingDigest"] = json!(state.waiting_message);
+                        delivery["waitingMessageId"] = json!(state.waiting_message_id.take());
+                    }
+                    state.batch = None;
                     state.awaiting = None;
                     state.replies = state
                         .replies
@@ -134,65 +152,73 @@ impl CollaborationModeRunnerService for DirectA2aRunner {
                         input: PendingInput {
                             seq,
                             input_id: InputId(input_request_id(&did, seq).0),
-                            business_digest: digest_json(content(payload)?),
-                            payload: payload.clone(),
+                            business_digest: digest_json(&delivery),
+                            payload: Payload::Inline(delivery),
                         },
                     });
-                    status(&mut actions, tid, TaskStatus::Working, vec![]);
+                    report(&mut actions, tid, TaskStatus::Working, StatusDetail {
+                        reply: Some(input_id.clone()), ..Default::default()
+                    });
                 }
-                RunnerInput::Agent { tid: task, event } if task == tid && event.did == did => {
+                RunnerInput::Agent { tid: task, event, input_id } if task == tid && event.did == did => {
                     let value = content(&event.payload)?;
+                    if matches!(event.kind, AgentEventKind::ContextBound { .. }) { continue; }
+                    if !bcs_dist_encoding::connector::matches_frame(&event.kind, value) {
+                        return Err(invalid("direct_frame_kind"));
+                    }
+                    if event.kind == AgentEventKind::ArtifactDelta {
+                        state.artifacts.delta(tid, event.holder_epoch, &value["artifactUpdate"], &mut actions)?;
+                        continue;
+                    }
+                    let snapshot = value.get("task");
+                    let status = snapshot.or_else(|| value.get("statusUpdate")).map(|u| &u["status"]);
+                    let mut detail = detail_of(value, status);
+                    let observed = state.observation(tid, &mut detail, &mut actions)?;
                     match &event.kind {
-                        AgentEventKind::Delta | AgentEventKind::Tool | AgentEventKind::Snapshot => {
-                            state.artifacts.update(tid, event, value, &mut actions)?;
-                            // A whole-task snapshot can confirm an out-of-band
-                            // authorization/input completion without HumanReply.
-                            if event.kind == AgentEventKind::Snapshot && state.awaiting.is_some()
-                                && value.pointer("/task/status/state").and_then(Value::as_str) == Some("TASK_STATE_WORKING") {
-                                state.awaiting = None;
-                                status(&mut actions, tid, TaskStatus::Working, vec![]);
-                            }
-                        }
-                        AgentEventKind::Thinking | AgentEventKind::ContextBound { .. } => {} // Worker handles these.
-                        AgentEventKind::InputRequired { interaction }
-                        | AgentEventKind::AuthRequired { interaction } => {
-                            let (waiting, kind) = match event.kind {
-                                AgentEventKind::AuthRequired { .. } => {
-                                    (TaskStatus::AuthRequired, InteractionKind::Authorization)
-                                }
-                                _ => (TaskStatus::InputRequired, InteractionKind::HumanInput),
+                        AgentEventKind::Stream => {
+                            if let Some(task) = snapshot { state.artifacts.baseline(tid, &task["artifacts"], &mut actions); }
+                            let next = match status.and_then(|s| s["state"].as_str()) {
+                                Some("TASK_STATE_SUBMITTED") => TaskStatus::Submitted,
+                                Some("TASK_STATE_WORKING") => TaskStatus::Working,
+                                _ => continue,
                             };
-                            state.awaiting = Some(interaction.clone());
-                            let prompt = value.get("message").and_then(output::message_text);
-                            status(
-                                &mut actions,
-                                tid,
-                                waiting,
-                                vec![Interaction {
-                                    id: interaction.clone(),
-                                    origin: InteractionOrigin::Dispatch { did: did.clone() },
-                                    kind,
-                                    prompt,
-                                }],
-                            );
-                        }
-                        AgentEventKind::Final | AgentEventKind::Error => {
-                            let success = event.kind == AgentEventKind::Final;
-                            if success {
-                                state.artifacts.final_output(tid, value, &mut actions);
+                            if state.awaiting.is_some() && next != TaskStatus::Working { continue; }
+                            // Observations never overwrite progress. A Working Task can
+                            // still confirm that an external authorization completed.
+                            if observed && (snapshot.is_none() || state.awaiting.is_none()) {
+                                if let Some(metadata) = detail.task_metadata {
+                                    actions.push(ActionIntent::SetTaskMetadata { tid: tid.clone(), metadata });
+                                }
+                                continue;
                             }
+                            if snapshot.is_some() && state.awaiting.is_none() && !state.has_description
+                                && detail.is_empty() && next == TaskStatus::Working { continue; }
+                            state.has_description = detail.update.is_some() || next == TaskStatus::Submitted;
+                            state.awaiting = None;
+                            state.batch = None;
+                            report(&mut actions, tid, next, detail);
+                        }
+                        AgentEventKind::Waiting { status: waiting } => {
+                            let auth = *waiting == TaskStatus::AuthRequired;
+                            let status = status.ok_or_else(|| invalid("missing_wait_status"))?;
+                            detail.waiting = Some(state.suspend(status, input_id, auth, event.retry_refused)?);
+                            if let Some(task) = snapshot { state.artifacts.snapshot(tid, &task["artifacts"], &mut actions); }
+                            report(&mut actions, tid, *waiting, detail);
+                        }
+                        AgentEventKind::Terminal { status: terminal } => {
+                            if *terminal == TerminalStatus::Completed {
+                                state.artifacts.final_output(tid, value, &mut actions);
+                            } else if let Some(task) = snapshot {
+                                state.artifacts.snapshot(tid, &task["artifacts"], &mut actions);
+                            }
+                            if !detail.is_empty() { report(&mut actions, tid, (*terminal).into(), detail); }
                             actions.push(ActionIntent::FinishTask {
-                                tid: tid.clone(),
-                                status: if success {
-                                    TerminalStatus::Completed
-                                } else {
-                                    TerminalStatus::Failed
-                                },
-                                result: event.payload.clone(),
+                                tid: tid.clone(), status: *terminal, result: event.payload.clone(),
                             });
                             state.deadline = None;
                             break;
                         }
+                        AgentEventKind::ArtifactDelta | AgentEventKind::ContextBound { .. } => {}
                     }
                 }
                 RunnerInput::Timeout(Deadline {
@@ -231,12 +257,83 @@ impl CollaborationModeRunnerService for DirectA2aRunner {
     }
 }
 
-fn status(
-    actions: &mut Vec<ActionIntent>,
-    tid: &Tid,
-    status: TaskStatus,
-    interactions: Vec<Interaction>,
-) {
-    actions.retain(|action| !matches!(action, ActionIntent::SetStatus { .. }));
-    actions.push(ActionIntent::SetStatus { tid: tid.clone(), status, interactions });
+fn report(actions: &mut Vec<ActionIntent>, tid: &Tid, status: TaskStatus, detail: StatusDetail) {
+    actions.retain(|a| !matches!(a, ActionIntent::ReportStatus { .. }));
+    actions.push(ActionIntent::ReportStatus { tid: tid.clone(), status, detail });
+}
+
+fn detail_of(frame: &Value, status: Option<&Value>) -> StatusDetail {
+    let mut update = json!({});
+    if frame["state"] == "rejected" && frame["code"] == "EXTENSION_SUPPORT_REQUIRED" {
+        update["extensionRequired"] = json!(true);
+    }
+    if let Some(status) = status {
+        for key in ["message", "timestamp"] {
+            if let Some(v) = status.get(key).filter(|v| !v.is_null()) { update[key] = v.clone(); }
+        }
+        if let Some(metadata) = frame.pointer("/statusUpdate/metadata") { update["metadata"] = metadata.clone(); }
+    }
+    StatusDetail {
+        update: (update != json!({})).then_some(Payload::Inline(update)),
+        task_metadata: frame.pointer("/task/metadata").cloned().map(Payload::Inline),
+        ..Default::default()
+    }
+}
+
+impl DirectA2aState {
+    fn observation(&mut self, tid: &Tid, detail: &mut StatusDetail, actions: &mut Vec<ActionIntent>) -> Result<bool, RunnerError> {
+        let Some(Payload::Inline(update)) = &detail.update else { return Ok(false) };
+        let Some(uris) = update["message"]["extensions"].as_array() else { return Ok(false) };
+        if uris.iter().any(|uri| uri == THINKING_V1) {
+            actions.push(ActionIntent::Observe { tid: tid.clone(), content: Payload::Inline(update.clone()) });
+        } else if uris.iter().any(|uri| uri == TOOLS_V2) {
+            self.artifacts.tools(tid, update, actions)?;
+        } else { return Ok(false); }
+        // The remaining status can independently carry a wait, a terminal
+        // timestamp or an external transition. Never store the observation in it.
+        if let Some(Payload::Inline(Value::Object(fields))) = &mut detail.update {
+            fields.remove("message");
+            if fields.is_empty() { detail.update = None; }
+        }
+        Ok(true)
+    }
+
+    fn suspend(&mut self, value: &Value, key: &InputId, auth: bool, retry_refused: bool) -> Result<WaitingState, RunnerError> {
+        let msg = &value["message"];
+        let mut wait = WaitingState {
+            input_id: key.clone(),
+            mode: if auth { WaitingMode::Authorization } else { WaitingMode::PlainText },
+            expires_at_ms: None,
+        };
+        if msg["extensions"].as_array().is_some_and(|a| a.iter().any(|v| v == HITL_V1)) {
+            if auth { return Err(invalid("hitl_auth")); }
+            if msg["messageId"].as_str().is_none_or(|id| id.trim().is_empty()) { return Err(invalid("hitl_message_id")); }
+            self.waiting_message_id = msg["messageId"].as_str().map(str::to_owned);
+            let fingerprint = bcs_dist_encoding::connector::message_digest(msg);
+            let reopened = retry_refused && self.waiting_message.as_ref() == Some(&fingerprint);
+            self.waiting_message = Some(fingerprint);
+            self.batch = batch_digest(msg, "requested")?;
+            wait.mode = WaitingMode::StructuredHitl;
+            let mut count = 0;
+            for part in msg["parts"].as_array().ok_or_else(|| invalid("hitl_parts"))? {
+                let Some(item) = part.get("data") else { continue };
+                if item["phase"] != "requested" || item["interactionId"].as_str().is_none_or(str::is_empty)
+                    || (!reopened && !self.seen.insert(digest_json(&item["interactionId"]))) {
+                    return Err(invalid("hitl_identity"));
+                }
+                count += 1;
+                if let Some(at) = item["expiresAtMs"].as_i64().or_else(|| item["expiresAtMs"].as_f64().map(|n| n as i64)) {
+                    wait.expires_at_ms = Some(wait.expires_at_ms.map_or(at, |t| t.min(at)));
+                }
+            }
+            if !(1..=16).contains(&count) { return Err(invalid("hitl_count")); }
+        }
+        self.awaiting = Some(wait.clone());
+        Ok(wait)
+    }
+}
+
+fn batch_digest(message: &Value, phase: &str) -> Result<Option<Digest>, RunnerError> {
+    let batch = hitl_batch(message, phase).ok_or_else(|| invalid("invalid_hitl_batch"))?;
+    Ok(Some(digest_json(&json!(batch))))
 }

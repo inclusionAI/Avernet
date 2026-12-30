@@ -69,6 +69,7 @@ SNAPSHOT_QUALIFIER = re.compile(
 )
 LABELED_COVERAGE = re.compile(r"\bcoverage\s*(?:is|:|=)", re.IGNORECASE)
 BOUNDARY_HEADING = re.compile(r"^#{2,6}\s+Context Boundary\s*$")
+REFERENCE_EXCLUDED_PARTS = frozenset({"specs", "tests", ".venv", "node_modules"})
 
 
 def active_docs():
@@ -123,6 +124,20 @@ def boundary_docs():
             except (OSError, UnicodeDecodeError):
                 continue
             if declares_boundary(text):
+                yield doc
+
+
+def reference_docs(seen):
+    """Yield non-historical Backend/BaaS app Markdown for link-only checks."""
+    for app in ("backend", "baas"):
+        root = ROOT / "apps" / app
+        if not root.is_dir():
+            continue
+        for doc in sorted(root.rglob("*.md")):
+            relative = doc.relative_to(root).parts
+            if any(part in REFERENCE_EXCLUDED_PARTS for part in relative):
+                continue
+            if doc not in seen and doc.is_file():
                 yield doc
 
 
@@ -256,7 +271,7 @@ def command_paths(line, directory, in_shell, check_bare_paths):
                 yield match[1], directory, False
 
 
-def check_doc(doc):
+def check_doc(doc, *, links_only=False):
     fence = ""
     shell = False
     directory = ROOT
@@ -290,7 +305,11 @@ def check_doc(doc):
                     and anchor not in heading_anchors(destination)
                 ):
                     yield number, f"missing Markdown anchor: {target}#{anchor}"
-        if (not fence or shell) and not line.lstrip().startswith("#"):
+        if (
+            not links_only
+            and (not fence or shell)
+            and not line.lstrip().startswith("#")
+        ):
             for target, base, is_dir in command_paths(
                 line, directory, shell, not doc.name.startswith("arch-diagnosis-")
             ):
@@ -362,6 +381,7 @@ def main():
     docs = list(active_docs())
     active = set(docs)
     boundary = [doc for doc in boundary_docs() if doc not in active]
+    reference = list(reference_docs(active | set(boundary)))
     for doc in docs:
         name = doc.relative_to(ROOT).as_posix()
         if not doc.is_file():
@@ -382,6 +402,12 @@ def main():
         errors.extend(
             f"{name}:{line}: {message}" for line, message in snapshot_metrics(doc)
         )
+    for doc in reference:
+        name = doc.relative_to(ROOT).as_posix()
+        errors.extend(
+            f"{name}:{line}: {message}"
+            for line, message in check_doc(doc, links_only=True)
+        )
     for app in ADR_APPS:
         errors.extend(check_adr_index(ROOT / "apps" / app))
     if errors:
@@ -389,8 +415,9 @@ def main():
         return 1
     print(
         f"Checked {len(docs)} active agent docs (links and anchors, script paths, "
-        f"ADR numbering, root byte budgets) and {len(boundary)} context-boundary module "
-        "docs (links and anchors, script paths, snapshot metrics)."
+        f"ADR numbering, root byte budgets), {len(boundary)} context-boundary module "
+        f"docs (links and anchors, script paths, snapshot metrics), and {len(reference)} "
+        "reference app docs (links and anchors)."
     )
     return 0
 

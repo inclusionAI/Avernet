@@ -36,6 +36,7 @@ import type { DomainError, DomainResult } from './identityService';
 export interface ChatBotView {
   /** Runtime APIs address the owning user; team chat ownerId may be a record entity. */
   engineOwnerId?: string;
+  ownerName?: string;
   botId: string; // mine 原始 bot_id(可能复合)
   realBotId: string; // 拆分 head
   ownerId?: string; // 拆分 tail(staffNo)
@@ -74,8 +75,7 @@ export interface ChatBotView {
   isFriendBot?: boolean;
   /** 团队空间 Bot 写接口必须显式携带实体 owner，不能由登录用户推断。 */
   isTeamBot?: boolean;
-  /** 目录 DTO 的 call_type 透传(历史兼容):新版 openapi_v1 目录接口族不下发该字段,
-   *  恒 undefined;前端不再以此字段作任何判据,保留仅为类型兼容。 */
+  /** OpenAPI 目录返回的有效执行身份；缺失时涉及跨主体写入的能力必须 fail closed。 */
   callType?: string;
 }
 
@@ -124,6 +124,7 @@ export interface BotSessionCreateOptions extends BotSessionScopeOptions {
   friendlyErrors?: boolean;
   /** Caller 首次分配已受理时，在同一幂等创建链路内等待运行时就绪。 */
   waitForCallerRuntime?: boolean;
+  onCallerRuntimePreparing?: () => void;
   signal?: AbortSignal;
 }
 
@@ -434,7 +435,7 @@ function toOwnedBotView(dto: OwnedBotDto): ChatBotView {
     templateType: runtime.templateType,
     templateName: runtime.templateName,
     // Caller 模式标记透传(openspec add-iam-caller-runtime-target);缺失保持 undefined。
-    callType: dto.call_type,
+    callType: dto.call_type ?? undefined,
     spaceId: dto.space?.space_id,
     spaceName: dto.space?.name,
     spaceKind: normalizeSpaceKind(dto.space?.kind),
@@ -553,6 +554,7 @@ export const botSessionService = {
             && Date.now() - startedAt + CALLER_RUNTIME_POLL_INTERVAL_MS <= CALLER_RUNTIME_POLL_TIMEOUT_MS;
           if (!canPoll) throw error;
           if (error.toastKey) useErrorNotifyStore.getState().cancel(error.toastKey);
+          options.onCallerRuntimePreparing?.();
           await waitForCallerRuntime(options.signal);
         }
       }

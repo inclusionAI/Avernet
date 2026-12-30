@@ -91,6 +91,7 @@ impl DistWorkerPeerPort for Peers {
     }
 }
 pub struct Worker {
+    pub activity: Arc<Mutex<super::observers::ActivityLog>>,
     pub runtime: Arc<WorkerRuntime>,
     pub processor: Arc<WorkerProcessor>,
     pub stopped: bool,
@@ -121,6 +122,8 @@ pub struct Host {
     /// The Direct story's Connectors, in start order, reachable by each
     /// other through this channel.
     pub connectors: Arc<ConnectorPeers>,
+    /// Live state for the dual-Connector abnormal membership-loss E2E branch.
+    pub connector_loss_stage: Option<super::direct_connector_e2e::MembershipLossStage>,
     pub runner: Arc<Runner>,
     pub workers: Vec<Worker>,
     pub supervisor: DispatchSupervisor,
@@ -239,6 +242,7 @@ impl Host {
             send_permit_clock,
             partitions,
             connectors: Arc::new(ConnectorPeers::default()),
+            connector_loss_stage: None,
             dispatch,
             runner: Arc::new(Runner::default()),
             workers: vec![],
@@ -255,7 +259,8 @@ impl Host {
                 PoolId("direct-pool".into()),
                 move |_| Ok(peers), host.budget.clone(), host.dispatch.clone(),
             ).await.unwrap();
-            host.workers.push(Worker { runtime, processor: Arc::new(processor), stopped: false });
+            let activity = super::observers::worker(&runtime);
+            host.workers.push(Worker { activity, runtime, processor: Arc::new(processor), stopped: false });
             host.supervisor = supervisor;
         } else {
             host.add_worker("worker-a").await;
@@ -309,7 +314,7 @@ impl Host {
         .unwrap();
         // The companion wires the default observer the same way the overlay
         // runtimes do, so the public runtime exercises its own event paths.
-        super::observers::worker(&runtime);
+        let activity = super::observers::worker(&runtime);
         self.peers.0.lock().unwrap().insert(
             runtime.instance().incarnation.clone(),
             Arc::downgrade(&runtime),
@@ -318,11 +323,6 @@ impl Host {
             runtime.clone(),
             ProcessorPorts {
                 scan_budget: self.budget.clone(),
-                control: coordination,
-                admission: Arc::new(StoreAdmissionControl::new(
-                    (*inbox).clone(),
-                    feed.clone(),
-                )),
                 runner: self.runner.clone(),
                 projection: Arc::new(OutputProjectionService),
                 tasks: feed.clone(),
@@ -337,7 +337,7 @@ impl Host {
         )
         .unwrap();
         self.workers.push(Worker {
-            runtime,
+            activity, runtime,
             processor: Arc::new(processor),
             stopped: false,
         });

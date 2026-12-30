@@ -1,8 +1,13 @@
 """Tests for the configs module — constant values, dataclass schemas, and helpers."""
 
+import os
+from typing import get_args, get_origin
+
 import pytest
+from pydantic_settings import BaseSettings
 
 from secbaas.community.bootstrap._configs import (
+    _CONFIG_SCHEMAS,
     BotHealthCheckerConfig,
     BotServiceConfig,
     ChatClientPoolConfig,
@@ -10,6 +15,45 @@ from secbaas.community.bootstrap._configs import (
     EnvVar,
     PluginConfig,
 )
+
+
+def _collect_settings_env_names() -> set[str]:
+    """Collect lowercase field names across registered ConfigSchema models."""
+    names: set[str] = set()
+    visited: set[type[BaseSettings]] = set()
+    stack: list[type[BaseSettings]] = list(_CONFIG_SCHEMAS.values())
+    while stack:
+        cls = stack.pop()
+        if cls in visited:
+            continue
+        visited.add(cls)
+        for field_name, field_info in cls.model_fields.items():
+            names.add(field_name.lower())
+            if isinstance(field_info.alias, str):
+                names.add(field_info.alias.lower())
+            pending: list[object] = [field_info.annotation]
+            while pending:
+                ann = pending.pop()
+                origin = get_origin(ann)
+                if origin is not None:
+                    pending.extend(get_args(ann))
+                elif isinstance(ann, type) and issubclass(ann, BaseSettings):
+                    stack.append(ann)
+    return names
+
+
+def _clear_schema_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Remove host env vars matching any registered ConfigSchema field."""
+    schema_env_names = _collect_settings_env_names()
+    for key in list(os.environ):
+        if key.lower() in schema_env_names:
+            monkeypatch.delenv(key, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _isolate_schema_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Prevent ambient host env vars from leaking into schema default tests."""
+    _clear_schema_env_vars(monkeypatch)
 
 
 class TestConfigKeyConstants:
@@ -279,6 +323,26 @@ class TestSessionFileUrlProjectorPluginConfig:
         assert plugins_defaults["session_file_url_projector"] == "stub"
 
 
+class TestMessageRateLimitPolicyPluginConfig:
+    """PluginConfig.message_rate_limit_policy default and validation."""
+
+    def test_default_is_config_file(self):
+        cfg = PluginConfig()
+        assert cfg.message_rate_limit_policy == "config_file"
+
+    def test_unknown_value_rejected(self):
+        import pydantic
+
+        with pytest.raises(pydantic.ValidationError):
+            PluginConfig(message_rate_limit_policy="Config File")
+
+    def test_seeded_in_schema_defaults(self):
+        from secbaas.community.bootstrap._configs import _schema_defaults
+
+        plugins_defaults = _schema_defaults()["plugins"]
+        assert plugins_defaults["message_rate_limit_policy"] == "config_file"
+
+
 class TestFileTransferOssAliyunConfigSchema:
     """Cloud OSS section inherits FileTransferOssConfigSchema fields (D-07)."""
 
@@ -393,3 +457,48 @@ class TestDeployEnvConfig:
         assert "file_transfer_oss_aliyun" in _CONFIG_SCHEMAS
         assert "session_file_url_proxy" in _CONFIG_SCHEMAS
         assert "env" in _CONFIG_SCHEMAS
+
+
+class TestMessageRateLimitConfigSchema:
+    """Community owns only the admission config, not the TBase connection schema."""
+
+    def test_schema_registered_without_tbase_section(self):
+        from secbaas.community.bootstrap._configs import (
+            _CONFIG_SCHEMAS,
+            _schema_defaults,
+        )
+
+        assert "message_rate_limit" in _CONFIG_SCHEMAS
+        assert "message_rate_limit_tbase" not in _CONFIG_SCHEMAS
+        defaults = _schema_defaults()
+        assert defaults["message_rate_limit"]["enabled"] is False
+        assert defaults["message_rate_limit"]["namespace"] == "default"
+        assert "message_rate_limit_tbase" not in defaults
+
+
+class TestSchemaDefaultsEnvIsolation:
+    """Schema default unit tests stay isolated from ambient host env vars."""
+
+    def test_strips_colliding_host_env_vars_without_changing_basesettings(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from pydantic import ValidationError
+
+        from secbaas.community.bootstrap._configs import _schema_defaults
+
+        monkeypatch.setenv("ENGINE", "not-a-valid-scheduler-engine")
+        with pytest.raises(ValidationError):
+            _schema_defaults()
+
+        monkeypatch.setenv("engine", "also-invalid")
+        monkeypatch.setenv("API_KEY", "not-json")
+        monkeypatch.setenv("PREFIX", "leaked-prefix")
+        monkeypatch.setenv("UNRELATED_HOST_VAR", "keep-me")
+
+        _clear_schema_env_vars(monkeypatch)
+
+        defaults = _schema_defaults()
+        assert defaults["renewal_scheduler"]["engine"] == "legacy"
+        assert defaults["plugins"]["engine_adapter"] == "stub"
+        assert defaults["bcn"]["api_key"]["prefix"] == ""
+        assert os.environ["UNRELATED_HOST_VAR"] == "keep-me"

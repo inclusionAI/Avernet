@@ -10,7 +10,7 @@ for retained layout, cold-start health, resource bounds and validation limits.
 
 | Boundary | Traits | Responsibility |
 | --- | --- | --- |
-| SessionInbox | `InboxProducerPort`, `InboxConsumerPort`, `ShardFeedPort`, `InboxSchedulingPort`, `AdmissionControlPort`, `AdmissionClosurePort` | Durable admission, replayable per-session input, acknowledgements and recoverable activation |
+| SessionInbox | `InboxProducerPort`, `InboxConsumerPort`, `ShardFeedPort`, `InboxSchedulingPort` | Durable admission, replayable per-session input, acknowledgements and recoverable activation |
 | TaskFeed | `TaskPublisherPort`, `TaskReaderPort` | Committed output, task snapshots, consistent restore and resumable subscriptions |
 | DispatchBoard | `DispatchControlPort`, `DispatchQueuePort`, `HeldDispatchPort`, `CommandFeedPort` | Worker intent, Connector ownership, remote progress and notification hints |
 | Session state | `SessionStorePort` | Frozen spec reads, per-session owner seal, atomic business commit, unknown-result resolution and recovery metadata |
@@ -133,13 +133,6 @@ old or repeated events.
 `ShardFeedPort` allows batching multiple Sessions. It does not require one queue
 per Session, one connection per Session, or one global commit barrier.
 
-Closure verifies Session-local progress, including a fixed Inbox tail, and
-persists a certificate scoped to the Session, generation and isolation operation.
-Recovery requires that exact durable certificate. No shard-wide maintenance
-round or journal sequence is part of the contract. Workspace consumers must
-rebuild together; the unpublished closure progress and certificate shapes
-require a fresh distributed namespace, with no rolling migration.
-
 ## Shard identity and session ownership
 
 `ShardOwner { instance, epoch }` is the identity assigned by shard acquisition.
@@ -196,8 +189,9 @@ Worker and TaskFeed inject the shared
 does not charge cumulative diagnostic usage again. The pure implementation documents exact
 encoding, limits and recovery in
 [bcs-dist-projection](../../../../../../services/bcs-dist-projection/README.md).
-Whole-Decision validation must reject terminal SetStatus before any effects;
-Completed/Failed/Canceled/Rejected require the two-commit archive protocol.
+One `ReportStatus` supplies a decision's status detail. A terminal report
+requires a matching `FinishTask` in the same decision and produces no separate
+status event. The two-commit archive protocol publishes the final status.
 
 1. Claim the shard, enumerate **all** pending sessions (including future due
    times), acquire/seal each session and activate its input reader.
@@ -231,16 +225,17 @@ and same-ID content. Providers must validate ownership and commit proofs against
 facts; public Rust fields are not cryptographic capabilities by themselves.
 
 `AppendEvents` keeps predecessor evidence and applies partially completed batches
-in order. A compacted batch only counts as complete with retained completion
-evidence. Snapshot publication cannot move coverage or source version backward.
+in order. `AlreadyApplied` requires the exact committed row or a matching durable
+receipt. A later stream ID alone proves nothing about an earlier append.
+Snapshot publication cannot move coverage or source version backward.
 `Superseded` is valid only when later, valid coverage proves the older publication
 has been overtaken; it is not a generic response to any higher timestamp.
 
 Result finalization uses two business commits: first AwaitingResult + SaveResult;
 then, after confirmed immutable archival, publish the terminal result reference.
 If the process dies between them, replaying SaveResult recovers the same reference.
-Ownership and recovery metadata writes must not clear that batch. Recovery
-attempts are persisted idempotently before risky replay. The control write
+Ownership and recovery metadata writes must not clear that batch. The optional
+takeover counter is maintained by `record_recovery_attempt`. This write
 validates the sealed owner and `expected_commit_seq`, updates recovery metadata
 only, and never advances the business sequence or replaces checkpoint/outbox.
 Repeating an attempt ID cannot increment the count again; an advanced head
@@ -251,11 +246,9 @@ metadata, not a field copied into the next business candidate. Only actual
 business progress resets the failure streak.
 
 Owner records, checkpoint envelopes and commit receipts expose no storage
-revision. `SessionControl.revision` is a logical control fence used by admission
-closure and recovery; it is not a backend CAS version. Storage adapters may use native versions or
-transactions internally. Phase one uses opaque DocumentCAS versions shared by
-sealing, business commits and recovery control. It does not encode a version as
-`epoch * 10^9 + commit_seq`. Control writes preserve business sequence and outbox.
+revision. Sealing, business commits and takeover metadata updates use opaque
+DocumentCAS versions. Recovery metadata writes preserve the business sequence
+and outbox.
 Concrete backend atomicity and fencing remain provider acceptance obligations.
 
 Dispatch recheck `Revision` and inbox `ScheduleToken` remain: concurrent control
@@ -280,21 +273,21 @@ page that can starve later members.
 
 ## Snapshot, follow and retention
 
-Task snapshot lives in the task record. There is no persisted Reset event.
-Append required events before publishing a snapshot that claims their coverage;
-publish before trimming anything covered by that snapshot. This is a coverage
-rule, not a requirement to update task on every delta.
+Service API 19 requires append-only `ev` history and durable replay evidence
+for the full Session lifetime. Append every required event before publishing
+its coverage in the task record. Snapshot publication leaves all earlier
+events available for reconnect and Worker handoff. Store operators must
+prevent independent truncation, eviction, reset or early expiry.
 
-`restore` returns one fixed cut H: snapshot at S plus events in (S,H]. It retries
-if concurrent trimming invalidates that read. `follow` checks replay validity
-when delivering, so a later trim produces Gap rather than silently omitting
-events. The Gateway then restores a new full view; ordinary event delivery does
-not need to query the task record per event.
+`restore` reconstructs a consistent view from a snapshot at S and the task's
+display events through a fixed tail H. `StoreTaskFeed` can resume a valid
+cursor behind snapshot coverage. It checks the caller, task, session, token
+and future position. Event IDs may be sparse across the shared Session stream.
 
-`trim` accepts a requested boundary, not caller-supplied evidence. The provider
-verifies durable snapshot coverage and earlier task archives and coordinates
-that check with deletion. `NotCovered` means retain the log. Preserve the
-boundary/tombstones and completion evidence required by old effect replay.
+`Gap` remains available to readers that cannot follow a position. Gateway
+restores the task view on a gap. Hosts opting into future-cursor recovery
+retry validation once and restore at the stream tail if still ahead.
+An unavailable read or invalid scope never authorizes replay.
 
 ## Dispatch and uncertain remote effects
 
@@ -331,8 +324,8 @@ conformance. Future fixtures must extend them with at least:
 | Expired/old-incarnation lease renews or drains | Return Lost; never revive it or change the replacement registration |
 | Old owner writes after seal; old effect replays after new owner | Commit rejected; valid historical effects remain idempotent |
 | New input races with settle, including equal due score | New activation survives or settle returns NeedsRecheck |
-| Partial event append, snapshot lag, trim during restore/follow | Ordered recovery, consistent cut or explicit Gap |
-| Snapshot not published or earlier task not archived | Trim returns NotCovered |
+| Partial event append or snapshot lag | Ordered recovery and a consistent view through the observed tail |
+| Resume before published coverage | `StoreTaskFeed` replays the full suffix. Readers that reject this cursor return `Gap` on validation and delivery. |
 | SaveResult succeeds before second checkpoint and process dies | Same result reference recovered before terminal publication |
 | Pending input already dequeued; old outbox retries | Input not sent twice by re-enqueue |
 | Remote accepted request, local response lost | Query/idempotent recovery where supported; otherwise retain Unknown |
@@ -349,18 +342,20 @@ quiescent local cache; it cannot delete durable state. Peer controls bind exact
 instances through the application boundary. See the Worker coordination SPEC and
 its implementation record for provider prerequisites and initialization scheme A.
 
-## Session isolation control
+## Worker failure and recovery
 
-[`SessionControlPort`](control.rs) persists frozen risk attempts and separates
-Normal/Quarantined/Blocked/Recovering from business state. Ordinary commits bind
-the control revision; independent finalization binds the isolation operation.
-[`AdmissionClosurePort`](admission.rs) owns recoverable close/cut scanning and
-conditional reopen, with actual `TerminalTaskEvidencePort` evidence. Application
-authorization must precede `RecoveryAuthorization`; neither an owner token nor a
-caller-created completion digest grants recovery rights. See the
-[control provider](../../../../../../services/bcs-dist-store/src/coordination/README.md)
-and [closure provider](../../../../../../services/bcs-dist-store/src/inbox/README.md)
-for retained evidence, IO budgets and validation limits.
+The Worker commits by sealed owner and expected checkpoint sequence.
+A successor uses the committed outbox, verifies the effect identity and body,
+and resumes Inbox consumption from the committed cursor. Providers that
+support a combined owner check validate the live owner and sequence with the
+outbox. Otherwise the Worker checks the current checkpoint before replay.
+The [terminal evidence port](admission.rs) still verifies archive and publication.
+
+Service API 18 retires standalone risk attempts, Session quarantine, admission
+closure and administrative resume. A bad Runner decision fails the affected task.
+Uninterpretable durable state stays available for diagnosis with its input and
+outbox intact. See the [processor](../../../../../../services/bcs-dist-worker/src/processor/README.md#failure-handling)
+and [rollout requirements](../../../../../../services/bcs-dist-store/src/inbox/README.md#direct-a2a-session-lifetime).
 
 ## Gateway/Worker integration amendment (2026-11-19)
 

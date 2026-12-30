@@ -51,7 +51,7 @@ pub fn proof() -> CommitReceipt {
 
 pub fn source() -> EffectSource {
     EffectSource {
-        control_revision: None,
+        require_current_owner: false,
         commit: proof(),
         effect_id: EffectId {
             sid: owner().sid,
@@ -69,7 +69,7 @@ pub fn payload() -> Payload {
 pub fn input() -> InputEnvelope {
     InputEnvelope {
         hop: Default::default(),
-        schema_version: 1,
+        schema_version: INBOX_SCHEMA_VERSION,
         sid: owner().sid,
         tid: Tid("task-a".into()),
         input_id: InputId("input-a".into()),
@@ -99,8 +99,8 @@ pub fn admission() -> AdmitRequest {
 
 pub fn content() -> TaskContent {
     TaskContent {
+        detail: Default::default(),
         status: TaskStatus::Working,
-        interactions: vec![],
         snapshot: payload(),
         result_ref: None,
     }
@@ -126,7 +126,7 @@ pub fn task_view() -> TaskView {
 pub fn snapshot() -> TaskSnapshot {
     TaskSnapshot {
         deadline: None,
-        schema_version: 1,
+        schema_version: 2,
         scope: scope(),
         sid: owner().sid,
         tid: input().tid,
@@ -258,6 +258,7 @@ pub fn dispatch_view() -> DispatchView {
             phase: DispatchPhase::Accepted,
             remote: Some(remote()),
             direct_message: None,
+            rejected_input: None,
             confirmed_input_through: Some(InputSeq(1)),
             cancellation: CancelObservation::NotSent,
             outcome: None,
@@ -274,6 +275,7 @@ pub fn holder() -> Holder {
 
 pub fn remote() -> RemoteTaskRef {
     RemoteTaskRef {
+        hitl: false,
         task_id: "remote-a".into(),
         context_id: None,
     }
@@ -281,7 +283,8 @@ pub fn remote() -> RemoteTaskRef {
 
 pub fn final_record() -> FinalTaskRecord {
     FinalTaskRecord {
-        schema_version: 1,
+        detail: Default::default(),
+        schema_version: 2,
         scope: scope(),
         sid: owner().sid,
         tid: input().tid,

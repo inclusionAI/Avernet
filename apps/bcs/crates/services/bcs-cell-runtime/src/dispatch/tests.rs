@@ -106,6 +106,28 @@ async fn drain_idle(dispatcher: &CellDispatcher, cell: &str) -> bool {
     dispatcher.gate(cell).await.try_write().is_ok()
 }
 
+#[tokio::test(start_paused = true)]
+async fn writing_signal_lasts_until_lease_drop_and_precedes_stopped() {
+    let state = RoutingState::initial();
+    let (route, read) = watch::channel(loaded(&state));
+    let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+    let observer = CellObserver::new(move |_, activity| { let _ = tx.send(activity); });
+    let dispatcher = CellDispatcher::spawn_observed(
+        CellDispatcherConfig::new("cell-a", "cell-a", BTreeMap::new()), read,
+        Some(observer), |_, _| async { Ok(Arc::new(Fake) as CellService) },
+    ).unwrap();
+    let lease = local(&dispatcher, &cell("cell-a")).await;
+    let Some(CellActivity::Waiting(id)) = events.recv().await else { panic!("missing wait") };
+    assert_eq!(events.recv().await, Some(CellActivity::WaitEnded { id, timeout: false }));
+    assert_eq!(events.recv().await, Some(CellActivity::Writing(id)));
+    route.send_replace(loaded(&transfer(&state, "cell-a", "cell-a", "cell-b", Phase::Draining, None)));
+    assert!(matches!(events.recv().await, Some(CellActivity::Draining { .. })));
+    assert!(events.try_recv().is_err());
+    drop(lease);
+    assert_eq!(events.recv().await, Some(CellActivity::Released(id)));
+    assert!(matches!(events.recv().await, Some(CellActivity::Stopped { .. })));
+}
+
 #[test]
 fn hints_come_from_cell_encoded_ids() {
     assert_eq!(CellHint::from_ids(None, None), Ok(CellHint::Home { trusted: None }));

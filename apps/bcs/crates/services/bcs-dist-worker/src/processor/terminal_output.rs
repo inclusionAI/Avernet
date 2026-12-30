@@ -18,11 +18,21 @@ pub(super) fn record(
     let pending = changes.iter().rev().find(|prior| {
         prior.source == change.source && prior.artifact_id == change.artifact_id && prior.class == change.class
     });
-    let previous = pending.map(|prior| prior.completion).or_else(|| {
-        display.units.iter().find(|unit| {
-            unit.source == change.source && unit.artifact_id == change.artifact_id && unit.class == change.class
-        }).map(|unit| unit.completion)
+    let committed = display.units.iter().find(|unit| {
+        unit.source == change.source && unit.artifact_id == change.artifact_id && unit.class == change.class
     });
+    // Reattachment or a wait can repeat the full baseline of an open delta.
+    // A matching snapshot neither reopens the stream nor closes that delta.
+    if pending.is_none() && change.completion == ArtifactCompletion::InProgress
+        && let Some(unit) = committed
+        && unit.completion == ArtifactCompletion::InProgress
+        && unit.content_format == DisplayContentFormat::Document
+        && let ArtifactUpdate::Document { content: Payload::Inline(value), append: false } = &change.update
+        && value["snapshot"] == true && unit.content["artifact"] == value["artifact"]
+    {
+        return Ok(());
+    }
+    let previous = pending.map(|prior| prior.completion).or_else(|| committed.map(|unit| unit.completion));
     match previous {
         Some(ArtifactCompletion::Completed) => {
             let allowed = match confirmation {
@@ -32,7 +42,7 @@ pub(super) fn record(
             };
             if !allowed || change.class != OutputClass::Output
                 || change.completion != ArtifactCompletion::Completed
-                || !matches!(change.update, ArtifactUpdate::Upsert { .. } | ArtifactUpdate::UpsertParts { .. })
+                || !matches!(change.update, ArtifactUpdate::Upsert { .. } | ArtifactUpdate::UpsertParts { .. } | ArtifactUpdate::Document { append: false, .. })
             {
                 return Err(DecisionFailure::Invalid("artifact_already_completed"));
             }
@@ -41,6 +51,7 @@ pub(super) fn record(
         }
         None => {
             change.update = match change.update {
+                ArtifactUpdate::Document { content, .. } => ArtifactUpdate::Document { content, append: false },
                 ArtifactUpdate::AppendText { delta: Payload::Inline(value) } if !value.is_string() => {
                     return Err(DecisionFailure::Invalid("append_requires_text"));
                 }
@@ -90,6 +101,7 @@ pub(super) fn complete(
     }).ok_or(DecisionFailure::Invalid("artifact_baseline_missing"))?;
     let content = Payload::Inline(unit.content.clone());
     let update = match unit.content_format {
+        DisplayContentFormat::Document => ArtifactUpdate::Document { content, append: false },
         DisplayContentFormat::Json => ArtifactUpdate::Upsert { content },
         DisplayContentFormat::Parts => ArtifactUpdate::UpsertParts { content },
     };

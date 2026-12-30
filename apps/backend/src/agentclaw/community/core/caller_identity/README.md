@@ -37,6 +37,11 @@ removal and restore Caller on reactivation. The last-Caller guard applies to
 explicit call-type downgrades of effective resources. Identity-inheriting Bots
 expose a read-only Caller context. CLI and MCP call-type edits return 403 and
 direct the caller to the identity source before persisting any overrides.
+OpenAPI owned Bot responses built by `_to_bot` and collaborating Bot list
+responses project the stored execution mode as `call_type` (`"owner"` or
+`"caller"`); missing or unrecognized values project as `null`, so a backend that
+omits the field reads as unknown rather than defaulting to Owner. The field is
+read-only and changes no identity resolution.
 
 For IAM credentials, `TokenExchangeOrchestrator` runs Caller refresh and the
 independent outbound token plugin pipeline concurrently, awaiting both before

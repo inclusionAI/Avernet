@@ -15,6 +15,8 @@ from agentclaw.community.core.devices.services.device_filesystem import (
     FileTooLargeError as DeviceFileTooLargeError,
 )
 from agentclaw.community.core.resources.service import (
+    ClientDisconnectedError,
+    DirectoryDownloadTimeoutError,
     DirectoryTooLargeError,
     ResourceNotFoundError,
 )
@@ -852,6 +854,133 @@ async def test_walk_device_size_guard_maps_to_the_directory_error():
 
     with pytest.raises(DirectoryTooLargeError):
         await _collect(svc, "")
+
+
+@pytest.mark.asyncio
+async def test_walk_spent_time_budget_fails_before_the_next_device_roundtrip():
+    """A spent budget aborts the walk *before* the next device round-trip —
+    a classified verdict of our own instead of the gateway's raw cut while
+    the walk keeps loading the device server-side — the online whole-workspace download incident."""
+    tree, files = _walk_tree()
+    device_fs = _tree_fs(tree, files)
+    svc, _ = _svc(provider="arca", device_fs=device_fs)
+
+    with pytest.raises(DirectoryDownloadTimeoutError):
+        [
+            item
+            async for item in svc.iter_directory_files(
+                **_COORDS, path="", time_budget=0.0
+            )
+        ]
+
+    device_fs.list_dir.assert_not_awaited()
+    device_fs.read_file.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_walk_generous_time_budget_leaves_the_walk_untouched():
+    """An ample budget changes nothing: the same entries come out as without
+    one — the guard is a bound, not a filter."""
+    tree, files = _walk_tree()
+    svc, _ = _svc(provider="arca", device_fs=_tree_fs(tree, files))
+
+    budgeted = [
+        item
+        async for item in svc.iter_directory_files(**_COORDS, path="docs", time_budget=3600.0)
+    ]
+
+    assert budgeted == await _collect(svc, "docs")
+
+
+@pytest.mark.asyncio
+async def test_walk_deadline_disabled_by_explicit_none():
+    """``time_budget=None`` opts a caller out — the budget is a default, not
+    a mandate."""
+    tree, files = _walk_tree()
+    svc, _ = _svc(provider="arca", device_fs=_tree_fs(tree, files))
+
+    unbudgeted = [
+        item async for item in svc.iter_directory_files(
+            **_COORDS, path="", time_budget=None
+        )
+    ]
+
+    assert unbudgeted == await _collect(svc, "")
+
+
+@pytest.mark.asyncio
+async def test_walk_disconnect_probe_aborts_the_walk():
+    """A caller that left mid-walk stops the server-side walk — no orphan
+    that keeps loading the device for minutes behind a severed connection."""
+    tree, files = _walk_tree()
+    device_fs = _tree_fs(tree, files)
+    svc, _ = _svc(provider="arca", device_fs=device_fs)
+    probes = 0
+
+    async def should_abort():
+        nonlocal probes
+        probes += 1
+        return probes > 2  # False at walk start and entry 1, True on entry 2
+
+    with pytest.raises(ClientDisconnectedError):
+        [
+            item
+            async for item in svc.iter_directory_files(
+                **_COORDS, path="docs", time_budget=None, should_abort=should_abort
+            )
+        ]
+
+    assert probes == 3
+
+
+@pytest.mark.asyncio
+async def test_walk_broken_disconnect_probe_is_fail_open():
+    """A raising probe (a stub Request has no receive channel) must not kill
+    a live download — the probe is an optimization, not a gate."""
+    tree, files = _walk_tree()
+    device_fs = _tree_fs(tree, files)
+    svc, _ = _svc(provider="arca", device_fs=device_fs)
+
+    async def boom():
+        raise RuntimeError("Receive channel has not been made available")
+
+    walked = [
+        item
+        async for item in svc.iter_directory_files(
+            **_COORDS, path="", time_budget=None, should_abort=boom
+        )
+    ]
+
+    assert walked == await _collect(svc, "")
+
+
+@pytest.mark.asyncio
+async def test_walk_reads_carry_no_download_limit_precheck():
+    """The walk itself already preflighted the listed size and re-checks the
+    streamed bytes, so the read must NOT re-list the parent per file — that
+    second round-trip per file is what piled concurrent walks onto one
+    device in the online download-dir pile-up incident."""
+    tree, files = _walk_tree()
+    read_flags: list[object] = []
+
+    async def _read(logical, **kwargs):
+        read_flags.append(kwargs.get("enforce_download_limit", "absent"))
+        return files.get(logical)
+
+    device_fs = MagicMock()
+    device_fs.list_dir = AsyncMock(side_effect=lambda logical: tree.get(logical))
+    device_fs.read_file = AsyncMock(side_effect=_read)
+    svc, _ = _svc(provider="arca", device_fs=device_fs)
+
+    walked = await _collect(svc, "")
+    # Root archive policy filters the protected root names (``MEMORY.md``,
+    # ``skills``) — the same tree the relative-addressing tests pin.
+    assert dict(walked) == {
+        "docs/MEMORY.md": b"mem4",
+        "docs/a.txt": b"aa",
+        "docs/deep/b.txt": b"bbb",
+    }
+    assert read_flags and all(flag == "absent" for flag in read_flags)
 
 
 @pytest.mark.asyncio

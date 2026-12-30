@@ -17,6 +17,7 @@ jest.mock('@umijs/max', () => ({ history: jest.requireActual('history').createMe
 jest.mock('@/services/backendApi/httpClient', () => ({ backendRequest: jest.fn() }));
 jest.mock('@/services/taskEscortParity/workflowAuthoringService', () => ({
   workflowAuthoringService: {
+    readDraftSpec: jest.fn(),
     readBaseline: jest.fn(),
     readPublishReview: jest.fn(),
     capabilities: jest.fn(),
@@ -116,6 +117,9 @@ beforeEach(() => {
         ? { ...spec, id: 'other', title: '另一个工作流' }
         : spec,
     ),
+  );
+  api.readDraftSpec.mockImplementation(async (id) =>
+    id === 'other' ? { ...spec, id, title: '另一个工作流' } : spec,
   );
   api.readBaseline.mockResolvedValue({
     workflowId: 'wf',

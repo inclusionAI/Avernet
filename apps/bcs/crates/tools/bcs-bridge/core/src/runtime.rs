@@ -30,6 +30,7 @@ pub struct AppState {
     pub trace: Option<Arc<crate::engine::trace::TraceStore>>,
     /// Engines built at startup, keyed by `provider_bot_ref`.
     engines: HashMap<String, Arc<dyn crate::engine::Engine>>,
+    owns_engines: bool,
 }
 impl AppState {
     /// Build state for `config`, creating every bot's engine from `engines`.
@@ -63,11 +64,29 @@ impl AppState {
             interactions: crate::interaction::InteractionRegistry::new(),
             trace,
             engines: built,
+            owns_engines: true,
         })
+    }
+
+    /// Give an additional ingress separate delivery and decision handles.
+    /// Clone the original SessionStore so active slots, engine mappings and
+    /// pending injections remain shared across all transports.
+    pub fn companion_runtime(&self) -> Self {
+        Self {
+            config: self.config.clone(),
+            sessions: self.sessions.clone(),
+            idem: crate::idempotency::IdempotencyLedger::new(),
+            runs: RunRegistry::new(),
+            interactions: crate::interaction::InteractionRegistry::new(),
+            trace: None,
+            engines: self.engines.clone(),
+            owns_engines: false,
+        }
     }
 
     /// Reap owned persistent processes before the service returns.
     pub async fn shutdown_engines(&self) {
+        if !self.owns_engines { return; }
         futures::future::join_all(self.engines.values().map(|engine| engine.shutdown())).await;
     }
 
@@ -190,6 +209,10 @@ async fn handle_chat_send(
         return Ok(RuntimeReply::Run { handle, delivery });
     }
 
+    // Bind the handle before publishing the slot so an immediate abort
+    // can verify ownership. Rollback below removes the binding as well.
+    state.runs.record_session(&run_id, &bot.provider_bot_ref, &session_id);
+
     // 6. New run: claim the session slot (429 if a different run is busy).
     //    On contention, roll back the placeholder entry we just created via
     //    `remove` (not `finish` — finishing would pin a never-spawned entry
@@ -207,14 +230,6 @@ async fn handle_chat_send(
         return Err(BridgeError::rate_limited());
     }
 
-    // 7. Record the (provider_bot_ref, session_id) association BEFORE spawning
-    //    the driver so a chat.abort landing in the (small) window between
-    //    claiming the slot and the driver taking flight can still resolve the
-    //    run — via the active leg if mid-flight, or via `find_terminal_run`
-    //    (410 leg) once the driver self-terminates.
-    state
-        .runs
-        .record_session(&run_id, &bot.provider_bot_ref, &session_id);
     let delivery = RunDelivery::for_handle(&handle)?;
     crate::run::spawn_run(state, req, bot, session_id, handle.clone());
     Ok(RuntimeReply::Run { handle, delivery })
@@ -410,7 +425,7 @@ async fn handle_chat_abort(
     let active_run_id = active_run_id.filter(|active| target.map_or(true, |target| target == active));
     let active_handle = active_run_id
         .as_deref()
-        .and_then(|rid| state.runs.get(rid));
+        .and_then(|rid| state.runs.active_for(rid, &bot.provider_bot_ref, &session_id));
 
     // Branch 1 — active run: invalidate + request_abort → 200 aborted:true.
     if let (Some(run_id_active), Some(handle)) = (active_run_id.as_deref(), active_handle) {
@@ -448,14 +463,8 @@ async fn handle_chat_abort(
     }
 
     // Branch 3 — no active run and no terminal record: 200 aborted:false.
-    // The only sources of `active_run=Some` + `handle=None` used to be the
-    // startup TOCTOU between try_start_run and begin (chat.send now does
-    // begin-first, so the registry entry exists the moment active_run is
-    // set) and a run swept past grace after finish (impossible: the driver
-    // calls sessions.finish_run between runs.finish and the sweep's grace
-    // expiry, so active_run is cleared before the entry is reclaimable).
-    // Reaching here on a session the provider has never seen, or whose run
-    // finished long ago past grace — BCS may send a fresh request normally.
+    // The active slot may belong to a different ingress. A matching ID
+    // alone never authorizes aborting a local run.
     let body = json!({
         "ok": true,
         "aborted": false,

@@ -116,7 +116,25 @@ impl GatewayPrincipalReSigner {
         .map_err(|error| {
             GatewayPrincipalReAddressError::Signing(format!("payload re-read failed: {error}"))
         })?;
-        let mut claims = data.claims;
+        self.sign_for_backend(data.claims)
+    }
+
+    /// Issue the internal work-order compatibility principal for a Human
+    /// resolved by trusted server code. Do not use this for inbound auth or
+    /// with a caller-supplied identity.
+    pub fn issue_work_order_user(
+        &self,
+        user_id: &str,
+    ) -> Result<String, GatewayPrincipalReAddressError> {
+        if user_id.trim().is_empty() {
+            return Err(GatewayPrincipalReAddressError::NoUserPrincipal);
+        }
+        self.sign_for_backend(serde_json::json!({
+            "principals": [{"type": "user", "subject": {"id": user_id, "username": user_id}}]
+        }))
+    }
+
+    fn sign_for_backend(&self, mut claims: Value) -> Result<String, GatewayPrincipalReAddressError> {
         let now = u64::try_from(OffsetDateTime::now_utc().unix_timestamp()).map_err(|_| {
             GatewayPrincipalReAddressError::Signing("clock is before the unix epoch".into())
         })?;

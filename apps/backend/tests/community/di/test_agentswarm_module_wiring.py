@@ -203,16 +203,22 @@ class TestBotPlatformIdentity:
         seen: dict = {}
         monkeypatch.setattr(
             host_module, "set_chat_bridge_max_workers",
-            lambda workers: seen.setdefault("workers", workers),
+            lambda workers: seen.setdefault("chat", workers),
+        )
+        monkeypatch.setattr(
+            host_module, "set_platform_bridge_max_workers",
+            lambda workers: seen.setdefault("leg", workers),
         )
         platform = AgentSwarmModule().bot_platform(
             injector=_ServingInjector(object()),
             config=AgentSwarmConfig(executor=AgentSwarmExecutorConfig(
-                max_platform_workers=7)),
+                max_platform_workers=7, max_platform_leg_workers=5)),
         )
         assert isinstance(platform, AvernetBotPlatform)
         assert not hasattr(platform, "_default_owner")
-        assert seen["workers"] == 7
+        # Both pools are deployment-sized: a knob the provider drops would
+        # leave that pool on the plugin's own default instead of the yaml one.
+        assert seen == {"chat": 7, "leg": 5}
 
     def test_platform_is_built_with_no_ambient_identity(
             self, test_injector,

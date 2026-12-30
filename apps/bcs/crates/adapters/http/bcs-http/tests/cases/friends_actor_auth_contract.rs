@@ -44,6 +44,7 @@ struct RecordingFriends {
     list_commands: Mutex<Vec<ListFriendRequestsCommand>>,
     /// Inbound auth context each mutating command forwarded, in call order.
     request_auths: Mutex<Vec<(&'static str, Option<RequestAuthHeaders>)>>,
+    bot_authenticated_creates: Mutex<Vec<String>>,
 }
 
 impl RecordingFriends {
@@ -57,6 +58,14 @@ impl RecordingFriends {
 
 #[async_trait]
 impl FriendService for RecordingFriends {
+    async fn create_friend_request_as_bot(
+        &self,
+        command: CreateFriendRequestCommand,
+    ) -> Result<FriendRequest, FriendUseCaseError> {
+        self.bot_authenticated_creates.lock().await.push(command.caller_actor_id.clone());
+        self.create_friend_request(command).await
+    }
+
     async fn create_friend_request(
         &self,
         command: CreateFriendRequestCommand,
@@ -183,6 +192,7 @@ fn fixture_with_query(
         calls: Mutex::new(Vec::new()),
         list_commands: Mutex::new(Vec::new()),
         request_auths: Mutex::new(Vec::new()),
+        bot_authenticated_creates: Mutex::new(Vec::new()),
     });
     let mut services = Services::noop();
     services.bot_query = Arc::new(query);
@@ -567,6 +577,7 @@ async fn legacy_friend_logs_attribute_managed_bot_actions_to_authenticated_user(
         assert_eq!(current_edge_log_context(), EdgeLogContext::default());
     }
     assert_eq!(fixture.friends.log_contexts.lock().await.len(), 3);
+    assert!(fixture.friends.bot_authenticated_creates.lock().await.is_empty(), "Human management must not select Bot-only notification identity");
 }
 
 #[tokio::test]
@@ -595,4 +606,5 @@ async fn legacy_bot_auth_logs_bot_not_owner_or_requested_actor() {
         assert_eq!(c.provider_id(), "missing");
         assert_eq!(current_edge_log_context(), EdgeLogContext::default());
     }
+    assert_eq!(fixture.friends.bot_authenticated_creates.lock().await.as_slice(), &["bot-authenticated".to_string()]);
 }

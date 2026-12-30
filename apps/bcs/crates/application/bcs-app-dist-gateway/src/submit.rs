@@ -9,8 +9,6 @@ use bcs_service_api::core::dist_gateway::{AdmitTaskCommand, CoreAdmission, DistG
 use bcs_service_api::port::dist_agent::{DirectoryError, FrozenSessionProposal};
 use serde_json::json;
 
-const SCHEMA_VERSION: u32 = 1;
-
 pub(crate) async fn submit(
     gateway: &DistGateway,
     caller: &GatewayCaller,
@@ -91,7 +89,7 @@ pub(crate) async fn cancel(
         received_at: None,
         input: InputEnvelope {
             hop: HopMetadata::new((gateway.now)().0, bcs_observability::current_trace_id()),
-            schema_version: SCHEMA_VERSION,
+            schema_version: INBOX_SCHEMA_VERSION,
             input_id: cancel_input_id(&scope, &request.tid, &sid, &request.request_id),
             business_digest: content_digest(&json!({
                 "kind": "cancel",
@@ -153,7 +151,7 @@ fn new_task(
         received_at: Some(received_at),
         input: InputEnvelope {
             hop: HopMetadata::new(received_at.0, bcs_observability::current_trace_id()),
-            schema_version: SCHEMA_VERSION,
+            schema_version: INBOX_SCHEMA_VERSION,
             input_id: user_input_id(scope, &request.target, &sid, &request.message_id),
             business_digest: content_digest(&json!({
                 "kind": "user",
@@ -171,8 +169,7 @@ fn new_task(
     }
 }
 
-/// A message to an existing task: the answer to its open question. Without an
-/// interaction in the request, the task's single open interaction is answered.
+/// Bind the reply to the committed wait before racing concurrent submissions.
 async fn reply(
     gateway: &DistGateway,
     scope: &TaskScope,
@@ -185,34 +182,34 @@ async fn reply(
     if request.session.as_ref().is_some_and(|given| given.0 != external.as_ref().unwrap_or(&sid.0).as_str()) {
         return Err(invalid("task_not_in_session"));
     }
-    let interaction = match &request.interaction {
-        Some(interaction) => interaction.clone(),
-        None => {
-            let cut = gateway.core.restore_task(scope, tid).await.map_err(core_error)?;
-            let mut open = cut.view.content.interactions.into_iter();
-            match (open.next(), open.next()) {
-                (Some(only), None) => only.id,
-                (None, _) => return Err(invalid("interaction_not_open")),
-                (Some(_), Some(_)) => return Err(invalid("interaction_ambiguous")),
-            }
+    let cut = gateway.core.restore_task(scope, tid).await.map_err(core_error)?;
+    let wait = cut.view.content.detail.waiting.as_ref().ok_or_else(|| invalid("interaction_not_open"))?;
+    validate_reply(wait, &request.content, (gateway.now)().0)?;
+    if wait.mode == WaitingMode::StructuredHitl {
+        let (Some(Payload::Inline(update)), Payload::Inline(reply)) = (&cut.view.content.detail.update, &request.content) else {
+            return Err(invalid("missing_hitl_batch"));
+        };
+        let expected = hitl_batch(&update["message"], "requested").ok_or_else(|| invalid("invalid_hitl_batch"))?;
+        if request.session.is_none() || hitl_batch(reply, "resolve").as_ref() != Some(&expected) {
+            return Err(invalid("wrong_hitl_batch"));
         }
-    };
+    }
     Ok(AdmitTaskCommand {
         received_at: None,
         input: InputEnvelope {
             hop: HopMetadata::new((gateway.now)().0, bcs_observability::current_trace_id()),
-            schema_version: SCHEMA_VERSION,
+            schema_version: INBOX_SCHEMA_VERSION,
             input_id: reply_input_id(scope, tid, &sid, &request.message_id),
             business_digest: content_digest(&json!({
                 "kind": "human_reply",
                 "tid": tid.0,
-                "interaction": interaction.0,
+                "waiting_input_id": wait.input_id,
                 "content": request.content,
             })),
             sid,
             tid: tid.clone(),
             body: InputBody::HumanReply {
-                interaction,
+                waiting_input_id: wait.input_id.clone(),
                 responder,
                 payload: request.content.clone(),
             },
@@ -220,4 +217,12 @@ async fn reply(
         create_session: None,
         start_task: false,
     })
+}
+
+fn validate_reply(wait: &WaitingState, content: &Payload, now: i64) -> Result<(), GatewayError> {
+    let structured = matches!(content, Payload::Inline(v) if v["extensions"].as_array().is_some_and(|a| a.iter().any(|e| e == HITL_V1)));
+    if structured != (wait.mode == WaitingMode::StructuredHitl) || wait.expires_at_ms.is_some_and(|t| now >= t) {
+        return Err(invalid("invalid_waiting_mode_or_expired"));
+    }
+    Ok(())
 }

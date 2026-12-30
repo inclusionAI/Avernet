@@ -48,7 +48,7 @@ at 4 KiB. No start/task/session creation fields are set.
 Only an Accepted or Duplicate receipt matching sid/tid/InputId authorizes exact
 revision `reschedule`. A lost admission reply retains the same request; process
 restart reconstructs it from immutable evidence. Conflicts, invalid evidence,
-quarantine responses and timeouts leave the durable obligation intact. A stale
+and timeouts leave the durable obligation intact. A stale
 reschedule releases the local slot and lets the retained directory rotate back
 to the current revision. Three consecutive failed attempts likewise release
 only local cache; they never mark the remote dispatch ended. This prevents bad

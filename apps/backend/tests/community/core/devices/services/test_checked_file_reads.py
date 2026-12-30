@@ -99,6 +99,66 @@ async def test_desktop_proxy_classifies_only_explicit_missing_device(code, expec
     client.close()
 
 
+def _upstream_error(status, body=None):
+    response = httpx.Response(
+        status, json=body, request=httpx.Request('POST', 'https://example.test')
+    )
+    return httpx.HTTPStatusError(
+        f"Server error '{status}' for url 'https://example.test'", request=response.request, response=response
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('status', [500, 502, 503])
+async def test_baas_read_classifies_upstream_5xx_as_transient_unavailability(status):
+    """Live shape: the transparent proxypass answers /api/file/read with a 500
+    while the sandbox instance is in a restart transitional window, so the read
+    blows up as a raw HTTPStatusError through the engine-config chain into a
+    generic 500+ERROR. The device state is unknown, not provider-confirmed
+    offline, so the read must surface as the typed transient-unavailability
+    error the routers already contract to 503/WARNING (console) and enveloped
+    502 (public)."""
+    transport = MagicMock()
+    transport.post.return_value = httpx.Response(
+        status, request=httpx.Request('POST', 'https://example.test')
+    )
+    fs = BaasDeviceFileSystem(transport=transport, conn_info={}, path_mapper=lambda p: p)
+    with pytest.raises(DeviceConnectionUnavailableError):
+        await fs.read_file('config/openclaw.json')
+    with pytest.raises(DeviceConnectionUnavailableError):
+        await fs.read_file_checked('config/openclaw.json')
+
+
+def test_baas_read_5xx_with_offline_shaped_body_stays_connection_unavailable():
+    """The >=500 classification is status-only on purpose: only
+    BaasNoActiveDevicesError carries a provider-confirmed offline verdict, and
+    the services README pins a proxy/BaaS 503 (even one answering in the
+    NO_ACTIVE_DEVICES shape) as a startup-window transient that must never be
+    classified offline. Guards against a future body-sniffing "fix"."""
+    from agentclaw.community.core.devices.services.device_read_errors import raise_if_unavailable
+
+    with pytest.raises(DeviceConnectionUnavailableError):
+        raise_if_unavailable(_upstream_error(503, body={'detail': {'error': 'NO_DEVICES_FOUND'}}))
+    with pytest.raises(DeviceConnectionUnavailableError):
+        raise_if_unavailable(_upstream_error(500))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('status', [401, 403])
+async def test_baas_read_keeps_client_verdicts_raw(status):
+    """A swallowed 401 once returned empty content that callers treated as
+    "file gone" — statuses below 500 are caller verdicts and must stay raw and
+    loud, never classified as transient unavailability."""
+    transport = MagicMock()
+    transport.post.return_value = httpx.Response(
+        status, request=httpx.Request('POST', 'https://example.test')
+    )
+    fs = BaasDeviceFileSystem(transport=transport, conn_info={}, path_mapper=lambda p: p)
+    with pytest.raises(httpx.HTTPStatusError) as error:
+        await fs.read_file('config/openclaw.json')
+    assert error.value.response.status_code == status
+
+
 @pytest.mark.asyncio
 async def test_checked_local_read_rejects_fifo_without_opening(tmp_path, monkeypatch):
     import os

@@ -4,6 +4,8 @@ import { usePersonalBotEditLock } from '@/hooks/usePersonalBotEditLock';
 import { useBotEditorAddress } from './useBotEditorAddress';
 import { useBotEditorPanels } from './useBotEditorPanels';
 import { DetailDebugChat } from './DetailDebugChat';
+import { DetailSplitHandle } from './DetailSplitHandle';
+import { useDetailChatShare } from './useDetailChatShare';
 import { Button } from '@/components/ui/Button';
 import { Empty } from '@/components/ui/Empty';
 import { Spin } from '@/components/ui/Spin';
@@ -18,7 +20,7 @@ import { isServiceVerification } from '@/services/botWorkshop/botPolicy';
 import { resolveBotRuntimeStage } from '@/services/botWorkshop/botRuntimeStage';
 import { desktopCapabilityPolicy } from '@/services/botWorkshop/desktopCapabilityPolicy';
 import { cn } from '@/utils/cn';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { DetailHeader } from './DetailHeader';
 import { DetailNavigation } from './DetailNavigation';
 import { DetailPanelContent } from './DetailPanelContent';
@@ -27,7 +29,7 @@ import { useHostingTabs } from './useHostingTabs';
 import { Points } from '@/tracking/points';import { Tracert } from '@/utils/tracert';
 import { markElementReady } from '@/tracking/perf';
 const BotWorkshopDetailPage: React.FC = () => {
-  const { id, ownerId, requestedEditable, runtimeStage, requestedTab } = useBotEditorAddress();
+  const { id, ownerId, requestedEditable, runtimeStage, requestedTab, requestedMore } = useBotEditorAddress();
   const openDesktopFolder = useDesktopFolder(id);
   const currentSpaceId = useSpaceContext((state) => state.currentSpaceId);
   const requestIdentity = useBotWorkshopEditorIdentity();
@@ -50,6 +52,31 @@ const BotWorkshopDetailPage: React.FC = () => {
     : runtimeStage ?? (detail.bot ? resolveBotRuntimeStage(detail.bot.lifecycle) : undefined);
   const addressedOwnerId = ownerId ?? detail.bot?.ownerId;
   const isOwner = isSameHumanIdentity(addressedOwnerId, requestIdentity.userId);
+  const { panels, additionalTabs } = useBotEditorPanels();
+  // 可见更多配置项在 useHostingTabs 之前算好:作为 ?more= 深链的白名单传入。
+  const desktopPolicy = desktopCapabilityPolicy(detail.bot?.deployment ?? '', detail.bot?.runtime.engine ?? '');
+  const visibleMoreTabs = moreTabs.filter(
+    (item) =>
+      ({
+        engine: desktopPolicy.engineConfig && isOwner,
+        md: desktopPolicy.markdown,
+        node: desktopPolicy.nodes,
+        channel: desktopPolicy.channels,
+        screen: desktopPolicy.screens,
+      }[item.key]),
+  );
+  const { tab, setTab, more, setMore, hostingAllowed, visibleMainTabs } = useHostingTabs(
+    id,
+    requestIdentity.userId,
+    detail.bot,
+    isOwner,
+    false,
+    additionalTabs,
+    JSON.stringify([addressedOwnerId, runtimeStage, currentSpaceId]),
+    requestedTab,
+    visibleMoreTabs,
+    requestedMore,
+  );
   const editor = useBotEditor(
     id,
     detail.bot?.serviceMode === 'service',
@@ -61,18 +88,8 @@ const BotWorkshopDetailPage: React.FC = () => {
     detail.bot?.runtime.engine,
     // 试运行验证/查看均只读:写路径由 editorReadonlyGate 单点拒绝,面板仅剩 disabled 表达。
     editable,
-  );
-  const desktopPolicy = desktopCapabilityPolicy(detail.bot?.deployment ?? '', detail.bot?.runtime.engine ?? '');
-  const { panels, additionalTabs } = useBotEditorPanels();
-  const { tab, setTab, more, setMore, hostingAllowed, visibleMainTabs } = useHostingTabs(
-    id,
-    requestIdentity.userId,
-    detail.bot,
-    isOwner,
-    false,
-    additionalTabs,
-    JSON.stringify([addressedOwnerId, runtimeStage, currentSpaceId]),
-    requestedTab,
+    debugRuntimeStage,
+    tab === 'resource' && !more,
   );
   const advanced = useBotAdvancedConfig(
     id,
@@ -85,10 +102,30 @@ const BotWorkshopDetailPage: React.FC = () => {
   );
   const ExtensionPanel = panels.find((panel) => `extension:${panel.id}` === tab)?.Panel;
   const [debugOpen, setDebugOpen] = useState(true); const [debugFullscreen, setDebugFullscreen] = useState(false);
+  // 左右分栏可拖拽:chatShare 为右侧调试对话占比(下限 50% 即现行宽度),拖拽期间关过渡并锁全局光标。
+  const mainRef = useRef<HTMLElement | null>(null);
+  const [chatShare, setChatShare, resetChatShare] = useDetailChatShare();
+  const [splitDragging, setSplitDragging] = useState(false);
+  useEffect(() => {
+    if (!splitDragging) return;
+    const { body } = document;
+    const prevCursor = body.style.cursor;
+    const prevUserSelect = body.style.userSelect;
+    body.style.cursor = 'col-resize';
+    body.style.userSelect = 'none';
+    return () => {
+      body.style.cursor = prevCursor;
+      body.style.userSelect = prevUserSelect;
+    };
+  }, [splitDragging]);
   useEffect(() => {
     setDebugOpen(true);
     setDebugFullscreen(false);
   }, [id]);
+  // 进入引擎配置面板即拉取配置:点击与 ?more=engine 深链等价,由 load 的 loaded/loading 防抖兜住幂等。
+  useEffect(() => {
+    if (more === 'engine') void editor.loadEngineConfig();
+  }, [more]);
   // page_ready 证据：Bot 详情编辑面板挂载（详情数据由 useBotWorkshopDetail 回执）。
   useEffect(() => {
     markElementReady('editor-panel-ready');
@@ -120,25 +157,18 @@ const BotWorkshopDetailPage: React.FC = () => {
       />
     );
   const bot = detail.bot;
-  const visibleMoreTabs = moreTabs.filter(
-    (item) =>
-      ({
-        engine: desktopPolicy.engineConfig && isOwner,
-        md: desktopPolicy.markdown,
-        node: desktopPolicy.nodes,
-        channel: desktopPolicy.channels,
-        screen: desktopPolicy.screens,
-      }[item.key]),
-  );
   return (
-    // 左右分栏:右侧调试对话整列到顶(与 header 同一起点);"调试对话/保存"按钮
+    // 左右分栏:右侧调试对话整列到顶(与 header 同一起点);"调试对话/返回"按钮
     // 随 DetailHeader 只占据左侧标题区,天然位于该区域最右端。
-    <main className="bot-editor-shell flex h-full min-h-0 bg-background">
+    // 拖拽分割线时右列按 chatShare 定 flexBasis,左列用剩余宽度(basis+grow);
+    // 对话区隐藏(<lg 或收起)时左列的 grow 自动回填整行。
+    <main ref={mainRef} className="bot-editor-shell flex h-full min-h-0 bg-background">
       <div
         className={cn(
           'flex h-full min-w-0 flex-1 flex-col',
           debugFullscreen && 'hidden',
         )}
+        style={{ flexBasis: `${((1 - chatShare) * 100).toFixed(2)}%` }}
       >
         <DetailHeader
           bot={bot}
@@ -184,17 +214,15 @@ const BotWorkshopDetailPage: React.FC = () => {
               setTab(nextTab);
               setMore(undefined);
             }}
-            onMoreChange={(nextMore) => {
-              setMore(nextMore);
-              if (nextMore === 'engine') void editor.loadEngineConfig();
-            }}
+            onMoreChange={setMore}
           />
           <section
             className={cn(
-              'app-scrollbar min-w-0 flex-1 overflow-y-auto bg-background lg:max-w-none',
+              // @container:面板网格(BotWorkshop/Editor 内 @min-[] 变体)按左列实测宽度换列,
+              // 分割线拖宽/收窄时内容自适应,不再依赖视口断点。
+              'app-scrollbar @container min-w-0 flex-1 overflow-y-auto bg-background lg:max-w-none',
               // 去掉旧版的 lg:w-[56%] 定宽:flex-1 撑满左列,面板 header/内容右缘
-              // 才能与上方 bot 名称所在 header 对齐;右描边仅在对话区可见的 lg+ 生效。
-              debugOpen && !debugFullscreen && 'lg:border-r lg:border-divider',
+              // 才能与上方 bot 名称所在 header 对齐;竖分割线改由 DetailSplitHandle 统一绘制。
               debugFullscreen && 'hidden',
             )}
           >
@@ -223,7 +251,6 @@ const BotWorkshopDetailPage: React.FC = () => {
                 hostingAllowed={hostingAllowed}
                 editable={editable}
                 isOwner={isOwner}
-                compact={debugOpen && !debugFullscreen}
                 ExtensionPanel={ExtensionPanel}
                 currentSpaceId={currentSpaceId}
                 runtimeStage={runtimeStage}
@@ -234,6 +261,16 @@ const BotWorkshopDetailPage: React.FC = () => {
           </section>
           </div>
       </div>
+      {debugOpen && !debugFullscreen ? (
+        <DetailSplitHandle
+          containerRef={mainRef}
+          share={chatShare}
+          dragging={splitDragging}
+          onShareChange={setChatShare}
+          onShareReset={resetChatShare}
+          onDraggingChange={setSplitDragging}
+        />
+      ) : null}
       {debugOpen ? (
         <DetailDebugChat
           authenticatedUserId={requestIdentity.ready ? requestIdentity.userId ?? null : null}
@@ -245,6 +282,8 @@ const BotWorkshopDetailPage: React.FC = () => {
           composerDisabled={debugRuntimeStage === 'online' && bot.serviceMode === 'service'}
           composerDisabledPlaceholder="正式运行的服务Bot请在“对话”中使用"
           fullscreen={debugFullscreen}
+          widthShare={chatShare}
+          resizing={splitDragging}
           onClose={() => {
             setDebugOpen(false);
             setDebugFullscreen(false);

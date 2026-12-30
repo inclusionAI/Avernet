@@ -13,8 +13,12 @@ REQUIRED_CHECKS = {
     'direct_mixed_parts_survive_blob_and_final_status',
     'direct_reconnect_preserves_completed_output_and_tools',
     'direct_terminal_tool_result_in_status_and_query',
+    'direct_structured_wait_and_atomic_reply',
+    'direct_uncertain_resolution_recovers_plain_wait',
     'direct_yaml_registry_and_handoff_headers',
     'direct_connector_drain_hands_partitions_to_peer',
+    'direct_connector_membership_loss_stops_retry_claims',
+    'direct_connector_large_batch_handoff_no_reread',
     'direct_expired_sending_does_not_resend',
     'direct_expired_claimed_never_sent',
     'direct_first_results_across_bindings',
@@ -35,7 +39,7 @@ REQUIRED_CHECKS = {
     'graceful_handoff_preserves_pending_task',
     'human_reply_dispatch_input_once',
     'holder_input_acceptance_and_cancel_unknown',
-    'live_follow_snapshot_trim_gap_restore',
+    'live_follow_snapshot_full_history_replay',
     'sending_unknown_late_evidence_without_rerun',
 }
 

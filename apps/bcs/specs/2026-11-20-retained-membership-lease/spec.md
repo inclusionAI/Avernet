@@ -31,13 +31,29 @@ never create missing records. Terminal state cannot become live while retained.
 Reserve the final version for termination when ordinary update versions exhaust.
 Workers losing registration return with a fresh incarnation and fresh ownership.
 
-Successful first registration, updates and first termination establish a 30-day
-storage TTL. Reads, existing-registration retries and repeated retirement do not
+Successful first registration, updates by default and first termination establish
+a 30-day storage TTL. Reads, existing-registration retries and repeated retirement do not
 restart it. The short heartbeat deadline permits failure detection in seconds;
 the storage TTL is garbage retention, not a 30-day failure-detection delay.
 The supported replay/recovery horizon is finite: old evidence or requests outside
-30 days of inactivity are unsupported. After collection, absence is Unknown.
+the configured recovery window are unsupported. After collection, absence is Unknown.
 There is no permanent-tombstone guarantee beyond that horizon.
+
+### Daily refresh amendment (2026-12-25)
+
+Only deployments that explicitly accept a minimum of 29 days after a heartbeat
+may enable daily refresh. The first update, a mutation without renewal and
+leases longer than 29 days still prepare 30 days. A later short heartbeat may
+keep a confirmed expiry if less than a day has elapsed since preparation,
+including write and clock uncertainty. It commits the new version and logical
+deadline on every renewal. Skipping a refresh never advances the preparation
+time. A missing proof requires full refresh. A first termination, including a
+timeout or retirement before registration, always gets the full 30 days.
+
+Access may omit a physical TTL probe only with proof that all writers and the
+storage lifecycle preserve retention, including replication and recovery.
+Incomplete initial writes still need access repair. Neither optimization
+changes the liveness decision or lets a caller take over on missing evidence.
 
 A provider may assign GC TTL separately from CAS. Failure after a potentially
 applied write is OutcomeUnknown, including TTL failure; never report complete

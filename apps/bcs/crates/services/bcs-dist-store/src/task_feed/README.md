@@ -1,7 +1,7 @@
 # Committed TaskFeed
 
-`StoreTaskFeed` implements the publisher and reader ports from
-[Worker runtime SPEC §5](../../../../../specs/2026-11-18-worker-runtime-phase1/spec.md#5-effects输出恢复与-dispatchboard).
+`StoreTaskFeed` implements the publisher and reader ports from the
+[TaskFeed contract](../../../../service-api/bcs-service-api/src/port/repo/distributed/README.md#snapshot-follow-and-retention).
 It uses public DocumentCas and Stream plugins, immutable Result/Blob ports
 and the same pure projection used by the Worker. It does not require native
 StreamRecovery or infer deletion evidence from a basic Stream read.
@@ -11,6 +11,9 @@ StreamRecovery or infer deletion evidence from a basic Stream read.
 The checkpoint CAS checks the output predecessor and assigns a single chain of
 committed event IDs. Writers append each event once to the session stream. An exact ID-and-content read resolves a lost append reply.
 The first Working snapshot and its replay receipt share a versioned task write.
+The first `Status` event must carry the same status detail as its snapshot.
+Later `Status` events replace the current message and waiting batch. Empty
+updates clear prior text. `Observation` advances the cursor without changing the view.
 A Worker with the exact locally confirmed Working effect can finish it after
 handoff, including on retry. Either Worker can complete the same event. The
 event ID prevents duplicate publication, and a stale task version fails the CAS.
@@ -30,17 +33,14 @@ For a batch containing a single terminal event, `task-terminal-append` stores
 the append receipt. The final task CAS stores the publication receipt alongside
 the snapshot. When a commit contains only a single output artifact append followed
 by that task's SaveResult, the stream row carries the predecessor, content digest
-and receipt digest alongside its effect ID. The terminal append marker takes
-over this evidence before trim. A cold retry verifies the exact row or the
-retained receipt. A single text output update (an inline string upsert or a
+and receipt digest alongside its effect ID. A cold retry verifies that exact
+row. A single text output update (an inline string upsert or a
 text append) uses the same stream receipt, including the first Delta in a
 response. After a lost reply or restart, the exact row proves the append.
-The terminal marker can retain the immediately preceding body. Earlier Delta
-rows remain in the stream when trim lacks a retained receipt covering them.
-Trim returns `NotCovered` at the first such row, which can pin the session’s
-retention boundary on long tasks with many text Deltas.
-Multi-event appends keep one completion for the whole batch. It lets a retry
-verify the exact batch and lets trim confirm that all its rows were written.
+The terminal marker stores its own append evidence. Each body receipt
+stays in its original stream row for the Session lifetime.
+Multi-event appends keep one completion for the whole batch so a retry
+can verify the exact batch.
 When the batch includes a terminal event, this same document preserves the
 original hops separately from the completion proof. A retry can repair a
 missing terminal marker without trusting the caller's timestamps or trace.
@@ -56,6 +56,20 @@ restore scans from snapshot coverage through a fixed session tail and folds
 only that task's display events. Follow starts at the last rendered position
 and delivers subsequent events, including trailing Thinking. Other tasks' rows
 and Thinking inside that range consume the same scan budget.
+
+The [Direct A2A runner](../../../bcs-direct-a2a-runner/CONTEXT.md) uses
+`restore_at_start` for the first delivery, including when the producer has
+already closed. Independent subscriptions use `restore_at_stream_tail` to skip
+old observations. Fold status updates, full artifact changes and terminal
+detail into the view. Resolve immutable status blobs before formatting.
+A terminal lookup checks the status detail and display against the archive.
+
+Before enabling schema 2, drain all tasks including waiting tasks. Switch
+all roles and the archive to a clean namespace together. Keep the previous
+namespace isolated for rollback. Track event bytes and rates, first event,
+first answer and completion latencies, reply uncertainty and protocol errors.
+Never log observation or interaction payloads. The stream retains observations
+until session expiry, so the extra storage scales with their serialized bytes.
 
 All turns of a session share one stream, so a task without coverage must not
 start at the oldest retained entry. Admission reads the stream tail and stores
@@ -73,15 +87,14 @@ after the stream was emptied, is ignored. Task documents written before the
 field existed have no baseline and are read from the oldest retained entry
 until their first covered event. The
 [session history tests](../../tests/task_feed_session_history.rs) cover a new
-turn after 320 untrimmed events and the Working race. An empty page before the fixed tail
-restarts restore from a fresh task snapshot and tail, within the existing three
-attempts and overall deadline. Exhausting the page budget returns a retryable error.
+turn after 324 events and the Working race. An empty page before the fixed
+tail or an exhausted page budget returns a retryable error. The reader
+never delivers a partial view on either failure.
 When that tail exceeds the rendered position the opaque cursor carries it as
 a replay boundary. A [mixed page](../../../../application/bcs-app-dist-gateway/tests/gateway/hops.rs)
 can deliver both trailing history and new events. Only the new events retain
 the page's read time through Worker formatting. The enqueue time and trace
 come from the committed event even when publication is retried.
-The trim progress document retains the session removal boundary across restarts.
 [Working replay](../../tests/stream_first_working.rs) and
 [reader handoff](../../tests/stream_output_reader.rs) exercise these boundaries.
 
@@ -94,31 +107,31 @@ the matching immutable archive, including its digest and complete display.
 Archive success alone does not expose a terminal Task. Ref values are resolved
 and checked before projection or follow delivery.
 
-Trimming persists a fixed scan cut and progress. Each removed event needs a
-retained append completion and durable Task snapshot coverage; terminal Tasks
-also need their archive. The provider records per-task removal boundaries and the session cut before
-it trims the session stream. Resume compares the
-highest actually removed event, preserving valid cursors between sparse IDs.
-Reads recheck logical boundaries even while native data remains present. An
-interrupted trim resumes the original cut before considering a new request.
-The stream, snapshots, completions and trim boundaries share the
-[session deadline](../inbox/README.md#direct-a2a-session-lifetime).
-Archive retention is independent of that deadline.
+The `ev` stream is append-only. All events, snapshots and completion evidence
+share the [Session deadline](../inbox/README.md#direct-a2a-session-lifetime).
+Zero keeps them permanently. Archive retention is independent of that deadline.
+An earlier cursor can replay events even after a newer snapshot is published.
+The store must preserve the complete history. Independent truncation or
+eviction can silently omit events and invalidate replay evidence. Sparse
+event IDs cannot establish whether a row was lost.
 
 The default RPC profile allows 128 entries, 1 MiB native page bytes, 32 pages
-and a 2-second total restore/trim deadline. Restore's page count includes
-a possible empty tail probe; exhaustion is retryable and never a partial view.
-Individual I/O is bounded by 2 seconds; each EQ retry episode shares 500 ms,
+and a 2-second total restore deadline.
+Ordinary I/O is bounded by 2 seconds. Each EQ retry episode shares 500 ms,
 at most eight attempts and 5–200 ms backoff. These are reader/provider bounds,
 not measured deployment capacity or the maintenance profile from SPEC §8.2.
 
 ## Live Follow
 
-Live subscriptions use blocking `StreamStorePlugin::read`. The default
-`TaskFeedConfig.follow_block` is one second. Set it to a positive duration
-at most half of `io_timeout`. The provider must support blocking reads and
-have enough independent read capacity. Restore and resume validation
-continue to use range reads.
+Live subscriptions use blocking `StreamStorePlugin::read`. Without an explicit
+`TaskFeedConfig.follow_timeout`, the positive `follow_block` defaults to one
+second and cannot exceed half of `io_timeout`. For a longer server wait, set
+`follow_timeout` above `follow_block` to include checkout and the full response
+budget. Existing exhaustive struct literals need `follow_timeout: None`.
+The provider must support blocking reads and have enough independent capacity.
+Only [the live stream read](storage.rs) uses this deadline. Restore and resume
+validation retain range reads and ordinary I/O bounds. Dropping a subscription
+or reaching a shorter caller deadline can end the wait earlier.
 
 `TaskFeedConfig.max_followers` defaults to 128 and accepts 1 through 8192.
 To share one limit across readers, pass clones of the same `FollowBudget`
@@ -127,13 +140,12 @@ to `with_follow_budget`. The budget must fit each feed's configured limit.
 Each subscription reads one session stream, starting after its own cursor.
 A cursor without a position starts after the task's admission baseline, or at
 the oldest retained entry when the task has none. The default native byte bound limits each
-page to seven entries. An idle iteration costs one retention
-lookup and one stream read. An empty blocking response starts the next
-iteration immediately. A retention change alone can therefore take a full
-block interval plus I/O to detect. A nonempty page adds another retention
-lookup at the original position before advancing, plus any Blob and terminal
-archive reads. Prompt wakeups can increase these lookups on busy streams
-by reducing the number of entries returned together. Read failures end the
+page to seven entries. After subscription setup each iteration issues one
+blocking stream read. A full empty wait starts the next iteration immediately.
+Consecutive early empty replies back off per subscription from 100 ms to
+one second, doubling until a full wait or a nonempty page.
+Nonempty pages can also require cold Session deadline and expiry checks,
+Blob resolution or terminal archive verification. Read failures end the
 subscription without advancing its cursor. `FollowBudget::take_stats` samples
 active subscriptions and resets page, entry, error, cancellation, rejection
 and Gap counts for the shared budget.
@@ -145,8 +157,8 @@ alone. The provider emits each matching event with its own safe resume cursor fr
 that buffered page, without another storage read per event. The last delivered
 cursor retains progress past scanned sibling tasks. Output units, complete snapshots and cumulative output have no semantic
 byte quota. Immutable Blob resolution verifies digests without an output size
-cap. Pagination never skips an event that did not fit. A Gap,
-terminal event, error or dropped stream releases the subscription. Task lookup
+cap. Pagination never skips an event that did not fit. A terminal event,
+error or dropped stream releases the subscription. Task lookup
 uses the caller scope and Task ID. The feed requires no ZSet index.
 
 `with_append_observer` supplies the session and event ID immediately before
@@ -154,9 +166,9 @@ each append attempt. An observer must return promptly. The same ID can
 appear on a retry. Only the normal receipt checks establish publication.
 
 [Blocking tests](../../tests/task_feed/blocking.rs) cover independent readers,
-backpressure, cursor handoff, retention races, invalid batches and cancellation.
+backpressure, cursor handoff, per-page read counts, invalid batches and cancellation.
 `tests/task_feed.rs` exercises actual store-provider logic with the public memory
 adapter and SQLite archive: per-event visibility during partial appends, lost replies, late replay,
-Ref digest and large-output delivery, archive/terminal ordering, trim races
+Ref digest and large-output delivery, archive/terminal ordering, concurrent appends
 and stalled-read/CAS deadlines. These tests do not prove host throughput,
 provider failover, or the complete Worker execution pipeline.

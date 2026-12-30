@@ -247,7 +247,7 @@ async fn repeated_handoff_cleanup_failure_does_not_starve_sibling_claim() {
     }).await.unwrap() else { panic!("seed claim rejected") };
     assert!(matches!(world.store.handoff(HandoffRequest {
         request_id: RequestId("first-shard-handoff".into()), from,
-        target: runtime.instance().clone(), grace: Duration::from_secs(5),
+        target: runtime.instance().clone(), grace: Duration::from_secs(5), resume_cursor: None,
     }).await.unwrap(), HandoffOutcome::Accepted(_)));
     tokio::time::advance(Duration::from_secs(3)).await;
     for _ in 0..3 {

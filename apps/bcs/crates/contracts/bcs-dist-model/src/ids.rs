@@ -14,7 +14,6 @@ identities!(
     Tid,
     Did,
     InputId,
-    InteractionId,
     Digest,
     TenantId,
     PrincipalId,

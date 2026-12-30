@@ -1,3 +1,4 @@
+import { localCompressionHost } from "./compression-host.js";
 import { createRunRecoveryRuntime, type RunRecoveryHost } from './run-recovery-runtime.js';
 import { createCallbackCompensationRuntime, type CallbackCompensationHost } from './callback-compensation-runtime.js';
 import express, { type RequestHandler } from "express";
@@ -22,10 +23,12 @@ import { createInternalWorkflowLaunchRouter, type ResolveWorkflowLaunchHost } fr
 import type { WorkflowLaunchProtocol } from "@avernet/workflow/server/contracts/workflow-launch";
 import { WorkflowLaunchService } from "@avernet/workflow/server/services/workflow-launch";
 import { createInternalBotWorkflowPermissionsRouter } from "@avernet/workflow/server/routes/internal/bot-workflow-permissions";
+import { createInternalWorkflowReadsRouter } from "@avernet/workflow/server/routes/internal/workflow-reads";
 import { createReadyPollPolicyProvider } from "@avernet/workflow/server/config/approval-ready-poll-provider";
 import { createInternalApprovalCardsRouter } from "@avernet/workflow/server/routes/internal/approval-cards";
 import { ApprovalCardRepository } from "@avernet/workflow/server/repositories/approval-card-repository";
 import {
+  createCompressionRouter,
   createRunsRouter,
   createWorkflowsRouter,
   createWorkflowBindingManagementRouter,
@@ -54,6 +57,7 @@ import { createWorkflowVersionSourceService } from "@avernet/workflow/server/ser
 import { WorkflowSpecRepository } from "@avernet/workflow/server/repositories/workflow-spec-repository";
 import { WorkflowDeployHistoryRepository } from "@avernet/workflow/server/repositories/workflow-deploy-history-repository";
 import { FlowRunRepository } from "@avernet/workflow/server/repositories/flow-run-repository";
+import { CompressionRepository } from "@avernet/workflow/server/repositories/compression-repository";
 import { NodeExecutionRepository } from "@avernet/workflow/server/repositories/node-execution-repository";
 import { FlowEventRepository } from "@avernet/workflow/server/repositories/event-repository";
 import { MetricsRepository } from "@avernet/workflow/server/repositories/metrics-repository";
@@ -143,6 +147,8 @@ export function createClawWebBootstrap(options: {
   /** Server-verified browser identity for live overview statistics; never a display cookie. */
   resolveVerifiedWorkflowOverviewPrincipal?: WorkflowOverviewPrincipalResolver;
   auditedRetryCanary?: AuditedRetryCanary;
+  /** Optional deployment-supplied verified administrator and exact public origin for TraceComp writes. */
+  compressionLaunch?: import("@avernet/clawevolve").ClawevolveModuleOptions["compressionLaunch"];
   /** Verify the session and admin role server-side. Without a verifier, todo administration is denied even in dev. */
   resolveVerifiedTodoAdminPrincipal?: (request: express.Request) => Promise<{ userId: string; isAdmin: boolean } | null>;
 } = {}): ClawWebBootstrap {
@@ -156,7 +162,8 @@ export function createClawWebBootstrap(options: {
       const { db } = await initDatabase();
       if (db.dbType === "noop") throw new Error("Public ClawWeb requires an available database");
       const insight = createInsightRuntime(db);
-      const clawevolve = createClawevolveModule({ db });
+      const compressionLaunch = options.compressionLaunch ?? localCompressionHost(context, process.env.TRACECOMP_DEV_ORIGIN);
+      const clawevolve = createClawevolveModule({ db, compressionLaunch });
       await clawevolve.start();
       const adminUserRepo = new AdminUserRepository(db);
       const fallbackAdminConfig = resolveAdminConfigFrom(context.config);
@@ -372,12 +379,17 @@ export function createClawWebBootstrap(options: {
         email: autoHealConfig.gitAuthorEmail,
       };
       const flowRunRepo = new FlowRunRepository(db);
+      const compressionRepo = new CompressionRepository(db);
       const nodeExecRepo = new NodeExecutionRepository(db);
       const eventRepo = new FlowEventRepository(db);
       const metricsRepo = new MetricsRepository(db);
       const alertRepo = new AlertRepository(db);
       const flowControlRepo = new FlowControlRepository(db);
       const execStepLogRepo = new ExecutionStepLogRepository(db);
+      app.use("/api", createCompressionRouter(compressionRepo, {
+        permissionRepo: botPermRepo,
+        resolveWorkflowId: async flowId => (await flowRunRepo.findByFlowId(flowId))?.workflow_id ?? null,
+      }));
       const auditedRetry = await createAuditedRetryCanary(db, options.auditedRetryCanary, ordinaryPublicKeyB64);
       const requireSignature = createRequiredInternalEngineSignature(ordinaryPublicKeyB64);
       const runsRouter = createInternalRunsRouter(flowRunRepo, nodeExecRepo, resolveFlowControlConfig(), {}, undefined,
@@ -396,6 +408,8 @@ export function createClawWebBootstrap(options: {
         createInternalWorkflowLaunchRouter(new WorkflowLaunchService(db), options.resolveWorkflowLaunchHost));
       app.use("/api/internal/bot-workflow-permissions", internalEngineRateLimit, engineAuth, createInternalBotWorkflowPermissionsRouter(botPermRepo,
         options.launchProtocol));
+      app.use("/api/internal/reads", internalEngineRateLimit, engineAuth,
+        createInternalWorkflowReadsRouter(new WorkflowSpecRepository(db, deployHistoryRepo), botPermRepo));
       const facadeRepo = new FacadeBindingRepository(db);
       // Public Host has no trusted user/directory adapter for this discovery service.
       app.use("/api/workflows", createExecutableWorkflowsRouter({

@@ -14,7 +14,7 @@ export interface TodoListRouteState {
   keyword: string;
   status?: TodoStatus;
   executorFilter?: string;
-  ownerId?: string;
+  relatedUserId?: string;
 }
 
 function positiveInteger(value: string | null, fallback: number): number {
@@ -55,7 +55,7 @@ export function readTodoListRouteState(search: string | undefined): TodoListRout
       ? (statusValue as TodoStatus)
       : undefined,
     executorFilter: isTodoExecutorFilter(executorValue) ? executorValue : undefined,
-    ownerId: optionalValue(params.get('owner_id')),
+    relatedUserId: optionalValue(params.get('related_user_id')),
   };
 }
 
@@ -65,7 +65,7 @@ export function todoListRouteSearch(state: TodoListRouteState): string {
   if (keyword) params.set('keyword', keyword);
   if (state.status) params.set('status', state.status);
   if (isTodoExecutorFilter(state.executorFilter)) params.set('executor', state.executorFilter);
-  if (state.ownerId) params.set('owner_id', state.ownerId);
+  if (state.relatedUserId) params.set('related_user_id', state.relatedUserId);
   if (state.page !== DEFAULT_TODO_PAGE) params.set('page', String(state.page));
   if (state.pageSize !== DEFAULT_TODO_PAGE_SIZE) params.set('page_size', String(state.pageSize));
   const query = params.toString();

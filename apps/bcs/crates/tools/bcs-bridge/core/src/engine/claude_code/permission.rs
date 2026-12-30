@@ -291,7 +291,9 @@ pub(super) async fn handle_control_request(
         return Ok(());
     }
     // 2-3. Register + emit requested.
-    let (iid, resolution_rx) = req.interactions.register(&req.run_id, kind, request_id.clone());
+    let (iid, resolution_rx) = req.interactions.register_operation(
+        &req.run_id, kind, request_id.clone(), Some(tool_name.clone()),
+    );
     let requested = build_requested_extra(&tool_name, &input);
     if events
         .send(sse::interaction_event(

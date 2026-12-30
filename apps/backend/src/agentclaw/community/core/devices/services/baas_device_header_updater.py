@@ -8,6 +8,7 @@ from agentclaw.community.core.devices.errors import (
     DeviceHeaderUpdateFailure,
     DeviceServiceError,
     is_dead_device_connection_failure,
+    is_dead_device_failure,
     safe_baas_error_code,
 )
 from agentclaw.community.core.devices.models import AllocatedDevice
@@ -38,12 +39,15 @@ class BaasDeviceHeaderUpdateError(DeviceServiceError):
 class _BatchDeviceHeaderUpdateFailure(DeviceHeaderUpdateFailure):
     """Bot-level fan-out failure summary, already logged by the batch loop.
 
-    Carries the structured per-device failure records and the typed verdict
-    ``all_dead_device_connection_failures``: True only when every failed
-    device in the batch was a confirmed BaaS dead-device connection loss
-    (HTTP 502 ``DEVICE_CONNECTION_FAILED``). This verdict drives the caller's
-    skip-or-fail decision for non-critical targets (preview bindings); it
-    never affects log levels — the batch stays ERROR-visible for live
+    Carries the structured per-device failure records and two typed
+    verdicts: ``all_dead_device_connection_failures`` (every failed device
+    was a confirmed BaaS dead-device connection loss — HTTP 502
+    ``DEVICE_CONNECTION_FAILED``) and the broad ``all_dead_device_failures``
+    (every failed device was a confirmed dead device via either typed
+    signal — HTTP 502 ``DEVICE_CONNECTION_FAILED`` or HTTP 404
+    ``DEVICE_NOT_FOUND``). These verdicts drive the caller's skip-or-fail
+    decision for non-critical targets (preview and caller bindings); they
+    never affect log levels — the batch stays ERROR-visible for live
     sandbox outages.
     """
 
@@ -52,6 +56,9 @@ class _BatchDeviceHeaderUpdateFailure(DeviceHeaderUpdateFailure):
         self.failures = failures
         self.all_dead_device_connection_failures = bool(failures) and all(
             bool(f.get("dead_device_connection")) for f in failures
+        )
+        self.all_dead_device_failures = bool(failures) and all(
+            bool(f.get("dead_device")) for f in failures
         )
 
 
@@ -199,12 +206,15 @@ class BaasDeviceHeaderUpdater:
                     f"device_id={device.device_id}, bolt_id={bolt_id}, owner_id={owner_id}, error={e}"
                 )
             wrapper = BaasDeviceHeaderUpdateError(f"BaaS 设备 header 更新失败: {e}")
-            # Preserve the typed batch verdict on the wrapper (and, through the
-            # __cause__ chain, on every later re-wrap) so callers can apply
+            # Preserve the typed batch verdicts on the wrapper (and, through
+            # the __cause__ chain, on every later re-wrap) so callers can apply
             # their skip-or-fail policy for confirmed dead-device batches. Log
             # levels above are untouched on purpose.
             wrapper.all_dead_device_connection_failures = bool(
                 getattr(e, "all_dead_device_connection_failures", False)
+            )
+            wrapper.all_dead_device_failures = bool(
+                getattr(e, "all_dead_device_failures", False)
             )
             raise wrapper from e
 
@@ -292,6 +302,7 @@ class BaasDeviceHeaderUpdater:
                         "error_type": type(exc).__name__,
                         "error_code": safe_baas_error_code(exc),
                         "dead_device_connection": is_dead_device_connection_failure(exc),
+                        "dead_device": is_dead_device_failure(exc),
                     }
                 )
                 continue

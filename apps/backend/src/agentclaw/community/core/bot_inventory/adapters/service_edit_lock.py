@@ -16,7 +16,7 @@ from agentclaw.community.utils.env_utils import get_current_env
 
 
 class ServiceEditLockView(ServiceEditLockPort):
-    """Read collaborator and lock rows in two queries for a page of Bots."""
+    """Batch collaborator and lock reads for a page of Bots."""
 
     def __init__(
         self,
@@ -31,7 +31,10 @@ class ServiceEditLockView(ServiceEditLockPort):
         return f"{bot_id}:{owner_id}"
 
     def states_for_bots(
-        self, *, bots: Sequence[Mapping[str, Any]]
+        self,
+        *,
+        bots: Sequence[Mapping[str, Any]],
+        migration_only_pairs: frozenset[tuple[str, str]] = frozenset(),
     ) -> Mapping[tuple[str, str], ServiceEditLockState]:
         bots_by_pair: dict[tuple[str, str], Mapping[str, Any]] = {}
         for bot in bots:
@@ -44,19 +47,29 @@ class ServiceEditLockView(ServiceEditLockPort):
 
         pairs = list(bots_by_pair)
         collaborators_by_pair: dict[tuple[str, str], list[Any]] = defaultdict(list)
+        pairs_by_pk = {
+            bot["id"]: pair
+            for pair, bot in bots_by_pair.items()
+            if bot.get("id") is not None
+        }
         for collaborator in self._collaborator_repo.list_by_bot_owner_pairs(
             pairs, get_current_env()
         ):
             collaborators_by_pair[
-                (collaborator.bot_id, collaborator.owner_id)
+                pairs_by_pk.get(
+                    collaborator.bot_pk, (collaborator.bot_id, collaborator.owner_id)
+                )
             ].append(collaborator)
 
-        locks_by_key = {
-            lock.lock_key: lock
-            for lock in self._lock_repo.list_by_keys(
-                [self._lock_key(bot_id, owner_id) for bot_id, owner_id in pairs]
-            )
-        }
+        lock_pairs = [pair for pair in pairs if pair not in migration_only_pairs]
+        locks_by_key = {}
+        if lock_pairs:
+            locks_by_key = {
+                lock.lock_key: lock
+                for lock in self._lock_repo.list_by_keys(
+                    [self._lock_key(bot_id, owner_id) for bot_id, owner_id in lock_pairs]
+                )
+            }
 
         states: dict[tuple[str, str], ServiceEditLockState] = {}
         for pair, bot in bots_by_pair.items():

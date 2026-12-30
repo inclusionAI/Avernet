@@ -32,16 +32,14 @@ impl Host {
                         scope: scope(),
                         input: InputEnvelope {
                             hop: Default::default(),
-                            schema_version: 1,
+                            schema_version: INBOX_SCHEMA_VERSION,
                             sid: Sid(field(request, "sid")?.into()),
                             tid: Tid(field(request, "tid")?.into()),
                             input_id: InputId(field(request, "id")?.into()),
                             business_digest: Digest(String::new()),
                             body: InputBody::HumanReply {
                                 responder: scope().principal,
-                                interaction: InteractionId(
-                                    request["interaction"].as_str().unwrap_or("confirm").into(),
-                                ),
+                                waiting_input_id: InputId(field(request, "waiting_input_id")?.into()),
                                 payload: Payload::Inline(request["payload"].clone()),
                             },
                         },
@@ -60,6 +58,7 @@ impl Host {
                     .await?
                     .ok_or_else(|| anyhow::anyhow!("dispatch missing"))?;
                 let event = AgentEvent {
+                    retry_refused: false,
                     did,
                     holder_epoch: current
                         .view
@@ -71,7 +70,7 @@ impl Host {
                             .as_u64()
                             .ok_or_else(|| anyhow::anyhow!("missing seq"))?,
                     ),
-                    kind: AgentEventKind::Delta,
+                    kind: AgentEventKind::ArtifactDelta,
                     remote_event_id: None,
                     payload: Payload::Inline(request["payload"].clone()),
                 };
@@ -114,12 +113,15 @@ impl Host {
                 let partition = self.queue.partition_of(&did);
                 let proof = self.own_partition(partition, &me).await?;
                 let mut hints = self.queue.notifications(pool.clone(), me.clone()).await?;
-                hints.assign(&[partition]);
+                hints.assign(&[PartitionAssignment {
+                    claim: proof.clone(),
+                    resume_cursor: None,
+                }]);
                 for hint in hints
                     .receive(NonZeroU32::new(16).unwrap_or(NonZeroU32::MIN), Duration::from_millis(50))
                     .await?
                 {
-                    hints.ack(&hint).await?;
+                    hints.mark_handled(&hint);
                 }
                 let ClaimOutcome::Acquired(mut held) = self
                     .queue
@@ -146,6 +148,7 @@ impl Host {
                     held.record_acceptance(AcceptanceEvidence {
                         operation,
                         remote: RemoteTaskRef {
+                            hitl: false,
                             task_id: format!("remote-{}", did.0),
                             context_id: None,
                         },
@@ -283,15 +286,6 @@ impl Host {
                     self.feed.validate_resume(&actor, &cursor).await?
                 )))
             }
-            "trim" => Ok(json!(format!(
-                "{:?}",
-                self.feed
-                    .trim(RetentionRequest {
-                        sid: Sid(field(request, "sid")?.into()),
-                        keep_from: serde_json::from_value(request["keep_from"].clone())?
-                    })
-                    .await?
-            ))),
             other => anyhow::bail!("unknown dispatch action {other}"),
         }
     }
@@ -333,6 +327,7 @@ impl Host {
                 from: current.claim,
                 target: me.clone(),
                 grace: Duration::from_secs(5),
+                resume_cursor: None,
             })
             .await?
         else {

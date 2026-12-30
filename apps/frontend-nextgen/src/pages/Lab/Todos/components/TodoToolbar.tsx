@@ -13,12 +13,12 @@ interface TodoToolbarProps {
   keyword: string;
   status?: TodoStatus;
   executorFilter?: string;
-  ownerId?: string;
+  relatedUserId?: string;
   total: number;
   onKeywordChange: (value: string) => void;
   onStatusChange: (value: TodoStatus | undefined) => void;
   onExecutorFilterChange: (value: string | undefined) => void;
-  onOwnerChange: (value: string | undefined) => void;
+  onRelatedChange: (value: string | undefined) => void;
   onAutomation: () => void;
   onBotTeams: () => void;
   onImportDima: () => void;
@@ -34,7 +34,7 @@ const STATUS_VALUES: TodoStatus[] = [
   'cancelled',
 ];
 
-/** 不匹配任何负责人项的内部值：让下拉打开时定位到第一位负责人而不是「全部负责人」。 */
+/** 不匹配任何负责人项的内部值：让下拉打开时定位到第一位负责人而不是「全部相关人」。 */
 const ALL_OWNERS_VALUE = '__all_owners__';
 
 export function todoExecutorFilterValue(executor: Pick<TodoExecutorOption, 'type' | 'id'>): string {
@@ -47,12 +47,12 @@ export function TodoToolbar({
   keyword,
   status,
   executorFilter,
-  ownerId,
+  relatedUserId,
   total,
   onKeywordChange,
   onStatusChange,
   onExecutorFilterChange,
-  onOwnerChange,
+  onRelatedChange,
   onAutomation,
   onBotTeams,
   onImportDima,
@@ -62,7 +62,7 @@ export function TodoToolbar({
   const botTeams = executors.filter((item) => item.type === 'bot_team');
   const [ownerKeyword, setOwnerKeyword] = useState('');
   const filteredOwners = useMemo(() => filterTodoOwners(owners, ownerKeyword), [owners, ownerKeyword]);
-  const selectedOwnerName = ownerId ? owners.find((owner) => owner.userId === ownerId)?.userName ?? ownerId : '全部负责人';
+  const selectedRelatedName = relatedUserId ? owners.find((owner) => owner.userId === relatedUserId)?.userName ?? relatedUserId : '全部相关人';
 
   return (
     <section role="region" aria-label="待办筛选">
@@ -117,14 +117,14 @@ export function TodoToolbar({
         </Select>
 
         <Select
-          value={ownerId ?? ALL_OWNERS_VALUE}
-          onValueChange={(value) => onOwnerChange(value === 'all' ? undefined : value)}
+          value={relatedUserId ?? ALL_OWNERS_VALUE}
+          onValueChange={(value) => onRelatedChange(value === 'all' ? undefined : value)}
           onOpenChange={(open) => {
             if (!open) setOwnerKeyword('');
           }}
         >
-          <SelectTrigger aria-label="负责人" className="h-8 w-40 rounded-lg text-xs">
-            <SelectValue placeholder="全部负责人">{selectedOwnerName}</SelectValue>
+          <SelectTrigger aria-label="相关人" className="h-8 w-40 rounded-lg text-xs">
+            <SelectValue placeholder="全部相关人">{selectedRelatedName}</SelectValue>
           </SelectTrigger>
           <SelectContent>
             <div className="sticky top-0 z-10 -mx-1 -mt-1 mb-1 bg-popover p-1">
@@ -140,8 +140,8 @@ export function TodoToolbar({
                   if (isPrintable) event.stopPropagation();
                 }}
                 onPointerDown={(event) => event.stopPropagation()}
-                placeholder="搜索负责人"
-                aria-label="搜索负责人"
+                placeholder="搜索相关人"
+                aria-label="搜索相关人"
                 className="h-8 rounded-md text-xs"
               />
             </div>
@@ -151,12 +151,12 @@ export function TodoToolbar({
               </SelectItem>
             ))}
             {ownerKeyword.trim() && filteredOwners.length === 0 ? (
-              <div className="px-2 py-1.5 text-xs text-muted-foreground">无匹配负责人</div>
+              <div className="px-2 py-1.5 text-xs text-muted-foreground">无匹配相关人</div>
             ) : null}
             {ownerKeyword.trim() ? null : (
               <>
                 <SelectSeparator />
-                <SelectItem value="all">全部负责人</SelectItem>
+                <SelectItem value="all">全部相关人</SelectItem>
               </>
             )}
           </SelectContent>

@@ -63,3 +63,46 @@ def todo_owner_filter(db, *, owner_id: str):
         matches_owner,
         and_(~has_owner_binding, TodoModel.created_by == owner_id),
     )
+
+
+def todo_follower_filter(*, todo_id_column, user_id: str, tenant: str, env: str):
+    """Match one active follower relation for the projected Todo row."""
+
+    from agentclaw.community.core.repository.implementations.task.todos.models import (
+        TodoFollowerModel,
+    )
+    from agentclaw.community.core.task.todos.follower_models import (
+        TodoFollowerStatus,
+    )
+
+    return exists(
+        select(1)
+        .select_from(TodoFollowerModel)
+        .where(
+            TodoFollowerModel.avernet_tenant == tenant,
+            TodoFollowerModel.env == env,
+            TodoFollowerModel.todo_id == todo_id_column,
+            TodoFollowerModel.user_id == user_id,
+            TodoFollowerModel.status == TodoFollowerStatus.ACTIVE.value,
+        )
+    )
+
+
+def todo_related_user_filter(
+    db,
+    *,
+    related_user_id: str,
+    tenant: str,
+    env: str,
+):
+    """Match the owner binding OR one active follower relation."""
+
+    return or_(
+        todo_owner_filter(db, owner_id=related_user_id),
+        todo_follower_filter(
+            todo_id_column=TodoModel.todo_id,
+            user_id=related_user_id,
+            tenant=tenant,
+            env=env,
+        ),
+    )

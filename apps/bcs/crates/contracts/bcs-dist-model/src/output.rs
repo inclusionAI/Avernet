@@ -17,6 +17,8 @@ pub enum ArtifactCompletion {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum ArtifactUpdate {
+    /// A complete, named document with ordered parts and optional event metadata.
+    Document { content: Payload, append: bool },
     Upsert {
         content: Payload,
     },
@@ -39,6 +41,7 @@ pub enum ArtifactUpdate {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DisplayContentFormat {
+    Document,
     Json,
     Parts,
 }

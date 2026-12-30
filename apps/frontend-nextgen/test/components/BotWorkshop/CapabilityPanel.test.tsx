@@ -43,3 +43,37 @@ test('a member already shown in a real set is not presented again as an ungroupe
   // 全部成员已归入能力集时整块隐藏，不在能力面板顶部常驻空态文案
   expect(screen.queryByRole('region', { name: 'Bot 当前能力' })).not.toBeInTheDocument();
 });
+
+test('desktop bot hides CLI management, CLI summary count, and skips GET /clis requests', () => {
+  const originalFetch = globalThis.fetch;
+  const fetchSpy = jest.fn();
+  globalThis.fetch = fetchSpy;
+  try {
+    const facts = props();
+    render(
+      <CapabilityPanel
+        {...facts}
+        desktop
+        cliOptions={{ serviceBot: false }}
+        skillSets={[
+          {
+            id: 'default-set',
+            name: '默认能力集',
+            isDefault: true,
+            active: true,
+            skills: facts.mySkills,
+            mcps: facts.currentMcps,
+            clis: [{ code: 'acli', name: 'ACLI' }],
+          },
+        ]}
+      />,
+    );
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(screen.getByText('按能力集组织 Bot 引用的 Skill 与 MCP。')).toBeInTheDocument();
+    expect(screen.getByText('1 Skill · 1 MCP')).toBeInTheDocument();
+    expect(screen.queryByText(/CLI/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

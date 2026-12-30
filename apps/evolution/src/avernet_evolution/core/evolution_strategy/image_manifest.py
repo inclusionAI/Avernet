@@ -8,9 +8,12 @@ from pydantic import Field, field_validator
 from avernet_evolution.image_identity import PluginImageManifest, pinned_image
 
 _IMAGE_NEEDS = {
+    "experience.candidates@1",
     "experience.sessions@1",
     "experience.feedback@1",
     "experience.tasks@1",
+    "dataset.files@1",
+    "evaluation.feedback@1",
     "state.kv@1",
     "repos.readonly@1",
     "storage@1",

@@ -475,7 +475,7 @@ dependencies = [
 
 [[package]]
 name = "bcs-a2a-binding-api"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "a2a-lf",
  "async-trait",
@@ -1733,7 +1733,7 @@ dependencies = [
 
 [[package]]
 name = "bcs-dist-model"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2634,7 +2634,7 @@ dependencies = [
 
 [[package]]
 name = "bcs-service-api"
-version = "17.0.0"
+version = "20.0.0"
 dependencies = [
  "async-trait",
  "bcs-config-api",
@@ -2964,6 +2964,7 @@ dependencies = [
  "opentelemetry_sdk",
  "serde",
  "serde_json",
+ "socket2 0.5.10",
  "thiserror 2.0.20",
  "tokio",
  "tokio-test",

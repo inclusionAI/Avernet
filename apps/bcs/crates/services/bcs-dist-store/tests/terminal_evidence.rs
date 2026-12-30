@@ -17,7 +17,8 @@ async fn terminal(f: &Fixture) -> (AppendCommittedEvents, PublishCommittedSnapsh
 
 async fn terminal_with_hop(f: &Fixture, hop: HopMetadata) -> (AppendCommittedEvents, PublishCommittedSnapshot) {
     let record = FinalTaskRecord {
-        schema_version: 1,
+        detail: Default::default(),
+        schema_version: 2,
         scope: scope(),
         sid: Sid(SID.into()),
         tid: Tid(TID.into()),
@@ -48,6 +49,7 @@ async fn terminal_with_hop(f: &Fixture, hop: HopMetadata) -> (AppendCommittedEve
         id: event_id(2, 1),
         tid: Tid(TID.into()),
         body: OutputBody::Terminal {
+            detail: Default::default(),
             status: TerminalStatus::Completed,
             result_ref: reference.clone(),
         },
@@ -123,7 +125,7 @@ async fn closure_requires_both_terminal_publication_and_real_retained_completion
     assert!(f.feed.terminal_evidence(&scope(), &tid).await.is_err());
 }
 #[tokio::test]
-async fn lost_terminal_task_reply_is_recovered_and_proof_survives_trim() {
+async fn lost_terminal_task_reply_is_recovered_and_proof_survives_restart() {
     let f = Fixture::new().await;
     let tid = Tid(TID.into());
     let (append, publish) = terminal(&f).await;
@@ -138,13 +140,6 @@ async fn lost_terminal_task_reply_is_recovered_and_proof_survives_trim() {
         .terminal_evidence(&scope(), &tid)
         .await
         .unwrap()
-        .unwrap();
-    f.feed
-        .trim(RetentionRequest {
-            sid: Sid(SID.into()),
-            keep_from: event_id(3, 1),
-        })
-        .await
         .unwrap();
     assert_eq!(
         f.reopen()
@@ -199,11 +194,10 @@ async fn stream_output_terminal_restore_and_evidence_survive_reopen() {
 }
 
 #[tokio::test]
-async fn terminal_receipts_share_the_marker_and_task_after_restart_and_trim() {
+async fn terminal_receipts_share_the_marker_and_task_after_restart_and_another_turn() {
     let f = Fixture::new().await;
     let (append, publish) = terminal(&f).await;
     let tid = publish.snapshot.tid.clone();
-    let sid = publish.snapshot.sid.clone();
     let terminal = append.events[0].id;
     let writer = f.reopen();
     writer.append(append.clone()).await.unwrap();
@@ -228,17 +222,11 @@ async fn terminal_receipts_share_the_marker_and_task_after_restart_and_trim() {
     other_task.tid = other_tid.clone();
     f.storage.create_document(&f.layout.task(&other_tid).unwrap(), &serde_json::to_value(&other_task).unwrap()).await.unwrap();
     second.tid = other_tid;
-    let cut = second.id;
     let next = f.append_request(3, Some(terminal), vec![second]).await;
     // A reopened writer must verify the old terminal predecessor before append.
     assert_eq!(reader.append(next).await.unwrap(), AppendOutcome::Appended);
-    assert_eq!(reader.trim(RetentionRequest { sid: sid.clone(), keep_from: cut }).await.unwrap(), TrimOutcome::Trimmed);
     let cold = f.reopen();
-    let AppendOutcome::Compacted(proof) = cold.append(append.clone()).await.unwrap() else {
-        panic!("expected a compacted append");
-    };
-    assert_eq!(proof.proof, marker_key);
-    assert_eq!(proof.sid, sid);
+    assert_eq!(cold.append(append.clone()).await.unwrap(), AppendOutcome::AlreadyApplied);
     assert_eq!(cold.publish(publish.clone()).await.unwrap(), PublishOutcome::AlreadyApplied);
     assert_eq!(cold.terminal_evidence(&scope(), &tid).await.unwrap(), Some(before));
     let mut changed = publish.clone();
@@ -248,8 +236,6 @@ async fn terminal_receipts_share_the_marker_and_task_after_restart_and_trim() {
     changed.previous = Some(event_id(1, 1));
     assert_eq!(cold.append(changed).await.unwrap(), AppendOutcome::ContentConflict);
 
-    // After trimming, a request that replaces the only locator cannot prove
-    // this terminal effect. Reject it before modifying any task or stream.
     let mut wrong_task = append.clone();
     wrong_task.events[0].tid = Tid(format!("{SID}.another"));
     wrong_task.source.content_digest = kind_digest(&EffectKind::AppendEvents {
@@ -262,7 +248,7 @@ async fn terminal_receipts_share_the_marker_and_task_after_restart_and_trim() {
     // The original singleton terminal receipt is stored by task. A retry can
     // change the shape, including adding a row for a second task first.
     let mut changed = append;
-    changed.events[0].body = OutputBody::Status { status: TaskStatus::Working, interactions: vec![] };
+    changed.events[0].body = OutputBody::Status { status: TaskStatus::Working, detail: Default::default() };
     assert_eq!(cold.append(changed.clone()).await.unwrap(), AppendOutcome::ContentConflict);
     let mut first = changed.events[0].clone();
     first.tid = Tid(format!("{SID}.next"));
@@ -329,7 +315,7 @@ async fn replay_repairs_a_multi_event_terminal_marker_after_the_batch_receipt_is
         hop: Default::default(),
         tid: tid.clone(),
         id: event_id(2, 1),
-        body: OutputBody::Status { status: TaskStatus::Working, interactions: vec![] },
+        body: OutputBody::Status { status: TaskStatus::Working, detail: Default::default() },
     }, terminal];
     let sources = f.commit(2, vec![
         EffectKind::AppendEvents { previous: None, events: append.events.clone() },
@@ -360,7 +346,7 @@ async fn replay_repairs_a_multi_event_terminal_marker_after_the_batch_receipt_is
 }
 
 #[tokio::test]
-async fn final_body_moves_from_the_exact_stream_row_to_the_terminal_marker_before_trim() {
+async fn final_body_replays_from_its_stream_row_without_a_copy_in_the_terminal_marker() {
     let f = Fixture::new().await;
     let tid = Tid(TID.into());
     let mut body = text_events(7).remove(0);
@@ -368,7 +354,8 @@ async fn final_body_moves_from_the_exact_stream_row_to_the_terminal_marker_befor
     *update = ArtifactUpdate::Upsert { content: Payload::Inline(serde_json::json!("hello")) };
     let mut snapshot = hello_snapshot(8, event_id(8, 1));
     let record = FinalTaskRecord {
-        schema_version: 1, scope: scope(), sid: snapshot.sid.clone(), tid: tid.clone(),
+        detail: Default::default(),
+        schema_version: 2, scope: scope(), sid: snapshot.sid.clone(), tid: tid.clone(),
         status: TerminalStatus::Completed, snapshot: snapshot.content.snapshot.clone(),
         result: Payload::Inline(serde_json::json!("hello")), source_commit: CommitSeq(7),
         finalized_at: TimestampMillis(42),
@@ -387,7 +374,7 @@ async fn final_body_moves_from_the_exact_stream_row_to_the_terminal_marker_befor
     snapshot.content.result_ref = Some(reference.clone());
     let terminal = OutputEvent { id: event_id(8, 1), tid: tid.clone(),
         hop: Default::default(),
-        body: OutputBody::Terminal { status: TerminalStatus::Completed, result_ref: reference } };
+        body: OutputBody::Terminal { detail: Default::default(), status: TerminalStatus::Completed, result_ref: reference } };
     let previous = Some(body.id);
     let sources = f.commit(8, vec![
         EffectKind::AppendEvents { previous, events: vec![terminal.clone()] },
@@ -401,25 +388,18 @@ async fn final_body_moves_from_the_exact_stream_row_to_the_terminal_marker_befor
     let finish = AppendCommittedEvents { source: sources[0].clone(), previous, events: vec![terminal.clone()] };
     f.storage.fail_write(2);
     assert!(f.reopen().append(finish.clone()).await.is_err());
-    let cut = RetentionRequest { sid: snapshot.sid.clone(), keep_from: terminal.id };
-    assert_eq!(f.reopen().trim(cut.clone()).await.unwrap(), TrimOutcome::NotCovered);
+    assert_eq!(f.reopen().append(answer.clone()).await.unwrap(), AppendOutcome::AlreadyApplied);
     assert_eq!(f.reopen().append(finish).await.unwrap(), AppendOutcome::Appended);
     assert_eq!(f.reopen().publish(PublishCommittedSnapshot { source: sources[1].clone(), snapshot })
         .await.unwrap(), PublishOutcome::Published);
     let key = f.layout.task_terminal_append(&tid).unwrap();
     let marker = f.storage.read_document(&key).await.unwrap().unwrap();
-    assert_eq!(marker.value["final_body"]["effect"], serde_json::to_value(&answer.source.effect_id).unwrap());
-    let mut incomplete = marker.value.clone();
-    incomplete.as_object_mut().unwrap().remove("final_body");
-    f.storage.replace_document(&key, marker.version, &incomplete).await.unwrap();
-    assert_eq!(f.reopen().trim(cut.clone()).await.unwrap(), TrimOutcome::NotCovered);
-    let incomplete = f.storage.read_document(&key).await.unwrap().unwrap();
-    f.storage.replace_document(&key, incomplete.version, &marker.value).await.unwrap();
-    assert_eq!(f.reopen().trim(cut).await.unwrap(), TrimOutcome::Trimmed);
-    let AppendOutcome::Compacted(certificate) = f.reopen().append(answer).await.unwrap() else { panic!("missing proof") };
-    assert_eq!(certificate.proof, key);
+    assert!(marker.value.get("final_body").is_none());
+    f.storage.clear();
+    assert_eq!(f.reopen().append(answer).await.unwrap(), AppendOutcome::AlreadyApplied);
+    assert!(f.storage.calls().is_empty(), "replay must use the exact stream row alone");
     let mut changed_shape = changed.clone();
-    changed_shape.events[0].body = OutputBody::Status { status: TaskStatus::Working, interactions: vec![] };
+    changed_shape.events[0].body = OutputBody::Status { status: TaskStatus::Working, detail: Default::default() };
     assert_eq!(f.reopen().append(changed_shape).await.unwrap(), AppendOutcome::ContentConflict);
     assert_eq!(f.reopen().append(changed).await.unwrap(), AppendOutcome::ContentConflict);
     assert!(f.storage.read_document(&generic).await.unwrap().is_none());
@@ -432,7 +412,8 @@ async fn a_final_body_missing_its_stamp_conflicts_on_replay() {
     let event = text_events(1).remove(0);
     let kind = EffectKind::AppendEvents { previous: None, events: vec![event.clone()] };
     let record = FinalTaskRecord {
-        schema_version: 1, scope: scope(), sid: Sid(SID.into()), tid: event.tid.clone(),
+        detail: Default::default(),
+        schema_version: 2, scope: scope(), sid: Sid(SID.into()), tid: event.tid.clone(),
         status: TerminalStatus::Completed, snapshot: task().content.snapshot,
         result: Payload::Inline(serde_json::json!("he")), source_commit: CommitSeq(1), finalized_at: TimestampMillis(42),
     };

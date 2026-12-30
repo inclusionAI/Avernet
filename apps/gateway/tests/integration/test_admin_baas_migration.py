@@ -296,12 +296,17 @@ async def test_surrounding_whitespace_is_tolerated() -> None:
     assert resp.json()["app_name"] == "Padded"
 
 
-async def test_registering_a_taken_app_name_returns_409_not_500() -> None:
+async def test_registering_a_taken_app_name_returns_409_not_500(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """``POST /admin/apps`` shares the ``(app_name, env)`` key this change added.
 
     Left unmapped, a name clash there would surface as a 500 — a fault the
     caller cannot act on, for a condition they fix by renaming.
     """
+    # Registration needs a login user; the stub supplies one only where
+    # ``SERVER_ENV`` is local, dev or test (``bootstrap/_login.py``).
+    monkeypatch.setenv("SERVER_ENV", "test")
     app = create_app()
     transport = ASGITransport(app=app)
     payload = {

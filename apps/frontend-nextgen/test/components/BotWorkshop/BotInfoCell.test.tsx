@@ -93,3 +93,15 @@ test('default Bot 展示与复制统一为 default:<创建锚点>，避免 per-o
   expect(writeText).toHaveBeenCalledWith('default:123456');
   expect(await screen.findByRole('button', { name: 'BotId 已复制' })).toBeInTheDocument();
 });
+
+test.each([['personal', true, true], ['personal', false, false], ['team', true, false]] as const)(
+  '迁移提示按空间和历史协作者标记展示 (%s, %s)',
+  (kind, needsMigration, expected) => {
+    const bot = mapBotDto({
+      bot_id: 'migration-bot', bot_name: '历史 Bot', engine: 'openclaw',
+      space: { kind }, needs_space_migration: needsMigration,
+    }).item;
+    render(<BotInfoCell bot={bot} />);
+    expect(Boolean(screen.queryByText('待迁移'))).toBe(expected);
+  },
+);

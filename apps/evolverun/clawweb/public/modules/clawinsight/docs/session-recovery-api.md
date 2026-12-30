@@ -394,7 +394,7 @@ Owner 卡片资源独立保存在既有 `ce_app_config` 表的 `session_recovery
 - 默认 `observe`，配置缺失、禁用、格式错误或读取失败时保持静默。仅后台记录方案通知判断，不生成任务详情事件，不发送或更新卡片。
 - 只有环境明确选择 `send`、Bot 已启用 Owner 通知且卡片资源有效时，才向等待完整方案审批的任务负责人发送通知。复用已发布的卡片模板，不注册权限回调。每位负责人每天最多创建一张卡片，追加和归并更新同一张。以真实投递回执生成 `kind=plan`、`channel=plan_card` 的通知事件，观察记录不占真实发卡名额。
 - 发卡模式复用已有分布式锁，按服务环境、负责人、北京时间自然日串行处理同一张卡片。以发送请求时的日期为准，跨日时重新判断。确定未发出时撤销预留，创建结果未知时不再次创建。更新时排除已关闭通知的 Bot 和没有成功回执的历史任务。重复问题的入口指向该问题首次确认通知成功的任务。
-- 仅在规划阶段提供 `planNotificationCandidates` 和 `planNotificationProtocol`。可选的顶层 `notification` 建议不计入方案审批摘要。原任务的确认、执行、转交、权限待办、结果通知和群通知不变。
+- 仅在生成方案时通过 `bootstrap?plan_candidates=1` 请求当天同一负责人、同一 Bot 仍待确认的 `planNotificationCandidates`。工具调用和提交前刷新不重复读取。Agent 在可选的顶层 `notification.problem` 中用脱敏短句描述故障原因、拟执行方案和作用范围，独立判断是否归并。后端核实 `mergeInto` 指向的问题仍在上述范围内并待确认。理由或摘要缺项不影响有效的归并决定。`notification` 不计入方案审批摘要。原任务的确认、执行、转交、权限待办、结果通知和群通知不变。
 - 新增通知记录表 `insight_session_recovery_plan_observation`，按任务去重。MySQL 和 ZDAS 使用 `apps/evolverun/clawweb/scripts/sql/session-recovery-plan-observation-v176.mysql.sql`，SQLite 由迁移 v176 创建。审批状态仍读取原任务。卡片草稿和建议通过现有私有对象存储保存。
 
 内部DingTalk适配由OCB组合：现有Gateway验证x-one-id并签名User，CW忽略原始userId／IAM正文与未签名身份头；校验Owner、当前requestId、固定card ID及控制面环境后快速确认，AIS续接异步进行。权限申请显示“已获取权限，继续任务”，普通转交不显示确认按钮；平台模板、应用互动卡片写权限和HTTP回调路由需按OCB接入说明准备，代码提交不代表已发布或真实发卡。新后端在bootstrap声明 `ownerCooperationProtocol=session-recovery-owner/v1`。新包仅在收到该声明时产出owner_request；旧服务未声明时仍用纯转交，并在wrapper解析层拒绝新字段，避免旧服务静默忽略。手册与runtime共包，可先提供新增手册资产，再部署引用它的后端候选。

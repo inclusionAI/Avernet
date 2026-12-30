@@ -1,4 +1,5 @@
 export { createRunsRouter } from "./routes/runs.js";
+export { createCompressionRouter } from "./routes/compression.js";
 export { createWorkflowsRouter } from "./routes/workflows.js";
 export { createWorkflowCloneRouter } from "./routes/workflow-clone.js";
 export { WorkflowCloneService, WorkflowCloneError } from "./services/workflow-clone-service.js";

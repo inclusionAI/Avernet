@@ -1,9 +1,10 @@
 """Unit tests for EngineRuntimeRelay (Track C, Task 3).
 
 The relay is the only place Track C crosses into a device, so these cover the
-four properties that must hold on every public runtime request: owner-scoped
+five properties that must hold on every public runtime request: owner-scoped
 bot resolution before any device work, single-point device resolution, engine
-envelope normalisation, and transport-failure translation.
+envelope normalisation, transport-failure translation, and the binding-status
+gate that keeps a device that has not reported itself alive from being dialed.
 """
 
 from __future__ import annotations
@@ -241,7 +242,7 @@ def _relay(
         transport or _Transport(),
         publish_repo or _PublishRepo(),
         collaborators or _Collaborators(),
-        binding_repo or _BindingStatusRepo(),
+        binding_repo or _BindingStatusRepo({1: "ACTIVE"}),
     )
 
 
@@ -302,6 +303,134 @@ async def test_unknown_provider_is_not_reported_as_not_ready():
     relay = _relay(resolver=_Resolver(raises=UnknownProviderError("bogus")))
     with pytest.raises(UnknownProviderError):
         await relay.call(bot_id=BOT, owner_id=OWNER, stage="draft", method="GET", path="/api/sessions")
+
+
+# ── binding-status gate: only an ACTIVE binding may be dialed ─────────────────
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "status",
+    [
+        "PENDING",
+        "STOPPED",
+        "OFFLINE",
+        "RELEASING",
+        "RELEASED",
+        "FAILED",
+        "WEIRD_FUTURE_STATUS",
+    ],
+)
+async def test_non_active_binding_is_never_dialed(status):
+    """A binding whose stored status is not ACTIVE must not be forwarded to.
+
+    Production shape this pins: a freshly bound device is ``PENDING`` until it
+    reports itself alive, and the engine backend on it is not listening yet —
+    forwarding anyway surfaced an ordinary, self-healing boot window as an
+    ERROR-level ``[Public 502]`` upstream alert. The retryable classification
+    is the answer the contract already carries, and the transport is never
+    touched, so no 502 is ever produced for such a state.
+    """
+    resolver, transport = _Resolver(), _Transport()
+    relay = _relay(
+        bot_service=_BotService(), resolver=resolver, transport=transport,
+        binding_repo=_BindingStatusRepo({1: status}),
+    )
+
+    with pytest.raises(EngineDeviceNotReadyError):
+        await relay.call(
+            bot_id=BOT, owner_id=OWNER, stage="draft",
+            method="GET", path="/api/sessions",
+        )
+
+    assert transport.calls == []
+
+
+@pytest.mark.asyncio
+async def test_a_missing_binding_row_fails_closed_to_not_ready():
+    """The row vanishing between resolution and the gate is a refusal, not a dial."""
+    resolver, transport = _Resolver(), _Transport()
+    relay = _relay(
+        bot_service=_BotService(), resolver=resolver, transport=transport,
+        binding_repo=_BindingStatusRepo(),
+    )
+
+    with pytest.raises(EngineDeviceNotReadyError):
+        await relay.call(
+            bot_id=BOT, owner_id=OWNER, stage="draft",
+            method="GET", path="/api/sessions",
+        )
+
+    assert transport.calls == []
+
+
+class _ExplodingBindingRepo:
+    """Models ``get_by_id`` itself raising (infrastructure failure)."""
+
+    def get_by_id(self, binding_id):
+        raise RuntimeError("binding table unreadable")
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_binding_status_fails_closed_to_not_ready():
+    """Same whitelist as ``stage._binding_is_active``: unreadable → not ready."""
+    resolver, transport = _Resolver(), _Transport()
+    relay = _relay(
+        bot_service=_BotService(), resolver=resolver, transport=transport,
+        binding_repo=_ExplodingBindingRepo(),
+    )
+
+    with pytest.raises(EngineDeviceNotReadyError):
+        await relay.call(
+            bot_id=BOT, owner_id=OWNER, stage="draft",
+            method="GET", path="/api/sessions",
+        )
+
+    assert transport.calls == []
+
+
+@pytest.mark.asyncio
+async def test_an_active_binding_still_dials():
+    """The gate must not refuse a live device: one forward, exactly as before."""
+    resolver, transport = _Resolver(), _Transport()
+    relay = _relay(
+        bot_service=_BotService(), resolver=resolver, transport=transport,
+        binding_repo=_BindingStatusRepo({1: "ACTIVE"}),
+    )
+
+    await relay.call(
+        bot_id=BOT, owner_id=OWNER, stage="draft",
+        method="GET", path="/api/sessions",
+    )
+
+    assert len(transport.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_published_pending_binding_is_never_dialed():
+    """The published/invoke leg gets the same gate as the draft leg.
+
+    A service bot's published stage runtime can be in its own boot window;
+    selecting the binding from the publish record does not prove it is alive.
+    """
+    resolver, transport = _Resolver(), _Transport()
+    repo = _PublishRepo({100: [_PublishRecord({"binding": {"online": 42}})]})
+    relay = _relay(
+        bot_service=_service_bot_service(100), resolver=resolver,
+        transport=transport, publish_repo=repo,
+        binding_repo=_BindingStatusRepo({42: "PENDING"}),
+    )
+
+    with pytest.raises(EngineDeviceNotReadyError):
+        await relay.call(
+            bot_id=BOT, owner_id=OWNER, stage="online",
+            method="GET", path="/api/sessions",
+        )
+
+    assert transport.calls == []
+    # The binding *was* selected from the publish record — the refusal came
+    # after resolution, from the status gate, not from stage-not-live.
+    assert resolver.binding_calls == [(42, OWNER, BOT)]
 
 
 # ── envelope normalisation ────────────────────────────────────────────────────
@@ -632,7 +761,8 @@ async def test_service_bot_resolves_through_its_published_binding():
         {100: [_PublishRecord({"binding": {"online": 42, "verify": 41}})]}
     )
     relay = _relay(
-        bot_service=_service_bot_service(100), resolver=resolver, publish_repo=repo
+        bot_service=_service_bot_service(100), resolver=resolver, publish_repo=repo,
+        binding_repo=_BindingStatusRepo({42: "ACTIVE"}),
     )
 
     await relay.call(bot_id=BOT, owner_id=OWNER, stage="online", method="GET", path="/api/models")
@@ -665,7 +795,8 @@ async def test_another_owners_publish_record_is_never_selected():
     )
 
     await _relay(
-        bot_service=_service_bot_service(100), resolver=resolver, publish_repo=repo
+        bot_service=_service_bot_service(100), resolver=resolver, publish_repo=repo,
+        binding_repo=_BindingStatusRepo({42: "ACTIVE"}),
     ).call(bot_id=BOT, owner_id=OWNER, stage="online", method="GET", path="/api/models")
 
     assert repo.calls and all(pk == 100 for pk, _ in repo.calls)
@@ -686,7 +817,8 @@ async def test_only_a_successful_publish_record_is_used():
     )
 
     await _relay(
-        bot_service=_service_bot_service(100), resolver=resolver, publish_repo=repo
+        bot_service=_service_bot_service(100), resolver=resolver, publish_repo=repo,
+        binding_repo=_BindingStatusRepo({42: "ACTIVE"}),
     ).call(bot_id=BOT, owner_id=OWNER, stage="online", method="GET", path="/api/models")
 
     assert resolver.binding_calls == [(42, OWNER, BOT)]
@@ -774,7 +906,8 @@ async def test_published_stage_rereads_the_primary_key_once():
     resolver = _Resolver()
 
     await _relay(
-        bot_service=bot_service, resolver=resolver, publish_repo=repo
+        bot_service=bot_service, resolver=resolver, publish_repo=repo,
+        binding_repo=_BindingStatusRepo({42: "ACTIVE"}),
     ).call(bot_id=BOT, owner_id=OWNER, stage="online", method="GET", path="/api/models")
 
     assert bot_service.pk_calls == [(BOT, OWNER)]
@@ -814,7 +947,8 @@ async def test_publish_ext_is_read_when_it_arrives_as_json_text():
     resolver = _Resolver()
     repo = _PublishRepo({100: [_PublishRecord(json.dumps({"binding": {"online": 9}}))]})
     await _relay(
-        bot_service=_service_bot_service(100), resolver=resolver, publish_repo=repo
+        bot_service=_service_bot_service(100), resolver=resolver, publish_repo=repo,
+        binding_repo=_BindingStatusRepo({9: "ACTIVE"}),
     ).call(bot_id=BOT, owner_id=OWNER, stage="online", method="GET", path="/api/models")
 
     assert resolver.binding_calls == [(9, OWNER, BOT)]

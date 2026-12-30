@@ -45,6 +45,7 @@
 //! - [`CellUnavailable`]: the request cannot be served now; adapters answer
 //!   "retry later" (HTTP 503).
 
+use crate::{CellActivity, CellObserver};
 mod identity;
 #[cfg(test)]
 mod tests;
@@ -242,6 +243,7 @@ pub struct CellLease {
     /// The routing snapshot channel, used to notice revocation.
     routes: watch::Receiver<RoutingSnapshot>,
     /// Shared hold on the Cell's drain lock, released on drop.
+    _activity: Option<crate::activity::Guard>,
     _admitted: OwnedRwLockReadGuard<()>,
 }
 
@@ -360,6 +362,7 @@ pub struct CellDispatcher {
     /// finished. Created on first use and kept: one per Cell, never per grant,
     /// so a watcher also waits for requests admitted under an older grant.
     in_flight: Mutex<BTreeMap<String, Arc<RwLock<()>>>>,
+    observer: Option<CellObserver>,
 }
 
 impl CellDispatcher {
@@ -384,6 +387,20 @@ impl CellDispatcher {
         F: Fn(String, CellGrant) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<CellService>> + Send + 'static,
     {
+        Self::spawn_observed(config, routes, None, build)
+    }
+
+    /// Install signals before the first routing view can be applied.
+    pub fn spawn_observed<F, Fut>(
+        config: CellDispatcherConfig,
+        routes: watch::Receiver<RoutingSnapshot>,
+        observer: Option<CellObserver>,
+        build: F,
+    ) -> Result<Arc<Self>>
+    where
+        F: Fn(String, CellGrant) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<CellService>> + Send + 'static,
+    {
         validate_forward_origins(&config.remote_origins)?;
         let dispatcher = Arc::new(Self {
             zone: config.local_zone,
@@ -394,6 +411,7 @@ impl CellDispatcher {
             build: Box::new(move |cell, grant| Box::pin(build(cell, grant))),
             bundles: Mutex::default(),
             in_flight: Mutex::default(),
+            observer,
         });
         tokio::spawn(Self::observe(Arc::downgrade(&dispatcher), routes));
         Ok(dispatcher)
@@ -462,6 +480,7 @@ impl CellDispatcher {
         }
         let mut changes = self.routes.clone();
         let deadline = Instant::now() + self.readiness_wait;
+        let mut activity = self.observer.as_ref().map(|o| o.waiting(cell));
         // Keep only the outcome: the snapshot guard must not live across an await.
         let waited = timeout_at(
             deadline,
@@ -471,6 +490,7 @@ impl CellDispatcher {
         .map(|view| view.map(|view| (view.can_write(cell, local), view.fresh())));
         match waited {
             Err(_) => {
+                if let Some(guard) = &mut activity { guard.timeout = true; }
                 return Err(if self.routes.borrow().fresh() {
                     CellUnavailable::Draining
                 } else {
@@ -486,7 +506,11 @@ impl CellDispatcher {
         let gate = self.gate(cell).await;
         let admitted = timeout_at(deadline, gate.read_owned())
             .await
-            .map_err(|_| CellUnavailable::Draining)?;
+            .map_err(|_| {
+                if let Some(guard) = &mut activity { guard.timeout = true; }
+                CellUnavailable::Draining
+            })?;
+        if let Some(guard) = &mut activity { guard.acquired(); }
         let grant = self
             .routes
             .borrow()
@@ -517,6 +541,7 @@ impl CellDispatcher {
             cell: cell.to_owned(),
             grant,
             routes: self.routes.clone(),
+            _activity: activity,
             _admitted: admitted,
         }))
     }
@@ -592,6 +617,8 @@ impl CellDispatcher {
                     let local = view.writable_cells(&dispatcher.zone);
                     tracing::info!(?revision, zone = %dispatcher.zone, ?local, "Gateway Cell view applied");
                     for cell in view.draining_cells(&dispatcher.zone) {
+                        let observer = dispatcher.observer.clone();
+                        if let Some(o) = &observer { o.emit(&cell, CellActivity::Draining { revision }); }
                         let gate = dispatcher.gate(&cell).await;
                         let routes = changes.clone();
                         let zone = dispatcher.zone.clone();
@@ -602,6 +629,9 @@ impl CellDispatcher {
                                 && view.draining_cells(&zone).contains(&cell)
                             {
                                 tracing::info!(?revision, zone = %zone, %cell, "Gateway Cell stopped writes");
+                                if let Some(o) = &observer { o.emit(&cell, CellActivity::Stopped { revision }); }
+                            } else if let Some(o) = &observer {
+                                o.emit(&cell, CellActivity::Revoked { revision });
                             }
                         });
                     }

@@ -2154,6 +2154,20 @@ async def search_bots(
             data=result,
         )
 
+    except ClientDisconnect:
+        # 调用方在请求体读完前断开（客户端取消/放弃）。str() 为空，
+        # 曾落入通用 except 造成空消息 ERROR 噪音（线上告警），这里按
+        # "调用方放弃"分类记录，与 refresh_bot_passport_token 的既有约定一致。
+        logger.warning(
+            "[bot_router.search_bots] Caller disconnected before body was read"
+        )
+        return ApiResponse(
+            success=False,
+            message="调用方在请求体读取完成前断开连接，本次搜索未执行",
+            error_code=400,
+            data=None,
+        )
+
     except Exception as e:
         logger.error(f"[bot_router.search_bots] Error: {e}")
         return ApiResponse(

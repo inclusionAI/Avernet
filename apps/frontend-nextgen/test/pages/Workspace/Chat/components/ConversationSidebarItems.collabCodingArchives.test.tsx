@@ -242,7 +242,7 @@ describe('isAgentCodingBot · 会话列表归档快捷入口', () => {
     fireEvent.click(screen.getByRole('button', { name: '协作归档会话' }));
     expect(useConversationStore.getState().selectedScope).toBe('all');
     expect(useConversationStore.getState().sessionKeyByBotId[botId]).toBeUndefined();
-    expect(props.sessions.selectMineSession).toHaveBeenCalledWith(botId, 'actual', 'managed');
+    expect(props.sessions.selectMineSession).toHaveBeenCalledWith(botId, 'actual');
     expect(props.sessions.archives.preview).not.toHaveBeenCalled();
     expect(props.sessions.archives.restore).not.toHaveBeenCalled();
   });

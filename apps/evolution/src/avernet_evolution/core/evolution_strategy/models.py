@@ -136,6 +136,7 @@ class RepoMutationScope:
 
     allowlist: tuple[str, ...]
     pins: tuple[str, ...] = ()
+    independent: bool = False
 
     @staticmethod
     def _matches(rule: str, repo: str, path: str) -> bool:
@@ -152,6 +153,20 @@ class RepoMutationScope:
 
     def permits(self, repo: str, path: str) -> bool:
         normalized = _validate_rel_path(path)
+        if self.independent:
+            if normalized != path or any(part.casefold() == ".git" for part in path.split("/")):
+                return False
+            if any(self._matches(pin, repo, normalized) for pin in self.pins):
+                return False
+            for rule in self.allowlist:
+                alias, _, pattern = rule.partition(":")
+                if alias != repo:
+                    continue
+                if pattern == "**" or (pattern.endswith("/**") and path.startswith(pattern[:-2])):
+                    return True
+                if path.count("/") == pattern.count("/") and fnmatch.fnmatchcase(path, pattern):
+                    return True
+            return False
         if any(self._matches(pin, repo, normalized) for pin in self.pins):
             return False
         return any(self._matches(rule, repo, normalized) for rule in self.allowlist)
@@ -266,6 +281,10 @@ class MessageRole(StrEnum):
 class Message:
     role: MessageRole
     content: str
+
+
+MODEL_CALL_LIMIT = 8
+MODEL_REQUEST_BYTES = 96 * 1024
 
 
 @dataclass(frozen=True)

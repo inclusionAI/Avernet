@@ -248,3 +248,37 @@ def test_context_exposes_params_attempt_and_grants() -> None:
     assert ctx.attempt == 3
     assert ctx.params["window_days"] == 7
     assert ctx.granted == ["models@1"]
+
+
+def test_local_model_injection_respects_explicit_host_grants() -> None:
+    provider = object()
+    legacy = build_context(parent=_parent(), models=provider)
+    assert legacy.models is legacy.model is provider
+    legacy.requires("models@1")
+    restricted = build_context(parent=_parent(), models=provider, granted=["candidates@1"])
+    assert restricted.model is restricted.models
+    with pytest.raises(CapabilityNotGranted, match="models@1"):
+        run(restricted.models.complete(messages=[{"role": "user", "content": "hi"}]))
+
+
+def test_inherited_workspace_diff_applies_to_original_crlf_bytes(tmp_path) -> None:
+    from avernet_genome.text_edits import apply_unified_diff
+
+    from avernet_evolution.core.evolution_strategy.local import LocalWorkspaceFactory
+    from avernet_evolution.core.evolution_strategy.local_v2 import load_parent_genome
+
+    name = "persona/SOUL.md"
+    original = "title\r\nfirst\r\n"
+    path = tmp_path / name
+    path.parent.mkdir()
+    path.write_bytes(original.encode())
+    base = load_parent_genome(tmp_path, default_revision=_parent().id)
+    inherited = StaticRevision(id="sha256:" + "c" * 64, seq="r2", files={name: "title\r\nsecond\r\n"})
+    factory = LocalWorkspaceFactory(base, inherited=inherited)
+    ws = run(factory.materialise(inherited.id, key="r3"))
+    assert run(ws.read(name)) == inherited.files[name].encode()
+    edited = "title\r\nthird\r\n"
+    run(ws.write(name, edited))
+    patch = run(ws.to_patch(rationale="third round"))
+    assert patch.base == base.id
+    assert apply_unified_diff(original, patch.ops[0].edits[0].diff) == edited

@@ -45,6 +45,7 @@ class StrategySettlement:
     candidate: dict[str, Any] | None
     repo_patches: tuple[RepoPatch, ...]
     next_mode: ModeDecision | None
+    report_sha256: str | None = None
 
 
 @dataclass(frozen=True)
@@ -55,6 +56,9 @@ class EvaluationSettlement:
     promotion: PromotionPlan | None = None
     comparison: ComparisonReport | None = None
     scores: list[dict] | None = None
+    feedback: dict[str, str] | None = None
+    final_cases: list[dict] | None = None
+    receipt: dict[str, Any] | None = None
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -152,6 +156,7 @@ class MountRunCoordinator:
             candidate=verified["candidate"],
             repo_patches=repo_patches,
             next_mode=next_mode,
+            report_sha256=verified["result"]["files"].get("artifacts/report.md"),
         )
 
     def settle_evaluation_output(
@@ -237,6 +242,10 @@ class MountRunCoordinator:
                 gate=gate,
                 promotion=promotion,
                 comparison=report,
+                # Preserve the binding from the exact marker verified above.
+                receipt={"request_sha256": result["request_sha256"]}
+                if "request_sha256" in result
+                else None,
             )
 
         raise ValueError(f"unsupported evaluation_kind: {kind!r}")

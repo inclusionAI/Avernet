@@ -3,8 +3,8 @@
 [Card selection](src/card.rs) validates declarations in AgentCard order.
 [YamlAgentResolver](src/yaml_registry.rs) loads the distributed registry,
 validates all entries against installed bindings and configured routes, and
-reads optional Bearer values from the host environment. It negotiates message
-deduplication and streaming tool extensions before providing the selected
+reads optional Bearer values from the host environment. It selects message
+deduplication and streaming Tools v2 before providing the selected
 interface to the [delivery application](../../application/bcs-app-a2a-delivery/CONTEXT.md#distributed-connector).
 Loading a registry requires no network client.
 

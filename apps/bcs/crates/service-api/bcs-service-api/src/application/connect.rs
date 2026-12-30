@@ -69,6 +69,18 @@ pub trait ConnectService: Send + Sync {
         request_auth: Option<RequestAuthHeaders>,
     ) -> ServiceResult<ConnectResult>;
 
+    /// Legacy ingress authenticated the caller as this Bot. The Connect
+    /// decision is unchanged; only delivery of a new approval event may use
+    /// the applicant Bot's verified ownership when no Human is present.
+    async fn create_connect_as_legacy_bot(
+        &self,
+        caller: &str,
+        to_bot: &str,
+        request_auth: Option<RequestAuthHeaders>,
+    ) -> ServiceResult<ConnectResult> {
+        self.create_connect(caller, to_bot, None, request_auth).await
+    }
+
     /// Owner (or auto) approves; same-tx builds edge(s) + back-fills request.edge_id.
     /// Returns created edge_ids. Idempotent on already-approved.
     ///

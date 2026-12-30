@@ -228,6 +228,8 @@ export interface BotEngineOption {
   tag?: BotEngineOptionTag;
   /** 声明该引擎在创建弹窗中需要展开的专属面板。 */
   createPanel?: 'agent-coding';
+  /** Cloud-only OpenClaw variant. The option value is a server-registered template type. */
+  openClawProfile?: boolean;
 }
 
 /** Bot 编辑页添加 Skill 时允许展示的来源。 */

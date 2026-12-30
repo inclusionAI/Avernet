@@ -22,6 +22,7 @@ Public BCS owns coordination contracts, services, adapters and reusable plugins;
 - [Chat gateway storage](migrations/README.md#chat-gateway-storage) covers session mapping, task IDs and upgrade prerequisites.
 - [Configured catalog labels](docs/catalog-labels.md): policy, Agent/Group omission, persistence, full publication and compatibility gates.
 - [Distributed coordination contracts](crates/service-api/bcs-service-api/src/port/repo/distributed/README.md) — portable contracts and provider status
+- Distributed blocking reads for [Worker wake signals](crates/services/bcs-dist-worker/README.md#shard-wake-reads), [Connector commands](crates/services/bcs-dist-store/src/dispatch/README.md#command-read-lifetime) and [live TaskFeed output](crates/services/bcs-dist-store/src/task_feed/README.md#live-follow).
 - [Retained membership amendment](specs/2026-11-20-retained-membership-lease/spec.md) — CAS termination, client clocks and 30-day storage retention
 - [Public-group Bot usage policy](specs/2026-12-16-public-group-bot-usage/verification.md) — Owner-only `/bots/{bot_id}/policy`; local acceptance recorded, with MySQL, live cross-service and rollback gaps called out.
 - [Runtime store plugin API](crates/plugin-api/bcs-store-api/README.md) — capability contracts and provider harnesses
@@ -33,12 +34,13 @@ Public BCS owns coordination contracts, services, adapters and reusable plugins;
 - [Distributed Gateway HTTP observations](crates/adapters/http/bcs-dist-gateway-http/README.md) — optional request, routing, service, stream and forwarding callbacks
 - [Distributed Connector engine](crates/services/bcs-dist-connector/src/lib.rs) — command processing, independent membership renewal and per-call actors
 - [Connector A2A delivery](crates/application/bcs-app-a2a-delivery/CONTEXT.md#distributed-connector) — host-injected bindings, [registry resolution](crates/auxiliary/bcs-a2a-client-support/CONTEXT.md) and first-event classification
-- [Distributed Worker runtime](crates/services/bcs-dist-worker/README.md) — generic processor, ownership, isolation and bounded recovery
+- [Distributed Worker runtime](crates/services/bcs-dist-worker/README.md) — generic processor, ownership, task failure handling and bounded recovery
 - [Distributed Cell routing and supervision](crates/services/bcs-cell-runtime/README.md) — versioned routing, per-Cell write grants and scoped runtime lifecycle
 - [Dispatch supervision](crates/services/bcs-dist-worker/src/supervisor/README.md) — durable remote obligations independent of Task termination
 - [Reliable distributed Inbox](crates/services/bcs-dist-store/src/inbox/README.md) — durable admission, consumption, scheduling and takeover enumeration
 - [Distributed immutable archive](crates/services/bcs-dist-store/src/archive/README.md) — public Result/Blob persistence and committed-effect evidence
-- [Committed TaskFeed](crates/services/bcs-dist-store/src/task_feed/README.md) — output replay, blocking Follow, snapshot publication and logical retention
+- [Direct A2A message and reply semantics](crates/services/bcs-direct-a2a-runner/CONTEXT.md#protocol-projection)
+- [Committed TaskFeed](crates/services/bcs-dist-store/src/task_feed/README.md) — append-only Session history, replay, blocking Follow and snapshot publication
 - [Distributed output projection](crates/services/bcs-dist-projection/README.md) — pure display transform, frozen quotas and replay accounting
 - [Distributed A2A output adapter](crates/adapters/output/bcs-dist-a2a-output/README.md) — Worker-side protocol formatting over neutral committed output
 - [Session deletion protocol](docs/session-delete-protocol.md)

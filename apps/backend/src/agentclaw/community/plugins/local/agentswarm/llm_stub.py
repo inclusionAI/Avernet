@@ -13,6 +13,7 @@ class StubLLMProvider:
     def __init__(self, script: list[str] | None = None) -> None:
         self._script = script or []
         self._calls = 0
+        self.requests: list[CompletionRequest] = []
 
     def set_script(self, script: list[str]) -> None:
         self._script = script
@@ -23,6 +24,7 @@ class StubLLMProvider:
         return self._calls
 
     async def complete(self, request: CompletionRequest) -> CompletionResponse:
+        self.requests.append(request)
         if self._calls < len(self._script):
             text = self._script[self._calls]
             self._calls += 1

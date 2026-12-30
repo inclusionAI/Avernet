@@ -33,6 +33,7 @@ from secbaas.community.api.bot_interaction import (
 )
 from secbaas.community.api.bot_runtime import (
     BotChatContext,
+    BotRunAbortService,
     BotRunner,
 )
 from secbaas.community.api.sse import StreamChunk
@@ -40,7 +41,6 @@ from secbaas.community.core.repository.api_gateway import APIKeyRepository
 from secbaas.community.core.repository.bot_run import BotRunRepository
 from secbaas.community.core.service.bcn.uplink import BcnUplinkCallback, UplinkClient
 from secbaas.community.core.service.bot_run import (
-    BotRunAbortSurface,
     build_caller_identity_metadata,
     extract_lifecycle_stage_from_tags,
     record_deliver_failure,
@@ -190,7 +190,7 @@ class DefaultBcnDownlinkService(BcnDownlinkService):
         uplink_client: UplinkClient,
         run_repository: BotRunRepository,
         interaction_service: BotInteractionService,
-        abort_surface: BotRunAbortSurface | None = None,
+        abort_service: BotRunAbortService | None = None,
     ):
         self._bot_runner = bot_runner
         self._api_key_repository = api_key_repository
@@ -198,7 +198,7 @@ class DefaultBcnDownlinkService(BcnDownlinkService):
         self._uplink_client = uplink_client
         self._run_repository = run_repository
         self._interaction_service = interaction_service
-        self._abort_surface = abort_surface
+        self._abort_service = abort_service
         self._uplink_callback = BcnUplinkCallback(uplink_client, run_repository)
 
     async def handle_interaction_resolve(
@@ -220,7 +220,7 @@ class DefaultBcnDownlinkService(BcnDownlinkService):
         """处理 chat.abort 请求
 
         按 ``(bot_id=to_bot.provider_bot_ref, session_id)`` 维度委派
-        ``BotRunAbortSurface.abort_runs_by_session`` 取消该 bot 在该 session 下所有
+        ``BotRunAbortService.abort_by_session_id`` 取消该 bot 在该 session 下所有
         RUNNING 的 run，并据结果返回：
 
         - 有可取消 run → 200 ``{aborted: true, aborted_run_ids: [...]}``，
@@ -247,11 +247,11 @@ class DefaultBcnDownlinkService(BcnDownlinkService):
             chat_abort_input.bcn_group_id,
         )
 
-        if self._abort_surface is None:
-            # 未注入 abort 接入面（如纯流式/测试装配）：best-effort 返回未取消，
+        if self._abort_service is None:
+            # 未注入 abort service（如纯流式/测试装配）：best-effort 返回未取消，
             # 不抛异常，保持下行链路稳定。
             logger.warning(
-                "[chat.abort] no abort surface wired, returning aborted=false "
+                "[chat.abort] no abort service wired, returning aborted=false "
                 "id=%s session_id=%s bot_id=%s",
                 chat_abort_input.id,
                 chat_abort_input.session_id,
@@ -259,8 +259,8 @@ class DefaultBcnDownlinkService(BcnDownlinkService):
             )
             return ChatAbortResult(aborted=False, aborted_run_ids=[])
 
-        outcome = await self._abort_surface.abort_runs_by_session(
-            chat_abort_input.session_id, bot_id
+        outcome = await self._abort_service.abort_by_session_id(
+            bot_id, chat_abort_input.session_id
         )
 
         if outcome.aborted_run_ids:

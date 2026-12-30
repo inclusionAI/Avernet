@@ -7,9 +7,10 @@ import { supportsBotSessionFavorites } from '@/domain/botEngine';
 import { formatCodingOtherSessionTitle } from '@/domain/conversation/codingSessionOwnership';
 import { isManagedConversationSection } from '@/domain/conversation/types';
 import { cn } from '@/utils/cn';
-import { Archive, ChevronRight } from 'lucide-react';
+import { AlertTriangle, Archive, ChevronRight, Loader2 } from 'lucide-react';
 import React from 'react';
 import { AvatarTile } from '../../components/AvatarTile';
+import { isCallerRuntimeBlocked } from '../hooks/useCallerConversationRuntime';
 import { useConversationInstanceRow } from '../hooks/useConversationInstanceScope';
 import type { ConversationBotItemProps } from './ConversationBotItem.types';
 import { ConversationBotItemActions } from './ConversationBotItemActions';
@@ -52,6 +53,7 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
   onRemoveFriend,
   replyingSessionId,
   createSessionPending = false,
+  callerRuntimeState,
   sessionActions,
 }: ConversationBotItemProps) {
   const isManaged = isManagedConversationSection(section);
@@ -68,6 +70,8 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
   const interactive = bot.chatable;
   // Bot 状态异常或好友服务 Bot 无 online 发布时，整行禁用并悬停提示原因。
   const { reason: unavailableReason, unavailable } = resolveBotUnavailable(bot, section);
+  const callerBlocked = !unavailable && !isOthers && isCallerRuntimeBlocked(callerRuntimeState);
+  const SessionArea = callerBlocked ? 'fieldset' : 'div';
   const canFavorite = supportsBotSessionFavorites(bot.engine);
   const [searchInputOpen, setSearchInputOpen] = React.useState(false);
   const localSearchKey = usesLocalCodingSessionSearch({ bot, section }, scope) ? sessionKey.trim() : '';
@@ -118,12 +122,11 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
     origin,
     scope,
     sessionKey,
-    expanded,
     unavailable,
     hasSessionControls,
     supportsArchives,
     searchMarked,
-    hasManagement: Boolean(onOpenBotManagement && bot.spaceId),
+    hasManagement: Boolean(onOpenBotManagement),
     canRemoveFriend: !isManaged && Boolean(onRemoveFriend),
   });
   const showArchiveEntry = supportsArchives && scope === 'all';
@@ -143,7 +146,7 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
     <div
       aria-disabled={unavailable || undefined}
       className={cn(
-        'group relative mx-2 flex min-h-10 items-center gap-2 rounded-md px-2 transition-colors',
+        'group relative mx-2 flex min-h-10 items-center gap-2 rounded-md pl-0 pr-2 transition-colors',
         'hover:bg-muted/60',
         unavailable && 'opacity-60',
       )}
@@ -160,9 +163,17 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
           !interactive && !unavailable && 'opacity-50',
         )}
       >
-        {/* 头像 24px(2026-10-26 回退 #2990 紧凑单行形态):槽位保持 36px 不动 →
-              会话行 ml-[52px]+pl-2 的 60px 标题起点几何契约不受影响。 */}
-        <span className="relative flex h-9 w-9 shrink-0 items-center justify-center">
+        {/* PRD：箭头在头像左侧，由行按钮统一展开/收起；44px 槽位加缩短的
+            左内边距保持会话标题 60px 对齐契约。不可用 Bot 保留空槽。 */}
+        <span className="flex h-9 w-11 shrink-0 items-center gap-2">
+          <ChevronRight
+            aria-hidden
+            className={cn(
+              'h-3 w-3 shrink-0 text-muted-foreground transition-transform',
+              expanded && interactive && !unavailable && 'rotate-90',
+              (!interactive || unavailable) && 'invisible',
+            )}
+          />
           <AvatarTile
             src={bot.avatarUrl}
             label={bot.displayName}
@@ -180,9 +191,8 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
           className={cn(
             // 名称/tag 以扣除操作区让位后的内容盒为响应基准；沿用发布分支的紧凑 gap-1。
             'flex min-w-0 flex-1 items-center gap-1 @container/conversation-bot-title',
-            // 发布分支已把渐隐区由 20px 收紧到 10px。收起按钮并入操作组后，
-            // 4/5 个按钮分别预留 112/138px；收起态 3/4 个按钮分别为 86/112px。
-            stripVisible
+            // 左侧展开箭头不占右侧操作组空间；预留宽度只按实际操作按钮计算。
+            stripVisible && !callerBlocked
               ? unavailable
                 ? 'pr-9'
                 : actionsPinned
@@ -199,8 +209,11 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
         >
           <span
             className={cn(
-              // 名称是主信息，保留最小可视宽；tag 使用剩余空间并优先收缩。
-              'min-w-12 truncate text-[13px] font-normal leading-[18px] tracking-[-0.08px] text-content-strong',
+              // 名称默认保留最小可视宽；Caller 狭窄行优先保住彩色身份标签。
+              'truncate text-[13px] font-normal leading-[18px] tracking-[-0.08px] text-content-strong',
+              bot.callType?.toLowerCase() === 'caller'
+                ? 'min-w-0 @min-[7rem]/conversation-bot-title:min-w-12'
+                : 'min-w-12',
               // 发布分支选中态回归中性深色，与会话选中胶囊保持一致。
               botSelected && !unavailable && 'text-foreground',
             )}
@@ -211,24 +224,32 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
           <ConversationBotRuntimeBadge
             bot={bot}
             className={cn(
-              stripVisible &&
+              stripVisible && !callerBlocked &&
                 'group-hover:hidden group-focus-within:hidden group-has-[[data-state=open]]:hidden [@media(hover:none)]:hidden',
-              // 仅不可用「更多」常驻时 badge 恒让位。展开态收起按钮现在只在 hover/键盘/
-              // 触屏/菜单打开时出现,由下方 group 变体按需让位,静默态不再为保留空间隐藏 badge。
+              // 不可用行的常驻管理动作仍优先于引擎徽章。
               stripVisible && unavailable && 'hidden',
               // 选中/展开行操作组常驻(2026-12-21):badge 恒让位给常驻操作组(拍板:让位隐藏,
               // 与不可用行同款;#3614 曾以此为由移除钉住,本次由选中+展开(至多两行)承担该代价)。
-              stripVisible && actionsPinned && 'hidden',
+              stripVisible && !callerBlocked && actionsPinned && 'hidden',
             )}
           />
         </div>
+        {!unavailable && callerRuntimeState === 'abnormal' && (
+          <AlertTriangle className={cn('h-4 w-4 shrink-0 text-warning', callerBlocked && (showMenu || showRemoveFriend) && 'mr-7')} aria-label="该 Bot 的对话服务异常，重启后可恢复">
+            <title>该 Bot 的对话服务异常，重启后可恢复</title>
+          </AlertTriangle>
+        )}
+        {!unavailable && (callerRuntimeState === 'creating' || callerRuntimeState === 'preparing' || callerRuntimeState === 'restarting') && (
+          <Loader2 className={cn('h-4 w-4 shrink-0 animate-spin text-primary', callerBlocked && (showMenu || showRemoveFriend) && 'mr-7')} aria-label="正在准备或恢复专属对话服务">
+            <title>{callerRuntimeState === 'restarting' ? '对话服务重启中' : callerRuntimeState === 'preparing' ? '正在为你准备专属对话服务，完成后即可开始对话' : '正在创建会话'}</title>
+          </Loader2>
+        )}
       </Button>
-      {stripVisible && (
+      {stripVisible && (!callerBlocked || showMenu || showRemoveFriend) && (
         <ConversationBotItemActions
           bot={bot}
-          expanded={expanded}
           isOthers={isOthers}
-          unavailable={unavailable}
+          unavailable={unavailable || callerBlocked}
           pinned={actionsPinned}
           filterActive={filterActive}
           searchVisible={searchVisible}
@@ -242,7 +263,6 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
           scope={scope}
           onOriginChange={onOriginChange}
           onScopeChange={onScopeChange}
-          onCollapse={handleToggle}
           onCreateSession={onCreateSession}
           createSessionPending={createSessionPending}
           onSearchToggle={handleSearchToggle}
@@ -262,7 +282,12 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
         // 展开区不再整体缩进:session 行(dmore 平齐化 1:1)自带全宽行槽,交互热区在行内部分级。
         // 首帧 2px 下落淡入(2026-10-22 体验精修二轮):展开是「自 Bot 行生长出来」,
         // 而非瞬现的独立列表;reduced-motion 由 global.css 静止。
-        <div aria-label={`会话列表：${bot.displayName}`} className="conversation-area-in">
+        <SessionArea disabled={callerBlocked || undefined} aria-disabled={callerBlocked || undefined} aria-label={`会话列表：${bot.displayName}`} className={cn('conversation-area-in min-w-0', callerBlocked && 'pointer-events-none opacity-50')}>
+          {(callerRuntimeState === 'preparing' || callerRuntimeState === 'creating') && !isOthers && (
+            <div className="ml-12 flex items-center gap-2 px-2 py-2 text-xs text-muted-foreground">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" /> 新会话 · {callerRuntimeState === 'preparing' ? '准备中' : '创建中'}
+            </div>
+          )}
           {searchInputVisible && (
             <>
               {instanceRow && <instanceRow.capability.InstancePicker botId={bot.botId} />}
@@ -348,7 +373,7 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
               </Button>
             </div>
           )}
-        </div>
+        </SessionArea>
       )}
     </div>
   );

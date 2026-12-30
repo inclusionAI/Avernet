@@ -43,6 +43,7 @@ from agentclaw.community.core.devices.services.device_instance_service import (
 from agentclaw.community.core.devices.services.device_provider_router_mixin import (
     DeviceProviderRouterMixin,
 )
+from agentclaw.community.core.workspace.runtime_identity import is_openclaw_profile
 from agentclaw.community.core.devices.services.device_service import (
     BAAS_DEVICE_PROVIDER,
     DeviceService,
@@ -234,6 +235,8 @@ class DeviceServiceRouter(DeviceProviderRouterMixin, DeviceService):
         """
         staff_id = operator.staff_id
 
+        if device_provider is None and is_openclaw_profile(engine, template_type):
+            device_provider = BAAS_DEVICE_PROVIDER
         if device_provider is not None:
             # restart 会传入历史 provider；显式 provider 有值时直接按该 provider 路由。
             if device_provider not in self._providers:

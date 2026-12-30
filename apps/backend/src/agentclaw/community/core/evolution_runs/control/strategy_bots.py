@@ -5,9 +5,10 @@ from __future__ import annotations
 import hashlib
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
+from avernet_evolution.workspace import validate_workspace
 from injector import ProviderOf
 
 from agentclaw.community.core.bot_management.manifest_seam import ManifestCreationSeam
@@ -36,11 +37,26 @@ class StrategyBotError(Exception):
     """Safe error code for a strategy response."""
 
 
+def validate_bot_workspace(spec: dict, request: dict) -> None:
+    """Admit one scoped Genome archive, bound to the same rules as the frozen Bot."""
+    rules = (spec.get("bot_experience") or {}).get("allowed_genes")
+    items = request.get("workspace_v1")
+    validate_workspace(items)
+    if (
+        not rules
+        or (spec.get("params") or {}).get("allowed_genes") != rules
+        or "attachments" in request
+        or [item["name"] for item in items] != ["genome.zip"]
+    ):
+        raise ValueError("invalid Bot workspace")
+
+
 class StrategyBotLease:
     def __init__(
         self,
         *,
         source: str,
+        bot_sources: Mapping[str, str] | None = None,
         namespace: str,
         platform: ProviderOf[BotPlatform],
         bots: ProviderOf[BotRepository],
@@ -52,6 +68,7 @@ class StrategyBotLease:
         instructions: Callable[[str], str],
     ):
         self.source, self.namespace = source, namespace
+        self.bot_sources = dict(bot_sources or {})
         self.platform, self.bots, self.manifests = platform, bots, manifests
         self.storage, self.spawn_identity = storage, spawn_identity
         self.repo_scope, self.bot_scope, self.instructions = (
@@ -64,12 +81,39 @@ class StrategyBotLease:
         partition = hashlib.sha256(f"{self.namespace}/{scope}".encode()).hexdigest()
         return f"rsi/strategy-bots/{partition}/"
 
+    def source_for(self, spec: dict[str, Any]) -> str:
+        if spec.get("scope") == self.bot_scope:
+            api = spec.get("api") or {}
+            if api.get("owner_source") is True:
+                exp = spec.get("bot_experience") or {}
+                owner = spec["operator"]
+                target = api["request"]["target"]
+                if not (
+                    owner
+                    and owner
+                    == api.get("owner")
+                    == exp.get("owner_id")
+                    == exp.get("entity_id")
+                    == exp.get("actor_id")
+                    and exp.get("draft_only") is True
+                    and exp.get("bot_type") == "service"
+                    and target.get("kind") == "bot"
+                    and exp.get("bot_id")
+                    and target.get("bot_id")
+                    in (exp["bot_id"], f"{exp['bot_id']}:{owner}")
+                ):
+                    raise StrategyBotError("strategy_identity_mismatch")
+                return f"{exp['bot_id']}:{owner}"
+            return self.bot_sources.get(spec["operator"], self.source)
+        return self.source
+
     def _identity(self, row: dict[str, Any]) -> tuple[str, str, str, BotId]:
         spec = row["payload"]["spec"]
-        owner = identity_owner(self.source, spec["operator"])
+        address = self.source_for(spec)
+        owner = identity_owner(address, spec["operator"])
         if (
             row["scope"] not in (self.bot_scope, self.repo_scope)
-            or spec.get("strategy_identity") != self.source
+            or spec.get("strategy_identity") != address
             or row["payload"].get("operator") != owner
             or spec.get("scope") != row["scope"]
             or (
@@ -80,7 +124,7 @@ class StrategyBotLease:
             or not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", row["id"])
         ):
             raise StrategyBotError("strategy_identity_mismatch")
-        source = self.source.partition(":")[0]
+        source = address.partition(":")[0]
         key, child = self.spawn_identity(self._prefix(row["scope"]) + row["id"])
         if not child or child in (
             source,
@@ -101,9 +145,7 @@ class StrategyBotLease:
             raise StrategyBotError("strategy_child_mismatch")
         return bot
 
-    def acquire(self, row: dict[str, Any]) -> dict | None:
-        """Only called for a validated request. A pending creation is polled on the next tick."""
-        owner, source, key, child = self._identity(row)
+    def _check_source(self, row, source, owner):
         origin = self.bots.get().get_by_id_and_owner(source, owner)
         if (
             not origin
@@ -111,6 +153,14 @@ class StrategyBotLease:
             or origin.get("owner_id") != owner
         ):
             raise StrategyBotError("strategy_source_unavailable")
+        if (row["payload"]["spec"].get("api") or {}).get("owner_source"):
+            if origin.get("bot_id") != source or origin.get("bot_type") != "service":
+                raise StrategyBotError("strategy_source_unavailable")
+
+    def acquire(self, row: dict[str, Any]) -> dict | None:
+        """Only called for a validated request. A pending creation is polled on the next tick."""
+        owner, source, key, child = self._identity(row)
+        self._check_source(row, source, owner)
         manifests = self.manifests.get()
         job = manifests.find_job(entity_id=owner, bot_id=child)
         platform = self.platform.get()

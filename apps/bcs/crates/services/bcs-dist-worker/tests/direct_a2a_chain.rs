@@ -178,6 +178,7 @@ impl DistAgentResolver for AgentRoute {
     async fn resolve(&self, target: &AgentId) -> Result<ResolvedAgent, String> {
         assert_eq!(target.0, "analyst");
         Ok(ResolvedAgent {
+            required_extensions: vec![],
             interface: A2aInterface {
                 url: self.0.clone(),
                 tenant: None,
@@ -445,20 +446,15 @@ async fn direct_rounds(seconds: u32) {
         let rejected = send(&restarted, "too late", Some(sid), None).await;
         assert!(rejected.get("error").is_some(), "{rejected}");
         assert_eq!(f.model.key_deadlines(), deadlines);
-        use bcs_service_api::port::repo::distributed::task_feed::*;
         f.model.advance(Duration::from_millis(deadline - 1));
         let session = Sid(sid.into());
         let events = f.model.range(&f.layout.ev(&session).unwrap(), std::ops::Bound::Unbounded,
             std::ops::Bound::Unbounded, std::num::NonZeroU32::new(2).unwrap(), false).await.unwrap();
-        let second: OutputEvent = serde_json::from_slice(&events.entries[1].fields["event"]).unwrap();
-        let request = RetentionRequest { sid: session, keep_from: second.id };
-        assert_eq!(f.feed.trim(request).await.unwrap(), TrimOutcome::Trimmed);
-        let deadlines = f.model.key_deadlines();
-        for kind in ["task-retention", "output-trim"] {
-            assert!(deadlines.keys().any(|key| key.contains(&format!(":{kind}:"))), "{kind}");
-            assert!(deadlines.iter().filter(|(key, _)| key.contains(&format!(":{kind}:")))
-                .all(|(_, at)| *at == expected), "{kind}");
-        }
+        assert_eq!(events.entries.len(), 2);
+        let earliest: OutputEvent = serde_json::from_slice(&events.entries[0].fields["event"]).unwrap();
+        assert_eq!(earliest.tid.0, tid);
+        assert!(matches!(earliest.body, OutputBody::Status { status: TaskStatus::Working, .. }));
+        assert_eq!(f.model.key_deadlines(), deadlines);
         f.model.advance(Duration::from_millis(1));
         f.clock.0.store(deadline as i64, Ordering::SeqCst);
         assert!(rpc(&app, "GetTask", json!({"id":tid})).await.get("error").is_some());
@@ -500,14 +496,14 @@ async fn cancellation_releases_the_queue_on_confirmation_or_grace_without_changi
     for (terminal_kind, grace_due, assignment) in [
         (None, true, AtDeadline),
         (None, true, TooLate),
-        (Some(AgentEventKind::Error), false, DuringGrace),
+        (Some(AgentEventKind::Terminal { status: TerminalStatus::Canceled }), false, DuringGrace),
         (None, true, DuringGrace),
-        (Some(AgentEventKind::Error), false, BeforeCancel),
-        (Some(AgentEventKind::Error), true, BeforeCancel),
-        (Some(AgentEventKind::Final), true, BeforeCancel),
+        (Some(AgentEventKind::Terminal { status: TerminalStatus::Canceled }), false, BeforeCancel),
+        (Some(AgentEventKind::Terminal { status: TerminalStatus::Canceled }), true, BeforeCancel),
+        (Some(AgentEventKind::Terminal { status: TerminalStatus::Completed }), true, BeforeCancel),
         (None, true, BeforeCancel),
         (None, true, AfterRelease),
-        (Some(AgentEventKind::Final), false, AfterRelease),
+        (Some(AgentEventKind::Terminal { status: TerminalStatus::Completed }), false, AfterRelease),
     ] {
         let f = Fixture::with_shards(
             Arc::new(RunnerRegistry::new(DirectA2aRunner)),
@@ -558,7 +554,7 @@ async fn cancellation_releases_the_queue_on_confirmation_or_grace_without_changi
         assert!(f.dispatch.get(&next_did).await.unwrap().is_none());
         let timeout = terminal_kind.is_none();
         if let Some(kind) = terminal_kind {
-            let state = if kind == AgentEventKind::Final { "completed" } else { "canceled" };
+            let state = if matches!(kind, AgentEventKind::Terminal { status: TerminalStatus::Completed }) { "completed" } else { "canceled" };
             let Report::Key(terminal) = DistConnectorRules.report(
                 &old.view,
                 &mut ReportCursor { enqueued_at_ms: 3000, holder_epoch: HolderEpoch(1), last_seq: InputSeq(1) },

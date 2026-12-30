@@ -54,6 +54,19 @@ pub struct Recorder {
     before_mutate: Mutex<Option<(String, WriteCondition, JsonMutation)>>,
     deny: Mutex<Option<StoreCapability>>,
     missing_group_on_read: std::sync::atomic::AtomicBool,
+    pub early_empty: std::sync::atomic::AtomicBool,
+    pub simulate_idle: std::sync::atomic::AtomicBool,
+    /// Per-key remaining `stream.range` error injections.
+    pub fail_range: Mutex<std::collections::HashMap<String, usize>>,
+    /// Number of currently active `stream.read` futures (decrements on drop/abort).
+    pub reads_in_flight: Arc<std::sync::atomic::AtomicUsize>,
+    /// Number of `stream.read` futures dropped before normal return (aborted).
+    pub reads_aborted: Arc<std::sync::atomic::AtomicUsize>,
+    /// Notified each time a `stream.read` starts.
+    pub read_entered: Arc<tokio::sync::Notify>,
+    /// When set, every `create_group` waits here before it reaches the model,
+    /// so a test can make several creations overlap.
+    pub create_group_gate: Mutex<Option<Arc<tokio::sync::Barrier>>>,
 }
 
 impl Recorder {
@@ -306,7 +319,52 @@ impl StreamStorePlugin for Recorder {
         run!(self.write("stream.append", key), self.model.append(key, id, fields).await)
     }
     async fn read(&self, streams: &[StreamRead], options: ReadOptions) -> StoreResult<Vec<StreamBatch>> {
-        self.model.read(streams, options).await
+        let key = streams.first().map(|s| s.key.as_str()).unwrap_or("");
+        self.read("stream.read", key);
+        struct ReadGuard {
+            in_flight: Arc<std::sync::atomic::AtomicUsize>,
+            aborted: Arc<std::sync::atomic::AtomicUsize>,
+            completed: bool,
+        }
+        impl Drop for ReadGuard {
+            fn drop(&mut self) {
+                self.in_flight.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+                if !self.completed {
+                    self.aborted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }
+            }
+        }
+        self.reads_in_flight.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.read_entered.notify_waiters();
+        let mut guard = ReadGuard {
+            in_flight: self.reads_in_flight.clone(),
+            aborted: self.reads_aborted.clone(),
+            completed: false,
+        };
+        if self.simulate_idle.load(std::sync::atomic::Ordering::SeqCst) {
+            tokio::time::sleep(options.block.unwrap()).await;
+            guard.completed = true;
+            return Ok(streams
+                .iter()
+                .map(|s| StreamBatch {
+                    key: s.key.clone(),
+                    page: StreamPage { entries: Vec::new(), recovery: None },
+                })
+                .collect());
+        }
+        if self.early_empty.load(std::sync::atomic::Ordering::SeqCst) && key.ends_with(":p0") {
+            guard.completed = true;
+            return Ok(streams
+                .iter()
+                .map(|s| StreamBatch {
+                    key: s.key.clone(),
+                    page: StreamPage { entries: Vec::new(), recovery: None },
+                })
+                .collect());
+        }
+        let result = self.model.read(streams, options).await;
+        guard.completed = true;
+        result
     }
     async fn range(
         &self,
@@ -316,6 +374,14 @@ impl StreamStorePlugin for Recorder {
         limit: NonZeroU32,
         reverse: bool,
     ) -> StoreResult<StreamPage> {
+        self.read("stream.range", key);
+        {
+            let mut fail = self.fail_range.lock().unwrap();
+            if let Some(left) = fail.get_mut(key) && *left > 0 {
+                *left -= 1;
+                return Err(StoreError::NotApplied("injected range failure".into()));
+            }
+        }
         StreamStorePlugin::range(&self.model, key, start, end, limit, reverse).await
     }
     async fn trim(&self, key: &str, policy: TrimPolicy) -> StoreResult<TrimResult> {
@@ -323,6 +389,10 @@ impl StreamStorePlugin for Recorder {
     }
     async fn create_group(&self, key: &str, group: &str, start: GroupStart) -> StoreResult<GroupCreateOutcome> {
         self.read("stream.create_group", key);
+        let gate = self.create_group_gate.lock().unwrap().clone();
+        if let Some(gate) = gate {
+            gate.wait().await;
+        }
         self.model.create_group(key, group, start).await
     }
     async fn read_group(
@@ -333,12 +403,20 @@ impl StreamStorePlugin for Recorder {
         options: ReadOptions,
     ) -> StoreResult<Vec<StreamEntry>> {
         self.read("stream.read_group", key);
+        if self.simulate_idle.load(std::sync::atomic::Ordering::SeqCst) {
+            tokio::time::sleep(options.block.unwrap()).await;
+            return Ok(Vec::new());
+        }
+        if self.early_empty.load(std::sync::atomic::Ordering::SeqCst) && key.ends_with(":p0") {
+            return Ok(Vec::new());
+        }
         if self.missing_group_on_read.swap(false, std::sync::atomic::Ordering::SeqCst) {
             return Err(StoreError::GroupMissing);
         }
         self.model.read_group(key, group, consumer, options).await
     }
     async fn ack(&self, key: &str, group: &str, ids: &[StreamId]) -> StoreResult<u64> {
+        self.read("stream.ack", key);
         self.model.ack(key, group, ids).await
     }
     async fn claim_idle(
@@ -350,6 +428,7 @@ impl StreamStorePlugin for Recorder {
         start: Option<StreamId>,
         limit: NonZeroU32,
     ) -> StoreResult<ClaimPage> {
+        self.read("stream.claim_idle", key);
         self.model.claim_idle(key, group, consumer, min_idle, start, limit).await
     }
 }
@@ -372,6 +451,28 @@ pub fn instance(node: &str) -> Instance {
     Instance {
         node: node.into(),
         incarnation: "1794370950000".into(),
+    }
+}
+
+pub fn partition_claim(partition: u32, node: &str, epoch: u64) -> ShardClaim {
+    ShardClaim {
+        shard: ShardId(partition),
+        owner: ShardOwner {
+            instance: instance(node),
+            epoch: WorkerEpoch(epoch),
+        },
+    }
+}
+
+pub fn assignment(
+    partition: u32,
+    node: &str,
+    epoch: u64,
+    resume_cursor: Option<&str>,
+) -> PartitionAssignment {
+    PartitionAssignment {
+        claim: partition_claim(partition, node, epoch),
+        resume_cursor: resume_cursor.map(str::to_owned),
     }
 }
 
@@ -406,6 +507,7 @@ pub fn dispatch_spec(did: &Did) -> DispatchSpec {
 
 pub fn remote() -> RemoteTaskRef {
     RemoteTaskRef {
+        hitl: false,
         task_id: "rt-77c2".into(),
         context_id: Some("ctx-91".into()),
     }
@@ -597,6 +699,7 @@ impl WorkerFixture {
                 phase: DispatchPhase::Created,
                 remote: None,
                 direct_message: None,
+                rejected_input: None,
                 confirmed_input_through: None,
                 cancellation: CancelObservation::NotSent,
                 outcome: None,
@@ -693,7 +796,7 @@ impl WorkerFixture {
 fn source() -> EffectSource {
     let sid = Sid("s0042.7f3a9c".into());
     EffectSource {
-        control_revision: None,
+        require_current_owner: false,
         commit: CommitReceipt {
             sid: sid.clone(),
             owner: ShardOwner { instance: instance("worker-07"), epoch: WorkerEpoch(13) },
@@ -756,6 +859,7 @@ impl DispatchControlPort for WorkerFixture {
 #[derive(Default, Clone)]
 pub struct MemoryOwners {
     pub records: Arc<Mutex<BTreeMap<u32, ShardRecord>>>,
+    pub last_handoff_id: Arc<Mutex<BTreeMap<u32, RequestId>>>,
 }
 
 impl MemoryOwners {
@@ -814,7 +918,9 @@ impl ShardLeasePort for MemoryOwners {
         let Some(record) = records.get(&request.from.shard.0).cloned() else {
             return Ok(HandoffOutcome::Fenced);
         };
-        if record.handoff.as_ref().is_some_and(|h| h.request_id == request.request_id) {
+        if record.handoff.as_ref().is_some_and(|h| h.request_id == request.request_id)
+            || self.last_handoff_id.lock().unwrap().get(&request.from.shard.0) == Some(&request.request_id)
+        {
             return Ok(HandoffOutcome::Accepted(record));
         }
         if record.claim != request.from {
@@ -839,6 +945,10 @@ impl ShardLeasePort for MemoryOwners {
             }),
         };
         records.insert(request.from.shard.0, next.clone());
+        self.last_handoff_id
+            .lock()
+            .unwrap()
+            .insert(request.from.shard.0, request.request_id);
         Ok(HandoffOutcome::Accepted(next))
     }
     async fn source_done(&self, target: &ShardClaim, id: &RequestId) -> Result<bool, PortError> {

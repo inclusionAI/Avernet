@@ -34,6 +34,7 @@ modules that import it. Built from the actual import graph.
 
 - `agentclaw.community.api`
 - `agentclaw.community.core.bot_management`
+- `agentclaw.community.core.evolution_runs`
 - `agentclaw.community.plugins.local`
 
 ## `agentclaw.community.core.aicoding`
@@ -363,6 +364,7 @@ _No dependents in the boundary-significant set._
 - `agentclaw.community.core.desktop_bot`
 - `agentclaw.community.core.devices`
 - `agentclaw.community.core.engine_runtime`
+- `agentclaw.community.core.evolution_runs`
 - `agentclaw.community.core.expert_chat`
 - `agentclaw.community.core.repository`
 - `agentclaw.community.core.skill_center`

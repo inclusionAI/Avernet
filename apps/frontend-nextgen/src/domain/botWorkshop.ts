@@ -40,6 +40,7 @@ export interface BotLock {
 
 export interface BotRuntimeDomain extends BotRuntime {
   engine: string;
+  profileLabel?: string;
   capabilityProfile: {
     canPublish: boolean;
     canEdit: boolean;
@@ -98,6 +99,7 @@ export interface BotDomain {
   needsEditLock?: boolean;
   /** Bot 级协作关系；运行态不要求编辑锁，但仍允许管理已有协作锁。 */
   hasCollaborators?: boolean;
+  needsSpaceMigration?: boolean;
   /** 客户端重启追踪标记：coding 重启为异步 journal，在库存读到过渡态前保持「重启中」展示。 */
   pendingRestart?: BotRestartTracking;
   completeness: BotCompleteness;
@@ -322,7 +324,7 @@ export function canCopyBot(
   enabled: boolean;
   disabledReason?: string;
 } {
-  if (bot.runtime?.engine !== 'openclaw') return { visible: false, enabled: false };
+  if (bot.runtime?.engine !== 'openclaw' || bot.runtime.profileLabel) return { visible: false, enabled: false };
   const isOwner = Boolean(currentUserId && bot.ownerId === currentUserId);
 
   // 个人 Bot(非服务):仅 owner 可复制。
@@ -386,7 +388,8 @@ export type BotManagementVerb =
   | 'engine_restart'
   | 'upgrade'
   | 'open_folder'
-  | 'activate';
+  | 'activate'
+  | 'leave_collaboration';
 
 /** 重启发布的发布阶段：仅 prestable/online 存在已发布 runtime（Avernet #1911 词表口径）。 */
 export type BotPublishRestartStage = 'prestable' | 'online';

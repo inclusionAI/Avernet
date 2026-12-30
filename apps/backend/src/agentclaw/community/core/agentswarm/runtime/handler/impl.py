@@ -590,6 +590,7 @@ class SwarmRunHandler:
             termination_reason=term,
             final_answer=outcome.get("finish_answer")
             if term == TerminationReason.FINISH else None,
+            error=outcome.get("error"),
             claim_epoch=claim_epoch,
         )
         if not ok:

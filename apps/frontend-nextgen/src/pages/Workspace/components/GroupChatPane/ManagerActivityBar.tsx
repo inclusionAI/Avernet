@@ -21,7 +21,7 @@ export function ManagerActivityBar({ items, ...actions }: { items: BotActivityIt
             <span className="flex size-3.5 shrink-0 items-center justify-center" aria-hidden>
               <span className="size-1.5 rounded-full bg-primary" />
             </span>
-            <span>{replying.length > 0 ? 'Manager 处理中' : 'Manager 有待处理消息'}</span>
+            <span>{!actions.onAbortBot && '上次加载时 · '}{replying.length > 0 ? 'Manager 处理中' : 'Manager 有待处理消息'}</span>
           </div>
           <div className="flex shrink-0 items-center gap-1">
             {queuedCount > 0 ? (

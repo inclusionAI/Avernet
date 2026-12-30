@@ -127,11 +127,8 @@ test('打开创建表单时按需加载模型，并展示模型与超时时间�
   expect(screen.getByLabelText('超时时间（秒）')).toHaveValue(1800);
 });
 
-test('compact 时任务卡片退回单列，否则多列栅格', () => {
-  const gridClassName = (ui: { container: HTMLElement }) =>
-    ui.container.querySelector('.grid')?.className ?? '';
-
-  const expanded = render(
+test('卡片栅格按容器断点换列(640px 2 列、1000px 3 列)，不再依赖 compact 开关', () => {
+  const { container } = render(
     <RoutinePanel
       routines={[routine]}
       editable
@@ -141,21 +138,11 @@ test('compact 时任务卡片退回单列，否则多列栅格', () => {
       onDelete={jest.fn()}
     />,
   );
-  expect(gridClassName(expanded)).toContain('xl:grid-cols-3');
-
-  const compact = render(
-    <RoutinePanel
-      routines={[routine]}
-      editable
-      compact
-      onLoadModels={loadModels}
-      onSave={jest.fn()}
-      onToggle={jest.fn()}
-      onDelete={jest.fn()}
-    />,
-  );
-  expect(gridClassName(compact)).not.toContain('grid-cols-3');
-  expect(gridClassName(compact)).not.toContain('grid-cols-2');
+  const grid = container.querySelector('.grid');
+  expect(grid).not.toBeNull();
+  // jsdom 无布局,断言类名携带的容器断点而非实际渲染列数
+  expect(grid?.className).toContain('@min-[640px]:grid-cols-2');
+  expect(grid?.className).toContain('@min-[1000px]:grid-cols-3');
 });
 
 test('卡片用 #F8F8F8 画布底色，内容与操作药丸之间有分割线', () => {

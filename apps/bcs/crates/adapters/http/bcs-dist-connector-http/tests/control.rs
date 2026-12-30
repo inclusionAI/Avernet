@@ -37,6 +37,7 @@ fn request() -> HandoffRequest {
         from: claim("a", 1),
         target: instance("b"),
         grace: Duration::from_secs(1),
+        resume_cursor: None,
     }
 }
 struct Connector;

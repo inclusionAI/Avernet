@@ -221,6 +221,31 @@ it.each(['not_sent', 'unknown'] as const)('distinguishes a dispatch %s from a mi
   else expect((await f.tasks.schedule.row(value.taskId))?.capacity_state).toBe('releasing');
 });
 
+it.each([
+  { reason: 'ticket still valid', invalidatedAt: null },
+  { reason: 'active execution', state: 'running' },
+  { reason: 'known execution job', jobId: 'job' },
+  { reason: 'known Step job', stepJob: 'job' },
+  { reason: 'different execution', stepExecution: 'e2' },
+  { reason: 'other failure', code: 'AGENT_LEASE_EXPIRED' },
+] as const)('does not waive the exit check for $reason', async scenario => {
+  const f = await fixture();
+  await f.route(true);
+  const value = task('dispatch-guard');
+  const { invalidatedAt, state, jobId, stepJob, stepExecution, code } = {
+    invalidatedAt: 10, state: 'ended', jobId: null, stepJob: null, stepExecution: 'e1', code: 'AIS_DISPATCH_FAILED', ...scenario,
+  };
+  value.executionNo = 1;
+  value.execution = { executionId: 'e1', dispatchState: 'unknown', state, invalidatedAt, jobId } as RecoveryStoredTask['execution'];
+  value.executionRetry = { executionId: 'e1', retryAt: Date.now() - 1, failures: 1 };
+  await f.create(value);
+  await f.db.exec("INSERT INTO ce_steps (task_id, step_id, step_no, step_type, command, status, bot_run_id, error_code, ext_json) VALUES (?, ?, -1, 'agent_execution', 'recovery', 'failed', ?, ?, ?)",
+    [value.taskId, 'dispatch-guard-AIS-1', stepJob, code, JSON.stringify({ executionId: stepExecution })]);
+  const ended = vi.fn(async () => false);
+  expect(await f.tasks.reconcileExecution(value.taskId, ended)).toBe(false);
+  expect(ended.mock.calls).toEqual(stepJob ? [[stepJob]] : []);
+});
+
 it.each([true, false])('retains exit evidence across generations when the first Step exists=%s', async registered => {
   const f = await fixture(); const value = task('generations');
   value.execution = { executionId: 'e1', state: 'ended', jobId: null, dispatchState: 'not_sent' } as RecoveryStoredTask['execution'];

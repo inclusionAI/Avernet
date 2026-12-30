@@ -648,8 +648,18 @@ impl MessageDeliveryRepoPort for MySqlMessageStore {
     async fn bounded_contexts(&self, carrier: &str, limit: usize) -> Result<BoundDeliveryContexts, MessageDeliveryRepoError> {
         let count = self.db.query(DbStatement::with_params("SELECT COUNT(*) AS total FROM bcs_message_deliveries WHERE env = ? AND bound_to_delivery_id = ? AND status = 'bound'", vec![self.env.as_str().into(), carrier.into()])).await.map_err(storage)?;
         let total: i64 = db_get_column(count.first().ok_or_else(|| storage("missing bound count"))?, "total").map_err(storage)?;
-        let mut rows = self.db.query(DbStatement::with_params("SELECT * FROM bcs_message_deliveries WHERE env = ? AND bound_to_delivery_id = ? AND status = 'bound' AND COALESCE(JSON_EXTRACT(semantic_projection_json, '$.required_context'), false) != true ORDER BY source_session_seq DESC, delivery_id DESC LIMIT ?", vec![self.env.as_str().into(), carrier.into(), (limit.min(1025) as i64).into()])).await.map_err(storage)?.into_iter().map(row_to_delivery).collect::<Result<Vec<_>, _>>()?;
-        rows.extend(self.db.query(DbStatement::with_params("SELECT * FROM bcs_message_deliveries WHERE env = ? AND bound_to_delivery_id = ? AND status = 'bound' AND JSON_EXTRACT(semantic_projection_json, '$.required_context') = true", vec![self.env.as_str().into(), carrier.into()])).await.map_err(storage)?.into_iter().map(row_to_delivery).collect::<Result<Vec<_>, _>>()?);
+        // Compare before COALESCE: MariaDB can otherwise coerce JSON true to
+        // the string 'true' and include a required delivery in both queries.
+        const REQUIRED: &str = "COALESCE(JSON_EXTRACT(semantic_projection_json, '$.required_context') = true, false)";
+        const BOUND: &str = "SELECT * FROM bcs_message_deliveries WHERE env = ? AND bound_to_delivery_id = ? AND status = 'bound'";
+        let mut rows = self.db.query(DbStatement::with_params(
+            format!("{BOUND} AND NOT {REQUIRED} ORDER BY source_session_seq DESC, delivery_id DESC LIMIT ?"),
+            vec![self.env.as_str().into(), carrier.into(), (limit.min(1025) as i64).into()],
+        )).await.map_err(storage)?.into_iter().map(row_to_delivery).collect::<Result<Vec<_>, _>>()?;
+        rows.extend(self.db.query(DbStatement::with_params(
+            format!("{BOUND} AND {REQUIRED}"),
+            vec![self.env.as_str().into(), carrier.into()],
+        )).await.map_err(storage)?.into_iter().map(row_to_delivery).collect::<Result<Vec<_>, _>>()?);
         rows.sort_by(|a,b| (b.source_session_seq, &b.delivery_id).cmp(&(a.source_session_seq, &a.delivery_id)));
         Ok(BoundDeliveryContexts { rows, total: total as u64 })
     }

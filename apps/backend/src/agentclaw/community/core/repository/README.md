@@ -108,6 +108,29 @@ algorithm and count actual SQL in
 `tests/community/repository/bot/test_metadata_locators.py`; production latency
 and the target database execution plan still require environment validation.
 
+### Bot search query paths
+
+`BotSearchQueries` (`implementations/bot/search.py`, mixed into
+`BotRepository.search_bots`) and `TemplateBotRepository.query` push filtering and
+pagination into narrow-key SQL without changing responses. General, service and
+personal searches keep the `ac_bot_publish` 1:N join and
+`(ac_bots.gmt_create DESC, ac_bot_publish.gmt_create DESC)` order; only desktop
+searches without `service_status_list` skip publish and return `publish: null`.
+Provider filtering uses correlated `EXISTS`; collaborator-only and
+service-status filters use inner joins. Page keys are selected first and
+hydrated second, with `LIMIT page_size + 1` deriving `total` on boundary pages
+and a flat `COUNT(*)` otherwise. Template search applies `search`,
+`outdated_before` and `stage` filters before stage expansion in the single
+windowed statement; an unknown stage issues no query.
+
+The composite index `idx_bots_search_gc` on
+`ac_bots (avernet_tenant, env, bot_type, is_delete, gmt_create)` is mirrored in
+the ORM and applied only by the operator SQL
+`core/bot_management/sql/2026_12_29_search_bots_gmt_create_index.sql` (never at
+application startup; an equivalent leading-column index is skipped and a
+differing existing `idx_bots_search_gc` stops for review). Queries do not depend
+on it.
+
 ## The contract is enforceable
 
 Every Protocol member carries `@abstractmethod` and every implementation declares
@@ -305,6 +328,7 @@ provides:
   - TaskDiscoveryLockRepositoryProtocol
   - TaskArtifactRepositoryProtocol
   - TodoRepositoryProtocol
+  - TodoFollowerRepositoryProtocol
   - TodoAutoImportRepositoryProtocol
   - TodoBotTeamReviewNotificationRepositoryProtocol
   - TodoTemplateRepositoryProtocol
@@ -416,6 +440,7 @@ provides:
   - TaskDiscoveryLockRepository
   - TaskArtifactRepository
   - TodoRepository
+  - TodoFollowerRepository
   - TodoAutoImportRepository
   - TodoBotTeamReviewNotificationRepository
   - TodoTemplateRepository

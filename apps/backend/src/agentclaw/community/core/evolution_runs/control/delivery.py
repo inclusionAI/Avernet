@@ -35,11 +35,15 @@ def save_draft(registry, bot, rev, snapshot, review):
         rev.status == RevisionStatus.CANDIDATE
         and rev.parent == snapshot.revision_ref
         and refs.get("active") == snapshot.active_base
-        and snapshot.draft_base in (None, rev.parent),
+        and (
+            snapshot.draft_base in (None, rev.parent)
+            or getattr(snapshot, "publication", None)
+        ),
         "target_changed",
         Failure.CONFLICT,
     )
-    if refs.get("draft") != rev.id:
+    target = rev.id
+    if refs.get("draft") != target:
         require(
             refs.get("draft") == snapshot.draft_base, "target_changed", Failure.CONFLICT
         )
@@ -47,14 +51,18 @@ def save_draft(registry, bot, rev, snapshot, review):
             registry.move_ref(
                 bot,
                 RefUpdate(
-                    "draft", rev.id, snapshot.draft_base, reason=review["reason"]
+                    "draft", target, snapshot.draft_base, reason=review["reason"]
                 ),
                 actor=Provenance(ProvenanceKind.USER, review["operator"]),
                 mover=RefMover.OWNER,
             )
         except RefConflict as exc:
             raise Rejected(Failure.CONFLICT, "target_changed") from exc
-    return {"status": "draft", "revision": rev.id, "parent_revision": rev.parent}
+    return {
+        "status": "draft",
+        "revision": rev.id,
+        "parent_revision": rev.parent,
+    }
 
 
 def authorized_evaluation(ctx, row):
@@ -85,13 +93,15 @@ def deliver(ctx, row, op, seed=""):
     is_bot = bool(spec.get("bot_experience"))
     require((op == "apply") == is_bot, "target_mismatch")
     record = "deliveries/" + row["id"]
-    prior = ctx.objects.read(record, True)
-    if prior:
-        if (spec.get("bot_experience") or {}).get("draft_only"):
-            from .draft_jobs import current_receipt
-
-            return current_receipt(ctx, row["id"])
-        return prior
+    draft_only = (spec.get("bot_experience") or {}).get("draft_only")
+    if draft_only:
+        prior = p.get("delivery")
+        if prior and prior["status"] not in ("queued", "failed", "rolled_back"):
+            return prior
+    else:
+        prior = ctx.objects.read(record, True)
+        if prior:
+            return prior
     auth_id = digest(encode([row["id"], review]))[:32]
     if is_bot:
         bot = ctx.resolve_bot(BotExperienceSnapshotSpec(**spec["bot_experience"]))

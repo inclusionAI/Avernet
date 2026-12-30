@@ -1,5 +1,37 @@
 # bcs-service-api Context
 
+## Version 20.0.0 — Direct A2A delivery
+
+The [runner](../../services/bcs-direct-a2a-runner/CONTEXT.md) can report a
+complete status or emit an observation separately from artifacts. Update
+all output matches, reply producers, dispatch holders and task readers.
+`Initial` follows the admission cut. `StreamTail` follows the live snapshot.
+The consumer checks the actual committed reply identity before continuing.
+See the [feed](../../services/bcs-dist-store/src/task_feed/README.md) for
+storage and rollout requirements.
+
+## Version 19.0.0 — append-only Session output
+
+The [TaskFeed contract](src/port/repo/distributed/README.md#snapshot-follow-and-retention)
+removes `TaskPublisherPort::trim`, `RetentionRequest`, `TrimOutcome`,
+`AppendOutcome::Compacted` and `CompletionCertificate`. Publishers keep all
+events and their replay evidence until Session expiry. Update publisher
+implementations and Worker outcome handling together. Reader `Gap` variants,
+cursor encoding and the external A2A protocol stay unchanged.
+Deploy matching Gateway, Worker, Connector and store versions in a clean
+namespace. Previously shortened streams and mixed writers are unsupported.
+
+## Version 18.0.0 — distributed Worker checkpoint recovery
+
+[Distributed coordination](src/port/repo/distributed/README.md#worker-failure-and-recovery)
+retires Session isolation and administrative resume. Embedders remove the
+control and closure dependencies from `ProcessorPorts`, omit commit purpose
+and the recovery quarantine flag, and handle the remaining admission and
+Gateway outcomes. Effect publishers declare `verifies_current_owner` and
+check `EffectSource.require_current_owner` alongside committed provenance.
+Rebuild Gateway, Worker, Connector and stores together. Use a fresh namespace
+for rollout and a matching namespace for rollback.
+
 ## Version 17.0.0 — public-group Bot policy contracts
 
 The dedicated [`bot_policy` profile](src/types/bot_policy.rs) lets a Bot's

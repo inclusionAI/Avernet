@@ -44,6 +44,7 @@ pub struct RetentionStats {
     pub last_emitted_seq: u64,
     pub peak_retained_events: usize,
     pub peak_retained_bytes: usize,
+    pub suppressed_observations: u64,
 }
 
 struct RetainedRecord { event: RunEvent, accounted_bytes: usize }
@@ -56,6 +57,14 @@ pub(crate) struct RunEventBuffer {
 }
 
 impl RunEventBuffer {
+    pub(crate) fn suppress_observation(&mut self) {
+        self.stats.suppressed_observations += 1;
+        if self.stats.suppressed_observations.is_power_of_two() {
+            tracing::warn!(suppressed = self.stats.suppressed_observations,
+                "reserving detached run capacity for required events");
+        }
+    }
+
     pub(crate) fn stats(&self) -> RetentionStats { self.stats }
     pub(crate) fn failure_retained(&self) -> bool { self.failure_retained }
 

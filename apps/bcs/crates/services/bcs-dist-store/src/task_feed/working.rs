@@ -39,7 +39,7 @@ impl StoreTaskFeed {
                 IdempotentWrite::ContentConflict
             }
         };
-        let verified = source.control_revision.is_some();
+        let verified = source.require_current_owner;
         if verified && !self.working_commits.as_ref().is_some_and(|sessions| {
             sessions.has_local_output_commit(source, &kind)
         }) {
@@ -59,8 +59,8 @@ impl StoreTaskFeed {
             if !verified {
                 self.io(self.verifier.verified_checkpoint(source, &mut kind)).await?;
             }
-            if !matches!(&event.body, OutputBody::Status { status: TaskStatus::Working, interactions }
-                if interactions == &snapshot.content.interactions)
+            if !matches!(&event.body, OutputBody::Status { status: TaskStatus::Working, detail }
+                if detail == &snapshot.content.detail)
                 || snapshot.content.status != TaskStatus::Working || snapshot.content.result_ref.is_some()
                 || event.id.commit != source.commit.sequence || event.id.index != NonZeroU32::MIN
                 || previous.is_some_and(|id| id >= event.id)
@@ -140,7 +140,7 @@ impl StoreTaskFeed {
             // tell whether another worker completed the CAS or just advanced it.
             return Err(unknown(&key));
         }
-        self.remember_stream_output(&snapshot.sid, event.id, None);
+        self.remember_stream_output(&snapshot.sid, event.id);
         Ok(())
     }
 

@@ -1,4 +1,4 @@
-//! Committed TaskFeed with explicit append evidence and logical retention.
+//! Committed TaskFeed with append-only Session history and replay evidence.
 mod append;
 mod final_body;
 use final_body::{FinalBodyReceipt, FinalBodyStamp, StreamSource};
@@ -7,7 +7,6 @@ mod follow_budget;
 pub use follow_budget::{FollowBudget, FollowStats, MAX_FOLLOWERS};
 mod publish;
 mod reader;
-mod retention;
 mod storage;
 mod stream_output;
 mod terminal;
@@ -57,6 +56,9 @@ pub struct TaskFeedConfig {
     pub scan_duration: Duration,
     pub io_timeout: Duration,
     pub follow_block: Duration,
+    /// End-to-end deadline for a blocking read only. None preserves the
+    /// provider's short-read contract (BLOCK <= io_timeout / 2).
+    pub follow_timeout: Option<Duration>,
     pub max_followers: usize,
 }
 impl Default for TaskFeedConfig {
@@ -68,12 +70,13 @@ impl Default for TaskFeedConfig {
             scan_duration: Duration::from_secs(2),
             io_timeout: Duration::from_secs(2),
             follow_block: Duration::from_secs(1),
+            follow_timeout: None,
             max_followers: 128,
         }
     }
 }
 
-struct StreamTip { sid: Sid, event: EventId, body: Option<FinalBodyReceipt> }
+struct StreamTip { sid: Sid, event: EventId }
 
 #[derive(Clone)]
 pub struct StoreTaskFeed {
@@ -111,7 +114,10 @@ impl StoreTaskFeed {
             || config.io_timeout.is_zero()
             || config.io_timeout > Duration::from_secs(2)
             || config.follow_block.is_zero()
-            || config.follow_block > config.io_timeout / 2
+            || match config.follow_timeout {
+                Some(deadline) => deadline <= config.follow_block || Instant::now().checked_add(deadline).is_none(),
+                None => config.follow_block > config.io_timeout / 2,
+            }
         {
             return Err(invalid("task_feed_config"));
         }
@@ -151,7 +157,7 @@ impl StoreTaskFeed {
     }
 
     fn take_first_output_attempt(&self, source: &EffectSource) -> bool {
-        source.control_revision.is_some()
+        source.require_current_owner
             && self.working_commits.as_ref().is_some_and(|sessions| sessions.take_first_output_attempt(source))
     }
 
@@ -194,34 +200,10 @@ struct StoredCompletion {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     terminal_batch_hops: Vec<HopMetadata>,
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct TaskRetention {
-    schema_version: u32,
-    scope: TaskScope,
-    sid: Sid,
-    removed_through: EventId,
-}
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct TrimProgress {
-    schema_version: u32,
-    keep_from: EventId,
-    fixed_head: EventId,
-    after: Option<EventId>,
-    /// The last published cut remains valid while checking the next one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    stream_cut: Option<SessionTrimCut>,
-    complete: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct SessionTrimCut {
-    keep_from: EventId,
-    removed_through: Option<EventId>,
-}
 
 #[async_trait]
 impl TaskPublisherPort for StoreTaskFeed {
-    fn verifies_live_control(&self) -> bool { true }
+    fn verifies_current_owner(&self) -> bool { true }
 
     async fn publish_working(&self, request: PublishCommittedWorking) -> Result<IdempotentWrite, StoreError> {
         self.first_working(request).await
@@ -237,9 +219,6 @@ impl TaskPublisherPort for StoreTaskFeed {
         request: PublishCommittedSnapshot,
     ) -> Result<PublishOutcome, StoreError> {
         self.publish_snapshot(request).await
-    }
-    async fn trim(&self, request: RetentionRequest) -> Result<TrimOutcome, StoreError> {
-        self.trim_output(request).await
     }
 }
 

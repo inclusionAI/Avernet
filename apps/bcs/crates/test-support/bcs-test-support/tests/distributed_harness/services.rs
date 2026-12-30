@@ -55,10 +55,10 @@ async fn runner_harness_detects_nondeterministic_decisions() -> ContractResult {
     }];
     let decision = Decision {
         next_state: state(),
-        actions: vec![ActionIntent::SetStatus {
+        actions: vec![ActionIntent::ReportStatus {
             tid: input().tid,
             status: TaskStatus::Working,
-            interactions: vec![],
+            detail: Default::default(),
         }],
         next_deadlines: vec![],
     };
@@ -177,7 +177,6 @@ async fn gateway_harness_checks_idempotency_task_identity_and_access_denial() ->
         message_id: RequestId("request-a".into()),
         session: Some(owner().sid),
         task: Some(input().tid),
-        interaction: None,
         content: payload(),
     };
     for denied in [

@@ -25,7 +25,9 @@ from agentclaw.community.core.repository.implementations.task.todos.todo_source_
     TodoSourceBindingMixin,
 )
 from agentclaw.community.core.repository.implementations.task.todos.todo_owner_filter import (
+    todo_follower_filter,
     todo_owner_filter,
+    todo_related_user_filter,
 )
 from agentclaw.community.core.repository.protocols.task.todos import (
     TodoRepositoryProtocol,
@@ -350,6 +352,8 @@ class TodoRepository(
         bot_id: str | None,
         template_id: str | None = None,
         owner_id: str | None = None,
+        related_user_id: str | None = None,
+        follower_user_id: str | None = None,
         page: int,
         page_size: int,
     ) -> TodoPage:
@@ -366,6 +370,26 @@ class TodoRepository(
                 query = query.filter(TodoModel.template_id == template_id)
             if owner_id is not None:
                 query = query.filter(todo_owner_filter(db, owner_id=owner_id))
+            if related_user_id is not None:
+                query = query.filter(
+                    todo_related_user_filter(
+                        db,
+                        related_user_id=related_user_id,
+                        tenant=get_current_avernet_tenant(),
+                        env=get_current_env(),
+                    )
+                )
+            if follower_user_id is not None:
+                query = query.filter(
+                    todo_follower_filter(
+                        todo_id_column=TodoModel.todo_id,
+                        user_id=follower_user_id,
+                        tenant=get_current_avernet_tenant(),
+                        env=get_current_env(),
+                    )
+                )
+            # EXISTS-based predicates keep one row per Todo, so the total and
+            # the page share the same de-duplicated result set.
             total = query.count()
             rows = (
                 query.order_by(desc(TodoModel.gmt_modified), desc(TodoModel.id))

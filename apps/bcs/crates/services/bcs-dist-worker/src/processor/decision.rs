@@ -30,9 +30,10 @@ pub(super) struct ValidatedDecision {
     pub usage: OutputUsage,
     pub events: Vec<OutputBody>,
     pub effects: Vec<EffectKind>,
+    pub detail: Option<StatusDetail>,
     pub finish: Option<(TerminalStatus, Payload)>,
     pub deadlines: Vec<Deadline>,
-    pub status: Option<(TaskStatus, Vec<Interaction>)>,
+    pub status: Option<TaskStatus>,
 }
 
 /// Build only local values. No state, input coverage or effect becomes visible
@@ -50,7 +51,10 @@ pub(super) fn validate_decision(
     if context.task.phase != TaskPhase::Running || context.task.finalization.is_some() {
         return Err(DecisionFailure::UnsafeState("runner_task_phase"));
     }
-    if decision.actions.len() > limits.max_actions as usize {
+    // A terminal status supplies fields for FinishTask, without its own event.
+    let terminal_detail = decision.actions.iter().any(|a| matches!(a, ActionIntent::ReportStatus {
+        status: TaskStatus::Completed | TaskStatus::Canceled | TaskStatus::Rejected | TaskStatus::Failed, .. }));
+    if decision.actions.len() > limits.max_actions as usize + usize::from(terminal_detail) {
         return Err(DecisionFailure::OutputQuota);
     }
     if encoded_size(&decision.next_state, limits.max_runner_state_bytes as usize).is_none() {
@@ -63,7 +67,9 @@ pub(super) fn validate_decision(
     let mut events = Vec::new();
     let mut effects = Vec::new();
     let mut status_change = None;
+    let mut detail = None;
     let mut finish = None;
+    let mut terminal_report = None;
     let mut created = BTreeSet::new();
     let confirmation = match (&context.spec.mode_envelope.mode, decision.actions.last()) {
         (CollaborationMode::DirectA2a, Some(ActionIntent::FinishTask { status: TerminalStatus::Completed, .. })) => Confirmation::Final,
@@ -75,6 +81,42 @@ pub(super) fn validate_decision(
             return Err(DecisionFailure::Invalid("action_after_finish"));
         }
         match action {
+            ActionIntent::Observe { tid, content } => {
+                task_identity(&context, &tid)?;
+                payload(&content, limits)?;
+                events.push(OutputBody::Observation { content });
+            }
+            ActionIntent::SetTaskMetadata { tid, metadata } => {
+                task_identity(&context, &tid)?;
+                payload(&metadata, limits)?;
+                if detail.is_some() {
+                    return Err(DecisionFailure::Invalid("multiple_status_actions"));
+                }
+                detail = Some(StatusDetail { task_metadata: Some(metadata), ..Default::default() });
+            }
+            ActionIntent::ReportStatus { tid, status, detail: update } => {
+                task_identity(&context, &tid)?;
+                if status_change.is_some() || detail.is_some() {
+                    return Err(DecisionFailure::Invalid("multiple_status_actions"));
+                }
+                match (status, update.waiting.as_ref()) {
+                    (TaskStatus::InputRequired, Some(wait)) if wait.mode != WaitingMode::Authorization => identity(&wait.input_id.0, limits)?,
+                    (TaskStatus::AuthRequired, Some(wait)) if wait.mode == WaitingMode::Authorization => identity(&wait.input_id.0, limits)?,
+                    (TaskStatus::InputRequired | TaskStatus::AuthRequired, _) | (_, Some(_)) => {
+                        return Err(DecisionFailure::Invalid("invalid_waiting_state"));
+                    }
+                    _ => {}
+                }
+                if let Some(reply) = &update.reply { identity(&reply.0, limits)?; }
+                for value in update.update.iter().chain(&update.task_metadata) { payload(value, limits)?; }
+                if matches!(status, TaskStatus::Submitted | TaskStatus::Working | TaskStatus::InputRequired | TaskStatus::AuthRequired) {
+                    events.push(OutputBody::Status { status, detail: update.clone() });
+                    status_change = Some(status);
+                } else {
+                    terminal_report = Some(status);
+                }
+                detail = Some(update);
+            }
             ActionIntent::Show {
                 tid,
                 source,
@@ -91,39 +133,6 @@ pub(super) fn validate_decision(
                 task_identity(&context, &tid)?;
                 super::terminal_output::complete(context.display, &mut changes, &mut events,
                     source, artifact_id, class)?;
-            }
-            ActionIntent::SetStatus {
-                tid,
-                status,
-                interactions,
-            } => {
-                task_identity(&context, &tid)?;
-                if !matches!(
-                    status,
-                    TaskStatus::Working | TaskStatus::InputRequired | TaskStatus::AuthRequired
-                ) {
-                    return Err(DecisionFailure::Invalid("terminal_set_status"));
-                }
-                if status_change.is_some() {
-                    return Err(DecisionFailure::Invalid("multiple_status_actions"));
-                }
-                if interactions.len() > 64 || encoded_size(&interactions, MAX_INTERACTION_METADATA_BYTES).is_none() {
-                    return Err(DecisionFailure::OutputQuota);
-                }
-                let mut ids = BTreeSet::new();
-                for interaction in &interactions {
-                    identity(&interaction.id.0, limits)?;
-                    if !ids.insert(&interaction.id) {
-                        return Err(DecisionFailure::Invalid("interaction_identity"));
-                    }
-                    let InteractionOrigin::Dispatch { did } = &interaction.origin;
-                    dispatch(&context, did, &created)?;
-                }
-                events.push(OutputBody::Status {
-                    status,
-                    interactions: interactions.clone(),
-                });
-                status_change = Some((status, interactions));
             }
             ActionIntent::StartDispatch(mut request) => {
                 task_identity(&context, &request.tid)?;
@@ -192,6 +201,11 @@ pub(super) fn validate_decision(
             }
         }
     }
+    if let Some(reported) = terminal_report
+        && finish.as_ref().is_none_or(|(status, _)| TaskStatus::from(*status) != reported)
+    {
+        return Err(DecisionFailure::Invalid("terminal_report_mismatch"));
+    }
     let mut deadline_ids = BTreeSet::new();
     for deadline in &decision.next_deadlines {
         identity(&deadline.id.0, limits)?;
@@ -242,6 +256,7 @@ pub(super) fn validate_decision(
         usage: output.usage,
         events,
         effects,
+        detail,
         finish,
         deadlines: decision.next_deadlines,
         status: status_change,

@@ -254,10 +254,10 @@ def _seed_binding_service_bot_missing_stage_binding(world) -> None:
     ],
 )
 @pytest.mark.asyncio
-async def test_stage_publish_missing_returns_404_at_error(
+async def test_stage_publish_missing_returns_404_at_warning(
     world, async_client, caplog, stage, missing_wording
 ):
-    """Draft-only service bot specific-stage misses return error_code=404 and log ERROR."""
+    """Draft-only service bot specific-stage misses return error_code=404 at WARNING."""
     _seed_binding_service_bot_draft_only(world)
 
     with caplog.at_level(logging.WARNING, logger="start"):
@@ -272,25 +272,26 @@ async def test_stage_publish_missing_returns_404_at_error(
     assert body["error_code"] == 404
     assert missing_wording in body["message"], body["message"]
 
-    errors = [
-        r
-        for r in caplog.records
-        if r.levelno >= logging.ERROR
-        and "[get_bot_stage_binding_info]" in r.getMessage()
-        and f"stage={stage}" in r.getMessage()
-        and missing_wording in r.getMessage()
-    ]
-    assert errors, (
-        f"Expected ERROR log for specific stage={stage} publish miss, "
-        f"got {[r.getMessage() for r in caplog.records]}"
-    )
     warnings = [
         r
         for r in caplog.records
         if r.levelno == logging.WARNING
-        and "Publish not found" in r.getMessage()
+        and "[get_bot_stage_binding_info]" in r.getMessage()
+        and f"stage={stage}" in r.getMessage()
+        and missing_wording in r.getMessage()
     ]
-    assert not warnings, f"Specific stage miss must not emit WARNING logs: {[r.getMessage() for r in warnings]}"
+    assert warnings, (
+        f"Expected WARNING log for specific stage={stage} publish miss, "
+        f"got {[r.getMessage() for r in caplog.records]}"
+    )
+    # BaaS 的 get_binding(stage="all") 在客户端拆成 online -> verify -> draft
+    # 三次请求，Backend 永不收到 stage="all"；缺失阶段属确定性 404，不得打 ERROR。
+    errors = [
+        r
+        for r in caplog.records
+        if r.levelno >= logging.ERROR and "Publish not found" in r.getMessage()
+    ]
+    assert not errors, f"Specific stage miss must not emit ERROR logs: {[r.getMessage() for r in errors]}"
 
 
 @pytest.mark.asyncio

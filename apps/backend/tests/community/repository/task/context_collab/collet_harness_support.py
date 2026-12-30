@@ -55,7 +55,7 @@ def age_state(h, age):
 
 
 def age_creation(h, age):
-    """Only the original Collet creation sets its 12-hour eligibility window."""
+    """Only the original Collet creation sets its 7-day eligibility window."""
     with h.db.orm_session() as session:
         row = (
             session.query(EventRow)

@@ -266,9 +266,6 @@ impl Harness {
         let CommitOutcome::Committed(receipt) = f
             .coordination
             .commit(CommitRequest {
-                purpose: CommitPurpose::Ordinary {
-                    control_revision: 0,
-                },
                 owner: current.ownership,
                 expected_commit_seq: CommitSeq(sequence.0 - 1),
                 commit_id: CommitId("dispatch-create".into()),
@@ -283,7 +280,7 @@ impl Harness {
         f.dispatch
             .create(CreateCommittedDispatch {
                 source: EffectSource {
-                    control_revision: None,
+                    require_current_owner: false,
                     commit: receipt,
                     effect_id: effect.id,
                     content_digest: effect.content_digest,
@@ -390,40 +387,6 @@ impl Harness {
 }
 
 impl Harness {
-    pub async fn block(&self) {
-        use bcs_service_api::port::repo::distributed::control::*;
-        let snapshot = self
-            .f
-            .coordination
-            .load_control(&processor_support::spec().sid)
-            .await
-            .unwrap()
-            .unwrap();
-        let attempt = AttemptIdentity {
-            id: RequestId("blocked-attempt".into()),
-            head: snapshot.head,
-            state_digest: snapshot.checkpoint_digest.clone(),
-            input_digest: Digest("input".into()),
-            context_digest: Digest("context".into()),
-            frozen_now: TimestampMillis(1000),
-        };
-        self.f
-            .coordination
-            .isolate(
-                ControlGuard {
-                    owner: snapshot.owner,
-                    expected_head: snapshot.head,
-                    expected_revision: snapshot.control.revision,
-                },
-                attempt,
-                AttemptOutcome::Uninterpretable {
-                    code: "unsupported_test_format".into(),
-                    isolation_id: RequestId("blocked".into()),
-                },
-            )
-            .await
-            .unwrap();
-    }
     pub async fn another(&self, suffix: &str) -> Did {
         let mut spec = self
             .f
@@ -480,9 +443,6 @@ impl Harness {
             .f
             .coordination
             .commit(CommitRequest {
-                purpose: CommitPurpose::Ordinary {
-                    control_revision: 0,
-                },
                 owner: current.ownership,
                 expected_commit_seq: CommitSeq(sequence.0 - 1),
                 commit_id,
@@ -498,7 +458,7 @@ impl Harness {
             .dispatch
             .create(CreateCommittedDispatch {
                 source: EffectSource {
-                    control_revision: None,
+                    require_current_owner: false,
                     commit: receipt,
                     effect_id: effect.id,
                     content_digest: effect.content_digest,
@@ -568,9 +528,6 @@ impl Harness {
             .f
             .coordination
             .commit(CommitRequest {
-                purpose: CommitPurpose::Ordinary {
-                    control_revision: 0,
-                },
                 owner: current.ownership,
                 expected_commit_seq: CommitSeq(sequence.0 - 1),
                 commit_id,
@@ -586,7 +543,7 @@ impl Harness {
             .dispatch
             .request_cancel(CommittedCancelIntent {
                 source: EffectSource {
-                    control_revision: None,
+                    require_current_owner: false,
                     commit: receipt,
                     effect_id: effect.id,
                     content_digest: effect.content_digest,

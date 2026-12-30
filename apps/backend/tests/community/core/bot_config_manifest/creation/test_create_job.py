@@ -188,11 +188,21 @@ class _Seam:
 
 
 class _Bots:
+    """The bot table as the job reads it: one live record, or a deleted one."""
+
     def __init__(self, record=None) -> None:
         self.record = record
+        self.deleted = False
 
     def get_by_id_and_entity(self, bot_id, entity_id):
-        return self.record
+        return None if self.deleted else self.record
+
+    def is_soft_deleted(self, bot_id, entity_id):
+        return self.deleted
+
+    def soft_delete(self) -> None:
+        """What deletion does: the row stays and keeps its unique key."""
+        self.deleted = True
 
 
 class _Relationships:

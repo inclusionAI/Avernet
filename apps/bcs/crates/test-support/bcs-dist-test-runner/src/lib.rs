@@ -60,21 +60,21 @@ impl DistRunnerCoreService for Runner {
                     "interaction" | "stream" | "dispatch" => {
                         actions.push(ActionIntent::StartDispatch(dispatch_request(context, tid)));
                         if mode == "interaction" {
-                            actions.push(ActionIntent::SetStatus {
+                            actions.push(ActionIntent::ReportStatus {
                                 tid: tid.clone(),
                                 status: TaskStatus::InputRequired,
-                                interactions: vec![Interaction {
-                                    id: InteractionId("confirm".into()),
-                                    origin: InteractionOrigin::Dispatch { did: dispatch_id(tid) },
-                                    prompt: None,
-                                    kind: InteractionKind::HumanInput,
-                                }],
+                                detail: StatusDetail {
+                                    waiting: Some(WaitingState {
+                                        input_id: InputId("confirm".into()), mode: WaitingMode::PlainText, expires_at_ms: None,
+                                    }),
+                                    ..Default::default()
+                                },
                             });
                         } else if mode == "stream" {
                             actions.push(show(tid, Payload::Inline(serde_json::json!("seed"))));
                         }
                     }
-                    "quarantine" => actions.push(ActionIntent::FinishTask {
+                    "invalid-decision" => actions.push(ActionIntent::FinishTask {
                         tid: Tid("not-the-running-task".into()),
                         status: TerminalStatus::Completed,
                         result: Payload::Inline(serde_json::Value::Null),
@@ -84,11 +84,11 @@ impl DistRunnerCoreService for Runner {
                         status: TerminalStatus::Failed,
                         result: Payload::Inline(value["result"].clone()),
                     }),
-                    "blocked" => return Err(RunnerError::UnsupportedFormat { format: 99 }),
-                    "hold" => actions.push(ActionIntent::SetStatus {
+                    "unsupported-format" => return Err(RunnerError::UnsupportedFormat { format: 99 }),
+                    "hold" => actions.push(ActionIntent::ReportStatus {
                         tid: tid.clone(),
                         status: TaskStatus::Working,
-                        interactions: vec![],
+                        detail: Default::default(),
                     }),
                     _ => {
                         let size = value["bytes"].as_u64().unwrap_or(12).min(1_048_576) as usize;
@@ -123,12 +123,12 @@ impl DistRunnerCoreService for Runner {
                     },
                 });
                 actions.push(show(tid, payload.clone()));
-                actions.push(ActionIntent::SetStatus {
+                actions.push(ActionIntent::ReportStatus {
                     tid: tid.clone(),
                     status: TaskStatus::Working,
-                    interactions: vec![],
+                    detail: Default::default(),
                 });
-            } else if let RunnerInput::Agent { tid, event } = input
+            } else if let RunnerInput::Agent { tid, event, .. } = input
                 && next_state.value["mode"] == "stream"
             {
                 actions.push(show(tid, event.payload.clone()));
@@ -226,13 +226,13 @@ pub fn specification(sid: Sid) -> SessionSpec {
 pub fn metadata(spec: &SessionSpec, tid: Tid) -> TaskSnapshot {
     TaskSnapshot {
         deadline: None,
-        schema_version: 1,
+        schema_version: 2,
         scope: spec.scope.clone(),
         sid: spec.sid.clone(),
         tid,
         content: TaskContent {
+            detail: Default::default(),
             status: TaskStatus::Submitted,
-            interactions: vec![],
             snapshot: Payload::Inline(serde_json::json!({"format_version":1,"units":[]})),
             result_ref: None,
         },

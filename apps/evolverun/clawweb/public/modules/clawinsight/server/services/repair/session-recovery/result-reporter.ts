@@ -36,14 +36,9 @@ async function responseBody(response: Response): Promise<Record<string, unknown>
 export class HttpRecoveryResultReporter implements RecoveryResultReporter {
   private readonly url: URL;
   constructor(private readonly options: { baseUrl: string; timeoutMs?: number }) {
-    this.url = new URL(options.baseUrl);
-    if (!["https:", "http:"].includes(this.url.protocol) || this.url.username || this.url.password
-      || this.url.pathname !== "/" || this.url.search || this.url.hash
-      || (this.url.protocol === "http:" && !["127.0.0.1", "localhost", "[::1]"].includes(this.url.hostname))) {
-      throw new Error("Session recovery callback requires a trusted HTTPS or loopback origin");
-    }
+    // The host validates its public origin, including internal HTTP origins in dev.
+    this.url = new URL(RESULT_PATH, options.baseUrl);
     if (options.timeoutMs !== undefined && (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs < 1 || options.timeoutMs > 60000)) throw new Error("Invalid callback timeout");
-    this.url.pathname = RESULT_PATH;
   }
   async report(result: RecoveryResult | RecoveryTaskResult): Promise<void> {
     let response: Response;

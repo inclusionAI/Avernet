@@ -13,6 +13,7 @@ import type {
   TodoArtifact,
   TodoAutoImportRule,
   TodoEvent,
+  TodoFollowerState,
   TodoListQuery,
   TodoProductInteraction,
   TodoProductInteractionPage,
@@ -44,6 +45,7 @@ import {
   createTodoUserActionEvent,
   createTodoProductInteraction,
   downloadTodoArtifactContent as downloadTodoArtifactContentRequest,
+  followTodo as followTodoRequest,
   getBotTeam,
   getTodo,
   getTodoProgress,
@@ -61,6 +63,7 @@ import {
   listTodoSpaces,
   runTodo,
   submitTodoAcceptance,
+  unfollowTodo as unfollowTodoRequest,
   TODO_ENDPOINTS,
   updateBotTeam,
   updateTodoAutoImportRule as updateTodoAutoImportRuleRequest,
@@ -85,6 +88,7 @@ import {
   mapTodoArtifactDto,
   mapTodoDto,
   mapTodoEventDto,
+  mapTodoFollowerStateDto,
   mapTodoProductInteractionDto,
   mapTodoProductInteractionPageDto,
   mapTodoProgressDto,
@@ -166,6 +170,16 @@ export async function loadTodos(query: TodoListQuery): Promise<TodoPage> {
   const response = await listTodos(query);
   const data = unwrap(response, TODO_ENDPOINTS.list);
   return readPage(data, query);
+}
+
+export async function followTodo(todoId: string): Promise<TodoFollowerState> {
+  const response = await followTodoRequest(todoId);
+  return mapTodoFollowerStateDto(unwrap(response, TODO_ENDPOINTS.follow(todoId)));
+}
+
+export async function unfollowTodo(todoId: string): Promise<TodoFollowerState> {
+  const response = await unfollowTodoRequest(todoId);
+  return mapTodoFollowerStateDto(unwrap(response, TODO_ENDPOINTS.follow(todoId)));
 }
 
 export async function loadTodo(todoId: string): Promise<TodoRecord> {

@@ -1,17 +1,21 @@
 """Admin endpoints — issue access keys, register apps, migrate secbaas keys.
 
-NOT FOR PRODUCTION: these endpoints are **unauthenticated** (single-box / dev
-convenience). A production deployment must gate them behind an admin credential
-(not in scope for this workstream).
+NOT FOR PRODUCTION: ``POST /access-keys`` is **unauthenticated** (single-box /
+dev convenience). A production deployment must gate it behind an admin
+credential (not in scope for this workstream).
 
-``POST /apps/migrate-from-baas`` is the one exception to that sentence, and it
-is worth being precise about why: it is authenticated, just not by an admin
-credential. The caller presents their own secbaas API key, and the migration
-proceeds only if that key verifies against an ACTIVE ``baas_api_key`` row — so
-the endpoint can only ever act on a credential its caller already holds. It
-needs to work that way: nobody, operator included, can list a user's secbaas
-keys, so a migration that required an administrator could not be performed at
-all.
+``POST /apps`` requires a logged-in caller: it resolves them through the
+configured ``AuthPlugin`` and records their display name as the application's
+``owners`` (``_login.py`` has the refusals). That identifies who registered an
+app; it is not an admin check, and any logged-in user may register one.
+
+``POST /apps/migrate-from-baas`` is authenticated too, just not by a login or an
+admin credential, and it is worth being precise about why. The caller presents
+their own secbaas API key, and the migration proceeds only if that key verifies
+against an ACTIVE ``baas_api_key`` row — so the endpoint can only ever act on a
+credential its caller already holds. It needs to work that way: nobody, operator
+included, can list a user's secbaas keys, so a migration that required an
+administrator could not be performed at all.
 """
 
 from __future__ import annotations
@@ -19,11 +23,12 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from gateway.community.adapters.web._envelope import error_response
+from gateway.community.adapters.web._login import require_login_display_name
 from gateway.community.api.app_registration import AppNameTakenError
 from gateway.community.logger import get_logger
 
@@ -41,7 +46,10 @@ class AccessKeyRequest(BaseModel):
 
 class AppRequest(BaseModel):
     app_name: str
-    owners: str
+    # Accepted and ignored, whatever its type. ``owners`` is the caller's login
+    # display name and nothing a client sends can change it; the field stays in
+    # the model only so request bodies written before that rule keep parsing.
+    owners: Any = None
     app_type: str = "UNKNOWN"
     tenant: str
     creator: str = Field(min_length=1)
@@ -148,12 +156,16 @@ async def issue_access_key(payload: AccessKeyRequest, request: Request) -> JSONR
 
 
 @router.post("/apps", status_code=201)
-async def register_app(payload: AppRequest, request: Request) -> JSONResponse:
+async def register_app(
+    payload: AppRequest,
+    request: Request,
+    owners: str = Depends(require_login_display_name),
+) -> JSONResponse:
     registrar = request.app.state.app_registrar
     try:
         issued = await registrar.register(
             payload.app_name,
-            payload.owners,
+            owners,
             payload.app_type,
             payload.tenant,
             creator=payload.creator,

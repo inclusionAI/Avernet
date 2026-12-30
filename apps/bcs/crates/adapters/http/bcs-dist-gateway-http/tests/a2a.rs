@@ -213,7 +213,7 @@ async fn publish(p: &Ports, tid: &str, status: TaskStatus, covered: Option<Event
         tenant: TenantId("t-ant".into()),
         principal: PrincipalId("bot:pa-001".into()),
     };
-    task.content.interactions = questions.iter().map(|id| question(id)).collect();
+    if let [id] = questions { task.content.detail = question(id); }
     p.worker.publish(&task).await;
 }
 
@@ -458,7 +458,7 @@ async fn the_task_feed_cursor_round_trips_through_sse_and_resumes_after_the_last
     let decoded = cursor::decode(last).unwrap();
     assert_eq!(decoded.sid, sid);
     assert_eq!(decoded.tid.0, tid);
-    assert_eq!(decoded.token.backend.0, "bcs-task-feed-v1");
+    assert_eq!(decoded.token.backend.0, "bcs-task-feed-v2");
     let token: Value = serde_json::from_str(&decoded.token.value).unwrap();
     assert_eq!(token["after"], serde_json::to_value(eid(1, 1)).unwrap());
 
@@ -658,7 +658,6 @@ async fn every_gateway_error_maps_to_its_code() {
         (GatewayError::AccessDenied, -32600, false),
         (GatewayError::Conflict, -32602, false),
         (GatewayError::Invalid { code: "interaction_not_open".into() }, -32602, false),
-        (GatewayError::Quarantined, -32603, false),
         (unavailable, -32603, true),
         (unknown, -32603, true),
     ];
@@ -671,8 +670,6 @@ async fn every_gateway_error_maps_to_its_code() {
             assert_eq!(details.iter().any(|d| d["retryable"] == true), retryable, "{error:?}: {response}");
         }
     }
-    let quarantined = json_of(&app_over(Arc::new(Failing(GatewayError::Quarantined))), rpc("GetTask", json!({ "id": "x" }))).await;
-    assert_eq!(quarantined["error"]["message"], "session unavailable");
 }
 
 #[test]

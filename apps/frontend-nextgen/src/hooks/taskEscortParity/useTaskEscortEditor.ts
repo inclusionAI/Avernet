@@ -1,5 +1,6 @@
 import type { TaskEscortParityContext } from '@/domain/taskEscortParity/types';
 import { editorService } from '@/services/taskEscortParity/editorService';
+import { workflowAuthoringService } from '@/services/taskEscortParity/workflowAuthoringService';
 import { useCallback } from 'react';
 import { useTaskEscortRead } from './useTaskEscortRead';
 
@@ -10,9 +11,13 @@ export function useTaskEscortEditor(context: TaskEscortParityContext) {
     [workflowId, userId],
   );
   const access = useTaskEscortRead({ ...context, ready: context.ready && !!workflowId }, 'editor:access', readAccess);
+  const canEdit = access.data?.canEdit === true;
   const readSpec = useCallback(
-    (signal: AbortSignal) => editorService.workflow(workflowId, { user_id: userId }, signal),
-    [workflowId, userId],
+    (signal: AbortSignal) =>
+      canEdit && userId
+        ? workflowAuthoringService.readDraftSpec(workflowId, { user_id: userId }, signal)
+        : editorService.workflow(workflowId, { user_id: userId }, signal),
+    [workflowId, userId, canEdit],
   );
   const workflow = useTaskEscortRead(
     { ...context, ready: context.ready && !!workflowId && access.data?.canView === true },

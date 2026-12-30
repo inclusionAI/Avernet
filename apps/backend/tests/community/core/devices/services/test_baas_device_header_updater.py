@@ -744,3 +744,145 @@ class TestDeadDeviceBatchVerdict:
             device_service.update_device_headers(device=_device(), agent_pass_token="tok")
 
         assert batch_all_dead_device_connection_failures(excinfo.value) is False
+
+
+@pytest.mark.unit
+class TestDeadDeviceFailureClassifier:
+    """Broad fail-closed classifier: both of the provider's typed dead-device
+    signals — HTTP 502 ``DEVICE_CONNECTION_FAILED`` and the reclaimed-sandbox
+    HTTP 404 ``DEVICE_NOT_FOUND`` — are confirmed-dead; everything else on the
+    update seam stays fatal (caller/verify skip decisions key off this)."""
+
+    def test_broad_classifier_matches_both_provider_confirmed_signals(self):
+        from agentclaw.community.core.devices.errors import (
+            DEAD_DEVICE_ERROR_CODE,
+            DEAD_DEVICE_NOT_FOUND_ERROR_CODE,
+            is_dead_device_failure,
+        )
+
+        assert (
+            is_dead_device_failure(_http_status_failure(502, DEAD_DEVICE_ERROR_CODE))
+            is True
+        )
+        assert (
+            is_dead_device_failure(_http_status_failure(404, DEAD_DEVICE_NOT_FOUND_ERROR_CODE))
+            is True
+        )
+
+    def test_broad_classifier_cross_pairs_stay_fatal(self):
+        """交叉组合与其它 error_code 一律致命(fail-closed 正判白名单)。"""
+        from agentclaw.community.core.devices.errors import (
+            DEAD_DEVICE_ERROR_CODE,
+            DEAD_DEVICE_NOT_FOUND_ERROR_CODE,
+            is_dead_device_failure,
+        )
+
+        assert (
+            is_dead_device_failure(_http_status_failure(502, DEAD_DEVICE_NOT_FOUND_ERROR_CODE))
+            is False
+        )
+        assert (
+            is_dead_device_failure(_http_status_failure(404, DEAD_DEVICE_ERROR_CODE))
+            is False
+        )
+        assert (
+            is_dead_device_failure(_http_status_failure(404, "INTERNAL_ERROR"))
+            is False
+        )
+
+    def test_broad_classifier_untyped_and_malformed_stay_fatal(self):
+        """无 code、非 JSON body、传输错误、无 HTTP 节点 → 一律致命。"""
+        from agentclaw.community.core.devices.errors import is_dead_device_failure
+
+        assert is_dead_device_failure(_http_status_failure(404, None)) is False
+        assert (
+            is_dead_device_failure(_http_status_failure(404, "DEVICE_NOT_FOUND", json_body=False))
+            is False
+        )
+        try:
+            raise httpx.ConnectError("connection refused")
+        except httpx.ConnectError as exc:
+            assert is_dead_device_failure(exc) is False
+        assert is_dead_device_failure(RuntimeError("no http node")) is False
+
+
+@pytest.mark.unit
+class TestDeadDeviceBatchBroadVerdict:
+    """Broad batch verdict: 502/404 混合全死批也获得豁免判定(fail-closed)。"""
+
+    def test_all_dead_mixed_502_404_batch_carries_broad_verdict_only(self, monkeypatch):
+        """一台 502 CONNECTION_FAILED + 一台 404 NOT_FOUND → broad verdict True、
+        narrow verdict 保持 False(404 不是 connection 失败)。"""
+        from agentclaw.community.core.devices.errors import (
+            DEAD_DEVICE_ERROR_CODE,
+            DEAD_DEVICE_NOT_FOUND_ERROR_CODE,
+            batch_all_dead_device_failures,
+        )
+
+        test_logger = MagicMock()
+        monkeypatch.setattr(baas_device_header_updater, "logger", test_logger)
+        updater, baas = _updater()
+        baas.list_devices_by_bot_uuid.return_value = _devices("DEAD-A@0", "DEAD-B@1")
+        baas.update_device_outbound_rule.side_effect = [
+            _http_status_failure(502, DEAD_DEVICE_ERROR_CODE),
+            _http_status_failure(404, DEAD_DEVICE_NOT_FOUND_ERROR_CODE),
+        ]
+
+        with pytest.raises(BaasDeviceHeaderUpdateError) as excinfo:
+            updater.update(device=_device())
+
+        assert excinfo.value.all_dead_device_failures is True
+        assert excinfo.value.all_dead_device_connection_failures is False
+        assert batch_all_dead_device_failures(excinfo.value) is True
+
+    def test_mixed_dead_and_500_batch_never_gets_broad_verdict(self, monkeypatch):
+        """一台死 502 + 一台真实 500 → broad verdict 必须 False(fail-closed)。"""
+        from agentclaw.community.core.devices.errors import (
+            DEAD_DEVICE_ERROR_CODE,
+            batch_all_dead_device_failures,
+        )
+
+        test_logger = MagicMock()
+        monkeypatch.setattr(baas_device_header_updater, "logger", test_logger)
+        updater, baas = _updater()
+        baas.list_devices_by_bot_uuid.return_value = _devices("DEAD@0", "SICK@1")
+        baas.update_device_outbound_rule.side_effect = [
+            _http_status_failure(502, DEAD_DEVICE_ERROR_CODE),
+            _http_status_failure(500, "INTERNAL_ERROR"),
+        ]
+
+        with pytest.raises(BaasDeviceHeaderUpdateError) as excinfo:
+            updater.update(device=_device())
+
+        assert excinfo.value.all_dead_device_failures is False
+        assert batch_all_dead_device_failures(excinfo.value) is False
+
+    def test_all_dead_404_batch_verdict_survives_device_service_rewrap_chain(
+        self, monkeypatch
+    ):
+        """端到端: 纯 404 NOT_FOUND 死批穿过真实 BaasDeviceService 再包层后,
+        broad verdict 经 cause 链仍可取到(bot_service 视角可达)。"""
+        from agentclaw.community.core.devices.errors import (
+            DEAD_DEVICE_NOT_FOUND_ERROR_CODE,
+            batch_all_dead_device_failures,
+        )
+        from agentclaw.community.core.devices.services.baas_device_service import (
+            BaasDeviceService,
+            BaasDeviceServiceError,
+        )
+
+        test_logger = MagicMock()
+        monkeypatch.setattr(baas_device_header_updater, "logger", test_logger)
+        updater, baas = _updater()
+        baas.list_devices_by_bot_uuid.return_value = _devices("GONE@0")
+        baas.update_device_outbound_rule.side_effect = [
+            _http_status_failure(404, DEAD_DEVICE_NOT_FOUND_ERROR_CODE),
+        ]
+
+        device_service = BaasDeviceService.__new__(BaasDeviceService)
+        device_service._header_updater = updater
+
+        with pytest.raises(BaasDeviceServiceError) as excinfo:
+            device_service.update_device_headers(device=_device(), agent_pass_token="tok")
+
+        assert batch_all_dead_device_failures(excinfo.value) is True

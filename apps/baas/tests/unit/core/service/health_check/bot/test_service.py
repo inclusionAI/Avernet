@@ -617,7 +617,7 @@ class TestGetSandboxInfo:
         mock_binding.device_provider = "arca"
         mock_binding.env = "prod"
 
-        service._device_binding_repo.get_binding_by_sandbox_id_like = MagicMock(
+        service._device_binding_repo.get_binding_by_sandbox_id = MagicMock(
             return_value=mock_binding
         )
 
@@ -635,7 +635,7 @@ class TestGetSandboxInfo:
         """Sandbox found in baas_device table (fallback)."""
         service = _make_service()
 
-        service._device_binding_repo.get_binding_by_sandbox_id_like = MagicMock(
+        service._device_binding_repo.get_binding_by_sandbox_id = MagicMock(
             return_value=None
         )
 
@@ -659,7 +659,7 @@ class TestGetSandboxInfo:
     async def test_not_found(self) -> None:
         """Sandbox not found in either table returns None."""
         service = _make_service()
-        service._device_binding_repo.get_binding_by_sandbox_id_like = MagicMock(
+        service._device_binding_repo.get_binding_by_sandbox_id = MagicMock(
             return_value=None
         )
         service._device_repo.get_by_provider_device_id_like = MagicMock(
@@ -682,7 +682,7 @@ class TestGetSandboxInfo:
         mock_binding.device_provider = "arca"
         mock_binding.env = "prod"
 
-        service._device_binding_repo.get_binding_by_sandbox_id_like = MagicMock(
+        service._device_binding_repo.get_binding_by_sandbox_id = MagicMock(
             return_value=mock_binding
         )
 
@@ -691,8 +691,8 @@ class TestGetSandboxInfo:
         # Should strip @0 suffix
         assert result["sandbox_id"] == "ARCA-SANDBOX-001"
         # Should query with prefix (without @0)
-        service._device_binding_repo.get_binding_by_sandbox_id_like.assert_called_with(
-            sandbox_id_prefix="ARCA-SANDBOX-001"
+        service._device_binding_repo.get_binding_by_sandbox_id.assert_called_with(
+            sandbox_id="ARCA-SANDBOX-001"
         )
 
     @pytest.mark.asyncio
@@ -707,7 +707,7 @@ class TestGetSandboxInfo:
         mock_binding.device_provider = "arca"
         mock_binding.env = "prod"
 
-        service._device_binding_repo.get_binding_by_sandbox_id_like = MagicMock(
+        service._device_binding_repo.get_binding_by_sandbox_id = MagicMock(
             return_value=mock_binding
         )
 
@@ -719,7 +719,7 @@ class TestGetSandboxInfo:
     async def test_exception_raises_bot_health_checker_error(self) -> None:
         """Repository exception raises BotHealthCheckerError."""
         service = _make_service()
-        service._device_binding_repo.get_binding_by_sandbox_id_like = MagicMock(
+        service._device_binding_repo.get_binding_by_sandbox_id = MagicMock(
             side_effect=RuntimeError("DB connection failed")
         )
 

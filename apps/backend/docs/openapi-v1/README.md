@@ -619,7 +619,13 @@ rebuild it. Everything below is category-agnostic and lives in
     returns on the first `isinstance` match in insertion order.
   - Add *your* category's errors to `ENVELOPE_ERRORS`. Anything unmapped escapes
     to the app 500 handler — which now envelopes it too, but with a generic
-    message.
+    message. Raw `httpx` escapes are mapped to the fixed-message 502 upstream
+    family (code `502000`, `data: null`) by both the decorator and the app
+    catch-all: `httpx.HTTPStatusError` for a non-2xx response and
+    `httpx.RequestError` (timeouts, connect/transport failures) when no response
+    arrived. Upstream URLs, timeouts and bodies stay off the wire; the failure
+    is logged as `[Public 502]`. Internal `/api` routes keep their legacy
+    `{"detail"}` 500 shape.
   - **Every converted failure is logged, with its traceback and the handler's
     arguments** — see the next bullet. You inherit this; do not add per-handler
     `try/except: logger.error(...)` around a mapped error.
@@ -644,6 +650,15 @@ rebuild it. Everything below is category-agnostic and lives in
     name is not on that list, add the substring to `_SENSITIVE_NAME_PARTS`.**
   - An **unmapped** error is re-raised, and the arguments are stashed on the
     request scope so `app.py`'s handler logs the same detail from further out.
+- **Exception grading carve-out** — `adapters/http/http_exception_handler.py`
+  (re-exported as `app._http_exception_handler`) owns `HTTPException` grading
+  and public envelope routing. Every `5xx` logs ERROR, except the positive
+  `DeliberatelyDisabledHTTPError` family (`BackendRsiDisabledError` —
+  `"Backend RSI is not enabled"` when `EvolutionControlConfig.catalog_source`
+  is not `backend`; `EvolutionExecutionDisabledError` — `"Backend evolution
+  execution is not enabled"` when no execution lane is admitted). Those
+  configured-off 503s log WARNING with the traceback and `[Public 503]`,
+  keeping the wire envelope unchanged; any other 5xx keeps ERROR.
 - **`contracts.py`** — `Envelope[T]` / `Page[T]` / `Deleted` / `NameCheck` plus
   `ErrorEnvelope` and `ERROR_RESPONSES`. `ERROR_RESPONSES` is attached **once**
   in `openapi_v1/__init__.py::build_public_router()`, so every route on every
@@ -658,9 +673,12 @@ rebuild it. Everything below is category-agnostic and lives in
   derived on read and validated on create. Reuse if your category exposes a
   cluster; don't invent a second mapping.
 - **`errors.py`** — dependency-free public error types (`MissingPrincipalError`,
-  `ClusterMismatchError`, `UnsupportedEngineError`) so the schema / cluster modules
-  can raise without importing the service layer.
-- **`PUBLIC_API_PREFIX`** + the app-level handlers in `adapters/http/app.py` —
+  `ClusterMismatchError`, `UnsupportedEngineError`, and the
+  `DeliberatelyDisabledHTTPError` 503 family — `BackendRsiDisabledError` /
+  `EvolutionExecutionDisabledError` — whose wire envelope is unchanged) so the
+  schema / cluster modules can raise without importing the service layer.
+- **`PUBLIC_API_PREFIX`** + the app-level handlers (`adapters/http/app.py`, with
+  `HTTPException` grading in `adapters/http/http_exception_handler.py`) —
   `RequestValidationError`, `DomainError`, `StarletteHTTPException` and the
   catch-all are all path-scoped to the public prefix, so a failure raised
   *before* or *outside* a handler (unknown path, wrong method, body validation)
@@ -1887,19 +1905,30 @@ this table is the HTTP surface only.
 | POST | `/todo-templates/{template_id}/activate` | Reactivate a previously archived template (Admin) | `Envelope[TodoTemplateRecord]` |
 | POST | `/todos/from-template` | Expand a published template version into a Todo (Space member) | `201 Envelope[Todo]` |
 | GET | `/todos/{todo_id}/stages` | Immutable expanded stage timeline | `Envelope[list[TodoStage]]` |
-| POST | `/todos/{todo_id}/stages/{stage_instance_id}/complete` | Complete the current Human stage as its owner or a Space admin; requires `summary` and `idempotency_key` | `Envelope[Todo]` |
+| POST | `/todos/{todo_id}/stages/{stage_instance_id}/complete` | Complete a Human stage or approve a BotTeam review; requires `summary` and `idempotency_key` | `Envelope[Todo]` |
 | POST | `/todos/{todo_id}/resume` | Resume an interrupted or blocked Todo | `Envelope[Todo]` |
 | POST | `/todos/{todo_id}/cancel` | Cancel explicitly as the Todo owner or a Space admin | `Envelope[Todo]` |
+| GET | `/todos/{todo_id}` | Read one Todo and the caller's follower state | `Envelope[TodoDetail]` |
+| POST | `/todos/{todo_id}/follow` | Follow one visible Todo as the signed-in Human | `Envelope[TodoFollowerState]` |
+| DELETE | `/todos/{todo_id}/follow` | Cancel the caller's own follow relation (idempotent) | `Envelope[TodoFollowerState]` |
 
 Template creation creates the identity and its first draft; creating a later
 draft copies the latest version. Published versions are immutable,
 and a template identity may be archived and reactivated. Template Todos pin one
 published version and advance through the ordered stages; Bot stages report and
-complete through the runtime protocol, while only a Human stage bound to its
-owner (or a Space admin) uses the Human completion route. The legacy workbench
+complete through the runtime protocol. Any member of the Todo's Space can submit
+`result.approved=true` for a BotTeam review using its `review_stage_instance_id`.
+Other Human stage completions, including a negative verdict, require the stage
+owner or a Space admin. The legacy workbench
 routes (`GET|POST /todos`, `/run`, `/events`, `/interactions`, `/acceptance`,
 `/artifacts`) retain their wire contracts; template Todos never use the legacy
-acceptance-reconciliation path.
+acceptance-reconciliation path. Todo detail includes `follower_state`
+(`is_following`, `is_owner`, `is_related`, `follower_count`); follow and
+unfollow change only the authenticated Human's own relation. List filtering keeps
+`owner_user_id` owner-only and adds `related_user_id` for "owner OR active
+follower"; a Bot viewer of the internal direct module receives an all-false,
+zero-count state. Followers never gain Space access or notification delivery
+after losing membership.
 
 Bot teams, Dima auto-import and single-Todo product-state reconciliation add
 the following public groups. Paths are relative to
@@ -2036,7 +2065,9 @@ An inactive ordinary SkillSet retains ownership of its members. A Bot may
 exclude a package from Default before adding it to an ordinary SkillSet.
 Restoring Default requires releasing the ordinary member first.
 CLI membership writes return HTTP `501` if the Bot's active engine does not
-support market CLIs.
+support market CLIs, with envelope code `501001` and the fixed message
+`This bot's engine does not support acli CLIs` (`data: null`). A missing market
+configuration also returns `501` but keeps code `501000`.
 An add or restore blocked by an ordinary SkillSet returns HTTP `409` with
 code `409203` and the owning set's decimal-string ID (`data.owning_skill_set_id`),
 name (`data.skill_set_name`) and activation state (`data.skill_set_is_active`).
@@ -2053,19 +2084,44 @@ the delivery record and retains the grant. A failed package keeps its desired
 state and delivery error while subsequent packages proceed. Draft reads keep
 showing persisted desired state and delivery when the container is unreachable.
 
-### 🟩 lucas-xzp · P1 — resources (7 endpoints) · `openapi_v1/resources/router.py`
-The bot's workspace files and folders; storage location never exposed. Every
-operation is addressed by a workspace-relative `path` query parameter; the bot
-is on the path and `user_id` is required on all seven.
+### 🟩 lucas-xzp · P1 — resources (9 endpoints) · `openapi_v1/resources/router.py`
+The bot's workspace files and folders. Every operation is addressed by its
+workspace-relative `path` query parameter (`download-dir` may omit it for the
+workspace root); the bot is on the path and `user_id` is required on all nine.
+`FileEntry.path` is that operation address; nullable `absolute_path` is an
+engine-view value for display and copy actions only and is never an operation
+address. `modified_at` and `readonly` are not part of `FileEntry`.
 | Method | Path | Purpose | Success |
 |---|---|---|---|
 | GET | `/openapi/v1/bots/{bot_id}/resources` | List a directory (`path`, `type`, paged) | `Envelope[Page[FileEntry]]` |
+| GET | `/openapi/v1/bots/{bot_id}/resources/search` | Recursive file-name search (`keyword`, optional `path`) | `Envelope[ResourceSearchResult]` |
 | GET | `/openapi/v1/bots/{bot_id}/resources/stat` | One entry's metadata (`path`) | `Envelope[FileEntry]` |
 | POST | `/openapi/v1/bots/{bot_id}/resources/upload` | Upload raw bytes (`application/octet-stream`, `overwrite`) | `201 Envelope[FileEntry]` |
 | GET | `/openapi/v1/bots/{bot_id}/resources/download` | Download bytes (**raw, not enveloped**) | `application/octet-stream` |
+| GET | `/openapi/v1/bots/{bot_id}/resources/download-dir` | Download a directory or workspace as a zip (`path` optional; **raw, not enveloped**) | `application/zip` |
 | GET | `/openapi/v1/bots/{bot_id}/resources/preview` | Preview as text (1 MB cap → 413) | `Envelope[Preview]` |
 | POST | `/openapi/v1/bots/{bot_id}/resources/mkdir` | Create a directory | `201 Envelope[FileEntry]` |
 | DELETE | `/openapi/v1/bots/{bot_id}/resources` | Delete a file or directory | `Envelope[Deleted]` |
+
+`GET /resources/search` requires `keyword` of 1–200 characters, matched as a
+case-insensitive substring of regular file names, with optional `path` limiting
+the subtree. It returns `{items, truncated}`: results are sorted by name within
+each directory, dot-prefixed entries are skipped, and protected system root
+directories are not entered except `skills/skills-local` and
+`skills-pool/skills-local`. The 500-entry match/scan budget sets
+`truncated=true` when reached.
+
+`GET /resources/download-dir` omits `path` to archive the workspace root and
+otherwise archives the named directory; a missing directory returns 404
+`Resource not found`. The response is a raw `application/zip` attachment whose
+top-level folder is the selected root name (`workspace` for the root).
+Directory downloads prune `__pycache__` directories at any depth, skip dotfiles,
+and apply system-name filtering only for a workspace-root archive; interactive
+listings still show those entries. Directory download caps are 5000 files,
+100 MB per file and 500 MB total (413 `Directory too large to download`), and
+the archive is built on disk before streaming so a walk failure does not leave
+a partial 200 response. The walk has a soft 45-second budget (503) and stops
+when the caller disconnects (499).
 
 _Note: upload is finalized as a raw `application/octet-stream` body (not
 multipart). This diverges from PR #363's multipart summary — implementation

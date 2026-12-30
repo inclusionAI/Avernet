@@ -4,9 +4,12 @@
 message delivery. The [polling handler](../../src/secbaas/community/adapters/web/routers/open_api/message_router.py)
 checks the API key, bot policy, and stored key prefix before returning run data.
 The same router also exposes `POST /openapi/v1/messages/{message_id}/abort`,
-which resolves the stored run and delegates to the transport-neutral
-`BotRunAbortService`; it does **not** import the BCN protocol or call the
-engine client directly.
+which validates ownership and delegates to the transport-neutral
+`BotRunAbortService.abort_by_run_id(bot_id, message_id)`; it does **not** import
+the BCN protocol or call the engine client directly. It cancels PENDING/RUNNING
+runs found by exact run ID, including runs without a queue row. A terminal run
+returns HTTP 410 `{"code": "run_terminated", ...}` carrying the stored session;
+an unknown run returns HTTP 404.
 An absent run still produces HTTP 404; a key-prefix mismatch still produces a
 business error with `data: null`.
 An idempotent duplicate delivery (`message_id` already stored) returns the
@@ -57,10 +60,22 @@ the legacy route if that route finds a session; only its code waits for that
 session's ACK. An unmatched early error is not replayed. An empty ACK payload,
 a fuzzy substring session match, and a cached or replayed ACK cannot establish
 run ownership. Without proof of ownership, failures retain their existing status
-and text without an attached code. BaaS does not infer codes from text, A2A
-mappings, or disconnects. The stored code is what the WS peer reported, not a
-claim that it originated upstream of that peer. The WS protocol does not expose
-that distinction.
+and text without an attached code.
+
+Ownership must also be unambiguous across live sessions. When a second live
+session's settled ACK matches the same error frame, the frame is ambiguous: its
+code is withheld from every claim, both at delivery and when a session's
+terminal failure is resolved. A frame that reaches delivery after its session's
+ACK already settled without proving ownership is withheld permanently; unlike
+an early pending frame, its code cannot appear later when another ACK settles.
+The ambiguous-claim and settled-unproven branches log a warning beginning
+`[ws-error] error_code withheld` with `sessionKey`, `source`, `event_run_id`,
+`ack_settled` and `registry_key` to distinguish the cause. A pending early
+error still waits for its session's matching ACK before attachment.
+
+BaaS does not infer codes from text, A2A mappings, or disconnects. The stored
+code is what the WS peer reported, not a claim that it originated upstream of
+that peer. The WS protocol does not expose that distinction.
 
 The [direct dispatcher](../../src/secbaas/community/core/service/bot_run/_task_message_dispatcher.py)
 and [queue executor](../../src/secbaas/community/core/service/bot_run/_executor.py)

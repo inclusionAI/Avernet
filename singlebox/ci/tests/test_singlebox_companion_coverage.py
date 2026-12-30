@@ -158,6 +158,7 @@ def test_sigterm_stops_owned_descendants_and_records_failure(companion_repo):
 def test_run_only_wrappers_use_prebuilt_bins_without_touching_shared_evidence(tmp_path, name):
     scripts = tmp_path / 'scripts'
     (scripts / 'e2e-test/oauth').mkdir(parents=True)
+    (scripts / 'e2e-test/providers').mkdir(parents=True)
     shutil.copy(ROOT / f'apps/bcs/scripts/{name}_e2e_coverage.sh', scripts)
     shutil.copy(BUILD, scripts)
     runtime = tmp_path / 'target/cov-e2e/llvm-cov-target'
@@ -168,7 +169,7 @@ def test_run_only_wrappers_use_prebuilt_bins_without_touching_shared_evidence(tm
     shared = runtime / 'bcs-shared.profraw'
     shared.write_text('shared')
     names = (['caller_execution_story.py', 'task_cache_story.py', 'custom_binding_story.py',
-              'a2a_bcs_interfaces_story.py']
+              'a2a_bcs_interfaces_story.py', 'providers/judge.py']
              if name == 'caller' else ['oauth/story.py'])
     events = tmp_path / 'events'
     for story in names:

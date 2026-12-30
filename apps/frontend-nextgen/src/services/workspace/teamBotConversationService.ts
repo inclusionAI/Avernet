@@ -78,6 +78,7 @@ function toTeamBot(dto: CollaboratingBotDto): ChatBotView {
     realBotId,
     ownerId,
     engineOwnerId: dto.owner_id?.trim() || undefined,
+    ownerName: dto.owner_name?.trim() || undefined,
     isTeamBot: true,
     displayName: dto.bot_name?.trim() || realBotId,
     avatarUrl: resolveBotAvatarUrl(dto.avatar_url, dto.bot_id),
@@ -94,7 +95,7 @@ function toTeamBot(dto: CollaboratingBotDto): ChatBotView {
     templateType: runtime.templateType,
     templateName: runtime.templateName,
     // Caller 模式标记透传(openspec add-iam-caller-runtime-target);缺失保持 undefined。
-    callType: dto.call_type,
+    callType: dto.call_type ?? undefined,
     spaceId: dto.space?.space_id,
     spaceName: dto.space?.name,
   };

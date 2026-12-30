@@ -2,12 +2,12 @@
 
 - Role: public generic Worker runtime, processor, Dispatch supervisor and output
   read facade.
-- Consumes: membership/shard/session/Inbox/Dispatch/TaskFeed/Result/Blob/control
+- Consumes: membership/shard/session/Inbox/Dispatch/TaskFeed/Result/Blob
   repository ports, shared scan budget, typed mode runner, output projection,
   injected time, peer transport and pure output formatter.
 - Owns: readiness, HRW, bounded recovery and handoff, one round per Session,
   atomic checkpoint/effect preparation, replay, task queue and two-commit terminal
-  publication, durable isolation, authorized recovery and local resource fairness.
+  publication, diagnostic deferral and local resource fairness.
 - Output reads: resolve immutable references, verify their digests and invoke the
   injected formatter; Gateway forwards the resulting transient views/events.
 - Does not own: storage commands, transport authentication, enterprise assembly,
@@ -21,8 +21,7 @@
 The current RunnerRegistry adapts one installed mode/version. Every Worker in
 one shared namespace must install the same supported mode/version; Direct-only
 and other-mode deployments must use separate namespaces. Shard assignment does
-not route by mode. Unsupported configurations are isolated, not silently handed
-to another Worker. Multi-mode routing is deferred to the StateMachine integration.
+not route by mode. The Worker defers unsupported configurations for diagnosis. Multi-mode routing is deferred to the StateMachine integration.
 
 The Worker owns [per-Agent context bindings](src/processor/README.md#downstream-context)
 across tasks and handoffs. CancelGrace measures terminal confirmation processed

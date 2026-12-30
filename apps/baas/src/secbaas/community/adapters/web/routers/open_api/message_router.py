@@ -1,7 +1,4 @@
-"""Open API Message Router
-
-Provides Open API endpoints for message delivery.
-"""
+"""Open API Message Router — message delivery endpoints."""
 
 import json
 import time
@@ -14,6 +11,7 @@ from secbaas.community.adapters.web.rate_limit import (
     build_rate_limit_http_exception,
 )
 from secbaas.community.adapters.web.routers.open_api.dependencies import (
+    check_message_rate_limit,
     get_bot_chat_context,
     normalize_bot_id,
     validate_api_key,
@@ -90,6 +88,7 @@ router = APIRouter(prefix="/openapi/v1", tags=["messages"])
 async def deliver_message(
     request: MessageRequest,
     api_key_record: APIKeyRecord = Depends(validate_api_key),
+    _: None = Depends(check_message_rate_limit),
     context: BotChatContext = Depends(get_bot_chat_context),
     bot_runner: BotRunner = Depends(Provide[ApplicationContainer.services.bot_runner]),
     eval_session_log: EvalSessionLog = Depends(
@@ -227,6 +226,7 @@ async def deliver_message(
 async def deliver_message_stream(
     request: StreamMessageRequest,
     api_key_record: APIKeyRecord = Depends(validate_api_key),
+    _: None = Depends(check_message_rate_limit),
     context: BotChatContext = Depends(get_bot_chat_context),
     bot_runner: BotRunner = Depends(Provide[ApplicationContainer.services.bot_runner]),
     converter_factory: SseConverterFactory = Depends(
@@ -549,11 +549,11 @@ async def abort_message(
 ) -> MessageAbortResponse:
     """Abort message delivery endpoint.
 
-    Delegate the stored message's ``(bot_id, session_id)`` to the transport-
-    neutral run-cancellation service. That service marks runs ``ABORTED``,
-    finishes queue work, cancels local tasks, and best-effort notifies the
-    engine. The engine client alone cannot make these state changes, so its
-    ``abort`` method is intentionally not called here.
+    Cancel the stored message's run by its ID (``message_id``) through the
+    transport-neutral run-cancellation service. That service marks the run
+    ``ABORTED``, finishes queue work when present, cancels local tasks and
+    best-effort notifies the engine, so runs dispatched by non-queue
+    dispatchers are covered as well. A run that already finished maps to 410.
     """
     try:
         logger.info(
@@ -593,9 +593,9 @@ async def abort_message(
         session_id = extract_response_session_id(
             message_info.metadata, message_info.result_extra
         )
-        abort_result = await bot_run_abort_service.abort_runs_by_session(
-            session_id, bot_id
-        )
+        abort_result = await bot_run_abort_service.abort_by_run_id(bot_id, message_id)
+        if abort_result.had_terminal:
+            raise BotRunAlreadyTerminatedError(session_id)
 
         logger.info(
             f"abort_message handled: message_id={message_id}, "

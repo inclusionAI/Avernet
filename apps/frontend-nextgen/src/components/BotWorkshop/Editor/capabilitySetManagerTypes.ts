@@ -7,6 +7,8 @@ export interface CapabilitySetManagerProps {
   authenticatedUserId?: string;
   ownerId?: string;
   cliOptions?: { serviceBot: boolean };
+  /** 桌面端 Bot 隐藏云端 CLI 管理与摘要计数，且不发起 CLI 状态查询。 */
+  hideCli?: boolean;
   sets: BotCapabilitySet[];
   mySkills: BotEditorSkill[];
   marketSkills: BotEditorSkill[];
@@ -14,8 +16,6 @@ export interface CapabilitySetManagerProps {
   workshopSkills: BotEditorSkill[];
   marketMcps: BotEditorMcp[];
   editable: boolean;
-  /** 调试对话同屏时为 true：成员列表退回单列；调试区收起后恢复多列断点 */
-  compact?: boolean;
   onCreate: (name: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   onActive: (set: BotCapabilitySet, active: boolean) => Promise<void>;
@@ -23,9 +23,10 @@ export interface CapabilitySetManagerProps {
   onSkill: (setId: string, skillId: string, active: boolean) => Promise<void>;
   onSkillCenterReferences: (setId: string, skillCodes: string[]) => Promise<void>;
   onUploadSkillFolder: (files: File[]) => Promise<BotEditorSkill>;
+  onUploadSkillZip?: (file: File) => Promise<BotEditorSkill | void>;
   onLocalToggle?: (skill: BotEditorSkill) => Promise<void>;
   onLocalDelete?: (id: string) => Promise<void>;
-  onLocalUpload?: (file: File) => Promise<void>;
+  onLocalUpload?: (file: File) => Promise<BotEditorSkill | void>;
   onMcp: (setId: string, serverCode: string, active: boolean) => Promise<void>;
   onLoadCandidates: (
     kind: 'skill' | 'mcp',

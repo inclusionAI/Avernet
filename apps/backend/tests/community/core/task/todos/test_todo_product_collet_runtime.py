@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import datetime, timezone
+from unittest.mock import Mock
 
 import pytest
 
@@ -293,6 +294,7 @@ def _service_for_pending_todo(profiles: RecordingProductProfiles, repository: ob
         template_creation=Templates(),
         product_profiles=profiles,
         repository=repository,
+        followers=Mock(),
     )
 
 
@@ -386,6 +388,7 @@ async def test_authenticated_actor_context_and_protocol_result_are_used_by_ensur
         template_creation=Templates(),
         product_profiles=profiles,
         repository=repository,
+        followers=Mock(),
     )
 
     result = await service.ensure_product_collet(todo_id="todo_1", actor_id="creator_1")
@@ -502,6 +505,7 @@ async def test_single_bot_todo_creates_a_stable_one_stage_product_runtime() -> N
         template_creation=Templates(),
         product_profiles=profiles,
         repository=repository,
+        followers=Mock(),
     )
 
     started = await service.start_product_todo(

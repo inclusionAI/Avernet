@@ -13,6 +13,7 @@ from agentclaw.community.core.service_bot.services.bot_publish_service import (
     PublishNotFoundError,
     PublishStatusInvalidError,
     BotPublishServiceError,
+    EvalEnvBindingNotFoundError,
     BotNotFoundError,
     BotAlreadyServiceTypeError,
     BotTypeNotSupportedError,
@@ -4660,6 +4661,38 @@ def test_service_bot_stage_publish_miss_raises_publish_not_found_error(
 
     assert type(excinfo.value) is PublishNotFoundError
     assert str(excinfo.value) == expected_message
+
+
+def test_service_bot_eval_binding_miss_raises_dedicated_not_found_error():
+    """stage=eval 两条路径均无结果 → 专用 EvalEnvBindingNotFoundError。
+
+    评测容器即拉即销（TTL 到期自动销毁），stage=eval 绑定查询未命中属
+    调用方可判定的确定性状态（需先创建/重建评测环境）：专用子类让路由层
+    映射 404；其余 BotPublishServiceError 维持 500 语义不变。
+    """
+    bot_repo = Mock()
+    bot_repo.get_by_id_and_owner.return_value = {
+        "bot_id": "bot_001",
+        "bot_type": "service",
+        "active_engine": "teclaw",
+    }
+    device_binding_repo = Mock()
+    device_binding_repo.list_bindings.return_value = (0, [])
+    service = _make_service(
+        bot_publish_repo=Mock(),
+        bot_repo=bot_repo,
+        device_binding_repo=device_binding_repo,
+    )
+
+    with pytest.raises(
+        EvalEnvBindingNotFoundError,
+        match="未找到 bot_id=bot_001 的评测环境绑定信息（task_uuid=eval, 两条路径均无结果）",
+    ) as excinfo:
+        service.get_bot_stage_binding_info("bot_001", "user_001", "eval")
+
+    # 子类关系：既有 except BotPublishServiceError 调用方不破坏
+    assert isinstance(excinfo.value, BotPublishServiceError)
+    assert type(excinfo.value) is EvalEnvBindingNotFoundError
 
 
 def test_service_bot_missing_stage_binding_raises_exact_service_error():

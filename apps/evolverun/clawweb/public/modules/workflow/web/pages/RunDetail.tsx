@@ -19,13 +19,14 @@ import type { FlowRun, NodeExecution, WorkflowNode } from '@avernet/clawweb-shar
 import RunArchivePanel from '../components/RunArchivePanel'
 import DingTalkNotificationPanel from '../components/dingtalk-notifications/NotificationPanel'
 import AutoHealPanel from '../components/AutoHealPanel'
+import CompressionPanel from '../components/CompressionPanel'
 import ApprovalPanel from '../components/ApprovalPanel'
 import ApprovalSlidePanel from '../components/ApprovalSlidePanel'
 import { useFlowApprovals } from '@avernet/clawweb-shared/web/api/hooks'
 import type { ApprovalCardSummary } from '@avernet/clawweb-shared/web/api/client'
 import type { SubworkflowGroupRef } from '../api/run-subworkflows'
 
-type TabId = 'nodes' | 'archive' | 'dingtalk'
+type TabId = 'nodes' | 'archive' | 'dingtalk' | 'compression'
 
 const ANALYSIS_STATUS_LABEL: Record<string, { label: string; cls: string }> = {
   analyzing: { label: '分析中', cls: 'bg-amber-50 text-amber-700' },
@@ -347,6 +348,7 @@ function RunDetailContent({ flowId, searchParams, ancestors, readOnly = false, h
               <TabButton active={activeTab === 'nodes'} onClick={() => { setLocateRequest(undefined); setActiveTab('nodes') }} label="节点" />
               <TabButton active={activeTab === 'dingtalk'} onClick={() => { setLocateRequest(undefined); setActiveTab('dingtalk') }} label="钉钉通知" />
               <TabButton active={activeTab === 'archive'} onClick={() => { setLocateRequest(undefined); setActiveTab('archive') }} label="运行档案" />
+              <TabButton active={activeTab === 'compression'} onClick={() => { setLocateRequest(undefined); setActiveTab('compression') }} label="上下文压缩" />
             </nav>
             <p className="py-2 text-[11px] text-muted-foreground">日志统一至「运行档案 → 运行过程 → 运行日志」</p>
           </div>
@@ -393,6 +395,10 @@ function RunDetailContent({ flowId, searchParams, ancestors, readOnly = false, h
 
             {activeTab === 'archive' && (
               <RunArchivePanel flowId={flowId ?? ''} runStatus={run?.status} />
+            )}
+
+            {activeTab === 'compression' && (
+              <CompressionPanel flowId={flowId ?? ''} />
             )}
 
 

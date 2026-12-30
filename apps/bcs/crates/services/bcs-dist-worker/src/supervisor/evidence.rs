@@ -112,21 +112,22 @@ impl Facts {
         let remote_event_id = format!("dispatch-terminal-v1:{}", hex_of(&digest));
         let input = InputEnvelope {
             hop: HopMetadata::new(now.0, self.trace_id.clone()),
-            schema_version: 1,
+            schema_version: INBOX_SCHEMA_VERSION,
             sid: self.sid.clone(),
             tid: self.tid.clone(),
             input_id: critical_agent_input_id(&terminal.did, &remote_event_id),
             business_digest: Digest(String::new()),
             body: InputBody::Agent {
                 event: AgentEvent {
+                    retry_refused: false,
                     did: terminal.did.clone(),
                     holder_epoch: HolderEpoch(0),
                     seq: InputSeq(0),
-                    kind: if terminal.outcome == FinalDispatchOutcome::Failed {
-                        AgentEventKind::Error
-                    } else {
-                        AgentEventKind::Final
-                    },
+                    kind: AgentEventKind::Terminal { status: match terminal.outcome {
+                        FinalDispatchOutcome::Completed => TerminalStatus::Completed,
+                        FinalDispatchOutcome::Canceled => TerminalStatus::Canceled,
+                        FinalDispatchOutcome::Failed => TerminalStatus::Failed,
+                    } },
                     remote_event_id: Some(remote_event_id),
                     payload: Payload::Inline(payload),
                 },

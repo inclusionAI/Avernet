@@ -45,9 +45,9 @@ pub struct DispatchRecord {
 
 #[async_trait]
 pub trait DispatchControlPort: Send + Sync {
-    /// Provider validates the optional live control revision before applying
+    /// Provider validates the current owner and head when requested before applying
     /// or repairing an effect, using the same read as outbox verification.
-    fn verifies_live_control(&self) -> bool { false }
+    fn verifies_current_owner(&self) -> bool { false }
 
     /// True if the last partial page has no outstanding IO on this shard.
     /// A supervisor may then visit another shard before fetching its continuation.
@@ -182,6 +182,23 @@ pub trait DispatchQueuePort: Send + Sync {
     ) -> Result<Vec<Did>, StoreError>;
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartitionAssignment {
+    /// Exact ownership claim (partition and epoch) for this assigned partition.
+    pub claim: super::ownership::ShardClaim,
+    /// Optional canonical stream cursor (`<major>-<minor>`) from a planned handoff.
+    /// Applied only when the partition transitions to this assignment; ignored if
+    /// this exact claim is already assigned.
+    pub resume_cursor: Option<String>,
+}
+
+impl PartitionAssignment {
+    /// The command partition number (`claim.shard.0`).
+    pub fn partition(&self) -> u32 {
+        self.claim.shard.0
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct CommandDelivery {
     pub hop: HopMetadata,
@@ -201,11 +218,29 @@ pub trait CommandFeedPort: Send {
         max: NonZeroU32,
         timeout: Duration,
     ) -> Result<Vec<CommandDelivery>, StoreError>;
-    /// Reliable takeover/no-action determination, NOT remote completion.
-    async fn ack(&mut self, delivery: &CommandDelivery) -> Result<(), StoreError>;
-    /// Read only these partitions from now on (the ones this instance owns).
-    /// Reads already in flight may still deliver; the claim decides.
-    fn assign(&mut self, partitions: &[u32]);
+    /// Read only these partition assignments from now on (the ones this instance owns).
+    /// Revoked partitions stop reading immediately; already-assigned partitions with
+    /// the same `ShardClaim` keep their in-memory cursors and in-flight read.
+    fn assign(&mut self, assignments: &[PartitionAssignment]);
+    /// Synchronous local completion hook (zero store I/O). Marks `delivery` handled
+    /// and returns the partition's current contiguous handled cursor (`<major>-<minor>`)
+    /// bound to its currently assigned `ShardClaim`, if any.
+    fn mark_handled(
+        &mut self,
+        delivery: &CommandDelivery,
+    ) -> Option<(super::ownership::ShardClaim, String)> {
+        let _ = delivery;
+        None
+    }
+    /// Current contiguous handled cursor (`<major>-<minor>`) for `partition`,
+    /// bound to the `ShardClaim` currently assigned to this feed. Zero store I/O.
+    fn handled_cursor(
+        &self,
+        partition: u32,
+    ) -> Option<(super::ownership::ShardClaim, String)> {
+        let _ = partition;
+        None
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -276,6 +311,8 @@ pub trait HeldDispatchPort: Send {
         seq: InputSeq,
         evidence: AcceptanceEvidence,
     ) -> Result<IdempotentWrite, HolderError>;
+    /// Retire a refused structured reply. An uncertain delivery must never use this path.
+    async fn reject_input(&mut self, seq: InputSeq, message: Digest) -> Result<IdempotentWrite, HolderError>;
     async fn record_cancel(
         &mut self,
         observation: CancelObservation,

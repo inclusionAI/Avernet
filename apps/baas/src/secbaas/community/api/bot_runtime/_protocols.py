@@ -208,28 +208,45 @@ class BotHttpConnInfoDispatcher(Protocol):
         device_uuid: str | None = None,
     ) -> HttpConnectionInfo: ...
 
+    async def dispatch_paas_device_http_conn_info(
+        self,
+        paas_device_id: str,
+        port: int,
+        path: str,
+    ) -> HttpConnectionInfo:
+        """Resolve HTTP connection info directly for a PaaS device ID.
+
+        Bypasses BaaS bot/device lookup when the caller already holds the
+        provider device ID, such as a legacy ARCA binding.
+        """
+        ...
+
 
 @runtime_checkable
 class BotRunAbortService(Protocol):
-    """Transport-neutral cancellation by exact run ID or bot/session pair.
+    """Transport-neutral cancellation by bot/session pair or exact run ID.
 
-    Callers validate ownership before delegating cancellation. Exact run
-    cancellation also includes pending work; session cancellation retains
-    its existing running-only semantics.
+    Callers validate ownership before delegating cancellation and map
+    ``BotRunAbortResult.had_terminal`` to their own terminal-state error.
+    Exact run cancellation also includes pending work; session cancellation
+    retains its running-only, queue-backed semantics.
     """
 
-    async def abort_run(self, run_id: str) -> None:
-        """Idempotently cancel exactly one run after caller ownership validation."""
+    async def abort_by_session_id(
+        self, bot_id: str, session_id: str
+    ) -> BotRunAbortResult:
+        """Abort RUNNING runs of ``bot_id`` within ``session_id``.
+
+        Runs are located through queue work items; runs without one are not
+        matched. Unknown bot/session combinations are best-effort no-ops.
+        """
         ...
 
-    async def abort_runs_by_session(
-        self, session_id: str, bot_id: str
-    ) -> BotRunAbortResult:
-        """Abort RUNNING runs and return the concrete run IDs affected.
+    async def abort_by_run_id(self, bot_id: str, run_id: str) -> BotRunAbortResult:
+        """Abort exactly one run of ``bot_id``, with or without a queue row.
 
         Raises:
-            BotRunAlreadyTerminatedError: No run was aborted because the
-                target bot already has a terminal run in the session.
+            KeyError: The run is unknown or belongs to another bot.
         """
         ...
 

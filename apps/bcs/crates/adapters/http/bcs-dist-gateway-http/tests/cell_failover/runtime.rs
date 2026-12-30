@@ -113,10 +113,11 @@ fn output(seq: u64) -> AppendAgentEvent {
         sid: Sid(SESSION.into()),
         tid: Tid(TASK.into()),
         event: AgentEvent {
+            retry_refused: false,
             did: Did(format!("{TASK}.dispatch")),
             holder_epoch: HolderEpoch(1),
             seq: InputSeq(seq),
-            kind: AgentEventKind::Delta,
+            kind: AgentEventKind::ArtifactDelta,
             remote_event_id: None,
             payload: Payload::Inline(serde_json::json!(seq)),
         },

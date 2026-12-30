@@ -28,6 +28,7 @@ from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.repository.protocols.skill_center import SkillRepository
 from agentclaw.community.core.skill_center.errors import (
     LocalSkillActiveError,
+    LocalSkillDuplicateError,
     LocalSkillEditBusyError,
     LocalSkillEditLockUnavailableError,
     LocalSkillEditPausedError,
@@ -37,6 +38,7 @@ from agentclaw.community.core.skill_center.errors import (
     LocalSkillStorageError,
     SkillAssetInUseError,
     SkillReferencedBySkillSetError,
+    SkillRuntimeNameConflictError,
 )
 from agentclaw.community.di import Injected
 from fastapi import (
@@ -103,6 +105,7 @@ async def get_skill(
             user_id=str(skill.get("user_id"))
             if skill.get("user_id") is not None
             else None,
+            bot_id=skill.get("bolt_id") if skill.get("bolt_id") else "default",
             gmt_created=skill.get("gmt_created") if skill.get("gmt_created") else "",
             gmt_modified=skill.get("gmt_modified") if skill.get("gmt_modified") else "",
         ),
@@ -110,18 +113,58 @@ async def get_skill(
 
 
 @router.put("/{skill_id}", response_model=SkillDetailResponse)
+@with_interceptors(
+    _FailClosedSkillMutationPermissionInterceptor(
+        params_extractor=_extract_skill_mutation_permission,
+        extractor_params={"skill_id": "$skill_id"},
+        persist_audit_log=True,
+        authorization_state_key="skill_update_collaborator_authorized",
+    )
+)
 async def update_skill(
     skill_id: str,
     request: UpdateSkillRequest,
+    user: AuthenticatedUser = Depends(get_current_user),
+    http_request: Request = None,
     skill_service_factory: SkillServiceFactoryProtocol = Injected(
         SkillServiceFactoryProtocol
     ),
 ) -> SkillDetailResponse:
-    """Update a skill."""
+    """Update a skill.
+
+    权限控制：仅技能创建者、已授权 Bot 协作者（本地技能）或管理员可修改。
+    """
     service = skill_service_factory.create()
     try:
+        existing = service.get_skill(skill_id, user_id=user.staffId)
+        if not existing:
+            raise HTTPException(status_code=404, detail="Skill not found")
+        skill_owner = str(existing.get("user_id") or "")
+        is_local_skill = str(existing.get("git_path") or "").startswith("local://")
+        collaborator_authorized = bool(
+            http_request
+            and getattr(
+                http_request.state,
+                "skill_update_collaborator_authorized",
+                False,
+            )
+        )
+        is_admin = user.staffId in skill_admin()
+        is_owner = bool(skill_owner) and skill_owner == user.staffId
+        if not (is_admin or is_owner or (is_local_skill and collaborator_authorized)):
+            raise HTTPException(
+                status_code=403,
+                detail="无权修改此技能，仅技能创建者、已授权协作者或管理员可操作",
+            )
+        if request.user_id and request.user_id != user.staffId:
+            logger.warning(
+                "[update_skill] Ignoring spoofed request.user_id=%s for actor=%s skill_id=%s",
+                request.user_id,
+                user.staffId,
+                skill_id,
+            )
         update_data = request.model_dump(exclude_unset=True, exclude={"user_id"})
-        skill = service.update_skill(skill_id, user_id=request.user_id, **update_data)
+        skill = service.update_skill(skill_id, user_id=user.staffId, **update_data)
         if not skill:
             raise HTTPException(status_code=404, detail="Skill not found")
         return SkillDetailResponse(
@@ -152,6 +195,25 @@ async def update_skill(
                 else "",
             ),
         )
+    except SkillRuntimeNameConflictError as e:
+        detail: Dict[str, Any] = {
+            "error_code": e.error_code,
+            "message": e.public_message
+            or "当前 Bot 下已存在同名或路径冲突的技能，请更换名称后重试",
+        }
+        if e.conflicting_skill_id is not None:
+            detail["conflicting_skill_id"] = e.conflicting_skill_id
+        if e.conflicting_name is not None:
+            detail["name"] = e.conflicting_name
+        raise HTTPException(status_code=409, detail=detail) from e
+    except LocalSkillDuplicateError as e:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error_code": "LOCAL_SKILL_NAME_CONFLICT",
+                "message": str(e) or "当前 Bot 下已存在同名本地技能，请更换名称后重试",
+            },
+        ) from e
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 

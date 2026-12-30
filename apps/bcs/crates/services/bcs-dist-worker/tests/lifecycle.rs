@@ -220,7 +220,8 @@ async fn request_for_restarted_target_is_fenced() {
             request_id: RequestId("h".into()),
             from: claim,
             target,
-            grace: Duration::from_secs(5)
+            grace: Duration::from_secs(5),
+            resume_cursor: None,
         })
         .await
         .unwrap(),
@@ -272,6 +273,7 @@ async fn changed_retry_content_is_rejected_after_acceptance() {
         from: claim,
         target: world.instance("b"),
         grace: Duration::from_secs(5),
+        resume_cursor: None,
     };
     assert!(matches!(
         b.accept_handoff(request.clone()).await.unwrap(),
@@ -293,6 +295,7 @@ async fn source_done_checks_exact_source_not_only_a_worker_identity() {
         from: claim,
         target: world.instance("b"),
         grace: Duration::from_secs(5),
+        resume_cursor: None,
     };
     let HandoffOutcome::Accepted(record) = b.accept_handoff(request.clone()).await.unwrap() else {
         panic!()

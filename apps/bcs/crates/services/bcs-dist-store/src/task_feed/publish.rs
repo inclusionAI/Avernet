@@ -22,7 +22,7 @@ impl StoreTaskFeed {
                     return Err(invalid("artifact_identity"));
                 }
                 let (payload, text) = match update {
-                    ArtifactUpdate::Upsert { content } | ArtifactUpdate::UpsertParts { content } => (content, false),
+                    ArtifactUpdate::Document { content, .. } | ArtifactUpdate::Upsert { content } | ArtifactUpdate::UpsertParts { content } => (content, false),
                     ArtifactUpdate::AppendText { delta } => (delta, true),
                     ArtifactUpdate::AppendParts { delta } => (delta, false),
                 };
@@ -40,19 +40,15 @@ impl StoreTaskFeed {
                     bounded_bytes(&value, task.output_limits.inline_threshold_bytes as usize)?;
                 }
             }
-            OutputBody::Status {
-                status,
-                interactions,
-            } => {
-                if terminal_status(*status).is_some() {
-                    return Err(invalid("terminal_requires_archive"));
-                }
-                if interactions.len() > 64 || bounded_bytes(interactions, MAX_INTERACTION_METADATA_BYTES).is_err() {
-                    return Err(invalid("interaction_bound"));
-                }
+            OutputBody::Observation { content } => { self.payload(content).await?; }
+            OutputBody::Status { status, detail } => {
+                if terminal_status(*status).is_some() { return Err(invalid("terminal_requires_archive")); }
+                for value in detail.update.iter().chain(&detail.task_metadata) { self.payload(value).await?; }
             }
-            OutputBody::Terminal { status, result_ref } => {
-                self.final_record(task, result_ref, *status).await?;
+            OutputBody::Terminal { status, result_ref, detail } => {
+                if self.final_record(task, result_ref, *status).await?.detail != *detail {
+                    return Err(invalid("terminal_status_content"));
+                }
             }
         }
         Ok(())
@@ -98,10 +94,6 @@ impl StoreTaskFeed {
             return Err(invalid("snapshot_source"));
         }
         bounded_bytes(snapshot, 256 * 1024)?;
-        if snapshot.content.interactions.len() > 64 {
-            return Err(invalid("snapshot_interactions"));
-        }
-        bounded_bytes(&snapshot.content.interactions, 64 * 1024)?;
         let kind = EffectKind::PublishSnapshot {
             snapshot: snapshot.clone(),
         };
@@ -116,7 +108,7 @@ impl StoreTaskFeed {
             },
         };
         let terminal = terminal_status(snapshot.content.status).is_some();
-        let verified = source.control_revision.is_some();
+        let verified = source.require_current_owner;
         if verified {
             self.io(self.verifier.verify(source, &kind)).await?;
         }
@@ -155,7 +147,7 @@ impl StoreTaskFeed {
             let archived = self
                 .display(&record.snapshot, &snapshot.output_limits)
                 .await?;
-            if archived != resolved || !snapshot.content.interactions.is_empty() {
+            if record.detail != snapshot.content.detail || archived != resolved || snapshot.content.detail.waiting.is_some() {
                 return Err(invalid("terminal_snapshot_content"));
             }
         } else if snapshot.content.result_ref.is_some() {

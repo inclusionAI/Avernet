@@ -2150,6 +2150,54 @@ class SkillService:
         return git_skills
 
     # ----- Update -----
+    def _validate_local_skill_rename(self, skill: dict[str, Any], new_name: str) -> None:
+        from agentclaw.community.core.skill_center.errors import (
+            SkillRuntimeNameConflictError,
+        )
+        from agentclaw.community.kernel.skill_mapping_identity import source_tail
+
+        git_path = str(skill.get("git_path") or "")
+        if not git_path.startswith("local://") or new_name == skill.get("name"):
+            return
+        siblings = self._skill_repo.list_skills(
+            user_id=skill.get("user_id"),
+            bolt_id=skill.get("bolt_id"),
+        )
+        if not isinstance(siblings, list):
+            return
+        normalized_new = new_name.lower()
+        current_id = str(skill.get("id"))
+        for sibling in siblings:
+            if not isinstance(sibling, dict) or str(sibling.get("id")) == current_id:
+                continue
+            sibling_git_path = str(sibling.get("git_path") or "")
+            if sibling_git_path == git_path:
+                continue
+            sibling_name = str(sibling.get("name") or "")
+            if sibling_name.lower() == normalized_new:
+                raise SkillRuntimeNameConflictError(
+                    error_code="LOCAL_SKILL_NAME_CONFLICT",
+                    public_message=(
+                        f"当前 Bot 下已存在同名技能「{sibling_name}」，无法修改为冲突名称"
+                    ),
+                    conflicting_skill_id=str(sibling.get("id")),
+                    conflicting_name=new_name,
+                )
+            if sibling_git_path.startswith("local://"):
+                try:
+                    sibling_dir = source_tail(sibling_git_path, "local://").name
+                except ValueError:
+                    sibling_dir = None
+                if sibling_dir is not None and sibling_dir.lower() == normalized_new:
+                    raise SkillRuntimeNameConflictError(
+                        error_code="LOCAL_SKILL_NAME_CONFLICT",
+                        public_message=(
+                            f"当前 Bot 下已存在本地技能目录「{sibling_dir}」，无法修改为冲突名称"
+                        ),
+                        conflicting_skill_id=str(sibling.get("id")),
+                        conflicting_name=new_name,
+                    )
+
     def update_skill(
         self,
         skill_id: str,
@@ -2168,6 +2216,12 @@ class SkillService:
         update_data = {}
         for key, value in kwargs.items():
             if key in allowed_fields:
+                if key == "name" and value is not None:
+                    if not isinstance(value, str) or not value or value.strip() != value:
+                        raise ValueError("Invalid skill name: must be non-empty without leading or trailing spaces")
+                    if "/" in value or "\\" in value or value in {".", ".."}:
+                        raise ValueError("Invalid skill name: cannot contain path separators or relative segments")
+                    self._validate_local_skill_rename(skill, value)
                 if key in ("tags", "risk_tags", "mcp_dependencies") and isinstance(value, list):
                     value = json.dumps(value)
                 update_data[key] = value

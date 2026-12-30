@@ -116,10 +116,11 @@ async fn intermediate_publication_failure(failed_write: usize) {
         sid: Sid(SID.into()),
         tid: Tid(TID.into()),
         event: AgentEvent {
+            retry_refused: false,
             did: Did(format!("{TID}.d")),
             holder_epoch: HolderEpoch(1),
             seq: InputSeq(1),
-            kind: AgentEventKind::Delta,
+            kind: AgentEventKind::ArtifactDelta,
             remote_event_id: None,
             payload: Payload::Inline(serde_json::json!("delta")),
         },

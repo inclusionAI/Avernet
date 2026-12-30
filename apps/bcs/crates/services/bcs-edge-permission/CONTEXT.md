@@ -31,3 +31,10 @@ The crate also implements Connect, admission, the edge-owned legacy Friend facad
 and Bot authority core. Directed management does not change their runtime gates
 or request lifecycles. Core calls repository ports; application orchestration
 calls Core services, and neither uses DB plugins or HTTP framework types.
+
+Legacy Bot-authenticated friend creation carries its explicit ingress context
+through the same Connect lifecycle. Only a newly committed pending request
+selects `notify_legacy_bot_request`; auto-approvals, duplicate pending requests
+and other callers retain existing behavior. The notification adapter owns
+work-order credentials and the optional applicant Owner read, not the Connect
+service. Notification failure never rolls back the friend request.

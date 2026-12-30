@@ -100,6 +100,15 @@ export interface DimaImportResponseDto extends BackendUnknownRecord {
   items?: DimaImportResultDto[];
 }
 
+export interface TodoFollowerStateDto extends BackendUnknownRecord {
+  todo_id?: string;
+  user_id?: string;
+  is_following?: boolean;
+  is_owner?: boolean;
+  is_related?: boolean;
+  follower_count?: number;
+}
+
 export interface TodoDto extends BackendUnknownRecord {
   mode?: string;
   todo_id?: string | number;
@@ -111,6 +120,11 @@ export interface TodoDto extends BackendUnknownRecord {
   bot_name?: string;
   owner_id?: string;
   owner_name?: string;
+  is_following?: boolean;
+  is_owner?: boolean;
+  is_related?: boolean;
+  follower_count?: number;
+  follower_state?: TodoFollowerStateDto;
   can_cancel?: boolean;
   template_id?: string;
   template_version_id?: string;
@@ -330,6 +344,7 @@ export const TODO_ENDPOINTS = {
   detail: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}`,
   userActionEvents: `${TODO_API_BASE}/user-action-events`,
   cancel: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/cancel`,
+  follow: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/follow`,
   progress: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/progress`,
   productInteractions: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/product-interactions`,
   productInteractionCancel: (todoId: string, interactionId: string) =>
@@ -400,13 +415,29 @@ export function listTodos(query: TodoListQuery) {
   if (query.status) listingParams.status = query.status;
   if (query.botId) listingParams.bot_id = query.botId;
   if (query.templateId) listingParams.template_id = query.templateId;
-  if (query.ownerId) listingParams.owner_user_id = query.ownerId;
+  if (query.relatedUserId) listingParams.related_user_id = query.relatedUserId;
 
   return backendRequest<BackendApiEnvelope<BackendApiPage<TodoDto> | TodoDto[]>>(TODO_ENDPOINTS.list, {
     method: 'GET',
     params: userScopedParams(listingParams),
     operation: 'list-todos',
     retryOnTransient: true,
+  });
+}
+
+export function followTodo(todoId: string) {
+  return backendRequest<BackendApiEnvelope<TodoFollowerStateDto>>(TODO_ENDPOINTS.follow(todoId), {
+    method: 'POST',
+    params: userScopedParams(),
+    operation: 'follow-todo',
+  });
+}
+
+export function unfollowTodo(todoId: string) {
+  return backendRequest<BackendApiEnvelope<TodoFollowerStateDto>>(TODO_ENDPOINTS.follow(todoId), {
+    method: 'DELETE',
+    params: userScopedParams(),
+    operation: 'unfollow-todo',
   });
 }
 

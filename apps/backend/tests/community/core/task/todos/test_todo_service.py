@@ -607,6 +607,8 @@ def test_list_todos_uses_persisted_status_filter_and_database_pagination():
             "bot_id": "bot_1",
             "template_id": "todo_tpl_1",
             "owner_id": "owner_1",
+            "related_user_id": None,
+            "follower_user_id": None,
             "page": 2,
             "page_size": 1,
         }

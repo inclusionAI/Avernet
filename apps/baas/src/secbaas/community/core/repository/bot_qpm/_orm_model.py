@@ -24,6 +24,7 @@ class BotQpmConfigModel(Base):
     )
     bot_id = Column(String(128), nullable=False)
     qpm = Column(Integer, nullable=False, server_default=text("60"), default=60)
+    ingress_qpm = Column(Integer, nullable=True)
     env = Column(String(32), nullable=True)
 
     __table_args__ = (UniqueConstraint("bot_id", "env", name="uk_bot_qpm_bot_env"),)
@@ -33,6 +34,7 @@ class BotQpmConfigModel(Base):
             id=self.id,
             bot_id=self.bot_id,
             qpm=self.qpm,
+            ingress_qpm=self.ingress_qpm,
             env=self.env,
             gmt_create=self.gmt_create,
             gmt_modified=self.gmt_modified,

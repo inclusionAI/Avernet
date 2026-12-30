@@ -10,6 +10,7 @@ import pytest
 from agentclaw.community.core.bot_management.repository.models import BotRestartLockModel
 from agentclaw.community.core.base import Base
 from agentclaw.community.core.bot_dormant.activate_service import ActivateBotService, validate_activation
+from agentclaw.community.core.bot_dormant.datetime_utils import utc_now_naive
 from agentclaw.community.core.bot_dormant.sqlite_models import DormantCheckAudit, DormantNotifyLog
 from agentclaw.community.core.bot_management.engines.restart_contract import (
     RecycleUnavailable,
@@ -749,11 +750,13 @@ def test_manual_admission_keeps_first_metadata_and_notifies_only_on_completion(c
 
 
 @pytest.mark.parametrize("status,dry_run", [("pending", 1), ("cancelled", 0), ("sent", 0), ("failed", 0)])
-def test_manual_completion_preserves_daily_notification_suppression(case, status, dry_run):
-    from datetime import date
+def test_manual_completion_preserves_daily_notification_suppression(case, status, dry_run, monkeypatch):
+    now = utc_now_naive()
+    # Seed and completion must share the same UTC day, including at midnight.
+    monkeypatch.setattr("agentclaw.community.core.repository.implementations.bot.recycle.utc_now_naive", lambda: now)
     with case.db.orm_session() as session:
         session.add(DormantNotifyLog(bot_id="b1", owner_id="u1", notify_type="recycle",
-                    dt=date.today().strftime("%Y%m%d"), send_status=status, dry_run=dry_run, content="old"))
+                    dt=now.strftime("%Y%m%d"), send_status=status, dry_run=dry_run, content="old"))
     case.service.submit(bot_id="b1", owner_id="u1", source="manual_ops")
     payload = journal(case.store.read("b1", "u1"))
     assert isinstance(case.handler.handle(payload), Complete)

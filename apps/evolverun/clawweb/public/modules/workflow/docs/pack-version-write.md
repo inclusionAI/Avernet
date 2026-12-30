@@ -629,6 +629,15 @@ production availability.
 
 Legacy database `pack_id = NULL` means the workflow's own Pack. The unified
 service preserves that raw NULL and rejects a different candidate identity.
+Task Escort baseline recovery opts in with `preserveDraft: true` on the
+unified-save request. This mode requires an existing Git draft source, no Pack
+file operations, and the exact stored `specJson` and draft token. It confirms
+the draft under the existing CAS transaction, edit permission and legacy guard
+without updating the row or token, then writes the selected Git YAML with the
+existing lease. A confirmed DB phase here acknowledges the unchanged draft,
+not an UPDATE. Older servers reject the extra request field before writing;
+clients must not fall back to ordinary save. Ordinary requests omit the field
+and retain their existing fingerprints, behaviour and discovery response.
 A `partial` result that claims a confirmed database write must contain the
 matching request hash, candidate commit and draft token; otherwise the adapter
 returns `unknown` and requires manual review. These checks do not create a

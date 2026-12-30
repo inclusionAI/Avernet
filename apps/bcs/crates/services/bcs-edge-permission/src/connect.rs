@@ -457,6 +457,7 @@ impl DbConnectService {
         recipient_user_ids: Vec<String>,
         message: Option<&str>,
         request_auth: Option<RequestAuthHeaders>,
+        authenticated_legacy_bot: bool,
     ) -> ServiceResult<()> {
         if recipient_user_ids.is_empty() {
             warn!(
@@ -472,31 +473,24 @@ impl DbConnectService {
         // back to None (the adapter then renders the actor id) on any miss.
         let applicant_name = self.resolve_actor_display_name(applicant_actor_id).await;
         let target_bot_name = self.resolve_actor_display_name(target_bot_id).await;
-        // A Bot applicant carries NO Human applicant id: the
-        // work-order intake derives the acting Human from the
-        // verified principal forwarded with this notification (the
-        // owner/manager who actually performed the request). The
-        // Bot's historical `created_by` must never substitute for
-        // the acting user — ownership may have moved since, and a
-        // manager acting today is not the creator at all. Human
-        // applicants were already `None` here (the adapter strips
-        // `human_` to a staff_no).
-        let applicant_user_id = None;
-        self.friend_connect_notification
-            .notify(FriendConnectNotificationCommand {
-                kind,
-                env: self.env.clone(),
-                request_ids,
-                applicant_actor_id: applicant_actor_id.to_string(),
-                target_bot_id: target_bot_id.to_string(),
-                recipient_user_ids,
-                message: message.map(ToOwned::to_owned),
-                request_auth,
-                applicant_name,
-                target_bot_name,
-                applicant_user_id,
-            })
-            .await
+        let command = FriendConnectNotificationCommand {
+            kind,
+            env: self.env.clone(),
+            request_ids,
+            applicant_actor_id: applicant_actor_id.to_string(),
+            target_bot_id: target_bot_id.to_string(),
+            recipient_user_ids,
+            message: message.map(ToOwned::to_owned),
+            request_auth,
+            applicant_name,
+            target_bot_name,
+            applicant_user_id: None,
+        };
+        if authenticated_legacy_bot {
+            self.friend_connect_notification.notify_legacy_bot_request(command).await
+        } else {
+            self.friend_connect_notification.notify(command).await
+        }
     }
 
     /// Resolve a display name for an actor id: a human's nick name (via the user

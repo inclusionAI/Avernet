@@ -12,6 +12,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { toast } from 'sonner';
 import { enrichFileRefContent } from './botChatMessagePrefill';
 import { prependUniqueMessages } from './groupChatHistoryUtils';
+import { useBotChatResumeSync } from './useBotChatResumeSync';
 import { useBotConnectionRuntime } from './useBotConnectionRuntime';
 import { useBotSessionRange } from './useBotSessionRange';
 import { useSessionDisplayStatus, type SessionEnterOutcome } from './useSessionDisplayStatus';
@@ -110,6 +111,24 @@ export function useBotChat(
     enterOutcome,
   });
 
+  const resumeSync = useBotChatResumeSync({
+    provider,
+    sessionId,
+    currentProviderRef: currentProvider,
+    isLocalRequesting: chat.isRequesting,
+    setMessages: chat.setMessages,
+    onHistorySynced: (syncedProvider, hasMore, isEmpty) => {
+      setHasMoreHistory(hasMore);
+      setHistoryEmpty(isEmpty);
+      setHistoryProvider(syncedProvider);
+    },
+  });
+  const effectiveIsRequesting = chat.isRequesting || resumeSync.resumedRequesting;
+  const exposedChat = useMemo(
+    () => (resumeSync.resumedRequesting && !chat.isRequesting ? { ...chat, isRequesting: true } : chat),
+    [chat, resumeSync.resumedRequesting],
+  );
+
   const prevRef = useRef<string | null>(null);
   useEffect(() => {
     if (!provider || !sessionId) return;
@@ -174,7 +193,7 @@ export function useBotChat(
       .then((history: ChatMessage[]) => {
         if (!cancelled) {
           const merged = mergeTaskPreflightMessages(history, listTaskPreflightMessages(sessionId));
-          chat.setMessages(merged);
+          resumeSync.applyLoadedHistory(provider, sessionId, merged);
           setHasMoreHistory(provider.hasMoreHistory);
           setHistoryEmpty(merged.length === 0);
           setHistoryProvider(provider);
@@ -183,6 +202,7 @@ export function useBotChat(
       })
       .catch((error: unknown) => {
         if (cancelled) return;
+        resumeSync.markInitialHistoryFailed(provider);
         setEnterFailed(true);
         markRequestReady('chat/history'); // 失败也回执（空态页同样要确认过请求终态）
         toast.error(error instanceof Error ? error.message : '加载历史消息失败');
@@ -195,7 +215,8 @@ export function useBotChat(
   }, [provider, sessionId, historyRefreshNonce]);
 
   const send = (text: string, options?: SendFileRefs) => {
-    if (!sessionId || !text.trim() || chat.isRequesting) return;
+    if (!sessionId || !text.trim() || effectiveIsRequesting) return;
+    resumeSync.cancelHistorySync();
     // A2A M2 bootstrap seam：§3.1 context 级发送禁令门——CancelTask 落地"停止未确认"
     // 期间禁发同 context 新消息（文案单源 SEND_BAN_UI_TEXT）；非 A2A 面恒放行。
     if (provider?.isSendBanned?.()) {
@@ -240,7 +261,7 @@ export function useBotChat(
     }
   };
   const stop = () => {
-    if (!chat.isRequesting) return;
+    if (!effectiveIsRequesting) return;
     const perfOp = perfOpRef.current;
     if (perfOp) {
       perfOpRef.current = null;
@@ -324,7 +345,7 @@ export function useBotChat(
     try {
       const h = await provider.loadHistory();
       if (currentProvider.current !== provider) return;
-      chat.setMessages(h);
+      resumeSync.applyReloadedHistory(h);
       setHasMoreHistory(provider.hasMoreHistory);
       setEnterFailed(false);
       setHistoryEmpty(h.length === 0);
@@ -337,7 +358,7 @@ export function useBotChat(
   };
 
   return {
-    chat,
+    chat: exposedChat,
     supportState,
     connectionStatus: displayStatus.status,
     historyReady: historyDone,

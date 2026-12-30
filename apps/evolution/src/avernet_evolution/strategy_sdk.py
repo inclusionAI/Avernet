@@ -10,11 +10,14 @@ from .core.evolution_strategy.models import (
     TaskSummary,
 )
 from .core.evolution_strategy.protocols import (
+    DatasetFiles,
+    EvaluationFeedback,
     EvolutionStrategy,
     RepoFactory,
     RepoWorkspace,
     RunStateStore,
     StrategyContext,
+    StrategyEvaluation,
     StrategyStorage,
     StrategySubagents,
     SubagentRunner,
@@ -22,6 +25,8 @@ from .core.evolution_strategy.protocols import (
 
 __all__ = [
     "Candidate",
+    "DatasetFiles",
+    "EvaluationFeedback",
     "EvolutionStrategy",
     "ExitStatus",
     "RepoFactory",
@@ -31,6 +36,7 @@ __all__ = [
     "RunStateStore",
     "RunSummary",
     "StrategyContext",
+    "StrategyEvaluation",
     "StrategyStorage",
     "StrategySubagents",
     "SubagentResult",

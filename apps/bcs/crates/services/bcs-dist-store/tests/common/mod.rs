@@ -381,7 +381,6 @@ impl StreamStorePlugin for Recorder {
         result
     }
     async fn trim(&self, key: &str, policy: TrimPolicy) -> StoreResult<TrimResult> {
-        self.paused("before.stream.trim", key).await;
         run!(self.write("stream.trim", key), self.model.trim(key, policy).await)
     }
     async fn create_group(&self, key: &str, group: &str, start: GroupStart) -> StoreResult<GroupCreateOutcome> {
@@ -459,13 +458,13 @@ pub fn spec(group: &str) -> SessionSpec {
 pub fn task() -> TaskSnapshot {
     TaskSnapshot {
         deadline: None,
-        schema_version: 1,
+        schema_version: 2,
         scope: scope(),
         sid: Sid(SID.into()),
         tid: Tid(TID.into()),
         content: TaskContent {
+            detail: Default::default(),
             status: TaskStatus::Submitted,
-            interactions: vec![],
             snapshot: Payload::Inline(
                 serde_json::to_value(DisplaySnapshot {
                     format_version: 1,
@@ -491,7 +490,7 @@ pub fn user_input(input_id: &str, text: &str) -> InputEnvelope {
     let digest = bcs_dist_store::identity::digest_json(&serde_json::to_value(&body).unwrap());
     InputEnvelope {
         hop: HopMetadata::new(1000, Some("trace-a".into())),
-        schema_version: 1,
+        schema_version: INBOX_SCHEMA_VERSION,
         sid: Sid(SID.into()),
         tid: Tid(TID.into()),
         input_id: InputId(input_id.into()),

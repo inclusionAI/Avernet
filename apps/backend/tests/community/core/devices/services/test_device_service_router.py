@@ -132,6 +132,20 @@ def _make_router(is_local: bool = True):
     return router, repo, bot_query, bot_sync
 
 
+def test_openclaw_profile_requires_baas_even_when_default_is_arca(monkeypatch):
+    from agentclaw.community.core.workspace import runtime_identity
+
+    monkeypatch.setattr(runtime_identity, "_OPENCLAW_PROFILES", {"openclaw_demo"})
+    router, *_ = _make_router(is_local=False)
+    router.apply_device(
+        apply_reason="test", entity_id="staff_u1", entity_type="staff",
+        operator=MagicMock(staff_id="u1"), engine="openclaw",
+        bot_type="personal", template_type="openclaw_demo",
+    )
+    router._providers[BAAS_DEVICE_PROVIDER].apply_device.assert_called_once()
+    router._providers[ARCA_DEVICE_PROVIDER].apply_device.assert_not_called()
+
+
 # ---------------------------------------------------------------------------
 # Initialization
 # ---------------------------------------------------------------------------

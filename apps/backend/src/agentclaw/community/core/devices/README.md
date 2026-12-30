@@ -163,3 +163,17 @@ the Bot before querying Passport with that immutable entity, including when the
 compatibility request names the current Owner. Only unlinked historical bindings
 retain standalone entity ownership; a linked Bot's former Owner gains no grant
 from the retained binding identity.
+
+### Bootstrap callback rejections
+
+`DeviceServiceRouter.bootstrap_device_auth` logs its start identifiers, then
+fails closed on missing startup inputs. An unknown Bot logs ERROR
+`[bootstrap_device_auth] Bot not found: bot_id=..., owner_id=...` and raises
+`DeviceNotFoundError`. A `DEVICE-` prefixed BaaS device skips binding lookup;
+for any other device with no binding record the callback logs
+`bootstrap_device_auth_binding_missing device_id=... bot_id=... owner_id=...`
+at WARNING and raises `DeviceNotFoundError`. Both surface as the adapter's
+HTTP 40404 envelope. An empty resolved agent code logs ERROR and raises
+`DeviceServiceError`; Passport token lookup or empty-token failures remain
+errors. See
+[`device_service_router.py`](services/device_service_router.py).

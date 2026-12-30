@@ -189,30 +189,26 @@ fn legacy_status(status: RequestStatus) -> FriendRequestStatus {
     }
 }
 
-#[async_trait]
-impl FriendService for EdgeConnectFriendService {
-    async fn create_friend_request(
+impl EdgeConnectFriendService {
+    async fn create_friend_request_inner(
         &self,
         command: CreateFriendRequestCommand,
+        authenticated_as_bot: bool,
     ) -> Result<FriendRequest, FriendUseCaseError> {
         self.ensure_target_actor_not_private(&command.to_bot)
             .await?;
         self.ensure_no_pending_request(&command.caller_actor_id, &command.to_bot)
             .await?;
 
-        // The inbound principal (if any) is forwarded so the downstream
-        // owner notification / friend-auth-sync call can authenticate as the
-        // acting human; Bot↔Bot callers have no principal and send `None`.
-        let result = self
-            .connect
-            .create_connect(
-                &command.caller_actor_id,
-                &command.to_bot,
-                None,
-                command.request_auth.clone(),
-            )
-            .await
-            .map_err(FriendUseCaseError::service)?;
+        let result = if authenticated_as_bot {
+            self.connect.create_connect_as_legacy_bot(
+                &command.caller_actor_id, &command.to_bot, command.request_auth,
+            ).await
+        } else {
+            self.connect.create_connect(
+                &command.caller_actor_id, &command.to_bot, None, command.request_auth,
+            ).await
+        }.map_err(FriendUseCaseError::service)?;
 
         let status = match result.status {
             ConnectStatus::Pending => FriendRequestStatus::Pending,
@@ -253,6 +249,23 @@ impl FriendService for EdgeConnectFriendService {
             created_at: persisted.created_at,
             updated_at: persisted.updated_at,
         })
+    }
+}
+
+#[async_trait]
+impl FriendService for EdgeConnectFriendService {
+    async fn create_friend_request(
+        &self,
+        command: CreateFriendRequestCommand,
+    ) -> Result<FriendRequest, FriendUseCaseError> {
+        self.create_friend_request_inner(command, false).await
+    }
+
+    async fn create_friend_request_as_bot(
+        &self,
+        command: CreateFriendRequestCommand,
+    ) -> Result<FriendRequest, FriendUseCaseError> {
+        self.create_friend_request_inner(command, true).await
     }
 
     async fn list_friend_requests(

@@ -187,7 +187,7 @@ async def test_history_result_is_fenced_when_state_changes_during_query(
     age_state(h, timedelta(minutes=11))
     now = [NOW]
     if change == "aged_out":
-        age_creation(h, timedelta(hours=12) - timedelta(seconds=1))
+        age_creation(h, timedelta(days=7) - timedelta(seconds=1))
     harness = ColletHarness(
         h.store, SimpleNamespace(interactive=h.interactive), h.bot, clock=lambda: now[0]
     )
@@ -330,9 +330,9 @@ async def test_history_backoff_occurs_only_between_failed_attempts(
 @pytest.mark.parametrize(
     ("created_age", "eligible"),
     [
-        (timedelta(hours=12) - timedelta(seconds=1), True),
-        (timedelta(hours=12), True),
-        (timedelta(hours=12, seconds=1), False),
+        (timedelta(days=7) - timedelta(seconds=1), True),
+        (timedelta(days=7), True),
+        (timedelta(days=7, seconds=1), False),
     ],
 )
 async def test_missing_work_keeps_existing_collet_creation_window(
@@ -414,3 +414,29 @@ async def test_redo_successor_gets_its_own_missing_work_grace(supervised, second
     h.bot.get_session_messages.reset_mock()
     assert (await h.harness.run_once())["sent"] == int(seconds > 600)
     assert h.bot.get_session_messages.await_count == int(seconds > 600)
+
+
+@pytest.mark.asyncio
+async def test_missing_work_claim_rechecks_scheduler_owner_after_history_read(
+    supervised,
+):
+    """A handover during the remote read fences the missing-work reservation."""
+    h = supervised
+    age_state(h, timedelta(minutes=11))
+    allowed = [True]
+    h.store.can_claim = lambda session: allowed[0]
+
+    async def read_history(*args, **kwargs):
+        allowed[0] = False
+        return []
+
+    h.bot.get_session_messages.side_effect = read_history
+
+    assert await h.harness.run_once() == {
+        "scanned": 1,
+        "sent": 0,
+        "skipped": 1,
+        "errors": 0,
+    }
+    h.interactive.assert_not_awaited()
+    assert not audit(h, "product_runtime.harness.claimed")

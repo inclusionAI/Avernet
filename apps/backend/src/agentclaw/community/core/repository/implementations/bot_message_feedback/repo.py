@@ -41,10 +41,14 @@ class BotMessageFeedbackRepository(BotMessageFeedbackRepositoryProtocol):
         )
 
     def recent_for_user(
-        self, *, bot_id: str, user_id: str, days: int, limit: int
+        self, *, bot_id: str, user_id: str, days: int, limit: int, entity_id: str = ""
     ) -> list[BotMessageFeedbackRecord]:
         if not bot_id or not user_id or not 1 <= days <= 90 or not 1 <= limit <= 500:
             raise ValueError("invalid feedback selection")
+        # A handoff changes the owner but keeps the web client's entity locator.
+        keys = [bot_id, f"{bot_id}:{user_id}"]
+        if entity_id and entity_id != user_id:
+            keys.append(f"{bot_id}:{entity_id}")
         m = self._model
         now = datetime.now()
         with self._db.orm_session() as session:
@@ -52,7 +56,7 @@ class BotMessageFeedbackRepository(BotMessageFeedbackRepositoryProtocol):
                 session.query(m)
                 .filter(
                     m.env == get_current_env(),
-                    m.bot_id == bot_id,
+                    m.bot_id.in_(keys),
                     m.user_id == user_id,
                     m.gmt_modified.between(now - timedelta(days=days), now),
                 )

@@ -70,7 +70,7 @@
 //!    without any store or agent.
 //!
 //! Other modules:
-//! - [`identity`]: stable request, input and interaction ids (re-exported
+//! - [`identity`]: stable request and input ids (re-exported
 //!   from `bcs_dist_encoding::connector`).
 //! - [`config`]: settings and ports.
 //!

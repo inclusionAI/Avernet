@@ -193,17 +193,17 @@ fn unsupported_schema_versions_are_rejected() {
     use bcs_dist_store::codec::decode_json;
     let input = common::user_input("adm-9c41e7", "hello");
     let mut fields = encode_inbox_entry(&input).unwrap();
-    fields.insert("v".into(), b"2".to_vec());
+    fields.insert("v".into(), b"1".to_vec());
     assert_eq!(
         decode_inbox_entry(&input.sid, &fields),
-        Err(StoreError::UnsupportedFormat { format: 2 })
+        Err(StoreError::UnsupportedFormat { format: 1 })
     );
 
     let mut newer = input.clone();
-    newer.schema_version = 2;
+    newer.schema_version = 3;
     assert_eq!(
         encode_inbox_entry(&newer),
-        Err(StoreError::UnsupportedFormat { format: 2 })
+        Err(StoreError::UnsupportedFormat { format: 3 })
     );
 
     let mut spec = serde_json::to_value(common::spec("grp-1")).unwrap();
@@ -226,7 +226,7 @@ fn status_event() -> OutputEvent {
         tid: Tid(common::TID.into()),
         body: OutputBody::Status {
             status: TaskStatus::Working,
-            interactions: vec![],
+            detail: Default::default(),
         },
     }
 }
@@ -237,12 +237,12 @@ fn ev_entry_round_trips_and_pins_its_fields() {
     let (id, fields) = encode_ev_entry(&event).unwrap();
     assert_eq!(id, StreamId { major: 12, minor: 1 });
     assert_eq!(fields.keys().map(String::as_str).collect::<Vec<_>>(), ["body", "hop", "kind", "tid", "v"]);
-    assert_eq!(fields["v"], b"1");
+    assert_eq!(fields["v"], b"2");
     assert_eq!(fields["tid"], common::TID.as_bytes());
     assert_eq!(fields["kind"], b"status");
     assert_eq!(
         String::from_utf8(fields["body"].clone()).unwrap(),
-        r#"{"kind":"status","status":"working","interactions":[]}"#
+        r#"{"kind":"status","status":"working","detail":{"update":null,"task_metadata":null,"waiting":null,"reply":null}}"#
     );
     let entry = StreamEntry { id, fields };
     assert_eq!(ev_entry_tid(&entry), Some(Tid(common::TID.into())));
@@ -254,11 +254,14 @@ fn ev_entry_round_trips_and_pins_its_fields() {
 #[test]
 fn ev_entries_a_reader_must_skip_are_errors() {
     let (id, fields) = encode_ev_entry(&status_event()).unwrap();
+    let mut old = fields.clone();
+    old.insert("v".into(), b"1".to_vec());
+    assert_eq!(decode_ev_entry(&StreamEntry { id, fields: old }), Err(StoreError::UnsupportedFormat { format: 1 }));
     let mut newer = fields.clone();
-    newer.insert("v".into(), b"2".to_vec());
+    newer.insert("v".into(), b"3".to_vec());
     assert_eq!(
         decode_ev_entry(&StreamEntry { id, fields: newer }),
-        Err(StoreError::UnsupportedFormat { format: 2 })
+        Err(StoreError::UnsupportedFormat { format: 3 })
     );
     let mut broken = fields.clone();
     broken.insert("body".into(), b"{".to_vec());

@@ -24,8 +24,8 @@ use task_feed_support::*;
 
 /// Working, two text events and the terminal event.
 const EVENTS_PER_TURN: usize = 4;
-/// 80 short turns leave 320 rows: far beyond the 224 a restore may scan.
-const PRIOR_TURNS: u64 = 80;
+/// 81 short turns leave 324 rows, beyond the 224 a restore may scan.
+const PRIOR_TURNS: u64 = 81;
 
 struct Session {
     f: Fixture,
@@ -97,7 +97,7 @@ impl Session {
             hop: HopMetadata::new(1100, Some("trace-a".into())),
             tid: tid.clone(),
             id: event_id(self.commit, 1),
-            body: OutputBody::Status { status: TaskStatus::Working, interactions: vec![] },
+            body: OutputBody::Status { status: TaskStatus::Working, detail: Default::default() },
         };
         snapshot.snapshot_event_id = Some(event.id);
         let previous = self.tail;
@@ -138,7 +138,8 @@ impl Session {
         let stored = self.feed.load_snapshot(&scope(), tid).await.unwrap().unwrap();
         let display = hello_snapshot(self.commit, event_id(self.commit, 1)).content.snapshot;
         let record = FinalTaskRecord {
-            schema_version: 1,
+            detail: Default::default(),
+            schema_version: 2,
             scope: scope(),
             sid: Sid(SID.into()),
             tid: tid.clone(),
@@ -158,7 +159,7 @@ impl Session {
             hop: HopMetadata::new(4100, Some("trace-a".into())),
             id: event_id(self.commit, 1),
             tid: tid.clone(),
-            body: OutputBody::Terminal { status: TerminalStatus::Completed, result_ref: reference.clone() },
+            body: OutputBody::Terminal { detail: Default::default(), status: TerminalStatus::Completed, result_ref: reference.clone() },
         };
         let mut snapshot = stored;
         snapshot.source_commit = CommitSeq(self.commit);
@@ -270,7 +271,7 @@ async fn admission_records_the_output_tail_before_the_task_can_run() {
 }
 
 #[tokio::test]
-async fn a_new_turn_restores_follows_and_completes_after_320_untrimmed_events() {
+async fn a_new_turn_restores_follows_and_completes_after_more_than_320_events() {
     let mut session = Session::with_history().await;
     let history_tail = session.tail;
     let tid = session.submit(PRIOR_TURNS + 1).await;

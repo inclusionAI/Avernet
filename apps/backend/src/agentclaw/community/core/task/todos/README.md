@@ -224,9 +224,19 @@ notification-send API: inactive or unbound Todos return a no-op result.
 `TodoNotificationPublisherProtocol` is the Todo-owned notification boundary. Its
 adapter first maps bounded Todo events to the existing WorkOrder/Inbox infrastructure,
 which is the authoritative notification record, and uses `delivery_key` (hashed as
-the inbox group ID) for idempotency. The recipient is the Todo owner, with the
-creator retained as the fallback for rows that predate owner bindings; a missing
-recipient is recorded as skipped. Inbox content and the external card render the
+the inbox group ID) for idempotency. One fact fans out per recipient: the Todo
+owner first (creator fallback for rows that predate owner bindings), then active
+followers that still pass Space membership. Duplicate recipients collapse and
+out-of-Space followers are skipped and never gain access. The owner uses the
+historical base key so existing Inbox records remain idempotent across the
+follower rollout; each follower event adds `:<recipient>` to that base key so
+inbox deduplication, external card identity and retries stay per receiver. One
+recipient's publish exception is isolated and logged; the aggregate result is
+FAILED if any recipient failed, else PUBLISHED if any published, else SKIPPED if
+all skipped, else ALREADY_PUBLISHED. Each attempt logs INFO
+`[todo][state-sync] notify todo_id=... recipient_id=... notification_type=...
+status=... reason=...`. A missing recipient set is recorded as skipped. Inbox
+content and the external card render the
 bounded event facts: Todo title, notification type, current stage, state message,
 requested action, Todo ID, Space ID, rollout revision, and stage rollout ID. After
 the Inbox record succeeds, the adapter makes one best-effort external attempt for a
@@ -243,9 +253,11 @@ compare-and-set semantics, and then publishes the bounded notification facts.
 The configured batch size is only a repository page size: each tick pages through
 every active Product Todo with tick-local exclusions, so a larger active count
 cannot strand newer Todos behind the oldest page.
-Stable delivery keys make repeated Inbox notification retries idempotent. A failed
-Inbox write does not roll back the persisted Todo fact and the next synchronization
-tick retries the same delivery key.
+Stable delivery keys make repeated Inbox notification retries idempotent. The owner
+key is intentionally unchanged when follower delivery is enabled, while each follower
+key adds the recipient suffix only for that receiver. A failed Inbox write does not
+roll back a persisted Todo fact and the next synchronization tick retries the same
+delivery key.
 
 A template Todo is pinned to an immutable published template version. Its
 ordered stage instances are the product workflow:
@@ -266,16 +278,15 @@ ordered stage instances are the product workflow:
   recovery may retry it while the Todo remains `in_progress`; after recovery is
   exhausted, the runtime/domain integration may project `interrupted`, which is
   explicitly resumable.
-- A Human stage is completed only by its bound Human or a Space administrator.
-  A planned Human stage cannot be bypassed by the generic resume operation.
-  A hidden BotTeam approval stage is completed through the same
-  `/stages/{stage_instance_id}/complete` Todo route; Backend derives the visible
-  Product node, verifies its runtime stage is `RUN_FINISHED`, and reports the
-  human verdict to the protocol. `result.approved` selects
-  `ACCEPTANCE_SUCCEED`/`ACCEPTANCE_FAILED` after the same Todo owner/Space-admin
-  checks; supporting artifacts and the stable request ID are carried by the event
-  wrapper. The route never applies a local Todo stage outcome for hidden approval
-  stages.
+- A planned Human stage requires its bound Human or a Space administrator.
+  The generic resume operation cannot bypass it.
+- Any current member of the Todo's Space can approve a hidden BotTeam review
+  stage via `/stages/{stage_instance_id}/complete` with `result.approved=true`.
+  Rejection or an omitted verdict still requires the stage owner or a Space
+  administrator. Backend verifies the visible Product node is `RUN_FINISHED`
+  and reports `ACCEPTANCE_SUCCEED` or `ACCEPTANCE_FAILED` with the supporting
+  artifacts and stable request ID. It never applies a local stage outcome for
+  hidden approvals. See the [review permission tests](../../../../../../tests/community/core/task/todos/test_todo_stage_review.py).
 - Explicit cancel enters `cancelled` immediately; completed and cancelled Todos
   cannot be resumed. The API never exposes an intermediate `cancelling` state. For
   a Todo bound to a Product Collet, cancel first persists one durable whole-Todo
@@ -516,6 +527,52 @@ scheduler Bot, or unreadable Skill fails the scan closed instead of falling
 back to an inline workflow. The Skill derives the fixed item-processing and
 scan-completion routes from `backend_url` and `rule_id`.
 
+## Follower relations and related-user filtering
+
+A Human follows a Todo through a row in `ac_todo_follower` (migration
+[sql/2026_12_23_todo_follower.sql](sql/2026_12_23_todo_follower.sql)); the table
+is unique per `(avernet_tenant, env, todo_id, user_id)`, and the owner remains
+attributed by the `todo_owner` entry in `ac_todo.participant_bindings_json`, not
+by a follower row. `origin` records `manual`, `dima_creator`,
+`dima_participant` or `owner`; `status` is `active` or `canceled`. Relations are
+soft-canceled rather than deleted: following an active relation is a no-op,
+following a canceled one restores the same row with `manual` origin, refreshed
+name snapshot and `created_by`, repeated unfollow is idempotent, and a concurrent
+insert conflict re-reads the existing row. `user_name_snapshot` comes from the
+caller display name, stripped and truncated to 256 characters, falling back to
+the actor ID. Tenant and environment always scope reads and writes.
+
+`TodoFollowerService` first loads the Todo through `TodoService.get_todo`, so
+follow, unfollow, listing and state reads retain the caller's existing Space
+access and never grant a non-member visibility. The detail-state projection
+reports `is_following`, `is_owner` (the owner binding, not the creator fallback),
+`is_related` (owner or active follower) and active `follower_count`. Public
+`GET /todos/{todo_id}`, `POST /todos/{todo_id}/follow` and
+`DELETE /todos/{todo_id}/follow` serve this state; unfollow only cancels the
+caller's own relation. The internal direct-engine detail shares the shape for a
+Human viewer but returns an all-false, zero-count state for a trusted Bot
+viewer, which is not a Human relation. See [follower service
+tests](../../../../../../tests/community/core/task/todos/test_todo_follower_service.py),
+[repository
+tests](../../../../../../tests/community/repository/task/todos/test_todo_follower_repository.py)
+and [endpoint
+tests](../../../../../../tests/community/endpoints/test_todo_follower_endpoints.py).
+
+List filtering keeps `owner_user_id` owner-only. `related_user_id` matches the
+owner binding (including the legacy creator fallback) OR an active follower row,
+implemented with `EXISTS` so totals and pages share one de-duplicated set;
+`follower_user_id` in the service/repository filters active followers only.
+Public and internal list routes expose `related_user_id` with the same
+owner-or-active-follower meaning.
+
+Dima import seeds creator and participant follow relations once per imported
+Todo for both manual and automatic import: creator metadata becomes
+`dima_creator`; `participants_json` entries become `dima_participant`; the owner
+is skipped and duplicate user IDs collapse. Existing rows, including canceled
+ones, are left untouched, so a retried or duplicate import fills only missing
+relations and never revives an explicit unfollow. Seeding failures are logged at
+WARNING without failing the import.
+
 ## Bot execution and artifact reporting contract
 
 Each dispatched or resumed Bot run receives only its dynamic execution context
@@ -621,6 +678,10 @@ provides:
   - TodoProductStateSyncServiceProtocol
   - TodoProductStateSyncService
   - TodoProductStateSyncScheduler
+  - TodoFollowerServiceProtocol
+  - TodoFollowerService
+  - TodoFollowerRecord
+  - TodoFollowerState
   - TodoPlatformAutoProgressProjectionService
   - TodoProductInteractionServiceProtocol
   - TodoProductInteractionService
@@ -636,6 +697,7 @@ provides:
   - InProcessTodoCollaborationAdapter
 consumes:
   - TodoRepositoryProtocol
+  - TodoFollowerRepositoryProtocol
   - TaskConfigRepositoryProtocol
   - TodoAutoImportRepositoryProtocol
   - TodoProductInteractionRepositoryProtocol
@@ -672,8 +734,8 @@ internal_dependencies:
 
 Changes affect Todo create/read, imported-source identity and duplicate
 prevention, automatic scheduling, the compensation Run endpoint, event and
-interaction projection, Product Human dialogs, notification delivery, and
-acceptance. Repository state
+interaction projection, follower relations and related-user filtering, Product
+Human dialogs, notification delivery and fan-out, and acceptance. Repository state
 transitions are compare-and-set operations so duplicate schedulers or operator
 retries cannot move a Todo backwards. Context creation and Todo persistence are
 not one cross-store transaction; dispatch therefore resumes from an already

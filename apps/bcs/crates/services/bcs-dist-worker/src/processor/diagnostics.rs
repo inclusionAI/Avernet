@@ -1,4 +1,4 @@
-//! A diagnostic never writes control, acknowledges delivery or executes an effect.
+//! A diagnostic never changes the checkpoint, acknowledges delivery or executes an effect.
 use super::engine::*;
 use crate::runtime::err;
 use bcs_dist_model::{CommitSeq, Payload, TerminalStatus};
@@ -19,9 +19,7 @@ pub(super) fn requires_block(code: &str) -> bool {
             | "checkpoint_proof_missing"
             | "checkpoint_context_invalid"
             | "checkpoint_content_changed"
-            | "risk_begin_conflict"
             | "commit_content_conflict"
-            | "control_content_conflict"
             | "workflow_invalid_revision"
             | "task_snapshot_missing"
             | "task_snapshot_identity"
@@ -53,7 +51,7 @@ impl WorkerProcessor {
             "Worker deferred Session; admission, checkpoint and outbox are unchanged");
         // A still-unknown write/settlement must keep its identity for readback.
         // Everything else is either pure preparation or replayable from the head.
-        if slot.pending.is_none() && slot.settlement.is_none() && slot.risk_begin.is_none() && slot.risk_outcome.is_none() {
+        if slot.pending.is_none() && slot.settlement.is_none() {
             self.runtime.park_diagnostic(owner).await?;
         }
         Err(err(code))
@@ -89,7 +87,6 @@ pub(super) fn terminal_reason(status: TerminalStatus, result: &Payload) -> &'sta
             Some("OutputQuotaExceeded") => return "OutputQuotaExceeded",
             Some("RunnerInvalidWorkflow") => return "RunnerInvalidWorkflow",
             Some("RunnerInvalidDecision") => return "RunnerInvalidDecision",
-            Some("SessionQuarantined") => return "SessionQuarantined",
             Some("CanceledByUser") => return "CanceledByUser",
             _ => {}
         }

@@ -360,6 +360,12 @@ retry, Attempt, persistence, and materialization decisions remain above it.
 Public version/download reads use an explicit scope and verify public visibility
 before crossing the exact-version boundary.
 
+Skill publication requires a contract-valid visibility. Both single-skill
+publish and batch sync send `SkillCenterVisibility.PRIVATE` (`"PRIVATE"`), never
+`"INTERNAL"`; SC accepts only `PUBLIC`/`PRIVATE` and rejects other values with
+`400 ILLEGAL_PARAMETER`. The typed gateway's publish request defaults to
+`PRIVATE`.
+
 The catalogue Gateway, Space Publication, SC Public Reference, materialized-only
 Sync, and Track Latest application modules now consume the typed seams above.
 Track Latest repairs Skill delivery with a Skill-only projection when the
@@ -502,6 +508,30 @@ conflict as a non-retryable `DEGRADED` runtime issue. Context identifies only th
 Bot, resource and conflicting Sets; connection headers, keys and URLs are not
 diagnostic context or log fields.
 
+### Legacy skill metadata updates and MCP routes
+
+`PUT /api/skills/{skill_id}` requires the authenticated caller (`get_current_user`
+plus a fail-closed permission interceptor). Only the Skill owner, an admin, or
+(for a `local://` Skill) an authorized Bot collaborator may update it; a
+spoofed body `user_id` is logged and ignored in favor of the authenticated
+staff ID. Runtime-name syntax is validated (non-empty, no leading/trailing
+spaces, no path separators or relative segments). Renaming a local Skill
+locks the scope transactionally (`with_for_update()`) and rejects, with HTTP
+409, a case-insensitive sibling `name` or `local://` directory-tail collision
+on the same `(tenant, env, user_id, bolt_id)` (`LOCAL_SKILL_NAME_CONFLICT`) and
+any runtime-name collision with Skills installed or referenced by SkillSets on
+that Bot (`SKILL_RUNTIME_NAME_CONFLICT`, with conflicting IDs/names in the
+detail). Normal metadata edits and non-conflicting renames remain supported.
+`GET /api/skills/{skill_id}` returns the stored owning `bot_id` (`bolt_id`,
+falling back to `"default"`).
+
+The legacy `POST`/`DELETE /api/skillsets/{skill_set_id}/mcps` routes now return
+the optional `runtime_projection` object (`AddMCPResponse` and the dedicated
+`RemoveMCPResponse(MessageResponse)`); when the projection is `PENDING` or
+`DEGRADED`, `sync_error` and `message` carry the first issue reason (or a
+fallback pending message). The shared `MessageResponse` used by other legacy
+routes is unchanged.
+
 ### Default Skill owner rollout
 
 Platform Default Skills can be rolled out by the current Bot owner's staff ID.
@@ -558,10 +588,34 @@ pending Runtime observation rather than becoming an empty Default policy.
 `resolve_skills` produces the complete Local/Repo/Center Skill half for a
 Skill-only command; `resolve` additionally receives Installation, System
 Default MCP and CLI facts and produces the complete Skill/MCP/CLI projection.
+`resolve(..., resolve_skill_mappings=False)` lets a pure MCP projection skip
+logical Skill-mapping resolution while retaining `skill_assets`, so Skill
+`mcp_dependencies` and whole-artifact inputs stay complete; `BotRuntimeProjector`
+selects that mode only when the scope has no Skills and no retired mappings.
 The two results have distinct types, so an Engine Adapter cannot interpret an
 unresolved Non-Skill half as an empty final state. A whole-artifact runtime's
 existing ConfigComposer still rebuilds its persisted MCP artifact at delivery;
 CLI authorization remains an overwrite-style Passport projection.
+
+`MutationProjectionFlow` snapshots Skill mappings before the desired-state
+mutation for Skill scopes and passes the difference from the post-commit plan
+as retired mappings. Pure MCP scopes (`scope.skills=False`, `mcp_claim_scope`,
+`mcp_release_scope`) skip both the snapshot and mapping resolution, so an
+existing duplicate Skill name cannot block an MCP mutation or its Passport
+update. Deterministic plan errors are non-retryable `DEGRADED` issues rather
+than outages: name conflicts map to `SKILL_RUNTIME_NAME_CONFLICT`, version
+resolution failures to `SKILL_VERSION_RESOLUTION_FAILED`, and other `ValueError`
+to `RUNTIME_PLAN_INVALID`; permanent non-retryable DEGRADED results do not
+enqueue Desktop Skill recovery. A deterministic pre-mutation snapshot failure
+proceeds to post-commit resolution using any available retirement candidates;
+`RuntimeNameConflictError` carries per-asset candidates so duplicate historical
+targets can be retired one identity at a time, retrying remaining candidates
+when the engine reports `RETIRED_TARGET_IDENTITY_MISMATCH`. If retirement
+candidates cannot be established, projection reports
+`SKILL_RETIREMENT_SNAPSHOT_UNAVAILABLE`; other snapshot/runtime failures map to
+`RUNTIME_SNAPSHOT_UNAVAILABLE` / `RUNTIME_PROJECTION_UNAVAILABLE`. Structured
+warning/exception logs carry `stage`, `bot_id`, `engine_type`, `scope_skills`,
+`scope_mcp`, `error_type` and `error`.
 
 Direct activation and canonical SkillSet mutations commit desired state in the
 repository transaction and then project the declared runtime projection

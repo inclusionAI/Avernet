@@ -15,7 +15,8 @@ from pathlib import Path
 from avernet_genome.gene_paths import covers
 from avernet_genome.patch_models import GenomePatch
 
-from agentclaw.community.core.bot_genome.errors import RevisionNotFound
+from agentclaw.community.core.bot_genome.canonical import canonicalize, sha256_digest
+from agentclaw.community.core.bot_genome.errors import PatchRejected, RevisionNotFound
 from agentclaw.community.core.bot_genome.models import (
     BotRef,
     Provenance,
@@ -23,6 +24,7 @@ from agentclaw.community.core.bot_genome.models import (
     RevisionStatus,
     RunScope,
 )
+
 from ..baas_eval_env_runtime import BaasEvalEnvRuntime, EvalEnvProvisionerProtocol
 from ..eval_runtime_protocol import EvalCase, EvalTargetRequest
 from ..experience_exporter import (
@@ -31,18 +33,75 @@ from ..experience_exporter import (
     genome_text_files,
 )
 from ..protocols import RunConflict
+from ..recovery import ArmCheckpoint, EvalCheckpoint, RunLease
 from .bot_catalog import verified_cases
+from .bot_feedback import save_genome
 from .bot_judge import ConversationJudge
-
-LEGACY_TARGET = "persona/SOUL.md"
-
-
-class EvalParentMismatch(ValueError):
-    """The deployment or Genome differs from the frozen input."""
+from .bot_workspace import LEGACY_TARGET, EvalParentMismatch, asset_paths
+from .publication import repeated_candidate
 
 
 def _digest(data: bytes) -> str:
     return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def _original_candidate(journal, row, registry, bot, patch):
+    """Resolve an explicit evaluation to the original run's immutable candidate."""
+    from .submissions import candidate_id
+
+    payload = row["payload"]
+    spec = payload["spec"]
+    api = spec["api"]
+    origin = api["parent_run_id"]
+    source = journal.get(row["scope"], origin)
+    if (
+        not source
+        or source["id"] != origin
+        or source["state"] not in ("completed", "failed", "expired")
+        or api["mode"] != "evaluation"
+        or api["candidate_id"] != candidate_id(source)
+    ):
+        raise EvalParentMismatch("candidate source changed")
+    previous = source["payload"]
+    frozen = previous["spec"]
+    if (
+        previous["candidate"] != payload["candidate"]
+        or frozen["api"].get("parent_run_id")
+        or any(
+            frozen[k] != spec[k] for k in ("strategy_ref", "operator", "bot_experience")
+        )
+        or any(
+            frozen["api"].get(k) != api.get(k)
+            for k in ("owner", "tenant", "environment", "release_id")
+        )
+    ):
+        raise EvalParentMismatch("candidate binding changed")
+    revision = previous.get("candidate_revision")
+    if previous.get("repeated_candidate") and frozen["bot_experience"].get(
+        "publication"
+    ):
+        # Re-run the ordinary registration checks for the current proposal.
+        return None
+    if revision is None:
+        # A strategy-only source has no registered candidate yet.
+        return None
+    child = registry.get_revision(bot, revision).revision
+    if (
+        child.id != revision
+        or child.parent != patch.base
+        or previous.get("parent_revision") != patch.base
+        or child.status != RevisionStatus.CANDIDATE
+        or child.created_by.kind != ProvenanceKind.STRATEGY_RUN
+        or child.created_by.run_id != origin
+        or child.created_by.actor != spec["strategy_ref"]
+        or child.patch_digest != sha256_digest(canonicalize(patch.to_json()))
+        or not any(
+            ref.name.startswith(f"candidate/{origin}/") and ref.revision == revision
+            for ref in registry.list_refs(bot)
+        )
+    ):
+        raise EvalParentMismatch("registered candidate changed")
+    return revision
 
 
 def _soul(registry, bot, revision_id):
@@ -63,9 +122,11 @@ def check_edits(patch, manifest, snapshot):
     if not 1 <= len(patch.ops) <= (32 if snapshot.allowed_genes else 1):
         raise ValueError("invalid asset count")
     seen = set()
+    pin = getattr(snapshot, "publication", None)
     for op in patch.ops:
         if (
             op.op != "file.edit"
+            or (pin and "documents" in pin and op.target not in pin["documents"])
             or op.target in seen
             or not any(covers(rule, op.target) for rule in rules)
             or (snapshot.allowed_genes and op.target not in manifest["text_files"])
@@ -108,6 +169,8 @@ class BotEvalBinding(ABC):
         self.registry = registry
         self.judge: ConversationJudge | None = None
         self.grades = {}
+        self.evaluation_options = {}
+        self.recovery: ArmCheckpoint | None = None
         self.transcripts: dict[str, list[dict[str, str]]] = {}
 
     @abstractmethod
@@ -121,9 +184,13 @@ class BotEvalBinding(ABC):
             session_id is not None and session_id not in self.transcripts
         ):
             raise ValueError("unknown evaluation session")
-        sid, answer = await self.exchange(
+        args = dict(
             sandbox_id=sandbox_id, session_id=session_id, prompt=prompt, seed=seed
         )
+        if self.recovery:
+            sid, answer = await self.recovery.exchange(self, **args)
+        else:
+            sid, answer = await self.exchange(**args)
         if not sid or not isinstance(answer, str) or not answer.strip():
             raise ValueError("missing evaluation session or answer")
         if session_id is None:
@@ -145,7 +212,12 @@ class BotEvalBinding(ABC):
 
     async def score(self, case, transcript):
         if self.judge:
-            grade = await self.judge.grade(case, transcript)
+            grade = await self.judge.grade(
+                case,
+                transcript,
+                options=self.evaluation_options,
+                recovery=self.recovery if self.evaluation_options else None,
+            )
             self.grades[case.case_id] = grade
             if "score" not in grade:
                 raise ValueError("unscored conversation")
@@ -167,6 +239,7 @@ class BotEvalBinding(ABC):
             # The host reserves both leases for the entire evaluation.
             renew_every_n_cases=None,
             on_outcome=on_outcome,
+            recovery=self.recovery,
         )
 
     def evidence(self, results, cases):
@@ -281,6 +354,7 @@ class MountedBotEvaluation(ABC):
         self.max_duration_s = max_duration_s
         self.complete = complete
         self.tasks: dict[str, asyncio.Task] = {}
+        self._active_leases: dict[str, RunLease] = {}
 
     @abstractmethod
     def resolve(self, spec: BotExperienceSnapshotSpec) -> BotRef:
@@ -300,13 +374,21 @@ class MountedBotEvaluation(ABC):
     ) -> AbstractAsyncContextManager[BotEvalPair]:
         """Stage disposable bindings, verify the release on exit and reclaim all resources."""
 
+    def include_document(self, gene: str, rules: tuple[str, ...]) -> bool:
+        """The generic snapshot exposes text for context. Layouts may restrict visible documents."""
+        return True
+
     def _feedback(self, spec):
         if self.feedback is None or spec.actor_id != spec.owner_id:
             raise PermissionError(
                 "feedback requires the Bot owner and a feedback provider"
             )
         rows = self.feedback.get().recent_for_user(
-            bot_id=spec.bot_id, user_id=spec.owner_id, days=spec.days, limit=spec.limit
+            bot_id=spec.bot_id,
+            entity_id=spec.entity_id,
+            user_id=spec.owner_id,
+            days=spec.days,
+            limit=spec.limit,
         )
         return [
             {
@@ -344,7 +426,8 @@ class MountedBotEvaluation(ABC):
         )
         if frozen.draft_only and (frozen.include_sessions or frozen.include_feedback):
             if frozen.actor_id != bot.owner_id or (
-                frozen.include_feedback and self.feedback is None
+                (frozen.include_feedback and self.feedback is None)
+                or (frozen.include_sessions and self.chats is None)
             ):
                 raise PermissionError("Bot history unavailable")
         counts = DefaultBotExperienceExporter(
@@ -354,6 +437,10 @@ class MountedBotEvaluation(ABC):
             if spec.draft_only and spec.include_feedback
             else None,
             genome_registry=registry,
+            include_document=lambda gene: (
+                (not frozen.publication or gene in frozen.publication["documents"])
+                and self.include_document(gene, frozen.allowed_genes)
+            ),
         ).export_to_input_dir(frozen, input_dir)
         if spec.allowed_genes and not counts["genome_files"]:
             raise ValueError("target Genome has no editable text assets")
@@ -369,61 +456,84 @@ class MountedBotEvaluation(ABC):
 
     async def launch(self, row, journal, store):
         payload = row["payload"]
+        rid = row["id"]
         if (
             row["state"] != "running"
             or payload.get("phase") != "eval_queued"
-            or payload.get("bot_eval_started")
+            or rid in self.tasks
         ):
             return
-        # Fence before the first external side effect. Never replay an uncertain CREATE.
-        try:
-            claimed = await asyncio.to_thread(
-                journal.move, row, "running", payload | {"bot_eval_started": True}
-            )
-        except RunConflict:
+        # Never reissue a legacy worker's untracked calls during a rolling upgrade.
+        if payload.get("bot_eval_started") and not payload.get("eval_recovery_v1"):
             return
-        rid = row["id"]
+        if payload.get("eval_completion"):
+            return  # The poller publishes the sealed completion after a lost acknowledgement.
+        # Freeze a wall-clock limit on the first claim. Reattaching must never
+        # start a fresh timeout or outlive a shorter caller-specified deadline.
+        until = min(
+            payload["mount_state"]["eval_deadline_ts"] - 10,
+            payload.get("eval_execution_until", time.time() + self.max_duration_s),
+        )
+        lease = await RunLease.claim(
+            journal,
+            row,
+            "evaluation",
+            bot_eval_started=True,
+            eval_recovery_v1=True,
+            eval_execution_until=until,
+        )
+        if lease is None:
+            return
         task = asyncio.create_task(
-            self._execute(claimed, journal, store), name=f"rsi-eval-{rid}"
+            self._execute(lease, journal, store), name=f"rsi-eval-{rid}"
         )
         self.tasks[rid] = task
-        task.add_done_callback(lambda _: self.tasks.pop(rid, None))
+        self._active_leases[rid] = lease
+
+        def finished(_):
+            self.tasks.pop(rid, None)
+            self._active_leases.pop(rid, None)
+
+        task.add_done_callback(finished)
 
     async def shutdown(self):
         tasks = list(self.tasks.values())
+        # Only dispatcher shutdown should preserve a live environment. A task
+        # unwinding an asyncio timeout also observes cancelling() > 0.
+        for lease in self._active_leases.values():
+            lease.stopping = True
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
 
-    async def _execute(self, row, journal, store):
-        p = row["payload"]
+    async def _execute(self, lease, journal, store):
+        row = lease.row
         try:
-            async with asyncio.timeout(
-                min(
-                    self.max_duration_s,
-                    p["mount_state"]["eval_deadline_ts"] - time.time() - 10,
-                )
-            ):
-                await self.evaluate(row, journal, store)
-        except (Exception, asyncio.CancelledError) as exc:
-            # Never write answers, credentials or upstream response bodies into journal errors.
+            remaining = row["payload"]["eval_execution_until"] - time.time()
+            if remaining <= 0:
+                raise TimeoutError("evaluation deadline reached")
+            async with lease.heartbeat(), asyncio.timeout(remaining):
+                await self.evaluate(row, journal, store, lease=lease)
+        except asyncio.CancelledError:
+            # A worker shutdown is not a user cancellation. SQL cancellation wins the CAS.
+            await lease.relinquish()
+            raise
+        except RunConflict:
+            return
+        except Exception as exc:
+            if lease.row["payload"].get("eval_completion"):
+                return  # The next poll repairs a lost completion marker.
             try:
-                current = await asyncio.to_thread(journal.get, row["scope"], row["id"])
-                if current and current["state"] == "running":
-                    await asyncio.to_thread(
-                        journal.move,
-                        current,
-                        "failed",
-                        current["payload"]
-                        | {
-                            "phase": "failed",
-                            "error": f"bot_eval:{type(exc).__name__}",
-                        },
-                    )
+                await lease.update(
+                    state="failed",
+                    release=True,
+                    phase="failed",
+                    error=f"bot_eval:{type(exc).__name__}",
+                )
             except RunConflict:
                 pass
 
-    async def evaluate(self, row, journal, store):
+    async def evaluate(self, row, journal, store, *, lease=None):
         rid, p = row["id"], row["payload"]
         spec = p["spec"]
         cases = verified_cases(spec)
@@ -454,21 +564,60 @@ class MountedBotEvaluation(ABC):
         if spec["operator"] != snapshot.actor_id:
             raise PermissionError("invalid evaluation operator")
         registry = self.registry.get()
-        record = await registry.commit_patch(
-            bot,
-            patch,
-            created_by=Provenance(
-                ProvenanceKind.STRATEGY_RUN,
-                spec["strategy_ref"],
-                run_id=rid,
-                principal=snapshot.actor_id,
-            ),
-            status=RevisionStatus.CANDIDATE,
-            run=RunScope(rid, spec["strategy_ref"], rules),
-        )
-        candidate_id = record.revision.revision.id
+        origin = (spec.get("api") or {}).get("parent_run_id")
+        candidate_id = p.get("candidate_revision")
+        if candidate_id:
+            if p["parent_revision"] != patch.base:
+                raise EvalParentMismatch("restored candidate parent changed")
+        elif origin:
+            candidate_id = await asyncio.to_thread(
+                _original_candidate, journal, row, registry, bot, patch
+            )
+        if candidate_id is None:
+            # A first evaluation can register a strategy-only output. Anchor
+            # it to its producer so another evaluation can retry the same patch.
+            origin = origin or rid
+            try:
+                record = await registry.commit_patch(
+                    bot,
+                    patch,
+                    created_by=Provenance(
+                        ProvenanceKind.STRATEGY_RUN,
+                        spec["strategy_ref"],
+                        run_id=origin,
+                        principal=snapshot.actor_id,
+                    ),
+                    status=RevisionStatus.CANDIDATE,
+                    run=RunScope(origin, spec["strategy_ref"], rules),
+                )
+                candidate_id = record.revision.revision.id
+            except PatchRejected as exc:
+                if not snapshot.publication or [r.code for r in exc.reasons] != [
+                    "already_recorded"
+                ]:
+                    raise
+                candidate_id = await asyncio.to_thread(
+                    repeated_candidate, registry, bot, patch, snapshot.publication
+                )
+                p = p | {"repeated_candidate": True}
         p = p | {"parent_revision": patch.base, "candidate_revision": candidate_id}
-        row = await asyncio.to_thread(journal.move, row, "running", p)
+        checkpoint = None
+        if lease:
+            await lease.update(
+                **{
+                    k: p[k]
+                    for k in (
+                        "parent_revision",
+                        "candidate_revision",
+                        "repeated_candidate",
+                    )
+                    if k in p
+                }
+            )
+            row = lease.row
+            checkpoint = EvalCheckpoint(lease, store)
+        else:
+            row = await asyncio.to_thread(journal.move, row, "running", p)
         request = EvalTargetRequest(
             run_id=rid,
             bot_id=bot.bot_id,
@@ -530,8 +679,21 @@ class MountedBotEvaluation(ABC):
 
         await asyncio.to_thread(check_revisions)
         async with self.open_pair(bot, snapshot, old, new) as bindings:
+            pin = snapshot.publication
+            if pin and (bindings.publish_id, bindings.version) != (
+                pin["publish_id"],
+                pin["version"],
+            ):
+                raise EvalParentMismatch("publication changed since submission")
             parent, child = bindings.parent, bindings.candidate
             parent.judge = child.judge = judge
+            options = (
+                (spec.get("api") or {}).get("bot_policy", {}).get("evaluation", {})
+            )
+            parent.evaluation_options = child.evaluation_options = options
+            if checkpoint:
+                parent.recovery = ArmCheckpoint(checkpoint, "p", parent)
+                child.recovery = ArmCheckpoint(checkpoint, "c", child)
             progress = (
                 _PairProgress(request, store, root, parent, child) if plan else None
             )
@@ -550,11 +712,20 @@ class MountedBotEvaluation(ABC):
             "diff_file": f"{root}/eval/output/{diff_path}",
             "publish_id": bindings.publish_id,
             "version": bindings.version,
-            "message_timeout_s": bindings.message_timeout_s,
+            "message_timeout_s": options.get(
+                "case_timeout_s", bindings.message_timeout_s
+            ),
             "parent": parent.evidence(before, request.cases),
             "candidate": child.evidence(after, request.cases),
             "patch_file": f"{root}/output/candidate/genome_patch.json",
         }
+        genome = await asyncio.to_thread(save_genome, store, root, p, new)
+        p = p | genome
+        from .bot_evidence import store_conversations
+
+        pair["conversation_sha256"] = await store_conversations(
+            store, rid, request.cases, before, after
+        )
         pair_bytes = json.dumps(pair, sort_keys=True).encode()
         pair_path = "evaluation/pair.json"
         data = report.model_dump_json().encode()
@@ -580,20 +751,36 @@ class MountedBotEvaluation(ABC):
             )
             if await read(f"eval/output/{name}") != body:
                 raise ValueError("evaluation evidence readback mismatch")
-        # Fence the verified comparison before exposing the completion marker to the poller.
-        await asyncio.to_thread(
-            journal.move,
-            row,
-            "running",
-            p
-            | {
-                "bot_eval_pair": pair,
-                "comparison": report.model_dump(mode="json"),
-                "evidence": result["files"],
-            },
+        # A crash between the SQL commit and completion marker needs no new environment.
+        evidence = dict(
+            bot_eval_pair=pair,
+            comparison=report.model_dump(mode="json"),
+            evidence=result["files"],
         )
+        if lease:
+            await lease.update(
+                **evidence, **genome, eval_completion=result, release=True
+            )
+        else:
+            await asyncio.to_thread(journal.move, row, "running", p | evidence)
         await asyncio.to_thread(
             store.write_bytes,
             f"{root}/eval/output/result.json",
             json.dumps(result).encode(),
         )
+
+
+class OpenClawBotEvaluation(MountedBotEvaluation):
+    """Share the exact OpenClaw document policy between export and candidate admission."""
+
+    def validate_target(self, gene: str) -> None:
+        asset_paths(gene)
+
+    def include_document(self, gene: str, rules: tuple[str, ...]) -> bool:
+        if not any(covers(rule, gene) for rule in rules):
+            return False
+        try:
+            self.validate_target(gene)
+        except EvalParentMismatch:
+            return False
+        return True

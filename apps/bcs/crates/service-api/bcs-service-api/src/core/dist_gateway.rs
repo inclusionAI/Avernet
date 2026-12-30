@@ -19,8 +19,6 @@ pub enum DistGatewayCoreError {
     InvalidTransition,
     #[error("input content conflict")]
     ContentConflict,
-    #[error("session quarantined")]
-    Quarantined,
     #[error("dependency unavailable: {code}")]
     Unavailable { code: String },
     #[error("input outcome unknown")]
@@ -82,6 +80,14 @@ pub trait DistGatewayCoreService: Send + Sync {
     ) -> Result<RestoredTaskCut, DistGatewayCoreError>;
     /// Get a fresh snapshot and continue after the observed stream tail.
     async fn restore_task_at_stream_tail(
+        &self,
+        scope: &TaskScope,
+        tid: &Tid,
+    ) -> Result<RestoredTaskCut, DistGatewayCoreError> {
+        self.restore_task(scope, tid).await
+    }
+    /// Restore the admission cut for a streaming send, including a fast producer.
+    async fn restore_task_at_start(
         &self,
         scope: &TaskScope,
         tid: &Tid,

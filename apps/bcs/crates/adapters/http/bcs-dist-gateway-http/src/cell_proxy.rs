@@ -107,7 +107,7 @@ pub struct ForwardA2a {
     pub streaming: bool,
     /// Caller headers. Only the forwarding allow-list passes: `accept`,
     /// `authorization`, `content-type`, `content-encoding`, `cookie`,
-    /// `a2a-version`, `last-event-id`, `traceparent`, `tracestate` and the
+    /// `a2a-version`, `a2a-extensions`, `last-event-id`, `traceparent`, `tracestate` and the
     /// configured trace headers. `content-type` defaults to JSON.
     pub headers: HeaderMap,
     /// Trusted home-cell metadata to relay for a new session, if any.
@@ -316,6 +316,7 @@ impl Forwarder {
                             | "content-encoding"
                             | "cookie"
                             | "a2a-version"
+                            | "a2a-extensions"
                             | "last-event-id"
                             | "traceparent"
                             | "tracestate"

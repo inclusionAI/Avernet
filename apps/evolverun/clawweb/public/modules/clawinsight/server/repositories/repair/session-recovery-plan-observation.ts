@@ -27,7 +27,7 @@ export type PlanRecord = {
   operation: "create" | "append" | "merge";
 };
 type PendingRow = Pick<PlanRecord, "task_id" | "issue_id"> & {
-  artifact_ref: string; sessions: number;
+  id: number | string; artifact_ref: string; sessions: number;
 };
 
 function pendingSql(db: IDatabase) {
@@ -46,18 +46,21 @@ export class SessionRecoveryPlanObservations {
     this.locks = new DistributedLockService(new DistributedLockRepository(db));
   }
 
-  async candidates(task: RecoveryStoredTask, at: number, mode: PlanNotificationMode) {
+  async candidates(task: RecoveryStoredTask, at: number, mode: PlanNotificationMode,
+    before: PendingRow["id"] | undefined, collected: string[]) {
     const { card, bot, env } = scope(task, at, mode);
-    // One pending representative per issue. Closed members still count towards historical impact.
+    // Count impact once per issue, including closed members. Only pending members supply summaries.
+    const exclude = collected.length ? `AND issue_id NOT IN (${collected.map(() => "?").join(", ")})` : "";
     return this.db.query<PendingRow>(
-      `SELECT o.task_id, o.issue_id, o.artifact_ref, issues.sessions
-       FROM (SELECT MAX(CASE WHEN ${pendingSql(this.db)} THEN m.id END) AS representative,
-                    COUNT(DISTINCT m.session_hash) AS sessions
-             FROM ${table} m JOIN ce_tasks t ON t.task_id = m.task_id AND t.task_type = 'session_recovery'
-             WHERE m.card_id = ? AND m.bot_id = ? AND m.target_env = ?
-             GROUP BY m.issue_id) issues
-       JOIN ${table} o ON o.id = issues.representative
-       ORDER BY o.id DESC LIMIT 8`, [at, card, bot, env]);
+      `SELECT m.id, m.task_id, m.issue_id, m.artifact_ref, issues.sessions
+       FROM (SELECT card_id, bot_id, target_env, issue_id, COUNT(DISTINCT session_hash) AS sessions
+             FROM ${table} WHERE card_id = ? AND bot_id = ? AND target_env = ? ${exclude}
+             GROUP BY card_id, bot_id, target_env, issue_id) issues
+       JOIN ${table} m ON m.card_id = issues.card_id AND m.bot_id = issues.bot_id
+         AND m.target_env = issues.target_env AND m.issue_id = issues.issue_id
+       JOIN ce_tasks t ON t.task_id = m.task_id AND t.task_type = 'session_recovery'
+       WHERE ${pendingSql(this.db)} ${before === undefined ? "" : "AND m.id < ?"}
+       ORDER BY m.id DESC LIMIT 8`, [card, bot, env, ...collected, at, ...(before === undefined ? [] : [before])]);
   }
 
   // Serialize delivery across service instances. No DB transaction spans a network call.
@@ -66,7 +69,10 @@ export class SessionRecoveryPlanObservations {
     const deadline = Date.now() + 15000;
     do {
       const lease = await this.locks.withLease({ environment: plane!, scene: "session_recovery_plan_card",
-        tenantId: owner, resourceKey: card, leaseMs: 30000, renewEveryMs: 10000 }, lock => run(() => lock.assertHeld()));
+        tenantId: owner, resourceKey: card, leaseMs: 30000, renewEveryMs: 10000 }, lock => {
+        if (Date.now() >= deadline) throw new Error("Plan card is busy");
+        return run(() => lock.assertHeld());
+      });
       if (lease.acquired) return;
       await delay(150);
     } while (Date.now() < deadline);
@@ -110,12 +116,12 @@ export class SessionRecoveryPlanObservations {
       const lock = tx.dbType === "sqlite" ? "" : " FOR UPDATE";
       if (!await this.stillPending(task.taskId, now, tx, lock) || await this.find(task.taskId, tx)) return;
       // Lock a still-pending member, retaining the original link even after its own approval expires.
-      const [source] = mergeInto ? await tx.query<{ first_task_id: string }>(
-        `SELECT o.first_task_id FROM ${table} o JOIN ce_tasks t ON t.task_id = o.task_id AND t.task_type = 'session_recovery'
+      const [source] = mergeInto ? await tx.query<Pick<PlanRecord, "first_task_id" | "issue_id">>(
+        `SELECT o.first_task_id, o.issue_id FROM ${table} o JOIN ce_tasks t ON t.task_id = o.task_id AND t.task_type = 'session_recovery'
          WHERE o.card_id = ? AND o.bot_id = ? AND o.target_env = ? AND o.issue_id = ?
            AND ${pendingSql(tx)} ORDER BY o.id DESC LIMIT 1${lock}`, [card, bot, env, mergeInto, now]) : [];
       const first = source?.first_task_id;
-      const issue = first && mergeInto ? mergeInto : randomUUID();
+      const issue = source?.issue_id ?? randomUUID();
       const insert = async (operation: PlanRecord["operation"]) => {
         // Only creation occupies the unique daily slot. NULL allows any number of later observations.
         const conflict = tx.dbType === "sqlite" ? "ON CONFLICT(card_id, create_slot) DO NOTHING" : "ON DUPLICATE KEY UPDATE id = id";

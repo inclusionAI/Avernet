@@ -15,7 +15,9 @@ from typing import Any, Callable
 from agentclaw.community.core.agentswarm.domain import models as dm
 from agentclaw.community.kernel.lifecycle import LifecycleBase
 
-from agentclaw.community.core.agentswarm.config.settings import AgentSwarmConfig
+from agentclaw.community.core.agentswarm.config.settings import (
+    DEFAULT_WORKER_CONCURRENCY, AgentSwarmConfig,
+)
 from agentclaw.community.core.agentswarm.runtime.handler import SwarmRunHandler
 from agentclaw.community.plugin_api.agentswarm.bridges import RunBridgeProtocol
 from agentclaw.community.core.agentswarm.runtime.offload import run_blocking
@@ -153,7 +155,8 @@ class AgentSwarmWorker(LifecycleBase):
         # admission control and counts runs, not dispatches.
         orchestration = getattr(config, "orchestration", None)
         self._max_concurrent_runs = max(
-            1, int(getattr(orchestration, "worker_concurrency", 8) or 8))
+            1, int(getattr(orchestration, "worker_concurrency", None)
+                   or DEFAULT_WORKER_CONCURRENCY))
         self._dispatch_repo = dispatch_repo
         self._run_repo = run_repo
         self._guard_repo = guard_repo

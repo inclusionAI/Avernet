@@ -46,6 +46,10 @@ class ConnectionError(ExpertChatError):
         self.caller_device_unavailable = caller_device_unavailable
 
 
+class CallerLifecycleBusyError(ConnectionError):
+    """A lifecycle request was not accepted because the Caller is locked."""
+
+
 class ChatPermissionError(RuntimeError):
     """非 owner / 非 collaborator / 非 public bot — 不允许 chat。
 

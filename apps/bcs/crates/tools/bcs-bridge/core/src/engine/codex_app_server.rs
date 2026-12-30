@@ -546,6 +546,7 @@ impl Engine for CodexAppServer {
                         }
                     }
                 }
+                "item/reasoning/textDelta" if req.summary_only => continue,
                 "item/reasoning/textDelta" | "item/reasoning/summaryTextDelta" => {
                     if let Some(delta) = extract_delta(&value)
                         && send_event(&events, sse::agent_thinking(&req.run_id, Some(delta), None)).await

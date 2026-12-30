@@ -114,7 +114,6 @@ pub(super) async fn visit(
                         })
                     }
                     AdmitOutcome::ContentConflict => Err(invalid("supervisor_return_conflict")),
-                    AdmitOutcome::Quarantined => Err(invalid("supervisor_return_rejected")),
                 }
             }
             Phase::Settle { revision, at } => {

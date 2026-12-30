@@ -54,7 +54,7 @@ async fn exact_document_budget_counts_the_storage_wrapper_before_cas() {
 async fn envelope_cannot_spend_the_reserved_business_frame() {
     let model = Arc::new(Model::default());
     let store = store(model.clone(), SessionCheckpointCapacity::default());
-    let oversized = json!({"checkpoint":{},"control":"x".repeat(64 * 1024)});
+    let oversized = json!({"checkpoint":{},"metadata":"x".repeat(64 * 1024)});
     assert_eq!(
         store.write("rejected", None, &oversized, "rejected").await,
         Err(invalid("checkpoint_envelope_byte_budget"))
@@ -63,7 +63,7 @@ async fn envelope_cannot_spend_the_reserved_business_frame() {
 }
 
 #[test]
-fn startup_rejects_a_wrapper_that_consumes_the_control_envelope() {
+fn startup_rejects_a_wrapper_that_consumes_the_checkpoint_envelope() {
     for envelope in [64 * 1024, 128 * 1024] {
         let model = Arc::new(Model::default());
         let capacity = SessionCheckpointCapacity {

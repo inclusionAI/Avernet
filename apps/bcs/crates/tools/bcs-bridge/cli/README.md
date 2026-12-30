@@ -403,6 +403,35 @@ history before following live events. Gateway history is not reclaimed using the
 Plugin cursor. Both modes share the increased 16,384-record budget; the byte
 budget remains 32 MiB. Gateway still applies these limits to cumulative history.
 
+### Additional services
+
+An extra service can call `AppState::companion_runtime` to share the existing
+engines and session store. For a given provider, bot and session, a second
+run is rejected while the first is active, including during human input.
+A later turn reuses the same engine mapping and injection queue. No session
+files or schema changes are required. Each ingress holds its own delivery
+handles, idempotency ledger and interaction registry. Only the original state
+shuts down the engines. The companion starts with tracing disabled.
+
+For a detached run, validate each offered decision against the pending
+operation and the original run. After authorizing the whole set, use
+`InteractionRegistry::resolve_batch` to claim the senders together. If a
+receiver disappears after the claim, stop the run and do not retry. Detached
+runs discard their registry entries after engine teardown. The existing
+single-item resolve path retains its replay behavior for Plugin clients.
+
+Detached drivers receive `TurnRequest::summary_only`. They must withhold
+private or unclassified reasoning before emitting observations. Codex can
+emit explicit summaries. Claude Code thinking deltas lack this distinction
+and are withheld for detached consumers. Plugin and Gateway behavior stays
+unchanged.
+
+`DetachedReplay` reserves room for answers and interactions. Thinking stops
+entering the buffer at half of either retention limit. Tools and phase
+observations stop at three quarters. Suppression is counted before sequence
+assignment, so remaining events stay contiguous. Required events still use
+the normal overflow handling.
+
 ## Development
 
 ```bash

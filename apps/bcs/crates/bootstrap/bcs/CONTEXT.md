@@ -1,5 +1,23 @@
 # bcs Context
 
+## Legacy Bot friend work-order delivery
+
+`friend_work_order_base_url` enables the storage-backed HTTP notification
+adapter and its existing `[gateway_principal]` signing material. Without the
+URL, notification delivery remains a no-op (no applicant Owner lookup or
+principal issuance). A newly committed pending `/friends/request` admitted
+as the Bot itself can use a BCS-issued, 60-second Backend user principal when
+the inbound request has no verified user. A valid inbound Human principal is
+preserved; malformed principals fail delivery. The issuing adapter reads
+the same environment-bound Authority repo via `ownerships_for`, including
+its configured version-0 `created_by` fallback. Missing or corrupt authority
+does not independently fall back. This is a work-order compatibility identity,
+never an inbound authentication result, and the persisted request and
+`biz_data.applicant_actor_id` still identify the actual Bot. The HTTP adapter
+does not follow redirects or expose signed credentials to the caller. Delivery
+failures keep the pending request; retries of existing requests do not resend.
+The in-memory test assembly retains its existing no-op port.
+
 ## Provides
 
 V1 HTTP server spans in the standalone runtime use the global context

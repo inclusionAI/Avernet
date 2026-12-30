@@ -132,7 +132,7 @@ impl Call {
                     return self.leave_start_unresolved("request_unavailable").await;
                 }
                 return self
-                    .end_with_error("failed", "request_unavailable", FinalDispatchOutcome::Failed, "request_unavailable")
+                    .end_with_error(TerminalStatus::Failed, "request_unavailable", "request_unavailable")
                     .await;
             };
             // Send intent is durable before the network call (B3). On a later
@@ -178,7 +178,7 @@ impl Call {
                 SendOutcome::Rejected { code } => {
                     let evidence = format!("rejected:{code}");
                     return self
-                        .end_with_error("rejected", &code, FinalDispatchOutcome::Failed, &evidence)
+                        .end_with_error(TerminalStatus::Rejected, &code, &evidence)
                         .await;
                 }
                 SendOutcome::NotSent { code } => {
@@ -216,7 +216,7 @@ impl Call {
             "code": "start_outcome_unknown",
             "message": reason,
         }));
-        if self.report(AgentEventKind::Error, None, payload).await? == Admitted::Yes {
+        if self.report(AgentEventKind::Terminal { status: TerminalStatus::Failed }, None, payload).await? == Admitted::Yes {
             self.finish(FinalDispatchOutcome::Failed, "start_outcome_unknown").await?;
         }
         Ok(())
@@ -235,9 +235,7 @@ impl Call {
                 self.leave_start_unresolved(START_DEADLINE_EXPIRED).await
             }
             DispatchPhase::Claimed if view.control.cancel.is_some() => self.end_canceled_unsent().await,
-            DispatchPhase::Claimed => self.end_with_error(
-                "failed", START_DEADLINE_EXPIRED, FinalDispatchOutcome::Failed, START_DEADLINE_EXPIRED,
-            ).await,
+            DispatchPhase::Claimed => self.end_with_error(TerminalStatus::Failed, START_DEADLINE_EXPIRED, START_DEADLINE_EXPIRED).await,
             DispatchPhase::Sending => {
                 if self.capabilities().await.is_some_and(|caps| caps.query_by_request) {
                     return self.ask_agent(operation, request_id).await;
@@ -261,13 +259,15 @@ impl Call {
                 // The answer may already carry the task's state, even its
                 // result: record the acceptance, then report that state
                 // before deciding whether the task must be followed at all.
-                QueryOutcome::Found { remote, status, tool_observations, snapshot } => {
+                QueryOutcome::Found { remote, status, snapshot } => {
                     if let Some(code) = self.remote_error(&remote) {
                         return self.fail_identity(code).await;
                     }
                     let cancel = self.record_start_acceptance(operation, remote, "query", false).await?;
                     self.start_cause = None;
-                    self.report_task_state(status, snapshot, tool_observations).await?;
+                    if self.reconcile_input(status, &snapshot).await? {
+                        self.report_task_state(status, snapshot).await?;
+                    }
                     if !self.ended && !self.awaiting_input {
                         self.reattach().await?;
                     }
@@ -380,9 +380,19 @@ impl Call {
                     }
                 }
                 let remote = self.held.view().execution.remote.clone().ok_or(crate::call::Stop::Invalid)?;
+                // A takeover can see the next question before begin_send has
+                // checked the previous holder's reply intent. Keep using the
+                // query path until that round settles, including on a failed read.
+                if query_first && remote.hitl && self.ports.rules.next_input(self.held.view()).is_some() {
+                    self.awaiting_input = true;
+                    return Ok(());
+                }
                 crate::observer::calling();
                 match self.ports.agent.subscribe(&target, &remote, None).await {
-                    Ok(stream) => self.events = Some(stream),
+                    Ok(stream) => {
+                        crate::observer::progress(crate::observer::Activity::Reattached);
+                        self.events = Some(stream);
+                    }
                     // The agent's own "no such task": trying again cannot help.
                     Err(error) if error.is_task_not_found() => self.end_remote_task_gone().await?,
                     // Anything else proves nothing about the task.
@@ -400,38 +410,12 @@ impl Call {
 
     /// Reports the state of the remote task as read by a query, unless it is
     /// the state that was reported last (`last_polled`).
-    ///
-    /// The task status becomes an event kind: submitted/working → snapshot
-    /// (intermediate); input/auth-required → a question (key); completed →
-    /// final; failed/canceled/rejected → error (B10). Terminal events then
-    /// end the call through `on_event`.
-    pub async fn report_task_state(&mut self, status: TaskStatus, snapshot: Payload, tools: Vec<Payload>) -> Flow {
-        if self.last_polled.as_ref().is_some_and(|(last, value, records)| {
-            *last == status && value == &snapshot && records == &tools
-        }) {
+    pub async fn report_task_state(&mut self, status: TaskStatus, snapshot: Payload) -> Flow {
+        if self.last_polled.as_ref().is_some_and(|(last, value)| *last == status && value == &snapshot) {
             return Ok(());
         }
-        self.last_polled = Some((status, snapshot.clone(), tools.clone()));
-        for payload in tools {
-            self.report(AgentEventKind::Tool, None, payload).await?;
-        }
-        // The interaction ids are placeholders; the rules derive them.
-        let placeholder = || InteractionId(String::new());
-        let kind = match status {
-            TaskStatus::Submitted | TaskStatus::Working => AgentEventKind::Snapshot,
-            TaskStatus::InputRequired => AgentEventKind::InputRequired {
-                interaction: placeholder(),
-            },
-            TaskStatus::AuthRequired => AgentEventKind::AuthRequired {
-                interaction: placeholder(),
-            },
-            TaskStatus::Completed => AgentEventKind::Final,
-            TaskStatus::Failed | TaskStatus::Canceled | TaskStatus::Rejected => AgentEventKind::Error,
-        };
-        // The state word the rules read comes from the status, not from
-        // whatever shape the snapshot has.
-        let snapshot = with_state(snapshot, status);
-        self.on_event(kind, None, snapshot).await
+        self.last_polled = Some((status, snapshot.clone()));
+        self.on_event(AgentEventKind::from_status(status), None, snapshot).await
     }
 
     /// Reads the remote task once (query by task id) and reports its state
@@ -469,7 +453,7 @@ impl Call {
             return self.carry_out_cancel(&view).await;
         }
         tracing::warn!(did = %self.did().0, "the agent no longer has the remote task; the call fails");
-        self.end_with_error("failed", CODE, FinalDispatchOutcome::Failed, CODE).await
+        self.end_with_error(TerminalStatus::Failed, CODE, CODE).await
     }
 
     /// `poll_remote`, telling the caller what the read answered. A query
@@ -483,9 +467,11 @@ impl Call {
         };
         crate::observer::calling();
         match self.ports.agent.query(&target, RemoteQuery::ByTask(remote)).await {
-            QueryOutcome::Found { remote, status, snapshot, tool_observations } => {
+            QueryOutcome::Found { remote, status, snapshot } => {
                 if self.observe_remote(remote).await? {
-                    self.report_task_state(status, snapshot, tool_observations).await?;
+                    if self.reconcile_input(status, &snapshot).await? {
+                        self.report_task_state(status, snapshot).await?;
+                    }
                 }
                 Ok(RemoteRead::Found)
             }
@@ -524,37 +510,4 @@ pub(crate) enum RemoteRead {
     Unreadable,
     /// The read failed this time.
     Unavailable,
-}
-
-/// Ensures a terminal or question payload carries the state word of `status`.
-///
-/// The rules read the `state` field to build the key event's digest and to
-/// tell canceled from failed. Examples:
-///
-/// ```text
-/// Canceled, {"id": "t1"}         → {"id": "t1", "state": "canceled"}
-/// Failed,   "oops"               → {"state": "failed", "task": "oops"}
-/// Completed, Ref(blob)           → {"state": "completed", "task_ref": <blob>}
-/// Working,  anything             → unchanged (intermediate snapshot)
-/// ```
-fn with_state(snapshot: Payload, status: TaskStatus) -> Payload {
-    let word = match status {
-        TaskStatus::Submitted | TaskStatus::Working => return snapshot,
-        TaskStatus::InputRequired => "input_required",
-        TaskStatus::AuthRequired => "auth_required",
-        TaskStatus::Completed => "completed",
-        TaskStatus::Failed => "failed",
-        TaskStatus::Canceled => "canceled",
-        TaskStatus::Rejected => "rejected",
-    };
-    match snapshot {
-        Payload::Inline(serde_json::Value::Object(mut object)) => {
-            object.insert("state".to_owned(), serde_json::Value::String(word.to_owned()));
-            Payload::Inline(serde_json::Value::Object(object))
-        }
-        Payload::Inline(other) => Payload::Inline(serde_json::json!({ "state": word, "task": other })),
-        // A snapshot stored by reference carries no state word: wrap it, so
-        // the event itself says how the call ended.
-        Payload::Ref(reference) => Payload::Inline(serde_json::json!({ "state": word, "task_ref": reference })),
-    }
 }

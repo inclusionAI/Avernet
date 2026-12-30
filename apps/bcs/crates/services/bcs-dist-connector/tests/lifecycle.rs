@@ -87,23 +87,23 @@ async fn a_call_runs_from_hint_to_end_in_the_contract_order() {
 }
 
 #[tokio::test]
-async fn the_hint_is_acked_only_after_the_claim_decision() {
+async fn transient_claim_error_is_retried_locally_without_waiting_for_supervision() {
     let rig = Rig::new().await;
     let events = rig.agent.start_stream();
     rig.worker.create().await;
     rig.worker.notify().await;
-    // The first claim fails at its first write: no decision, so no ack.
+    // The first claim fails at its first write; bounded local retry succeeds.
     rig.store.fail_write(1);
     let _running = rig.start();
-    // The hint stays pending and comes back through the idle takeover.
-    until("the call is claimed on redelivery", || async { rig.phase().await == "accepted" }).await;
+    until("the call is claimed on local retry", || async { rig.phase().await == "accepted" }).await;
     events.send(final_event()).unwrap();
     until("the call ends", || async { rig.phase().await == "ended" }).await;
     assert_eq!(rig.agent.count("start"), 1);
+    assert_eq!(rig.store.count("stream.claim_idle"), 0);
 }
 
 #[tokio::test]
-async fn hints_for_calls_with_nothing_to_do_are_acked_and_dropped() {
+async fn hints_for_calls_with_nothing_to_do_are_handled_and_dropped() {
     let rig = Rig::new().await;
     // A hint for a dispatch that does not exist, and a repeat for an ended one.
     rig.worker.notify_did(&Did("s0042.7f3a9c.b21e.n9.a1".into())).await;
@@ -117,21 +117,10 @@ async fn hints_for_calls_with_nothing_to_do_are_acked_and_dropped() {
     settle().await;
     assert_eq!(rig.agent.count("start"), 1, "late and repeated hints are harmless");
     assert_eq!(running.active().await, 0);
-    // Nothing is left pending in the group.
-    let mut board = rig.board_config();
-    board.reclaim_min_idle = std::time::Duration::ZERO;
-    let mut other = bcs_service_api::port::repo::distributed::dispatch::DispatchQueuePort::notifications(
-        &queue_with(&rig.store, rig.membership.clone(), board),
-        pool(),
-        instance("conn-99"),
-    )
-    .await
-    .unwrap();
-    let left = other
-        .receive(std::num::NonZeroU32::new(10).unwrap(), std::time::Duration::from_millis(40))
-        .await
-        .unwrap();
-    assert!(left.is_empty(), "{left:?}");
+    assert_eq!(rig.store.count("stream.create_group"), 0);
+    assert_eq!(rig.store.count("stream.read_group"), 0);
+    assert_eq!(rig.store.count("stream.ack"), 0);
+    assert_eq!(rig.store.count("stream.claim_idle"), 0);
 }
 
 #[tokio::test]
@@ -140,7 +129,7 @@ async fn a_synchronous_answer_ends_the_call_without_a_remote_task() {
     rig.worker.create().await;
     rig.worker.notify().await;
     rig.agent
-        .on_start(Reply::Completed(Payload::Inline(json!({"state": "completed", "message": {"parts": [{"text": "42"}]}}))));
+        .on_start(Reply::Completed(Payload::Inline(json!({"message": {"parts": [{"text": "42"}]}}))));
     let _running = rig.start();
     until("the call ends", || async { rig.phase().await == "ended" }).await;
     let doc = rig.doc().await;
@@ -167,7 +156,7 @@ async fn a_definite_rejection_is_reported_as_an_error_and_ends_failed() {
 }
 
 #[tokio::test]
-async fn remote_canceled_and_failed_are_errors_with_the_state_in_the_payload() {
+async fn remote_terminal_status_controls_the_dispatch_outcome() {
     for (state, outcome) in [("canceled", "canceled"), ("failed", "failed"), ("rejected", "failed")] {
         let rig = Rig::new().await;
         let events = rig.agent.start_stream();
@@ -175,7 +164,7 @@ async fn remote_canceled_and_failed_are_errors_with_the_state_in_the_payload() {
         rig.worker.notify().await;
         let _running = rig.start();
         until("accepted", || async { rig.phase().await == "accepted" }).await;
-        events.send(event(AgentEventKind::Error, json!({"state": state, "code": "agent"}))).unwrap();
+        events.send(event(AgentEventKind::Terminal { status: serde_json::from_value(json!(state)).unwrap() }, json!({"statusUpdate":{"status":{"state":format!("TASK_STATE_{}", state.to_uppercase())}}}))).unwrap();
         until("the call ends", || async { rig.phase().await == "ended" }).await;
         assert_eq!(rig.doc().await["execution"]["outcome"], outcome, "{state}");
         let reported = rig.inbox_events().await;
@@ -246,7 +235,7 @@ async fn large_payloads_go_to_blob_storage_and_requests_are_loaded_from_it() {
 
     let text = "x".repeat(200);
     events.send(delta(&text)).unwrap();
-    events.send(event(AgentEventKind::Final, json!({"state": "completed", "artifacts": [text]}))).unwrap();
+    events.send(event(AgentEventKind::Terminal { status: TerminalStatus::Completed }, json!({"state": "completed", "artifacts": [text]}))).unwrap();
     until("the call ends", || async { rig.phase().await == "ended" }).await;
     let reported = rig.inbox_events().await;
     for (_, event) in &reported {
@@ -300,21 +289,22 @@ async fn a_conflicting_key_event_is_surfaced_and_does_not_end_the_call() {
     let Report::Key(first) = bcs_dist_connector::rules::DistConnectorRules.report(
         &view,
         &mut cursor,
-        AgentEventKind::Final,
+        AgentEventKind::Terminal { status: TerminalStatus::Failed },
         None,
-        Payload::Inline(json!({"state":"other"})),
+        Payload::Inline(json!({"statusUpdate":{"status":{"state":"TASK_STATE_FAILED"}}})),
     ) else {
-        panic!("expected final")
+        panic!("expected terminal event")
     };
     rig.inbox().admit_connector(first).await.unwrap();
     let _running = rig.start();
     until("accepted", || async { rig.phase().await == "accepted" }).await;
-    events.send(final_event()).unwrap();
+    events.send(event(AgentEventKind::Terminal { status: TerminalStatus::Canceled },
+        json!({"statusUpdate":{"status":{"state":"TASK_STATE_CANCELED"}}}))).unwrap();
     settle().await;
     assert_eq!(rig.phase().await, "accepted", "not ended on a conflict");
     assert_eq!(
         rig.kinds().await,
-        vec!["final"],
+        vec!["error"],
         "only the original event remains"
     );
 }

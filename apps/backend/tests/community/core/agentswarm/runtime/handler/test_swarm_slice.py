@@ -835,10 +835,11 @@ class TestLifetimeAttemptBudget:
     """
 
     def test_resumed_agent_with_a_spent_budget_fails_fast(self, db):
-        script = [
-            _spawn_decision("a1", "goal-a1"),
-            _wait_decision("a1"),
-        ]
+        # Rehydration already schedules the interrupted agent. If it fails
+        # before the first turn, another spawn decision can legally dispatch
+        # a new agent for the dead objective. Wait on the original agent to
+        # test its lifetime budget independently of worker scheduling.
+        script = [_wait_decision("a1")]
         factory = FakeFactory(scripts={"a1": [{"did": "a1"}]})
         config = _config(agent_max_attempts=3)
         env = _build_env(db, script, factory, config=config, ledger_runtime=True)

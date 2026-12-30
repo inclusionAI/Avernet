@@ -55,13 +55,13 @@ pub fn eid(commit: u64, index: u32) -> EventId {
 pub fn snapshot(tid: &str, status: TaskStatus, covered: Option<EventId>, created_at: i64) -> TaskSnapshot {
     TaskSnapshot {
         deadline: None,
-        schema_version: 1,
+        schema_version: 2,
         scope: scope(),
         sid: Sid(SID.into()),
         tid: Tid(tid.into()),
         content: TaskContent {
+            detail: Default::default(),
             status,
-            interactions: vec![],
             snapshot: Payload::Inline(serde_json::json!({ "format_version": 1, "units": [] })),
             result_ref: None,
         },
@@ -81,7 +81,7 @@ pub fn status_event(tid: &str, id: EventId, status: TaskStatus) -> OutputEvent {
         tid: Tid(tid.into()),
         body: OutputBody::Status {
             status,
-            interactions: vec![],
+            detail: Default::default(),
         },
     }
 }
@@ -261,7 +261,8 @@ impl MemoryResults {
 
 pub fn final_record(tid: &str) -> FinalTaskRecord {
     FinalTaskRecord {
-        schema_version: 1,
+        detail: Default::default(),
+        schema_version: 2,
         scope: scope(),
         sid: Sid(SID.into()),
         tid: Tid(tid.into()),
@@ -434,7 +435,7 @@ pub fn envelope(tid: &str, input_id: &str, body: InputBody) -> InputEnvelope {
     let digest = bcs_dist_store::identity::digest_json(&serde_json::to_value(&body).unwrap());
     InputEnvelope {
         hop: Default::default(),
-        schema_version: 1,
+        schema_version: INBOX_SCHEMA_VERSION,
         sid: Sid(SID.into()),
         tid: Tid(tid.into()),
         input_id: InputId(input_id.into()),
@@ -449,11 +450,9 @@ pub fn user_body(text: &str) -> InputBody {
     }
 }
 
-pub fn question(id: &str) -> Interaction {
-    Interaction {
-        id: InteractionId(id.into()),
-        origin: InteractionOrigin::Dispatch { did: Did(format!("{TID}.n2.a1")) },
-        prompt: None,
-        kind: InteractionKind::HumanInput,
+pub fn question(id: &str) -> StatusDetail {
+    StatusDetail {
+        waiting: Some(WaitingState { input_id: InputId(id.into()), mode: WaitingMode::PlainText, expires_at_ms: None }),
+        ..Default::default()
     }
 }

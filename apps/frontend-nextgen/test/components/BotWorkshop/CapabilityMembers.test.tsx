@@ -62,16 +62,10 @@ test('个人 Bot 的 MCP 访问方式不可切换时展示原因', async () => {
   expect(await screen.findByText('个人 Bot 固定使用 Owner 模式，不支持切换访问方式')).toBeInTheDocument();
 });
 
-test('调试对话框同屏时成员卡片保持单列，展开配置区后恢复多列断点', () => {
-  const { rerender } = render(
-    <CapabilityMembers kind="skill" compact items={[{ id: 'skill-1', name: '单列 Skill', active: true }]} editable />,
-  );
-
-  const compactGrid = screen.getByText('单列 Skill').closest('.grid');
-  expect(compactGrid).toHaveClass('grid-cols-1');
-  expect(compactGrid).not.toHaveClass('md:grid-cols-2', 'xl:grid-cols-3');
-
-  rerender(<CapabilityMembers kind="skill" items={[{ id: 'skill-1', name: '单列 Skill', active: true }]} editable />);
-  const expandedGrid = screen.getByText('单列 Skill').closest('.grid');
-  expect(expandedGrid).toHaveClass('md:grid-cols-2', 'xl:grid-cols-3');
+test('成员卡片栅格按容器断点换列(640px 2 列、1000px 3 列)，不再依赖 compact 开关', () => {
+  render(<CapabilityMembers kind="skill" items={[{ id: 'skill-1', name: '成员 Skill', active: true }]} editable />);
+  const grid = screen.getByText('成员 Skill').closest('.grid');
+  // jsdom 无布局,断言类名携带的容器断点而非实际渲染列数
+  expect(grid).toHaveClass('grid-cols-1');
+  expect(grid).toHaveClass('@min-[640px]:grid-cols-2', '@min-[1000px]:grid-cols-3');
 });

@@ -8,7 +8,8 @@ export interface EditorNode extends Record<string, unknown> {
 export interface EditorSpec extends Record<string, unknown> {
   id: string;
   title: string;
-  version?: string | number;
+  /** Raw legacy drafts can contain an explicit null; writes still validate the version. */
+  version?: string | number | null;
   nodes: EditorNode[];
 }
 export interface EditorAccess {

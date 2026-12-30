@@ -54,6 +54,7 @@ pub fn created() -> DispatchView {
             phase: DispatchPhase::Created,
             remote: None,
             direct_message: None,
+            rejected_input: None,
             confirmed_input_through: None,
             cancellation: CancelObservation::NotSent,
             outcome: None,
@@ -63,6 +64,7 @@ pub fn created() -> DispatchView {
 
 pub fn remote() -> RemoteTaskRef {
     RemoteTaskRef {
+        hitl: false,
         task_id: "rt-77c2".into(),
         context_id: Some("ctx-91".into()),
     }

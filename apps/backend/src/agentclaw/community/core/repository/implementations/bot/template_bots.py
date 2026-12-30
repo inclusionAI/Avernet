@@ -56,6 +56,24 @@ def _version_id(
     return case((decimal.regexp_match(r'^[0-9]{1,15}$'), cast(decimal, BigInteger)), else_=None)
 
 
+_KNOWN_STAGES = ('draft', 'online', 'prestable')
+_QUERY_RESULT_KEYS = (
+    'bot_id',
+    'owner_id',
+    'owner_name',
+    'bot_name',
+    'engine',
+    'bot_type',
+    'env',
+    'status',
+    'stage',
+    'publication_id',
+    'template_version_id',
+    'template_version',
+    'template_status',
+)
+
+
 class TemplateBotRepository(TemplateBotRepositoryProtocol):
     @inject
     def __init__(self, db: DatabasePlugin) -> None:
@@ -69,10 +87,121 @@ class TemplateBotRepository(TemplateBotRepositoryProtocol):
             _json_text(session, TemplateModel.ext, '$.template_key') == template_key,
         )
 
-    def _rows(self, session: Session, template_key: str) -> Subquery:
+    def _numbered_query(
+        self,
+        session: Session,
+        *,
+        template_key: str,
+        search: str,
+        stage: str,
+        outdated_before: int | None,
+    ) -> Subquery:
         env = get_current_env()
-        stages = union_all(*(select(literal(name).label('name')) for name in ('draft', 'online', 'prestable'))).subquery()
-        stage = func.coalesce(stages.c.name, 'draft')
+        version_id_expr = _version_id(session, TemplateModel.ext)
+        base_filters: list[ColumnElement[bool]] = [
+            self._scope(session, template_key),
+            BotModel.status.in_(('ACTIVE', 'FAILED')),
+        ]
+        if search:
+            base_filters.append(or_(
+                *(getattr(BotModel, key).contains(search, autoescape=True)
+                  for key in ('bot_id', 'bot_name', 'owner_id', 'owner_name'))
+            ))
+        if outdated_before is not None:
+            base_filters.append(version_id_expr < outdated_before)
+
+        common_prefix = (
+            BotModel.bot_id,
+            BotModel.owner_id,
+            BotModel.owner_name,
+            BotModel.bot_name,
+            BotModel.active_engine.label('engine'),
+            BotModel.bot_type,
+            BotModel.env,
+            BotModel.status,
+        )
+        common_suffix = (
+            version_id_expr.label('template_version_id'),
+            _json_text(session, TemplateModel.ext, '$.template_version').label('template_version'),
+            _json_text(session, TemplateModel.ext, '$.bot_template_config.status').label('template_status'),
+        )
+
+        if stage == 'draft':
+            stage_expr = literal('draft')
+            pub_id_expr: ColumnElement[Any] = cast(literal(None), BigInteger)
+            ordering: tuple[Any, ...] = (BotModel.owner_id, BotModel.bot_id)
+            return (
+                select(
+                    *common_prefix,
+                    stage_expr.label('stage'),
+                    pub_id_expr.label('publication_id'),
+                    *common_suffix,
+                    func.row_number().over(order_by=ordering).label('row_no'),
+                    func.count().over().label('total'),
+                )
+                .select_from(BotModel)
+                .join(TemplateModel, TemplateModel.bot_id == BotModel.bot_id)
+                .where(*base_filters)
+                .subquery()
+            )
+
+        if stage == 'online':
+            latest_online = _latest_id(BotModel.id, 'success', env, BotModel)
+            online_binding, _ = _binding_projection(session, BotPublishModel.ext, 'online')
+            ordering = (BotModel.owner_id, BotModel.bot_id, BotPublishModel.id)
+            return (
+                select(
+                    *common_prefix,
+                    literal('online').label('stage'),
+                    BotPublishModel.id.label('publication_id'),
+                    *common_suffix,
+                    func.row_number().over(order_by=ordering).label('row_no'),
+                    func.count().over().label('total'),
+                )
+                .select_from(BotModel)
+                .join(TemplateModel, TemplateModel.bot_id == BotModel.bot_id)
+                .join(BotPublishModel, BotPublishModel.id == latest_online)
+                .where(
+                    *base_filters,
+                    BotModel.bot_type == 'service',
+                    online_binding.is_not(None),
+                )
+                .subquery()
+            )
+
+        if stage == 'prestable':
+            latest_online = _latest_id(BotModel.id, 'success', env, BotModel)
+            latest_verify = _latest_id(BotModel.id, 'validating', env, BotModel)
+            verify_binding, _ = _binding_projection(session, BotPublishModel.ext, 'verify')
+            retained = exists(select(1).where(
+                EntityDeviceBinding.id == verify_binding,
+                EntityDeviceBinding.env == env,
+                EntityDeviceBinding.status == 'ACTIVE',
+            ).correlate(BotPublishModel))
+            ordering = (BotModel.owner_id, BotModel.bot_id, BotPublishModel.id)
+            return (
+                select(
+                    *common_prefix,
+                    literal('prestable').label('stage'),
+                    BotPublishModel.id.label('publication_id'),
+                    *common_suffix,
+                    func.row_number().over(order_by=ordering).label('row_no'),
+                    func.count().over().label('total'),
+                )
+                .select_from(BotModel)
+                .join(TemplateModel, TemplateModel.bot_id == BotModel.bot_id)
+                .join(BotPublishModel, BotPublishModel.id == func.coalesce(latest_verify, latest_online))
+                .where(
+                    *base_filters,
+                    BotModel.bot_type == 'service',
+                    verify_binding.is_not(None),
+                    or_(BotPublishModel.status == 'validating', retained),
+                )
+                .subquery()
+            )
+
+        stages = union_all(*(select(literal(name).label('name')) for name in _KNOWN_STAGES)).subquery()
+        stage_col = func.coalesce(stages.c.name, 'draft')
         latest_online = _latest_id(BotModel.id, 'success', env, BotModel)
         latest_verify = _latest_id(BotModel.id, 'validating', env, BotModel)
         publication_id = case(
@@ -86,25 +215,26 @@ class TemplateBotRepository(TemplateBotRepositoryProtocol):
             EntityDeviceBinding.env == env,
             EntityDeviceBinding.status == 'ACTIVE',
         ).correlate(BotPublishModel))
+        ordering = (BotModel.owner_id, BotModel.bot_id, stage_col, BotPublishModel.id)
         return (
             select(
-                BotModel.bot_id, BotModel.owner_id, BotModel.owner_name, BotModel.bot_name,
-                BotModel.active_engine.label('engine'), BotModel.bot_type, BotModel.env, BotModel.status,
-                stage.label('stage'), BotPublishModel.id.label('publication_id'),
-                _version_id(session, TemplateModel.ext).label('template_version_id'),
-                _json_text(session, TemplateModel.ext, '$.template_version').label('template_version'),
-                _json_text(session, TemplateModel.ext, '$.bot_template_config.status').label('template_status'),
+                *common_prefix,
+                stage_col.label('stage'),
+                BotPublishModel.id.label('publication_id'),
+                *common_suffix,
+                func.row_number().over(order_by=ordering).label('row_no'),
+                func.count().over().label('total'),
             )
             .select_from(BotModel)
             .join(TemplateModel, TemplateModel.bot_id == BotModel.bot_id)
             .outerjoin(stages, BotModel.bot_type == 'service')
             .outerjoin(BotPublishModel, BotPublishModel.id == publication_id)
             .where(
-                self._scope(session, template_key), BotModel.status.in_(('ACTIVE', 'FAILED')),
+                *base_filters,
                 or_(
-                    stage == 'draft',
-                    and_(stage == 'online', online_binding.is_not(None)),
-                    and_(stage == 'prestable', verify_binding.is_not(None),
+                    stage_col == 'draft',
+                    and_(stage_col == 'online', online_binding.is_not(None)),
+                    and_(stage_col == 'prestable', verify_binding.is_not(None),
                          or_(BotPublishModel.status == 'validating', retained)),
                 ),
             )
@@ -121,23 +251,16 @@ class TemplateBotRepository(TemplateBotRepositoryProtocol):
         stage: str = '',
         outdated_before: int | None = None,
     ) -> dict[str, Any]:
+        if stage and stage not in _KNOWN_STAGES:
+            return {'total': 0, 'items': []}
         with self.db.orm_session() as session:
-            rows = self._rows(session, template_key)
-            filters = []
-            if search:
-                filters.append(or_(
-                    *(rows.c[key].contains(search, autoescape=True)
-                      for key in ('bot_id', 'bot_name', 'owner_id', 'owner_name'))
-                ))
-            if stage:
-                filters.append(rows.c.stage == stage)
-            if outdated_before is not None:
-                filters.append(rows.c.template_version_id < outdated_before)
-            ordering = (rows.c.owner_id, rows.c.bot_id, rows.c.stage, rows.c.publication_id)
-            numbered = select(
-                rows, func.row_number().over(order_by=ordering).label('row_no'),
-                func.count().over().label('total'),
-            ).where(*filters).subquery()
+            numbered = self._numbered_query(
+                session,
+                template_key=template_key,
+                search=search,
+                stage=stage,
+                outdated_before=outdated_before,
+            )
             page = select(numbered).where(or_(
                 numbered.c.row_no.between(offset + 1, offset + limit),
                 and_(numbered.c.row_no == 1, numbered.c.total <= offset),
@@ -145,7 +268,7 @@ class TemplateBotRepository(TemplateBotRepositoryProtocol):
             records = session.execute(page).mappings().all()
             return {
                 'total': records[0]['total'] if records else 0,
-                'items': [{key: record[key] for key in rows.c.keys()} for record in records if record['row_no'] > offset],
+                'items': [{key: record[key] for key in _QUERY_RESULT_KEYS} for record in records if record['row_no'] > offset],
             }
 
     def snapshot(self, *, bot_id: str, owner_id: str, template_key: str) -> dict[str, Any] | None:

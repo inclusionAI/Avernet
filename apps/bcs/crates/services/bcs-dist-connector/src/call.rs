@@ -149,7 +149,7 @@ pub(crate) struct Call {
     pub polling: bool,
     /// The task state and snapshot reported last from a query, so an
     /// unchanged read is not reported again on every tick.
-    pub last_polled: Option<(TaskStatus, Payload, Vec<Payload>)>,
+    pub last_polled: Option<(TaskStatus, Payload)>,
     /// Reads of a task whose cancel answered "already finished" that did not
     /// give its terminal state.
     pub finished_reads: u32,
@@ -503,7 +503,7 @@ impl Call {
         if self.ended {
             return Ok(());
         }
-        if !self.blind && !self.conflicted {
+        if !self.blind && (!self.conflicted || view.control.cancel.is_some()) {
             if self.reattach_due && !self.awaiting_input {
                 self.reattach().await?;
             }
@@ -514,8 +514,8 @@ impl Call {
                 self.observe_while_waiting().await?;
             }
         }
-        if !self.ended && !self.input_blocked && self.unresolved.is_none() {
-            if let Some(input) = self.ports.rules.next_input(&view).cloned() {
+        if !self.ended && !self.input_blocked && !self.conflicted && self.unresolved.is_none() && view.control.cancel.is_none() {
+            if let Some(input) = self.ports.rules.next_input(self.held.view()).cloned() {
                 self.send_input(input).await?;
             }
         }

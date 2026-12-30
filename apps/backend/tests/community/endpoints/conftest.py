@@ -19,6 +19,8 @@ Two responsibilities:
 
 from __future__ import annotations
 
+import pytest
+
 # ── Trigger endpoint case-module discovery ─────────────────────────────────
 # Shared with ``tests/framework/conftest.py`` so the registry is fully
 # populated regardless of which subset of tests pytest is running.
@@ -35,3 +37,15 @@ from tests.community.framework.fixtures import (  # noqa: F401
 
 
 load_endpoint_case_modules()
+
+
+@pytest.fixture(autouse=True)
+def _reset_registered_default_capabilities():
+    """Keep deployment-owned default rosters isolated across endpoint cases."""
+    from agentclaw.community.core.mcp.services._defaults import (
+        clear_registered_default_capabilities,
+    )
+
+    clear_registered_default_capabilities()
+    yield
+    clear_registered_default_capabilities()

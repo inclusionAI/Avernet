@@ -288,17 +288,21 @@ async def test_scan_lock_acquire_renew_stale_takeover_and_release(monkeypatch):
         BotRestartLockModel,
     )
 
-    monkeypatch.setattr(scan_lock_mod, "SCAN_LOCK_RENEW_INTERVAL", 0.01)
+    monkeypatch.setattr(scan_lock_mod, "SCAN_LOCK_RENEW_INTERVAL", 0.3)
 
     db, factory = _make_db()
     locks = BotRestartLockRepository(db)
     renew_calls = 0
     orig_renew = locks.renew
+    loop = asyncio.get_running_loop()
+    renewed_once = asyncio.Event()
 
     def _counting_renew(*args, **kwargs):
         nonlocal renew_calls
         renew_calls += 1
-        return orig_renew(*args, **kwargs)
+        res = orig_renew(*args, **kwargs)
+        loop.call_soon_threadsafe(renewed_once.set)
+        return res
 
     monkeypatch.setattr(locks, "renew", _counting_renew)
 
@@ -323,7 +327,7 @@ async def test_scan_lock_acquire_renew_stale_takeover_and_release(monkeypatch):
     assert svc.acquire_scan_lock(holder="dormant_scan:scheduled") is None
 
     async def _slow_run(**_kw):
-        await asyncio.sleep(0.03)
+        await asyncio.wait_for(renewed_once.wait(), timeout=5.0)
         return MagicMock()
 
     svc.process_run = AsyncMock(side_effect=_slow_run)

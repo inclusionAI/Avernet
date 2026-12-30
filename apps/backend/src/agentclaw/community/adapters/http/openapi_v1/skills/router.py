@@ -8,6 +8,7 @@ their existing market, Space, and SkillSet surfaces.
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 import json
 import logging
 from typing import Annotated, Any, Literal
@@ -39,9 +40,15 @@ from agentclaw.community.adapters.http.openapi_v1.dependencies import (
 from agentclaw.community.adapters.http.openapi_v1.responses import (
     envelope,
     envelope_errors,
+    mapped_error_response,
 )
 from agentclaw.community.adapters.http.openapi_v1.responses import (
     page as page_envelope,
+)
+from agentclaw.community.adapters.http.openapi_v1.spaces.multipart_limits import (
+    SkillUploadTooLarge,
+    is_multipart_request,
+    parse_bounded_skill_multipart,
 )
 from agentclaw.community.adapters.http.openapi_v1.schemas_runtime_projection import (
     desired_state_from,
@@ -65,6 +72,7 @@ from agentclaw.community.core.skill_center.services.skill_query_service import (
 from agentclaw.community.core.skill_center.errors import (
     LocalSkillInvalidPackageError,
     LocalSkillNotFoundError,
+    LocalSkillTooLargeError,
 )
 from agentclaw.community.core.repository.protocols.local_skill_security_observation import (
     LocalSkillSecurityObservationRepositoryProtocol,
@@ -102,12 +110,15 @@ from fastapi import (
     Body,
     Depends,
     Form,
+    HTTPException,
     Path,
     Query,
     Request,
     Response,
     UploadFile,
 )
+from starlette.formparsers import MultiPartException
+from starlette.responses import Response as StarletteResponse
 
 logger = logging.getLogger(__name__)
 
@@ -147,7 +158,44 @@ async def get_skill_publish_status(
     return envelope(SkillPublishStatus.model_validate(data), request)
 
 
-router = APIRouter(prefix="/openapi/v1/bots/{bot_id}/skills", tags=["skills"], route_class=PublicAPIRoute)
+class LocalSkillPublicAPIRoute(PublicAPIRoute):
+    """Public route enforcing receive-time bounds on ``POST /upload-folder`` only."""
+
+    def __init__(self, path: str, endpoint: Callable[..., Any], **kwargs: Any) -> None:
+        methods = set(kwargs.get("methods") or ("GET",))
+        self._limit_upload_folder = "POST" in methods and path.endswith(
+            "/upload-folder"
+        )
+        super().__init__(path, endpoint, **kwargs)
+
+    def get_route_handler(self) -> Callable[[Request], Awaitable[StarletteResponse]]:
+        original = super().get_route_handler()
+
+        async def bounded_upload_folder_handler(request: Request) -> StarletteResponse:
+            if self._limit_upload_folder and is_multipart_request(request):
+                try:
+                    # FastAPI calls Request.form() before dependencies. Seeding
+                    # its cache preserves generated Form DTOs while using the
+                    # shared bounded Starlette parser.
+                    request._form = await parse_bounded_skill_multipart(request)
+                except SkillUploadTooLarge as exc:
+                    response = mapped_error_response(
+                        LocalSkillTooLargeError(exc.reason), request
+                    )
+                    assert response is not None
+                    return response
+                except MultiPartException as exc:
+                    raise HTTPException(status_code=400, detail=exc.message) from exc
+            return await original(request)
+
+        return bounded_upload_folder_handler
+
+
+router = APIRouter(
+    prefix="/openapi/v1/bots/{bot_id}/skills",
+    tags=["skills"],
+    route_class=LocalSkillPublicAPIRoute,
+)
 
 #: The bot authorization for an application caller, on the two operations the
 #: shared dependency can decide — the **addressed-bot** dependency, because the

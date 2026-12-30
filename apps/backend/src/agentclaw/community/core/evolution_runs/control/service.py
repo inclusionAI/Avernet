@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Callable
+from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
@@ -13,33 +14,41 @@ from agentclaw.community.core.evolution_runs.experience_exporter import (
 )
 from agentclaw.community.core.evolution_runs.protocols import RunConflict
 
-from . import bot_catalog, catalog, submissions, views
+from . import bot_catalog, bot_profiles, catalog, datasets, submissions, views
+from .bot_access import OWNER_OPERATIONS, check_owner_capacity, owner_enabled
 from .delivery import deliver
+from .experience_dataset import pin_retry
 from .objects import Objects, digest, encode, now, page, require, segment, unpack
 from .policy import MountedPolicy
 from .protocols import Actor, Failure, MountRuntime, Rejected, ReleaseStore
 from .releases import Release
+from .repositories import independent, resolve_independent
 from .review import review
 
-WRITES = bot_catalog.WRITES | {
-    "upload",
-    "archive",
-    "publish",
-    "version_create",
-    "rollback",
-    "disable",
-    "enable",
-    "run_create",
-    "retry",
-    "clone",
-    "cancel",
-    "append",
-    "eval_cancel",
-    "eval_retry",
-    "review",
-    "apply",
-    "create_pr",
-}
+WRITES = (
+    datasets.WRITES
+    | bot_catalog.WRITES
+    | bot_profiles.WRITES
+    | {
+        "upload",
+        "archive",
+        "publish",
+        "version_create",
+        "rollback",
+        "disable",
+        "enable",
+        "run_create",
+        "retry",
+        "clone",
+        "cancel",
+        "append",
+        "eval_cancel",
+        "eval_retry",
+        "review",
+        "apply",
+        "create_pr",
+    }
+)
 
 
 def brief(record):
@@ -97,8 +106,22 @@ class Context:
             )
             return frozen.revision.revision.id
 
+    @property
+    def bot_only(self):
+        return self.actor.owner not in self.cfg.operators
+
     def owned(self, row):
         api = (((row or {}).get("payload") or {}).get("spec") or {}).get("api") or {}
+        if self.bot_only:
+            exp = row["payload"]["spec"].get("bot_experience") if api else None
+            if not (
+                api.get("owner_source") is True
+                and exp
+                and exp.get("owner_id") == self.actor.owner
+                and exp.get("actor_id") == self.actor.owner
+                and row["scope"] == self.cfg.scopes.get("bot")
+            ):
+                return False
         return all(api.get(k) == v for k, v in self.ownership.items())
 
     def check(self, row):
@@ -106,6 +129,10 @@ class Context:
         exp = row["payload"]["spec"].get("bot_experience")
         if exp:
             self.resolve_bot(BotExperienceSnapshotSpec(**exp))
+            if exp.get("draft_only"):
+                from .draft_jobs import import_legacy
+
+                row = import_legacy(self, row)
         return row
 
     def row(self, rid):
@@ -167,12 +194,25 @@ class Service:
             bots,
         )
 
+    @contextmanager
+    def write_lock(self, ctx):
+        """Serialize owner writes from both HTTP and draft reconciliation."""
+        cache = self.cache()
+        lock = "rsi:control:" + digest(ctx.objects.root.encode())
+        token = cache.acquire_lock_strict(lock, ttl=180)
+        require(token, "write_busy", Failure.CONFLICT)
+        try:
+            yield
+        finally:
+            cache.release_lock(lock, token)
+
     def context(self, actor):
         cfg = self.cfg
         require(
             cfg.enabled
             and actor.tenant == self.tenant
-            and actor.owner in cfg.operators,
+            and bool(actor.owner)
+            and (actor.owner in cfg.operators or owner_enabled(cfg)),
             "access_denied",
             Failure.DENIED,
         )
@@ -191,7 +231,7 @@ class Service:
         self, actor, operation, ids, query, body, files, key, etag
     ):
         cfg = self.cfg
-        if operation in bot_catalog.WRITES or operation in {
+        if operation in bot_catalog.WRITES | bot_profiles.WRITES or operation in {
             "publish",
             "version_create",
             "rollback",
@@ -199,6 +239,12 @@ class Service:
             "disable",
         }:
             require(actor.owner in cfg.publishers, "access_denied", Failure.DENIED)
+        if actor.owner not in cfg.operators:
+            require(
+                operation in OWNER_OPERATIONS and not files,
+                "access_denied",
+                Failure.DENIED,
+            )
         ctx = self.context(actor)
         for value in ids.values():
             segment(value)
@@ -210,7 +256,9 @@ class Service:
             require(
                 isinstance(key, str) and 0 < len(key) <= 160, "idempotency_key_required"
             )
-            seed = digest(encode([ctx.ownership, operation, ids, key]))
+            # A former operator must not replay cached privileged responses.
+            scope = ctx.ownership | ({"bot_only": True} if ctx.bot_only else {})
+            seed = digest(encode([scope, operation, ids, key]))
             fingerprint = digest(
                 encode(
                     [
@@ -220,18 +268,34 @@ class Service:
                     ]
                 )
             )
-            cache = self.cache()
-            lock = "rsi:control:" + digest(ctx.objects.root.encode())
-            token = cache.acquire_lock_strict(lock, ttl=180)
-            require(token, "write_busy", Failure.CONFLICT)
-            try:
+            with self.write_lock(ctx):
                 saved = ctx.objects.read("requests/" + seed, True)
                 if saved:
+                    if ctx.bot_only:
+                        rid = (
+                            ids.get("rid")
+                            or ids.get("eid")
+                            or saved["response"].get("run_id")
+                        )
+                        require(rid, "resource_not_found", Failure.MISSING)
+                        ctx.row(rid)
                     require(
                         saved["fingerprint"] == fingerprint,
                         "idempotency_conflict",
                         Failure.CONFLICT,
                     )
+                    if operation == "apply":
+                        run = ctx.row(ids["rid"])["payload"]
+                        if (run["spec"].get("bot_experience") or {}).get("draft_only"):
+                            latest = run.get("delivery")
+                            require(
+                                latest
+                                and latest.get("attempt")
+                                == saved["response"].get("attempt"),
+                                "delivery_attempt_changed",
+                                Failure.CONFLICT,
+                            )
+                            return views.public(latest)
                     return saved["response"]
                 response = None
                 if operation in {
@@ -268,15 +332,16 @@ class Service:
                     "requests/" + seed,
                     {
                         "fingerprint": fingerprint,
-                        "response": response,
+                        # Cache only the attempt identity. Delivery status lives in SQL.
+                        "response": {"attempt": response["attempt"]}
+                        if operation == "apply" and "attempt" in response
+                        else response,
                         "operation": operation,
                         "at": now(),
                     },
                     immutable=True,
                 )
                 return response
-            finally:
-                cache.release_lock(lock, token)
         except RunConflict as exc:
             raise Rejected(Failure.CONFLICT, "run_conflict") from exc
         except PermissionError as exc:
@@ -292,8 +357,12 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
         or op in ("upload", "publish", "version_create", "run_create", "clone"),
         "unexpected_upload",
     )
+    if op in bot_profiles.READS | bot_profiles.WRITES:
+        return bot_profiles.dispatch(ctx, op, ids, q, body, etag, seed)
     if op in bot_catalog.READS | bot_catalog.WRITES:
         return bot_catalog.dispatch(ctx, op, ids, q, body, etag, seed)
+    if op in datasets.READS | datasets.WRITES:
+        return datasets.dispatch(ctx, op, ids, q, body, seed)
     if op == "upload":
         require(set(body) == {"name"} and set(files) == {"file"})
         return brief(
@@ -364,25 +433,12 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
             ],
             q,
         )
+    if ctx.bot_only and op in ("run_create", "clone", "retry"):
+        check_owner_capacity(ctx)
     if op == "run_create":
         return submissions.submit(ctx, body, files, seed, fingerprint)
     if op == "runs":
-        items = [
-            views.summary(row)
-            for row in ctx.rows()
-            if not row["payload"]["spec"]["api"].get("parent_run_id")
-        ]
-        return page(
-            [
-                i
-                for i in items
-                if all(
-                    q.get(k, i[k]) == i[k] for k in ("strategy_ref", "kind", "status")
-                )
-                and q.get("since", "") <= i["created_at"] <= q.get("until", "9999")
-            ],
-            q,
-        )
+        return views.run_page(ctx, q)
     row = ctx.row(ids.get("rid") or ids.get("eid"))
     p = row["payload"]
     spec = p["spec"]
@@ -409,7 +465,8 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
         return submissions.append(
             ctx,
             source,
-            api["request"]["evaluation"]
+            api.get("bot_policy", {}).get("evaluation", {})
+            | bot_profiles.replay_evaluation(ctx, spec)
             | {"candidate_id": submissions.candidate_id(source)},
             seed,
             fingerprint,
@@ -428,8 +485,25 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
             )
         if api["release_id"]:
             catalog.resolve(ctx, spec["strategy_ref"], api["release_id"])
+        target = api["request"].get("target", {})
+        if independent(target):
+            source, rules = resolve_independent(ctx.cfg.target_sources, target)
+            require(
+                source == api.get("snapshot_request")
+                and rules == spec["repo_allowlist"],
+                "target_changed",
+            )
         frozen = deepcopy(spec)
+        # A retry replays only the failed round, with the same frozen inputs.
+        frozen["max_rounds"] = 1
         frozen["api"]["origin"] = row["id"]
+        if "bot_policy" in frozen["api"]:
+            frozen["api"]["bot_policy"]["delivery"] = {
+                "auto_apply_best_to_draft": False
+            }
+            frozen["api"]["request"].pop("delivery", None)
+        if api.get("experience_version"):
+            pin_retry(ctx, row, frozen)
         return submissions.enqueue(ctx, frozen, seed, fingerprint)
     if op == "clone":
         require(
@@ -437,8 +511,24 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
             or not any("part" in i for i in api["request"].get("inputs", [])),
             "resubmit_inline_parts",
         )
+        original = {k: v for k, v in api["request"].items() if k != "delivery"}
+        if api.get("owner_source") and api.get("inherit_candidate"):
+            # A successor carries server-generated feedback, not a user input.
+            original = {k: v for k, v in original.items() if k != "feedback"}
+        if "evaluation" in original and "evaluation" not in body:
+            original = original | {
+                "evaluation": bot_profiles.replay_evaluation(ctx, spec)
+            }
+        if (
+            "bot_policy" in api
+            and "evaluation" in original
+            and "evaluation" not in body
+        ):
+            original["evaluation"] = (
+                api["bot_policy"]["evaluation"] | original["evaluation"]
+            )
         return submissions.submit(
-            ctx, api["request"] | body, files, seed, fingerprint, origin=row["id"]
+            ctx, original | body, files, seed, fingerprint, origin=row["id"]
         )
     if op in ("cancel", "eval_cancel"):
         require(
@@ -456,6 +546,10 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
         }
     if op == "review":
         return review(ctx, row, body)
+    if op == "create_pr":
+        require(
+            "targets" not in (api.get("snapshot_request") or {}), "target_strategy_only"
+        )
     if op in ("create_pr", "apply"):
         return deliver(ctx, row, op, seed)
     return views.query_run(ctx, op, ids, q, row)

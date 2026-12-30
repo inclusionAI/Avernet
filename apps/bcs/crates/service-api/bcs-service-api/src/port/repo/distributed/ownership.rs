@@ -139,6 +139,11 @@ pub struct HandoffRequest {
     pub target: Instance,
     /// Remaining source budget, not a remote wall-clock deadline.
     pub grace: Duration,
+    /// Optional canonical stream cursor (`<major>-<minor>`) passed by a planned
+    /// handoff so the target can resume reading without tail replay. Omitted on
+    /// the wire when `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume_cursor: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

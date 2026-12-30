@@ -21,6 +21,7 @@ impl WorkerRuntime {
         permit: &ScanVisit,
         actionable: bool,
     ) -> Result<bool, RuntimeError> {
+        let measure = self.measure("session_load", Some(&visit.sid), None, false);
         let loading = Instant::now();
         let initial = self
             .bounded(self.sessions.get_spec(&visit.sid))
@@ -30,6 +31,9 @@ impl WorkerRuntime {
                 let spec_load = loading.elapsed();
                 (self.initialize)(&spec).map(|initial| (spec, spec_load, initial))
             });
+        if let Some(span) = measure {
+            span.finish(initial.as_ref().map(|_| ()).map_err(|e| e.code.as_str()));
+        }
         let (spec, spec_load, initial) = match initial {
             Ok(initial) => initial,
             Err(error) => {
@@ -237,6 +241,9 @@ impl WorkerRuntime {
                     .outbox
                     .as_ref()
                     .map_or(0, |batch| batch.effects.len() as u64);
+                let discovered = self.activity.get().map(|_| acquired.envelope.checkpoint.tasks.iter()
+                    .filter(|t| t.phase != TaskPhase::Done)
+                    .map(|t| t.tid.clone()).collect::<Vec<_>>());
                 state.sessions.insert(
                     sid.clone(),
                     Session {
@@ -251,6 +258,9 @@ impl WorkerRuntime {
                 );
                 state.made_progress();
                 drop(state);
+                for tid in discovered.into_iter().flatten() {
+                    self.signal(crate::activity::Activity::Recovery { sid, tid: &tid, stage: "discovered" });
+                }
                 self.processor_notify.notify_one();
                 tracing::debug!(
                     acquire_ms = started.elapsed().as_millis() as u64,

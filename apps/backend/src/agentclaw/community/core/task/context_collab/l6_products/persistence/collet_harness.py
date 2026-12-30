@@ -272,6 +272,22 @@ class SqlColletHarnessRepository:
             .one_or_none()
         )
 
+    def _reserve_new_action(self, session, axes, root, action) -> bool:
+        """Authorize one new harness reservation inside the caller's transaction.
+
+        Every action that has not been claimed yet passes through here: an
+        action id is reserved at most once, and scheduler ownership is read
+        again under the Collet lock instead of trusting the pre-read scan.
+        Settlement of an already-claimed action (``finish``) never calls this
+        gate, so an ownership handover cannot revoke an external call that has
+        already started.
+        """
+        if self._event(session, axes, root, action.action_id) is not None:
+            return False
+        if self.can_claim is not None and not self.can_claim(session):
+            return False
+        return True
+
     @staticmethod
     def _append(session, axes, root, action, suffix, payload):
         now = datetime.now(timezone.utc)
@@ -330,9 +346,9 @@ class SqlColletHarnessRepository:
             )
             if expected is not None and action != expected:
                 return None
-            if action is None or self._event(session, axes, root, action.action_id):
+            if action is None:
                 return None
-            if self.can_claim is not None and not self.can_claim(session):
+            if not self._reserve_new_action(session, axes, root, action):
                 return None
             self._append(
                 session, axes, root, action, "claimed", {"action": asdict(action)}
@@ -373,7 +389,7 @@ class SqlColletHarnessRepository:
                 or action.kind is not HarnessActionKind.STALE_WORK_INTERVENTION
             ):
                 return None
-            if self._event(session, axes, root, action.action_id):
+            if not self._reserve_new_action(session, axes, root, action):
                 return None
             self._append(
                 session, axes, root, action, "claimed", {"action": asdict(action)}

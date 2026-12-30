@@ -40,8 +40,8 @@ are required; new Profile creation defaults to its human-feedback strategy over
 a static Swarm YAML workflow, while uninstalled public host capabilities fail closed.
 The [G2 Collet runtime harness](g2_keep_reliable_live/harness/README.md)
 supervises idle CREATE/RUNNING
-executions with durable, deduplicated interventions, including 30-minute
-missing-work recovery. [G2](g2_keep_reliable_live/README.md) owns supervision
+executions with durable, deduplicated interventions, including 10-minute missing-work recovery.
+[G2](g2_keep_reliable_live/README.md) owns supervision
 and policy; L6 supplies the product-fact/transaction adapter. It is installed
 by the Product runtime lifecycle, uses genuine human-input
 activity and never bypasses Product transition or manual-review authority.

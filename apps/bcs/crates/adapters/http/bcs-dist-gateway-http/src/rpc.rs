@@ -245,7 +245,6 @@ impl Call<'_> {
             message_id: RequestId(message.message_id.clone()),
             session: message.context_id.clone().map(Sid),
             task: message.task_id.clone().map(Tid),
-            interaction: None,
             content: content_of(message)?,
         })
     }
@@ -296,7 +295,7 @@ impl Call<'_> {
         let subscribe = SubscribeTask {
             target: self.target.clone(),
             tid: receipt.tid,
-            mode: SubscribeMode::Snapshot,
+            mode: if answered.is_none() && matches!(self.target, SessionTarget::DirectAgent { .. }) { SubscribeMode::Initial } else { SubscribeMode::Snapshot },
         };
         let items = self.service(GatewayOperation::Subscribe, gw.subscribe(self.caller, subscribe)).await?;
         Ok(Answer::Stream(stream::response(
@@ -330,7 +329,7 @@ impl Call<'_> {
             .and_then(|v| v.to_str().ok())
             .and_then(cursor::decode)
             .filter(|cursor| cursor.tid == tid)
-            .map_or(SubscribeMode::Snapshot, SubscribeMode::Resume);
+            .map_or(SubscribeMode::StreamTail, SubscribeMode::Resume);
         let subscribe = SubscribeTask {
             target: self.target.clone(),
             tid,
@@ -415,8 +414,8 @@ mod tests {
                 sid: Sid("s0001.a".into()),
                 tid: Tid("s0001.a.b".into()),
                 content: TaskContent {
+                    detail: Default::default(),
                     status,
-                    interactions: Vec::new(),
                     snapshot: Payload::Inline(Value::Null),
                     result_ref: None,
                 },

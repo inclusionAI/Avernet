@@ -8,7 +8,7 @@ mod processor_support;
 mod support;
 use bcs_dist_model::*;
 use bcs_service_api::port::repo::distributed::{
-    control::*, dispatch::DispatchControlPort, inbox::*, result::*,
+    dispatch::DispatchControlPort, inbox::*, result::*,
 };
 use lifecycle_support::*;
 use processor_support::Fixture;
@@ -18,6 +18,16 @@ use std::sync::atomic::Ordering;
 async fn matching_interaction_on_another_queued_task_is_consumed_without_reducing() {
     let runner = Runner::new(Mode::Interaction);
     let f = Fixture::new(runner.clone()).await;
+    let (tx, events) = std::sync::mpsc::channel();
+    assert!(f.runtime.install_activity_observer(move |event| {
+        use bcs_dist_worker::activity::Activity;
+        match event {
+            Activity::Begin { id, stage } => tx.send((stage, Some((id, true)))).unwrap(),
+            Activity::End { id, stage, .. } => tx.send((stage, Some((id, false)))).unwrap(),
+            Activity::Task { phase, .. } => tx.send((phase, None)).unwrap(),
+            _ => {}
+        }
+    }));
     let running = f.admit_for(session(), "running").await;
     let queued = f.admit_for(session(), "queued").await;
     f.warm().await;
@@ -29,6 +39,18 @@ async fn matching_interaction_on_another_queued_task_is_consumed_without_reducin
         }
     }
     assert_eq!(f.checkpoint().await.tasks.len(), 2);
+    let tasks = f.processor.observations().await.unwrap().tasks;
+    assert!(tasks.iter().any(|t| t.phase == "queued" && t.age_ms.is_some()));
+    assert!(tasks.iter().any(|t| t.phase == "waiting_input"));
+    let events: Vec<_> = events.try_iter().collect();
+    for expected in ["visit", "runner", "commit", "queued", "waiting_input"] {
+        assert!(events.iter().any(|(name, _)| *name == expected), "{expected}");
+    }
+    for (name, activity) in &events {
+        if let Some((id, true)) = activity {
+            assert!(events.contains(&(*name, Some((*id, false)))));
+        }
+    }
     let consumed = f.checkpoint().await.consumed;
     send(
         &f,
@@ -36,7 +58,7 @@ async fn matching_interaction_on_another_queued_task_is_consumed_without_reducin
         "wrong-task-reply",
         InputBody::HumanReply {
             responder: PrincipalId("p".into()),
-            interaction: InteractionId("confirm".into()),
+            waiting_input_id: InputId("confirm".into()),
             payload: Payload::Inline(serde_json::json!("wrong task")),
         },
     )
@@ -72,8 +94,8 @@ async fn human_reply_requires_current_interaction_and_replays_once_through_dispa
     f.warm().await;
     until_status(&f, &f.processor, &tid, TaskStatus::InputRequired).await;
     assert_eq!(
-        f.snapshot(&tid).await.content.interactions[0].id,
-        InteractionId("confirm".into())
+        f.snapshot(&tid).await.content.detail.waiting.unwrap().input_id,
+        InputId("confirm".into())
     );
     let consumed = f.checkpoint().await.consumed;
     send(
@@ -82,7 +104,7 @@ async fn human_reply_requires_current_interaction_and_replays_once_through_dispa
         "wrong",
         InputBody::HumanReply {
             responder: PrincipalId("p".into()),
-            interaction: InteractionId("stale".into()),
+            waiting_input_id: InputId("stale".into()),
             payload: Payload::Inline(serde_json::json!("ignored")),
         },
     )
@@ -98,7 +120,7 @@ async fn human_reply_requires_current_interaction_and_replays_once_through_dispa
         "reply",
         InputBody::HumanReply {
             responder: PrincipalId("p".into()),
-            interaction: InteractionId("confirm".into()),
+            waiting_input_id: InputId("confirm".into()),
             payload: Payload::Inline(serde_json::json!("approved")),
         },
     );
@@ -113,7 +135,7 @@ async fn human_reply_requires_current_interaction_and_replays_once_through_dispa
     let mut conflict = request;
     conflict.input.body = InputBody::HumanReply {
         responder: PrincipalId("p".into()),
-            interaction: InteractionId("confirm".into()),
+            waiting_input_id: InputId("confirm".into()),
         payload: Payload::Inline(serde_json::json!("changed")),
     };
     assert_eq!(
@@ -134,7 +156,7 @@ async fn human_reply_requires_current_interaction_and_replays_once_through_dispa
         Payload::Inline(serde_json::json!("approved"))
     );
     assert_eq!(runner.calls(), 2);
-    assert!(f.snapshot(&tid).await.content.interactions.is_empty());
+    assert!(f.snapshot(&tid).await.content.detail.waiting.is_none());
     let consumed = f.checkpoint().await.consumed;
     send(
         &f,
@@ -142,7 +164,7 @@ async fn human_reply_requires_current_interaction_and_replays_once_through_dispa
         "late",
         InputBody::HumanReply {
             responder: PrincipalId("p".into()),
-            interaction: InteractionId("confirm".into()),
+            waiting_input_id: InputId("confirm".into()),
             payload: Payload::Inline(serde_json::json!("late")),
         },
     )
@@ -196,7 +218,7 @@ async fn cancel_before_finish_is_independent_and_retires_only_after_dispatch_can
         "reply-after-cancel",
         InputBody::HumanReply {
             responder: PrincipalId("p".into()),
-            interaction: InteractionId("confirm".into()),
+            waiting_input_id: InputId("confirm".into()),
             payload: Payload::Inline(serde_json::json!("too late")),
         },
     )
@@ -231,7 +253,7 @@ async fn state_machine_completes_beyond_the_legacy_step_limit() {
         "reply-past-step-limit",
         InputBody::HumanReply {
             responder: PrincipalId("p".into()),
-            interaction: InteractionId("confirm".into()),
+            waiting_input_id: InputId("confirm".into()),
             payload: Payload::Inline(serde_json::json!("approved")),
         },
     )
@@ -247,6 +269,23 @@ async fn state_machine_completes_beyond_the_legacy_step_limit() {
     assert_eq!(record.status, TerminalStatus::Completed);
     let dispatch = f.dispatch.get(&dispatch_id(&tid)).await.unwrap().unwrap();
     assert!(dispatch.view.control.cancel.is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn terminal_publication_is_observed_without_a_step_observer() {
+    let f = Fixture::new(Runner::new(Mode::Finish)).await;
+    let (sender, events) = std::sync::mpsc::channel();
+    assert!(f.runtime.install_activity_observer(move |event| {
+        if let bcs_dist_worker::activity::Activity::Task { tid, phase, .. } = event {
+            sender.send((tid.clone(), phase)).unwrap();
+        }
+    }));
+    let first = f.admit_for(session(), "first").await;
+    f.warm().await;
+    until_status(&f, &f.processor, &first, TaskStatus::Completed).await;
+    let phases: Vec<_> = events.try_iter().filter(|(tid, _)| tid == &first).map(|(_, phase)| phase).collect();
+    assert!(phases.ends_with(&["terminal_committed", "terminal_published"]), "{phases:?}");
+    assert!(f.processor.observations().await.unwrap().tasks.iter().all(|t| t.tid != first));
 }
 
 #[tokio::test(start_paused = true)]
@@ -308,16 +347,6 @@ async fn task_timeout_finalizes_without_isolation_and_allows_next_task() {
             .cancel
             .is_some()
     );
-    assert!(matches!(
-        f.coordination
-            .load_control(&session().sid)
-            .await
-            .unwrap()
-            .unwrap()
-            .control
-            .mode,
-        ControlMode::Normal
-    ));
 }
 
 #[tokio::test(start_paused = true)]
@@ -337,8 +366,9 @@ async fn callback_skew_and_cancel_classification_follow_the_consumed_envelope() 
         tid: tid.clone(),
         hop: HopMetadata::new(1_012, Some("callback:trace".into())),
         event: AgentEvent {
+            retry_refused: false,
             did: dispatch_id(&tid), holder_epoch: HolderEpoch(2), seq: InputSeq(1),
-            kind: AgentEventKind::Delta, remote_event_id: None, payload: Payload::Inline(serde_json::json!("data")),
+            kind: AgentEventKind::ArtifactDelta, remote_event_id: None, payload: Payload::Inline(serde_json::json!("data")),
         },
     }).await.unwrap();
     until_consumed_changes(&fixture, &fixture.processor, before).await;

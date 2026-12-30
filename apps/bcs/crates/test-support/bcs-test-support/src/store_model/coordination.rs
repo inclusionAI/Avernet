@@ -186,7 +186,16 @@ impl LeaseStorePlugin for Model {
             .ok_or(StoreError::VersionExhausted)?;
         record.version = Version(version);
         record.value = value.into();
-        record.retained_until = now + LEASE_RETENTION.as_millis() as u64;
+        // The model knows the exact GC deadline. Preserve it only inside the
+        // daily window. Skipped writes must never move the next refresh.
+        let can_defer = self.daily_lease_refresh
+            && expected.0 > 1
+            && ttl.is_some_and(|t| t <= MIN_DAILY_LEASE_RETENTION)
+            && record.retained_until.saturating_sub(now)
+                > MIN_DAILY_LEASE_RETENTION.as_millis() as u64;
+        if !can_defer {
+            record.retained_until = now + LEASE_RETENTION.as_millis() as u64;
+        }
         if let Some(end) = end {
             record.deadline = end;
         }
@@ -211,6 +220,12 @@ impl LeaseStorePlugin for Model {
 }
 
 impl Model {
+    /// Opt in at construction. Existing fixtures keep full per-update refresh.
+    pub fn with_daily_lease_refresh(mut self) -> Self {
+        self.daily_lease_refresh = true;
+        self
+    }
+
     /// Test fixture injection only: expose the provider's final usable version
     /// without adding a version setter to the production DocumentCas contract.
     pub fn exhaust_document_version(&self, key: &str) {

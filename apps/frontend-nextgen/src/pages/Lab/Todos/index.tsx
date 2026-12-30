@@ -31,8 +31,8 @@ export default function LabTodosPage() {
   const { identity: humanIdentity } = useHumanIdentity();
   const currentUserId = humanIdentity?.userId.trim() || undefined;
   const currentUserName = humanIdentity?.displayName.trim() || currentUserId;
-  const [ownerFilterHydrated, setOwnerFilterHydrated] = useState(
-    Boolean(initialListState.ownerId || currentUserId),
+  const [relatedFilterHydrated, setRelatedFilterHydrated] = useState(
+    Boolean(initialListState.relatedUserId || currentUserId),
   );
   const [view, setView] = useState<TodoWorkbenchView>('list');
   const [createOpen, setCreateOpen] = useState(false);
@@ -52,7 +52,7 @@ export default function LabTodosPage() {
     : undefined;
   const todos = useTodos({
     currentSpaceId,
-    initialized: spaceInitialized && ownerFilterHydrated,
+    initialized: spaceInitialized && relatedFilterHydrated,
     initialState: {
       page: initialListState.page,
       pageSize: initialListState.pageSize,
@@ -60,7 +60,7 @@ export default function LabTodosPage() {
       status: initialListState.status,
       botId: initialExecutorType === 'bot' ? initialExecutorId : undefined,
       templateId: initialExecutorType === 'bot_team' ? initialExecutorId : undefined,
-      ownerId: initialListState.ownerId ?? currentUserId,
+      relatedUserId: initialListState.relatedUserId ?? currentUserId,
     },
   });
 
@@ -175,15 +175,15 @@ export default function LabTodosPage() {
   }, [owners]);
 
   useEffect(() => {
-    if (ownerFilterHydrated || !currentUserId) return;
-    setOwnerFilterHydrated(true);
-    todos.setOwnerId(currentUserId);
-  }, [currentUserId, ownerFilterHydrated, todos.setOwnerId]);
+    if (relatedFilterHydrated || !currentUserId) return;
+    setRelatedFilterHydrated(true);
+    todos.setRelatedUserId(currentUserId);
+  }, [currentUserId, relatedFilterHydrated, todos.setRelatedUserId]);
 
-  const handleOwnerChange = useCallback((value: string | undefined) => {
-    setOwnerFilterHydrated(true);
-    todos.setOwnerId(value);
-  }, [todos.setOwnerId]);
+  const handleRelatedChange = useCallback((value: string | undefined) => {
+    setRelatedFilterHydrated(true);
+    todos.setRelatedUserId(value);
+  }, [todos.setRelatedUserId]);
 
   useEffect(() => {
     if (!executorFilter || !botTeamsLoaded) return;
@@ -200,7 +200,7 @@ export default function LabTodosPage() {
     keyword: todos.keyword,
     status: todos.status,
     executorFilter,
-    ownerId: todos.ownerId,
+    relatedUserId: todos.relatedUserId,
   });
 
   useEffect(() => {
@@ -289,12 +289,12 @@ export default function LabTodosPage() {
           keyword={todos.keyword}
           status={todos.status}
           executorFilter={executorFilter}
-          ownerId={todos.ownerId}
+          relatedUserId={todos.relatedUserId}
           total={todos.total}
           onKeywordChange={todos.setKeyword}
           onStatusChange={todos.setStatus}
           onExecutorFilterChange={changeExecutorFilter}
-          onOwnerChange={handleOwnerChange}
+          onRelatedChange={handleRelatedChange}
           onAutomation={() => setView('automation')}
           onBotTeams={() => setView('bot-teams')}
           onImportDima={() => setDimaImportOpen(true)}

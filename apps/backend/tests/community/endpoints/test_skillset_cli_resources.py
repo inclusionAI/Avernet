@@ -6,6 +6,7 @@ and records calls so the test can check that exclusion retains the grant.
 """
 from __future__ import annotations
 
+from agentclaw.community.core.mcp.services._defaults import register_default_cli_items
 from agentclaw.community.core.mcp.services.cli_defaults import cli_set_scope
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.repository.protocols.capability_desired_state import (
@@ -131,6 +132,22 @@ def _seed_delete_cli_happy(world) -> None:
 
 def _seed_delete_cli_non_default(world) -> None:
     _bind_deps(world, default_set=False)
+
+
+def _seed_legacy_default_cli_on_aicoding(world) -> None:
+    # aicoding defaults are deployment-owned; register the legacy entry the
+    # scenario excludes instead of relying on a built-in community roster.
+    register_default_cli_items(
+        "aicoding",
+        (
+            {
+                "cli_code": "adev-cli",
+                "cli_name": "Adev CLI",
+                "cli_desc": "legacy aicoding default",
+            },
+        ),
+    )
+    _bind_deps(world, engine="aicoding")
 
 
 def _seed_delete_cli_query_failure(world) -> None:
@@ -287,7 +304,7 @@ def delete_skillset_cli_happy():
         query_params=_QUERY,
         headers=_HEADERS,
     ),
-    seed=lambda world: _bind_deps(world, engine="aicoding"),
+    seed=_seed_legacy_default_cli_on_aicoding,
     expect=ExpectSuccess(status=200, json_contains={"success": True}),
     extra_assertions=(_assert_legacy_cli_excluded_without_delivery,),
 )

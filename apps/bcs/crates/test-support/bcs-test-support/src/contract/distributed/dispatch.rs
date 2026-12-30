@@ -52,8 +52,9 @@ pub async fn command_feed_port_contract_tests(
     assert_eq!(commands.len(), 1);
     let delivery = &commands[0];
     assert_eq!(&delivery.did, expected);
-    feed.ack(delivery).await?;
-    feed.ack(delivery).await?;
+    let first = feed.mark_handled(delivery);
+    let second = feed.mark_handled(delivery);
+    assert_eq!(first, second);
     Ok(())
 }
 

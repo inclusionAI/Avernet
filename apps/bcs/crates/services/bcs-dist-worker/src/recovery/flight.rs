@@ -51,6 +51,10 @@ pub(crate) struct ColdState {
 }
 
 impl ColdState {
+    pub(crate) fn queued(&self) -> usize {
+        self.queue.len() + self.pressure.len()
+    }
+
     pub(crate) fn in_progress(&self) -> usize {
         self.active.len()
     }

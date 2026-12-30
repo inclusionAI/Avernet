@@ -38,7 +38,7 @@ from injector import inject
 
 from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
 
-from agentclaw.community.core.repository.protocols.bot import BotRepository
+from agentclaw.community.core.repository.protocols.bot import BotRepository, BotRestartLockRepositoryProtocol
 from agentclaw.community.core.bot_management.bot_service_protocol import (
     BotServiceProtocol,
 )
@@ -74,6 +74,7 @@ from agentclaw.community.core.service_bot.services.arca_image_pin import (
 )
 from agentclaw.community.core.service_bot.types import PublishStage
 from agentclaw.community.core.expert_chat.services.bot_lookup import ExpertChatBotLookupMixin
+from agentclaw.community.core.expert_chat.services.caller_lifecycle import CallerLifecycleMixin
 from agentclaw.community.core.bot_management.addressing import BotAddressResolver
 from agentclaw.community.log import get_logger
 from agentclaw.community.utils.env_utils import get_current_env
@@ -82,7 +83,7 @@ from agentclaw.community.core.expert_chat.expert_chat_instance_service_protocol 
 logger = get_logger()
 
 
-class ExpertChatInstanceService(ExpertChatBotLookupMixin, ExpertChatInstanceServiceProtocol):
+class ExpertChatInstanceService(CallerLifecycleMixin, ExpertChatBotLookupMixin, ExpertChatInstanceServiceProtocol):
     """Provision + reuse a per-caller baas container for a service bot.
 
     Dependencies are injected (see ``di/modules/expert_chat_module.py``):
@@ -109,8 +110,10 @@ class ExpertChatInstanceService(ExpertChatBotLookupMixin, ExpertChatInstanceServ
         token_provider: CallerTokenProviderProtocol,
         runtime_updater: CallerRuntimeUpdaterProtocol,
         common_config_service: CommonConfigService,
+        restart_lock_repo: BotRestartLockRepositoryProtocol,
     ) -> None:
         self._instance_repo = instance_repo
+        self._restart_lock_repo = restart_lock_repo
         self._baas = baas_service
         self._publish_repo = bot_publish_repo
         self._bot_repo = bot_repo
@@ -266,14 +269,17 @@ class ExpertChatInstanceService(ExpertChatBotLookupMixin, ExpertChatInstanceServ
         owner_id: str,
         is_super_admin: bool,
         force_upgrade: bool = False,
+        iam_token: str | None = None,
     ) -> Dict[str, Any]:
         """Authorize an actor before entering the existing lifecycle flow."""
+        identity = {"iam_token": iam_token} if iam_token and operator_id == user_id else {}
         if is_super_admin:
             return await self.get_caller_connection(
                 user_id=user_id,
                 bot_id=bot_id,
                 owner_id=owner_id,
                 force_upgrade=force_upgrade,
+                **identity,
             )
 
         # COSEC: caller lifecycle access requires trusted actor identity plus
@@ -295,6 +301,7 @@ class ExpertChatInstanceService(ExpertChatBotLookupMixin, ExpertChatInstanceServ
             bot_id=bot_id,
             owner_id=owner_id,
             force_upgrade=force_upgrade,
+            **identity,
         )
 
     @staticmethod
@@ -309,7 +316,7 @@ class ExpertChatInstanceService(ExpertChatBotLookupMixin, ExpertChatInstanceServ
         """Read the exact subject's instance without creating or upgrading it."""
         return self._instance_repo.get_instance(user_id, bot_id, owner_id)
 
-    async def refresh_existing_caller_instance(
+    async def _refresh_existing_caller_instance(
         self, user_id: str, bot_id: str, owner_id: str,
         iam_token: str | None = None,
     ) -> dict[str, Any] | None:
@@ -333,12 +340,14 @@ class ExpertChatInstanceService(ExpertChatBotLookupMixin, ExpertChatInstanceServ
         """Reuse the lifecycle's publication query, initialization and writeback."""
         baas_publish_id = ext["baas_publish_id"]
         binding_id = ext.get("binding_id")
+        self._assert_caller_lifecycle_held()
         progress = self._baas.get_publish_progress(
             publish_id=int(baas_publish_id),
             include_devices=True,
         )
         status = progress.get("status")
 
+        self._assert_caller_lifecycle_held()
         # Update binding status based on progress (before instance update)
         if binding_id:
             if status == "SUCCESS":
@@ -371,6 +380,7 @@ class ExpertChatInstanceService(ExpertChatBotLookupMixin, ExpertChatInstanceServ
                     bot_id, owner_id, user_id,
                 )
 
+        self._assert_caller_lifecycle_held()
         ext = dict(ext)
         ext["baas_publish"] = progress
         instance_status = "success" if status == "SUCCESS" else "failed" if status == "FAILED" else "init"
@@ -382,13 +392,26 @@ class ExpertChatInstanceService(ExpertChatBotLookupMixin, ExpertChatInstanceServ
             ext=ext,
         )
 
-    async def get_caller_connection(
+    @staticmethod
+    def _can_reuse_caller(instance: dict[str, Any] | None, version: int) -> bool:
+        ext = (instance or {}).get("ext") or {}
+        return bool(instance and instance.get("status") == "success" and ext.get("bot_uuid")
+                    and version <= (ext.get("version") or 0))
+
+    def _reuse_caller_connection(self, instance: dict[str, Any], bot_id: str, user_id: str) -> dict[str, Any]:
+        connection = self._build_connection(
+            bot_uuid=instance["ext"]["bot_uuid"], bot_id=bot_id, user_id=user_id,
+        )
+        return {"instance": instance, "connection": connection, "need_poll": False}
+
+    async def _get_caller_connection(
         self,
         user_id: str,
         bot_id: str,
         owner_id: str,
         force_upgrade: bool = False,
         iam_token: Optional[str] = None,
+        *, artifact: tuple[Any, Optional[str]] | None = None,
     ) -> Dict[str, Any]:
         """Return the caller's container ``connection``.
 
@@ -413,17 +436,14 @@ class ExpertChatInstanceService(ExpertChatBotLookupMixin, ExpertChatInstanceServ
                 silently swallowed).
         """
 
-        publish_record, migration_path = self._resolve_build_artifact(
+        publish_record, migration_path = artifact or self._resolve_build_artifact(
             bot_id, owner_id
         )
         version = publish_record.version or 1
-        image_pin = self._resolve_publish_image_pin(
-            publish_record, bot_id=bot_id, owner_id=owner_id
-        )
-
         # --- Step 1: look up / create instance row ---
         instance = self._instance_repo.get_instance(user_id, bot_id, owner_id)
         if instance is None:
+            self._assert_caller_lifecycle_held()
             instance = self._instance_repo.upsert_instance(
                 user_id=user_id,
                 bot_id=bot_id,
@@ -432,6 +452,7 @@ class ExpertChatInstanceService(ExpertChatBotLookupMixin, ExpertChatInstanceServ
                 ext=None,
             )
 
+        ext = instance.get("ext") or {}
         try:
             # If instance is already success, check if version upgrade is needed
             # Skip this fast path when force_upgrade=True
@@ -440,26 +461,12 @@ class ExpertChatInstanceService(ExpertChatBotLookupMixin, ExpertChatInstanceServ
                     "[ExpertChatInstance] Force upgrade requested: bot=%s owner=%s user=%s, skipping fast path",
                     bot_id, owner_id, user_id,
                 )
-            if instance.get("status") == "success" and not force_upgrade:
-                ext = instance.get("ext") or {}
-                bot_uuid = ext.get("bot_uuid")
-                instance_version = ext.get("version") or 0
-                if bot_uuid and version <= instance_version:
-                    connection = self._build_connection(
-                        bot_uuid=bot_uuid,
-                        bot_id=bot_id,
-                        user_id=user_id,
-                    )
-                    logger.info(
-                        "[ExpertChatInstance] Instance already success: bot=%s owner=%s user=%s bot_uuid=%s",
-                        bot_id, owner_id, user_id, bot_uuid,
-                    )
-                    return {
-                        "instance": instance,
-                        "connection": connection,
-                        "need_poll": False,
-                    }
+            if not force_upgrade and self._can_reuse_caller(instance, version):
+                return self._reuse_caller_connection(instance, bot_id, user_id)
 
+            image_pin = self._resolve_publish_image_pin(
+                publish_record, bot_id=bot_id, owner_id=owner_id
+            )
             ext = instance.get("ext") or {}
             bot_uuid = ext.get("bot_uuid")
 
@@ -473,6 +480,7 @@ class ExpertChatInstanceService(ExpertChatBotLookupMixin, ExpertChatInstanceServ
 
             if not bot_uuid:
                 # --- Step 3: never provisioned — raise a fresh container ---
+                self._assert_caller_lifecycle_held()
                 order = await self._create_container(
                     bot_id=bot_id,
                     owner_id=owner_id,
@@ -496,6 +504,12 @@ class ExpertChatInstanceService(ExpertChatBotLookupMixin, ExpertChatInstanceServ
                 # --- Step 4: provisioned before — upgrade container ---
                 # container recycled (RELEASED): upgrade with bot_uuid preserved;
                 # BOT_NOT_FOUND → fall back to a fresh create_bot.
+                self._assert_caller_lifecycle_held()
+                ext = {**ext, "baas_publish_id": None}
+                self._instance_repo.update_instance(
+                    user_id=user_id, bot_id=bot_id, owner_id=owner_id,
+                    status="init", ext=ext,
+                )
                 upgraded = await self._upgrade_container(
                     bot_uuid=bot_uuid,
                     bot_id=bot_id,
@@ -507,6 +521,8 @@ class ExpertChatInstanceService(ExpertChatBotLookupMixin, ExpertChatInstanceServ
                 )
                 bot_uuid = upgraded["bot_uuid"]
                 baas_publish_id = upgraded.get("publish_id")
+                if not baas_publish_id:
+                    raise ConnectionError("Caller upgrade returned no publication ID")
                 binding_id = ext.get("binding_id")
                 ext = dict(ext)
                 ext["baas_publish_id"] = baas_publish_id
@@ -519,11 +535,13 @@ class ExpertChatInstanceService(ExpertChatBotLookupMixin, ExpertChatInstanceServ
                 baas_publish_id = ext.get("baas_publish_id")
                 binding_id = ext.get("binding_id")
 
-            # Update instance with new ext
+            # Persist the accepted publication before polling it.
+            self._assert_caller_lifecycle_held()
             self._instance_repo.update_instance(
                 user_id=user_id,
                 bot_id=bot_id,
                 owner_id=owner_id,
+                status="init" if baas_publish_id else None,
                 ext=ext,
             )
 
@@ -564,37 +582,32 @@ class ExpertChatInstanceService(ExpertChatBotLookupMixin, ExpertChatInstanceServ
                 "connection": connection,
                 "need_poll": False,
             }
-        except Exception as e:
-            # Record exception traceback to ext and update instance
-            error_traceback = traceback.format_exc()
-            log_failure = (
-                logger.warning
-                if isinstance(e, ConnectionError) and e.caller_device_unavailable
-                else logger.error
-            )
-            log_failure(
-                "[ExpertChatInstance] get_caller_connection failed: bot=%s owner=%s user=%s: %s\n%s",
-                bot_id, owner_id, user_id, e, error_traceback,
-            )
-            ext = instance.get("ext") or {}
-            ext["error"] = {
-                "message": str(e),
-                "traceback": error_traceback,
-            }
-            try:
-                self._instance_repo.update_instance(
-                    user_id=user_id,
-                    bot_id=bot_id,
-                    owner_id=owner_id,
-                    status="failed",
-                    ext=ext,
-                )
-            except Exception as update_error:
-                logger.warning(
-                    "[ExpertChatInstance] Failed to update instance with error info: bot=%s owner=%s user=%s: %s",
-                    bot_id, owner_id, user_id, update_error,
-                )
+        except Exception as error:
+            self._record_caller_failure(user_id, bot_id, owner_id, ext, error)
             raise
+
+    def _record_caller_failure(
+        self, user_id: str, bot_id: str, owner_id: str,
+        ext: dict[str, Any] | None, error: Exception,
+    ) -> None:
+        error_traceback = traceback.format_exc()
+        log_failure = logger.warning if isinstance(error, ConnectionError) and error.caller_device_unavailable else logger.error
+        log_failure(
+            "[ExpertChatInstance] get_caller_connection failed: bot=%s owner=%s user=%s: %s\n%s",
+            bot_id, owner_id, user_id, error, error_traceback,
+        )
+        ext = dict(ext or {})
+        ext["error"] = {"message": str(error), "traceback": error_traceback}
+        try:
+            self._assert_caller_lifecycle_held()
+            self._instance_repo.update_instance(
+                user_id=user_id, bot_id=bot_id, owner_id=owner_id, status="failed", ext=ext,
+            )
+        except Exception as update_error:
+            logger.warning(
+                "[ExpertChatInstance] Failed to update instance with error info: bot=%s owner=%s user=%s: %s",
+                bot_id, owner_id, user_id, update_error,
+            )
 
     # ------------------------------------------------------------------
     # Step 2: build-artifact reverse lookup

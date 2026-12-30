@@ -49,7 +49,6 @@ async fn external_task_context_is_projected_once_per_response_and_never_replaces
         session: Some(binding.sid.clone()),
         external_session: Some(binding),
         task: None,
-        interaction: None,
         message_id: RequestId("initial".into()),
         content: Payload::Inline(json!({"text": "hello"})),
     }).await.unwrap();
@@ -62,11 +61,13 @@ async fn external_task_context_is_projected_once_per_response_and_never_replaces
         }
     })));
     let mut prompt = question("q1");
-    prompt.prompt = Some("Continue?".into());
+    prompt.update = Some(Payload::Inline(json!({"message":{
+        "messageId":"ask", "role":"ROLE_AGENT", "parts":[{"text":"Continue?"}]
+    }})));
     p.worker.append(&artifact_event(&tid, eid(1, 1), "progress")).await;
     let mut status = status_event(&tid, eid(2, 1), TaskStatus::InputRequired);
-    if let OutputBody::Status { interactions, .. } = &mut status.body {
-        interactions.push(prompt.clone());
+    if let OutputBody::Status { detail, .. } = &mut status.body {
+        *detail = prompt.clone();
     }
     p.worker.append(&status).await;
     let subscribe = direct("SubscribeToTask", json!({"id": tid}));
@@ -83,7 +84,7 @@ async fn external_task_context_is_projected_once_per_response_and_never_replaces
     let mut task = snapshot(&tid, TaskStatus::InputRequired, Some(eid(2, 1)), common::NOW);
     task.sid = receipt.sid;
     task.scope = TaskScope { tenant: TenantId("t-ant".into()), principal: PrincipalId("bot:pa-001".into()) };
-    task.content.interactions = vec![prompt];
+    task.content.detail = prompt;
     p.worker.publish(&task).await;
     let get = json_of(&app, direct("GetTask", json!({"id": tid}))).await;
     assert_eq!(get["result"]["contextId"], context);

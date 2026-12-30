@@ -61,47 +61,49 @@ pub(crate) fn task(view: &TaskView, context_id: &str, shape: TaskShape) -> Task 
             context_id.clone_into(id);
         }
     }
+    let update = status_detail(context_id, &view.tid, state(view.content.status), &view.content.detail);
     Task {
         id: view.tid.0.clone(),
         context_id: context_id.to_owned(),
         status: a2a::TaskStatus {
             state: state(view.content.status),
-            message: interaction_prompt(context_id, &view.tid, &view.content.interactions)
-                .or(display.status_message),
-            timestamp: None,
+            message: update.status.message.or(display.status_message),
+            timestamp: update.status.timestamp,
         },
         artifacts: display.artifacts,
         history,
-        metadata: None,
+        metadata: match &view.content.detail.task_metadata {
+            Some(Payload::Inline(v)) => serde_json::from_value(v.clone()).ok(),
+            _ => None,
+        },
     }
 }
 
-fn interaction_prompt(context_id: &str, tid: &Tid, interactions: &[Interaction]) -> Option<a2a::Message> {
-    let question = interactions.iter().find(|i| i.prompt.is_some())?;
-    let mut message = a2a::Message::new(a2a::Role::Agent, vec![a2a::Part::text(question.prompt.as_deref()?)]);
-    message.message_id = question.id.0.clone();
-    message.context_id = Some(context_id.to_owned());
-    message.task_id = Some(tid.0.clone());
-    Some(message)
-}
-
-fn status_update(context_id: &str, tid: &Tid, state: TaskState, interactions: &[Interaction]) -> StreamResponse {
-    StreamResponse::StatusUpdate(TaskStatusUpdateEvent {
-        task_id: tid.0.clone(),
-        context_id: context_id.to_owned(),
-        status: a2a::TaskStatus {
-            state,
-            message: interaction_prompt(context_id, tid, interactions),
-            timestamp: None,
-        },
-        metadata: None,
-    })
+fn status_detail(ctx: &str, tid: &Tid, state: TaskState, detail: &StatusDetail) -> TaskStatusUpdateEvent {
+    let mut status = a2a::TaskStatus { state, message: None, timestamp: None };
+    let mut metadata = None;
+    if let Some(Payload::Inline(v)) = &detail.update {
+        if let Some(msg) = v.get("message") {
+            let mut msg = msg.clone();
+            msg["contextId"] = ctx.into();
+            msg["taskId"] = tid.0.clone().into();
+            // This standalone adapter has no HITL negotiation. Only the SDK
+            // server may return actionable structured prompts.
+            if detail.waiting.as_ref().is_none_or(|w| w.mode != WaitingMode::StructuredHitl) {
+                status.message = serde_json::from_value(msg).ok();
+            }
+        }
+        status.timestamp = serde_json::from_value(v["timestamp"].clone()).ok();
+        metadata = serde_json::from_value(v["metadata"].clone()).ok();
+    }
+    TaskStatusUpdateEvent { task_id: tid.0.clone(), context_id: ctx.to_owned(), status, metadata }
 }
 
 pub(crate) fn event(context_id: &str, event: &FormattedOutputEvent) -> Result<StreamResponse, GatewayError> {
     match &event.body {
-        FormattedOutputBody::Status { status, interactions } => Ok(status_update(context_id, &event.tid, state(*status), interactions)),
-        FormattedOutputBody::Terminal { status, .. } => Ok(status_update(context_id, &event.tid, terminal(*status), &[])),
+        FormattedOutputBody::Status { status, detail } => Ok(StreamResponse::StatusUpdate(status_detail(context_id, &event.tid, state(*status), detail))),
+        FormattedOutputBody::Terminal { status, detail, .. } => Ok(StreamResponse::StatusUpdate(status_detail(context_id, &event.tid, terminal(*status), detail))),
+        FormattedOutputBody::Observation { .. } => Err(GatewayError::AccessDenied),
         FormattedOutputBody::Artifact { content } => {
             let update = content::ArtifactUpdate::deserialize(content).map_err(|_| {
                 tracing::warn!(id = ?event.id, "invalid formatted artifact update");

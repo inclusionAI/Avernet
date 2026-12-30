@@ -125,12 +125,14 @@ impl StoreTaskFeed {
     ) -> Result<FollowItem, StoreError> {
         let (position, replay_through) = self.cursor_position(cursor)?;
         let key = self.layout.ev(&cursor.sid)?;
+        let mut backoff = crate::blocking_read::EmptyReadBackoff::default();
         loop {
-            if self.has_gap(task, position).await? {
-                return Ok(FollowItem::Gap);
-            }
+            let started = tokio::time::Instant::now();
             let events = self.followers.observe_page(self.follow_page(&key, position)).await?;
             if events.is_empty() {
+                if let Some(delay) = backoff.observe(true, started.elapsed(), self.config.follow_block) {
+                    tokio::time::sleep(delay).await;
+                }
                 continue;
             }
             let read_at_ms = Some(SystemClock.now().0);
@@ -154,9 +156,6 @@ impl StoreTaskFeed {
                 }
                 scanned = Some(id);
             }
-            if self.has_gap(task, position).await? {
-                return Ok(FollowItem::Gap);
-            }
             let next = self.cursor(&cursor.sid, &cursor.tid, scanned, replay_through)?;
             *cursor = next.clone();
             return Ok(FollowItem::Events { items, next, read_at_ms, replay_through });
@@ -170,7 +169,7 @@ impl StoreTaskFeed {
         match &mut event.body {
             OutputBody::Artifact { update, .. } => {
                 let payload = match update {
-                    ArtifactUpdate::Upsert { content } | ArtifactUpdate::UpsertParts { content } => content,
+                    ArtifactUpdate::Document { content, .. } | ArtifactUpdate::Upsert { content } | ArtifactUpdate::UpsertParts { content } => content,
                     ArtifactUpdate::AppendText { delta } | ArtifactUpdate::AppendParts { delta } => delta,
                 };
                 let value = self
@@ -178,10 +177,13 @@ impl StoreTaskFeed {
                     .await?;
                 *payload = Payload::Inline(value);
             }
-            OutputBody::Terminal { status, result_ref } => {
-                self.final_record(task, result_ref, *status).await?;
+            OutputBody::Observation { content } => {
+                *content = Payload::Inline(self.payload(content).await?);
             }
             OutputBody::Status { .. } => {}
+            OutputBody::Terminal { status, result_ref, .. } => {
+                self.final_record(task, result_ref, *status).await?;
+            }
         }
         Ok(())
     }

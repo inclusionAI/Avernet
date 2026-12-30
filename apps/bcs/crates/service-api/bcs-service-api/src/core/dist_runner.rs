@@ -24,7 +24,8 @@ pub enum RunnerInput {
     },
     HumanReply {
         tid: Tid,
-        interaction: InteractionId,
+        input_id: InputId,
+        waiting_input_id: InputId,
         responder: PrincipalId,
         payload: Payload,
     },
@@ -33,6 +34,7 @@ pub enum RunnerInput {
     },
     Agent {
         tid: Tid,
+        input_id: InputId,
         event: AgentEvent,
     },
     Timeout(Deadline),
@@ -40,6 +42,10 @@ pub enum RunnerInput {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum ActionIntent {
+    ReportStatus { tid: Tid, status: TaskStatus, detail: StatusDetail },
+    /// Persist task metadata without publishing a new status or changing progress.
+    SetTaskMetadata { tid: Tid, metadata: Payload },
+    Observe { tid: Tid, content: Payload },
     Show {
         tid: Tid,
         source: CorrelationKey,
@@ -53,12 +59,6 @@ pub enum ActionIntent {
         source: CorrelationKey,
         artifact_id: ArtifactId,
         class: OutputClass,
-    },
-    SetStatus {
-        tid: Tid,
-        /// Nonterminal only. Terminal states require FinishTask + durable archive.
-        status: TaskStatus,
-        interactions: Vec<Interaction>,
     },
     StartDispatch(DispatchRequest),
     CancelDispatch {
@@ -79,8 +79,7 @@ pub enum ActionIntent {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Decision {
     pub next_state: RunnerState,
-    /// At most one SetStatus per Decision. Status interaction metadata is not
-    /// externalized, so this bound keeps every admitted batch finalizable.
+    /// At most one ReportStatus. Terminal details must match FinishTask.
     pub actions: Vec<ActionIntent>,
     pub next_deadlines: Vec<Deadline>,
 }

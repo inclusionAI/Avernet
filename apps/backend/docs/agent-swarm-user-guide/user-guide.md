@@ -219,8 +219,8 @@ the deployment stays the authority in one of three ways:
   (`slice_max_seconds − per_attempt_timeout`). Parked time waiting on
   human consent never counts against it.
 
-`max_turns` and `max_total_agents` are persisted with the run but do not
-override the deployment's orchestrator budgets.
+`max_turns`, `max_total_agents` and `max_tokens` replace the deployment's
+budget for that run, bounded by the wire cap in the table.
 
 | Field | Range | Meaning |
 | --- | --- | --- |
@@ -228,8 +228,9 @@ override the deployment's orchestrator budgets.
 | `slice_max_seconds` | (0, 3600] | Slice deadline per-run (tighten-only) |
 | `per_attempt_timeout_seconds` | (0, 600] | One agent-attempt bound (tighten-only) |
 | `setup_timeout_seconds` | (0, 900] | Agent provisioning budget (raise up to the deployment's slice room) |
-| `max_turns` | [1, 50] | Persisted only — deployment budget governs |
-| `max_total_agents` | [1, 64] | Persisted only — deployment budget governs |
+| `max_turns` | [1, 2048] | Orchestrator decision-turn budget |
+| `max_total_agents` | [1, 512] | Total spawn ceiling |
+| `max_tokens` | [1, 131072] | Output budget for one swarm LLM reply; the orchestrator's whole decision (analysis + JSON) must fit in it |
 | `max_width` | [1, 16] | Max in-flight agents at once (tighten-only) |
 | `max_attempts` | [1, 3] | Per-agent fresh-context retry cap (tighten-only) |
 | `answer_judge_enabled` | bool | Grade each bot answer at all (default true; false accepts the first answer with no judge call) |

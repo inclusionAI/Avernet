@@ -9,6 +9,9 @@ from typing import Any
 
 import httpx
 
+from agentclaw.community.core.agentswarm.config.settings import (
+    DEFAULT_LLM_MAX_TOKENS, DEFAULT_LLM_TIMEOUT_SECONDS,
+)
 from agentclaw.community.core.agentswarm.domain.models import (
     CompletionChunk,
     CompletionRequest,
@@ -69,8 +72,8 @@ class OpenAICompatibleClient:
         api_key: str,
         default_model: str,
         orchestrator_model: str | None = None,
-        timeout_seconds: float = 60.0,
-        max_tokens: int = 4096,
+        timeout_seconds: float = DEFAULT_LLM_TIMEOUT_SECONDS,
+        max_tokens: int = DEFAULT_LLM_MAX_TOKENS,
         max_retries: int = 3,
         egress: Any = None,
     ) -> None:
@@ -101,6 +104,7 @@ class OpenAICompatibleClient:
             "model": model,
             "messages": [
                 *([{"role": "system", "content": request.system_prompt}] if request.system_prompt else []),
+                *({"role": role, "content": content} for role, content in request.history),
                 {"role": "user", "content": request.user_prompt},
             ],
             "max_tokens": request.max_tokens or self._max_tokens,
@@ -114,8 +118,14 @@ class OpenAICompatibleClient:
             try:
                 response = await self._client.post("/chat/completions", json=body)
                 response.raise_for_status()
-                parsed = self._parse_response(response.json(), model)
-                return parsed
+                data = response.json()
+                if request.require_verified_response and (
+                    data.get("model") != model
+                    or not data.get("choices")
+                    or data["choices"][0].get("finish_reason") != "stop"
+                ):
+                    raise ValueError("unverified chat completion")
+                return self._parse_response(data, model)
             except httpx.HTTPStatusError as exc:
                 status = exc.response.status_code
                 if (400 <= status < 500
@@ -170,6 +180,7 @@ class OpenAICompatibleClient:
             "model": model,
             "messages": [
                 *([{"role": "system", "content": request.system_prompt}] if request.system_prompt else []),
+                *({"role": role, "content": content} for role, content in request.history),
                 {"role": "user", "content": request.user_prompt},
             ],
             "max_tokens": request.max_tokens or self._max_tokens,

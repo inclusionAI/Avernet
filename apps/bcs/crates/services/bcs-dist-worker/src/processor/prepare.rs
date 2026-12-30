@@ -16,7 +16,6 @@ pub(super) enum FrozenDecision {
     Paused(&'static str),
 }
 pub(super) struct Evaluation {
-    purpose: CommitPurpose,
     base: Checkpoint,
     metadata: TaskSnapshot,
     decision: Decision,
@@ -59,7 +58,7 @@ impl WorkerProcessor {
             (before.pending_cancel_did.as_ref() == Some(&event.did)).then_some((input, event))
         });
         let confirmed_cancel = pending.and_then(|(_, event)| {
-            matches!(event.kind, AgentEventKind::Final | AgentEventKind::Error).then_some(&event.did)
+            matches!(event.kind, AgentEventKind::Terminal { .. }).then_some(&event.did)
         });
         let pending_binding = pending.and_then(|(input, event)| {
             let AgentEventKind::ContextBound { context_id } = &event.kind else { return None };
@@ -168,7 +167,7 @@ impl WorkerProcessor {
                 .map(|c| Some((c, false)))
                 .map_err(store_error);
         };
-        if input.sid != spec.sid || input.schema_version != 1 {
+        if input.sid != spec.sid || input.schema_version != INBOX_SCHEMA_VERSION {
             return Err(err("processor_input_scope"));
         }
         if let InputBody::User { payload } = &input.body {
@@ -270,7 +269,7 @@ impl WorkerProcessor {
         }
         let runner_input = match &input.body {
             InputBody::HumanReply {
-                interaction,
+                waiting_input_id,
                 responder,
                 payload,
             } => {
@@ -278,14 +277,17 @@ impl WorkerProcessor {
                     .view_drafts
                     .get(&input.tid)
                     .unwrap_or(&metadata.content);
-                if !content.interactions.iter().any(|i| i.id == *interaction) {
+                let open = content.detail.waiting.as_ref().is_some_and(|w|
+                    &w.input_id == waiting_input_id && w.expires_at_ms.is_none_or(|at| now.0 < at));
+                if !open {
                     return next_checkpoint(&base, slot.completed.as_ref())
                         .map(|c| Some((c, false)))
                         .map_err(store_error);
                 }
                 RunnerInput::HumanReply {
+                    input_id: input.input_id.clone(),
                     tid: input.tid.clone(),
-                    interaction: interaction.clone(),
+                    waiting_input_id: waiting_input_id.clone(),
                     responder: responder.clone(),
                     payload: Payload::Inline(
                         self.references
@@ -296,13 +298,7 @@ impl WorkerProcessor {
                 }
             }
             InputBody::Agent { event } => {
-                let critical = matches!(
-                    event.kind,
-                    AgentEventKind::InputRequired { .. }
-                        | AgentEventKind::AuthRequired { .. }
-                        | AgentEventKind::Final
-                        | AgentEventKind::Error
-                );
+                let critical = event.kind.reliable();
                 let Some(sequence) = base.dispatch_seq.get_mut(&event.did) else {
                     return next_checkpoint(&base, slot.completed.as_ref())
                         .map(|c| Some((c, false)))
@@ -327,15 +323,8 @@ impl WorkerProcessor {
                     sequence.holder_epoch = event.holder_epoch;
                     sequence.sequence = event.seq;
                 }
-                if matches!(event.kind, AgentEventKind::Final | AgentEventKind::Error) {
+                if matches!(event.kind, AgentEventKind::Terminal { .. }) {
                     sequence.terminal_seen = true;
-                }
-                if matches!(event.kind, AgentEventKind::Thinking) {
-                    task.trace_id.clone_from(&input.hop.trace_id);
-                    return self
-                        .thinking(slot, &base, &metadata, event)
-                        .await
-                        .map(|c| Some((c, false)));
                 }
                 let mut event = event.clone();
                 event.payload = Payload::Inline(
@@ -344,7 +333,16 @@ impl WorkerProcessor {
                         .await
                         .map_err(store_error)?,
                 );
+                if spec.mode_envelope.mode != CollaborationMode::DirectA2a && event.kind == AgentEventKind::Stream
+                    && let Payload::Inline(frame) = &event.payload
+                    && let Some(update) = frame.get("statusUpdate")
+                    && update["status"]["message"]["extensions"].as_array().is_some_and(|uris| uris.iter().any(|uri| uri == THINKING_V1))
+                {
+                    task.trace_id.clone_from(&input.hop.trace_id);
+                    return self.thinking(slot, &base, &metadata, &event, update).await.map(|c| Some((c, false)));
+                }
                 RunnerInput::Agent {
+                    input_id: input.input_id.clone(),
                     tid: input.tid.clone(),
                     event,
                 }
@@ -393,7 +391,7 @@ impl WorkerProcessor {
         tid: &Tid,
     ) -> Result<TaskSnapshot, RuntimeError> {
         let cached = slot.last_publication.as_ref()
-            .filter(|(published_tid, _)| published_tid == tid && !slot.recovering && Self::has_normal_control(slot))
+            .filter(|(published_tid, _)| published_tid == tid && !slot.recovering && slot.head_verified)
             .and_then(|(_, seq)| self.ports.tasks.locally_published_snapshot(
                 &spec.scope, tid, &slot.acquired.ownership, *seq,
             ));
@@ -474,7 +472,6 @@ impl WorkerProcessor {
             .ok_or_else(|| err("runner_task_missing"))?;
         // A Runner evaluation may only relay a stream update. Count it for diagnostics.
         task.steps = task.steps.saturating_add(1);
-        let purpose = self.ordinary_purpose(slot)?;
         let config = if let Some(config) = &slot.mode_config {
             config.clone()
         } else {
@@ -500,6 +497,8 @@ impl WorkerProcessor {
         // Only catch the pure plugin call. No external effect or checkpoint write
         // can have occurred, so a recoverable panic may retry from the same head.
         let started = tokio::time::Instant::now();
+        let retried = self.runtime.activity.get().is_some() && self.runner_retry(slot, &inputs);
+        let measure = self.runtime.measure("runner", Some(&spec.sid), Some(&metadata.tid), retried);
         let result = AssertUnwindSafe(async {
             let state = if initialize {
                 self.ports.runner.init(&context).await?
@@ -510,7 +509,15 @@ impl WorkerProcessor {
                     })?
             };
             self.ports.runner.reduce(&context, &state, &inputs).await
-        }).catch_unwind().await.map_err(|_| err("runner_panicked"))?;
+        }).catch_unwind().await;
+        if let Some(span) = measure.into_iter().next() {
+            span.finish(match &result {
+                Ok(Ok(_)) => Ok(()),
+                Ok(Err(_)) => Err("runner_error"),
+                Err(_) => Err("runner_panicked"),
+            });
+        }
+        let result = result.map_err(|_| err("runner_panicked"))?;
         if slot.input.as_ref().is_some_and(|batch| Some(&batch.read_through) == base.consumed.as_ref()) {
             slot.timing.runner = Some(started.elapsed());
         }
@@ -520,14 +527,13 @@ impl WorkerProcessor {
                 let candidate = finalize_independently(&base, &metadata, TerminalStatus::Failed,
                     "RunnerInvalidWorkflow", now, slot.completed.as_ref()).map_err(store_error)?;
                 slot.prepared = Some(Prepared { candidate, finalizing: true,
-                    id: CommitId(uuid::Uuid::new_v4().to_string()), purpose });
+                    id: CommitId(uuid::Uuid::new_v4().to_string()) });
                 return Ok(());
             }
             Err(error) => return pause_runner(slot, runner_code(error)),
         };
         // Freeze before any asynchronous reference validation/Blob externalization.
         slot.evaluation = Some(FrozenDecision::Ready(Box::new(Evaluation {
-            purpose,
             base,
             metadata,
             decision,
@@ -541,20 +547,15 @@ impl WorkerProcessor {
         if let Some(prepared) = slot.prepared.take() {
             return Ok((prepared.candidate, prepared.finalizing));
         }
-        let purpose = self.ordinary_purpose(slot)?;
         let frozen = match slot.evaluation.as_mut().ok_or_else(|| err("evaluation_missing"))? {
             FrozenDecision::Paused(code) => return Err(err(code)),
-            FrozenDecision::Ready(frozen) if frozen.purpose == purpose => frozen,
-            FrozenDecision::Ready(_) => {
-                slot.evaluation = None;
-                return Err(err("processor_preparing"));
-            }
+            FrozenDecision::Ready(frozen) => frozen,
         };
         if frozen.decision.actions.len() <= frozen.metadata.output_limits.max_actions as usize {
             for action in &mut frozen.decision.actions {
                 let payload = match action {
                     ActionIntent::Show { update, .. } => match update {
-                        ArtifactUpdate::Upsert { content } | ArtifactUpdate::UpsertParts { content } => Some(content),
+                        ArtifactUpdate::Document { content, .. } | ArtifactUpdate::Upsert { content } | ArtifactUpdate::UpsertParts { content } => Some(content),
                         ArtifactUpdate::AppendText { delta } | ArtifactUpdate::AppendParts { delta } => Some(delta),
                     },
                     ActionIntent::StartDispatch(spec) => Some(&mut spec.request),

@@ -73,3 +73,48 @@ established `default` Bot alias). Identity-free legacy task relations are not
 used by this surface. Group labels are enriched through the environment-scoped
 BCS session relation; `(env, session_id)` is unique and is used only for display
 enrichment, not as user or Bot authorization evidence.
+
+## Log database routing
+
+[`log_database.py`](log_database.py) defines the extension point for deployments
+that store Bot log rows separately from the primary database. The default
+`ChatLogDatabases.select()` returns the primary database. A deployment may
+subclass it and override `select(primary, *, write)` to route reads and writes
+independently; the public application configuration reserves an optional
+`agentclawdb_log_ds` ZDAS datasource for a deployment-provided selector.
+
+`log_request()` is a FastAPI dependency on the Bot Chat, OTEL, relation and
+OpenAPI bot-log routers, and `log_operation()` wraps background exporters. Both
+pin a per-operation context (`ContextVar`) so `database()` caches one selection
+per selector identity, primary identity and direction, resetting at operation
+end. It stores database plugins, never ORM sessions. `database(primary,
+write=False)` uses the cached selection inside an operation and selects
+directly outside one. `read_sessions(primary)` yields `(log, business)`; when
+the selected log database is the primary it opens one `primary.orm_session()`
+and yields it for both, otherwise it opens nested `logs.orm_session()` and
+`primary.orm_session()`.
+
+The chat repositories in `core/repository/implementations/chat/` call
+`read_sessions` for reads and `database(primary, write=True)` in `db_writes.py`
+for writes, accepting an optional `ChatLogDatabases | None` constructor argument
+that defaults to `ChatLogDatabases()`. `experience_exporter.py` uses
+`@log_operation()`. Keep this mechanism separate from product query
+authorization, and do not persist ORM sessions in the context cache.
+
+## OTEL write guards
+
+OTEL trace and observation writes bound `name` to the first 256 Unicode code
+points because both columns are `VARCHAR(256)`; absent or empty trace names still
+default to `bot_chat` and absent or empty observation names to `""`. On MySQL
+with the `mysqlconnector` driver only, if the connector rejects a write before
+sending because stored span text parses as a script directive (`InterfaceError`
+or `UnicodeDecodeError` raised in its statement splitter), the write is retried
+once in a fresh ORM session on the same datasource. Only on that retry are the
+`m`/`M` in `DELIMITER` followed by ASCII whitespace replaced with `_` (for
+example, `DELI_ITER $$`) on the changed `name`, `input`, `output`,
+`metadata_json` and observation `status_message` values, so mysql-connector does
+not parse them as SQL script commands. Ordinary writes keep the stored text
+byte-for-byte; the retry refuses to switch between INSERT and UPDATE, logs one
+INFO outcome, and re-raises the original error when nothing changed. Other SQL
+errors, including plain syntax errors, are never retried. Bindings, queries and
+the source span/digest are unchanged.

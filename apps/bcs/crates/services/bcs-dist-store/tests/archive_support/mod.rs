@@ -89,7 +89,6 @@ impl Fixture {
             recovery: RecoveryMetadata {
                 takeover_streak: 0,
                 last_attempt: None,
-                quarantined: false,
                 last_active_at: TimestampMillis(0),
             },
         };
@@ -115,7 +114,8 @@ impl Fixture {
 
 pub fn final_effect() -> (EffectSource, FinalTaskRecord) {
     let record = FinalTaskRecord {
-        schema_version: 1,
+        detail: Default::default(),
+        schema_version: 2,
         scope: TaskScope {
             tenant: TenantId("tenant".into()),
             principal: PrincipalId("principal".into()),
@@ -147,7 +147,7 @@ pub fn final_effect() -> (EffectSource, FinalTaskRecord) {
 }
 pub fn source_for(commit: &CommitReceipt, record: &FinalTaskRecord) -> EffectSource {
     EffectSource {
-        control_revision: None,
+        require_current_owner: false,
         commit: commit.clone(),
         effect_id: EffectId {
             sid: record.sid.clone(),

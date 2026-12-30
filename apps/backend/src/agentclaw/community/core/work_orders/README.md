@@ -145,8 +145,11 @@ business types keep their existing workflows.
 
 Bot editor applications request ADMIN access. Manual approval, policy auto-approval
 and generic AUTO completion grant ADMIN when creating a collaborator relation.
-Existing collaborator relations and Space member roles are not rewritten; direct
-editor CRUD defaults are unchanged.
+All three grant sites persist the collaborator display name from the request's
+stored `biz_data.applicant_name` (trimmed, truncated to the 100-character
+`user_name` column), falling back to the raw applicant work number when the
+name is absent or blank. Existing collaborator relations and Space member roles
+are not rewritten; direct editor CRUD defaults are unchanged.
 
 ## Friend-request withdrawal reconciliation
 
@@ -281,7 +284,7 @@ from an absent notification.
 | `403201` | 403 | `WorkOrderAccessDeniedError` | `Forbidden` |
 | `404201` | 404 | `WorkOrderNotFoundError` | `Not found` |
 | `404202` | 404 | `WorkOrderNotificationNotFoundError` | `Not found` |
-| `409201` | 409 | `WorkOrderAlreadyPendingError` | `A pending application already exists` |
+| `409201` | 409 | `WorkOrderAlreadyPendingError` | `你已有一条待审批的申请，无需重复提交。可在通知中心「我发起的」查看进度。` |
 | `409202` | 409 | `WorkOrderAlreadyProcessedError` | `The work order has already been processed` |
 | `409203` | 409 | `WorkOrderApplicantAlreadyMemberError` | `Applicant is already a space member` |
 | `409204` | 409 | `WorkOrderNoReviewerError` | `The space has no available approver` |
@@ -383,3 +386,17 @@ editor policy path's legacy mode-marker inconsistency remains excluded from this
 list-only change and is captured by a characterization test.
 
 See `SQLITE_VERIFICATION.md` for the end-to-end matrix and remaining failure risks.
+
+BCN's explicit HTTP 404 `bot_not_found` response also closes a stale friend
+work order using the same compatible terminal states, recording that a related
+Bot no longer exists. Both accept and reject use this outcome. Generic 404s,
+request-not-found responses and other upstream failures remain errors. This is
+lazy reconciliation on an authorized decision, with no list-time upstream
+lookups or historical bulk mutation. The UI displays the returned terminal
+remark instead of claiming that an expired request was approved.
+
+Bot editor grants (policy AUTO, manual approval and generic AUTO completion)
+persist `biz_data.applicant_name` as the collaborator display name, falling
+back to the applicant ID for missing, blank or non-string legacy snapshots.
+They reuse the creation-time identity snapshot without additional profile
+lookups. Existing collaborator records and roles are not overwritten.

@@ -52,6 +52,7 @@ from agentclaw.community.core.skill_center.services.runtime_projections.registry
 from agentclaw.community.core.skill_center.runtime_resolver import (
     RuntimeDesiredState,
     RuntimeProjectionResolver,
+    RuntimeSkillProjection,
 )
 from agentclaw.community.core.skills_pool.models import PoolSkillMapping
 from agentclaw.community.log import get_logger
@@ -287,6 +288,7 @@ class BotRuntimeProjector(BotRuntimeProjectorProtocol):
         if bot is None:
             raise LocalSkillNotFoundError()
         skill_plan_started_at = time.perf_counter()
+        resolve_skill_mappings = bool(scope.skills or retired_mappings)
         try:
             snapshot = (
                 self._reader.active_capabilities(bot_id=bot_id, owner_id=owner_id, bot=bot)
@@ -298,6 +300,7 @@ class BotRuntimeProjector(BotRuntimeProjectorProtocol):
                 owner_id=owner_id,
                 retired_mappings=retired_mappings,
                 snapshot=snapshot,
+                resolve_mappings=resolve_skill_mappings,
             )
         except Exception:
             self._log_plan_timing(
@@ -327,7 +330,11 @@ class BotRuntimeProjector(BotRuntimeProjectorProtocol):
         capability_plan_started_at = time.perf_counter()
         try:
             assert snapshot is not None
-            capability_plan = self._build_capability_plan(skill_plan, snapshot)
+            capability_plan = self._build_capability_plan(
+                skill_plan,
+                snapshot,
+                resolve_skill_mappings=resolve_skill_mappings,
+            )
         except Exception:
             self._log_plan_timing(
                 stage="build_mcp_plan",
@@ -406,6 +413,7 @@ class BotRuntimeProjector(BotRuntimeProjectorProtocol):
         owner_id: str,
         retired_mappings: Sequence[PoolSkillMapping] = (),
         snapshot: BotCapabilitySnapshot | None = None,
+        resolve_mappings: bool = True,
     ) -> ResolvedSkillPlan:
         engine = str(bot.get("active_engine") or "openclaw")
         # The reader flushes before answering, so the plan is always built
@@ -422,16 +430,25 @@ class BotRuntimeProjector(BotRuntimeProjectorProtocol):
             skill_assets=skill_assets,
             retired_mappings=retired_mappings,
         )
+        projection = (
+            RuntimeProjectionResolver().resolve_skills(skill_assets)
+            if resolve_mappings
+            else RuntimeSkillProjection(skill_mappings=(), skill_assets=skill_assets)
+        )
         return ResolvedSkillPlan(
             bot_id=bot_id,
             owner_id=owner_id,
             bot=bot,
             engine=engine,
-            projection=RuntimeProjectionResolver().resolve_skills(skill_assets),
+            projection=projection,
         )
 
     def _build_capability_plan(
-        self, skill_plan: ResolvedSkillPlan, snapshot: BotCapabilitySnapshot
+        self,
+        skill_plan: ResolvedSkillPlan,
+        snapshot: BotCapabilitySnapshot,
+        *,
+        resolve_skill_mappings: bool = True,
     ) -> ResolvedCapabilityPlan:
         bot = skill_plan.bot
         bot_id = skill_plan.bot_id
@@ -515,17 +532,21 @@ class BotRuntimeProjector(BotRuntimeProjectorProtocol):
         installed_mcp_codes = snapshot.installed_mcp_server_codes
         started_at = time.perf_counter()
         try:
-            projection = RuntimeProjectionResolver().resolve(
-                RuntimeDesiredState(
-                    skills=skill_plan.projection.skill_assets,
-                    installed_mcp_server_codes=installed_mcp_codes,
-                    system_default_mcp_server_codes=effective_default_mcp_codes,
-                    system_default_cli_commands=tuple(
-                        str(item["cli_code"])
-                        for item in effective_cli_items
-                        if item.get("cli_code")
-                    ),
-                )
+            desired_state = RuntimeDesiredState(
+                skills=skill_plan.projection.skill_assets,
+                installed_mcp_server_codes=installed_mcp_codes,
+                system_default_mcp_server_codes=effective_default_mcp_codes,
+                system_default_cli_commands=tuple(
+                    str(item["cli_code"])
+                    for item in effective_cli_items
+                    if item.get("cli_code")
+                ),
+            )
+            resolver = RuntimeProjectionResolver()
+            projection = (
+                resolver.resolve(desired_state)
+                if resolve_skill_mappings
+                else resolver.resolve(desired_state, resolve_skill_mappings=False)
             )
         except Exception:
             self._log_plan_timing(

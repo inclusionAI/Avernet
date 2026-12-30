@@ -308,3 +308,46 @@ def test_snapshot_recovery_never_rebinds_a_published_request():
         {"request": json.loads(raw), "status": "ready", "pins": {"demo": "a" * 40}}
     ).encode()
     assert resolve_job(store, spec, api, 120, 50) == (["demo=" + "a" * 40], 100)
+
+
+def test_legacy_policy_preserves_old_constructor_slots():
+    from dataclasses import replace
+
+    original = policy()
+    args = list(vars(original).values())[:20]
+    legacy = MountedPolicy(
+        *args, "main", ("demo",), 600, 7200, frozenset({"judge"}), frozenset({"old"})
+    )
+    assert legacy.snapshot_ref == "main"
+    assert legacy.bot_judge_models == {"judge"}
+    assert legacy.bot_review_conditions == {"old"}
+    assert not legacy.dataset_sources and not legacy.target_sources
+    assert (
+        replace(original, bot_review_conditions=frozenset({"old"})).approval_profiles
+        == original.approval_profiles
+    )
+
+
+def test_runtime_pin_supports_legacy_adapters_and_respects_resolver_failures():
+    from agentclaw.community.core.evolution_runs.control.submissions import runtime_pin
+
+    class Explicit(MountRuntime):
+        def pin(self, value):
+            return "legacy-" + value
+
+    class Duck:
+        def pin(self, value):
+            return "duck-" + value
+
+    class Current(Duck):
+        def runtime_digest(self, fallback):
+            if fallback == "error":
+                raise RuntimeError("unavailable")
+            return fallback
+
+    assert runtime_pin(Explicit(), "pin") == "legacy-pin"
+    assert runtime_pin(Duck(), "pin") == "duck-pin"
+    assert runtime_pin(Current(), "chosen") == "chosen"
+    assert not runtime_pin(Current(), "")
+    with pytest.raises(RuntimeError, match="unavailable"):
+        runtime_pin(Current(), "error")

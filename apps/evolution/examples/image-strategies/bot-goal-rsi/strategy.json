@@ -10,7 +10,9 @@
     "state.kv@1": {},
     "agents.isolated@1": {},
     "experience.sessions@1": {},
-    "experience.feedback@1": {}
+    "experience.candidates@1": {},
+    "experience.feedback@1": {},
+    "evaluation.feedback@1": {}
   },
   "params_schema": {
     "type": "object",
@@ -24,6 +26,7 @@
       "limit": { "type": "integer", "minimum": 1, "maximum": 500 },
       "target_path": { "type": "string", "minLength": 1, "maxLength": 200 },
       "allowed_genes": { "type": "array", "items": { "type": "string" } },
+      "output_retry_count": { "type": "integer", "minimum": 0, "maximum": 3 },
       "analysis_only": { "type": "boolean" }
     }
   }

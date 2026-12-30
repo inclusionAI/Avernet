@@ -3,7 +3,6 @@
 import os
 
 import pytest
-from qdrant_client import QdrantClient
 
 
 @pytest.fixture(scope="session")
@@ -12,6 +11,8 @@ def qdrant_test_client():
     if not url:
         yield None
         return
+    from qdrant_client import QdrantClient
+
     client = QdrantClient(url=url, prefer_grpc=False)
     try:
         yield client

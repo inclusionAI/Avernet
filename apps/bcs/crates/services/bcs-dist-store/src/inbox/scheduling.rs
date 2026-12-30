@@ -1,14 +1,11 @@
-use super::{StoreInboxProducer, state::*, storage::*};
+use super::{StoreInboxProducer, storage::*};
 use async_trait::async_trait;
 use bcs_dist_model::*;
-use bcs_service_api::port::repo::distributed::{admission::*, common::*, control::*, inbox::*};
+use bcs_service_api::port::repo::distributed::{common::*, inbox::*};
 use bcs_store_api::zset::{ZSetEntry, ZSetRange};
 use std::ops::Bound;
 
 impl StoreInboxProducer {
-    pub(super) async fn sealed(&self, owner: &SessionOwnership) -> Result<bool, StoreError> {
-        Ok(self.sealed_checkpoint(owner).await?.is_some())
-    }
     async fn sealed_checkpoint(&self, owner: &SessionOwnership) -> Result<Option<serde_json::Value>, StoreError> {
         if crate::layout::KeyLayout::shard_of(&owner.sid)? != owner.shard { return Ok(None); }
         Ok(self.load::<serde_json::Value>(&self.inner.layout.ckpt(&owner.sid)?).await?
@@ -214,149 +211,5 @@ impl InboxSchedulingPort for StoreInboxProducer {
         tokio::time::timeout(std::time::Duration::from_millis(500), work)
             .await
             .map_err(|_| unknown("due_page"))?
-    }
-}
-#[async_trait]
-impl AdmissionControlPort for StoreInboxProducer {
-    async fn gate_state(&self, owner: &SessionOwnership) -> Result<AdmissionGateState, StoreError> {
-        if !self.sealed(owner).await? {
-            return Err(invalid("gate_owner_fenced"));
-        }
-        let (_, s) = self.schedule(&owner.sid).await?;
-        if s.owner.as_ref() != Some(&owner.owner) {
-            return Err(invalid("gate_owner_fenced"));
-        }
-        Ok(AdmissionGateState {
-            generation: s.generation,
-            closed_operation: s.closed.as_ref().map(|c| c.operation.clone()),
-            closure: s.closed.map(|c| AdmissionClosure {
-                sid: owner.sid.clone(),
-                generation: c.generation,
-                operation_id: c.operation,
-            }),
-        })
-    }
-    async fn close_gate(
-        &self,
-        guard: ControlGuard,
-        generation: u64,
-        operation: RequestId,
-    ) -> Result<GateCloseOutcome, StoreError> {
-        if operation.0.is_empty() || operation.0.len() > 256 {
-            return Err(invalid("closure_identity"));
-        }
-        let owner = &guard.owner;
-        let key = self.inner.layout.schedule(&owner.sid)?;
-        let mut budget = EqBudget::new();
-        loop {
-            budget.attempt(&operation.0).await?;
-            if !budget.io(&operation.0, self.sealed(owner)).await? {
-                return Ok(GateCloseOutcome::Fenced);
-            }
-            if !budget
-                .io(&operation.0, self.authorized_close(&guard, &operation))
-                .await?
-            {
-                return Ok(GateCloseOutcome::Conflict);
-            }
-            let (v, mut s) = budget.io(&operation.0, self.schedule(&owner.sid)).await?;
-            if s.owner.as_ref() != Some(&owner.owner) {
-                return Ok(GateCloseOutcome::Fenced);
-            }
-            if s.generation != generation || s.control_revision > guard.expected_revision {
-                return Ok(GateCloseOutcome::Conflict);
-            }
-            s.control_revision = guard.expected_revision;
-            if s.closed
-                .as_ref()
-                .is_some_and(|closed| closed.operation != operation)
-            {
-                // A freshly authorized isolation supersedes an older close.
-                // Session-local closure work is re-evaluated for the new operation.
-                s.closed = None;
-            }
-            if let Some(closed) = &s.closed {
-                if closed.operation != operation || closed.generation != generation {
-                    return Ok(GateCloseOutcome::Conflict);
-                }
-                if budget
-                    .io(&operation.0, self.save(&key, v, &s, &operation.0))
-                    .await?
-                {
-                    self.ensure_publication(&owner.sid).await?;
-                    return Ok(GateCloseOutcome::Closed(AdmissionClosure {
-                        sid: owner.sid.clone(),
-                        generation,
-                        operation_id: operation,
-                    }));
-                }
-                continue;
-            }
-            s.closed = Some(ClosedGate {
-                operation: operation.clone(),
-                generation,
-            });
-            s.activation = s
-                .activation
-                .checked_add(1)
-                .ok_or_else(|| invalid("activation_exhausted"))?;
-            s.next_check = Some(self.inner.clock.now());
-            if budget
-                .io(&operation.0, self.save(&key, v, &s, &operation.0))
-                .await?
-            {
-                // The cut is read only after close is durably confirmed. A lost
-                // response repeats this identity and cannot reopen the gate.
-                budget = EqBudget::new();
-            }
-        }
-    }
-    async fn closure_obligations(
-        &self,
-        closure: &AdmissionClosure,
-        page: PageRequest,
-    ) -> Result<Page<AdmissionObligation>, StoreError> {
-        if page.limit.get() > 128 || page.after.is_some() {
-            return Err(invalid("closure_cursor"));
-        }
-        let (_, schedule) = self.schedule(&closure.sid).await?;
-        if !schedule.closed.as_ref().is_some_and(|c| {
-            c.operation == closure.operation_id && c.generation == closure.generation
-        }) {
-            return Err(invalid("stale_closure"));
-        }
-        // There is no shard-wide admission journal in the MVP.  Admission
-        // documents are repaired by the caller's InputId retry; closure work
-        // covers the Session checkpoint, current schedule slots and Inbox.
-        Ok(Page { items: Vec::new(), next: None })
-    }
-
-}
-
-impl StoreInboxProducer {
-    pub(super) async fn authorized_close(
-        &self,
-        guard: &ControlGuard,
-        operation: &RequestId,
-    ) -> Result<bool, StoreError> {
-        let Some((_, raw)) = self
-            .load::<serde_json::Value>(&self.inner.layout.ckpt(&guard.owner.sid)?)
-            .await?
-        else {
-            return Ok(false);
-        };
-        let control: SessionControl = crate::codec::decode_json(
-            raw.get("control").cloned().unwrap_or(
-                serde_json::to_value(SessionControl::default())
-                    .map_err(|_| invalid("control_encoding"))?,
-            ),
-        )?;
-        let matching = matches!(&control.mode,ControlMode::Quarantined { isolation } | ControlMode::Blocked { isolation } if isolation.operation_id==*operation);
-        Ok(matching
-            && control.revision == guard.expected_revision
-            && raw["owner"]
-                == serde_json::to_value(&guard.owner.owner)
-                    .map_err(|_| invalid("owner_encoding"))?
-            && raw["checkpoint"]["commit_seq"] == guard.expected_head.0)
     }
 }

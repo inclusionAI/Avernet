@@ -20,7 +20,6 @@ pub struct SubmitInput {
     pub message_id: RequestId,
     pub session: Option<Sid>,
     pub task: Option<Tid>,
-    pub interaction: Option<InteractionId>,
     pub content: Payload,
 }
 
@@ -35,6 +34,10 @@ pub struct CancelTask {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SubscribeMode {
+    /// Initial delivery from the task admission boundary.
+    Initial,
+    /// Current visible snapshot followed by new events only.
+    StreamTail,
     Snapshot,
     Resume(TaskCursor),
 }
@@ -95,8 +98,6 @@ pub enum GatewayError {
     Conflict,
     #[error("task is finished and cannot be canceled")]
     NotCancelable,
-    #[error("session quarantined")]
-    Quarantined,
     #[error("invalid input: {code}")]
     Invalid { code: String },
     #[error("dependency unavailable: {code}")]

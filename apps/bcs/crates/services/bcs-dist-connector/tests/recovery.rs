@@ -40,10 +40,23 @@ async fn conservative_recovery_does_not_send_claimed_or_sending_without_deduplic
         rig.config = rig.config.with_conservative_recovery("prior execution could not be confirmed");
         let _old = former_holder(&rig, dispatch_spec(&did()), phase).await;
         dead_holders(&mut rig);
-        rig.agent.on_start(Reply::Completed(Payload::Inline(json!({}))));
+        rig.agent.on_start(Reply::Completed(Payload::Inline(json!({"message":{"parts":[{"text":"answer"}]}}))));
         rig.worker.notify().await;
-        let _running = rig.start();
-        until("terminal failure", || async { rig.phase().await == "ended" }).await;
+        use bcs_dist_connector::observer::{Activity, ConnectorEvent, DispatchResult};
+        let engine = rig.engine();
+        let (signals, activity) = std::sync::mpsc::channel();
+        let (tx, attempts) = std::sync::mpsc::channel();
+        assert!(engine.install_observers(None, move |event| {
+            if let ConnectorEvent::Dispatch(attempt) = event { tx.send(attempt.result).unwrap(); }
+        }, Some(Arc::new(move |_, _, _, _, event| { signals.send(event).unwrap(); }))));
+        let running = engine.clone();
+        let task = tokio::spawn(async move { running.run().await });
+        until("terminal failure", || async { rig.phase().await == "ended" && engine.capacity().active_calls == 0 }).await;
+        task.abort();
+        assert!(matches!(attempts.try_recv(), Ok(DispatchResult::Unknown)));
+        let observed: Vec<_> = activity.try_iter().collect();
+        assert!(observed.contains(&Activity::Callback));
+        assert!(!observed.contains(&Activity::Progress));
         assert_eq!(rig.agent.count("start"), 0);
         assert_eq!(rig.doc().await["execution"]["outcome"], "failed");
         let reported = rig.inbox_events().await;
@@ -63,7 +76,7 @@ async fn conservative_recovery_resends_claimed_only_with_the_original_id_when_id
     let _old = former_holder(&rig, dispatch_spec(&did()), DispatchPhase::Claimed).await;
     dead_holders(&mut rig);
     rig.agent.change_capabilities(|caps| caps.idempotent_start = true);
-    rig.agent.on_start(Reply::Completed(Payload::Inline(json!({}))));
+    rig.agent.on_start(Reply::Completed(Payload::Inline(json!({"message":{"parts":[{"text":"answer"}]}}))));
     rig.worker.notify().await;
     let _running = rig.start();
     until("dispatch finished", || async { rig.phase().await == "ended" }).await;
@@ -78,7 +91,7 @@ async fn expired_start_before_send_reports_failure_without_calling_the_agent() {
     let mut spec = dispatch_spec(&did());
     spec.deadline = TimestampMillis(NOW);
     rig.worker.create_spec(spec).await;
-    rig.agent.on_start(Reply::Completed(Payload::Inline(json!({}))));
+    rig.agent.on_start(Reply::Completed(Payload::Inline(json!({"message":{"parts":[{"text":"answer"}]}}))));
     rig.worker.notify().await;
     let _running = rig.start();
     until("terminal report", || async { rig.phase().await == "ended" }).await;
@@ -96,8 +109,8 @@ async fn expired_start_on_takeover_can_query_but_cannot_resend_even_if_idempoten
     rig.agent.change_capabilities(|c| { c.query_by_request = true; c.idempotent_start = true; });
     let _old = former_holder(&rig, spec, DispatchPhase::Sending).await;
     dead_holders(&mut rig);
-    rig.agent.on_request(found(TaskStatus::Completed, json!({})));
-    rig.agent.on_start(Reply::Completed(Payload::Inline(json!({}))));
+    rig.agent.on_request(found(TaskStatus::Completed, json!({"task":{"status":{"state":"TASK_STATE_COMPLETED"}}})));
+    rig.agent.on_start(Reply::Completed(Payload::Inline(json!({"message":{"parts":[{"text":"answer"}]}}))));
     rig.worker.notify().await;
     let _running = rig.start();
     until("terminal report", || async { rig.phase().await == "ended" }).await;
@@ -163,7 +176,7 @@ async fn a_crash_between_final_and_finish_is_completed_by_the_next_holder() {
     })
     .unwrap();
     let mut cursor = ReportCursor { enqueued_at_ms: 3000, holder_epoch: HolderEpoch(1), last_seq: InputSeq(7) };
-    let Report::Key(first) = rules.report(&view, &mut cursor, AgentEventKind::Final, Some("evt-9".into()), Payload::Inline(json!({"state": "completed"}))) else {
+    let Report::Key(first) = rules.report(&view, &mut cursor, AgentEventKind::Terminal { status: TerminalStatus::Completed }, Some("evt-9".into()), Payload::Inline(json!({"state": "completed"}))) else {
         panic!("final is a key event");
     };
     rig.inbox().admit_connector(first.clone()).await.unwrap();
@@ -187,6 +200,41 @@ async fn a_crash_between_final_and_finish_is_completed_by_the_next_holder() {
     assert_eq!(reported[0].1.holder_epoch, HolderEpoch(1));
     assert_eq!(rig.agent.count("start"), 0, "an accepted call is never sent again");
     assert_eq!(rig.agent.count("query_task"), 1);
+}
+
+#[tokio::test]
+async fn only_successful_terminal_queries_signal_progress_on_takeover() {
+    use bcs_dist_connector::observer::Activity;
+    for (status, outcome, progress) in [
+        (TerminalStatus::Rejected, "failed", 0),
+        (TerminalStatus::Failed, "failed", 0),
+        (TerminalStatus::Canceled, "canceled", 0),
+        (TerminalStatus::Completed, "completed", 1),
+    ] {
+        let mut rig = Rig::new().await;
+        let _old = former_holder(&rig, dispatch_spec(&did()), DispatchPhase::Accepted).await;
+        dead_holders(&mut rig);
+        rig.agent.on_task(found(status.into(), json!({"state": status})));
+        let engine = rig.engine();
+        let (send, received) = std::sync::mpsc::channel();
+        assert!(engine.install_observers(None, |_| {}, Some(Arc::new(move |_, _, _, _, signal| {
+            send.send(signal).unwrap();
+        }))));
+        rig.worker.notify().await;
+        let running = engine.clone();
+        let task = tokio::spawn(async move { running.run().await });
+        until("terminal query", || async { rig.phase().await == "ended" && engine.capacity().active_calls == 0 }).await;
+        task.abort();
+        assert_eq!(rig.agent.count("query_task"), 1);
+        assert_eq!(rig.agent.count("start"), 0);
+        assert_eq!(rig.doc().await["execution"]["outcome"], outcome);
+        let inbox = rig.inbox_events().await;
+        assert_eq!(inbox.len(), 1);
+        assert_eq!(inbox[0].1.kind, AgentEventKind::Terminal { status });
+        let events: Vec<_> = received.try_iter().collect();
+        assert!(events.contains(&Activity::Callback));
+        assert_eq!(events.iter().filter(|e| **e == Activity::Progress).count(), progress, "{status:?}");
+    }
 }
 
 #[tokio::test]
@@ -651,7 +699,7 @@ async fn a_request_id_lookup_that_already_has_the_result_ends_the_call() {
     });
     let _old = former_holder(&rig, dispatch_spec(&did()), DispatchPhase::Sending).await;
     dead_holders(&mut rig);
-    rig.agent.on_request(found(TaskStatus::Completed, json!({"artifacts": [{"artifactId": "a-1"}]})));
+    rig.agent.on_request(found(TaskStatus::Completed, json!({"task":{"status":{"state":"TASK_STATE_COMPLETED"}, "artifacts": [{"artifactId": "a-1"}]}})));
     rig.worker.notify().await;
     let running = rig.start();
     until("the call ends", || async { rig.phase().await == "ended" }).await;
@@ -719,4 +767,47 @@ async fn uncertain_start_outside_the_dedup_id_limit_queries_without_resending() 
     until("uncertain send decision", || async { rig.agent.count("start") > 1 || rig.agent.count("query_request") > 0 }).await;
     assert_eq!(rig.agent.count("start"), 1, "a capability outside its ID limit is not proof");
     assert!(rig.agent.calls().iter().any(|c| c.starts_with(&format!("query_request {}:start ", long.0))));
+}
+
+#[tokio::test]
+async fn takeover_settles_an_uncertain_hitl_reply_before_admitting_the_next_batch() {
+    let mut rig = Rig::new().await;
+    rig.worker.create().await;
+    let mut old = acquire(&queue(&rig.store), &instance("conn-01")).await;
+    old.begin_send(start_op()).await.unwrap();
+    let mut accepted = accepted(start_op());
+    accepted.remote.hitl = true;
+    old.record_acceptance(accepted).await.unwrap();
+
+    let wait = |id: &str| json!({"task":{"status":{"state":"TASK_STATE_INPUT_REQUIRED","message":{
+        "messageId":id,"role":"ROLE_AGENT","extensions":[HITL_V1],
+        "parts":[{"data":{"phase":"requested","interactionId":id,"kind":"ask_user"}}]
+    }}}});
+    let first = wait("first");
+    let mut cursor = ReportCursor { enqueued_at_ms: 3000, holder_epoch: HolderEpoch(1), last_seq: InputSeq(0) };
+    let Report::Key(admission) = bcs_dist_connector::rules::DistConnectorRules.report(
+        old.view(), &mut cursor, AgentEventKind::Waiting { status: TaskStatus::InputRequired },
+        None, Payload::Inline(first.clone()),
+    ) else { panic!("waiting requires admission") };
+    rig.inbox().admit_connector(admission).await.unwrap();
+    let mut input = pending(1);
+    input.payload = Payload::Inline(json!({"extensions":[HITL_V1], "waitingMessageId":"first",
+        "waitingDigest":bcs_dist_encoding::digest_json(&first["task"]["status"]["message"]),
+        "parts":[{"data":{"phase":"resolve","interactionId":"first","kind":"ask_user","action":"cancel"}}]}));
+    rig.worker.push(input).await;
+    old.begin_send(input_op(1)).await.unwrap();
+
+    dead_holders(&mut rig);
+    rig.agent.on_task(found(TaskStatus::InputRequired, wait("second")));
+    let events = rig.agent.subscribe_stream();
+    events.send(event(AgentEventKind::Waiting { status: TaskStatus::InputRequired }, wait("second"))).unwrap();
+    rig.worker.notify().await;
+    let _running = rig.start();
+    until("second question", || async { rig.inbox_events().await.len() == 2 }).await;
+    let reports = rig.inbox_events().await;
+    assert_ne!(reports[0].0.input_id, reports[1].0.input_id);
+    assert_eq!(reports[1].1.payload, Payload::Inline(wait("second")));
+    assert_eq!(rig.doc().await["execution"]["confirmed_input_through"], 1);
+    assert_eq!(rig.agent.count("input"), 0);
+    assert_eq!(rig.agent.count("subscribe"), 0);
 }

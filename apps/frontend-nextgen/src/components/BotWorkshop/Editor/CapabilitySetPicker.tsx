@@ -42,10 +42,11 @@ export function CapabilitySetPicker({
     onSkill,
     onMcp,
     onUploadSkillFolder,
+    onUploadSkillZip,
   } = manager;
   const selectedSet = sets.find((set) => set.id === picker.set.id);
   if (!selectedSet || selectedSet.isDefault) return null;
-  const pickerKindSelector = manager.cliOptions ? (
+  const pickerKindSelector = !manager.hideCli && manager.cliOptions ? (
     <Segmented
       aria-label="能力类型"
       value={picker.kind}
@@ -107,6 +108,7 @@ export function CapabilitySetPicker({
         );
       }}
       onUploadFolder={picker.kind === 'skill' ? onUploadSkillFolder : undefined}
+      onUploadZip={picker.kind === 'skill' ? onUploadSkillZip : undefined}
       onLocalToggle={picker.kind === 'skill' ? manager.onLocalToggle : undefined}
       onLocalDelete={picker.kind === 'skill' ? manager.onLocalDelete : undefined}
       onLocalUpload={picker.kind === 'skill' ? manager.onLocalUpload : undefined}

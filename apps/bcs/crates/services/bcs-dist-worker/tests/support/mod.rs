@@ -43,6 +43,10 @@ pub struct FeedData {
     pub pending: Mutex<Vec<Sid>>,
     pub empty: Mutex<std::collections::BTreeSet<Sid>>,
     pub sid_wakes: AtomicBool,
+    pub wake_waits: Mutex<Vec<Duration>>,
+    pub simulate_idle: AtomicBool,
+    pub wake_release: tokio::sync::Notify,
+    pub wake_inflight: AtomicUsize,
     pub unknown_probe: AtomicBool,
     pub probes: Mutex<Vec<(Sid, Option<InboxPos>)>>,
     pub batches: Mutex<VecDeque<FeedBatch>>,
@@ -94,6 +98,21 @@ pub struct Inbox(pub Arc<FeedData>);
 #[async_trait]
 impl InboxConsumerPort for Inbox {
     fn supports_sid_wakes(&self) -> bool { self.0.sid_wakes.load(Ordering::SeqCst) }
+    async fn read_wakes(&self, _: ShardId, after: Option<WakePosition>, wait: Duration) -> Result<WakePage, StoreError> {
+        struct Active<'a>(&'a AtomicUsize);
+        impl Drop for Active<'_> {
+            fn drop(&mut self) { self.0.fetch_sub(1, Ordering::SeqCst); }
+        }
+        self.0.wake_waits.lock().unwrap().push(wait);
+        self.0.wake_inflight.fetch_add(1, Ordering::SeqCst);
+        let _active = Active(&self.0.wake_inflight);
+        if self.0.simulate_idle.load(Ordering::SeqCst) {
+            tokio::time::sleep(wait).await;
+        } else {
+            self.0.wake_release.notified().await;
+        }
+        Ok(WakePage { through: after, sids: vec![] })
+    }
     async fn open(&self, _shard: ShardId) -> Result<Box<dyn ShardFeedPort>, StoreError> {
         self.0.open_feeds.fetch_add(1, Ordering::SeqCst);
         Ok(Box::new(Feed(self.0.clone())))

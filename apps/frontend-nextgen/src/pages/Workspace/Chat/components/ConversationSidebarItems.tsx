@@ -100,6 +100,7 @@ export function ManagedItem({ view, props }: { view: ConversationBotView; props:
   return (
     <ConversationBotItem
       bot={view.bot}
+      callerRuntimeState={sessions.callerRuntime?.state(botId)}
       section={view.section}
       sessionActions={
         hideCodingSessionActions
@@ -148,10 +149,8 @@ export function ManagedItem({ view, props }: { view: ConversationBotView; props:
         }
       }}
       createSessionPending={sessions.isCreatingSession(botId)}
-      onCreateSession={() => void sessions.createSession(botId, view.section)}
-      onSelectSession={(sessionId) =>
-        sessions.selectMineSession(botId, sessionId, view.section === 'team' ? 'team' : 'managed')
-      }
+      onCreateSession={() => void sessions.createSession(botId)}
+      onSelectSession={(sessionId) => sessions.selectMineSession(botId, sessionId)}
       onLoadMore={() => void sessions.loadMoreSessions(botId, view.section, scope)}
       onToggleFavorite={
         hideCodingSessionActions
@@ -183,6 +182,7 @@ export function FriendItem({
   return (
     <ConversationBotItem
       bot={view.bot}
+      callerRuntimeState={sessions.callerRuntime?.state(botId)}
       section="friend"
       sessionActions={{
         run: (sessionId, action) => sessions.actions.run(botId, 'friend', sessionId, action),
@@ -205,7 +205,7 @@ export function FriendItem({
         store.setSessionKeyFilter(botId, nextKey);
         store.setExpandedBot(botId, true);
       }}
-      onCreateSession={() => void sessions.createSession(botId, 'friend')}
+      onCreateSession={() => void sessions.createSession(botId)}
       onSelectSession={(sessionId) => sessions.selectFriendBotSession(botId, sessionId)}
       onLoadMore={() => void sessions.loadMoreSessions(botId, 'friend', scope)}
       onToggleFavorite={(sessionId) => void sessions.favorites.toggleFavorite(botId, 'friend', sessionId)}

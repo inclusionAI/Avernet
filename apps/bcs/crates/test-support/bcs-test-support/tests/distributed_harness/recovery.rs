@@ -5,7 +5,6 @@ fn metadata() -> RecoveryMetadata {
     RecoveryMetadata {
         takeover_streak: 2,
         last_attempt: Some(RequestId("recovery-a".into())),
-        quarantined: false,
         last_active_at: TimestampMillis(100),
     }
 }

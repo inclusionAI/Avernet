@@ -15,6 +15,9 @@ from agentclaw.community.core.repository.implementations.task.todos.todo_artifac
 from agentclaw.community.core.repository.implementations.task.todos.todo_auto_import_repository import (
     TodoAutoImportRepository,
 )
+from agentclaw.community.core.repository.implementations.task.todos.todo_follower_repository import (
+    TodoFollowerRepository,
+)
 from agentclaw.community.core.repository.implementations.task.todos.todo_repository import (
     TodoRepository,
 )
@@ -31,6 +34,7 @@ __all__ = [
     "TodoProductInteractionRepository",
     "TodoProgressProjectionRepository",
     "TodoAutoImportRepository",
+    "TodoFollowerRepository",
     "TodoRepository",
     "TodoTemplateRepository",
     "TodoUserActionEventRepository",

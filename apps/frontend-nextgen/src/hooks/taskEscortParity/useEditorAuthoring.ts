@@ -1,7 +1,7 @@
 import { editorYaml } from '@/domain/taskEscortParity/editor';
 import type { EditorSpec } from '@/domain/taskEscortParity/editorTypes';
 import type { TaskEscortParityContext } from '@/domain/taskEscortParity/types';
-import type { WorkflowAuthoringIssue, WorkflowSaveResult } from '@/domain/taskEscortParity/workflowAuthoringTypes';
+import { WorkflowAuthoringBaselineDriftError, type WorkflowAuthoringIssue, type WorkflowSaveResult } from '@/domain/taskEscortParity/workflowAuthoringTypes';
 import { workflowAuthoringService } from '@/services/taskEscortParity/workflowAuthoringService';
 import { useEffect, useRef, useState } from 'react';
 import { useEditorAuthoringBaseline } from './useEditorAuthoringBaseline';
@@ -143,7 +143,10 @@ export function useEditorAuthoring(context: TaskEscortParityContext, original: E
       // Keep this session mounted until the caller has reviewed/published the saved receipt.
       return receipt;
     } catch (cause) {
-      if (isCurrent(controller, snapshot)) setError(message(cause));
+      if (isCurrent(controller, snapshot)) {
+        if (cause instanceof WorkflowAuthoringBaselineDriftError) persistence.acceptDrift(cause.review);
+        else setError(message(cause));
+      }
       return null;
     } finally {
       finish(controller);

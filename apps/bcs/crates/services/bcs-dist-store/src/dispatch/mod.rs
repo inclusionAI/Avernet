@@ -178,7 +178,7 @@ struct Document {
 }
 impl Document {
     fn discard_confirmed(&mut self) {
-        if let Some(last) = self.view.execution.confirmed_input_through {
+        if let Some(last) = self.view.execution.settled_input_through() {
             self.view.control.pending_input.retain(|p| p.seq > last);
         }
     }

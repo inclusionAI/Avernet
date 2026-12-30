@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SqliteDatabase, runMigrations } from "@avernet/clawweb-shared/server/db";
+import { DistributedLockRepository } from "@avernet/clawweb-shared/server/repositories/distributed-lock-repository";
 import { EvolveRepository } from "@avernet/clawevolve/server/repositories/evolve-repository";
 import { SessionRecoveryTaskRepository } from "../../../../repositories/repair/session-recovery-task-repository.js";
 import type { RecoveryStoredTask } from "../task-contracts.js";
@@ -53,7 +54,7 @@ async function waiting(id: string, bot = "alpha", owner = "owner", taskType = "s
   const task = { taskId: id, controlPlaneEnvironment: "pre", level: "approval", phase: "apply", status: "waiting_owner",
     request: { target: { entity_id: owner, bot_id: bot, env: "prod" }, session_key: "private-session-" + session },
     plan: { digest: "approved-digest", approvedAt: null, summary: "修正输出上限", scope: "当前模型", basis: "上限耗尽",
-      actions: [{ command: "private command" }] }, ownerDeadlineAt: now + 86400000, timeline: [],
+      actions: [{ command: "private command" }] }, ownerDeadlineAt: now + 86400000, timeline: [], evidence: [],
   } as unknown as RecoveryStoredTask;
   await db.exec(`INSERT INTO ce_tasks(task_id,task_name,task_type,user_id,bot_id,status,config_json,created_by)
     VALUES (?,?,?,?,?,'waiting_owner',?,'test')`, [id, id, taskType, owner, bot, JSON.stringify(task)]);
@@ -159,48 +160,190 @@ it("keeps the first link while any member still needs confirmation", async () =>
   expect(await observer.candidates(planning(c))).toEqual([]);
 });
 
-it("does not forward raw dialogue, commands, configuration or credentials as candidate summaries", async () => {
-  const values = ['用户原话：请把样例订单交给小明', '用户说请重发报告', '调整 `cat /tmp/config` 输出',
-    'cat /tmp/config.yaml', 'echo private', '{"value":"private"}', '执行 curl https://example.invalid',
-    'max_output_tokens: 8192', '电话13800000000'];
-  for (const [id, value] of values.entries()) {
-    const a = await waiting(String(id));
-    const field = ["basis", "summary", "scope"][id % 3];
-    await observer.observe(a, { ...independent, problem: { ...problem, [field]: value } });
-  }
-  const b = await waiting("b");
-  expect(await observer.candidates(planning(b))).toEqual([]);
+it.each([
+  "长摘要".repeat(35),
+  "max_output_tokens: 8192",
+  "命令执行超时",
+])("preserves a valid merge without imposing a vocabulary, length or transcript check (%#)", async basis => {
+  const first = await waiting("first"), next = await waiting("next");
+  await observer.observe(first, independent);
+  const issueId = (await record(first)).issue_id;
+  next.evidence.push({ evidence_id: "ev", source: "session_read", location: "user", tool_call_id: "call",
+    excerpt: JSON.stringify({ messages: [{ record: { message: { content: "命令执行超时", role: "user" } } }] }) });
+  const details = { ...problem, basis };
+  await observer.observe(next, { ...independent, problem: details, mergeInto: issueId });
+  expect(await record(next)).toMatchObject({ operation: "merge", issue_id: issueId });
+  expect(await observer.candidates(planning(await waiting("third")))).toEqual([
+    { ...details, issueId, affectedSessions: 2 },
+  ]);
 });
 
-it.each(["basis", "summary", "scope"])("rejects unmarked dialogue and business data in %s", async field => {
+it.each(["basis", "summary", "scope"])("uses the previous pending summary when a merged suggestion lacks %s", async field => {
   const first = await waiting("first");
   await observer.observe(first, independent);
   const mergeInto = (await record(first)).issue_id;
-  for (const value of ["请把样例订单交给小明", "华东渠道订单尾款八万元", "Send the invoice to Alice", "当前模型 客户甲"]) {
+  for (const value of ["  ", null, ["nested"], 42]) {
     const task = await waiting(String(objects.size));
     await observer.observe(task, { ...independent, mergeInto, problem: { ...problem, [field]: value } });
-    expect((await record(task)).operation).toBe("append");
+    expect(await record(task)).toMatchObject({ operation: "merge", issue_id: mergeInto });
   }
-  const candidates = await observer.candidates(planning(first));
-  expect(candidates).toEqual([{ ...problem, issueId: mergeInto, affectedSessions: 1 }]);
+  expect(await observer.candidates(planning(first))).toEqual([{ ...problem, issueId: mergeInto, affectedSessions: 5 }]);
 });
 
-it("validates stored summaries again before crossing a session boundary", async () => {
+it("honors the selected issue without requiring a reason or a new problem description", async () => {
+  const first = await waiting("first");
+  await observer.observe(first, independent);
+  const mergeInto = (await record(first)).issue_id;
+  await observer.observe(await waiting("empty-reason"), { mergeInto, reason: "", problem });
+  for (let i = 0; i < 8; i++) {
+    const task = await waiting("repeat-" + i);
+    await observer.observe(task, { mergeInto });
+    expect(await record(task)).toMatchObject({ operation: "merge", issue_id: mergeInto });
+  }
+  expect(await observer.candidates(planning(first))).toEqual([{ ...problem, issueId: mergeInto, affectedSessions: 10 }]);
+});
+
+it("checks the issue against pending records without imposing an ID pattern", async () => {
+  const a = await waiting("first"), b = await waiting("repeat");
+  await observer.observe(a, independent);
+  const mergeInto = "agent-selected-issue";
+  await db.exec("UPDATE insight_session_recovery_plan_observation SET issue_id = ? WHERE task_id = ?", [mergeInto, a.taskId]);
+  await observer.observe(b, { mergeInto, reason: "", problem });
+  expect(await record(b)).toMatchObject({ operation: "merge", issue_id: mergeInto });
+});
+
+it("skips malformed stored summary fields", async () => {
   const task = await waiting("first");
   await observer.observe(task, independent);
   vi.spyOn(tasks.planObservations, "get").mockResolvedValueOnce({
-    advice: { ...independent, problem: { ...problem, summary: "请把样例订单交给小明" } },
+    advice: { ...independent, problem: { ...problem, summary: ["nested"] } },
   });
   expect(await observer.candidates(planning(await waiting("next")))).toEqual([]);
 });
 
-it("limits both candidate reads and prompt size", async () => {
+it("keeps shared redaction without rejecting a valid merge", async () => {
+  const a = await waiting("first"), b = await waiting("next");
+  await observer.observe(a, independent);
+  const issueId = (await record(a)).issue_id;
+  await observer.observe(b, { ...independent, mergeInto: issueId, problem: { ...problem, summary: "电话13800000000" } });
+  expect(await record(b)).toMatchObject({ operation: "merge", issue_id: issueId });
+  const candidates = await observer.candidates(planning(await waiting("third")));
+  expect(candidates).toHaveLength(1);
+  expect(candidates![0].summary).not.toContain("13800000000");
+});
+
+it.each(["notification", "problem"])("ignores extra %s fields without storing them or losing the merge", async level => {
+  const a = await waiting("first"), b = await waiting("again");
+  await observer.observe(a, independent);
+  const issueId = (await record(a)).issue_id;
+  const advice = { ...independent, mergeInto: issueId };
+  const extra = { note: "not part of the contract" };
+  await observer.observe(b, level === "notification" ? { ...advice, ...extra } :
+    { ...advice, problem: { ...problem, ...extra } });
+  expect(await record(b)).toMatchObject({ operation: "merge", issue_id: issueId });
+  expect(JSON.parse([...objects.values()].at(-1)!.toString()).advice).toEqual(advice);
+  expect(await observer.candidates(planning(await waiting("next")))).toEqual([
+    { ...problem, issueId, affectedSessions: 2 },
+  ]);
+});
+
+it("counts only usable summaries towards the eight most recent issues", async () => {
+  const valid: string[] = [];
+  for (let i = 0; i < 9; i++) {
+    const task = await waiting("valid-" + i);
+    await observer.observe(task, independent);
+    valid.unshift((await record(task)).issue_id);
+  }
+  for (let i = 0; i < 8; i++) await observer.observe(await waiting("missing-" + i), undefined);
+  const candidates = await observer.candidates(planning(await waiting("next")));
+  expect(candidates?.map(row => row.issueId)).toEqual(valid.slice(0, 8));
+});
+
+it.each(["database", "storage", "timeout"])("keeps usable candidates when a later page fails: %s", async failure => {
+  for (let i = 0; i < 9; i++) await observer.observe(await waiting(String(i)), i === 1 ? undefined : independent);
+  const records = tasks.planObservations;
+  const list = records.candidates.bind(records);
+  vi.spyOn(records, "candidates").mockImplementation(async (...args) => {
+    if (args[3] !== undefined) {
+      if (failure === "database") throw new Error("unavailable");
+      if (failure === "storage") vi.spyOn(records, "get").mockRejectedValueOnce(new Error("unavailable"));
+      if (failure === "timeout") return new Promise<never>(() => {});
+    }
+    return list(...args);
+  });
+  expect(await observer.candidates(planning(await waiting("next")))).toHaveLength(7);
+});
+
+it.each([1, 3])("skips unreadable candidate %s and fills the page with older summaries", async failed => {
+  const ids: string[] = [];
+  for (let i = 0; i < 9; i++) {
+    const task = await waiting(String(i));
+    await observer.observe(task, independent);
+    ids.unshift((await record(task)).issue_id);
+  }
+  const get = tasks.planObservations.get.bind(tasks.planObservations);
+  let reads = 0;
+  vi.spyOn(tasks.planObservations, "get").mockImplementation(async ref => {
+    if (++reads === failed) throw new Error("unavailable");
+    return get(ref);
+  });
+  ids.splice(failed - 1, 1);
+  expect((await observer.candidates(planning(await waiting("next"))))?.map(row => row.issueId)).toEqual(ids);
+});
+
+it("does not reserve a card when lock acquisition exceeds the wait deadline", async () => {
+  mode = send;
+  const task = await waiting("late");
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+  const claim = DistributedLockRepository.prototype.claim;
+  const lock = vi.spyOn(DistributedLockRepository.prototype, "claim").mockImplementationOnce(async function (
+    this: DistributedLockRepository, options,
+  ) {
+    const lease = await claim.call(this, options);
+    clock.mockReturnValue(now + 16000);
+    return lease;
+  });
+  try {
+    await observer.observe(task, independent);
+    expect(lock).toHaveBeenCalledOnce();
+    expect(sender.sendCard).not.toHaveBeenCalled();
+    expect(await record(task)).toBeUndefined();
+  } finally {
+    lock.mockRestore();
+    clock.mockRestore();
+  }
+});
+
+it("logs an invalid candidate on send when the selected issue closed", async () => {
+  mode = send;
+  const a = await waiting("first");
+  await observer.observe(a, independent);
+  const mergeInto = (await record(a)).issue_id;
+  await db.exec("UPDATE ce_tasks SET status = 'failed' WHERE task_id = ?", [a.taskId]);
+  const b = await waiting("next");
+  await observer.observe(b, { ...independent, mergeInto });
+  expect(logRepairEvent).toHaveBeenCalledWith("session-recovery", "session_recovery_plan_observation", "delivered",
+    expect.objectContaining({ taskId: b.taskId, operation: "append", reason: "invalid_candidate", dispatched: true }));
+});
+
+it("skips already represented issues on subsequent pages", async () => {
+  const first = await waiting("first");
+  await observer.observe(first, independent);
+  const mergeInto = (await record(first)).issue_id;
+  for (let i = 0; i < 24; i++) await observer.observe(await waiting(String(i)), { ...independent, mergeInto });
+  const list = vi.spyOn(tasks.planObservations, "candidates");
+  const reads = vi.spyOn(tasks.planObservations, "get");
+  expect(await observer.candidates(planning(first))).toEqual([{ ...problem, issueId: mergeInto, affectedSessions: 25 }]);
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(reads).toHaveBeenCalledOnce();
+});
+
+it("limits candidate reads to the eight latest issues", async () => {
   for (let i = 0; i < 10; i++) await observer.observe(await waiting(String(i)), independent);
   const reads = vi.spyOn(tasks.planObservations, "get");
   const candidates = await observer.candidates(planning(await waiting("next")));
   expect(candidates).toHaveLength(8);
   expect(reads).toHaveBeenCalledTimes(8);
-  expect(Buffer.byteLength(JSON.stringify(candidates))).toBeLessThan(8192);
 });
 
 it("returns without candidates when the configuration, database or object store stalls", async () => {
@@ -215,17 +358,50 @@ it("returns without candidates when the configuration, database or object store 
     expect.objectContaining({ reason: "timeout" }));
 }, 6000);
 
-it("uses only dedicated descriptions, including model limits, and rejects unsafe copied payloads", async () => {
+it("preserves the agent summary and merges only the issue chosen by the agent", async () => {
   const task = await waiting("task");
   task.plan!.basis = "请把样例订单交给小明";
   task.plan!.summary = '执行 `cat /config/file` 查看 {"value":"private"}';
-  const summary = "将当前模型 max_output_tokens 从 8192 调整到 16384";
   task.plan!.actions[0].operationScope = { operation: "model.output_limit", target: Array(8).fill("a".repeat(8)).join("-"), from: 8192, to: 16384 };
-  await observer.observe(task, independent);
+  task.evidence.push({ evidence_id: "ev", source: "trajectory", location: "usage", tool_call_id: "call", excerpt: "8192" });
+  const first = { basis: "单次输出耗尽 8192 个 token", summary: "提高输出上限（8192 → 16384）", scope: "主会话使用的默认模型" };
+  await observer.observe(task, { ...independent, problem: first });
+  const issueId = (await record(task)).issue_id;
   const next = await waiting("next");
-  await observer.observe(next, { ...independent, problem: { ...problem, summary: task.plan!.summary } });
-  expect(await observer.candidates(planning(next))).toEqual([{ issueId: (await record(task)).issue_id,
-    basis: problem.basis, summary, scope: problem.scope, affectedSessions: 1 }]);
+  expect(await observer.candidates(planning(next))).toEqual([{ issueId, ...first, affectedSessions: 1 }]);
+  next.evidence.push({ evidence_id: "ev", source: "trajectory_read", location: "model", tool_call_id: "call",
+    excerpt: JSON.stringify({ model: "my-model-v2" }) });
+  const repeat = { ...first, scope: "主会话默认模型：my-model-v2", summary: "将当前模型 max_output_tokens 从 8192 调整到 16384" };
+  await observer.observe(next, { problem: repeat, mergeInto: issueId, reason: "同一项调整可同时解决" });
+  expect(await record(next)).toMatchObject({ operation: "merge", issue_id: issueId, first_task_id: "task" });
+  const other = await waiting("other");
+  expect(await observer.candidates(planning(other))).toEqual([{ issueId, ...repeat, affectedSessions: 2 }]);
+  await observer.observe(other, { ...independent, problem: { ...first, scope: "仅子 Agent 的独立模型" } });
+  expect((await record(other)).operation).toBe("append");
+  expect(JSON.stringify(vi.mocked(logRepairEvent).mock.calls)).not.toContain(first.summary);
+});
+
+it("keeps valid agent decisions with technical terms and punctuation", async () => {
+  const a = await waiting("first"), b = await waiting("second");
+  a.evidence.push({ evidence_id: "ev", source: "session_read", location: "user", tool_call_id: "call",
+    excerpt: JSON.stringify({ messages: [{ record: { message: { role: "user", content: "检验" } } }] }) });
+  b.evidence.push({ evidence_id: "ev", source: "session_read", location: "tool", tool_call_id: "call",
+    excerpt: JSON.stringify({ messages: [
+      { record: { message: { content: "请继续", role: "user" } } },
+      { record: { message: { content: [{ type: "text", text: "8192" }], role: "toolResult" } } },
+    ] }) });
+  const details = { basis: "命令执行超时", summary: "调整 `timeout` 到 90s", scope: "主 Bot 的 A/B 检验任务" };
+  await observer.observe(a, { ...independent, problem: details });
+  const issueId = (await record(a)).issue_id;
+  expect(await observer.candidates(planning(b))).toEqual([{ issueId, ...details, affectedSessions: 1 }]);
+  await observer.observe(b, { problem: { ...details, basis: "模型输出达到上限 8192" }, mergeInto: issueId,
+    reason: "同一任务只需调整一次" });
+  expect(await record(b)).toMatchObject({ operation: "merge", issue_id: issueId });
+  const c = await waiting("third");
+  c.evidence = [...a.evidence, ...b.evidence];
+  await observer.observe(c, { problem: { ...details, basis: "模型输出达到上限：8192", scope: "主 Bot 的 A/B 检验" }, mergeInto: issueId,
+    reason: "同一任务只需调整一次" });
+  expect(await record(c)).toMatchObject({ operation: "merge", issue_id: issueId });
 });
 
 it("uses the plan time for a delayed observation without extending its approval deadline", async () => {

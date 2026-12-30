@@ -13,6 +13,10 @@ import { BenchTemplateVersionRepository } from "./repositories/bench-template-ve
 import { BenchTaskResultRepository } from "./repositories/bench-task-result-repository.js";
 import { BenchArtifactRepository } from "./repositories/bench-artifact-repository.js";
 import { BenchTagRepository } from "./repositories/bench-tag-repository.js";
+import { SqlCompressionQueue } from "./repositories/compression-queue.js";
+import { compressionCommands } from "./services/compression-jobs.js";
+import { createCompressionCommandsRouter, type CompressionLaunchHost } from "./routes/compression-commands.js";
+import { ContextCompressionBenchRepository } from "./repositories/context-compression-bench-repository.js";
 import { AppConfigRepository } from "./repositories/app-config-repository.js";
 import { createAppConfigRouter } from "./routes/app-config.js";
 import { StageSkillRepository } from "./repositories/stage-skill-repository.js";
@@ -27,6 +31,7 @@ import { createInternalTaskGuardRouter } from "./routes/internal/task-guard.js";
 import { registerGeneratedBenchDomainRoute, type GeneratedBenchBotSpaceResolver } from "./routes/generated-bench-domain.js";
 import { Router as createRouter } from "express";
 import { createBenchRouter } from "./routes/bench.js";
+import { createContextCompressionBenchRouter } from "./routes/context-compression-bench.js";
 import { createStageSkillsRouter } from "./routes/stage-skills.js";
 import { createSkillAssetsRouter } from "./routes/skill-assets.js";
 import { dispatchEvolveCommand, cancelEvolveExecution, dispatchEvolveTaskLogArchive, type EvolveDispatchInput } from "./services/evolve-dispatcher.js";
@@ -47,6 +52,7 @@ export type ClawevolveModuleOptions = {
   /** Trusted composition-root selection; defaults to internalversion. */
   version?: "openversion" | "internalversion";
   db: IDatabase;
+  compressionLaunch?: CompressionLaunchHost;
   /** Optional reader for trace and observation queries in run archives. */
   getLogDb?: () => Pick<IDatabase, "query">;
   /** Optional read-only Bot metadata connection for local Singlebox. */
@@ -95,6 +101,7 @@ export type ClawevolveModule = {
     benchTemplateVersion: BenchTemplateVersionRepository;
     benchRun: BenchRunRepository;
     benchTaskResult: BenchTaskResultRepository;
+    contextCompressionBench: ContextCompressionBenchRepository;
   };
   start(): Promise<void>;
   stop(): Promise<void>;
@@ -122,6 +129,7 @@ export function createClawevolveModule(options: ClawevolveModuleOptions): Clawev
   const benchTaskResult = new BenchTaskResultRepository(db);
   const benchArtifact = new BenchArtifactRepository(db);
   const benchTag = new BenchTagRepository(db);
+  const contextCompressionBench = new ContextCompressionBenchRepository(db);
   const stageSkill = new StageSkillRepository(db);
   const appConfig = new AppConfigRepository(db);
   const skillAsset = new SkillAssetRepository(db, options.botDb);
@@ -205,6 +213,8 @@ export function createClawevolveModule(options: ClawevolveModuleOptions): Clawev
     benchArtifact,
     benchTag,
   ));
+  benchRouter.use("/compression", createCompressionCommandsRouter(compressionCommands(new SqlCompressionQueue(db)), options.compressionLaunch));
+  benchRouter.use(createContextCompressionBenchRouter(contextCompressionBench));
 
   let runAnalysisTimeoutTimer: NodeJS.Timeout | null = null;
   let suggestionApplyTimeoutTimer: NodeJS.Timeout | null = null;
@@ -226,6 +236,7 @@ export function createClawevolveModule(options: ClawevolveModuleOptions): Clawev
       benchTemplateVersion,
       benchRun,
       benchTaskResult,
+      contextCompressionBench,
     },
     async start() {
       if (runAnalysisTimeoutTimer || suggestionApplyTimeoutTimer) return;

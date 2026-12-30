@@ -350,6 +350,12 @@ TASK_TODO_AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ("GET", "/openapi/v1/collaboration/tasks/todos/{todo_id}"): NoCheck(
         "Todo detail derives the human actor and verifies the Todo Space in the service"
     ),
+    ("POST", "/openapi/v1/collaboration/tasks/todos/{todo_id}/follow"): NoCheck(
+        "Following only writes the authenticated caller's own relation after a Todo Space membership check"
+    ),
+    ("DELETE", "/openapi/v1/collaboration/tasks/todos/{todo_id}/follow"): NoCheck(
+        "Unfollowing only cancels the authenticated caller's own relation after a Todo Space membership check"
+    ),
     ("GET", "/openapi/v1/collaboration/tasks/todos/{todo_id}/stages"): NoCheck(
         "stage timeline inherits the Todo Space membership check"
     ),
@@ -400,7 +406,8 @@ TASK_TODO_AUTHORIZATION: dict[tuple[str, str], Authorization] = {
         "POST",
         "/openapi/v1/collaboration/tasks/todos/{todo_id}/stages/{stage_instance_id}/complete",
     ): NoCheck(
-        "Human stage completion is authenticated and stage-owner/admin enforced by the Todo service"
+        "The Todo service checks Space membership for BotTeam approvals "
+        "and stage owner/admin for other completions"
     ),
     ("POST", "/openapi/v1/collaboration/tasks/todos/{todo_id}/resume"): NoCheck(
         "Todo resume is authenticated and creator/admin enforced by the Todo service"

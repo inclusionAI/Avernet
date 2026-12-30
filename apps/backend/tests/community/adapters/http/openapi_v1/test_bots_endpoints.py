@@ -427,6 +427,18 @@ def test_list_bots(client):
     assert data["items"][0]["bot_id"] == "b1"
 
 
+@pytest.mark.parametrize("call_type", ["owner", "caller", None])
+def test_online_owned_directory_projects_call_type(client, bot_repo, call_type):
+    bot_repo.list_by_conditions.side_effect = None
+    bot_repo.list_by_conditions.return_value = (
+        1, [{**BOT, "bot_type": "service", "call_type": call_type}],
+    )
+
+    data = _ok(client.get("/openapi/v1/bots", params={"stage": "online"}))
+
+    assert data["items"][0]["call_type"] == call_type
+
+
 def test_list_bots_carries_template_snapshot_and_space(client):
     data = _ok(client.get("/openapi/v1/bots"))
     item = data["items"][0]
@@ -2435,3 +2447,11 @@ def test_startup_script_audit_names_the_application_not_the_delegating_user():
     actor = _audit_actor(app, "alice")
     assert actor != "alice", "an app's write must not read as the user's own"
     assert "7" in actor and "alice" in actor, "name the app, keep who it acted for"
+
+
+def test_first_created_bot_delete_explains_protection(client, svc):
+    svc.delete_bot.side_effect = BotOperationNotAllowedError("不能删除首个创建的 Bot，该 Bot 受保护")
+    response = client.delete("/openapi/v1/bots/protected-bot")
+    assert response.status_code == 409
+    assert response.json()["code"] == 409000
+    assert response.json()["message"] == "该 Bot 是你首个创建的 Bot，受系统保护，无法删除。"

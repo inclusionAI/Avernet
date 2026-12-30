@@ -196,7 +196,6 @@ impl StoreInboxProducer {
     }
     pub(super) fn outcome(&self, c: &AdmissionRecord, d: &Decision, new: bool) -> AdmitOutcome {
         match d {
-            Decision::Rejected => return AdmitOutcome::Quarantined,
             Decision::ContentConflict => return AdmitOutcome::ContentConflict,
             Decision::Accepted => {}
         }
@@ -325,8 +324,7 @@ impl StoreInboxProducer {
                         return Err(StoreError::NotApplied { code: "insufficient_session_lifetime".into() });
                     }
                 }
-                let (_, schedule) = self.schedule(&request.input.sid).await.map_err(|_| unknown(&op))?;
-                let admission = self.new_admission(request, expires_at_ms, schedule.generation, connector)?;
+                let admission = self.new_admission(request, expires_at_ms, connector)?;
                 if let Some(written) = self.save_until(&key, None, &admission, &op, expires_at_ms).await? {
                     return self.advance_from(&key, true, Some((written, admission))).await.map_err(|_| unknown(&op));
                 }

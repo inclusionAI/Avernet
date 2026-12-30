@@ -354,7 +354,7 @@ def test_skill_review_notice_remains_available_via_generic_events(
             WorkOrderAlreadyPendingError("internal pending detail"),
             409,
             409201,
-            "A pending application already exists",
+            "你已有一条待审批的申请，无需重复提交。可在通知中心「我发起的」查看进度。",
         ),
     ],
 )

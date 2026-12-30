@@ -131,6 +131,7 @@ class BotInventoryItem:
     live_version: int | None = None
     internal_status: str | None = None
     edit_lock: ServiceEditLockState | None = None
+    needs_space_migration: bool = False
     # Template identity (engine stays the engine vocabulary; coding identity
     # lives in template_type + the public projection of template_config).
     template_type: str | None = None

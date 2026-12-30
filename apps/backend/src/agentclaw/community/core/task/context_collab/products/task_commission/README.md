@@ -673,15 +673,12 @@ cover nonmutation, authentication, binding isolation/lifecycle, opportunity
 states, application windows and per-opportunity capacity. Product consumer
 cases also assert actual delegation to L5 while retaining product-policy filters.
 
-[Ingress tests](../../../../../../../../tests/community/core/task/context_collab/products/test_task_commission_a2a_ingress.py)
-exercise real HTTP, real signature verification, Task DI, SQLite and failed
-writes. They reject owner/other-Bot/typed-identity/generic-L4 bypass, forged
-claims, cross-tenant input, stale replay and invalid state.
-[Endpoint framework cases](../../../../../../../../tests/community/endpoints/test_task_commission_a2a_endpoints.py)
-also boot the real application/service graph; the
-[product journey](../../../../../../../../tests/community/core/task/context_collab/products/test_task_commission_end_to_end.py)
-deploys `task_commission@2` (Open + Single, omitting domain/workflow) through
-the real catalog seam. Its main case creates one Collet, separately instantiates
+[Product journey tests](../../../../../../../../tests/community/core/task/context_collab/products/test_task_commission_end_to_end.py)
+and its [simulated Bot harness](../../../../../../../../tests/community/core/task/context_collab/products/task_commission_e2e_support.py)
+deploy `task_commission@2` (Open + Single, omitting domain/workflow) through
+the real catalog seam and exercise signed HTTP ingress with signature
+verification, real Task DI and SQLite. Its main case creates one Collet,
+separately instantiates
 one ProductInstance with initial participant/role and input resource bindings,
 then creates/starts root Task at L4 start after admission/selection. It checks
 that ResourceBindings exist before any Task, and that the original input
@@ -714,7 +711,7 @@ idempotency, storage isolation and propagated write failures. Open handles parti
 result submission is L4 Work. PR creation is a local proposal, not a remote PR,
 live Bot/LLM, gateway or artifact-upload test.
 
-[Optional-profile runtime tests](../../../../../../../../tests/community/core/task/context_collab/test_optional_product_profiles.py)
+[L6 runtime contract tests](../../../../../../../../tests/community/core/task/context_collab/test_l6_runtime_contract.py)
 add both-mode no-write rejection, exact machine version, Task/Collet fences,
 metadata corruption and recovery checks. The successful local fixtures explicitly
 declare L2–L5 compatibility only. Source L1 requirements remain unchanged and
@@ -737,20 +734,15 @@ DEPLOY_PROFILE=test .venv/bin/python -m pytest -s -q \
   tests/community/core/task/context_collab/products/test_task_commission_end_to_end.py::test_end_to_end_commission_flow
 
 DEPLOY_PROFILE=test .venv/bin/python -m pytest \
-  tests/community/core/task/context_collab/products/test_task_commission_a2a_ingress.py \
+  tests/community/core/task/context_collab/products/test_task_commission_end_to_end.py \
+  tests/community/core/task/context_collab/products/test_task_commission_open_single.py \
   tests/community/core/task/context_collab/test_l6_runtime_contract.py -q
-DEPLOY_PROFILE=test .venv/bin/python -m pytest \
-  tests/community/endpoints/test_endpoint_runner.py -k 'a2a/task-commission' -q
 ```
 
 Changing the Backend wire, opaque Bot identity, version fences or role rule
 affects trusted clients and generic L4 writers; keep DTOs, the product contract
-and Backend entrypoint tests aligned. Gateway
-[routing regressions](../../../../../../../../../gateway/tests/unit/core/forwarding/test_commission_a2a_routing.py)
-assert that the commission A2A path is not exposed, returns HTTP 404 without
-forwarding, and leaves the Swarm control routes intact. Verification here is
-local HTTP/SQL and Gateway refusal evidence, not deployed multi-service/live-Bot
-interoperability.
+and Backend entrypoint tests aligned. Verification here is local HTTP/SQL
+evidence, not deployed multi-service/live-Bot interoperability.
 
 ## Task authority and compatibility
 

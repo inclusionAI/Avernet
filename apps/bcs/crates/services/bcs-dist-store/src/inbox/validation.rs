@@ -13,7 +13,7 @@ impl StoreInboxProducer {
         encoded_size(r, self.inner.config.max_input_bytes)
             .map_err(|_| invalid("input_byte_budget"))?;
         let i = &r.input;
-        if i.schema_version != 1 {
+        if i.schema_version != INBOX_SCHEMA_VERSION {
             return Err(StoreError::UnsupportedFormat {
                 format: i.schema_version,
             });
@@ -122,8 +122,8 @@ impl StoreInboxProducer {
                 return Err(invalid("task_identity_mismatch"));
             }
             if t.content.status != TaskStatus::Submitted
+                || !t.content.detail.is_empty()
                 || t.source_commit != CommitSeq(0)
-                || !t.content.interactions.is_empty()
                 || t.content.result_ref.is_some()
                 || t.output_usage != OutputUsage::default()
                 || t.snapshot_event_id.is_some()
@@ -168,14 +168,7 @@ impl StoreInboxProducer {
     }
 }
 pub(super) fn critical(kind: &AgentEventKind) -> bool {
-    matches!(
-        kind,
-        AgentEventKind::InputRequired { .. }
-            | AgentEventKind::ContextBound { .. }
-            | AgentEventKind::AuthRequired { .. }
-            | AgentEventKind::Final
-            | AgentEventKind::Error
-    )
+    kind.reliable()
 }
 
 pub(super) fn request_digest(
@@ -198,37 +191,29 @@ pub(super) fn request_digest(
             {
                 KeyEvent::ContextBound
             }
-            (AgentEventKind::Final, None) => KeyEvent::Final,
-            (AgentEventKind::Error, None) => KeyEvent::Error,
-            (AgentEventKind::InputRequired { interaction }, Some(n))
-                if n > 0
-                    && *interaction
-                        == connector::interaction_id(&event.did, KeyEvent::InputRequired(n)) =>
-            {
-                KeyEvent::InputRequired(n)
-            }
-            (AgentEventKind::AuthRequired { interaction }, Some(n))
-                if n > 0
-                    && *interaction
-                        == connector::interaction_id(&event.did, KeyEvent::AuthRequired(n)) =>
-            {
-                KeyEvent::AuthRequired(n)
-            }
+            (AgentEventKind::Terminal { status: TerminalStatus::Completed }, None) => KeyEvent::Final,
+            (AgentEventKind::Terminal { .. }, None) => KeyEvent::Error,
+            (AgentEventKind::Waiting { status: TaskStatus::InputRequired }, Some(n)) if n > 0 => KeyEvent::InputRequired(n),
+            (AgentEventKind::Waiting { status: TaskStatus::AuthRequired }, Some(n)) if n > 0 => KeyEvent::AuthRequired(n),
             _ => return Err(invalid("connector_event_identity")),
         };
         if r.input.input_id != connector::key_input_id(&event.did, key) || id.state.len() > 256 {
             return Err(invalid("connector_input_identity"));
         }
-        if let Payload::Inline(value) = &event.payload
-            && value.get("state").and_then(|v| v.as_str()).unwrap_or("") != id.state
-        {
+        if event.kind.state_word() != id.state
+            || matches!(&event.payload, Payload::Inline(frame) if !connector::matches_frame(&event.kind, frame))
+            || (event.retry_refused && !matches!(key, KeyEvent::InputRequired(_))) {
             return Err(invalid("connector_event_state"));
         }
         let value = match &event.kind {
             AgentEventKind::ContextBound { context_id } => context_id,
             _ => &id.state,
         };
-        return Ok(connector::key_digest(&event.did, key, value));
+        if matches!(event.payload, Payload::Inline(_))
+            && key.round().and_then(|_| connector::wait_digest(&event.payload)) != id.waiting_message {
+            return Err(invalid("connector_wait_digest"));
+        }
+        return Ok(connector::report_digest(&event.did, key, value, id.waiting_message.as_ref()));
     }
     let mut identity = encode_json(r)?;
     // Derived exclusively from the frozen receipt and immutable Session limits.

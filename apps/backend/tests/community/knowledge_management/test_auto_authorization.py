@@ -43,8 +43,11 @@ class ControlledGrants:
         self.values, self.calls = {}, []
         self.catalogs = {1: ["kb-a", "kb-off"], 2: ["kb-b"]}
         self.lose_reply = False
+        self.missing_spaces = set()
 
     def catalog(self, *, space_id, cursor, limit):
+        if space_id in self.missing_spaces:
+            raise KnowledgeManagementError("KNOWLEDGE_REMOTE_NOT_FOUND")
         keys = [key for key in self.catalogs[space_id] if key > cursor]
         return {
             "items": [
@@ -284,6 +287,18 @@ def test_first_enable_grants_existing_bot_regardless_of_history(system, previous
     state = s.gateway.values[("kb-a", "bot", "owner")]
     assert state["granted"] is True
     assert len(s.gateway.calls) == calls + (previous is not True)
+
+
+def test_missing_old_space_catalog_does_not_block_new_space_grant(system):
+    s = system
+    enable(s)
+    create(s, space_id=2)
+    s.gateway.missing_spaces.add(2)
+
+    s.bots.update_space_by_owner(bot_id="bot", owner_id="owner", space_id=1)
+    drain(s, transitions(s)[-1])
+
+    assert s.gateway.values[("kb-a", "bot", "owner")]["granted"]
 
 
 def test_create_move_delete_revoke_off_library_and_reentry(system):

@@ -250,10 +250,6 @@ impl TaskPublisherPort for Script {
     ) -> Result<PublishOutcome, StoreError> {
         self.call("TaskPublisherPort::publish", (request,))
     }
-
-    async fn trim(&self, request: RetentionRequest) -> Result<TrimOutcome, StoreError> {
-        self.call("TaskPublisherPort::trim", (request,))
-    }
 }
 
 #[async_trait]
@@ -386,12 +382,19 @@ impl CommandFeedPort for Script {
         self.call("CommandFeedPort::receive", (max, timeout))
     }
 
-    async fn ack(&mut self, delivery: &CommandDelivery) -> Result<(), StoreError> {
-        self.call("CommandFeedPort::ack", (delivery,))
+    fn assign(&mut self, assignments: &[PartitionAssignment]) {
+        self.call::<()>("CommandFeedPort::assign", (assignments,))
     }
 
-    fn assign(&mut self, partitions: &[u32]) {
-        self.call::<()>("CommandFeedPort::assign", (partitions,))
+    fn mark_handled(
+        &mut self,
+        delivery: &CommandDelivery,
+    ) -> Option<(ShardClaim, String)> {
+        self.call("CommandFeedPort::mark_handled", (delivery,))
+    }
+
+    fn handled_cursor(&self, partition: u32) -> Option<(ShardClaim, String)> {
+        self.call("CommandFeedPort::handled_cursor", (partition,))
     }
 }
 

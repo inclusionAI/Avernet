@@ -47,7 +47,8 @@ async fn an_admission_is_found_by_task_id_with_its_session_and_shard() {
     let events = Events::default();
     let receipt = async {
         let p = ports();
-        let c = core(&p);
+        let (tx, admissions) = std::sync::mpsc::channel();
+        let c = core(&p).with_admission_observer(move |receipt| { let _ = tx.send(receipt.tid.clone()); });
         let command = AdmitTaskCommand {
             received_at: None,
             input: envelope(TID, "in-1", user_body("secret message body")),
@@ -56,6 +57,7 @@ async fn an_admission_is_found_by_task_id_with_its_session_and_shard() {
         };
         let CoreAdmission(receipt) = c.admit(&scope(), command.clone()).await.unwrap();
         c.admit(&scope(), command).await.unwrap();
+        assert_eq!(admissions.try_iter().collect::<Vec<_>>(), vec![receipt.tid.clone()]);
         receipt
     }
     .with_subscriber(events.clone())

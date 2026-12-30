@@ -11,6 +11,15 @@ Intermediate callbacks freeze their own hop before the first append. Repeated
 attempts send the same fields. The Inbox major is a generation and the minor
 can advance on collision. Neither supplies the message creation time.
 
+[Inbox codec](../codec/inbox.rs) requires `INBOX_SCHEMA_VERSION = 2`. The
+reader checks the envelope version on both stream replay and admission repair.
+Drain old tasks and pending questions before changing namespaces. Upgrade
+producers and consumers together. Keep the previous namespace for rollback.
+
+For bounded metric labels use `KeyLayout::key_family` on encoded keys.
+It returns a static family or `other` and never returns user input. This
+classification has no role in validating keys or choosing a storage route.
+
 ## Direct A2A session lifetime
 
 The host can set `WorkerTaskAdmission::with_direct_a2a_session_ttl(seconds)`
@@ -22,7 +31,8 @@ the creator stops before publishing the spec. Matching retries use the
 original record. New tasks must have their entire frozen task timeout left.
 Reading, continuing, cancelling, settling and taking over never extend the deadline.
 
-The [key layout](../layout.rs) retains the `bcn:v1` prefix. The table covers
+The [key layout](../layout.rs) retains the `bcn:v1` prefix and defines 22 key
+families, counting shard and partition owners separately. The table covers
 the primary runtime paths, including helper writes during recovery.
 
 | Key family | Roles and operations | Lifetime |
@@ -30,12 +40,11 @@ the primary runtime paths, including helper writes during recovery.
 | [`external-session`](#external-session-directory) | Gateway reserves a caller-provided context before Cell routing. | Session |
 | `spec`, `schedule` | Gateway creates the spec and activates input. Worker reads the spec and updates scheduling. Connector reads the spec and activates callbacks. | Session |
 | `admission`, `inbox` | Gateway submits caller input. Connector reports agent input. Worker consumes, repairs and can submit supervision results. | Session |
-| `ckpt`, `control-attempt` including `isolation` and `recovery`, `closure` including `certificate` | Worker owns checkpoint CAS, control and recovery evidence. Admission can consult checkpoint state. | Session |
+| `ckpt` | Worker seals the owner, commits state and outbox by CAS, and loads takeover evidence. | Session |
 | `task`, `ev`, `task-terminal-append`, `effect-completion` | Gateway creates initial tasks and reads output. Admission reads the `ev` tail once per new task and stores it as the task's [output baseline](../task_feed/README.md). Worker publishes and replays. Connector validates callback tasks. | Session |
-| `task-retention`, `output-trim` | TaskFeed persists trim progress and consults it for replay. | Session |
 | `disp` | Worker creates and supervises dispatches. Connector claims and updates execution. | Session |
 | `cell-gen`, shard and partition `owner`, `dispatch-scan` | Cell writers, Worker and Connector coordinate ownership and scan progress. | Persistent |
-| `member` per instance, `members` per role | Worker and Connector maintain membership. | 30-day lease retention per instance, persistent index with member cleanup |
+| `member` per instance, `members` per role | Worker and Connector maintain membership. | 30 days by default, at least 29 days after an opted-in short renewal, persistent index with member cleanup |
 | `active`, `sched`, `held` | Inbox writers publish discovery. Worker scans discovery and supervision. Connector maintains held calls. | Persistent indexes, expire individual members during scans |
 | `wake`, `cmd` | Inbox writers notify Workers. Worker notifies Connectors. | Existing length limits |
 
@@ -50,6 +59,9 @@ Immutable SQL Result and Blob storage keeps its own lifecycle. The
 and expiring checkpoints.
 
 Session keys use [fixed expiry](../../../../plugin-api/bcs-store-api/README.md#fixed-expiry).
+The complete `ev` history and replay receipts share this deadline. Only
+`cmd` and `wake` use length limits. Independent deletion or early eviction
+of output can break reconnect and Worker recovery.
 The Worker shares the acquired spec with the processor. Composed stores
 share a bounded deadline cache and can reload the spec on a cold access.
 Use `CoordinationStore::require_session_spec()` in a session-backed host.
@@ -60,7 +72,10 @@ At expiry, execution, recovery, replay and deduplication may all become
 unavailable. Use a fresh `messageId` for a new session. Reusing the first
 message can yield the same identifiers and has no success guarantee.
 Upgrade Gateway, Worker, Connector and providers together in a clean namespace.
-This layout has no old-record reader or migration, even with expiry disabled.
+Drain outstanding work before switching. The store rejects old schedules and
+admission records with gate generations, and checkpoints with isolation metadata.
+Rollback requires matching binaries and a compatible namespace. There is no
+in-place migration or automatic deletion of historical records, even with expiry disabled.
 The [Direct chain tests](../../../bcs-dist-worker/tests/direct_a2a_chain.rs)
 exercise admission, streaming, continuation, cancellation, expiry and index cleanup.
 
@@ -95,7 +110,7 @@ cover these counts, races, timeout recovery, scope isolation and expiry.
 1. Validate the authenticated scope, session/task identity, request digest and
    physical encoded-size limits.
 2. Create the admission document with document CAS. The document stores the
-   request, generation, phase, schedule registration, append attempts, Inbox
+   request, phase, schedule registration, append attempts, Inbox
    position and final decision. There is no shard-wide admission root, sequence
    journal, intent document or canonical document.
 3. Register the admission key in the Session schedule, then create the frozen
@@ -118,12 +133,33 @@ cover these counts, races, timeout recovery, scope isolation and expiry.
    Confirmed idle settlement already covers that input; Duplicate never revives
    completed work. Reading a durable decision ends its transition episode:
    publication and slot release then each have an independent 500ms EQ episode,
-   not shortened by the preceding admission read. Failure/conflict exits rather
-   than refreshing these budgets. Slot-pressure helping retains its one-foreign-
-   admission, twelve-visit/500ms transition bound, followed only for a durable
-   decision by those two bounded completion operations.
-   An unconfirmed publication returns `OutcomeUnknown`; the wake stream remains
-   an optional accelerator whose failure does not revoke confirmed discovery.
+   not shortened by the preceding admission read. Slot-pressure helping retains
+   its one-foreign-admission, twelve-visit/500ms transition bound, followed only
+   for a durable decision by those two bounded completion operations.
+
+   Publication reads the schedule, adds the `(sid, activation, expires_at_ms)`
+   member to `active`, then replaces the schedule with `retire_before =
+   activation`. Another writer can replace the schedule in between: a second
+   admission on the Session, an intermediate agent event, or the Worker's
+   observation or settlement. That lost replace is an ordinary conflict. The
+   publisher backs off and reads the schedule again inside the same episode.
+   If `retire_before == activation`, the newer writer already confirmed
+   coverage and publication succeeds. Otherwise it publishes the revision it
+   now reads and replaces again. The episode keeps its limit of eight attempts
+   and 500ms and is never refreshed, so one publication costs at most eight
+   schedule reads, eight index writes and eight schedule replaces. A retry
+   neither appends to the Inbox nor activates the schedule, and success is
+   returned only after the revision read last is covered. An index member
+   written for an overtaken revision stays below `retire_before`, and a
+   discovery scan retires it by exact value. Intermediate appends and
+   future-check settlement publish through the same step.
+
+   An accepted admission is still answered `OutcomeUnknown` when the episode's
+   attempts or time are used up, or when a schedule read, the index write or
+   the schedule replace fails or times out. Those failures end the episode at
+   once. Retrying the same input resumes at this step and returns `Duplicate`.
+   The wake stream remains an optional accelerator whose failure does not
+   revoke confirmed discovery.
 
 An unconfirmed request can still execute. Retrying the same scoped InputId
 resumes its original admission; creating the document alone does not guarantee
@@ -138,8 +174,7 @@ background completion. No later accepted input may depend on that retry:
   capacity. Further attempts rotate through eligible slots. A confirmed conflict
   with an existing SessionSpec or Task identity records `ContentConflict` in the
   slot before copying the decision to the admission document and releasing the
-  slot. It does not append or activate the input. Only the closure provider may
-  release a closed-generation Start; capacity pressure is never proof of completion.
+  slot. It does not append or activate the input.
 
 Neither path scans other Sessions or requires a shard journal.
 
@@ -267,7 +302,7 @@ This provider retains the physical Inbox log.
 
 ### Streaming Delta and terminal returns
 
-Each successful Delta appends its own Inbox row, invalidates the previous drain
+Each successful `ArtifactDelta` appends its own Inbox row, invalidates the previous drain
 observation, and confirms revision-qualified `active` publication. The producer
 never takes a pending timer or cached spec as evidence that a Session is still
 registered. This matters when a Worker settles idle between chunks: a lost or
@@ -279,7 +314,7 @@ on producer clones. Its deadline starts at the first deferred Delta and does not
 slide; silence still flushes the last batch. The batch closes **before** issuing
 wake IO so an append racing that write starts its own window. Up to 128 detached
 jobs can wait or write; at capacity the caller drives its SID's timer rather
-than spawning more jobs or sending per-chunk wakes. `Final` and `Error` bypass
+than spawning more jobs or sending per-chunk wakes. All `Terminal` outcomes bypass
 the timer; Connector admission attempts a wake after confirming durable coverage,
 including a retry completing interrupted publication. Other intermediate kinds
 retain their immediate wakes. Wake delivery is best effort, not a 50 ms SLA.
@@ -299,24 +334,6 @@ The [producer tests](../../tests/streaming_wake.rs) cover a stale settle, idle
 retirement followed by new input, and ordered recovery from a committed cursor
 with all later wakes lost. The [Connector return test](../../../bcs-dist-connector/tests/streaming_return.rs)
 checks that durable terminal admission and its wake attempt precede dispatch finish.
-
-## Closure and recovery
-
-Closure checks Session-local schedule/checkpoint state, settles closed-generation
-Start slots and scans the Inbox through a fixed tail beyond the consumed
-checkpoint prefix. Accepted Starts and checkpoint tasks require verified terminal
-evidence. The Store rechecks the checkpoint before persisting a certificate
-bound to the Session, closed generation and isolation operation. Recovery
-requires the exact stored certificate before reopening at the next generation.
-
-There is no shard-wide admission journal, maintenance round or retained-history
-observation.
-
-Closure progress and certificate documents no longer carry journal state. The
-active index now uses revision-qualified members instead of plain Session IDs.
-Use a fresh distributed namespace and rebuild consumers and providers together;
-rolling mixed versions and migration of old closure or active-index state are
-not supported.
 
 ## Retained limits
 

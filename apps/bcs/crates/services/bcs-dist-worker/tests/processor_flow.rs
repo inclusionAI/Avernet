@@ -44,7 +44,7 @@ fn next_commit(session: &AcquiredSession) -> CommitRequest {
         hop: Default::default(),
         id: EventId { commit: seq, index: NonZeroU32::MIN },
         tid: Tid(format!("{}.task", session.ownership.sid.0)),
-        body: OutputBody::Status { status: TaskStatus::Working, interactions: vec![] },
+        body: OutputBody::Status { status: TaskStatus::Working, detail: Default::default() },
     };
     let previous = candidate.last_event_id;
     candidate.last_event_id = Some(event.id);
@@ -66,9 +66,6 @@ fn next_commit(session: &AcquiredSession) -> CommitRequest {
         }],
     });
     CommitRequest {
-        purpose: CommitPurpose::Ordinary {
-            control_revision: 0,
-        },
         owner: session.ownership.clone(),
         expected_commit_seq: session.envelope.checkpoint.commit_seq,
         commit_id,

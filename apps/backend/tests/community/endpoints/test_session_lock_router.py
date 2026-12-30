@@ -6,10 +6,6 @@ Tests the following endpoints from ``adapters/http/bot_collaborator/router.py``:
 - POST /api/bot/collaborator/session-lock/steal
 - GET  /api/bot/collaborator/session-lock/info
 
-Session-lock endpoints do NOT mount CollaboratorPermissionInterceptor (the
-design uses front-end + engine chat.send enforcement instead), so the seed
-only needs a bot and users — no collaborator record required for these
-endpoints to function.
 """
 from __future__ import annotations
 
@@ -17,7 +13,7 @@ from __future__ import annotations
 from agentclaw.community.core.bot_collaborator.services.collaborator_lock_service import CollaboratorLockService
 from agentclaw.community.core.repository.implementations.bot.bot import BotRepository
 from tests.community.factories.access import make_staff_user
-from tests.community.factories.bot_collaborator import make_bot
+from tests.community.factories.bot_collaborator import make_bot, make_collaborator
 from tests.community.framework import (
     CaseInput,
     ExpectError,
@@ -32,14 +28,9 @@ from tests.community.framework import (
 
 
 def _seed_bot_for_session_lock(world):
-    """Seed a bot and users for session-lock tests.
-
-    Uses bot_type="service" so make_collaborator would work if needed.
-    Session-lock endpoints don't require collaborators; we just need the
-    bot and lock service to be functional.
-    """
     make_staff_user(world, user_id="u_owner")
     make_staff_user(world, user_id="u_member")
+    make_staff_user(world, user_id="u_other")
     make_bot(
         world,
         bot_id="app_test",
@@ -48,6 +39,7 @@ def _seed_bot_for_session_lock(world):
         bot_type="service",
         status="ACTIVE",
     )
+    make_collaborator(world, bot_id="app_test", user_id="u_member", role="member")
 
 
 def _seed_bot_with_session_lock(world):
@@ -546,3 +538,22 @@ def session_lock_steal_bot_not_found():
 )
 def session_lock_info_bot_not_found():
     """A missing Bot is reported as a business not-found error."""
+
+
+@endpoint_test(
+    method="POST",
+    path="/api/bot/collaborator/session-lock/steal",
+    scenario="non_member_denied",
+    input=CaseInput(
+        headers={"x-user-id": "u_other"},
+        json_body={"bot_id": "app_test", "owner_id": "u_owner", "session_id": "sess_001"},
+    ),
+    seed=_seed_bot_with_session_lock,
+    expect=ExpectError(
+        status=200,
+        json_contains={"success": False, "error_code": 403, "data": None},
+    ),
+    extra_assertions=(_assert_session_lock_holder_is("u_owner"),),
+)
+def session_lock_steal_non_member_denied():
+    """Reject a non-member without changing the holder."""

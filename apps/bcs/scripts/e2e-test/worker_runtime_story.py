@@ -238,14 +238,12 @@ def run(h, checks):
     checks.append('cancel_independent_of_runner')
     from worker_runtime_dispatch_story import run as run_dispatch
     run_dispatch(h, checks)
-    # The test runner's legacy "quarantine" mode returns a decision for the wrong task.
+    # The test runner returns a decision for the wrong task.
     sid, tid = 's0001.invalid-decision', 's0001.invalid-decision.task'
-    h.call('admit', sid=sid, tid=tid, id=sid + '.start', payload={'mode': 'quarantine'})
+    h.call('admit', sid=sid, tid=tid, id=sid + '.start', payload={'mode': 'invalid-decision'})
     h.status(tid, 'failed')
     assert h.call('archive', tid=tid)['result'] == {
         'kind': 'inline', 'value': {'code': 'RunnerInvalidDecision'}}
-    assert h.call('isolation', sid=sid)['control']['mode']['kind'] == 'normal'
-    h.call('isolation', sid=sid, wrong_actor=True, error='forbidden')
     new_tid = sid + '.next'
     h.call('admit', sid=sid, tid=new_tid, id=new_tid + '.start', payload={'mode': 'finish'})
     h.status(new_tid, 'completed')
@@ -261,6 +259,11 @@ def run(h, checks):
     h.call('admit', sid=sid, tid=tid, id=sid + '.start', payload={'mode': 'hold'})
     h.status(tid, 'working')
     prior = h.call('checkpoint', sid=sid)
+    activity = h.call('task_activity', tid=tid)
+    assert activity['started'] == activity['finished'] > 0, activity
+    assert activity['resident'] == activity['latest'] == 'running', activity
+    assert activity['age_ms'] is not None, activity
+    assert {'ckpt', 'inbox', 'task', 'ev'} <= set(activity['key_families']), activity
     h.call('stop_worker', index=0)
     h.call('advance_store_clock', millis=2000)
     h.call('trace_worker_session', sid=sid, start=True)
@@ -272,6 +275,10 @@ def run(h, checks):
     before_cancel = recovered[:recovered.index('inbox.read')]
     assert 'checkpoint.read' in before_cancel and 'checkpoint.write' not in before_cancel, recovered
     assert h.call('checkpoint', sid=sid)['owner'] != prior['owner']
+    successor = h.call('task_activity', tid=tid)
+    assert successor['recovery'] == ['discovered', 'acquired', 'resumed'], successor
+    assert successor['resident'] is None and successor['latest'] == 'terminal_published', successor
+    assert successor['started'] == successor['finished'] > 0, successor
     checks.append('memory_store_worker_takeover')
     sid, tid = 's0001.handoff', 's0001.handoff.task'
     h.call('trace_worker_session', sid=sid, start=True)
@@ -291,14 +298,11 @@ def run(h, checks):
 
     # Run last: the diagnostic intentionally leaves the input available for retry.
     sid, tid = 's0001.unsupported-format', 's0001.unsupported-format.task'
-    h.call('admit', sid=sid, tid=tid, id=sid + '.start', payload={'mode': 'blocked'})
+    h.call('admit', sid=sid, tid=tid, id=sid + '.start', payload={'mode': 'unsupported-format'})
     h.wait_for_processor_error('runner_unsupported_format')
-    control = h.call('isolation', sid=sid)['control']
-    assert control['mode']['kind'] == 'normal' and control['active_attempt'] is None, control
     assert h.call('checkpoint', sid=sid)['checkpoint']['consumed'] is None
     assert h.call('snapshot', tid=tid)['content']['status'] == 'submitted'
     assert h.call('archive', tid=tid) is None
-    h.call('isolation', sid=sid, wrong_actor=True, error='forbidden')
     new_tid = sid + '.next'
     admitted = h.call('admit', sid=sid, tid=new_tid, id=new_tid + '.start', payload={'mode': 'finish'})
     assert admitted.startswith('Accepted'), admitted

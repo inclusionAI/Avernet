@@ -247,6 +247,9 @@ const BotWorkshopPage: React.FC = () => {
           members={workshop.access.members}
           autoApproveEditorRequests={workshop.access.autoApproveEditorRequests}
           policyError={workshop.access.policyError}
+          migrationError={workshop.access.migrationError}
+          createdSpace={workshop.access.createdSpace}
+          addedMigrationMemberIds={workshop.access.addedMigrationMemberIds}
           onClose={workshop.closeAccess}
           onChangeSpace={workshop.changeSpace}
           onCreateTeamAndChangeSpace={workshop.createTeamAndChangeSpace}

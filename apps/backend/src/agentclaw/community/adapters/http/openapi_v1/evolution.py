@@ -41,6 +41,7 @@ from .contracts import Envelope
 from .dependencies import Principal, require_principal
 from .engine_runtime.params import OwnerIdDep
 from .error_decorator import envelope_errors
+from .errors import BackendRsiDisabledError
 from .evolution_offline import RunProvider, admitted_scope, dispatch
 from .principal import ActingCallerDep, UserIdDep, call_user
 from .response_envelopes import envelope
@@ -60,7 +61,7 @@ DraftService = Annotated[
 
 def require_backend(config: ConfigDep) -> EvolutionControlConfig:
     if config.catalog_source != "backend":
-        raise HTTPException(503, "Backend RSI is not enabled")
+        raise BackendRsiDisabledError()
     return config
 
 

@@ -9,6 +9,7 @@ database credentials or querying live production stores.
 from __future__ import annotations
 
 import hashlib
+import re
 import json
 import time
 from collections.abc import Callable
@@ -18,6 +19,7 @@ from typing import Any, Protocol, runtime_checkable
 
 from avernet_genome.gene_paths import persona_path, resource_path, skill_path
 
+from agentclaw.community.core.agentswarm.runtime.security import redact_pii
 from agentclaw.community.core.bot_chat.log_database import log_operation
 from agentclaw.community.core.bot_genome.genome_registry_protocol import (
     GenomeRegistryProtocol,
@@ -54,6 +56,7 @@ class BotExperienceSnapshotSpec:
     draft_only: bool = False
     draft_base: str | None = None
     active_base: str | None = None
+    publication: dict[str, int | str | list[str] | None] | None = None
 
 
 @runtime_checkable
@@ -83,6 +86,21 @@ def _serialize_model(obj: Any) -> dict[str, Any]:
     if hasattr(obj, "__dict__"):
         return {k: v for k, v in obj.__dict__.items() if not k.startswith("_")}
     return {"value": str(obj)}
+
+
+# Never send trace metadata, device details or tool payloads to a strategy.
+_PRIVATE = re.compile(
+    r"(?i)(?:bearer\s+\S+|(?:authorization|cookie|password|secret|token|api[_-]?key)"
+    r"""["']?\s*[:=]\s*[^\r\n]+|sk-[a-z0-9_-]{12,}|[\w.+-]+@[\w.-]+\.\w+|1[3-9]\d{9})"""
+)
+
+
+def _project(item, fields):
+    return {
+        key: redact_pii(_PRIVATE.sub("[redacted]", str(item[key])[:4096]))[:2048]
+        for key in fields
+        if item.get(key) is not None
+    }
 
 
 def _write_jsonl(path: Path, records: list[dict[str, Any]]) -> None:
@@ -153,12 +171,14 @@ class DefaultBotExperienceExporter:
         *,
         chat_repo: BotChatDbRepositoryProtocol | None = None,
         genome_registry: GenomeRegistryProtocol | None = None,
+        include_document: Callable[[str], bool] | None = None,
         feedback_loader: Callable[[BotExperienceSnapshotSpec], list[dict[str, Any]]]
         | None = None,
     ) -> None:
         self._chat_repo = chat_repo
         self._genome_registry = genome_registry
         self._feedback_loader = feedback_loader
+        self._include_document = include_document
 
     @log_operation()
     def _export_sessions(
@@ -192,6 +212,16 @@ class DefaultBotExperienceExporter:
         for row in rows[: max(0, spec.limit)]:
             entry = _serialize_model(row)
             trace_id = str(entry.get("trace_id") or entry.get("id") or "").strip()
+            if spec.draft_only:
+                if entry.get("bot_id") != spec.bot_id:
+                    raise PermissionError("unbound Bot trace")
+                records.append(
+                    {
+                        "id": hashlib.sha256(trace_id.encode()).hexdigest()[:24],
+                        **_project(entry, ("input", "output_preview", "status")),
+                    }
+                )
+                continue
             if trace_id:
                 obs_list = (
                     self._chat_repo.list_ocb_observations(trace_id)
@@ -216,6 +246,16 @@ class DefaultBotExperienceExporter:
             _serialize_model(item)
             for item in self._feedback_loader(spec)[: max(0, spec.limit)]
         ]
+        if spec.draft_only:
+            fields = (
+                "id",
+                "feedback_type",
+                "reason",
+                "comment",
+                "user_message_content",
+                "message_content",
+            )
+            records = [_project(item, fields) for item in records]
         _write_jsonl(experience_dir / "feedback.jsonl", records)
         return len(records)
 
@@ -239,7 +279,14 @@ class DefaultBotExperienceExporter:
             files = genome_text_files(
                 rev.spec, lambda digest: self._genome_registry.read_content(bot, digest)
             )
+            # Keep all hashes for revision verification. Filter before writing any document bytes.
+            written = 0
             for path, data in files.items():
+                if self._include_document is not None and not self._include_document(
+                    path
+                ):
+                    continue
+                written += 1
                 target = files_dir / path
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(data)
@@ -254,7 +301,7 @@ class DefaultBotExperienceExporter:
             (genome_dir / "manifest.json").write_text(
                 json.dumps(manifest, sort_keys=True), encoding="utf-8"
             )
-            return len(files)
+            return written
 
         written = 0
         for persona in getattr(rev.spec, "persona", ()) or ():
@@ -275,7 +322,7 @@ class DefaultBotExperienceExporter:
             ):
                 continue
             blob = self._genome_registry.read_content(bot, skill.digest)
-            for sub_rel, sub_bytes in (decode_tree_bytes(blob) or ()):
+            for sub_rel, sub_bytes in decode_tree_bytes(blob) or ():
                 if len(sub_bytes) > _MAX_GENOME_FILE_BYTES:
                     continue
                 rel = _safe_rel_posix(f"skills/{skill.name}/{sub_rel}")

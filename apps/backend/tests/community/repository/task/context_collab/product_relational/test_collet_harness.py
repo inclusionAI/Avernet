@@ -134,12 +134,12 @@ async def test_strict_thresholds_and_six_hour_priority(
 @pytest.mark.parametrize(
     ("created_age", "eligible"),
     [
-        (timedelta(hours=12) - timedelta(seconds=1), True),
-        (timedelta(hours=12), True),
-        (timedelta(hours=12, seconds=1), False),
+        (timedelta(days=7) - timedelta(seconds=1), True),
+        (timedelta(days=7), True),
+        (timedelta(days=7, seconds=1), False),
     ],
 )
-async def test_all_actions_require_creation_within_inclusive_twelve_hour_window(
+async def test_all_actions_require_creation_within_inclusive_seven_day_window(
     supervised, status, idle, expected, created_age, eligible
 ):
     h = supervised
@@ -193,7 +193,7 @@ async def test_creation_window_is_rechecked_after_scan_and_before_delivery(
 ):
     h = supervised
     age_state(h, timedelta(hours=7))
-    age_creation(h, timedelta(hours=12) - timedelta(seconds=1))
+    age_creation(h, timedelta(days=7) - timedelta(seconds=1))
     times = (
         [NOW, NOW, NOW, NOW + timedelta(seconds=2)]
         if expire_before_delivery
@@ -220,6 +220,7 @@ async def test_creation_window_is_rechecked_after_scan_and_before_delivery(
     assert len(outcomes) == int(expire_before_delivery)
     if expire_before_delivery:
         assert json.loads(outcomes[0][1])["outcome"] == "skipped"
+        assert json.loads(outcomes[0][1])["detail"] == "stale_before_delivery"
 
 
 @pytest.mark.asyncio
@@ -229,7 +230,7 @@ async def test_human_interaction_does_not_renew_creation_window(supervised):
     with actor_context_scope(h.owner):
         await h.products.interactive(h.rollout.rollout_id, "human-input", "progress?")
     age_activity(h, timedelta(hours=3), timedelta(hours=3))
-    age_creation(h, timedelta(hours=13))
+    age_creation(h, timedelta(days=7, hours=1))
     h.bot.send_message.reset_mock()
     assert (await h.harness.run_once())["scanned"] == 0
     with actor_context_scope(HARNESS_ACTOR):
@@ -248,7 +249,7 @@ async def test_creation_filter_applies_before_keyset_page_limit(online):
             if row.event_kind == "product_runtime.collet.created" and (
                 row.collab_context_id != f"product-v2:{histories[-1].collet.id}"
             ):
-                row.gmt_create = NOW - timedelta(hours=13)
+                row.gmt_create = NOW - timedelta(days=7, hours=1)
     calls = AsyncMock(return_value=InteractiveResult(A.DO_NOTHING, "ack"))
     harness = ColletHarness(
         SqlColletHarnessRepository(h.repo),
@@ -567,7 +568,7 @@ async def test_successor_rollout_does_not_renew_creation_window(supervised):
     # but the original Collet is too old for any harness action.
     age_state(h, timedelta(hours=3))
     age_activity(h, timedelta(hours=3), timedelta(hours=3))
-    age_creation(h, timedelta(hours=13))
+    age_creation(h, timedelta(days=7, hours=1))
     h.bot.send_message.reset_mock()
     assert (await h.harness.run_once())["scanned"] == 0
     with actor_context_scope(HARNESS_ACTOR):

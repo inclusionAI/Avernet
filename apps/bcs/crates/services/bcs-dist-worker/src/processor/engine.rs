@@ -8,7 +8,7 @@ use bcs_service_api::{
     core::{dist_projection::OutputProjectionCoreService, dist_runner::DistRunnerCoreService},
     port::{
         repo::distributed::{
-            admission::*, budget::*, common::*, control::*, dispatch::*, inbox::*, result::*,
+            budget::*, common::*, dispatch::*, inbox::*, result::*,
             session::*, task_feed::*,
         },
     },
@@ -23,8 +23,6 @@ use tokio::sync::Mutex;
 /// belongs to the Worker processor. `run` also owns coordination/heartbeat loops.
 pub struct ProcessorPorts {
     pub scan_budget: Arc<dyn ScanBudgetPort>,
-    pub control: Arc<dyn SessionControlPort>,
-    pub admission: Arc<dyn AdmissionClosurePort>,
     pub runner: Arc<dyn DistRunnerCoreService>,
     pub projection: Arc<dyn OutputProjectionCoreService>,
     pub tasks: Arc<dyn TaskReaderPort>,
@@ -42,10 +40,10 @@ pub struct ProcessorConfig {
     pub cancel_grace: Duration,
     pub poll_interval: Duration,
     pub retry_delay: Duration,
-    /// Temporary remote Thinking is lossy above this per-Worker token rate.
+    /// Legacy runners only. Direct A2A uses a per-stream byte budget before Inbox admission.
     pub thinking_events_per_second: u32,
     pub max_commits_per_turn: u32,
-    /// Reserved for the actual provider envelope/control metadata, above the
+    /// Reserved for the actual provider envelope metadata, above the
     /// Task's separate finalization reserve. Checked again after digest encoding.
     pub envelope_reserve_bytes: usize,
 }
@@ -68,15 +66,12 @@ pub(super) struct Prepared {
     pub candidate: Checkpoint,
     pub finalizing: bool,
     pub id: CommitId,
-    pub purpose: CommitPurpose,
 }
 pub(super) struct Slot {
     pub timing: super::timing::SlotTiming,
     pub acquired: AcquiredSession,
     pub commits_since_yield: u32,
-    pub control: Option<ControlSnapshot>,
-    pub risk_outcome: Option<(AttemptIdentity, AttemptOutcome)>,
-    pub risk_begin: Option<(AttemptIdentity, ReplayIdentity, u64)>,
+    pub head_verified: bool,
     pub spec: Arc<SessionSpec>,
     pub mode_config: Option<Arc<dyn std::any::Any + Send + Sync>>,
     pub dispatch_specs: BTreeMap<Did, DispatchSpec>,
@@ -86,7 +81,6 @@ pub(super) struct Slot {
     /// Last Task snapshot publication observed by this slot; recovery starts cold.
     pub last_publication: Option<(Tid, CommitSeq)>,
     pub replay: Option<ReplayProgress>,
-    pub blocked_dispatch_next: usize,
     pub input: Option<SessionBatch>,
     pub delivery_valid: bool,
     pub reader_paused: bool,
@@ -113,9 +107,7 @@ impl Slot {
             effects_pending: acquired.envelope.checkpoint.outbox.is_some(),
             acquired,
             commits_since_yield: 0,
-            control: None,
-            risk_outcome: None,
-            risk_begin: None,
+            head_verified: false,
             spec: session.spec.clone(),
             mode_config: None,
             dispatch_specs: BTreeMap::new(),
@@ -123,7 +115,6 @@ impl Slot {
             completed: None,
             last_publication: None,
             replay: None,
-            blocked_dispatch_next: 0,
             input: None,
             delivery_valid: false,
             reader_paused: false,
@@ -174,6 +165,7 @@ pub struct WorkerProcessor {
     pub(super) references: References,
     pub(super) effects: EffectPorts,
     pub(super) thinking_budget: std::sync::Mutex<super::thinking::ThinkingBudget>,
+    pub(super) evaluations: std::sync::Mutex<BTreeMap<Sid, (CommitSeq, super::timing::EvaluationKey)>>,
     pub(super) state: Mutex<ProcessorState>,
 }
 impl WorkerProcessor {
@@ -223,6 +215,7 @@ impl WorkerProcessor {
             dispatch: ports.dispatch.clone(),
         };
         Ok(Self {
+            evaluations: Default::default(),
             contexts_bound: AtomicU64::new(0),
             context_conflicts: AtomicU64::new(0),
             cancel_grace_expirations: AtomicU64::new(0),
@@ -345,6 +338,7 @@ impl WorkerProcessor {
     }
     pub(super) async fn visit(&self, sid: Sid, slot: &mut Slot) -> Result<(), RuntimeError> {
         let started = tokio::time::Instant::now();
+        let visit = self.runtime.measure("visit", Some(&sid), None, slot.pending.is_some() || slot.parking_replay);
         let head_before = slot.acquired.envelope.checkpoint.commit_seq.0;
         let pending_commit = slot.pending.is_some();
         let prepared = slot.prepared.is_some();
@@ -352,11 +346,21 @@ impl WorkerProcessor {
         let effects_pending = slot.effects_pending;
         let ack_pending = slot.ack_pending;
         let settlement = slot.settlement.is_some();
+        let recovery = if recovering && self.runtime.activity.get().is_some() {
+            self.observe_recovery(slot);
+            self.runtime.measure("recovery", Some(&sid), None, false)
+        } else { None };
         let mut result = if self.runtime.observer.get().is_some() {
             bcs_observability::with_trace_id(slot.trace_id(), self.step(slot)).await
         } else {
             self.step(slot).await
         };
+        for span in [visit, recovery].into_iter().flatten() {
+            span.finish(result.as_ref().map(|_| ()).map_err(|e| e.code.as_str()));
+        }
+        if recovering && self.runtime.activity.get().is_some() && let Err(error) = &result {
+            self.observe_recovery_error(slot, &error.code);
+        }
         if let Err(error) = &result
             && super::diagnostics::requires_block(&error.code)
         {
@@ -399,10 +403,12 @@ impl WorkerProcessor {
             max_bytes: NonZeroU32::new(128 * 1024).ok_or_else(|| err("processor_input_budget"))?,
         };
         let started = tokio::time::Instant::now();
-        let batch = match self
-            .runtime
-            .read_inputs(shard, limits, Duration::ZERO)
-            .await
+        let measure = self.runtime.measure("inbox_read", None, None, false);
+        let result = self.runtime.read_inputs(shard, limits, Duration::ZERO).await;
+        if let Some(span) = measure {
+            span.finish(result.as_ref().map(|_| ()).map_err(|e| e.code.as_str()));
+        }
+        let batch = match result
         {
             Ok(batch) => batch,
             Err(error) => {

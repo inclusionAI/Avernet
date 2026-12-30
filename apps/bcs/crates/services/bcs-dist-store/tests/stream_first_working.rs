@@ -19,7 +19,7 @@ async fn working(f: &Fixture) -> PublishCommittedWorking {
         id: event_id(3, 1),
         body: OutputBody::Status {
             status: TaskStatus::Working,
-            interactions: vec![],
+            detail: Default::default(),
         },
     };
     snapshot.snapshot_event_id = Some(event.id);
@@ -158,7 +158,7 @@ async fn stale_cached_version_never_overwrites_another_write() {
 }
 
 #[tokio::test]
-async fn later_snapshot_and_trim_retain_exact_working_receipt() {
+async fn later_snapshot_retains_exact_working_receipt() {
     let f = Fixture::new().await;
     let feed = f.reopen();
     let r = working(&f).await;
@@ -186,15 +186,6 @@ async fn later_snapshot_and_trim_retain_exact_working_receipt() {
         PublishOutcome::Published
     );
     assert_eq!(
-        feed.trim(RetentionRequest {
-            sid: r.snapshot.sid.clone(),
-            keep_from: event_id(4, 1)
-        })
-        .await
-        .unwrap(),
-        TrimOutcome::Trimmed
-    );
-    assert_eq!(
         f.reopen().publish_working(r.clone()).await.unwrap(),
         IdempotentWrite::AlreadyApplied
     );
@@ -213,7 +204,8 @@ async fn terminal_requests(
     use bcs_service_api::port::repo::distributed::result::{ResultStorePort, SavedResult};
     let mut snapshot = r.snapshot.clone();
     let record = FinalTaskRecord {
-        schema_version: 1,
+        detail: Default::default(),
+        schema_version: 2,
         scope: snapshot.scope.clone(),
         sid: snapshot.sid.clone(),
         tid: snapshot.tid.clone(),
@@ -240,6 +232,7 @@ async fn terminal_requests(
         id: event_id(5, 2),
         tid: snapshot.tid.clone(),
         body: OutputBody::Terminal {
+            detail: Default::default(),
             status: TerminalStatus::Completed,
             result_ref: reference.clone(),
         },
@@ -347,7 +340,7 @@ async fn terminal_snapshot_requires_its_own_terminal_event_to_be_durable() {
 
 #[tokio::test]
 async fn paused_worker_cannot_republish_working_after_a_different_worker_finishes() {
-    for trim in [false, true] {
+    for restart in [false, true] {
         let f = Fixture::new().await;
         let slow = f.reopen();
         let fast = f.reopen();
@@ -379,18 +372,8 @@ async fn paused_worker_cannot_republish_working_after_a_different_worker_finishe
         let (append, publication) = terminal_requests(&f, &r).await;
         let terminal = publication.snapshot.snapshot_event_id.unwrap();
         fast.append(append).await.unwrap();
-        fast.publish(publication).await.unwrap();
-        if trim {
-            assert_eq!(
-                fast.trim(RetentionRequest {
-                    sid: r.snapshot.sid.clone(),
-                    keep_from: terminal
-                })
-                .await
-                .unwrap(),
-                TrimOutcome::Trimmed
-            );
-        }
+        let publisher = if restart { f.reopen() } else { fast };
+        assert_eq!(publisher.publish(publication).await.unwrap(), PublishOutcome::Published);
         paused.resume();
         assert_eq!(
             writer.await.unwrap().unwrap(),
@@ -424,12 +407,7 @@ async fn paused_worker_cannot_republish_working_after_a_different_worker_finishe
                     .id
             })
             .collect();
-        let expected = if trim {
-            vec![terminal]
-        } else {
-            vec![r.event.id, event_id(5, 1), terminal]
-        };
-        assert_eq!(ids, expected);
+        assert_eq!(ids, [r.event.id, event_id(5, 1), terminal]);
     }
 }
 
@@ -470,7 +448,7 @@ async fn writer_hint_requires_exact_publication_owner_and_preserves_current_read
     next.source_commit = CommitSeq(5);
     let mut source = f.commit(5, vec![EffectKind::PublishSnapshot { snapshot: next.clone() }])
         .await.remove(0);
-    source.control_revision = Some(0);
+    source.require_current_owner = true;
     let key = f.layout.task(tid).unwrap();
     f.storage.clear();
     assert_eq!(writer.publish(PublishCommittedSnapshot { source, snapshot: next.clone() }).await.unwrap(),
@@ -497,7 +475,7 @@ async fn ambiguous_snapshot_cas_discards_local_hint_until_a_known_publication() 
     next.source_commit = CommitSeq(4);
     let mut source = f.commit(4, vec![EffectKind::PublishSnapshot { snapshot: next.clone() }])
         .await.remove(0);
-    source.control_revision = Some(0);
+    source.require_current_owner = true;
     let request = PublishCommittedSnapshot { source, snapshot: next.clone() };
     f.storage.lose_write(1);
     assert!(writer.publish(request.clone()).await.is_err());

@@ -46,6 +46,15 @@ A2A. `off` must work without importing either A2A module.
   the raw engine response. The facade maps `ok=False` to `ChatRequestError` for
   send/inject. Transport run ownership is cleared on an explicit send rejection
   (`ok=False` or `ChatRequestError`), never on uncertain ACK timeout/cancellation.
+- Each `AsyncChatClient` admits one in-flight `send`/stream per session key and
+  raises `ConcurrentSessionError` immediately for a second one instead of
+  queueing; `inject` remains allowed during an active send. The pool still
+  accepts `max_concurrent_per_conn` and `session_key_timeout` for
+  constructor/config compatibility, but both are deprecated no-ops.
+- Engine `message` and `data` sub-objects are read through `event_dict`:
+  missing or non-dict values behave like empty dicts, so lifecycle/tool frames
+  are ignored and final completion applies with empty content instead of
+  raising `'str' object has no attribute 'get'`.
 - `resolve_interaction` receives the session key and resolution. The transport
   chooses the wire connection and supplies only that protocol's arguments; it
   returns the existing `EngineInteractionResolveExchange` for facade persistence.
@@ -159,34 +168,54 @@ external services. The full Singlebox product gate remains a separate check.
 
 ## Run cancellation boundary
 
-Engine notification alone cannot settle a durable Run. After ownership validation,
-`POST /openapi/v1/runs/{run_id}/abort` delegates exactly that ID to
-`BotRunAbortService.abort_run`; it never expands cancellation to a session query.
-To prevent a delayed session-scoped abort from cancelling the next request, the
-worker first marks PENDING/RUNNING results ABORTED, then awaits best-effort engine
-abort dispatch before publishing cancellation to execution owners. It records
-`result_extra.abort_dispatched=true`, writes the queue abort signal, finishes queue
-work and cancels its local task. The default dispatcher's local cancellation and
-one-second durable-state poll both require this marker for ABORTED runs. A queue
-owner receiving an unhandled abort signal dispatches before cancelling; an owner
-seeing the marker must not dispatch again. The marker records a completed dispatch
-attempt, including best-effort failure, and does not prove engine termination.
-Persistence failures propagate to the API. The owner's `begin_abort` transition
-atomically records `result_extra.abort_requires_engine` from the result's prior RUNNING
-status, which is published after session serialization. Queue RUNNING means
-claimed and does not establish execution ownership. A retry without
-`abort_dispatched` repeats the engine notification only if this persisted
-ownership flag is true; an interrupted notification must finish before cleanup.
-A completed dispatch marker skips notification on subsequent retries.
-Engine-reported cancellation uses `update_aborted` without this intent flag, so
-retrying an already stopped run cannot notify a newer session execution.
-Session-level and exact-run aborts use the same per-run async fence and the
-existing auto-renewing distributed lock across workers. Local overlapping calls
-wait for the active notification before retrying cleanup. Both guards are
-released even when persistence fails, allowing a later retry.
-Repeated cancellation is safe, and late status/result writes cannot replace a
-terminal result. Pending work does not notify the engine because another run may
-currently own the same session.
+Engine notification alone cannot settle a durable Run. Two OpenAPI endpoints
+share `DefaultBotRunAbortService` in `_abort_service.py`:
+`POST /openapi/v1/messages/{message_id}/abort` validates message ownership and
+calls `abort_by_run_id(bot_id, message_id)`, while
+`POST /openapi/v1/runs/{run_id}/abort` validates ownership and calls
+`abort_by_run_id(run_info.bot_id, run_id)`. Lookup uses the exact `baas_bot_run`
+row with or without a queue work item, so runs dispatched by the default
+`TaskMessageDispatcher` are covered as well as queue workers. Unknown or
+wrong-bot runs raise `KeyError` (HTTP 404). PENDING and RUNNING runs are
+cancelled; an ABORTED run whose `abort_dispatched` marker is absent resumes the
+interrupted dispatch; any other terminal run returns `had_terminal` without side
+effects. The message endpoint maps `had_terminal` to HTTP 410
+`{"code": "run_terminated", "message": "Bot run already terminated for session: <session_id>"}`
+with the stored session; the run endpoint currently ignores the result and
+returns `ok: true`.
+
+The service owns the durable sequence under a per-run asyncio fence and a
+30-second non-blocking distributed lock `bot-run-abort:<run_id>` (a caller that
+cannot acquire the lock returns without side effects). `begin_abort` transitions
+the run to ABORTED and atomically records `result_extra.abort_requires_engine`
+from its prior RUNNING status, published after session serialization, so queue
+RUNNING only means claimed and does not prove execution ownership. After a
+completion-race recheck, the service performs one best-effort engine abort
+notification only when the run is still ABORTED, `abort_requires_engine` is
+true and `abort_dispatched` is absent; PENDING work never notifies the engine
+because another run may own the session. It then writes
+`result_extra.abort_dispatched=true` (a completed best-effort attempt, including
+failure, and not proof of engine termination), writes the queue abort signal
+and finishes queue work via `request_abort`/`force_done` when a queue row
+exists. Persistence failures propagate to the API. Repeated cancellation is
+safe, a completed marker skips notification on retry, and late status/result
+writes cannot replace a terminal result. Engine-reported cancellation uses
+`update_aborted` without this intent flag, so retrying a stopped run cannot
+notify a newer session execution.
+
+The session-scoped entry point `abort_by_session_id(bot_id, session_id)` used by
+BCN `chat.abort` remains queue-backed and RUNNING-only: it finds runs through
+queue work items, leaves unclaimed PENDING items to the timeout scan, and
+returns `had_terminal` when only terminal queue records exist. It does not find
+runs without a queue row.
+
+Execution owners react by polling rather than direct in-process cancellation.
+Queue workers' `_abort_poll_loop` watches the queue abort signal, notifies the
+engine only if `abort_dispatched` is still absent, marks it, cancels the local
+task and finishes the queue item. The default non-queue dispatcher's one-second
+`_watch_abort` cancels its tracked task only when the row is ABORTED and
+`abort_dispatched` is true. The local owner still decides how to stop, so the
+marker preserves the old session reservation until dispatch has completed.
 
 `BotRunner.abort` remains a best-effort engine notifier. A received chat
 `state=aborted` settles the facade waiter and emits an `aborted` terminal chunk;
@@ -197,20 +226,26 @@ limit. The temporary Golden policy Bot explicitly selects
 `bot_run.dispatcher_route.<bot_id>=QueueTaskMessageDispatcher` and deletes that
 configuration during registry cleanup; global routing defaults remain unchanged.
 
-Direct SSE streams use the same per-run distributed lock for disconnects.
-Closing the iterator or cancelling the heartbeat producer waits for
-`BotService.abort` while the active chat client still owns the session. The
-dispatcher then records ABORTED and marks the dispatch attempt. A request
-still waiting for session admission can only cancel its own local run.
-A delivered terminal frame keeps its original outcome even on immediate close.
-Only the engine can confirm cancellation and close the transcript.
-Per-engine override is controlled via `system_config` keys
+Direct SSE streams also follow inbound abort and disconnect. The dispatcher wraps
+the source stream with `iter_with_abort_poll`, which checks the durable row on a
+fixed wall-clock cadence (`ABORT_POLL_SECONDS = 1.0`) independent of engine
+activity. On ABORTED it cancels the in-flight read, drops any chunk produced in
+that iteration, closes the engine stream and yields one terminal
+`StreamChunk(type="aborted", content="run aborted")`. Closing the iterator or
+cancelling the heartbeat producer still takes the disconnect path under the same
+per-run distributed lock: it waits for `BotService.abort` while the active chat
+client still owns the session, records ABORTED and marks the dispatch attempt,
+and returns early when the run is no longer RUNNING; a delivered terminal frame
+keeps its original outcome even on immediate close. Per-engine override is
+controlled via `system_config` keys
 `bot_run.stream_disconnect_abort_enabled.{engine_type}` -> `.default` (default
-`"true"`); when `"false"`, disconnecting a direct SSE stream skips engine
-abort and records `FAILED` (`"stream interrupted"`) if the run is not yet
-terminal.
+`"true"`); when `"false"`, disconnecting a direct SSE stream skips engine abort
+and records `FAILED` (`"stream interrupted"`) if the run is not yet terminal.
 
-Regression evidence: `tests/unit/core/service/bot_run/test_stream_disconnect.py`,
-`test_exact_run_abort.py`,
-`test_abort_session_fence.py`, `test_async_chat_events.py`, and
+Regression evidence:
+`tests/unit/core/service/bot_run/test_abort_service.py`,
+`test_worker_abort.py`, `test_abort_race_regressions.py`,
+`test_stream_disconnect.py`, `test_exact_run_abort.py`,
+`test_abort_session_fence.py`, `test_async_chat_events.py`,
+`tests/unit/adapters/web/open_api/test_message_result_and_abort.py`, and
 `tests/e2e/contracts/test_runtime_policy_golden.py`.

@@ -49,7 +49,9 @@ impl Host {
             Arc::new(admission),
             Arc::new(output),
             self.coordination.clone(),
-        ))
+        ).with_admission_observer(|receipt| {
+            tracing::debug!(target: "bcs_gateway", tid = %receipt.tid.0, "task admitted");
+        }))
     }
 
     pub async fn gateway_listen(&self) -> anyhow::Result<String> {

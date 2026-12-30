@@ -43,10 +43,13 @@ The SDK AgentCard advertises `{public_base_url}/a2a/rpc`.
    `DefaultBotHttpConnInfoDispatcher` to derive the downstream A2A agent root.
    It resolves lifecycle stage from the task metadata `tags` (the first tag
    among `online`, `verify`, `draft`, otherwise `all`, searched in that order)
-   and defaults an empty metadata tenant to `team_claw`. The resolved target
-   metadata carries `device_id`, `engine_type` and `token`; the selected
-   remote client consumes these fields to address and authenticate the
-   downstream agent.
+   and defaults an empty metadata tenant to `team_claw`. For an `arca`
+   binding, the binding `device_id` is the PaaS device ID, so the dispatcher
+   resolves the HTTP connection directly from it without a BaaS bot or device
+   lookup; `baas` and `teclaw` bindings keep the existing BaaS bot lookup.
+   The resolved target metadata carries `device_id`, `engine_type` and
+   `token`; the selected remote client consumes these fields to address and
+   authenticate the downstream agent.
 3. `A2aGatewayService` asks the selected `A2aGatewayPlugin` for an
    `A2aRemoteClient` and iterates `stream()`; the gateway service closes
    client resources when the stream ends.

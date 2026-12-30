@@ -1,7 +1,7 @@
 import hashlib
 import json
 from abc import abstractmethod
-from typing import Any, Literal, Protocol, runtime_checkable
+from typing import Any, Literal, Protocol, Sequence, runtime_checkable
 
 from avernet_genome.models import BotRef
 from pydantic import BaseModel, ConfigDict, Field
@@ -42,9 +42,33 @@ class RunJournal(Protocol):
     ) -> str: ...
     def get(self, scope: str, run: str) -> dict | None: ...
     def page(self, scope: str, page: int, size: int) -> tuple[int, list[dict]]: ...
+    def list_states(
+        self, scope: str, states: Sequence[str], size: int = 20
+    ) -> list[dict]: ...
     def record_review(self, row: dict, decision: dict) -> dict: ...
     def claim(self, scope: str) -> dict | None: ...
     def move(self, row: dict, state: str, payload: dict[str, Any]) -> dict: ...
+
+
+@runtime_checkable
+class ActiveMountJournal(Protocol):
+    def running_mount(self, scope: str) -> dict | None: ...
+
+
+def dispatch_rows(journal: RunJournal, scope: str) -> list[dict]:
+    """Return active running rows via the indexed state query without hiding a live mount."""
+    rows = journal.list_states(scope, ("running",), size=20)
+    if (
+        len(rows) == 20
+        and isinstance(journal, ActiveMountJournal)
+        and not any(
+            (row.get("payload") or {}).get("io_mode") == "mount_v1" for row in rows
+        )
+    ):
+        active = journal.running_mount(scope)
+        if active:
+            return [active, *rows]
+    return rows
 
 
 def key(*parts):

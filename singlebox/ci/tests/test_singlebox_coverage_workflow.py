@@ -60,9 +60,17 @@ def test_workflow_triggers_bcs_and_runs_canonical_gate():
 
 
 @pytest.mark.parametrize(
-    "changed_path", ["apps/bcsfuse/src/app/tc/providers.py", "rust-toolchain.toml"]
+    ("changed_paths", "expected_skip"),
+    [
+        (["apps/bcsfuse/src/app/tc/providers.py"], "false"),
+        (["rust-toolchain.toml"], "false"),
+        (["singlebox/docker-compose.yml"], "false"),
+        (["apps/baas/docs/a.md", "apps/baas/src/x.py"], "false"),
+        (["apps/baas/docs/guide.md"], "true"),
+        (["apps/backend/README.md"], "true"),
+    ],
 )
-def test_relevant_change_runs_singlebox_coverage(tmp_path, changed_path):
+def test_relevant_change_runs_singlebox_coverage(tmp_path, changed_paths, expected_skip):
     import yaml
 
     def git(*args):
@@ -73,9 +81,10 @@ def test_relevant_change_runs_singlebox_coverage(tmp_path, changed_path):
     git("config", "user.email", "ci-test@example.com")
     git("commit", "--allow-empty", "-m", "baseline")
     base = git("rev-parse", "HEAD")
-    changed = tmp_path / changed_path
-    changed.parent.mkdir(parents=True, exist_ok=True)
-    changed.write_text("# Singlebox-relevant change\n", encoding="utf-8")
+    for changed_path in changed_paths:
+        changed = tmp_path / changed_path
+        changed.parent.mkdir(parents=True, exist_ok=True)
+        changed.write_text("# Singlebox change\n", encoding="utf-8")
     git("add", ".")
     git("commit", "-m", "change Singlebox input")
 
@@ -95,7 +104,7 @@ def test_relevant_change_runs_singlebox_coverage(tmp_path, changed_path):
             "SINGLEBOX_BASE_REF": base,
         },
     )
-    assert output.read_text().strip() == "skip=false"
+    assert output.read_text().strip() == f"skip={expected_skip}"
 
 
 def test_bcs_coverage_merges_valid_profiles_and_fails_closed_on_aggregate_failure():

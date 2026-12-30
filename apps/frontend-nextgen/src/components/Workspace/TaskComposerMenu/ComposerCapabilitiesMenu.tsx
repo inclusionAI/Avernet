@@ -4,10 +4,6 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
 } from '@/components/ui';
 import { MenuRow, SelectionChip } from '@/components/Workspace/TaskComposerMenu/ComposerMenuPrimitives';
 import { WorkflowSubPanel, type WorkflowPanelItem } from '@/components/Workspace/TaskComposerMenu/WorkflowSubPanel';
@@ -75,6 +71,10 @@ function MenuBody({
 }) {
   const [wfOpen, setWfOpen] = useState(false);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // 记录最近一次子面板关闭的时间戳：Radix 关闭子面板时会把焦点还给触发行
+  // （onCloseAutoFocus → trigger.focus()），触发行的 onFocus 不应借这次焦点回流
+  // 重新展开，否则鼠标移出后气泡会常驻（2026-12-24 修复）。
+  const wfClosedAtRef = useRef(0);
   // 功能未开放或整体不可用时屏蔽：行禁用且 hover/keyboard 不展开二级工作流列表。
   const workflowDisabled = disabled || !workflowEnabled;
   const openWorkflowPanel = () => {
@@ -88,8 +88,17 @@ function MenuBody({
       setWfOpen(true);
     }
   };
+  const closeWorkflowPanel = () => {
+    wfClosedAtRef.current = Date.now();
+    setWfOpen(false);
+  };
+  // 键盘可达：Tab 聚焦触发行仍可展开；但刚关闭后的焦点回流（宽限期内）不重开。
+  const openWorkflowPanelByFocus = () => {
+    if (Date.now() - wfClosedAtRef.current < 300) return;
+    openWorkflowPanel();
+  };
   const leave = () => {
-    closeTimer.current = setTimeout(() => setWfOpen(false), 120);
+    closeTimer.current = setTimeout(() => closeWorkflowPanel(), 120);
   };
   useEffect(
     () => () => {
@@ -100,20 +109,14 @@ function MenuBody({
 
   return (
     <div className="flex flex-col">
-      {/* artboard-020：「上传文件」行 hover tooltip（菜单行缺口注解）。MenuRow 为 forwardRef Button，可作 TooltipTrigger。 */}
-      <TooltipProvider>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <MenuRow
-              icon={<FileUp className="size-3.5" />}
-              label="上传文件"
-              onClick={onUpload}
-              disabled={!onUpload || disabled}
-            />
-          </TooltipTrigger>
-          <TooltipContent>上传文件</TooltipContent>
-        </Tooltip>
-      </TooltipProvider>
+      {/* 「上传文件」行不再挂 hover tooltip：气泡展开时鼠标常驻菜单内，
+          tooltip 会自动弹出并遮挡相邻行（2026-12-24 用户反馈移除，与文案冗余）。 */}
+      <MenuRow
+        icon={<FileUp className="size-3.5" />}
+        label="上传文件"
+        onClick={onUpload}
+        disabled={!onUpload || disabled}
+      />
       {/* 群域遗留能力位：单聊设计稿不含，仅当调用方传入回调时保留（行为零裁剪）。 */}
       {onAddImage && (
         <MenuRow icon={<ImageDown className="size-3.5" />} label="添加图片" onClick={onAddImage} disabled={disabled} />
@@ -139,6 +142,7 @@ function MenuBody({
             onOpenChange={(next) => {
               setWfOpen(next);
               if (next) onWorkflowOpen();
+              else wfClosedAtRef.current = Date.now();
             }}
           >
             <PopoverTrigger asChild>
@@ -147,7 +151,7 @@ function MenuBody({
                 label="工作流任务"
                 disabled={workflowDisabled}
                 onMouseEnter={openWorkflowPanel}
-                onFocus={openWorkflowPanel}
+                onFocus={openWorkflowPanelByFocus}
                 onMouseLeave={leave}
               />
             </PopoverTrigger>
@@ -169,7 +173,7 @@ function MenuBody({
                 onSearch={onWorkflowSearch}
                 onLoadMore={onWorkflowLoadMore}
                 onPick={(workflow) => {
-                  setWfOpen(false);
+                  closeWorkflowPanel();
                   onPickWorkflow?.(workflow);
                 }}
                 onRetry={onWorkflowOpen}

@@ -4,6 +4,8 @@
 mod helpers;
 #[path = "integration_friend_cutover/bot_policy.rs"]
 mod bot_policy;
+#[path = "integration_friend_cutover/cli_notification.rs"]
+mod cli_notification;
 
 use std::net::SocketAddr;
 use std::path::Path;
@@ -131,6 +133,10 @@ fn principal(user: &str) -> String {
 }
 
 async fn register_owned_bot(addr: SocketAddr, owner: &str, name: &str) -> String {
+    register_owned_bot_with_token(addr, owner, name).await.0
+}
+
+async fn register_owned_bot_with_token(addr: SocketAddr, owner: &str, name: &str) -> (String, String) {
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
     let token_response = client
         .get(format!("http://{addr}/openapi/v1/collaboration/register/token"))
@@ -149,7 +155,10 @@ async fn register_owned_bot(addr: SocketAddr, owner: &str, name: &str) -> String
     let status = registration.status();
     let body: serde_json::Value = registration.json().await.expect("registration body");
     assert_eq!(status, reqwest::StatusCode::CREATED, "body: {body}");
-    body["data"]["bot_uuid"].as_str().expect("bot uuid").to_string()
+    (
+        body["data"]["bot_uuid"].as_str().expect("bot uuid").to_string(),
+        body["data"]["bot_token"].as_str().expect("bot token").to_string(),
+    )
 }
 
 /// Fresh boot from an empty file: neither the first start nor a restart ever

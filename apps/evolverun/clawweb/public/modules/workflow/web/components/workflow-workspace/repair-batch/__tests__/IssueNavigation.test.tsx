@@ -11,7 +11,7 @@ import type { RepairCandidatesResponse, RepairInboxItem } from '../../../../../s
 const accessState = vi.hoisted(() => ({ ready: true }))
 
 vi.mock('../../../../api/hooks', () => ({
-  useWorkflowAccess: () => ({ data: accessState.ready ? { canEdit: true } : undefined, isPending: !accessState.ready }),
+  useWorkflowAccess: () => ({ data: accessState.ready ? { canView: true, canEdit: true } : undefined, isPending: !accessState.ready, isFetched: accessState.ready }),
   useEvolveSuggestions: () => ({ data: { suggestions: [] }, isLoading: false }),
   useEvolveLessons: () => ({ data: { lessons: [] }, isLoading: false }),
   useSuggestionApplyTasks: () => ({ data: { tasks: [] } }),

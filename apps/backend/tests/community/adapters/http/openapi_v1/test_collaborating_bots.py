@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from unittest.mock import MagicMock
 
+import pytest
 from fastapi import FastAPI
 from fastapi_injector import attach_injector
 from injector import Injector, Module
@@ -94,7 +95,8 @@ def _client(*, bots, collaborators, caller=None, template_port=None, space_conte
     return user_scoped_client(app, "collab-1")
 
 
-def test_lists_only_collaborations_and_keeps_entity_and_owner_separate():
+@pytest.mark.parametrize("call_type", ["owner", "caller", None])
+def test_lists_only_collaborations_and_keeps_entity_and_owner_separate(call_type):
     bots = MagicMock()
     bots.list_bots_by_owner_bot_pairs.return_value = {
         "total": 1,
@@ -106,8 +108,10 @@ def test_lists_only_collaborations_and_keeps_entity_and_owner_separate():
                 "bot_desc": "Works together",
                 "entity_id": "team-entity-8",
                 "owner_id": "owner-1",
+                "owner_name": "Current Owner",
                 "active_engine": "teclaw",
                 "bot_type": "personal",
+                "call_type": call_type,
                 "status": "ACTIVE",
                 "template_type": "applicationCoding",
                 "space_id": "18",
@@ -152,9 +156,11 @@ def test_lists_only_collaborations_and_keeps_entity_and_owner_separate():
             "bot_desc": "Works together",
             "entity_id": "team-entity-8",
             "owner_id": "owner-1",
+            "owner_name": "Current Owner",
             "engine": "teclaw",
             "cluster_name": "ANDC",
             "bot_type": "personal",
+            "call_type": call_type,
             "status": "ACTIVE",
             "template_type": "applicationCoding",
             "template_config": {"token": "test-token"},

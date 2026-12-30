@@ -99,15 +99,10 @@ impl TaskPublisherPort for GatedPublisher {
         }
         Ok(result)
     }
-    async fn trim(&self, r: RetentionRequest) -> Result<TrimOutcome, StoreError> {
-        self.inner.trim(r).await
-    }
 }
 
 #[tokio::test(start_paused = true)]
-async fn slow_publication_and_lost_replies_keep_trim_safe_and_count_full_snapshot_retry_bytes() {
-    // Each input emits two events. Their batch receipt survives physical trim,
-    // so durable snapshot coverage is the remaining condition for removal.
+async fn slow_publication_and_lost_replies_preserve_history_and_count_full_snapshot_retry_bytes() {
     let runner = Runner::new(Mode::StreamWithSuffix);
     let f = Fixture::new(runner.clone()).await;
     let blobs = Arc::new(CountedBlobs {
@@ -152,12 +147,14 @@ async fn slow_publication_and_lost_replies_keep_trim_safe_and_count_full_snapsho
             _ = output.entered.notified() => {
                 let cut = f.checkpoint().await.last_event_id.unwrap();
                 assert_ne!(initial.snapshot_event_id, Some(cut));
-                let retention = RetentionRequest { sid: session().sid, keep_from: cut };
-                assert_eq!(f.feed.trim(retention.clone()).await.unwrap(), TrimOutcome::NotCovered, "append is durable but the blocked publish has not covered it");
+                assert_eq!(f.snapshot(&tid).await, initial);
+                let before = f.feed.restore(&session().scope, &tid).await.unwrap().unwrap().into_view();
+                assert_eq!(before.covered_through, Some(cut));
                 output.resume.notify_one();
                 assert!(tick.await.is_err(), "applied publication reply must actually be lost");
                 assert_eq!(f.snapshot(&tid).await.snapshot_event_id, Some(cut));
-                assert!(matches!(f.feed.trim(retention).await.unwrap(), TrimOutcome::Trimmed | TrimOutcome::AlreadyTrimmed), "durable publication is proof even while Worker has not received its reply");
+                let after = f.feed.restore(&session().scope, &tid).await.unwrap().unwrap().into_view();
+                assert_eq!(before, after);
                 overlap = Some(cut);
                 break;
             },
@@ -165,7 +162,7 @@ async fn slow_publication_and_lost_replies_keep_trim_safe_and_count_full_snapsho
         }
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
-    let cut = overlap.expect("must overlap trim with an actually blocked publish");
+    let cut = overlap.expect("must restore while publication is blocked");
     drive(&f, &p, 120).await;
     assert_eq!(
         runner.calls(),

@@ -238,7 +238,6 @@ async fn persist_commit(store: &Recorder, consumed: Option<InboxPos>) -> CommitR
         recovery: RecoveryMetadata {
             takeover_streak: 0,
             last_attempt: None,
-            quarantined: false,
             last_active_at: TimestampMillis(100),
         },
     };

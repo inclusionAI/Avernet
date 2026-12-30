@@ -1,36 +1,21 @@
 //! JSON-lines driver; assertions live in the external process story.
 use super::{assembly::Host, workload::*};
-use async_trait::async_trait;
 use bcs_dist_model::*;
 use bcs_dist_store::inbox::{Clock, SystemClock};
 use bcs_dist_worker::WorkerTaskAdmission;
 use bcs_service_api::{
-    application::dist_runtime::DistWorkerIsolationService,
     core::dist_admission::{TaskAdmissionCommand, TaskAdmissionCoreService},
     port::{
         dist_agent::FrozenSessionProposal,
         dist_runtime::*,
-        repo::distributed::{control::*, inbox::*, result::*, session::*, task_feed::*},
+        repo::distributed::{inbox::*, result::*, session::*, task_feed::*},
     },
-    types::dist_runtime::*,
 };
 use serde_json::{Value, json};
 use std::{
     sync::{Arc, atomic::Ordering},
     time::Duration,
 };
-struct Authorizer;
-#[async_trait]
-impl DistWorkerControlAuthorizerPort for Authorizer {
-    async fn authorize(
-        &self,
-        actor: &TaskScope,
-        target: &TaskScope,
-        _: WorkerControlAction,
-    ) -> Result<bool, RuntimeError> {
-        Ok(actor == target)
-    }
-}
 fn field<'a>(v: &'a Value, key: &str) -> anyhow::Result<&'a str> {
     v[key]
         .as_str()
@@ -39,6 +24,7 @@ fn field<'a>(v: &'a Value, key: &str) -> anyhow::Result<&'a str> {
 impl Host {
     pub async fn command(&mut self, request: Value) -> anyhow::Result<Value> {
         match field(&request, "op")? {
+            "direct_protocol" => tokio::time::timeout(Duration::from_secs(10), super::direct::protocol(self, &request)).await?,
             "direct_listen" => Ok(json!(super::direct::listen(
                 self, field(&request, "agent_url")?, field(&request, "registry_yaml")?,
             ).await?)),
@@ -60,6 +46,15 @@ impl Host {
                 Ok(json!(pending))
             }
             "drain_connector" => super::direct::drain_connector(self).await,
+            "direct_connector_membership_loss_stage" => {
+                super::direct_connector_e2e::membership_loss_stage(self, field(&request, "agent_url")?).await
+            }
+            "direct_connector_membership_loss_finish" => {
+                super::direct_connector_e2e::membership_loss_finish(self).await
+            }
+            "direct_connector_large_batch_handoff_e2e" => {
+                super::direct_connector_e2e::large_batch_handoff_e2e(self, field(&request, "agent_url")?).await
+            }
             "gateway_listen" => Ok(json!(self.gateway_listen().await?)),
             "gateway_follow_stats" => {
                 let stats = self.gateway_followers.take_stats();
@@ -90,7 +85,7 @@ impl Host {
                         received_at: None,
                         input: InputEnvelope {
                             hop: Default::default(),
-                            schema_version: 1,
+                            schema_version: INBOX_SCHEMA_VERSION,
                             sid,
                             tid,
                             input_id: InputId(field(&request, "id")?.into()),
@@ -118,7 +113,7 @@ impl Host {
                         scope: scope(),
                         input: InputEnvelope {
                             hop: Default::default(),
-                            schema_version: 1,
+                            schema_version: INBOX_SCHEMA_VERSION,
                             sid: Sid(field(&request, "sid")?.into()),
                             tid: Tid(field(&request, "tid")?.into()),
                             input_id: InputId(field(&request, "id")?.into()),
@@ -130,6 +125,23 @@ impl Host {
                     })
                     .await?;
                 Ok(json!(format!("{result:?}")))
+            }
+            "task_activity" => {
+                let tid = field(&request, "tid")?;
+                let worker = self.workers.last().ok_or_else(|| anyhow::anyhow!("missing Worker"))?;
+                let load = worker.runtime.local_load().ok_or_else(|| anyhow::anyhow!("missing local load"))?;
+                let data = worker.processor.observations().await?;
+                let task = data.tasks.iter().find(|t| t.tid.0 == tid);
+                let families = self.model.key_deadlines().keys()
+                    .map(|key| bcs_dist_store::layout::KeyLayout::key_family(key.as_bytes()))
+                    .collect::<std::collections::BTreeSet<_>>();
+                let activity = worker.activity.lock().unwrap();
+                Ok(json!({
+                    "started":activity.started, "finished":activity.finished,
+                    "latest":activity.latest.get(tid), "recovery":activity.recovery.get(tid),
+                    "resident":task.map(|t| t.phase), "age_ms":task.and_then(|t| t.age_ms),
+                    "recovering_sessions":load.recovering, "key_families":families
+                }))
             }
             "tick" => {
                 let errors = self.tick(request["count"].as_u64().unwrap_or(1)).await?;
@@ -213,30 +225,6 @@ impl Host {
                     .drain(Duration::from_millis(20))
                     .await?
             ))),
-            "isolation" | "resume" => {
-                let facade = bcs_app_dist_runtime::WorkerIsolationApplication::new(
-                    self.workers.last().unwrap().processor.clone(),
-                    Arc::new(Authorizer),
-                );
-                let mut actor = scope();
-                if request["wrong_actor"].as_bool().unwrap_or(false) {
-                    actor.principal = PrincipalId("unauthorized".into());
-                }
-                if request["op"] == "isolation" {
-                    Ok(serde_json::to_value(
-                        facade
-                            .isolation(actor, scope(), Sid(field(&request, "sid")?.into()))
-                            .await?,
-                    )?)
-                } else {
-                    let authorization: RecoveryAuthorization =
-                        serde_json::from_value(request["authorization"].clone())?;
-                    Ok(json!(format!(
-                        "{:?}",
-                        facade.resume(actor, scope(), authorization).await?
-                    )))
-                }
-            }
             other => anyhow::bail!("unknown command {other}"),
         }
     }

@@ -14,6 +14,11 @@ on a failed retry. Judge artifact paths are relative to the run's
 `output/artifacts/` directory. Replaying an older snapshot must not prepend a
 new run prefix to another run's evidence.
 
+The [mounted control plane](control/README.md) owns strategy execution,
+profile approval, evaluation feedback, round scheduling and service draft
+delivery. It uses the injected publication upgrade port to request drafts and
+the shared AgentSwarm provider to score conversations.
+
 ## Mounted Bot evaluation
 
 For mounted submissions with host-held `bot_eval_cases`, the driver skips
@@ -93,6 +98,18 @@ consumes:
 consumed_by:
   - "Bot-facing RSI handler and Backend lifecycle dispatcher"
 internal_dependencies:
+  - agentclaw.community.core.agentswarm.domain.models
+  - agentclaw.community.core.agentswarm.runtime.security
+  - agentclaw.community.core.bot_collaborator.models
+  - agentclaw.community.core.bot_collaborator.protocols
+  - agentclaw.community.core.bot_management.addressing
+  - agentclaw.community.core.bot_management.errors
+  - agentclaw.community.core.bot_management.owner_handoff.contracts
+  - agentclaw.community.core.bot_management.owner_handoff.guard
+  - agentclaw.community.core.service_bot.errors
+  - agentclaw.community.core.service_bot.repository.models
+  - agentclaw.community.core.workspace.skill_sync
+  - agentclaw.community.plugin_api.agentswarm.llm
   - agentclaw.community.core.bot_chat.log_database
   - agentclaw.community.core.bot_management.manifest_seam
   - agentclaw.community.core.task_queue.types
@@ -157,6 +174,14 @@ and queues Poolab evaluation, while `MountRunCoordinator` maintains the
 incremental task index, applies the three-mode Benchmark gate and rolling
 baselines, and settles strategy and evaluation output. Credentials and
 repository delivery stay on the host; the sandbox never holds provider keys.
+
+Run state scans are narrow: `RunJournal.list_states(scope, states, size=20)`
+expires overdue rows and filters by state in SQL, newest first (served by the
+existing `idx_evolution_run_ready(scope, state, created)` when no count is
+needed). Driver `reap_failed` reads failed/expired/cancelled, `cancel_pending`
+reads running; mount-loop step probes read running then queued, and re-read the
+recent any-state window only when claiming. The `/runs` HTTP page contract is
+unchanged.
 
 Outputs are fail-closed: every referenced file must match its recorded SHA-256
 inside the attempt prefix, and each `RepoPatch` must match the frozen base SHAs

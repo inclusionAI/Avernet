@@ -498,6 +498,72 @@ def _processor_metadata(detail: dict[str, Any]) -> dict[str, str]:
     return metadata
 
 
+def _creator_metadata(detail: dict[str, Any]) -> dict[str, str]:
+    """Extract the Dima work-item creator for one-time follower seeding.
+
+    The upstream detail shape is an external MCP contract, so candidate keys
+    stay tolerant and mirror ``_processor_metadata``. Missing creator fields
+    only mean the participant seed still runs.
+    """
+
+    creator_id = _text(
+        detail,
+        "creatorId",
+        "creator_id",
+        "createdBy",
+        "created_by",
+        "reporterId",
+        "reporter_id",
+    )
+    creator_name = _text(
+        detail,
+        "creatorName",
+        "creator_name",
+        "reporterName",
+        "reporter_name",
+    )
+    creator = detail.get("creator")
+    if creator is None:
+        creator = detail.get("reporter")
+    if isinstance(creator, dict):
+        user = creator.get("user")
+        record = user if isinstance(user, dict) else creator
+        creator_id = creator_id or _text(
+            record,
+            "userId",
+            "user_id",
+            "employeeNo",
+            "employee_no",
+            "workNo",
+            "work_no",
+            "login",
+            "id",
+        )
+        creator_name = creator_name or _text(
+            record,
+            "displayName",
+            "display_name",
+            "name",
+            "nickName",
+            "nick_name",
+            "realName",
+            "real_name",
+        )
+    elif creator is not None and str(creator).strip():
+        raw_creator = str(creator).strip()
+        if raw_creator.isdigit() or raw_creator.upper().startswith("WB"):
+            creator_id = creator_id or raw_creator
+        else:
+            creator_name = creator_name or raw_creator
+
+    metadata: dict[str, str] = {}
+    if creator_id:
+        metadata["creator_id"] = creator_id
+    if creator_name:
+        metadata["creator_name"] = creator_name
+    return metadata
+
+
 def _participants(detail: dict[str, Any]) -> list[object]:
     participants = detail.get("participants")
     if isinstance(participants, dict):
@@ -555,7 +621,7 @@ def _participant_snapshot(participant: object) -> dict[str, str] | None:
 def _source_metadata(detail: dict[str, Any]) -> dict[str, str]:
     """Build the bounded Dima source snapshot used by Todo imports."""
 
-    metadata = _processor_metadata(detail)
+    metadata = {**_creator_metadata(detail), **_processor_metadata(detail)}
     participants: list[dict[str, str]] = []
     for participant in _participants(detail):
         snapshot = _participant_snapshot(participant)

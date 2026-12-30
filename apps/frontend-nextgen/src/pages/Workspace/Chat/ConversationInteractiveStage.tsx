@@ -61,7 +61,7 @@ export function ConversationInteractiveStage(props: {
   // 会话未选中（客服/演示）或找不到 Bot 时为 null，消息列表不渲染反馈按钮。
   const selectedFeedbackBot = model.chatBots.find((bot) => bot.botId === model.selectedSession?.botId) ?? null;
   const messageFeedbackContext =
-    model.selectedSession && selectedFeedbackBot
+    presentation.variant !== 'operator-debug' && model.selectedSession && selectedFeedbackBot
       ? {
           sessionKey: model.selectedSession.sessionId,
           botId: selectedFeedbackBot.realBotId,

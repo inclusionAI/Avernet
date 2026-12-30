@@ -20,10 +20,10 @@ export function useGroupPresets(view: GroupContextView) {
       (result) => {
         if (controller.signal.aborted) return;
         if (Array.isArray(result.presets)) setList(result);
-        else setError('群规则加载失败');
+        else setError('上下文模板加载失败');
       },
       () => {
-        if (!controller.signal.aborted) setError('群规则加载失败');
+        if (!controller.signal.aborted) setError('上下文模板加载失败');
       },
     );
     return () => controller.abort();
@@ -45,7 +45,7 @@ export function useGroupPresets(view: GroupContextView) {
       setDraft(undefined);
       reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '群规则保存失败');
+      setError(err instanceof Error ? err.message : '上下文模板保存失败');
     } finally {
       writing.current = false;
       setBusy(false);

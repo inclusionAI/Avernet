@@ -35,8 +35,11 @@ class TodoServiceProtocol(Protocol):
         bot_id: str | None = None,
         template_id: str | None = None,
         owner_id: str | None = None,
+        related_user_id: str | None = None,
+        follower_user_id: str | None = None,
         env: str | None = None,
     ) -> TodoPage: ...
+
 
     @abstractmethod
     def get_todo(

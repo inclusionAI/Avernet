@@ -1,5 +1,11 @@
 # Custom A2A Binding Plugin API v1
 
+## Distributed resolver 0.3.0
+
+`ResolvedAgent` carries the required subset of the offered extensions. Hosts
+pass declarations through to the protocol client and verify activation on
+each response. Rebuild resolvers and delivery adapters together.
+
 ## HTTP peer crate 0.2.0
 
 `HttpCallTarget` literals now require `chat_gateway`. Existing peer fixtures

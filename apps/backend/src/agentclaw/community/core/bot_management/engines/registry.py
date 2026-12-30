@@ -15,6 +15,7 @@ from .aicoding.cli_defaults import AicodingCliDefaultsResolver
 from .aicoding.mcp_defaults import AicodingMcpDefaultsResolver
 from .aicoding.default_skill_set_selection import AicodingDefaultSkillSetSelectionResolver
 from .default import DefaultProvisioningStrategy
+from agentclaw.community.core.workspace.runtime_identity import is_openclaw_profile
 from .provisioning import BotProvisioningContext, EngineProvisioningStrategy
 from agentclaw.community.core.skill_center.policies.default_skill_set_selection import (
     DefaultSkillSetSelectionPolicy,
@@ -72,6 +73,8 @@ class BaasEngineBucketResolverRegistry:
         template_config: Mapping[str, Any] | None = None,
     ) -> str:
         normalized_engine = normalize_engine_type(engine_type)
+        if template_type and is_openclaw_profile(normalized_engine, template_type):
+            return template_type
         for resolver in self._resolvers:
             engine_bucket = resolver.resolve_baas_engine_bucket(
                 normalized_engine_type=normalized_engine,
@@ -468,11 +471,11 @@ def resolve_outbound_rule_envelope(
     -> ``EngineProvisioningStrategy.build_extra_properties``) so that bootstrap
     rebuilding an outbound rule preserves a Bot's custom egress-key instead of
     falling back to the deployment default credential. Engine-specific knowledge
-    (e.g. theta-key decryption) still lives only in each engine strategy; this
+    (e.g. theta-key decryption or a registered runtime profile) lives in each strategy; this
     function is engine-agnostic orchestration: fetch bot -> fetch template_config
     -> dispatch to the resolved strategy -> return the generic envelope
-    (``{"outbound_api_key": ...}``). Returns ``None`` (legacy default-credential
-    fallback, zero regression) when there is no custom key, a dependency is
+    (e.g. ``{"outbound_api_key": ...}``). Returns ``None`` (legacy default-credential
+    fallback) when there are no custom properties, a dependency is
     missing, or resolution fails.
 
     ``owner_id`` is the immutable entity coordinate from the device, not the
@@ -563,7 +566,7 @@ def resolve_outbound_rule_envelope(
             type(strategy).__name__,
             custom_outbound_key_resolved,
         )
-        if not custom_outbound_key_resolved:
+        if not extra_properties:
             logger.warning(
                 "[engines.resolve_outbound_rule_envelope] fallback: "
                 "bot_id=%s, owner_id=%s, active_engine=%s, "

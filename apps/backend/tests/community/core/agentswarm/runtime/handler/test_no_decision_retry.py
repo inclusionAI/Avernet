@@ -170,6 +170,8 @@ class TestNoDecisionRetry:
         stored = env.run_repo.get(run.run_id, TENANT)
         assert stored.status is dm.RunStatus.FAILED
         assert stored.termination_reason is dm.TerminationReason.NO_DECISION
+        # The run row carries the cause, not just the verdict.
+        assert stored.error == "decision_unparseable: no JSON object found"
         assert env.llm.call_count == 1
 
 

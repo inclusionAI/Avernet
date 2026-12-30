@@ -2,6 +2,7 @@ import { Button, Card, Empty, Spin } from '@/components/ui';
 import type { TodoAcceptanceTarget, TodoStageProgress } from '@/domain/todos/models';
 import { createProductInteractionClientRequestId } from '@/domain/todos/productInteractionDrafts';
 import { canInteractWithTodo } from '@/domain/todos/status';
+import { notifySuccess } from '@/components/ui/notify';
 import { useHumanIdentity } from '@/hooks/useHumanIdentity';
 import { useSpaceContext } from '@/hooks/useSpaceContext';
 import { useTodoDetail } from '@/hooks/useTodoDetail';
@@ -24,6 +25,8 @@ import {
 import { TodoProgressPanel } from './components/TodoProgressPanel';
 import { useTodoDetailParticipants } from './components/useTodoDetailParticipants';
 import { useTodoNotificationOpen } from './components/useTodoNotificationOpen';
+import { followTodo, unfollowTodo } from '@/services/todos/todoService';
+import { safeReportError } from '@/utils/errorToast';
 import { readTodoListRouteState, todoListRouteSearch } from './todoListQuery';
 
 type DetailView = 'progress' | 'interactions' | 'artifacts';
@@ -50,6 +53,7 @@ export default function TodoDetailPage() {
   const [reworkTransition, setReworkTransition] = useState<ProductReworkTransition | null>(null);
   const [interactionFocusRequest, setInteractionFocusRequest] = useState(0);
   const [interactionHighlight, setInteractionHighlight] = useState<'composer' | 'intervention' | null>(null);
+  const [followLoading, setFollowLoading] = useState(false);
   const composerTargetRef = useRef<HTMLElement | null>(null);
   const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const interventionTargetRef = useRef<HTMLElement | null>(null);
@@ -74,6 +78,23 @@ export default function TodoDetailPage() {
       (selectedTodo.ownerId ? owners.find((owner) => owner.userId === selectedTodo.ownerId)?.userName : undefined);
     return ownerName ? { ...selectedTodo, ownerName } : selectedTodo;
   }, [detail.selectedTodo, owners]);
+
+  const toggleFollow = useCallback(async () => {
+    if (!todo) return;
+    setFollowLoading(true);
+    try {
+      const state = todo.isFollowing
+        ? await unfollowTodo(todo.todoId)
+        : await followTodo(todo.todoId);
+      notifySuccess(state.isFollowing ? '已关注该待办' : '已取消关注');
+      await detail.refresh();
+    } catch (cause) {
+      safeReportError(cause, { title: '关注操作失败' });
+    } finally {
+      setFollowLoading(false);
+    }
+  }, [detail, todo]);
+
 
   // Todo 状态是异步投影；人工介入操作还必须与最新 Rollout 的 current stage 事实一致。
   const productIntervention = useMemo<ProductInterventionState>(() => {
@@ -301,6 +322,9 @@ export default function TodoDetailPage() {
             canCancel={canCancel}
             cancelling={detail.mutationLoading}
             onCancel={detail.cancel}
+            isFollowing={Boolean(todo.isFollowing)}
+            followLoading={followLoading}
+            onToggleFollow={toggleFollow}
           />
 
           <div className="mx-auto flex w-full max-w-[1200px] flex-col items-start gap-6 px-4 py-6 sm:px-6 lg:flex-row lg:px-10">

@@ -17,7 +17,10 @@ async fn repeated_hints_observe_one_attempt_through_terminal_callback() {
     let engine = rig.engine();
     let events = Arc::new(Mutex::new(Vec::new()));
     let recorded = events.clone();
-    assert!(engine.install_observer(move |event| recorded.lock().unwrap().push(event)));
+    use bcs_dist_connector::observer::Activity;
+    let (tx, signals) = std::sync::mpsc::channel();
+    assert!(engine.install_observers(None, move |event| recorded.lock().unwrap().push(event),
+        Some(Arc::new(move |_, _, _, _, event| { let _ = tx.send(event); }))));
     let running = engine.clone();
     let task = tokio::spawn(async move { running.run().await });
     until("accepted", || async { rig.phase().await == "accepted" }).await;
@@ -28,6 +31,12 @@ async fn repeated_hints_observe_one_attempt_through_terminal_callback() {
     stream.send(final_event()).unwrap();
     until("actor stopped", || async { engine.capacity().active_calls == 0 }).await;
     task.abort();
+    let observed: Vec<_> = signals.try_iter().collect();
+    assert_eq!(observed.first(), Some(&Activity::Claimed));
+    assert_eq!(observed.last(), Some(&Activity::Ended));
+    assert!(observed.contains(&Activity::Progress));
+    assert_eq!(observed.iter().filter(|e| **e == Activity::Callback).count(),
+        observed.iter().filter(|e| **e == Activity::CallbackEnded).count());
     let events = events.lock().unwrap();
     assert!(events.iter().any(|event| matches!(event, ConnectorEvent::Ownership { partition: 0, .. })));
     let mut attempts = events.iter().filter_map(|event| match event {

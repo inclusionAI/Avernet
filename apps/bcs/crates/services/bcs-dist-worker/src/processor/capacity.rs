@@ -24,17 +24,13 @@ fn scope() -> TaskScope {
     }
 }
 fn content() -> Value {
-    let mut interactions = Value::Array((0..64).map(|i| json!({
-        "id": identity(i + 10), "origin": {"kind": "dispatch", "did": identity(i + 100)},
-        "prompt": "", "kind": "authorization",
-    })).collect());
-    // Charge the full encoded list budget, including escaping and origins.
-    let free = MAX_INTERACTION_METADATA_BYTES.saturating_sub(interactions.to_string().len());
-    interactions[0]["prompt"] = Value::String("p".repeat(free));
-    json!({"status":"input_required", "interactions":interactions, "snapshot":framed_payload(), "result_ref":null})
+    // Include both immutable message references and the independent wait/reply keys.
+    let detail = json!({"update":payload(), "task_metadata":payload(), "reply":identity(4),
+        "waiting":{"input_id":identity(5), "mode":"structured_hitl", "expires_at_ms":i64::MAX}});
+    json!({"status":"input_required", "detail":detail, "snapshot":framed_payload(), "result_ref":null})
 }
 pub(super) fn snapshot() -> Result<TaskSnapshot, StoreError> {
-    serde_json::from_value(json!({"schema_version":1,"scope":scope(),"sid":identity(1),"tid":identity(2),"content":content(),"output_limits":PHASE_ONE_OUTPUT_LIMITS,"output_usage":{"cumulative_bytes":8_388_608u64},"snapshot_event_id":{"commit":u64::MAX,"index":u32::MAX},"source_commit":u64::MAX,"created_at":i64::MIN,"deadline":i64::MAX,"updated_at":i64::MIN})).map_err(|_| invalid("capacity_shape"))
+    serde_json::from_value(json!({"schema_version":TASK_CONTENT_SCHEMA_VERSION,"scope":scope(),"sid":identity(1),"tid":identity(2),"content":content(),"output_limits":PHASE_ONE_OUTPUT_LIMITS,"output_usage":{"cumulative_bytes":8_388_608u64},"snapshot_event_id":{"commit":u64::MAX,"index":u32::MAX},"source_commit":u64::MAX,"created_at":i64::MIN,"deadline":i64::MAX,"updated_at":i64::MIN})).map_err(|_| invalid("capacity_shape"))
 }
 fn maximum_hop() -> HopMetadata {
     HopMetadata::new(i64::MIN, Some("x".repeat(128)))
@@ -95,7 +91,7 @@ pub(super) fn candidate() -> Result<Checkpoint, StoreError> {
             },
             body: OutputBody::Status {
                 status: TaskStatus::InputRequired,
-                interactions: snapshot()?.content.interactions,
+                detail: snapshot()?.content.detail,
             },
         }],
     });
@@ -178,7 +174,7 @@ pub(super) fn validate_shapes(envelope_reserve: usize) -> Result<(), StoreError>
             let mut metadata = snapshot()?;
             metadata.tid = before.tasks[task_index].tid.clone();
             // Also bound queued-task rejection while the Running task retains
-            // its full private state and interaction draft. Independent field
+            // its full private state and waiting draft. Independent field
             // extrema let this queued task own all cancellation obligations.
             for sequence in before.dispatch_seq.values_mut() {
                 sequence.tid = metadata.tid.clone();
@@ -263,7 +259,7 @@ fn completed(checkpoint: &Checkpoint) -> Result<CompletedEffects, StoreError> {
     })
 }
 
-/// At most one Status action is admitted. Its maximal interaction list and the
+/// At most one Status action is admitted. Its maximal status detail and the
 /// corresponding published snapshot dominate the extra effect in a 32-action
 /// batch without Status. Check all other effect kinds instead of assuming that
 /// CreateDispatch is always the largest after a public encoding change.

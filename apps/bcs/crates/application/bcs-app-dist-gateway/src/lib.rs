@@ -21,6 +21,7 @@ mod subscribe;
 mod wait;
 
 pub use directory::DirectSessionDirectory;
+pub use subscribe::committed_reply;
 pub use identity::{parse_session, session_of_task};
 
 use async_trait::async_trait;

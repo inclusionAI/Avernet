@@ -56,21 +56,3 @@ pub trait DistConnectorRuntimeService: Send + Sync {
     async fn snapshot(&self) -> Result<RuntimeSnapshot, RuntimeError>;
     async fn drain(&self, grace: Duration) -> Result<DrainOutcome, RuntimeError>;
 }
-
-/// Administrative isolation query and conditional recovery; no business inputs.
-/// The first scope is authenticated actor identity, not a request body field.
-#[async_trait]
-pub trait DistWorkerIsolationService: Send + Sync {
-    async fn isolation(
-        &self,
-        authenticated_actor: bcs_dist_model::TaskScope,
-        target: bcs_dist_model::TaskScope,
-        sid: bcs_dist_model::Sid,
-    ) -> Result<Option<crate::port::repo::distributed::control::ControlSnapshot>, RuntimeError>;
-    async fn resume(
-        &self,
-        authenticated_actor: bcs_dist_model::TaskScope,
-        target: bcs_dist_model::TaskScope,
-        request: crate::port::repo::distributed::control::RecoveryAuthorization,
-    ) -> Result<crate::port::repo::distributed::control::ControlOutcome, RuntimeError>;
-}

@@ -1,8 +1,41 @@
 import type { BotCapabilitySet, BotEditorCli, BotEditorCliState } from '@/domain/botEditor';
-import { botWorkshopCliService as service } from '@/services/botWorkshop/botWorkshopCliService';
+import {
+  botWorkshopCliService as service,
+  isCliEngineOutdatedError,
+  isCliEngineUnsupportedError,
+} from '@/services/botWorkshop/botWorkshopCliService';
+import { getErrorStatus } from '@/utils/requestErrorHandler';
 import { useEffect, useRef, useState } from 'react';
 
 const POLL_DELAY = 2_000;
+const BACKOFF_DELAYS = [2_000, 4_000, 8_000, 16_000, 30_000] as const;
+const MAX_CONSECUTIVE_FAILURES = 10;
+const NON_RETRYABLE_STATUSES = new Set([401, 403, 404]);
+
+// 'engine_unsupported' is the bot's engine type: no CLI now and none after a
+// reload either, so the page offers no retry where the other states recover.
+export type BotWorkshopCliStateError = 'engine_outdated' | 'engine_unsupported' | 'load_failed' | 'poll_exhausted';
+
+function isAceLoginRedirectError(error: unknown): boolean {
+  return error instanceof Error && error.name === 'AceLoginRedirectError';
+}
+
+function isSilentError(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { silent?: unknown }).silent === true;
+}
+
+function shouldStopPolling(error: unknown): boolean {
+  if (
+    isAceLoginRedirectError(error) ||
+    isCliEngineOutdatedError(error) ||
+    isCliEngineUnsupportedError(error) ||
+    isSilentError(error)
+  ) {
+    return true;
+  }
+  const status = getErrorStatus(error);
+  return status !== undefined && NON_RETRYABLE_STATUSES.has(status);
+}
 
 export function useBotWorkshopClis(
   botId: string | undefined,
@@ -13,7 +46,7 @@ export function useBotWorkshopClis(
   const [members, setMembers] = useState<Record<string, BotEditorCli[]>>({});
   const [states, setStates] = useState<BotEditorCliState[]>([]);
   const [memberError, setMemberError] = useState(false);
-  const [stateError, setStateError] = useState(false);
+  const [stateError, setStateError] = useState<BotWorkshopCliStateError | null>(null);
   const [memberRevision, setMemberRevision] = useState(0);
   const [stateRevision, setStateRevision] = useState(0);
   const [pendingCliCodes, setPendingCliCodes] = useState<ReadonlySet<string>>(() => new Set());
@@ -21,7 +54,12 @@ export function useBotWorkshopClis(
   const writing = useRef(false);
 
   useEffect(() => {
-    if (!botId) return;
+    if (!botId) {
+      setMembers({});
+      setMemberError(false);
+      setPendingCliCodes(new Set());
+      return;
+    }
     let cancelled = false;
     void Promise.allSettled(
       sets.map(async (set) => ({
@@ -44,26 +82,98 @@ export function useBotWorkshopClis(
   }, [botId, ownerId, sets, memberRevision]);
 
   useEffect(() => {
-    if (!botId) return;
+    if (!botId) {
+      setStates([]);
+      setStateError(null);
+      return;
+    }
     let cancelled = false;
-    let timer: ReturnType<typeof setTimeout>;
+    let hasInFlight = false;
+    let consecutiveFailures = 0;
+    let stopped = false;
+    let inFlightRequest = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const clearTimer = () => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+    };
+
+    const scheduleNext = (delay: number, onFire: () => void) => {
+      clearTimer();
+      if (cancelled || stopped || !hasInFlight) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        onFire();
+      }, delay);
+    };
+
     const load = async () => {
+      inFlightRequest = true;
       try {
         const next = await service.listStates(botId, serviceBot, ownerId);
         if (cancelled) return;
+        consecutiveFailures = 0;
+        hasInFlight = next.some((item) => item.status === 'pending' || item.status === 'running');
         setStates(next);
-        setStateError(false);
-        if (next.some((item) => item.status === 'pending' || item.status === 'running')) {
-          timer = setTimeout(() => void load(), POLL_DELAY);
+        setStateError(null);
+        if (hasInFlight) {
+          scheduleNext(POLL_DELAY, () => void load());
+        } else {
+          clearTimer();
         }
-      } catch {
-        if (!cancelled) setStateError(true);
+      } catch (error) {
+        if (cancelled) return;
+        if (!hasInFlight || shouldStopPolling(error)) {
+          stopped = true;
+          clearTimer();
+          setStateError(
+            isCliEngineUnsupportedError(error)
+              ? 'engine_unsupported'
+              : isCliEngineOutdatedError(error)
+                ? 'engine_outdated'
+                : 'load_failed',
+          );
+          return;
+        }
+        consecutiveFailures += 1;
+        if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+          stopped = true;
+          clearTimer();
+          setStateError('poll_exhausted');
+          return;
+        }
+        const delay = BACKOFF_DELAYS[Math.min(consecutiveFailures - 1, BACKOFF_DELAYS.length - 1)];
+        scheduleNext(delay, () => void load());
+      } finally {
+        inFlightRequest = false;
       }
     };
+
+    const handleVisibilityChange = () => {
+      if (cancelled) return;
+      if (document.visibilityState === 'hidden') {
+        clearTimer();
+        return;
+      }
+      if (!stopped && hasInFlight && !inFlightRequest && timer === undefined) {
+        void load();
+      }
+    };
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
     void load();
     return () => {
       cancelled = true;
-      clearTimeout(timer);
+      clearTimer();
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
     };
   }, [botId, ownerId, serviceBot, sets, stateRevision]);
 

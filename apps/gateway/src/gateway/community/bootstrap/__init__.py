@@ -11,6 +11,7 @@ everything the adapter needs — no individual plugin resolution in app.py.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from dependency_injector.wiring import Provide
@@ -21,6 +22,7 @@ from gateway.community.core.authn import Authenticator
 from gateway.community.core.baas_migration import BaasKeyMigrator
 from gateway.community.core.forwarding import Forwarding
 from gateway.community.core.rate_limiting import AdmissionController
+from gateway.community.spi.auth import AuthPlugin
 from gateway.community.spi.principal_signer import PrincipalSigner
 
 from ._authn import build_authenticator
@@ -37,6 +39,7 @@ from ._credential_issuance import (
 )
 from ._database import initialize_database
 from ._forwarding import build_forwarding
+from ._login import build_login_plugin_provider
 from ._principal_signer import build_principal_signer
 from ._rate_limiting import build_admission
 
@@ -54,6 +57,10 @@ class BootstrapResult:
     #: Present only when rate limiting is enabled; ``None`` leaves the forward
     #: path untouched (no admission step), preserving existing behaviour.
     admission: AdmissionController | None
+    #: Answers, per request, the ``AuthPlugin`` to resolve a login user with —
+    #: or ``None`` when the configured plugin must not name callers in this
+    #: environment (the stub outside local/dev/test). See ``_login.py``.
+    login_plugin_provider: Callable[[], AuthPlugin | None]
 
     _container: ApplicationContainer = field(repr=False)
 
@@ -146,6 +153,7 @@ def bootstrap_app() -> BootstrapResult:
         app_registrar=app_registrar,
         baas_key_migrator=baas_key_migrator,
         admission=admission,
+        login_plugin_provider=build_login_plugin_provider(container.plugins().auth()),
         _container=container,
     )
 

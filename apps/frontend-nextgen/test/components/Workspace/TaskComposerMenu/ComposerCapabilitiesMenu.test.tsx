@@ -3,10 +3,15 @@ import '../../../mocks/resizeObserverMock';
 import { ComposerCapabilitiesMenu } from '@/components/Workspace/TaskComposerMenu';
 import type { UseTaskExecutionResult } from '@/hooks/useTaskExecution';
 import type { ComposerSelection } from '@/services/tasks/taskMapper';
-import { describe, expect, it, jest } from '@jest/globals';
+import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import '@testing-library/jest-dom/jest-globals';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+
+// 个别用例使用 fake timers 驱动 hover 宽限期/tooltip 延迟，结束时必须还原，避免污染后续用例。
+afterEach(() => {
+  jest.useRealTimers();
+});
 
 function execution(overrides: Partial<UseTaskExecutionResult> = {}): UseTaskExecutionResult {
   return {
@@ -140,6 +145,27 @@ describe('ComposerCapabilitiesMenu', () => {
     expect(screen.queryByText('能力集')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '任务' }));
     expect(onDynamicSelected).toHaveBeenCalledTimes(1);
+  });
+
+  it('「上传文件」行不再挂 hover tooltip（气泡展开时自动弹出遮挡相邻行，2026-12-24 移除）', async () => {
+    jest.useFakeTimers();
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    render(
+      <ComposerCapabilitiesMenu
+        execution={execution()}
+        selections={[]}
+        onUpload={jest.fn()}
+        enableWorkflow
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: '添加附件' }));
+    await user.hover(screen.getByRole('button', { name: '上传文件' }));
+    // Radix Tooltip 默认 700ms 延迟，推进 1200ms 覆盖完整开窗周期。
+    await act(async () => {
+      jest.advanceTimersByTime(1200);
+    });
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
   });
 
   it('选中后胶囊常驻、chip 并列展示，可继续添加（原单选取代形态回归）', () => {
@@ -276,5 +302,36 @@ describe('ComposerCapabilitiesMenu executable workflow panel', () => {
         command: 'command-a',
       }),
     );
+  });
+
+  it('鼠标移出工作流行且未进入子面板：宽限期后子面板关闭，不因焦点回流行而重新展开', async () => {
+    jest.useFakeTimers();
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    const executionState = execution({
+      workflows: [{ workflowId: 'wf-a', title: '工作流A', command: 'command-a', packId: null, updatedAt: 1 }],
+    });
+    render(
+      <ComposerCapabilitiesMenu
+        execution={executionState}
+        selections={[]}
+        enableWorkflow
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: '添加附件' }));
+    const row = screen.getByRole('button', { name: '工作流任务' });
+    await user.hover(row);
+    expect(screen.getByPlaceholderText('搜索工作流')).toBeInTheDocument();
+
+    await user.unhover(row);
+    await act(async () => {
+      jest.advanceTimersByTime(400);
+    });
+    // 真实浏览器中 Radix 关闭子面板时会把焦点还给触发行（onCloseAutoFocus → triggerRef.focus()）。
+    // jsdom 不会自动派发这次 focus，这里手动模拟，锁定「焦点回流不应重新展开」的回归。
+    await act(async () => {
+      row.focus();
+    });
+    expect(screen.queryByPlaceholderText('搜索工作流')).not.toBeInTheDocument();
   });
 });

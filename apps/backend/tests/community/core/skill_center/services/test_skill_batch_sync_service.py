@@ -10,6 +10,7 @@ from agentclaw.community.core.skill_center.services.skill_batch_sync_service imp
     SyncResult,
     generate_report,
 )
+from agentclaw.community.plugin_api.skill_center_gateway import SkillCenterVisibility
 from agentclaw.community.plugins.local.oss_storage import MockObjectStoragePlugin
 
 
@@ -125,6 +126,25 @@ class TestBuildMetadata:
         assert meta["creatorWorkNo"] == "348651"
         assert meta["_author_anomaly"] is False
 
+    def test_build_metadata_visibility_is_private(self, skills_root: Path):
+        """SC 发布 wire 契约仅接受 PUBLIC/PRIVATE；meta 不得携带 INTERNAL。
+
+        旧行为硬编码 ``"visibility": "INTERNAL"`` 被 SkillCenter 以 400
+        ILLEGAL_PARAMETER 拒绝，批量同步发布 100% 失败（同一失败函数
+        ``upload_and_publish``，与单技发布同根因）。
+        """
+        skill_path = skills_root / "business" / "ha-duty" / "alarm-inspector"
+        parsed = {"name": "alarm-inspector", "description": "test", "version": "1.0.0", "author": "",
+                  "category": "general"}
+        meta = SkillBatchSyncService._build_metadata(parsed, skill_path, skills_root)
+        assert "visibility" in meta
+        # 字面断言（期望值不得由被测生产常量派生）
+        assert meta["visibility"] == "PRIVATE"
+        # 负向反例：根因值必须消失
+        assert meta["visibility"] != "INTERNAL"
+        # 契约词表 pin：值域来自生产枚举
+        assert meta["visibility"] in {e.value for e in SkillCenterVisibility}
+
 
 # ---------------------------------------------------------------------------
 # Pack (local mock — no OSS)
@@ -239,6 +259,24 @@ class TestRun:
         assert report.total == 3
         assert report.success == 3
         assert report.failed == 0
+
+    @patch("agentclaw.community.core.skill_center.services.skill_batch_sync_service.time.sleep")
+    def test_wire_payload_visibility_is_private(self, mock_sleep, skills_root: Path,
+                                                mock_sc_client: MagicMock, mock_oss: MagicMock):
+        """发出的批量发布 wire payload 携带合法 visibility（非 INTERNAL）。"""
+        mock_sc_client.query_publish_status.side_effect = [
+            Exception("not found"),  # 幂等检查：未发布过 → 走 publish
+            {"success": True, "data": {"status": "PUBLISHED"}},  # Phase B 立即成功
+        ]
+        svc = SkillBatchSyncService(skill_center_client=mock_sc_client, oss=mock_oss, skill_repo=MagicMock())
+        report = svc.run(skills_root, skill_codes=["alarm-inspector"])
+        assert report.total == 1
+        assert report.success == 1
+        payload = mock_sc_client.upload_and_publish.call_args[0][0]
+        assert "visibility" in payload
+        assert payload["visibility"] == "PRIVATE"
+        assert payload["visibility"] != "INTERNAL"
+        assert payload["visibility"] in {e.value for e in SkillCenterVisibility}
 
     def test_full_run_idempotency_skip(self, skills_root: Path, mock_sc_client: MagicMock, mock_oss: MagicMock):
         """幂等检查发现已发布且版本一致 → 全部 skip。"""

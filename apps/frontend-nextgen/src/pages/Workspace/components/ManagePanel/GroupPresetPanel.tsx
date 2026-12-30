@@ -8,18 +8,18 @@ export function GroupPresetPanel({ view }: { view: GroupContextView }) {
   return (
     <section className="space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold">群规则</h3>
+        <h3 className="text-sm font-semibold">上下文模板</h3>
         {canWrite && <Button size="sm" disabled={busy || !!draft} onClick={() => setDraft({ name: '', description: '' })}>新增</Button>}
       </div>
-      <p className="text-xs text-muted-foreground">为会话共享信息预定义名称和用途。</p>
+      <p className="text-xs text-muted-foreground">为会话群上下文预定义名称和用途。</p>
       {error && (
         <div role="alert" className="space-y-2 text-sm text-destructive">
           <p>{error}</p>
           {!list && <Button size="sm" variant="outline" onClick={reload}>重试</Button>}
         </div>
       )}
-      {!list && !error && <p role="status" className="text-sm text-muted-foreground">正在加载群规则…</p>}
-      {list && !list.presets.length && <p className="text-sm text-muted-foreground">暂无群规则</p>}
+      {!list && !error && <p role="status" className="text-sm text-muted-foreground">正在加载上下文模板…</p>}
+      {list && !list.presets.length && <p className="text-sm text-muted-foreground">暂无上下文模板</p>}
       {canWrite && draft && (
         <Card className="p-3">
           <form className="space-y-3" onSubmit={(event) => {
@@ -52,7 +52,7 @@ export function GroupPresetPanel({ view }: { view: GroupContextView }) {
               <Button size="sm" variant="ghost" disabled={busy || !!draft} onClick={() => setDraft({ ...preset, originalName: preset.name })}>编辑</Button>
               <ConfirmDialog
                 title={`删除「${preset.name}」？`}
-                description="已创建的共享信息会保留。"
+                description="已创建的群上下文会保留。"
                 confirmText="删除"
                 confirmVariant="destructive"
                 disabled={busy || !!draft}

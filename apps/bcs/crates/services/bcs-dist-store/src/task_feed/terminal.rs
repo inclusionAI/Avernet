@@ -1,4 +1,4 @@
-//! Retained terminal evidence remains verifiable after physical output trimming.
+//! Terminal append and publication evidence for replay and archive verification.
 use super::*;
 use bcs_service_api::port::repo::distributed::admission::{
     TerminalTaskEvidence, TerminalTaskEvidencePort,
@@ -9,8 +9,6 @@ pub(super) struct TerminalMarker {
     pub(super) effect: EffectId,
     pub(super) completion: Completion,
     pub(super) kind: EffectKind,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) final_body: Option<FinalBodyReceipt>,
 }
 impl TerminalMarker {
     fn terminal_for(&self, sid: &Sid, tid: &Tid) -> Result<&OutputEvent, StoreError> {
@@ -42,21 +40,19 @@ impl TerminalMarker {
     }
 
     // The task CAS stores only the receipt. Its immutable snapshot supplies the
-    // exact effect body for digest verification and the closure evidence.
+    // exact effect body for digest verification and terminal evidence.
     pub(super) fn publication(task: &StoredTask) -> Option<Self> {
         let receipt = task.terminal_publication.as_ref()?;
         Some(Self {
             effect: receipt.effect.clone(),
             completion: receipt.completion.clone(),
             kind: EffectKind::PublishSnapshot { snapshot: task.snapshot.clone() },
-            final_body: None,
         })
     }
 
     fn same_publication(&self, other: &Self) -> bool {
         self.effect == other.effect && self.completion == other.completion
             && crate::evidence::same_effect(&self.kind, &other.kind)
-            && (self.final_body.is_none() || self.final_body == other.final_body)
     }
 }
 
@@ -93,7 +89,7 @@ impl StoreTaskFeed {
         completion: Completion,
         replay: bool,
     ) -> Result<(), StoreError> {
-        let EffectKind::AppendEvents { previous, events } = &kind else {
+        let EffectKind::AppendEvents { events, .. } = &kind else {
             return Err(invalid("terminal_append_kind"));
         };
         let tids: Vec<_> = events.iter()
@@ -108,12 +104,7 @@ impl StoreTaskFeed {
         {
             return Err(invalid("terminal_completion_conflict"));
         }
-        let final_body = match self.compact_append_task(events) {
-            Some(tid) => self.body_before_terminal(tid, &source.commit.sid, *previous).await?,
-            None => None,
-        };
         let marker = TerminalMarker {
-            final_body,
             effect: source.effect_id.clone(),
             completion,
             kind,
@@ -169,7 +160,7 @@ impl StoreTaskFeed {
             self.verify_marker(&row.value).await?;
             row.value.terminal_for(&snapshot.sid, &snapshot.tid)?.clone()
         };
-        if !matches!(&event.body, OutputBody::Terminal { status: recorded, result_ref }
+        if !matches!(&event.body, OutputBody::Terminal { status: recorded, result_ref, .. }
             if *recorded == status && Some(result_ref) == snapshot.content.result_ref.as_ref())
             || cut < event.id || cut.commit > snapshot.source_commit
         {
@@ -181,16 +172,6 @@ impl StoreTaskFeed {
 
     pub(super) async fn verify_marker(&self, marker: &TerminalMarker) -> Result<(), StoreError> {
         let completion = &marker.completion;
-        if let Some(body) = &marker.final_body {
-            let terminal = marker.terminal_for(&marker.effect.sid, &body.tid)?;
-            if !matches!(&marker.kind, EffectKind::AppendEvents { events, .. } if self.compact_append_task(events).is_some())
-                || body.effect.sid != marker.effect.sid
-                || body.event.commit != body.effect.commit || body.event >= terminal.id
-                || !matches!(&marker.kind, EffectKind::AppendEvents { previous, .. } if *previous == Some(body.event))
-            {
-                return Err(invalid("terminal_final_body_receipt"));
-            }
-        }
         match &marker.kind {
             EffectKind::AppendEvents { events, .. } if self.compact_append_task(events).is_some() => {}
             EffectKind::AppendEvents { .. } => {
@@ -264,15 +245,16 @@ impl StoreTaskFeed {
             return Err(invalid("terminal_event_coverage"));
         }
         let OutputBody::Terminal {
+            detail,
             status: event_status,
             result_ref,
         } = &event.body
         else {
             return Err(invalid("terminal_event_kind"));
         };
-        if *event_status != status
+        if *event_status != status || detail != &task.content.detail
             || task.content.result_ref.as_ref() != Some(result_ref)
-            || !task.content.interactions.is_empty()
+            || task.content.detail.waiting.is_some()
         {
             return Err(invalid("terminal_event_content"));
         }
@@ -280,7 +262,7 @@ impl StoreTaskFeed {
         let display = self
             .display(&task.content.snapshot, &task.output_limits)
             .await?;
-        if self.display(&record.snapshot, &task.output_limits).await? != display {
+        if record.detail != *detail || self.display(&record.snapshot, &task.output_limits).await? != display {
             return Err(invalid("terminal_archive_display"));
         }
         let mut evidence = serde_json::json!({"append":append,"publication":publication,"task":task});

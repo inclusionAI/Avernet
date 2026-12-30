@@ -18,22 +18,16 @@
 //! entry: id 1794370950123-0, fields did, hop, origin
 //! ```
 //!
-//! Consumer group delivery: every Connector joins the group [`GROUP`] on
-//! every partition. The store hands each new entry to exactly one consumer of
-//! the group: the first group read served wins. There is no routing to the
-//! Connector that holds the dispatch, so a hint for a call held by Connector
-//! A may well be read by Connector B. B's claim then finds the call held by
-//! another instance and acknowledges the hint; A learns of replies and
-//! cancels from its own periodic re-read of the call instead (spec rule B14).
+//! Partitioned delivery: each command partition (`0..N`) has one exclusive
+//! owner Connector elected via its partition owner lease (`p<nnnn>:owner`).
+//! The owning Connector reads its assigned partitions with pure-read blocking
+//! `XREAD` and in-memory cursors, passing the handled cursor on planned
+//! handoff and seeding from the stream tail on cold start or failover.
 
 use bcs_dist_model::{Did, HopMetadata};
 use bcs_service_api::port::repo::distributed::common::StoreError;
 use sha2::{Digest as _, Sha256};
 use std::num::NonZeroU32;
-
-/// Consumer group every Connector joins on each partition. One shared group,
-/// so each hint is delivered to one Connector, not to all of them.
-pub const GROUP: &str = "connectors";
 
 /// Field of a command-stream entry that holds the dispatch id.
 pub const DID_FIELD: &str = "did";

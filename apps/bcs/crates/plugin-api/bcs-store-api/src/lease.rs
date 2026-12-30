@@ -4,10 +4,16 @@ use async_trait::async_trait;
 use std::time::Duration;
 
 /// Storage garbage-retention period, independent of the short heartbeat timeout.
-/// Successful registration, updates and first termination refresh this period.
+/// Successful registration and first termination always establish this period.
+/// Updates refresh it by default. See the opt-in heartbeat exception below.
 /// Old requests/evidence outside this window are unsupported; return with a new
 /// incarnation and acquire fresh ownership. Reads do not keep garbage alive.
 pub const LEASE_RETENTION: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+
+/// Minimum remaining storage lifetime at an acknowledged short renewal when
+/// the deployment explicitly accepts daily refresh for this membership domain.
+/// Requests outside this shorter recovery horizon require a fresh incarnation.
+pub const MIN_DAILY_LEASE_RETENTION: Duration = Duration::from_secs(29 * 24 * 60 * 60);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LeaseSnapshot {
@@ -51,6 +57,9 @@ pub enum LeaseWrite {
 /// budget clock skew/steps in heartbeat timeouts. Local elapsed-time budgets use
 /// a monotonic clock. No server TIME, script or atomic time predicate is required. GC TTL refresh may be separate from CAS;
 /// partial success is OutcomeUnknown, and missing retention is repaired on access.
+/// A provider may avoid a separate TTL probe only when its write protocol and
+/// storage lifecycle prove retention for that record, including across failover.
+/// This never permits caching liveness or inferring death from a missing key.
 /// Missing/failed reads are NOT death. Old requests/evidence after retention are
 /// outside the recovery guarantee. No ordinary writes or premature deletion are
 /// allowed inside this window. Providers bound contention retries.
@@ -72,7 +81,13 @@ pub trait LeaseStorePlugin: StorePlugin {
     /// record may still renew until a competing termination commits. None preserves
     /// the heartbeat deadline; Some sets it from sampled provider time. Never creates.
     /// Positive ttl <= LEASE_RETENTION; no version wrap. Reserve termination capacity
-    /// at version exhaustion. Successful changes also refresh the GC retention.
+    /// at version exhaustion. Successful changes refresh the GC retention.
+    ///
+    /// Explicit daily refresh may preserve the existing expiry on a subsequent
+    /// heartbeat with Some(ttl) <= MIN_DAILY_LEASE_RETENTION if at least that
+    /// much retention will remain. Include clock and write uncertainty. Without
+    /// proof, on the first update, for None and for longer leases, refresh in
+    /// full. Every heartbeat still commits its deadline and version atomically.
     async fn update_lease(
         &self,
         key: &str,

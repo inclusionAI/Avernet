@@ -21,6 +21,7 @@ from agentclaw.community.core.repository.protocols.skill_center import SkillRepo
 from agentclaw.community.core.skill_center.services.skill_parser import SkillParser
 from agentclaw.community.plugin_api.object_storage import ObjectStoragePlugin
 from agentclaw.community.plugin_api.skill_center_client import SkillCenterClient
+from agentclaw.community.plugin_api.skill_center_gateway import SkillCenterVisibility
 from agentclaw.community.core.skill_center.skill_batch_sync_service_protocol import SkillBatchSyncServiceProtocol
 
 logger = logging.getLogger(__name__)
@@ -495,7 +496,7 @@ class SkillBatchSyncService(SkillBatchSyncServiceProtocol):
             "skillName": name,
             "description": description,
             "versionNumber": version,
-            "visibility": "INTERNAL",
+            "visibility": SkillCenterVisibility.PRIVATE.value,
             "_author_anomaly": author_anomaly,
         }
         if category and category != "general":

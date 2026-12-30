@@ -67,6 +67,16 @@ class _BotEditorWorkOrderRepository:
         stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
         return f"WO{stamp}{uuid4().hex[:10].upper()}"
 
+    @staticmethod
+    def _applicant_display_name(biz_data: dict, applicant_user_id: str) -> str:
+        """Persist the nickname captured at request creation as the collaborator
+        display name, keeping the raw work number only when the profile lookup
+        was unavailable or non-string (same fallback contract as the pending
+        copy). The truncation keeps the value inside the user_name column width."""
+        raw = biz_data.get("applicant_name")
+        name = raw.strip()[:100] if isinstance(raw, str) else ""
+        return name or applicant_user_id
+
     def _policy_bot(
         self, db: Session, *, bot_id: str, owner_id: str, actor_id: str, env: str
     ) -> BotModel:
@@ -316,7 +326,7 @@ class _BotEditorWorkOrderRepository:
                 bot_id=bot.bot_id,
                 owner_id=bot.owner_id,
                 user_id=applicant_user_id,
-                user_name=applicant_user_id,
+                user_name=self._applicant_display_name(data, applicant_user_id),
                 role=CollaboratorRole.ADMIN.value,
                 operator_id=bot.owner_id,
                 env=env,
@@ -457,7 +467,9 @@ class _BotEditorWorkOrderRepository:
                             bot_id=bot_id,
                             owner_id=owner_id,
                             user_id=work_order.applicant_user_id,
-                            user_name=work_order.applicant_user_id,
+                            user_name=self._applicant_display_name(
+                                data, work_order.applicant_user_id
+                            ),
                             role=CollaboratorRole.ADMIN.value,
                             operator_id=reviewer_user_id,
                             env=env,
@@ -607,7 +619,9 @@ class _BotEditorWorkOrderRepository:
                     bot_id=bot_id,
                     owner_id=owner_id,
                     user_id=order.applicant_user_id,
-                    user_name=order.applicant_user_id,
+                    user_name=self._applicant_display_name(
+                        data, order.applicant_user_id
+                    ),
                     role=CollaboratorRole.ADMIN.value,
                     operator_id=SYSTEM_REVIEWER_USER_ID,
                     env=env,

@@ -200,10 +200,8 @@ impl WorkerProcessor {
             max_bytes: NonZeroU32::new(128 * 1024).ok_or_else(|| err("processor_input_budget"))?,
         };
         let started = Instant::now();
-        let mut batch = self
-            .runtime
-            .read_sid(&slot.acquired.ownership, limits)
-            .await?;
+        let mut batch = self.runtime.timed("inbox_read", sid, false,
+            self.runtime.read_sid(&slot.acquired.ownership, limits)).await?;
         if !batch.failures.is_empty() {
             self.runtime
                 .rewatch_inputs(&slot.acquired.ownership)

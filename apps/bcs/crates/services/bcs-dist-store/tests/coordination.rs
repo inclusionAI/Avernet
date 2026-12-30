@@ -109,9 +109,6 @@ fn commit(session: &AcquiredSession, seq: u64) -> CommitRequest {
         effects: vec![],
     });
     CommitRequest {
-        purpose: CommitPurpose::Ordinary {
-            control_revision: 0,
-        },
         owner: session.ownership.clone(),
         expected_commit_seq: CommitSeq(seq - 1),
         commit_id: id,
@@ -133,7 +130,7 @@ async fn stream_namespace_rejects_a_fork_and_an_unpublished_output_position() {
         hop: Default::default(),
         id: first,
         tid: Tid("s0042.session.task".into()),
-        body: OutputBody::Status { status: TaskStatus::Working, interactions: vec![] },
+        body: OutputBody::Status { status: TaskStatus::Working, detail: Default::default() },
     };
     let mut fork = Effect {
         id: EffectId { sid: sid(), commit: CommitSeq(1), index: first.index },
@@ -233,6 +230,7 @@ async fn handoff_defers_source_then_transfers_without_resetting_checkpoint() {
         from: a.clone(),
         target: instance("b"),
         grace: Duration::from_secs(30),
+        resume_cursor: None,
     };
     let HandoffOutcome::Accepted(record) = s.handoff(request.clone()).await.unwrap() else {
         panic!()
@@ -297,6 +295,7 @@ async fn failed_receiver_is_replaced_and_old_handoff_removed_atomically() {
         from: a,
         target: instance("b"),
         grace: Duration::from_secs(30),
+        resume_cursor: None,
     };
     s.handoff(request).await.unwrap();
     s.retire(&blease).await.unwrap();
@@ -409,6 +408,7 @@ async fn same_request_different_target_is_rejected_and_late_handoff_cannot_downg
         from: a,
         target: instance("b"),
         grace: Duration::from_secs(30),
+        resume_cursor: None,
     };
     let HandoffOutcome::Accepted(b) = s.handoff(h.clone()).await.unwrap() else {
         panic!()
@@ -440,6 +440,7 @@ async fn source_done_cleanup_does_not_collide_with_next_epoch() {
         from: a,
         target: instance("b"),
         grace: Duration::from_secs(30),
+        resume_cursor: None,
     };
     let HandoffOutcome::Accepted(b) = s.handoff(h.clone()).await.unwrap() else {
         panic!()
@@ -494,6 +495,7 @@ async fn lost_timer_does_not_restart_handoff_wait() {
         from: a,
         target: instance("b"),
         grace: Duration::from_secs(30),
+        resume_cursor: None,
     };
     let HandoffOutcome::Accepted(b) = s.handoff(h.clone()).await.unwrap() else {
         panic!()
@@ -826,6 +828,7 @@ async fn transfer_releases_source_cache_without_dropping_new_local_owner() {
             from: a,
             target: instance("b"),
             grace: Duration::from_secs(5),
+            resume_cursor: None,
         })
         .await
         .unwrap()
@@ -870,6 +873,7 @@ async fn deferred_observations_do_not_fill_receiver_cache() {
             from: a,
             target: instance("b"),
             grace: Duration::from_secs(60),
+            resume_cursor: None,
         })
         .await
         .unwrap()
@@ -897,10 +901,7 @@ async fn deferred_observations_do_not_fill_receiver_cache() {
 }
 
 #[tokio::test]
-async fn raw_deferred_and_fenced_observations_do_not_consume_receiver_capacity() {
-    use bcs_service_api::port::repo::distributed::control::{
-        ControlAcquireOutcome, SessionControlPort,
-    };
+async fn deferred_and_fenced_observations_do_not_consume_receiver_capacity() {
     let (m, s) = setup();
     register(&s, "a").await;
     register(&s, "b").await;
@@ -933,6 +934,7 @@ async fn raw_deferred_and_fenced_observations_do_not_consume_receiver_capacity()
             from: a,
             target: instance("b"),
             grace: Duration::from_secs(60),
+            resume_cursor: None,
         })
         .await
         .unwrap()
@@ -942,10 +944,10 @@ async fn raw_deferred_and_fenced_observations_do_not_consume_receiver_capacity()
     for n in 0..2 {
         assert!(matches!(
             receiver
-                .acquire_control(&Sid(format!("s0042.protected{n}")), &record.claim)
+                .acquire(&Sid(format!("s0042.protected{n}")), &record.claim, initial())
                 .await
                 .unwrap(),
-            ControlAcquireOutcome::Deferred { .. }
+            AcquireOutcome::Deferred { .. }
         ));
     }
     let mut future = source.envelope.clone();
@@ -959,8 +961,8 @@ async fn raw_deferred_and_fenced_observations_do_not_consume_receiver_capacity()
         .await
         .unwrap();
         assert!(matches!(
-            receiver.acquire_control(&sid, &record.claim).await.unwrap(),
-            ControlAcquireOutcome::Fenced
+            receiver.acquire(&sid, &record.claim, initial()).await.unwrap(),
+            AcquireOutcome::Fenced
         ));
     }
     assert!(matches!(
@@ -970,4 +972,24 @@ async fn raw_deferred_and_fenced_observations_do_not_consume_receiver_capacity()
             .unwrap(),
         AcquireOutcome::Acquired(_)
     ));
+}
+
+#[tokio::test]
+async fn retired_control_headers_cannot_be_loaded_or_sealed_as_ordinary_work() {
+    let (model, store) = setup();
+    register(&store, "a").await;
+    let claim = claim(&store, "a", None).await;
+    acquire(&store, &claim).await;
+    let key = KeyLayout::new("test", "worker").unwrap().ckpt(&sid()).unwrap();
+    let row = model.read_document(&key).await.unwrap().unwrap();
+    assert!(row.value.get("control").is_none());
+    assert!(row.value["recovery"].get("quarantined").is_none());
+    let mut legacy = row.value;
+    legacy["control"] = json!({"mode":{"kind":"quarantined"}});
+    model.replace_document(&key, row.version, &legacy).await.unwrap();
+    let before = model.read_document(&key).await.unwrap();
+    assert!(matches!(store.load(&sid()).await, Err(StoreError::UnsupportedFormat { .. })));
+    assert!(matches!(store.acquire(&sid(), &claim, initial()).await,
+        Err(StoreError::UnsupportedFormat { .. })));
+    assert_eq!(model.read_document(&key).await.unwrap(), before);
 }

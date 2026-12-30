@@ -156,7 +156,7 @@ impl StoreInboxProducer {
         let body = InputBody::Agent { event: r.event };
         let input = InputEnvelope {
             hop: r.hop,
-            schema_version: 1,
+            schema_version: INBOX_SCHEMA_VERSION,
             sid: r.sid.clone(),
             tid: r.tid,
             input_id: InputId(format!("as-{}", hex_of(&identity))),
@@ -250,7 +250,7 @@ impl StoreInboxProducer {
                         Ok(Err(error)) => Err(error),
                     }
                 }
-                Some(Decision::Rejected | Decision::ContentConflict) => Ok(Some(None)),
+                Some(Decision::ContentConflict) => Ok(Some(None)),
                 Some(Decision::Accepted) => {
                     let pos = c
                         .position

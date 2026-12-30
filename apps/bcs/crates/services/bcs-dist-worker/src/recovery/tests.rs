@@ -26,6 +26,80 @@ impl WorkerRuntime {
 }
 
 #[tokio::test(start_paused = true)]
+async fn idle_shard_read_count_over_thirty_virtual_minutes() {
+    for (seconds, expected) in [(1, 1800), (120, 15)] {
+        let world = World::new();
+        world.data.sid_wakes.store(true, Ordering::SeqCst);
+        world.data.simulate_idle.store(true, Ordering::SeqCst);
+        let worker = world.worker_with_config("idle", crate::WorkerConfig {
+            shards: vec![ShardId(42)],
+            wake_block: Some(Duration::from_secs(seconds)),
+            wake_timeout: Some(Duration::from_secs(seconds + 7)),
+            ..Default::default()
+        }).await;
+        warm(std::slice::from_ref(&worker)).await;
+        let (_stop, stopped) = tokio::sync::watch::channel(false);
+        let listener = tokio::spawn({
+            let worker = worker.clone();
+            async move { worker.listen_shards(stopped).await }
+        });
+        // Count requests started in the half-open window, excluding the next boundary.
+        for _ in 0..1799 {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            worker.heartbeat().await.unwrap();
+        }
+        tokio::time::sleep(Duration::from_millis(999)).await;
+        assert_eq!(world.data.wake_waits.lock().unwrap().len(), expected);
+        listener.abort();
+        assert!(listener.await.unwrap_err().is_cancelled());
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn long_wake_survives_heartbeats_backs_off_and_aborts_on_claim_loss() {
+    let world = World::new();
+    world.data.sid_wakes.store(true, Ordering::SeqCst);
+    let block = Duration::from_secs(120);
+    let config = crate::WorkerConfig {
+        shards: vec![ShardId(42)],
+        wake_block: Some(block),
+        wake_timeout: Some(Duration::from_secs(127)),
+        ..Default::default()
+    };
+    let worker = world.worker_with_config("listener", config).await;
+    warm(std::slice::from_ref(&worker)).await;
+    let (_stop, stopped) = tokio::sync::watch::channel(false);
+    let listener = tokio::spawn({
+        let worker = worker.clone();
+        async move { worker.listen_shards(stopped).await }
+    });
+    let waits = || world.data.wake_waits.lock().unwrap().clone();
+    for _ in 0..120 {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        worker.heartbeat().await.unwrap();
+    }
+    assert_eq!(waits(), [block]);
+    world.data.wake_release.notify_one();
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    assert_eq!(waits(), [block, block]);
+    world.data.wake_release.notify_one();
+    tokio::time::sleep(Duration::from_millis(90)).await;
+    assert_eq!(waits().len(), 2);
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert_eq!(waits().len(), 3);
+    let old = worker.state().unwrap().shards.remove(&ShardId(42)).unwrap();
+    tokio::time::sleep(worker.config.check_interval * 2).await;
+    assert_eq!(world.data.wake_inflight.load(Ordering::SeqCst), 0);
+    worker.heartbeat().await.unwrap();
+    worker.state().unwrap().shards.insert(old.shard, old);
+    tokio::time::sleep(worker.config.check_interval * 2).await;
+    assert_eq!(waits().len(), 4);
+    assert_eq!(world.data.wake_inflight.load(Ordering::SeqCst), 1);
+    listener.abort();
+    assert!(listener.await.unwrap_err().is_cancelled());
+}
+
+#[tokio::test(start_paused = true)]
 async fn cold_wake_acquires_before_the_scan_finishes() {
     let w = World::new();
     let r = w.worker("wake").await;

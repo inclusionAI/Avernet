@@ -73,6 +73,7 @@ CREATE TABLE IF NOT EXISTS `baas_bot_qpm_config` (
   `gmt_modified` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '修改时间',
   `bot_id` varchar(128) NOT NULL COMMENT 'Bot ID',
   `qpm` int(11) NOT NULL DEFAULT '60' COMMENT '每分钟请求数上限',
+  `ingress_qpm` int(11) DEFAULT NULL COMMENT 'OpenAPI 入口每分钟请求数上限（NULL=未配置）',
   `env` varchar(32) DEFAULT NULL COMMENT '环境（dev/pre/prod）',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_bot_id_env` (`bot_id`, `env`)
@@ -128,8 +129,7 @@ CREATE TABLE IF NOT EXISTS `baas_bot_run_queue_chunk` (
   `content` mediumtext DEFAULT NULL COMMENT 'chunk 内容 (JSON 或纯文本)',
   `metadata` text DEFAULT NULL COMMENT 'chunk 元数据 JSON (engine_frame 等)',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_run_seq` (`run_id`, `seq`) ,
-  KEY `idx_run_seq` (`run_id`, `seq`)
+  UNIQUE KEY `uk_run_seq` (`run_id`, `seq`)
 ) COMMENT = 'Bot 队列流式 chunk';
 
 CREATE TABLE IF NOT EXISTS `baas_bot_session` (

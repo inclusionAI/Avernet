@@ -1,6 +1,6 @@
 # BCN A2A 适配待办
 
-更新日期：2026-11-04。
+更新日期：2026-12-27。
 
 本文持续记录已确认的后续适配需求，供范围讨论、排期和实施验收使用。待办不代表当前已支持的能力；对客接入约定见 [BCN A2A 注册与调用指南](../../bcn-a2a-integration-guide.zh-CN.md)，实现范围及限制见 [接口参考](../../bcn-a2a-api-reference.zh-CN.md)。后续需求按编号追加。
 
@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | A2A-001 | BCN 下行 A2A Client 支持 JSON-RPC 绑定 | 已实现，通过本地合同验证 |
 | A2A-002 | AgentCard 支持 Data-only Extension 的规范化接入与使用 | 已实现原始数据保留及来源扩展消费，通过本地验证 |
-| A2A-003 | 基于请求 metadata 传递 userId 等调用上下文 | 待定义字段与信任规则、待实施 |
+| A2A-003 | 基于请求 metadata 传递 userId 等调用上下文 | 分布式 Connector 已支持原样下发网关宿主保存的调用方业务字段和调用方上下文（`metadata.bcn_caller`）；调用方上下文由客户端提供，BCS 不校验；自带独立 HTTP 网关保存这些字段、调用方上下文的校验与信任规则待实施 |
 | A2A-004 | A2A 管理接口按路径 bot_id 选择对象，支持 source_agent_id 找回身份 | 已实现，通过本地合同验证 |
 | A2A-005 | 解除固定下行 token 依赖，本期支持无应用层凭据调用 | 已实现新入口匿名准入，兼容入口保留 Bearer；本地验证通过 |
 | A2A-006 | Card 更新不再要求 expected_revision | 已实现，通过本地合同验证 |
@@ -96,13 +96,30 @@
 
 BCN 调用 Agent 时，需要传递 userId 等业务上下文，供 Agent 或 MobileAgentBase 适配层识别业务用户。使用标准 `SendMessageRequest.metadata` 承载版本化扩展，不向 A2A 请求顶层或 protobuf 定义增加私有字段。
 
-这属于每次调用的上下文扩展，与 A2A-002 的 Card 纯描述数据不同。字段可传递不代表身份已可信；身份来源和授权规则需与字段协议一起确定。
+这属于每次调用的上下文扩展，与 A2A-002 的 Card 纯描述数据不同。字段可传递不代表身份已可信；身份来源和授权规则需与字段协议一起确定。当前下发的调用方上下文由客户端提供，BCS 原样传递、不做校验，Agent 不得据此做权限判断。
+
+### 当前进展
+
+分布式 Connector 已支持下发请求级业务字段和调用方上下文，两者都由客户端提供、未经校验，校验仍未实现：
+
+- 本仓库自带的独立 HTTP 网关目前只保存消息本身，不写入 `requestMetadata`，也不写入下文的 `caller`，经它发起的调用不带请求级 metadata，也不带 `bcn_caller`。若要让它保存请求 metadata，需先去掉网关自用的控制键（如 `contextMode`）。
+- 网关宿主把调用方的 `SendMessageRequest.metadata` 存入内联 payload 的顶层键 `requestMetadata`（JSON 对象，与 `parts`、消息级 `metadata` 并列）。Connector 把非空对象原样作为下行 `SendMessageRequest.metadata` 发出，包含嵌套值；首次发送、任务续交、重发、流式和非流式一致，无需开关。
+- 缺失或为空对象时，下行请求不带 `metadata`，与此前一致。
+- 值不是对象时，以 `request_invalid` 拒绝，不发起调用。
+- Connector 不检查请求级 metadata 的键名，键名规则由发出请求的 A2A 客户端负责。因此其中所有键（包括 `bcn` 和 `bcn_*`）都由调用方提供，平台不校验其含义，不能当作可信身份，也不授予任何权限。Connector 不把内容写入日志或错误码。
+- 网关宿主把调用方上下文存入内联 payload 的顶层键 `caller`（JSON 对象，例如 `{"userId": "...", "agentId": "..."}`，与 `parts`、消息级 `metadata` 和上述请求级 metadata 并列）。Connector 把非空对象原样写入下行请求的 `metadata.bcn_caller`，与请求级 metadata 的字段一并发出；首次发送、任务续交、重发、流式和非流式一致，无需开关。
+- 保存的请求级 metadata 里同时有 `bcn_caller` 键时，以顶层 `caller` 为准。`caller` 缺失或为空对象时，下行请求与只有请求级 metadata 时相同，其中的 `bcn_caller` 键照常透传。`caller` 不是对象（包括 `null`）时，以 `request_invalid` 拒绝，不发起调用。
+- 调用方上下文由客户端提供，Connector 按收到的内容传递。BCS 不校验其中的 `userId`、`agentId` 或其他字段，`bcn_caller` 不证明身份，Agent 不得据此做权限判断。Connector 不把它写入日志或错误码。
+- 写入与读取范围：只有分布式 Connector 的 Direct A2A 客户端读取 `caller`；本仓库目前没有写入 `caller` 的代码，由接入的网关宿主写入。聊天投递驱动不从该 payload 构造请求，不下发 `bcn_caller`。
+- 消息级 `message.metadata` 不受影响：`tags` 仍需宿主显式开启才转发，其他键仍不下发。
+
+实现及验证见 [Connector 说明](../../../apps/bcs/crates/application/bcs-app-a2a-delivery/CONTEXT.md#distributed-connector)。
 
 ### 实施范围
 
-1. **字段规范**：确定扩展 URI 和版本，在请求 metadata 的 URI 命名空间下传递 `userId`。其他字段按实际需求确认，不预先承诺整包透传；明确类型、必填条件、长度、缺省行为及字段含义。
+1. **字段规范**：确定扩展 URI 和版本，在请求 metadata 的 URI 命名空间下传递 `userId`。调用方自带的业务字段和未经校验的调用方上下文（`metadata.bcn_caller`）已按“当前进展”原样透传；`bcn_caller` 内各字段尚无 Schema。经过校验的字段仍需逐项确认，明确类型、必填条件、长度、缺省行为及字段含义，以及接收方如何将其与调用方自带字段区分。
 2. **声明与协商**：AgentCard 声明支持的上下文扩展，调用时通过 A2A-Extensions 协商。对依赖用户身份才能执行的业务，缺少必需上下文或不支持扩展时明确拒绝，不回退为共享或默认用户。
-3. **可信来源**：BCN 从已认证并获授权的调用上下文生成字段，不直接信任用户消息、模型生成参数或任意外部 metadata。确认是否复用公司网关/RPC 的可信身份机制，或采用可验证的短期断言；本待办不预先指定 JWT 或另建签名体系。
+3. **可信来源**（未实现）：当前 `bcn_caller` 来自客户端，BCS 不校验。待实施的目标是 BCN 从已认证并获授权的调用上下文生成字段，不直接信任用户消息、模型生成参数或任意外部 metadata。确认是否复用公司网关/RPC 的可信身份机制，或采用可验证的短期断言；本待办不预先指定 JWT 或另建签名体系。
 4. **接收与映射**：Java SDK 提供上下文解析及验证扩展点。验证成功后，MobileAgentBase adapter 将 userId 映射至其私有 `SendMessageRequest.userId`，其他宿主按自身业务上下文接口接入。
 5. **跨绑定一致性**：HTTP+JSON、gRPC 及 A2A-001 新增的 JSON-RPC 使用相同 metadata 结构与语义，不因绑定不同改变身份来源。
 6. **任务生命周期**：明确上下文与 Bot、租户、Session/Task 的关联及后续调用规则。GetTask、SubscribeToTask 等没有相同请求 metadata 字段的方法，应通过鉴权和已建立的任务关联校验权限，不新增私有标准字段。明确审批续交、重试和身份变化时的处理。
@@ -112,7 +129,7 @@ BCN 调用 Agent 时，需要传递 userId 等业务上下文，供 Agent 或 Mo
 
 - 提供字段 Schema、扩展声明和请求示例，明确 userId 的来源、接收方信任规则及缺失处理。
 - 已认证用户发起调用后，目标 Agent 获得正确上下文；MobileAgentBase 映射保持一致。
-- 不同用户、租户及任务的上下文不会串用；普通输入或外部 metadata 无法覆盖可信 userId。
+- 不同用户、租户及任务的上下文不会串用；普通输入或外部 metadata 无法覆盖可信 userId。当前未满足：`caller` 本身由客户端提供，且 `caller` 缺失时请求级 metadata 中的 `bcn_caller` 会原样下发。
 - 缺少必需身份、身份验证失败、上下文冲突或扩展未协商时，不以默认用户继续执行。
 - 流式发送、审批续交及后续任务查询/订阅/取消维持一致的授权边界。
 - 各支持绑定通过合同测试；不依赖此扩展的普通文本 Agent 保持原有行为。
@@ -120,6 +137,7 @@ BCN 调用 Agent 时，需要传递 userId 等业务上下文，供 Agent 或 Mo
 ### 待确认
 
 - userId 之外实际需要传递的字段，以及各字段的权威来源。
+- 调用方上下文如何校验，以及校验后的字段如何与当前未经校验的 `bcn_caller` 区分。
 - 身份信任机制、跨 Agent 委托范围和凭据生命周期。
 - 依赖该上下文的业务与可选使用该上下文的业务如何声明。
 

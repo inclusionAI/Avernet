@@ -77,10 +77,9 @@ async fn notification_timeout_does_not_retry_committed_creation_or_block_followi
         creation_delay: Duration::from_millis(120),
     });
     use bcs_dist_worker::{ProcessorConfig, ProcessorPorts, WorkerProcessor};
-    use bcs_dist_store::inbox::{Clock, StoreAdmissionControl};
+    use bcs_dist_store::inbox::Clock;
     let processor = WorkerProcessor::new(f.runtime.clone(), ProcessorPorts {
-        scan_budget: f.scan_budget.clone(), control: f.control.clone(),
-        admission: Arc::new(StoreAdmissionControl::new((*f.inbox).clone(), f.feed.clone())),
+        scan_budget: f.scan_budget.clone(),
         runner, projection: Arc::new(bcs_dist_projection::OutputProjectionService),
         tasks: f.feed.clone(), output: f.publisher.clone(), blobs: f.blobs.clone(),
         results: f.archive.clone(), dispatch: dispatch.clone(),

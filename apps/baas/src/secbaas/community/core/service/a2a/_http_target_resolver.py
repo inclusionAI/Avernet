@@ -8,6 +8,7 @@ from secbaas.community.api.bot_runtime import (
     BotBindingInfo,
     BotHttpConnInfoDispatcher,
     BotNotAvailableError,
+    HttpConnectionInfo,
 )
 from secbaas.community.core.service.bot_run import (
     BAAS_DEVICE_PROVIDERS,
@@ -64,14 +65,11 @@ class BotHttpA2aTargetResolver:
             )
             raise BotNotAvailableError(bot_id)
 
-        conn_info = await self._http_resolver.dispatch_bot_http_conn_info(
-            bot_uuid=self._own_bot_uuid(binding),
-            port=self._config.adapter_port,
-            path=_AGENT_ROOT_PATH,
-            tenant=self._tenant(metadata),
-            device_affinity=strip_agent_main_prefix(session_id)
-            if session_id is not None
-            else None,
+        conn_info = await self._resolve_conn_info(
+            bot_id=bot_id,
+            binding=binding,
+            metadata=metadata,
+            session_id=session_id,
         )
 
         base_url = conn_info.http_url
@@ -102,6 +100,39 @@ class BotHttpA2aTargetResolver:
                 "engine_type": binding.engine_type,
                 "token": conn_info.token,
             },
+        )
+
+    async def _resolve_conn_info(
+        self,
+        *,
+        bot_id: str,
+        binding: BotBindingInfo,
+        metadata: dict[str, Any],
+        session_id: str | None,
+    ) -> HttpConnectionInfo:
+        if binding.device_provider == "arca":
+            if not binding.device_id:
+                logger.warning(
+                    "a2a target unavailable bot_id=%s session_id=%s "
+                    "device_provider=arca reason=missing_device_id",
+                    bot_id,
+                    session_id,
+                )
+                raise BotNotAvailableError(bot_id)
+            return await self._http_resolver.dispatch_paas_device_http_conn_info(
+                paas_device_id=str(binding.device_id),
+                port=self._config.adapter_port,
+                path=_AGENT_ROOT_PATH,
+            )
+
+        return await self._http_resolver.dispatch_bot_http_conn_info(
+            bot_uuid=self._own_bot_uuid(binding),
+            port=self._config.adapter_port,
+            path=_AGENT_ROOT_PATH,
+            tenant=self._tenant(metadata),
+            device_affinity=strip_agent_main_prefix(session_id)
+            if session_id is not None
+            else None,
         )
 
     def _own_bot_uuid(self, binding: BotBindingInfo) -> str:

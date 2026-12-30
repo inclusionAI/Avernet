@@ -13,7 +13,6 @@ pub(crate) fn core_error(error: DistGatewayCoreError) -> GatewayError {
             code: "invalid_task_state".to_owned(),
         },
         DistGatewayCoreError::ContentConflict => GatewayError::Conflict,
-        DistGatewayCoreError::Quarantined => GatewayError::Quarantined,
         DistGatewayCoreError::Unavailable { code } => GatewayError::Unavailable { code },
         // Without a request to name, an unknown outcome is a failed dependency.
         DistGatewayCoreError::OutcomeUnknown { .. } => GatewayError::Unavailable {

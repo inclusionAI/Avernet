@@ -180,6 +180,9 @@ class _NoBot:
     def get_by_id_and_entity(self, bot_id, entity_id):
         return None
 
+    def is_soft_deleted(self, bot_id, entity_id):
+        return False
+
 
 _APPLY_PAYLOAD = {
     "apply_id": "a1",
@@ -263,6 +266,9 @@ class _RecordingBots:
     def get_by_id_and_entity(self, bot_id, entity_id):
         type(self).observed = get_current_avernet_tenant()
         return None
+
+    def is_soft_deleted(self, bot_id, entity_id):
+        return False
 
 
 _PAYLOAD = {

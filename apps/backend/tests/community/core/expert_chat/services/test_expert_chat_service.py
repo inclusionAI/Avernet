@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, call, patch
 from types import SimpleNamespace
 
 from agentclaw.community.core.engine_runtime.errors import EngineStageNotLiveError
+from agentclaw.community.core.engine_runtime.relay import SESSION_CREATE_BUDGET_SECONDS
 
 from agentclaw.community.core.expert_chat.services.expert_chat_service import ExpertChatService
 from agentclaw.community.core.expert_chat.errors import (
@@ -1974,6 +1975,11 @@ class TestCreateOpenclawSession:
                 "agent_id": "bot1",
                 "engine": "openclaw",
             },
+            # Creation outlasts the ordinary 30-second device budget: the
+            # engine allows the daemon up to 60s for ``sessions.patch``, so the
+            # forward must carry the pinned contract budget instead of the
+            # implicit default that cut the window into a spurious timeout.
+            timeout=SESSION_CREATE_BUDGET_SECONDS,
         )
         transport.invoke.assert_any_await(conn, "GET", "/api/sessions")
 

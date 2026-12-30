@@ -36,6 +36,19 @@ describe("Clawevolve environment", () => {
     expect(getClawWebPublicBaseUrl()).toBe("https://clawweb-pre.alipay.com");
   });
 
+  it.each([
+    "http://remote.example.test",
+    "https://clawweb-pre.alipay.com/other",
+    "https://user:pass@clawweb-pre.alipay.com",
+    "https://clawweb-pre.alipay.com?override=true",
+    "https://clawweb-pre.alipay.com#fragment",
+  ])("rejects invalid public origins before passing them to modules (%s)", (origin) => {
+    clearRuntimeEnv();
+    vi.stubEnv("SERVER_ENV", "pre");
+    vi.stubEnv("CLAWWEB_PUBLIC_BASE_URL", origin);
+    expect(() => getClawWebPublicBaseUrl()).toThrow();
+  });
+
   it("shares a custom Host origin with all ClawWeb modules", () => {
     clearRuntimeEnv();
     configureClawWebPublicBaseUrl(

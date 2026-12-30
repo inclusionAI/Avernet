@@ -10,6 +10,7 @@ export interface CollaboratingBotDto {
   bcn_bot_id?: string;
   entity_id: string;
   owner_id: string;
+  owner_name?: string | null;
   engine: string;
   template_name?: string | null;
   cluster_name: string;
@@ -21,7 +22,7 @@ export interface CollaboratingBotDto {
   engine_properties?: Record<string, unknown> | null;
   space?: { space_id: string; name: string; kind: string } | null;
   /** Caller 模式标记('caller'),遗留目录字段:新版目录接口不再下发,前端不再消费;保留仅为类型兼容。 */
-  call_type?: string;
+  call_type?: 'owner' | 'caller' | null;
   collaboration: { id: number; role: 'admin' | 'member'; joined_at: string };
 }
 

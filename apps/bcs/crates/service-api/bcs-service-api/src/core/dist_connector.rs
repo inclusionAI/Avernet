@@ -16,23 +16,20 @@
 //! Reporting rules:
 //! - every reported event carries `(did, holder_epoch, seq)`; `seq` starts at 1
 //!   after each claim and rises by one per reported event;
-//! - key events (context bound, input required, auth required, final, error) get an input id
-//!   that excludes the holder epoch and needs no remote event id: one final and
-//!   one error and one binding per call, input/auth required once per question round, where the
-//!   round is `confirmed_input_through + 1`;
-//! - a binding digest includes the validated context. For other key events
-//!   the business digest covers identity and terminal state,
-//!   not its payload: a later holder re-reads the remote task, whose bytes
-//!   differ from the streamed event, and the first admitted report wins;
-//! - a remote `canceled` or `rejected` state is an `Error` event with the state
-//!   in the payload (`{"state": "canceled" | "rejected" | "failed", ...}`).
+//! - `ContextBound`, `Waiting` and `Terminal` are reliable. Their input IDs
+//!   exclude the holder epoch and remote event ID. A new waiting round starts
+//!   after each settled reply, including a confirmed refusal.
+//! - The digest uses the bound context, the terminal status or the original
+//!   waiting message and state. A GetTask replay and a streamed status agree
+//!   even when timestamps or accumulated artifacts differ.
+//! - Terminal status survives payload offload. Rejected and failed tasks
+//!   both end the dispatch as failed, retaining their distinct task states.
 //!
 //! Glossary: a *holder* is the Connector instance plus holder epoch
 //! ("generation") that claimed the dispatch; *start* is the call's first
 //! message to the agent; an *input* is a later human reply (B12), numbered
 //! `seq` in `/control/pending_input`; a *key event* is one the session must
-//! see exactly once (context bound, final, error, input/auth required), an *intermediate
-//! event* is everything else (deltas, thinking, tools, snapshots).
+//! see exactly once. Intermediate events use `Stream` or `ArtifactDelta`.
 //! The Connector resolves `DownstreamCapabilities` for the dispatch’s logical agent
 //! and decides how an unknown send is resolved and how a task is followed.
 use crate::port::repo::distributed::inbox::{AppendAgentEvent, ConnectorAdmission};
@@ -168,8 +165,7 @@ pub trait DistConnectorCoreService: Send + Sync {
     /// `query_first` = `query_by_task`), else `query_by_task` → `Poll`, else
     /// `Unresolved`.
     fn reattach(&self, capabilities: &DownstreamCapabilities) -> Reattach;
-    /// Advances the cursor by one and builds the report. For key events the
-    /// interaction of `kind` is replaced by the derived one.
+    /// Advances the cursor and derives the stable Inbox identity for reliable events.
     fn report(
         &self,
         view: &DispatchView,
@@ -178,9 +174,8 @@ pub trait DistConnectorCoreService: Send + Sync {
         remote_event_id: Option<String>,
         payload: Payload,
     ) -> Report;
-    /// The definitive end a key event implies: final → completed; error →
-    /// canceled when the payload state is `canceled`, otherwise failed.
-    fn end_of(&self, kind: &AgentEventKind, payload: &Payload) -> Option<FinalDispatchOutcome>;
+    /// The typed terminal status determines the dispatch outcome even after Blob offload.
+    fn end_of(&self, kind: &AgentEventKind) -> Option<FinalDispatchOutcome>;
     /// Lowest pending input above the confirmed watermark, if it is the next one.
     fn next_input<'a>(&self, view: &'a DispatchView) -> Option<&'a PendingInput>;
 }

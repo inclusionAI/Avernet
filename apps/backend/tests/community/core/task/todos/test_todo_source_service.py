@@ -17,6 +17,7 @@ from agentclaw.community.core.task.todos.source_models import (
 )
 from agentclaw.community.core.task.todos.services.todo_source_service import (
     TodoSourceService,
+    _source_metadata,
 )
 from agentclaw.community.plugin_api.auth import AuthRequestContext
 
@@ -453,3 +454,14 @@ def test_rejects_dima_business_error_response() -> None:
 
     with pytest.raises(TodoSourceUnavailableError):
         service.list_projects(actor_id="149844", auth_request=_request())
+
+
+def test_source_metadata_extracts_dima_creator_for_follower_seeding() -> None:
+    metadata = _source_metadata(
+        {
+            "creator": {"userId": "149847", "displayName": "赵六"},
+            "participants": [],
+        }
+    )
+
+    assert metadata == {"creator_id": "149847", "creator_name": "赵六"}

@@ -496,7 +496,12 @@ class CollaboratorService(
             required_level=PermissionLevel.MEMBER,
             env=resolved_env,
         )
-        self._editor_policy.require_capability(bot=bot, bot_id=bot_id)
+        # Owners can read historical personal-Bot grants for Space migration.
+        if not (
+            user_id == bot["owner_id"]
+            and bot.get("bot_type") in (None, "", "personal")
+        ):
+            self._editor_policy.require_capability(bot=bot, bot_id=bot_id)
         return self._collaborator_repo.list_by_bot(
             bot_id=bot_id,
             owner_id=bot["owner_id"],

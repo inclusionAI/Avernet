@@ -541,21 +541,30 @@ async fn revokes_an_admitted_rpc_when_its_draining_grant_ends() {
     );
     let (route, read) = watch::channel(loaded(&policy, &initial));
     let entered = Arc::new(Notify::new());
-    let gateway = gateway(dispatcher("cell-a", BTreeMap::new(), read, {
+    use bcs_cell_runtime::{CellActivity, CellObserver};
+    let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+    let observer = CellObserver::new(move |_, event| { let _ = tx.send(event); });
+    let gateway = gateway(CellDispatcher::spawn_observed(
+        CellDispatcherConfig::new("cell-a", "cell-a", BTreeMap::new()), read, Some(observer), {
         let entered = entered.clone();
         move |cell, _| {
             let service: CellService =
                 Arc::new(Probe { label: cell, entered: Some(entered.clone()) });
             async move { Ok(service) }
         }
-    }));
+    }).unwrap());
     let request = request().body(Body::from(get_task().to_string())).unwrap();
     let mut response = tokio::spawn(gateway.oneshot(request));
     tokio::time::timeout(Duration::from_secs(2), entered.notified())
         .await
         .unwrap();
 
+    let CellActivity::Waiting(id) = events.try_recv().unwrap() else { panic!("missing wait") };
+    assert_eq!(events.try_recv().unwrap(), CellActivity::WaitEnded { id, timeout: false });
+    assert_eq!(events.try_recv().unwrap(), CellActivity::Writing(id));
     route.send_replace(loaded(&policy, &draining));
+    let marker = tokio::time::timeout(Duration::from_secs(2), events.recv()).await.unwrap();
+    assert_eq!(marker, Some(CellActivity::Draining { revision: Some(draining.revision) }));
     assert!(
         tokio::time::timeout(Duration::from_millis(30), &mut response)
             .await
@@ -569,6 +578,9 @@ async fn revokes_an_admitted_rpc_when_its_draining_grant_ends() {
         .unwrap()
         .unwrap();
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(events.try_recv().unwrap(), CellActivity::Released(id));
+    let revoked = tokio::time::timeout(Duration::from_secs(2), events.recv()).await.unwrap();
+    assert_eq!(revoked, Some(CellActivity::Revoked { revision: Some(draining.revision) }));
 }
 
 #[tokio::test]

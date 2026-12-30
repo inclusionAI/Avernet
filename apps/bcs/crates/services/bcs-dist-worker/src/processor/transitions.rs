@@ -55,18 +55,31 @@ pub(super) fn apply_decision(
         .cloned()
         .unwrap_or_else(|| metadata.content.clone());
     let old_status = content.status;
-    let old_interactions = content.interactions.clone();
     let mut events = decision.events;
-    if let Some((status, interactions)) = decision.status {
+    let mut detail = decision.detail.unwrap_or_default();
+    // A metadata-only decision updates the snapshot without replacing the
+    // last progress message or publishing a duplicate status event.
+    let metadata_changed = decision.status.is_none() && decision.finish.is_none()
+        && detail.task_metadata.is_some() && detail.task_metadata != content.detail.task_metadata;
+    if metadata_changed {
+        content.detail.task_metadata.clone_from(&detail.task_metadata);
+    }
+    detail.inherit(&content.detail);
+    for event in &mut events {
+        if let OutputBody::Status { detail: update, .. } = event { update.inherit(&content.detail); }
+    }
+    if let Some(status) = decision.status {
+        content.detail = detail.clone();
         content.status = status;
-        content.interactions = interactions;
     } else if content.status == TaskStatus::Submitted {
         content.status = TaskStatus::Working;
+        content.detail = StatusDetail::default();
+        content.detail.inherit(&detail);
         events.insert(
             0,
             OutputBody::Status {
                 status: content.status,
-                interactions: vec![],
+                detail: content.detail.clone(),
             },
         );
     }
@@ -175,8 +188,9 @@ pub(super) fn apply_decision(
         task.publication.flush_deadline = Some(deadline.clone());
         candidate.deadlines.push(deadline);
     }
-    let publish = content.status != old_status
-        || content.interactions != old_interactions
+    let publish = metadata_changed
+        || outputs.iter().any(|e| matches!(e.body, OutputBody::Status { .. }))
+        || content.status != old_status
         || task.publication.pending_events >= policy.max_pending_events
         || task.publication.pending_bytes >= policy.max_pending_bytes
         || task
@@ -212,7 +226,8 @@ pub(super) fn apply_decision(
     }
     if let Some((status, result)) = decision.finish {
         let record = FinalTaskRecord {
-            schema_version: 1,
+            detail,
+            schema_version: TASK_CONTENT_SCHEMA_VERSION,
             scope: metadata.scope.clone(),
             sid: metadata.sid.clone(),
             tid: task.tid.clone(),
@@ -274,6 +289,7 @@ pub(super) fn flush_snapshot(
         usage: task.output_usage,
         events: vec![],
         effects: vec![],
+        detail: None,
         finish: None,
         deadlines: before
             .deadlines
@@ -333,8 +349,8 @@ pub(super) fn archive_confirmed(
         index: NonZeroU32::MIN,
     };
     let content = TaskContent {
+        detail: finalization.record.detail.clone(),
         status: terminal_status(status),
-        interactions: vec![],
         snapshot: finalization.record.snapshot.clone(),
         result_ref: Some(reference.clone()),
     };
@@ -367,6 +383,7 @@ pub(super) fn archive_confirmed(
                 id: terminal_id,
                 tid: task.tid.clone(),
                 body: OutputBody::Terminal {
+                    detail: finalization.record.detail.clone(),
                     status,
                     result_ref: reference,
                 },

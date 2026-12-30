@@ -35,7 +35,7 @@ export function SharedInfoCard({ item, creator, sessionId }: SharedInfoCardProps
   async function copyContent() {
     try {
       await navigator.clipboard.writeText(item.content);
-      toast.success('已复制共享信息');
+      toast.success('已复制群上下文');
     } catch {
       toast.error('复制失败');
     }

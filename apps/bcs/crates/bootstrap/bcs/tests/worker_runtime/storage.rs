@@ -56,10 +56,11 @@ pub(super) async fn inbox_explicit_retries() -> anyhow::Result<Value> {
         sid: sid.clone(),
         tid: Tid(format!("{}.task", sid.0)),
         event: AgentEvent {
+            retry_refused: false,
             did: Did(format!("{}.task.dispatch", sid.0)),
             holder_epoch: HolderEpoch(1),
             seq: InputSeq(seq),
-            kind: AgentEventKind::Delta,
+            kind: AgentEventKind::ArtifactDelta,
             remote_event_id: None,
             payload: Payload::Inline(json!(seq)),
         },

@@ -12,7 +12,9 @@ export function useBotEditorAddress() {
     ownerId: params.get('owner_id')?.trim() || undefined,
     requestedEditable: params.get('type') === 'edit',
     runtimeStage,
-    /** 深链指定的初始 tab（如资源管理跳转带 ?tab=resource）；合法性由 useHostingTabs 校验。 */
+    /** 地址指定的当前模块（如 ?tab=resource）；模块切换由 useHostingTabs replace 回写，合法性亦由其校验。 */
     requestedTab: params.get('tab')?.trim() || undefined,
+    /** 地址指定的更多配置项（如 ?more=engine）；缺失为无覆盖视图，同样由 useHostingTabs 校验并回写。 */
+    requestedMore: params.get('more')?.trim() || undefined,
   };
 }

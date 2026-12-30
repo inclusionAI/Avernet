@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 
-from avernet_genome.gene_paths import split
+from avernet_genome.gene_paths import covers, split
 from avernet_genome.patch_models import GenomePatch
 
 from agentclaw.community.core.bot_genome.canonical import revision_id
@@ -20,7 +20,9 @@ from agentclaw.community.core.workspace.protected_entries import protected_entry
 
 from ..experience_exporter import genome_text_files
 from .bot_evaluation import check_edits
+from .bot_workspace import LEGACY_TARGET
 from .objects import digest, require, safe_path
+from .publication import documents
 from .protocols import Failure, Rejected
 
 
@@ -54,7 +56,7 @@ def plan_edits(registry, bot, snapshot, candidate, patch, validator):
         parent.revision.id == snapshot.revision_ref == child.revision.parent
         and child.revision.id == candidate
         and child.revision.status == RevisionStatus.CANDIDATE
-        and snapshot.draft_base in (None, parent.revision.id)
+        and (snapshot.publication or snapshot.draft_base in (None, parent.revision.id))
         and parent.policy == child.policy
         and revision_id(parent.spec, parent.policy) == parent.revision.id
         and revision_id(child.spec, child.policy) == candidate
@@ -73,6 +75,53 @@ def plan_edits(registry, bot, snapshot, candidate, patch, validator):
         result.spec == child.spec
         and set(result.changed_files) == {op.target for op in patch.ops}
     )
+    return parent, child, result
+
+
+def prepare_edits(registry, bot, snapshot, candidate, patch, validator):
+    parent, child, result = plan_edits(
+        registry, bot, snapshot, candidate, patch, validator
+    )
+    editor = parent
+    content = Content(registry, bot)
+    pin = snapshot.publication
+    changes = {}
+    for op in patch.ops:
+        change = result.changed_files[op.target]
+        unchanged(
+            change.text
+            and change.before is not None
+            and change.after is not None
+            and change.before != change.after
+        )
+        changes[op.target] = (change.before, change.after)
+    if pin and pin["editor_revision"] != parent.revision.id:
+        require(
+            pin["draft_id"]
+            and pin.get("intact_draft")
+            == snapshot.draft_base
+            == pin["editor_revision"],
+            "draft_edit_conflict",
+            Failure.CONFLICT,
+        )
+        editor = registry.get_revision(bot, pin["editor_revision"])
+        unchanged(
+            editor.policy == parent.policy
+            and revision_id(editor.spec, editor.policy) == pin["editor_revision"]
+        )
+        # Deliver the evaluated candidate itself. An earlier winning edit
+        # absent from this winner returns to its in-scope published value.
+        original = documents(registry, bot, editor)
+        winner = documents(registry, bot, child)
+        unchanged(original.keys() == winner.keys())
+        rules = snapshot.allowed_genes or (LEGACY_TARGET,)
+        for gene, data in winner.items():
+            if original[gene] != data or gene in changes:
+                unchanged(
+                    gene in pin["documents"]
+                    and any(covers(rule, gene) for rule in rules)
+                )
+                changes[gene] = (original[gene], data)
     replacements = []
     skills = set()
 
@@ -85,15 +134,8 @@ def plan_edits(registry, bot, snapshot, candidate, patch, validator):
         unchanged(value.name == name and dict(value.files) == dict(files))
         return value.canonical_zip
 
-    for op in patch.ops:
-        change = result.changed_files[op.target]
-        unchanged(
-            change.text
-            and change.before is not None
-            and change.after is not None
-            and change.before != change.after
-        )
-        kind, parts = split(op.target)
+    for gene, (before, after) in changes.items():
+        kind, parts = split(gene)
         unchanged(
             parts
             and all(
@@ -109,7 +151,7 @@ def plan_edits(registry, bot, snapshot, candidate, patch, validator):
                     Replacement(
                         kind,
                         name,
-                        package(parent.spec, name),
+                        package(editor.spec, name),
                         package(child.spec, name),
                     )
                 )
@@ -123,8 +165,8 @@ def plan_edits(registry, bot, snapshot, candidate, patch, validator):
                     and not protected_entry_refusal(path)
                 )
             )
-            replacements.append(Replacement(kind, path, change.before, change.after))
-    return parent, child, replacements
+            replacements.append(Replacement(kind, path, before, after))
+    return editor, child, replacements
 
 
 class DraftEditor:
@@ -152,13 +194,16 @@ class DraftEditor:
         info = self.edit_locks.get_lock(
             bot.bot_id, actor_id=bot.owner_id, owner_id=bot.owner_id
         )
-        require(info.is_owner and info.can_edit, "owner_required", Failure.DENIED)
-        require(
-            not info.need_lock
-            or (info.lock is not None and info.lock.holder_user_id == bot.owner_id),
-            "edit_lock_required",
-            Failure.CONFLICT,
-        )
+        require(info.can_edit, "owner_required", Failure.DENIED)
+        # The caller's ownership is checked separately. is_owner describes the lock holder.
+        if info.need_lock:
+            require(
+                info.is_owner
+                and info.lock is not None
+                and info.lock.holder_user_id == bot.owner_id,
+                "edit_lock_required",
+                Failure.CONFLICT,
+            )
         current = self.release(bot)
         unchanged(
             (current.publish_id, current.version)
@@ -246,12 +291,29 @@ class DraftEditor:
         return failed
 
     async def apply(
-        self, ctx, bot, snapshot, review, pair, revision, raw, *, resume, mark_applying
+        self,
+        ctx,
+        bot,
+        snapshot,
+        review,
+        pair,
+        revision,
+        raw,
+        *,
+        resume,
+        mark_applying,
+        delivery=None,
     ):
         from .delivery import save_draft
 
         registry = ctx.bots.registry.get()
-        parent, child, edits = plan_edits(
+        pin = snapshot.publication
+        if pin:
+            unchanged(
+                (pair["publish_id"], pair["version"])
+                == (pin["publish_id"], pin["version"])
+            )
+        parent, child, edits = prepare_edits(
             registry,
             bot,
             snapshot,
@@ -259,6 +321,7 @@ class DraftEditor:
             GenomePatch.model_validate_json(raw),
             self.validator,
         )
+        target = child.revision.id
         axes = dict(env=ctx.environment, bot_id=bot.bot_id, entity_id=bot.entity_id)
         lock = self.locks.acquire(**axes, holder_user_id=bot.owner_id)
         require(lock is not None, "apply_busy", Failure.CONFLICT)
@@ -266,7 +329,11 @@ class DraftEditor:
 
         def guard():
             held = self.locks.get(**axes)
-            unchanged(held is not None and held.lock_token == lock.lock_token)
+            require(
+                held is not None and held.lock_token == lock.lock_token,
+                "draft_lock_expired",
+                Failure.CONFLICT,
+            )
             unchanged(
                 ctx.resolve_bot(snapshot) == bot and bot.owner_id == ctx.actor.owner
             )
@@ -283,23 +350,34 @@ class DraftEditor:
             current = await self.snapshot(bot, parent.policy)
             if (
                 resume
-                and current == revision
-                and previous in (snapshot.draft_base, revision)
+                and current == target
+                and previous in (snapshot.draft_base, target)
             ):
                 unchanged(guard() == previous)
             else:
-                unchanged(
-                    previous == snapshot.draft_base and current == parent.revision.id
+                unchanged(previous == snapshot.draft_base)
+                require(
+                    current == parent.revision.id,
+                    "draft_edit_conflict" if pin else "target_changed",
+                    Failure.CONFLICT,
                 )
-                mark_applying()
                 for edit in edits:
+                    if (
+                        edit.before == edit.after
+                        and pin
+                        and pin["draft_id"] is not None
+                    ):
+                        continue
                     check()
                     unchanged(await self.read(bot, edit) == edit.before)
                     check()
+                    if not written:
+                        mark_applying()
+                        check()
                     written.append(edit)
                     await self.write(bot, edit, edit.after)
                     unchanged(await self.read(bot, edit) == edit.after)
-                unchanged(await self.snapshot(bot, parent.policy) == revision)
+                unchanged(await self.snapshot(bot, parent.policy) == target)
                 check()
             final = registry.get_revision(bot, revision).revision
             unchanged(final == child.revision)

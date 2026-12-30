@@ -87,20 +87,20 @@ def _requested_ttl_minutes(
 
 
 def _is_confirmed_gone(exc: BaseException) -> bool:
-    """Confirm only the platform's dead-sandbox error class.
+    """Confirm only the platform's dead-sandbox error classes.
 
-    True only when the exception is a DeviceFacadeException whose
-    original_error is a PaasError with code DEVICE_NOT_FOUND — the error
-    shape the platform emits for a genuinely recycled sandbox. Every other
-    shape (DEVICE_UNAVAILABLE, COMMAND_TIMEOUT, raw network exceptions,
-    anything that is not a DeviceFacadeException) returns False, so an
-    unknown failure can never silently kill a live container.
+    True only for a DeviceFacadeException wrapping a PaasError whose code is
+    DEVICE_NOT_FOUND (recycled sandbox) or DEVICE_CONNECTION_FAILED (provider
+    authenticated, at the connect boundary, that the sandbox cannot be
+    connected). Every other shape returns False, so an unknown failure can
+    never silently kill a live container.
     """
     if not isinstance(exc, DeviceFacadeException):
         return False
     original = exc.original_error
-    return (
-        isinstance(original, PaasError) and original.code == ErrorCode.DEVICE_NOT_FOUND
+    return isinstance(original, PaasError) and original.code in (
+        ErrorCode.DEVICE_NOT_FOUND,
+        ErrorCode.DEVICE_CONNECTION_FAILED,
     )
 
 

@@ -22,6 +22,10 @@ pub struct WorkerConfig {
     pub check_interval: Duration,
     pub candidate_backoff: Duration,
     pub request_timeout: Duration,
+    /// Independent server wait and end-to-end deadline for the shard listener.
+    /// Omit both for providers using the original short request budget.
+    pub wake_block: Option<Duration>,
+    pub wake_timeout: Option<Duration>,
     /// Reserve for final confirmation/retirement. No new handoff starts within
     /// this margin; drain(0) remains a valid immediate shutdown deadline.
     pub exit_margin: Duration,
@@ -55,6 +59,8 @@ impl Default for WorkerConfig {
             check_interval: Duration::from_millis(500),
             candidate_backoff: Duration::from_millis(500),
             request_timeout: Duration::from_millis(500),
+            wake_block: None,
+            wake_timeout: None,
             exit_margin: Duration::from_secs(1),
             drain_shard_concurrency: 1,
             shared_drain_shard_slots: None,
@@ -72,8 +78,19 @@ impl Default for WorkerConfig {
     }
 }
 impl WorkerConfig {
+    pub fn wake_limits(&self) -> (Duration, Duration) {
+        (
+            self.wake_block.unwrap_or(self.request_timeout / 2),
+            self.wake_timeout.unwrap_or(self.request_timeout),
+        )
+    }
+
     pub fn validate(&self) -> Result<(), RuntimeError> {
+        let (block, deadline) = self.wake_limits();
         if self.heartbeat_interval.is_zero()
+            || self.wake_block.is_some() != self.wake_timeout.is_some()
+            || block.is_zero() || block >= deadline
+            || std::time::Instant::now().checked_add(deadline).is_none()
             || self
                 .heartbeat_interval
                 .checked_add(self.request_timeout)

@@ -30,3 +30,9 @@ rules:
     min_score: 85
     require_ci_pass: true
     require_e2e_pass: true
+  - name: "t2-no-e2e-high-score"
+    tiers:
+      - "T2"
+    min_score: 95
+    require_ci_pass: true
+    require_e2e_pass: false

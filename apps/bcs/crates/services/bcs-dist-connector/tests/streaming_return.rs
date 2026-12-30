@@ -1,7 +1,7 @@
 //! A live Connector call must persist reports in order and finish only after the terminal hint.
 #![allow(clippy::unwrap_used, reason = "test assertions")]
 mod rig;
-use bcs_dist_model::AgentEventKind;
+use bcs_dist_model::{AgentEventKind, TerminalStatus};
 use rig::*;
 use serde_json::json;
 
@@ -9,7 +9,7 @@ use serde_json::json;
 async fn streamed_final_and_error_bypass_delta_coalescing_before_finish() {
     for (terminal, name) in [
         (final_event(), "final"),
-        (event(AgentEventKind::Error, json!({"state":"failed"})), "error"),
+        (event(AgentEventKind::Terminal { status: TerminalStatus::Failed }, json!({"state":"failed"})), "error"),
     ] {
         let rig = Rig::new().await;
         let events = rig.agent.start_stream();
@@ -76,10 +76,11 @@ async fn an_active_connector_does_not_reissue_a_leading_wake_after_store_cache_c
                 sid: spec.sid.clone(),
                 tid: spec.tid.clone(),
                 event: AgentEvent {
+                    retry_refused: false,
                     did: Did(format!("{}.other{n}", spec.tid.0)),
                     holder_epoch: HolderEpoch(1),
                     seq: InputSeq(1),
-                    kind: AgentEventKind::Delta,
+                    kind: AgentEventKind::ArtifactDelta,
                     remote_event_id: None,
                     payload: Payload::Inline(json!(n)),
                 },

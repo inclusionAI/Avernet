@@ -89,14 +89,22 @@ class KnowledgeAutomationExecutor(BotKnowledgeTransitionExecutor):
             old_space = self._space(before)
             # A stale exit must not revoke this same subject after it returned.
             if not self._matches(change.bot_pk, before, old_space):
-                for item in self._libraries(old_space, enabled_only=False):
-                    if not self._matches(change.bot_pk, before, old_space):
-                        self._set(
-                            item["kb_id"],
-                            (before.bot_id, before.owner_id),
-                            False,
-                            item["owner_id"],
-                        )
+                try:
+                    for item in self._libraries(old_space, enabled_only=False):
+                        if not self._matches(change.bot_pk, before, old_space):
+                            self._set(
+                                item["kb_id"],
+                                (before.bot_id, before.owner_id),
+                                False,
+                                item["owner_id"],
+                            )
+                except KnowledgeManagementError as exc:
+                    # A space without a synchronized ECB tenant has no
+                    # provider-owned libraries to revoke. Continue with the
+                    # destination space instead of leaving the transition
+                    # pending; other remote failures remain retryable.
+                    if exc.code != "KNOWLEDGE_REMOTE_NOT_FOUND":
+                        raise
         if after is not None:
             new_space = self._space(after)
             if not self._matches(change.bot_pk, after, new_space):

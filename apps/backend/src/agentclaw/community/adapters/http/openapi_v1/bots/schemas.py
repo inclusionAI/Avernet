@@ -129,6 +129,10 @@ class Bot(ExtensibleResponse):
         "lifecycle is not managed through this API."
     )
     status: str = Field(description=_BOT_STATUS_DESC)
+    call_type: Literal["owner", "caller"] | None = Field(
+        default=None,
+        description="Configured Bot execution identity; null when unavailable.",
+    )
     expert_name: str | None = Field(
         default=None,
         description="Read-only source expert name for a bot created from the expert market; null for ordinary bots.",
@@ -179,7 +183,9 @@ class BotCreateEngineProperties(BaseModel):
     )
     template_config: dict[str, Any] = Field(
         description=(
-            "Template configuration. Either hand-written application-coding "
+            "Template configuration. For a registered personal cloud OpenClaw "
+            "profile send its template_type and an empty object. Otherwise "
+            "either hand-written application-coding "
             "properties, or a template-factory snapshot (identified by "
             "template_key + template_uid) echoed verbatim from "
             "bot-templates/available-tc-list; platform-managed identity and "

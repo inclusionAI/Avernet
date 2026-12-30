@@ -6,7 +6,6 @@
 //! | `NotCancelable` | -32002 TaskNotCancelable |
 //! | `AccessDenied` | -32600, "access denied" |
 //! | `Conflict`, `Invalid` | -32602 |
-//! | `Quarantined` | -32603, "session unavailable" |
 //! | `Unavailable`, `OutcomeUnknown` | -32603 with a `retryable` detail |
 
 use a2a::{A2AError, JsonRpcError, TypedDetail, error_code};
@@ -32,7 +31,6 @@ pub(crate) fn a2a_error(error: &GatewayError) -> A2AError {
             A2AError::invalid_params("the same message id was already used with different content")
         }
         GatewayError::Invalid { code } => A2AError::invalid_params(format!("invalid input: {code}")),
-        GatewayError::Quarantined => A2AError::internal("session unavailable"),
         GatewayError::Unavailable { code } => retryable(A2AError::internal("dependency unavailable"), code),
         GatewayError::OutcomeUnknown { .. } => retryable(
             A2AError::internal("admission outcome unknown; retry the same request"),

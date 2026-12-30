@@ -12,6 +12,7 @@ from urllib.parse import quote
 from agentclaw.community.core.work_orders.errors import (
     WorkOrderCallbackError,
     WorkOrderFriendRequestTerminalError,
+    WorkOrderFriendBotUnavailableError,
     WorkOrderInvalidEventError,
 )
 from agentclaw.community.core.work_orders.models import (
@@ -338,6 +339,21 @@ class FriendDecisionCallbackHandler:
                     "response_body_length": len(response_body_raw),
                 },
             )
+            if (
+                response is not None
+                and response.status_code == 404
+                and response_payload is not None
+                and (
+                    response_payload.get("code") == "bot_not_found"
+                    or (
+                        isinstance(response_payload.get("data"), dict)
+                        and response_payload["data"].get("error_code") == "bot_not_found"
+                    )
+                )
+            ):
+                raise WorkOrderFriendBotUnavailableError(
+                    "a Bot required by the friend request no longer exists"
+                ) from exc
             if (
                 response is not None
                 and response.status_code == 409

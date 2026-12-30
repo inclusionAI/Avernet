@@ -7,6 +7,7 @@ pub struct ResolvedAgent {
     pub interface: A2aInterface,
     pub bearer: Option<String>,
     pub extensions: Vec<String>,
+    pub required_extensions: Vec<String>,
 }
 
 impl std::fmt::Debug for ResolvedAgent {

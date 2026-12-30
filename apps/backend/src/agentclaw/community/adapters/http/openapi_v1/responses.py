@@ -384,10 +384,8 @@ __all__ = [
 __all__ += ["CODE_ACCEPTED", "CODE_CREATED", "CODE_OK", "Deleted", "Page"]
 
 
-
 class SkillCenterMarketplaceUnavailableError(RuntimeError):
     """A public Skill Center marketplace read could not be served."""
-
 
 # Domain error → (HTTP status, fixed public message). Only the specific leaf
 # errors are listed; anything unmapped propagates to the app's existing 500
@@ -901,18 +899,17 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     ContextCollabValidationError: (422, "Invalid context collab request"),
     ContextCollabParentEventError: (422, "Parent event not found"),
     DevicePathIsNotDirectoryError: (400, "Path is not a directory"),
-    # A raw ``httpx.HTTPStatusError`` is an upstream HTTP call that failed with
-    # a non-2xx status no service translated — the identity/resources routes
-    # leak exactly this, surfacing upstream outages as 500 [Unhandled
-    # exception]. On the read paths this guards the failure is never the
-    # caller's fault, so it joins the fixed-message 502 upstream family;
-    # device-level 404s never arrive (every ``DeviceFileSystem`` provider
-    # returns ``None`` first — absence is empty content, not an error).
+    # Raw ``httpx`` escapes: upstream HTTP calls no service translated. An
+    # ``HTTPStatusError`` answered a non-2xx status; a ``RequestError`` (timeout,
+    # dropped connection) never got an answer at all. Either way the caller is
+    # not at fault on the read paths, so both join the fixed-message 502 upstream
+    # family; upstream detail never reaches the wire. Device-level 404s never
+    # arrive (every provider returns ``None`` first — absence is empty content).
     httpx.HTTPStatusError: (502, "Upstream service error"),
+    httpx.RequestError: (502, "Upstream service error"),
 }
-# Most public categories retain the ordinary ``xxx000`` business code.  A
-# small, explicit override table lets a category expose a stable actionable
-# subcode without changing any existing public response.
+# Most public categories retain the ordinary ``xxx000`` business code; the
+# explicit overrides below expose a stable actionable subcode instead.
 ENVELOPE_ERROR_CODES: dict[type[Exception], int] = {
     EngineCallerRuntimePreparingError: 409113,
     PersonalSpaceDeletionError: SpaceErrorCode.PERSONAL_SPACE_NOT_DELETABLE,
@@ -935,6 +932,7 @@ ENVELOPE_ERROR_CODES: dict[type[Exception], int] = {
     **GENOME_ENVELOPE_ERROR_CODES,
     CliToolConflictError: 409110,
     CliToolUnsupportedError: 409111,
+    AcliEngineUnsupportedError: 501001,
     CliToolRefusedError: 422110,
     CliToolTooLargeError: 413110,
     LocalSkillRuntimeSyncError: 502102,
@@ -989,6 +987,8 @@ def mapped_error_response(exc: Exception, request: Request) -> JSONResponse | No
         return unmapped_error_response(exc.error_code, request)
     for error_type, (http_status, message) in ENVELOPE_ERRORS.items():
         if isinstance(exc, error_type):
+            if error_type is BotOperationNotAllowedError and str(exc) == "不能删除首个创建的 Bot，该 Bot 受保护":
+                message = "该 Bot 是你首个创建的 Bot，受系统保护，无法删除。"
             return error_response_for(
                 http_status,
                 message,

@@ -127,6 +127,7 @@ class ApplicationContainer(containers.DeclarativeContainer):
         config=config,
         connection_management=connection_management,
         ws_relay_session_repository=repository.ws_relay_session_repository,
+        bot_qpm_repository=repository.bot_qpm_repository,
     )
 
     services = providers.Container(
@@ -178,6 +179,8 @@ class ApplicationContainer(containers.DeclarativeContainer):
         ),
         eval_consistency_check=plugins.eval_consistency_check,
         eval_session_log=plugins.eval_session_log,
+        message_rate_limiter_plugin=plugins.message_rate_limiter_plugin,
+        message_rate_limit_policy_plugin=plugins.message_rate_limit_policy_plugin,
     )
 
     tasks = providers.Container(

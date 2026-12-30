@@ -9,7 +9,9 @@ from ...errors import ContextCollabValidationError as Invalid
 from ...l4_context_primitives.product_status import StatusEnum
 from .contracts import HarnessActionKind
 
-COLLET_MAX_AGE = timedelta(hours=12)
+# Rolling supervision window for original Collet creation. A successor
+# rollout, new Stage or human input never renews it.
+COLLET_MAX_AGE = timedelta(days=7)
 WORK_MESSAGES_GRACE = timedelta(minutes=10)
 # A nonempty session that has itself gone quiet: the Stage must have been
 # RUNNING for over twenty minutes and its newest message must be over ten

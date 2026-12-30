@@ -32,6 +32,16 @@ does not read more hints to estimate demand. Renewal events separate uncertain
 failures from confirmed membership loss. Ownership events cover partition
 claims, takeovers and incoming handoff decisions.
 
+Failed, canceled, and rejected terminal callbacks do not emit a progress signal.
+In particular, a [conservative recovery](tests/recovery.rs) can report a
+local failure without establishing that downstream execution resumed.
+
+For live concurrency, `install_observers` adds an optional actor-scoped
+activity callback. A transport can keep the guard from `outbound_started`
+through stream closure. Dropping the guard closes that sample even after the
+calling future has ended. No active actor means no guard. The control
+snapshot includes orphans in pending work. Do not count them twice.
+
 See [attempt tests](tests/observer.rs), [membership scheduling tests](tests/membership_latency.rs)
 and [Worker observations](../bcs-dist-worker/README.md#optional-observations).
 
@@ -70,3 +80,28 @@ Callback timing includes the binding while the chunk counter covers remote
 content only.
 See [recovery and validation tests](tests/context.rs) and the
 [held dispatch tests](../bcs-dist-connector-store/tests/conformance_dispatch_board.rs).
+
+## Frame admission
+
+[Classification](../../contracts/bcs-dist-model/src/input.rs) is shared by
+streaming, polling and recovery. `Stream` carries progress, observations or a
+live Task. `ArtifactDelta` carries a chunk. The reliable path uses `Waiting`
+with the input or authorization status, `Terminal` with one of four task
+outcomes, and `ContextBound` for the validated downstream context. The
+[Runner](../bcs-direct-a2a-runner/CONTEXT.md#protocol-projection) projects the
+public frame after resolving its payload. Local failures keep their code.
+A refused reply is recorded as control evidence outside the protocol message.
+
+## Reply recovery
+
+The existing Inbox key identifies a wait. Its business digest includes the
+original message, so a repeated key with different options is a conflict.
+`confirmed_input_through` tracks accepted inputs. A separate durable refusal
+records the retired sequence and waiting message digest. Both survive claim
+changes. Re-query the bound task before re-opening a refused HITL wait.
+On takeover, a queryable HITL dispatch with a pending reply checks the
+previous holder's send intent before opening a new subscription. This keeps a
+later question from being admitted under the previous round's key.
+Never replay a resolution whose outcome is uncertain without explicit remote
+idempotency. Repeated reads of the same batch cannot acknowledge a send.
+See [control](src/control.rs) and [runner](../bcs-direct-a2a-runner/CONTEXT.md#waiting-and-continuation).

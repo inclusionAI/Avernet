@@ -107,6 +107,15 @@ def _db():
     return db
 
 
+@pytest.fixture(autouse=True)
+def _local_login(app_no_lifespan: object, monkeypatch: pytest.MonkeyPatch) -> None:
+    # App registration needs a login user; the stub supplies one only where
+    # ``SERVER_ENV`` is local, dev or test (``bootstrap/_login.py``). It is read
+    # per request, so it is set after ``app_no_lifespan`` — which clears
+    # ``SERVER_ENV`` before building the app — has run.
+    monkeypatch.setenv("SERVER_ENV", "test")
+
+
 def _register_app(client: TestClient, name: str, tenant: str = "mariadb-t", **extra):
     body = {
         "app_name": name,

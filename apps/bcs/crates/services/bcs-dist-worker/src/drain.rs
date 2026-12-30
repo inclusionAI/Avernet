@@ -235,6 +235,7 @@ impl WorkerRuntime {
                     from: claim,
                     target: target.instance.clone(),
                     grace: deadline.saturating_duration_since(Instant::now()),
+                    resume_cursor: None,
                 },
                 target,
                 uncertain: false,

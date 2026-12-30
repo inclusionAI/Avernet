@@ -564,48 +564,34 @@ function OverviewContent({ workflow }: OverviewTabProps) {
       </div>
 
       <div className="rounded-lg border border-gray-200 bg-white shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-2.5">
-            <div role="group" aria-label="概览视图" className="flex flex-wrap items-center gap-1">
-              {overviewSubTabs.map(([tab, label]) => (
-                <button
-                  key={tab}
-                  type="button"
-                  aria-pressed={activeSubTab === tab}
-                  onClick={() => setActiveSubTab(tab)}
-                  className={`px-4 py-2 text-sm font-medium transition-colors border-b-2 ${activeSubTab === tab ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
-                >{label}</button>
-              ))}
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <CallbackCompensation workflowId={workflowId} title={workflow.workflow_title ?? undefined} visible={activeSubTab === 'runs'} />
-              {activeSubTab === 'runs' && <RunRecoveryEntry workflowId={workflowId} title={workflow.workflow_title ?? undefined} />}
-              {activeSubTab !== 'abnormal' && (
-                <button
-                  type="button"
-                  onClick={() => { void refetch(); void refetchMetrics() }}
-                  disabled={isRefreshing}
-                  aria-busy={isRefreshing}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 shadow-sm transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <svg
-                    aria-hidden="true"
-                    className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`}
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                    />
-                  </svg>
-                  刷新
-                </button>
-              )}
-            </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-2.5">
+          <div role="group" aria-label="概览视图" className="flex flex-wrap items-center gap-1">
+            {overviewSubTabs.map(([tab, label]) => (
+              <button
+                key={tab}
+                type="button"
+                aria-pressed={activeSubTab === tab}
+                onClick={() => setActiveSubTab(tab)}
+                className={`px-4 py-2 text-sm font-medium transition-colors border-b-2 ${activeSubTab === tab ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
+              >{label}</button>
+            ))}
           </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <CallbackCompensation workflowId={workflowId} title={workflow.workflow_title ?? undefined} visible={activeSubTab === 'runs'} />
+            {activeSubTab === 'runs' && <RunRecoveryEntry workflowId={workflowId} title={workflow.workflow_title ?? undefined} />}
+            {activeSubTab !== 'abnormal' && (
+              <button
+                type="button"
+                onClick={() => { void refetch(); void refetchMetrics() }}
+                disabled={isRefreshing}
+                aria-busy={isRefreshing}
+                className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 shadow-sm transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isRefreshing ? '刷新中…' : '刷新'}
+              </button>
+            )}
+          </div>
+        </div>
 
         {activeSubTab === 'runs' && (
           <form

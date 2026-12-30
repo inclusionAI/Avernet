@@ -61,7 +61,15 @@ _TECLAW_DOWNLOAD_SIZE_LIMIT = 100 * 1024 * 1024  # 100 MB
 # the same remove answering in ~8s when retried a fraction of a second later.
 # Exactly one bounded retry covers that transient class instead of failing a
 # user-visible delete; a genuinely unreachable device still fails after two
-# attempts. The engine's own status answers are never replayed — see
+# attempts.
+#
+# The engine's own 5xx answer joins the same retry budget: a second live
+# incident (2026-12-29, a manifest resources clear whose one-shot
+# ``/api/v1/file/remove`` answered 500) recovered when the very same remove was
+# re-issued minutes later — a 5xx is the engine reporting that its own attempt
+# failed, not a refusal of the (idempotent) delete, so re-issuing it cannot
+# mask a verdict the engine actually intends to keep. Refusal answers —
+# 401/403/400/404 — are still never replayed; see
 # ``TeclawDeviceFileSystem._remove_idempotent``.
 _REMOVE_MAX_ATTEMPTS = 2
 _REMOVE_RETRY_BACKOFF_SECONDS = 1.0
@@ -151,9 +159,10 @@ class TeclawDeviceFileSystem(DeviceFileSystem):
     async def delete_file(self, file_path: str) -> bool:
         """Forward a single-file delete to the engine (``/api/v1/file/remove``).
 
-        A delete is idempotent, so one transport-level failure gets a single
-        bounded retry (:meth:`_remove_idempotent`); every other failure keeps
-        the historical single-shot ``False``.
+        A delete is idempotent, so one transport-level failure — or one engine
+        5xx, its report that its own attempt failed — gets a single bounded
+        retry (:meth:`_remove_idempotent`); every other failure keeps the
+        historical single-shot ``False``.
         """
         engine_path = self._path_mapper(file_path)
         return await self._remove_idempotent(
@@ -166,12 +175,15 @@ class TeclawDeviceFileSystem(DeviceFileSystem):
         """Ask teclaw to remove the complete directory tree in one operation.
 
         On the first attempt only a 2xx response counts as success — the
-        engine's own status answers are never replayed. A transport-level
+        engine's refusal answers are never replayed. A transport-level
         failure is different: it says nothing about whether the engine landed
-        the request, so it gets exactly one bounded retry; when the retry
-        answers the engine's not-found 404 (proven by body, not by status
-        alone — see :meth:`_remove_idempotent`), the first attempt is taken
-        to have landed and the tree is gone.
+        the request, so it gets exactly one bounded retry; the engine's own
+        5xx — its report that its recursive attempt failed, not a refusal —
+        shares that single retry (the 2026-12-29 incident class recovered on
+        the identical re-issuance). When the retry answers the engine's
+        not-found 404 (proven by body, not by status alone — see
+        :meth:`_remove_idempotent`), the first attempt is taken to have
+        landed and the tree is gone.
         """
         engine_dir = self._path_mapper(dir_path)
         return await self._remove_idempotent(
@@ -193,15 +205,19 @@ class TeclawDeviceFileSystem(DeviceFileSystem):
         A transport-level failure (:class:`httpx.RequestError` — timeout,
         connection reset, unreachable) is retried exactly once after a short
         backoff, because the fate of the first request is unknown and the live
-        incident class recovers on a retry. Retrying stops there: a device that
-        cannot answer twice in a row is surfaced as ``False`` like before, and
+        incident class recovers on a retry. The engine's own 5xx answer shares
+        that same single retry: a 5xx is the engine reporting that its own
+        attempt failed — not a refusal of an idempotent delete — and the
+        2026-12-29 incident class recovered when the identical remove was
+        re-issued minutes later. Retrying stops there: a device that cannot
+        answer twice in a row is surfaced as ``False`` like before, and
         the retry re-resolves ``http_info`` naturally (its 30s TTL has expired
         by the time a 30s timeout fires).
 
-        The engine's own answers are final on the attempt that produced them:
-        a status verdict (2xx success; 401/403 authorization, 400 validation,
-        404, 5xx) is never replayed — replaying would either re-run a mutating
-        call against the engine's refusal or mask its verdict. The one nuance
+        The engine's refusal answers are final on the attempt that produced
+        them: 2xx success stands, and 401/403 authorization, 400 validation
+        and 404 are never replayed — replaying would re-run a mutating call
+        against the engine's refusal or mask its verdict. The one nuance
         is the retry's 404: the engine file router answers a missing target
         with ``HTTPException(404, detail=str(FileNotFoundError))`` while an
         unrouted path answers FastAPI's ``{"detail": "Not Found"}``, and the
@@ -230,6 +246,17 @@ class TeclawDeviceFileSystem(DeviceFileSystem):
                         op, engine_path,
                     )
                     return True
+                if (
+                    e.response.status_code >= 500
+                    and attempt + 1 < _REMOVE_MAX_ATTEMPTS
+                ):
+                    logger.warning(
+                        "[TeclawDeviceFileSystem.%s] server error on attempt "
+                        "%d/%d, retrying: %s: %s",
+                        op, attempt + 1, _REMOVE_MAX_ATTEMPTS, engine_path, e,
+                    )
+                    await asyncio.sleep(_REMOVE_RETRY_BACKOFF_SECONDS)
+                    continue
                 logger.error(
                     "[TeclawDeviceFileSystem.%s] error: %s: %s", op, engine_path, e
                 )

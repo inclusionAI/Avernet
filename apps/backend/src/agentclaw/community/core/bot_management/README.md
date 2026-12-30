@@ -18,6 +18,18 @@ repository's JSON serialization. Oversized avatar writes fail before mutation;
 existing values remain readable. These limits avoid sending a value that the
 Bot or collaboration profile stores cannot persist.
 
+## OpenClaw runtime profiles
+
+Deployments can register a personal cloud profile at startup via
+[`register_openclaw_profile`](../workspace/runtime_identity.py). Creation uses
+`engine=openclaw`, with the registered name as `engine_properties.template_type`
+and an empty `template_config`. Authorization replay revalidates this shape.
+The stored Bot retains its native engine and template type, not client image
+or credential settings. The profile selects a separate BaaS routing bucket
+and is forwarded as outbound metadata when device headers are rebuilt.
+Inventory filters separate registered profiles from plain OpenClaw. Copy and
+service conversion are unsupported for these profiles.
+
 ## Context Boundary
 
 Managed draft operations expose `ManagedBotServiceProtocol`, consuming the
@@ -550,6 +562,35 @@ discovered targets were skipped and none updated, the public result is
 `skipped: true` with reason `all runtime targets are inactive` rather than a
 missing-binding error. See the
 [Passport lifecycle tests](../../../../../tests/community/services/test_passport_lifecycle.py).
+
+A preview `verify` binding also skips a batch where every failed device is a
+provider-confirmed dead device. The devices module exposes two typed verdicts,
+both fail-closed:
+
+- Narrow 502-only: `is_dead_device_connection_failure` requires an
+  `httpx.HTTPStatusError` with status 502 and safe BaaS error code
+  `DEVICE_CONNECTION_FAILED` in the cause chain; the batch-level
+  `all_dead_device_connection_failures` / `batch_all_dead_device_connection_failures`
+  verdict is True only when every failure in the batch matched that signal
+  (wrappers preserve the verdict through the cause chain). A batch containing
+  any 404 absence is NOT a connection-loss batch and keeps this verdict False.
+- Broad: `is_dead_device_failure` matches the provider's confirmed dead-device
+  signals — HTTP 502 `DEVICE_CONNECTION_FAILED` or HTTP 404 `DEVICE_NOT_FOUND`
+  (sandbox deleted/reclaimed while its device entry still reports `ACTIVE`) —
+  as exact status/code pairs; the batch-level `all_dead_device_failures` /
+  `batch_all_dead_device_failures` verdict is True only when every failure in
+  the batch matched one of those pairs. The `verify` skip reads this broad
+  verdict.
+
+Only `binding_key == "verify"` converts the broad verdict to a WARNING
+`dead-device batch skipped` log (with the structured `error_code` from
+`safe_baas_error_code`) and increments `skipped_targets`; online, caller and
+draft targets and all other verify failures stay fatal. Batch summaries in
+the device updater stay ERROR for every batch shape — including pure 404
+absence batches — so live-sandbox outage visibility never depends on error
+classification. Preview sandboxes can be reclaimed while their device entry
+still reports `ACTIVE`. See
+[`devices/errors.py`](../devices/errors.py).
 
 ## BCN A2A capability advertisement
 

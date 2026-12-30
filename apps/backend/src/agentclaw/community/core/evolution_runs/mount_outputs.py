@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -63,6 +64,85 @@ def _sha256_bytes(data: bytes) -> str:
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
+# Git abbreviates the empty blob ID according to the repository's object
+# format and abbreviation settings. No other blob can omit the text hunks.
+_EMPTY_BLOBS = (
+    "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+    "473a0f4c3be8a93681a267e3b1e9a7dcda1185436fe141f7749120a303721813",
+)
+
+
+def _empty_file_index(index: str, *, added: bool) -> bool:
+    match = re.fullmatch(r"index ([0-9a-f]{4,64})\.\.([0-9a-f]{4,64})", index)
+    if not match:
+        return False
+    missing, blob = match.groups() if added else match.groups()[::-1]
+    return missing == "0" * len(missing) and any(
+        oid.startswith(blob) for oid in _EMPTY_BLOBS
+    )
+
+
+def _diff_paths(text: str) -> set[str]:
+    """Accept ordinary Git text edits. Account for every hunk and both path headers."""
+    if "\0" in text or not text.endswith("\n"):
+        raise ValueError("invalid text patch")
+    lines = iter(text.split("\n")[:-1])
+    paths = set()
+    line = next(lines, None)
+    while line is not None:
+        header = re.fullmatch(r"diff --git a/([^\t\r\n\\\"]+) b/\1", line)
+        if not header or header[1] in paths:
+            raise ValueError("invalid or repeated diff path")
+        path = header[1]
+        paths.add(path)
+        old, new = "a/" + path, "b/" + path
+        line = next(lines, "")
+        if re.fullmatch(r"(new file|deleted file) mode 100(644|755)", line):
+            if line.startswith("new"):
+                old = "/dev/null"
+            else:
+                new = "/dev/null"
+            line = next(lines, "")
+        if re.fullmatch(r"index [0-9a-f]+\.\.[0-9a-f]+(?: 100(?:644|755))?", line):
+            index = line
+            line = next(lines, None)
+            if line is None or line.startswith("diff --git "):
+                if "/dev/null" not in (old, new) or not _empty_file_index(
+                    index, added=old == "/dev/null"
+                ):
+                    raise ValueError("missing text hunks")
+                continue
+        if (
+            line.removesuffix("\t") != "--- " + old
+            or next(lines, "").removesuffix("\t") != "+++ " + new
+        ):
+            raise ValueError("inconsistent diff paths")
+        line = next(lines, "")
+        if not line.startswith("@@ "):
+            raise ValueError("missing text hunks")
+        while line is not None and line.startswith("@@ "):
+            hunk = re.fullmatch(
+                r"@@ -[0-9]+(?:,([0-9]+))? \+[0-9]+(?:,([0-9]+))? @@.*", line
+            )
+            if not hunk:
+                raise ValueError("invalid text hunk")
+            before, after = int(hunk[1] or 1), int(hunk[2] or 1)
+            line = next(lines, None)
+            while before or after:
+                if not line or line[0] not in " +-":
+                    raise ValueError("incomplete text hunk")
+                before -= line[0] != "+"
+                after -= line[0] != "-"
+                if min(before, after) < 0:
+                    raise ValueError("invalid text hunk length")
+                line = next(lines, None)
+                if line == r"\ No newline at end of file":
+                    line = next(lines, None)
+    if not paths:
+        raise ValueError("missing diff paths")
+    return paths
+
+
 def verify_mounted_strategy_output(
     output_dir: Path,
     *,
@@ -101,7 +181,7 @@ def verify_mounted_strategy_output(
             )
 
     state_doc: dict[str, Any] | None = None
-    if "state/analyses/index.json" in files:
+    if not repo_scope.independent and "state/analyses/index.json" in files:
         state_doc = json.loads(
             (root / "state/analyses/index.json").read_text(encoding="utf-8")
         )
@@ -114,6 +194,15 @@ def verify_mounted_strategy_output(
 
     validated_patches: list[RepoPatch] = []
     candidate = result.get("candidate")
+    if (
+        repo_scope.independent
+        and candidate is not None
+        and (
+            candidate.get("kind") != "repo_patch"
+            or "candidate/repo_patches.json" not in files
+        )
+    ):
+        raise ValueError("independent repository targets require repository patches")
     if candidate is not None and candidate.get("kind") == "genome":
         digest = files.get("candidate/genome_patch.json")
         if not digest:
@@ -140,7 +229,7 @@ def verify_mounted_strategy_output(
                 raise ValueError(
                     f"patch diff file {diff_rel!r} missing from verified file map"
                 )
-            diff_text = (root / diff_rel).read_text(encoding="utf-8")
+            diff_text = (root / diff_rel).read_bytes().decode("utf-8")
             actual_digest = "sha256:" + hashlib.sha256(diff_text.encode()).hexdigest()
             if item.get("bundle_sha256") not in (None, actual_digest):
                 raise ValueError("incorrect patch digest")
@@ -153,6 +242,10 @@ def verify_mounted_strategy_output(
                 evidence=tuple(str(e) for e in item["evidence"]),
                 bundle_sha256=actual_digest,
             )
+            if repo_scope.independent and _diff_paths(diff_text) != set(
+                patch.changed_paths
+            ):
+                raise ValueError("declared paths differ from repository diff")
             for changed in patch.changed_paths:
                 if not repo_scope.permits(patch.repo, changed):
                     raise ValueError(

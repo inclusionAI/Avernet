@@ -46,7 +46,9 @@ export function useGroupChatDisplayStatus({
   const visibleCount = filterVisibleGroupMessages(messages).length;
   // 真空确认：loader 上报空历史后持续宽限仍无可见消息，才信任为真·空会话。
   const [emptyConfirmed, setEmptyConfirmed] = useState(false);
-  const shouldConfirmEmpty = loaderOutcome === 'ready' && historyEmpty && visibleCount === 0;
+  // 静默终态也会让非空历史变成空白。纯流式占位仍需等待真实内容。
+  const emptyHistory = historyEmpty || (visibleCount === 0 && messages.some((m) => m.status === 'history' || m.status === 'done'));
+  const shouldConfirmEmpty = loaderOutcome === 'ready' && emptyHistory && visibleCount === 0;
 
   useEffect(() => {
     if (!shouldConfirmEmpty) {
@@ -60,7 +62,7 @@ export function useGroupChatDisplayStatus({
   const enterOutcome: SessionEnterOutcome =
     loaderOutcome === 'failed'
       ? 'failed'
-      : loaderOutcome === 'ready' && (visibleCount > 0 || (historyEmpty && emptyConfirmed))
+      : loaderOutcome === 'ready' && (visibleCount > 0 || (emptyHistory && emptyConfirmed))
       ? 'ready'
       : 'pending';
   const { status } = useSessionDisplayStatus({

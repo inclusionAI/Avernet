@@ -36,7 +36,7 @@ fn reply(input_id: &str, interaction: &str) -> AdmitTaskCommand {
             input_id,
             InputBody::HumanReply {
                 responder: scope().principal,
-                interaction: InteractionId(interaction.into()),
+                waiting_input_id: InputId(interaction.into()),
                 payload: Payload::Inline(serde_json::json!({ "approve": true })),
             },
         ),
@@ -56,7 +56,7 @@ fn cancel(input_id: &str) -> AdmitTaskCommand {
 
 async fn waiting_for_input(p: &Ports) {
     let mut task = snapshot(TID, TaskStatus::InputRequired, Some(eid(7, 1)), NOW);
-    task.content.interactions = vec![question("i-3")];
+    task.content.detail = question("i-3");
     p.worker.publish(&task).await;
 }
 
@@ -166,18 +166,6 @@ impl InboxProducerPort for FailingInbox {
     }
 }
 
-struct QuarantinedInbox;
-#[async_trait::async_trait]
-impl InboxProducerPort for QuarantinedInbox {
-    async fn lookup(&self, _: &TaskScope, _: &InputId) -> Result<Option<AdmitRequest>, StoreError> { Ok(None) }
-    async fn admit(&self, _request: AdmitRequest) -> Result<AdmitOutcome, StoreError> {
-        Ok(AdmitOutcome::Quarantined)
-    }
-    async fn append_stream(&self, _request: AppendAgentEvent) -> Result<InboxPos, StoreError> {
-        unreachable!("not used by the Gateway")
-    }
-}
-
 #[tokio::test]
 async fn provider_outcomes_map_to_core_errors() {
     let p = ports();
@@ -201,10 +189,6 @@ async fn provider_outcomes_map_to_core_errors() {
         Err(DistGatewayCoreError::Unavailable {
             code: "store_not_applied".into()
         })
-    );
-    assert_eq!(
-        with(Arc::new(QuarantinedInbox)).admit(&scope(), new_session("in-1", "hello")).await,
-        Err(DistGatewayCoreError::Quarantined)
     );
 }
 

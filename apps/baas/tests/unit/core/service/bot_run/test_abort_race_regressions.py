@@ -10,7 +10,7 @@ from .test_worker import _mock_db_manager as _mock_db_manager
 from .test_worker import db as db
 from .test_worker import queue as queue
 from .test_worker import repo as repo
-from .test_worker_abort import _insert_with_session
+from .test_worker_abort import _abort_service, _insert_with_session, _poll_queue_owner
 
 
 async def test_claimed_waiter_abort_preserves_active_session_owner(repo, queue):
@@ -33,7 +33,8 @@ async def test_claimed_waiter_abort_preserves_active_session_owner(repo, queue):
     )
     worker._running_tasks.update({active: active_task, waiting: waiting_task})
     try:
-        await worker.abort_run(waiting)
+        await _abort_service(worker)._abort_run(waiting)
+        await _poll_queue_owner(worker, waiting, waiting_task)
         notifier.assert_not_awaited()
         with pytest.raises(asyncio.CancelledError):
             await waiting_task
@@ -61,7 +62,7 @@ async def test_interrupted_abort_retries_engine_notification_after_restart(repo,
     worker = _worker(
         queue, repo, _CompletingExecutor(repo), engine_abort_notifier=interrupted_notify
     )
-    abort = asyncio.create_task(worker.abort_run(target))
+    abort = asyncio.create_task(_abort_service(worker)._abort_run(target))
     await asyncio.wait_for(notifying.wait(), 2)
     abort.cancel()
     with pytest.raises(asyncio.CancelledError):
@@ -72,7 +73,7 @@ async def test_interrupted_abort_retries_engine_notification_after_restart(repo,
     restarted = _worker(
         queue, repo, _CompletingExecutor(repo), engine_abort_notifier=notifier
     )
-    await restarted.abort_run(target)
+    await _abort_service(restarted)._abort_run(target)
     notifier.assert_awaited_once_with("shared", target)
     assert repo.get_by_run_id(target).result_extra["abort_dispatched"] is True
     assert queue.get_by_run_id(target).status == "DONE"
@@ -93,11 +94,12 @@ async def test_session_and_exact_abort_share_notification_fence(repo, queue):
     )
     execution = asyncio.create_task(asyncio.Event().wait())
     worker._running_tasks[target] = execution
-    session_abort = asyncio.create_task(worker.abort_runs_by_session("shared", "bot"))
+    service = _abort_service(worker)
+    session_abort = asyncio.create_task(service.abort_by_session_id("bot", "shared"))
     exact_abort = None
     try:
         await asyncio.wait_for(notifying.wait(), 2)
-        exact_abort = asyncio.create_task(worker.abort_run(target))
+        exact_abort = asyncio.create_task(service._abort_run(target))
         await asyncio.sleep(0)
         await asyncio.sleep(0)
         assert not execution.done()
@@ -107,6 +109,7 @@ async def test_session_and_exact_abort_share_notification_fence(repo, queue):
         )
         release.set()
         await asyncio.gather(session_abort, exact_abort)
+        await _poll_queue_owner(worker, target, execution)
         with pytest.raises(asyncio.CancelledError):
             await execution
         assert repo.get_by_run_id(target).result_extra["abort_dispatched"] is True
@@ -129,6 +132,6 @@ async def test_engine_reported_abort_never_notifies_a_successor(repo, queue):
     worker = _worker(
         queue, repo, _CompletingExecutor(repo), engine_abort_notifier=notifier
     )
-    await worker.abort_run(target)
+    await _abort_service(worker)._abort_run(target)
     notifier.assert_not_awaited()
     assert repo.get_by_run_id(target).result_extra["abort_dispatched"] is True

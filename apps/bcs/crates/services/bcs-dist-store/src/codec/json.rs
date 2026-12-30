@@ -25,7 +25,14 @@ fn check_version(value: &Value) -> Result<(), StoreError> {
             .as_u64()
             .and_then(|v| u32::try_from(v).ok())
             .ok_or_else(|| invalid("json_schema_version"))?;
-        supported(version)?;
+        // Task snapshots and archives evolve together. Other coordination
+        // documents keep their independent envelope version.
+        if value.get("tid").is_some() && value.get("source_commit").is_some()
+            && (value.get("content").is_some() || value.get("finalized_at").is_some()) {
+            if version != bcs_dist_model::TASK_CONTENT_SCHEMA_VERSION {
+                return Err(StoreError::UnsupportedFormat { format: version });
+            }
+        } else { supported(version)?; }
     }
     Ok(())
 }

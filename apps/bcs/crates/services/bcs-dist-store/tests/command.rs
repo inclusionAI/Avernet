@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, reason = "tests")]
 
 use bcs_dist_model::Did;
-use bcs_dist_store::command::{CommandStreams, DID_FIELD, GROUP};
+use bcs_dist_store::command::{CommandStreams, DID_FIELD};
 use std::num::NonZeroU32;
 
 /// (dispatch id, partition count, partition).
@@ -27,7 +27,6 @@ fn partition_values_are_fixed() {
         assert_eq!(streams(partitions).partition_of(&Did(did.into())), expected, "{did} / {partitions}");
     }
     assert_eq!(streams(8).partitions(), 8);
-    assert_eq!(GROUP, "connectors");
     assert_eq!(DID_FIELD, "did");
 }
 

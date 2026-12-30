@@ -49,6 +49,9 @@ from agentclaw.community.api.task.todo_template_capability_service import (
 from agentclaw.community.api.task.todo_product_creation_service import (
     TodoProductCreationServiceProtocol,
 )
+from agentclaw.community.api.task.todo_follower_service import (
+    TodoFollowerServiceProtocol,
+)
 from agentclaw.community.api.task.todo_service import TodoServiceProtocol
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.repository.protocols.task.todos import (
@@ -57,6 +60,7 @@ from agentclaw.community.core.repository.protocols.task.todos import (
 from agentclaw.community.core.spaces.errors import SpaceAccessDeniedError
 from agentclaw.community.core.spaces.models import SpaceRecord, SpaceType
 from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
+from agentclaw.community.core.task.todos.follower_models import TodoFollowerState
 from agentclaw.community.core.task.todos.models import TodoPage, TodoRecord, TodoStatus
 from agentclaw.community.core.task.todos.product_creation_models import (
     EnsureProductColletResult,
@@ -358,6 +362,18 @@ class _TodoReadService:
         return self.todo
 
 
+class _FollowerReadService:
+    def get_follower_state(self, **kwargs: Any) -> TodoFollowerState:
+        return TodoFollowerState(
+            todo_id=kwargs["todo_id"],
+            user_id=kwargs["actor_id"],
+            is_following=False,
+            is_owner=True,
+            is_related=True,
+            follower_count=0,
+        )
+
+
 class _TodoStageReadService:
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
@@ -395,6 +411,7 @@ def _agent_todo_read_app(
     injector.binder.bind(TodoStageServiceProtocol, to=stage_service)
     injector.binder.bind(BotRepository, to=bot_repository or _BotRepository())
     injector.binder.bind(SpaceAccessServiceProtocol, to=space_access or _SpaceAccess())
+    injector.binder.bind(TodoFollowerServiceProtocol, to=_FollowerReadService())
     injector.binder.bind(
         TodoRepositoryProtocol, to=todo_repository or _TodoRepository(todo)
     )
@@ -722,3 +739,30 @@ def test_internal_dima_import_preserves_product_executor_payload():
         type=TodoExecutorKind.BOT,
         id="20261103_wcapfdkz",
     )
+
+
+def test_internal_todo_list_passes_related_user_id_through():
+    todo = _agent_todo()
+    todo_service = _TodoReadService(todo=todo)
+    app = _agent_todo_read_app(
+        todo=todo,
+        todo_service=todo_service,
+        stage_service=_TodoStageReadService(),
+        bot_repository=_BotRepository([_bot_viewer()]),
+    )
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/v1/collaboration/tasks/todos",
+            params={
+                "space_id": 107,
+                "viewer_author_type": "BOT",
+                "viewer_author_id": _todo().bot_id,
+                "related_user_id": "human-9",
+            },
+        )
+
+    assert response.status_code == 200, response.text
+    call = todo_service.calls["list_todos"][0]
+    assert call["related_user_id"] == "human-9"
+    assert call["owner_id"] is None

@@ -3,7 +3,6 @@ mod processor_support;
 mod support;
 use bcs_dist_model::PoolId;
 use bcs_dist_projection::OutputProjectionService;
-use bcs_dist_store::inbox::StoreAdmissionControl;
 use bcs_dist_worker::{ProcessorConfig, ProcessorPorts, WorkerProcessor};
 use processor_support::*;
 use std::{sync::Arc, time::Duration};
@@ -11,11 +10,6 @@ use std::{sync::Arc, time::Duration};
 fn ports(f: &Fixture) -> ProcessorPorts {
     ProcessorPorts {
         scan_budget: f.scan_budget.clone(),
-        control: f.control.clone(),
-        admission: Arc::new(StoreAdmissionControl::new(
-            (*f.inbox).clone(),
-            f.feed.clone(),
-        )),
         runner: Arc::new(FinishingRunner::default()),
         projection: Arc::new(OutputProjectionService),
         tasks: f.feed.clone(),

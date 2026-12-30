@@ -1425,6 +1425,78 @@ class TestStep4FailureHandling:
         mock_repo.update_after_failure.assert_not_called()
         assert result == "stopped"
 
+    @staticmethod
+    def _connection_failed_exception(operation="get_device_info"):
+        """Provider-confirmed connection-loss error class.
+
+        Mirrors the production shape raised at the connect boundary
+        (ArcaSandboxConnectionError → PaasError(DEVICE_CONNECTION_FAILED)) and
+        wrapped by the facade — the class the scheduler keeps hammering in
+        cap-and-hold when the classifier misses it.
+        """
+        return DeviceFacadeException(
+            operation,
+            "ARCA",
+            0,
+            None,
+            PaasError(
+                ErrorCode.DEVICE_CONNECTION_FAILED,
+                "Physical provider confirmed this sandbox could not be connected",
+            ),
+        )
+
+    @pytest.mark.asyncio
+    async def test_failure_threshold_connection_failed_stops_with_reason(self):
+        """fail_count=9 + DEVICE_CONNECTION_FAILED (provider-confirmed
+        connection loss) → STOPPED with stop_reason=threshold_gone.
+
+        Negative-of-the-regression: before the classifier recognized this
+        class, a dead sandbox never reached the terminal write and the row
+        stayed ACTIVE in cap-and-hold retry forever.
+        """
+        scheduler, mock_repo, _, mock_facade = _make_scheduler(enabled=True)
+
+        mock_facade.get_device_info = AsyncMock(
+            side_effect=self._connection_failed_exception()
+        )
+        mock_repo.update_after_failure = MagicMock()
+        mock_repo.set_status = MagicMock()
+
+        record = _renewal_record(renew_fail_count=9)
+        result = await scheduler._renew_one(record)
+
+        mock_repo.set_status.assert_called_once_with(
+            "test", "baas_device", 1, "STOPPED", stop_reason="threshold_gone"
+        )
+        mock_repo.update_after_failure.assert_not_called()
+        assert result == "stopped"
+
+    @pytest.mark.asyncio
+    async def test_failure_threshold_unrelated_paas_code_holds_cap_and_retries(self):
+        """fail_count=9 + PaasError(COMMAND_TIMEOUT), NOT one of the two
+        confirmed dead-sandbox classes → cap-and-hold (whitelist-only
+        termination: an unrelated PaasError code must never stop the row)."""
+        scheduler, mock_repo, _, mock_facade = _make_scheduler(enabled=True)
+
+        mock_facade.get_device_info = AsyncMock(
+            side_effect=DeviceFacadeException(
+                "get_device_info",
+                "ARCA",
+                0,
+                None,
+                PaasError(ErrorCode.COMMAND_TIMEOUT, "command timed out"),
+            )
+        )
+        mock_repo.update_after_failure = MagicMock()
+        mock_repo.set_status = MagicMock()
+
+        record = _renewal_record(renew_fail_count=9)
+        result = await scheduler._renew_one(record)
+
+        assert result == "failed"
+        mock_repo.set_status.assert_not_called()
+        self._assert_cap_and_hold(mock_repo)
+
     @pytest.mark.asyncio
     async def test_failure_threshold_expired_ttl_stops_with_reason(self):
         """fail_count=9 + platform-reported expired TTL → STOPPED, threshold_expired."""
@@ -1621,6 +1693,32 @@ class TestStep4FailureHandling:
         )
         mock_facade.extend_ttl = AsyncMock(
             side_effect=self._gone_exception(operation="extend_ttl")
+        )
+        mock_repo.update_after_failure = MagicMock()
+        mock_repo.set_status = MagicMock()
+
+        record = _renewal_record(renew_fail_count=9)
+        result = await scheduler._renew_one(record)
+
+        mock_repo.set_status.assert_called_once_with(
+            "test", "baas_device", 1, "STOPPED", stop_reason="threshold_gone"
+        )
+        mock_repo.update_after_failure.assert_not_called()
+        assert result == "stopped"
+
+    @pytest.mark.asyncio
+    async def test_extend_ttl_connection_failed_at_threshold_stops(self):
+        """fail_count=9 + extend_ttl raises DEVICE_CONNECTION_FAILED →
+        STOPPED, threshold_gone — the confirm class covers the extension
+        site too, so a sandbox confirmed dead mid-renewal stops instead of
+        holding the cap-and-hold retry loop."""
+        scheduler, mock_repo, _, mock_facade = _make_scheduler(enabled=True)
+
+        mock_facade.get_device_info = AsyncMock(
+            return_value=MagicMock(ttl_timestamp=_ttl_ms(10))
+        )
+        mock_facade.extend_ttl = AsyncMock(
+            side_effect=self._connection_failed_exception(operation="extend_ttl")
         )
         mock_repo.update_after_failure = MagicMock()
         mock_repo.set_status = MagicMock()

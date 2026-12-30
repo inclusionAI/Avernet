@@ -2,6 +2,7 @@ import { resolveBotRuntime } from '@/adapters/bot-runtime/resolveBotRuntime';
 import type { BackendApiPage, BackendUnknownRecord } from '@/services/backendApi/types';
 import { getBcnCapability, getServiceBotCapability } from './agentCodingTemplateService';
 import { resolveBotLifecycle } from './botLifecycleResolver';
+import { openClawProfile } from './botCreatePolicy';
 import { readCodingRestartRecord, withRestartResponse } from './botRestartTracking';
 import type { BotCopyStateSummary, BotCopyStatus, BotDomain, BotRuntimeDomain } from './types';
 
@@ -113,6 +114,7 @@ function runtimeFrom(dto: BackendUnknownRecord, warnings: string[]): BotRuntimeD
     botId: asString(dto.bot_id),
   });
   let engine = runtime.engine;
+  const profile = engine === 'openclaw' ? openClawProfile(templateType) : undefined;
   const known = Boolean(engine && (PUBLIC_ENGINES.has(engine) || INTERNAL_ENGINES.has(engine) || engine === 'moltis'));
   if (!known) {
     if (rawEngine) warnings.push(`未知引擎：${rawEngine}`);
@@ -120,10 +122,11 @@ function runtimeFrom(dto: BackendUnknownRecord, warnings: string[]): BotRuntimeD
   }
   return {
     ...runtime,
+    profileLabel: profile?.label,
     bcnEnabled: runtime.isAgentCodingBot ? bcnEnabled === true : undefined,
     engine,
     capabilityProfile: {
-      canPublish: PUBLIC_ENGINES.has(engine),
+      canPublish: PUBLIC_ENGINES.has(engine) && !profile,
       canEdit: known && engine !== 'moltis' && engine !== 'unknown',
       canChat: known,
       canViewLogs: true,
@@ -189,7 +192,7 @@ export function mapBotDto(dto: BackendUnknownRecord, addressedBotId?: string, cu
   const isHistoricalPersonalCodingBot = normalizedTemplateType === 'personalcoding';
   const canUpgradeToService = runtime.isAgentCodingBot
     ? serviceBotCapability === true || (serviceBotCapability === undefined && isHistoricalPersonalCodingBot)
-    : ['openclaw', 'teclaw'].includes(runtime.engine);
+    : !runtime.profileLabel && ['openclaw', 'teclaw'].includes(runtime.engine);
   const lockRaw =
     dto.edit_lock && typeof dto.edit_lock === 'object'
       ? (dto.edit_lock as BackendUnknownRecord)
@@ -232,6 +235,7 @@ export function mapBotDto(dto: BackendUnknownRecord, addressedBotId?: string, cu
         }
       : undefined,
     needsEditLock: typeof lockRaw?.need_lock === 'boolean' ? lockRaw.need_lock : undefined,
+    needsSpaceMigration: typeof dto.needs_space_migration === 'boolean' ? dto.needs_space_migration : undefined,
     hasCollaborators: typeof lockRaw?.has_collaborators === 'boolean' ? lockRaw.has_collaborators : undefined,
     lock:
       lockRaw && (lockRaw.locked === true || !('locked' in lockRaw))

@@ -6,7 +6,11 @@ import {
 } from '@/services/workspace/botChatProvider';
 import type { ChatBotView } from '@/services/workspace/botSessionService';
 
-export type ConversationPresentationVariant = 'standard' | 'friend-runtime-pending' | 'friend-coding-compat';
+export type ConversationPresentationVariant =
+  | 'standard'
+  | 'friend-runtime-pending'
+  | 'friend-coding-compat'
+  | 'operator-debug';
 
 export interface ConversationPresentation {
   variant: ConversationPresentationVariant;
@@ -44,6 +48,18 @@ const FRIEND_RUNTIME_PENDING_PRESENTATION: ConversationPresentation = {
 const FRIEND_CODING_COMPAT_PRESENTATION: ConversationPresentation = {
   variant: 'friend-coding-compat',
   composerPlaceholder: '请输入你的问题或任务',
+  composerExtensions: false,
+  taskComposer: false,
+  modelSelector: false,
+  fileFeatures: false,
+  resourceManager: false,
+  sidePane: false,
+};
+
+/** 他人会话旧版式调试只开放文本发送，不扩大成会话运维入口。 */
+export const OPERATOR_DEBUG_PRESENTATION: ConversationPresentation = {
+  variant: 'operator-debug',
+  composerPlaceholder: '以运维身份发送调试消息',
   composerExtensions: false,
   taskComposer: false,
   modelSelector: false,

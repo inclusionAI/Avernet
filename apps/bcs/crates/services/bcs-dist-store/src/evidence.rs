@@ -1,7 +1,7 @@
 //! Verify committed effects against durable facts, never an opaque proof string.
 use crate::{codec::decode_json, error, identity::effect_digest, layout::KeyLayout};
 use bcs_service_api::port::repo::distributed::{
-    common::*, control::{ControlMode, SessionControl}, session::*,
+    common::*, session::*,
 };
 use bcs_store_api::document::DocumentStorePlugin;
 use std::sync::Arc;
@@ -43,23 +43,14 @@ impl EffectVerifier {
             .await
             .map_err(|error| error::from_read(&error))?
             .ok_or_else(invalid)?;
-        let control = if source.control_revision.is_some() {
-            Some(document.value.get("control").cloned().map(decode_json::<SessionControl>)
-                .transpose()?.unwrap_or_default())
-        } else {
-            None
-        };
+        if document.value.get("control").is_some() {
+            return Err(invalid());
+        }
         let envelope: CheckpointEnvelope = decode_json(document.value)?;
-        if let Some(revision) = source.control_revision {
-            let current = control.ok_or_else(invalid)?;
-            if envelope.owner != source.commit.owner
-                || envelope.checkpoint.commit_seq != source.commit.sequence
-                || current.revision != revision
-                || !matches!(current.mode, ControlMode::Normal)
-                || current.active_attempt.is_some()
-            {
-                return Err(StoreError::NotApplied { code: "effect_control_changed".into() });
-            }
+        if source.require_current_owner && (envelope.owner != source.commit.owner
+            || envelope.checkpoint.commit_seq != source.commit.sequence)
+        {
+            return Err(StoreError::NotApplied { code: "effect_owner_changed".into() });
         }
         Ok(envelope.checkpoint)
     }

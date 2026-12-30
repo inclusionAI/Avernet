@@ -25,6 +25,9 @@ from agentclaw.community.adapters.http.openapi_v1.bots.acli_clis import (
     router,
 )
 from agentclaw.community.adapters.http.openapi_v1.engine_runtime.enums import RuntimeStage
+from agentclaw.community.adapters.http.openapi_v1.responses import (
+    mapped_error_response,
+)
 from agentclaw.community.adapters.http.openapi_v1.market.acli_clis import (
     router as market_router,
     search_acli_market,
@@ -38,6 +41,7 @@ from agentclaw.community.api.acli_cli_service import (
     AcliEngineOutdatedError,
     AcliEngineUnsupportedError,
     AcliGrantSyncError,
+    AcliMarketNotConfiguredError,
     AcliMarketUnavailableError,
     AcliOperation,
     AcliOperationCancelledError,
@@ -338,6 +342,27 @@ async def test_domain_errors_map_to_their_status_and_data(error, status, data) -
     assert response.status_code == status
     assert _body(response).get("data") == data
 
+
+
+async def test_the_unsupported_engine_refusal_carries_its_own_subcode() -> None:
+    """501001 names "this engine will never run acli"; a market outage does not.
+
+    Both answer 501, so alone the status cannot tell a bot the caller should
+    stop offering CLI affordances for from a deployment fault the caller must
+    surface. The subcode does; a client must not have to read the prose.
+    """
+    refusal = mapped_error_response(AcliEngineUnsupportedError(), _request())
+
+    assert refusal is not None
+    assert refusal.status_code == 501
+    assert json.loads(refusal.body)["code"] == 501001
+    assert json.loads(refusal.body)["data"] is None
+
+    outage = mapped_error_response(AcliMarketNotConfiguredError(), _request())
+
+    assert outage is not None
+    assert outage.status_code == 501
+    assert json.loads(outage.body)["code"] == 501000
 
 
 @pytest.mark.parametrize("code", ["@antcli/yuntu-cli", "-rf", "a b", ""])

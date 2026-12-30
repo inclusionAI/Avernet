@@ -2,11 +2,12 @@ import type { BotDomain } from '@/services/botWorkshop';
 import { getBotCollaborationMode } from '@/services/botWorkshop';
 import {
   botManagementService,
+  BotEditorRequestPendingError,
   type BotCollaborator,
   type BotSpaceMember,
   type BotSpaceOption,
 } from '@/services/botWorkshop/botManagementService';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 interface AccessState {
@@ -18,19 +19,39 @@ interface AccessState {
   operation?: string;
   autoApproveEditorRequests?: boolean;
   policyError?: string;
+  migrationError?: string;
+  createdSpace?: BotSpaceOption;
+  addedMigrationMemberIds?: string[];
 }
 
 export function useBotWorkshopAccess(currentUserId: string | undefined, reload: () => Promise<void>) {
   const [access, setAccess] = useState<AccessState>({ spaces: [], members: [], loading: false });
   const [collaborators, setCollaborators] = useState<BotCollaborator[]>([]);
+  const migration = useRef<{ space: BotSpaceOption; added: Set<string> }>();
   const openAccess = useCallback(
     async (mode: AccessState['mode'], bot: BotDomain) => {
       if (!mode) return;
+      migration.current = undefined;
+      setCollaborators([]);
       setAccess({ mode, bot, spaces: [], members: [], loading: mode !== 'request' });
       try {
         if (mode === 'space' && currentUserId) {
-          const spaces = await botManagementService.listSpaces(currentUserId);
-          setAccess({ mode, bot, spaces, members: [], loading: false });
+          const [spaces, roster] = await Promise.all([
+            botManagementService.listSpaces(currentUserId).catch((error: unknown) => {
+              toast.error(error instanceof Error ? error.message : '空间列表加载失败');
+              return [];
+            }),
+            bot.needsSpaceMigration || bot.hasCollaborators || (bot.deployment === 'cloud' && bot.spaceKind === 'team')
+              ? botManagementService.listCollaborators(bot.id)
+                  .then((items) => ({ items, error: undefined }))
+                  .catch((error: unknown) => ({
+                    items: [],
+                    error: error instanceof Error ? error.message : '历史协作者加载失败',
+                  }))
+              : Promise.resolve({ items: [], error: undefined }),
+          ]);
+          setCollaborators(roster.items);
+          setAccess({ mode, bot, spaces, members: [], loading: false, migrationError: roster.error });
         } else if (mode === 'authorize') {
           if (!bot.spaceId || !currentUserId) throw new Error('缺少空间或用户身份，无法授权');
           const [editors, members, policy] = await Promise.all([
@@ -94,15 +115,38 @@ export function useBotWorkshopAccess(currentUserId: string | undefined, reload: 
         setAccess((value) => ({ ...value, loading: false }));
       }
     },
-    createTeamAndChangeSpace: async (name: string) => {
+    createTeamAndChangeSpace: async (name: string, members: BotSpaceMember[] = []) => {
       if (!access.bot || !currentUserId) {
         toast.error('缺少当前用户身份');
         return;
       }
+      if (access.migrationError) {
+        toast.error(access.migrationError);
+        return;
+      }
       setAccess((value) => ({ ...value, loading: true }));
       try {
-        const space = await botManagementService.createTeamSpace(name, currentUserId);
+        if (!migration.current) {
+          const space = await botManagementService.createTeamSpace(name, currentUserId);
+          migration.current = { space, added: new Set() };
+          setAccess((value) => ({ ...value, createdSpace: space }));
+        } else {
+          // Reconcile a previous write whose response may have been lost.
+          const existing = await botManagementService.listSpaceMembers(
+            String(migration.current.space.id), currentUserId, true,
+          );
+          migration.current.added = new Set(existing.map((member) => member.userId));
+          setAccess((value) => ({ ...value, addedMigrationMemberIds: existing.map((member) => member.userId) }));
+        }
+        const { space, added } = migration.current;
+        for (const member of members) {
+          if (member.userId === currentUserId || added.has(member.userId)) continue;
+          await botManagementService.addMigrationMember(space.id, member, currentUserId);
+          added.add(member.userId);
+          setAccess((value) => ({ ...value, addedMigrationMemberIds: [...added] }));
+        }
         await botManagementService.changeSpace(access.bot, space.id, currentUserId);
+        migration.current = undefined;
         toast.success(`已创建「${space.name}」并变更 Bot 归属`);
         setAccess({ spaces: [], members: [], loading: false });
         await reload();
@@ -186,6 +230,11 @@ export function useBotWorkshopAccess(currentUserId: string | undefined, reload: 
         }
         setAccess({ spaces: [], members: [], loading: false });
       } catch (error) {
+        if (error instanceof BotEditorRequestPendingError) {
+          toast.info('你已申请该 Bot 的编辑权限，等待 Owner 审批。可在通知中心「我发起的」查看进度。');
+          setAccess({ spaces: [], members: [], loading: false });
+          return;
+        }
         toast.error(error instanceof Error ? error.message : '操作权限申请失败');
         setAccess((value) => ({ ...value, operation: undefined }));
       }

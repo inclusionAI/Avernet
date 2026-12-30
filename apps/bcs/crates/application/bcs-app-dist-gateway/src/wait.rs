@@ -27,7 +27,7 @@ fn event_matches(event: &FormattedOutputEvent, until: WaitUntil) -> bool {
         (FormattedOutputBody::Terminal { .. }, _) => true,
         (FormattedOutputBody::Status { status, .. }, WaitUntil::Final) => is_final(*status),
         (FormattedOutputBody::Status { .. }, WaitUntil::InputOrFinal) => ends_stream(event),
-        (FormattedOutputBody::Artifact { .. }, _) => false,
+        (FormattedOutputBody::Observation { .. } | FormattedOutputBody::Artifact { .. }, _) => false,
     }
 }
 

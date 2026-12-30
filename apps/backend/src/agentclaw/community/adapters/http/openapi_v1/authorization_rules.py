@@ -146,9 +146,9 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ("PATCH", "/openapi/v1/bots/{bot_id}/channels/{channel_id}"): Check(
         PermissionLevel.ADMIN, EDIT_LOCK
     ),
-    ("PUT", "/openapi/v1/bots/{bot_id}/channels/{channel_id}/status"): Check(
-        PermissionLevel.ADMIN, EDIT_LOCK
-    ),
+    ("PUT", "/openapi/v1/bots/{bot_id}/channels/{channel_id}/status"): Check(PermissionLevel.ADMIN, EDIT_LOCK),
+    ("GET", "/openapi/v1/bots/{bot_id}/caller-instance/conversation-status"): NoCheck("authenticated subject, operator or BCN friend verified by caller observation"),
+    ("POST", "/openapi/v1/bots/{bot_id}/caller-instance/restart"): NoCheck("authenticated subject, operator or BCN friend verified by caller observation"),
     ("GET", "/openapi/v1/bots/{bot_id}/caller-instance/status"): ServiceChecked(PermissionLevel.MEMBER, "agentclaw.community.core.expert_chat.services.expert_chat_service"),
     ("GET", "/openapi/v1/bots/{bot_id}/caller-context"): Check(PermissionLevel.MEMBER),
     ("GET", "/openapi/v1/bots/{bot_id}/chats"): ServiceChecked(

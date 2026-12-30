@@ -1,7 +1,7 @@
 use super::*;
 #[async_trait]
 impl DispatchControlPort for StoreDispatch {
-    fn verifies_live_control(&self) -> bool { true }
+    fn verifies_current_owner(&self) -> bool { true }
 
     fn scan_can_yield(&self, shard: ShardId) -> bool {
         self.scans.scheduler().is_ok_and(|s| s.can_yield(shard))

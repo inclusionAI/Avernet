@@ -17,6 +17,7 @@ Public BCSFuse owns the shared search core, provider contracts and TC applicatio
 - [Provider contracts](packages/search-core/docs/provider-contracts.md)
 - [Flow navigation](docs/flows/README.md)
 - [Diagnostic navigation](docs/diagnostics/README.md)
+- [Simulator E2E coverage](tests/e2e/FEATURE-MAP.md)
 
 - [Change specs](specs/README.md)
 
@@ -316,6 +317,30 @@ python -m pytest tests/smoke/runtime_local_lifecycle_smoke.py -v
 - PASS: 166
 - FAIL: 0
 - SKIP: 0 (if MySQL credentials provided)
+
+### Simulator E2E
+
+The Code-First black-box E2E cases live under `tests/e2e/simulator/` and are
+indexed in the [E2E Feature Map](tests/e2e/FEATURE-MAP.md). They exercise a
+running BCSFuse service over HTTP and skip when `SIM_BCSFUSE_URL` is unset.
+Set `SIM_BCSFUSE_AUTH_TOKEN` (or `BCSFUSE_AUTH_TOKEN`) when the target requires
+Bearer authentication. Run them with the backend test environment from the
+repository root:
+
+```bash
+SIM_BCSFUSE_URL=http://127.0.0.1:<port> \
+uv run --project apps/backend python -m pytest \
+  --confcutdir=apps/bcsfuse/tests/e2e/simulator \
+  apps/bcsfuse/tests/e2e/simulator -v
+```
+
+`--confcutdir` keeps the black-box suite isolated from the unit-test fixtures
+in `apps/bcsfuse/conftest.py`. Without `SIM_BCSFUSE_URL`, each case calls
+`mark_not_run` and skips instead of validating a live service.
+`.github/workflows/e2e-gates.yml` detects a `test_*.py` file in this directory
+and runs the same command. The shared contract, case selection and
+FEATURE-MAP rules are defined in the
+[E2E standard](../../docs/verify/e2e-standard.md).
 
 ## Secret Safety Policy
 

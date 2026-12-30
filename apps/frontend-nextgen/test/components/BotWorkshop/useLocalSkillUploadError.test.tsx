@@ -4,6 +4,7 @@ import { renderHook, act } from '@testing-library/react';
 import { useLocalSkillUploadError } from '@/hooks/useLocalSkillUploadError';
 import { BackendRequestError } from '@/services/botWorkshop';
 import { useErrorNotifyStore } from '@/stores/errorNotifyStore';
+import { SkillUploadValidationError } from '@/utils/skillPackageUpload';
 
 describe('local Skill upload error handling', () => {
   beforeEach(() => useErrorNotifyStore.getState().reset());
@@ -12,7 +13,13 @@ describe('local Skill upload error handling', () => {
     act(() => result.current.handleError(new BackendRequestError('internal', { status: 500, apiPath: '/skills', silent: true })));
     expect(result.current.message).toBe('');
   });
+  it('displays client-side SkillUploadValidationError directly', () => {
+    const { result } = renderHook(() => useLocalSkillUploadError());
+    act(() => result.current.handleError(new SkillUploadValidationError('文件数超过 500 个，请减少文件后重试。')));
+    expect(result.current.message).toBe('文件数超过 500 个，请减少文件后重试。');
+  });
   it.each([
+    [400, '最多 500 个文件'],
     [401, '登录状态已失效'],
     [403, '当前账号没有权限上传'],
     [404, '当前 Bot 不存在或无访问权限'],

@@ -260,3 +260,43 @@ def test_local_task_archive_lazy_reads_and_fingerprint_stability(tmp_path: Path)
     assert second[0].evidence_fingerprint != fp1
     with pytest.raises(ValueError, match="path traversal"):
         asyncio.run(archive.read_file("agentclaw/W1/D1", "../secret.txt"))
+
+
+def test_independent_patch_preserves_crlf_and_empty_files_across_rounds(tmp_path: Path) -> None:
+    origin = tmp_path / "origin"
+    _init_sample_repo(origin)
+    _git(origin, "config", "core.autocrlf", "false")
+    (origin / "docs/old").touch()
+    (origin / "docs/README.md").write_bytes(b"old\r\n")
+    _git(origin, "add", "docs")
+    _git(origin, "commit", "-m", "initial bytes")
+    sha = _git(origin, "rev-parse", "HEAD")
+    scope = RepoMutationScope(allowlist=("demo:docs/**",), independent=True)
+    sources = {"demo": (sha, origin)}
+    first = LocalRepoFactory(sources, tmp_path / "first", scope=scope)
+    ws = asyncio.run(first.checkout("demo", key="one"))
+    (ws.root / "docs/old").unlink()
+    (ws.root / "docs/__init__.py").touch()
+    (ws.root / "docs/README.md").write_bytes(b"new\r\n")
+    patch = asyncio.run(ws.to_patch(rationale="edit"))
+    assert patch.changed_paths == ("docs/README.md", "docs/__init__.py", "docs/old")
+    assert "-old\r\n+new\r\n" in patch.unified_diff
+    second = LocalRepoFactory(
+        sources, tmp_path / "second", scope=scope, inherited={"demo": patch.unified_diff}
+    )
+    resumed = asyncio.run(second.checkout("demo", key="two"))
+    assert (resumed.root / "docs/README.md").read_bytes() == b"new\r\n"
+    assert (resumed.root / "docs/__init__.py").read_bytes() == b""
+    assert not (resumed.root / "docs/old").exists()
+
+
+def test_independent_mode_change_is_rejected_before_submission(tmp_path: Path) -> None:
+    origin = tmp_path / "origin"
+    sha = _init_sample_repo(origin)
+    scope = RepoMutationScope(allowlist=("demo:docs/**",), independent=True)
+    factory = LocalRepoFactory({"demo": (sha, origin)}, tmp_path / "work", scope=scope)
+    ws = asyncio.run(factory.checkout("demo", key="one"))
+    _git(ws.root, "config", "core.filemode", "true")
+    (ws.root / "docs/README.md").chmod(0o755)
+    with pytest.raises(ValueError, match="file mode"):
+        asyncio.run(ws.to_patch(rationale="chmod"))

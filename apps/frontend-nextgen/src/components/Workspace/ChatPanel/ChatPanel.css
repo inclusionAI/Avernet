@@ -21,3 +21,15 @@
 [data-workspace-conversation='true'] .workspace-chat-panel-layout > div:first-child {
   border-radius: 0;
 }
+
+/*
+ * 副屏取直——命中"真实"副屏根节点。/workspace/chat 与 /workspace/collaboration
+ * 的 ChatLayout 内嵌 PanelArea 只是透明占位(PersistentChatLayoutPanelHost 把
+ * 真实 ChatLayout.Panel 独立挂在 AppShell 的持久化 viewport,跨路由不卸载),
+ * 对占位取直无视觉效果。以 viewport 的 data 属性锚定其首子面板根节点
+ * (SDK PanelArea,默认四角 12px 圆),单聊/协作群两条路由共用同一 viewport,
+ * 一条规则双页生效。
+ */
+[data-persistent-workspace-panel-viewport='true'] > div:first-child {
+  border-radius: 0;
+}

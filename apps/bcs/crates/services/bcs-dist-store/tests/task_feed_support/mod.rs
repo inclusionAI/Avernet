@@ -115,7 +115,7 @@ impl Fixture {
         let sources = effects
             .iter()
             .map(|effect| EffectSource {
-                control_revision: None,
+                require_current_owner: false,
                 commit: receipt.clone(),
                 effect_id: effect.id.clone(),
                 content_digest: effect.content_digest.clone(),
@@ -147,7 +147,6 @@ impl Fixture {
             recovery: RecoveryMetadata {
                 takeover_streak: 0,
                 last_attempt: None,
-                quarantined: false,
                 last_active_at: TimestampMillis(0),
             },
         };

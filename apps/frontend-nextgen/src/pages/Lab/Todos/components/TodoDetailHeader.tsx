@@ -11,15 +11,21 @@ interface TodoDetailHeaderProps {
   canCancel?: boolean;
   cancelling?: boolean;
   onCancel?: (reason?: string) => void | Promise<unknown>;
+  isFollowing?: boolean;
+  followLoading?: boolean;
+  onToggleFollow?: () => void | Promise<unknown>;
 }
 
-/** 待办详情页头：返回入口、标题、状态标识与取消入口。 */
+/** 待办详情页头：返回入口、标题、状态标识与待办操作。 */
 export function TodoDetailHeader({
   todo,
   returnSearch = '',
   canCancel = false,
   cancelling = false,
   onCancel,
+  isFollowing = false,
+  followLoading = false,
+  onToggleFollow,
 }: TodoDetailHeaderProps) {
   return (
     <header className="border-b border-divider bg-background px-4 pt-6 pb-4 sm:px-6 lg:px-10">
@@ -39,21 +45,37 @@ export function TodoDetailHeader({
         <Badge className={cn("shrink-0 border-0 px-2 py-0.5 text-xs", TODO_STATUS_CLASS[todo.status])}>
           {todoStatusLabel(todo)}
         </Badge>
-        {canCancel ? (
-          <ConfirmDialog
-            title="取消待办"
-            description="取消后不会再继续执行，已产生的进度和产物仍会保留。"
-            confirmText="确认取消"
-            cancelText="暂不取消"
-            confirmVariant="destructive"
-            onConfirm={async () => {
-              await onCancel?.();
-            }}
-          >
-            <Button variant="destructive" size="sm" className="ml-auto shrink-0" disabled={cancelling}>
-              取消待办
-            </Button>
-          </ConfirmDialog>
+        {onToggleFollow || canCancel ? (
+          <div role="group" aria-label="待办操作" className="ml-auto flex shrink-0 items-center gap-3">
+            {onToggleFollow ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={followLoading}
+                onClick={() => {
+                  void onToggleFollow();
+                }}
+              >
+                {followLoading ? '处理中…' : isFollowing ? '取消关注' : '关注'}
+              </Button>
+            ) : null}
+            {canCancel ? (
+              <ConfirmDialog
+                title="取消待办"
+                description="取消后不会再继续执行，已产生的进度和产物仍会保留。"
+                confirmText="确认取消"
+                cancelText="暂不取消"
+                confirmVariant="destructive"
+                onConfirm={async () => {
+                  await onCancel?.();
+                }}
+              >
+                <Button variant="destructive" size="sm" disabled={cancelling}>
+                  取消待办
+                </Button>
+              </ConfirmDialog>
+            ) : null}
+          </div>
         ) : null}
       </div>
     </header>

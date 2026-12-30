@@ -30,6 +30,7 @@ class BotQpmResponse(BaseModel):
     id: int
     bot_id: str
     qpm: int
+    ingress_qpm: int | None = None
     env: str | None
     gmt_create: datetime | None
     gmt_modified: datetime | None
@@ -43,10 +44,22 @@ class BotQpmListResponse(BaseModel):
 class BotQpmUpsertRequest(BaseModel):
     bot_id: str = Field(..., min_length=1, max_length=128, description="Bot ID")
     qpm: int = Field(..., ge=1, le=100000, description="每分钟请求数上限")
+    ingress_qpm: int | None = Field(
+        default=None,
+        ge=1,
+        le=100000,
+        description="OpenAPI 入口每分钟请求数上限（不传表示未配置）",
+    )
 
 
 class BotQpmUpdateRequest(BaseModel):
     qpm: int = Field(..., ge=1, le=100000, description="每分钟请求数上限")
+    ingress_qpm: int | None = Field(
+        default=None,
+        ge=1,
+        le=100000,
+        description="OpenAPI 入口每分钟请求数上限（不传表示保持不变）",
+    )
 
 
 def _to_qpm_response(item) -> BotQpmResponse:
@@ -54,6 +67,7 @@ def _to_qpm_response(item) -> BotQpmResponse:
         id=item.id,
         bot_id=item.bot_id,
         qpm=item.qpm,
+        ingress_qpm=getattr(item, "ingress_qpm", None),
         env=item.env,
         gmt_create=item.gmt_create,
         gmt_modified=item.gmt_modified,
@@ -109,7 +123,10 @@ async def upsert_qpm_config(
 ) -> ApiResponse[BotQpmResponse]:
     """创建或更新 bot 的 QPM 配置（upsert 语义）。"""
     logger.info("upsert_qpm_config: operator=%s", op_ctx.operator)
-    item = service.upsert_config(bot_id=request.bot_id, qpm=request.qpm)
+    kwargs: dict[str, object] = {"bot_id": request.bot_id, "qpm": request.qpm}
+    if request.ingress_qpm is not None:
+        kwargs["ingress_qpm"] = request.ingress_qpm
+    item = service.upsert_config(**kwargs)
     return ApiResponse(data=_to_qpm_response(item))
 
 
@@ -125,7 +142,10 @@ async def update_qpm_config(
 ) -> ApiResponse[BotQpmResponse]:
     """更新 bot 的 QPM 配置。不存在则返回 404。"""
     logger.info("update_qpm_config: operator=%s", op_ctx.operator)
-    item = service.update_config(bot_id=bot_id, qpm=request.qpm)
+    kwargs: dict[str, object] = {"bot_id": bot_id, "qpm": request.qpm}
+    if request.ingress_qpm is not None:
+        kwargs["ingress_qpm"] = request.ingress_qpm
+    item = service.update_config(**kwargs)
     if item is None:
         raise HTTPException(
             status_code=404,

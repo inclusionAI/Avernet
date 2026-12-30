@@ -24,16 +24,13 @@ impl DbConnectService {
         }
         Ok(req)
     }
-}
-
-#[async_trait]
-impl ConnectService for DbConnectService {
-    async fn create_connect(
+    async fn create_connect_inner(
         &self,
         caller: &str,
         to_bot: &str,
         message: Option<String>,
         request_auth: Option<RequestAuthHeaders>,
+        authenticated_legacy_bot: bool,
     ) -> ServiceResult<ConnectResult> {
         // 1. Self-add guard.
         if caller == to_bot {
@@ -167,6 +164,7 @@ impl ConnectService for DbConnectService {
                             self.target_notification_recipients(to_bot, &cfg).await,
                             message.as_deref(),
                             request_auth.clone(),
+                            authenticated_legacy_bot && caller_kind == ActorKind::Bot,
                         )
                         .await
                     {
@@ -233,6 +231,28 @@ impl ConnectService for DbConnectService {
                 request_id: None,
             }),
         }
+    }
+}
+
+#[async_trait]
+impl ConnectService for DbConnectService {
+    async fn create_connect(
+        &self,
+        caller: &str,
+        to_bot: &str,
+        message: Option<String>,
+        request_auth: Option<RequestAuthHeaders>,
+    ) -> ServiceResult<ConnectResult> {
+        self.create_connect_inner(caller, to_bot, message, request_auth, false).await
+    }
+
+    async fn create_connect_as_legacy_bot(
+        &self,
+        caller: &str,
+        to_bot: &str,
+        request_auth: Option<RequestAuthHeaders>,
+    ) -> ServiceResult<ConnectResult> {
+        self.create_connect_inner(caller, to_bot, None, request_auth, true).await
     }
 
     async fn approve(
@@ -504,6 +524,7 @@ impl ConnectService for DbConnectService {
                     vec![staff_no],
                     None,
                     request_auth,
+                    false,
                 )
                 .await
             }
@@ -518,6 +539,7 @@ impl ConnectService for DbConnectService {
                         recipients,
                         None,
                         request_auth,
+                        false,
                     )
                     .await
                 }

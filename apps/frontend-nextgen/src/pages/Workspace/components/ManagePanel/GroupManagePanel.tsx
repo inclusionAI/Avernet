@@ -108,8 +108,8 @@ export function GroupManagePanel(props: GroupManagePanelProps) {
         options={[
           { value: 'basic', label: '基础信息' },
           ...(props.advancedConfigEnabled ? [{ value: 'advanced' as const, label: '高级配置' }] : []),
-          { value: 'presets', label: '群规则' },
-          { value: 'sharedInfo', label: '共享信息' },
+          { value: 'presets', label: '上下文模板' },
+          { value: 'sharedInfo', label: '群上下文' },
         ]}
         onChange={setTab}
       />
@@ -258,7 +258,7 @@ export function GroupManagePanel(props: GroupManagePanelProps) {
           />
         ) : tab === 'sharedInfo' ? (
           <section className="space-y-3">
-            <h3 className="text-sm font-semibold">群共享信息</h3>
+            <h3 className="text-sm font-semibold">群上下文</h3>
             <SharedInfoList
               view={{ groupId: group.groupId }}
               viewerId={authenticatedUserId}

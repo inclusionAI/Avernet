@@ -17,8 +17,8 @@ The [Direct A2A lifetime](../bcs-dist-store/src/inbox/README.md#direct-a2a-sessi
 starts at admission. The processor reuses the immutable spec loaded for acquisition,
 including during replay. A waiting session wakes by its fixed deadline, and the
 Worker releases expired local ownership even before the first processor visit.
-The [takeover tests](tests/processor_execution.rs) and [control tests](tests/processor_control.rs)
-cover replay, isolation and recovery with expiry enabled.
+The [takeover tests](tests/processor_execution.rs) and [failure tests](tests/processor_control.rs)
+cover replay, diagnostic deferral and recovery.
 
 The [admission conformance suite](tests/conformance_admission.rs) runs the
 shared contract against `WorkerTaskAdmission` and covers concurrent missing
@@ -39,8 +39,12 @@ The [Runner](../bcs-direct-a2a-runner/CONTEXT.md) specifies `completion` on
 every `Show`. For the first append to a unit the Worker publishes a matching
 text or parts replacement. Later appends retain the delta, including when the
 baseline came from a restored snapshot or an earlier action in this decision.
-Each Thinking event has its own identity derived from dispatch, holder epoch
-and sequence. It completes immediately and stays out of the display.
+Direct A2A `Observe` forwards Thinking and tool messages outside the display.
+Connector bounds encoded Thinking content per downstream stream before
+Inbox admission. The protocol host supplies the soft byte limit, defaulting
+to 4 MiB. Overflow emits at most one truncated end for an open segment.
+The server separately enforces its exact per-subscriber wire budget.
+The shared legacy rate limit only applies to other runners.
 
 `CompleteArtifact` closes a known open unit using its existing content. The
 Worker marks the last pending update complete in the same decision or publishes
@@ -99,7 +103,8 @@ still require their existing owner fences.
 scan does not serialize renewal or targeted acquisition. It creates no detached
 tasks. Manual `tick` is also available for tests
 and embedding, but its caller must independently drive `heartbeat` during long
-scans. All coordination I/O is bounded by the configured request timeout.
+scans. The request timeout bounds coordination I/O. The disposable wake
+listener can use a [separate deadline](#shard-wake-reads).
 The scan mutex serializes coordination rounds with each other and with exit.
 Both exit paths close admission before waiting for the scan and independently
 registered [SID visits](src/recovery/flight.rs). Drain can then reconcile
@@ -113,7 +118,44 @@ without offering shards to peers. Durable checkpoints and pending effects remain
 available for the next owner. The host owns shutdown of its processor and
 auxiliary tasks.
 
+### Shard wake reads
+
+Set `WorkerConfig.wake_block` and `wake_timeout` together for a provider with
+dedicated blocking capacity. The first is the server wait. The second must
+exceed it and cover checkout and the full response budget. Omitting both
+retains the half-request wait and ordinary request deadline. Callers using
+exhaustive Rust literals must supply both fields or use struct update syntax.
+
+[Each listener](src/wake.rs) reads up to 64 hints from one owned shard.
+Losing the claim or readiness aborts its read on reconciliation. A page that
+advances the cursor or completes its wait can be followed immediately. An
+early empty page delays only that listener by 100, 200, 400, 800 and then
+1000 ms until progress or a full wait. Durable discovery and lease renewal
+run independently. [Virtual-time tests](src/recovery/tests.rs) exercise idle
+read counts, heartbeats, claim loss and listener restart.
+
 ## Optional observations
+
+A [cold dispatch cache miss](tests/processor_snapshots.rs) can yield the
+prepare stage for another visit without an error. The runner retry flag
+matches one input identity and uncommitted head per session in the same
+processor, including local reacquisition. Confirming a checkpoint clears the
+marker. The cache is bounded by the session limit, so eviction and process
+replacement can lose retry history. See the [panic recovery test](tests/processor_first_receipt.rs).
+
+[Execution and task signals](src/activity.rs) are opt-in per runtime, independent
+of the existing committed-step observer. Begin/end pairs include failed and
+cancelled visits. The phases nest, so their durations cannot be added. Supply
+a synchronous nonblocking listener and aggregate outside the processor.
+`local_load()` uses the local lease view without a membership read.
+
+The [resident task snapshot](src/processor/observations.rs) covers loaded slots
+only. An active-index entry, a retained stream row and a queued task have
+different lifetimes. Age comes from the frozen task deadline and session
+timeout when available. Local progress is unknown after takeover until a
+confirmed change. Terminal commit can precede publication. Do not treat
+missing samples as zero or use observations to authorize writes.
+
 
 Before running a generation, a host can call `WorkerRuntime::install_observer`
 once with a synchronous callback for [WorkerEvent](src/observer.rs). The first
@@ -193,21 +235,12 @@ before returning `Drained`.
 
 ## Control boundary
 
-A previously committed `CreateDispatch` at the start of an outbox may finish
-creating its Dispatch record while a Session is `Blocked`, once admission is
-closed. Validate the original checkpoint and effect. Stop at the first other
-kind of effect so a dispatch cannot pass a pending cancel or input. Replay
-reuses the original DID, pool and payload. All other effects stay paused and
-no ordinary commit or Runner execution occurs on this path. The Dispatch store
-can reuse a locally confirmed checkpoint from the same coordination store to
-verify exact effect content. A cache miss uses the durable checkpoint.
-
-The MVP Working publisher can also reuse the exact outbox of a normal commit
-confirmed by its local coordination store. Normal Worker diagnostics defer
-unreadable Sessions and preserve their durable state. Existing isolation modes
-still use the compatibility path on recovery. This optimization assumes the MVP
-namespace uses deferred diagnostics. A legacy control writer in another process
-can change the control revision before the local Working projection is published.
+Worker replay uses the original dispatch identity, pool and payload.
+The Dispatch store can verify a committed CreateDispatch against the locally
+confirmed checkpoint of the same coordination store. A cache miss uses
+the durable checkpoint. Initial Working publication can also reuse the exact
+locally confirmed outbox. See [failure handling](src/processor/README.md#failure-handling)
+for owner checks, task-local failures and diagnostic deferral.
 
 The application facade compares the caller's bound source and target incarnations.
 The runtime checks `source_done` against the exact persisted handoff source.
@@ -220,36 +253,47 @@ mutually trusted Workers.
 
 ## Bounds and verification
 
-Candidate enumeration is bounded by page size and page count. A tick checks at
-most the configured shard budget and starts at most the configured acquisition
-budget. Member-page cursors advance across ticks, including pages containing
-orphan registrations; a bounded prefix cannot hide every newer member forever.
+An ownership scan reads each selected owner first. Only an unowned shard or a
+confirmed Dead owner triggers Worker member discovery. Local, live, Unknown
+and unreadable owners need no candidate list. Concurrent contenders share one
+bounded listing per tick, including empty results and failures. A failed listing
+allows no new claims, leaves recovery of owned shards running and surfaces
+through the tick error. The next tick that needs candidates lists again.
+Only the page cursor persists across listings, so discovery can advance past
+orphan registrations within the page size and page count limits.
+
+[Retirement](../bcs-dist-store/src/coordination/membership.rs) still attempts
+index removal immediately. After a crash or failed removal, pruning Terminated
+entries waits for discovery to reach their page, for example during takeover
+or drain. Healthy ownership can delay that cleanup indefinitely. If terminal
+evidence expires first, the Absent entry stays in the index and cannot establish
+death or eligibility.
+
 Foreign-owner liveness is memoized once per distinct instance per tick.
 The [ownership scan](src/ownership_scan.rs) visits selected shards as inline
 futures, at most `WorkerConfig.ownership_concurrency` (default 16, 1 through 64)
-at once. Each shard keeps its own sequence: owner read, handoff cleanup or
-liveness, HRW rank and `candidate_backoff`, then the fenced claim with its
-expected epoch. Shards do not wait for each other, so results apply in
-completion order. Pending claims from earlier ticks are confirmed with the same
-bound. A lookup of the same foreign owner by several shards in flight is shared:
-the later shards wait for the first lookup instead of sending their own.
+at once. Each visit reads the owner and handles handoff cleanup or liveness
+before any HRW ranking, `candidate_backoff` and fenced claim with the expected
+epoch. Results apply in completion order. Pending claims from earlier ticks
+are confirmed with the same bound. Concurrent visits to shards with the same
+foreign owner wait for the first liveness lookup.
 Each selected owner lookup still makes one DocumentStore read, and the
 priority/persistent-cursor alternation is unchanged. A tick selects
 `max_shards_per_tick` shards. Once a shard of the tick needed a claim, selection
 continues past that count, at most once over the configured shards and only
-until one `check_interval` has passed since the scan began. Healthy ownership
-therefore reads the same number of records per tick as before, and recovery
-still runs in every tick. Cancellation, drain and a lost lease stop new
-selections and drop the visits in flight; nothing is detached, and later scans
-revisit those shards. A claim registered before its write stays registered, as
-before. Per-shard cleanup/liveness failures are reported without discarding
-sibling results; failed foreign liveness is memoized as Unknown, never treated
-as death. This bounds coordination overlap, not total Worker IO: these calls
-share the provider connection pool with heartbeat and recovery but are separate
-from the injected log/session scan permits. No pool or recovery quota is
-enlarged; lower `ownership_concurrency` for a small pool. The
-[ownership scan tests](tests/ownership_scan.rs) assert the bound, the shared
-liveness lookup and cold acquisition against a store with a fixed delay per call.
+until one `check_interval` has passed since the scan began, excluding the
+single shared listing time. A delayed claim can still extend the scan after
+healthy visits finish. Cancellation drops inline visits. Drain or a lost lease
+stops new selections and claims, including after discovery returns.
+A claim registered before its write stays registered. Session acquisition
+still respects `max_acquires_per_tick`. The tick reports cleanup and liveness
+failures without discarding sibling results. A failed foreign liveness lookup
+is memoized as Unknown and cannot authorize takeover. Coordination calls
+share the provider connection pool with heartbeat and recovery and use separate
+limits from the injected log/session scan permits. Pool and recovery quotas
+stay unchanged. Lower `ownership_concurrency` for a small pool. The
+[ownership scan tests](tests/ownership_scan.rs) cover discovery counts, retry,
+shared liveness, cancellation and bounded cold acquisition with delayed calls.
 Debug events from `bcs_dist_worker::runtime` and `bcs_dist_worker::recovery`
 report ownership-scan duration and one summary per recovery pass: elapsed time,
 start/end shard cursor, selected shards (including a deferred selection),
@@ -359,8 +403,8 @@ The [lifecycle](tests/processor_lifecycle.rs),
 [quota lifecycle](tests/processor_lifecycle/quota.rs) integration tests compose the
 public Worker and storage providers with the conformance model and SQLite. They
 verify consumed control inputs, frozen archive retries, committed cancellation,
-remote Unknown supervision after local termination, publication coverage during
-trim, and preserved output followed by a healthy task after action-count failure. The
+remote Unknown supervision after local termination, replay across delayed snapshot
+publication, and preserved output followed by a healthy task after action-count failure. The
 publication race counts actual full snapshot Blob arguments separately as unique
 content, fault retry bytes, and other idempotent writes; these are logical port
 bytes, not database physical writes or a production capacity measurement.

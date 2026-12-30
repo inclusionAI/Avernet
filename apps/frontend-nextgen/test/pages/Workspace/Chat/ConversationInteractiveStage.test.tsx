@@ -8,7 +8,10 @@ import { useRsiPanelStore } from '@/stores/rsiPanelStore';
 import type { IdentityView } from '@/domain/collaboration/types';
 import type { ConversationOrigin } from '@/domain/conversation/types';
 import { ConversationInteractiveStage } from '@/pages/Workspace/Chat/ConversationInteractiveStage';
-import { resolveConversationPresentation } from '@/pages/Workspace/Chat/conversationPresentation';
+import {
+  OPERATOR_DEBUG_PRESENTATION,
+  resolveConversationPresentation,
+} from '@/pages/Workspace/Chat/conversationPresentation';
 import type { UseConversationInteractiveChatOptions } from '@/pages/Workspace/Chat/hooks/useConversationInteractiveChat';
 import { useConversationInteractiveChat } from '@/pages/Workspace/Chat/hooks/useConversationInteractiveChat';
 import type { UseBotSessionFilesFeatureResult } from '@/pages/Workspace/hooks/useBotSessionFilesFeature';
@@ -30,6 +33,7 @@ interface StubBaseProps {
   userAvatarUrl?: string;
   sessionTitle?: string;
   viewer?: unknown;
+  feedbackContext?: unknown;
   target?: { id?: string } | null;
   mode?: string;
   interactive?: boolean;
@@ -412,6 +416,28 @@ describe('交互式主舞台(mine / 好友 Bot 单聊)', () => {
     expect(mockChatPanelProps?.fileToolbar).toBeUndefined();
     expect(mockChatPanelProps?.composerPlaceholder).toBe('请输入你的问题或任务');
     expect(mockChatPanelProps?.sidePaneEnabled).toBe(false);
+  });
+
+  it('共享运行时运维调试只发送消息，不扩大到会话和资源写操作', async () => {
+    const options = buildOptions({
+      presentation: OPERATOR_DEBUG_PRESENTATION,
+      allowSessionMutations: false,
+    });
+    render(<InteractiveStageHarness options={options} />);
+
+    expect(mockUseBotSessionFilesFeatureArgs.slice(0, 3)).toEqual([null, null, null]);
+    expect(mockChatPanelProps?.taskComposer).toBeUndefined();
+    expect(mockChatPanelProps?.modelSelector).toBeUndefined();
+    expect(mockChatPanelProps?.feedbackContext).toBeNull();
+
+    fireEvent.click(screen.getByTestId('stub-send'));
+    await waitFor(() => expect(options.botChat.send).toHaveBeenCalledWith('第一条消息'));
+    expect(options.sessions.renameSessionOnFirstMessage).not.toHaveBeenCalled();
+
+    const onClear = mockUseBotSessionFilesFeatureArgs[3] as () => Promise<void>;
+    await onClear();
+    expect(options.sessions.clearContext).not.toHaveBeenCalled();
+    expect(options.botChat.reloadHistory).not.toHaveBeenCalled();
   });
 
   it('发送沿用既有链路:首条消息自动重命名 + 文件引用透传', async () => {

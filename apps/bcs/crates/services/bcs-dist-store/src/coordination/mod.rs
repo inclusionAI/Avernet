@@ -3,7 +3,6 @@
 #[cfg(test)]
 mod capacity_tests;
 mod capacity;
-mod control;
 mod membership;
 mod session;
 mod shard;
@@ -31,8 +30,6 @@ struct StoredCheckpoint {
     envelope: CheckpointEnvelope,
     #[serde(default)]
     recovery_attempts: Vec<RequestId>,
-    #[serde(default)]
-    control: bcs_service_api::port::repo::distributed::control::SessionControl,
 }
 impl std::ops::Deref for StoredCheckpoint {
     type Target = CheckpointEnvelope;
@@ -285,21 +282,6 @@ impl CoordinationStore {
             .get(&sid.0)
             .is_some_and(|entry| entry.known_checkpoint || entry.checkpoint.is_some()))
     }
-    fn observe_checkpoint(&self, sid: &Sid, invalidate: bool) -> Result<(), StoreError> {
-        if let Some(entry) = self
-            .cache
-            .lock()
-            .map_err(|_| not_applied("cache_poisoned"))?
-            .get_mut(&sid.0)
-        {
-            entry.known_checkpoint = true;
-            if invalidate {
-                entry.checkpoint = None;
-                entry.locally_committed = false;
-            }
-        }
-        Ok(())
-    }
     fn reserve_session(&self, sid: &Sid, holder: &ShardOwner) -> Result<bool, StoreError> {
         let mut cache = self
             .cache
@@ -402,7 +384,7 @@ fn decode_checkpoint(value: serde_json::Value) -> Result<StoredCheckpoint, Store
         runner.contains_key("format_version") && runner.contains_key("value")
             && !runner.contains_key("tid") && !runner.contains_key("state")
     });
-    if format != Checkpoint::FORMAT_VERSION || legacy_runner {
+    if format != Checkpoint::FORMAT_VERSION || legacy_runner || value.get("control").is_some() {
         return Err(StoreError::UnsupportedFormat { format });
     }
     decode_json(value)

@@ -301,6 +301,10 @@ _CORE_SERVICE_NAMES_OK: frozenset[str] = frozenset({
     # Errors raised by services that the router translates to HTTP:
     "UpgradeDraftRestartError",
     "FileTooLargeError",
+    # Service-bot publish domain exception (dependency-free
+    # publish_exceptions module): the router catches it and maps the
+    # deterministic "eval environment has no binding" miss to 404.
+    "EvalEnvBindingNotFoundError",
     # Same keystroke as FileTooLargeError, from the same device_filesystem
     # surface: the routers catch it and map it to the precise 400
     # "Path is not a directory" (list_dir on a file target).
@@ -543,6 +547,26 @@ def test_routers_do_not_import_core_service_classes() -> None:
         "engine-resolver helper), add it to `_CORE_SERVICE_NAMES_OK`.\n"
         "Violations:\n  " + "\n  ".join(offenders)
     )
+
+
+@pytest.mark.unit
+def test_allowlisted_eval_binding_error_lives_in_publish_exceptions() -> None:
+    """Allowlist entries must point at a real, dependency-free error type.
+
+    ``EvalEnvBindingNotFoundError`` is allow-listed so the service-bot
+    publish router can catch the deterministic "eval environment has no
+    binding" miss and map it to 404. Guard the precondition: the name
+    must exist in the dependency-free ``publish_exceptions`` module and
+    stay a ``BotPublishServiceError`` subtype, otherwise the allowlist
+    entry silently rots and the router import breaks at runtime while
+    the source scan stays green.
+    """
+    from agentclaw.community.core.service_bot.services.publish_exceptions import (
+        BotPublishServiceError,
+        EvalEnvBindingNotFoundError,
+    )
+
+    assert issubclass(EvalEnvBindingNotFoundError, BotPublishServiceError)
 
 
 @pytest.mark.unit

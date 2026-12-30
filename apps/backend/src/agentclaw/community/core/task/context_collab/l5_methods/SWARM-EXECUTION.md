@@ -203,8 +203,6 @@ they are L5 coordination messages, not product Task control actions or a bypass
 of the product's root lifecycle/role contract. Generic append rejects them.
 
 Verification lives in
-[core conformance](../../../../../../../tests/community/core/task/context_collab/test_swarm_execution_api.py),
-[HTTP conformance](../../../../../../../tests/community/endpoints/test_swarm_execution_endpoints.py),
-and the existing architecture/managed-workflow suites. See the
-[delivery record](../../../../../../../specs/2026-11-23-swarm-execution-interactions/delivery.md)
-for actual results and remaining gaps.
+[Swarm Service API contract tests](../../../../../../../tests/community/core/task/context_collab/test_method_service_api.py),
+[Swarm product journey tests](../../../../../../../tests/community/core/task/context_collab/products/test_task_commission_end_to_end_open_swarm.py),
+and the existing architecture/managed-workflow suites.

@@ -77,13 +77,13 @@ _SESSION_MODEL_SECONDS = 10.0
 # One worker per concurrent engine chat the pod may carry: the default for
 # direct construction; the composition root sizes the bridge from
 # ``agentswarm.executor.max_platform_workers``.
-_DEFAULT_MAX_PLATFORM_WORKERS = 4
+_DEFAULT_MAX_PLATFORM_WORKERS = 512
 
 # Default size of the pool that carries the SHORT platform legs (create,
-# status, delete). These legs hold a thread for seconds, not minutes, so a
-# small pool covers far more callers than the chat bridge does — but it must
-# still be a pool of its own, or a saturated chat bridge starves bot creation.
-_DEFAULT_PLATFORM_LEG_WORKERS = 32
+# status, delete). Seconds per leg, not minutes, so it is its own pool — a
+# saturated chat bridge must not starve bot creation. 64 carries four runs at
+# max_width 16.
+_DEFAULT_PLATFORM_LEG_WORKERS = 64
 
 # Engine chat transport: the in-pod adapter channel and its zero-check
 # machine-caller token (OPEN_API:<kind>:<app>; no certified token, and the

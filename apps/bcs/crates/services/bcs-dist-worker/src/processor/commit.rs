@@ -79,9 +79,6 @@ pub(super) fn seal_candidate(
         return Err(invalid("candidate_encoded_budget"));
     }
     Ok(CommitRequest {
-        purpose: CommitPurpose::Ordinary {
-            control_revision: 0,
-        },
         owner,
         expected_commit_seq: previous,
         commit_id: id,

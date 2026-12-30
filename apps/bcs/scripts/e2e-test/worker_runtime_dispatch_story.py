@@ -39,12 +39,14 @@ def run(h, checks):
     did = tid + '.dispatch'
     h.call('admit', sid=sid, tid=tid, id=sid + '.start', payload={'mode': 'interaction'})
     h.status(tid, 'input_required')
+    waiting = h.call('snapshot', tid=tid)['content']['detail']['waiting']
+    assert waiting['mode'] == 'plain_text' and waiting['input_id']
     start = current(did)
     assert start['view']['execution']['phase'] == 'created'
     view = call('claim_send', did=did, accepted=True)
     assert view['execution']['phase'] == 'accepted'
     original_epoch = view['execution']['holder']['epoch']
-    reply = dict(sid=sid, tid=tid, id=sid + '.reply', payload='approved')
+    reply = dict(sid=sid, tid=tid, id=sid + '.reply', waiting_input_id=waiting['input_id'], payload='approved')
     assert call('reply', **reply).startswith('Accepted')
     assert call('reply', **reply).startswith('Duplicate')
     h.status(tid, 'working')
@@ -52,7 +54,7 @@ def run(h, checks):
             'HumanReply was not forwarded to Dispatch')
     pending = current(did)['view']['control']['pending_input']
     assert pending[0]['payload'] == {'kind': 'inline', 'value': 'approved'}
-    assert h.call('snapshot', tid=tid)['content']['interactions'] == []
+    assert h.call('snapshot', tid=tid)['content'].get('detail', {}).get('waiting') is None
     calls = h.call('tick')['runner_calls']
     assert call('reply', **reply).startswith('Duplicate')
     h.call('tick', count=10)
@@ -112,21 +114,25 @@ def run(h, checks):
         {'source': 'answer', 'artifact_id': 'answer', 'class': 'output',
          'completion': 'in_progress', 'content_format': 'json', 'content': 'seed' + 'a' * 33_000 + 'b' * 33_000}]}
     assert h.call('restore', tid=tid)['view']['content']['snapshot'] == {'kind': 'inline', 'value': expected}
-    # The Start batch (Working + seed) has a separate durable receipt.
-    _, first_delta = deltas[0]
-    assert call('trim', sid=sid, keep_from=first_delta['id']) == 'Trimmed'
-    assert call('validate_cursor', cursor=submitted_cursor) == 'Gap'
-    assert call('follow', cursor=submitted_cursor) == {'kind': 'gap'}
-
-    # Each text Delta still carries its own replay proof in its stream row.
-    assert call('trim', sid=sid, keep_from=snapshot['snapshot_event_id']) == 'NotCovered'
+    assert call('validate_cursor', cursor=submitted_cursor) == 'Valid'
+    replay_cursor = submitted_cursor
+    history = []
+    for _ in range(2 + len(deltas)):
+        page = call('follow', cursor=replay_cursor)
+        assert page['kind'] == 'events' and len(page['items']) == 1
+        history.extend(page['items'])
+        replay_cursor = page['next']
+    assert history[0]['body']['status'] == 'working'
+    assert history[1]['body']['update'] == {'op': 'upsert', 'content': {'kind': 'inline', 'value': 'seed'}}
+    assert history[2:] == [event for _, event in deltas]
+    assert replay_cursor == cursor
     for before, event in deltas:
         assert call('validate_cursor', cursor=before) == 'Valid'
         replay = call('follow', cursor=before)
         assert replay['kind'] == 'events' and event in replay['items'], replay
     assert call('validate_cursor', cursor=cursor) == 'Valid'
     assert h.call('restore', tid=tid)['view']['content']['snapshot'] == {'kind': 'inline', 'value': expected}
-    checks.append('live_follow_snapshot_trim_gap_restore')
+    checks.append('live_follow_snapshot_full_history_replay')
 
     calls = h.call('tick')['runner_calls']
     h.call('cancel', sid=sid, tid=tid, id=sid + '.cancel')

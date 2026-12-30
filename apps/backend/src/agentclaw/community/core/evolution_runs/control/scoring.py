@@ -39,6 +39,8 @@ def settle(store, spec, state, now, scoring):
     request = store.read_bytes(root + "request.json")
     require(
         result.get("run_id") == spec.run_id
+        and type(result.get("attempt", 1)) is int
+        and result.get("attempt", 1) == spec.attempt
         and result.get("ref") == spec.evaluator_ref
         and result.get("request_sha256") == digest(request)
         and result.get("evaluation_kind") == MODE
@@ -70,5 +72,5 @@ def settle(store, spec, state, now, scoring):
         "invalid_scores",
     )
     return replace(state, phase="completed"), EvaluationSettlement(
-        kind=MODE, scores=rows
+        kind=MODE, scores=rows, receipt=result
     )

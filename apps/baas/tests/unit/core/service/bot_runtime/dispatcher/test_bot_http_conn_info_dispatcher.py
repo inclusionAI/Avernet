@@ -843,3 +843,85 @@ class TestEventLoopNotBlocked:
         )
 
         assert result.token == "test-jwt-token"
+
+
+# ==================== Test Direct PaaS Device Resolution ====================
+
+
+class TestDispatchPaasDeviceHttpConnInfo:
+    """Test dispatch_paas_device_http_conn_info direct resolution."""
+
+    @pytest.mark.asyncio
+    async def test_resolves_directly_without_baas_lookup(
+        self,
+        mock_bot_repo,
+        mock_device_repo,
+        mock_paas_facade,
+    ):
+        """Resolve a PaaS device directly, skipping BaaS bot and device lookup."""
+        from secbaas.community.core.service.bot_runtime.dispatcher import (
+            DefaultBotHttpConnInfoDispatcher,
+        )
+
+        service = DefaultBotHttpConnInfoDispatcher(
+            bot_repo=mock_bot_repo,
+            device_repo=mock_device_repo,
+            paas_facade=mock_paas_facade,
+        )
+
+        result = await service.dispatch_paas_device_http_conn_info(
+            paas_device_id="ARCA-SANDBOX-test-001@0",
+            port=20003,
+            path="/",
+        )
+
+        assert result.http_url.startswith("http://")
+        assert result.token == "test-jwt-token"
+        assert result.device_id == "ARCA-SANDBOX-test-001@0"
+        mock_paas_facade.resolve_invoke_http_info.assert_awaited_once_with(
+            paas_device_id="ARCA-SANDBOX-test-001@0",
+            port=20003,
+            path="/",
+        )
+        mock_bot_repo.get_active_by_bot_uuid.assert_not_called()
+        mock_device_repo.list_by_bot_id.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_facade_exception_propagates(
+        self,
+        mock_bot_repo,
+        mock_device_repo,
+        mock_paas_facade,
+    ):
+        """Facade exceptions propagate unchanged."""
+        from secbaas.community.core.service.bot_runtime.dispatcher import (
+            DefaultBotHttpConnInfoDispatcher,
+        )
+        from secbaas.community.core.service.paas import (
+            DeviceFacadeException,
+            ErrorCode,
+            PaasError,
+        )
+
+        mock_paas_facade.resolve_invoke_http_info.side_effect = DeviceFacadeException(
+            operation="resolve_invoke_http_info",
+            platform_type="ARCA",
+            template_id=0,
+            paas_device_id="ARCA-SANDBOX-test-001@0",
+            original_error=PaasError(
+                ErrorCode.TEMPLATE_NOT_FOUND, "Template not found"
+            ),
+        )
+
+        service = DefaultBotHttpConnInfoDispatcher(
+            bot_repo=mock_bot_repo,
+            device_repo=mock_device_repo,
+            paas_facade=mock_paas_facade,
+        )
+
+        with pytest.raises(DeviceFacadeException):
+            await service.dispatch_paas_device_http_conn_info(
+                paas_device_id="ARCA-SANDBOX-test-001@0",
+                port=20003,
+                path="/",
+            )

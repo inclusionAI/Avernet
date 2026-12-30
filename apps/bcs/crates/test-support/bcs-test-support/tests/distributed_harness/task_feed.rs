@@ -12,7 +12,7 @@ async fn publisher_checks_event_identity_content_and_snapshot_replay() -> Contra
             tid: input().tid,
             body: OutputBody::Status {
                 status: TaskStatus::Working,
-                interactions: vec![],
+                detail: Default::default(),
             },
         }],
     };
@@ -20,7 +20,7 @@ async fn publisher_checks_event_identity_content_and_snapshot_replay() -> Contra
     changed.source.content_digest = Digest("different-event-digest".into());
     changed.events[0].body = OutputBody::Status {
         status: TaskStatus::Failed,
-        interactions: vec![],
+        detail: Default::default(),
     };
     let snapshot = PublishCommittedSnapshot {
         source: source(),
@@ -108,7 +108,7 @@ async fn reader_checks_consistent_cut_and_gap_at_delivery() -> ContractResult {
             )
             .expect("TaskReaderPort::follow", (scope(), &expired), follow);
         let scope = scope();
-        let test = task_reader_port_contract_tests(&script, &scope, &expected, expired.clone());
+        let test = task_reader_port_contract_tests(&script, &scope, &expected, expired.clone(), ExpectedResume::Gap);
         if gap {
             test.await?;
         } else {

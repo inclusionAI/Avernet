@@ -110,7 +110,9 @@ jobs:
             apps/bcsfuse \
             engine/adapter \
             apps/frontend \
-            .github/workflows/singlebox-coverage.yml > "$changed_file_list"; then
+            .github/workflows/singlebox-coverage.yml \
+            ':(exclude)*.md' \
+            ':(exclude)**/*.md' > "$changed_file_list"; then
             echo "Unable to diff singlebox change range ${base_ref}..${GITHUB_SHA}" >&2
             exit 1
           fi

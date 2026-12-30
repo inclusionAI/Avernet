@@ -2,7 +2,7 @@ use super::{commit::*, effects::*, engine::*};
 use crate::runtime::{err, store_error};
 use bcs_dist_model::*;
 use bcs_service_api::{
-    port::repo::distributed::{control::ControlMode, inbox::*, session::*},
+    port::repo::distributed::{inbox::*, session::*},
     types::dist_runtime::RuntimeError,
 };
 
@@ -26,13 +26,12 @@ impl WorkerProcessor {
             super::context::validate_bindings(&slot.spec, &slot.acquired.envelope.checkpoint)?;
         }
         if let Some(request) = slot.pending.clone() {
-            let resolution = self
-                .io(self.runtime.sessions.resolve_commit(
+            let resolution = self.runtime.timed("commit_resolve", &owner.sid, true,
+                self.io(self.runtime.sessions.resolve_commit(
                     &owner,
                     &request.commit_id,
                     &request.content_digest,
-                ))
-                .await?;
+                ))).await?;
             match resolution {
                 CommitResolution::Committed(receipt) => self.confirm(slot, &request, receipt)?,
                 CommitResolution::DefinitelyNotCommitted | CommitResolution::OutcomeUnknown => {
@@ -46,31 +45,16 @@ impl WorkerProcessor {
             }
             return Ok(());
         }
-        // Reuse control for local work under the next checkpoint CAS. The
-        // provider applies the authorization rule for each committed effect.
-        let combined_control = if Self::has_normal_control(slot) && !slot.recovering
-            && slot.effects_pending
-            && let Some(batch) = &slot.acquired.envelope.checkpoint.outbox
-            && let Some(effect) = batch.effects.get(slot.replay.as_ref().map_or(0, |p| p.next))
-            && self.effects.can_verify_control(effect)
+        // A fresh local commit proves the head for pure computation. Replay
+        // must also check the owner, here or with the provider's outbox read.
+        let verify_at_provider = slot.head_verified && !slot.recovering && slot.effects_pending
+            && slot.acquired.envelope.checkpoint.outbox.as_ref()
+                .and_then(|batch| batch.effects.get(slot.replay.as_ref().map_or(0, |p| p.next)))
+                .is_some_and(|effect| self.effects.can_verify_owner(effect));
+        if !slot.head_verified || slot.recovering || (slot.effects_pending && !verify_at_provider)
+            || slot.settlement.is_some()
         {
-            slot.control.as_ref().map(|snapshot| snapshot.control.revision)
-        } else {
-            None
-        };
-        if !Self::has_normal_control(slot) || (slot.effects_pending && combined_control.is_none()) || slot.recovering
-            || slot.risk_outcome.is_some() || slot.settlement.is_some()
-        {
-            self.refresh_control(slot).await?;
-        }
-        self.reconcile_control_fence(slot)?;
-        if slot.risk_outcome.is_some() {
-            self.finish_risk(slot).await?;
-            return Ok(());
-        }
-        if slot.control.as_ref().is_some_and(|c|matches!(c.control.mode,ControlMode::Blocked { .. }|ControlMode::Recovering { .. })) {
-            self.drive_control(slot).await?;
-            return Ok(());
+            self.verify_head(slot).await?;
         }
         if slot.effects_pending || slot.recovering {
             if let Some(batch) = &slot.acquired.envelope.checkpoint.outbox {
@@ -83,7 +67,8 @@ impl WorkerProcessor {
                     .map_err(store_error)?;
                 let batch = batch.clone();
                 let receipt = receipt.clone();
-                let completed = self.replay_risk(slot, &batch, &receipt, combined_control).await?;
+                let completed = self.runtime.timed("effect_replay", &owner.sid, slot.recovering,
+                    self.replay_committed(slot, &batch, &receipt, verify_at_provider)).await?;
                 let Some(completed) = completed else {
                     return Ok(());
                 };
@@ -94,7 +79,7 @@ impl WorkerProcessor {
             }
             if slot.recovering {
                 let proof = slot.acquired.last_commit.as_ref().filter(|_| {
-                    Self::has_normal_control(slot) && slot.ack_pending && slot.input.is_none()
+                    slot.ack_pending && slot.input.is_none()
                 });
                 if self.runtime.complete_recovery(&owner, proof).await? {
                     slot.ack_pending = false;
@@ -105,14 +90,6 @@ impl WorkerProcessor {
             }
             slot.recovering = false;
             slot.effects_pending = false;
-            return Ok(());
-        }
-        if slot
-            .prepared
-            .as_ref()
-            .is_some_and(|p| !Self::purpose_allowed(slot, &p.purpose))
-        {
-            self.discard_control_fenced(slot)?;
             return Ok(());
         }
         if slot.prepared.is_some() {
@@ -136,7 +113,7 @@ impl WorkerProcessor {
             {
                 return Ok(());
             }
-            let mut request = seal_candidate(
+            let request = seal_candidate(
                 owner.clone(),
                 slot.acquired.envelope.checkpoint.commit_seq,
                 prepared.id.clone(),
@@ -145,7 +122,6 @@ impl WorkerProcessor {
                 self.config.envelope_reserve_bytes,
             )
             .map_err(store_error)?;
-            request.purpose = prepared.purpose.clone();
             slot.pending = Some(request.clone());
             slot.pending_since = Some(tokio::time::Instant::now());
             slot.prepared = None;
@@ -166,16 +142,18 @@ impl WorkerProcessor {
             let delivery = slot.input.as_ref()
                 .filter(|_| consumed_input && slot.delivery_valid)
                 .map(|input| &input.delivery);
-            let resumed = Self::has_normal_control(slot)
-                && self.runtime.try_resume_committed(&owner, receipt, delivery).await?;
-            if !resumed {
-                if let Some(delivery) = delivery {
-                    self.io(self.runtime.inbox.confirm_committed(delivery, receipt)).await?;
-                    slot.delivery_valid = false;
+            self.runtime.timed("ack", &owner.sid, false, async {
+                let resumed = self.runtime.try_resume_committed(&owner, receipt, delivery).await?;
+                if !resumed {
+                    if let Some(delivery) = delivery {
+                        self.io(self.runtime.inbox.confirm_committed(delivery, receipt)).await?;
+                        slot.delivery_valid = false;
+                    }
+                    self.io(self.runtime.inbox.trim_committed(receipt)).await?;
+                    self.runtime.rewatch_inputs(&owner).await?;
                 }
-                self.io(self.runtime.inbox.trim_committed(receipt)).await?;
-                self.runtime.rewatch_inputs(&owner).await?;
-            }
+                Ok(())
+            }).await?;
             slot.reader_paused = false;
             if consumed_input {
                 slot.delivery_valid = false;
@@ -201,9 +179,6 @@ impl WorkerProcessor {
             self.runtime.rewatch_inputs(&owner).await?;
             slot.reader_paused = false;
         }
-        if self.drive_control(slot).await? {
-            return Ok(());
-        }
         if !slot.round_started {
             let acquired = self.runtime.begin_round(&owner.sid)?;
             if acquired != slot.acquired {
@@ -211,13 +186,20 @@ impl WorkerProcessor {
             }
             slot.round_started = true;
         }
-        match self.prepare(slot).await {
+        let span = self.runtime.measure("prepare", Some(&owner.sid), None, false);
+        let prepared = self.prepare(slot).await;
+        if let Some(span) = span {
+            span.finish(match &prepared {
+                Err(error) if error.code != "processor_preparing" => Err(&error.code),
+                _ => Ok(()),
+            });
+        }
+        match prepared {
             Ok(Some((candidate, finalizing))) => {
                 slot.prepared = Some(Prepared {
                     candidate,
                     finalizing,
                     id: CommitId(uuid::Uuid::new_v4().to_string()),
-                    purpose: self.ordinary_purpose(slot)?,
                 });
                 Ok(())
             }
@@ -228,24 +210,30 @@ impl WorkerProcessor {
                 result?;
                 if self.runtime.inbox.supports_sid_wakes() && slot.input.is_none()
                     && !slot.acquired.envelope.checkpoint.deadlines.is_empty() {
-                    self.refresh_control(slot).await?;
-                    self.reconcile_control_fence(slot)?;
-                    if !self.drive_control(slot).await? {
-                        slot.waiting = true;
-                    }
+                    self.verify_head(slot).await?;
+                    slot.waiting = true;
                     return Ok(());
                 }
                 self.settle(slot).await
             }
         }
     }
-    pub(super) fn has_normal_control(slot: &Slot) -> bool {
-        slot.control.as_ref().is_some_and(|control| {
-            control.owner == slot.acquired.ownership
-                && control.head == slot.acquired.envelope.checkpoint.commit_seq
-                && matches!(control.control.mode, ControlMode::Normal)
-                && control.control.active_attempt.is_none()
-        })
+    pub(super) async fn verify_head(&self, slot: &mut Slot) -> Result<(), RuntimeError> {
+        let owner = &slot.acquired.ownership;
+        let current = self.io(self.runtime.sessions.load(&owner.sid)).await?
+            .ok_or_else(|| err("checkpoint_missing"))?;
+        if current.owner != owner.owner {
+            self.runtime.forget_fenced(owner).await?;
+            return Err(err("commit_fenced"));
+        }
+        if current.checkpoint.commit_seq != slot.acquired.envelope.checkpoint.commit_seq {
+            return Err(err("commit_head_conflict"));
+        }
+        if current.checkpoint != slot.acquired.envelope.checkpoint {
+            return Err(err("checkpoint_content_changed"));
+        }
+        slot.head_verified = true;
+        Ok(())
     }
     async fn issue(&self, slot: &mut Slot, request: CommitRequest) -> Result<(), RuntimeError> {
         if slot.timing.read.is_some() && slot.input.as_ref().is_some_and(|batch|
@@ -254,38 +242,20 @@ impl WorkerProcessor {
             slot.timing.attempts = slot.timing.attempts.saturating_add(1);
         }
         // Slot.pending was installed before calling. Timeout/cancellation keep it.
-        let outcome = match self.io(self.runtime.sessions.commit(request.clone())).await {
-            Ok(outcome) => outcome,
-            Err(error) if error.code == "session_control_paused" => {
-                self.refresh_control(slot).await?;
-                if !Self::purpose_allowed(slot, &request.purpose) {
-                    self.discard_control_fenced(slot)?;
-                    return Ok(());
-                }
-                return Err(error);
-            }
-            Err(error) => return Err(error),
-        };
-        match outcome {
+        let span = self.runtime.measure("commit", Some(&request.owner.sid), None, slot.timing.attempts > 1);
+        let result = self.io(self.runtime.sessions.commit(request.clone())).await;
+        if let Some(span) = span {
+            span.finish(match &result {
+                Ok(CommitOutcome::Committed(_) | CommitOutcome::AlreadyCommitted(_)) => Ok(()),
+                Ok(CommitOutcome::Fenced) => Err("commit_fenced"),
+                Ok(_) => Err("commit_conflict"),
+                Err(error) => Err(&error.code),
+            });
+        }
+        match result? {
             CommitOutcome::Committed(receipt) => {
-                let control = if matches!(request.purpose, CommitPurpose::Ordinary { .. }) {
-                    self.runtime.sessions.committed_control(&receipt)
-                } else {
-                    None
-                };
                 self.confirm(slot, &request, receipt)?;
-                if let Some(control) = control
-                    && control.owner == request.owner
-                    && control.head == request.candidate.commit_seq
-                    && matches!(request.purpose, CommitPurpose::Ordinary { control_revision }
-                        if control.control.revision == control_revision)
-                    && matches!(control.control.mode, ControlMode::Normal)
-                    && control.control.active_attempt.is_none()
-                    && serde_json::to_value(&request.candidate).is_ok_and(|value|
-                        bcs_dist_encoding::digest_json(&value) == control.checkpoint_digest)
-                {
-                    slot.control = Some(control);
-                }
+                slot.head_verified = true;
                 Ok(())
             }
             CommitOutcome::AlreadyCommitted(receipt) => self.confirm(slot, &request, receipt),
@@ -317,15 +287,18 @@ impl WorkerProcessor {
             receipt.clone(),
             effects,
         )?;
+        if self.runtime.activity.get().is_some() {
+            self.observe_transitions(slot, &envelope.checkpoint);
+        }
         self.observe_commit(slot, &envelope.checkpoint);
         self.observe_context_commit(&slot.spec.sid, &slot.acquired.envelope.checkpoint, &envelope.checkpoint);
         super::diagnostics::log_terminal_commit(&envelope.checkpoint, receipt.sequence);
         slot.dispatch_specs
             .retain(|did, _| envelope.checkpoint.dispatch_seq.contains_key(did));
         slot.acquired.envelope = envelope;
+        slot.head_verified = false;
         slot.commits_since_yield = slot.commits_since_yield.saturating_add(1);
         slot.acquired.last_commit = Some(receipt.clone());
-        slot.blocked_dispatch_next = 0;
         slot.pending = None;
         slot.pending_since = None;
         slot.completed = if effects == 0 {
@@ -345,13 +318,11 @@ impl WorkerProcessor {
     }
     pub(super) async fn settle(&self, slot: &mut Slot) -> Result<(), RuntimeError> {
         let owned = slot.acquired.ownership.clone();
-        let owner = &owned;
+        self.runtime.timed("settle", &owned.sid, slot.settlement.is_some(), self.settle_inner(slot, &owned)).await
+    }
+    async fn settle_inner(&self, slot: &mut Slot, owner: &bcs_service_api::port::repo::distributed::common::SessionOwnership) -> Result<(), RuntimeError> {
         if slot.settlement.is_none() {
-            self.refresh_control(slot).await?;
-            self.reconcile_control_fence(slot)?;
-            if self.drive_control(slot).await? {
-                return Ok(());
-            }
+            self.verify_head(slot).await?;
             let observation = self.io(self.runtime.scheduling.observe(owner)).await?;
             let ScheduleObservation::Observed(observed) = observation else {
                 return Err(err("schedule_fenced"));

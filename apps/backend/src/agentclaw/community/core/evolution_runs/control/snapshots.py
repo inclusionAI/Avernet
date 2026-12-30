@@ -22,6 +22,10 @@ def check_pins(pins, repositories):
     return [f"{name}={pins[name]}" for name in sorted(pins)]
 
 
+def check_evaluation_pins(expected, actual):
+    require(expected == actual, "evaluation_snapshot_mismatch", Failure.CONFLICT)
+
+
 def baseline(ctx, profile):
     if profile["kind"] != "repo":
         return None
@@ -153,6 +157,12 @@ def resolve_job(store, spec, api, deadline, now):
         Failure.CONFLICT,
     )
     pins = result.get("pins")
+    if "targets" in source:
+        frozen = check_pins(pins, [row["name"] for row in source["targets"]])
+        for row in source["targets"]:
+            if re.fullmatch("[a-f0-9]{40}", row["ref"]):
+                require(pins[row["name"]] == row["ref"], "target_changed", Failure.CONFLICT)
+        return frozen, deadline
     frozen = check_pins(pins, source["repositories"])
     if re.fullmatch("[a-f0-9]{40}", source["ref"]):
         require(

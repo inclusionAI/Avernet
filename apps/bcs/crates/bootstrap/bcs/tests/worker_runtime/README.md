@@ -14,8 +14,7 @@ without logging arbitrary Runner result codes or messages. The story also checks
 document CAS/projection, normal and large-AppendText archive/restore, duplicate
 admission with a frozen deadline, late Cancel, independent cancellation,
 task-local invalid Runner failure, unsupported Runner state without Inbox
-consumption or automatic Session
-isolation, control-query authorization, takeover by a second Worker incarnation
+consumption, takeover by a second Worker incarnation
 sharing the same memory Store, and graceful handoff with a pending task.
 An isolated Inbox scenario forces an explicit ID collision and drops the reply
 to the replacement append. It checks the returned positions against the two
@@ -40,15 +39,15 @@ and committed effects can reach a quiescent transfer point; new source rounds
 remain fenced by the runtime. Stopping that processor can leave drain unfinished
 even after the target becomes shard owner. The companion Dispatch story exercises
 HumanReply through a real held dispatch, ambiguous Sending/Cancel supervision,
-late definitive evidence, live follow and snapshot coverage. Trimming the receipt-backed
-Start batch produces a cursor Gap. A text Delta whose stream row still carries
-its only replay proof is retained and remains readable from the preceding cursor.
+late definitive evidence, live follow and snapshot coverage. After snapshot
+publication, the original cursor replays Working, the initial text and both
+Deltas in order. Each intermediate cursor also resumes at its next Delta.
 The retained-obligation probe crosses a durable scan boundary before concluding
 absence; the supervisor may have already consumed the current round prefix.
 It is a bounded functional suite, not a load or capacity benchmark. Test-only
 Group-scenario runner workloads from [bcs-dist-test-runner](../../../../test-support/bcs-dist-test-runner/README.md)
 provide decisions; all admission, checkpoint, projection,
-archival, isolation and ownership behavior comes from production services.
+archival, diagnostic and ownership behavior comes from production services.
 
 The same story starts a second companion with `--direct` and a loopback HTTP
 A2A agent. It sends external JSON-RPC requests through the Direct Gateway,
@@ -64,13 +63,20 @@ even when the agent advertises message deduplication.
 The [reconnection story](../../../../../scripts/e2e-test/direct_worker_story.py)
 closes the downstream HTTP stream after two text fragments and a tool result,
 before the final task status. The Connector reads the working task and subscribes
-again. The upstream stream must carry the original append and completion flags,
-one tool start and result, and a completed snapshot-only receipt. The replayed
-answer and tool records produce no additional frames. The final task excludes
-the temporary progress message.
-Two further calls carry a tools v2 result in the completed status update and
-in a `GetTask` response after EOF. Each must complete with exactly one tool
-unit containing the result.
+again. The HTTP stream carries the progress message, the original append and
+completion flags and a completed snapshot-only receipt. The application
+subscription sees exactly one tool start/result and one Thinking delta/end.
+The HTTP caller requests no extensions. Only the two answer artifacts survive
+in GetTask. Two more calls deliver a tool result in the completed status update
+and in a downstream `GetTask` after EOF. Both produce committed observations
+without creating tool artifacts.
+
+The companion submits a two-item HITL batch through the same application
+port used by protocol hosts. The process checks incomplete and plain replies,
+then consumes a complete reply with reversed item order. A separate Agent
+refuses one resolution and loses the response to the next one. Polling the
+original task recovers a new plain question without a third delivery. The
+companion does not evaluate any user approval policy.
 
 This process uses the production Direct directory, Gateway, Worker runner, and
 Connector with an explicit test-only authorization stub, test registry, memory

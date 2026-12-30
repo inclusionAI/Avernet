@@ -93,6 +93,8 @@ ALLOWED_LOGGER_NAMES = frozenset(
         "plugin-sandbox",
         "plugin-bot-service",
         "plugin-auth",
+        # plugins/message_rate_limit_policy/bot_qpm_config
+        "plugin-message-rate-limit-policy",
         # plugins/file_transfer (session file URL projection, D-01)
         "plugin-file-transfer",
         # plugins/file_transfer — the AliyunOss backend is a byte-for-byte

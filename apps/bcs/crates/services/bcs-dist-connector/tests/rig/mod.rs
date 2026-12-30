@@ -277,17 +277,17 @@ pub fn event(kind: AgentEventKind, payload: Value) -> Result<RemoteEvent, AgentR
 }
 
 pub fn delta(text: &str) -> Result<RemoteEvent, AgentReadError> {
-    event(AgentEventKind::Delta, json!({"artifact": {"artifactId": "a-1", "parts": [{"text": text}]}, "append": true}))
+    event(AgentEventKind::ArtifactDelta, json!({"artifactUpdate":{"artifact": {"artifactId": "a-1", "parts": [{"text": text}]}, "append": true, "lastChunk": false}}))
 }
 
 pub fn final_event() -> Result<RemoteEvent, AgentReadError> {
-    event(AgentEventKind::Final, json!({"state": "completed"}))
+    event(AgentEventKind::Terminal { status: TerminalStatus::Completed }, json!({"statusUpdate":{"status":{"state":"TASK_STATE_COMPLETED"}}}))
 }
 
 pub fn input_required() -> Result<RemoteEvent, AgentReadError> {
     event(
-        AgentEventKind::InputRequired { interaction: InteractionId("from-adapter".into()) },
-        json!({"state": "input_required", "message": {"parts": [{"text": "A or B?"}]}}),
+        AgentEventKind::Waiting { status: TaskStatus::InputRequired },
+        json!({"statusUpdate":{"status":{"state":"TASK_STATE_INPUT_REQUIRED", "message": {"parts": [{"text": "A or B?"}]}}}}),
     )
 }
 
@@ -295,7 +295,6 @@ pub fn found(status: TaskStatus, payload: Value) -> QueryOutcome {
     QueryOutcome::Found {
         remote: remote(),
         status,
-        tool_observations: Vec::new(),
         snapshot: Payload::Inline(payload),
     }
 }
@@ -330,6 +329,8 @@ pub struct LocalPeers {
     pub engines: Mutex<HashMap<String, ConnectorEngine>>,
     /// Every handoff offered, as `<partition> -> <target node>`.
     pub offers: Mutex<Vec<String>>,
+    /// Every raw `HandoffRequest` offered, in order.
+    pub requests: Mutex<Vec<bcs_service_api::port::repo::distributed::ownership::HandoffRequest>>,
     /// While set, an offer never gets an answer.
     pub hang: std::sync::atomic::AtomicBool,
     /// Nodes whose offers never get an answer (listed peers that hang).
@@ -353,6 +354,7 @@ impl bcs_service_api::port::dist_runtime::DistPeerPort for LocalPeers {
             .lock()
             .unwrap()
             .push(format!("{} -> {}", request.from.shard.0, target.instance.node));
+        self.requests.lock().unwrap().push(request.clone());
         let silent = self.silent.lock().unwrap().contains(&target.instance.node);
         if silent || self.hang.load(std::sync::atomic::Ordering::SeqCst) {
             std::future::pending::<()>().await;
@@ -431,11 +433,7 @@ impl Rig {
     }
 
     pub fn board_config(&self) -> bcs_dist_connector_store::DispatchBoardConfig {
-        let mut board = config(self.partitions);
-        // This Connector also takes over its own unacked hints quickly.
-        board.reclaim_every = Duration::from_millis(20);
-        board.reclaim_min_idle = Duration::from_millis(20);
-        board
+        config(self.partitions)
     }
 
     pub fn inbox(&self) -> Arc<StoreInboxProducer> {
@@ -550,23 +548,19 @@ impl Rig {
 
 pub fn kind_name(kind: &AgentEventKind) -> &'static str {
     match kind {
-        AgentEventKind::Delta => "delta",
-        AgentEventKind::Thinking => "thinking",
-        AgentEventKind::Tool => "tool",
-        AgentEventKind::Snapshot => "snapshot",
+        AgentEventKind::ArtifactDelta => "delta",
+        AgentEventKind::Stream => "snapshot",
         AgentEventKind::ContextBound { .. } => "context_bound",
-        AgentEventKind::InputRequired { .. } => "input_required",
-        AgentEventKind::AuthRequired { .. } => "auth_required",
-        AgentEventKind::Final => "final",
-        AgentEventKind::Error => "error",
+        AgentEventKind::Waiting { status: TaskStatus::InputRequired } => "input_required",
+        AgentEventKind::Waiting { status: TaskStatus::AuthRequired } => "auth_required",
+        AgentEventKind::Terminal { status: TerminalStatus::Completed } => "final",
+        AgentEventKind::Terminal { .. } => "error",
+        AgentEventKind::Waiting { .. } => panic!("invalid wait"),
     }
 }
 
 pub fn state_of(event: &AgentEvent) -> String {
-    match &event.payload {
-        Payload::Inline(value) => value["state"].as_str().unwrap_or("").to_owned(),
-        Payload::Ref(_) => "ref".to_owned(),
-    }
+    event.kind.state_word().to_owned()
 }
 
 pub struct Running {

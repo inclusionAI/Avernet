@@ -48,3 +48,35 @@ def test_approved_personal_editor_keeps_standing_when_edit_action_is_absent():
     actions, _ = BotInventoryService._actions_for_level(kind=BotInventoryKind.PERSONAL_CLOUD,
         actions=(BotAction.VIEW,), disabled={}, level=PermissionLevel.ADMIN, explicit=True, team_personal=True)
     assert actions == (BotAction.VIEW, BotAction.VIEW_CONFIG)
+
+
+def test_personal_space_migration_hint_uses_only_current_page_and_preserves_lock_policy():
+    rows = [
+        {"id": 1, "bot_id": "legacy", "owner_id": "owner", "bot_type": "personal",
+         "status": "ACTIVE", "active_engine": "openclaw"},
+        {"id": 2, "bot_id": "other", "owner_id": "owner", "bot_type": "personal",
+         "status": "ACTIVE", "active_engine": "openclaw"},
+    ]
+    bots = MagicMock()
+    bots.list_bots_by_conditions.return_value = {"items": rows, "total": len(rows)}
+    access = MagicMock()
+    access.get_operable_permission_levels.return_value = {1: PermissionLevel.OWNER, 2: PermissionLevel.OWNER}
+    locks = MagicMock()
+    locks.states_for_bots.return_value = {("legacy", "owner"): ServiceEditLockState(
+        locked=False, holder_user_id=None, holder_name=None, has_collaborators=True, is_owner_holder=False)}
+    service = BotInventoryService(
+        bot_service=bots, desktop_service=MagicMock(), access_service=access,
+        business_space=NoopBusinessSpaceContext(), lifecycle_view=BotLifecycleView(NoopServiceLifecyclePort()),
+        edit_lock_view=locks, template_port=MagicMock(),
+    )
+    cards, total = service.list_items(
+        owner_id="owner", space=BusinessSpaceRef(space_id="personal:owner", name="Personal", kind="personal"),
+        keyword=None, engine=None, deploy_mode=DeployMode.CLOUD, page=1, page_size=1,
+    )
+    assert total == 2
+    assert cards[0].bot_id == "legacy"
+    assert cards[0].needs_space_migration is True
+    assert cards[0].edit_lock is None
+    locks.states_for_bots.assert_called_once_with(
+        bots=[rows[0]], migration_only_pairs=frozenset({("legacy", "owner")})
+    )

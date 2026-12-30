@@ -850,7 +850,7 @@ async def test_skill_center_team_create_error_has_stable_space_contract():
             "WorkOrderAlreadyPendingError",
             409,
             409201,
-            "A pending application already exists",
+            "你已有一条待审批的申请，无需重复提交。可在通知中心「我发起的」查看进度。",
         ),
         (
             "WorkOrderAlreadyProcessedError",

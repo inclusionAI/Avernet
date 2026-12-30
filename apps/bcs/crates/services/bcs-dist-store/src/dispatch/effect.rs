@@ -34,7 +34,7 @@ impl StoreDispatch {
         if bytes(&intent)? > 80 * 1024 {
             return Err(invalid("dispatch_effect_size"));
         }
-        if source.control_revision.is_some() {
+        if source.require_current_owner {
             self.io(self.verifier.verified_checkpoint(source, &mut intent.kind), false, "dispatch_effect_verify").await?;
             return Ok((intent, None));
         }
@@ -106,6 +106,7 @@ impl StoreDispatch {
                                     phase: DispatchPhase::Created,
                                     remote: None,
                                     direct_message: None,
+                                    rejected_input: None,
                                     confirmed_input_through: None,
                                     cancellation: CancelObservation::NotSent,
                                     outcome: None,

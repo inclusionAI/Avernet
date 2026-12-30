@@ -277,11 +277,10 @@ async fn resume_owned_reports_what_the_document_shows() {
 #[tokio::test]
 async fn startup_fails_without_a_required_capability() {
     use bcs_dist_connector_store::StoreDispatchQueue;
-        for capability in [
+    for capability in [
         StoreCapability::PersistentJsonMerge,
         StoreCapability::ZSet,
         StoreCapability::Stream,
-        StoreCapability::StreamGroups,
     ] {
         let store = store();
         store.deny(capability);
@@ -302,6 +301,22 @@ async fn startup_fails_without_a_required_capability() {
             _ => panic!("started without {capability:?}"),
         }
     }
+    // StreamGroups is no longer required for pure-read XREAD command feeds.
+    let no_groups = store();
+    no_groups.deny(StoreCapability::StreamGroups);
+    assert!(
+        StoreDispatchQueue::new(
+            no_groups.clone(),
+            no_groups.clone(),
+            no_groups.clone(),
+            Arc::new(FixedLiveness(Liveness::Unknown)),
+            Arc::new(MemoryOwners::default()),
+            layout(),
+            Arc::new(FixedClock(NOW)),
+            config(1),
+        )
+        .is_ok()
+    );
     let mut bad = config(1);
     bad.write_attempts = 0;
     let store = store();

@@ -6,8 +6,6 @@
 mod admission;
 mod append;
 mod discovery;
-mod closure;
-pub use closure::StoreAdmissionControl;
 mod consumer;
 mod journal;
 mod listener;

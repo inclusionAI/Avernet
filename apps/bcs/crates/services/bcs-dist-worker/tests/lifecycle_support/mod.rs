@@ -9,7 +9,7 @@ use bcs_dist_model::*;
 use bcs_dist_projection::OutputProjectionService;
 use bcs_dist_store::{
     archive::DbArchiveStore,
-    inbox::{Clock, StoreAdmissionControl},
+    inbox::Clock,
     task_feed::StoreTaskFeed,
 };
 use bcs_dist_worker::*;
@@ -105,15 +105,15 @@ impl DistRunnerCoreService for Runner {
                     actions.push(ActionIntent::StartDispatch(second));
                 }
                 match self.mode {
-                    Mode::Interaction => actions.push(ActionIntent::SetStatus {
+                    Mode::Interaction => actions.push(ActionIntent::ReportStatus {
                         tid: tid.clone(),
                         status: TaskStatus::InputRequired,
-                        interactions: vec![Interaction {
-                            id: InteractionId("confirm".into()),
-                            origin: InteractionOrigin::Dispatch { did: dispatch_id(tid) },
-                            prompt: None,
-                            kind: InteractionKind::HumanInput,
-                        }],
+                        detail: StatusDetail {
+                            waiting: Some(WaitingState {
+                                input_id: InputId("confirm".into()), mode: WaitingMode::PlainText, expires_at_ms: None,
+                            }),
+                            ..Default::default()
+                        },
                     }),
                     Mode::Stream | Mode::StreamWithSuffix => {
                         actions.push(show(tid, Payload::Inline(serde_json::json!("seed")), ArtifactCompletion::InProgress))
@@ -137,7 +137,7 @@ impl DistRunnerCoreService for Runner {
                 actions.push(show(tid, payload.clone(), ArtifactCompletion::Completed));
                 actions.push(finish(tid));
             }
-            RunnerInput::Agent { tid, event } if matches!(self.mode, Mode::Stream | Mode::StreamWithSuffix) => {
+            RunnerInput::Agent { tid, event, .. } if matches!(self.mode, Mode::Stream | Mode::StreamWithSuffix) => {
                 actions.push(show(tid, event.payload.clone(), ArtifactCompletion::InProgress));
                 if matches!(self.mode, Mode::StreamWithSuffix) {
                     actions.push(show(tid, Payload::Inline(serde_json::json!("!")), ArtifactCompletion::InProgress));
@@ -186,7 +186,7 @@ pub async fn admit(f: &Fixture, s: SessionSpec, name: &str, policy: SnapshotPoli
                 scope: s.scope.clone(),
                 input: InputEnvelope {
                     hop: Default::default(),
-                    schema_version: 1,
+                    schema_version: INBOX_SCHEMA_VERSION,
                     sid: s.sid.clone(),
                     tid: tid.clone(),
                     input_id: InputId(name.into()),
@@ -209,7 +209,7 @@ pub fn control(tid: &Tid, id: &str, body: InputBody) -> AdmitRequest {
         scope: session().scope,
         input: InputEnvelope {
             hop: Default::default(),
-            schema_version: 1,
+            schema_version: INBOX_SCHEMA_VERSION,
             sid: session().sid,
             tid: tid.clone(),
             input_id: InputId(id.into()),
@@ -233,10 +233,11 @@ pub async fn delta(f: &Fixture, tid: &Tid, seq: u64, text: &str) {
             sid: session().sid,
             tid: tid.clone(),
             event: AgentEvent {
+                retry_refused: false,
                 did: dispatch_id(tid),
                 holder_epoch: HolderEpoch(1),
                 seq: InputSeq(seq),
-                kind: AgentEventKind::Delta,
+                kind: AgentEventKind::ArtifactDelta,
                 remote_event_id: None,
                 payload: Payload::Inline(serde_json::json!(text)),
             },
@@ -317,11 +318,6 @@ pub fn processor_in_pool(
         f.runtime.clone(),
         ProcessorPorts {
             scan_budget: f.scan_budget.clone(),
-            control: f.control.clone(),
-            admission: Arc::new(StoreAdmissionControl::new(
-                (*f.inbox).clone(),
-                f.feed.clone(),
-            )),
             runner,
             projection: Arc::new(OutputProjectionService),
             tasks: f.feed.clone(),
@@ -394,9 +390,6 @@ impl TaskPublisherPort for Publisher {
             });
         }
         self.inner.publish(r).await
-    }
-    async fn trim(&self, r: RetentionRequest) -> Result<TrimOutcome, StoreError> {
-        self.inner.trim(r).await
     }
 }
 pub struct Results {

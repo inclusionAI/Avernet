@@ -12,6 +12,7 @@ from agentclaw.community.core.engine_runtime.errors import (
     EngineUpstreamError,
 )
 from agentclaw.community.core.engine_runtime.models import EngineResult
+from agentclaw.community.core.engine_runtime.relay import SESSION_CREATE_BUDGET_SECONDS
 from agentclaw.community.plugin_api.device_adapter_transport import (
     DeviceAdapterTimeoutError,
 )
@@ -210,6 +211,33 @@ def test_create_session_fills_user_id_from_the_principal(client, relay):
     assert len(relay.calls) == 1
     assert relay.calls[0]["method"] == "POST"
     assert relay.calls[0]["path"] == "/api/sessions"
+
+
+def test_create_session_pins_the_engine_create_budget(client, relay):
+    """Creation runs on the engine's 60s ``sessions.patch`` contract, not the
+    ordinary 30-second device budget — answers arriving inside the engine's
+    window must not be cut off into a spurious 504 that outlives the session
+    the device already created."""
+    relay.results = [EngineResult(data=ENGINE_CREATED_SESSION)]
+
+    resp = client.post(_base(), json={"title": "T"})
+
+    assert resp.status_code == 201, resp.json()
+    assert len(relay.calls) == 1
+    assert relay.calls[0]["timeout"] == SESSION_CREATE_BUDGET_SECONDS
+
+
+def test_get_session_detail_keeps_the_ordinary_30s_device_budget(client, relay):
+    """Only creation legitimately outlasts the ordinary device budget; detail
+    reads stay on the transport default so the pinned budget cannot creep
+    wider than the one operation whose engine contract needs it."""
+    requested = f"{_base()}/{SESSION_ID}"
+    relay.results = [EngineResult(data=ENGINE_SESSION)]
+
+    resp = client.get(requested)
+
+    assert resp.status_code == 200, resp.json()
+    assert relay.calls[0]["timeout"] is None
 
 
 @pytest.mark.parametrize("agent", ["main", "custom-agent"])

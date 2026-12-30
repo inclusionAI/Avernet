@@ -476,3 +476,139 @@ def test_todo_user_action_event_idempotency(
         (second["event_id"], second["event_name"], second["created"]),
         (body["event_id"], "todo_list_view", False),
     )
+
+
+@e2e_case(
+    id="BACKEND-TODO-006",
+    suite="backend-todo-followers",
+    layer="service-api",
+    state="draft",
+    covers=[
+        "POST /openapi/v1/collaboration/tasks/todos/{todo_id}/follow",
+        "DELETE /openapi/v1/collaboration/tasks/todos/{todo_id}/follow",
+        "POST /api/v1/collaboration/tasks/todos/{todo_id}/follow",
+        "DELETE /api/v1/collaboration/tasks/todos/{todo_id}/follow",
+    ],
+    summary="Follow and unfollow a Todo through both API spellings while the owner stays related",
+)
+def test_todo_follow_relation(
+    signed_api, resource_registry, e2e_recorder
+):
+    call, owner = signed_api
+    spaces = "/openapi/v1/bots/spaces"
+    root = "/openapi/v1/collaboration/tasks/todos"
+    internal = "/api/v1/collaboration/tasks/todos"
+    follower = "follower-" + e2e_recorder.case_run_id
+    outsider = "outsider-" + e2e_recorder.case_run_id
+
+    sid = call(
+        "POST", spaces + "/create", 201, body={"space_name": owner, "skipSC": True}
+    )["space_id"]
+
+    def remove():
+        path = f"{spaces}/{sid}"
+        call("DELETE", path)
+        call("GET", path + "/members", 404)
+
+    resource_registry.register("todo follower space", str(sid), remove)
+    call(
+        "POST",
+        f"{spaces}/{sid}/members",
+        201,
+        body={"member_user_id": follower},
+    )
+    todo = call(
+        "POST",
+        root,
+        201,
+        body={
+            "space_id": sid,
+            "title": "follower-" + e2e_recorder.case_run_id,
+            "description": "Follower relation fixture",
+            "mode": "platform_auto",
+            "owner": {"user_id": owner, "user_name": owner},
+        },
+    )
+    tid = todo["todo_id"]
+    path = root + "/" + tid
+
+    def related(user):
+        return call(
+            "GET", root, query={"space_id": sid, "related_user_id": user}
+        )["items"]
+
+    followed = call("POST", path + "/follow", actor=follower)
+    e2e_recorder.expect(
+        "follower relation is caller-relative",
+        (
+            followed["user_id"],
+            followed["is_following"],
+            followed["is_owner"],
+            followed["is_related"],
+            followed["follower_count"],
+        ),
+        (follower, True, False, True, 1),
+    )
+    e2e_recorder.expect(
+        "detail exposes the follow state",
+        call("GET", path, actor=follower)["follower_state"]["is_following"],
+        True,
+    )
+    follower_rows = related(follower)
+    e2e_recorder.expect(
+        "related filter includes the active follower exactly once",
+        ([row["todo_id"] for row in follower_rows].count(tid), len(follower_rows)),
+        (1, 1),
+    )
+    e2e_recorder.expect(
+        "owner filter still means owner only",
+        [row["todo_id"] for row in call(
+            "GET", root, query={"space_id": sid, "owner_user_id": follower}
+        )["items"]],
+        [],
+    )
+    unfollowed = call("DELETE", path + "/follow", actor=follower)
+    e2e_recorder.expect(
+        "unfollow clears the active relation",
+        (unfollowed["is_following"], unfollowed["is_related"]),
+        (False, False),
+    )
+    e2e_recorder.expect(
+        "unfollowed user leaves the related projection",
+        [row["todo_id"] for row in related(follower)],
+        [],
+    )
+
+    owner_followed = call("POST", internal + "/" + tid + "/follow")
+    e2e_recorder.expect(
+        "owner can follow own Todo",
+        (owner_followed["is_following"], owner_followed["is_owner"]),
+        (True, True),
+    )
+    e2e_recorder.expect(
+        "owner appears once when owner and follower overlap",
+        [row["todo_id"] for row in related(owner)].count(tid),
+        1,
+    )
+    owner_unfollowed = call("DELETE", internal + "/" + tid + "/follow")
+    e2e_recorder.expect(
+        "owner unfollow keeps owner identity",
+        (owner_unfollowed["is_following"], owner_unfollowed["is_owner"]),
+        (False, True),
+    )
+    e2e_recorder.expect(
+        "owner remains related after unfollowing",
+        [row["todo_id"] for row in related(owner)].count(tid),
+        1,
+    )
+    call(
+        "POST",
+        internal + "/" + tid + "/follow",
+        403,
+        actor=outsider,
+    )
+    e2e_recorder.expect(
+        "non-member follow does not create a relation",
+        call("GET", path)["follower_state"]["follower_count"],
+        0,
+    )

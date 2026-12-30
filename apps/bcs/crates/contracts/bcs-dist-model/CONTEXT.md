@@ -1,6 +1,12 @@
 # Distributed domain model
 
-Crate version: `0.4.0`. This crate depends only on serde and serde_json.
+Crate version: `0.5.0`. This crate depends only on serde and serde_json.
+
+Task snapshot and terminal record schema 2 retain `StatusDetail`. Output
+stream encoding 2 adds observations and document updates. The remote task
+reference freezes interactive capability across claims. `rejected_input`
+records the last explicitly refused attempt separately from confirmations.
+Deploy together in a fresh namespace after draining all pending tasks.
 
 ## Ownership and navigation
 
@@ -10,7 +16,7 @@ Crate version: `0.4.0`. This crate depends only on serde and serde_json.
 | [session](src/session.rs) | Frozen session specification, participant bindings, declared downstream capabilities and limits |
 | [input](src/input.rs) | Logical input envelope, Agent events, admission receipt |
 | [hop](src/hop.rs) | Frozen enqueue time, optional trace ID and signed clock difference split into queue time and negative skew |
-| [task](src/task.rs) | Task state, interactions, persisted snapshot, reconstructed view, output events and final archive |
+| [task](src/task.rs) | Task state, waiting batch, persisted snapshot, reconstructed view, output events and final archive |
 | [output](src/output.rs) | Stable display identity/operations, versioned resolved snapshots, frozen output safety profile and publication progress |
 | [dispatch](src/dispatch.rs) | Immutable dispatch specification, separately owned control and execution state |
 | [runner](src/runner.rs) | Serializable reducer state and deadlines shared with checkpoint persistence |
@@ -23,7 +29,10 @@ at the Service API boundary; this crate stores its immutable reference and diges
 
 ## Identity and serialization rules
 
-- `InputId` identifies a logical submission. The same scoped identity with
+- `InputId` identifies a logical submission. A `HumanReply` has its own
+  submission key and a separate `waiting_input_id` naming the admitted wait.
+  The status message carries the original interaction IDs. Never derive them
+  from either key. The same scoped identity with
   changed business content is a conflict. Backend offsets are not input IDs.
 - `InputEnvelope`, `DispatchSpec` and `OutputEvent` carry `HopMetadata`.
   Producers freeze UTC epoch milliseconds and the optional trace ID when
@@ -78,6 +87,13 @@ owning service/provider. Credentials are references, never secret values.
 No existing records are migrated and no old wire API is replaced. This initial
 format is not yet frozen for deployment. Subsequent persisted changes require an
 explicit version/reader/migration decision before a provider writes them.
+
+[Inbox envelopes](src/input.rs) have a separate version 2. They carry the
+original waiting `InputId` on replies and one of five control kinds on agent
+callbacks. `Stream` and `ArtifactDelta` use ordered append. `Waiting`, `Terminal`
+and `ContextBound` use reliable admission. The typed status stays available
+when the body moves to an immutable Blob. Task and TaskFeed remain at version 2.
+See [Inbox recovery](../../services/bcs-dist-store/src/inbox/README.md).
 
 SessionSpec and DispatchSpec use schema version 1. Each session freezes its
 target, authorized agents, mode configuration, limits and context policy.
