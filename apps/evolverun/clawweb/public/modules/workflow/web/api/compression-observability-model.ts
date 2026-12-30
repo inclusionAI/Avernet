@@ -99,6 +99,7 @@ export type CompressionReadResult = {
   available: boolean;
   events: CompressionObservation[];
   reason?: string;
+  truncated?: boolean;
 };
 
 export type CompressionStepSummary = {

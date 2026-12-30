@@ -4,7 +4,7 @@ import type { IDatabase } from "@avernet/clawweb-shared/server/db";
 import type { CompressionStep } from "@avernet/clawweb-shared/server/compression-steps";
 import { exactText } from "@avernet/clawweb-shared/server/db/exact-text";
 import {
-  compareEnvelopes, envelopeOf, journalArmOf, mergeCompressionEvents, safeString,
+  compareEnvelopes, envelopeOf, hasStructuredFallback, isEvidenceOnly, journalArmOf, mergeCompressionEvents, safeString,
   type CompressionEvidenceRow, type CompressionObservationRow, type CompressionOrder,
   type CompressionRawRow, type ReadCompressionEvent,
 } from "./compression-read-events.js";
@@ -245,6 +245,11 @@ function isFallback(event: CompressionMetricEvent): boolean {
     || typeof event.compression.fallbackReason === "string";
 }
 
+function isEnvelopeFallback(event: ReadCompressionEvent): boolean {
+  // The canonical outcome may be on a separate row from the primary totals.
+  return isFallback(event) || hasStructuredFallback(event);
+}
+
 function ratioOf(event: CompressionMetricEvent): number | undefined {
   return metricNumber(event, "compressionRatio") ?? metricNumber(event, "ratio");
 }
@@ -276,7 +281,7 @@ function epochMilliseconds(value: number | string | null | undefined): number | 
 }
 
 function buildInstanceSummaries(events: ReadCompressionEvent[], runs: WorkflowRunSummaryRow[]): CompressionInstanceSummary[] {
-  const byFlow = new Map<string, CompressionEvent[]>();
+  const byFlow = new Map<string, ReadCompressionEvent[]>();
   for (const event of metricEvents(events)) {
     const bucket = byFlow.get(event.flow_id) ?? [];
     bucket.push(event);
@@ -307,7 +312,7 @@ function buildInstanceSummaries(events: ReadCompressionEvent[], runs: WorkflowRu
       averageRatio: average(ratios),
       averageDurationMs: average(durations),
       effectiveCount: bucket.filter((event) => event.compression.effectiveInPrompt === true).length,
-      fallbackCount: bucket.filter(isFallback).length,
+      fallbackCount: bucket.filter(isEnvelopeFallback).length,
       compressedCount: bucket.filter((event) => event.compression.wasCompressed === true).length,
       lastTimestamp: timestamps.length > 0 ? Math.max(...timestamps) : null,
     });
@@ -546,7 +551,7 @@ export class CompressionRepository {
       true,
       true,
     );
-    const aggregateEvents = aggregateResult.events;
+    const aggregateEvents = aggregateResult.events.filter((event) => !isEvidenceOnly(event));
     const events = metricEvents(aggregateEvents);
     const runResult = await this.listWorkflowRuns(options);
     let compressedCount = 0;
@@ -557,7 +562,7 @@ export class CompressionRepository {
     for (const event of events) {
       if (event.compression.wasCompressed === true) compressedCount += 1;
       if (event.compression.effectiveInPrompt === true) effectiveEventCount += 1;
-      if (isFallback(event)) fallbackCount += 1;
+      if (isEnvelopeFallback(event)) fallbackCount += 1;
       const ratio = ratioOf(event);
       if (ratio !== undefined) ratios.push(ratio);
       const duration = metricNumber(event, "durationMs");
@@ -605,7 +610,7 @@ export class CompressionRepository {
         algorithms: buildAlgorithmSummaries(aggregateEvents),
         instances,
         // Canonical arm labels may belong to a non-primary source in the envelope.
-        armSummaries: buildArmSummaries(aggregateEvents),
+        armSummaries: buildArmSummaries(aggregateResult.events),
         stepSummaries: buildStepSummaries(events),
         evidenceIntegrity: buildEvidenceIntegrity(events),
         rawSavedTokens,
@@ -693,7 +698,7 @@ export class CompressionRepository {
     allowedBotOrigins?: string[],
     includeArm = false,
     includeDetailMetadata = order === "flow",
-  ): Promise<CompressionListResult & { events: ReadCompressionEvent[] }> {
+  ): Promise<Omit<CompressionListResult, "events"> & { events: ReadCompressionEvent[] }> {
     try {
       const whereClauses = [...clauses];
       const queryParams = [...params];
@@ -752,8 +757,23 @@ export class CompressionRepository {
           order,
           { includeArm, includeDetailMetadata },
         );
-        if (merged.length > end || boundaries.length === 0 || take === maxScan) {
-          return { events: merged.slice(offset, end), limit, offset, hasMore: merged.length > end || boundaries.length > 0 };
+        // In overview, detail-only observations are not events in the metric
+        // page or aggregation budget, but their arm observations still matter.
+        const visible = order === "overview" ? merged.filter((event) => !isEvidenceOnly(event)) : merged;
+        if (visible.length > end || boundaries.length === 0 || take === maxScan) {
+          const events = visible.slice(offset, end);
+          if (includeArm) {
+            // This is the private, zero-offset aggregate read. Keep arm-only
+            // evidence in the same bounded window without taking a metric slot.
+            const next = visible[end];
+            const last = events.at(-1);
+            const nextEnvelope = next && envelopeOf(next);
+            const excludedEnvelope = nextEnvelope !== (last && envelopeOf(last)) ? nextEnvelope : undefined;
+            const armWindow = next ? merged.slice(0, merged.indexOf(next)) : merged;
+            events.push(...armWindow.filter((event) => isEvidenceOnly(event) && journalArmOf(event)
+              && envelopeOf(event) !== excludedEnvelope));
+          }
+          return { events, limit, offset, hasMore: visible.length > end || boundaries.length > 0 };
         }
         take = Math.min(maxScan, take * 2);
       }

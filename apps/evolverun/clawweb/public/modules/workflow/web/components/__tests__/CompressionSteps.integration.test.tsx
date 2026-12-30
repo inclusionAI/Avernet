@@ -35,7 +35,7 @@ it('shows safe reported steps in order and keeps the legacy labels', async () =>
   render(<QueryClientProvider client={client}><CompressionPanel flowId="demo" /></QueryClientProvider>)
 
   const steps = await screen.findByRole('region', { name: '压缩步骤明细' })
-  expect(fetch).toHaveBeenCalledWith('/api/runs/demo/compression', { credentials: 'include' })
+  expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/runs/demo/compression?limit=500', { credentials: 'include' })
   expect(screen.getByText('old-step')).toBeInTheDocument()
   expect(within(steps).getByText('100 → 84 tokens · 0 ms')).toBeInTheDocument()
   expect(within(steps).getByText('触发规则：configured')).toBeInTheDocument()

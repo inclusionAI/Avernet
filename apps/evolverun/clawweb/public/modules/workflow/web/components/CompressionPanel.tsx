@@ -590,6 +590,11 @@ export default function CompressionPanel({ flowId }: { flowId: string }) {
         )}
       </div>
 
+      {query.data?.truncated && !query.isError && (
+        <p role="status" className="mb-4 text-xs text-muted-foreground">
+          仅展示并统计已读取的压缩观测，不代表整个运行。
+        </p>
+      )}
       {query.isLoading ? (
         <div className="grid gap-3 sm:grid-cols-3">
           <div className="h-20 animate-pulse rounded-xl bg-slate-50" />
@@ -606,7 +611,7 @@ export default function CompressionPanel({ flowId }: { flowId: string }) {
           message={query.data.reason ?? "当前部署尚未接入该读 API。"}
         />
       ) : events.length === 0 ? (
-        <Empty />
+        query.data?.truncated ? null : <Empty />
       ) : (
         <>
           <div className="mb-5 grid gap-3 sm:grid-cols-4">
