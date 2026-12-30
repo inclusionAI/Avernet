@@ -28,6 +28,27 @@ def matches_submission(current, run):
     return isinstance(nonce, str) and bool(nonce) and run.get("client_reference") == nonce
 
 
+def receipt_run_id(result: dict, session: str) -> str | None:
+    """Accept legacy receipt shapes only when all supplied identities agree."""
+    run = result.get("run", {})
+    nodes = result.get("nodes", [])
+    if not isinstance(run, dict) or not isinstance(nodes, list):
+        return None
+    found = None
+    for item in (result, run, *nodes):
+        if not isinstance(item, dict) or item.get("session_id", session) != session:
+            return None
+        if "run_id" not in item:
+            continue
+        candidate = item["run_id"]
+        if not isinstance(candidate, str) or not candidate or candidate.strip() != candidate:
+            return None
+        if found is not None and candidate != found:
+            return None
+        found = candidate
+    return found
+
+
 def safe_status(state):
     saved = state.get("recovery", {})
     current = saved.get("current")
@@ -288,9 +309,9 @@ class Recovery:
             # timeout, malformed response or process death leaves it in place.
             result = api.submit_run(session, payload["yaml_path"], payload["input_path"],
                                     payload["panel_params_path"], payload["panel_tab"], payload["bindings"])
-            run_id = result.get("run_id") or result.get("run", {}).get("run_id") or (result.get("nodes") or [{}])[0].get("run_id")
-            if not isinstance(run_id, str) or not run_id:
-                api.die("SUBMISSION_UNCERTAIN", "提交响应没有运行 ID，停止；先核对服务端事实，不能重复提交。")
+            run_id = receipt_run_id(result, session)
+            if run_id is None:
+                api.die("SUBMISSION_UNCERTAIN", "提交响应无法确认本局唯一运行 ID，停止；先核对服务端事实，不能重复提交。")
             with api.locked(session):
                 state = api.load_state(session)
                 state["recovery"]["current"].update(state="submitted", run_id=run_id)
