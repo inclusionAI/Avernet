@@ -151,6 +151,7 @@ impl DbError {
                 (is_lock_wait || is_deadlock)
                     && !msg.contains("commit mysql transaction")
                     && !msg.contains("commit transaction failed")
+                    && !msg.contains("Failed to commit transaction")
                     && !msg.contains("rollback")
             }
             _ => false,

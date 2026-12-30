@@ -45,3 +45,23 @@ fn rollback_failure_text_is_never_retried() {
         );
     }
 }
+
+#[test]
+fn foreign_access_layer_commit_failure_text_is_never_retried() {
+    // A foreign access layer surfaces an unknown-outcome commit-phase 1205/1213
+    // as `Failed to commit transaction` (distinct from the bundled plugin's
+    // `commit mysql transaction`/`commit transaction failed`). A commit failure
+    // leaves the outcome unknown, so it must never be auto-replayed even when
+    // the message embeds the lock-wait or deadlock wording.
+    let cases = [
+        "Failed to commit transaction: ERROR HY000 (1205): Lock wait timeout exceeded; try restarting transaction",
+        "Failed to commit transaction: ERROR 1213 (40001): Deadlock found when trying to get lock",
+        "nested: Failed to commit transaction: ERROR 1205 (HY000): Lock wait timeout exceeded",
+    ];
+    for msg in cases {
+        assert!(
+            !DbError::Backend(msg.to_string()).is_lock_wait_timeout(),
+            "foreign commit-failure text must never be replayed: {msg}"
+        );
+    }
+}
