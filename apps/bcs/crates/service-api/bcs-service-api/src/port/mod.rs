@@ -74,8 +74,8 @@ pub use event_metrics::*;
 pub use event_recording::*;
 pub use external_session::{ExternalSession, ExternalSessionDirectoryPort};
 pub use friend_connect_notification::{
-    FriendConnectNotificationCommand, FriendConnectNotificationKind, FriendConnectNotificationPort,
-    NoopFriendConnectNotificationPort,
+    FriendConnectIdentity, FriendConnectNotificationCommand, FriendConnectNotificationKind,
+    FriendConnectNotificationPort, FriendConnectParty, NoopFriendConnectNotificationPort,
 };
 pub use friend_auth_sync::{
     FriendAuthSyncAction, FriendAuthSyncCommand, FriendAuthSyncPort, NoopFriendAuthSyncPort,
