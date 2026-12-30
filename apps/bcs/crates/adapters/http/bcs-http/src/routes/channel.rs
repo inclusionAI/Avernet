@@ -171,12 +171,72 @@ pub async fn create_binding(
             group_chat_scope: req.group_chat_scope,
             outbound_visibility: req.outbound_visibility,
             env: req.env.unwrap_or_default(),
-            created_by: Some(created_by),
+            created_by: Some(created_by.clone()),
             config: req.config,
         })
-        .await
-        .map_err(channel_error)?;
-    Ok(Json(binding.into()))
+        .await;
+    match binding {
+        Ok(binding) => Ok(Json(binding.into())),
+        Err(ChannelUseCaseError::BindingConflict { message, target }) => {
+            Err(binding_conflict(&state, created_by, message, target).await)
+        }
+        Err(error) => Err(channel_error(error)),
+    }
+}
+
+async fn binding_conflict(
+    state: &HttpAppState,
+    staff_no: String,
+    message: String,
+    target: BindingTarget,
+) -> HttpAdapterError {
+    // A denied, stale or slow detail lookup must neither expose the target
+    // nor turn the original conflict into a different failure.
+    let lookup = visible_binding_target(state, staff_no, target);
+    match tokio::time::timeout(std::time::Duration::from_secs(2), lookup).await {
+        Ok(Some(target)) => HttpAdapterError::ConflictStructured {
+            params: serde_json::json!({ "reason": message, "conflicting_target": target }),
+            message,
+        },
+        _ => HttpAdapterError::Conflict(message),
+    }
+}
+
+async fn visible_binding_target(
+    state: &HttpAppState,
+    staff_no: String,
+    target: BindingTarget,
+) -> Option<Value> {
+    use super::group_messages::{GroupChatCaller, HttpGroupCaller, application_caller};
+    use bcs_service_api::application::v1::{GetGroup, GroupDetail};
+
+    let actor_id = format!("human_{staff_no}");
+    let (kind, id, name) = match target {
+        BindingTarget::Bot { bot_id } => {
+            let bot = state.services.bot_query.get_bot(bcs_service_api::BotDetailCommand {
+                caller_actor_id: Some(actor_id),
+                bot_id: bot_id.clone(),
+            }).await.ok()?;
+            if bot.bot_uuid != bot_id || bot.actor_kind != bcs_domain::ActorKind::Bot {
+                return None;
+            }
+            ("bot", bot_id, bot.capabilities.name)
+        }
+        BindingTarget::Group { group_id } => {
+            let caller = application_caller(&GroupChatCaller::Human(HttpGroupCaller {
+                actor_id, staff_no, nick_name: None,
+            }));
+            let group = state.group_application.as_ref()?.get(GetGroup {
+                caller, group_id: group_id.clone(),
+            }).await.ok()?;
+            let GroupDetail::Collaboration(group) = group else { return None };
+            if group.group_id != group_id {
+                return None;
+            }
+            ("group", group_id, group.name)
+        }
+    };
+    Some(serde_json::json!({ "type": kind, "id": id, "name": name }))
 }
 
 pub async fn list_bindings(
@@ -403,7 +463,8 @@ async fn require_staff_no(
 fn channel_error(error: ChannelUseCaseError) -> HttpAdapterError {
     match error {
         ChannelUseCaseError::NotFound(id) => HttpAdapterError::NotFound(id),
-        ChannelUseCaseError::Conflict(message) => HttpAdapterError::Conflict(message),
+        ChannelUseCaseError::Conflict(message)
+        | ChannelUseCaseError::BindingConflict { message, .. } => HttpAdapterError::Conflict(message),
         ChannelUseCaseError::InvalidParams(message) => HttpAdapterError::BadRequest(message),
         ChannelUseCaseError::Internal(error) => match error {
             ServiceError::Conflict(message) => HttpAdapterError::Conflict(message),

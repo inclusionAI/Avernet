@@ -88,7 +88,8 @@ fn map_channel_error(error: ChannelUseCaseError) -> ApplicationError {
             "channel_binding_not_found",
             format!("channel binding not found: {id}"),
         ),
-        ChannelUseCaseError::Conflict(message) => {
+        ChannelUseCaseError::Conflict(message)
+        | ChannelUseCaseError::BindingConflict { message, .. } => {
             ApplicationError::conflict("channel_binding_conflict", message)
         }
         ChannelUseCaseError::InvalidParams(message) => {

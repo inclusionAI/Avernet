@@ -582,15 +582,15 @@ impl ChannelService for BcsChannelService {
         if matches!(&target, BindingTarget::Bot { .. }) {
             channel_owned_group_id(&cmd.channel_type, GroupKind::Dm, &binding_id)?;
         }
-        if self
+        if let Some(existing) = self
             .bindings
             .find_active_by_account(cmd.channel_type.clone(), &account_ref)
             .await?
-            .is_some()
         {
-            return Err(ChannelUseCaseError::Conflict(format!(
-                "active binding already exists for account_ref {account_ref}"
-            )));
+            return Err(ChannelUseCaseError::BindingConflict {
+                message: format!("active binding already exists for account_ref {account_ref}"),
+                target: existing.target,
+            });
         }
 
         let binding = ChannelBinding {

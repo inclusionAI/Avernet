@@ -35221,6 +35221,48 @@
         "title": "ManagedCliAvailability",
         "type": "object"
       },
+      "Envelope_BcnBindingConflictData_": {
+        "description": "Uniform response wrapper for every endpoint: `code`/`message` say how the call went, `data` carries the payload named in the wrapper's title, and `request_id` identifies the request for support.",
+        "properties": {
+          "code": {
+            "description": "6-digit code: HTTP status (3) + business subcode (3).",
+            "example": 200000,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BcnBindingConflictData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Response payload; present but null on errors or empty results."
+          },
+          "message": {
+            "description": "Human-readable status; always English (e.g. \"OK\").",
+            "example": "OK",
+            "title": "Message",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "Trace id; mirrors the X-Trace-Id response header.",
+            "example": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data",
+          "request_id"
+        ],
+        "title": "Envelope[BcnBindingConflictData]",
+        "type": "object"
+      },
       "Envelope_BcnBindingResponse_": {
         "description": "Uniform response wrapper for every endpoint: `code`/`message` say how the call went, `data` carries the payload named in the wrapper's title, and `request_id` identifies the request for support.",
         "properties": {
@@ -35305,6 +35347,27 @@
         "title": "Envelope[BcnBindingsResponse]",
         "type": "object"
       },
+      "BcnBindingConflictData": {
+        "description": "Only present when the caller can read the existing target.",
+        "properties": {
+          "conflicting_target": {
+            "$ref": "#/components/schemas/BcnBindingTarget",
+            "description": "The original binding destination, without credentials or settings."
+          },
+          "error_code": {
+            "const": "channel_binding_conflict",
+            "description": "The DingTalk Robot Code already has an active binding.",
+            "title": "Error Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error_code",
+          "conflicting_target"
+        ],
+        "title": "BcnBindingConflictData",
+        "type": "object"
+      },
       "BcnBindingCreate": {
         "additionalProperties": false,
         "description": "Legacy Bot form fields; environment and target are server-resolved.",
@@ -35363,6 +35426,44 @@
           "client_secret"
         ],
         "title": "BcnBindingCreate",
+        "type": "object"
+      },
+      "BcnBindingTarget": {
+        "description": "Existing binding destination as visible to the authenticated Human.",
+        "properties": {
+          "id": {
+            "description": "Full BCN target ID, including any Bot entity suffix.",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Current display name, null for unnamed targets.",
+            "title": "Name"
+          },
+          "type": {
+            "description": "Kind of the bound BCN target.",
+            "enum": [
+              "bot",
+              "group"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "name"
+        ],
+        "title": "BcnBindingTarget",
         "type": "object"
       },
       "BcnBindingsResponse": {
@@ -128361,15 +128462,23 @@
               "application/json": {
                 "example": {
                   "code": 409000,
-                  "message": "Conflict",
+                  "data": {
+                    "conflicting_target": {
+                      "id": "assistant:entity",
+                      "name": "Project assistant",
+                      "type": "bot"
+                    },
+                    "error_code": "channel_binding_conflict"
+                  },
+                  "message": "Channel binding conflict",
                   "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
                 },
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
+                  "$ref": "#/components/schemas/Envelope_BcnBindingConflictData_"
                 }
               }
             },
-            "description": "Conflicts with current state"
+            "description": "Binding conflict. Includes the existing Bot or Group ID and name when visible to the caller, otherwise data is null."
           },
           "422": {
             "content": {

@@ -5,6 +5,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/Textarea';
 import type { BotChannel, BotChannelInput, ChannelBindingMode, ChannelStage } from '@/domain/botAdvancedConfig';
 import { serviceBotStageLabel } from '@/domain/botWorkshop';
+import { bcnBindingErrorMessage } from '@/services/botWorkshop/botBcnChannelService';
 import { Loader2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { BcnChannelFields, ChannelSwitch } from './ChannelModeFields';
@@ -70,8 +71,13 @@ export function ChannelFormModal({
   onOpenChange: (open: boolean) => void;
   onSubmit: (input: BotChannelInput) => Promise<void>;
 }) {
-  const [form, setForm] = useState(emptyChannelInput);
+  const [form, setFormState] = useState(emptyChannelInput);
   const [saving, setSaving] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  const setForm = (next: BotChannelInput) => {
+    setFormState(next);
+    setSubmitError('');
+  };
   useEffect(() => {
     if (open) setForm(channel ? fromChannel(channel) : { ...emptyChannelInput, bindingMode });
   }, [bindingMode, channel, open]);
@@ -87,11 +93,13 @@ export function ChannelFormModal({
   const submit = async () => {
     if (saving || !valid) return;
     setSaving(true);
+    setSubmitError('');
     try {
       await onSubmit({ ...form, allowlist: form.allowlist.filter(Boolean) });
       onOpenChange(false);
-    } catch {
-      // 请求层统一展示错误；失败时保留表单和用户已填写的内容。
+    } catch (cause) {
+      // 插件渠道仍由请求层统一提示。
+      if (!isPlugin) setSubmitError(bcnBindingErrorMessage(cause));
     } finally {
       setSaving(false);
     }
@@ -213,6 +221,11 @@ export function ChannelFormModal({
             </>
           ) : null}
         </div>
+        {submitError ? (
+          <p role="alert" className="m-0 break-words text-sm text-destructive">
+            {submitError}
+          </p>
+        ) : null}
         <ModalFooter>
           <Button variant="secondary" disabled={saving} onClick={() => onOpenChange(false)}>
             取消

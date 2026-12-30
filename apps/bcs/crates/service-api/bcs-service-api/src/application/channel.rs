@@ -24,6 +24,10 @@ pub enum ChannelUseCaseError {
     InvalidParams(String),
     #[error("channel binding conflict: {0}")]
     Conflict(String),
+    /// The existing target is internal. Resolve it through the caller's
+    /// authorized detail service before disclosing even its ID.
+    #[error("channel binding conflict: {message}")]
+    BindingConflict { message: String, target: BindingTarget },
     #[error(transparent)]
     Internal(ServiceError),
 }

@@ -2,21 +2,74 @@ use super::*;
 
 // ── 11.5 AC-03 zero-read evidence ────────────────────────────────────────────
 
-#[tokio::test]
-async fn ordinary_flows_never_read_the_policy() {
+async fn channel_server() -> RecordedServer {
     ensure_test_secrets();
     let dir = helpers::create_temp_bots_dir();
     let db_path = dir.path().join("policy-ac03.sqlite");
     let mut config = test_config(&db_path, dir.path());
     config.channels.enabled = true;
     config.channels.providers.insert(
-        "policy-test-channel".to_string(),
+        TEST_CHANNEL.to_string(),
         bcs_config_api::ChannelProviderConfig {
             enabled: true,
             options: Default::default(),
         },
     );
-    let server = boot_recorded(config, dir, &db_path).await;
+    boot_recorded(config, dir, &db_path).await
+}
+
+#[tokio::test]
+async fn channel_conflict_only_discloses_readable_bot_or_group() {
+    let server = channel_server().await;
+    let addr = server.addr;
+    let (bot, _) = register_owned_bot_with_token(addr, "alice", "Original Bot").await;
+    let (other, _) = register_owned_bot_with_token(addr, "alice", "Another Bot").await;
+    let (status, group) = create_group(&http(), addr, "alice", &bot, &other, "Original Group").await;
+    assert_eq!(status, 201, "{group}");
+    let group_id = group["data"]["group_id"].as_str().unwrap();
+
+    for (kind, id, name, original) in [
+        ("bot", bot.as_str(), "Original Bot", json!({"bot":{"bot_id":bot}})),
+        ("group", group_id, "Original Group", json!({"group":{"group_id":group_id}})),
+    ] {
+        let request = |user: &str, target: serde_json::Value| post_session(
+            &server,
+            "/channels/bindings".into(),
+            ("X-Mock-User-Id", user.into()),
+            json!({
+                "channel_type":TEST_CHANNEL,
+                "account_ref":format!("account-{kind}"),
+                "target":target,
+                "outbound_visibility":"full_transcript",
+                "config":{"private":"do-not-return"}
+            }),
+        );
+        let created = request("alice", original).await;
+        assert_eq!(created.status(), 200, "create {kind} binding");
+        for user in ["alice", "bob"] {
+            let response = request(user, json!({"bot":{"bot_id":other}})).await;
+            assert_eq!(response.status(), 409);
+            let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(body["code"], "conflict");
+            assert_eq!(body["params"]["reason"], body["message"]);
+            assert!(!body.to_string().contains("do-not-return"));
+            if user == "alice" {
+                assert_eq!(body["params"]["conflicting_target"],
+                    json!({"type":kind,"id":id,"name":name}), "{body}");
+            } else {
+                assert!(body["params"].get("conflicting_target").is_none());
+                assert!(!body.to_string().contains(id));
+                assert!(!body.to_string().contains(name));
+            }
+        }
+    }
+    server.shutdown().await;
+}
+
+#[tokio::test]
+async fn ordinary_flows_never_read_the_policy() {
+    let server = channel_server().await;
     let addr = server.addr;
     let http = http();
     let env = bcs::resolve_env();
