@@ -114,8 +114,9 @@ class LocalShopping:
             (directory / 'context.json').chmod(0o600)
             shutil.copyfile(self.case / 'runtime/tools' / self.tool_filename, workspace / self.tool_filename)
 
-    def start(self):
-        return rpc(self.url, self.admin_token, '/admin/start', {})
+    def start(self, deadline_ms=None):
+        body = {} if deadline_ms is None else {'deadline_ms': deadline_ms}
+        return rpc(self.url, self.admin_token, '/admin/start', body)
 
 
 

@@ -1,5 +1,7 @@
 """Complete local execution adapter; core never inspects processes or paths."""
+from bcs_lifecycle import terminate_group
 from .agents import LocalTeam
+from .peer import PeerObserver, handoffs_settled
 from .services import LocalServices
 from .bcn import BcnAdapter
 from .evidence import collect_member, archived_tool_calls
@@ -18,6 +20,8 @@ def create_runtime(config, source, output):
 
 
 class LocalRuntime:
+    observer = None
+
     def __init__(self, config, source, output):
         self.config, self.source, self.output = config, source, output
         self.services = LocalServices(config, output.directory)
@@ -44,9 +48,13 @@ class LocalRuntime:
     def submit(self, prompt, entry_member):
         self.output.progress('被测团队已启动；建群并一次性提交协作目标')
         self.metadata['submission_status'] = 'uncertain'
+        if self.metadata['strategy'] == 'peer_to_peer':
+            prompt += '\n本群采用自由讨论。入口成员请将题目要求的最终交付单独发在群内，无需结束会话。'
         self.gid, self.sid = self.client.create(self.metadata['members'], prompt,
                                                self.output.run_id, entry_member, self.config.get('strategy', 'manager-worker'))
         self.metadata.update(group_id=self.gid, session_id=self.sid, entry_member=entry_member, submission_status='confirmed')
+        if self.config.get('strategy') == 'peer-to-peer':
+            self.observer = PeerObserver()
         return {'group_id': self.gid, 'session_id': self.sid}
 
     def poll(self, timeout):
@@ -57,6 +65,22 @@ class LocalRuntime:
             raise TimeoutError('BCS status query timed out') from None
         state = self.session
         status = state.get('status')
+        if self.observer is not None:
+            if state.get('session_id', state.get('id')) != self.sid or state.get('group_id') != self.gid:
+                raise ValueError('Mismatched peer Session')
+            if status in ('running', 'completed') and not state.get('error_message'):
+                idle = self.observer.idle(self.team, self.sid, state.get('current_msg_seq'), timeout)
+                if idle:
+                    starts = {self.metadata['members'][alias]: start for alias, start in self.observer.starts.items()}
+                    try:
+                        rows = self.client.call('session', 'messages', self.sid, '--limit', '1000', timeout=min(timeout, 3))
+                        idle = handoffs_settled(rows, starts, self.sid)
+                    except (AttributeError, OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError):
+                        idle = False
+                    self.observer.state = 'idle' if idle else 'unconfirmed'
+                self.metadata['peer_activity'] = self.observer.state
+                return {'status': 'idle' if idle else 'running', 'session': state}
+            return {'status': 'failed', 'session': state}
         if status not in ('running', 'completed'):
             status = 'failed'
         output = state.get('output')
@@ -80,7 +104,7 @@ class LocalRuntime:
                 self.metadata['agent_processes'] = [p.pid for p in self.team.processes.children]
         if self.client and self.gid and not self.group_terminated:
             try:
-                self.client.call('terminate-group', '--group', self.gid, as_json=False)
+                terminate_group(self.client, self.gid)
                 self.group_terminated = True
             except Exception:
                 self.group_terminated = False
@@ -95,13 +119,17 @@ class LocalRuntime:
         try:
             messages = self.client.call('session', 'messages', self.sid, '--limit', '1000')
             complete = isinstance(messages, list) and len(messages) < 1000
+            if 'peer_cutoff_ms' in self.metadata:
+                from core.peer import freeze
+                messages = freeze(messages, self.sid, self.metadata['peer_cutoff_ms'])
             self.output.write_json('evidence/group-messages.json', messages)
         except Exception:
-            pass
+            messages, complete = [], False
         per_member, tool_events = {}, []
         for alias, profile in self.team.mapping.items():
             try:
-                item = collect_member(self.team.root / 'profiles' / profile, self.sid, self.output.evidence / alias)
+                item = collect_member(self.team.root / 'profiles' / profile, self.sid, self.output.evidence / alias,
+                                      cutoff_ms=self.metadata.get('peer_cutoff_ms'))
             except Exception:
                 item = {'evidence_complete': False, 'total_tokens': None, 'missing': ['collection failed']}
             try:
@@ -128,7 +156,7 @@ class LocalRuntime:
         try:
             if self.client and self.gid and not self.group_terminated:
                 try:
-                    self.client.call('terminate-group', '--group', self.gid, as_json=False)
+                    terminate_group(self.client, self.gid)
                     self.group_terminated = True
                 except Exception:
                     self.group_terminated = False

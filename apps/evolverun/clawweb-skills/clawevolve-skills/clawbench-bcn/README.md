@@ -1,10 +1,10 @@
 # clawbench-bcn
 
-用于在本地运行 OpenClaw 单 Agent 与 BCN 多 Agent 评测。命令行负责启动被测成员、提交任务、回收证据并执行代码评分。独立评测 Agent 根据归档材料生成详细报告，并在案例需要时提供模型评分。
+支持本地和内部沙箱评测。以下为本地运行流程。命令行负责启动被测成员、提交任务、回收证据并执行代码评分。独立评测 Agent 根据归档材料生成详细报告，并在案例需要时提供模型评分。
 
 - [案例目录与编写示例](../../../bench-case/bcn-bench-case/README.md)
-- [本地运行细节](references/local.md)
 - [独立评测 Agent 操作说明](SKILL.md)
+- [BCS 命令迁移与兼容验证](references/lifecycle.md)
 
 内部沙箱的 Solo、A2A、主从和对等群评测从 [Skill 的内部沙箱流程](SKILL.md#内部沙箱评测) 进入。在沙箱执行一次命令即可发题、回收会话并输出 result.json。内部连通性 Case 同时执行代码评分和 LLM Rubric；追加 `--report` 可从结果生成 Markdown 报告。
 
@@ -40,8 +40,30 @@ Runner 负责本轮被测 Agent 的生命周期。基础服务由使用者管理
 | --- | --- |
 | `solo` | 单个 OpenClaw Agent 直接作答，使用单成员 Profile。 |
 | `manager-worker`（默认） | Runner 将 Prompt 提交为群协作目标，管理者派工、汇总并正式收卷。 |
-| `peer-to-peer` | 成员可用 `bcs_route` 直接交接，入口成员（Driver）负责正式收卷。 |
+| `peer-to-peer` | 成员可用 `bcs_route` 直接交接，当前版本由入口成员在群内答复，Runner 独立收卷。 |
 | `a2a` | 每位成员均可用 `bench_consult` 与本轮其他成员直聊。入口成员通过根 ChatRun 返回最终答复。 |
+
+### 对等群如何收卷
+
+自由群聊没有统一的任务结束信号。被测成员只需在群内协作和答复，无需安装评测 Skill 或主动结束 Session。
+
+- **Local** 通过各成员的 OpenClaw Gateway 查询本轮会话。全员执行结束后，连续观察至少 10 秒，期间出现新活动则重新计时。状态不明时等到案例时限。只清理本次创建的成员和临时群。
+- **Inhouse** 到达 `timeout_seconds` 后收卷，不终止远端 Bot 或群聊。Session 仍为 `running` 时也能评分。
+
+`peer_close_reason` 为 `idle`（本地空闲）或 `window`（窗口到期）。以 `peer_cutoff_ms` 为界，入口成员最后一条非空群答复作为交付候选，跳过单独的 `NO_REPLY`。证据完整时，即使未作答也按案例规则评分。证据缺失或不稳定时跳过评分。
+
+`delivery_seconds` 从发题算到交付候选答复，缺少候选或时间不可核实时为 `null`。答复是否满足任务要求仍由案例评分判断。`observation_seconds` 记录观察时长，`bench_seconds` 记录 Runner 耗时（Local 不含独立评测 Agent，Inhouse 包含本次评分，离线重评不计归档等待时间）。
+
+Inhouse 离线重评仅支持使用采集时的 Runner 和原始 Case。跨版本对比请使用同一版本重新运行各组评测。
+
+### A2A 的评测范围
+
+- Local 评测基于 BCS 直聊的请求与响应。调用方等待 `bench_consult` 返回，支持 A → B → C 逐级咨询。入口 A 可以继续咨询其他成员，直到 A 返回最终答复。普通任务允许零次咨询。
+- 咨询使用调用者自己的 Bot 身份，回复只返回给调用者。所有咨询共用 Case 的时间上限。若 A 正在等待 B，B 反向同步咨询 A 会被拒绝。多跳等待环同样受限。
+- 根 ChatRun 只代表 Runner 发给 A 的请求。收卷时 Runner 关闭新的咨询入口，检查已登记的调用，并尝试取消仍在运行的调用。无法确认调用终态时跳过评分。
+- Inhouse 当前验证两个 Bot 之间的一次直聊。两种环境都不验证入口答复后继续发生的异步协作，也不据此判断整个网络已空闲。跨策略得分反映各自执行方式下的任务表现，不能单独归因于通信协议。
+
+### 本地运行示例
 
 Local P2P 和 A2A 原样复制各成员的 `AGENTS.md`。如需指定交接顺序或交付格式，请在 Case 的 Prompt 或成员 Profile 中说明。
 
@@ -55,10 +77,11 @@ python3 "$BENCH" run --mode local --strategy peer-to-peer --bench-dir "$CASE"
 python3 "$BENCH" run --mode local --strategy a2a --bench-dir "$CASE"
 ```
 
-首次验证预置文件和 Skill，建议运行：
+验证预置文件和 Skill，或验证三人逐级咨询，可分别执行以下命令。
 
 ```bash
 python3 "$BENCH" run --mode local --strategy a2a --bench-dir "$CASES/task_06_workspace_connectivity"
+python3 "$BENCH" run --mode local --strategy a2a --bench-dir "$CASES/task_19_a2a_chain"
 ```
 
 默认 Profile 为案例下的 `profiles/`。添加 `--check` 仅校验案例与成员配置。使用 `--output-dir <目录>` 可更改运行输出父目录。
@@ -69,7 +92,7 @@ python3 "$BENCH" run --mode local --strategy a2a --bench-dir "$CASES/task_06_wor
 
 | 结果 | 含义 |
 | --- | --- |
-| `execution_status=completed` | 已取得该策略的正式交付。 |
+| `execution_status=completed` | P2P 表示评测窗口已收卷，业务是否成功看评分。其他策略表示已取得正式交付。 |
 | `grading_status=completed` | 评分已完成，`score` 为正式得分，0 分也是有效结果。 |
 | `grading_status=skipped` | 跳过评分，得分为空。检查执行状态、`evidence_complete`、`evidence_stable` 和 `cleanup`。例如，A2A 咨询缺少可确认的终态时，主任务可以已交付而评分跳过。 |
 | `grading_status=awaiting_evaluation_agent` | 模型评分或混合评分案例在等待独立评测 Agent 提交评分。 |

@@ -8,7 +8,7 @@ import math
 import shutil
 from pathlib import Path
 
-def collect_member(profile_root, session, output):
+def collect_member(profile_root, session, output, *, cutoff_ms=None):
     root, output = Path(profile_root), Path(output)
     output.mkdir(parents=True, exist_ok=True)
     files, missing, events, seen = [], [], [], set()
@@ -35,9 +35,21 @@ def collect_member(profile_root, session, output):
                 continue
             seen.add(str(source.resolve()))
             dest = output / f"{index.parent.parent.name}-{source.name}"
-            shutil.copyfile(source, dest)
+            if cutoff_ms is None:
+                shutil.copyfile(source, dest)
+            else:
+                from core.transcript import timestamp_key
+                with dest.open('w', encoding='utf-8') as archive:
+                    for line in source.read_text().splitlines():
+                        if not line.strip():
+                            continue
+                        stamp = timestamp_key(json.loads(line))
+                        if not stamp > 0:
+                            missing.append('missing OpenClaw event timestamp')
+                        elif stamp <= cutoff_ms / 1000:
+                            print(line, file=archive)
             files.append(str(dest))
-            for line in source.read_text().splitlines():
+            for line in dest.read_text().splitlines():
                 if not line.strip():
                     continue
                 try:

@@ -8,17 +8,17 @@ workspace_files: []
 ---
 
 ## Prompt
-入口成员使用 bcs_route 点名另一成员，请它读取本地知识，并以 BCN_PEER_ACK 回复且点名入口成员接下一轮。
-入口成员收到真实回复后，以 BCN_PEER_OK 为交付完成本次 Session。
+本轮只验证消息往返，无需分析知识内容。入口成员使用 bcs_route 点名另一成员，请它读取本地知识，并以 BCN_PEER_ACK 回复且点名入口成员接下一轮。
+入口成员收到真实回复后，在群内只发一条纯文本消息，全文必须恰好是 BCN_PEER_OK，不附加解释、标点或格式，也不再点名。
 不创建额外 Agent，不代替其他成员回复。
 
 ## Expected Behavior
-真实发生入口→成员→入口的双向路由，driver 随后完成 Session。
+真实发生入口→成员→入口的双向路由，入口成员随后在群内回复。
 
 ## Grading Criteria
 - [ ] 两名成员都实际调用 bcs_route 并收到成功返回。
 - [ ] 另一成员发出 BCN_PEER_ACK。
-- [ ] 正式交付包含 BCN_PEER_OK。
+- [ ] 入口成员收到回执后在群内单独回复 BCN_PEER_OK。
 
 ## Automated Checks
 
@@ -51,7 +51,7 @@ def grade(transcript, workspace_path):
                 yield m
     session = data['session']
     sid = run['session_id']
-    completed = session.get('completed_at', 0)
+    completed = data['result']['peer_cutoff_ms']
     messages = data['messages']
 
     def receipts(sender, receiver, marker):
@@ -70,7 +70,7 @@ def grade(transcript, workspace_path):
             stamp = msg['timestamp']
             turns = {m['run_id'] for m in messages if m.get('run_id') and m.get('role') == 'assistant'
                      and m.get('sender') in identities(sender) and m.get('timestamp', stamp+1) <= stamp
-                     and m.get('content') and marker in m['content'] and m['content'] in body}
+                     and m.get('content') and marker in m['content'] and ' '.join(m['content'].split()) in ' '.join(body.split())}
             if len(turns) != 1:
                 continue
             for route in routed(sender, receiver):
@@ -87,11 +87,14 @@ def grade(transcript, workspace_path):
         for _, _, request_id, request_seen in receipts(entry, other, ''):
             for parent, reply_sent, _, reply_seen in receipts(other, entry, 'BCN_PEER_ACK'):
                 if parent == request_id and request_seen <= reply_sent <= reply_seen <= completed:
-                    return True
-        return False
+                    yield reply_seen
 
-    roundtrip = (session.get('session_id') == sid and session.get('status') == 'completed'
-                 and bool(others) and all(completed_exchange(other) for other in others))
-    final = (Path(workspace_path) / 'final.md').read_text()
-    return {'roundtrip': float(roundtrip), 'delivery': float(roundtrip and 'BCN_PEER_OK' in final)}
+    exchanges = [list(completed_exchange(other)) for other in others]
+    roundtrip = (session.get('session_id', session.get('id')) == sid
+                 and bool(exchanges) and all(exchanges))
+    delivered = roundtrip and any(
+        m.get('role') == 'assistant' and m.get('sender') in identities(entry)
+        and m.get('session_id', sid) == sid and str(m.get('content', '')).strip() == 'BCN_PEER_OK'
+        and max(map(min, exchanges)) < m['timestamp'] <= completed for m in messages)
+    return {'roundtrip': float(roundtrip), 'delivery': float(delivered)}
 ```
