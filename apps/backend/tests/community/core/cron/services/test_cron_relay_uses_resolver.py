@@ -32,7 +32,10 @@ from agentclaw.community.core.cron.services import cron_runtime_targets
 from agentclaw.community.core.cron.services.cron_runtime_targets import (
     CronRuntimeTarget,
 )
-from agentclaw.community.core.devices.services.device_context import DeviceContext
+from agentclaw.community.core.devices.services.device_context import (
+    DeviceContext,
+    DeviceOfflineError,
+)
 from agentclaw.community.core.devices.services.device_context_resolver import (
     DeviceContextResolver,
 )
@@ -2319,6 +2322,111 @@ class TestForwardRequestUsesResolver:
             call.kwargs.get("timeout") for call in transport.invoke.await_args_list
         ]
         assert observed_timeouts == [0.01, 0.01]
+
+    @pytest.mark.asyncio
+    async def test_update_cron_fan_out_device_offline_reports_device_unavailable(
+        self, monkeypatch
+    ):
+        """写 fan-out 中 transport 把回收沙箱 500 翻译为 DeviceOfflineError 时,
+        该失败实例应按 device_unavailable 分类落账,与读路径同口径,
+        而不是通用 cron_api_failed。
+
+        覆盖 ``_forward_multi_instance_request`` 的
+        ``isinstance(result, DeviceOfflineError)`` 分支:某运行实例的 adapter
+        返回确定性"沙箱已不存在"信封、transport 翻译为 DeviceOfflineError 后,
+        failed_targets 与逐实例结果都以 device_unavailable 落账,保持读/写
+        口径一致、不产生 ERROR 级噪音。
+        """
+        bot_provider = MagicMock()
+        bot_provider.get_bot.return_value = {
+            "id": 7,
+            "bot_id": "service-bot",
+            "owner_id": "owner-1",
+            "binding_id": 10,
+            "bot_name": "Service Bot",
+            "bot_type": "service",
+        }
+
+        publish_repo = MagicMock()
+        publish_repo.get_latest_by_source_bot_and_status.return_value = (
+            _make_publish_record(
+                publish_id=202,
+                status=PublishStatus.SUCCESS.value,
+                binding_key="online",
+                binding_id=30,
+            )
+        )
+
+        device_provider = MagicMock()
+        device_provider.get_device.return_value = _make_device(device_provider="baas")
+        device_provider.list_devices_by_runtime_binding.return_value = [
+            "DEVICE-001",
+            "DEVICE-002",
+        ]
+
+        resolver = MagicMock()
+        resolver.resolve_for_binding.side_effect = (
+            lambda binding_id, operator_id, *, bot_id, device_uuid=None: _make_ctx(
+                binding_id=binding_id,
+                bot_id=bot_id,
+                user_id=operator_id,
+                device_uuid=device_uuid,
+            )
+        )
+
+        async def invoke(conn_info, method, path, body=None, params=None, *, timeout=None):
+            if conn_info.get("device_uuid") == "DEVICE-002":
+                # transport 边界已把"沙箱已不存在"500 翻译为 provider-neutral
+                # DeviceOfflineError,经 asyncio.gather 回到聚合层。
+                raise DeviceOfflineError(
+                    "Adapter runtime sandbox unavailable: sandbox info not exist"
+                )
+            return {"success": True, "data": {"id": "task-o", "enabled": False}}
+
+        transport = MagicMock()
+        transport.invoke = AsyncMock(side_effect=invoke)
+
+        svc = _make_service(
+            bot_provider=bot_provider,
+            device_provider=device_provider,
+            resolver=resolver,
+            transport=transport,
+            publish_repo=publish_repo,
+        )
+
+        result = await svc.update_cron(
+            bot_id="service-bot",
+            user_id="owner-1",
+            nick_name="Owner",
+            task_id="task-o",
+            body={"enabled": False},
+            runtime_stage="online",
+        )
+
+        assert result["success"] is False
+        assert result["message"] == "partial runtime instances failed"
+        assert result["data"]["succeeded"] == 1
+        assert result["data"]["failed"] == 1
+        success_item = result["data"]["results"][0]
+        assert success_item["device_uuid"] == "DEVICE-001"
+        failed_item = result["data"]["results"][1]
+        assert failed_item["device_uuid"] == "DEVICE-002"
+        # 关键断言:与读路径同口径降级 device_unavailable,而非 cron_api_failed。
+        assert failed_item["reason"] == "device_unavailable"
+        assert result["failed_targets"] == [
+            {
+                "bot_id": "service-bot",
+                "bot_name": "Service Bot",
+                "owner_id": "owner-1",
+                "runtime_stage": "online",
+                "publish_id": 202,
+                "reason": "device_unavailable",
+                "message": (
+                    "Adapter runtime sandbox unavailable: sandbox info not exist"
+                ),
+                "device_uuid": "DEVICE-002",
+            }
+        ]
 
     @pytest.mark.asyncio
     async def test_run_cron_fan_out_manual_run_reports_all_failed(self):
