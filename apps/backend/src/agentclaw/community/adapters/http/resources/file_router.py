@@ -440,6 +440,14 @@ async def delete_file(
         )
     except DirectoryDeleteFailed as exc:
         raise HTTPException(status_code=502, detail="Delete storage failed") from exc
+    except (DeviceOfflineError, DeviceConnectionUnavailableError) as exc:
+        # The device layer classified a 5xx/transport fault as temporary
+        # unavailability (see BaasDeviceFileSystem.delete_tree/delete_file) —
+        # the same retryable 503 ``list_files``/``download_file`` answer, NOT the
+        # ``[Public 502] ... Delete storage failed`` defect sample the bare
+        # DirectoryDeleteFailed branch bears. "Delete storage failed" stays for
+        # a confirmed device *refusal*; a transient upstream fault is a retry.
+        raise HTTPException(status_code=503, detail="Device temporarily unavailable") from exc
     if not ok:
         raise HTTPException(status_code=404, detail="File not found")
     return FileActionResponse(success=True, message="Deleted")

@@ -400,7 +400,40 @@ class BaasDeviceFileSystem(DeviceFileSystem):
             )
             resp.raise_for_status()
             return True
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code >= 500:
+                # The upstream (transparent proxy or device file API) answered
+                # with a server error — observed live the same way as ``list_dir``:
+                # a 5xx on this endpoint while the sandbox pod is in a restart
+                # transitional state, its sibling endpoints still answering 200
+                # in the same trace. The device cannot serve the delete right
+                # now, which is a temporary connection unavailability, NOT a
+                # definitive "the device refused to delete" verdict. Classify it
+                # (raise_if_unavailable → DeviceConnectionUnavailableError) so the
+                # public routes answer a bounded 502/503 "temporarily
+                # unavailable" instead of flooding the online-error pipeline as
+                # ``[Public 502] ... Delete storage failed`` defect samples —
+                # the same classification ``list_dir``/``read_file`` already
+                # apply (PR #5791). 4xx stays a device-semantic refusal (False).
+                # NOT retried: write/delete/rmtree is not idempotent.
+                logger.warning(
+                    "[%s.delete_tree] upstream HTTP %d, classified connection unavailable: %s",
+                    type(self).__name__, e.response.status_code, dir_path,
+                )
+                raise_if_unavailable(e)
+            logger.error(
+                "[%s.delete_tree] HTTP %d: %s",
+                type(self).__name__, e.response.status_code, dir_path,
+            )
+            return False
         except Exception as e:
+            # Transport faults (connect error / read timeout — httpx.RequestError)
+            # and BaaS transient service errors are the same "device connection
+            # unavailable" class: raise_if_unavailable promotes them to
+            # DeviceConnectionUnavailableError; everything it cannot positively
+            # classify is a no-op and falls back to the existing False, preserving
+            # the device-refusal semantic for non-transient failures.
+            raise_if_unavailable(e)
             logger.error("[%s.delete_tree] error: %s", type(self).__name__, e)
             return False
 
@@ -418,7 +451,26 @@ class BaasDeviceFileSystem(DeviceFileSystem):
             )
             resp.raise_for_status()
             return True
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code >= 500:
+                # Same transitional-upstream 5xx classification as
+                # ``delete_tree`` and ``list_dir``: a server error on the
+                # remove endpoint is temporary unavailability, not a refusal —
+                # classify it so the public delete keeps a bounded "temporarily
+                # unavailable" answer instead of a "Delete storage failed"
+                # defect sample. 4xx stays the device-semantic refusal (False).
+                logger.warning(
+                    "[%s.delete_file] upstream HTTP %d, classified connection unavailable: %s",
+                    type(self).__name__, e.response.status_code, file_path,
+                )
+                raise_if_unavailable(e)
+            logger.error(
+                "[%s.delete_file] HTTP %d: %s",
+                type(self).__name__, e.response.status_code, file_path,
+            )
+            return False
         except Exception as e:
+            raise_if_unavailable(e)
             logger.error("[%s.delete_file] error: %s", type(self).__name__, e)
             return False
 
