@@ -23,6 +23,7 @@ def _make_policy_service(
     *,
     push_scope: str = "all",
     push_allowlist_owners: frozenset[str] = frozenset(),
+    gate_effective_from: datetime | None = None,
 ) -> DormantScanPolicyService:
     svc = MagicMock(spec=DormantScanPolicyService)
     svc.get_policy.return_value = DormantScanPolicy(
@@ -32,6 +33,7 @@ def _make_policy_service(
         env="test",
         push_scope=push_scope,
         push_allowlist_owners=push_allowlist_owners,
+        gate_effective_from=gate_effective_from,
     )
     return svc
 
@@ -41,6 +43,7 @@ def _make_svc(
     *,
     push_scope: str = "all",
     push_allowlist_owners: frozenset[str] = frozenset(),
+    gate_effective_from: datetime | None = None,
 ) -> DormantInternalService:
     return DormantInternalService(
         db=FakeDB(session),
@@ -48,6 +51,7 @@ def _make_svc(
         scan_policy=_make_policy_service(
             push_scope=push_scope,
             push_allowlist_owners=push_allowlist_owners,
+            gate_effective_from=gate_effective_from,
         ),
     )
 
@@ -402,6 +406,93 @@ def test_list_pending_recycle_gate_cancels_when_only_soft_deleted_row_exists(
         .first()
     )
     assert row.send_status == "cancelled"
+
+
+@pytest.mark.unit
+def test_list_pending_cancels_stale_recycle_older_than_72h():
+    """Pending recycle notifications older than RECYCLE_STALE_TTL_HOURS (72h)
+    are bulk-cancelled, while fresh (< 72h) recycles are still returned."""
+    now = utc_now_naive()
+    session = _make_session()
+    _insert_bot(session, "bot_old_rec", status="RECYCLED")
+    _insert_bot(session, "bot_fresh_rec", status="RECYCLED")
+    old_id = _insert_notify(
+        session,
+        bot_id="bot_old_rec",
+        notify_type="recycle",
+        gmt_create=now - timedelta(hours=73),
+    )
+    fresh_id = _insert_notify(
+        session,
+        bot_id="bot_fresh_rec",
+        notify_type="recycle",
+        gmt_create=now - timedelta(hours=71),
+    )
+    dry_old_id = _insert_notify(
+        session,
+        bot_id="bot_dry_rec",
+        notify_type="recycle",
+        dry_run=1,
+        gmt_create=now - timedelta(hours=100),
+    )
+
+    svc = _make_svc(session)
+    rows = svc.list_pending(limit=10)
+    assert [r["id"] for r in rows] == [fresh_id]
+
+    session.expire_all()
+    old_row = session.query(DormantNotifyLog).filter(DormantNotifyLog.id == old_id).first()
+    assert old_row.send_status == "cancelled"
+    assert old_row.error_msg == "stale: recycle older than 72h"
+
+    dry_row = session.query(DormantNotifyLog).filter(DormantNotifyLog.id == dry_old_id).first()
+    assert dry_row.send_status == "pending"
+
+
+@pytest.mark.unit
+def test_list_pending_cancels_pre_cutover_recycle_even_under_empty_allowlist():
+    """Pending recycles created before policy.gate_effective_from are
+    bulk-cancelled before push-scope filtering so historical backlog cannot
+    resurface when switching to push_scope='all'."""
+    now = utc_now_naive()
+    cutover = now - timedelta(hours=1)
+    session = _make_session()
+    _insert_bot(session, "bot_pre_cut", status="RECYCLED")
+    _insert_bot(session, "bot_post_cut", status="RECYCLED")
+    pre_id = _insert_notify(
+        session,
+        bot_id="bot_pre_cut",
+        notify_type="recycle",
+        gmt_create=now - timedelta(hours=2),
+    )
+    post_id = _insert_notify(
+        session,
+        bot_id="bot_post_cut",
+        notify_type="recycle",
+        gmt_create=now - timedelta(minutes=30),
+    )
+
+    # Empty allowlist still converges pre-cutover recycles before returning [].
+    svc_wl = _make_svc(
+        session,
+        push_scope="allowlist",
+        push_allowlist_owners=frozenset(),
+        gate_effective_from=cutover,
+    )
+    assert svc_wl.list_pending(limit=10) == []
+
+    session.expire_all()
+    pre_row = session.query(DormantNotifyLog).filter(DormantNotifyLog.id == pre_id).first()
+    assert pre_row.send_status == "cancelled"
+    assert pre_row.error_msg == "stale: recycle before gate_effective_from"
+
+    post_row = session.query(DormantNotifyLog).filter(DormantNotifyLog.id == post_id).first()
+    assert post_row.send_status == "pending"
+
+    # Switching to push_scope='all' returns only the post-cutover recycle.
+    svc_all = _make_svc(session, push_scope="all", gate_effective_from=cutover)
+    rows = svc_all.list_pending(limit=10)
+    assert [r["id"] for r in rows] == [post_id]
 
 
 @pytest.mark.unit

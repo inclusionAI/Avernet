@@ -115,6 +115,9 @@ worker cannot trigger duplicate allocations or overwrite a newer claim.
     `push_allowlist_owners` gate delivery. Under `"allowlist"`, only allowlisted
     owners are returned and an empty list returns `[]`; non-allowlisted rows remain
     `pending` until superseded by a newer warn or expired by the 24h TTL.
+  - Pending `recycle` rows created before `policy.gate_effective_from` or older
+    than 72h (`RECYCLE_STALE_TTL_HOURS`) are bulk-cancelled before push-scope
+    filtering so historical backlog rows cannot resurface on full rollout.
   - Pending `recycle` rows whose matching non-deleted (`is_delete=0`) Bot in
     the current `env` and `avernet_tenant` (latest by `gmt_modified DESC, id DESC`)
     is missing or no longer `RECYCLED` are cancelled.

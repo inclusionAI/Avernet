@@ -4,6 +4,10 @@ list_pending:
     - Returns send_status='pending' AND dry_run=0 rows ordered by gmt_create ASC
     - Warn rows older than 24h are marked send_status='cancelled' (stale) and
       not returned.
+    - Recycle rows before policy.gate_effective_from or older than 72h
+      (RECYCLE_STALE_TTL_HOURS) are marked send_status='cancelled' (stale)
+      before push-scope filtering so historical backlog rows cannot resurface
+      on full rollout.
     - Respects scan_policy.push_scope ('allowlist' default | 'all') and
       push_allowlist_owners. When push_scope='allowlist' and allowlist is empty,
       returns an empty list; non-allowlisted rows remain pending until
@@ -51,6 +55,7 @@ from agentclaw.community.log import get_logger
 logger = get_logger()
 
 WARN_STALE_TTL_HOURS = 24
+RECYCLE_STALE_TTL_HOURS = 72
 
 
 class DormantInternalService:
@@ -80,6 +85,9 @@ class DormantInternalService:
         Side effects:
           - Warn rows older than 24h are marked ``send_status='cancelled'``
             (``error_msg='stale: warn older than 24h'``) and not returned.
+          - Recycle rows created before ``policy.gate_effective_from`` or older
+            than ``RECYCLE_STALE_TTL_HOURS`` (72h) are marked
+            ``send_status='cancelled'`` and not returned.
           - Recycle rows whose bot is no longer RECYCLED get
             ``send_status='cancelled'`` and are not returned.
 
@@ -116,6 +124,63 @@ class DormantInternalService:
                     stale_row.bot_id,
                     stale_row.owner_id,
                     stale_row.gmt_create,
+                )
+
+            # 1b. Converge pre-cutover and stale pending recycles (> 72h) via
+            # bulk UPDATE before push-scope filtering so historical backlog rows
+            # can never resurface when switching push_scope from allowlist to all.
+            recycle_ttl_cutoff = now - timedelta(hours=RECYCLE_STALE_TTL_HOURS)
+            if policy.gate_effective_from is not None:
+                pre_cutover_q = session.query(DormantNotifyLog).filter(
+                    DormantNotifyLog.send_status == "pending",
+                    DormantNotifyLog.notify_type == "recycle",
+                    DormantNotifyLog.gmt_create < policy.gate_effective_from,
+                )
+                if not include_dry_run:
+                    pre_cutover_q = pre_cutover_q.filter(DormantNotifyLog.dry_run == 0)
+                if dt:
+                    pre_cutover_q = pre_cutover_q.filter(DormantNotifyLog.dt == dt)
+                pre_cutover_cnt = pre_cutover_q.update(
+                    {
+                        DormantNotifyLog.send_status: "cancelled",
+                        DormantNotifyLog.error_msg: (
+                            "stale: recycle before gate_effective_from"
+                        ),
+                    },
+                    synchronize_session=False,
+                )
+                if pre_cutover_cnt > 0:
+                    logger.info(
+                        "[DormantInternalService.list_pending] cancelled %d "
+                        "pre-cutover pending recycle rows (before %s)",
+                        pre_cutover_cnt,
+                        policy.gate_effective_from,
+                    )
+
+            stale_recycle_q = session.query(DormantNotifyLog).filter(
+                DormantNotifyLog.send_status == "pending",
+                DormantNotifyLog.notify_type == "recycle",
+                DormantNotifyLog.gmt_create < recycle_ttl_cutoff,
+            )
+            if not include_dry_run:
+                stale_recycle_q = stale_recycle_q.filter(DormantNotifyLog.dry_run == 0)
+            if dt:
+                stale_recycle_q = stale_recycle_q.filter(DormantNotifyLog.dt == dt)
+            stale_recycle_cnt = stale_recycle_q.update(
+                {
+                    DormantNotifyLog.send_status: "cancelled",
+                    DormantNotifyLog.error_msg: (
+                        f"stale: recycle older than {RECYCLE_STALE_TTL_HOURS}h"
+                    ),
+                },
+                synchronize_session=False,
+            )
+            if stale_recycle_cnt > 0:
+                logger.info(
+                    "[DormantInternalService.list_pending] cancelled %d "
+                    "stale pending recycle rows (older than %dh)",
+                    stale_recycle_cnt,
+                    RECYCLE_STALE_TTL_HOURS,
                 )
 
             # 2. Enforce push_scope allowlist (fail-safe: empty allowlist => []).
