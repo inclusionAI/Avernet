@@ -19,6 +19,16 @@ function conflict() {
   } as Response);
 }
 
+it('observes the normalized caller independently of the Bot owner', async () => {
+  const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(
+    Response.json({ code: 200000, data: { exists: true, alive: true, preparing: false } }),
+  );
+  await callerConversationRuntimeService.observe(bot, 'human_900003', signal);
+  const url = new URL(String(fetch.mock.calls[0][0]), 'https://example.test');
+  expect(url.searchParams.get('user_id')).toBe('900003');
+  expect(url.searchParams.get('owner_id')).toBe('owner');
+});
+
 it('reports an unaccepted restart when the submission endpoint returns conflict', async () => {
   const fetch = conflict();
   await expect(callerConversationRuntimeService.recover(bot, 'user', false, signal))

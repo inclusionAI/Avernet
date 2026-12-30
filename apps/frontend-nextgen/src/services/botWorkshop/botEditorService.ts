@@ -610,12 +610,6 @@ export const botEditorService = {
     const response = await botEditorController.getEngineDefaultConfig(botId, ownerId);
     return dataOr(response.data?.config, {}) as BotEngineConfig;
   },
-  async loadApproval(botId: string, ownerId?: string) {
-    const response = await botEditorController.getApprovalConfig(botId, ownerId);
-    return Boolean(response.data?.should_approval);
-  },
-  saveApproval: (botId: string, enabled: boolean, ownerId?: string) =>
-    botEditorController.updateApprovalConfig(botId, enabled, ownerId),
 };
 
 /** 发布类操作报错的确定性判定：非 5xx 的 BackendRequestError（403 权限/404 不存在/422 校验/

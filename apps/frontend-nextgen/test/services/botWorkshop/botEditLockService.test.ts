@@ -1,7 +1,7 @@
 import { backendRequest } from '@/services/backendApi/httpClient';
 import { botEditorController } from '@/services/backendApi/bots/botEditorController';
 import { botEditLockService } from '@/services/botWorkshop/botEditLockService';
-import { mapBotDto } from '@/services/botWorkshop/botMapper';
+import { mapBotDto } from '@/services/bots/botMapper';
 import { BackendRequestError } from '@/services/backendApi/httpClient';
 
 jest.mock('@/services/backendApi/httpClient', () => {

@@ -7,7 +7,7 @@ import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import CopyBotModal from '@/components/BotWorkshop/CopyBotModal';
-import { mapBotDto } from '@/services/botWorkshop/botMapper';
+import { mapBotDto } from '@/services/bots/botMapper';
 import { BOT_NAME_MAX_LEN } from '@/utils/botName';
 
 jest.mock('@/hooks/useExcludeFileTree', () => {

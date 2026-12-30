@@ -1,6 +1,7 @@
 import { backendRequest, BackendRequestError } from '@/services/backendApi/httpClient';
 import type { BackendApiEnvelope } from '@/services/backendApi/types';
-import { resolveUserId, type ChatBotView } from './botSessionService';
+import type { ChatBotView } from './botSessionService';
+import { resolveUserId } from './resolveUserId';
 
 function path(bot: ChatBotView, operation: string) {
   return '/openapi/v1/bots/' + encodeURIComponent(bot.realBotId) + '/caller-instance/' + operation;

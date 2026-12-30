@@ -10,7 +10,7 @@ import {
   type PublicBot,
   type SquareResource,
 } from '@/domain/collaborationSquare/types';
-import { CollaborationSquareError, collaborationSquareBotService } from '@/services/collaborationSquare';
+import { CollaborationSquareError, collaborationSquareBotService } from '@/services/collaborationSquare/publicDiscoveryRuntime';
 import { getCollaborationBotConversationUrl } from '@/utils/collaborationSquare';
 import { safeReportError } from '@/utils/errorToast';
 import { useConversationStore } from '@/stores/conversationStore';
@@ -121,8 +121,6 @@ export function useCollaborationSquareFriendActions({
         void runScopedFriendAction(bot.id, busyKey, async (isCurrent) => {
           const result = await collaborationSquareBotService.openBotConversation(bot.id, humanBotContext, {
             isOwnedByLoggedInUser: Boolean(bot.isOwnedByLoggedInUser),
-            // 自有 service Bot 建聊需 stage=online（metadata 回填的 bot_type），见 adapter。
-            botType: bot.botType,
           });
           if (!isCurrent()) return;
           // 会话在列表外新建:失效该 Bot 的会话列表缓存,避免已展开 Bot 的缓存命中短路
@@ -142,7 +140,8 @@ export function useCollaborationSquareFriendActions({
             )
           : await collaborationSquareBotService.requestBotFriendship(bot.id, humanBotContext, undefined, activeActor);
         if (!isCurrent()) return;
-        updateBotRelationship(targetId, result.status, result.pendingRequestId);
+        if (result.pendingRequestId !== undefined) updateBotRelationship(targetId, result.status, result.pendingRequestId);
+        else updateBotRelationship(targetId, result.status);
         if (result.status === 'friend') {
           notifySuccess('好友关系已建立');
           // 仅配置 Backend 增强时为 Human 继续创建私聊并跳转；建聊失败不回滚好友结果。
@@ -195,7 +194,8 @@ export function useCollaborationSquareFriendActions({
             )
           : await collaborationSquareBotService.requestBotFriendship(bot.id, humanBotContext, undefined, activeActor);
         if (!isCurrent()) return;
-        updateBotRelationship(targetId, result.status, result.pendingRequestId);
+        if (result.pendingRequestId !== undefined) updateBotRelationship(targetId, result.status, result.pendingRequestId);
+        else updateBotRelationship(targetId, result.status);
         if (result.status === 'friend') {
           // 罕见窗口（重试瞬间申请被接受）直接成为好友：与主操作同款落点。
           notifySuccess('好友关系已建立');

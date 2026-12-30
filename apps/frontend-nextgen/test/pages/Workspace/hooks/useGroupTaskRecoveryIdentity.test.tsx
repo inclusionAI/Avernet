@@ -1,4 +1,6 @@
 /** @jest-environment jsdom */
+// 真实任务副屏 bootstrap/tab 槽位须先于 hook 模块求值（模块作用域一次性绑定，见 helper 头注释）。
+import '../../../helpers/registerOpenTaskPanelBootstrapSlot';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { useGroupChatHeaderPanels } from '@/pages/Workspace/hooks/useGroupChatHeaderPanels';
 import { resetTaskPanelRuntime, peekTaskPanelController } from '@/services/tasks/panel/taskPanelRuntime';
