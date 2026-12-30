@@ -173,10 +173,11 @@ class BaasDeviceFileSystem(DeviceFileSystem):
         """List through the checked seam — mirror of :meth:`read_file_checked`.
 
         ``list_dir`` already classified every *status* verdict (device 404 →
-        ``None``, its 400 → :class:`DevicePathIsNotDirectoryError`, proxy
-        routing 404 → raise); what is left unclassified is exactly the
-        transport failure this bug series samples: an ``httpx`` read timeout
-        escaping as an unhandled 500 at the public listing endpoint. Route the
+        ``None``, its 400 → :class:`DevicePathIsNotDirectoryError`, its 403
+        → :class:`DevicePathForbiddenError`, proxy routing 404 → raise); what
+        is left unclassified is exactly the transport failure this bug series
+        samples: an ``httpx`` read timeout escaping as an unhandled 500 at the
+        public listing endpoint. Route the
         non-status remainder through :func:`raise_if_unavailable` so capable
         callers (the openapi resources listing, via
         :func:`checked_list_dir`) get the envelope's

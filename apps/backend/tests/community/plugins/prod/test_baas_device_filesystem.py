@@ -836,12 +836,21 @@ async def test_read_file_retries_once_on_connect_timeout(no_retry_backoff):
 
 @pytest.mark.asyncio
 async def test_list_dir_status_verdicts_never_retried():
-    """An HTTPStatusError is the device answering: re-asking would re-run a verdict.
+    """A status verdict is the device answering: re-asking would re-run a verdict.
+
+    The 403 "listing denied" verdict is now classified to
+    ``DevicePathForbiddenError`` (see
+    ``test_list_dir_classifies_forbidden_403_to_precise_error``) and the proxy's
+    own 401 token rejection stays raw, but in both cases the verdict must surface
+    on the first response with no retry.
 
     Non-timeout transport errors (connect reset, protocol errors) are equally NOT
     retried — a stalled-but-alive path is exactly what the timeout class covers.
     """
     from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    from agentclaw.community.core.devices.services.device_filesystem import (
+        DevicePathForbiddenError,
+    )
 
     response = httpx.Response(
         status_code=403, content=b"forbidden",
@@ -850,7 +859,7 @@ async def test_list_dir_status_verdicts_never_retried():
     transport = _make_transport(response=response)
     fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
 
-    with pytest.raises(httpx.HTTPStatusError):
+    with pytest.raises(DevicePathForbiddenError):
         await fs.list_dir("/ws")
     assert transport.post.call_count == 1
 
