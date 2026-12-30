@@ -867,9 +867,19 @@ async def test_retry_applies_mapper_exactly_once(no_retry_backoff):
 
 
 @pytest.mark.asyncio
-async def test_write_file_and_deletes_never_retried(no_retry_backoff):
-    """Mutations stay one-shot: a timeout after the device acted must not replay."""
-    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+async def test_write_file_not_retried_but_idempotent_deletes_retry_once(no_retry_backoff):
+    """Writes stay one-shot; idempotent deletes get exactly one transient retry.
+
+    A write is not idempotent so a timeout after the device acted must not be
+    replayed (write_file is one transport.post_multipart). ``/api/file/remove``
+    and ``/api/file/rmtree`` ARE idempotent — a transient transport timeout
+    says nothing about whether the target is gone — so each delete retries once
+    and then fails closed to the historical ``False``.
+    """
+    from agentclaw.community.core.devices.services.baas_device_filesystem import (
+        _REMOVE_MAX_ATTEMPTS,
+        BaasDeviceFileSystem,
+    )
 
     transport = _make_transport(side_effect=_read_timeout())
     fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
@@ -880,7 +890,8 @@ async def test_write_file_and_deletes_never_retried(no_retry_backoff):
 
     assert await fs.delete_file("/ws/a.txt") is False
     assert await fs.delete_tree("/ws") is False
-    assert transport.post.call_count == 2  # one remove + one rmtree, never retried
+    # one remove + one rmtree, each retried once on a transient transport timeout
+    assert transport.post.call_count == 2 * _REMOVE_MAX_ATTEMPTS
 
 
 @pytest.mark.asyncio
