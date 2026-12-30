@@ -496,11 +496,11 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
         frozen = deepcopy(spec)
         # A retry replays only the failed round, with the same frozen inputs.
         frozen["max_rounds"] = 1
+        if "loop_policy" in frozen["api"]:
+            frozen["api"]["loop_policy"]["budget"]["max_rounds"] = 1
         frozen["api"]["origin"] = row["id"]
         if "bot_policy" in frozen["api"]:
-            frozen["api"]["bot_policy"]["delivery"] = {
-                "auto_apply_best_to_draft": False
-            }
+            frozen["api"]["bot_policy"]["delivery"]["auto_apply_best_to_draft"] = False
             frozen["api"]["request"].pop("delivery", None)
         if api.get("experience_version"):
             pin_retry(ctx, row, frozen)
@@ -512,6 +512,13 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
             "resubmit_inline_parts",
         )
         original = {k: v for k, v in api["request"].items() if k != "delivery"}
+        thresholds = {
+            k: v
+            for k, v in api["request"].get("delivery", {}).items()
+            if k in {"min_passed_gain", "min_judge_gain", "max_regressions"}
+        }
+        if thresholds:
+            original["delivery"] = thresholds
         if api.get("owner_source") and api.get("inherit_candidate"):
             # A successor carries server-generated feedback, not a user input.
             original = {k: v for k, v in original.items() if k != "feedback"}

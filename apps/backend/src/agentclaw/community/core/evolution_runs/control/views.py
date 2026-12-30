@@ -4,7 +4,7 @@ import json
 import re
 from datetime import UTC, datetime
 
-from . import bot_profiles, feedback
+from . import bot_profiles, feedback, loop_policy
 from .bot_evidence import case_evidence, strategy_output
 from .objects import digest, page, require, segment
 from .protocols import Failure, Rejected
@@ -125,11 +125,16 @@ def _enrich(ctx, row, lookup, result):
         and row["state"] == "completed"
         and not p.get("next_round_run_id")
     ):
-        result["auto_draft"] = (
-            (ctx.objects.read("auto-draft/" + row["id"], True) or {"status": "pending"})
-            if p.get("bot_eval_pair")
-            else {"status": "held", "reason": "no_evaluation"}
-        )
+        decision = choice.get("delivery_decision") or {}
+        receipt = ctx.objects.read("auto-draft/" + row["id"], True)
+        if receipt:
+            result["auto_draft"] = receipt
+        elif decision and not decision["eligible"]:
+            result["auto_draft"] = {"status": "held", "reason": decision["reason"]}
+        elif p.get("bot_eval_pair") or decision.get("eligible"):
+            result["auto_draft"] = {"status": "pending"}
+        else:
+            result["auto_draft"] = {"status": "held", "reason": "no_evaluation"}
     if spec.get("bot_experience") and spec.get("bot_eval_cases"):
         try:
             profile = bot_profiles.lookup(ctx, spec)
@@ -157,6 +162,8 @@ def _enrich(ctx, row, lookup, result):
     result["review_status"] = "pending" if ready else "not_ready"
     if ready and spec.get("bot_experience"):
         result["stage"] = "await_human_approval"
+    elif ready and spec["api"].get("loop_policy"):
+        result["stage"] = "await_human_pr_approval"
     elif not ready and result["stage"] in (
         "await_human_approval",
         "await_human_pr_approval",
@@ -179,6 +186,11 @@ def _summary(row):
         "status": row["state"],
         "stage": p["phase"],
         "round": p.get("round_index", 1),
+        **(
+            {"consecutive_no_change": p["consecutive_no_change"]}
+            if "consecutive_no_change" in p and row["state"] == "completed"
+            else {}
+        ),
         **(
             {
                 "loop_root_run_id": p.get("loop_root_run_id", row["id"]),
@@ -618,6 +630,11 @@ def query_run(ctx, op, ids, q, row):
             for k in ("request", "inputs", "manifest", "release_id", "template_sha256")
         } | {
             **describe(ctx, row),
+            **(
+                {"loop_policy": effective}
+                if (effective := loop_policy.frozen(api))
+                else {}
+            ),
             **({"bot_policy": api["bot_policy"]} if "bot_policy" in api else {}),
             "plugin_sha256": spec["plugin_sha256"],
             "runtime_sha256": spec["runtime_overlay_sha256"],

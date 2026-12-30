@@ -7,6 +7,7 @@ from avernet_evolution.core.evolution_strategy.params_schema import (
 )
 from jsonschema.exceptions import SchemaError
 
+from . import loop_policy
 from .bot_run_policy import validate_defaults
 from .objects import digest, now, require, segment
 from .protocols import Failure
@@ -51,8 +52,11 @@ def publish(ctx, sid, body, files, etag):
     protocol = ctx.cfg.protocols.get(kind, body.get("protocol"))
     require(protocol in ctx.cfg.protocols.values(), "invalid_protocol")
     if "run_defaults" in body:
-        require(protocol == ctx.cfg.protocols["bot"], "invalid_run_defaults")
-        validate_defaults(ctx.cfg, body["run_defaults"])
+        if protocol == ctx.cfg.protocols["repo"]:
+            loop_policy.validate(loop_policy.REPO_LIMITS, body["run_defaults"])
+        else:
+            require(protocol == ctx.cfg.protocols["bot"], "invalid_run_defaults")
+            validate_defaults(ctx.cfg, body["run_defaults"])
     ref = name + "@" + version
     Release(ref, protocol, "sha256:" + "0" * 64)
     require(

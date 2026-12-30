@@ -13,6 +13,7 @@ from ..mount_loop import enqueue_mounted
 from . import (
     bot_catalog,
     bot_run_policy,
+    loop_policy,
     candidate_history,
     bot_profiles,
     datasets,
@@ -164,7 +165,7 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
     require(
         set(request)
         <= set(
-            "name strategy_ref release_id execution_mode target inputs dataset feedback params budget evaluation delivery".split()
+            "name strategy_ref release_id execution_mode target inputs dataset feedback params budget evaluation delivery early_stop".split()
         )
     )
     owner = ctx.actor.owner
@@ -185,12 +186,18 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
     kind = target["kind"]
     require(kind in ("repo", "bot"))
     is_repo = kind == "repo"
-    require(not is_repo or "delivery" not in request, "invalid_delivery")
     mode = request["execution_mode"]
+    require(
+        "early_stop" not in request or mode == "strategy_and_eval",
+        "invalid_early_stop",
+    )
     require(
         mode in ("strategy_only", "strategy_and_eval")
         and ("evaluation" in request) == (mode == "strategy_and_eval"),
         "invalid_mode",
+    )
+    require(
+        "delivery" not in request or mode == "strategy_and_eval", "invalid_delivery"
     )
     ref = request["strategy_ref"]
     info = resolve(ctx, ref, request.get("release_id"))
@@ -254,7 +261,14 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
         info.get("resources"),
     )
     policy = None if is_repo else bot_run_policy.resolve(cfg, info, request)
+    repo_policy = (
+        loop_policy.repository(cfg, info, request)
+        if is_repo and mode == "strategy_and_eval"
+        else None
+    )
     budget = policy["budget"] if policy else request.get("budget", {})
+    if repo_policy:
+        budget = budget | repo_policy["budget"]
     require(isinstance(budget, dict), "invalid_budget")
     try:
         wakes = wakeup_limit(budget)
@@ -451,6 +465,9 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
     }
     if policy:
         spec["api"]["bot_policy"] = policy
+    if repo_policy:
+        spec["api"]["loop_policy"] = repo_policy
+        spec["api"]["approval_profile"] = cfg.approval_profiles["repo"]
     if automatic:
         spec["api"]["owner_source"] = True
         if config:

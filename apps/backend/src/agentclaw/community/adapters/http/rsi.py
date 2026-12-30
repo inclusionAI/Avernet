@@ -332,6 +332,48 @@ def describe(op, method, path):
         }
     if op in ("run_create", "clone"):
         content["application/json"]["schema"]["properties"] = {
+            "early_stop": {
+                "type": "object",
+                "description": "Bot and repository strategy_and_eval runs. No-change rounds consume the round budget.",
+                "additionalProperties": False,
+                "properties": {
+                    "consecutive_no_change": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 10,
+                        "default": 2,
+                    },
+                    "stop_on_all_passed": {"type": "boolean", "default": True},
+                },
+            },
+            "delivery": {
+                "type": "object",
+                "description": "Gain thresholds never authorize publication. Automatic draft delivery is Bot-only.",
+                "additionalProperties": False,
+                "properties": {
+                    "auto_apply_best_to_draft": {"type": "boolean", "default": False},
+                    "min_passed_gain": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 10000,
+                        "default": 1,
+                    },
+                    "max_regressions": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 10000,
+                        "default": 0,
+                        "description": "Repository only. Cannot override a failed gate.",
+                    },
+                    "min_judge_gain": {
+                        "description": "Bot Judge only. Applies when pass counts tie.",
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9,
+                        "default": 0.5,
+                    },
+                },
+            },
             "budget": {
                 "type": "object",
                 "additionalProperties": False,

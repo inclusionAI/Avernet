@@ -41,7 +41,8 @@ def test_owner_policy_frozen_and_retry_cannot_repeat_delivery(api):
         judge_timeout_s=60,
         empty_answer_max_retries=0,
     )
-    body["delivery"] = {"auto_apply_best_to_draft": True}
+    body["delivery"] = {"auto_apply_best_to_draft": True, "min_judge_gain": 0.75}
+    body["early_stop"] = {"consecutive_no_change": 3, "stop_on_all_passed": False}
     rid = api.request("POST", "/runs", 202, json=body)["run_id"]
     spec = api.journal[rid]["payload"]["spec"]
     policy = spec["api"]["bot_policy"]
@@ -62,6 +63,8 @@ def test_owner_policy_frozen_and_retry_cannot_repeat_delivery(api):
         and frozen["evaluation"] == policy["evaluation"]
     )
     assert not frozen["delivery"]["auto_apply_best_to_draft"]
+    assert frozen["delivery"]["min_judge_gain"] == 0.75
+    assert frozen["early_stop"] == policy["early_stop"] == body["early_stop"]
 
 
 @pytest.mark.parametrize(
@@ -79,6 +82,17 @@ def test_owner_policy_frozen_and_retry_cannot_repeat_delivery(api):
         ("evaluation", "case_timeout_s", 3601),
         ("delivery", "auto_apply_best_to_draft", 1),
         ("delivery", "auto_publish", True),
+        ("early_stop", "consecutive_no_change", 0),
+        ("early_stop", "consecutive_no_change", True),
+        ("early_stop", "consecutive_no_change", 11),
+        ("early_stop", "stop_on_all_passed", 1),
+        ("early_stop", "ignore_failures", True),
+        ("delivery", "min_passed_gain", 0),
+        ("delivery", "min_passed_gain", 10001),
+        ("delivery", "min_passed_gain", True),
+        ("delivery", "min_judge_gain", 0),
+        ("delivery", "min_judge_gain", True),
+        ("delivery", "min_judge_gain", 9.1),
     ],
 )
 def test_bounds(api, group, key, value):
@@ -100,6 +114,8 @@ def test_registered_defaults_cannot_authorize_writes(api):
     got = bot_run_policy.resolve(cfg, info, {"budget": {"output_retry_count": 0}})
     assert got["budget"]["max_strategy_wakeups"] == 3
     assert got["budget"]["output_retry_count"] == 0
+    assert got["early_stop"] == {"consecutive_no_change": 2, "stop_on_all_passed": True}
+    assert got["delivery"]["min_judge_gain"] == 0.5
     assert got["budget"]["strategy_idle_timeout_s"] == 60
     with pytest.raises(Rejected):
         bot_run_policy.validate_defaults(
