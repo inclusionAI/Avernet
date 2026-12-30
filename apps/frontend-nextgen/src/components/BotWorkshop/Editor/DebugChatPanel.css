@@ -15,3 +15,15 @@
 .debug-chat-layout > div:nth-child(2) > div {
   display: none;
 }
+
+/*
+ * 拉直圆角——对齐 workspace ChatPanel.css 的取直方案：
+ * SDK ChatLayout styles.js 默认对话区(ChatArea,第 1 个子 div)「左上/左下直角、
+ * 右上/右下圆角」，副屏(PanelArea,第 3 个子 div)四角全圆。调试列副屏展开时
+ * 主/副屏以 1px 实线相接，圆角会在分割线两侧露底色，两区一并取直。选择器同样
+ * 按 LayoutRoot 子序定位，不依赖 styled-components 内部类名。
+ */
+.debug-chat-layout > div:first-child,
+.debug-chat-layout > div:nth-child(3) {
+  border-radius: 0;
+}

@@ -37,7 +37,8 @@ beforeEach(() => {
   models.mockResolvedValue({ ok: true, data: [] });
   jest.mocked(useBotChat).mockReturnValue({
     chat: { messages: [{ id: 'm1', role: 'user', content: '你好调试' }], isRequesting: false },
-    connectionStatus: 'disconnected',
+    connectionStatus: 'connected',
+    historyReady: true,
     send: jest.fn(), stop: jest.fn(),
   } as unknown as ReturnType<typeof useBotChat>);
 });
@@ -80,4 +81,35 @@ test('调试用户消息调用部署侧展示投影，保留原消息供聊天�
   } finally {
     extendCapabilities({ getUserMessagePresentation: defaultCapabilities.getUserMessagePresentation });
   }
+});
+
+test('历史装载在途时展示骨架屏,不闪空态', async () => {
+  jest.mocked(useBotChat).mockReturnValue({
+    chat: { messages: [], isRequesting: false },
+    connectionStatus: 'connected',
+    historyReady: false,
+    send: jest.fn(), stop: jest.fn(),
+  } as unknown as ReturnType<typeof useBotChat>);
+  render(<DebugChatPanel bot={bot} authenticatedUserId="197262" />);
+  await waitFor(() => expect(sessions).toHaveBeenCalled());
+
+  // 主对话同款誊写中骨架,而非空白或空态文案
+  const skeleton = await screen.findByRole('status');
+  expect(skeleton).toHaveAttribute('aria-label', '加载调试会话消息');
+  expect(screen.queryByText('还没有对话')).not.toBeInTheDocument();
+});
+
+test('选中会话无任何对话历史时展示发送消息空态', async () => {
+  jest.mocked(useBotChat).mockReturnValue({
+    chat: { messages: [], isRequesting: false },
+    connectionStatus: 'connected',
+    historyReady: true,
+    send: jest.fn(), stop: jest.fn(),
+  } as unknown as ReturnType<typeof useBotChat>);
+  render(<DebugChatPanel bot={bot} authenticatedUserId="197262" />);
+  await waitFor(() => expect(sessions).toHaveBeenCalled());
+
+  await screen.findByText('还没有对话');
+  expect(screen.getByText('在下方发送第一条消息，开始与 Bot 调试对话。')).toBeInTheDocument();
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
 });
