@@ -309,6 +309,42 @@ async fn mysql_runtime_node_and_run_updates_use_cas_sql() {
 }
 
 #[tokio::test]
+async fn sqlite_human_node_start_preserves_the_first_deadline_and_event_on_replay() {
+    let db = Arc::new(LocalSqliteDbPlugin::new().unwrap());
+    bootstrap_migrations::run_sqlite_migrations(db.as_ref()).await.unwrap();
+    let store = MySqlCollaborationStore::sqlite(db.clone(), "test".into());
+    let events = DbEventStore::sqlite(db);
+    let mut run = test_run();
+    run.run_id = "sm-run-atomic".into();
+    let node = serde_json::from_value::<StateMachineNodeRun>(json!({
+        "run_id": run.run_id, "node_id": "review", "status": "pending",
+        "attempt": 0, "node_timeout_ms": 60_000,
+    })).unwrap();
+    store.create_run(run.clone(), vec![node]).await.unwrap();
+
+    let start = |event_id: &str, started_at_ms: u64| StateMachineEventfulTransition::StartHumanNode {
+        command: MarkHumanNodeRunningCommand {
+            run_id: run.run_id.clone(),
+            node_id: "review".into(),
+            attempt: 0,
+            started_at_ms,
+            timeout_deadline_ms: started_at_ms + 60_000,
+        },
+        event: public_event(event_id, "state_machine.node.started", None),
+    };
+    assert!(store.commit_eventful_transition(start("first", 1_000)).await.unwrap());
+    // A distinct ID makes an accidental second append visible even with event deduplication.
+    assert!(!store.commit_eventful_transition(start("replay", 2_000)).await.unwrap());
+
+    let saved = store.get_node_run(&run.run_id, "review").await.unwrap().unwrap();
+    assert_eq!(saved.status, StateMachineNodeStatus::Running);
+    assert_eq!(saved.started_at, Some(1_000));
+    assert_eq!(saved.timeout_deadline_ms, Some(61_000));
+    assert!(events.get_event("first", "test").await.unwrap().is_some());
+    assert!(events.get_event("replay", "test").await.unwrap().is_none());
+}
+
+#[tokio::test]
 async fn mysql_human_activation_uses_empty_assignee_sentinel_and_persisted_deadline() {
     let db = Arc::new(RecordingDb::default());
     let store = MySqlCollaborationStore::new(db.clone(), "dev".to_string());
