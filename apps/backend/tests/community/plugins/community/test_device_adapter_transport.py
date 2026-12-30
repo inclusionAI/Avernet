@@ -365,6 +365,26 @@ def test_transport_sanitizes_direct_connect_errors(method_name):
         async_client.aclose.assert_awaited_once()
 
 
+def test_invoke_multipart_maps_no_active_devices_to_not_ready():
+    transport, baas = _transport()
+    baas.get_http_info.side_effect = BaasNoActiveDevicesError(status_code=503)
+
+    with pytest.raises(DeviceAdapterNotReadyError):
+        asyncio.run(
+            transport.invoke_multipart(
+                {"binding_id": 1}, "/upload", files={}, data={}
+            )
+        )
+
+
+def test_stream_maps_no_active_devices_to_not_ready():
+    transport, baas = _transport()
+    baas.get_http_info.side_effect = BaasNoActiveDevicesError(status_code=404)
+
+    with pytest.raises(DeviceAdapterNotReadyError):
+        asyncio.run(transport.stream({"binding_id": 1}, "POST", "/stream"))
+
+
 @pytest.mark.parametrize("timeout", [None, 1.0])
 def test_invoke_multipart_maps_timeout(timeout):
     transport, baas = _transport()

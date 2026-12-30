@@ -467,10 +467,23 @@ stage.resolve_stage_bind_id`'s rule, shared with the connection service so a
             raise EngineUpstreamError(
                 f"engine returned HTTP {exc.status_code} for {path}"
             ) from exc
-        except DeviceAdapterNotReadyError:
+        except DeviceAdapterNotReadyError as exc:
+            # The provider's own trusted, structured verdict that the bot's
+            # device currently has no servable instance — the same
+            # self-healing boot window ``_require_active_binding`` guards on
+            # our side of the boundary, only reported by the provider after
+            # the binding already said ACTIVE. Collapsing it into the generic
+            # ``ValueError`` → upstream-fault answer below would surface an
+            # ordinary retry window as an ERROR-level 5xx alarm; the contract
+            # for this state is the retryable not-ready answer.
+            logger.info(
+                "[engine_runtime] refusing to forward, device not ready: "
+                "bot=%s path=%s",
+                ctx.bot_id, path,
+            )
             raise EngineDeviceNotReadyError(
-                f"device not ready for {path}"
-            ) from None
+                f"device not ready for bot={ctx.bot_id}"
+            ) from exc
         except DeviceOfflineError as exc:
             # The transport boundary translates a deterministic
             # "runtime/sandbox no longer exists" adapter 500 into the
