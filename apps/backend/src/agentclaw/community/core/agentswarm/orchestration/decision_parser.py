@@ -145,11 +145,15 @@ class DecisionParser:
                     return DecisionParse(decision=None, error="spawn requires name and objective")
                 boundaries = a.get("boundaries") or ""
                 parent_goal = a.get("parent_goal") or ""
+                key = a.get("key") or ""
+                if not isinstance(key, str):
+                    return DecisionParse(decision=None, error="spawn key must be a string")
                 for field_name, value in (
                     ("name", name),
                     ("objective", objective),
                     ("boundaries", boundaries),
                     ("parent_goal", parent_goal),
+                    ("key", key),
                 ):
                     error = self._field_too_long(field_name, value)
                     if error:
@@ -167,6 +171,7 @@ class DecisionParser:
                     output_schema=schema or {},
                     boundaries=boundaries,
                     parent_goal=parent_goal,
+                    key=key.strip(),
                 ))
             return DecisionParse(decision=SpawnDecision(agents=tuple(envelopes)))
 

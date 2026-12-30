@@ -42,6 +42,7 @@ class AgentRepository(AgentRepositoryProtocol):
                     "output_schema": agent.task_spec.output_schema,
                     "boundaries": agent.task_spec.boundaries,
                     "parent_goal": agent.task_spec.parent_goal,
+                    "key": agent.task_spec.key,
                 }),
                 spawn_round=agent.spawn_round,
                 status=agent.status.value,

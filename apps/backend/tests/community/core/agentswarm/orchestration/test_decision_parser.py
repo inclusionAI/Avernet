@@ -218,6 +218,18 @@ class TestSizeCaps:
         assert parse.decision is None
         assert parse.error is not None and "parent_goal" in parse.error
 
+    def test_oversized_key_rejected(self):
+        agent = {"name": "a", "objective": "o", "key": "k" * (MAX_FIELD_CHARS + 1)}
+        parse = DecisionParser().parse(_spawn([agent]))
+        assert parse.decision is None
+        assert parse.error is not None and "key" in parse.error
+
+    def test_non_string_key_rejected(self):
+        agent = {"name": "a", "objective": "o", "key": ["t01-01"]}
+        parse = DecisionParser().parse(_spawn([agent]))
+        assert parse.decision is None
+        assert parse.error is not None and "key" in parse.error
+
 
 class TestOutputSchemaValidation:
     """output_schema becomes a jsonschema validator key downstream (D42):

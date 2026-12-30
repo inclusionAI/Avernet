@@ -390,6 +390,8 @@ class SwarmRunHandler:
                     run, state,
                     result_getter=lambda rid: self.store.get_results(rid, tenant),
                     on_llm_exchange=self._on_llm_exchange,
+                    in_flight_getter=lambda rid: self.store.in_flight_agents(
+                        rid, tenant),
                 )
                 self._check_lost()
                 for ge in outcome.get("guard_events", []):
@@ -726,6 +728,8 @@ class SwarmRunHandler:
             # a duplicate again, and a second failure re-marks it.
             state.dead_objectives.discard(
                 normalize_objective(envelope.objective))
+            if envelope.key:
+                state.dead_keys.discard(normalize_objective(envelope.key))
             cohort.append(agent_id)
         if cohort:
             await self.store.create_round(run, state.round_index, cohort)

@@ -182,6 +182,9 @@ class SliceStore:
                 state.failed_agents.append(_failed_view(failed))
                 state.dead_objectives.add(
                     normalize_objective(failed.task_spec.objective))
+                if failed.task_spec.key:
+                    state.dead_keys.add(
+                        normalize_objective(failed.task_spec.key))
 
         content: dict[str, Any] = {"status": status.value}
         if payload is not None:
@@ -538,6 +541,21 @@ class SliceStore:
         # name it spawned must still bind to the composite row.
         return name == ref or name.startswith(ref + "_")
 
+    async def in_flight_agents(self, run_id: RunId,
+                               tenant: TenantId) -> tuple[dict[str, str], ...]:
+        """Agents still occupying a width slot, as the decision prompt shows them.
+
+        QUEUED/RUNNING only: a terminal agent's result is the next turn's
+        input, not work still in flight (see ``in_flight_agent_names``).
+        """
+        agents = await run_blocking(self._agent_repo.list_by_run, run_id, tenant)
+        return tuple(
+            {"name": a.name, "objective": a.task_spec.objective,
+             "key": a.task_spec.key}
+            for a in agents
+            if a.status in (AgentStatus.QUEUED, AgentStatus.RUNNING)
+        )
+
     async def in_flight_agent_names(self, run_id: RunId,
                                     tenant: TenantId) -> tuple[str, ...]:
         """Names still occupying a width slot (QUEUED or RUNNING).
@@ -549,11 +567,7 @@ class SliceStore:
         meant to block (``first_failed_wait_ref``). A COMPLETED agent that
         has not routed yet is likewise not in flight: its result is the
         thing the next turn reads."""
-        agents = await run_blocking(self._agent_repo.list_by_run, run_id, tenant)
-        return tuple(
-            a.name for a in agents
-            if a.status in (AgentStatus.QUEUED, AgentStatus.RUNNING)
-        )
+        return tuple(a["name"] for a in await self.in_flight_agents(run_id, tenant))
 
     async def unsatisfied_refs(self, run_id: RunId, tenant: TenantId,
                                 refs: tuple[str, ...]) -> tuple[str, ...]:
@@ -743,6 +757,8 @@ class SliceStore:
                 continue
             state.failed_agents.append(_failed_view(agent))
             state.dead_objectives.add(normalize_objective(agent.task_spec.objective))
+            if agent.task_spec.key:
+                state.dead_keys.add(normalize_objective(agent.task_spec.key))
 
         done_pairs: set[tuple[str, str]] = set()
         interrupted: list[Agent] = []
@@ -834,6 +850,9 @@ class SliceStore:
         state.last_spawn_objectives = [
             a.task_spec.objective for a in agents
         ]
+        state.spawned_keys = {
+            normalize_objective(a.task_spec.key) for a in agents if a.task_spec.key
+        }
 
         orchestrator_msgs = await run_blocking(
             self._message_repo.list_by_agent,
