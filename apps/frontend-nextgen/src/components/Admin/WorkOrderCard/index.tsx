@@ -14,6 +14,8 @@ import { Tracert } from '@/utils/tracert';
 import { useState } from 'react';
 import { WorkOrderCategoryTag } from '../WorkOrderCategoryTag';
 
+const FRIEND_APPLIED_EVENT_TYPES = new Set(['HUMAN2BOT_FRIEND_APPLIED', 'BOT2BOT_FRIEND_APPLIED']);
+
 export interface WorkOrderCardProps {
   workOrder: WorkOrder;
   // 返回 Promise<boolean>（成功 true）供本组件跟踪 in-flight 态（按钮 loading 防抖）；同步 void 兼容旧调用方。
@@ -30,6 +32,26 @@ export function WorkOrderCard({ workOrder: wo, onApprove, onReject, onView, canA
   const [rejectOpen, setRejectOpen] = useState(false);
   const [remark, setRemark] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  // 好友申请审批卡片必须在正文外同时给出「谁在申请」与「申请加哪个 Bot」，
+  // 否则审批人只能看到一句申请文案，无法判断来源。字段由 BCS 写入 content。
+  const isFriendApproval = isApproval && FRIEND_APPLIED_EVENT_TYPES.has(wo.eventType);
+  const isBotApplicant = Boolean(wo.applicantActorId?.startsWith('bot_'));
+  const applicantIdentity = wo.applicantName ?? wo.applicantActorId;
+  const applicantSecondary = wo.applicantUserId
+    ? `${isBotApplicant ? '操作人账号' : '账号'} ${wo.applicantUserId}`
+    : wo.applicantName && wo.applicantActorId
+      ? wo.applicantActorId
+      : undefined;
+  const applicantLabel = isBotApplicant ? '发起 Bot' : '发起人';
+  const targetBotIdentity = wo.targetBotName ?? wo.targetBotId;
+  const targetBotSecondary = wo.targetBotName && wo.targetBotId ? wo.targetBotId : undefined;
+  const targetOwnerIdentity = wo.targetOwnerName ?? wo.targetOwnerUserId;
+  const targetOwnerSecondary =
+    wo.targetOwnerName && wo.targetOwnerUserId ? `账号 ${wo.targetOwnerUserId}` : undefined;
+  const hasFriendDetail = Boolean(
+    isFriendApproval && (applicantIdentity || targetBotIdentity || targetOwnerIdentity),
+  );
 
   // 同意：与驳回共用 submitting in-flight 态，请求期间按钮 loading，防止连点重复调用审批接口。
   const submitApprove = async () => {
@@ -95,6 +117,43 @@ export function WorkOrderCard({ workOrder: wo, onApprove, onReject, onView, canA
             <div className="mt-1 whitespace-pre-wrap break-words text-xs leading-5 text-muted-foreground">
               {wo.content}
             </div>
+          ) : null}
+          {hasFriendDetail ? (
+            <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-xs leading-5">
+              {applicantIdentity ? (
+                <>
+                  <dt className="m-0 text-muted-foreground">{applicantLabel}</dt>
+                  <dd className="m-0 break-words text-foreground">
+                    {applicantIdentity}
+                    {applicantSecondary ? (
+                      <span className="text-muted-foreground">（{applicantSecondary}）</span>
+                    ) : null}
+                  </dd>
+                </>
+              ) : null}
+              {targetBotIdentity ? (
+                <>
+                  <dt className="m-0 text-muted-foreground">被申请 Bot</dt>
+                  <dd className="m-0 break-words text-foreground">
+                    {targetBotIdentity}
+                    {targetBotSecondary ? (
+                      <span className="text-muted-foreground">（{targetBotSecondary}）</span>
+                    ) : null}
+                  </dd>
+                </>
+              ) : null}
+              {targetOwnerIdentity ? (
+                <>
+                  <dt className="m-0 text-muted-foreground">Bot 归属</dt>
+                  <dd className="m-0 break-words text-foreground">
+                    {targetOwnerIdentity}
+                    {targetOwnerSecondary ? (
+                      <span className="text-muted-foreground">（{targetOwnerSecondary}）</span>
+                    ) : null}
+                  </dd>
+                </>
+              ) : null}
+            </dl>
           ) : null}
           {/* bot-public-risk-check：BOT_PUBLIC_RISK 类通知在条目内提供检测工单外链；stopPropagation 防误触详情（F-04）。 */}
           {wo.detailUrl ? (

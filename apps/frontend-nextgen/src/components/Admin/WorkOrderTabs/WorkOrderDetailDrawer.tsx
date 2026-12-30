@@ -136,6 +136,34 @@ export function WorkOrderDetailDrawer({
                     <dd className="m-0 text-foreground">{detail.applicantName ?? detail.applicantUserId}</dd>
                   </>
                 ) : null}
+                {detail.applicantActorId ? (
+                  <>
+                    <dt className="text-muted-foreground">发起人标识</dt>
+                    <dd className="m-0 text-foreground">{detail.applicantActorId}</dd>
+                  </>
+                ) : null}
+                {detail.targetBotName || detail.targetBotId ? (
+                  <>
+                    <dt className="text-muted-foreground">被申请 Bot</dt>
+                    <dd className="m-0 text-foreground">
+                      {detail.targetBotName ?? detail.targetBotId}
+                      {detail.targetBotName && detail.targetBotId ? (
+                        <span className="text-muted-foreground">（{detail.targetBotId}）</span>
+                      ) : null}
+                    </dd>
+                  </>
+                ) : null}
+                {detail.targetOwnerName || detail.targetOwnerUserId ? (
+                  <>
+                    <dt className="text-muted-foreground">Bot 归属</dt>
+                    <dd className="m-0 text-foreground">
+                      {detail.targetOwnerName ?? detail.targetOwnerUserId}
+                      {detail.targetOwnerName && detail.targetOwnerUserId ? (
+                        <span className="text-muted-foreground">（账号 {detail.targetOwnerUserId}）</span>
+                      ) : null}
+                    </dd>
+                  </>
+                ) : null}
                 {detail.applyReason ? (
                   <>
                     <dt className="text-muted-foreground">申请理由</dt>

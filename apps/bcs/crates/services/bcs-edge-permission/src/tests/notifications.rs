@@ -84,6 +84,9 @@ use super::*;
         // applicant nick resolved via the user directory; target name via bot config.
         assert_eq!(events[0].applicant_name.as_deref(), Some("李四"));
         assert_eq!(events[0].target_bot_name.as_deref(), Some("本地代码专家"));
+        // The approval recipients are the target Bot Owner; their display name
+        // is resolved for the approval card's ownership row.
+        assert_eq!(events[0].target_owner_name.as_deref(), Some("李四"));
         assert_eq!(events[0].recipient_user_ids, vec!["85020".to_string()]);
     }
     #[tokio::test]

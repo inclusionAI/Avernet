@@ -473,6 +473,17 @@ impl DbConnectService {
         // back to None (the adapter then renders the actor id) on any miss.
         let applicant_name = self.resolve_actor_display_name(applicant_actor_id).await;
         let target_bot_name = self.resolve_actor_display_name(target_bot_id).await;
+        // The approval card shows which Bot the request targets and who owns
+        // it. Approval recipients are the target Bot's current Owner, so the
+        // first recipient is the Owner whose display name we resolve here.
+        let target_owner_name = if kind == FriendConnectNotificationKind::ApprovalRequested {
+            match recipient_user_ids.first() {
+                Some(owner_id) => self.resolve_human_display_name(owner_id).await,
+                None => None,
+            }
+        } else {
+            None
+        };
         let command = FriendConnectNotificationCommand {
             kind,
             env: self.env.clone(),
@@ -484,6 +495,7 @@ impl DbConnectService {
             request_auth,
             applicant_name,
             target_bot_name,
+            target_owner_name,
             applicant_user_id: None,
         };
         if authenticated_legacy_bot {
@@ -499,18 +511,7 @@ impl DbConnectService {
     /// misses, or the bot/config is unknown — callers fall back to the raw id.
     async fn resolve_actor_display_name(&self, actor_id: &str) -> Option<String> {
         match actor_kind_of(actor_id) {
-            ActorKind::Human => {
-                let user_directory = self.user_directory.as_ref()?;
-                let staff_no = actor_id
-                    .strip_prefix("human_")
-                    .filter(|staff_no| !staff_no.is_empty())?;
-                let profile = user_directory
-                    .lookup_by_staff_no(staff_no)
-                    .await
-                    .ok()
-                    .flatten()?;
-                profile.nick_name.filter(|name| !name.is_empty())
-            }
+            ActorKind::Human => self.resolve_human_display_name(actor_id).await,
             ActorKind::Bot => {
                 let name = self.bot_config.get(actor_id, &self.env).await?.name;
                 if name.is_empty() {
@@ -520,6 +521,24 @@ impl DbConnectService {
                 }
             }
         }
+    }
+
+    /// Resolve a human display name from a staff no, accepting either a bare
+    /// staff no (Owner ids) or a `human_`-prefixed actor id.
+    async fn resolve_human_display_name(&self, actor_or_staff_no: &str) -> Option<String> {
+        let user_directory = self.user_directory.as_ref()?;
+        let staff_no = actor_or_staff_no
+            .strip_prefix("human_")
+            .unwrap_or(actor_or_staff_no);
+        if staff_no.is_empty() {
+            return None;
+        }
+        let profile = user_directory
+            .lookup_by_staff_no(staff_no)
+            .await
+            .ok()
+            .flatten()?;
+        profile.nick_name.filter(|name| !name.is_empty())
     }
 
     async fn reverse_for_decision(&self, req: &PermissionRequest, decision: RequestStatus) -> ServiceResult<Option<String>> {
