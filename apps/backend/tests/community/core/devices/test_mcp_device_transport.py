@@ -492,6 +492,30 @@ class TestPushSingleErrorLogs:
         with pytest.raises(ValueError, match="Unsupported MCP delivery reason code"):
             mcp_transport.McpDeliveryReasonError("https://secret.invalid/token")
 
+    def test_mcp_delivery_reason_error_rejects_non_identifier_origin(self):
+        """origin is a credential boundary: a raw ``str(error)`` (URLs,
+        tokens, credentials) must never ride into the digest, so only bare
+        Python identifiers are accepted; None stays suffix-free."""
+        # None is the degenerate case: digest carries no ``<- origin`` suffix.
+        err_none = mcp_transport.McpDeliveryReasonError("BAAS_API_ERROR", origin=None)
+        assert err_none.origin is None
+        assert format_safe_mcp_error_digest(err_none) == "McpDeliveryReasonError (BAAS_API_ERROR)"
+        # A bare class name is accepted, and surfaces in the digest verbatim.
+        err_class = mcp_transport.McpDeliveryReasonError("BAAS_API_ERROR", origin="BaasBotNotFoundError")
+        assert err_class.origin == "BaasBotNotFoundError"
+        assert format_safe_mcp_error_digest(err_class) == (
+            "McpDeliveryReasonError (BAAS_API_ERROR) <- BaasBotNotFoundError"
+        )
+        # A raw exception message (the redaction-leak shape) is rejected.
+        leak = "BaaS error: https://user:secret-token-xyz@example.com"
+        with pytest.raises(ValueError, match="bare Python identifier"):
+            mcp_transport.McpDeliveryReasonError("BAAS_API_ERROR", origin=leak)
+        # Empty / non-identifier / non-str origins are rejected too.
+        with pytest.raises(ValueError, match="bare Python identifier"):
+            mcp_transport.McpDeliveryReasonError("BAAS_API_ERROR", origin="")
+        with pytest.raises(ValueError, match="bare class name"):
+            mcp_transport.McpDeliveryReasonError("BAAS_API_ERROR", origin=123)
+
     def test_http_status_safe_reason_mapping(self):
         assert mcp_transport.http_status_safe_reason(500) == "HTTP_500"
         assert mcp_transport.http_status_safe_reason(503) == "HTTP_503"

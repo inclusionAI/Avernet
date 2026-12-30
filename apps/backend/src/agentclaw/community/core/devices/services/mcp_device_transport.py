@@ -99,6 +99,27 @@ def _request_with_transient_retry(
     exception class name rides along in the typed reason's bounded ``origin``
     so the credential-safe digest keeps the offline/transient/rejected
     distinctions instead of collapsing them into one token.
+
+    Scope: this helper classifies only the exceptions ``BaasService
+    .get_http_info`` raises while resolving the bot's http tunnel on the
+    current MCP push/delete path — ``BaasNoActiveDevicesError``,
+    ``BaasTransientServiceError`` and the base ``BaasServiceError``. A
+    hypothetical retryable ``BaasServiceError`` subclass such as
+    ``BaasDeviceRetryError`` (transport-level, default 502) is not raised on
+    this path today; if a future transport raised one here it would fall
+    through to the broad ``except BaasServiceError`` branch and be
+    terminal-classified as ``BAAS_API_ERROR`` with zero retries. Add a typed
+    sibling branch ahead of the broad catch before routing such a subclass
+    through this helper, so it is not mis-bucketed as a bot-level rejection.
+
+    Asymmetry note: a structured ``404/503 NO_ACTIVE_DEVICES`` response from
+    the *response* path goes through the bounded retry window above, while the
+    same ``503 NO_ACTIVE_DEVICES`` on the *http-info resolution* path raises
+    ``BaasNoActiveDevicesError`` and is folded to ``DeviceOfflineError`` with
+    zero retries (steady state). The offline branch degrades the delivery to
+    ``PENDING`` and the next full convergence replays it, which covers the
+    sub-second-to-seconds startup window without an in-request retry; that is
+    deliberate and matches ``device_read_errors.raise_if_unavailable``.
     """
     for attempt, delay_seconds in enumerate(
         (*_MCP_RETRY_DELAYS_SECONDS, None), start=1

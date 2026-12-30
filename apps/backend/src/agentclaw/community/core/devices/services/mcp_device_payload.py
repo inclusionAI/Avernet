@@ -40,6 +40,12 @@ class McpDeliveryReasonError(RuntimeError):
     ``origin`` optionally carries the class name of the original upstream
     exception (a bare type name, never its message) so the safe digest can
     keep distinctions dev already makes across sibling exception classes.
+
+    ``origin`` is validated as a bare Python identifier at construction so a
+    caller cannot accidentally reopen the raw-text redaction boundary by
+    passing ``str(error)`` (which may carry URLs/tokens/credentials): only
+    ``type(error).__name__``-shaped values are accepted, and ``None`` keeps
+    the digest free of any ``<- origin`` suffix.
     """
 
     def __init__(
@@ -51,6 +57,18 @@ class McpDeliveryReasonError(RuntimeError):
     ) -> None:
         if safe_reason not in ALLOWED_MCP_DELIVERY_REASONS:
             raise ValueError(f"Unsupported MCP delivery reason code: {safe_reason!r}")
+        if origin is not None and not isinstance(origin, str):
+            raise ValueError(
+                f"McpDeliveryReasonError origin must be a bare class name "
+                f"(str), got {type(origin).__name__}"
+            )
+        if origin is not None and not origin.isidentifier():
+            # Defense-in-depth for the credential redaction boundary: a raw
+            # ``str(error)`` (URLs, tokens, headers) must never ride in here.
+            raise ValueError(
+                f"McpDeliveryReasonError origin must be a bare Python "
+                f"identifier (type(error).__name__), got {origin!r}"
+            )
         self.safe_reason = safe_reason
         self.origin = origin
         super().__init__(message or safe_reason)
