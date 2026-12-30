@@ -1,4 +1,5 @@
 """Complete local execution adapter; core never inspects processes or paths."""
+from bcs_lifecycle import terminate_group
 from .agents import LocalTeam
 from .services import LocalServices
 from .bcn import BcnAdapter
@@ -47,6 +48,8 @@ class LocalRuntime:
         self.gid, self.sid = self.client.create(self.metadata['members'], prompt,
                                                self.output.run_id, entry_member, self.config.get('strategy', 'manager-worker'))
         self.metadata.update(group_id=self.gid, session_id=self.sid, entry_member=entry_member, submission_status='confirmed')
+        if self.config.get('strategy') == 'peer-to-peer':
+            (self.team.driver_tools / 'root-session').write_text(self.sid)
         return {'group_id': self.gid, 'session_id': self.sid}
 
     def poll(self, timeout):
@@ -80,7 +83,7 @@ class LocalRuntime:
                 self.metadata['agent_processes'] = [p.pid for p in self.team.processes.children]
         if self.client and self.gid and not self.group_terminated:
             try:
-                self.client.call('terminate-group', '--group', self.gid, as_json=False)
+                terminate_group(self.client, self.gid)
                 self.group_terminated = True
             except Exception:
                 self.group_terminated = False
@@ -128,7 +131,7 @@ class LocalRuntime:
         try:
             if self.client and self.gid and not self.group_terminated:
                 try:
-                    self.client.call('terminate-group', '--group', self.gid, as_json=False)
+                    terminate_group(self.client, self.gid)
                     self.group_terminated = True
                 except Exception:
                     self.group_terminated = False

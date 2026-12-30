@@ -50,6 +50,12 @@ class StrategyTests(unittest.TestCase):
                 workspace = Path(env['OPENCLAW_WORKSPACE_DIR'])
                 self.assertEqual((workspace / 'AGENTS.md').read_bytes(), expected)
                 self.assertTrue((workspace / 'skills/bcs-coordination/SKILL.md').is_file())
+                driver = bot['profile'] == team.manifest['entry_member']
+                helper = workspace / '.bench-driver/bcs_lifecycle.py'
+                self.assertEqual(helper.is_file(), driver)
+                if driver:
+                    self.assertEqual(helper.read_bytes(), (ROOT / 'scripts/bcs_lifecycle.py').read_bytes())
+                    self.assertIn('.bench-driver/bcs_lifecycle.py', (workspace / 'TOOLS.md').read_text())
 
     def test_solo_config_excludes_default_capabilities(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -5,6 +5,7 @@
 - [案例目录与编写示例](../../../bench-case/bcn-bench-case/README.md)
 - [本地运行细节](references/local.md)
 - [独立评测 Agent 操作说明](SKILL.md)
+- [BCS 命令迁移与兼容验证](references/lifecycle.md)
 
 内部沙箱的 Solo、A2A、主从和对等群评测从 [Skill 的内部沙箱流程](SKILL.md#内部沙箱评测) 进入。在沙箱执行一次命令即可发题、回收会话并输出 result.json。内部连通性 Case 同时执行代码评分和 LLM Rubric；追加 `--report` 可从结果生成 Markdown 报告。
 
@@ -40,7 +41,7 @@ Runner 负责本轮被测 Agent 的生命周期。基础服务由使用者管理
 | --- | --- |
 | `solo` | 单个 OpenClaw Agent 直接作答，使用单成员 Profile。 |
 | `manager-worker`（默认） | Runner 将 Prompt 提交为群协作目标，管理者派工、汇总并正式收卷。 |
-| `peer-to-peer` | 成员可用 `bcs_route` 直接交接，入口成员（Driver）负责正式收卷。 |
+| `peer-to-peer` | 成员可用 `bcs_route` 直接交接，入口成员（Driver）通过 Bench 脚本主动提交根 Session，Runner 只读取结果。 |
 | `a2a` | 每位成员均可用 `bench_consult` 与本轮其他成员直聊。入口成员通过根 ChatRun 返回最终答复。 |
 
 Local P2P 和 A2A 原样复制各成员的 `AGENTS.md`。如需指定交接顺序或交付格式，请在 Case 的 Prompt 或成员 Profile 中说明。

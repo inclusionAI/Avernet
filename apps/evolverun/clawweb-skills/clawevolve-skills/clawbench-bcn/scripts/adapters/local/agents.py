@@ -54,6 +54,17 @@ class LocalTeam:
         elif shared.exists():
             raise ValueError('Solo Profile must contain business skills only' if self.strategy == 'solo'
                              else 'A2A Profile must contain business skills only')
+        if self.strategy == 'peer-to-peer' and alias == self.manifest['entry_member']:
+            self.driver_tools = workspace / '.bench-driver'
+            self.driver_tools.mkdir()
+            shutil.copyfile(Path(__file__).resolve().parents[2] / 'bcs_lifecycle.py',
+                            self.driver_tools / 'bcs_lifecycle.py')
+            with (workspace / 'TOOLS.md').open('a', encoding='utf-8') as tools:
+                tools.write('\n## BCN Bench Driver\n'
+                            '本轮仅使用下列命令正式完成当前根 Session，优先于通用协作说明。'
+                            '完成协作后通过 exec 执行，替换占位符为原始 JSON 交付，也支持 @文件。\n'
+                            'python3 .bench-driver/bcs_lifecycle.py session complete '
+                            '"$(cat .bench-driver/root-session)" --output \'<JSON>\'\n')
         profile.mkdir(parents=True)
         model = self.config['model_data']
         # Only model fields are imported; never inherit user's personal tools/channels/workspace.

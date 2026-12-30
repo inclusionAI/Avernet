@@ -1,11 +1,24 @@
 ---
 name: clawbench-bcn
-description: 使用成套 Case/Profile 执行 BCN 群协作评测，归档真实群消息与成员证据、按单 Agent 模板进行代码或模型评分并生成成功或失败报告。支持 local 及内部沙箱四种执行策略，评测由独立 Agent 完成。
+description: 使用成套 Case/Profile 执行 BCN 群协作评测，归档真实群消息与成员证据、按单 Agent 模板进行代码或模型评分并生成成功或失败报告。支持 local 及内部沙箱四种执行策略，包括 BCN Bench 对等群 Driver 正式交卷，评测由独立 Agent 完成。
 ---
 
 # BCN 群协作评测
 
-你是**独立评测 Agent**，不是被测群的成员。不要参与被测团队作答、修改其协作 Skill，或加入被测群。
+被测群的 Driver 只执行下方交卷步骤。**独立评测 Agent** 负责运行与判分，不参与作答、不加入被测群、不代交。
+
+## 对等群 Driver 交卷
+
+仅当你是本轮评测的 Driver 且已完成协作时，使用自己的 Bot 身份提交原始 JSON 交付。普通群消息不能结束 Session。Local 按临时工作区 TOOLS.md 执行。
+
+Inhouse 启动前，确认 Driver 可以执行同版 Skill 并只读访问本轮 capture.json。沿用原建群权限，发起方指定其他 Driver 时需已获 BCS 授权。Driver 在共享评测目录按当前根 Session ID 匹配对应的 bench-runs/<run_id>/capture.json，禁止按时间猜测或读取其他任务的答案。使用自定义输出目录时相应替换路径。
+
+```bash
+python3 skills/clawbench-bcn/scripts/bcs_lifecycle.py session complete "<根 Session ID>" \
+  --capture "bench-runs/<run_id>/capture.json" --output @delivery.json
+```
+
+delivery.json 是 Driver 自行准备的交付文件，内容为合法 JSON，也可直接传 JSON 字面量。不要覆盖 Runner 的结果文件。无法确认身份、会话或回执时，保留失败信息，由 Runner 查询原会话，禁止代交。详见[迁移约定](references/lifecycle.md)。
 
 ## 内部沙箱评测
 
@@ -55,4 +68,4 @@ Solo 与直接 A2A 使用本轮运行标识构造短回执。对等群 Case 查�
 
   该脚本校验评分并保留执行事实。不要直接覆盖执行状态、代码检查结果或被测团队成本。
 
-群模式以 BCS 正式收卷为准：根 Session 已完成、output 非空且无错误。主从由 Manager 调用 bcs_task_complete；对等群由 driver 调用 bcs-cli session complete。Solo 使用本次 OpenClaw 直接运行终态和非空交付，并核对精确会话证据。看似最终答案的回复不等于正式完成；即使已有合理答案，超时仍然是超时，不进行质量评分。不能用 Manager 的转述替代 Worker 的真实回复。
+群模式以 BCS 正式收卷为准：根 Session 已完成、output 非空且无错误。主从由 Manager 调用 bcs_task_complete；对等群由 Driver 使用下述 Bench 入口交卷。Solo 使用本次 OpenClaw 直接运行终态和非空交付，并核对精确会话证据。看似最终答案的回复不等于正式完成；即使已有合理答案，超时仍然是超时，不进行质量评分。不能用 Manager 的转述替代 Worker 的真实回复。
