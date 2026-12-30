@@ -37,7 +37,7 @@ from agentclaw.community.core.agentswarm.repository.audit import model as am
 from agentclaw.community.core.agentswarm.service.protocols import (
     AgentSwarmConfigError, RunEvents, SubmitRunRequest, TenantRunLimitExceeded,
 )
-from agentclaw.community.plugin_api.auth import AuthPlugin, AuthenticatedIdentity
+from tests.community.adapters.http.agentswarm.principal_doubles import attach_caller
 
 
 TENANT = "tenant-a"
@@ -120,28 +120,6 @@ class StubService:
         if run_id != self.run.run_id or tenant != TENANT:
             return "not_found"
         return self.run.status.value
-
-
-class StubAuthPlugin:
-
-    def __init__(self, tenant_id: str | None) -> None:
-        self.tenant_id = tenant_id
-
-    async def resolve_user_from_request(self, ctx) -> AuthenticatedIdentity:
-        return AuthenticatedIdentity(
-            id="auth-user-9", operatorName="auth-user-9",
-            outUserNo=STAFF_ID, tntInstId=self.tenant_id,
-        )
-
-    async def get_login_user(self, cookie: str, referer: str | None = None):
-        raise NotImplementedError
-
-    def is_operator_allowed(self, staff_id: str) -> bool:
-        return True
-
-    async def authorize_entity_access(self, ctx, requested_entity_id,
-                                      requested_entity_type):
-        return requested_entity_id, requested_entity_type
 
 
 class RecordingAuditWriter:
@@ -319,25 +297,24 @@ class TestRouterAuditTrail:
     @pytest.fixture()
     def app_deps(self):
         stub = StubService()
-        auth = StubAuthPlugin(tenant_id=TENANT)
         audit = RecordingAuditWriter()
-        return stub, auth, audit
+        return stub, audit
 
     def _client(self, app_deps) -> TestClient:
-        stub, auth, audit = app_deps
+        stub, audit = app_deps
         app = FastAPI()
         app.include_router(router)
         register_exception_handlers(app)
         inj = injector.Injector()
         inj.binder.bind(AgentSwarmServiceProtocol, to=stub)
-        inj.binder.bind(AuthPlugin, to=auth)
         inj.binder.bind(AgentSwarmAuditWriter, to=audit)
         app.state.injector = inj
+        attach_caller(app, user_id=STAFF_ID)
         return TestClient(app)
 
     def test_submit_accepted_records_row(self, app_deps):
         client = self._client(app_deps)
-        stub, _, audit = app_deps
+        _, audit = app_deps
         resp = client.post("/openapi/v1/agentswarm/runs", json=_spec_body())
         assert resp.status_code == 200
         (row,) = audit.rows
@@ -349,7 +326,7 @@ class TestRouterAuditTrail:
 
     def test_submit_sync_accepted_records_row(self, app_deps):
         client = self._client(app_deps)
-        _, _, audit = app_deps
+        _, audit = app_deps
         resp = client.post("/openapi/v1/agentswarm/runs", json=_spec_body(),
                            params={"wait": "true"})
         assert resp.status_code == 200
@@ -359,7 +336,7 @@ class TestRouterAuditTrail:
 
     def test_submit_rejected_tenant_limit_records_reason(self, app_deps):
         client = self._client(app_deps)
-        stub, _, audit = app_deps
+        stub, audit = app_deps
         stub.submit_error = TenantRunLimitExceeded(tenant=TENANT, limit=8)
         resp = client.post("/openapi/v1/agentswarm/runs", json=_spec_body())
         assert resp.status_code == 429
@@ -370,7 +347,7 @@ class TestRouterAuditTrail:
 
     def test_submit_rejected_config_missing_records_reason(self, app_deps):
         client = self._client(app_deps)
-        stub, _, audit = app_deps
+        stub, audit = app_deps
         stub.submit_error = AgentSwarmConfigError("llm config missing")
         resp = client.post("/openapi/v1/agentswarm/runs", json=_spec_body())
         assert resp.status_code == 400
@@ -380,7 +357,7 @@ class TestRouterAuditTrail:
 
     def test_cancel_known_run_records_row(self, app_deps):
         client = self._client(app_deps)
-        _, _, audit = app_deps
+        _, audit = app_deps
         resp = client.post("/openapi/v1/agentswarm/runs/run-1/cancel",
                            params={"tenant": TENANT})
         assert resp.status_code == 200
@@ -391,7 +368,7 @@ class TestRouterAuditTrail:
 
     def test_cancel_unknown_run_records_not_found_reason(self, app_deps):
         client = self._client(app_deps)
-        _, _, audit = app_deps
+        _, audit = app_deps
         resp = client.post("/openapi/v1/agentswarm/runs/nope/cancel",
                            params={"tenant": TENANT})
         assert resp.status_code == 404
@@ -401,7 +378,7 @@ class TestRouterAuditTrail:
 
     def test_429_audit_row_svocabulary_is_documented(self, app_deps):
         client = self._client(app_deps)
-        stub, _, audit = app_deps
+        stub, audit = app_deps
         stub.submit_error = TenantRunLimitExceeded(tenant=TENANT, limit=8)
         client.post("/openapi/v1/agentswarm/runs", json=_spec_body())
         assert all(
@@ -413,7 +390,7 @@ class TestRouterAuditTrail:
         client = self._client(app_deps)
         client.get("/openapi/v1/agentswarm/health")
         client.get("/openapi/v1/agentswarm/ready")
-        _, _, audit = app_deps
+        _, audit = app_deps
         assert audit.rows == []
 
 
@@ -425,9 +402,9 @@ class TestAuditNeverBreaksRequests:
         register_exception_handlers(app)
         inj = injector.Injector()
         inj.binder.bind(AgentSwarmServiceProtocol, to=stub)
-        inj.binder.bind(AuthPlugin, to=StubAuthPlugin(tenant_id=TENANT))
         inj.binder.bind(AgentSwarmAuditWriter, to=writer)
         app.state.injector = inj
+        attach_caller(app, user_id=STAFF_ID)
         return TestClient(app)
 
     def test_raising_writer_does_not_change_submit_response(self):

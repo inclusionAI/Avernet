@@ -49,6 +49,14 @@ from agentclaw.community.plugin_api.agentswarm.llm import LLMProvider
 from agentclaw.community.plugin_api.auth import AuthPlugin
 from agentclaw.community.plugins.local.auth import LocalAuth
 from agentclaw.community.di import DeployProfile, build_injector
+from agentclaw.community.adapters.http.openapi_v1.dependencies import (
+    require_principal,
+)
+from tests.community.adapters.http.agentswarm.principal_doubles import (
+    principal_from_user_id_header,
+)
+
+_principal_from_header = principal_from_user_id_header
 
 HOST = "127.0.0.1"
 # The fixture binds an ephemeral port (0) and rewrites BASE once uvicorn
@@ -61,10 +69,10 @@ TENANT = "tenant-wire"
 class _TenantCarryingAuth(LocalAuth):
     """LocalAuth, but the resolved principal always carries ``tntInstId``.
 
-    The router resolves the tenant from the principal only (P0-3), so the
-    battery wires its auth stub with the fixed tenant exactly the way a
-    tenant-aware community profile would; identity still comes from the
-    ``x-user-id`` header, and anonymous requests still 401.
+    The agentswarm surface takes its tenant as an explicit request parameter
+    (never from the principal), so this stub is not what scopes these runs —
+    it keeps the composed app wired the way a tenant-aware community profile
+    would be, while identity arrives through the verified-principal seam.
     """
 
     async def resolve_user_from_request(self, ctx):
@@ -180,6 +188,16 @@ def wire():
     injector.binder.bind(LLMProvider, to=_KindScriptLLM())
     injector.binder.bind(AuthPlugin, to=_TenantCarryingAuth())
 
+    # The router authenticates through the public surface's principal seam, not
+    # the SSO plugin. This battery calls over real HTTP with ``x-user-id``, so
+    # the seam is replaced with one that reads that header back — the same
+    # identity the local profile resolves, without a signed gateway token.
+    # ``app`` is the process-wide composed app, so the replacement is removed
+    # again in teardown below; left in place it would answer every later test on
+    # this worker that expects the real verifier.
+    previous_principal = app.dependency_overrides.get(require_principal)
+    app.dependency_overrides[require_principal] = _principal_from_header
+
     class _AnySourceSeam:
         """Accepts the named source so this module tests the wire, not the
         passport lookup; the real seam's refusal is covered by the service
@@ -251,6 +269,10 @@ def wire():
     server.should_exit = True
     thread.join(timeout=10)
     app.state.injector = previous
+    if previous_principal is None:
+        app.dependency_overrides.pop(require_principal, None)
+    else:
+        app.dependency_overrides[require_principal] = previous_principal
 
 
 @pytest.fixture(autouse=True)
