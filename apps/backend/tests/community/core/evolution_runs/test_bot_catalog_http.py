@@ -87,6 +87,22 @@ def test_bot_registrations_freeze_versions_and_isolate_owners(api):
         == "1"
     )
     assert spec["eval_timeout_s"] == 86400
+    other = api.journal[rid2]
+    other["state"] = "completed"
+    other["payload"].update(
+        mount_state={"phase": "completed"}, candidate={"patch_sha256": "other"}
+    )
+    new_id = call(
+        "POST",
+        f"/runs/{rid2}/evaluations",
+        202,
+        json={
+            "candidate_id": call("GET", f"/runs/{rid2}")["candidate_id"],
+            "profile_ref": "bot-keywords@1.0.0",
+            "cases": [{"prompt": "hello", "keywords": ["ok"]}],
+        },
+    )["evaluation_id"]
+    assert api.journal[new_id]["payload"]["spec"]["eval_timeout_s"] == 16200
     for invalid in (True, 59, 86401):
         call(
             "POST",
@@ -237,10 +253,17 @@ def test_bot_append_registered_keywords_pins_retry(api):
         "benchmark_ref": "basic",
         "evaluator_ref": "matches",
         "timeout_s": 7200,
+        "case_max_retries": 3,
+        "case_timeout_s": 303,
+        "empty_answer_max_retries": 0,
+        "judge_timeout_s": 77,
+        "judge_max_retries": 2,
     }
     eid = call("POST", f"/runs/{rid}/evaluations", 202, json=config)["evaluation_id"]
     ev = api.journal[eid]
     assert ev["payload"]["spec"]["eval_timeout_s"] == 7200
+    options = ev["payload"]["spec"]["api"]["bot_policy"]["evaluation"]
+    assert options["timeout_s"] == 7200 and options["case_max_retries"] == 3
     call(
         "POST",
         "/bot/benchmarks",
@@ -250,6 +273,10 @@ def test_bot_append_registered_keywords_pins_retry(api):
     )
     ev["state"] = "failed"
     retry = call("POST", f"/evaluations/{eid}:retry", 202)["evaluation_id"]
+    assert (
+        api.journal[retry]["payload"]["spec"]["api"]["bot_policy"]["evaluation"]
+        == options
+    )
     assert (
         api.journal[retry]["payload"]["spec"]["bot_plan"]["benchmark_ref"] == "basic@1"
     )

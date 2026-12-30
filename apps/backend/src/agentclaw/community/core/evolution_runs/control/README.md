@@ -470,6 +470,43 @@ ref by compare-and-swap. The active ref and publication are left alone.
   manually against the evaluated diff before continuing. A legacy
   `reference_only` receipt does not attest to editor contents.
 
+## Bot execution policy
+
+A Bot prompt or bundle registration can provide partial `run_defaults` under
+`budget` and `evaluation`. A new Bot run resolves each field in order from the
+host defaults, registered defaults and the explicit run request. Read
+`bot_policy` on the strategy-input view for the frozen values. A restart or
+retry uses the saved budgets. A new evaluation can override its own limits.
+These settings do not change the approved cases or grading rubric.
+
+| Run field | Default | Bounds |
+| --- | --- | --- |
+| `budget.max_rounds` | 1 | 1–10, multi-round requires evaluation feedback |
+| `budget.max_strategy_wakeups` | 1 | 0–3 per strategy slot |
+| `budget.strategy_idle_timeout_s` | 120 | 30–600 |
+| `budget.output_retry_count` | 1 | 0–3 format repairs in a supporting strategy |
+| `evaluation.case_timeout_s` | 1200 | 30–3600 per inference turn |
+| `evaluation.case_max_retries` | 1 | 0–3 confirmed provider timeouts per case and arm |
+| `evaluation.empty_answer_max_retries` | 1 | 0–3 confirmed empty answers per case and arm |
+| `evaluation.judge_timeout_s` | 90 | 10–600 |
+| `evaluation.judge_max_retries` | 1 | 0–3 additional calls on the same transcript |
+
+Wakeups require a verified idle session. Format repair uses another agent
+slot and shares the strategy deadline. Registered bundles own their own parser
+and must declare the repair parameter to use it. Updating a default never
+rewrites a pinned bundle. A lost send acknowledgement only permits reading
+the original message. A valid low score is final. The evaluation deadline
+bounds all retries. The host controls heartbeats and leases.
+
+Only the owner can opt into `delivery.auto_apply_best_to_draft` on a new
+evaluated Bot run. It defaults to false and is never inherited by a clone,
+retry or evaluation-only fork. Hosts using the draft reconciler re-read the
+settled chain, verify the winning PASS against the approved profile, and
+enqueue the normal guarded draft job. A cancellation or incomplete result
+holds delivery. Read `auto_draft` on the final run and `delivery_status` on
+the selected run. Submission to the queue does not imply draft acceptance.
+No official version is published.
+
 ## Run timeouts
 
 Set `budget.strategy_timeout_s` on `POST /runs` as an integer number of

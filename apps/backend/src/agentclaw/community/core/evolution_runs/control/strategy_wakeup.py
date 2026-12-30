@@ -47,10 +47,13 @@ def wakeup_limit(budget: dict) -> int:
     return limit
 
 
-def _decision(text: str) -> bool:
+def _decision(text: str, bot=False) -> bool:
     # Only recognize the envelope. The strategy still owns full validation.
     if not isinstance(text, str):
         return False
+    if bot:
+        # A malformed decision belongs to format repair, never an idle wake.
+        return "RSI_FINAL_JSON=" in text or text.lstrip().startswith(("{", "```"))
     # Some transports concatenate progress and the final decision. Preserve the
     # full reply for the strategy, including any preceding progress messages.
     body = text.strip().removesuffix("```").rstrip()
@@ -92,9 +95,10 @@ async def _history(rpc, key: str, limit: int) -> list:
 
 
 async def inspect_session(
-    rpc, session: str, since_ms: int
+    rpc, session: str, since_ms: int, *, idle=None, bot=False
 ) -> tuple[str | None, SessionState]:
     """A missing run alone cannot prove idleness. Require stable terminal history."""
+    idle = IDLE_SECONDS if idle is None else idle
     messages = await _history(rpc, session, 250)
     if not messages:
         return None, SessionState.UNKNOWN
@@ -124,7 +128,7 @@ async def inspect_session(
             for part in parts
             if isinstance(part, dict) and part.get("type") == "text"
         )
-        if _decision(text):
+        if _decision(text, bot):
             return text, SessionState.UNKNOWN
     elif last.get("role") == "assistant" and last.get("stopReason") in _TOOL_STOPS:
         return None, SessionState.BUSY
@@ -188,10 +192,10 @@ async def inspect_session(
         or status.get("reason") != "NO_ACTIVE_RUN"
     ):
         return None, SessionState.UNKNOWN
-    if latest > stamp and time.time() - latest / 1000 < IDLE_SECONDS:
+    if latest > stamp and time.time() - latest / 1000 < idle:
         # Give the completion notification time to reactivate the parent.
         return None, SessionState.BUSY
-    if not eligible or time.time() - latest / 1000 < IDLE_SECONDS:
+    if not eligible or time.time() - latest / 1000 < idle:
         return None, SessionState.UNKNOWN
     tail = await _history(rpc, session, 1)
     if tail and tail[-1] == last:
@@ -236,6 +240,8 @@ async def run_prompt(
     limit: int,
     *,
     deadline: float | None = None,
+    idle=None,
+    bot=False,
 ) -> str:
     """One slot owner, one shared outer deadline. Never retry a failed send."""
     if limit == 0:
@@ -257,7 +263,7 @@ async def run_prompt(
         try:
             async with asyncio.timeout_at(cutoff):
                 result, follow_up = await _wait_for_turn(
-                    task, probe, since_ms, attempt == limit, deadline
+                    task, probe, since_ms, attempt == limit, deadline, idle, bot
                 )
         except TimeoutError:
             if not saved:
@@ -297,18 +303,18 @@ async def run_prompt(
 
 
 async def _wait_for_turn(
-    task, probe, since_ms, last_attempt, deadline
+    task, probe, since_ms, last_attempt, deadline, idle, bot
 ) -> tuple[str, bool]:
     """Return the best reply for this turn and whether idle was verified."""
     inconclusive = 0
-    delay = IDLE_SECONDS
+    delay = IDLE_SECONDS if idle is None else idle
     loop = asyncio.get_running_loop()
     while True:
         next_probe = loop.time() + delay
         await asyncio.wait({task}, timeout=delay)
         if task.done():
             reply = task.result()
-            if _decision(reply) or last_attempt:
+            if _decision(reply, bot) or last_attempt:
                 return reply, False
             if (
                 reply
@@ -320,7 +326,7 @@ async def _wait_for_turn(
         delay = POLL_SECONDS
         recovered, state = await _observe(task, probe, since_ms)
         reply = task.result() if task.done() else None
-        if reply is not None and (_decision(reply) or last_attempt):
+        if reply is not None and (_decision(reply, bot) or last_attempt):
             return reply, False
         if recovered is not None:
             return recovered, False

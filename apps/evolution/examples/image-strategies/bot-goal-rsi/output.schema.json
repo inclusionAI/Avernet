@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["should_change", "rationale", "findings", "evidence", "changes"],
+  "properties": {
+    "should_change": {"type": "boolean"},
+    "rationale": {"$ref": "#/$defs/text"},
+    "findings": {"type": "array", "items": {"type": "string"}},
+    "evidence": {"type": "array", "items": {"type": "string"}},
+    "changes": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "operation", "content"],
+        "properties": {
+          "path": {"$ref": "#/$defs/text"},
+          "operation": {"enum": ["append", "replace"]},
+          "content": {"$ref": "#/$defs/text"},
+          "match": {"$ref": "#/$defs/text"}
+        },
+        "if": {"properties": {"operation": {"const": "replace"}}},
+        "then": {"required": ["match"]},
+        "else": {"not": {"required": ["match"]}}
+      }
+    }
+  },
+  "if": {"properties": {"should_change": {"const": true}}},
+  "then": {"properties": {"changes": {"minItems": 1}}},
+  "else": {"properties": {"changes": {"maxItems": 0}}},
+  "$defs": {
+    "text": {"type": "string", "pattern": "\\S", "not": {"pattern": "\\u0000"}}
+  }
+}

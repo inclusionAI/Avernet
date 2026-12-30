@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Callable
+from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
@@ -193,6 +194,18 @@ class Service:
             bots,
         )
 
+    @contextmanager
+    def write_lock(self, ctx):
+        """Serialize owner writes from both HTTP and draft reconciliation."""
+        cache = self.cache()
+        lock = "rsi:control:" + digest(ctx.objects.root.encode())
+        token = cache.acquire_lock_strict(lock, ttl=180)
+        require(token, "write_busy", Failure.CONFLICT)
+        try:
+            yield
+        finally:
+            cache.release_lock(lock, token)
+
     def context(self, actor):
         cfg = self.cfg
         require(
@@ -255,11 +268,7 @@ class Service:
                     ]
                 )
             )
-            cache = self.cache()
-            lock = "rsi:control:" + digest(ctx.objects.root.encode())
-            token = cache.acquire_lock_strict(lock, ttl=180)
-            require(token, "write_busy", Failure.CONFLICT)
-            try:
+            with self.write_lock(ctx):
                 saved = ctx.objects.read("requests/" + seed, True)
                 if saved:
                     if ctx.bot_only:
@@ -333,8 +342,6 @@ class Service:
                     immutable=True,
                 )
                 return response
-            finally:
-                cache.release_lock(lock, token)
         except RunConflict as exc:
             raise Rejected(Failure.CONFLICT, "run_conflict") from exc
         except PermissionError as exc:
@@ -458,7 +465,8 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
         return submissions.append(
             ctx,
             source,
-            bot_profiles.replay_evaluation(ctx, spec)
+            api.get("bot_policy", {}).get("evaluation", {})
+            | bot_profiles.replay_evaluation(ctx, spec)
             | {"candidate_id": submissions.candidate_id(source)},
             seed,
             fingerprint,
@@ -489,6 +497,11 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
         # A retry replays only the failed round, with the same frozen inputs.
         frozen["max_rounds"] = 1
         frozen["api"]["origin"] = row["id"]
+        if "bot_policy" in frozen["api"]:
+            frozen["api"]["bot_policy"]["delivery"] = {
+                "auto_apply_best_to_draft": False
+            }
+            frozen["api"]["request"].pop("delivery", None)
         if api.get("experience_version"):
             pin_retry(ctx, row, frozen)
         return submissions.enqueue(ctx, frozen, seed, fingerprint)
@@ -498,7 +511,7 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
             or not any("part" in i for i in api["request"].get("inputs", [])),
             "resubmit_inline_parts",
         )
-        original = api["request"]
+        original = {k: v for k, v in api["request"].items() if k != "delivery"}
         if api.get("owner_source") and api.get("inherit_candidate"):
             # A successor carries server-generated feedback, not a user input.
             original = {k: v for k, v in original.items() if k != "feedback"}
@@ -506,6 +519,14 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
             original = original | {
                 "evaluation": bot_profiles.replay_evaluation(ctx, spec)
             }
+        if (
+            "bot_policy" in api
+            and "evaluation" in original
+            and "evaluation" not in body
+        ):
+            original["evaluation"] = (
+                api["bot_policy"]["evaluation"] | original["evaluation"]
+            )
         return submissions.submit(
             ctx, original | body, files, seed, fingerprint, origin=row["id"]
         )

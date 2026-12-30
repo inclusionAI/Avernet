@@ -597,3 +597,37 @@ async def test_unleased_slot_settles_without_new_dispatch(run, monkeypatch):
     with pytest.raises(StrategyBotError, match="strategy_delivery_uncertain"):
         await runtime.run_slot(*args)
     runtime.chat.assert_not_awaited()
+
+
+async def test_bot_slot_persists_each_wake_and_stops_on_json(run, monkeypatch):
+    from contextlib import asynccontextmanager
+    from agentclaw.community.core.evolution_runs.control import strategy_wakeup
+
+    runtime = Runtime(run.store)
+    row = run.row
+    row["payload"]["spec"]["api"] = {
+        "manifest": [],
+        "request": {"budget": {}},
+        "bot_policy": {
+            "budget": {"max_strategy_wakeups": 2, "strategy_idle_timeout_s": 0.01}
+        },
+    }
+    journal = NS(get=lambda *_: row)
+    result = 'RSI_FINAL_JSON={"should_change":false}'
+    runtime.chat.side_effect = ["working", result]
+
+    @asynccontextmanager
+    async def rpc(bot):
+        yield AsyncMock()
+
+    runtime._session_rpc = rpc
+    probe = AsyncMock(return_value=(None, strategy_wakeup.SessionState.IDLE))
+    monkeypatch.setattr(
+        "agentclaw.community.core.evolution_runs.control.strategy_runtime.inspect_session",
+        probe,
+    )
+    for _ in range(2):
+        assert await runtime.run_slot(row, journal, 0, "digest", REQUEST) == result
+    assert runtime.chat.await_count == 2
+    assert probe.await_args.kwargs == {"idle": 0.01, "bot": True}
+    assert len([k for k in run.store if k.endswith(".wake-1")]) == 1

@@ -31,7 +31,7 @@ from agentclaw.community.core.evolution_runs.eval_runtime_protocol import (
 )
 
 from .protocols import RunConflict
-from .recovery import ArmCheckpoint, CheckpointError
+from .recovery import ArmCheckpoint, CheckpointError, TerminalInferenceError
 
 _UNSUPPORTED_BOT_TYPES = frozenset({"desktop", "desktop_bot"})
 _UNSUPPORTED_ENGINES = frozenset({"hermes", "aicoding", "aicoding_app"})
@@ -216,15 +216,27 @@ class BaasEvalEnvRuntime(EvalTargetRuntimeProtocol):
             session_id: str | None = None
             transcript = ()
             try:
-                for prompt in case.turns:
-                    resp = await self._session_api.send_message(
-                        bot_id=request.bot_id,
-                        sandbox_id=sandbox_id,
-                        session_id=session_id,
-                        prompt=prompt,
-                        seed=request.seed,
-                    )
-                    session_id = str(resp["session_id"])
+                while True:
+                    session_id = None
+                    try:
+                        for prompt in case.turns:
+                            resp = await self._session_api.send_message(
+                                bot_id=request.bot_id,
+                                sandbox_id=sandbox_id,
+                                session_id=session_id,
+                                prompt=prompt,
+                                seed=request.seed,
+                            )
+                            session_id = str(resp["session_id"])
+                        break
+                    except TerminalInferenceError as exc:
+                        if (
+                            not self._recovery
+                            or not await self._recovery.retry_inference(
+                                exc.reason, sandbox_id
+                            )
+                        ):
+                            raise
                 assert session_id is not None
                 transcript = tuple(
                     await self._session_api.list_messages(session_id=session_id)

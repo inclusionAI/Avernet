@@ -153,11 +153,14 @@ def dispatch(ctx, op, ids, query, body, seed):
     return _version(ctx, objects.read("versions_" + did + "/" + ids["version_id"]))
 
 
-def needs(ctx, release):
-    manifest = json.loads(
+def strategy_manifest(ctx, release):
+    return json.loads(
         ctx.registry.read(release.directory.strip("/") + "/strategy.json") or b"{}"
     )
-    return set(manifest.get("needs", {}))
+
+
+def needs(ctx, release):
+    return set(strategy_manifest(ctx, release).get("needs", {}))
 
 
 def bind(ctx, ref, release):

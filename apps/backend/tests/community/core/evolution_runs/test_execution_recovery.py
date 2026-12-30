@@ -432,3 +432,56 @@ def test_reconcile_sealed_evaluation_only_repairs_missing_marker(state, monkeypa
     loop.step_scope("bot", driver=driver, store=state.store, now=101)
     assert state.blobs[marker] == b"mismatch"
     driver.start_strategy.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_bot_compensation_restart_preserves_budgets_and_low_grade(state):
+    from agentclaw.community.core.evolution_runs.control.bot_judge import (
+        ConversationJudge,
+    )
+
+    options = {
+        "judge_max_retries": 2,
+        "case_max_retries": 1,
+        "empty_answer_max_retries": 1,
+    }
+    binding = NS(grades={}, transcripts={}, evaluation_options=options)
+    case = NS(case_id="q", turns=("hello",), metadata={})
+
+    async def claim(journal):
+        lease = await recovery.RunLease.claim(
+            journal, journal.get("bot", state.rid), "evaluation"
+        )
+        arm = recovery.ArmCheckpoint(
+            recovery.EvalCheckpoint(lease, state.store), "c", binding
+        )
+        assert await arm.begin(0, case, "candidate", sandbox_id="device") is None
+        return arm
+
+    old = await claim(state.journal)
+    assert not await old.retry_inference("uncertain", "device")
+    assert await old.retry_inference("empty_evaluation_answer", "device")
+    prefix = old.key
+    await old.checkpoint.lease.relinquish()
+    arm = await claim(state.second)
+    assert prefix == arm.key
+    assert not await arm.retry_inference("empty_evaluation_answer", "device")
+    assert await arm.retry_inference("inference_timeout", "device")
+    assert arm.key != prefix
+    assert not await arm.retry_inference("inference_timeout", "device")
+    complete = AsyncMock(
+        side_effect=[
+            TimeoutError(),
+            asyncio.CancelledError(),
+            '{"score":2,"reason":"incomplete"}',
+        ]
+    )
+    judge = ConversationJudge({"model": "test", "rubric": "quality"}, complete)
+    with pytest.raises(asyncio.CancelledError):
+        await judge.grade(case, [{}, {}], options=options, recovery=arm)
+    await arm.checkpoint.lease.relinquish()
+    current = await claim(state.journal)
+    for _ in range(2):
+        grade = await judge.grade(case, [{}, {}], options=options, recovery=current)
+        assert grade["score"] == 2 and grade["attempts"] == 3
+    assert complete.await_count == 3

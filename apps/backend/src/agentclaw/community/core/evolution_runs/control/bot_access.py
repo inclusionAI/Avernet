@@ -16,7 +16,6 @@ from agentclaw.community.core.bot_management.owner_handoff.guard import (
 )
 
 from .objects import require, segment
-from .policy import BOT_EVALUATION_SECONDS
 from .protocols import Failure
 
 
@@ -83,6 +82,7 @@ def owner_request(cfg, request):
             "params",
             "evaluation",
             "budget",
+            "delivery",
         },
         "invalid_owner_request",
     )
@@ -129,7 +129,7 @@ def owner_request(cfg, request):
             "profile_not_active",
             Failure.DENIED,
         )
-        normalized["evaluation"] = {"timeout_s": BOT_EVALUATION_SECONDS} | evaluation
+        normalized["evaluation"] = evaluation
     return normalized
 
 

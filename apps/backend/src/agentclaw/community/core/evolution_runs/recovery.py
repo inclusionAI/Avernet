@@ -187,6 +187,14 @@ class EvalCheckpoint:
             )
 
 
+class TerminalInferenceError(ValueError):
+    """Only a verified terminal failure may start a fresh case session."""
+
+    def __init__(self, reason):
+        super().__init__(reason)
+        self.reason = reason
+
+
 class ArmCheckpoint:
     """Sequential per-arm cursor. Replay recorded turns locally before asking for another."""
 
@@ -220,6 +228,7 @@ class ArmCheckpoint:
         # offline. A partial conversation needs a new session from turn zero.
         cursor = self.case_key + "/attempt"
         previous = await self.checkpoint.load(cursor)
+        self.retries = (previous or {}).get("retries", {})
         if previous:
             self.key = previous["prefix"]
             if previous["device"] == sandbox_id:
@@ -229,7 +238,28 @@ class ArmCheckpoint:
                 return
             # Rotate the entire namespace, including per-turn send intents.
             self.key = f"{self.case_key}/{uuid4().hex}"
-        await self.checkpoint.save(cursor, {"device": sandbox_id, "prefix": self.key})
+        await self.checkpoint.save(
+            cursor, {"device": sandbox_id, "prefix": self.key, "retries": self.retries}
+        )
+
+    async def retry_inference(self, reason, sandbox_id):
+        limit = {
+            "empty_evaluation_answer": "empty_answer_max_retries",
+            "inference_timeout": "case_max_retries",
+        }.get(reason)
+        controls = getattr(self.binding, "evaluation_options", {})
+        used = self.retries.get(reason, 0)
+        if not limit or used >= controls.get(limit, 0):
+            return False
+        # Commit the budget and new send namespace together before any new POST.
+        prefix = f"{self.case_key}/{uuid4().hex}"
+        counts = self.retries | {reason: used + 1}
+        await self.checkpoint.save(
+            self.case_key + "/attempt",
+            {"device": sandbox_id, "prefix": prefix, "retries": counts},
+        )
+        self.key, self.retries, self.turn, self.replay_device = prefix, counts, 0, None
+        return True
 
     async def finish(self, outcome):
         record = outcome.to_dict()
