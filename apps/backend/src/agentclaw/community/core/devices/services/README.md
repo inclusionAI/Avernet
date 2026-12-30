@@ -93,7 +93,8 @@ builder 仅算 conn_info，不做权限判断。BaaS builder 会把边界层结�
 的 HTTP 400 转为该错误；404（非 proxy routing）仍表示缺失并返回 `None`；
 上游 5xx（状态码 >= 500）按上文"timeout、5xx 等暂时连接故障"分类为
 `DeviceConnectionUnavailableError`，与 `read_file` 的同型分类一致。其余
-HTTP 错误（401/403 客户端裁定、proxy routing 404）保留原异常。旧 provider
+HTTP 错误（401 客户端裁定、proxy routing 404）保留原异常；403 的列举裁定
+见下文 `DevicePathForbiddenError` 段。旧 provider
 仍可能把未分类失败折叠为 `None`。
 OpenAPI 资源列表将其映射为 HTTP 400 `path must refer to a directory`；通用
 400 只有经额外探测确认路径为文件时才返回该错误，404 返回空列表。

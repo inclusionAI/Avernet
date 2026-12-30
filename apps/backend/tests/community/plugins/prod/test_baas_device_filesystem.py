@@ -324,9 +324,10 @@ async def test_list_dir_maps_not_a_directory_400_to_precise_error(caplog):
 async def test_list_dir_preserves_auth_and_server_failures(status_code: int):
     """Only a device-level 404 is absence; auth verdicts propagate raw.
 
-    Client verdicts below 500 (401 missing proxy token, 403 upstream refusal)
-    must stay raw and loud — never classified as transient unavailability,
-    mirroring the read_file contract.
+    What stays raw and loud here is the proxy's own token rejection (401) —
+    never classified as transient unavailability, mirroring the read_file
+    contract. The 403 listing refusal and >=500 transient windows are
+    classified instead, each pinned by its own test below.
     """
     from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
 
