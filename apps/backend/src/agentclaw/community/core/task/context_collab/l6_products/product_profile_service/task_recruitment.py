@@ -29,12 +29,19 @@ def validate_selector(selector: object) -> dict[str, str]:
     return {key: value}
 
 
+def validate_search_query(value: object) -> str:
+    if type(value) is not str or not value.strip() or len(value) > 2048:
+        raise Invalid("invalid search_query")
+    return value.strip()
+
+
 @dataclass(frozen=True)
 class TaskAdmission:
     initiator: str
     caller: str
     selector: dict[str, str] | None
     hook: str
+    search_query: str | None = None
 
 
 _CURRENT: ContextVar[TaskAdmission | None] = ContextVar("task_admission", default=None)

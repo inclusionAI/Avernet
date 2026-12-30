@@ -117,3 +117,37 @@ async def test_explicit_target_never_searches(ranked):
     await h.dsl.worker.drive(collet.id, h.actor)
     assert set(active(h, collet)["members"]) == {B}
     h.search.assert_not_called()
+
+
+async def test_search_query_overrides_full_content_and_passes_bot_viewer(ranked):
+    h = ranked
+    binding = replace(BINDING, reference=A)
+    full_content = "用户原话：看下bcd6a507为什么失败\n背景：1.0侧已查证大量无关ID\n资源：tool-a"
+    with task_admission_scope(replace(AUTO, initiator=A, search_query="看下bcd6a507为什么失败")):
+        collet = await h.dsl.create_collet(
+            None, full_content, OPTIONS, candidate_scope_binding=binding
+        )
+    h.search.side_effect = [hits(A, C), hits(B, A)]
+    await h.dsl.worker.drive(collet.id, h.actor)
+    d = active(h, collet)
+    assert set(d["members"]) == {C}
+    first = h.search.call_args.kwargs
+    assert first["keyword"] == "看下bcd6a507为什么失败"
+    assert first["catalog_filters"].viewer_actor_type == "bot"
+    assert first["catalog_filters"].viewer_actor_id == A
+    state = h.storage.read(collet.id, h.actor)
+    assert state.tasks[d["task_id"]]["spec"]["objective"].startswith(full_content)
+    artifact = await upload(h, collet, d, C)
+    await report(
+        h,
+        collet,
+        d,
+        C,
+        "propose_next",
+        {"mode": "open", "objective": "remaining", "acceptance": ["proof"]},
+        "next",
+    )
+    await report(h, collet, d, C, "report_final", {"artifacts": [artifact]})
+    await h.dsl.worker.drive(collet.id, h.actor)
+    assert h.search.call_count == 2
+    assert h.search.call_args.kwargs["keyword"] == "remaining"
