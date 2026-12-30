@@ -452,14 +452,25 @@
                         .to_string(),
                 ));
             }
-            let mut row = BTreeMap::new();
-            row.insert("current_msg_seq".to_string(), DbValue::from(7_i64));
+            let mut idempotency_row = BTreeMap::new();
+            // The in-transaction idempotency gate (step 1) returns one row whose
+            // COALESCE column the INSERT binds as its message id. No concurrent
+            // duplicate is committed in these cases, so the value falls back to
+            // the caller's message id (any value works here; the INSERT is a
+            // mock no-op, the column only needs to exist for the binding).
+            idempotency_row.insert(
+                "existing_message_id".to_string(),
+                DbValue::from("idempotent-miss".to_string()),
+            );
+            let mut seq_row = BTreeMap::new();
+            seq_row.insert("current_msg_seq".to_string(), DbValue::from(7_i64));
             Ok(vec![
                 DbTransactionStepResult::Executed(DbExecuteResult {
                     affected_rows: 1,
                     last_insert_id: None,
                 }),
-                DbTransactionStepResult::Rows(vec![DbRow::new(row)]),
+                DbTransactionStepResult::Rows(vec![DbRow::new(idempotency_row)]),
+                DbTransactionStepResult::Rows(vec![DbRow::new(seq_row)]),
                 DbTransactionStepResult::Executed(DbExecuteResult {
                     affected_rows: 1,
                     last_insert_id: None,
@@ -725,5 +736,250 @@
             db.idempotency_queries.load(std::sync::atomic::Ordering::Relaxed),
             2,
             "the idempotency lookup re-ran before the retry and found the duplicate"
+        );
+    }
+
+    /// The concurrently committed row that the in-transaction idempotency gate
+    /// must restore when a first-attempt INSERT collides on the primary key.
+    fn concurrently_committed_message_row() -> DbRow {
+        let mut row = BTreeMap::new();
+        row.insert("message_id".to_string(), DbValue::from("msg-concurrent".to_string()));
+        row.insert("group_id".to_string(), DbValue::from("group-1"));
+        row.insert("session_id".to_string(), DbValue::from("group-1:session"));
+        row.insert("session_seq".to_string(), DbValue::from(42_i64));
+        row.insert("env".to_string(), DbValue::from("dev"));
+        row.insert("sender_id".to_string(), DbValue::from("bot-worker"));
+        row.insert("sender_type".to_string(), DbValue::from("bot"));
+        row.insert("message_type".to_string(), DbValue::from("chat"));
+        row.insert("content".to_string(), DbValue::from("hello"));
+        row.insert("client_msg_id".to_string(), DbValue::from("client-1"));
+        row.insert("status".to_string(), DbValue::from("normal"));
+        row.insert("owner_bot_id".to_string(), DbValue::from("bot-worker"));
+        row.insert("visibility_domain".to_string(), DbValue::from("chat"));
+        row.insert("audience_kind".to_string(), DbValue::Null);
+        row.insert("audience_actor_ids_json".to_string(), DbValue::Null);
+        row.insert("created_at".to_string(), DbValue::from(2_i64));
+        row.insert("run_id".to_string(), DbValue::from("run-1"));
+        DbRow::new(row)
+    }
+
+    /// Records the transaction step list so the append-event plan's structure
+    /// can be asserted: the `client_msg_id` idempotency check must run inside
+    /// the transaction, after the session row is locked, and the INSERT must
+    /// bind its message id to that check's result.
+    struct StepCapturingDb {
+        last_steps: Mutex<Option<Vec<DbTransactionStep>>>,
+    }
+
+    impl StepCapturingDb {
+        fn new() -> Self {
+            Self { last_steps: Mutex::new(None) }
+        }
+    }
+
+    #[async_trait]
+    impl DbPlugin for StepCapturingDb {
+        async fn query(&self, _statement: DbStatement) -> DbResult<Vec<DbRow>> {
+            Ok(Vec::new())
+        }
+
+        async fn execute(&self, _statement: DbStatement) -> DbResult<DbExecuteResult> {
+            Ok(DbExecuteResult::default())
+        }
+
+        async fn transaction(
+            &self,
+            steps: Vec<DbTransactionStep>,
+        ) -> DbResult<Vec<DbTransactionStepResult>> {
+            *self.last_steps.lock().await = Some(steps);
+            let mut idempotency_row = BTreeMap::new();
+            idempotency_row.insert(
+                "existing_message_id".to_string(),
+                DbValue::from("idempotent-miss".to_string()),
+            );
+            let mut seq_row = BTreeMap::new();
+            seq_row.insert("current_msg_seq".to_string(), DbValue::from(9_i64));
+            Ok(vec![
+                DbTransactionStepResult::Executed(DbExecuteResult {
+                    affected_rows: 1,
+                    last_insert_id: None,
+                }),
+                DbTransactionStepResult::Rows(vec![DbRow::new(idempotency_row)]),
+                DbTransactionStepResult::Rows(vec![DbRow::new(seq_row)]),
+                DbTransactionStepResult::Executed(DbExecuteResult {
+                    affected_rows: 1,
+                    last_insert_id: None,
+                }),
+            ])
+        }
+
+        async fn health_check(&self) -> DbResult<DbHealth> {
+            Ok(DbHealth::healthy())
+        }
+    }
+
+    /// Simulates the in-transaction idempotency gate colliding with a
+    /// concurrently committed duplicate on the *first* attempt (no 1205
+    /// backoff): the outside pre-check sees nothing (the concurrent commit is
+    /// not yet visible outside the session row lock), the transaction's INSERT
+    /// binds the concurrently committed message id and collides on the primary
+    /// key, and the duplicate-key restore returns the existing message exactly
+    /// once — the double-write window the pre-check-once shape left open.
+    struct FirstAttemptCollisionDb {
+        transaction_calls: std::sync::atomic::AtomicUsize,
+        idempotency_queries: std::sync::atomic::AtomicUsize,
+    }
+
+    #[async_trait]
+    impl DbPlugin for FirstAttemptCollisionDb {
+        async fn query(&self, statement: DbStatement) -> DbResult<Vec<DbRow>> {
+            // Both the outside pre-check and the duplicate-key restore run
+            // find_existing_by_client_msg_id, whose SQL selects on
+            // `client_msg_id = ?`. The first call (pre-check) sees no
+            // duplicate; the second (the restore after the in-tx collision)
+            // returns the concurrently committed row.
+            if statement.sql().contains("client_msg_id = ?") {
+                let n = self
+                    .idempotency_queries
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                    + 1;
+                if n >= 2 {
+                    return Ok(vec![concurrently_committed_message_row()]);
+                }
+            }
+            Ok(Vec::new())
+        }
+
+        async fn execute(&self, _statement: DbStatement) -> DbResult<DbExecuteResult> {
+            Ok(DbExecuteResult::default())
+        }
+
+        async fn transaction(
+            &self,
+            _steps: Vec<DbTransactionStep>,
+        ) -> DbResult<Vec<DbTransactionStepResult>> {
+            self.transaction_calls
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            // The in-tx idempotency gate bound the concurrently committed
+            // message id into the INSERT, which collides on the PK and rolls
+            // the whole transaction back (no second row/event/target).
+            Err(DbError::Backend(
+                "ERROR 1062 (23000): Duplicate entry 'msg-concurrent' for key 'PRIMARY'"
+                    .to_string(),
+            ))
+        }
+
+        async fn health_check(&self) -> DbResult<DbHealth> {
+            Ok(DbHealth::healthy())
+        }
+    }
+
+    #[tokio::test]
+    async fn append_message_with_event_checks_client_msg_id_inside_the_session_lock_transaction() {
+        // R4 #1: the `client_msg_id` idempotency check must run inside the
+        // transaction, after the session row is locked, so a concurrent append
+        // that committed while this request waited on the lock is visible and
+        // routed to the duplicate-key restore instead of being double-written.
+        let db = Arc::new(StepCapturingDb::new());
+        let store = MySqlMessageStore::new(db.clone(), "dev".to_string());
+
+        let persisted = store
+            .append_message_with_event(append_message_with_event_command_with_client_msg(
+                "msg-evt-struct",
+                "client-struct",
+            ))
+            .await
+            .expect("the append-event plan builds and commits");
+
+        // No concurrent duplicate in this mock: the caller's id is returned
+        // and the new sequence flows from the in-transaction seq read.
+        assert_eq!(persisted.message_id, "msg-evt-struct");
+        assert_eq!(persisted.session_seq, 9);
+
+        let steps = db
+            .last_steps
+            .lock()
+            .await
+            .clone()
+            .expect("the message transaction plan was submitted");
+        // Step 0: the session row is locked by advancing the sequence.
+        let seq_update = match &steps[0] {
+            DbTransactionStep::Execute(statement) => statement,
+            other => panic!("expected the session-row lock at step 0, got {other:?}"),
+        };
+        assert!(
+            seq_update.sql().contains("UPDATE bcs_group_sessions SET current_msg_seq"),
+            "step 0 must lock the session row: {}",
+            seq_update.sql(),
+        );
+        // Step 1: the idempotency check runs inside the transaction, after the
+        // lock, reading `client_msg_id` and falling back to the caller's id.
+        let idempotency = match &steps[1] {
+            DbTransactionStep::Query(statement) => statement,
+            other => panic!("expected an in-tx Query at step 1, got {other:?}"),
+        };
+        assert!(
+            idempotency.sql().contains("COALESCE"),
+            "step 1 must be the in-tx idempotency gate: {}",
+            idempotency.sql(),
+        );
+        assert!(
+            idempotency.sql().contains("client_msg_id = ?"),
+            "the in-tx gate re-checks the client_msg_id: {}",
+            idempotency.sql(),
+        );
+        // Step 3: the INSERT binds its message id to step 1's result (a
+        // transaction-placeholder Null at param 0) instead of the literal
+        // caller id, so a concurrent duplicate collides on the primary key.
+        let insert = match &steps[3] {
+            DbTransactionStep::Execute(statement) => statement,
+            other => panic!("expected the INSERT at step 3, got {other:?}"),
+        };
+        assert!(
+            insert.sql().contains("INSERT INTO bcs_messages"),
+            "step 3 must be the message insert: {}",
+            insert.sql(),
+        );
+        assert!(
+            matches!(insert.params().get(0), Some(&DbValue::Null)),
+            "INSERT message_id must be bound to the in-tx idempotency gate, not a literal",
+        );
+    }
+
+    #[tokio::test]
+    async fn append_message_with_event_restores_a_concurrent_client_msg_id_on_first_attempt_collision() {
+        // R4 #1: a concurrent commit invisible to the outside pre-check (not
+        // yet committed when the pre-check ran, before the session row lock)
+        // surfaces inside the transaction as a primary-key collision; the
+        // duplicate-key restore returns the existing message exactly once, so
+        // no second message/event/target is written.
+        let db = Arc::new(FirstAttemptCollisionDb {
+            transaction_calls: std::sync::atomic::AtomicUsize::new(0),
+            idempotency_queries: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let store = MySqlMessageStore::new(db.clone(), "dev".to_string());
+
+        let persisted = store
+            .append_message_with_event(append_message_with_event_command_with_client_msg(
+                "msg-self",
+                "client-1",
+            ))
+            .await
+            .expect("the first-attempt collision restores the concurrent message");
+
+        assert_eq!(
+            persisted.message_id, "msg-concurrent",
+            "the concurrently committed message is restored, not double-written",
+        );
+        assert_eq!(persisted.session_seq, 42);
+        assert_eq!(
+            db.transaction_calls.load(std::sync::atomic::Ordering::Relaxed),
+            1,
+            "a 1062 collision is not retried; exactly one transaction attempt",
+        );
+        assert_eq!(
+            db.idempotency_queries.load(std::sync::atomic::Ordering::Relaxed),
+            2,
+            "the pre-check (miss) and the duplicate-key restore (hit) re-ran the lookup",
         );
     }

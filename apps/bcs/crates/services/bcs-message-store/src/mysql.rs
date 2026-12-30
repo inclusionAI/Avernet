@@ -77,12 +77,10 @@ pub struct MySqlMessageStore {
 }
 
 impl MySqlMessageStore {
-    /// Idempotency lookup for a message's `client_msg_id`; `None` for messages
-    /// without one. Re-run before every bounded append attempt: after a
-    /// confirmed 1205/1213 rollback a concurrent commit of the same key may
-    /// land during the backoff, and replaying the byte-identical INSERT
-    /// (a fresh `message_id`; no unique key guards `client_msg_id`) would
-    /// otherwise write a second row.
+    /// Idempotency lookup for a message's `client_msg_id` (`None` when absent).
+    /// Re-run before every bounded attempt; the in-transaction gate is the
+    /// correctness boundary — this lookup is a fast path that short-circuits an
+    /// already-committed duplicate without a transaction.
     async fn find_existing_by_client_msg_id(
         &self,
         msg: &NewMessage,
@@ -459,40 +457,53 @@ impl MessageRepoPort for MySqlMessageStore {
                 "message Event does not match the persisted logical message".to_string(),
             ));
         }
-        // The `client_msg_id` idempotency lookup is re-run before every bounded
-        // attempt in the replay loop below, not once here, so a concurrent
-        // commit of the same key during the backoff is restored instead of
-        // being double-written by the replay.
-
+        // The `client_msg_id` idempotency check is a fast-path lookup before each
+        // bounded attempt below plus an in-transaction gate in the steps below;
+        // the gate (inside the session row lock) closes the double-write window.
         let sender_type = match msg.sender_type {
             SenderType::Bot => "bot",
             SenderType::Human => "human",
             SenderType::System => "system",
         };
         let mut steps = vec![
+            // 0. Advance the message sequence to take the session row's
+            //    exclusive lock (held to commit); undone on any rollback.
             DbTransactionStep::Execute(DbStatement::with_params(
                 "UPDATE bcs_group_sessions SET current_msg_seq = current_msg_seq + 1 \
                  WHERE env = ? AND session_id = ?",
-                vec![
-                    DbValue::from(self.env.as_str()),
-                    DbValue::from(msg.session_id.as_str()),
-                ],
+                vec![DbValue::from(self.env.as_str()), DbValue::from(msg.session_id.as_str())],
             )),
+            // 1. Inside that lock, re-read any message already committed for this
+            //    `client_msg_id`; the read view is established here, after the lock
+            //    waited, so a concurrent duplicate is visible. COALESCE falls back to
+            //    the caller's message_id (or when `client_msg_id` is absent). The INSERT
+            //    binds this as its PK, so a concurrent duplicate collides and the
+            //    restore below returns it — no second row/event/target.
             DbTransactionStep::Query(DbStatement::with_params(
-                "SELECT current_msg_seq FROM bcs_group_sessions \
-                 WHERE env = ? AND session_id = ?",
+                "SELECT COALESCE((SELECT message_id FROM bcs_messages \
+                 WHERE env = ? AND group_id = ? AND session_id = ? AND sender_id = ? \
+                   AND client_msg_id = ? LIMIT 1), ?) AS existing_message_id",
                 vec![
-                    DbValue::from(self.env.as_str()),
-                    DbValue::from(msg.session_id.as_str()),
+                    DbValue::from(self.env.as_str()), DbValue::from(msg.group_id.as_str()),
+                    DbValue::from(msg.session_id.as_str()), DbValue::from(msg.sender_id.as_str()),
+                    DbValue::from(msg.client_msg_id.as_deref()),
+                    DbValue::from(command.message_id.as_str()),
                 ],
             )),
+            // 2. Read the new sequence (this transaction sees its own step 0).
+            DbTransactionStep::Query(DbStatement::with_params(
+                "SELECT current_msg_seq FROM bcs_group_sessions WHERE env = ? AND session_id = ?",
+                vec![DbValue::from(self.env.as_str()), DbValue::from(msg.session_id.as_str())],
+            )),
+            // 3. Insert the message; message_id from step 1 (collides on a
+            //    concurrent duplicate), session_seq from step 2.
             DbTransactionStep::Execute(DbStatement::with_transaction_params(
                 INSERT_SQL,
                 vec![
-                    DbTransactionParam::value(command.message_id.as_str()),
+                    DbTransactionParam::query_result(1, 0, "existing_message_id"),
                     DbTransactionParam::value(msg.group_id.as_str()),
                     DbTransactionParam::value(msg.session_id.as_str()),
-                    DbTransactionParam::query_result(1, 0, "current_msg_seq"),
+                    DbTransactionParam::query_result(2, 0, "current_msg_seq"),
                     DbTransactionParam::value(self.env.as_str()),
                     DbTransactionParam::value(msg.sender_id.as_str()),
                     DbTransactionParam::value(sender_type),
@@ -518,16 +529,11 @@ impl MessageRepoPort for MySqlMessageStore {
         })?;
         steps.extend(event_plan.steps);
 
-        // Re-validate the `client_msg_id` idempotency key before every bounded
-        // attempt within the shared lock-wait budget. The prior shape ran the
-        // lookup once outside the transaction and delegated to the shared
-        // replay helper, so after a confirmed 1205/1213 rollback a concurrent
-        // commit of the same `client_msg_id` during the backoff left a second
-        // row after the replayed INSERT (fresh `message_id`, no unique key on
-        // `client_msg_id`). Re-running the lookup restores the duplicate; a
-        // duplicate that wins the lookup-vs-INSERT race still surfaces as a
-        // duplicate-key error, which is also restored. Any other failure
-        // (including an ambiguous commit outcome) fails closed with no replay.
+        // Before every bounded attempt, re-run the lookup as a fast path; the
+        // in-transaction gate above (step 1) is the correctness boundary — a
+        // duplicate the pre-check misses is caught by the PK collision and
+        // restored. Any other failure (an ambiguous commit outcome) fails
+        // closed with no replay.
         let budget = bcs_db_api::LockWaitRetryBudget {
             max_attempts: GROUP_APPEND_LOCK_WAIT_RETRY_MAX_ATTEMPTS,
             backoff_ms: &GROUP_APPEND_LOCK_WAIT_RETRY_BACKOFF_MS,
@@ -540,7 +546,7 @@ impl MessageRepoPort for MySqlMessageStore {
             }
             match self.db.transaction(steps.clone()).await {
                 Ok(results) => {
-                    let session_seq = match results.get(1) {
+                    let session_seq = match results.get(2) {
                         Some(bcs_db_api::DbTransactionStepResult::Rows(rows)) => {
                             let row = rows.first().ok_or_else(|| {
                                 MessageRepoError::SessionNotFound(msg.session_id.clone())
