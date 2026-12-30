@@ -7,7 +7,7 @@ description: 运行本地或内部沙箱的 BCN Bench，按 Case 回收证据、
 
 作为独立评测 Agent，使用可信 Case 和指定策略发起评测。执行前审查 Case 中的 Python 评分代码，它会在评测环境中直接运行。不参与作答、不加入被测群、不代交。只向被测成员提供题目和授权材料，禁止发送答案或评分规则。
 
-运行对等群评测前，核对[当前版本的交卷要求](references/lifecycle.md#当前版本的对等群交卷)。
+对等群由 Runner 独立收卷。不要要求被测成员安装评测 Skill、操作评测目录或结束会话。仅按截止时间内的群消息和工件评分，保留原始 Session 状态。
 
 ## 内部沙箱评测
 
@@ -51,7 +51,7 @@ python3 scripts/bench.py run --mode local --strategy "$STRATEGY" --bench-dir "$C
 - 按 `prompts/report.md` 生成报告，包含执行结果、代码检查、真实委托与回复、带证据的失败原因、成本及证据缺口。即使超时且没有正式交付，也必须生成报告。
 - `automated` 模式：保留代码评分，只补分析报告。`llm_judge` / `hybrid`：仅当 `grading_status=awaiting_evaluation_agent` 时，按 Case 的 `LLM Judge Rubric` 评分；缺失时采用 `Grading Criteria`。评估 JSON 返回 `scores`（各维度 0～1）、`total`（按 Rubric 权重计算的 0～1 总分）、`notes`（证据和扣分依据）。`total` 必填，不自动改成维度平均；hybrid 的代码/模型权重由程序汇总。
 - 可选 `usage` 只记录评测方自身用量；`evidence_notes` 说明证据审阅范围。执行失败或跳过评分时不提交 scores/total，只生成分析报告。
-- `artifacts/transcript.json` 是原模板消息列表，`artifacts/bcn-evidence.json` 保留群身份、正式终态和原始群消息。成员工具调用来自本次精确 Session 的原始日志，不从工具结果反推。
+- `artifacts/transcript.json` 是原模板消息列表，`artifacts/bcn-evidence.json` 保留群身份、会话快照和本轮群消息。成员工具调用来自本次精确 Session 的原始日志，不从工具结果反推。
 - 执行以下命令保存评测结果与报告；方括号表示可选参数，不要原样输入：
 
   ```bash

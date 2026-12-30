@@ -11,6 +11,7 @@ from pathlib import Path
 
 from adapters.local.bcn import BcnAdapter
 from outputs.file import FileOutput
+from core.peer import freeze, peer_delivery
 
 
 class SandboxCLI(BcnAdapter):
@@ -135,6 +136,14 @@ def capture(job, members, output, client, strategy="manager-worker"):
                 raise ValueError('BCS Session identity mismatch')
             bundle['session'] = state
             status = state.get('status')
+            if strategy == 'peer-to-peer' and status in ('running', 'completed') and not state.get('error_message'):
+                remaining = deadline - time.time()
+                if remaining <= 0:
+                    bundle.update(execution_status='completed', peer_cutoff_ms=int(deadline * 1000),
+                                  peer_close_reason='window')
+                    break
+                time.sleep(min(2, remaining))
+                continue
             if status == 'completed':
                 if time.time() > deadline and not (0 < (state.get('completed_at') or 0) <= deadline * 1000):
                     bundle['execution_status'] = 'timeout'
@@ -158,6 +167,14 @@ def capture(job, members, output, client, strategy="manager-worker"):
             state = bundle['session']
             fields = ('id', 'session_id', 'group_id', 'status', 'output', 'error_message', 'current_msg_seq')
             stable = bool(state) and all(state.get(k) == boundary.get(k) for k in fields)
+            if 'peer_cutoff_ms' in bundle:
+                rows = freeze(bundle['messages'], bundle['session_id'], bundle['peer_cutoff_ms'])
+                if not stable:
+                    # A late turn can change the Session while the frozen prefix is unchanged.
+                    again = read_history(client, bundle['session_id'])
+                    stable = (boundary.get('group_id') == gid and boundary.get('session_id', boundary.get('id')) == sid
+                              and rows == freeze(again, sid, bundle['peer_cutoff_ms']))
+                bundle['messages'] = rows
             if not stable:
                 bundle['collection_error'] = 'Session changed during collection'
             else:
@@ -202,9 +219,18 @@ def evaluate(directory, bundle, output):
         answer = captured_answer(bundle, strategy)
         if not answer or session.get('id') != sid or answer != session.get('output') or session.get('status') != 'completed':
             raise ValueError('Capture lacks a matching invocation result')
+    peer = strategy == 'peer-to-peer' and completed
+    if peer:
+        cutoff = int((bundle['started_at'] + job['timeout_seconds']) * 1000)
+        if (bundle.get('peer_cutoff_ms') != cutoff or bundle.get('peer_close_reason') != 'window'
+                or bundle['finished_at'] * 1000 < cutoff or session.get('status') not in ('running', 'completed')
+                or session.get('error_message')):
+            raise ValueError('Invalid peer observation window')
+        info.update(peer_cutoff_ms=cutoff, peer_close_reason='window')
+        messages = freeze(messages, sid, cutoff) if bundle['messages_complete'] is True else []
     if completed and group and not (sid and gid and sid.startswith(gid + ':') and session.get('group_id') == gid
                           and session.get('session_id', session.get('id')) == sid
-                          and session.get('status') == 'completed' and final_text(session)):
+                          and (peer or (session.get('status') == 'completed' and final_text(session)))):
         raise ValueError('Capture lacks a matching formal delivery')
     complete = bundle['messages_complete'] is True
     result = dict(execution_status=status, grading_status='skipped', score=None, max_score=1,
@@ -219,7 +245,13 @@ def evaluate(directory, bundle, output):
     transcript = build_transcript(messages, sid)
     output.write_json('artifacts/transcript.json', transcript)
     if completed:
-        output.write_text('artifacts/final.md', final_text(session))
+        final = final_text(session)
+        if peer:
+            delivery = peer_delivery(messages, info)
+            final = delivery['text'] if delivery else ''
+            result.update(peer_delivery=delivery, peer_cutoff_ms=cutoff, peer_close_reason='window')
+            bundle = dict(bundle, messages=messages, peer_answer=final)
+        output.write_text('artifacts/final.md', final)
     output.write_json('artifacts/bcn-evidence.json', dict(run=info, result=result, messages=messages, session=session))
     if completed and complete:
         kind = case['meta']['grading_type']
@@ -267,7 +299,11 @@ def render_report(bundle, result):
     if strategy == 'a2a' and bundle.get('receipt'):
         receipt = bundle['receipt']
         lines.append(f"- 直连请求：{receipt['sender']} → {receipt['target']}")
-    final = final_text(session)
+    if 'peer_cutoff_ms' in result:
+        lines.append(f"- P2P 评测窗口截止（毫秒）：{result['peer_cutoff_ms']}")
+        final = (result.get('peer_delivery') or {}).get('text', '')
+    else:
+        final = final_text(session)
     lines.extend(['', '## 收卷与评分', ''])
     if final:
         excerpt = final[:600] + ('…' if len(final) > 600 else '')

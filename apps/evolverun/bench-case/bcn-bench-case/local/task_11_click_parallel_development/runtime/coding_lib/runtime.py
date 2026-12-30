@@ -38,7 +38,8 @@ class CodingRuntime:
     def collect(self):
         evidence = self.delegate.collect()
         session = evidence['session']
-        formal = (bool(direct_answer(session)) if self.metadata.get('strategy') == 'a2a'
+        formal = ('peer_cutoff_ms' in self.metadata if self.metadata.get('strategy') == 'peer_to_peer'
+                  else bool(direct_answer(session)) if self.metadata.get('strategy') == 'a2a'
                   else bool(session.get('status') == 'completed' and session.get('output')
                             and not session.get('error_message')))
         self.output.progress('冻结本人代码与提交；多人执行自动合并后验收全部功能')

@@ -102,11 +102,26 @@ class StrategyTest(unittest.TestCase):
             out = FileOutput(root)
             with patch('inhouse_single_run.judge_environment', return_value={}), patch(
                     'inhouse_single_run.subprocess.run', side_effect=self.openclaw):
-                bundle = capture(job, members, out, client, strategy)
+                if strategy == 'peer-to-peer':
+                    with patch('inhouse.time') as clock:
+                        clock.time.side_effect = [0, 0, 600, 601]
+                        bundle = capture(job, members, out, client, strategy)
+                        clock.sleep.assert_called_once_with(2)
+                    self.assertEqual(bundle['session']['status'], 'running')
+                    self.assertEqual(bundle['peer_cutoff_ms'], 600000)
+                    self.assertFalse(any(m['timestamp'] > 600000 for m in bundle['messages']))
+                else:
+                    bundle = capture(job, members, out, client, strategy)
             self.assertEqual(bundle['execution_status'], 'completed')
             with patch('inhouse_judge.score_rubric'):
                 result = evaluate(case, bundle, FileOutput(root))
             self.assertEqual(result['breakdown']['automated']['connectivity'], expected)
+            if strategy == 'peer-to-peer':
+                replay = json.loads((out.directory / 'capture.json').read_text())
+                with patch('inhouse_judge.score_rubric'):
+                    self.assertEqual(evaluate(case, replay, FileOutput(root))['breakdown'], result['breakdown'])
+                replay.update(messages_complete=False, messages=[{}])
+                self.assertEqual(evaluate(case, replay, FileOutput(root))['grading_status'], 'skipped')
             if strategy == 'a2a':
                 bundle['response']['bot_uuid'] = 'another'
                 with self.assertRaises(ValueError):
@@ -155,9 +170,10 @@ class StrategyTest(unittest.TestCase):
         client = Mock()
         client.create.return_value = ('g','g:s')
         ack = 'BCN_ACK_abcd1234'
-        client.get.return_value = dict(id='g:s', group_id='g', status='completed', output=ack, completed_at=4)
+        client.get.return_value = dict(id='g:s', group_id='g', status='running', output=None)
         rows = [dict(sender='A', timestamp=1, role='assistant', content='BCN_PING'),
-                dict(sender='B', timestamp=2, role='assistant', content=ack)]
+                dict(sender='B', timestamp=2, role='assistant', content=ack),
+                dict(sender='A', timestamp=600001, role='assistant', content=ack)]
         client.call.return_value = rows
         members = {'driver':'A','peer':'B'}
         self.exercise('peer-to-peer', 3, members, client, 0)

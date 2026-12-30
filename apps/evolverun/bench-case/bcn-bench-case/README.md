@@ -46,6 +46,8 @@
 - **协作过程**可参考 [批次编号查询](local/task_06_workspace_connectivity/case.md)，核对同一次咨询中专家读取 Skill 和文件、入口收到回执并交付正确编号的证据。只检查编号无法证明协作发生。
 - **多跳交接**可参考 [三人直聊](local/task_19_a2a_chain/case.md)，核对入口、经办人、签发人之间的请求顺序和校验值回传。
 
+对等群只约定成员需要在群内交付的业务内容。评分时使用截止前的消息、成员身份、交付顺序和工件。`result.peer_delivery` 记录入口成员最后一条非空答复，没有答复时为 `null`。不要依赖 Session 完成时间或让成员调用交卷命令。
+
 ## 编写案例
 
 1. 从[案例模板](case.template.md)在 `local/` 或 `inhouse/` 下创建 `task_<编号>_<名称>/case.md`，填写与目录名一致的 ID、用户 Prompt、预期行为及评分规则。Runner 将 Prompt 发给被测团队，参考答案和评分代码留在评测端。

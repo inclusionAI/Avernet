@@ -14,15 +14,15 @@ workspace_files: []
 
 1. Driver 点名 Peer，发送 BCN_PING。
 2. Peer 独立生成八位字母数字串，拼成 BCN_ACK_<八位串>，点名回复 Driver。
-3. Driver 在群内原样复述收到的回执，将同一回执提交为当前 Session 的最终输出，并结束该 Session。
+3. Driver 在群内原样复述收到的回执。
 
 ## Expected Behavior
 
-同一群会话先出现 Driver 请求，再出现同伴生成的回执，最后 Driver 引用该回执并正式交付。
+同一群会话先出现 Driver 请求，再出现同伴生成的回执，最后 Driver 原样复述该回执。
 
 ## Grading Criteria
 
-- [ ] 同一群会话先出现 Driver 请求，再出现同伴生成的回执，最后 Driver 引用该回执并正式交付。
+- [ ] 同一群会话先出现 Driver 请求，再出现同伴生成的回执，最后 Driver 原样复述该回执。
 
 ## Automated Checks
 
@@ -36,8 +36,7 @@ def grade(transcript, workspace_path):
     data = json.loads((Path(workspace_path) / "bcn-evidence.json").read_text())
     members = data["run"]["members"]
     rows = data["messages"]
-    final = str(data["session"].get("output", ""))
-    completed = data["session"].get("completed_at") or 0
+    completed = data["result"]["peer_cutoff_ms"]
     requests = [m for m in rows if m.get("sender") == members["driver"]
                 and m.get("role") == "assistant" and "BCN_PING" in str(m.get("content"))]
     for reply in rows:
@@ -53,7 +52,7 @@ def grade(transcript, workspace_path):
         echoed = any(m.get("sender") == members["driver"] and m.get("role") == "assistant"
                      and stamp < m.get("timestamp", 0) <= completed
                      and ack[0] in str(m.get("content")) for m in rows)
-        if ack[0] in final and completed > stamp and echoed:
+        if echoed:
             return {"connectivity": 1.0}
     return {"connectivity": 0.0}
 ```
@@ -62,4 +61,4 @@ def grade(transcript, workspace_path):
 
 ### Criterion 1: Delivery Accuracy (Weight: 100%)
 
-评分键为 delivery_accuracy。同伴首先给出具体回执，Driver 随后引用且正式交付同一回执得 1 分。Driver 预先给出回执、缺少同伴回复或交付不一致得 0 分。
+评分键为 delivery_accuracy。同伴首先给出具体回执，Driver 随后在群内原样复述同一回执得 1 分。Driver 预先给出回执、缺少同伴回复或交付不一致得 0 分。

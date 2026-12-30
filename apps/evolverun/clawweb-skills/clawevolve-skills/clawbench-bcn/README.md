@@ -40,8 +40,17 @@ Runner 负责本轮被测 Agent 的生命周期。基础服务由使用者管理
 | --- | --- |
 | `solo` | 单个 OpenClaw Agent 直接作答，使用单成员 Profile。 |
 | `manager-worker`（默认） | Runner 将 Prompt 提交为群协作目标，管理者派工、汇总并正式收卷。 |
-| `peer-to-peer` | 成员可用 `bcs_route` 直接交接，当前版本由入口成员（Driver）[提交根 Session 的交付](references/lifecycle.md#当前版本的对等群交卷)，Runner 读取结果。 |
+| `peer-to-peer` | 成员可用 `bcs_route` 直接交接，当前版本由入口成员在群内答复，Runner 独立收卷。 |
 | `a2a` | 每位成员均可用 `bench_consult` 与本轮其他成员直聊。入口成员通过根 ChatRun 返回最终答复。 |
+
+### 对等群如何收卷
+
+自由群聊没有统一的任务结束信号。被测成员只需在群内协作和答复，无需安装评测 Skill 或主动结束 Session。
+
+- **Local** 通过各成员的 OpenClaw Gateway 查询本轮会话。全员执行结束后，连续观察至少 10 秒，期间出现新活动则重新计时。状态不明时等到案例时限。只清理本次创建的成员和临时群。
+- **Inhouse** 到达 `timeout_seconds` 后收卷，不终止远端 Bot 或群聊。Session 仍为 `running` 时也能评分。
+
+`peer_close_reason` 为 `idle`（本地空闲）或 `window`（窗口到期）。以 `peer_cutoff_ms` 为界，入口成员最后一条非空群答复作为交付候选。证据完整时，即使未作答也按案例规则评分。证据缺失或不稳定时跳过评分。
 
 ### A2A 的评测范围
 
@@ -79,7 +88,7 @@ python3 "$BENCH" run --mode local --strategy a2a --bench-dir "$CASES/task_19_a2a
 
 | 结果 | 含义 |
 | --- | --- |
-| `execution_status=completed` | 已取得该策略的正式交付。 |
+| `execution_status=completed` | P2P 表示评测窗口已收卷，业务是否成功看评分。其他策略表示已取得正式交付。 |
 | `grading_status=completed` | 评分已完成，`score` 为正式得分，0 分也是有效结果。 |
 | `grading_status=skipped` | 跳过评分，得分为空。检查执行状态、`evidence_complete`、`evidence_stable` 和 `cleanup`。例如，A2A 咨询缺少可确认的终态时，主任务可以已交付而评分跳过。 |
 | `grading_status=awaiting_evaluation_agent` | 模型评分或混合评分案例在等待独立评测 Agent 提交评分。 |

@@ -39,12 +39,10 @@ class LifecycleTest(unittest.TestCase):
         self.server = server
         server.requests = []
         server.status = 200
-        server.body = b'{"already_completed": true}'
+        server.body = b'{"terminated":true,"group_id":"g","status":"completed"}'
         self.url = f'127.0.0.1:{server.server_port}'
         (root / '.bcs/session.json').write_text(json.dumps(
             dict(token='test-session', bcs_url=f'ws://{self.url}/api/ws/bot')))
-        self.capture = root / 'capture.json'
-        self.capture.write_text(json.dumps(dict(strategy='peer-to-peer', session_id='g:a', group_id='g')))
         self.addCleanup(server.server_close)
         thread = threading.Thread(target=server.serve_forever, args=(0.01,))
         thread.start()
@@ -54,49 +52,36 @@ class LifecycleTest(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
 
-    def test_driver_auth_and_delivery(self):
-        output = self.capture.with_name('output.json')
-        output.write_text('{"summary":"已核对","amount":123}')
-        receipt = lifecycle.complete('g:a', '@' + str(output), capture=self.capture)
-        self.assertTrue(receipt['already_completed'])
+    def terminate(self):
+        client = BcnAdapter('unused', 'http://' + self.url, os.environ.copy())
+        lifecycle.terminate_group(client, 'g')
+
+    def test_cleanup_identity(self):
+        self.terminate()
         route, headers, body = self.server.requests[0]
-        self.assertEqual(route, '/api/sessions/g%3Aa/complete')
+        self.assertEqual((route, body), ('/groups/g/terminate', b''))
         self.assertEqual(headers['Authorization'], 'Bearer test-session')
-        self.assertEqual(json.loads(body), {'output': {'summary': '已核对', 'amount': 123}})
-        os.environ.update(BCN_BOT_TOKEN='override', BCN_ACTOR_BOT_ID='driver',
-                          BCS_API_BASE_URL='http://' + self.url, BCS_COOKIE='test=1')
-        lifecycle.complete('g:a', error='timeout', capture=self.capture)
-        route, headers, body = self.server.requests[1]
-        self.assertEqual(route, '/sessions/g%3Aa/complete')
+        with patch.dict(os.environ, BCN_BOT_TOKEN='override', BCN_ACTOR_BOT_ID='driver', BCS_COOKIE='test=1'):
+            self.terminate()
+        headers = self.server.requests[1][1]
         self.assertEqual(headers['Authorization'], 'Bearer override')
         self.assertEqual(headers['X-BCN-Actor-Bot-Id'], 'driver')
         self.assertEqual(headers['Cookie'], 'test=1')
-        self.assertEqual(json.loads(body), {'error': 'timeout'})
 
-    def test_local_binding_and_cleanup(self):
-        helper = self.capture.with_name('bcs_lifecycle.py')
-        helper.with_name('root-session').write_text('g:a')
-        with patch.object(lifecycle, '__file__', str(helper)):
-            lifecycle.complete('g:a', '"OK"')
-            with self.assertRaises(ValueError):
-                lifecycle.complete('g:b', '"OK"')
-        self.assertEqual(json.loads(self.server.requests[0][2]), {'output': 'OK'})
-        client = BcnAdapter('unused', 'http://' + self.url, os.environ.copy())
-        lifecycle.terminate_group(client, 'g')
-        route, headers, body = self.server.requests[1]
-        self.assertEqual((route, body), ('/groups/g/terminate', b''))
-        self.assertEqual(headers['Authorization'], 'Bearer test-session')
+    def test_cleanup_requires_business_confirmation(self):
+        for body in [dict(code='USER_NOT_LOGIN'), dict(terminated=True, group_id='other', status='completed'),
+                     dict(terminated=False, group_id='g', status='running')]:
+            self.server.body = json.dumps(body).encode()
+            with self.assertRaises(RuntimeError):
+                self.terminate()
 
     def test_fail_closed(self):
-        for sid, output in [('g:b', '{}'), ('g:a', 'not JSON')]:
-            with self.assertRaises(ValueError):
-                lifecycle.complete(sid, output, capture=self.capture)
         with patch.dict(os.environ, BCN_AUTH_MODE='agentpass-subbots'):
             with self.assertRaises(RuntimeError):
-                lifecycle.complete('g:a', '{}', capture=self.capture)
+                self.terminate()
         self.assertFalse(self.server.requests)
         for count, status in enumerate((403, 409, 302, None), 1):
             self.server.status = status
             with self.assertRaises((RuntimeError, lifecycle.http.client.RemoteDisconnected)):
-                lifecycle.complete('g:a', '{}', capture=self.capture)
+                self.terminate()
             self.assertEqual(len(self.server.requests), count)
