@@ -25,6 +25,7 @@ from agentclaw.community.core.skill_center.runtime_projection_contract import (
 from agentclaw.community.core.skill_center.services.runtime_projections.skill_runtime_delivery import (
     SkillRuntimeDelivery,
     is_recoverable_reconcile_failure,
+    is_recoverable_runtime_transport_failure,
 )
 from agentclaw.community.core.skills_pool.models import (
     PoolSkillMapping,
@@ -232,13 +233,49 @@ class PerDomainRuntimeProjection(EngineRuntimeProjection):
                         delivery_uncertain=True,
                     )
                 )
-            except Exception:
-                logger.exception(
-                    "[PerDomainRuntimeProjection] skill projection unavailable "
-                    "bot_id=%s engine=%s",
-                    plan.bot_id,
-                    plan.engine,
-                )
+            except Exception as exc:
+                # The catch-all is the path the historical ``skill projection
+                # unavailable`` ERROR storm came from: it fires for an
+                # exception that escaped the delivery boundary WITHOUT a
+                # ``SkillSetRuntimeReconcileError`` wrap (handled above) and
+                # is not one of the device-resolution errors handled above
+                # that, so the wrapper type never reaches here and a
+                # recoverable verdict can only come from classifying the raw
+                # exception itself. A classified recoverable transport
+                # failure (an adapter request deadline, or a transient
+                # adapter HTTP status) is the same one-batch WARNING as the
+                # wrapped branch above: the next batch retries the same
+                # pending mapping, so a single poorly converged batch must
+                # not become a fleet-wide ERROR storm that displaces real
+                # faults in the error counters, and the message keeps the
+                # historical ``skill projection unavailable`` prefix so the
+                # alert grouping keyed on that message keeps matching the
+                # recoverable stream. Every other exception — programming
+                # errors, hard 4xx adapter rejections, endpoint-not-found,
+                # and anything unclassified — keeps the fail-closed
+                # ``logger.exception`` below so the full traceback stays
+                # diagnosable and the historical ``skill projection
+                # unavailable`` ERROR signature is preserved byte-for-byte
+                # for an unexpected cause (only the classified recoverable
+                # failure leaves the error stream).
+                if is_recoverable_runtime_transport_failure(exc):
+                    logger.warning(
+                        "[PerDomainRuntimeProjection] skill projection "
+                        "unavailable, transient runtime failure, will "
+                        "converge at the next batch bot_id=%s engine=%s "
+                        "cause=%s msg=%s",
+                        plan.bot_id,
+                        plan.engine,
+                        type(exc).__name__,
+                        str(exc),
+                    )
+                else:
+                    logger.exception(
+                        "[PerDomainRuntimeProjection] skill projection "
+                        "unavailable bot_id=%s engine=%s",
+                        plan.bot_id,
+                        plan.engine,
+                    )
                 results.append(
                     RuntimeProjectionResult.pending(
                         code="SKILL_RUNTIME_UNAVAILABLE",

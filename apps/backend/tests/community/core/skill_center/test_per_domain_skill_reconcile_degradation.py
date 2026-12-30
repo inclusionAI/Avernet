@@ -60,6 +60,7 @@ from agentclaw.community.core.skill_center.services.runtime_projections.per_doma
 from agentclaw.community.core.skill_center.services.runtime_projections.skill_runtime_delivery import (
     SkillRuntimeDelivery,
     is_recoverable_reconcile_failure,
+    is_recoverable_runtime_transport_failure,
 )
 from agentclaw.community.core.skills_pool.models import (
     PoolSkillMapping,
@@ -518,6 +519,181 @@ async def test_unchained_wrap_without_cause_stays_fail_closed(caplog):
     ]
 
 
+def _projection_with_deliver_error(raw_error: BaseException) -> PerDomainRuntimeProjection:
+    """Drive the projection's outer catch-all with an UNWRAPPED exception.
+
+    The exception escapes ``deliver`` directly (no ``SkillSetRuntimeReconcileError``
+    wrap, no device-resolution type), so ``apply``'s catch-all ``except`` is the
+    handler that runs — the path that produces the historical ``skill
+    projection unavailable bot_id=... engine=...`` storm signature. The
+    wrap-driven and real-runtime cases above cover the wrapped and swallowed
+    paths; these cases characterize how the catch-all itself classifies the
+    exception that reaches it directly.
+    """
+
+    async def _raise_raw(**_kwargs):
+        raise raw_error
+
+    delivery = Mock()
+    delivery.deliver = AsyncMock(side_effect=_raise_raw)
+    return PerDomainRuntimeProjection(skill_delivery=delivery)
+
+
+@pytest.mark.asyncio
+async def test_unwrapped_recoverable_transport_5xx_degrades_to_warning(caplog):
+    """A recoverable adapter 5xx that escapes the delivery boundary UNWRAPPED
+    (a route that does not swallow its transport call) reaches the catch-all,
+    where the raw exception is classified the same way as a wrapped cause:
+    one WARNING naming the cause class, no ERROR record, no swallowed
+    traceback, and the same pending convergence result the next batch
+    retries against."""
+    projection = _projection_with_deliver_error(
+        DeviceAdapterHTTPStatusError(503, "baasUnavailable")
+    )
+
+    with caplog.at_level(logging.WARNING):
+        result = await projection.apply(
+            plan=_skill_only_plan(),
+            scope=_skill_scope(),
+            service_factory=Mock(),
+        )
+
+    _assert_pending_convergence(result)
+    warnings = [
+        record
+        for record in caplog.records
+        if record.levelno == logging.WARNING
+        and "[PerDomainRuntimeProjection]" in record.getMessage()
+        and "transient runtime failure, will converge at the next batch"
+        in record.getMessage()
+    ]
+    assert len(warnings) == 1, [record.getMessage() for record in caplog.records]
+    assert "bot_id=default" in warnings[0].getMessage()
+    assert "engine=openclaw" in warnings[0].getMessage()
+    assert "cause=DeviceAdapterHTTPStatusError" in warnings[0].getMessage()
+    assert "skill projection unavailable" in warnings[0].getMessage()
+    # The recoverable failure leaves the ERROR stream: no storm and no
+    # swallowed traceback for a transient.
+    assert not [record for record in caplog.records if record.levelno >= logging.ERROR]
+    assert not [record for record in caplog.records if record.exc_info is not None]
+
+
+@pytest.mark.asyncio
+async def test_unwrapped_adapter_timeout_degrades_to_warning(caplog):
+    """An adapter request deadline raised UNWRAPPED at the catch-all is in
+    the same classified recoverable transport set: WARNING downgrade, no
+    traceback, pending convergence."""
+    projection = _projection_with_deliver_error(
+        DeviceAdapterTimeoutError("publish deadline exceeded")
+    )
+
+    with caplog.at_level(logging.WARNING):
+        result = await projection.apply(
+            plan=_skill_only_plan(),
+            scope=_skill_scope(),
+            service_factory=Mock(),
+        )
+
+    _assert_pending_convergence(result)
+    warnings = [
+        record
+        for record in caplog.records
+        if "transient runtime failure, will converge at the next batch"
+        in record.getMessage()
+    ]
+    assert len(warnings) == 1
+    assert "cause=DeviceAdapterTimeoutError" in warnings[0].getMessage()
+    assert not [record for record in caplog.records if record.levelno >= logging.ERROR]
+    assert not [record for record in caplog.records if record.exc_info is not None]
+
+
+@pytest.mark.asyncio
+async def test_unwrapped_hard_rejection_4xx_keeps_error_storm_signature(caplog):
+    """Negative counterexample through the catch-all: a non-transient adapter
+    status (400) raised UNWRAPPED is a hard rejection, so it keeps the
+    fail-closed ERROR storm signature and the full traceback — it is never
+    silently downgraded."""
+    projection = _projection_with_deliver_error(
+        DeviceAdapterHTTPStatusError(400, "mapping payload rejected")
+    )
+
+    with caplog.at_level(logging.WARNING):
+        result = await projection.apply(
+            plan=_skill_only_plan(),
+            scope=_skill_scope(),
+            service_factory=Mock(),
+        )
+
+    _assert_pending_convergence(result)
+    errors = [
+        record
+        for record in caplog.records
+        if record.levelno == logging.ERROR
+        and "[PerDomainRuntimeProjection]" in record.getMessage()
+    ]
+    assert len(errors) == 1, [record.getMessage() for record in caplog.records]
+    # The historical catch-all storm signature is preserved byte-for-byte
+    # for an unexpected cause: no appended cause= suffix here, so the alert
+    # grouping keyed on the exact message keeps matching a hard rejection.
+    assert errors[0].getMessage() == (
+        "[PerDomainRuntimeProjection] skill projection unavailable "
+        "bot_id=default engine=openclaw"
+    )
+    assert errors[0].exc_info is not None
+    assert not [
+        record
+        for record in caplog.records
+        if "transient runtime failure, will converge at the next batch"
+        in record.getMessage()
+    ]
+
+
+@pytest.mark.asyncio
+async def test_unwrapped_programming_error_keeps_error_storm_signature(caplog):
+    """A programming error (``TypeError``) escaping the delivery boundary
+    UNWRAPPED is NOT a transient failure: the catch-all stays fail-closed at
+    ERROR with the exact historical ``skill projection unavailable
+    bot_id=default engine=openclaw`` storm signature and the full chained
+    traceback — the same fail-closed outcome the baseline catch-all produced
+    — so the PR never masks a programming fault behind the recoverable
+    downgrade, and the alert grouping keyed on the storm message still
+    matches an unexpected fault exactly."""
+    projection = _projection_with_deliver_error(
+        TypeError("'NoneType' object is not iterable")
+    )
+
+    with caplog.at_level(logging.WARNING):
+        result = await projection.apply(
+            plan=_skill_only_plan(),
+            scope=_skill_scope(),
+            service_factory=Mock(),
+        )
+
+    _assert_pending_convergence(result)
+    errors = [
+        record
+        for record in caplog.records
+        if record.levelno == logging.ERROR
+        and "[PerDomainRuntimeProjection]" in record.getMessage()
+    ]
+    assert len(errors) == 1, [record.getMessage() for record in caplog.records]
+    # The historical catch-all storm signature is preserved byte-for-byte
+    # for a programming error: exactly the message the observed storm
+    # aggregated on.
+    assert errors[0].getMessage() == (
+        "[PerDomainRuntimeProjection] skill projection unavailable "
+        "bot_id=default engine=openclaw"
+    )
+    assert errors[0].exc_info is not None
+    # The recoverable WARNING downgrade must not have been applied.
+    assert not [
+        record
+        for record in caplog.records
+        if "transient runtime failure, will converge at the next batch"
+        in record.getMessage()
+    ]
+
+
 def test_reconcile_classification_derives_from_underlying_cause():
     """The verdict is re-derived from the carried underlying cause, never from
     the wrapper type: a cause class carried without its chained instance
@@ -568,3 +744,40 @@ def test_reconcile_classification_derives_from_underlying_cause():
         assert not is_recoverable_reconcile_failure(_wrapped_cause(unexpected)), (
             unexpected
         )
+
+
+def test_recoverable_runtime_transport_failure_classifies_raw_exception():
+    """The catch-all companion classifier derives its verdict from the raw
+    exception itself (no wrap), and only transports the runtime treats as
+    transient qualify — device-resolution errors are absent because the
+    projection's own handlers above the catch-all already converge those."""
+    for recoverable in (
+        DeviceAdapterTimeoutError("publish deadline exceeded"),
+        DeviceAdapterHTTPStatusError(500, "internal error"),
+        DeviceAdapterHTTPStatusError(503, "baas unavailable"),
+        DeviceAdapterHTTPStatusError(429, "too many requests"),
+        DeviceAdapterHTTPStatusError(408, "request timeout"),
+        DeviceAdapterHTTPStatusError(425, "too early"),
+    ):
+        assert is_recoverable_runtime_transport_failure(recoverable), recoverable
+
+    for unexpected in (
+        TypeError("'NoneType' object is not iterable"),
+        ValueError("programming error, not a transport failure"),
+        AttributeError("no such attribute"),
+        KeyError("missing"),
+        RuntimeError("unclassified"),
+        DeviceAdapterHTTPStatusError(400, "mapping payload rejected"),
+        DeviceAdapterHTTPStatusError(404, "route missing"),
+        DeviceAdapterHTTPStatusError(422, "validation rejected"),
+        # 501 = ENGINE_SKILL_MAPPING_UNSUPPORTED (permanent): excluded from
+        # the recoverable 5xx range even though it sits in 5xx.
+        DeviceAdapterHTTPStatusError(501, "engine skill mapping unsupported"),
+        # Device-resolution errors are deliberately NOT recoverable here:
+        # the projection catches those through its own dedicated handlers
+        # above the catch-all, so they never reach this classifier.
+        DeviceOfflineError("device offline"),
+        DeviceNotBoundError("no active binding"),
+        DeviceConnectionUnavailableError("connection unavailable"),
+    ):
+        assert not is_recoverable_runtime_transport_failure(unexpected), unexpected

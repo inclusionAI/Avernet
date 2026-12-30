@@ -128,6 +128,43 @@ def is_recoverable_reconcile_failure(
     return False
 
 
+def is_recoverable_runtime_transport_failure(error: BaseException) -> bool:
+    """Whether an UNWRAPPED runtime exception is a recoverable transport failure.
+
+    Companion to ``is_recoverable_reconcile_failure`` for the projection's
+    outer catch-all: this classifies the raw exception that escaped the
+    delivery boundary WITHOUT a ``SkillSetRuntimeReconcileError`` wrap (for
+    example an adapter error raised by a delivery route that does not itself
+    swallow the transport call), the path that produces the historical
+    ``[PerDomainRuntimeProjection] skill projection unavailable`` storm
+    signature. The recoverable set here is transport-only: the adapter
+    transport's explicit request-deadline class (``DeviceAdapterTimeoutError``)
+    and an adapter HTTP status the layout probe also classifies as transient
+    (``>= 500`` or ``408``/``425``/``429``), with ``501`` excluded for the
+    same permanent ``ENGINE_SKILL_MAPPING_UNSUPPORTED`` reason as the wrapped
+    verdict. Device-resolution errors (offline / not-bound /
+    connection-unavailable) are deliberately absent: the projection catches
+    those through its own dedicated handlers placed above the catch-all, so
+    they never reach this classifier. Everything else — programming
+    errors like ``TypeError``/``ValueError``/``AttributeError``, a hard 4xx
+    adapter rejection, a not-found endpoint, or any unclassified exception —
+    answers ``False`` so the catch-all stays fail-closed at ERROR and keeps
+    the full traceback plus the historical storm signature intact.
+    """
+    if isinstance(error, DeviceAdapterTimeoutError):
+        return True
+    if isinstance(error, DeviceAdapterHTTPStatusError):
+        # 501 = ENGINE_SKILL_MAPPING_UNSUPPORTED (permanent,
+        # non-retryable): excluded from the recoverable 5xx range.
+        if error.status_code == 501:
+            return False
+        return (
+            error.status_code >= 500
+            or error.status_code in _TRANSIENT_ADAPTER_HTTP_STATUSES
+        )
+    return False
+
+
 class SkillRuntimeDelivery:
     """Deliver one resolved Skill plan without exposing layout compatibility.
 
@@ -783,4 +820,8 @@ class SkillRuntimeDelivery:
         ]
 
 
-__all__ = ["SkillRuntimeDelivery", "is_recoverable_reconcile_failure"]
+__all__ = [
+    "SkillRuntimeDelivery",
+    "is_recoverable_reconcile_failure",
+    "is_recoverable_runtime_transport_failure",
+]
