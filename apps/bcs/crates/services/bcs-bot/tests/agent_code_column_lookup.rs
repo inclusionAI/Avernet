@@ -2,6 +2,9 @@
 //! lookup, `BotCore::protect_provider_identity` enforcement on unbackfilled rows,
 //! and non-destructive `bot_info.$.agent_code` preservation on routine UPDATEs.
 
+#[path = "../../bcs-bot-store/tests/support/agent_code_backfill.rs"]
+mod agent_code_backfill;
+
 use std::sync::Arc;
 
 use bcs_bot::BotCore;
@@ -216,16 +219,9 @@ async fn provider_affiliated_unbackfilled_row_is_rejected_by_protect_provider_id
     assert_eq!(info_after_reject["agent_code"], "agent-affiliated");
 
     // Step 2 SQLite controlled backfill recovers the affiliated row.
-    db.execute(DbStatement::new(
-        "UPDATE bcs_bots \
-         SET agent_code = json_extract(bot_info, '$.agent_code') \
-         WHERE agent_code IS NULL \
-           AND json_valid(bot_info) = 1 \
-           AND json_type(bot_info, '$.agent_code') = 'text' \
-           AND json_extract(bot_info, '$.agent_code') NOT IN ('', 'null')",
-    ))
-    .await
-    .unwrap();
+    db.execute(DbStatement::new(agent_code_backfill::update(DbSqlFlavor::Sqlite)))
+        .await
+        .unwrap();
 
     assert_eq!(
         read_agent_code_col(db.as_ref(), "affiliated-legacy")
@@ -439,4 +435,10 @@ async fn repeated_ensure_bot_preserves_agent_code_column_and_json_while_protecti
         matches!(err, ServiceError::Unauthorized(ref msg) if msg.contains("Provider Bot parent identity is immutable")),
         "expected immutable provider identity error, got {err:?}",
     );
+}
+
+#[tokio::test]
+async fn sqlite_agent_code_rollout_checks_and_backfill() {
+    let (db, _, _) = sqlite_core().await;
+    agent_code_backfill::verify(db.as_ref(), DbSqlFlavor::Sqlite).await;
 }

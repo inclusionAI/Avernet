@@ -75,169 +75,173 @@ of falling back to a full table scan (on SQLite, the planner could previously us
 Run the following read-only checks on **every** target database and environment
 (`prod`, `pre`, and any standalone deployments) **before** deploying the new BCS binary.
 
+Apply the same rules on both engines. Checks 1, 2 and 4 must return zero
+before rollout. Check 3 reports differences for review. Check 5 must show
+the named index on `agent_code`.
+
+- SQL NULL permits backfill. An explicit empty column (`''`) is a legal
+  registration value. Preserve it even if JSON contains an older code.
+- Missing JSON keys, SQL NULL documents, JSON null and the empty JSON string
+  represent no identity. Leave them alone. Check the JSON type before
+  unquoting because MySQL renders JSON null as the text `null`.
+- Only copy nonblank JSON strings into SQL NULL columns, byte for byte.
+  Treat the exact lowercase string `"null"` as ambiguous. Never automatically
+  copy it or a whitespace-only value. Check 2 blocks these legacy candidates,
+  malformed JSON and unexpected identity types. Check 4 blocks ambiguous or
+  blank nonempty columns. Verify ownership against the registration source
+  and correct such rows under a reviewed work order before proceeding.
+  For confirmed absence, remove the legacy key and use SQL NULL or the
+  explicitly registered empty column. Never infer ownership by trimming.
+- MySQL uses a whitespace character class and byte comparisons to avoid
+  case folding and space padding. SQLite lists Unicode White_Space code
+  points explicitly because its default trim removes only ordinary spaces.
+
 ### 1A. MySQL / OceanBase
 
-> **Important MySQL / OceanBase Pitfall (`JSON_UNQUOTE` of JSON `null` and invalid JSON)**
->
-> On **whole-document INSERT**, `BotInfo.agent_code` uses
-> `#[serde(default, skip_serializing_if = "Option::is_none")]`, so `None` omits the
-> `"agent_code"` key from `bot_info` rather than writing JSON `null`. However,
-> **historical UPDATE paths** (before conditional `JSON_SET` omitted `$.agent_code`
-> on `None`) or legacy/external writers could still have stored `"agent_code": null`
-> in `bot_info`.
-> In MySQL / OceanBase:
-> - `JSON_EXTRACT('{"agent_code": null}', '$.agent_code')` returns a JSON `null`
->   value, which is **SQL `IS NOT NULL`**.
-> - `JSON_UNQUOTE(JSON_EXTRACT('{"agent_code": null}', '$.agent_code'))` returns
->   the 4-character string **`'null'`** (non-empty and SQL `IS NOT NULL`).
-> - Calling `JSON_EXTRACT` on malformed/non-JSON `bot_info` text raises error 3141.
->
-> Always guard with `JSON_VALID(bot_info)` and filter with
-> `JSON_TYPE(JSON_EXTRACT(bot_info, '$.agent_code')) = 'STRING'`
-> (and exclude `''` / `'null'`) so JSON `null` or corrupt rows are handled safely.
-
 ```sql
--- 1. Residual JSON-only rows that the old SQL fallback could match (MUST be 0 across all envs)
+-- 1. Residual JSON-only identities
 SELECT COUNT(*) AS residual_json_only_rows
 FROM bcs_bots
 WHERE agent_code IS NULL
-  AND JSON_VALID(bot_info)
-  AND JSON_TYPE(JSON_EXTRACT(bot_info, '$.agent_code')) = 'STRING'
-  AND JSON_UNQUOTE(JSON_EXTRACT(bot_info, '$.agent_code')) NOT IN ('', 'null');
+  AND CASE WHEN json_valid(bot_info) THEN
+       JSON_TYPE(JSON_EXTRACT(bot_info, '$.agent_code')) = 'STRING'
+       AND hex(JSON_UNQUOTE(JSON_EXTRACT(bot_info, '$.agent_code'))) <> hex('null')
+       AND JSON_UNQUOTE(JSON_EXTRACT(bot_info, '$.agent_code')) REGEXP '[^[:space:]]'
+      ELSE 0 END;
 
--- 2. Sanity check: non-NULL JSON_TYPE other than 'NULL' (MUST be 0)
-SELECT COUNT(*) AS unexpected_json_type_rows
+-- 2. Legacy candidates requiring manual review
+SELECT COUNT(*) AS review_json_rows
 FROM bcs_bots
-WHERE agent_code IS NULL
-  AND JSON_VALID(bot_info)
-  AND JSON_EXTRACT(bot_info, '$.agent_code') IS NOT NULL
-  AND JSON_TYPE(JSON_EXTRACT(bot_info, '$.agent_code')) != 'NULL';
+WHERE agent_code IS NULL AND bot_info IS NOT NULL
+  AND CASE WHEN json_valid(bot_info) THEN
+       JSON_TYPE(JSON_EXTRACT(bot_info, '$.agent_code')) NOT IN ('STRING', 'NULL')
+       OR (JSON_TYPE(JSON_EXTRACT(bot_info, '$.agent_code')) = 'STRING'
+           AND length(JSON_UNQUOTE(JSON_EXTRACT(bot_info, '$.agent_code'))) > 0 AND (hex(JSON_UNQUOTE(JSON_EXTRACT(bot_info, '$.agent_code'))) = hex('null')
+         OR JSON_UNQUOTE(JSON_EXTRACT(bot_info, '$.agent_code')) NOT REGEXP '[^[:space:]]'))
+      ELSE 1 END;
 
--- 3. Column vs JSON value mismatches (informational: does not block rollout;
---    runtime lookup uses the dedicated column, and mismatches only affect
---    control-plane display fallback if column becomes NULL on rollback)
+-- 3. Informational mismatches
 SELECT COUNT(*) AS col_json_mismatch_rows
 FROM bcs_bots
 WHERE agent_code IS NOT NULL
-  AND JSON_VALID(bot_info)
-  AND JSON_TYPE(JSON_EXTRACT(bot_info, '$.agent_code')) = 'STRING'
-  AND JSON_UNQUOTE(JSON_EXTRACT(bot_info, '$.agent_code')) != ''
-  AND agent_code != JSON_UNQUOTE(JSON_EXTRACT(bot_info, '$.agent_code'));
+  AND CASE WHEN json_valid(bot_info) THEN
+       JSON_TYPE(JSON_EXTRACT(bot_info, '$.agent_code')) = 'STRING'
+       AND length(JSON_UNQUOTE(JSON_EXTRACT(bot_info, '$.agent_code'))) > 0
+       AND hex(agent_code) <> hex(JSON_UNQUOTE(JSON_EXTRACT(bot_info, '$.agent_code')))
+      ELSE 0 END;
 
--- 4. Empty/literal-'null' column values & NOT NULL invariant checks (MUST be 0)
+-- 4. Invalid dedicated values or broken schema invariants
 SELECT COUNT(*) AS bad_column_rows
 FROM bcs_bots
-WHERE agent_code IN ('', 'null')
-   OR is_deleted IS NULL
-   OR actor_kind IS NULL;
+WHERE (length(agent_code) > 0 AND (hex(agent_code) = hex('null')
+         OR agent_code NOT REGEXP '[^[:space:]]'))
+   OR is_deleted IS NULL OR actor_kind IS NULL;
 
--- 5. Confirm idx_agent_code exists on bcs_bots
+-- 5. Verify the index
 SHOW INDEX FROM bcs_bots WHERE Key_name = 'idx_agent_code';
 ```
 
-Note: Rows where `bot_info` is a double-encoded JSON string (`JSON_TYPE(bot_info) = 'STRING'`)
-already evaluated to SQL `NULL` under `JSON_EXTRACT(b.bot_info, '$.agent_code')` in the
-previous SQL and are not affected by removing the fallback.
-
-### 1B. SQLite (Standalone / Local Mode)
-
-SQLite uses `json_valid(bot_info)`, `json_type(bot_info, '$.agent_code') = 'text'`,
-`json_extract(bot_info, '$.agent_code')`, and the baseline index name is
-**`idx_bots_agent_code`** (not `idx_agent_code`):
+### 1B. SQLite
 
 ```sql
--- 1. Residual JSON-only rows that the old SQL fallback could match (MUST be 0)
+-- 1. Residual JSON-only identities
 SELECT COUNT(*) AS residual_json_only_rows
 FROM bcs_bots
 WHERE agent_code IS NULL
-  AND json_valid(bot_info) = 1
-  AND json_type(bot_info, '$.agent_code') = 'text'
-  AND json_extract(bot_info, '$.agent_code') NOT IN ('', 'null');
+  AND CASE WHEN json_valid(bot_info) THEN
+       json_type(bot_info, '$.agent_code') = 'text'
+       AND hex(json_extract(bot_info, '$.agent_code')) <> hex('null')
+       AND trim(json_extract(bot_info, '$.agent_code'), char(9,10,11,12,13,32,133,160,5760,
+          8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) <> ''
+      ELSE 0 END;
 
--- 2. Sanity check: non-NULL json_type other than 'null' (MUST be 0)
-SELECT COUNT(*) AS unexpected_json_type_rows
+-- 2. Legacy candidates requiring manual review
+SELECT COUNT(*) AS review_json_rows
 FROM bcs_bots
-WHERE agent_code IS NULL
-  AND json_valid(bot_info) = 1
-  AND json_type(bot_info, '$.agent_code') IS NOT NULL
-  AND json_type(bot_info, '$.agent_code') != 'null';
+WHERE agent_code IS NULL AND bot_info IS NOT NULL
+  AND CASE WHEN json_valid(bot_info) THEN
+       json_type(bot_info, '$.agent_code') NOT IN ('text', 'null')
+       OR (json_type(bot_info, '$.agent_code') = 'text'
+           AND length(json_extract(bot_info, '$.agent_code')) > 0 AND (hex(json_extract(bot_info, '$.agent_code')) = hex('null')
+         OR trim(json_extract(bot_info, '$.agent_code'), char(9,10,11,12,13,32,133,160,5760,
+          8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) = ''))
+      ELSE 1 END;
 
--- 3. Column vs JSON value mismatches (informational: does not block rollout;
---    only affects control-plane display fallback if column != JSON)
+-- 3. Informational mismatches
 SELECT COUNT(*) AS col_json_mismatch_rows
 FROM bcs_bots
 WHERE agent_code IS NOT NULL
-  AND json_valid(bot_info) = 1
-  AND json_type(bot_info, '$.agent_code') = 'text'
-  AND json_extract(bot_info, '$.agent_code') != ''
-  AND agent_code != json_extract(bot_info, '$.agent_code');
+  AND CASE WHEN json_valid(bot_info) THEN
+       json_type(bot_info, '$.agent_code') = 'text'
+       AND length(json_extract(bot_info, '$.agent_code')) > 0
+       AND hex(agent_code) <> hex(json_extract(bot_info, '$.agent_code'))
+      ELSE 0 END;
 
--- 4. Empty/literal-'null' column values & NOT NULL invariant checks (MUST be 0)
+-- 4. Invalid dedicated values or broken schema invariants
 SELECT COUNT(*) AS bad_column_rows
 FROM bcs_bots
-WHERE agent_code IN ('', 'null')
-   OR is_deleted IS NULL
-   OR actor_kind IS NULL;
+WHERE (length(agent_code) > 0 AND (hex(agent_code) = hex('null')
+         OR trim(agent_code, char(9,10,11,12,13,32,133,160,5760,
+          8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) = ''))
+   OR is_deleted IS NULL OR actor_kind IS NULL;
 
--- 5. Confirm idx_bots_agent_code exists on bcs_bots
-PRAGMA index_list('bcs_bots');
--- Optional: inspect indexed columns
+-- 5. Verify the index
 PRAGMA index_info('idx_bots_agent_code');
 ```
 
----
+## Step 2: Controlled backfill
 
-## Step 2: Backfill SQL (Only if Step 1 Count > 0)
-
-If any environment reports `residual_json_only_rows > 0`, execute a reviewed
-data-correction work order **before** deploying the new binary.
+After resolving checks 2 and 4, preview check 1 candidates. Obtain a reviewed
+work order before applying the UPDATE. For large tables add the same primary
+key window to preview and UPDATE (1,000–5,000 rows per transaction).
 
 ### 2A. MySQL / OceanBase
 
 ```sql
--- Preview affected rows first
-SELECT id, env, bot_uuid, is_deleted, actor_kind,
-       JSON_UNQUOTE(JSON_EXTRACT(bot_info, '$.agent_code')) AS target_agent_code
+SELECT id, env, bot_uuid, is_deleted, actor_kind, JSON_UNQUOTE(JSON_EXTRACT(bot_info, '$.agent_code')) AS target_agent_code
 FROM bcs_bots
 WHERE agent_code IS NULL
-  AND JSON_VALID(bot_info)
-  AND JSON_TYPE(JSON_EXTRACT(bot_info, '$.agent_code')) = 'STRING'
-  AND JSON_UNQUOTE(JSON_EXTRACT(bot_info, '$.agent_code')) NOT IN ('', 'null');
+  AND CASE WHEN json_valid(bot_info) THEN
+       JSON_TYPE(JSON_EXTRACT(bot_info, '$.agent_code')) = 'STRING'
+       AND hex(JSON_UNQUOTE(JSON_EXTRACT(bot_info, '$.agent_code'))) <> hex('null')
+       AND JSON_UNQUOTE(JSON_EXTRACT(bot_info, '$.agent_code')) REGEXP '[^[:space:]]'
+      ELSE 0 END;
 
--- Backfill dedicated column (idempotent)
--- For large tables, batch by primary key `id` window (e.g. 1,000–5,000 rows per
--- transaction) using `AND id >= <start_id> AND id < <end_id>` to avoid long row
--- locks and replication lag.
 UPDATE bcs_bots
 SET agent_code = JSON_UNQUOTE(JSON_EXTRACT(bot_info, '$.agent_code'))
 WHERE agent_code IS NULL
-  AND JSON_VALID(bot_info)
-  AND JSON_TYPE(JSON_EXTRACT(bot_info, '$.agent_code')) = 'STRING'
-  AND JSON_UNQUOTE(JSON_EXTRACT(bot_info, '$.agent_code')) NOT IN ('', 'null');
+  AND CASE WHEN json_valid(bot_info) THEN
+       JSON_TYPE(JSON_EXTRACT(bot_info, '$.agent_code')) = 'STRING'
+       AND hex(JSON_UNQUOTE(JSON_EXTRACT(bot_info, '$.agent_code'))) <> hex('null')
+       AND JSON_UNQUOTE(JSON_EXTRACT(bot_info, '$.agent_code')) REGEXP '[^[:space:]]'
+      ELSE 0 END;
 ```
 
-### 2B. SQLite (Standalone / Local Mode)
+### 2B. SQLite
 
 ```sql
--- Preview affected rows first
-SELECT id, env, bot_uuid, is_deleted, actor_kind,
-       json_extract(bot_info, '$.agent_code') AS target_agent_code
+SELECT id, env, bot_uuid, is_deleted, actor_kind, json_extract(bot_info, '$.agent_code') AS target_agent_code
 FROM bcs_bots
 WHERE agent_code IS NULL
-  AND json_valid(bot_info) = 1
-  AND json_type(bot_info, '$.agent_code') = 'text'
-  AND json_extract(bot_info, '$.agent_code') NOT IN ('', 'null');
+  AND CASE WHEN json_valid(bot_info) THEN
+       json_type(bot_info, '$.agent_code') = 'text'
+       AND hex(json_extract(bot_info, '$.agent_code')) <> hex('null')
+       AND trim(json_extract(bot_info, '$.agent_code'), char(9,10,11,12,13,32,133,160,5760,
+          8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) <> ''
+      ELSE 0 END;
 
--- Backfill dedicated column (idempotent)
 UPDATE bcs_bots
 SET agent_code = json_extract(bot_info, '$.agent_code')
 WHERE agent_code IS NULL
-  AND json_valid(bot_info) = 1
-  AND json_type(bot_info, '$.agent_code') = 'text'
-  AND json_extract(bot_info, '$.agent_code') NOT IN ('', 'null');
+  AND CASE WHEN json_valid(bot_info) THEN
+       json_type(bot_info, '$.agent_code') = 'text'
+       AND hex(json_extract(bot_info, '$.agent_code')) <> hex('null')
+       AND trim(json_extract(bot_info, '$.agent_code'), char(9,10,11,12,13,32,133,160,5760,
+          8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) <> ''
+      ELSE 0 END;
 ```
 
-Re-run Step 1 verification SQL and confirm `residual_json_only_rows = 0` before proceeding.
+Re-run all Step 1 checks before deploying. A second UPDATE must affect zero rows.
 
 ---
 

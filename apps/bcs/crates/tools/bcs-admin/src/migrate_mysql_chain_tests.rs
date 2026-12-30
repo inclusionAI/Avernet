@@ -16,6 +16,9 @@ use bcs_db_migrations as migration_chain_migrations;
 #[path = "bot_policy_mysql.rs"]
 mod bot_policy_mysql;
 
+#[path = "../../../services/bcs-bot-store/tests/support/agent_code_backfill.rs"]
+mod agent_code_backfill;
+
 #[path = "../../../services/bcs-bot-store/tests/support/a2a_mysql_cases.rs"]
 mod a2a_store_contract;
 
@@ -238,6 +241,7 @@ async fn check_full_mysql_chain(db: Arc<dyn DbPlugin>, global: &MigrateGlobalArg
         assert_history_lookup_plans(db).await?;
         assert_agent_code_lookup_plans(migrated_db.clone()).await?;
         assert_agent_code_mysql_write_contract(migrated_db.clone()).await?;
+        agent_code_backfill::verify(migrated_db.as_ref(), bcs_db_api::DbSqlFlavor::Mysql).await;
         task_handle_contract::verify(migrated_db.clone(), false).await?;
         history_window_tests::verify_history_windows(global).await?;
         let records = chain_history(db).await?;
