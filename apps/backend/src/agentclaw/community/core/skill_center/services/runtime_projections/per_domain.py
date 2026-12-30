@@ -234,30 +234,38 @@ class PerDomainRuntimeProjection(EngineRuntimeProjection):
                     )
                 )
             except Exception as exc:
-                # The catch-all is the path the historical ``skill projection
-                # unavailable`` ERROR storm came from: it fires for an
-                # exception that escaped the delivery boundary WITHOUT a
+                # Defensive guard for an escape that bypasses BOTH the
+                # delivery boundary's own swallow+wrap layers: an exception
+                # that leaves ``deliver`` WITHOUT a
                 # ``SkillSetRuntimeReconcileError`` wrap (handled above) and
                 # is not one of the device-resolution errors handled above
-                # that, so the wrapper type never reaches here and a
-                # recoverable verdict can only come from classifying the raw
-                # exception itself. A classified recoverable transport
+                # this block. The production-bound ``SkillsPoolRuntime`` does
+                # not produce such an escape for a recoverable adapter
+                # timeout/5xx — it swallows those into a PENDING result
+                # inside ``publish_mappings``/``verify_mappings``/``probe``
+                # before they can propagate (see the real-runtime routing
+                # case in the degrade suite) — so the recoverable downgrade
+                # here is a guard for the routes/escapes that do NOT swallow:
+                # a delivery route that raises its transport call directly
+                # (the legacy device-sync route), a future adapter that stops
+                # swallowing, or a contract/response builder raising below the
+                # reconcile wrap. For those, a classified recoverable transport
                 # failure (an adapter request deadline, or a transient
                 # adapter HTTP status) is the same one-batch WARNING as the
-                # wrapped branch above: the next batch retries the same
-                # pending mapping, so a single poorly converged batch must
-                # not become a fleet-wide ERROR storm that displaces real
-                # faults in the error counters, and the message keeps the
-                # historical ``skill projection unavailable`` prefix so the
-                # alert grouping keyed on that message keeps matching the
-                # recoverable stream. Every other exception — programming
-                # errors, hard 4xx adapter rejections, endpoint-not-found,
-                # and anything unclassified — keeps the fail-closed
+                # wrapped branch above — the next batch retries the same
+                # pending mapping, so a single poorly converged batch must not
+                # become a fleet-wide ERROR storm that displaces real faults in
+                # the error counters — and the message keeps the historical
+                # ``skill projection unavailable`` prefix so the alert grouping
+                # keyed on that message keeps matching the recoverable stream.
+                # Every other exception — programming errors, hard 4xx
+                # adapter rejections, endpoint-not-found, and anything
+                # unclassified — keeps the fail-closed
                 # ``logger.exception`` below so the full traceback stays
                 # diagnosable and the historical ``skill projection
-                # unavailable`` ERROR signature is preserved byte-for-byte
-                # for an unexpected cause (only the classified recoverable
-                # failure leaves the error stream).
+                # unavailable`` ERROR signature is preserved byte-for-byte for
+                # an unexpected cause (only the classified recoverable failure
+                # leaves the error stream).
                 if is_recoverable_runtime_transport_failure(exc):
                     logger.warning(
                         "[PerDomainRuntimeProjection] skill projection "

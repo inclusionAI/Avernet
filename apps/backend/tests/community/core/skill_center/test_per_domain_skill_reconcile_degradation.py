@@ -240,13 +240,109 @@ def _delivery_with_real_runtime_publish(
     return delivery, pool_runtime
 
 
+class _LegacyOnlyLayouts:
+    """Layout repo answering LEGACY_ACTIVE so the mapping route does NOT own
+    delivery.
+
+    The inverse of ``_PoolLayouts``: a non-pool layout makes
+    ``runtime_uses_pool_paths`` answer ``False`` (``pool_owns_runtime=False``),
+    so with pool-only mappings and nothing retired the delivery boundary
+    routes through ``_apply_legacy_device_sync`` instead of
+    ``_apply_pool_mappings`` — a delivery route that does NOT wrap its
+    transport call in ``SkillSetRuntimeReconcileError``. That is the surface
+    on which an unwrapped recoverable transport failure actually reaches the
+    projection's outer catch-all in production, the path the stubbed
+    ``_projection_with_deliver_error`` cases below characterize in isolation.
+    """
+
+    def __init__(self) -> None:
+        self.seen_scopes = []
+
+    def get(self, scope):
+        self.seen_scopes.append(scope)
+        return BotSkillLayoutState(
+            scope=scope,
+            active_layout=SkillLayout.LEGACY,
+            target_layout=None,
+            phase=SkillLayoutPhase.LEGACY_ACTIVE,
+            migration_generation=None,
+            persisted=True,
+        )
+
+
+class _RaisingLegacyDeviceSyncFactory:
+    """``RuntimeServiceFactoryBoundary`` whose legacy ``project_skills`` raises.
+
+    The legacy device-sync route that ``_apply_legacy_device_sync`` drives does
+    not wrap its service call in ``SkillSetRuntimeReconcileError``: a transport
+    failure raised by the device-sync service escapes ``deliver`` UNWRAPPED, so
+    the projection's outer catch-all — not the reconcile-wrap branch — is the
+    classifier that runs. ``create`` returns a service whose
+    ``project_skills`` raises the recoverable adapter failure under test, so
+    the catch-all classifier runs end-to-end through the real delivery
+    boundary rather than a ``deliver`` stub.
+    """
+
+    def __init__(self, failure: BaseException) -> None:
+        self._failure = failure
+
+    def create(self, **_kwargs):
+        async def _project_skills_raises(**_inner):
+            raise self._failure
+
+        service = Mock()
+        service.project_skills = AsyncMock(side_effect=_project_skills_raises)
+        return service
+
+
+class _LegacyRoutingPoolRuntime:
+    """Pool runtime that routes the delivery boundary to the legacy device-sync
+    route ONLY.
+
+    ``apply_mappings`` raises the same ``LegacyMappingApplyRequired`` routing
+    affordance a pre-V3 adapter uses, so ``deliver`` enters
+    ``_apply_legacy_device_sync`` (the route that does not wrap its service
+    call in ``SkillSetRuntimeReconcileError``). The legacy route never calls
+    ``publish_mappings``/``verify_mappings``/``probe``, so this holder carries
+    no failure: the recoverable failure under test is raised by the legacy
+    device-sync service via ``service_factory`` below, not by this runtime.
+    """
+
+    async def apply_mappings(self, **_kwargs):
+        raise LegacyMappingApplyRequired()
+
+    async def publish_mappings(self, **_kwargs):  # pragma: no cover - legacy route
+        raise AssertionError("publish_mappings must not run on the legacy route")
+
+    async def verify_mappings(self, **_kwargs):  # pragma: no cover - legacy route
+        raise AssertionError("verify_mappings must not run on the legacy route")
+
+    async def probe(self, **_kwargs):  # pragma: no cover - legacy route
+        raise AssertionError("probe must not run on the legacy route")
+
+
+def _delivery_with_legacy_device_sync_raising() -> SkillRuntimeDelivery:
+    # The legacy route's recoverable failure comes from the device-sync
+    # service (passed through ``service_factory`` to ``apply`` below), not
+    # from the pool runtime, so this holder only routes the delivery boundary
+    # to ``_apply_legacy_device_sync`` — it carries no failure of its own.
+    return SkillRuntimeDelivery(
+        pool_runtime=_LegacyRoutingPoolRuntime(),
+        pool_layouts=_LegacyOnlyLayouts(),
+        device_contexts=Mock(
+            resolve_for_bot=Mock(return_value=SimpleNamespace(bot_type="server"))
+        ),
+        center_content=Mock(),
+    )
+
+
 def _skill_only_plan() -> SimpleNamespace:
     return SimpleNamespace(
         bot_id=_BOT_ID,
         owner_id=_OWNER_ID,
         bot={"env": "pre", "entity_id": _OWNER_ID, "active_engine": "openclaw"},
         engine="openclaw",
-        projection=SimpleNamespace(skill_mappings=(_MAPPING,)),
+        projection=SimpleNamespace(skill_mappings=(_MAPPING,), skill_assets=()),
     )
 
 
@@ -692,6 +788,61 @@ async def test_unwrapped_programming_error_keeps_error_storm_signature(caplog):
         if "transient runtime failure, will converge at the next batch"
         in record.getMessage()
     ]
+
+
+@pytest.mark.asyncio
+async def test_unwrapped_transport_failure_through_real_legacy_route_degrades_to_warning(
+    caplog,
+):
+    """End-to-end through the REAL delivery boundary: a recoverable transport
+    failure raised UNWRAPPED by a delivery route that does not swallow its
+    transport call reaches the projection's outer catch-all at the same level
+    a raw exception does — but driven through ``SkillRuntimeDelivery.deliver``
+    rather than a ``deliver`` stub.
+
+    The boundary routes here to ``_apply_legacy_device_sync`` (a non-pool
+    layout makes the mapping route NOT own delivery, pool-only mappings with
+    nothing retired, no center content), and the legacy device-sync service
+    raises an adapter request deadline. The legacy route does not wrap its
+    service call in ``SkillSetRuntimeReconcileError``, so the failure escapes
+    ``deliver`` UNWRAPPED and the catch-all — the path the storm signature
+    aggregates on — is the handler that runs. ``is_recoverable_runtime_transport_failure``
+    classifies the raw adapter deadline on the same recoverable set as the
+    wrapped branch, so the catch-all emits the one-batch WARNING carrying
+    bot_id/engine/cause with the historical ``skill projection unavailable``
+    prefix, returns the pending ``delivery_uncertain`` result the next batch
+    retries against, and leaves the ERROR stream (no ERROR record, no swallowed
+    traceback). This proves the catch-all classifier is reachable for the
+    non-swallowing routes in production without stubbing ``deliver``: the
+    scope of the defensive guard the catch-all block documents above."""
+    delivery = _delivery_with_legacy_device_sync_raising()
+    projection = PerDomainRuntimeProjection(skill_delivery=delivery)
+
+    with caplog.at_level(logging.WARNING):
+        result = await projection.apply(
+            plan=_skill_only_plan(),
+            scope=_skill_scope(),
+            service_factory=_RaisingLegacyDeviceSyncFactory(
+                DeviceAdapterTimeoutError("device-sync deadline exceeded")
+            ),
+        )
+
+    _assert_pending_convergence(result)
+    warnings = [
+        record
+        for record in caplog.records
+        if record.levelno == logging.WARNING
+        and "[PerDomainRuntimeProjection]" in record.getMessage()
+        and "transient runtime failure, will converge at the next batch"
+        in record.getMessage()
+    ]
+    assert len(warnings) == 1, [record.getMessage() for record in caplog.records]
+    assert "bot_id=default" in warnings[0].getMessage()
+    assert "engine=openclaw" in warnings[0].getMessage()
+    assert "cause=DeviceAdapterTimeoutError" in warnings[0].getMessage()
+    assert "skill projection unavailable" in warnings[0].getMessage()
+    assert not [record for record in caplog.records if record.levelno >= logging.ERROR]
+    assert not [record for record in caplog.records if record.exc_info is not None]
 
 
 def test_reconcile_classification_derives_from_underlying_cause():
