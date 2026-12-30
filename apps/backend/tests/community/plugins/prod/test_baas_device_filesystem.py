@@ -65,7 +65,8 @@ async def test_read_file_returns_none_on_404():
 
     This is narrower than the guard it replaces, not weaker: only a *verified* 404
     becomes None, so the swallowed-401 file-loss bug stays impossible — see
-    ``test_read_file_raises_on_401`` and ``test_read_file_raises_on_5xx``.
+    ``test_read_file_raises_on_401`` and
+    ``test_read_file_classifies_5xx_as_typed_unavailability``.
     """
     from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
     err_resp = httpx.Response(
@@ -119,13 +120,21 @@ async def test_read_file_returns_none_on_json_404_that_is_not_a_proxy_error():
 
 
 @pytest.mark.asyncio
-async def test_read_file_raises_on_5xx():
+async def test_read_file_classifies_5xx_as_typed_unavailability():
     """A server failure is unavailability, not absence — it must not read as None.
 
     Collapsing it would let a caller treat an unreachable runtime as an empty file
-    and overwrite content it never managed to read.
+    and overwrite content it never managed to read. It surfaces as the typed
+    ``DeviceConnectionUnavailableError`` — same raise semantics as the raw
+    ``httpx.HTTPStatusError`` it replaces, so the read never reads as success,
+    while the routers' existing 503/502 contracts answer it instead of a
+    generic 500+ERROR crash path (observed live as a proxypass 500 on
+    /api/file/read reaching the engine-config chain as a raw exception).
     """
     from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    from agentclaw.community.core.devices.services.device_context import (
+        DeviceConnectionUnavailableError,
+    )
     for status in (500, 502, 503):
         err_resp = httpx.Response(
             status_code=status, content=b"boom",
@@ -133,7 +142,7 @@ async def test_read_file_raises_on_5xx():
         )
         transport = _make_transport(response=err_resp)
         fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
-        with pytest.raises(httpx.HTTPStatusError):
+        with pytest.raises(DeviceConnectionUnavailableError):
             await fs.read_file("/foo")
 
 

@@ -210,6 +210,11 @@ class BaasDeviceFileSystem(DeviceFileSystem):
             # promoted files at draft→verify. Translating *only* a verified
             # device-level 404 keeps that failure impossible while honouring the
             # contract — absence and unavailability stay distinguishable.
+            # Client verdicts below 500 (401/403/…) propagate raw and loud; the
+            # upstream's own server errors (>=500) surface as the typed
+            # DeviceConnectionUnavailableError instead of a raw crash, so the
+            # caller's documented transient contract (console 503/WARNING, public
+            # envelope 502) answers them instead of a generic 500.
             if e.response.status_code == 404 and not _is_proxy_routing_failure(
                 e.response
             ):
@@ -230,6 +235,20 @@ class BaasDeviceFileSystem(DeviceFileSystem):
                 raise FileTooLargeError(
                     f"File too large for a device read (HTTP 413): {file_path}"
                 ) from e
+            if e.response.status_code >= 500:
+                # The upstream (transparent proxy or the device's own file API)
+                # answered with a server error — observed live as a proxypass
+                # 500 on /api/file/read while the sandbox instance was in a
+                # restart transitional state, its /api/engine/status still
+                # 200. The device state is unknown, not confirmed offline, and
+                # the read is expected to succeed later, so classify the
+                # failure and keep it at WARNING instead of feeding the generic
+                # 500+ERROR path that flooded the alarm pipeline.
+                logger.warning(
+                    "[%s.read_file] upstream HTTP %d, classified connection unavailable: %s",
+                    type(self).__name__, e.response.status_code, file_path,
+                )
+                raise_if_unavailable(e)
             logger.error(
                 "[%s.read_file] HTTP %d: %s",
                 type(self).__name__, e.response.status_code, file_path,

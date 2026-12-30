@@ -380,7 +380,9 @@ class IdentityService(IdentityFileSnapshotPort):
         # ``DeviceFileSystemResolver._resolve_arca``),本仓库看不到也测不到,若它仍
         # 抛 404,这里兜住,避免 router 吃 500、前端打不开编辑器。等 arca 侧也按契约
         # 把 404 收敛成 None,这段 except 就该整体删掉——core 不该认识 HTTP 状态码。
-        # 非 404 的 HTTPStatusError(代理 401/沙箱 5xx 等)始终透出。
+        # 非 404 的 HTTPStatusError(代理 401 等客户端裁定)始终透出;沙箱 5xx 已在
+        # 设备文件系统层分类成 DeviceConnectionUnavailableError,同样透出,只是
+        # 类型化(映射为 502 上游依赖契约),不再以裸 500 形态冒泡。
         return await self._read_through(device_fs, file_type)
 
     @staticmethod
