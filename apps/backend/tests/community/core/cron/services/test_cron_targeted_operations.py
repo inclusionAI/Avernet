@@ -956,6 +956,89 @@ async def test_list_all_crons_caller_binding_sandbox_envelope_degraded(
         log.error.assert_called_once()
 
 
+@pytest.mark.asyncio
+async def test_list_all_crons_real_transport_seam_maps_sandbox_500_to_device_unavailable(
+    monkeypatch,
+):
+    """跨真实 transport -> relay seam 的回归用例（不 mock transport.invoke）。
+
+    上一个用例用 ``AsyncMock`` 直接让 ``transport.invoke`` 抛 ``DeviceOfflineError``，
+    只锁住了 relay 侧分类；本用例注入真实 ``CommunityDeviceAdapterTransport``，让其经
+    BaaS ``invoke_http`` 返回的 httpx 500（携带沙箱不存在信封）-> 真实
+    ``_map_status_error`` -> ``is_runtime_sandbox_unavailable_response`` -> 翻译为
+    ``DeviceOfflineError`` -> 真实 ``classify_cron_fetch_exception`` 降级为
+    ``device_unavailable`` + WARNING（无 ERROR）。任一侧（transport 翻译 / relay
+    分类）静默改坏时本用例会失败，覆盖两者之间的真实 seam。
+    """
+    import httpx
+
+    from agentclaw.community.core.cron.services import cron_relay
+    from agentclaw.community.plugins.community.device_adapter_transport import (
+        CommunityDeviceAdapterTransport,
+    )
+
+    log = MagicMock()
+    monkeypatch.setattr(cron_relay, "logger", log)
+    svc = service(caller=True, provider="local")
+    caller = dict(svc._bot_provider.get_bot.return_value)
+    personal = dict(
+        caller, bot_id="personal", bot_type="personal", call_type="owner", binding_id=2
+    )
+    svc._bot_provider.list_bots_by_owner_or_collaborator.return_value = {
+        "items": [personal, caller]
+    }
+    svc._device_provider.get_device.side_effect = lambda *, binding_id: {
+        "status": "ACTIVE", "device_provider": "local", "device_id": "sandbox"
+    }
+    # 真实 transport 的 _binding_id 读 conn_info["binding_id"]，所以 resolver 返回带
+    # binding_id 的 conn_info，让 HTTPStatusError -> DeviceOfflineError -> relay 分类
+    # 的端到端 seam 真实驱动（而非 mock invoke 抛 DeviceOfflineError）。
+    svc._resolver.resolve_for_bot.return_value = SimpleNamespace(
+        conn_info={"binding_id": 2, "engine_port": 20003}
+    )
+    svc._resolver.resolve_for_binding = MagicMock(
+        side_effect=lambda binding, *args, **kwargs: SimpleNamespace(
+            conn_info={"binding_id": binding, "engine_port": 20003}
+        )
+    )
+
+    sandbox_envelope = {
+        "success": False,
+        "message": "报错类型: 沙箱信息前置校验失败, 原始信息: sandbox info not exist",
+        "code": "11-50003",
+        "data": None,
+    }
+
+    def invoke_http(*, bind_id, **kwargs):
+        if bind_id == 99:
+            return httpx.Response(
+                500,
+                json=dict(sandbox_envelope),
+                request=httpx.Request("GET", "https://proxy.example/api/cron"),
+            )
+        return httpx.Response(
+            200,
+            json={"success": True, "data": [{"id": "personal-job"}]},
+            request=httpx.Request("GET", "https://proxy.example/api/cron"),
+        )
+
+    baas = MagicMock()
+    baas.invoke_http.side_effect = invoke_http
+    # 注入真实 transport（替换 AsyncMock），让 transport.invoke -> _map_status_error
+    # 真实驱动，跨真实 transport -> relay seam 端到端验证降级与无 ERROR 噪音。
+    svc._transport = CommunityDeviceAdapterTransport(baas)
+
+    result = await svc.list_all_crons(
+        user_id="owner", nick_name="Owner", bot_id="all", authenticated_user_id="viewer",
+    )
+
+    assert [row["id"] for row in result["data"]] == ["personal-job"]
+    assert [f["reason"] for f in result["failed_targets"]] == ["device_unavailable"]
+    output = "\n".join(call.args[0] % call.args[1:] for call in log.mock_calls if call.args)
+    assert "[list_all_crons] Device unavailable" in output
+    log.error.assert_not_called()
+
+
 
 
 @pytest.mark.asyncio
