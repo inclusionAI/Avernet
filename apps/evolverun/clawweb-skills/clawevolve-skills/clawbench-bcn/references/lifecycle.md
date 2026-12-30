@@ -10,9 +10,22 @@
 
 ## 部署与身份
 
-Local 启动方式不变。Inhouse 按 [Driver 交卷说明](../SKILL.md#对等群-driver-交卷) 部署。共享的是本次评测资源，凭据留在各 Bot 的执行环境。终端只能访问发起方目录时，不应启用不同 Bot 的 Driver 评测。
+Local 启动方式不变。Inhouse 按下方说明部署。共享的是本次评测资源，凭据留在各 Bot 的执行环境。终端只能访问发起方目录时，不应启用不同 Bot 的 Driver 评测。
 
 支持 Local 和沙箱直连 BCS 的 Bot Token 路径。沿用运行环境的 BCS 地址或 Bot 会话文件、Bot Token、Actor 和可选 Cookie。仅配置编译时默认地址、依赖办公网 OAuth 或 AgentPass 代理的环境不在此入口的支持范围内。禁止复制凭据、降级鉴权或使用发起方代交。
+
+## 当前版本的对等群交卷
+
+仅当你是本轮评测的 Driver 且已完成协作时，使用自己的 Bot 身份提交原始 JSON 交付。普通群消息不能结束 Session。Local 按临时工作区 TOOLS.md 执行。
+
+Inhouse 启动前，确认 Driver 可以执行同版 Skill 并只读访问本轮 capture.json。沿用原建群权限，发起方指定其他 Driver 时需已获 BCS 授权。Driver 在共享评测目录按当前根 Session ID 匹配对应的 bench-runs/<run_id>/capture.json，禁止按时间猜测或读取其他任务的答案。使用自定义输出目录时相应替换路径。
+
+```bash
+python3 skills/clawbench-bcn/scripts/bcs_lifecycle.py session complete "<根 Session ID>" \
+  --capture "bench-runs/<run_id>/capture.json" --output @delivery.json
+```
+
+delivery.json 是 Driver 自行准备的交付文件，内容为合法 JSON，也可直接传 JSON 字面量。不要覆盖 Runner 的结果文件。无法确认身份、会话或回执时，保留失败信息，由 Runner 查询原会话，禁止代交。
 
 ## 下线前检查
 

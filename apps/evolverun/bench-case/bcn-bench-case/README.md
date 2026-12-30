@@ -1,22 +1,21 @@
 # BCN 评测案例
 
-每个案例包含一份任务与评分规则（`case.md`），以及一套被测 Agent 的成员模板（`profiles/`）。首次验证成员间通信可运行两人直聊案例；验证文件分发与工作区 Skill 可运行批次编号查询；比较不同协作策略可运行报价选择。
+每个案例由任务与评分规则（`case.md`）和成员配置（`profiles/`）组成。环境准备、策略适用范围、启动命令及结果解读见[评测运行手册](../../clawweb-skills/clawevolve-skills/clawbench-bcn/README.md)。
 
 ## 内部沙箱案例
 
-原生 Singlebox 的动态 OpenClaw Profile 要求 `AGENTS.md`、`IDENTITY.md`、`KNOWLEDGE.md`，启动时将它们复制到成员工作区。当前 in-house Case 只需 `case.md` 和 `profiles/bots.json`。评测 Skill 用成员清单绑定角色和入口，未约定 Agent 主动读取 Case 附带的这三个文件，也不会把它们部署到已有 Bot。
-
-[in-house 主从连通性](inhouse/task_00_inhouse_connectivity/case.md)使用两个已有 Bot，通过代码和 LLM Rubric 评分。打包时将仓库 `inhouse/` 下选中的案例目录复制到沙箱包的 `bench-cases/` 下。
+除 Solo 外，使用已有 Bot。每个案例提供 `case.md` 和 `profiles/bots.json`，后者定义角色与入口。运行时绑定 Bot 身份，不向已有 Bot 部署本地工作区文件。
 
 | 沙箱案例 | 参与方式 |
 | --- | --- |
+| [主从连通性](inhouse/task_00_inhouse_connectivity/case.md) | Manager 派工，Worker 回复，Manager 汇总交付 |
 | [Solo 回执](inhouse/task_01_inhouse_solo_connectivity/case.md) | 在当前沙箱运行一个隔离的 OpenClaw 会话 |
 | [直接 A2A 回执](inhouse/task_02_inhouse_a2a_connectivity/case.md) | 当前 Bot 的脚本向第二个 Bot 发私聊 |
 | [对等群回执](inhouse/task_03_inhouse_peer_connectivity/case.md) | Driver 与同伴在新建的群内交换回执并完成交付 |
 
 ## 本地案例列表
 
-下表列出案例设计对应的策略。除 Solo 报价案例外，均使用案例目录下的默认 Profile。
+默认使用案例目录下的 `profiles/`。报价选择题以 Solo 运行时使用 `profiles-solo/`。
 
 | 案例 | 执行策略 | 成员数 | 验证内容 | 评分 |
 | --- | --- | ---: | --- | --- |
@@ -41,35 +40,17 @@
 | [18 湖边旅行日期协商](local/task_18_second_weekend_rally_travel/case.md) | solo、manager-worker、peer-to-peer、a2a | 1 或 8 | 协调日期冲突和参与安排，完成授权预订 | 代码 |
 | [19 三人直聊接力](local/task_19_a2a_chain/case.md) | a2a | 3 | 验证经办人能独立向签发人咨询，校验值逐级返回入口成员 | 代码 |
 
-## 运行批次编号查询
+## 如何选择评分证据
 
-在 Avernet 仓库根目录执行。首次使用请先完成[环境准备](../../clawweb-skills/clawevolve-skills/clawbench-bcn/README.md#环境准备)。Backend 和 BCS 已健康时可直接运行评测。
-
-```bash
-BENCH=apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/bench.py
-CASES=apps/evolverun/bench-case/bcn-bench-case/local
-python3 "$BENCH" run --mode local --strategy a2a --bench-dir "$CASES/task_06_workspace_connectivity"
-```
-
-用户问“这批货的批次编号是什么？”入口成员 lead 咨询 expert。expert 读取本地 Skill 和批次文件，返回编号，lead 随后向用户交付。该案例得 1 分要求评分器在同一次咨询中找到专家成功读取两个文件的记录，并核对回执送达和最终答案。
-
-以下为一次实测输出节选：
-
-```text
-[10:39:04] 执行结果: completed
-[10:39:05] 本次Bot已停止，端口退出检查通过
-[10:39:05] 执行代码评分
-[10:39:06] 执行=completed；评分=completed；得分=1.0
-[10:39:06] evaluation-request.json 已就绪；等待独立评测 Agent 生成报告
-```
-
-终端会打印运行目录。查看 `result.json` 可确认本次得分，`artifacts/final.md` 保存正式交付，`artifacts/transcript.json` 可用于核对成员调用和回复。详细报告另行生成。四种策略的启动命令和评分状态见[运行手册](../../clawweb-skills/clawevolve-skills/clawbench-bcn/README.md)。
+- **业务结果**可参考 [报价选择](local/task_03_quote_selection/case.md)，用同一套规则检查最终交付中的供应商、总价和交期。
+- **协作过程**可参考 [批次编号查询](local/task_06_workspace_connectivity/case.md)，核对同一次咨询中专家读取 Skill 和文件、入口收到回执并交付正确编号的证据。只检查编号无法证明协作发生。
+- **多跳交接**可参考 [三人直聊](local/task_19_a2a_chain/case.md)，核对入口、经办人、签发人之间的请求顺序和校验值回传。
 
 ## 编写案例
 
 1. 从[案例模板](case.template.md)在 `local/` 或 `inhouse/` 下创建 `task_<编号>_<名称>/case.md`，填写与目录名一致的 ID、用户 Prompt、预期行为及评分规则。Runner 将 Prompt 发给被测团队，参考答案和评分代码留在评测端。
-2. 在 `profiles/bots.json` 中声明成员。每个成员的 `source` 指向模板目录，`entry_member` 引用入口成员的 `profile` 别名。每份成员模板包含 `AGENTS.md`、`IDENTITY.md` 和 `KNOWLEDGE.md`。
-3. 将任务材料放在对应成员的 `files/` 下，业务 Skill 放在 `skills/<技能名>/SKILL.md`，填写 YAML 的 `name` 和 `description`。启动时 Runner 将整份成员目录复制到本次独立 workspace，保留相对路径。OpenClaw 自动发现工作区 Skill，无需预注册。`bots.json` 的 `skills` 字段用于声明 BCS 能力标签。Case 的 `workspace_files` 可省略，填写时仅支持空列表。
-4. 用对应运行命令加 `--check` 校验 Case 和 Profile 结构，再去掉该参数实跑。结构检查不会启动 Agent 或执行评分。
+2. 本地案例在 `profiles/bots.json` 中声明成员。每个成员的 `source` 指向模板目录，`entry_member` 引用入口成员的 `profile` 别名。每份成员模板包含 `AGENTS.md`、`IDENTITY.md` 和 `KNOWLEDGE.md`。
+3. 本地案例将任务材料放在对应成员的 `files/` 下，业务 Skill 放在 `skills/<技能名>/SKILL.md`，填写 YAML 的 `name` 和 `description`。启动时 Runner 将整份成员目录复制到本次独立 workspace，保留相对路径。OpenClaw 自动发现工作区 Skill，无需预注册。`bots.json` 的 `skills` 字段用于声明 BCS 能力标签。Case 的 `workspace_files` 可省略，填写时仅支持空列表。
+4. 本地案例可在运行命令中加 `--check` 校验 Case 和 Profile 结构，再去掉该参数实跑。结构检查不会启动 Agent 或执行评分。
 
 [批次文件](local/task_06_workspace_connectivity/profiles/expert/files/batch.json)和[配套 Skill](local/task_06_workspace_connectivity/profiles/expert/skills/receipt-check/SKILL.md)展示了资源应放置的位置。多个成员需要相同静态输入时，可分别放入各自模板；各 workspace 中的副本独立。

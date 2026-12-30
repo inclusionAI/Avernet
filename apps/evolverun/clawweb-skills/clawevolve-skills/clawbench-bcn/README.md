@@ -1,9 +1,8 @@
 # clawbench-bcn
 
-用于在本地运行 OpenClaw 单 Agent 与 BCN 多 Agent 评测。命令行负责启动被测成员、提交任务、回收证据并执行代码评分。独立评测 Agent 根据归档材料生成详细报告，并在案例需要时提供模型评分。
+支持本地和内部沙箱评测。以下为本地运行流程。命令行负责启动被测成员、提交任务、回收证据并执行代码评分。独立评测 Agent 根据归档材料生成详细报告，并在案例需要时提供模型评分。
 
 - [案例目录与编写示例](../../../bench-case/bcn-bench-case/README.md)
-- [本地运行细节](references/local.md)
 - [独立评测 Agent 操作说明](SKILL.md)
 - [BCS 命令迁移与兼容验证](references/lifecycle.md)
 
@@ -41,8 +40,17 @@ Runner 负责本轮被测 Agent 的生命周期。基础服务由使用者管理
 | --- | --- |
 | `solo` | 单个 OpenClaw Agent 直接作答，使用单成员 Profile。 |
 | `manager-worker`（默认） | Runner 将 Prompt 提交为群协作目标，管理者派工、汇总并正式收卷。 |
-| `peer-to-peer` | 成员可用 `bcs_route` 直接交接，入口成员（Driver）通过 Bench 脚本主动提交根 Session，Runner 只读取结果。 |
+| `peer-to-peer` | 成员可用 `bcs_route` 直接交接，当前版本由入口成员（Driver）[提交根 Session 的交付](references/lifecycle.md#当前版本的对等群交卷)，Runner 读取结果。 |
 | `a2a` | 每位成员均可用 `bench_consult` 与本轮其他成员直聊。入口成员通过根 ChatRun 返回最终答复。 |
+
+### A2A 的评测范围
+
+- Local 评测基于 BCS 直聊的请求与响应。调用方等待 `bench_consult` 返回，支持 A → B → C 逐级咨询。入口 A 可以继续咨询其他成员，直到 A 返回最终答复。普通任务允许零次咨询。
+- 咨询使用调用者自己的 Bot 身份，回复只返回给调用者。所有咨询共用 Case 的时间上限。若 A 正在等待 B，B 反向同步咨询 A 会被拒绝。多跳等待环同样受限。
+- 根 ChatRun 只代表 Runner 发给 A 的请求。收卷时 Runner 关闭新的咨询入口，检查已登记的调用，并尝试取消仍在运行的调用。无法确认调用终态时跳过评分。
+- Inhouse 当前验证两个 Bot 之间的一次直聊。两种环境都不验证入口答复后继续发生的异步协作，也不据此判断整个网络已空闲。跨策略得分反映各自执行方式下的任务表现，不能单独归因于通信协议。
+
+### 本地运行示例
 
 Local P2P 和 A2A 原样复制各成员的 `AGENTS.md`。如需指定交接顺序或交付格式，请在 Case 的 Prompt 或成员 Profile 中说明。
 
@@ -56,10 +64,11 @@ python3 "$BENCH" run --mode local --strategy peer-to-peer --bench-dir "$CASE"
 python3 "$BENCH" run --mode local --strategy a2a --bench-dir "$CASE"
 ```
 
-首次验证预置文件和 Skill，建议运行：
+验证预置文件和 Skill，或验证三人逐级咨询，可分别执行以下命令。
 
 ```bash
 python3 "$BENCH" run --mode local --strategy a2a --bench-dir "$CASES/task_06_workspace_connectivity"
+python3 "$BENCH" run --mode local --strategy a2a --bench-dir "$CASES/task_19_a2a_chain"
 ```
 
 默认 Profile 为案例下的 `profiles/`。添加 `--check` 仅校验案例与成员配置。使用 `--output-dir <目录>` 可更改运行输出父目录。
