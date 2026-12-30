@@ -135,6 +135,9 @@ impl DbError {
             Self::LockWaitTimeout(_) => true,
             Self::CommitFailed(_) => false,
             Self::Backend(msg) => {
+                if msg.contains("1062") || msg.contains("UNIQUE constraint failed") {
+                    return false;
+                }
                 // Matches both the driver-shaped `ERROR 1205 (HY000): ...`
                 // and access-layer-shaped `ERROR HY000 (1205): ...` forms for
                 // lock wait timeout, plus the 1213 deadlock form. Commit-path
@@ -148,6 +151,7 @@ impl DbError {
                 (is_lock_wait || is_deadlock)
                     && !msg.contains("commit mysql transaction")
                     && !msg.contains("commit transaction failed")
+                    && !msg.contains("rollback")
             }
             _ => false,
         }
