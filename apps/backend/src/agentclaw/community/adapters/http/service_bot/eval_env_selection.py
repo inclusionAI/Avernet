@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import Query
 
 
-_ENV_ID_PATTERN = r"[A-Za-z0-9_-]{1,32}"
+_ENV_ID_PATTERN = r"^[A-Za-z0-9_-]{1,32}$"
 EvalEnvQuery = Annotated[str | None, Query(pattern=_ENV_ID_PATTERN)]
 
 

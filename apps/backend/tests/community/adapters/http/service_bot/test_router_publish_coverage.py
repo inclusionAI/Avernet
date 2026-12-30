@@ -239,6 +239,15 @@ def test_binding_endpoint_exposes_lifecycle_id_as_query_only():
 
     assert parameters["eval_env_id"] == "query"
     assert "X-Eval-Env-Id" not in parameters
+    eval_env_parameter = next(
+        parameter for parameter in operation["parameters"]
+        if parameter["name"] == "eval_env_id"
+    )
+    schema = eval_env_parameter["schema"]
+    schemas = schema.get("anyOf", [schema])
+    assert any(
+        item.get("pattern") == r"^[A-Za-z0-9_-]{1,32}$" for item in schemas
+    )
 
 
 @pytest.mark.unit
