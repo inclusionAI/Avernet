@@ -186,9 +186,13 @@ Objectives are free text and get reworded between turns (the 0.49–0.59
 similarity above), so text cannot be the work's identity. A spawn may instead
 carry `key`, its unit of work's name: the dedup guard drops a spawn whose key
 matches a live or delivered agent, and retires that key when its agent fails,
-so the replacement is allowed and a second worker for live work is not. Both
-the roster and the key sets are rebuilt from agent rows at rehydrate, so a
-resumed slice enforces the same thing without any in-memory history.
+so the replacement is allowed and a second worker for live work is not. The
+retirement is per worker, not per run: a retry that delivers puts its key back
+under dedup, and a rehydrated slice subtracts every key a live or delivered row
+already holds. A spawn accepted in a turn also holds its key and objective for
+the rest of that batch, before any row exists. Both the roster and the key sets
+are rebuilt from agent rows at rehydrate, so a resumed slice enforces the same
+thing without any in-memory history.
 
 ### Worker recovery model
 

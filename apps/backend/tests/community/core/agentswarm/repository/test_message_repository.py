@@ -12,9 +12,10 @@ from __future__ import annotations
 import json
 import uuid
 from contextlib import contextmanager
+from dataclasses import asdict, replace
 
 import pytest
-from sqlalchemy import BigInteger, create_engine, update
+from sqlalchemy import BigInteger, create_engine, select, update
 from sqlalchemy.orm import sessionmaker
 
 from agentclaw.community.core.base import Base
@@ -179,6 +180,61 @@ class TestSpawnDecisionRoundTrip:
         assert [e.name for e in back.decision.agents] == ["scout", "worker"]
         assert back.decision.agents[0].output_schema == \
             original.decision.agents[0].output_schema
+
+    def test_unset_key_is_not_written_to_the_decision_row(self, msg_repo):
+        # A keyless spawn must store exactly the fields the rows written by an
+        # image without `key` carry: the older reader does
+        # `TaskEnvelope(**agent)` and raises on an unknown kwarg.
+        agent = dm.AgentId(uuid.uuid4().hex)
+        run = dm.RunId(uuid.uuid4().hex)
+        msg_repo.create(_mk_message(
+            agent, seq=1, run_id=run, role=dm.MessageRole.DECISION,
+            decision=dm.SpawnDecision(agents=(_mk_envelope("scout"),)),
+        ))
+
+        with msg_repo._db.orm_session() as session:
+            row = session.execute(
+                select(om.AcAgentSwarmMessageModel)
+                .where(om.AcAgentSwarmMessageModel.run_id == run)
+            ).scalars().first()
+            stored = json.loads(row.decision)["agents"][0]
+        assert "key" not in stored
+        assert set(stored) == {"name", "objective", "output_schema",
+                               "boundaries", "parent_goal"}
+
+    def test_key_round_trips_through_the_decision_row(self, msg_repo):
+        agent = dm.AgentId(uuid.uuid4().hex)
+        run = dm.RunId(uuid.uuid4().hex)
+        keyed = replace(_mk_envelope("scout"), key="t01-01")
+        msg_repo.create(_mk_message(
+            agent, seq=1, run_id=run, role=dm.MessageRole.DECISION,
+            decision=dm.SpawnDecision(agents=(keyed,)),
+        ))
+
+        (back,) = msg_repo.list_by_agent(run, agent, TENANT)
+
+        assert back.decision.agents[0].key == "t01-01"
+
+    def test_a_field_from_a_newer_image_does_not_break_the_decode(self, msg_repo):
+        agent = dm.AgentId(uuid.uuid4().hex)
+        run = dm.RunId(uuid.uuid4().hex)
+        msg = _mk_message(agent, seq=1, run_id=run)
+        msg_repo.create(msg)
+        with msg_repo._db.orm_session() as session:
+            session.execute(
+                update(om.AcAgentSwarmMessageModel)
+                .where(om.AcAgentSwarmMessageModel.message_id == msg.id)
+                .values(decision=json.dumps({
+                    "kind": dm.DecisionKind.SPAWN_AGENT.value,
+                    "agents": [{**asdict(_mk_envelope("scout")),
+                                "key": "t01-01",
+                                "added_by_a_newer_image": 1}],
+                })),
+            )
+
+        (back,) = msg_repo.list_by_agent(run, agent, TENANT)
+
+        assert back.decision.agents[0].key == "t01-01"
 
     def test_legacy_repr_string_agents_never_decode_silently(self, msg_repo):
         # Rows written before the symmetry fix persist each envelope as

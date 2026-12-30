@@ -25,6 +25,7 @@ from agentclaw.community.core.agentswarm.repository.agent_attempt import (
     AgentAttemptRepository,
 )
 from agentclaw.community.core.agentswarm.repository.run_dispatch import RunDispatchRepository
+from agentclaw.community.core.agentswarm.orchestration.state import RunState
 from agentclaw.community.core.agentswarm.repository.message import MessageRepository
 from agentclaw.community.core.agentswarm.repository.round import RoundRepository
 from agentclaw.community.core.agentswarm.repository.run import RunRepository
@@ -86,6 +87,43 @@ class TestPersistCompletionClaimFence:
             "artifact_key": None, "error": None,
             "attempts": 1, "token_usage": dm.TokenUsage(1, 1, 2),
         }
+
+    def test_completed_retry_clears_the_failed_key_in_slice(self, db):
+        # A failure marks the key dead so a replacement can be dispatched; once
+        # the replacement delivers, the key is live-or-delivered again and the
+        # mark must go, or a duplicate of a finished subtask is waved through
+        # for the rest of the slice.
+        run = _mk_run(goal="retire-then-deliver")
+        RunRepository(db).create(run)
+        failed = _with_key(_mk_agent(run, "a1"), "t01-01")
+        retry = _with_key(_mk_agent(run, "a2"), "t01-01")
+        retry = replace(
+            retry, task_spec=replace(retry.task_spec,
+                                     objective=failed.task_spec.objective),
+        )
+        AgentRepository(db).create(failed)
+        AgentRepository(db).create(retry)
+        epoch = self._claim(db, run)
+        store = self._store(db)
+        state = RunState(run=run)
+        state.spawned_keys = {"t01-01"}
+
+        asyncio.run(store.persist_completion(
+            {**self._completion(run, failed.agent_id),
+             "status": dm.AgentStatus.FAILED, "result": None,
+             "error": "boom"},
+            claim_epoch=epoch, state=state,
+        ))
+        assert state.dead_keys == {"t01-01"}
+        assert state.dead_objectives == {"objective-a1"}
+
+        asyncio.run(store.persist_completion(
+            self._completion(run, retry.agent_id), claim_epoch=epoch, state=state,
+        ))
+
+        assert state.dead_keys == set()
+        assert state.dead_objectives == set()
+        assert state.spawned_keys == {"t01-01"}
 
     def test_fenced_off_persist_writes_nothing_and_raises_lost_claim(self, db):
         run = _mk_run(goal="fence")
@@ -697,6 +735,59 @@ class TestRehydrate:
             attempts=3, error=error, claim_epoch=epoch,
         )
         return epoch
+
+    def test_rehydrate_keeps_a_key_its_retry_delivered(self, db):
+        # Rehydrate sees both rows: the FAILED one that retired the key and the
+        # retry that carries it and delivered. The retry wins — the subtask has
+        # a result, so a second worker for it is a duplicate again.
+        run = _mk_run(goal="rehydrate-delivered-retry")
+        RunRepository(db).create(run)
+        first = _with_key(_mk_agent(run, "a1"), "t01-01")
+        retry = replace(
+            _with_key(_mk_agent(run, "a2"), "t01-01"),
+            task_spec=replace(first.task_spec, name="a2"),
+        )
+        AgentRepository(db).create(first)
+        AgentRepository(db).create(retry)
+        epoch = self._claim(db, run)
+        assert AgentRepository(db).update_status(
+            run.run_id, first.agent_id, TENANT, dm.AgentStatus.FAILED.value,
+            attempts=3, error="boom", claim_epoch=epoch,
+        )
+        assert AgentRepository(db).update_status(
+            run.run_id, retry.agent_id, TENANT, dm.AgentStatus.COMPLETED.value,
+            attempts=1, claim_epoch=epoch,
+        )
+
+        state, _, _ = asyncio.run(self._store(db).rehydrate(run))
+
+        assert "t01-01" in state.spawned_keys
+        assert state.dead_keys == set()
+        assert state.dead_objectives == set()
+
+    def test_rehydrate_keeps_a_key_its_retry_is_still_running(self, db):
+        run = _mk_run(goal="rehydrate-live-retry")
+        RunRepository(db).create(run)
+        first = _with_key(_mk_agent(run, "a1"), "t01-01")
+        retry = _with_key(_mk_agent(run, "a2"), "t01-01")
+        AgentRepository(db).create(first)
+        AgentRepository(db).create(retry)
+        epoch = self._claim(db, run)
+        assert AgentRepository(db).update_status(
+            run.run_id, first.agent_id, TENANT, dm.AgentStatus.FAILED.value,
+            attempts=3, error="boom", claim_epoch=epoch,
+        )
+        assert AgentRepository(db).update_status(
+            run.run_id, retry.agent_id, TENANT, dm.AgentStatus.RUNNING.value,
+            attempts=1, claim_epoch=epoch,
+        )
+
+        state, _, _ = asyncio.run(self._store(db).rehydrate(run))
+
+        assert state.dead_keys == set()
+        assert asyncio.run(
+            self._store(db).in_flight_agents(run.run_id, TENANT)
+        ) == ({"name": "a2", "objective": "objective-a2", "key": "t01-01"},)
 
     def test_slice_lost_failed_resultless_agent_is_revived_and_reset_to_running(self, db):
         run = _mk_run(goal="rehydrate-slice-lost")

@@ -2,8 +2,10 @@
 SqliteDB DatabasePlugin (D19, D31, D32, tenant stamping, logical delete)."""
 from __future__ import annotations
 
+import json
 import time
 import uuid
+from dataclasses import replace
 from datetime import datetime
 
 import pytest
@@ -567,6 +569,73 @@ class TestRunRepository:
         assert dispatch_repo.count_pending_dispatches() == 2
         dispatch_repo.claim_batch("w1", None, 1, 60)
         assert dispatch_repo.count_pending_dispatches() == 1
+
+
+class TestTaskEnvelopeStorage:
+    """The stored envelope must stay readable by an image that predates `key`.
+
+    Both writers (agent rows, spawn decision messages) go through one
+    encode/decode pair, and the field is omitted when unset: rows written for a
+    keyless spawn are byte-identical to the ones the older image wrote and
+    reads. An older reader builds `TaskEnvelope(**raw)`, which raises on an
+    unknown kwarg, so an unconditional `"key": ""` would break it mid-upgrade.
+    """
+
+    def _stored(self, db, agent_id: dm.AgentId) -> dict:
+        with db.orm_session() as session:
+            row = session.execute(
+                select(om.AcAgentSwarmAgentModel).where(
+                    om.AcAgentSwarmAgentModel.agent_id == agent_id,
+                )
+            ).scalars().first()
+            return json.loads(row.task_spec)
+
+    def test_key_is_not_written_when_unset(self, db, run_repo, agent_repo):
+        run = _mk_run()
+        run_repo.create(run)
+        agent = _mk_agent(run)
+        agent_repo.create(agent)
+
+        stored = self._stored(db, agent.agent_id)
+
+        assert "key" not in stored
+        assert set(stored) == {"name", "objective", "output_schema",
+                               "boundaries", "parent_goal"}
+        assert agent_repo.get(run.run_id, agent.agent_id, TENANT_A).task_spec.key == ""
+
+    def test_key_round_trips_when_set(self, db, run_repo, agent_repo):
+        run = _mk_run()
+        run_repo.create(run)
+        agent = _mk_agent(run)
+        agent.task_spec = replace(agent.task_spec, key="t01-01")
+        agent_repo.create(agent)
+
+        assert self._stored(db, agent.agent_id)["key"] == "t01-01"
+        fetched = agent_repo.get(run.run_id, agent.agent_id, TENANT_A)
+        assert fetched.task_spec.key == "t01-01"
+
+    def test_a_field_from_a_newer_image_does_not_break_the_read(
+            self, db, run_repo, agent_repo):
+        # Rolling upgrade: the older image must not read a row it cannot parse,
+        # and neither may this one when the fleet is ahead of it.
+        run = _mk_run()
+        run_repo.create(run)
+        agent = _mk_agent(run)
+        agent_repo.create(agent)
+        with db.orm_session() as session:
+            row = session.execute(
+                select(om.AcAgentSwarmAgentModel).where(
+                    om.AcAgentSwarmAgentModel.agent_id == agent.agent_id,
+                )
+            ).scalars().first()
+            row.task_spec = json.dumps({
+                **json.loads(row.task_spec), "key": "t01-01",
+                "added_by_a_newer_image": 1,
+            })
+
+        fetched = agent_repo.get(run.run_id, agent.agent_id, TENANT_A)
+
+        assert fetched.task_spec.key == "t01-01"
 
 
 class TestAgentRepository:
