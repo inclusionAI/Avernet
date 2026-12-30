@@ -29,7 +29,7 @@ from .deployed_runtime import runtime_dir
 from .objects import digest, encode, require
 from .policy import BOT_EVALUATION_SECONDS, MountedPolicy
 from .protocols import Failure, MountRuntime, Rejected, RoundJournal, RuntimeDigest
-from .bot_access import owner_enabled, owner_request, target_address
+from .bot_access import automatic_owner, owner_request, target_address
 from .releases import identity_owner
 from .repositories import independent, resolve_independent, resolve_targets
 from .strategy_wakeup import wakeup_limit
@@ -288,16 +288,7 @@ def submit(
     )
     owner = ctx.actor.owner
     configured = cfg.bot_strategy_sources.get(owner, cfg.strategy_identity)
-    automatic = ctx.bot_only or (
-        owner_enabled(cfg)
-        and isinstance(request.get("target"), dict)
-        and request["target"].get("kind") == "bot"
-        and (
-            "strategy_ref" not in request
-            or not configured
-            or configured.partition(":")[2] != owner
-        )
-    )
+    automatic = automatic_owner(ctx, request)
     if automatic:
         request = owner_request(cfg, request)
     target = request["target"]

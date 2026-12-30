@@ -14,7 +14,7 @@ from . import (
     snapshots,
     submissions,
 )
-from .bot_access import owner_request
+from .bot_access import automatic_owner, owner_request
 from .objects import require, segment
 from .protocols import Failure
 
@@ -156,23 +156,7 @@ def _bot(target, inputs, request):
     candidate_history.options(args)
 
 
-def normalize(ctx, body):
-    require(
-        type(body.get("config_version")) is int and body["config_version"] == 1,
-        "invalid_config_version",
-    )
-    require(
-        body.keys() <= _FIELDS
-        and all(
-            isinstance(body[k], dict) for k in body.keys() - {"config_version", "name"}
-        ),
-        "invalid_task_config",
-    )
-    kind = body.get("target", {}).get("type")
-    require(kind in ("bot", "aicoding"), "invalid_task_type")
-    base = template(ctx, kind)
-    bot = kind == "bot"
-    target = base["target"] | body["target"]
+def _effective(base, body):
     inputs = base["inputs"] | body.get("inputs", {})
     strategy = base["strategy"] | body.get("strategy", {})
     require(
@@ -191,6 +175,28 @@ def normalize(ctx, body):
         if inputs.get("dataset") == "":
             inputs.pop("dataset")
         strategy = body["strategy"]
+    return strategy, inputs
+
+
+def normalize(ctx, body):
+    require(
+        type(body.get("config_version")) is int and body["config_version"] == 1,
+        "invalid_config_version",
+    )
+    require(
+        body.keys() <= _FIELDS
+        and all(
+            isinstance(body[k], dict) for k in body.keys() - {"config_version", "name"}
+        ),
+        "invalid_task_config",
+    )
+    kind = body.get("target", {}).get("type")
+    require(kind in ("bot", "aicoding"), "invalid_task_type")
+    base = template(ctx, kind)
+    bot = kind == "bot"
+    target = base["target"] | body["target"]
+    strategy, inputs = _effective(base, body)
+    ref = strategy["ref"]
     params = deepcopy(strategy.get("params", {}))
     if "goal" in strategy:
         goal = strategy["goal"]
@@ -236,7 +242,7 @@ def normalize(ctx, body):
         request["evaluation"] = evaluation
         if "early_stop" in body:
             request["early_stop"] = body["early_stop"]
-        if "delivery" in body:
+        if delivery or after_review:
             request["delivery"] = delivery
         if after_review:
             require(
@@ -250,10 +256,11 @@ def normalize(ctx, body):
         after_review = False
         budget["max_rounds"] = 1
     request["budget"] = budget
-    if ctx.bot_only:
+    automatic = automatic_owner(ctx, request)
+    if automatic:
         request = owner_request(ctx.cfg, request)
     info = catalog.resolve(ctx, ref)
-    if info["release_id"]:
+    if info["release_id"] and not automatic:
         request["release_id"] = info["release_id"]
     budget.setdefault(
         "max_rounds",
@@ -319,17 +326,11 @@ def project(ctx, body, request, policy, auto_pr):
     resolved = deepcopy(body)
     defaults = template(ctx, body["target"]["type"])
     resolved["target"] = defaults["target"] | body["target"]
-    resolved["strategy"] = {"ref": request["strategy_ref"]} | body.get("strategy", {})
-    if kind == "bot":
-        if "goal" in request["params"] and "goal" not in resolved["strategy"].get(
-            "params", {}
-        ):
-            resolved["strategy"]["goal"] = request["params"]["goal"]
-        resolved["inputs"] = defaults["inputs"] | body.get("inputs", {})
-    else:
-        resolved["inputs"] = dict(body.get("inputs", {}))
-        if "dataset" in request:
-            resolved["inputs"]["dataset"] = request["dataset"]
+    strategy, inputs = _effective(defaults, body)
+    resolved["strategy"] = deepcopy(strategy)
+    resolved["inputs"] = deepcopy(inputs)
+    if "dataset" in request:
+        resolved["inputs"]["dataset"] = request["dataset"]
     resolved["evaluation"] = {"enabled": bool(evaluation)} | request.get(
         "evaluation", {}
     )

@@ -116,11 +116,15 @@ def _project(ctx, rows, detail=False):
         reusable=bool(spec["api"].get("task_config")),
         draft_only=(spec.get("bot_experience") or {}).get("draft_only") is True,
     )
+    # Legacy standalone runs have no loop selection. They can still have
+    # a manual review or an external worker receipt.
+    selected = root if len(rows) == 1 and "selection_final" not in summary else None
     if winner and summary.get("selection_final"):
         selected = linked[winner["run_id"]]
         summary["review_status"] = views.summary(ctx, selected, linked.get)[
             "review_status"
         ]
+    if selected is not None:
         receipt = views.query_run(ctx, "delivery", {}, {}, selected)
         summary["delivery_status"] = receipt["status"]
         if detail:
@@ -185,6 +189,15 @@ def compare(ctx, q):
     for tid in ids:
         rows = _chain(_root(ctx, tid), ctx.row)
         task = _project(ctx, rows)
+        if (
+            len(rows) == 1
+            and "selection_final" not in task
+            and rows[0]["payload"]["spec"]["api"].get("mode") == "strategy_and_eval"
+        ):
+            # This is a comparison score, not a new authorization for delivery.
+            score = selection._score(rows[0])
+            if score:
+                task.update(best_candidate=score, selection_final=True)
         score = task.get("best_candidate")
         conditions = _conditions(rows)
         first = first or conditions

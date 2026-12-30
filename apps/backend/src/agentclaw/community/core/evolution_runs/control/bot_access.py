@@ -65,6 +65,21 @@ def check_owner_capacity(ctx):
         index += 1
 
 
+def automatic_owner(ctx, request):
+    cfg, owner = ctx.cfg, ctx.actor.owner
+    configured = cfg.bot_strategy_sources.get(owner, cfg.strategy_identity)
+    return ctx.bot_only or (
+        owner_enabled(cfg)
+        and isinstance(request.get("target"), dict)
+        and request["target"].get("kind") == "bot"
+        and (
+            "strategy_ref" not in request
+            or not configured
+            or configured.partition(":")[2] != owner
+        )
+    )
+
+
 def owner_request(cfg, request):
     """Fill safe defaults without granting a choice of execution principal."""
     target = request.get("target")

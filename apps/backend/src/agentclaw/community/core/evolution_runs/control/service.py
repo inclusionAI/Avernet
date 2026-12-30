@@ -205,11 +205,14 @@ class Service:
             bots,
         )
 
-    @contextmanager
     def write_lock(self, ctx):
+        return self.object_lock(ctx.objects)
+
+    @contextmanager
+    def object_lock(self, objects):
         """Serialize owner writes from both HTTP and draft reconciliation."""
         cache = self.cache()
-        lock = "rsi:control:" + digest(ctx.objects.root.encode())
+        lock = "rsi:control:" + digest(objects.root.encode())
         token = cache.acquire_lock_strict(lock, ttl=180)
         require(token, "write_busy", Failure.CONFLICT)
         try:
@@ -603,12 +606,7 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
                 Failure.CONFLICT,
             )
             saved = review(ctx, row, body, before_save=auto_pr.track)
-            try:
-                job = auto_pr.enqueue(ctx, ctx.row(row["id"]))
-            except OSError:
-                # Approval is durable and the pending index was written first.
-                job = {"status": "pending"}
-            return saved | {"delivery": job}
+            return saved | {"delivery": auto_pr.after_approval(ctx, row["id"])}
         return review(ctx, row, body)
     if op == "create_pr":
         require(
