@@ -8,7 +8,11 @@ import {
   type WorkflowBindingReleases,
   type WorkflowBindingTarget,
 } from '@/domain/taskEscortWorkflowBinding';
-import { taskEscortWorkflowBindingService as api, bindingErrorStatus } from '@/services/taskEscortWorkflowBinding';
+import {
+  taskEscortWorkflowBindingService as api,
+  bindingErrorStatus,
+  bindingRejectionHint,
+} from '@/services/taskEscortWorkflowBinding';
 import { createBindingRequestQueue } from '@/utils/taskEscortWorkflowBindingQueue';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -36,6 +40,7 @@ const notFoundHint = '未找到工作流或绑定接口，请确认 ClawWeb 部�
 
 function saveErrorMessage(error: unknown): string {
   const status = bindingErrorStatus(error);
+  if (status === 400) return bindingRejectionHint(error) ?? '绑定配置被拒绝，请刷新绑定后重试。';
   if (status === 401) return authHint;
   if (status === 403) return '无权修改此绑定，请核对你的 Bot 管理权限后刷新绑定。';
   if (status === 409) return '绑定已在别处更新，本次未保存。请刷新绑定，核对最新配置后再试。';

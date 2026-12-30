@@ -46,6 +46,7 @@ test.each([
 });
 
 test.each([
+  [400, /绑定配置被拒绝/],
   [403, /无权修改此绑定.*Bot 管理权限/],
   [500, /未能确认绑定保存/],
 ])('does not report HTTP %i as saved and requires a refresh before retry', async (saveStatus, hint) => {
