@@ -43,13 +43,12 @@ struct IdleQueue;
 struct IdleFeed;
 #[async_trait]
 impl CommandFeedPort for IdleFeed {
-    fn assign(&mut self, _: &[u32]) {}
+    fn assign(&mut self, _: &[PartitionAssignment]) {}
     async fn receive(&mut self, _: NonZeroU32, timeout: Duration) -> Result<Vec<CommandDelivery>, StoreError> {
         // The blocking-read timeout does not include all surrounding provider IO.
         tokio::time::sleep(timeout + Duration::from_millis(220)).await;
         Ok(vec![])
     }
-    async fn ack(&mut self, _: &CommandDelivery) -> Result<(), StoreError> { Ok(()) }
 }
 #[async_trait]
 impl DispatchQueuePort for IdleQueue {
@@ -89,15 +88,18 @@ async fn zero_renewal_interval_is_rejected_before_starting_a_timer() {
 
 struct BatchQueue {
     claims: Arc<AtomicUsize>,
-    acks: Arc<AtomicUsize>,
+    handled: Arc<AtomicUsize>,
 }
 struct BatchFeed {
     first: bool,
-    acks: Arc<AtomicUsize>,
+    handled: Arc<AtomicUsize>,
 }
 #[async_trait]
 impl CommandFeedPort for BatchFeed {
-    fn assign(&mut self, partitions: &[u32]) { assert_eq!(partitions, &[0]); }
+    fn assign(&mut self, assignments: &[PartitionAssignment]) {
+        assert_eq!(assignments.len(), 1);
+        assert_eq!(assignments[0].partition(), 0);
+    }
     async fn receive(&mut self, max: NonZeroU32, timeout: Duration) -> Result<Vec<CommandDelivery>, StoreError> {
         if self.first {
             self.first = false;
@@ -105,15 +107,15 @@ impl CommandFeedPort for BatchFeed {
             return Ok((0..32).map(|n| CommandDelivery {
                 hop: Default::default(), compensation: false, redelivered: false,
                 did: Did(format!("s0042.slow-claim-{n}")), backend: BackendId("test".into()),
-                consumer_generation: "test-generation".into(), opaque: format!("entry-{n}"),
+                consumer_generation: "test-generation".into(), opaque: format!("p0:1-{n}"),
             }).collect());
         }
         tokio::time::sleep(timeout).await;
         Ok(vec![])
     }
-    async fn ack(&mut self, _: &CommandDelivery) -> Result<(), StoreError> {
-        self.acks.fetch_add(1, Ordering::SeqCst);
-        Ok(())
+    fn mark_handled(&mut self, _: &CommandDelivery) -> Option<(ShardClaim, String)> {
+        self.handled.fetch_add(1, Ordering::SeqCst);
+        None
     }
 }
 #[async_trait]
@@ -128,7 +130,7 @@ impl DispatchQueuePort for BatchQueue {
     }
     async fn resume_owned(&self, _: ResumeOwnedDispatch) -> Result<ClaimOutcome, StoreError> { Ok(ClaimOutcome::NotFound) }
     async fn notifications(&self, _: PoolId, _: Instance) -> Result<Box<dyn CommandFeedPort>, StoreError> {
-        Ok(Box::new(BatchFeed { first: true, acks: self.acks.clone() }))
+        Ok(Box::new(BatchFeed { first: true, handled: self.handled.clone() }))
     }
 }
 
@@ -139,7 +141,7 @@ async fn processing_a_slow_hint_batch_does_not_starve_membership_renewal() {
     rig.config.membership_ttl = Duration::from_secs(3);
     rig.config.membership_renew = Duration::from_secs(1);
     let membership = Arc::new(TimedMembership { expires: Mutex::new(Instant::now()), renewals: AtomicUsize::new(0) });
-    let queue = Arc::new(BatchQueue { claims: Arc::new(AtomicUsize::new(0)), acks: Arc::new(AtomicUsize::new(0)) });
+    let queue = Arc::new(BatchQueue { claims: Arc::new(AtomicUsize::new(0)), handled: Arc::new(AtomicUsize::new(0)) });
     let mut ports = rig.ports();
     ports.membership = membership.clone();
     ports.queue = queue.clone();
@@ -147,7 +149,7 @@ async fn processing_a_slow_hint_batch_does_not_starve_membership_renewal() {
     let result = tokio::time::timeout(Duration::from_secs(8), engine.run()).await;
     assert!(result.is_err(), "hint handling starved renewal: {result:?}");
     assert_eq!(queue.claims.load(Ordering::SeqCst), 32);
-    assert_eq!(queue.acks.load(Ordering::SeqCst), 32);
+    assert_eq!(queue.handled.load(Ordering::SeqCst), 32);
     assert!(membership.renewals.load(Ordering::SeqCst) >= 6);
 }
 

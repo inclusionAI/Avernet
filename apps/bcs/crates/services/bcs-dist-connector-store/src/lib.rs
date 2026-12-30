@@ -12,8 +12,8 @@
 //!   entry point that opens the command feed.
 //! - [`held`]: `HeldDispatchPort` (`StoreHeldDispatch`): the holder's handle
 //!   on one claimed dispatch; every read and write it makes is fenced.
-//! - [`feed`]: `CommandFeedPort` (`StoreCommandFeed`): reads the command
-//!   stream through the consumer group `connectors`.
+//! - [`feed`]: `CommandFeedPort` (`StoreCommandFeed`): reads assigned command
+//!   stream partitions with pure-read blocking `XREAD` and in-memory cursors.
 //!
 //! Helpers and stubs:
 //!
@@ -60,7 +60,7 @@
 //!   version: 2000000003 (claimed by holder epoch 2 at 2 x 10^9, then three
 //!            more writes by either side)
 //!
-//! command stream partition (stream, read through consumer group `connectors`)
+//! command stream partition (stream, read with pure-read blocking `XREAD`)
 //!   key:   bcn:v1:cmd:<cluster>:<ns>:<pool>:p<n>
 //!          bcn:v1:cmd:c01:main:a2a:p3
 //!   entry: id 1794370950123-0, fields {"did": "s0042.7f3a9c.b21e.n2.a1"}
@@ -90,8 +90,6 @@
 //!   `disp:<did>`". Never an instruction; the document decides.
 //! - **Partition**: one of the N streams a pool's hints are spread over.
 //!   Each has one owner Connector instance, which reads it and runs its calls.
-//! - **Idle takeover**: moving hints another consumer left unacknowledged for
-//!   too long to this consumer.
 //! - **Held index**: the per-partition list of unfinished dispatches. It may
 //!   list too much, never too little (spec rule B6).
 

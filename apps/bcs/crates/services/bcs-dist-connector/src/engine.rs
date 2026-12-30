@@ -1,25 +1,25 @@
 //! The Connector's main loop and runtime control.
 //!
 //! ```text
-//! receive → claim → ack → one actor per held call
+//! receive → claim → mark_handled → one actor per held call
 //! ```
 //!
-//! A command entry is acknowledged only after the claim decision (claimed, or
-//! nothing to do) (B2). The command stream is a hint: a repeated or late entry is
-//! harmless, because the claim decides from the dispatch document (B19).
+//! Each command partition has one exclusive owner Connector. The command
+//! stream is a hint: a repeated or late entry is harmless, because the claim
+//! decides from the dispatch document (B19).
 //!
 //! Where this sits: the Worker writes a `disp` document and appends a hint to
-//! the command stream. This engine reads hints, claims the dispatch, and hands
-//! each held call to one actor (`crate::call::Call`), a spawned task that does
-//! the remote sends. The engine only probes capabilities for a potential first claim.
+//! the command stream. This engine reads hints with pure-read `XREAD`, claims
+//! the dispatch, updates its local contiguous handled cursor, and hands each
+//! held call to one actor (`crate::call::Call`), a spawned task that does the
+//! remote sends. The engine only probes capabilities for a potential first claim.
 //!
 //! Glossary:
 //! - hint: a command-stream entry naming one dispatch (`did`); "go look at
 //!   `disp:<did>`", never an instruction.
-//! - ack: "the claim decision for this hint is made", not "the call is done".
-//!   A hint that is not acked stays in the consumer group's pending list and
-//!   another Connector (or this one) takes it over when it has been idle long
-//!   enough (idle takeover).
+//! - handled cursor: the last contiguous stream ID processed on an owned
+//!   partition; passed on planned handoff so the target resumes without tail
+//!   replay.
 //! - actor: the spawned task that runs one held call for one holder
 //!   generation (holder epoch).
 //! - poke: wake an actor so it re-reads its dispatch at once instead of at
@@ -31,14 +31,14 @@
 //! - lease: this process's membership registration (who is alive).
 //! - partition owner: this process reads and runs the calls of the command
 //!   partitions it owns (see [`partitions`]); a hint of another partition is
-//!   acked without a claim.
+//!   ignored without claiming.
 //!
 //! Locks: `actors`, `lease`, `orphans` and `ownership` are plain `std`
 //! mutexes held only for a map/vector operation, never across an `.await`.
 
 mod lifecycle;
 mod partitions;
-use lifecycle::{Exit, silence_heartbeat};
+use lifecycle::Exit;
 pub use partitions::rank_candidates;
 
 use crate::call::{Call, CallStatus};
@@ -50,10 +50,10 @@ use bcs_service_api::port::dist_runtime::DistRuntimeControlPort;
 use bcs_service_api::port::repo::distributed::common::StoreError;
 use bcs_service_api::port::repo::distributed::dispatch::{
     ClaimOutcome, CommandDelivery, CommandFeedPort, DispatchClaimRequest, FirstStartCheck, HeldDispatchPort,
-    ResumeOwnedDispatch,
+    PartitionAssignment, ResumeOwnedDispatch,
 };
 use bcs_service_api::port::repo::distributed::ownership::{
-    HandoffOutcome, HandoffRequest, MembershipLease, Renewal, RuntimeRole,
+    HandoffOutcome, HandoffRequest, MembershipLease, ShardClaim,
 };
 use bcs_service_api::types::dist_runtime::{DrainOutcome, RuntimeError, RuntimeSnapshot};
 use std::collections::HashMap;
@@ -147,6 +147,10 @@ struct Inner {
     claim_gate: tokio::sync::RwLock<()>,
 }
 
+/// Bounded local claim attempts for one hint on transient store errors, so a
+/// brief blip does not fall back to a full Worker supervision sweep.
+const CLAIM_HINT_ATTEMPTS: u32 = 3;
+
 /// One Connector process: reads the command feed, claims dispatches and runs
 /// one actor per held call.
 ///
@@ -187,6 +191,14 @@ fn failed(code: &str) -> RuntimeError {
 }
 
 impl ConnectorEngine {
+    /// `true` once this instance must not claim new dispatches or partitions:
+    /// either shutting down (`draining`) or its membership lease was confirmed
+    /// lost (`Renewal::Lost`). Already-running actors keep going until they
+    /// finish (on membership loss) or yield/stop (on drain).
+    pub(super) fn cannot_claim(&self) -> bool {
+        self.inner.draining.load(Ordering::SeqCst) || self.inner.lost.load(Ordering::SeqCst)
+    }
+
     /// Builds an engine that does nothing yet; `run` starts it. Refuses
     /// (`connector_config_invalid`) a zero capacity, poll interval, minimum
     /// backoff, renewal/ownership interval or peer timeout, each of which would make
@@ -365,14 +377,18 @@ impl ConnectorEngine {
             }
             // Also after an accepted handoff, which changes ownership from
             // the control path between rounds.
-            let (version, owned) = self.owned_partitions();
+            let (version, assignments) = self.owned_assignments();
             if assigned != Some(version) {
+                let owned: Vec<u32> = assignments.iter().map(PartitionAssignment::partition).collect();
                 // Also logged once at start, so an instance owning nothing says so.
                 tracing::info!(pool = %config.pool.0, owned = ?owned, "owned partitions changed");
                 assigned = Some(version);
-                feed.assign(&owned);
+                feed.assign(&assignments);
             }
             self.reap().await;
+            if self.has_ready_recovery() && self.live() < config.max_active_calls {
+                self.recover_acquired().await;
+            }
             let free = config.max_active_calls.saturating_sub(self.live());
             // `let … else`: when `free` is zero (or does not fit a u32) the
             // `else` block runs and must leave this pass with `continue`.
@@ -387,7 +403,8 @@ impl ConnectorEngine {
             // `select!` runs both futures and drops the one that did not
             // finish. When `stop` wins, the `receive` future is dropped
             // mid-way and `continue` goes back to the draining check.
-            // Dropping the wait is safe: the feed keeps its in-flight reads.
+            // Dropping the wait is safe: the feed keeps its in-flight reads
+            // until `feed` itself is dropped on loop exit.
             let received = tokio::select! {
                 received = feed.receive(free, config.receive_timeout) => received,
                 _ = inner.stop.notified() => continue,
@@ -397,11 +414,12 @@ impl ConnectorEngine {
                     // A good read ends an outage: the next error starts again
                     // from the shortest backoff.
                     backoff = Backoff::new(&config);
+                    self.sync_feed_cursors(feed.as_mut()).await;
                     for delivery in deliveries {
-                        if inner.draining.load(Ordering::SeqCst) {
-                            // Not acked: another Connector takes it over.
-                            // The unhandled entries stay pending under this
-                            // consumer until their idle takeover.
+                        if self.cannot_claim() {
+                            // Unhandled: handled_cursor stays before this entry
+                            // so planned handoff resumes here and a lost
+                            // instance never claims further entries in the batch.
                             break;
                         }
                         self.handle(feed.as_mut(), delivery).await;
@@ -422,75 +440,112 @@ impl ConnectorEngine {
         }
     }
 
-    /// The claim decision for one hint, then the ack.
-    ///
-    /// Claim → act → ack, in that order (B2):
-    /// - `Acquired`: this process now holds the call; start an actor.
-    /// - `OwnedByMe`: this process already holds it. Poke the live actor (the
-    ///   hint usually means a reply or a cancel was written); with no live
-    ///   actor, resume the call under a new generation instead.
-    /// - `HeldByOther`, `Ended`, `NotFound`: nothing to do here. A hint can
-    ///   land on a Connector that does not hold the call, because the
-    ///   consumer group hands each entry to whichever consumer reads first.
-    ///   The owner still sees the reply or cancel at its next tick (B14).
-    ///
-    /// Every `Ok` outcome is acked. An `Err` is not: the hint stays pending
-    /// and comes back through idle takeover, here or on another Connector.
-    /// A hint that fails every time is therefore retried forever.
-    async fn handle(&self, feed: &mut dyn CommandFeedPort, delivery: CommandDelivery) {
-        let did = &delivery.did;
-        if let Err(error) = self.claim_and_run(did, "hint", Some(&delivery)).await {
-            // No decision, no ack: the hint stays pending and comes back.
-            tracing::warn!(did = %did.0, pool = %self.inner.config.pool.0,
-                partition = self.inner.ports.queue.partition_of(did), entry = %delivery.opaque,
-                consumer = %delivery.consumer_generation, ?error, "claim failed; hint left pending");
+    /// Propagates any feed-side cursor advances (e.g. `K = 0` pure-tail seed
+    /// or skipped malformed entries) into shared ownership state under
+    /// `claim_gate.read()`, skipping updates once draining or membership is lost.
+    async fn sync_feed_cursors(&self, feed: &mut dyn CommandFeedPort) {
+        let inner = &self.inner;
+        let _claiming = inner.claim_gate.read().await;
+        if self.cannot_claim() {
             return;
         }
-        // A failed ack only means the hint comes back later; the claim
-        // decision is in the dispatch document, so handling it again is
-        // harmless (B19).
-        if let Err(error) = feed.ack(&delivery).await {
-            tracing::warn!(did = %did.0, ?error, "command ack failed; the hint will be redelivered");
+        let mut ownership = lock(&inner.ownership);
+        let partitions: Vec<u32> = ownership.owned.keys().copied().collect();
+        for partition in partitions {
+            if let Some((claim, cursor)) = feed.handled_cursor(partition) {
+                ownership.record_cursor(partition, &claim, cursor);
+            }
         }
     }
 
-    /// Claims `did` as the owner of its partition and acts on the outcome
-    /// (see `handle`). A call of a partition this process does not own is
-    /// left alone: its owner reads its hints (a read started before the
-    /// partition moved can still deliver one here). `NotOwner` means the
-    /// partition moved meanwhile: it is dropped until the next round.
-    ///
-    /// `via` names what asked for the claim (`hint`, `partition_recovery`)
-    /// in the logs. Each decision is one debug line; a partition lost
-    /// mid-claim, a change of ownership, is one info line.
+    /// The claim decision for one hint, with bounded local retry on transient
+    /// store errors, followed by updating the local handled cursor under
+    /// `claim_gate.read()` when not draining or lost.
+    async fn handle(&self, feed: &mut dyn CommandFeedPort, delivery: CommandDelivery) {
+        let inner = &self.inner;
+        let did = &delivery.did;
+        let mut delay = inner.config.backoff_min.min(Duration::from_millis(50));
+        for attempt in 1..=CLAIM_HINT_ATTEMPTS {
+            let claiming = inner.claim_gate.read().await;
+            if self.cannot_claim() {
+                tracing::debug!(did = %did.0, pool = %inner.config.pool.0, via = "hint",
+                    draining = inner.draining.load(Ordering::SeqCst),
+                    lost = inner.lost.load(Ordering::SeqCst),
+                    "claim skipped: draining or membership lost");
+                return;
+            }
+            match self.claim_and_run_locked(&claiming, did, "hint", Some(&delivery)).await {
+                Ok(Some(proof)) => {
+                    if !self.cannot_claim()
+                        && let Some((feed_claim, cursor)) = feed.mark_handled(&delivery)
+                        && feed_claim == proof
+                    {
+                        lock(&inner.ownership).record_cursor(proof.shard.0, &proof, cursor);
+                    }
+                    return;
+                }
+                Ok(None) => return,
+                Err(error) => {
+                    drop(claiming);
+                    let permanent = matches!(error, StoreError::Invalid { .. } | StoreError::UnsupportedFormat { .. });
+                    if permanent || attempt == CLAIM_HINT_ATTEMPTS || self.cannot_claim() {
+                        tracing::warn!(did = %did.0, pool = %inner.config.pool.0,
+                            partition = inner.ports.queue.partition_of(did), entry = %delivery.opaque,
+                            consumer = %delivery.consumer_generation, attempts = attempt, ?error,
+                            "claim failed; handled cursor held");
+                        return;
+                    }
+                    tracing::debug!(did = %did.0, pool = %inner.config.pool.0,
+                        partition = inner.ports.queue.partition_of(did), entry = %delivery.opaque,
+                        attempt, ?error, "claim failed transiently; retrying locally");
+                    tokio::select! {
+                        () = tokio::time::sleep(delay) => {}
+                        () = inner.stop.notified() => return,
+                    }
+                    delay = delay.saturating_mul(2).min(Duration::from_millis(200));
+                }
+            }
+        }
+    }
+
+    /// Claims `did` as the owner of its partition and acts on the outcome.
     async fn claim_and_run(
         &self,
         did: &Did,
         via: &'static str,
         delivery: Option<&CommandDelivery>,
     ) -> Result<(), StoreError> {
+        let claiming = self.inner.claim_gate.read().await;
+        self.claim_and_run_locked(&claiming, did, via, delivery).await.map(|_| ())
+    }
+
+    async fn claim_and_run_locked(
+        &self,
+        _claiming: &tokio::sync::RwLockReadGuard<'_, ()>,
+        did: &Did,
+        via: &'static str,
+        delivery: Option<&CommandDelivery>,
+    ) -> Result<Option<ShardClaim>, StoreError> {
         let inner = &self.inner;
         let pool = &inner.config.pool.0;
-        // Read after the gate, so a drain that handed the partition over
-        // (holding the gate) leaves no proof behind for this claim.
-        let _claiming = inner.claim_gate.read().await;
-        if inner.draining.load(Ordering::SeqCst) {
-            // Nothing new is taken on while draining; the partition's next
-            // owner gets the re-posted hint.
-            tracing::debug!(did = %did.0, pool = %pool, via, "claim skipped: draining");
-            return Ok(());
+        if self.cannot_claim() {
+            tracing::debug!(did = %did.0, pool = %pool, via,
+                draining = inner.draining.load(Ordering::SeqCst),
+                lost = inner.lost.load(Ordering::SeqCst),
+                "claim skipped: draining or membership lost");
+            return Ok(None);
         }
         let Some(proof) = self.proof_for(did) else {
             tracing::debug!(did = %did.0, pool = %pool, via, partition = inner.ports.queue.partition_of(did),
                 "claim skipped: partition not owned here");
-            return Ok(());
+            return Ok(None);
         };
         let partition = proof.shard.0;
         let request = DispatchClaimRequest {
             did: did.clone(),
             me: inner.config.me.clone(),
             request_id: self.claim_request_id(did),
-            partition: Some(proof),
+            partition: Some(proof.clone()),
         };
         let claim = inner.observer.get().map(|observer| Claim::start(observer, did));
         let operation = inner.ports.queue.claim_with_start(request, self);
@@ -499,26 +554,32 @@ impl ConnectorEngine {
             None => operation.await?,
         };
         match outcome {
-            ClaimOutcome::Acquired(held) => self.spawn(held, via, delivery, claim).await,
+            ClaimOutcome::Acquired(held) => {
+                if self.cannot_claim() {
+                    tracing::info!(did = %did.0, pool = %pool, via,
+                        "draining or membership lost during claim; leaving call held for another Connector");
+                    return Ok(None);
+                }
+                self.spawn(held, via, delivery, claim).await;
+            }
             ClaimOutcome::OwnedByMe(holder) => {
                 if self.poke(did) {
                     tracing::debug!(did = %did.0, pool = %pool, via, partition, "claim: held here; actor poked");
                 } else {
-                    // Held by this process but no actor runs it (it died, or
-                    // a claim answer was lost): take a new generation.
                     self.resume(did.clone(), holder, "no_live_actor").await;
                 }
             }
             ClaimOutcome::NotOwner => {
                 tracing::info!(did = %did.0, pool = %pool, via, partition, "claim refused: partition moved; ownership dropped");
-                lock(&inner.ownership).lose(partition);
+                lock(&inner.ownership).lose_claim(partition, &proof);
+                return Ok(None);
             }
             ClaimOutcome::HeldByOther(holder) => tracing::debug!(did = %did.0, pool = %pool, via, partition,
                 holder = %holder.instance.node, holder_epoch = holder.epoch.0, "claim: held by another Connector"),
             ClaimOutcome::Ended => tracing::debug!(did = %did.0, pool = %pool, via, partition, "claim: dispatch already ended"),
             ClaimOutcome::NotFound => tracing::debug!(did = %did.0, pool = %pool, via, partition, "claim: dispatch not found"),
         }
-        Ok(())
+        Ok(Some(proof))
     }
 
     /// A request id unique to one claim or resume attempt of this process:
@@ -643,8 +704,8 @@ impl ConnectorEngine {
         // stays held and the partition's next owner takes it over, like the
         // calls of the actors `drain` stops.
         let mut actors = lock(&self.inner.actors);
-        if self.inner.draining.load(Ordering::SeqCst) {
-            tracing::info!(did = %did.0, pool = %pool.0, via, "draining; the call is left held for another Connector");
+        if self.cannot_claim() {
+            tracing::info!(did = %did.0, pool = %pool.0, via, "draining or membership lost; the call is left held for another Connector");
             return;
         }
         // Once per held generation. A periodic notification that just pokes
@@ -726,174 +787,6 @@ impl ConnectorEngine {
             .filter(|actor| !actor.task.is_finished())
             .count()
     }
-
-    /// Registers this instance before anything is claimed.
-    ///
-    /// A refusal (for example an invalid control address) fails the start.
-    /// Any other failure may have applied the registration, so it
-    /// is asked again (an identical registration is idempotent) until it
-    /// answers: claiming without a lease that is renewed would let the
-    /// registration expire under running calls. The retries end with the
-    /// registration's lifetime: an applied registration nobody renewed has
-    /// expired by then and this incarnation cannot register again.
-    ///
-    /// Outcomes, in short:
-    /// - `Ok`, lease stored: registered (renewed at once if it took retries);
-    /// - `Ok`, no lease: a drain started before the registration answered;
-    /// - `Err(membership_registration_refused)`: a permanent refusal;
-    /// - `Err(membership_lost)`: not confirmed within `membership_ttl`, or the
-    ///   catch-up renewal found it lost.
-    ///
-    /// A drain interrupts the retry wait through `stop`.
-    async fn register(&self) -> Result<(), RuntimeError> {
-        let inner = &self.inner;
-        let config = &inner.config;
-        let mut backoff = Backoff::new(config);
-        let started = Instant::now();
-        let mut retried = false;
-        loop {
-            if inner.draining.load(Ordering::SeqCst) {
-                return Ok(());
-            }
-            let registered = inner
-                .ports
-                .membership
-                .register(
-                    config.me.clone(),
-                    RuntimeRole::Connector,
-                    config.control_address.clone(),
-                    config.membership_ttl,
-                )
-                .await;
-            match registered {
-                Ok(lease) => {
-                    *lock(&inner.lease) = Some(lease.clone());
-                    // A drain that arrived while this call was in flight saw
-                    // no lease to mark: mark it now. Checked after the lease
-                    // is stored, so either `drain` sees the lease or this
-                    // check sees `draining`; the registration cannot miss
-                    // the mark.
-                    if inner.draining.load(Ordering::SeqCst) {
-                        if let Err(error) = inner.ports.membership.set_draining(&lease).await {
-                            tracing::warn!(?error, "could not mark the registration as draining");
-                        }
-                        return Ok(());
-                    }
-                    // A registration confirmed late keeps the lifetime of its
-                    // first attempt: renew at once instead of a period later.
-                    // (An identical retry is idempotent and does not restart
-                    // the lifetime of an earlier attempt that landed.)
-                    if retried && !self.renew().await {
-                        return Err(failed("membership_lost"));
-                    }
-                    return Ok(());
-                }
-                Err(error @ (StoreError::Invalid { .. } | StoreError::UnsupportedFormat { .. })) => {
-                    tracing::error!(?error, "membership registration refused");
-                    return Err(failed("membership_registration_refused"));
-                }
-                Err(error) => {
-                    if started.elapsed() >= config.membership_ttl {
-                        tracing::error!(?error, "membership registration not confirmed within its lifetime");
-                        return Err(failed("membership_lost"));
-                    }
-                    tracing::warn!(?error, "membership registration failed; retrying before any claim");
-                    retried = true;
-                }
-            }
-            // Retry wait; a drain's `stop` cuts it short so the draining
-            // check at the top of the loop returns promptly.
-            tokio::select! {
-                () = backoff.wait() => {}
-                () = inner.stop.notified() => {}
-            }
-        }
-    }
-
-    /// Renews the registration every `membership_renew` on its own task, so
-    /// no I/O of the main loop or of a drain (ownership rounds, recovery,
-    /// handoffs) can delay a renewal. Ends when the registration is retired,
-    /// when `run` failed, or when a renewal finds it lost (then the main loop
-    /// is told through `lost` and `stop`). Without a registration (a drain
-    /// came first) there is nothing to renew.
-    fn start_heartbeat(&self) {
-        if lock(&self.inner.lease).is_none() {
-            return;
-        }
-        let engine = self.clone();
-        let task = tokio::spawn(async move {
-            let inner = &engine.inner;
-            let period = inner.config.membership_renew;
-            let mut interval = tokio::time::interval_at(Instant::now() + period, period);
-            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-            loop {
-                interval.tick().await;
-                if inner.quiet.load(Ordering::SeqCst) {
-                    return;
-                }
-                if !engine.renew().await {
-                    inner.lost.store(true, Ordering::SeqCst);
-                    inner.stop.notify_one();
-                    inner.wake.notify_waiters();
-                    return;
-                }
-            }
-        });
-        *lock(&self.inner.heartbeat) = Some(task);
-        // Silenced before it was stored (a racing `retire`): stop it now.
-        if self.inner.quiet.load(Ordering::SeqCst) {
-            silence_heartbeat(&self.inner);
-        }
-    }
-
-    /// `false` when the registration is definitely lost: the process must
-    /// stop claiming and restart under a new incarnation.
-    ///
-    /// `true` means "no reason to stop", not "renewed": it is also the answer
-    /// for a temporary error (the next renewal tries again) and when there is
-    /// no lease to renew (`None`: never registered).
-    async fn renew(&self) -> bool {
-        let Some(lease) = lock(&self.inner.lease).clone() else {
-            return true;
-        };
-        let started = Instant::now();
-        let renewal = self.inner.ports.membership.renew(&lease, self.inner.config.membership_ttl).await;
-        self.observe(ConnectorEvent::Renewal { outcome: renewal.as_ref().ok().copied(), elapsed: started.elapsed() });
-        match renewal {
-            Ok(Renewal::Renewed) => true,
-            Ok(Renewal::Lost) => {
-                tracing::error!("membership lost; no new claims (held calls stay fenced by their dispatch)");
-                false
-            }
-            Err(error) => {
-                tracing::warn!(?error, "membership renewal failed");
-                true
-            }
-        }
-    }
-
-    /// Ends this instance's registration for good (drain only). Afterwards
-    /// liveness answers `Dead` for it at once, instead of after the lifetime
-    /// runs out. No registration (a drain before registering): nothing to
-    /// do. A failure is only logged: the
-    /// registration then expires on its own, because nothing renews it.
-    async fn retire(&self) -> bool {
-        silence_heartbeat(&self.inner);
-        let Some(lease) = lock(&self.inner.lease).clone() else {
-            return true;
-        };
-        match self.inner.ports.membership.retire(&lease).await {
-            Ok(()) => {
-                tracing::info!(node = %lease.instance.node, incarnation = %lease.instance.incarnation,
-                    "membership retired");
-                true
-            }
-            Err(error) => {
-                tracing::warn!(?error, "membership retire failed; the registration expires on its own");
-                false
-            }
-        }
-    }
 }
 
 /// Locks a `std` mutex, ignoring poisoning. A mutex is poisoned when a thread
@@ -930,7 +823,7 @@ impl DistRuntimeControlPort for ConnectorEngine {
         let (active, pending) = (active + orphans, pending + orphans);
         Ok(RuntimeSnapshot {
             instance: inner.config.me.clone(),
-            ready: inner.ready.load(Ordering::SeqCst) && !inner.draining.load(Ordering::SeqCst),
+            ready: inner.ready.load(Ordering::SeqCst) && !self.cannot_claim(),
             draining: inner.draining.load(Ordering::SeqCst),
             active_work: active,
             pending_effects: pending,

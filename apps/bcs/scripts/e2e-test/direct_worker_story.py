@@ -186,6 +186,17 @@ class Agent(BaseHTTPRequestHandler):
             return
         if text == 'yes':
             task['cancel'].set()
+        if text == 'loss-held':
+            # Keep the pre-loss held call open until the story verifies
+            # membership loss stops new retry claims, then complete cleanly.
+            self.server.loss_held_started.set()
+            self.server.loss_held_release.wait(30)
+            event({'artifactUpdate': {'taskId': remote, 'contextId': context, 'append': False,
+                   'lastChunk': True,
+                   'artifact': {'artifactId': 'answer', 'parts': [{'text': 'loss-held!'}]}}})
+            event({'statusUpdate': {'taskId': remote, 'contextId': context,
+                   'status': {'state': 'TASK_STATE_COMPLETED'}}})
+            return
         if text == 'mixed':
             parts = mixed_parts()
             for index, part in enumerate(parts):
@@ -369,6 +380,7 @@ def run(host, checks):
     agent.lost_methods = {}
     agent.headers_by_text = {}
     agent.start_received, agent.release_reply = threading.Event(), threading.Event()
+    agent.loss_held_started, agent.loss_held_release = threading.Event(), threading.Event()
     thread = threading.Thread(target=agent.serve_forever, daemon=True)
     thread.start()
     try:
@@ -610,8 +622,48 @@ def run(host, checks):
         assert ended['phase'] == 'ended' and ended['outcome'] == 'failed', ended
         assert all(row[0] != 'expired-before-send' for row in agent.calls), agent.calls
         checks.append('direct_expired_claimed_never_sent')
+
+        # Branch 1: abnormal membership loss (`Renewal::Lost`, not drain) while
+        # a batch of hints hits transient claim failures before partition handoff.
+        loss_stage = host.call('direct_connector_membership_loss_stage', agent_url=agent_url)
+        assert loss_stage['run_error'] == 'membership_lost', loss_stage
+        assert loss_stage['partition_owner_before_takeover'] == 'conn-loss-a', loss_stage
+        assert agent.loss_held_started.is_set()
+        assert loss_stage['held_phase_after_loss'] == 'accepted', loss_stage
+        assert loss_stage['post_loss_claims'] == 0, loss_stage
+        assert loss_stage['retry_a_phase_before_takeover'] == 'created', loss_stage
+        assert loss_stage['retry_b_phase_before_takeover'] == 'created', loss_stage
+        pre_takeover_starts = [t for t, _, _ in agent.calls if t in ('loss-retry-a', 'loss-retry-b')]
+        assert pre_takeover_starts == [], f'old instance started pending retry tasks: {pre_takeover_starts}'
+        agent.loss_held_release.set()
+        loss_done = host.call('direct_connector_membership_loss_finish')
+        assert loss_done['held_execution']['phase'] == 'ended' and loss_done['held_execution']['outcome'] == 'completed', loss_done
+        assert loss_done['peer_owner'] == 'conn-loss-b', loss_done
+        assert loss_done['retry_a_execution']['phase'] == 'ended' and loss_done['retry_a_execution']['outcome'] == 'completed', loss_done
+        assert loss_done['retry_b_execution']['phase'] == 'ended' and loss_done['retry_b_execution']['outcome'] == 'completed', loss_done
+        post_takeover_starts = [t for t, _, _ in agent.calls if t in ('loss-retry-a', 'loss-retry-b')]
+        assert sorted(post_takeover_starts) == ['loss-retry-a', 'loss-retry-b'], post_takeover_starts
+        checks.append('direct_connector_membership_loss_stops_retry_claims')
+
+        # Branch 2: large-batch command handoff across the 4096 and 4097
+        # boundaries (both initial tail replay and live XREAD), verifying cursor
+        # advancement and zero prefix re-read by actual stream IDs read by peer.
+        batch_handoff = host.call('direct_connector_large_batch_handoff_e2e', agent_url=agent_url)
+        for case_name in ('tail_4096', 'tail_4097', 'live_4097'):
+            case = batch_handoff[case_name]
+            assert case['handoff_outcome'] == 'Drained', (case_name, case)
+            assert case['peer_owns_all'] is True, (case_name, case)
+            assert case['handoff_resume_cursor'] == case['last_handled_id'], (case_name, case)
+            assert case['peer_range_calls'] == 0, (case_name, case)
+            assert case['reread_prefix_count'] == 0, (case_name, case)
+            assert case['after_ids_read'] == [case['after_stream_id']], (case_name, case)
+            assert case['after_execution']['phase'] == 'ended' and case['after_execution']['outcome'] == 'completed', (case_name, case)
+        for expected_text in ('batch-tail4096-after', 'batch-tail4097-after', 'batch-live4097-after'):
+            assert any(text == expected_text for text, _, _ in agent.calls), (expected_text, agent.calls[-10:])
+        checks.append('direct_connector_large_batch_handoff_no_reread')
     finally:
         agent.release_reply.set()
+        agent.loss_held_release.set()
         for task in list(agent.tasks.values()):
             task['cancel'].set()
         agent.shutdown()

@@ -100,33 +100,40 @@ not roll it back.
 ## Command read lifetime
 
 The Connector's [command feed](../../../bcs-dist-connector-store/src/feed.rs)
-keeps one group read per assigned partition across receive deadlines. The
-host can set `DispatchBoardConfig.read_block` independently of the engine's
-one-second receive timeout. The provider must allow time for the server wait
-and reply. Each read requests up to 64 hints by default. A full empty wait
-can be followed immediately. Early empty replies back off per partition from
-100 ms to one second, doubling until a full wait or progress.
+keeps one pure-read single-key blocking `XREAD` (`StreamStorePlugin::read`)
+per assigned partition across receive deadlines, using per-partition spawned
+tasks with `AbortHandle`s. Opening the feed sends no store commands; it reads
+only partitions assigned via `CommandFeedPort::assign` with their exact
+`ShardClaim`. The host can set `DispatchBoardConfig.read_block` independently
+of the engine's one-second receive timeout. Each read requests up to 64 hints
+by default. A full empty wait can be followed immediately; early empty replies
+back off per partition from 100 ms to one second, doubling until a full wait
+or progress.
 
-Opening the feed creates the consumer group on every partition, one command
-per partition, which only answers "already exists" once the groups are there.
-A host can skip these commands with
-`DispatchBoardConfig.create_groups_on_open = false` (default `true`); the
-value is logged once when the feed opens. A group read that reports a missing
-group or stream creates that partition's group from the beginning and reads
-again, whatever the option says, so a hint posted before the group existed is
-still delivered. Each partition repairs on its own read, and two Connectors
-creating the same group at once leave one unchanged group. Before the repair,
-idle takeover of that partition fails and is only logged, and an
-acknowledgement removes nothing. Leave the option on for a store whose group
-read does not report a missing group.
+When a partition transitions unassigned -> assigned (or changes `ShardClaim`
+epoch):
 
-The default idle takeover round remains due every ten seconds and claims
-one page per visited partition after 30 seconds pending. A revoked partition
-starts no new reads. A late delivery from a dispatched read still goes
-through the claim decision before acknowledgement. The ownership proof fences
-the old reader. Worker supervision can post another hint for the same dispatch,
-and the holder check prevents a second start. An uncertain delivery stays
-recoverable through idle takeover. See [feed tests](../../../bcs-dist-connector-store/tests/feed.rs)
+- **Planned handoff (`resume_cursor` present):** validates the canonical
+  `<major>-<minor>` cursor (guarding against malformed or implausibly-ahead
+  IDs) and starts `XREAD` directly after that stream ID.
+- **Cold start / crash failover / invalid seed:** seeds via
+  `XREVRANGE key + - COUNT K` where `K = DispatchBoardConfig.initial_tail_replay`
+  (default `64`; `0` starts at pure tail with `COUNT 1` without replaying).
+  `XREVRANGE` errors retry per partition without falling back to `0-0` and
+  without blocking healthy partitions. For `K > 0`, returned tail entries are
+  deduplicated in memory by `did`.
+- **Same `ShardClaim`:** preserves existing in-memory `fetched_cursor`,
+  `handled_cursor`, and in-flight blocking `XREAD` without rewinding.
+
+Revoking a partition via `assign` or dropping the feed immediately aborts its
+in-flight `XREAD` task via `AbortHandle` without waiting for another `receive`
+call, and stale completions are filtered by `(partition, generation)`. The
+engine tracks `handled_cursor` per `(partition, ShardClaim)` under
+`claim_gate.read()` (skipping updates once draining) and freezes it under
+`claim_gate.write()` before attaching it to `HandoffRequest.resume_cursor`.
+Transient claim errors retry locally with a small bounded backoff; sustained
+failures hold `handled_cursor` and remain recoverable through Worker
+supervision. See [feed tests](../../../bcs-dist-connector-store/tests/feed.rs)
 and [partition transfers](../../../bcs-dist-connector/tests/partitions.rs).
 
 ## Dispatch log correlation
@@ -140,15 +147,15 @@ INFO. A re-posted hint may have a different `entry` for the same `did`.
 | `Worker dispatch creation confirmed` (INFO) | Dispatch creation and durable recheck registration succeeded, or an earlier success was confirmed. |
 | `Worker dispatch command appended` (INFO) | The immediate append returned its `entry`, `scope`, `pool` and `partition`. Periodic re-posts omit this event. |
 | `Worker dispatch notification did not complete` (WARN) | The immediate notification returned an error or ran out of time. The append may have landed, for example if trim failed afterward. |
-| `command feed read failed` / `command feed group recreation failed` (WARN) | The feed operation failed for this `scope`, `pool`, `partition`, `consumer` and `group`. Correlate by partition and time because the read can fail before returning a Dispatch ID. |
-| `claim failed; hint left pending` (WARN) | Connector received the `entry` for this `did`, but could not finish the claim. The hint remains pending. |
+| `command feed read failed` / `command feed seed range failed; retrying partition` (WARN) | The feed `XREAD` or `XREVRANGE` failed for this `scope`, `pool`, `partition` and `consumer`. Correlate by partition and time because the read can fail before returning a Dispatch ID. |
+| `claim failed; handled cursor held` (WARN) | Connector received the `entry` for this `did`, but could not finish the claim after bounded local retries. `handled_cursor` does not advance past it. |
 | `Connector dispatch started` (INFO) | Connector started the actor at this `holder_epoch`. For `via=hint`, `entry` and `consumer` identify the delivery that started it. |
 | `Connector downstream acceptance recorded` (INFO) | Connector persisted the downstream acceptance, obtained from `via=send` or `via=query`. The downstream Task ID is recorded as a SHA-256 digest. |
 | `Connector dispatch finished` (INFO) | The actor reached a terminal outcome with the listed evidence. |
 
 When the Worker records an append and the Connector has a feed failure for
 the same route, check partition ownership and the storage transport for that
-time window. A read failure alone does not show which entries were pending.
+time window.
 
 ## Explicit initial capacities
 

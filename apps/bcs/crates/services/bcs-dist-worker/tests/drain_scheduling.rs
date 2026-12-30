@@ -396,7 +396,8 @@ async fn mixed_failures(shard_budget: usize) {
             from: source.unwrap(),
             target: a.instance().clone(),
             request_id: RequestId("incoming-unknown".into()),
-            grace: Duration::from_secs(60)
+            grace: Duration::from_secs(60),
+            resume_cursor: None,
         })
         .await
         .is_err()

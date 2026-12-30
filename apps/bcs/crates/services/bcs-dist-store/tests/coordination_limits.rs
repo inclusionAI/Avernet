@@ -176,6 +176,7 @@ async fn session_handoff_reuses_one_prewrite_owner_read_but_rechecks_after_write
         from: source,
         target: instance("b"),
         grace: Duration::from_secs(3),
+        resume_cursor: None,
     };
     let HandoffOutcome::Accepted(target) = store.handoff(request.clone()).await.unwrap() else {
         panic!()
@@ -271,6 +272,7 @@ async fn handoff_capacity_is_separate_and_reclaimed_after_completion() {
         from,
         target: instance("b"),
         grace: Duration::from_secs(3),
+        resume_cursor: None,
     };
     let first = request(first);
     let second = request(second);
@@ -624,6 +626,7 @@ async fn uncertain_handoff_target_lease_never_reports_session_fenced_or_source_d
         from: claim,
         target: instance("b"),
         grace: Duration::from_secs(3),
+        resume_cursor: None,
     };
     let HandoffOutcome::Accepted(target) = store.handoff(request.clone()).await.unwrap() else {
         panic!()
@@ -665,6 +668,7 @@ async fn uncertain_liveness_does_not_turn_claim_or_handoff_retries_into_definite
         from: source,
         target: instance("b"),
         grace: Duration::from_secs(3),
+        resume_cursor: None,
     };
     let claim = ClaimShard {
         shard: ShardId(43),

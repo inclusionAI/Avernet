@@ -393,5 +393,17 @@ pub fn partition_owners(layout: &bcs_dist_store::layout::KeyLayout) -> Arc<dyn S
 /// Lets a command feed read every partition (as if it owned them all).
 pub fn assign_all(feed: &mut dyn CommandFeedPort) {
     let partitions = DispatchConfig::default().command_streams.partitions();
-    feed.assign(&(0..partitions).collect::<Vec<_>>());
+    let assignments: Vec<PartitionAssignment> = (0..partitions)
+        .map(|partition| PartitionAssignment {
+            claim: ShardClaim {
+                shard: ShardId(partition),
+                owner: ShardOwner {
+                    instance: me(),
+                    epoch: WorkerEpoch(1),
+                },
+            },
+            resume_cursor: None,
+        })
+        .collect();
+    feed.assign(&assignments);
 }
