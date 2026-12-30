@@ -31,11 +31,14 @@ class BotPinRepository(BotPinRepositoryProtocol):
         self, *, user_id: str, scope: str, env: str
     ) -> list[BotPinRecord]:
         with self._db.orm_session() as db:
+            # Newest pin first (LIFO): sort_order is monotonically increasing
+            # per (user, scope, env), so descending order puts the Bot pinned
+            # last at the top of the list.
             rows = (
                 self._query(db, user_id=user_id, scope=scope, env=env)
                 .order_by(
-                    self._Pin.sort_order.asc(),
-                    self._Pin.id.asc(),
+                    self._Pin.sort_order.desc(),
+                    self._Pin.id.desc(),
                 )
                 .all()
             )

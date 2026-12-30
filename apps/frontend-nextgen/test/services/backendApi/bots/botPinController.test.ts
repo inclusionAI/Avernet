@@ -39,13 +39,15 @@ describe('bot pin contract', () => {
     );
   });
 
-  test('orderByPins keeps pin order first and the rest in server order', () => {
-    const items = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }];
-    expect(orderByPins(items, ['d', 'b'], (item) => item.id).map((item) => item.id)).toEqual([
-      'd',
-      'b',
-      'a',
-      'c',
+  test('orderByPins keeps the server LIFO pin order first and the rest in server order', () => {
+    // Requirement example: pin Bot 1 first, then Bot 5 -> 5, 1, 2, 3, 4.
+    const items = ['b1', 'b2', 'b3', 'b4', 'b5'].map((id) => ({ id }));
+    expect(orderByPins(items, ['b5', 'b1'], (item) => item.id).map((item) => item.id)).toEqual([
+      'b5',
+      'b1',
+      'b2',
+      'b3',
+      'b4',
     ]);
   });
 

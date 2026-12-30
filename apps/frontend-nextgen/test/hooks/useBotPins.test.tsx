@@ -51,6 +51,20 @@ test('每个 scope 独立计数，第 6 个置顶被阻止且另一组不受影�
   expect(result.current.isPinned('conversation:managed', 'team-first')).toBe(false);
 });
 
+test('后置顶的 Bot 排在最前（LIFO）', async () => {
+  const { result } = renderHook(() => useBotPins(['conversation:managed']));
+  await waitFor(() => expect(list).toHaveBeenCalledTimes(1));
+
+  await act(async () => {
+    await result.current.togglePin('conversation:managed', 'b1');
+  });
+  await act(async () => {
+    await result.current.togglePin('conversation:managed', 'b5');
+  });
+
+  expect(result.current.pinnedIds('conversation:managed')).toEqual(['b5', 'b1']);
+});
+
 test('同一 Bot 在对话分组与管理空间各自独立置顶', async () => {
   const { result } = renderHook(() =>
     useBotPins(['conversation:managed', 'space:12']),
@@ -139,13 +153,13 @@ test('取消置顶失败只回滚该 Bot，不清空同组其它置顶', async (
   await act(async () => {
     await result.current.togglePin('conversation:managed', 'b2');
   });
-  expect(result.current.pinnedIds('conversation:managed')).toEqual(['b1', 'b2']);
+  expect(result.current.pinnedIds('conversation:managed')).toEqual(['b2', 'b1']);
 
   set.mockRejectedValueOnce(new Error('network'));
   await act(async () => {
     await result.current.togglePin('conversation:managed', 'b2');
   });
 
-  expect(result.current.pinnedIds('conversation:managed')).toEqual(['b1', 'b2']);
+  expect(result.current.pinnedIds('conversation:managed')).toEqual(['b2', 'b1']);
   expect(errorToast).toHaveBeenCalledWith('取消置顶失败，请稍后重试');
 });

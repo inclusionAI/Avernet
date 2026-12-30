@@ -181,7 +181,8 @@ export function useBotPins(
         return;
       }
       const previousIndex = current.indexOf(botId);
-      const optimistic = pinned ? [...current, botId] : current.filter((id) => id !== botId);
+      // Newest pin goes to the top (LIFO), matching the server's list order.
+      const optimistic = pinned ? [botId, ...current] : current.filter((id) => id !== botId);
       setPending((value) => ({ ...value, [key]: true }));
       applyScope(scope, optimistic);
       try {
@@ -196,7 +197,7 @@ export function useBotPins(
               ? latest.filter((id) => id !== botId)
               : latest.includes(botId)
                 ? latest
-                : [...latest, botId],
+                : [botId, ...latest],
           );
         }
       } catch (error) {

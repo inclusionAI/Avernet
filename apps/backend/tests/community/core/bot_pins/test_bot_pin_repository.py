@@ -68,7 +68,7 @@ def _pin(repo: BotPinRepository, bot_id: str, *, user_id: str = "u1", scope: str
 
 def test_repository_enforces_cap_and_is_idempotent(repository: BotPinRepository) -> None:
     records = [_pin(repository, f"bot-{index}") for index in range(5)]
-    assert [record.sort_order for record in records] == [1, 2, 3, 4, 5]
+    assert [record.sort_order for record in records] == [1, 2, 3, 4, 5]  # insertion order (write results)
 
     with pytest.raises(BotPinLimitExceededError):
         _pin(repository, "bot-5")
@@ -78,31 +78,41 @@ def test_repository_enforces_cap_and_is_idempotent(repository: BotPinRepository)
     assert again is not None
     assert again.sort_order == 1
     listed = repository.list_pins(user_id="u1", scope=_SCOPE, env=_ENV)
-    assert [record.bot_id for record in listed] == [f"bot-{index}" for index in range(5)]
+    assert [record.bot_id for record in listed] == [f"bot-{index}" for index in range(4, -1, -1)]
 
     # Unpinning deletes the row and frees the ceiling slot.
     assert repository.set_pin(
         user_id="u1", scope=_SCOPE, bot_id="bot-0", pinned=False, env=_ENV, max_pins=5
     ) is None
     assert [record.bot_id for record in repository.list_pins(user_id="u1", scope=_SCOPE, env=_ENV)] == [
-        "bot-1",
-        "bot-2",
-        "bot-3",
         "bot-4",
+        "bot-3",
+        "bot-2",
+        "bot-1",
     ]
     _pin(repository, "bot-5")
     assert [record.bot_id for record in repository.list_pins(user_id="u1", scope=_SCOPE, env=_ENV)] == [
-        "bot-1",
-        "bot-2",
-        "bot-3",
-        "bot-4",
         "bot-5",
+        "bot-4",
+        "bot-3",
+        "bot-2",
+        "bot-1",
     ]
 
     # Unpinning an absent pin stays idempotent instead of raising.
     assert repository.set_pin(
         user_id="u1", scope=_SCOPE, bot_id="missing", pinned=False, env=_ENV, max_pins=5
     ) is None
+
+
+def test_newest_pin_sorts_first(repository: BotPinRepository) -> None:
+    # Exact requirement example: pin 1 first, then pin 5 -> 5, 1.
+    _pin(repository, "bot-1")
+    _pin(repository, "bot-5")
+    assert [record.bot_id for record in repository.list_pins(user_id="u1", scope=_SCOPE, env=_ENV)] == [
+        "bot-5",
+        "bot-1",
+    ]
 
 
 def test_repository_isolates_users_scopes_and_env(repository: BotPinRepository) -> None:
