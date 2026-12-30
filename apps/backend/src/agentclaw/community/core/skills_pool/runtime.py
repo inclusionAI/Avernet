@@ -51,6 +51,7 @@ from agentclaw.community.log import get_logger
 from agentclaw.community.plugin_api.device_adapter_transport import (
     DeviceAdapterEndpointNotFoundError,
     DeviceAdapterHTTPStatusError,
+    DeviceAdapterTimeoutError,
     DeviceAdapterTransport,
 )
 
@@ -177,6 +178,24 @@ class SkillsPoolRuntime:
             return self._unavailable_apply_result(
                 "runtime_mapping_apply_device_unavailable",
                 error_type=type(error).__name__,
+            )
+        except DeviceAdapterTimeoutError:
+            # The adapter breached its apply deadline or proxied an upstream 504.
+            # This is a classified, transient transport condition, not an unknown
+            # fault: degrade to a pending (still non-converged) projection surfacing
+            # the timed-out signal at WARNING level. Reporting it via the generic
+            # logger.exception path surfaced adapter stalls as production
+            # ONLINE_ERROR noise and conflated a known transient with genuinely
+            # unknown failures; the caller must still never switch the write
+            # protocol on a timed-out apply (kept pending, matching the unknown
+            # branch).
+            logger.warning(
+                "[skills_pool.runtime] logical mapping apply timed out bot_id=%s",
+                context.bot_id,
+            )
+            return self._unavailable_apply_result(
+                "runtime_mapping_apply_timeout",
+                error_type="DeviceAdapterTimeoutError",
             )
         except Exception as error:
             logger.exception(

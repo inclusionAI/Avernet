@@ -463,6 +463,51 @@ async def test_unknown_apply_failure_never_switches_write_protocol(
 
 
 @pytest.mark.asyncio
+async def test_apply_timeout_degrades_to_pending_warning_and_not_error(caplog) -> None:
+    """A classified adapter timeout is a transient outage, not a production error.
+
+    Reproduces the CDO ONLINE_ERROR signature
+    ``[skills_pool.runtime] logical mapping apply unavailable bot_id=...``
+    that fired when adapter /api/skills/mappings/apply timed out: the bare
+    except-Exception branch logged it at ERROR. The fixed branch must surface the
+    timed-out apply at WARNING with the dedicated reason, keep it pending so the
+    caller never switches the write protocol, and never log at ERROR.
+    """
+    transport = ApplyTransport(DeviceAdapterTimeoutError("deadline"))
+    runtime = OpenClawSkillsPoolRuntime(
+        resolver=FakeResolver(),
+        adapter_transport=transport,
+        probe_service=FakeProbe(),
+    )
+    caplog.set_level(logging.DEBUG)
+
+    result = await runtime.apply_mappings(
+        context=_context(),
+        engine="openclaw",
+        mappings=[],
+    )
+
+    assert result.status is MappingProjectionStatus.PENDING
+    assert result.evidence == {
+        "reason": "runtime_mapping_apply_timeout",
+        "error_type": "DeviceAdapterTimeoutError",
+    }
+    assert [call["path"] for call in transport.calls] == [
+        "/api/skills/mappings/apply"
+    ]
+    assert any(
+        record.levelno == logging.WARNING
+        and "logical mapping apply timed out" in record.getMessage()
+        for record in caplog.records
+    )
+    assert not any(
+        record.levelno >= logging.ERROR
+        and "[skills_pool.runtime]" in record.getMessage()
+        for record in caplog.records
+    )
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("status_code", [400, 401, 403, 500])
 async def test_http_failure_never_switches_write_protocol(status_code: int) -> None:
     transport = ApplyTransport(
