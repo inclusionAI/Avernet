@@ -756,6 +756,11 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     # and their relative order does not matter. Do not assume otherwise: a
     # comment here previously claimed EndpointNotFound subclassed HTTPStatus,
     # which is false and would have justified a wrong "fix" to the ordering.
+    # The fourth sibling, ``DeviceAdapterNotReadyError``, deliberately has NO
+    # entry here: the engine-runtime relay translates it to
+    # ``EngineDeviceNotReadyError`` (above) before it can reach this table, and
+    # every other caller treats it as the documented bare-``ValueError``
+    # fallback — either way it never arrives under its own type.
     #
     # The two 501s are distinct answers to distinct questions and must not be
     # merged: one is "your bot's engine does not offer this", answerable from

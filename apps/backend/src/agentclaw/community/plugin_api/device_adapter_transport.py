@@ -117,6 +117,11 @@ class DeviceAdapterTransport(Plugin, Protocol):
             DeviceAdapterEndpointNotFoundError: The runtime has no such endpoint.
             DeviceAdapterHTTPStatusError: The runtime returned another HTTP error
                 (other than 404 or 504).
+            DeviceAdapterNotReadyError: The provider positively identified the
+                device as not servable now (a trusted "no active devices"
+                verdict — a retryable business state, not an upstream fault;
+                still a ``ValueError``, so callers that have not adopted the
+                typed error keep the documented broad-catch behaviour).
             DeviceAdapterTimeoutError: When the request times out (via an explicit
                 ``timeout``, the transport's default timeout, or HTTP 504 Gateway
                 Timeout from the adapter).
