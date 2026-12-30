@@ -1,6 +1,5 @@
 import '@/components/BotWorkshop/Editor/DebugChatPanel.css';
 import { draftRuntimeState } from '@/services/botWorkshop/draftRuntimeState';
-import BotAvatar from '@/components/BotWorkshop/BotAvatar';
 import { getCapabilities } from '@/capabilities';
 import { generateBotAvatar } from '@/services/botWorkshop/botAvatarGenerator';
 import { DebugChatInput } from '@/components/BotWorkshop/Editor/DebugChatInput';
@@ -14,6 +13,7 @@ import {
   getDebugMessageBlocks,
 } from '@/components/BotWorkshop/Editor/DebugChatMessage';
 import { BotModelSelector } from '@/components/Workspace/ChatPanel/BotModelSelector';
+import { ChatMessageSkeleton } from '@/components/Workspace/ChatPanel/ChatMessageSkeleton';
 import { TaskEscortPanel } from '@/components/Workspace/TaskEscortPanel';
 import { TaskEscortTrigger } from '@/components/Workspace/TaskEscortPanel/TaskEscortTrigger';
 import { useTaskEscortPanelNavigation } from '@/components/Workspace/TaskEscortPanel/useTaskEscortPanelNavigation';
@@ -32,6 +32,7 @@ import { useBotChat } from '@/pages/Workspace/hooks/useBotChat';
 import { useBotModels } from '@/pages/Workspace/hooks/useBotModels';
 import type { UseBotSessionFilesFeatureResult } from '@/pages/Workspace/hooks/useBotSessionFilesFeature';
 import { useDebugChatClearContext } from '@/pages/Workspace/hooks/useDebugChatClearContext';
+import { useMessageAreaSkeleton } from '@/pages/Workspace/hooks/useMessageAreaSkeleton';
 import { botEditorService } from '@/services/botWorkshop/botEditorService';
 import { resolveBotRuntimeStage } from '@/services/botWorkshop/botRuntimeStage';
 import {
@@ -47,7 +48,7 @@ import type { BridgeInputRef, PanelAction, PanelHandle } from '@tc-chat/core';
 // 深路径与 workspace ChatPanel/index.tsx:20 同款——ChatLayout 是 root + Panel 的组合入口。
 import { ChatLayout } from '@tc-chat/ui/es/ChatLayout';
 import type { SenderRef } from '@tc-chat/ui/es/Sender';
-import { FolderOpen, Loader2, Maximize2, Minimize2, Plus, RefreshCw, Trash2, X } from 'lucide-react';
+import { FolderOpen, Loader2, Maximize2, MessagesSquare, Minimize2, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { toast } from 'sonner';
@@ -95,6 +96,9 @@ export function DebugChatPanel({
   const [loading, setLoading] = useState(true);
   const [creatingSession, setCreatingSession] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<BotChatSessionView | null>(null);
+  // 删除 tooltip 受控开关:确认浮层的全屏蒙层会给 body 落 pointer-events:none,trigger 收不到
+  // pointerleave,Radix 自身关闭链断掉,气泡会悬在蒙层上——确认浮层打开期间强制收起。
+  const [deleteTooltipOpen, setDeleteTooltipOpen] = useState(false);
   const [deletingSession, setDeletingSession] = useState(false);
   // 副屏宽度记忆：读持久化拖宽作初始宽（无记忆/非法回落 420），拖宽由
   // DebugChatPanelSlot 观测 Root 注入的 dynamicWidth 落盘，见该文件头注。
@@ -253,6 +257,13 @@ export function DebugChatPanel({
   );
   const closeWorkflowRun = useCallback(() => requestClose(() => setOpenEscortHistory(null)), [requestClose]);
   const messages = debug.chat.messages;
+  // 与主对话同款历史骨架屏两态流:historyReady 未到先展示骨架(吸收历史首拉与上屏之间的缝隙),
+  // 不再闪 Spin → 空态中间态;空历史确认后走下方「还没有对话」空态。
+  const historySkeleton = useMessageAreaSkeleton({
+    messages,
+    status: debug.connectionStatus,
+    historyReady: debug.historyReady,
+  });
   const projected = useMemo(() => projectWorkflowRunMessages(messages, getDebugMessageBlocks), [messages]);
   const clearContext = useDebugChatClearContext(chatBot, identityId, session?.sessionId, debug.reloadHistory);
   const handleSessionModelChange = useCallback((_botId: string, sessionId: string, model: string) => {
@@ -325,13 +336,46 @@ export function DebugChatPanel({
 
   const renderDebugPane = (files: UseBotSessionFilesFeatureResult | null) => (
     <aside className="flex h-full min-w-0 flex-1 flex-col bg-card">
-      {/* 标题区不定下边框:h-14 与左侧 Bot 名称所在行同一基准线,顶部与左侧 header 同起点(对话区整体到顶)。 */}
-      <div className="flex h-14 shrink-0 items-center gap-3 px-5">
-        <BotAvatar name={bot.name} avatarUrl={avatarUrl} className="size-7 rounded-full" />
+      {/* 标题区:h:14 与左侧 Bot 名称所在行同一基准线,顶部与左侧 header 同起点(对话区整体到顶)。
+          下边框用 --divider(暗色态较 --border 亮一阶)——对 ChatArea/PanelArea 取直圆角后
+          标题区与下方内容失去天然分界,补 1px 分割线对齐主/副屏竖向 1px 实线的观感。
+          布局口径:会话选择框在 header 右侧、按钮组的左边(flex-1 标题占位推右),操作按钮统一在行末。 */}
+      <div className="flex h-14 shrink-0 items-center gap-3 border-b border-divider px-5">
+        {/* 列头换功能性 icon 位：左侧配置列 header 已有头像+名称+状态，本列紧邻再摆头像
+            无新信息（头像密度过高）；此列身份是功能而非 Bot 身份，换成「对话」语义的
+            muted icon tile（RenderScreenPanel:98 同款规格缩至 size-7），与标题「调试对话」
+            互为图义，size-7 保持与左列头像同一光学基准。 */}
+        <div aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted text-content-soft">
+          <MessagesSquare className="size-4" />
+        </div>
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <p className="m-0 truncate text-base font-semibold">调试对话</p>
           <Badge tone={connection.tone}>{connection.text}</Badge>
         </div>
+        <Select
+          value={session?.sessionId ?? ''}
+          onValueChange={(id) => {
+            setSession(sessions.find((item) => item.sessionId === id) ?? null);
+          }}
+        >
+          <SelectTrigger className="w-44" aria-label="历史会话" disabled={creatingSession || deletingSession || runtimeBlocked}>
+            <SelectValue placeholder="历史会话" />
+          </SelectTrigger>
+          <SelectContent>
+            {sessions.length === 0 ? (
+              // 空列表也要打开即见反馈:给下一步动作指引,避免下拉面板空白。
+              <p className="m-0 px-3 py-4 text-center text-xs text-muted-foreground">
+                暂无调试会话,点击右侧「新建会话」开始调试
+              </p>
+            ) : (
+              sessions.map((item) => (
+                <SelectItem key={item.sessionId} value={item.sessionId}>
+                  {item.title}
+                </SelectItem>
+              ))
+            )}
+          </SelectContent>
+        </Select>
         <TooltipProvider delayDuration={0}>
           <Tooltip>
             <TooltipTrigger asChild>
@@ -391,26 +435,10 @@ export function DebugChatPanel({
               <TooltipContent>{fullscreen ? '还原' : '全屏'}</TooltipContent>
             </Tooltip>
           ) : null}
-        </TooltipProvider>
-        <Select
-          value={session?.sessionId ?? ''}
-          onValueChange={(id) => {
-            setSession(sessions.find((item) => item.sessionId === id) ?? null);
-          }}
-        >
-          <SelectTrigger className="w-44" aria-label="历史会话" disabled={creatingSession || deletingSession || runtimeBlocked}>
-            <SelectValue placeholder="历史会话" />
-          </SelectTrigger>
-          <SelectContent>
-            {sessions.map((item) => (
-              <SelectItem key={item.sessionId} value={item.sessionId}>
-                {item.title}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <TooltipProvider>
-          <Tooltip>
+          <Tooltip
+            open={deleteTooltipOpen && deleteTarget === null}
+            onOpenChange={setDeleteTooltipOpen}
+          >
             <TooltipTrigger asChild>
               <span className="inline-flex">
                 <ConfirmDialog
@@ -429,7 +457,11 @@ export function DebugChatPanel({
                     aria-label="删除当前会话"
                     disabled={!session || !identityId || loading || creatingSession || deletingSession || debug.chat.isRequesting || composerDisabled}
                     leftIcon={<Trash2 className="size-4" />}
-                    onClick={() => setDeleteTarget(session)}
+                    onClick={() => {
+                      // 点击即收回 tooltip 状态:确认浮层关闭后不因 hover 遗留态复现气泡。
+                      setDeleteTooltipOpen(false);
+                      setDeleteTarget(session);
+                    }}
                   />
                 </ConfirmDialog>
               </span>
@@ -475,6 +507,12 @@ export function DebugChatPanel({
             <Spin tip="加载调试会话…" />
           ) : !session ? (
             <Empty compact title="暂无调试会话" description="新建会话后即可向当前 Bot 发送消息。" />
+          ) : historySkeleton ? (
+            // 历史(含空历史)首拉在途:主对话同款誊写中骨架,paddingClassName 置空因为
+            // 外层滚动容器已带 px-6 py-5(真消息同款),保证骨架→真消息零横跳。
+            <ChatMessageSkeleton ariaLabel="加载调试会话消息" paddingClassName="" />
+          ) : messages.length === 0 && !debug.chat.isRequesting ? (
+            <Empty compact title="还没有对话" description="在下方发送第一条消息，开始与 Bot 调试对话。" />
           ) : (
             <WorkflowRunMessageScope
               authenticatedUserId={debug.historyReady ? identityId : null}

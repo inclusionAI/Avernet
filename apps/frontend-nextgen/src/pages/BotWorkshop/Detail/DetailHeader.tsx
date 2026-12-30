@@ -65,14 +65,25 @@ export function DetailHeader({
   return (
     // 对话区可见(lg+)时的右侧竖线由 DetailSplitHandle 统一绘制,header 不再各自补右描边。
     <header className="flex h-14 shrink-0 items-center gap-2 border-b border-divider bg-card px-4 sm:px-6">
+      {/* 返回按钮终稿（四轮：ghost icon→描边 icon→反色实底→品牌浅底 均不达标，共同点
+          都在"用色买显眼"，而突兀感正来自色）。终稿换"结构+动效"双轴零色方案：
+          「返回」文字承担可发现性，muted 半透明仓位承担"是控件"的轮廓感，静止态完全
+          无色不与 header/content 抢戏；唯一的品牌色与动效都留给箭头 hover 微移 2px
+          ——动效即语义（指明离去方向），motion-safe 尊重 reduce-motion。
+          负 margin 保持贴 header 左缘，圆角沿用编辑按钮 10px 规格。 */}
       <Button
-        variant="ghost"
-        size="icon"
-        className="size-8 rounded-md"
+        variant="secondary"
+        size="sm"
+        className="group -ml-2 gap-1.5 rounded-[10px] border-border/60 bg-muted/45 text-content-strong hover:border-border hover:bg-muted hover:text-foreground active:bg-muted/80 sm:-ml-3"
         aria-label="返回 Bot 管理"
+        title="返回 Bot 管理"
         onClick={onBack}
-        leftIcon={<ArrowLeft className="size-4" />}
-      />
+        leftIcon={
+          <ArrowLeft className="size-4 transition-[color,transform] duration-150 motion-safe:group-hover:-translate-x-0.5 motion-safe:group-hover:text-brand" />
+        }
+      >
+        返回
+      </Button>
       <div className="hidden items-center gap-1 text-sm text-muted-foreground sm:flex">
         <span>Bot 管理</span>
         <ChevronRight className="size-3.5" aria-hidden />
@@ -108,9 +119,6 @@ export function DetailHeader({
       >
         调试对话
       </Button> : null}
-      <Button className="px-4" leftIcon={<ArrowLeft className="size-4" />} onClick={onBack}>
-        返回
-      </Button>
       <BotBasicInfoDialog
         bot={bot}
         editable={canEditBasic}

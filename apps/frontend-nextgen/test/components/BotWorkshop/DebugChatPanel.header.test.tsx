@@ -29,6 +29,10 @@ jest.mock('@/services/workspace/botSessionService', () => ({
 jest.mock('@/components/BotWorkshop/Editor/DebugChatComposer', () => ({
   DebugChatComposer: () => <div data-testid="composer" />,
 }));
+
+// jsdom 未实现 Pointer Capture / scrollIntoView,补齐 Radix Select 打开下拉所需的最小 API。
+Element.prototype.hasPointerCapture ??= () => false;
+Element.prototype.scrollIntoView ??= () => undefined;
 jest.mock('@/pages/Workspace/hooks/useBotModels', () => ({
   useBotModels: () => ({ models: [], activeModelId: null, isLoadingModels: false, selectModel: jest.fn() }),
 }));
@@ -61,7 +65,7 @@ beforeEach(() => {
 
 afterEach(() => useWorkspaceStore.setState({ activeIdentityId: null }));
 
-test('调试对话标题区:无下边框、无 Human-to-Agent 副标题', async () => {
+test('调试对话标题区:divider 下边框、无 Human-to-Agent 副标题', async () => {
   render(
     <DebugChatPanel
       bot={bot}
@@ -72,17 +76,18 @@ test('调试对话标题区:无下边框、无 Human-to-Agent 副标题', async 
   );
   await waitFor(() => expect(sessions).toHaveBeenCalled());
 
-  // 标题区行:56px 定高、不描下边框(借助关闭按钮定位所在行)
+  // 标题区行:56px 定高、描 --divider 下边框(取直圆角后与下方内容以 1px 分割线分界,借助关闭按钮定位所在行)
   const header = screen.getByLabelText('关闭调试对话').closest('div.h-14')!;
   expect(header).not.toBeNull();
-  expect(header.className).not.toContain('border-b');
+  expect(header.className).toContain('border-b');
+  expect(header.className).toContain('border-divider');
 
   // 副标题已删除
   expect(screen.queryByText(/Human-to-Agent/)).not.toBeInTheDocument();
   expect(screen.queryByText(/草稿环境|线上环境/)).not.toBeInTheDocument();
 });
 
-test('工具栏顺序:新建会话 → 刷新 → 资源管理 → 全屏 → 历史会话 → 删除会话 → 任务护航 → 关闭', async () => {
+test('工具栏顺序:历史会话在右侧按钮组左边,操作按钮统一靠右(新建会话 → 刷新 → 资源管理 → 全屏 → 删除会话 → 任务护航 → 关闭)', async () => {
   sessions.mockResolvedValue({ ok: true, data: debugSessions });
   render(
     <DebugChatPanel
@@ -94,7 +99,7 @@ test('工具栏顺序:新建会话 → 刷新 → 资源管理 → 全屏 → �
   );
   await waitFor(() => expect(sessions).toHaveBeenCalled());
 
-  const labels = ['新建会话', '刷新调试会话', '资源管理', '全屏调试对话窗口', '历史会话', '删除当前会话', '任务护航', '关闭调试对话'];
+  const labels = ['历史会话', '新建会话', '刷新调试会话', '资源管理', '全屏调试对话窗口', '删除当前会话', '任务护航', '关闭调试对话'];
   const nodes = labels.map((label) => screen.getByLabelText(label));
   for (let index = 0; index < nodes.length - 1; index += 1) {
     expect(
@@ -102,11 +107,34 @@ test('工具栏顺序:新建会话 → 刷新 → 资源管理 → 全屏 → �
     ).toBeTruthy();
   }
 
+  // 会话选择框被 flex-1 标题占位推向行末右侧,且位于首个操作按钮的左边
+  expect(screen.getByLabelText('历史会话').previousElementSibling?.className).toContain('flex-1');
+
   // 关闭按钮左侧是短分割线(1px 宽的竖条)
   const close = screen.getByLabelText('关闭调试对话');
   const divider = close.previousElementSibling;
   expect(divider?.className).toContain('w-px');
   expect(divider?.className).toContain('h-5');
+});
+
+test('会话列表为空时下拉展示空状态指引', async () => {
+  sessions.mockResolvedValue({ ok: true, data: [] });
+  models.mockResolvedValue({ ok: true, data: [] });
+  render(
+    <DebugChatPanel
+      bot={bot}
+      authenticatedUserId="197262"
+      onClose={jest.fn()}
+      onToggleFullscreen={jest.fn()}
+    />,
+  );
+  await waitFor(() => expect(sessions).toHaveBeenCalled());
+
+  // jsdom 未实现 Pointer Capture,补齐 Radix Select 打开所需的最小 API
+  fireEvent.keyDown(screen.getByRole('combobox', { name: '历史会话' }), { key: 'ArrowDown' });
+  const listbox = await screen.findByRole('listbox');
+  expect(listbox).toHaveTextContent('暂无调试会话,点击右侧「新建会话」开始调试');
+  expect(screen.queryByRole('option')).not.toBeInTheDocument();
 });
 
 test('支持会话文件的引擎在选中会话后可从右上角打开会话资源', async () => {
@@ -178,6 +206,24 @@ async function openDeleteDialog(items = debugSessions) {
   fireEvent.click(screen.getByLabelText('删除当前会话'));
   await screen.findByRole('alertdialog');
 }
+
+test('删除确认蒙层打开期间 tooltip 不悬在蒙层上', async () => {
+  jest.mocked(botSessionService.deleteSession).mockResolvedValue({ ok: true, data: null });
+  sessions.mockResolvedValue({ ok: true, data: debugSessions });
+  render(<DebugChatPanel bot={{ ...bot, serviceMode: 'service' }} authenticatedUserId="collaborator" runtimeStage="draft" />);
+  await waitFor(() => expect(screen.getByLabelText('删除当前会话')).toBeEnabled());
+  const trigger = screen.getByLabelText('删除当前会话');
+
+  // 聚焦弹出「删除当前会话」tooltip(蒙层外的正常行为)
+  fireEvent.focus(trigger);
+  await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('删除当前会话'));
+
+  // 点击打开确认浮层:蒙层给 body 落 pointer-events:none,trigger 收不到 pointerleave,
+  // 受控开关须强制收起气泡,不能留在蒙层上
+  fireEvent.click(trigger);
+  await screen.findByRole('alertdialog');
+  expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+});
 
 test('调试删除先确认，取消不提交', async () => {
   await openDeleteDialog();
