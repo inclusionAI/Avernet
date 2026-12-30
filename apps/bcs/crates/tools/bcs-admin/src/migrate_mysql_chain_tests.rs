@@ -666,11 +666,11 @@ async fn assert_agent_code_lookup_plans(db: Arc<dyn DbPlugin>) -> Result<()> {
     Ok(())
 }
 
-/// Native MySQL verification for conditional `JSON_SET` (`bot_info_json_set`)
+/// Native MySQL verification for conditional `JSON_SET` (`card_bot_info_json_set`)
 /// and dedicated `agent_code` column omission on `caps.agent_code == None`:
 /// proves whole-document INSERT omits the key via `skip_serializing_if`, and
-/// conditional UPDATE keeps `JSON_TYPE(bot_info) = 'OBJECT'` (no stringification
-/// from the legacy mixed-type CASE on MySQL), preserves sibling keys + both
+/// conditional UPDATE keeps `JSON_TYPE(bot_info) = 'OBJECT'` on object and
+/// legacy string-wrapped roots, preserves sibling keys + both
 /// `agent_code` column and `bot_info.$.agent_code`, and reads back consistently.
 /// (OceanBase is not present in CI; see rollout.md for OceanBase pre-prod checks.)
 async fn assert_agent_code_mysql_write_contract(db: Arc<dyn DbPlugin>) -> Result<()> {
@@ -732,6 +732,11 @@ async fn assert_agent_code_mysql_write_contract(db: Arc<dyn DbPlugin>) -> Result
         ("register_with_owner_session", "after-session-register"),
         ("save_storage_session", "after-session-save"),
     ] {
+        if matches!(label, "save_storage_plain" | "save_storage_session") {
+            db.execute(DbStatement::new(
+                "UPDATE bcs_bots SET bot_info = JSON_QUOTE(bot_info) WHERE bot_uuid = 'agent-code-write-keep'",
+            )).await?;
+        }
         let caps = BotCapabilities {
             name: Some("Keep Bot".into()),
             summary: Some(summary.into()),

@@ -302,6 +302,12 @@ async fn backfilled_row_preserves_agent_code_column_and_json_on_none_updates() {
         ("update_capabilities_with_token", "after-update-with-token"),
         ("stale_snapshot_save", "stale-snapshot"),
     ] {
+        if label == "save_to_storage_no_token" || label == "save_to_storage_with_token" {
+            // A previous mixed-type CASE may have stringified the entire object.
+            db.execute(DbStatement::new(
+                "UPDATE bcs_bots SET bot_info=json_quote(bot_info) WHERE bot_uuid='backfilled-plain'",
+            )).await.unwrap();
+        }
         recorder.exec_sqls.lock().unwrap().clear();
         let caps = if label == "stale_snapshot_save" {
             stale_snapshot.clone()

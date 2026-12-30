@@ -8,7 +8,7 @@ use tracing::{info, warn};
 
 use bcs_config::resolve_env_str as resolve_env;
 use bcs_db_api::{
-    DbRow, DbStatement, DbTransactionStep, DbValue as Value,
+    DbRow, DbSqlFlavor, DbStatement, DbTransactionStep, DbValue as Value,
     db_get_column, db_get_column_opt,
 };
 use bcs_edge_permission_store::bot_policy_sql::seed_statement;
@@ -43,6 +43,7 @@ pub(super) struct CapabilitiesColumns {
 /// write uses the profile-only [`project_profile_columns`] sibling so a
 /// profile write can never touch the registry-owned identity fields.
 pub(super) fn project_capabilities_columns(
+    flavor: DbSqlFlavor,
     bot_uuid: &str,
     caps: &BotCapabilities,
     hidden: bool,
@@ -80,7 +81,7 @@ pub(super) fn project_capabilities_columns(
     if bot_info.agent_code.is_some() {
         json_updates.push(("$.agent_code", serde_json::to_value(&bot_info.agent_code)?));
     }
-    let (bot_info_assignment, bot_info_params) = bot_info_json_set(json_updates)?;
+    let (bot_info_assignment, bot_info_params) = crate::card_bot_info_json_set(flavor, json_updates)?;
     Ok(CapabilitiesColumns {
         name: caps.name.as_deref().unwrap_or(bot_uuid).to_string(),
         visibility: if caps.visibility.is_empty() {
@@ -167,7 +168,7 @@ impl PersistentBotRepo {
             .map(|created_by| created_by.to_string())
             .or(existing_created_by);
 
-        let columns = project_capabilities_columns(bot_uuid, caps, hidden)?;
+        let columns = project_capabilities_columns(self.flavor, bot_uuid, caps, hidden)?;
 
         // Check if record exists
         let exists = self.exists_in_db(bot_uuid).await;

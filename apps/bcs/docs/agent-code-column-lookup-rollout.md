@@ -45,12 +45,13 @@ of falling back to a full table scan (on SQLite, the planner could previously us
     (`full_mysql_migration_chain_applies_and_preserves_history`) captures the exact
     SQL emitted by `PersistentBotRepo` for the `EXPLAIN` plan gate and verifies that
     conditional `JSON_SET` keeps `JSON_TYPE(bot_info) = 'OBJECT'` without stringifying
-    or dropping sibling keys and reads back consistently. Because `bot_info_json_set`
-    retains the legacy mixed-type `CASE ... THEN bot_info ELSE JSON_OBJECT() END`
-    expression (migrating legacy non-Card paths is out of scope for this PR) and CI
-    runs native MySQL rather than OceanBase, OceanBase-specific `CASE` coercion under
-    conditional `JSON_SET` is not directly exercised in CI and should be spot-checked
-    on staging/pre OceanBase (`JSON_TYPE(bot_info) = 'OBJECT'`) before prod rollout.
+    or dropping sibling keys. Registry saves reuse the AgentCard builder from
+    #4706. It selects object text (including legacy string-wrapped objects) in
+    a text-only CASE and parses the result before JSON_SET. CI tests the shared
+    SQL on MySQL. For an OceanBase staging check, save with identity omitted
+    both with and without a session token, then verify the root is an OBJECT,
+    the summary changed, and the column, JSON identity and private siblings
+    match the pre-write snapshot.
 - **WS reconnect self-healing (unaffiliated Bots only)**: because `decode_registry_row`
   now returns `None` (with a `column_missing_legacy_json` warning) instead of falling
   back to `bot_info.agent_code`, `ws_dispatch::AgentCredentialBackfill` can self-heal
