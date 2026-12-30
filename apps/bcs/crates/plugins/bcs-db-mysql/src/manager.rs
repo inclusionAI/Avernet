@@ -442,17 +442,28 @@ impl MysqlTransaction<'_> {
     }
 }
 
-/// Classify a failed statement phase operation (CR fix): a driver-reported
-/// MySQL/OceanBase lock wait timeout becomes `DbError::LockWaitTimeout` (the
-/// only retry-acceptable variant); commit failures never pass through here.
+/// Classify a driver-reported 1205 lock wait timeout or 1213 deadlock as
+/// `DbError::LockWaitTimeout`; commit failures never pass through here.
 fn mysql_statement_error(stage: &str, err: &mysql_async::Error) -> DbError {
-    let message = format!("{stage}: {err}");
-    // mysql_async 0.34 surfaces server errors as `Error::Server(ServerError)`
-    // whose `code` is the native MySQL error code (1205 = lock wait timeout).
-    if matches!(err, mysql_async::Error::Server(server_error) if server_error.code == 1205) {
-        return DbError::LockWaitTimeout(message);
+    mysql_classify(format!("{stage}: {err}"), err)
+}
+
+/// Classify `err` by native MySQL server code (shared with the prepared executors).
+fn mysql_classify(message: String, err: &mysql_async::Error) -> DbError {
+    if matches!(err, mysql_async::Error::Server(se) if se.code == 1205 || se.code == 1213) {
+        DbError::LockWaitTimeout(message)
+    } else {
+        DbError::Backend(message)
     }
-    DbError::Backend(message)
+}
+
+/// Classify a prepared exec error, folding a `close` failure into the message.
+fn prepared_exec_error(stage: &str, exec_err: &mysql_async::Error, close: Option<&mysql_async::Error>) -> DbError {
+    let mut message = format!("{stage}: {exec_err}");
+    if let Some(close_err) = close {
+        message.push_str(&format!("; close failed: {close_err}"));
+    }
+    mysql_classify(message, exec_err)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -611,12 +622,8 @@ impl PreparedStatementExecutor {
             (Ok(_), Err(close_err)) => Err(DbError::Backend(format!(
                 "mysql close query statement failed: {close_err}"
             ))),
-            (Err(exec_err), Ok(())) => Err(DbError::Backend(format!(
-                "mysql prepared query failed: {exec_err}"
-            ))),
-            (Err(exec_err), Err(close_err)) => Err(DbError::Backend(format!(
-                "mysql prepared query failed: {exec_err}; close failed: {close_err}"
-            ))),
+            (Err(exec_err), Ok(())) => Err(prepared_exec_error("mysql prepared query failed", &exec_err, None)),
+            (Err(exec_err), Err(close_err)) => Err(prepared_exec_error("mysql prepared query failed", &exec_err, Some(&close_err))),
         }
     }
 
@@ -651,12 +658,8 @@ impl PreparedStatementExecutor {
             (Ok(()), Err(close_err)) => Err(DbError::Backend(format!(
                 "mysql close execute statement failed: {close_err}"
             ))),
-            (Err(exec_err), Ok(())) => Err(DbError::Backend(format!(
-                "mysql prepared execute failed: {exec_err}"
-            ))),
-            (Err(exec_err), Err(close_err)) => Err(DbError::Backend(format!(
-                "mysql prepared execute failed: {exec_err}; close failed: {close_err}"
-            ))),
+            (Err(exec_err), Ok(())) => Err(prepared_exec_error("mysql prepared execute failed", &exec_err, None)),
+            (Err(exec_err), Err(close_err)) => Err(prepared_exec_error("mysql prepared execute failed", &exec_err, Some(&close_err))),
         }
     }
 
@@ -682,12 +685,12 @@ impl PreparedStatementExecutor {
             (Ok(_), Err(close_err)) => Err(DbError::Backend(format!(
                 "mysql close transaction query statement failed: {close_err}"
             ))),
-            (Err(exec_err), Ok(())) => Err(DbError::Backend(format!(
-                "mysql prepared transaction query failed: {exec_err}"
-            ))),
-            (Err(exec_err), Err(close_err)) => Err(DbError::Backend(format!(
-                "mysql prepared transaction query failed: {exec_err}; close failed: {close_err}"
-            ))),
+            (Err(exec_err), Ok(())) => Err(prepared_exec_error(
+                "mysql prepared transaction query failed", &exec_err, None,
+            )),
+            (Err(exec_err), Err(close_err)) => Err(prepared_exec_error(
+                "mysql prepared transaction query failed", &exec_err, Some(&close_err),
+            )),
         }
     }
 
@@ -723,12 +726,12 @@ impl PreparedStatementExecutor {
             (Ok(()), Err(close_err)) => Err(DbError::Backend(format!(
                 "mysql close transaction execute statement failed: {close_err}"
             ))),
-            (Err(exec_err), Ok(())) => Err(DbError::Backend(format!(
-                "mysql prepared transaction execute failed: {exec_err}"
-            ))),
-            (Err(exec_err), Err(close_err)) => Err(DbError::Backend(format!(
-                "mysql prepared transaction execute failed: {exec_err}; close failed: {close_err}"
-            ))),
+            (Err(exec_err), Ok(())) => Err(prepared_exec_error(
+                "mysql prepared transaction execute failed", &exec_err, None,
+            )),
+            (Err(exec_err), Err(close_err)) => Err(prepared_exec_error(
+                "mysql prepared transaction execute failed", &exec_err, Some(&close_err),
+            )),
         }
     }
 }

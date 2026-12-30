@@ -52,3 +52,43 @@ async fn coverage_mysql_disabled_and_missing_datasources_fail_before_running_sql
     assert!(manager.database_names().is_empty());
     manager.close().await;
 }
+
+/// `ServerError` is the shape mysql_async 0.34 surfaces through `Error::Server`
+/// (CR verification: the `pub` fields stay public on this version).
+fn server_error(code: u16, message: &str, state: &str) -> mysql_async::Error {
+    mysql_async::Error::Server(mysql_async::ServerError {
+        code,
+        message: message.to_string(),
+        state: state.to_string(),
+    })
+}
+
+#[test]
+fn coverage_mysql_statement_error_classifies_1205_and_1213_structurally() {
+    // 1205 lock wait timeout and 1213 deadlock victim both become the
+    // retryable `DbError::LockWaitTimeout` variant at the plugin boundary,
+    // classified by server error code (not message text), so the shared
+    // retry predicate and the rollback-fail fail-closed guard both see one
+    // structural variant regardless of the statement protocol.
+    assert!(matches!(
+        mysql_statement_error("mysql transaction execute failed", &server_error(1205, "Lock wait timeout exceeded", "HY000")),
+        DbError::LockWaitTimeout(_)
+    ));
+    assert!(matches!(
+        mysql_statement_error("mysql transaction execute failed", &server_error(1213, "Deadlock found when trying to get lock", "40001")),
+        DbError::LockWaitTimeout(_)
+    ));
+    // Any other server error stays a plain Backend, so it is never replayed.
+    assert!(matches!(
+        mysql_statement_error("mysql transaction execute failed", &server_error(1062, "Duplicate entry", "23000")),
+        DbError::Backend(_)
+    ));
+    // Driver errors that are not `Error::Server` are never retryable here.
+    let other_err: mysql_async::Error =
+        mysql_async::Error::Other(Box::new(std::io::Error::other("connection reset")));
+    assert!(matches!(
+        mysql_statement_error("mysql transaction execute failed", &other_err),
+        DbError::Backend(_)
+    ));
+}
+

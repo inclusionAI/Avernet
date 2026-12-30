@@ -619,6 +619,76 @@ mod lock_wait_retry_tests {
         }
     }
 
+    #[tokio::test]
+    async fn replays_deadlock_text_failures_within_the_same_budget() {
+        // The shared scope-epoch lock upgrade to an exclusive stream-row lock
+        // surfaces a 1213 deadlock under concurrent multi-event appends. A
+        // foreign access layer passes the raw 1213 text through as Backend, so
+        // the shared retry helper must classify and replay it like a 1205.
+        struct DeadlockDb {
+            failures: usize,
+            attempts: AtomicUsize,
+        }
+        #[async_trait]
+        impl DbPlugin for DeadlockDb {
+            async fn query(&self, _statement: DbStatement) -> DbResult<Vec<DbRow>> {
+                Ok(Vec::new())
+            }
+            async fn execute(&self, _statement: DbStatement) -> DbResult<DbExecuteResult> {
+                Ok(DbExecuteResult::default())
+            }
+            async fn transaction(
+                &self,
+                _steps: Vec<DbTransactionStep>,
+            ) -> DbResult<Vec<DbTransactionStepResult>> {
+                let attempt = self.attempts.fetch_add(1, Ordering::SeqCst);
+                if attempt < self.failures {
+                    return Err(DbError::Backend(
+                        "tx.error: ERROR 1213 (40001): Deadlock found when trying to get lock; try restarting transaction".to_string(),
+                    ));
+                }
+                Ok(vec![DbTransactionStepResult::Executed(DbExecuteResult::default())])
+            }
+            async fn health_check(&self) -> DbResult<crate::DbHealth> {
+                Ok(crate::DbHealth::healthy())
+            }
+        }
+        let within_budget = DeadlockDb {
+            failures: 1,
+            attempts: AtomicUsize::new(0),
+        };
+        let result = transaction_with_lock_wait_retry(
+            &within_budget,
+            steps(),
+            LockWaitRetryBudget {
+                max_attempts: 3,
+                backoff_ms: &[0, 0],
+            },
+        )
+        .await;
+        assert!(result.is_ok(), "one deadlock fits the 3-attempt budget");
+        assert_eq!(within_budget.attempts.load(Ordering::SeqCst), 2);
+
+        let exhausted = DeadlockDb {
+            failures: 3,
+            attempts: AtomicUsize::new(0),
+        };
+        let err = transaction_with_lock_wait_retry(
+            &exhausted,
+            steps(),
+            LockWaitRetryBudget {
+                max_attempts: 3,
+                backoff_ms: &[0, 0],
+            },
+        )
+        .await
+        .expect_err("budget must bound the deadlock replay");
+        // The original 1213 Backend text is preserved for operator
+        // reconciliation when the budget runs out.
+        assert!(err.to_string().contains("1213"));
+        assert_eq!(exhausted.attempts.load(Ordering::SeqCst), 3);
+    }
+
     #[test]
     fn query_required_rejects_zero_min_rows_and_stop_on_no_rows() {
         let statement = DbStatement::new("SELECT epoch FROM probe");
