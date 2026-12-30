@@ -112,14 +112,20 @@ def _request_with_transient_retry(
     sibling branch ahead of the broad catch before routing such a subclass
     through this helper, so it is not mis-bucketed as a bot-level rejection.
 
-    Asymmetry note: a structured ``404/503 NO_ACTIVE_DEVICES`` response from
-    the *response* path goes through the bounded retry window above, while the
-    same ``503 NO_ACTIVE_DEVICES`` on the *http-info resolution* path raises
-    ``BaasNoActiveDevicesError`` and is folded to ``DeviceOfflineError`` with
-    zero retries (steady state). The offline branch degrades the delivery to
-    ``PENDING`` and the next full convergence replays it, which covers the
-    sub-second-to-seconds startup window without an in-request retry; that is
-    deliberate and matches ``device_read_errors.raise_if_unavailable``.
+    Asymmetry note: the response path and the http-info resolution path treat
+    ``NO_ACTIVE_DEVICES`` differently. On the *response* path, a structured
+    ``404 NO_ACTIVE_DEVICES`` (or machine-offline envelope) is caught by
+    ``is_structured_offline_response`` and folded to ``DeviceOfflineError``
+    with zero retries; only ``503 NO_ACTIVE_DEVICES`` (and 500/502/504) enters
+    the bounded retry window, terminal-classifying as ``NO_ACTIVE_DEVICES``
+    when exhausted. On the *http-info resolution* path,
+    ``BaasService.get_http_info`` raises ``BaasNoActiveDevicesError`` for both
+    ``404`` and ``503`` ``NO_ACTIVE_DEVICES`` (and ``NO_DEVICES_FOUND``), so
+    both fold to ``DeviceOfflineError`` with zero retries. The resolution-path
+    503 fold is deliberate: a 503 while resolving the bot's tunnel is a steady
+    state (the engine is not selectable yet), replayed by the next full
+    convergence rather than retried in-request, matching
+    ``device_read_errors.raise_if_unavailable``.
     """
     for attempt, delay_seconds in enumerate(
         (*_MCP_RETRY_DELAYS_SECONDS, None), start=1

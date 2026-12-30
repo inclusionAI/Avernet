@@ -702,6 +702,88 @@ class TestBaasServiceErrorClassification:
         ]
         assert len(set(digests)) == 3, "offline/transient/rejected digests must stay distinct"
 
+    @pytest.mark.parametrize("status_code", [404, 503])
+    def test_no_active_devices_folds_to_offline_for_both_404_and_503(
+        self, status_code, caplog
+    ):
+        """解析层（get_http_info）对 404 与 503 NO_ACTIVE_DEVICES 均抛
+        BaasNoActiveDevicesError，重试层统一折叠为 DeviceOfflineError（0 重试
+        稳态），不按 status_code 区分——锁定解析层 404/503 折叠同构。"""
+        t = FakeTransport(BaasNoActiveDevicesError(status_code=status_code))
+        with patch.object(mcp_transport, "convert_to_device_format", return_value=_make_config()), \
+                patch.object(mcp_transport, "time") as time_mock, \
+                caplog.at_level(logging.WARNING):
+            with pytest.raises(mcp_transport.DeviceOfflineError):
+                mcp_transport.push_single_mcp(t, {"server_code": "mcp.test.server"})
+        assert len(t.calls) == 1
+        time_mock.sleep.assert_not_called()
+        assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+class TestBaasClassificationDeclareDeleteBranches:
+    """BaaS 解析路径异常的离线/拒绝分流在 Declare(filter_servers) 与
+    Delete(remove_mcp/_delete_mcp) 两个受影响分支同样生效，且与 Create 路径
+    一致。锁定「Declare 归一 True、Delete 归一 False」的稳态语义。"""
+
+    def test_filter_servers_baas_no_active_devices_folds_to_offline_expected_state(self, caplog):
+        # Declare 路径：get_http_info 抛 BaasNoActiveDevicesError → 重试层折叠为
+        # DeviceOfflineError（0 重试、稳态）；filter_servers 按期望状态返回 True
+        # （空投即满足），不进 ERROR 通道。
+        t = FakeTransport(BaasNoActiveDevicesError(status_code=503))
+        with patch.object(mcp_transport, "time") as time_mock, \
+                caplog.at_level(logging.WARNING):
+            assert mcp_transport.filter_servers(t, [{"server_code": "a"}]) is True
+        assert len(t.calls) == 1
+        time_mock.sleep.assert_not_called()
+        assert not [r for r in caplog.records if r.levelno >= logging.ERROR], (
+            "offline steady state must not reach the ERROR channel on the Declare path"
+        )
+        warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+        assert any(
+            "device offline" in m and "expected steady state" in m for m in warnings
+        ), "Declare offline must keep the steady-state warning channel"
+
+    def test_filter_servers_baas_api_rejection_returns_false_with_error_log(self, caplog):
+        # 对照例：bot 级 BaasServiceError 拒绝不是稳态，filter_servers 不得按期望
+        # 状态吃成 True，而是返回 False 并进 ERROR 通道（区别于离线→True）。
+        t = FakeTransport(BaasServiceError("BaaS API error: bot is not active"))
+        with caplog.at_level(logging.ERROR):
+            assert mcp_transport.filter_servers(t, [{"server_code": "a"}]) is False
+        assert len(t.calls) == 1
+        errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+        assert errors, "bot-level BaaS rejection on the Declare path must reach the ERROR channel"
+        assert "bot is not active" not in " ".join(errors)
+
+    def test_remove_mcp_baas_no_active_devices_folds_to_offline_returns_false(self, caplog):
+        # Delete 路径：_delete_mcp → get_http_info 抛 BaasNoActiveDevicesError →
+        # 重试层折叠为 DeviceOfflineError（0 重试、稳态）；remove_mcp 按稳态返回
+        # False（删除由后续全量收敛重放），不进 ERROR 通道。
+        t = FakeTransport(BaasNoActiveDevicesError(status_code=503))
+        with patch.object(mcp_transport, "time") as time_mock, \
+                caplog.at_level(logging.WARNING):
+            assert mcp_transport.remove_mcp(t, "mcp.test.server") is False
+        assert len(t.calls) == 1
+        time_mock.sleep.assert_not_called()
+        assert not [r for r in caplog.records if r.levelno >= logging.ERROR], (
+            "offline steady state must not reach the ERROR channel on the Delete path"
+        )
+        warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+        assert any("Device offline while removing MCP" in m for m in warnings), (
+            "Delete offline must keep the steady-state warning channel"
+        )
+
+    def test_remove_mcp_baas_api_rejection_still_reports_failure(self, caplog):
+        # 对照例：bot 级 BaasServiceError 拒绝不是离线稳态。_delete_mcp 的
+        # except Exception 把它吞为失败日志（不重抛），remove_mcp 因此不进入
+        # 离线分支——拒绝必须进 ERROR 通道且原始 BaaS message 不得落日志。
+        t = FakeTransport(BaasServiceError("BaaS API error: bot is not active"))
+        with caplog.at_level(logging.ERROR):
+            mcp_transport.remove_mcp(t, "mcp.test.server")
+        assert len(t.calls) == 1
+        errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+        assert errors, "bot-level BaaS rejection on the Delete path must reach the ERROR channel"
+        assert "bot is not active" not in " ".join(errors)
+
 
 class TestRemoveMcp:
     def test_success(self):
