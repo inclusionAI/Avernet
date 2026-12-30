@@ -31,6 +31,8 @@ export async function preflightBotManagement(bot: ChatBotView): Promise<Result> 
     }
     page += 1;
   }
-  const space = bot.spaceName ? `「${bot.spaceName}」` : '对应空间';
-  return { message: `你尚未加入或无法访问 Bot「${bot.displayName}」所属的空间${space}。协作授权不会自动授予空间访问权限。请联系${ownerLabel}或所属空间负责人确认归属，并协助处理空间访问权限。` };
+  const space = bot.spaceName ? `「${bot.spaceName}」` : '';
+  return {
+    message: `你尚未加入 Bot「${bot.displayName}」所属的空间${space}，协作授权不会自动授予空间访问权限。\n请联系${ownerLabel}或所属空间负责人，将您和该 Bot 移动至同一团队空间，即可拥有管理入口。`,
+  };
 }

@@ -40,7 +40,7 @@ export function useBotManagementNavigation(userId: string | null) {
       <ModalContent size="lg">
         <ModalHeader>
           <ModalTitle className="text-lg">暂时无法进入 Bot 管理</ModalTitle>
-          <ModalDescription className="text-sm leading-relaxed">{message}</ModalDescription>
+          <ModalDescription className="whitespace-pre-line text-sm leading-relaxed">{message}</ModalDescription>
         </ModalHeader>
         <ModalFooter><Button onClick={() => setMessage(undefined)}>我知道了</Button></ModalFooter>
       </ModalContent>
