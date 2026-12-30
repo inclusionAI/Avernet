@@ -7,12 +7,12 @@ byte-for-byte unchanged. Provider is resolved by querying baas.
 """
 from __future__ import annotations
 
-from agentclaw.community.core.bot_management.engines.artifact_transfer import ArtifactTransferRegistry
-
+import re
 from unittest.mock import MagicMock
 
 import pytest
 
+from agentclaw.community.core.bot_management.engines.artifact_transfer import ArtifactTransferRegistry
 from agentclaw.community.core.service_bot.services.bot_build_service import (
     BotBuildService,
     BotBuildServiceError,
@@ -129,6 +129,30 @@ def test_release_routes_teclaw_delivery_artifact_without_post_processing(default
     assert kwargs["config_artifact"] == artifact
     assert kwargs["request_id"] == "a" * 32
     assert "env_name" not in kwargs
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("provider", ["baas", "teclaw"])
+def test_eval_release_uses_stable_baas_request_id_per_lifecycle(provider):
+    svc, baas = _svc(provider)
+    create = baas.create_teclaw_bot if provider == "teclaw" else baas.create_bot
+
+    def release(env_id):
+        svc.release(
+            _BOT, user_id="u1", migration_path="/m/1", publish_stage=PublishStage.EVAL,
+            delivery=DeliveryArtifact(_ARTIFACT),
+            ext_info={"default_tag": "eval", "eval_env_id": env_id},
+        )
+        kwargs = create.call_args.kwargs
+        if provider == "baas":
+            assert kwargs["ext_info"]["eval_env_id"] == env_id
+        assert re.fullmatch(r"[A-Za-z0-9_-]{32,64}", kwargs["request_id"])
+        return kwargs["request_id"]
+
+    first = release("env_1")
+    assert release("env_1") == first
+    assert release("env_2") != first
+    assert release("a" * 32) == "a" * 32
 
 
 @pytest.mark.unit

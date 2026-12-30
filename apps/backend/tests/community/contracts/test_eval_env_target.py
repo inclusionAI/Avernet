@@ -36,6 +36,30 @@ def test_public_eval_environment_selector_and_snapshot():
     assert "bot_uuid" not in result and "binding_id" not in result
 
 
+@pytest.mark.parametrize("count", [1, 8])
+def test_standard_eval_accepts_instance_count_boundaries(count):
+    form = ServiceBotStandardEvalEnvironmentCreateForm(instance_count=count)
+    assert form.instance_count == count
+    assert form.env_name is None
+
+
+@pytest.mark.parametrize("count", [0, 9, True, 1.5])
+def test_standard_eval_rejects_invalid_instance_count(count):
+    with pytest.raises(ValidationError, match="instance_count"):
+        ServiceBotStandardEvalEnvironmentCreateForm(instance_count=count)
+
+
+@pytest.mark.parametrize("name", ["eval-main", "eval-MAIN", "eval-Main", "default-main"])
+def test_standard_eval_rejects_reserved_main_names(name):
+    with pytest.raises(ValidationError, match="env_name"):
+        ServiceBotStandardEvalEnvironmentCreateForm(env_name=name)
+
+
+def test_standard_eval_allows_names_that_only_start_with_main():
+    form = ServiceBotStandardEvalEnvironmentCreateForm(env_name="eval-Mainland")
+    assert form.env_name == "eval-Mainland"
+
+
 def test_eval_stage_never_falls_back_on_miss():
     service = object.__new__(BotPublishService)
     resolver = MagicMock()

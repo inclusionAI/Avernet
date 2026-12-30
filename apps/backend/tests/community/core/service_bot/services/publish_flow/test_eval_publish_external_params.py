@@ -6,7 +6,9 @@ from datetime import datetime
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
+from tests.community.framework.fixtures import app_with_testing_modules, world  # noqa: F401
 
+from agentclaw.community.core.repository.protocols.publishing import PublishOperationRepository
 from agentclaw.community.core.service_bot.repository.models import (
     BotPublishRecord,
     PublishStatus,
@@ -16,6 +18,9 @@ from agentclaw.community.core.service_bot.services.publish_flow.errors import (
 )
 from agentclaw.community.core.service_bot.services.publish_flow.eval_publish_mixin import (
     EvalPublishMixin,
+)
+from agentclaw.community.core.service_bot.services.publish_flow.operation_runner import (
+    PublishOperationRunner,
 )
 from agentclaw.community.core.service_bot.types import PublishStage
 
@@ -64,7 +69,8 @@ class _FakeEvalPublishService(EvalPublishMixin):
         self._ext_state.owner_id.return_value = "u1"
         self._ext_state.compose_eval_delivery.return_value = {}
         self._operation_runner = Mock()
-        self._operation_runner.open_operation.return_value = Mock(
+        self._operation_runner.open_operation.side_effect = lambda **kwargs: Mock(
+            params=kwargs["params"],
             bot_uuid="eval-uuid",
             baas_publish_id=99,
             request_id="req-1",
@@ -285,35 +291,30 @@ async def test_eval_publish_rejects_unknown_teclaw_default_tag() -> None:
 
 
 @pytest.mark.asyncio
-async def test_eval_publish_device_count_forwarded() -> None:
+@pytest.mark.parametrize("device_count", [3, 9, 100])
+async def test_eval_publish_device_count_forwarded(device_count) -> None:
     """外部传入 device_count 时应原样转发给 release_async。"""
-    record = _record(ext={"migration_path": "/arca/snapshot"})
-    svc = _FakeEvalPublishService(publish_record=record)
-    svc._build_service.release_async = AsyncMock()
-
-    async def issue(op, callback):
-        await callback()
-        return op
-
-    svc._operation_runner.acquire_workflow.side_effect = issue
+    svc = _FakeEvalPublishService()
+    release = _capture_release(svc)
 
     with patch(_TEARDOWN_PATCH):
-        result = await svc.eval_publish(42, "tester", device_count=3)
+        result = await svc.eval_publish(42, "tester", device_count=device_count)
 
     assert result["success"] is True
-    assert svc._build_service.release_async.await_args.kwargs["device_count"] == 3
+    assert release.await_args.kwargs["device_count"] == device_count
 
 
 @pytest.mark.asyncio
-async def test_eval_publish_rejects_non_positive_device_count() -> None:
-    """device_count 是部署意向输入，0 或负数没有可执行语义。"""
+@pytest.mark.parametrize("device_count", [0, -1, True, 1.5])
+async def test_eval_publish_requires_positive_integer_device_count(device_count) -> None:
     svc = _FakeEvalPublishService()
 
     with pytest.raises(
         PublishFlowServiceError,
         match="device_count must be at least 1",
     ):
-        await svc.eval_publish(42, "tester", device_count=0)
+        await svc.eval_publish(42, "tester", device_count=device_count)
+    svc._operation_runner.open_operation.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -486,3 +487,32 @@ async def test_eval_env_default_main_count_and_request_identity():
     assert args["device_count"] == 8 and args["ext_info"]["default_tag"] == "default"
     assert "env_name" not in args["ext_info"]
     assert args["ext_info"]["eval_env_id"] == "a" * 32
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("original,other", [("env-A", "env-B"), ("env-A", None), (None, "env-B")])
+@pytest.mark.parametrize("interrupted_at", ["record_workflow", "complete"])
+async def test_eval_publish_resumes_only_its_own_lifecycle(
+    world, original, other, interrupted_at,  # noqa: F811
+):
+    svc = _FakeEvalPublishService()
+    ledger = world.get(PublishOperationRepository)
+    svc._operation_runner = PublishOperationRunner(ledger=ledger, baas_service=svc._baas_service)
+    release = AsyncMock(return_value={"bot_uuid": "bot-A", "publish_id": 99})
+    svc._build_service.release_async = release
+    # Both a pending intent and a recorded workflow must remain with their creator.
+    with patch.object(ledger, interrupted_at, side_effect=RuntimeError("interrupted")):
+        with pytest.raises(RuntimeError, match="interrupted"):
+            await svc.eval_publish(42, "tester", biz_id="biz", eval_env_id=original)
+
+    with pytest.raises(PublishFlowServiceError, match="lifecycle"):
+        await svc.eval_publish(42, "tester", biz_id="biz", eval_env_id=other)
+    release.assert_awaited_once()
+    svc._task_queue_service.enqueue.assert_not_called()
+    op = ledger.get_latest_by_kind(42, "eval_publish", "eval")
+    assert op.params["biz_id"] == "biz" and op.params.get("eval_env_id") == original
+    assert op.state == ("pending" if interrupted_at == "record_workflow" else "id_recorded")
+
+    resumed = await svc.eval_publish(42, "tester", biz_id="biz", eval_env_id=original)
+    assert (resumed["bot_uuid"], resumed["baas_publish_id"]) == ("bot-A", 99)
+    assert release.await_count == (2 if interrupted_at == "record_workflow" else 1)

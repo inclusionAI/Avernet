@@ -237,7 +237,7 @@ async def _publish_device_count(self, *, publish_id, operator, biz_id, default_t
     assert default_tag == "eval"
     assert ttl_seconds is None
     assert resource_spec is None
-    assert (publish_id, operator, device_count) == (1, "operator-1", 3)
+    assert (publish_id, operator, device_count) == (1, "operator-1", 100)
     return {"success": True, "publish_id": publish_id, "stage": "eval", "bot_uuid": "eval-1", "baas_publish_id": 42}
 
 
@@ -248,7 +248,7 @@ def _seed_device_count(world):
 
 @endpoint_test(method="POST", path=_PUBLISH, scenario="env_publish_device_count", seed=_seed_device_count,
     input=CaseInput(path_params={"bot_id": _BOT, "publication_id": 1},
-        query_params={"owner_id": _OWNER, "operator": "operator-1", "device_count": 3},
+        query_params={"owner_id": _OWNER, "operator": "operator-1", "device_count": 100},
         headers=_headers()),
     expect=ExpectSuccess(status=202, json_contains={"data": {"success": True}}))
 def publish_device_count():

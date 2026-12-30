@@ -527,6 +527,46 @@ async def test_standard_poll_keeps_original_lifecycle_across_idless_status(inter
     ]
     assert current.status == "env_ready"
     assert current.ext["eval_env"]["eval_env_id"] == "original"
+    assert current.ext["eval_env"]["eval_headers"] == {"X-Eval-Env-Id": "original"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("poll", [False, True])
+@pytest.mark.parametrize("selector,expected_status", [
+    ({}, "env_ready"),
+    ({"x-eval-env-id": "original"}, "env_ready"),
+    ({"X-Eval-Env-Id": "original", "x-eval-env-id": "original"}, "env_ready"),
+    ({"X-Eval-Env-Id": "replacement"}, "failed"),
+    ({"X-Eval-Env-Id": "ORIGINAL"}, "failed"),
+    ({"X-Eval-Env-Id": "original", "x-eval-env-id": "replacement"}, "failed"),
+])
+async def test_standard_execution_headers_match_verified_lifecycle(poll, selector, expected_status):
+    svc, plugin, quality_tasks, _, _ = _standard_service()
+    headers = {"X-Eval-Id": "observation", "X-Agentclaw-Default-Tag": "eval"}
+    environment = {
+        "supported": True,
+        "build_status": "active",
+        "eval_env_id": "original",
+        "eval_headers": {**headers, **selector},
+    }
+    if poll:
+        plugin.get_standard_environment_status.return_value = environment
+        current = _TaskRecord(
+            status="env_preparing", ext={"standard_environment": {"eval_env_id": "original"}}
+        )
+        await svc._poll_standard_environment(current, Mock())
+    else:
+        plugin.create_standard_environment.return_value = environment
+        await svc._prepare_standard_environment(_TaskRecord(), Mock())
+
+    _, status, ext = quality_tasks.update_task_status.call_args.args
+    assert status == expected_status
+    if status == "env_ready":
+        assert ext["eval_env"]["eval_headers"] == {**headers, "X-Eval-Env-Id": "original"}
+    else:
+        assert "eval_env" not in ext
+        assert ext["standard_environment"]["eval_env_id"] == "original"
+        assert "eval_headers" not in ext["standard_environment"]
 
 
 @pytest.mark.asyncio

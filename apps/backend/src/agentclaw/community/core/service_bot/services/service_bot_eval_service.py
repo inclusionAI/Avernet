@@ -368,6 +368,35 @@ class ServiceBotEvalService:
             raise ServicePublicationConflictError("standard evaluation environment response is invalid")
         return {**environment, "default_tag": str(environment.get("default_tag") or "eval")}
 
+    def _mark_standard_environment_ready(self, task_id: int, ext: dict[str, Any]) -> Any:
+        """Pin the headers consumed by /eval/start before persisting env_ready."""
+        environment = ext["standard_environment"]
+        env_id = environment.get("eval_env_id")
+        headers = environment.get("eval_headers")
+        if headers is None:
+            headers = {}
+        selector = "X-Eval-Env-Id"
+        # Header names are case-insensitive, but lifecycle IDs are not.
+        if not isinstance(headers, dict) or any(
+            str(key).lower() == selector.lower() and (not env_id or value != env_id)
+            for key, value in headers.items()
+        ):
+            ext["error_msg"] = "标准评测环境请求头与任务身份不匹配"
+            ext["standard_environment"] = {
+                "default_tag": "eval",
+                "build_status": "failed",
+                "error": ext["error_msg"],
+                "eval_env_id": env_id,
+            }
+            return self._quality_tasks.update_task_status(task_id, "failed", ext)
+
+        if env_id:
+            normalized = {k: v for k, v in headers.items() if str(k).lower() != selector.lower()}
+            normalized[selector] = env_id
+            environment["eval_headers"] = normalized
+        ext["eval_env"] = environment
+        return self._quality_tasks.update_task_status(task_id, "env_ready", ext)
+
     async def _prepare_standard_environment(
         self,
         current: Any,
@@ -386,12 +415,7 @@ class ServiceBotEvalService:
 
         if environment.get("supported") and build_status == "active":
             ext["standard_environment_provider"] = "service_bot_eval_plugin"
-            ext["eval_env"] = environment
-            return self._quality_tasks.update_task_status(
-                current.id,
-                "env_ready",
-                ext,
-            )
+            return self._mark_standard_environment_ready(current.id, ext)
 
         if environment.get("supported") and build_status == "failed":
             ext["standard_environment_provider"] = "service_bot_eval_plugin"
@@ -451,12 +475,7 @@ class ServiceBotEvalService:
         ext["standard_environment"] = environment
         build_status = str(environment.get("build_status") or "")
         if build_status == "active":
-            ext["eval_env"] = environment
-            return self._quality_tasks.update_task_status(
-                current.id,
-                "env_ready",
-                ext,
-            )
+            return self._mark_standard_environment_ready(current.id, ext)
         if build_status == "failed":
             ext["error_msg"] = str(
                 environment.get("error")

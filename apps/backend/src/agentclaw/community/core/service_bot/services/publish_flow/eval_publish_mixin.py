@@ -78,7 +78,7 @@ class EvalPublishMixin:
             config_artifact: 外部传入的 config_artifact（可选）。优先级高于
                 publish_record.ext 中的值。
             resource_spec: 本次发布的资源覆盖；None 保持原配置，不修改源 Bot。
-            device_count: 本次发布的 BaaS 设备/实例数量。小于 1 视为调用方错误发失败。
+            device_count: 本次发布的设备数量，必须为正整数。上限由提供方决定，标准评测表单另有限制。
             docker_image: 外部传入的镜像 pin（可选）。非空时跳过
                 resolve_publish_image_pin，用于 Eval DRAFT 构建路径。
             artifact_ext: 本次 Eval DRAFT build 的临时产物元数据，对应
@@ -128,9 +128,7 @@ class EvalPublishMixin:
         if not bot:
             raise PublishFlowServiceError(f"Bot not found: {publish_record.source_bot_id}")
 
-        if default_tag in ("default", "eval") and (type(device_count) is not int or device_count > 8):
-            raise PublishFlowServiceError("invalid eval device count")
-        if device_count < 1:
+        if type(device_count) is not int or device_count < 1:
             raise PublishFlowServiceError("device_count must be at least 1")
 
         # Resolve the provider once. It selects the TeClaw delivery-specific engine
@@ -156,11 +154,12 @@ class EvalPublishMixin:
             )
             image_pin_docker_image = image_pin.docker_image
 
-        ext_info = {}
+        operation_params = {}
         if eval_env_id:
-            ext_info["eval_env_id"] = eval_env_id
+            operation_params["eval_env_id"] = eval_env_id
         if biz_id:
-            ext_info["biz_id"] = biz_id
+            operation_params["biz_id"] = biz_id
+        ext_info: dict[str, Any] = dict(operation_params)
         if default_tag:
             ext_info["default_tag"] = default_tag
         skills_manifest = effective_ext.get("skills_manifest")
@@ -176,8 +175,11 @@ class EvalPublishMixin:
             kind=PublishOperationKind.EVAL_PUBLISH,
             stage=publish_stage,
             operator=operator,
-            params={"biz_id": biz_id} if biz_id else None,
+            params=operation_params or None,
         )
+        # The runner may return an in-flight row, including the winner of an insert race.
+        if (op.params or {}).get("eval_env_id") != operation_params.get("eval_env_id"):
+            raise PublishFlowServiceError("Eval publish already in progress for a different lifecycle")
 
         async def _issue():
             # 注入评测环境容器环境变量，使容器内进程可通过 os.environ 感知区标识

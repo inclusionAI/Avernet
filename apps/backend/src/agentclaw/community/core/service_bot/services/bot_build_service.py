@@ -55,6 +55,7 @@ from agentclaw.community.core.bot_management.services.engine_resolver import (
 )
 from agentclaw.community.core.repository.protocols.devices import DeviceBindingRepository
 from agentclaw.community.core.devices.services.device_service import DeviceService
+from agentclaw.community.core.service_bot.services.baas_request_id import to_baas_request_id
 from agentclaw.community.core.service_bot.services.baas_service import (
     ENGINE_DIR_MOUNT_WHITELIST_BUSINESS_CODE,
     ENGINE_DIR_MOUNT_WHITELIST_PARAM_CODE,
@@ -793,14 +794,11 @@ class BotBuildService:
             BotBuildServiceError: 发布失败
         """
 
-        # 生成 request_id
-        request_id = self.generate_request_id(
-            bot=bot,
-            publish_stage=publish_stage.value,
-        )
-
-        if publish_stage == PublishStage.EVAL and ext_info and ext_info.get("eval_env_id"):
-            request_id = ext_info["eval_env_id"]
+        eval_env_id = (ext_info or {}).get("eval_env_id")
+        if publish_stage == PublishStage.EVAL and eval_env_id:
+            request_id = to_baas_request_id(eval_env_id)
+        else:
+            request_id = self.generate_request_id(bot=bot, publish_stage=publish_stage.value)
         bot_id = bot.get("bot_id")
 
         logger.info(
