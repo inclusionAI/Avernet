@@ -275,7 +275,12 @@ impl ServiceLifecycle for FuseCardSyncLifecycle {
                                 // A deterministic rejection (for example HTTP 400)
                                 // cannot be fixed by an identical retry; wait for
                                 // the next change instead of burning the budget.
-                                tracing::error!(?resource, %error,
+                                // The Fuse transport already records the per-request
+                                // 4xx at warn through its observation layer, so this
+                                // self-healing condition stays at warn: surfacing it at
+                                // error reopens online-error patrols for what is not a
+                                // service fault, only a rejected Card write.
+                                tracing::warn!(?resource, %error,
                                     "Card sync rejected; not retrying; waiting for the next change");
                             }
                             PublishError::Retryable(error) if attempt + 1 < MAX_SYNC_RETRIES => {
