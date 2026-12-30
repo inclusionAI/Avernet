@@ -44,6 +44,7 @@ async def get_message_eval_env_context(
     env_id: Annotated[str | None, Header(alias="X-Eval-Env-Id")] = None,
 ) -> EvalEnvContext | None:
     # Message tags also support legacy stages such as verify; validate them with the body.
+    # Defer ID validation so abort can check message ownership first.
     return await get_eval_env_context(request, default_tag, env_id)
 
 
@@ -53,6 +54,11 @@ MessageEvalEnvDep = Annotated[
 ]
 
 
+def _validate_eval_env_id(env_id: str | None) -> None:
+    if env_id is not None and not re.fullmatch(_ENV_ID_PATTERN, env_id):
+        raise HTTPException(status_code=422, detail="Invalid evaluation environment ID")
+
+
 def resolve_abort_eval_env(
     metadata: dict[str, Any] | None, requested: EvalEnvContext | None
 ) -> EvalEnvContext | None:
@@ -60,10 +66,7 @@ def resolve_abort_eval_env(
     stored = EvalEnvContext.from_run_metadata(metadata)
     if requested is None:
         return stored
-    if requested.env_id is not None and not re.fullmatch(
-        _ENV_ID_PATTERN, requested.env_id
-    ):
-        raise HTTPException(status_code=422, detail="Invalid evaluation environment ID")
+    _validate_eval_env_id(requested.env_id)
     if stored is None and requested.env_id is None:
         # Older messages sometimes recorded only a stage, not its header.
         metadata = metadata or {}
@@ -103,6 +106,7 @@ def evaluation_metadata(
     """Check message selectors before the plugin writes to the request metadata."""
     context = eval_env or EvalEnvContext()
     env_id = context.env_id
+    _validate_eval_env_id(env_id)
     metadata_id = metadata.get("eval_env_id")
     target: dict[str, Any] = {}
     if env_id is not None or metadata_id is not None:
@@ -113,9 +117,7 @@ def evaluation_metadata(
             )
         options = metadata.get("bot_options", {})
         if (
-            not env_id
-            or len(env_id) > 32
-            or env_id.strip() != env_id
+            env_id is None
             or (metadata_id is not None and metadata_id != env_id)
             or metadata.get("default_tag", context.effective_tag)
             != context.effective_tag

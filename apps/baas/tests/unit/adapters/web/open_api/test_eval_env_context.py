@@ -71,11 +71,7 @@ def api():
     runner.deliver_message.return_value = ("message", "session")
     runner.list_sessions.return_value = []
 
-    runner.deliver_message_stream.return_value = (
-        "message",
-        "session",
-        AsyncMock().__aiter__(),
-    )
+    runner.deliver_message_stream.return_value = ("message", "session", AsyncMock())
     for router in (sessions, messages):
         app.include_router(router)
         for route in router.routes:
@@ -135,8 +131,9 @@ def test_abort_checks_message_ownership_before_environment_and_never_retargets_p
     client, runner = api
     record = runner.get_result.return_value
     record.api_key_prefix = "another-key"
-    response = client.post(ABORT, headers={"X-Eval-Env-Id": "env_2"})
-    assert response.status_code == 200 and response.json()["data"] is None
+    for env_id in ("env_2", "env!"):
+        response = client.post(ABORT, headers={"X-Eval-Env-Id": env_id})
+        assert response.status_code == 200 and response.json()["data"] is None
     record.api_key_prefix = "key"
     record.metadata = {"session_id": "shared"}
     assert client.post(ABORT, headers={"X-Eval-Env-Id": "env_1"}).status_code == 400
@@ -197,6 +194,22 @@ def test_message_schema_documents_eval_id_only_inside_metadata(api, model):
 
 
 @pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("env_id", ["env!", "env a", " env", "env ", "", "x" * 33])
+def test_message_rejects_malformed_environment_id_before_dispatch(api, stream, env_id):
+    client, runner = api
+    url = "/openapi/v1/messages" + ("/stream" if stream else "")
+    response = client.post(
+        url,
+        json={"bot_id": "bot:owner", "message": "hello"},
+        headers={"X-Eval-Env-Id": env_id},
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Invalid evaluation environment ID"
+    runner.deliver_message.assert_not_awaited()
+    runner.deliver_message_stream.assert_not_awaited()
+
+
+@pytest.mark.parametrize("stream", [False, True])
 @pytest.mark.parametrize(
     "body,headers",
     [
@@ -238,18 +251,21 @@ def test_top_level_id_does_not_override_tag_only_routing(api, stream, tag):
 
 
 @pytest.mark.parametrize("stream", [False, True])
-def test_message_header_alone_injects_environment_into_metadata(api, stream):
+@pytest.mark.parametrize("env_id", ["A", "env_1", "Env-" + "9" * 28])
+def test_message_header_alone_injects_environment_into_metadata(api, stream, env_id):
     client, runner = api
     url = "/openapi/v1/messages" + ("/stream" if stream else "")
     response = client.post(
         url,
         json={"bot_id": "bot:owner", "message": "hello"},
-        headers={"X-Eval-Env-Id": "env_1"},
+        headers={"X-Eval-Env-Id": env_id},
     )
     assert response.status_code == 200, response.text
+    if stream:
+        assert "event: error" not in response.text
     send = runner.deliver_message_stream if stream else runner.deliver_message
     assert send.await_args.kwargs["metadata"] == {
-        "eval_env_id": "env_1",
+        "eval_env_id": env_id,
         "default_tag": "eval",
         "bot_options": {"lifecycle_stage": "eval"},
         **({"stream": "true"} if stream else {}),
