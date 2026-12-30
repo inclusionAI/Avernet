@@ -101,7 +101,7 @@ const BotInfoCell: React.FC<BotInfoCellProps> = ({
                   <Button
                     variant="ghost"
                     size="sm"
-                    className={`h-6 w-6 shrink-0 rounded-md p-0 ${pinned ? 'text-warning' : 'text-muted-foreground'}`}
+                    className="h-6 w-6 shrink-0 rounded-md p-0 text-muted-foreground hover:text-foreground"
                     aria-label={pinned ? `取消置顶 ${bot.name}` : `置顶 ${bot.name}`}
                     disabled={pinPending}
                     onClick={(event) => {
