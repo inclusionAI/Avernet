@@ -306,9 +306,14 @@ async def test_list_dir_maps_not_a_directory_400_to_precise_error(caplog):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status_code", (401, 403, 500, 502, 503))
+@pytest.mark.parametrize("status_code", (401, 403))
 async def test_list_dir_preserves_auth_and_server_failures(status_code: int):
-    """Only a device-level 404 is absence; auth and service failures propagate."""
+    """Only a device-level 404 is absence; auth verdicts propagate raw.
+
+    Client verdicts below 500 (401 missing proxy token, 403 upstream refusal)
+    must stay raw and loud — never classified as transient unavailability,
+    mirroring the read_file contract.
+    """
     from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
 
     response = httpx.Response(
@@ -325,6 +330,91 @@ async def test_list_dir_preserves_auth_and_server_failures(status_code: int):
         await fs.list_dir("/missing")
 
     assert error.value.response.status_code == status_code
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status_code", (500, 502, 503))
+async def test_list_dir_classifies_upstream_5xx_as_transient_unavailability(
+    status_code: int, caplog
+):
+    """A proxypass 5xx on /api/file/list is a transitional device state.
+
+    Observed live during a sandbox restart window: the same instance answered
+    other endpoints 200 in the same trace while /api/file/list failed 500/502,
+    so the device state is unknown, not confirmed offline. The listing must
+    surface as the typed DeviceConnectionUnavailableError at WARNING level —
+    the raw HTTPStatusError + ERROR-grade alarm line used to flood the
+    online-error pipeline on every restart.
+    """
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    from agentclaw.community.core.devices.services.device_context import (
+        DeviceConnectionUnavailableError,
+    )
+
+    response = httpx.Response(
+        status_code=status_code,
+        content=b"unavailable",
+        request=httpx.Request("POST", "http://fake/api/file/list"),
+    )
+    transport = _make_transport(response=response)
+    fs = BaasDeviceFileSystem(
+        transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p
+    )
+
+    with pytest.raises(DeviceConnectionUnavailableError):
+        await fs.list_dir("/workspace")
+
+    # The classification replaces the old ERROR-grade alarm line, which is what
+    # the online-error samples keyed on.
+    assert not [
+        record for record in caplog.records
+        if record.levelname == "ERROR" and "list_dir" in record.getMessage()
+    ]
+    assert [
+        record for record in caplog.records
+        if record.levelname == "WARNING" and "list_dir" in record.getMessage()
+    ]
+
+
+def test_raise_if_unavailable_classifies_5xx_status_only():
+    """The >=500 classification is status-only; only BaasNoActiveDevicesError
+    is a provider-confirmed offline verdict.
+
+    A proxy/BaaS 503 answering in the NO_ACTIVE_DEVICES shape is a
+    startup-window transient per the services README — the status alone must
+    never promote it to DeviceOfflineError, and a body-sniffing "fix" must
+    not re-introduce that promotion. Mirrors the read_file classification
+    test for the shared helper.
+    """
+    from agentclaw.community.core.devices.services.device_context import (
+        DeviceConnectionUnavailableError,
+        DeviceOfflineError,
+    )
+    from agentclaw.community.core.devices.services.device_read_errors import (
+        raise_if_unavailable,
+    )
+
+    def _upstream_error(status, body=None):
+        response = httpx.Response(
+            status, json=body, request=httpx.Request("POST", "https://example.test")
+        )
+        return httpx.HTTPStatusError(
+            f"Server error '{status}' for url 'https://example.test'",
+            request=response.request,
+            response=response,
+        )
+
+    with pytest.raises(DeviceConnectionUnavailableError) as exc_info:
+        raise_if_unavailable(_upstream_error(503, body={"detail": {"error": "NO_DEVICES_FOUND"}}))
+    assert not isinstance(exc_info.value, DeviceOfflineError)
+
+    with pytest.raises(DeviceConnectionUnavailableError):
+        raise_if_unavailable(_upstream_error(500))
+
+    # Below 500 stays raw and loud: the helper is classification-only for
+    # positively identified unavailability, so a caller verdict passes through.
+    raise_if_unavailable(_upstream_error(403))
+    raise_if_unavailable(_upstream_error(404))
 
 
 @pytest.mark.asyncio

@@ -375,6 +375,29 @@ class BaasDeviceFileSystem(DeviceFileSystem):
                 raise DevicePathIsNotDirectoryError(
                     f"Path is not a directory: {dir_path}"
                 ) from e
+            if e.response.status_code >= 500:
+                # The upstream (transparent proxy or the device's own file API)
+                # answered with a server error — observed live as a proxypass
+                # 500/502 on /api/file/list while the sandbox instance was in a
+                # restart transitional state, its other endpoints still
+                # answering 200 in the same trace. The device state is unknown,
+                # not confirmed offline, and the listing is expected to succeed
+                # later, so classify it and keep it at WARNING instead of
+                # feeding the generic ERROR+raw-raise path that floods the
+                # online-error pipeline. Mirrors the read_file classification
+                # of the same transitional window (PR #5791).
+                logger.warning(
+                    "[%s.list_dir] upstream HTTP %d, classified connection unavailable: %s",
+                    type(self).__name__, e.response.status_code, dir_path,
+                )
+                # Termination invariant: for the HTTPStatusError we just
+                # classified, raise_if_unavailable ALWAYS raises (the >= 500
+                # arm raises DeviceConnectionUnavailableError before returning).
+                # That is what keeps this branch from falling through to the
+                # ERROR+raw-raise path below — if the helper ever became
+                # permitted to return, this call site must gain an explicit
+                # raise of its own.
+                raise_if_unavailable(e)
             logger.error(
                 "[%s.list_dir] HTTP %d: %s",
                 type(self).__name__, e.response.status_code, dir_path,

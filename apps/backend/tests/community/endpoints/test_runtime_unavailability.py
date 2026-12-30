@@ -23,6 +23,40 @@ def test_file_offline(app_with_testing_modules, world, action):
     assert r.status_code == 503
 
 
+def test_file_list_unavailable(app_with_testing_modules, world):
+    """The workspace listing answers 503 on typed device unavailability, the
+    same contract its sibling read/download/preview handlers in this router
+    already apply, instead of an unhandled 500."""
+    from agentclaw.community.adapters.http.resources import file_router
+    from agentclaw.community.core.devices.services.device_context import DeviceConnectionUnavailableError
+    import httpx
+
+    # The exercised GET /files list route belongs to the changed router module.
+    assert any(
+        getattr(route, "path", None) == "/files" and "GET" in getattr(route, "methods", ())
+        for route in file_router.router.routes
+    )
+
+    _seed_local_bot(world)
+    bind_failing_method(world, ResourceFileService, 'list_dir', DeviceConnectionUnavailableError('simulated inactive runtime'))
+    # One app lifespan for both requests: a second TestClient context would
+    # re-run startup and duplicate task-handler registration.
+    with TestClient(app_with_testing_modules, raise_server_exceptions=False) as client:
+        r = client.get('/api/resources/files', params={'path':'', 'bot_id':_BOT, 'owner_id':_OWNER}, headers={'x-user-id':_OWNER})
+        assert r.status_code == 503
+        assert r.json()['detail'] == 'Device temporarily unavailable'
+
+        # Negative: an unclassified upstream verdict stays an unhandled 500 — the
+        # 503 mapping is fail-closed on the typed contract, not a generic catch.
+        bind_failing_method(world, ResourceFileService, 'list_dir', httpx.HTTPStatusError(
+            'upstream 403',
+            request=httpx.Request('POST', 'https://example.test'),
+            response=httpx.Response(403, request=httpx.Request('POST', 'https://example.test')),
+        ))
+        r = client.get('/api/resources/files', params={'path':'', 'bot_id':_BOT, 'owner_id':_OWNER}, headers={'x-user-id':_OWNER})
+        assert r.status_code == 500
+
+
 @pytest.mark.parametrize('action', ['preview', 'download'])
 def test_teclaw_http_info_offline_reaches_legacy_route(app_with_testing_modules, world, action):
     from typing import Annotated
