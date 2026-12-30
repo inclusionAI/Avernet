@@ -125,6 +125,18 @@ _SUDO_PROBE_FALLBACK_TIMEOUT_SECONDS = 10.0
 _EXTRA_INCLUDE_HOME_ROOT = PurePosixPath("/home/admin")
 _EXTRA_INCLUDE_HOME_ARTIFACT_ROOT = "home"
 
+# rsync's documented exit status for "partial transfer due to vanished source
+# files". The step-2.1 migration rsync copies the source bot's live NFS
+# workspace while the old instance is still online: a file the source tree
+# deleted mid-copy (NFS keeps such unlinked-but-open files visible as
+# transient ``.nfs*`` silly-renames until the last handle closes) is skipped
+# by rsync and reported via this exit code. The vanished entry is content the
+# source itself deleted, so the artifact loses nothing of value and the
+# publish must not fail on it. Other non-zero rsync exits (23 = generic
+# partial transfer from I/O errors, 11/12/14/… protocol/address/IO errors)
+# keep failing hard.
+_RSYNC_VANISHED_SOURCE_EXIT_CODE = 24
+
 
 @dataclass(frozen=True)
 class _NormalizedExtraIncludeFile:
@@ -963,6 +975,7 @@ class BotBuildService:
         command_name: str,
         error_message: str,
         timeout_seconds: float | None = None,
+        tolerated_returncodes: frozenset[int] = frozenset(),
     ) -> subprocess.CompletedProcess:
         """执行本地命令并统一处理日志和错误。
 
@@ -970,12 +983,17 @@ class BotBuildService:
             cmd: 命令参数列表
             command_name: 命令名称，用于日志
             error_message: 命令执行失败时的业务错误信息前缀
+            tolerated_returncodes: 非零返回码白名单，命中时降级为
+                WARNING 并按成功返回；默认空集（fail-closed，任何非零
+                返回码仍硬失败）。仅供已确认"非零=预期良性结果"的调用
+                点（如迁移 rsync 的 vanished source files）显式收窄使用。
 
         Returns:
             subprocess.CompletedProcess: 命令执行结果
 
         Raises:
-            BotBuildMigrationError: 命令不存在或执行失败
+            BotBuildMigrationError: 命令不存在或执行失败（返回码非零且
+                不在 tolerated_returncodes 白名单内、命令不存在或超时）
         """
         logger.info(
             f"[BotBuildService._run_local_command] "
@@ -1011,6 +1029,16 @@ class BotBuildService:
             ) from exc
 
         if result.returncode != 0:
+            if result.returncode in tolerated_returncodes:
+                # Expected non-zero outcome (e.g. rsync 24 = vanished source
+                # files on a live workspace): keep ERROR noise out of the
+                # build, but record the skip in WARNING for traceability.
+                logger.warning(
+                    f"[BotBuildService._run_local_command] "
+                    f"{command_name} tolerated exit code "
+                    f"{result.returncode}: {result.stderr}"
+                )
+                return result
             logger.error(
                 f"[BotBuildService._run_local_command] "
                 f"{command_name} failed: {result.stderr}"
@@ -1461,6 +1489,16 @@ class BotBuildService:
                 cmd=cmd,
                 command_name="rsync",
                 error_message="rsync migration failed",
+                # The source tree is the live NFS workspace of the still-online
+                # old bot instance. Its transient ``.nfs*`` silly-rename files
+                # (deleted-but-open) can vanish between rsync's scan and copy;
+                # rsync then skips them and exits 24. The skipped entries are
+                # content the source itself deleted, so the artifact stays
+                # consistent — tolerate the exit and let the publish proceed.
+                # Every other rsync failure mode still fails the build.
+                tolerated_returncodes=frozenset(
+                    {_RSYNC_VANISHED_SOURCE_EXIT_CODE}
+                ),
             )
 
             if is_nas:
