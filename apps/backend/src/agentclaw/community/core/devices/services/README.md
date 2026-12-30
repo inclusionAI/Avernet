@@ -102,6 +102,12 @@ Teclaw 的 `delete_file` 与 `delete_tree` 共用 `/api/v1/file/remove`。每轮
 删除已生效并成功，其余失败返回 `False`。见
 [文件系统测试](../../../../../../tests/community/plugins/prod/test_teclaw_device_filesystem.py)。
 
+## BaaS 连接查询的环境隔离与错误分级
+
+`BaasDeviceService.get_device_connection` 经 `fetch_baas_ws_info`（`baas_connection_guard.py`）统一校验和归类。传入 binding 记录时，先归一化其 `env`（`prod`/`gray`→`prod`，`pre`/`prepub`→`pre`，`stable`/`dev`→`dev`，其余转小写）并与当前环境比较：不一致记录 WARNING 并抛 `DeviceNotFoundError`；`RELEASED` 状态抛 `InvalidDeviceStatusError`。BaaS `get_ws_info` 失败按类型分级：`BaasNoActiveDevicesError` 与 `BaasNoDevicesFoundError`（后者记 WARNING）转 `BaasDeviceUnavailableError`；`BaasBotNotFoundError`、`BaasTransientServiceError` 记 WARNING 后转 `BaasDeviceServiceError`；其他 `BaasServiceError` 记 ERROR 后转 `BaasDeviceServiceError`。`path` 仅在提供时原样透传（保留前导斜杠）。
+
+两条内部连接路由（`GET /api/v1/devices/{binding_id}/connection` 和 `GET /api/v1/devices/bots/{bot_id}/connection`）在 `DeviceNotFoundError` 时返回 HTTP 404，body 仍为 `ApiResponse(success=false, error_code=40403, data=null)`；`InvalidDeviceStatusError`→40301、`ValueError`→40001、`NO_ACTIVE_DEVICES`→40303、其他 `DeviceServiceError`→50000，原有映射不变。
+
 ## 2 个 Dispatcher
 
 | Dispatcher                  | 入口                              | 出口                       |

@@ -78,6 +78,16 @@ are load-bearing and must survive any refactor:
 Adding a group means adding a router, not a relay method: `call()` is a generic
 forward on purpose.
 
+### Active binding gate
+
+Before any dial, the relay re-reads the resolved binding through
+`DeviceBindingRepository` and accepts only `ACTIVE` status (the same whitelist as
+`stage._binding_is_active`). A `PENDING` binding, a missing or unreadable row,
+or any other stored status fails closed with `EngineDeviceNotReadyError` (409
+`"Bot device is not ready"`, retryable) instead of forwarding and surfacing a
+502. Refusals log INFO; a lookup failure logs ERROR and still answers the same
+not-ready error.
+
 ### Opt-in session source windows
 
 `SessionSourceListingService` consumes the existing relay after the operator
