@@ -42,6 +42,95 @@ async function readCompressionRoutes(repository: CompressionRepository) {
 }
 
 describe("CompressionRepository parity boundaries", () => {
+  const coverageCases = ["projected", "empty projection table", "missing projection table"].flatMap((mode) =>
+    ["experiment", undefined].map((arm) => ({ mode, arm })),
+  );
+  it.each(coverageCases)("counts a parity-only run as observed without token metrics ($mode, $arm)", async ({ mode, arm }) => {
+    const f = sqliteFixture();
+    try {
+      if (mode === "missing projection table") f.raw.exec("DROP TABLE workflow_compression_observations");
+      const project = mode === "projected";
+      await recordCompression(f, { structuredContext: { stats: { arm, evidence: journalEvidence } } }, project);
+      f.run("no-evidence", "wf-1", "Bot:Owner");
+      // A forged result without matching digests is not an observation.
+      f.evidence("no-evidence", "wf-1", "invalid", 1, baseMs, {
+        structuredContext: { stats: { arm: "experiment", evidence: [{ field: "invalid", status: "match" }] } },
+      });
+      const [detailJson, overviewJson] = await readCompressionRoutes(f.repo);
+      const detail = JSON.parse(detailJson) as CompressionListResult;
+      const overview = JSON.parse(overviewJson) as CompressionOverview;
+      const absentMetrics = { inputTokens: null, outputTokens: null, savedTokens: null };
+      expect(detail.events).toMatchObject([{
+        event_type: project ? "compression.observation" : "node.completed",
+        compression: { primary: false, evidenceFields: sanitizedJournalEvidence },
+      }]);
+      expect(overview.events).toEqual([]);
+      expect(overviewJson).not.toMatch(/evidenceFields|Approval\.id|layerDigests/);
+      expect(overview.summary).toMatchObject({
+        observedFlowCount: 1, flowCount: 1, totalRunCount: 2, unobservedRunCount: 1,
+        metricEventCount: 0, sourceEventCount: 0, ...absentMetrics, tokensSaved: null,
+      });
+      expect(overview.summary.instances).toEqual(expect.arrayContaining([
+        expect.objectContaining({ flowId: "run", observed: true, eventCount: 1, lastTimestamp: baseMs, ...absentMetrics }),
+        expect.objectContaining({ flowId: "no-evidence", observed: false, eventCount: 0, ...absentMetrics }),
+      ]));
+      if (arm) expect(overview.summary.armSummaries).toMatchObject([{ arm, eventCount: 1, ...absentMetrics }]);
+      else expect(overview.summary.armSummaries).toEqual([]);
+    } finally {
+      await f.db.close();
+    }
+  });
+
+  it("does not let evidence-only observations invalidate measured run or overview totals", async () => {
+    const f = sqliteFixture();
+    try {
+      await recordCompression(f, { structuredContext: { stats: { evidence: journalEvidence } } }, true);
+      f.evidence("run", "wf-1", "measured", 2, baseMs + 1, simpleLegacy);
+      f.run("evidence-only", "wf-1", "Bot:Owner");
+      f.evidence("evidence-only", "wf-1", "later-evidence", 1, baseMs + 2, {
+        structuredContext: { stats: { evidence: journalEvidence } },
+      });
+      const [, overviewJson] = await readCompressionRoutes(f.repo);
+      const overview = JSON.parse(overviewJson) as CompressionOverview;
+      const measured = { inputTokens: 40, outputTokens: 25, savedTokens: 15 };
+      expect(overview.summary).toMatchObject({
+        observedFlowCount: 2, unobservedRunCount: 0, metricEventCount: 1, ...measured,
+      });
+      expect(overview.summary.instances).toMatchObject([
+        { flowId: "evidence-only", observed: true, eventCount: 1, inputTokens: null, outputTokens: null, savedTokens: null },
+        { flowId: "run", observed: true, eventCount: 2, ...measured },
+      ]);
+    } finally {
+      await f.db.close();
+    }
+  });
+
+  it("keeps coverage counts aligned with the scoped instance table across time boundaries", async () => {
+    const f = sqliteFixture();
+    try {
+      await recordCompression(f, { structuredContext: { stats: { evidence: journalEvidence } } }, false);
+      f.raw.prepare("UPDATE flow_runs SET started_at = ? WHERE flow_id = ?").run(baseMs / 1000 - 86_400, "run");
+      f.run("in-window", "wf-1", "Bot:Owner");
+      f.run("other-owner", "wf-1", "Bot:Other");
+      f.evidence("other-owner", "wf-1", "other", 1, baseMs, {
+        structuredContext: { stats: { evidence: journalEvidence } },
+      });
+
+      const { summary } = await f.repo.listOverview({
+        fromMs: baseMs, workflowId: "wf-1", allowedBotOrigins: ["Bot:Owner"],
+      });
+      expect(summary).toMatchObject({
+        flowCount: 1, observedFlowCount: 1, totalRunCount: 2, unobservedRunCount: 1,
+        metricEventCount: 0, inputTokens: null, outputTokens: null, savedTokens: null,
+      });
+      expect(summary.instances.map(({ flowId, observed }) => ({ flowId, observed }))).toEqual([
+        { flowId: "in-window", observed: false }, { flowId: "run", observed: true },
+      ]);
+    } finally {
+      await f.db.close();
+    }
+  });
+
   it.each(["projected", "empty projection table", "missing projection table"])(
     "keeps canonical arm-only parity separate from legacy metrics (%s)", async (mode) => {
       const f = sqliteFixture();

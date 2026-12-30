@@ -336,7 +336,7 @@ function DashboardMetrics({
   return (
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5 xl:grid-cols-8">
       <Metric
-        label="观测事件"
+        label="指标事件"
         value={formatNumber(summary.metricEventCount ?? summary.eventCount)}
         note={`主事件 ${formatNumber(summary.metricEventCount ?? summary.eventCount)} · 源事件 ${formatNumber(summary.sourceEventCount ?? summary.eventCount)} · 压缩 ${formatNumber(summary.compressedEventCount)} · 生效 ${formatNumber(summary.effectiveEventCount)}`}
       />
@@ -445,7 +445,7 @@ function InstanceTable({
           <tbody className="divide-y divide-slate-100 bg-white text-slate-600">
             {instances.map((instance) => {
               const isObserved =
-                instance.observed !== false && (instance.eventCount ?? 0) > 0;
+                instance.observed ?? (instance.eventCount ?? 0) > 0;
               const isFallback =
                 isObserved && (instance.fallbackCount ?? 0) > 0;
               const isEffective =
@@ -466,8 +466,9 @@ function InstanceTable({
                         : "未标注算法"}
                   </td>
                   <td className="px-3 py-2 tabular-nums">
-                    {formatNumber(instance.inputTokens)} →{" "}
-                    {formatNumber(instance.outputTokens)}
+                    {instance.inputTokens == null && instance.outputTokens == null
+                      ? "—"
+                      : `${formatNumber(instance.inputTokens)} → ${formatNumber(instance.outputTokens)}`}
                   </td>
                   <td className="px-3 py-2 tabular-nums">
                     {formatNumber(instance.savedTokens)}
@@ -488,7 +489,7 @@ function InstanceTable({
                           ? "fallback"
                           : isEffective
                             ? "effective"
-                            : "observed"}
+                            : "已观测"}
                     </span>
                     {instance.status && (
                       <span className="ml-1.5 text-[10px] text-slate-400">
@@ -784,8 +785,7 @@ function CompressionDashboardCard({
           {(summary.metricEventCount ?? summary.eventCount ?? 0) === 0 &&
             (summary.totalRunCount ?? 0) > 0 && (
               <p className="mt-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
-                当前工作流有运行实例，但还没有 compression
-                observation；实例表会保留“未观测”状态，避免把缺失数据误认为零压缩。
+                当前筛选范围内暂无可汇总的压缩指标；缺失指标不代表零压缩，也不代表实例未观测。
               </p>
             )}
           <AlgorithmComparison algorithms={summary.algorithms} />

@@ -30,6 +30,7 @@ export type CompressionEvidence = Record<
 export type CompressionInstanceSummary = {
   flowId: string;
   workflowId: string;
+  /** Distinct observed envelopes, even when they only carry valid parity evidence. */
   eventCount: number;
   observed: boolean;
   status: string | null;
@@ -122,7 +123,7 @@ export type CompressionOverview = CompressionListResult & {
   summaryTruncated: boolean;
   summary: {
     eventCount: number;
-    /** All normalized source events, including detail/phase events. */
+    /** Normalized metric and outcome sources, including non-primary phases. */
     sourceEventCount: number;
     /** Primary events used by legacy metric totals. */
     metricEventCount: number;
@@ -282,26 +283,29 @@ function epochMilliseconds(value: number | string | null | undefined): number | 
 
 function buildInstanceSummaries(events: ReadCompressionEvent[], runs: WorkflowRunSummaryRow[]): CompressionInstanceSummary[] {
   const byFlow = new Map<string, ReadCompressionEvent[]>();
-  for (const event of metricEvents(events)) {
+  for (const event of events) {
     const bucket = byFlow.get(event.flow_id) ?? [];
     bucket.push(event);
     byFlow.set(event.flow_id, bucket);
   }
 
   const observed = new Map<string, CompressionInstanceSummary>();
-  for (const [flowId, bucket] of byFlow.entries()) {
+  for (const [flowId, observations] of byFlow.entries()) {
+    // Coverage uses every recognized observation, but the existing metric
+    // rollup only uses primary rows; parity-only events must not null out totals.
+    const bucket = metricEvents(observations);
     const ratios = bucket.map(ratioOf).filter((value): value is number => value !== undefined);
     const durations = bucket.map((event) => metricNumber(event, "durationMs")).filter((value): value is number => value !== undefined);
     const algorithms = [...new Set(bucket
       .map((event) => event.compression.algorithmId)
       .filter((value): value is string => typeof value === "string" && value.length > 0))];
-    const timestamps = bucket
+    const timestamps = observations
       .map((event) => event.occurred_at_ms)
       .filter((value): value is number => Number.isFinite(value));
     observed.set(flowId, {
       flowId,
-      workflowId: bucket[0]?.workflow_id ?? "",
-      eventCount: bucket.length,
+      workflowId: observations[0].workflow_id,
+      eventCount: new Set(observations.map(envelopeOf)).size,
       observed: true,
       status: null,
       startedAt: null,
@@ -322,13 +326,13 @@ function buildInstanceSummaries(events: ReadCompressionEvent[], runs: WorkflowRu
   for (const run of runs) {
     const flowId = String(run.flow_id);
     const startedAt = epochMilliseconds(run.started_at);
-    const metric = observed.get(flowId);
-    instances.set(flowId, metric ? {
-      ...metric,
-      workflowId: String(run.workflow_id ?? metric.workflowId),
+    const observation = observed.get(flowId);
+    instances.set(flowId, observation ? {
+      ...observation,
+      workflowId: String(run.workflow_id ?? observation.workflowId),
       status: safeString(run.status) ?? null,
       startedAt,
-      lastTimestamp: metric.lastTimestamp ?? startedAt,
+      lastTimestamp: observation.lastTimestamp ?? startedAt,
     } : {
       flowId,
       workflowId: String(run.workflow_id ?? ""),
@@ -549,7 +553,6 @@ export class CompressionRepository {
       "overview",
       options.allowedBotOrigins,
       true,
-      true,
     );
     const aggregateEvents = aggregateResult.events.filter((event) => !isEvidenceOnly(event));
     const events = metricEvents(aggregateEvents);
@@ -578,12 +581,13 @@ export class CompressionRepository {
     const replayCallCost = optionalSum(events, "replayCallCost");
     const humanWaitCost = optionalSum(events, "humanWaitCost");
     const netSavedTokens = optionalSum(events, "netSavedTokens");
-    const instances = buildInstanceSummaries(aggregateEvents, runResult.runs);
+    const instances = buildInstanceSummaries(aggregateResult.events, runResult.runs);
     const observedFlowCount = instances.filter((instance) => instance.observed).length;
     // flowCount remains the backward-compatible observed-flow count. New callers
     // should use totalRunCount/unobservedRunCount for workflow coverage.
-    const totalRunCount = Math.max(runResult.runs.length, observedFlowCount);
-    const unobservedRunCount = Math.max(totalRunCount - observedFlowCount, 0);
+    // The table includes runs started before the window that report within it.
+    const totalRunCount = instances.length;
+    const unobservedRunCount = totalRunCount - observedFlowCount;
 
     return {
       ...result,
@@ -696,8 +700,7 @@ export class CompressionRepository {
     offset: number,
     order: CompressionOrder,
     allowedBotOrigins?: string[],
-    includeArm = false,
-    includeDetailMetadata = order === "flow",
+    aggregateOverview = false,
   ): Promise<Omit<CompressionListResult, "events"> & { events: ReadCompressionEvent[] }> {
     try {
       const whereClauses = [...clauses];
@@ -755,22 +758,22 @@ export class CompressionRepository {
         const merged = mergeCompressionEvents(
           [...evidence.filter(complete), ...projections.filter(complete)],
           order,
-          { includeArm, includeDetailMetadata },
+          { includeArm: aggregateOverview, includeDetailMetadata: order === "flow" || aggregateOverview },
         );
         // In overview, detail-only observations are not events in the metric
-        // page or aggregation budget, but their arm observations still matter.
+        // page or aggregation budget, but still inform coverage and arm completeness.
         const visible = order === "overview" ? merged.filter((event) => !isEvidenceOnly(event)) : merged;
         if (visible.length > end || boundaries.length === 0 || take === maxScan) {
           const events = visible.slice(offset, end);
-          if (includeArm) {
-            // This is the private, zero-offset aggregate read. Keep arm-only
-            // evidence in the same bounded window without taking a metric slot.
+          if (aggregateOverview) {
+            // Keep recognized evidence-only rows in the same bounded window
+            // without taking a metric slot or exposing them in the public page.
             const next = visible[end];
             const last = events.at(-1);
             const nextEnvelope = next && envelopeOf(next);
             const excludedEnvelope = nextEnvelope !== (last && envelopeOf(last)) ? nextEnvelope : undefined;
-            const armWindow = next ? merged.slice(0, merged.indexOf(next)) : merged;
-            events.push(...armWindow.filter((event) => isEvidenceOnly(event) && journalArmOf(event)
+            const coverageWindow = next ? merged.slice(0, merged.indexOf(next)) : merged;
+            events.push(...coverageWindow.filter((event) => isEvidenceOnly(event)
               && envelopeOf(event) !== excludedEnvelope));
           }
           return { events, limit, offset, hasMore: visible.length > end || boundaries.length > 0 };
