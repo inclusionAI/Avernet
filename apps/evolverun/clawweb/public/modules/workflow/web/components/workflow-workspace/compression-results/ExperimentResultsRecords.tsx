@@ -238,7 +238,7 @@ export function CaseDetails({
                 {formatNumber(item.inputTokens)} →{" "}
                 {formatNumber(item.outputTokens)}
               </td>
-              <td>{formatNumber(item.rawSavedTokens ?? item.savedTokens)}</td>
+              <td>{formatNumber(item.rawSavedTokens)}</td>
               <td>{formatNumber(item.netSavedTokens)}</td>
               <td>
                 {item.egressCollision == null

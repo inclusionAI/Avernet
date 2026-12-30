@@ -92,7 +92,7 @@ describe('ContextCompressionExperimentView', () => {
     expect(within(row).getByRole('rowheader', { name: 'summary' })).toBeInTheDocument()
     expect(within(row).getAllByRole('cell').map(cell => cell.textContent).slice(3, -1)).toEqual([
       '60.0% (n=1)', '1 (n=1)', '40 ms (n=2)', '1,000 (n=1)', '400 (n=1)', '600 (n=1)',
-      '40.0% (n=1)', '600 (n=1)', '—', '—', '—', '0.92 (n=1)', '0.75 (n=2)',
+      '40.0% (n=1)', '—', '—', '—', '—', '0.92 (n=1)', '0.75 (n=2)',
       '1 (n=2)', '1 (n=2)', '0 (n=2)', '12 ms (n=2)',
     ])
 
@@ -106,6 +106,9 @@ describe('ContextCompressionExperimentView', () => {
     expect(selectedCase).toHaveTextContent('400')
     expect(selectedCase).toHaveTextContent('600')
     expect(selectedCase).toHaveTextContent('12 ms')
+    const cases = screen.getByRole('table', { name: '实验 case 明细列表' })
+    const caseRow = within(cases).getByRole('row', { name: /^case-a / })
+    expect(within(caseRow).getAllByRole('cell')[7]).toHaveTextContent(/^—$/)
 
     fireEvent.click(tab('指标记录'))
     const metrics = await screen.findByRole('region', { name: '实验指标记录' })

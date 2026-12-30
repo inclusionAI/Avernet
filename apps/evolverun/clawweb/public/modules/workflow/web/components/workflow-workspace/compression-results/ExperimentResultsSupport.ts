@@ -86,7 +86,7 @@ export const columns = {
   },
   rawSaved: {
     label: "raw saved",
-    read: (item: Case) => item.rawSavedTokens ?? item.savedTokens,
+    read: (item: Case) => item.rawSavedTokens,
   },
   netSaved: { label: "net saved", read: (item: Case) => item.netSavedTokens },
   egressCollision: {

@@ -14,7 +14,8 @@ const projectionTable = `CREATE TABLE workflow_compression_observations (
   schema_version TEXT, status TEXT NOT NULL DEFAULT 'observed', input_tokens INTEGER, output_tokens INTEGER,
   saved_tokens INTEGER, compression_ratio REAL, duration_ms REAL, input_messages INTEGER, output_messages INTEGER,
   effective_in_prompt INTEGER, was_compressed INTEGER, fallback INTEGER, fallback_reason TEXT, skip_reason TEXT,
-  steps_applied_json TEXT, metadata_json TEXT, occurred_at_ms INTEGER NOT NULL
+  steps_applied_json TEXT, source_payload_digest TEXT, metadata_json TEXT, occurred_at_ms INTEGER NOT NULL,
+  gmt_create INTEGER, gmt_modified INTEGER
 )`;
 
 export function sqliteFixture() {

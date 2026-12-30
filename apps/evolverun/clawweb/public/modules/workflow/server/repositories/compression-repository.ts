@@ -4,8 +4,8 @@ import type { IDatabase } from "@avernet/clawweb-shared/server/db";
 import type { CompressionStep } from "@avernet/clawweb-shared/server/compression-steps";
 import { exactText } from "@avernet/clawweb-shared/server/db/exact-text";
 import {
-  compareEnvelopes, envelopeOf, mergeCompressionEvents, safeString,
-  type CompressionEvidenceRow, type CompressionEvidenceDigest, type CompressionObservationRow, type CompressionOrder,
+  compareEnvelopes, envelopeOf, journalArmOf, mergeCompressionEvents, safeString,
+  type CompressionEvidenceRow, type CompressionObservationRow, type CompressionOrder,
   type CompressionRawRow, type ReadCompressionEvent,
 } from "./compression-read-events.js";
 import { runViewGrantsSql } from "./run-view-grants-sql.js";
@@ -24,7 +24,6 @@ export type CompressionEvidence = Record<
   | string[]
   | CompressionStep[]
   | CompressionStepObservation[]
-  | CompressionEvidenceDigest[]
   | CompressionFieldParity[]
 > & { evidenceFields?: CompressionFieldParity[] };
 
@@ -241,12 +240,12 @@ function metricNumber(event: CompressionMetricEvent, field: string): number | un
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
-function isFallback(event: CompressionEvent): boolean {
+function isFallback(event: CompressionMetricEvent): boolean {
   return event.compression.fallback === true || event.compression.status === "fallback"
     || typeof event.compression.fallbackReason === "string";
 }
 
-function ratioOf(event: CompressionEvent): number | undefined {
+function ratioOf(event: CompressionMetricEvent): number | undefined {
   return metricNumber(event, "compressionRatio") ?? metricNumber(event, "ratio");
 }
 
@@ -383,25 +382,23 @@ function buildAlgorithmSummaries(events: ReadCompressionEvent[]): CompressionAlg
 }
 
 function optionalSum(events: readonly CompressionMetricEvent[], field: string): number | null {
-  if (events.length === 0) return null;
-  const values = events.map((event) => metricNumber(event, field));
-  if (values.some((value) => value === undefined)) return null;
-  return values.reduce((sum, value) => sum + (value ?? 0), 0);
-}
-
-function rawSavedTokensOf(event: CompressionMetricEvent): number | undefined {
-  return metricNumber(event, "rawSavedTokens") ?? savedTokensOf(event);
-}
-
-function netSavedTokensOf(event: CompressionMetricEvent): number | undefined {
-  return metricNumber(event, "netSavedTokens");
+  return sumKnown(events, (event) => metricNumber(event, field));
 }
 
 function sumKnown(events: readonly CompressionMetricEvent[], read: (event: CompressionMetricEvent) => number | undefined): number | null {
   if (events.length === 0) return null;
-  const values = events.map(read);
-  if (values.some((value) => value === undefined)) return null;
-  return values.reduce((sum, value) => sum + (value ?? 0), 0);
+  let sum = 0;
+  for (const event of events) {
+    const value = read(event);
+    if (value === undefined) return null;
+    sum += value;
+  }
+  return sum;
+}
+
+function completeAverage(events: readonly CompressionMetricEvent[], read: (event: CompressionMetricEvent) => number | undefined): number | null {
+  const sum = sumKnown(events, read);
+  return sum === null ? null : sum / events.length;
 }
 
 function booleanValueOf(event: ReadCompressionEvent, fields: string[]): boolean | undefined {
@@ -420,36 +417,32 @@ function booleanRate(events: ReadCompressionEvent[], fields: string[]): number |
 }
 
 function buildArmSummaries(events: ReadCompressionEvent[]): CompressionArmSummary[] {
-  const buckets = new Map<"baseline" | "experiment", ReadCompressionEvent[]>();
+  type ArmMetricEvent = CompressionMetricEvent & { flow_id: string };
+  const buckets = new Map<"baseline" | "experiment", ArmMetricEvent[]>();
   for (const event of events) {
-    const arm = event.compression.arm;
-    if (arm !== "baseline" && arm !== "experiment") continue;
+    const compression = journalArmOf(event);
+    const arm = compression?.arm;
+    if (!compression || (arm !== "baseline" && arm !== "experiment")) continue;
     const bucket = buckets.get(arm) ?? [];
-    bucket.push(event);
+    bucket.push({ flow_id: event.flow_id, compression });
     buckets.set(arm, bucket);
   }
   return (["baseline", "experiment"] as const)
     .flatMap((arm): CompressionArmSummary[] => {
       const bucket = buckets.get(arm);
       if (!bucket || bucket.length === 0) return [];
-      const ratios = bucket.map(ratioOf).filter((value): value is number => value !== undefined);
-      const durations = bucket.map((event) => metricNumber(event, "durationMs")).filter((value): value is number => value !== undefined);
-      const input = optionalSum(bucket, "inputTokens");
-      const output = optionalSum(bucket, "outputTokens");
-      const raw = bucket.map(rawSavedTokensOf).filter((value): value is number => value !== undefined);
-      const net = bucket.map(netSavedTokensOf).filter((value): value is number => value !== undefined);
-      const saved = bucket.map(savedTokensOf).filter((value): value is number => value !== undefined);
+      // Compare like-for-like within an arm: no partial totals or averages.
       return [{
         arm,
         eventCount: bucket.length,
         flowCount: new Set(bucket.map((event) => event.flow_id)).size,
-        inputTokens: input,
-        outputTokens: output,
-        savedTokens: saved.length > 0 ? saved.reduce((sum, value) => sum + value, 0) : (input != null && output != null ? Math.max(input - output, 0) : null),
-        rawSavedTokens: raw.length > 0 ? raw.reduce((sum, value) => sum + value, 0) : null,
-        netSavedTokens: net.length > 0 ? net.reduce((sum, value) => sum + value, 0) : null,
-        averageRatio: average(ratios),
-        averageDurationMs: average(durations),
+        inputTokens: optionalSum(bucket, "inputTokens"),
+        outputTokens: optionalSum(bucket, "outputTokens"),
+        savedTokens: sumKnown(bucket, savedTokensOf),
+        rawSavedTokens: optionalSum(bucket, "rawSavedTokens"),
+        netSavedTokens: optionalSum(bucket, "netSavedTokens"),
+        averageRatio: completeAverage(bucket, ratioOf),
+        averageDurationMs: completeAverage(bucket, (event) => metricNumber(event, "durationMs")),
         effectiveCount: bucket.filter((event) => event.compression.effectiveInPrompt === true).length,
         fallbackCount: bucket.filter(isFallback).length,
       }];
@@ -490,12 +483,7 @@ function buildStepSummaries(events: ReadCompressionEvent[]): CompressionStepSumm
 function buildEvidenceIntegrity(events: ReadCompressionEvent[]): CompressionEvidenceIntegritySummary {
   const result: CompressionEvidenceIntegritySummary = { total: 0, match: 0, mismatch: 0, unavailable: 0 };
   for (const event of events) {
-    const evidence = event.compression.evidenceFields ?? event.compression.evidence;
-    if (!Array.isArray(evidence)) continue;
-    for (const row of evidence) {
-      if (!row || typeof row !== "object" || Array.isArray(row)) continue;
-      const status = (row as { status?: unknown }).status;
-      if (status !== "match" && status !== "mismatch" && status !== "unavailable") continue;
+    for (const { status } of event.compression.evidenceFields ?? []) {
       result.total += 1;
       result[status] += 1;
     }
@@ -579,12 +567,12 @@ export class CompressionRepository {
     const outputTokens = optionalSum(events, "outputTokens");
     const savedTokens = sumKnown(events, savedTokensOf);
 
-    const rawSavedTokens = sumKnown(events, rawSavedTokensOf);
+    const rawSavedTokens = optionalSum(events, "rawSavedTokens");
     const prefixCacheDestructionLoss = optionalSum(events, "prefixCacheDestructionLoss");
     const contextAssemblyRetryCost = optionalSum(events, "contextAssemblyRetryCost");
     const replayCallCost = optionalSum(events, "replayCallCost");
     const humanWaitCost = optionalSum(events, "humanWaitCost");
-    const netSavedTokens = sumKnown(events, netSavedTokensOf);
+    const netSavedTokens = optionalSum(events, "netSavedTokens");
     const instances = buildInstanceSummaries(aggregateEvents, runResult.runs);
     const observedFlowCount = instances.filter((instance) => instance.observed).length;
     // flowCount remains the backward-compatible observed-flow count. New callers
@@ -616,7 +604,8 @@ export class CompressionRepository {
         p95DurationMs: percentile(durations, 0.95),
         algorithms: buildAlgorithmSummaries(aggregateEvents),
         instances,
-        armSummaries: buildArmSummaries(events),
+        // Canonical arm labels may belong to a non-primary source in the envelope.
+        armSummaries: buildArmSummaries(aggregateEvents),
         stepSummaries: buildStepSummaries(events),
         evidenceIntegrity: buildEvidenceIntegrity(events),
         rawSavedTokens,

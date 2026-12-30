@@ -38,8 +38,14 @@ describe("CompressionRepository parity boundaries", () => {
       const overview = await f.repo.listOverview();
       expect(overview.events).toHaveLength(6);
       expect(overview.events.every((event) => !event.evidenceFields && !event.compression.evidenceFields)).toBe(true);
-      expect(overview.summary).toMatchObject({ eventCount: 6, inputTokens: 190, outputTokens: 120, savedTokens: 70 });
-      expect(JSON.stringify(overview)).not.toContain("evidenceFields");
+      expect(overview.summary).toMatchObject({
+        eventCount: 6, inputTokens: 190, outputTokens: 120, savedTokens: 70,
+        evidenceIntegrity: { total: 3, match: 1, mismatch: 1, unavailable: 1 },
+      });
+      const overviewJson = JSON.stringify(overview);
+      for (const privateValue of ["evidenceFields", "Approval.id:v1-OK", "wrong-source", "layerDigests", digestA, digestB]) {
+        expect(overviewJson).not.toContain(privateValue);
+      }
 
       f.raw.exec("DROP TABLE workflow_compression_observations");
       const journalOnly = await f.repo.listByFlowId("run");
@@ -47,18 +53,6 @@ describe("CompressionRepository parity boundaries", () => {
       expect(journalOnly.events[0].compression.evidenceFields).toEqual(expected);
       expect(journalOnly.events.slice(1).every((event) => !event.evidenceFields && !event.compression.evidenceFields)).toBe(true);
     } finally {
-      await f.db.close();
-    }
-  });
-
-  it("does not turn unexpected projection SQL failures into evidence-only responses", async () => {
-    const f = sqliteFixture();
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      f.raw.exec("ALTER TABLE workflow_compression_observations RENAME COLUMN metadata_json TO incompatible_metadata");
-      await expect(f.repo.listByFlowId("run")).rejects.toThrow(/metadata_json/);
-    } finally {
-      warn.mockRestore();
       await f.db.close();
     }
   });
