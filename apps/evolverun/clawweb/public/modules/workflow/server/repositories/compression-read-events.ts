@@ -5,17 +5,6 @@ import {
   COMPRESSION_FIELD_LAYERS, MAX_COMPRESSION_EVIDENCE_FIELDS, readCompressionFieldParity,
 } from "../../shared/compression-field-parity.js";
 
-export type CompressionEvidenceDigest = {
-  field: string;
-  consumer?: string;
-  status?: "match" | "mismatch" | "unavailable" | string;
-  layerDigests?: {
-    structured?: string;
-    prompt?: string;
-    finalRequest?: string;
-  };
-};
-
 export type CompressionObservationRow = {
   id: number;
   observation_id: string;
@@ -307,7 +296,11 @@ function readEvidenceFields(value: unknown): ReturnType<typeof readCompressionFi
 function flattenCompressionSources(compression: Record<string, unknown>, includeDetailMetadata: boolean): NormalizedSource[] {
   const structuredContext = asRecord(compression.structuredContext);
   const structuredStats = asRecord(structuredContext?.stats);
-  const stats = mergeRecords(structuredStats, asRecord(compression.stats));
+  const arm = readCompressionArm(structuredStats?.arm);
+  // An arm labels canonical stats only. Unlabeled legacy stats must not fill
+  // holes in that observation's metrics or create a labeled observation.
+  const stats = arm !== undefined && structuredStats
+    ? structuredStats : mergeRecords(structuredStats, asRecord(compression.stats));
   const structuredSession = asRecord(structuredContext?.session);
   const directSession = asRecord(compression.session);
   const session = mergeRecords(directSession, structuredSession);
@@ -337,6 +330,7 @@ function flattenCompressionSources(compression: Record<string, unknown>, include
       const evidenceFields = readEvidenceFields(structuredStats?.evidence ?? structuredStats?.evidenceCritical ?? structuredStats?.evidence_critical);
       if (evidenceFields.length) statsValues.evidenceFields = evidenceFields;
     }
+    if (arm !== undefined) statsValues.arm = arm;
     sources.push({ values: statsValues, source: "structuredContext.stats", primary: false });
   }
   const summaryValues = normalizeSafeMetrics(summary, "session.summary", schemaVersion);
@@ -356,9 +350,6 @@ function flattenCompressionSources(compression: Record<string, unknown>, include
 
   // One source is the aggregate for summary metrics. Detail phase events remain
   // visible in the flow timeline but are not double-counted in overview totals.
-  // A label decorates an existing observation; it never creates a metric source.
-  const arm = readCompressionArm(asRecord(structuredContext?.stats)?.arm);
-  if (arm !== undefined && hasMetric(statsValues)) statsValues.arm = arm;
   return sources.map((source, index) => ({ ...source, primary: index === 0 }));
 }
 
@@ -474,14 +465,25 @@ export function compareEnvelopes(a: CompressionRawRow, b: CompressionRawRow, ord
 }
 
 const envelope = Symbol("compression envelope");
-export type ReadCompressionEvent = CompressionEvent & { [envelope]: string };
+const journalArm = Symbol("canonical compression arm metrics");
+export type ReadCompressionEvent = CompressionEvent & {
+  [envelope]: string;
+  [journalArm]?: CompressionEvidence;
+};
 export const envelopeOf = (event: ReadCompressionEvent): string => event[envelope];
+export const journalArmOf = (event: ReadCompressionEvent): CompressionEvidence | undefined => event[journalArm];
 
 function phaseKey(phase: CompressionEvidence[string] | undefined): string {
   return phase === "session.phase" || (typeof phase === "string" && /^session-phase-\d+$/.test(phase)) ? "" : String(phase ?? "");
 }
 
-type Entry = { source: Source; values: CompressionEvidence; row: CompressionRawRow; eventId: string };
+type Entry = {
+  source: Source;
+  values: CompressionEvidence;
+  row: CompressionRawRow;
+  eventId: string;
+  journalArmMetrics?: CompressionEvidence;
+};
 
 function readEvidence(payload: unknown, includeDetailMetadata: boolean): NormalizedSource[] {
   // The journal stores the full envelope, which can legally exceed the limit
@@ -520,6 +522,9 @@ export function mergeCompressionEvents(
     if (!isObservation(row)) {
       group.entries.push(...readEvidence(row.payload_json, includeDetailMetadata).map(({ source, values }, index) => ({
         source, values, row,
+        // A matching projection may fill holes from outer envelope metrics.
+        // Keep canonical arm evidence separate from these legacy read values.
+        journalArmMetrics: includeArm && readCompressionArm(values.arm) ? values : undefined,
         eventId: index === 0 ? row.event_id : `${row.event_id}:${source.replace(/[^a-z0-9]+/gi, "-")}:${index}`,
       })));
       continue;
@@ -538,11 +543,12 @@ export function mergeCompressionEvents(
 
   return [...groups.entries()].sort(([, a], [, b]) => compareEnvelopes(a.anchor, b.anchor, order))
     .flatMap(([key, { anchor, entries }]) => entries.sort((a, b) => sourcePriority[a.source] - sourcePriority[b.source])
-      .map(({ source, values, row, eventId }, index): ReadCompressionEvent => {
+      .map(({ source, values, row, eventId, journalArmMetrics }, index): ReadCompressionEvent => {
         const compression: CompressionEvidence = { ...values, source, primary: index === 0 };
         if (order === "overview" && !includeArm) delete compression.arm;
         return {
           [envelope]: key,
+          [journalArm]: journalArmMetrics,
           id: Number(row.id), event_id: eventId, flow_id: row.flow_id, workflow_id: row.workflow_id, node_id: row.node_id,
           event_type: isObservation(row) ? "compression.observation" : row.event_type,
           producer: row.producer, event_seq: eventSequence(anchor), occurred_at_ms: timestamp(anchor),
