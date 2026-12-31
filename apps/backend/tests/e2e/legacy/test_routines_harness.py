@@ -213,13 +213,18 @@ def test_templates(
             call("GET", H + f"/templates/{tid}", 404)
 
     projection_snapshot(owner, absent)
-    row = call("POST", H + "/templates", body={"name": owner, "description": "before"})[
-        1
-    ]
+    call("POST", H + "/templates", 403, body={"name": owner, "description": "denied"})
+    row = call(
+        "POST",
+        H + "/templates",
+        actor="100000",
+        body={"name": owner, "description": "before"},
+    )[1]
     tid = row["id"]
     ids.append(tid)
     path = H + f"/templates/{tid}"
-    call("PUT", path, body={"description": "after"})
+    call("PUT", path, 403, body={"description": "denied"})
+    call("PUT", path, actor="100000", body={"description": "after"})
     e2e_recorder.expect(
         "updated description", call("GET", path)[1]["description"], "after"
     )
@@ -227,7 +232,8 @@ def test_templates(
         r["id"]
         for r in call("GET", H + "/templates", query={"status": "active"})[1]["items"]
     ]
-    call("DELETE", path)
+    call("DELETE", path, 403)
+    call("DELETE", path, actor="100000")
     assert call("GET", path)[1]["status"] == "deprecated"
     assert tid not in [
         r["id"]
