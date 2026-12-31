@@ -175,7 +175,10 @@ class TestLocalPathRewritingAndTraversal:
         ("url_suffix", "expected_tail"),
         [
             ("/static/app.v1.js", "/static/app.v1.js"),
+            ("/static/app%2Ev1.js", "/static/app.v1.js"),
+            ("/static/app%2ev1.js", "/static/app.v1.js"),
             ("/files/report..2026.pdf", "/files/report..2026.pdf"),
+            ("/files/report%2E2026.pdf", "/files/report.2026.pdf"),
             ("/", "/"),
             ("", "/"),
         ],
@@ -205,14 +208,21 @@ class TestLocalPathRewritingAndTraversal:
             "/%2e%2e/api/v1/secret",
             "/%2E%2E/api/v1/secret",
             "/a/%2e%2e/%2e%2e/secret",
-            "/%2e/secret",
-            "/%2E/secret",
+            "/%2e./secret",
+            "/.%2e/secret",
             "/%252e%252e/secret",
+            "/%252525252561",
             "/..%2fsecret",
             "/..%2Fsecret",
+            "/%2e%2e%2fsecret",
+            "/..;foo/secret",
+            "/..%23foo",
+            "/..%3ffoo",
             "/foo%5cbar",
             "/foo%5Cbar",
             "/foo%00bar",
+            "/foo%0dbar",
+            "/foo%250dbar",
         ],
     )
     def test_local_target_rejects_encoded_traversal_400(
@@ -237,8 +247,14 @@ class TestLocalPathRewritingAndTraversal:
             "/../api/v1/secret",
             "/a/b/../../secret",
             "/a/..",
+            "/..;foo/secret",
+            "/..#foo",
+            "/..?foo",
             "/foo\\bar",
             "/foo\x00bar",
+            "/foo\rbar",
+            "/foo%0abar",
+            "/foo%0d%0abar",
         ],
     )
     async def test_local_target_rejects_literal_traversal_over_asgi_400(
@@ -277,7 +293,7 @@ class TestLocalPathRewritingAndTraversal:
         assert status_codes == [400]
         assert calls == []
 
-    def test_local_target_rejects_encoded_hostport_and_dot_bypass_400(
+    def test_local_target_rejects_encoded_hostport_and_dotdot_bypass_400(
         self, client, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         calls = self._patch_forwarding(monkeypatch)
@@ -285,7 +301,7 @@ class TestLocalPathRewritingAndTraversal:
         token = _sign("route-secret", {"target": target, "exp": time.time() + 3600})
 
         resp = client.get(
-            "/proxypass/LOCAL_dev1%40tpl1:8080%2f%2e/secret",
+            "/proxypass/LOCAL_dev1%40tpl1:8080%2f%2e%2e/secret",
             headers=_auth(token),
         )
         assert resp.status_code == 400

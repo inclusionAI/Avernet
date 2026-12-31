@@ -249,20 +249,32 @@ def _check_target(jwt_target: Any, target_hostport: str) -> bool:
     return False
 
 
+_UNSAFE_LOCAL_PATH_CHARS = ("\x00", "\\", "\r", "\n")
+_DOTDOT_SEGMENT_PREFIXES = ("..;", "..#", "..?")
+_MAX_PATH_DECODE_ROUNDS = 5
+
+
+def _has_dotdot_segment(path: str) -> bool:
+    """Return True if any path segment is ``..`` or a ``..;``/``..#``/``..?`` variant."""
+    return any(
+        segment == ".." or segment.startswith(_DOTDOT_SEGMENT_PREFIXES)
+        for segment in path.split("/")
+    )
+
+
 def _is_safe_local_target_path(target_path: str) -> bool:
-    """Return False if ``target_path`` contains path traversal or unsafe sequences."""
+    """Return False if ``target_path`` contains path traversal or unsafe sequences.
+
+    Validates the raw path and every iterative percent-decoding round so normal
+    filenames with percent-encoded dots (e.g. ``/static/app%2Ev1.js``) remain
+    allowed while single- or multi-encoded ``..`` segments, backslashes, null
+    bytes, CR/LF characters, and non-converging nested encodings are rejected.
+    """
     current = target_path
-    for _ in range(5):
-        lower = current.lower()
-        if (
-            "\x00" in current
-            or "%00" in lower
-            or "\\" in current
-            or "%5c" in lower
-            or "%2e" in lower
-        ):
+    for _ in range(_MAX_PATH_DECODE_ROUNDS):
+        if any(ch in current for ch in _UNSAFE_LOCAL_PATH_CHARS):
             return False
-        if ".." in current.split("/"):
+        if _has_dotdot_segment(current):
             return False
         decoded = urllib.parse.unquote(current)
         if decoded == current:
