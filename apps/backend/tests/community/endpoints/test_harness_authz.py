@@ -17,6 +17,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
+from agentclaw.community.adapters.http.harness.router import _progress_store
 from agentclaw.community.api.patch_engine_service import PatchEngineProtocol
 from agentclaw.community.api.patch_planner_service import PatchPlannerProtocol
 from agentclaw.community.core.bot_collaborator.services.collaborator_lock_service import (
@@ -50,6 +51,21 @@ _STRANGER = "u_stranger"
 _ADMIN = "100000"
 _BOT_ID = "bot_harness_authz"
 _OTHER_BOT_ID = "bot_other_authz"
+
+
+@pytest.fixture(autouse=True)
+def _isolate_harness_progress_store():
+    """Clear the module-level scan progress store before and after each test.
+
+    Prevents stale in-memory ``scan_id`` entries left by prior tests on the
+    same xdist worker (e.g. ``test_harness_admin_router.py``) from colliding
+    with freshly auto-incremented SQLite scan IDs in this module.
+    """
+    for key in list(_progress_store.keys()):
+        _progress_store.pop(key, None)
+    yield
+    for key in list(_progress_store.keys()):
+        _progress_store.pop(key, None)
 
 
 @pytest.fixture
