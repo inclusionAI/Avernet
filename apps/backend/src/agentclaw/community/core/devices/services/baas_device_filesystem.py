@@ -49,6 +49,26 @@ _PROXY_ROUTING_ERRORS = frozenset(
     {"BOT_NOT_FOUND", "NO_DEVICES_FOUND", "NO_ACTIVE_DEVICES", "MACHINE_NOT_FOUND"}
 )
 
+# Subset of ``_PROXY_ROUTING_ERRORS`` the checked seams upgrade to
+# :class:`DeviceOfflineError`. ``BOT_NOT_FOUND`` is deliberately excluded: it
+# means the *bot* itself does not exist (a binding/authorization-level 404 from
+# secbaas' ``invoke-http`` router), not a device that is down — a missing bot
+# and an offline device answer different things (404 "no such bot" vs. 502/503
+# "device offline"), so the checked seam keeps raising ``BOT_NOT_FOUND`` bare
+# instead of papering it over as unavailability (see
+# ``test_desktop_proxy_classifies_only_explicit_missing_device``). The other
+# three are genuine device-unavailability: the bot is known but its device is
+# gone/inactive (``NO_DEVICES_FOUND`` / ``NO_ACTIVE_DEVICES``) or its backing
+# machine record is missing (``MACHINE_NOT_FOUND``) — those earn the envelope's
+# offline semantics.
+#
+# The unchecked ``read_file``/``list_dir`` still use the full
+# ``_PROXY_ROUTING_ERRORS`` set: every one of these markers means the request
+# never reached the device, so none of them may be misread as "file absent".
+_DEVICE_UNAVAILABLE_PROXY_ERRORS = frozenset(
+    {"NO_DEVICES_FOUND", "NO_ACTIVE_DEVICES", "MACHINE_NOT_FOUND"}
+)
+
 # The device answers a read with the whole file as one HTTP payload and refuses
 # payloads above its own limit with 413 — so a baas read is a whole-file-into-
 # memory read exactly like Arca's and Teclaw's, and a download must be size-
@@ -115,7 +135,11 @@ _REMOVE_RETRY_BACKOFF_SECONDS = 1.0
 _TRANSIENT_REMOVE_ATTEMPT_TIMEOUT_SECONDS = _TRANSIENT_READ_ATTEMPT_TIMEOUT_SECONDS
 
 
-def _is_proxy_routing_failure(response: httpx.Response) -> bool:
+def _is_proxy_routing_failure(
+    response: httpx.Response,
+    *,
+    markers: frozenset[str] = _PROXY_ROUTING_ERRORS,
+) -> bool:
     """True when a 404 came from the transparent proxy rather than from the device.
 
     ``DesktopBaasInvokeTransport`` reaches the device through secbaas'
@@ -132,6 +156,15 @@ def _is_proxy_routing_failure(response: httpx.Response) -> bool:
     "machine record missing" cases answer 404 too (see
     ``_PROXY_ROUTING_ERRORS``), so they are routing failures here as well.
 
+    ``markers`` selects which proxy markers count. The default is the full
+    ``_PROXY_ROUTING_ERRORS`` set, used by the unchecked reads to keep *every*
+    routing 404 observable (a missing bot/device must never be misread as a
+    missing file). The checked seams pass ``_DEVICE_UNAVAILABLE_PROXY_ERRORS``
+    instead — there only the device-unavailability markers upgrade to
+    :class:`DeviceOfflineError`; ``BOT_NOT_FOUND`` (the bot itself is gone, an
+    authorization-level 404) is *not* device-offline and stays a bare 404 (see
+    ``test_desktop_proxy_classifies_only_explicit_missing_device``).
+
     The cloud ``BaasInvokeTransport`` does not use this router — it resolves the device
     via ``get_http_info`` first and raises ``BaasServiceError`` when there is none — so
     this only ever fires on the desktop path. Checking it unconditionally is still safe:
@@ -146,7 +179,7 @@ def _is_proxy_routing_failure(response: httpx.Response) -> bool:
     # FastAPI nests ``HTTPException(detail=...)`` under "detail"; tolerate a bare body.
     detail = payload.get("detail")
     candidates = (detail, payload) if isinstance(detail, dict) else (payload,)
-    return any(c.get("error") in _PROXY_ROUTING_ERRORS for c in candidates)
+    return any(c.get("error") in markers for c in candidates)
 
 
 # FastAPI's default body for an unrouted 404 — ``{"detail": "Not Found"}`` — is NOT
@@ -265,16 +298,20 @@ class BaasDeviceFileSystem(DeviceFileSystem):
             # and re-raised every proxy-routing 404 (it cannot tell absence
             # from "device gone"). The checked seam upgrades the latter to
             # :class:`DeviceOfflineError` so capable callers get the
-            # envelope's 502/503 offline semantics. Every transparent-proxy
-            # marker means unavailability — ``NO_DEVICES_FOUND`` *and* the
+            # envelope's 502/503 offline semantics — but only the device-
+            # unavailability markers (``NO_DEVICES_FOUND`` and the
             # ``NO_ACTIVE_DEVICES`` / ``MACHINE_NOT_FOUND`` 404s secbaas'
             # ``invoke-http`` router raises before the request reaches the
-            # device — so judge with the full ``_PROXY_ROUTING_ERRORS`` set,
-            # not just ``NO_DEVICES_FOUND``.
+            # device). ``BOT_NOT_FOUND`` is the bot itself being gone, a
+            # binding/authorization-level 404 — not the device being offline —
+            # so it stays a bare 404 here (see
+            # ``test_desktop_proxy_classifies_only_explicit_missing_device``).
             if (
                 isinstance(self._transport, DesktopBaasInvokeTransport)
                 and error.response.status_code == 404
-                and _is_proxy_routing_failure(error.response)
+                and _is_proxy_routing_failure(
+                    error.response, markers=_DEVICE_UNAVAILABLE_PROXY_ERRORS
+                )
             ):
                 raise DeviceOfflineError("Device is offline") from error
             raise
@@ -286,16 +323,22 @@ class BaasDeviceFileSystem(DeviceFileSystem):
         try:
             return await self.read_file(file_path, enforce_download_limit=enforce_download_limit)
         except httpx.HTTPStatusError as error:
-            # Mirror of :meth:`list_dir_checked`: a proxy-routing 404 reaching
-            # this seam is the device gone, not the file missing — upgrade
-            # the whole ``_PROXY_ROUTING_ERRORS`` set (``NO_DEVICES_FOUND`` and
-            # the ``NO_ACTIVE_DEVICES`` / ``MACHINE_NOT_FOUND`` router 404s)
-            # to :class:`DeviceOfflineError` for the checked caller, instead
-            # of passing the new markers through as a bare 404.
+            # Mirror of :meth:`list_dir_checked`: a device-unavailability
+            # routing 404 reaching this seam is the device gone, not the file
+            # missing — upgrade ``NO_DEVICES_FOUND`` and the
+            # ``NO_ACTIVE_DEVICES`` / ``MACHINE_NOT_FOUND`` router 404s to
+            # :class:`DeviceOfflineError` for the checked caller, instead of
+            # passing the new markers through as a bare 404. ``BOT_NOT_FOUND``
+            # is *not* device-offline (the bot is gone, not the device) and
+            # keeps raising bare — see :meth:`list_dir_checked` and the
+            # ``test_desktop_proxy_classifies_only_explicit_missing_device``
+            # contract.
             if (
                 isinstance(self._transport, DesktopBaasInvokeTransport)
                 and error.response.status_code == 404
-                and _is_proxy_routing_failure(error.response)
+                and _is_proxy_routing_failure(
+                    error.response, markers=_DEVICE_UNAVAILABLE_PROXY_ERRORS
+                )
             ):
                 raise DeviceOfflineError("Device is offline") from error
             raise

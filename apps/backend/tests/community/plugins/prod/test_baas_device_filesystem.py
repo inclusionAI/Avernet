@@ -978,20 +978,22 @@ async def test_list_dir_checked_preserves_status_verdicts():
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "marker",
-    ["NO_DEVICES_FOUND", "NO_ACTIVE_DEVICES", "MACHINE_NOT_FOUND", "BOT_NOT_FOUND"],
+    ["NO_DEVICES_FOUND", "NO_ACTIVE_DEVICES", "MACHINE_NOT_FOUND"],
 )
 async def test_list_dir_checked_maps_proxy_routing_404_to_offline(marker):
-    """Every transparent-proxy routing 404 is the device gone, not an absent
-    directory — the checked seam upgrades the whole ``_PROXY_ROUTING_ERRORS``
-    set to ``DeviceOfflineError`` for the capable caller.
+    """A transparent-proxy *device-unavailability* 404 is the device gone, not
+    an absent directory — the checked seam upgrades it to
+    :class:`DeviceOfflineError` for the capable caller.
 
     ``list_dir`` itself already re-raised every proxy-routing 404 (it cannot
-    tell absence from "device gone"), but the checked seam only mapped
-    ``NO_DEVICES_FOUND`` to ``DeviceOfflineError``, leaking
+    tell absence from "device gone"), but the checked seam previously only
+    mapped ``NO_DEVICES_FOUND`` to ``DeviceOfflineError``, leaking
     ``NO_ACTIVE_DEVICES`` / ``MACHINE_NOT_FOUND`` — which secbaas'
     ``invoke-http`` router raises as 404 *before* the request reaches the
-    device — and ``BOT_NOT_FOUND`` as bare 404s. All four now share the
-    envelope's 502/503 offline semantics.
+    device — as bare 404s. All three device-unavailability markers now share
+    the envelope's 502/503 offline semantics. ``BOT_NOT_FOUND`` is covered
+    separately (see :func:`test_list_dir_checked_keeps_bot_not_found_bare`):
+    the bot itself being gone is not the device being offline.
     """
     from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
     from agentclaw.community.core.devices.services.device_context import DeviceOfflineError
@@ -1016,16 +1018,49 @@ async def test_list_dir_checked_maps_proxy_routing_404_to_offline(marker):
 
 
 @pytest.mark.asyncio
+async def test_list_dir_checked_keeps_bot_not_found_bare():
+    """``BOT_NOT_FOUND`` is the bot itself missing — a binding-level 404, not a
+    device that is offline — so the checked seam keeps raising it bare as
+    ``httpx.HTTPStatusError`` instead of papering it over as unavailability.
+
+    Mirrors the ``test_desktop_proxy_classifies_only_explicit_missing_device``
+    contract: a missing bot (404) and an offline device (502/503) answer
+    different things and must stay distinguishable at this seam.
+    """
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    from agentclaw.community.core.devices.services.baas_invoke_transport import (
+        DesktopBaasInvokeTransport,
+    )
+
+    gone = httpx.Response(
+        status_code=404,
+        json={"detail": {"error": "BOT_NOT_FOUND", "message": "gone", "bot_uuid": "b1"}},
+        request=httpx.Request("POST", "http://fake/api/file/list"),
+    )
+    transport = DesktopBaasInvokeTransport(
+        baas_base_url="http://baas", tenant="t", bot_uuid="BOT-x",
+        engine_port=20003, headers={}, client=MagicMock(),
+    )
+    transport.post = MagicMock(return_value=gone)
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+
+    with pytest.raises(httpx.HTTPStatusError) as error:
+        await fs.list_dir_checked("/ws")
+    assert error.value.response.status_code == 404
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "marker",
-    ["NO_DEVICES_FOUND", "NO_ACTIVE_DEVICES", "MACHINE_NOT_FOUND", "BOT_NOT_FOUND"],
+    ["NO_DEVICES_FOUND", "NO_ACTIVE_DEVICES", "MACHINE_NOT_FOUND"],
 )
 async def test_read_file_checked_maps_proxy_routing_404_to_offline(marker):
-    """The checked read seam mirrors the checked list seam: every
-    transparent-proxy routing 404 reaching it is device unavailability, so the
-    whole ``_PROXY_ROUTING_ERRORS`` set maps to ``DeviceOfflineError`` instead
-    of leaking the new ``NO_ACTIVE_DEVICES`` / ``MACHINE_NOT_FOUND`` markers as
-    bare 404s.
+    """The checked read seam mirrors the checked list seam: a device-
+    unavailability routing 404 reaching it is the device gone, not the file
+    missing, so ``NO_DEVICES_FOUND`` and the ``NO_ACTIVE_DEVICES`` /
+    ``MACHINE_NOT_FOUND`` router 404s map to ``DeviceOfflineError`` instead of
+    leaking the new markers as bare 404s. ``BOT_NOT_FOUND`` is covered
+    separately by :func:`test_read_file_checked_keeps_bot_not_found_bare`.
     """
     from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
     from agentclaw.community.core.devices.services.device_context import DeviceOfflineError
@@ -1047,6 +1082,34 @@ async def test_read_file_checked_maps_proxy_routing_404_to_offline(marker):
 
     with pytest.raises(DeviceOfflineError):
         await fs.read_file_checked("/ws/f.txt")
+
+
+@pytest.mark.asyncio
+async def test_read_file_checked_keeps_bot_not_found_bare():
+    """``BOT_NOT_FOUND`` at the checked read seam stays a bare
+    ``httpx.HTTPStatusError`` (the bot is gone, not the device) — see
+    :func:`test_list_dir_checked_keeps_bot_not_found_bare`.
+    """
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    from agentclaw.community.core.devices.services.baas_invoke_transport import (
+        DesktopBaasInvokeTransport,
+    )
+
+    gone = httpx.Response(
+        status_code=404,
+        json={"detail": {"error": "BOT_NOT_FOUND", "message": "gone", "bot_uuid": "b1"}},
+        request=httpx.Request("POST", "http://fake/api/file/read"),
+    )
+    transport = DesktopBaasInvokeTransport(
+        baas_base_url="http://baas", tenant="t", bot_uuid="BOT-x",
+        engine_port=20003, headers={}, client=MagicMock(),
+    )
+    transport.post = MagicMock(return_value=gone)
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+
+    with pytest.raises(httpx.HTTPStatusError) as error:
+        await fs.read_file_checked("/ws/f.txt")
+    assert error.value.response.status_code == 404
 
 
 # --- budget-aware retry timing: attempts stay south of the ~60 s gateway cut ---
