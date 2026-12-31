@@ -598,3 +598,40 @@ def test_admin_update_template_validates_operations_paths(client, world):
         json={"operations": [{"op": "update_file", "target": "skills/demo/SKILL.md"}]},
     )
     assert good.status_code == 200
+
+
+def test_harness_admin_can_read_cross_owner_diagnose_results_while_stranger_gets_403(
+    client, world,
+):
+    """Configured harness_admin can poll/read another owner's scan results."""
+    ids = _seed_harness_world(world)
+    admin_headers = {"x-user-id": _ADMIN}
+    stranger_headers = {"x-user-id": _STRANGER}
+
+    # Admin launches a cross-owner scan on _OWNER's bot (admin is neither owner nor collaborator).
+    launch = client.post(
+        "/api/harness/admin/diagnose",
+        headers=admin_headers,
+        json={"bot_id": _BOT_ID, "entity_id": _OWNER, "entity_type": "staff"},
+    )
+    assert launch.status_code == 202, launch.text
+    launched_scan_id = launch.json()["scan_id"]
+
+    # Admin can poll the newly launched cross-owner scan and read the completed scan report/history.
+    for path, params in [
+        (f"/api/harness/diagnose/{launched_scan_id}", None),
+        (f"/api/harness/diagnose/{ids['scan_id']}", None),
+        (f"/api/harness/diagnose/{ids['scan_id']}/report", None),
+        ("/api/harness/diagnose/recent", {"bot_id": _BOT_ID, "entity_id": _OWNER}),
+        ("/api/harness/diagnose/records", {"bot_id": _BOT_ID, "entity_id": _OWNER}),
+    ]:
+        resp = client.get(path, headers=admin_headers, params=params)
+        assert resp.status_code == 200, f"admin GET {path} -> {resp.status_code}: {resp.text}"
+
+        # Non-owner / non-collaborator / non-admin still receives 403.
+        denied = client.get(path, headers=stranger_headers, params=params)
+        assert denied.status_code == 403, f"stranger GET {path} -> {denied.status_code}: {denied.text}"
+
+        # Unauthenticated caller still receives 401.
+        unauth = client.get(path, params=params)
+        assert unauth.status_code == 401, f"unauth GET {path} -> {unauth.status_code}: {unauth.text}"

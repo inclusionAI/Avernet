@@ -1332,8 +1332,24 @@ async def admin_apply_patch(
 
 # ── Fixed-path diagnose endpoints (MUST come before /{scan_id}) ──
 
+class _HarnessAdminReadPermissionInterceptor(CollaboratorPermissionInterceptor):
+    """Allow configured ``harness_admin`` callers on read-only diagnostic routes.
+
+    Administrators launch cross-owner scans via ``POST /api/harness/admin/diagnose``
+    and must be able to poll progress, fetch reports, and inspect scan history
+    for those scans without independently owning or collaborating on the Bot.
+    """
+
+    async def before(self, ctx):
+        user_id = ctx.user.staffId if ctx.user else None
+        if user_id and user_id != "anonymous" and user_id in harness_admin():
+            ctx.metadata["permission_level"] = "HARNESS_ADMIN"
+            return ctx
+        return await super().before(ctx)
+
+
 @router.get("/diagnose/recent", response_model=DiagnoseRecentResponse)
-@with_interceptors(CollaboratorPermissionInterceptor(
+@with_interceptors(_HarnessAdminReadPermissionInterceptor(
     params_extractor=_extract_bot_permission,
     extractor_params={"bot_id": "$bot_id", "owner_id": "$entity_id"},
     persist_audit_log=False,
@@ -1412,7 +1428,7 @@ async def get_recent_diagnose(
 
 
 @router.get("/diagnose/records", response_model=DiagnoseRecordsResponse)
-@with_interceptors(CollaboratorPermissionInterceptor(
+@with_interceptors(_HarnessAdminReadPermissionInterceptor(
     params_extractor=_extract_bot_permission,
     extractor_params={"bot_id": "$bot_id", "owner_id": "$entity_id"},
     persist_audit_log=False,
@@ -2008,7 +2024,7 @@ async def get_dim_history(
 # ── Parameterized diagnose endpoints ───────────────────────
 
 @router.get("/diagnose/{scan_id}", response_model=DiagnosePollResponse)
-@with_interceptors(CollaboratorPermissionInterceptor(
+@with_interceptors(_HarnessAdminReadPermissionInterceptor(
     params_extractor=_extract_from_scan_id,
     extractor_params={"scan_id": "$scan_id"},
     persist_audit_log=False,
@@ -2111,7 +2127,7 @@ async def poll_diagnose(
 
 
 @router.get("/diagnose/{scan_id}/report", response_model=DiagnoseReportResponse)
-@with_interceptors(CollaboratorPermissionInterceptor(
+@with_interceptors(_HarnessAdminReadPermissionInterceptor(
     params_extractor=_extract_from_scan_id,
     extractor_params={"scan_id": "$scan_id"},
     persist_audit_log=False,
