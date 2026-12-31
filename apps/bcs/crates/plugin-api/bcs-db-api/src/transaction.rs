@@ -1,7 +1,7 @@
 //! SQL statements and transaction execution controls.
 
 use crate::{DbError, DbPlugin, DbResult, DbRow, DbValue};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Bounded replay budget for one idempotent transaction after a statement
 /// phase lock wait timeout (MySQL/OceanBase 1205).
@@ -17,15 +17,35 @@ pub struct LockWaitRetryBudget {
     /// Backoff before each retry, indexed by attempt (0 = after the first
     /// failure). Entries beyond this list are not attempted.
     pub backoff_ms: &'static [u64],
+    /// Optional total wall-clock budget across all attempts, measured from
+    /// the first attempt's start and including the time the backend spends
+    /// inside `DbPlugin::transaction` on each failed attempt plus every
+    /// backoff sleep. When set, the loop fails closed with the last
+    /// lock-wait error as soon as the elapsed time reaches this deadline,
+    /// even if [`max_attempts`](Self.max_attempts) would otherwise allow
+    /// another retry; this keeps a burst of contention from pushing the
+    /// whole replay past an upstream caller's own timeout and leaving the
+    /// outcome ambiguous. `None` bounds the replay by `max_attempts` alone
+    /// (the historical behavior).
+    ///
+    /// Because the check lives in the caller-side retry helper — not in any
+    /// single `DbPlugin` — the budget is honored regardless of which backend
+    /// is plugged in, so a foreign access-layer adapter benefits from the
+    /// same total cap as the bundled MySQL plugin.
+    pub deadline: Option<Duration>,
 }
 
 impl LockWaitRetryBudget {
     /// Shared default: 3 total attempts with a 100/400 ms backoff that stays
     /// well under one second, so upstream caller timeouts are not
-    /// meaningfully extended on top of the already-consumed lock waits.
+    /// meaningfully extended on top of the already-consumed lock waits. No
+    /// total wall-clock deadline is imposed (the replay is bounded by
+    /// `max_attempts` alone); set [`Self::deadline`] at a call site that
+    /// must stay below a caller-specific latency ceiling.
     pub const DEFAULT_GROUP_APPEND: Self = Self {
         max_attempts: 3,
         backoff_ms: &[100, 400],
+        deadline: None,
     };
 }
 
@@ -42,9 +62,14 @@ impl LockWaitRetryBudget {
 ///    statement phase errors on a fully rolled back transaction; commit
 ///    phase failures ([`DbError::CommitFailed`]) and every other error fail
 ///    closed with no retry.
-/// 3. **Bounded budget** — attempts never exceed `budget.max_attempts` and
-///    the shared backoff stays small; callers with latency ceilings must
-///    layer their own total deadline on top.
+/// 3. **Bounded budget** — attempts never exceed `budget.max_attempts`;
+///    when `budget.deadline` is set the loop additionally fails closed with
+///    the last lock-wait error the moment the total elapsed time (every
+///    failed attempt plus every backoff) reaches that deadline, so a burst
+///    of contention cannot push the replay past an upstream caller's own
+///    timeout. Setting the deadline is the recommended way to enforce a
+///    total latency ceiling at call sites that have one; without it the
+///    replay is bounded by `max_attempts` alone.
 ///
 /// Plans that cannot promise (1) must call [`DbPlugin::transaction`] directly
 /// and document their fail-fast tradeoff at the call site.
@@ -53,12 +78,18 @@ pub async fn transaction_with_lock_wait_retry(
     steps: Vec<DbTransactionStep>,
     budget: LockWaitRetryBudget,
 ) -> DbResult<Vec<DbTransactionStepResult>> {
+    let started = Instant::now();
     let mut attempt = 0_usize;
     loop {
         match db.transaction(steps.clone()).await {
             Ok(results) => return Ok(results),
             Err(error) => {
                 if attempt + 1 < budget.max_attempts && error.is_lock_wait_timeout() {
+                    if let Some(deadline) = budget.deadline {
+                        if started.elapsed() >= deadline {
+                            return Err(error);
+                        }
+                    }
                     let backoff = budget.backoff_ms.get(attempt).copied().unwrap_or_default();
                     if backoff > 0 {
                         tokio::time::sleep(Duration::from_millis(backoff)).await;
@@ -528,6 +559,7 @@ mod lock_wait_retry_tests {
             LockWaitRetryBudget {
                 max_attempts: 3,
                 backoff_ms: &[0, 0],
+                deadline: None,
             },
         )
         .await;
@@ -547,6 +579,7 @@ mod lock_wait_retry_tests {
             LockWaitRetryBudget {
                 max_attempts: 3,
                 backoff_ms: &[0, 0],
+                deadline: None,
             },
         )
         .await
@@ -611,6 +644,7 @@ mod lock_wait_retry_tests {
                 LockWaitRetryBudget {
                     max_attempts: 3,
                     backoff_ms: &[0, 0],
+                    deadline: None,
                 },
             )
             .await
@@ -663,6 +697,7 @@ mod lock_wait_retry_tests {
             LockWaitRetryBudget {
                 max_attempts: 3,
                 backoff_ms: &[0, 0],
+                deadline: None,
             },
         )
         .await;
@@ -679,6 +714,7 @@ mod lock_wait_retry_tests {
             LockWaitRetryBudget {
                 max_attempts: 3,
                 backoff_ms: &[0, 0],
+                deadline: None,
             },
         )
         .await
@@ -687,6 +723,68 @@ mod lock_wait_retry_tests {
         // reconciliation when the budget runs out.
         assert!(err.to_string().contains("1213"));
         assert_eq!(exhausted.attempts.load(Ordering::SeqCst), 3);
+    }
+
+    #[tokio::test]
+    async fn fails_closed_once_the_total_deadline_is_reached() {
+        // Every lock wait already consumes the backend's own lock-wait time
+        // before surfacing, so a burst of contention can push the whole replay
+        // past an upstream caller's own timeout. With a total wall-clock
+        // budget set, the loop must stop the moment the elapsed time crosses
+        // the deadline and fail closed with the last lock-wait error — even
+        // though `max_attempts` would otherwise still allow more retries.
+        //
+        // The mock fails instantly with a structured 1205; the budget's first
+        // backoff (200 ms) is the time consumer. After the first failed
+        // attempt the elapsed time is still ~0 so the loop sleeps and tries a
+        // second time; after that second failure the 200 ms backoff has pushed
+        // elapsed time well past the 50 ms deadline, so the loop stops before
+        // a third attempt would run (2 attempts instead of the 3 max).
+        let always_timeout = FlakyDb {
+            lock_wait_failures: usize::MAX,
+            attempts: AtomicUsize::new(0),
+        };
+        let err = transaction_with_lock_wait_retry(
+            &always_timeout,
+            steps(),
+            LockWaitRetryBudget {
+                max_attempts: 3,
+                backoff_ms: &[200, 400],
+                deadline: Some(Duration::from_millis(50)),
+            },
+        )
+        .await
+        .expect_err("the total deadline must cap the replay early");
+        assert!(
+            matches!(err, DbError::LockWaitTimeout(_)),
+            "the last lock-wait error is surfaced unchanged, not retried further"
+        );
+        // Two attempts ran; the deadline stopped the loop before the third
+        // attempt because the 200 ms backoff crossed the 50 ms budget.
+        assert_eq!(always_timeout.attempts.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn deadline_none_uses_the_attempt_budget_alone() {
+        // With no total deadline the replay is bounded only by `max_attempts`,
+        // reproducing the historical behavior even when each lock wait
+        // returns instantly.
+        let within_budget = FlakyDb {
+            lock_wait_failures: 2,
+            attempts: AtomicUsize::new(0),
+        };
+        let result = transaction_with_lock_wait_retry(
+            &within_budget,
+            steps(),
+            LockWaitRetryBudget {
+                max_attempts: 3,
+                backoff_ms: &[0, 0],
+                deadline: None,
+            },
+        )
+        .await;
+        assert!(result.is_ok(), "two timeouts fit the 3-attempt budget");
+        assert_eq!(within_budget.attempts.load(Ordering::SeqCst), 3);
     }
 
     #[test]

@@ -50,18 +50,6 @@ fn worker_task_display_condition() -> &'static str {
      AND visibility_domain = 'manager_worker' AND audience_kind = 'full_only')"
 }
 
-/// Total attempts (initial execution plus bounded retries) for replaying a
-/// group message append transaction after a lock wait timeout. Lock waits
-/// already consumed the row-lock budget of the failed attempt, so the
-/// backoff stays small and strictly bounded.
-const GROUP_APPEND_LOCK_WAIT_RETRY_MAX_ATTEMPTS: usize = 3;
-
-/// Fixed backoff before each bounded retry of a group message append
-/// transaction (index 0 = after the first failure, index 1 = after the
-/// second). The shared budget stays well under one second so upstream
-/// caller timeouts are not meaningfully extended.
-const GROUP_APPEND_LOCK_WAIT_RETRY_BACKOFF_MS: [u64; 2] = [100, 400];
-
 // ---------------------------------------------------------------------------
 // Public type
 // ---------------------------------------------------------------------------
@@ -534,10 +522,12 @@ impl MessageRepoPort for MySqlMessageStore {
         // duplicate the pre-check misses is caught by the PK collision and
         // restored. Any other failure (an ambiguous commit outcome) fails
         // closed with no replay.
-        let budget = bcs_db_api::LockWaitRetryBudget {
-            max_attempts: GROUP_APPEND_LOCK_WAIT_RETRY_MAX_ATTEMPTS,
-            backoff_ms: &GROUP_APPEND_LOCK_WAIT_RETRY_BACKOFF_MS,
-        };
+        // The append path shares the canonical three-attempt / 100-400 ms
+        // budget (`DEFAULT_GROUP_APPEND`); its `deadline` is left `None` for
+        // now, bounded by `max_attempts` alone, matching the historical
+        // behavior. A caller-specific latency ceiling can be set here later
+        // without touching every retry site.
+        let budget = bcs_db_api::LockWaitRetryBudget::DEFAULT_GROUP_APPEND;
         let mut attempt = 0;
         loop {
             if let Some(existing) = self.find_existing_by_client_msg_id(&msg).await? {
