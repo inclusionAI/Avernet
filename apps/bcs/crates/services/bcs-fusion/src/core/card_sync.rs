@@ -185,10 +185,15 @@ enum PublishError {
     /// 404, or a rejected delete that leaves uncorrected remote residue. These
     /// are genuine failures the online-error patrol should still surface.
     Permanent(String),
-    /// A server content rejection of a Card write (PUT 400). The Fuse transport
-    /// already records the failed write at warn through its observation layer,
-    /// and the next change rebuilds the request, so surfacing it at error
-    /// reopens online-error patrols for what is not a service fault.
+    /// A Card write treated as a content-class rejection (PUT 400). The client
+    /// does not read the 400 response body, so this is the conservative
+    /// approximation in [`FuseClientError::is_content_rejection`], not a parsed
+    /// verdict. The Fuse transport already records the failed write at warn
+    /// through its observation layer; an identical snapshot reproduces the
+    /// verdict so the write is not retried in place, and a later change that
+    /// rebuilds a corrected payload retries on the next publish. Surfacing it
+    /// at error reopens online-error patrols for what is treated as a
+    /// non-service fault.
     RejectedWrite(String),
     /// A transient infrastructure failure: backoff retry may still succeed.
     Retryable(String),
@@ -290,15 +295,18 @@ impl ServiceLifecycle for FuseCardSyncLifecycle {
                     if let Err(error) = publish(client.as_ref(), bots.as_ref(), cards.as_deref(), groups.as_ref(), &env, &resource).await {
                         match error {
                             PublishError::RejectedWrite(error) => {
-                                // A deterministic content rejection of the Card
-                                // write (for example HTTP 400) cannot be fixed by an
-                                // identical retry; wait for the next change instead of
-                                // burning the budget. The Fuse transport already
-                                // records the failed write at warn through its
-                                // observation layer, and the next change rebuilds the
-                                // request, so this self-healing rejection stays at warn:
-                                // surfacing it at error reopens online-error patrols for
-                                // what is not a service fault, only a rejected write.
+                                // A Card write treated as a content-class rejection
+                                // (for example HTTP 400, classified without reading the
+                                // body) cannot be fixed by an identical retry; wait for
+                                // the next change instead of burning the budget. The Fuse
+                                // transport already records the failed write at warn
+                                // through its observation layer; an identical snapshot
+                                // reproduces the verdict so it is not retried in place,
+                                // and a later change that rebuilds a corrected payload
+                                // retries on the next publish. This rejection therefore
+                                // stays at warn: surfacing it at error reopens
+                                // online-error patrols for what is treated as a
+                                // non-service fault, not a service failure.
                                 tracing::warn!(?resource, %error,
                                     "Card sync rejected; not retrying; waiting for the next change");
                             }
@@ -307,10 +315,10 @@ impl ServiceLifecycle for FuseCardSyncLifecycle {
                                 // projection (no transport observation to fall back
                                 // on), an auth-class 401/403 verdict, a routing 404,
                                 // or a rejected delete with uncorrected remote residue
-                                // — keep error-level visibility: unlike a
-                                // content-rejected Card write they are genuine failures
-                                // the online-error patrol should surface, and a delete
-                                // has no next-change self-heal path.
+                                // — keep error-level visibility: unlike a write treated
+                                // as a content rejection they are genuine failures the
+                                // online-error patrol should surface, and a delete has
+                                // no next-change recovery path.
                                 tracing::error!(?resource, %error,
                                     "Card sync rejected; not retrying; waiting for the next change");
                             }

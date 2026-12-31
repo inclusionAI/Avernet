@@ -101,6 +101,12 @@ impl FuseClientError {
     ///
     /// Auth-class (401/403) and routing (404) verdicts stay distinguishable:
     /// they are not content rejections and keep error-level visibility.
+    ///
+    /// This is a conservative approximation: the client does not read the
+    /// 400 response body, so the verdict is classified without parsing it.
+    /// The write is not retried in place, and an identical snapshot
+    /// reproduces the verdict; a later change that rebuilds a corrected
+    /// payload retries on the next publish.
     pub fn is_content_rejection(&self) -> bool {
         match self {
             Self::HttpRequest(error) => matches!(
