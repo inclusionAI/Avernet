@@ -372,6 +372,89 @@ A failed read or a graph for another run keeps the mark and the form
 closed. Retry with the same key after reconnecting. On success the mark
 clears and an available input gets focus.
 
+## 证据拼图 / Evidence Mosaic
+
+In a running Undercover game, open the side panel and select **证据拼图**. The
+six evidence tiles turn the public record into a readable mosaic. Each tile
+shows only a published clue or a completed, attempt-matched speech from the
+current speech run. A three-step strip and the shared workflow graph make the
+current phase explicit: transitive-closure speech, parallel ballots, and the
+referee's final tally.
+
+- **Keyboard-first reading**: Focus a tile and use arrow keys to move between
+  seats. `Enter` or `Space` cycles a read-only marker (`留白` → `待核` → `已核`)
+  and `Escape` returns focus to the first seat. Markers are React state only,
+  so they never reach localStorage, the URL, console output, or vote controls.
+- **Privacy during collection**: Voting shows only sanitized public history and
+  never renders current-run raw speech or ballot text. The private word remains
+  in the authenticated HumanInput action context and is not consumed by this
+  view.
+- **Tie-break clarity**: `pk_speaking` identifies only the tied speakers,
+  while `pk_voting` keeps every living voter in the workflow and limits targets
+  to the tied candidates. Eliminated seats stay in their original tile.
+
+### Try Evidence Mosaic locally
+
+```sh
+cd apps/bcs/assets/panel
+npm ci
+npm exec vite -- --host 127.0.0.1 --port 4178
+```
+
+Open <http://127.0.0.1:4178/test/undercover-game/evidence-mosaic-preview.html>,
+select **证据拼图**, and switch the synthetic scene selector through speech,
+vote, PK, elimination, and finale. Append `?width=320&height=730` to inspect
+the one-column layout. Run `npm run verify` to check type safety, the bundle,
+privacy tests, integration tests, visual checks, and public-asset scans.
+
+[Speech](test/undercover-game/screenshots/evidence-mosaic/speech.png) ·
+[Voting](test/undercover-game/screenshots/evidence-mosaic/vote.png) ·
+[Tie-break](test/undercover-game/screenshots/evidence-mosaic/pk.png) ·
+[Elimination](test/undercover-game/screenshots/evidence-mosaic/out.png) ·
+[Final verdict](test/undercover-game/screenshots/evidence-mosaic/finished.png)
+
+The [Evidence Mosaic preview recording](test/undercover-game/recordings/evidence-mosaic.mp4)
+shows the five synthetic states and the keyboard marker interaction in under
+two minutes. The Edge walkthrough is at
+[test/undercover-game/recordings/evidence-mosaic-real.webm](test/undercover-game/recordings/evidence-mosaic-real.webm).
+It is a local visual-preview recording and does not send a real vote.
+
+### 真实 Run 验证记录
+
+Edge 录屏用于核对主题恢复、共享组件、键盘操作和副屏布局。该录屏打开的是
+`visual-preview` 本地 fixture，因此不把录屏中的模拟点击描述为真实牌局。
+副屏容器在 Edge 中分别收窄到 320px 和 360px 后，页面的
+`scrollWidth` 与 `clientWidth` 相等，证据卡在 320px 下改为单列，投票操作和
+工作流仍在同一滚动面内可达。
+Windows Edge 的 CDP 复核在 320px 视口下测得页面 `305/305`、Evidence Mosaic
+`252/252`，在 360px 视口下测得页面 `345/345`、Evidence Mosaic `292/292`，
+两种宽度下六张证据卡和 Workflow 的 `scrollWidth/clientWidth` 也都相等。
+
+真实对局流程取自同一套 BCS 的
+`singlebox/.dependencies/logs/bcs.log`。以下记录保留了 Run ID 和服务端日志的
+UTC 秒级时间戳，便于和面板显示的 `StateMachineRunGraph` 对照。
+
+| Run / 阶段 | 服务端证据 | 结论 |
+| --- | --- | --- |
+| `sm-3e038d51-a4b6-4644-8a6e-5635e1c4781c` 发言 | `speak_1` 22:40:18 派发并于 22:40:26 完成，`speak_2` 22:40:26–22:40:27，`speak_3` 于 22:48:24 完成并派发 `speak_4`，随后 `speak_4` 22:48:24–22:48:29、`speak_5` 22:48:29–22:48:35、`speak_6` 22:48:35–22:48:41，`collect` 22:48:41–22:48:48，Run 于 22:48:48 `run_complete` | 发言节点按前一节点完成后再推进，最终先收集再结束，面板展示为串行发言流程 |
+| `sm-2282fd6e-475e-4b7b-b9fd-65cc6aff9cb8` 投票 | `vote_start` 22:48:50–22:48:51 的 transition 明确派发 `vote_1`–`vote_6`。`vote_1` 22:48:51–22:49:00、`vote_2` 22:48:52–22:48:53、`vote_4` 22:48:52–22:48:54、`vote_5` 22:48:52–22:48:55、`vote_6` 22:48:52–22:49:00 同时在途，`vote_3` 于 22:49:34 完成 | 六个投票节点在 `vote_start` 后扇出，其中五个 Bot 投票节点有重叠区间，面板展示为并行投票列 |
+| 同一投票 Run 的计票 | `tally` 于 22:49:34 派发，22:49:44 完成并发出 `run_complete` | `tally` 等待最后一个投票节点完成后启动，面板的最终计票与真实 Run 汇合一致 |
+
+因此，真实 Run 证据由 BCS 日志提供，Edge 录屏只承担浏览器交互和响应式布局证据，两者没有互相冒充。
+
+Choose **回到现场** in the room toolbar. Mark **标记离席** before
+stepping away. The input closes, the clock keeps running and the timeline
+shows newly observed public items. The numbered seats stay in place even
+after elimination. Use **看全部** to check earlier clues and **只看新增**
+to return to the changes. Leave the recap with **回到当前**, **夹页手记**,
+**裁决台账** or **返回圆桌**. For a live stage or a failed refresh, each action
+checks the graph and the pending input before opening the form. This is
+one explicit check even in manual mode. It does not start polling.
+While waiting, pressing the buttons again cannot send a second check.
+A failed read or a graph for another run keeps the mark and the form
+closed. Retry with the same key after reconnecting. On success the mark
+clears and an available input gets focus.
+
 Use **回看新增** to reread those clues while choosing a vote. **看全部**
 restores context. Both keep your draft and confirmation in the form.
 This second look uses only the read position in memory for the same

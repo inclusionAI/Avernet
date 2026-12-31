@@ -8,6 +8,8 @@ export const stepName = (step: number) => '第 ' + Math.floor(step / 4) + ' 轮'
 
 export interface LineMark { step: number; attempt: number; keys: string[] }
 
+const persistedThemes = new Set(['notebook', 'ledger', 'mosaic', 'radio', 'night', 'accessible-high-contrast']);
+
 // The singlebox UMD loader remounts on a change of payload. Persist only
 // an explicit theme selection and numeric read positions in this tab.
 // The room is the default. Its selection removes the stored preference.
@@ -63,7 +65,7 @@ export function useReturnPoint({params: p, actors}: UndercoverGameViewModel) {
       const stored = window.sessionStorage.getItem(slot.current);
       if (!stored) return;
       const saved = JSON.parse(stored);
-      if (saved === 'notebook' || saved === 'ledger' || saved === 'radio' || saved === 'night' || saved === 'accessible-high-contrast') return choose(saved);
+      if (persistedThemes.has(saved)) return choose(saved);
       if (saved !== null && !valid(saved)) return;
       choose('line');
       if (saved) setMark({ step: saved.step, attempt: saved.attempt, keys: saved.keys });
