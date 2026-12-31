@@ -1242,6 +1242,53 @@ mod tests {
     }
 
     #[test]
+    fn group_write_scope_epoch_step_is_insert_only_for_both_backends() {
+        // 1205 rework regression (P2, both backends): the group-store create/
+        // update unit of work creates the scope epoch row through
+        // [`group_scope_epoch_upsert_step`]. It must NOT use the no-op
+        // `INSERT ... ON DUPLICATE KEY UPDATE epoch = epoch` that the mutation
+        // plans keep as their exclusive linearization point — that no-op
+        // upgrades to an exclusive (X) lock on an existing row, so a later
+        // group UPDATE (which does not route through the bounded lock-wait
+        // retry) would serialize against — and wait out — a concurrent
+        // append's shared lock (`SELECT ... LOCK IN SHARE MODE`) on the SAME
+        // row, re-introducing the 1205 lock-wait the append shared-lock change
+        // removed. Pin the insert-only shape for both flavors: MySQL
+        // `INSERT IGNORE` and SQLite `ON CONFLICT(env, scope_type, scope_id)
+        // DO NOTHING`, neither of which writes `epoch` on an existing row, so
+        // a group UPDATE keeps the existing epoch and takes at most a shared
+        // lock that is compatible with a concurrent append.
+        let mysql = step_sql(&group_scope_epoch_upsert_step(
+            "dev",
+            "group-write",
+            DbSqlFlavor::Mysql,
+        ))
+        .to_string();
+        assert!(mysql.contains("INSERT IGNORE"), "{mysql}");
+        assert!(mysql.contains("bcs_event_scope_epochs"), "{mysql}");
+        assert!(
+            !mysql.contains("ON DUPLICATE KEY UPDATE"),
+            "group write must not take an exclusive epoch row lock: {mysql}"
+        );
+
+        let sqlite = step_sql(&group_scope_epoch_upsert_step(
+            "dev",
+            "group-write",
+            DbSqlFlavor::Sqlite,
+        ))
+        .to_string();
+        assert!(
+            sqlite.contains("ON CONFLICT(env, scope_type, scope_id) DO NOTHING"),
+            "{sqlite}"
+        );
+        assert!(sqlite.contains("bcs_event_scope_epochs"), "{sqlite}");
+        assert!(
+            !sqlite.contains("DO UPDATE"),
+            "group write must not take an exclusive epoch row lock: {sqlite}"
+        );
+    }
+
+    #[test]
     fn plan_rejects_self_causation_before_building_steps() {
         let mut command = command();
         command.event.causation_event_id = Some(command.event.event_id.clone());
