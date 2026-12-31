@@ -386,7 +386,8 @@ def test_baas_http_failure_through_device_router_and_public_api(
 
     repo = Mock()
     repo.get_by_id.return_value = SimpleNamespace(
-        device_id="BOT-test", device_provider="baas", status="ACTIVE"
+        id=42, entity_id=OWNER, device_id="BOT-test", device_provider="baas",
+        status="ACTIVE", env="", device_props={},
     )
     repo.get_active_by_bot_and_owner.return_value = SimpleNamespace(id=42)
     request = httpx.Request("GET", "https://baas.example/ws-info")
@@ -406,6 +407,10 @@ def test_baas_http_failure_through_device_router_and_public_api(
         outbound_rule_provider=Mock(), startup_script_reader=Mock(), deploy_composer=Mock(),
     )
     bot_query = Mock()
+    bot_query.get_by_binding_id.return_value = {
+        "id": 1, "bot_id": BOT, "owner_id": OWNER, "bot_type": "personal",
+        "active_engine": "openclaw", "public": "0",
+    }
     device = BaasDeviceService(
         repository=repo, baas_service=baas, bot_query=bot_query, bot_sync=Mock(),
         oss_record_repo=Mock(), mcp_sync=Mock(), template_resolver=Mock(),

@@ -1016,9 +1016,13 @@ async def get_instances_by_bot(
     Resolves the runtime binding from bot_id via the success publish
     record (``ext.binding.online``), then queries BaaS for the device list.
     """
+    from agentclaw.community.core.devices.errors import InvalidDeviceStatusError
+
     try:
+        operator = get_operator_context(user)
         result = service.get_instances_by_bot(
             bot_id=bot_id,
+            operator=operator,
             health_check=health_check,
         )
         return ApiResponse(
@@ -1026,6 +1030,13 @@ async def get_instances_by_bot(
             message="success",
             error_code=200,
             data=DeviceInstancesResponse(**result),
+        )
+    except InvalidDeviceStatusError as e:
+        return ApiResponse(
+            success=False,
+            message=str(e),
+            error_code=40301,
+            data=None,
         )
     except RuntimeError as e:
         # BotPublishNotFoundError / BindingNotFoundError → entry resolution failed
@@ -1063,9 +1074,13 @@ async def get_instances(
     Validates the binding (baas / active / same env), then queries BaaS for
     the device list with health four-state synthesized per instance.
     """
+    from agentclaw.community.core.devices.errors import InvalidDeviceStatusError
+
     try:
+        operator = get_operator_context(user)
         result = service.get_instances(
             binding_id=binding_id,
+            operator=operator,
             health_check=health_check,
         )
         return ApiResponse(
@@ -1073,6 +1088,13 @@ async def get_instances(
             message="success",
             error_code=200,
             data=DeviceInstancesResponse(**result),
+        )
+    except InvalidDeviceStatusError as e:
+        return ApiResponse(
+            success=False,
+            message=str(e),
+            error_code=40301,
+            data=None,
         )
     except RuntimeError as e:
         # BindingNotFoundError → entry resolution failed

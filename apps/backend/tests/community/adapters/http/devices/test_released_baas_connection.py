@@ -11,9 +11,13 @@ from agentclaw.community.core.devices.services.device_service_router import Devi
 
 def test_released_baas_connection_returns_existing_invalid_status_code():
     repo = MagicMock()
-    repo.get_by_id.return_value = SimpleNamespace(status="RELEASED", device_provider="baas")
+    repo.get_by_id.return_value = SimpleNamespace(
+        id=7, entity_id="owner", status="RELEASED", env="", device_props={}, device_provider="baas",
+    )
     provider = object.__new__(BaasDeviceService)
     provider._repo = repo
+    provider._bot_query = MagicMock()
+    provider._bot_query.get_by_binding_id.return_value = None
     provider._baas_service = MagicMock()
     service = object.__new__(DeviceServiceRouter)
     service._repo = repo

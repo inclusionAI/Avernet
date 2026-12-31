@@ -1013,6 +1013,22 @@ class DeviceService:
             raise DeviceNotFoundError(f"device {device_id} not found")
         return item
 
+    def _authorize_connection_access(
+        self,
+        record: DeviceBindingRecord,
+        operator: OperatorContext,
+    ) -> dict[str, Any] | None:
+        """Authorize connection access to a device binding and return its Bot."""
+        from .binding_identity import authorize_binding_read_access
+
+        return authorize_binding_read_access(
+            record=record,
+            operator=operator,
+            bot_query=self._bot_query,
+            collaborator_service_factory=self._get_collaborator_service,
+            allow_super_admin=False,
+        )
+
     def get_device_connection(
         self,
         *,
@@ -1056,40 +1072,7 @@ class DeviceService:
         if self._effective_binding_status(record) == DeviceBindingStatus.FAILED.value:
             raise InvalidDeviceStatusError("cannot get connection for failed device")
 
-        from .binding_identity import bot_for_binding
-
-        bot = bot_for_binding(self._bot_query, record)
-        current_owner_id = (bot or {}).get("owner_id") or record.entity_id
-        # Permission check: current Owner, public Bot or collaborator.
-        if current_owner_id != operator.staff_id:
-            is_public = bot is not None and bot.get("public") == "1"
-            is_collaborator = False
-
-            # 检查协作者权限
-            if not is_public and not is_collaborator:
-                if bot is None:
-                    raise InvalidDeviceStatusError("Bot 信息不存在，无法校验权限")
-                bot_id = bot.get("bot_id")
-                owner_id = bot.get("owner_id")
-                logger.info(
-                    "[get_device_connection] Check collaborator: bot_id=%s, owner_id=%s, user_id=%s",
-                    bot_id, owner_id, operator.staff_id
-                )
-                if not bot_id or not owner_id:
-                    raise InvalidDeviceStatusError("Bot 信息不完整，无法校验权限")
-                collaborator_service = self._get_collaborator_service()
-                if not collaborator_service:
-                    raise InvalidDeviceStatusError("协作者服务不可用，无法校验权限")
-                from agentclaw.community.core.bot_collaborator.models import PermissionLevel
-                result = collaborator_service.check_collaborator_permission(
-                    bot_id=bot_id,
-                    owner_id=owner_id,
-                    user_id=operator.staff_id,
-                    required_level=PermissionLevel.MEMBER,
-                )
-                is_collaborator = result.get("has_permission", False)
-                if not is_collaborator:
-                    raise InvalidDeviceStatusError("非公开Bot只能获取本人或协作者设备的连接信息")
+        self._authorize_connection_access(record, operator)
 
         allocated_device = AllocatedDevice(
             device_id=record.device_id,
@@ -1517,6 +1500,7 @@ class DeviceService:
         self,
         *,
         binding_id: int,
+        operator: OperatorContext,
         health_check: bool = False,
     ) -> dict:
         """List device instances by binding_id (hook — router overrides).
@@ -1532,6 +1516,7 @@ class DeviceService:
         self,
         *,
         bot_id: str,
+        operator: OperatorContext,
         health_check: bool = False,
     ) -> dict:
         """List device instances by bot_id (hook — router overrides).

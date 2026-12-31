@@ -100,6 +100,7 @@ class DeviceConnectionProvider(Protocol):
         self,
         *,
         binding_id: int,
+        operator: Any,
         health_check: bool = False,
     ) -> Dict[str, Any]:
         """获取多实例设备列表。

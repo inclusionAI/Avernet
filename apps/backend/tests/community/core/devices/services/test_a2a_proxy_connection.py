@@ -40,11 +40,13 @@ def test_matching_https_target_with_live_credential_is_usable():
 def _service(*, allowed=True, engine="openclaw", bot_type="personal", **info_changes):
     svc = object.__new__(BaasDeviceService)
     svc._repo = MagicMock()
-    svc._repo.get_by_id.return_value = None
+    svc._repo.get_by_id.return_value = SimpleNamespace(
+        id=1, entity_id="owner", status="ACTIVE", env="", device_props={},
+    )
     svc._default_engine = "openclaw"
     svc._bot_query = MagicMock()
     svc._bot_query.get_by_binding_id.return_value = {
-        "bot_type": bot_type, "active_engine": engine,
+        "bot_id": "bot-1", "owner_id": "owner", "bot_type": bot_type, "active_engine": engine,
     }
     svc._baas_service = MagicMock()
     svc._baas_service.get_ws_info.return_value = SimpleNamespace(**({

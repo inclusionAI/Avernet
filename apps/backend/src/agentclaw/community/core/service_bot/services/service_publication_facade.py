@@ -406,6 +406,12 @@ class ServicePublicationFacade(ServicePublicationFacadeRollbackMixin, ServicePub
         ]
         return {"bot_id": bot_id, "items": cards}
 
+    @staticmethod
+    def _operator(actor_id: str) -> OperatorContext:
+        return OperatorContext(
+            staff_id=actor_id, staff=actor_id, nick_name=actor_id, operator_name=actor_id,
+        )
+
     def list_containers(
         self, bot_id: str, *, actor_id: str, owner_id: str,
         allow_unpublished: bool = False,
@@ -414,9 +420,10 @@ class ServicePublicationFacade(ServicePublicationFacadeRollbackMixin, ServicePub
         self._resolve_bot(bot_id, actor_id=actor_id, owner_id=owner_id)
         try:
             result = self._device_service.get_instances_by_bot(
-                bot_id=bot_id,
-                health_check=True,
+                bot_id=bot_id, operator=self._operator(actor_id), health_check=True,
             )
+        except InvalidDeviceStatusError as exc:
+            raise ServicePublicationNotFoundError("bot not found") from exc
         except BotOnlinePublicationNotFoundError as exc:
             if allow_unpublished:
                 return {"bot_id": bot_id, "instances": []}
@@ -462,17 +469,9 @@ class ServicePublicationFacade(ServicePublicationFacadeRollbackMixin, ServicePub
         if instance.get("health_status") != InstanceHealthStatus.ABNORMAL:
             raise ServiceContainerConflictError("only abnormal containers may restart")
 
-        operator = OperatorContext(
-            staff_id=actor_id,
-            staff=actor_id,
-            nick_name=actor_id,
-            operator_name=actor_id,
-        )
         try:
             result = self._device_service.restart_device_by_bot(
-                bot_id=bot_id,
-                device_uuid=instance_id,
-                operator=operator,
+                bot_id=bot_id, device_uuid=instance_id, operator=self._operator(actor_id),
             )
         except (BotPublishNotFoundError, BindingNotFoundError) as exc:
             raise ServiceContainerConflictError("service runtime is not live") from exc

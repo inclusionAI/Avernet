@@ -793,17 +793,7 @@ class LocalDeviceService(DeviceService):
         if record.status == DeviceBindingStatus.FAILED.value:
             raise InvalidDeviceStatusError("cannot get connection for failed device")
 
-        from .binding_identity import bot_for_binding
-
-        bot = bot_for_binding(self._bot_query, record)
-        current_owner_id = (bot or {}).get("owner_id") or record.entity_id
-        # A retained binding entity is a resource address, not Owner authority.
-        if current_owner_id != operator.staff_id:
-            is_public = bot is not None and bot.get("public") == "1"
-            if not is_public:
-                raise InvalidDeviceStatusError(
-                    "非公开Bot只能获取本人设备的连接信息"
-                )
+        self._authorize_connection_access(record, operator)
 
         # Back-fill binding_id into device_props.
         # caller 传入的 binding_id 参数 == record.id == 我们要塞的值（三者同源：
