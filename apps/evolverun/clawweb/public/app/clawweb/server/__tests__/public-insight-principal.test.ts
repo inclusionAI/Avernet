@@ -379,6 +379,40 @@ it('verifies a server-signed SSO cookie on the default startup path when the dep
   expect(stringExpFuture.status).toBe(401);
   expect((stringExpFuture.body as { code?: string }).code).toBe('UNAUTHORIZED');
 
+  // Strict time-boundary checks (RFC 7519 §2 NumericDate). A token whose `exp`
+  // equals the current second is already expired — "the time on or after which
+  // the JWT MUST NOT be accepted" — so the closed `<= now` boundary rejects it
+  // (the prior `< now` admitted an expiring token for one whole second).
+  const expEqualsNow = await requestWithHost(base, '/overview', hostHeaders(['IAM_TOKEN', sign({ sno: '100001', exp: Math.floor(Date.now() / 1000) })]));
+  expect(expEqualsNow.status).toBe(401);
+  expect((expEqualsNow.body as { code?: string }).code).toBe('UNAUTHORIZED');
+
+  // A token whose `nbf` is in the future has not yet become valid — the verifier
+  // must reject it so a correctly-signed but not-yet-valid token cannot read data
+  // early.
+  const nbfFuture = await requestWithHost(base, '/overview', hostHeaders(['IAM_TOKEN', sign({ sno: '100001', nbf: Math.floor(Date.now() / 1000) + 3600 })]));
+  expect(nbfFuture.status).toBe(401);
+  expect((nbfFuture.body as { code?: string }).code).toBe('UNAUTHORIZED');
+
+  // A non-numeric `nbf` (a string, even one referencing a future time) is malformed
+  // and rejected — a correctly-signed token carrying `nbf` as a string must not
+  // bypass the not-before check.
+  const nbfStringFuture = await requestWithHost(base, '/overview', hostHeaders(['IAM_TOKEN', sign({ sno: '100001', nbf: String(Math.floor(Date.now() / 1000) + 3600) })]));
+  expect(nbfStringFuture.status).toBe(401);
+  expect((nbfStringFuture.body as { code?: string }).code).toBe('UNAUTHORIZED');
+
+  // A token whose `nbf` equals the current second is valid at that second (the
+  // period "on or after" the not-before), so the `>= nbf` boundary admits it.
+  const nbfEqualsNow = await requestWithHost(base, '/overview', hostHeaders(['IAM_TOKEN', sign({ sno: '100001', nbf: Math.floor(Date.now() / 1000) })]));
+  expect(nbfEqualsNow.status).toBe(200);
+  expect(nbfEqualsNow.body).toMatchObject({ scope: { userId: '100001', isAdmin: false } });
+
+  // A token whose `nbf` is in the past and whose `exp` is in the future is served
+  // (the full valid window is honored).
+  const activeWindow = await requestWithHost(base, '/overview', hostHeaders(['IAM_TOKEN', sign({ sno: '100001', nbf: Math.floor(Date.now() / 1000) - 3600, exp: Math.floor(Date.now() / 1000) + 3600 })]));
+  expect(activeWindow.status).toBe(200);
+  expect(activeWindow.body).toMatchObject({ scope: { userId: '100001', isAdmin: false } });
+
   // A signed token with no `exp` (a non-expiring session) is still served (200).
   const noExp = await requestWithHost(base, '/overview', hostHeaders(['IAM_TOKEN', sign({ sno: '100001' })]));
   expect(noExp.status).toBe(200);
@@ -419,4 +453,63 @@ it('preserves the baseline dev-identity admin on a loopback dev host (an explici
   const anonymous = await fetch(`${base}/overview`);
   expect(anonymous.status).toBe(200);
   expect(await anonymous.json()).toMatchObject({ scope: { userId: 'dev_local', isAdmin: false } });
+});
+
+it('preserves the baseline trusted-internal staff_id cookie across a non-loopback dev host (an internal dev with only the staff_id cookie stays 200, never 401)', async () => {
+  const raw = new Database(':memory:'); const db = new SqliteDatabase(raw); state.db = db;
+  await runMigrations(db, 'sqlite');
+  // An internal dev reaching a shared dev box (or a tunnel) by its own
+  // hostname — a non-loopback `dev` Host — and carrying only the `staff_id`
+  // cookie stays authenticated, matching the baseline `resolveUserId` which
+  // consulted `cookies.staff_id` regardless of host. The `environment` boundary
+  // (not the request `host`) scopes this trusted-internal channel: admin status
+  // follows the roster plus the loopback-dev identity bypass, never the
+  // `adminAuthMiddleware`-derived `req.isAdmin`.
+  vi.stubEnv('PORT', '0');
+  let server: Server | undefined;
+  const listen = express.application.listen;
+  vi.spyOn(express.application, 'listen').mockImplementation(function (this: express.Application, ...args: Parameters<typeof listen>) {
+    server = listen.apply(this, args); return server;
+  });
+  lifecycle = await createClawWebBootstrap().start({
+    environment: 'dev', profile: 'public', config: { auth: { admins: ['admin-1'] } }, configSources: [],
+  });
+  if (!server!.listening) await once(server!, 'listening');
+  const base = `http://127.0.0.1:${(server!.address() as { port: number }).port}/api/insight/v1`;
+  const devHostHeaders = (...pairs: ReadonlyArray<readonly [string, string]>): Record<string, string> => ({
+    Host: 'clawweb.shared-dev.test',
+    cookie: cookieHeaderFrom(...pairs),
+  });
+
+  // A logged-in internal dev with only the `staff_id` cookie carrying a real
+  // staff id is served (200) on a non-loopback `dev` host (the regression: a
+  // prior round restricted the `staff_id` cookie to loopback, turning this into
+  // a 401). Admin status follows the roster (100001 is not the configured admin).
+  const internal = await requestWithHost(base, '/overview', devHostHeaders(['staff_id', '100001']));
+  expect(internal.status).toBe(200);
+  expect(internal.body).toMatchObject({ scope: { userId: '100001', isAdmin: false } });
+
+  // A `staff_id` cookie carrying the rostered admin reaches the global scope on a
+  // non-loopback `dev` host — admin follows the roster, the trusted-internal path.
+  const internalAdmin = await requestWithHost(base, '/overview?ownerUserId=*', devHostHeaders(['staff_id', 'admin-1']));
+  expect(internalAdmin.status).toBe(200);
+  expect(internalAdmin.body).toMatchObject({ scope: { userId: 'admin-1', isAdmin: true } });
+
+  // The wildcard `staff_id:"*"` cookie is still rejected (defense in depth: a
+  // forged scope cannot become an anonymous wider identity).
+  const wildcard = await requestWithHost(base, '/overview', devHostHeaders(['staff_id', '*']));
+  expect(wildcard.status).toBe(401);
+  expect((wildcard.body as { code?: string }).code).toBe('UNAUTHORIZED');
+
+  // A blank `staff_id` cookie is not a trusted identity — the verifier does not
+  // consult it and falls through.
+  const blankStaff = await requestWithHost(base, '/overview', devHostHeaders(['staff_id', '   ']));
+  expect(blankStaff.status).toBe(401);
+  expect((blankStaff.body as { code?: string }).code).toBe('UNAUTHORIZED');
+
+  // A non-loopback `dev` request with no identity at all stays 401 (no cookie
+  // forgery path — the server-assigned `dev_local` fallback is loopback-only).
+  const noIdentity = await requestWithHost(base, '/overview', { Host: 'clawweb.shared-dev.test' });
+  expect(noIdentity.status).toBe(401);
+  expect((noIdentity.body as { code?: string }).code).toBe('UNAUTHORIZED');
 });

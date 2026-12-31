@@ -396,10 +396,14 @@ export function createClawWebBootstrap(options: {
       // Returns the trusted `sno` (and a `sub` admin-roster candidate) only when the
       // HS256 signature matches (constant-time), the header and payload are plain
       // JSON objects (a `null` / array / scalar segment is rejected, not a 500),
-      // the `exp` claim is absent or a finite non-past number (a non-numeric `exp`
-      // such as a string is rejected, never bypassing the expiry check), and the
-      // `sno`/`sub` types are well-formed; a forged / expired / malformed token
-      // returns `null` so the caller is unauthenticated (401), never a 500.
+      // the `exp` claim is absent or a finite not-yet-past number (a non-numeric
+      // `exp` such as a string is rejected, never bypassing the expiry check; the
+      // closed `<= now` boundary rejects a token whose `exp` equals the current
+      // second), the `nbf` claim is absent or a finite already-effective number (a
+      // future / non-numeric `nbf` is rejected so a correctly-signed but
+      // not-yet-valid token cannot read data early), and the `sno`/`sub` types are
+      // well-formed; a forged / expired / not-yet-valid / malformed token returns
+      // `null` so the caller is unauthenticated (401), never a 500.
       const resolveVerifiedSsoCookieIdentity = (
         request: express.Request,
       ): { userId: string; sub?: string } | null => {
@@ -433,14 +437,29 @@ export function createClawWebBootstrap(options: {
         }
         if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return null;
         const claims = payload as Record<string, unknown>;
-        // Strict expiry validation: a present `exp` must be a finite number, and a
-        // numeric `exp` in the past rejects. A non-numeric `exp` (e.g. a string) is
-        // malformed and rejected — a correctly-signed token carrying `exp` as a
-        // string must not bypass the expiry check. A token without `exp` is not
-        // rejected on expiry (a non-expiring session stays valid).
+        // Strict time-claim validation. `exp` (expires) and `nbf` (not-before) are
+        // JWT NumericDate values (RFC 7519 §2): a token MUST NOT be accepted on or
+        // after `exp` ("the time on or after which the JWT MUST NOT be accepted")
+        // and MUST NOT be accepted before `nbf` ("the time before which the JWT
+        // MUST NOT be accepted"). The comparisons use the closed boundary that
+        // matches the spec: `exp <= now` rejects a token whose `exp` equals the
+        // current second (it has already expired at that second, so the prior
+        // `< now` check wrongly admitted an expiring token for one second), and
+        // `nbf > now` rejects a not-yet-valid token. Reading the clock once for both
+        // checks keeps them consistent (an `nbf` equal to `exp` cannot slip through a
+        // clock skew between the two reads). A non-numeric `exp`/`nbf` (e.g. a
+        // string) is malformed and rejected — a correctly-signed token carrying
+        // `exp`/`nbf` as a string must not bypass the time check. A token without
+        // `exp` is not rejected on expiry (a non-expiring session stays valid); a
+        // token without `nbf` has no before-bound.
+        const now = Math.floor(Date.now() / 1000);
         if (claims.exp !== undefined) {
           if (typeof claims.exp !== "number" || !Number.isFinite(claims.exp as number)) return null;
-          if ((claims.exp as number) < Math.floor(Date.now() / 1000)) return null;
+          if ((claims.exp as number) <= now) return null;
+        }
+        if (claims.nbf !== undefined) {
+          if (typeof claims.nbf !== "number" || !Number.isFinite(claims.nbf as number)) return null;
+          if ((claims.nbf as number) > now) return null;
         }
         if (typeof claims.sno !== "string") return null;
         const userId = claims.sno.trim();
@@ -468,22 +487,39 @@ export function createClawWebBootstrap(options: {
         if (headerValues.some((value) => value !== undefined && value !== "")) return null;
         // A deployment-provisioned SSO secret enables server-side HMAC verification
         // of the `IAM_TOKEN` cookie: a valid SSO session is served (200) and a forged
-        // / expired / malformed one is rejected (401, never 500). Without the secret
-        // the unsigned cookie is not consulted and a cookie-only request stays 401.
+        // / expired / not-yet-valid / malformed one is rejected (401, never 500).
+        // Without the secret the unsigned `IAM_TOKEN` cookie is not consulted at all
+        // — a request carrying only it (no trusted-internal `staff_id` cookie below)
+        // stays 401, matching the baseline.
         const ssoIdentity = resolveVerifiedSsoCookieIdentity(request);
         if (ssoIdentity) {
           return { userId: ssoIdentity.userId, isAdmin: await resolveAdminStatus(request, ssoIdentity.userId, true, ssoIdentity.sub) };
         }
-        // Loopback `dev` keeps the baseline behavior for local development: the
-        // `staff_id` dev cookie (an explicit identity — admin on loopback `dev` when
-        // it is the dev user), then the server-assigned `dev_local` fallback whose
-        // admin status follows the roster (restoring the baseline permission boundary
-        // — identity-less loopback dev is not admin merely for being on a loopback host).
-        if (context.environment === "dev" && isLoopbackHost(request)) {
+        // A trusted-internal identity channel preserved across hosts inside the
+        // `dev` deployment's trust boundary: the `staff_id` cookie is an explicit
+        // identity honored on any `dev` host, matching the baseline `resolveUserId`
+        // which consulted `cookies.staff_id` regardless of host. A logged-in
+        // internal dev reaching a shared dev box or tunnel by its own (non-loopback)
+        // hostname and carrying only a valid `staff_id` cookie stays authenticated
+        // (200) instead of regressing to 401. The `environment` boundary — not the
+        // request `host` — scopes this trusted channel; production never trusts the
+        // unsigned `staff_id` cookie alone and authenticates through the verified SSO
+        // cookie (HMAC) or an ingress-set identity header. The admin status still
+        // follows the roster (plus the loopback-dev identity bypass), never the
+        // `adminAuthMiddleware`-derived `req.isAdmin`.
+        if (context.environment === "dev") {
           const cookieStaffId = getRequestCookie(request, "staff_id")?.trim();
           if (cookieStaffId && cookieStaffId !== WILDCARD_USER_ID) {
             return { userId: cookieStaffId, isAdmin: await resolveAdminStatus(request, cookieStaffId, true) };
           }
+        }
+        // Loopback `dev` keeps the baseline local-development fallback: a loopback
+        // request with NO caller identity falls back to the server-assigned
+        // `dev_local` user whose admin status follows the roster (restoring the
+        // baseline permission boundary — identity-less loopback dev is not admin
+        // merely for being on a loopback host). A non-loopback `dev` request with no
+        // explicit identity stays 401 (no cookie forgery path).
+        if (context.environment === "dev" && isLoopbackHost(request)) {
           return { userId: "dev_local", isAdmin: await adminUserRepo.hasRole(["dev_local"], "admin") };
         }
         return null;
