@@ -39,11 +39,29 @@ creation times stay empty. Form options include sender identity, final-only
 output and streaming cards. Channels are requested when the editor's channel
 panel opens; BCN is requested only when its tab mounts. Loading failures expose
 retry rather than an empty-success state, and writes guard against duplicates.
+The [BCN binding form](src/components/BotWorkshop/Editor/ChannelFormModal.tsx)
+keeps the entered values on failure and shows the reason inline. A confirmed
+binding conflict shows the original Bot or collaboration Group name, full BCN
+ID and where to unbind it when the [Backend](../backend/docs/openapi-v1/README.md)
+returns a visible target. Otherwise the form suggests unbinding or using a
+different Robot Code. It never queries a global binding list.
+See the [BCN panel tests](test/components/BotWorkshop/BcnChannelPanel.test.tsx).
 TeClaw retains ordinary channel management only, matching the legacy frontend:
 the binding-method selector and BCN panel are hidden, so no BCN query is issued.
 Deploy the compatible Backend before this frontend. Regression coverage is in
 `ChannelConfigPanel.test.tsx`, `useBotAdvancedConfig.test.ts` and
 `useBotBcnChannels.test.ts`.
+
+## Collaboration group DingTalk bindings
+
+The [group panel](src/pages/Workspace/components/ManagePanel/DingTalkConfigPanel.tsx)
+uses the [BCN V1 binding API](../bcs/api-contracts/v1/openapi/channel-bindings.yaml).
+It reads visible destinations from `data.details.conflicting_target` and shares
+the [conflict messages](src/services/dingTalkBindingError.ts) and
+[callback instructions](src/components/DingTalkCallbackNotice.tsx) with the Bot
+editor. After saving or reopening a group, the panel shows a copyable address
+when the group has one binding and the by-target response supplies `callback_url`.
+See the [group panel tests](test/pages/Workspace/components/ManagePanel/DingTalkConfigPanel.test.tsx).
 
 ## Creation template model catalog
 

@@ -171,12 +171,44 @@ pub async fn create_binding(
             group_chat_scope: req.group_chat_scope,
             outbound_visibility: req.outbound_visibility,
             env: req.env.unwrap_or_default(),
-            created_by: Some(created_by),
+            created_by: Some(created_by.clone()),
             config: req.config,
         })
-        .await
-        .map_err(channel_error)?;
-    Ok(Json(binding.into()))
+        .await;
+    match binding {
+        Ok(binding) => Ok(Json(binding.into())),
+        Err(ChannelUseCaseError::BindingConflict { message, target }) => {
+            Err(binding_conflict(&state, created_by, message, target).await)
+        }
+        Err(error) => Err(channel_error(error)),
+    }
+}
+
+async fn binding_conflict(
+    state: &HttpAppState,
+    staff_no: String,
+    message: String,
+    target: BindingTarget,
+) -> HttpAdapterError {
+    use super::group_messages::{GroupChatCaller, HttpGroupCaller, application_caller};
+    let caller = application_caller(&GroupChatCaller::Human(HttpGroupCaller {
+        actor_id: format!("human_{staff_no}"),
+        staff_no,
+        nick_name: None,
+    }));
+    let visible = bcs_api_http::v1::common::visible_binding_target(
+        Some(state.services.bot_query.as_ref()),
+        state.group_application.as_deref(),
+        caller,
+        target,
+    ).await;
+    match visible {
+        Some(target) => HttpAdapterError::ConflictStructured {
+            params: serde_json::json!({ "reason": message, "conflicting_target": target }),
+            message,
+        },
+        None => HttpAdapterError::Conflict(message),
+    }
 }
 
 pub async fn list_bindings(
@@ -403,7 +435,8 @@ async fn require_staff_no(
 fn channel_error(error: ChannelUseCaseError) -> HttpAdapterError {
     match error {
         ChannelUseCaseError::NotFound(id) => HttpAdapterError::NotFound(id),
-        ChannelUseCaseError::Conflict(message) => HttpAdapterError::Conflict(message),
+        ChannelUseCaseError::Conflict(message)
+        | ChannelUseCaseError::BindingConflict { message, .. } => HttpAdapterError::Conflict(message),
         ChannelUseCaseError::InvalidParams(message) => HttpAdapterError::BadRequest(message),
         ChannelUseCaseError::Internal(error) => match error {
             ServiceError::Conflict(message) => HttpAdapterError::Conflict(message),

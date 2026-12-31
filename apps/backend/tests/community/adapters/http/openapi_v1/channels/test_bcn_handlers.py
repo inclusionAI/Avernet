@@ -1,5 +1,9 @@
 """BCN Bot handlers retain resolved Owner, public guards and legacy form rules."""
 
+import json
+from types import SimpleNamespace
+
+import httpx
 import pytest
 from fastapi import Request
 from pydantic import ValidationError
@@ -19,6 +23,9 @@ from agentclaw.community.core.bot_collaborator.models import PermissionLevel
 from agentclaw.community.core.channel.bcn_channel_service_protocol import (
     BcnBinding,
     BcnBindings,
+)
+from agentclaw.community.core.channel.services.bcn_channel_service import (
+    BcnChannelService,
 )
 from agentclaw.community.core.engine_runtime.models import BotFacts
 
@@ -81,6 +88,53 @@ async def test_collaborator_operations_use_resolved_owner_and_current_headers():
     await create_bcn_binding(body=body, **args)
     await delete_bcn_binding(binding_id="binding", **args)
     assert service.calls == [("bot", "real-owner", {"cookie": "fixture"})] * 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "target",
+    [
+        {"type": "bot", "id": "original:entity", "name": "研发助手"},
+        {"type": "group", "id": "grp_7", "name": "研发协作群"},
+        {"type": "group", "id": "grp_8", "name": None},
+        None,
+    ],
+)
+async def test_create_conflict_only_projects_visible_target(target):
+    params = {"reason": "private reason"}
+    if target:
+        params["conflicting_target"] = {**target, "config": {"client_secret": "dummy"}}
+
+    def post(path, **kwargs):
+        assert path == "/channels/bindings"
+        assert kwargs["headers"] == {"cookie": "fixture"}
+        return httpx.Response(409, json={"code": "conflict", "params": params})
+
+    service = BcnChannelService(
+        SimpleNamespace(post=post),
+        SimpleNamespace(get_bot_by_address=lambda *_: {"entity_id": "entity"}),
+        Service(),
+        "",
+    )
+    response = await create_bcn_binding(
+        bot_id="new-bot",
+        owner_id="entity",
+        user_id="collaborator",
+        request=Request({"type": "http", "headers": [(b"cookie", b"fixture")]}),
+        body=BcnBindingCreate(
+            robot_code="robot", client_id="app", client_secret="dummy"
+        ),
+        relay=Relay(),
+        service=service,
+    )
+    assert response.status_code == 409
+    expected = {"error_code": "channel_binding_conflict", "conflicting_target": target}
+    assert json.loads(response.body) == {
+        "code": 409000,
+        "message": "Channel binding conflict",
+        "data": expected if target else None,
+        "request_id": "",
+    }
 
 
 def test_public_read_write_guards_are_explicit():
