@@ -524,7 +524,7 @@ export abstract class RuntimeAgent<T extends ExecutionTask, Check = never, Polic
     if (task.status !== "running" || task.phase !== "apply" || !task.plan?.approvedAt || task.level === "debug") fail(403, "环境修改需要有效的完整方案授权");
     const action = task.plan.actions.find(item => item.actionId === body.actionId);
     if (!action) fail(422, "操作不属于获批方案");
-    validateRecoveryAction(action);
+    validateRecoveryAction(action, task.runtimeTarget?.target.deviceUuid);
     const scope = action.operationScope;
     if (scope?.operation === outputLimitOperation) {
       const model = this.deps.teclawModel;
@@ -568,7 +568,7 @@ export abstract class RuntimeAgent<T extends ExecutionTask, Check = never, Polic
       validateNewWrite: () => {
         if (!actualAction.engineOperation) return;
         BotEngineOperations.validate(task.runtimeTarget!.target.activeEngine, actualAction.engineOperation, true);
-        assertActionScope(action, actualAction.engineOperation);
+        assertActionScope(action, actualAction.engineOperation, current.deviceUuid);
       },
     });
   }
