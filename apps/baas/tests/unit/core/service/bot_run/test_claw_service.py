@@ -26,7 +26,6 @@ from secbaas.community.core.service.bot_run import (
     BotEngineAdapterRegistry,
     BotServiceConfig,
     ChatResult,
-    ClawBotService,
 )
 from secbaas.community.core.service.bot_run._async_chat_client import (
     AsyncChatClient,
@@ -35,6 +34,7 @@ from secbaas.community.core.service.bot_run._async_chat_client import (
 from secbaas.community.core.service.bot_run._async_chat_client_pool import (
     AsyncChatClientPool,
 )
+from secbaas.community.core.service.bot_run._claw_service import ClawBotService
 from secbaas.community.plugins.secret.stub import StubSecretStorePlugin
 
 # ==================== Fixtures ====================
@@ -786,6 +786,45 @@ class TestSessionPendingMaterialization:
                 session_pending=True,
             )
         mat.assert_awaited_once()
+
+
+class TestSendMessageStreamTimeoutPropagation:
+    """send_message_stream 中底层 command 超时透传，不包装成 BotServiceError。"""
+
+    @pytest.mark.asyncio
+    async def test_stream_timeout_propagates_unwrapped(self, service):
+        """与非流式 send_message 的 ``except (BotServiceError, TimeoutError): raise``
+        对称：stream 路径同样透传 ``TimeoutError``，交由上游落 TIME_OUT。
+        """
+        binding = BotBindingInfo(
+            bot_id=BOT_ID,
+            entity_id=ENTITY_ID,
+            sandbox_id=SANDBOX_ID,
+            device_id=SANDOX_DEVICE_ID,
+            device_provider="arca",
+            binding_id=100101,
+            device_props={"sandbox_id": SANDBOX_ID},
+            bot_type="personal",
+            engine_type="openclaw",
+        )
+
+        async def _stream_timeout(*a, **kw):
+            raise TimeoutError("Command timeout for mng-xxx")
+            yield  # pragma: no cover - makes this an async generator
+
+        client = MagicMock()
+        client.send_message_stream = _stream_timeout
+        service._client_pool.get = AsyncMock(return_value=client)
+
+        with pytest.raises(TimeoutError, match="Command timeout"):
+            async for _ in service.send_message_stream(
+                session_id=SESSION_ID,
+                message="hello",
+                binding_info=binding,
+                context=_make_context(),
+                timeout=1.0,
+            ):
+                pass
 
 
 # ==================== Adapter routing & materialization ====================

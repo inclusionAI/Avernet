@@ -486,7 +486,6 @@ class BaasBotService(BotService):
         baas_session_id = binding_info.baas_session_id
         engine_type = binding_info.engine_type
 
-        # eval 消息一致性检查与日志 — 委托 Plugin
         if chat_metadata and chat_metadata.get("eval_id"):
             logger.info(
                 "[BaasBotService.send_message_stream] sending eval message: "
@@ -549,7 +548,7 @@ class BaasBotService(BotService):
             raise BotServiceError(
                 f"Concurrent request on session {session_id}: {e}"
             ) from e
-        except BotServiceError:
+        except (BotServiceError, TimeoutError):
             raise
         except Exception as e:
             logger.warning("Failed to send message stream: %s", e)

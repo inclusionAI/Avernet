@@ -323,7 +323,7 @@ class ClawBotService(BotService):
                 attachments=attachments,
             ):
                 yield replace(chunk, engine_type=engine_type)
-        except BotServiceError:
+        except (BotServiceError, TimeoutError):
             raise
         except ConcurrentSessionError as e:
             raise BotServiceError(

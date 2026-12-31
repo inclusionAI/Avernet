@@ -313,7 +313,6 @@ class BotRunRequestExecutor:
             return
 
         metadata: dict[str, Any] = run.metadata or {}
-        # Reconstruct Attachment objects from Queue meta (D-04 Step B)
         queue_meta: dict[str, Any] = record.meta or {}
         attachments_raw = queue_meta.get("attachments")
         attachments = (
@@ -430,7 +429,8 @@ class BotRunRequestExecutor:
                     session_pending=session_pending,
                 )
 
-        except TimeoutError:
+        except TimeoutError as e:
+            logger.warning("[BotRunExecutor] timeout run_id=%s: %s", run.run_id, e)
             self._repo.update_timeout(run.run_id, "Task execution timeout")
         except Exception as e:
             # 调用方主动中止是预期结果：record_run_failure 仍会落 ABORTED 终态，
@@ -550,8 +550,6 @@ class BotRunRequestExecutor:
         """
 
         seq = 0
-        # 统一有序 buffer，元素为 (chunk_type, payload, engine_type)
-        # payload: delta → str; agent → dict
         pending: list[tuple[str, Any, str | None]] = []
         pending_bytes: int = 0
         cache_key = f"run:{run.run_id}:seq"
@@ -561,7 +559,6 @@ class BotRunRequestExecutor:
             nonlocal seq, pending, pending_bytes
             if not pending:
                 return
-            # 当前正在累积的同类型段
             cur_type: str = pending[0][0]
             cur_payloads: list[Any] = []
             cur_engine_type: str | None = None
@@ -624,7 +621,6 @@ class BotRunRequestExecutor:
         last_flush_ts = time.monotonic()
 
         def _handle_chunk(chunk: StreamChunk) -> None:
-            """处理单个 chunk，返回后由外层统一判断是否需要 flush。"""
             nonlocal pending_bytes, last_flush_ts
             tracker.observe(chunk)
             if chunk.type == "delta":
@@ -654,10 +650,11 @@ class BotRunRequestExecutor:
             attachments=attachments,
             session_pending=session_pending,
         )
-        # 常驻 next 任务：用 asyncio.wait 加 flush 间隔超时等待，
-        # 超时只是返回而不取消 __anext__（wait_for 会 cancel 并关闭
-        # async generator，导致后续 chunk 丢失）。
+        # 常驻 next 任务用 asyncio.wait 等 flush 间隔；超时只返回不取消 __anext__
+        # （wait_for 会关闭 async generator 丢失后续 chunk。仅流式迭代透传的底层
+        # 超时按 TIME_OUT 处理；缓存/DB 超时仍走 except Exception → FAILED）。
         next_task: asyncio.Task[Any] = asyncio.ensure_future(stream_iter.__anext__())
+        stream_command_timeout = False
         try:
             while True:
                 done, _pending = await asyncio.wait(
@@ -668,28 +665,21 @@ class BotRunRequestExecutor:
                         chunk = next_task.result()
                     except StopAsyncIteration:
                         break
+                    except TimeoutError:
+                        _flush_buffers()
+                        stream_command_timeout = True
+                        raise
                     _handle_chunk(chunk)
                     next_task = asyncio.ensure_future(stream_iter.__anext__())
-                # 超时无新 chunk 时 done 为空，直接走到下面统一 flush 判断
-
-                # 统一 flush 判断：时间窗口 或 字节阈值
                 if pending and (
                     time.monotonic() - last_flush_ts >= self._stream_flush_interval
                     or pending_bytes >= self._stream_flush_max_content_bytes
                 ):
                     _flush_buffers()
                     last_flush_ts = time.monotonic()
-        except TimeoutError:
-            # 流式中底层 command 超时（如 LocalPaasService 的
-            # ``TimeoutError("Command timeout for ...")``）按超时终态处理，与
-            # ``_do_send`` 非流式路径对称：交由 ``execute()`` 外层
-            # ``except TimeoutError`` 落 ``TIME_OUT``，而非被下面的通用异常兜底
-            # 误记为 FAILED 流式失败 —— 避免超时以 ERROR 级
-            # ``[BotRunExecutor] stream failed ...: command timeout`` 上报，
-            # 也避免把真实超时原因换成 "stream execution failed" 丢失上下文。
-            _flush_buffers()
-            raise
         except Exception as e:
+            if stream_command_timeout:
+                raise
             _flush_buffers()
             run_outcome.persist_stream_exception(
                 self._repo,

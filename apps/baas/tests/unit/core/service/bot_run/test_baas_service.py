@@ -30,7 +30,6 @@ from secbaas.community.api.bot_runtime import (
     WsConnectionInfo,
 )
 from secbaas.community.core.service.bot_run import (
-    BaasBotService,
     BaasBotServiceConfig,
     ChatFailure,
     ChatResult,
@@ -41,6 +40,7 @@ from secbaas.community.core.service.bot_run._async_chat_client import (
 from secbaas.community.core.service.bot_run._async_chat_client_pool import (
     AsyncChatClientPool,
 )
+from secbaas.community.core.service.bot_run._baas_service import BaasBotService
 from secbaas.community.core.service.bot_run._bot_run_utils import plan_session_id
 from secbaas.community.core.service.bot_run._chat_errors import RequestNotSentError
 from secbaas.community.plugins.bot.engine_adapter.aicoding.real import (
@@ -2733,6 +2733,50 @@ class TestSendMessageStreamErrorChunk:
             # Session should be marked COMPLETED, not FAILED
             mock_completed.assert_called_once_with("SESSION-xyz")
             mock_failed.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_stream_timeout_propagates_unwrapped(
+        self, service, wss_resolver, mock_pool
+    ):
+        """底层 command 超时（``TimeoutError``）透传，不包装成 BotServiceError。
+
+        与非流式 send_message 的 ``except (BotServiceError, TimeoutError): raise``
+        对称：stream 路径同样透传 ``TimeoutError`` 交由上游落 TIME_OUT，避免被记为
+        FAILED 流式失败并丢失真实超时原因。
+        """
+        binding = _make_binding_info(
+            baas_session_id="SESSION-xyz", engine_type="openclaw"
+        )
+
+        async def _stream_timeout(*a, **kw):
+            raise TimeoutError("Command timeout for mng-xxx")
+            yield  # pragma: no cover - makes this an async generator
+
+        mock_client = AsyncMock()
+        mock_client.send_message_stream = _stream_timeout
+        mock_pool.get.return_value = mock_client
+
+        with (
+            patch.object(
+                service,
+                "_resolve_ws_connection_for_binding",
+                return_value=_make_conn_info(),
+            ),
+            patch.object(service, "_mark_session_failed") as mock_failed,
+            patch.object(service, "_mark_session_completed") as mock_completed,
+        ):
+            with pytest.raises(TimeoutError, match="Command timeout"):
+                async for _ in service.send_message_stream(
+                    session_id=SESSION_ID,
+                    message="hello",
+                    binding_info=binding,
+                    timeout=30.0,
+                ):
+                    pass
+
+            # 超时属执行量的非预期终态，不应在这里落会话 FAILED 标记
+            mock_failed.assert_not_called()
+            mock_completed.assert_not_called()
 
 
 # ==================== TestChatFailurePropagation ====================

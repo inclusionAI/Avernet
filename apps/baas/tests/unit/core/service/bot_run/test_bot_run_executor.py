@@ -863,11 +863,10 @@ async def test_executor_stream_command_timeout_marks_timeout(caplog):
     """stream 模式：底层 command 超时（``TimeoutError("Command timeout for ...")``）
     应与非流式路径对称落 ``TIME_OUT``，而非被通用异常兜底误记为 FAILED 流式失败。
 
-    复现 [CDO-20261231][secbaas][ONLINE_ERROR] BotRunExecutor 流式执行失败：command timeout：
     修复前 ``_do_send_stream`` 用 ``except Exception`` 吞掉 ``TimeoutError``，走
     ``persist_stream_exception`` 以 ERROR 级记 ``stream failed ...: command timeout``
     且终态为 FAILED；修复后透传到 ``execute()`` 的 ``except TimeoutError`` →
-    ``update_timeout``。
+    ``update_timeout``，并以 WARNING 记录真实超时原因。
     """
     repo = MagicMock()
     plugin = MagicMock()
@@ -920,6 +919,59 @@ async def test_executor_stream_command_timeout_marks_timeout(caplog):
         if record.levelno >= logging.ERROR and "stream failed" in record.getMessage()
     ]
     assert not error_lines, caplog.text
+
+    # 应以 WARNING 级记录真实超时原因（含 run_id 与底层超时消息），保留上下文
+    warn_lines = [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno == logging.WARNING
+        and "r-stream-timeout" in record.getMessage()
+        and "Command timeout" in record.getMessage()
+    ]
+    assert warn_lines, caplog.text
+
+
+async def test_executor_stream_non_timeout_error_marks_failed_not_timeout():
+    """stream 模式：非超时类异常（如 send_message_stream 透传的 BotServiceError）
+    仍走 ``except Exception`` 落 FAILED，不应被 ``except TimeoutError`` 误判为
+    TIME_OUT —— 与上一条超时用例共同构成 stream-service 传播与非超时错误边界。
+    """
+    repo = MagicMock()
+    plugin = MagicMock()
+    selector = MagicMock()
+
+    repo.get_by_run_id.return_value = _run(
+        run_id="r-stream-error",
+        bot_id="bot-1:ent",
+        metadata={"request_type": "chat", "stream": "true"},
+    )
+    plugin.get_binding = AsyncMock(return_value=_binding_data())
+
+    async def _error_stream(*a, **kw):
+        raise BotServiceError("engine connection reset")
+        yield  # pragma: no cover - makes this an async generator
+
+    bot_svc = MagicMock()
+    bot_svc.send_message_stream = _error_stream
+    selector.select.return_value = bot_svc
+
+    executor = BotRunRequestExecutor(
+        repo,
+        BotBindingResolver(plugin),
+        selector,
+        MagicMock(),
+        MagicMock(),
+        _api_key_repo(),
+        MagicMock(),
+    )
+    await executor.execute(
+        _queue_rec(run_id="r-stream-error", bot_id="bot-1:ent", session_id="sess-err")
+    )
+
+    # 非超时异常 → FAILED，而非 TIME_OUT
+    repo.update_error.assert_called_once()
+    repo.update_timeout.assert_not_called()
+    repo.update_result.assert_not_called()
 
 
 # ----------------------------- stream engine_type 透传 -----------------------------
