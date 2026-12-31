@@ -1,0 +1,167 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import express from "express";
+import { generateKeyPairSync, sign } from "node:crypto";
+import Database from "better-sqlite3";
+import { SqliteDatabase, runMigrations } from "@avernet/clawweb-shared/server/db";
+import { signatureMiddleware } from "@avernet/clawweb-shared/server/middleware/signature";
+import { GuardianRsiRepository } from "../../repositories/guardian-rsi-repository.js";
+import { createGuardianRsiInternalRouter, createGuardianRsiRouter } from "../guardian-rsi.js";
+import type { GuardianRepairEpisode } from "../../contracts/guardian-rsi.js";
+
+let db: SqliteDatabase;
+let server: ReturnType<express.Application["listen"]> | null = null;
+let baseUrl = "";
+let signingPrivateKey: ReturnType<typeof generateKeyPairSync>["privateKey"];
+
+const baseEpisode = (overrides: Partial<GuardianRepairEpisode> = {}): GuardianRepairEpisode => ({
+  episodeId: "episode-1",
+  phase: "settled",
+  resolution: "rescued",
+  flowId: "flow-1",
+  workflowId: "workflow-1",
+  runId: "run-1",
+  nodeId: "node-1",
+  executorType: "http",
+  attempt: 1,
+  maxAttempts: 2,
+  failureSignature: "timeout:v1",
+  observedFailureMode: "timeout",
+  proposedFailureReason: "timeout",
+  action: "retry",
+  lessonIdHit: null,
+  analysisStatus: "succeeded",
+  applied: true,
+  succeeded: true,
+  analysisLatencyMs: 12,
+  createdAt: 1_700_000_000_000,
+  source: "clawmind-guardian",
+  scope: "attempt",
+  evidence: { errorClass: "TimeoutError", rescueAttempt: true },
+  ...overrides,
+});
+
+async function request(path: string, method: "GET" | "POST" = "GET", body?: unknown, headers: Record<string, string> = {}): Promise<Response> {
+  return fetch(`${baseUrl}${path}`, {
+    method,
+    headers: body === undefined && Object.keys(headers).length === 0
+      ? undefined
+      : { ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
+beforeEach(async () => {
+  db = new SqliteDatabase(new Database(":memory:"));
+  await runMigrations(db, "sqlite");
+  const repo = new GuardianRsiRepository(db);
+  const keyPair = generateKeyPairSync("ed25519");
+  signingPrivateKey = keyPair.privateKey;
+  const publicKeyB64 = keyPair.publicKey.export({ type: "spki", format: "der" }).toString("base64");
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    req.isAdmin = req.header("X-Test-Admin") === "true";
+    next();
+  });
+  app.use("/api/internal/workflows/guardian-rsi", createGuardianRsiInternalRouter(repo, {
+    auth: (_req, _res, next) => next(),
+  }));
+  app.use("/signed", createGuardianRsiInternalRouter(repo, {
+    auth: signatureMiddleware({ publicKeyB64 }),
+  }));
+  app.use("/api/workflows", createGuardianRsiRouter(repo, {
+    getViewByIdsForOwner: async () => ({ restrictedIds: new Set(["workflow-1"]), viewableIds: new Set(["workflow-1", "wf-a"]) }),
+  } as never));
+  server = await new Promise<ReturnType<express.Application["listen"]>>((resolve) => {
+    const instance = app.listen(0, () => resolve(instance));
+  });
+  baseUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+});
+
+afterEach(async () => {
+  const activeServer = server;
+  server = null;
+  if (activeServer) await new Promise<void>((resolve) => activeServer.close(() => resolve()));
+  await db.close();
+});
+
+describe("Workflow Guardian RSI routes", () => {
+  const signedHeaders = (body: unknown, timestamp = Date.now()): Record<string, string> => {
+    const serialized = JSON.stringify(body);
+    return {
+      "X-Timestamp": String(timestamp),
+      "X-Signature": sign(null, Buffer.from(`${timestamp}.${serialized}`), signingPrivateKey).toString("base64"),
+    };
+  };
+
+  it("requires a valid Ed25519 signature for the internal write route", async () => {
+    const episode = baseEpisode({ episodeId: "signed-episode" });
+    expect((await request("/signed/repair-episodes", "POST", episode)).status).toBe(401);
+    expect((await request("/signed/repair-episodes", "POST", episode, {
+      ...signedHeaders(episode), "X-Signature": "not-a-signature",
+    })).status).toBe(401);
+    expect((await request("/signed/repair-episodes", "POST", episode, signedHeaders(episode))).status).toBe(201);
+  });
+
+  it("writes idempotently and rejects a conflicting retry", async () => {
+    const episode = baseEpisode();
+    const created = await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", episode);
+    expect(created.status).toBe(201);
+    expect(await created.json()).toMatchObject({ duplicate: false, episode: { episodeId: episode.episodeId } });
+
+    const duplicate = await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", episode);
+    expect(duplicate.status).toBe(200);
+    expect(await duplicate.json()).toMatchObject({ duplicate: true });
+
+    const count = await db.query<{ count: number }>("SELECT COUNT(*) AS count FROM workflow_healing_outcomes WHERE action = 'repair_episode'");
+    expect(Number(count[0]?.count)).toBe(1);
+
+    const conflict = await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", { ...episode, action: "adjust-timeout" });
+    expect(conflict.status).toBe(409);
+  });
+
+  it("validates the redacted episode contract before persistence", async () => {
+    const missing = { ...baseEpisode() } as Record<string, unknown>;
+    delete missing.action;
+    expect((await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", missing)).status).toBe(400);
+    expect((await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", { ...baseEpisode(), resolution: "unknown" })).status).toBe(400);
+    expect((await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", { ...baseEpisode(), source: "other" })).status).toBe(400);
+  });
+
+  it("serves workflow-scoped statistics and recent episodes", async () => {
+    const episodes = [
+      baseEpisode({ episodeId: "rescued", workflowId: "wf-a", flowId: "flow-a", createdAt: 1_700_000_001_000 }),
+      baseEpisode({ episodeId: "failed", workflowId: "wf-a", flowId: "flow-b", resolution: "failed", succeeded: false, createdAt: 1_700_000_002_000 }),
+      baseEpisode({ episodeId: "proposed", workflowId: "wf-a", phase: "proposed", resolution: "not-applied", applied: false, succeeded: false, createdAt: 1_700_000_003_000 }),
+    ];
+    for (const episode of episodes) {
+      expect((await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", episode)).status).toBe(201);
+    }
+
+    const listed = await request("/api/workflows/wf-a/guardian-rsi/episodes?flowId=flow-a", "GET", undefined, { "X-User-Id": "viewer" });
+    expect(listed.status).toBe(200);
+    expect(await listed.json()).toMatchObject({ total: 1, episodes: [{ episodeId: "rescued" }] });
+
+    const statsResponse = await request("/api/workflows/wf-a/guardian-rsi/stats", "GET", undefined, { "X-User-Id": "viewer" });
+    expect(statsResponse.status).toBe(200);
+    expect((await statsResponse.json()).stats).toMatchObject({
+      total: 3, received: 3, applied: 2, succeeded: 1, failed: 1, rescued: 1,
+      proposed: 1, settled: 2, rescueRate: 0.5,
+    });
+  });
+
+  it("requires explicit global scope and administrator access", async () => {
+    await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", baseEpisode({ episodeId: "global" }));
+    expect((await request("/api/workflows/guardian-rsi/episodes")).status).toBe(400);
+    expect((await request("/api/workflows/guardian-rsi/episodes?scope=all")).status).toBe(403);
+    expect((await request("/api/workflows/guardian-rsi/episodes?scope=all", "GET", undefined, { "X-Test-Admin": "true" })).status).toBe(200);
+  });
+
+  it("keeps workflow reads behind the workflow ACL", async () => {
+    await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", baseEpisode({ episodeId: "acl-allowed", workflowId: "workflow-1" }));
+    await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", baseEpisode({ episodeId: "acl-denied", workflowId: "workflow-2" }));
+    expect((await request("/api/workflows/workflow-1/guardian-rsi/episodes")).status).toBe(401);
+    expect((await request("/api/workflows/workflow-1/guardian-rsi/episodes", "GET", undefined, { "X-User-Id": "viewer" })).status).toBe(200);
+    expect((await request("/api/workflows/workflow-2/guardian-rsi/episodes", "GET", undefined, { "X-User-Id": "viewer" })).status).toBe(403);
+  });
+});

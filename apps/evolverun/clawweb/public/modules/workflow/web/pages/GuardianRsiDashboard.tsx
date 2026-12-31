@@ -1,0 +1,129 @@
+import React, { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { guardianRsiApi, type GuardianRepairEpisode as RepairEpisode, type GuardianRepairEpisodeStats as RepairEpisodeStats } from '../api/guardian-rsi'
+
+function percent(value: number): string {
+  return `${(value * 100).toFixed(1)}%`
+}
+
+function time(value: number): string {
+  try { return new Date(value).toLocaleString() } catch { return String(value) }
+}
+
+function resolutionLabel(value: RepairEpisode['resolution']): string {
+  return ({ rescued: '已救回', failed: '修复失败', 'not-applied': '未应用', 'analysis-degraded': '分析降级' })[value]
+}
+
+function resolutionClass(value: RepairEpisode['resolution']): string {
+  return value === 'rescued'
+    ? 'bg-emerald-50 text-emerald-700'
+    : value === 'failed'
+      ? 'bg-red-50 text-red-700'
+      : 'bg-amber-50 text-amber-700'
+}
+
+function StatCard({ label, value, detail, tone = 'blue' }: { label: string; value: string | number; detail: string; tone?: 'blue' | 'green' | 'amber' | 'violet' }) {
+  const styles = {
+    blue: 'border-blue-100 bg-blue-50/70 text-blue-950',
+    green: 'border-emerald-100 bg-emerald-50/70 text-emerald-950',
+    amber: 'border-amber-100 bg-amber-50/70 text-amber-950',
+    violet: 'border-violet-100 bg-violet-50/70 text-violet-950',
+  }[tone]
+  return <div className={`rounded-2xl border p-4 ${styles}`}><p className="text-xs font-medium opacity-70">{label}</p><p className="mt-2 text-2xl font-semibold">{value}</p><p className="mt-1 text-xs opacity-70">{detail}</p></div>
+}
+
+export default function GuardianRsiDashboard() {
+  const [searchParams] = useSearchParams()
+  const workflowId = searchParams.get('workflowId') ?? undefined
+  const globalMode = !workflowId && searchParams.get('scope') === 'all'
+  const [stats, setStats] = useState<RepairEpisodeStats | null>(null)
+  const [episodes, setEpisodes] = useState<RepairEpisode[]>([])
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    let active = true
+    if (!workflowId && !globalMode) {
+      setLoading(false)
+      setStats(null)
+      setEpisodes([])
+      setError('')
+      return () => { active = false }
+    }
+    const load = async () => {
+      try {
+        const query = globalMode ? { scope: 'all' as const } : { workflowId }
+        const [statsResult, episodeResult] = await Promise.all([
+          guardianRsiApi.getStats(query),
+          guardianRsiApi.listEpisodes({ ...query, limit: 30 }),
+        ])
+        if (!active) return
+        setStats(statsResult.stats)
+        setEpisodes(episodeResult.episodes)
+        setError('')
+      } catch (cause) {
+        if (active) setError(cause instanceof Error ? cause.message : String(cause))
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    setLoading(true)
+    void load()
+    const timer = window.setInterval(() => { void load() }, 10_000)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [globalMode, workflowId])
+
+  const actionRows = useMemo(() => [...(stats?.byAction ?? [])].sort((a, b) => b.succeeded - a.succeeded), [stats])
+  const runtimeRescueRate = stats?.rescueRate ?? (stats && (stats.rescued + stats.failed) > 0
+    ? stats.rescued / (stats.rescued + stats.failed)
+    : 0)
+
+  return <main className="mx-auto max-w-7xl px-4 py-7 sm:px-6 lg:px-8">
+    <div className="flex flex-wrap items-start justify-between gap-4">
+      <div>
+        <p className="text-xs font-medium uppercase tracking-[0.18em] text-blue-600">ClawMind × Workflow Guardian</p>
+        <h1 className="mt-2 text-2xl font-semibold text-gray-950">Guardian RSI 运行时护航</h1>
+        <p className="mt-2 max-w-3xl text-sm leading-6 text-gray-600">观察实时救援、验证 lesson 命中和后续失败。这里的“已救回”只代表当前运行被恢复，不等同于 Workflow 已发布新版本。</p>
+      </div>
+      <div className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs text-gray-500">{workflowId ? `Workflow：${workflowId}` : globalMode ? '全局视图（仅管理员）' : '未指定 Workflow'} · 每 10 秒刷新</div>
+    </div>
+
+    {!workflowId && !globalMode && <div role="status" className="mt-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">请通过 <code className="rounded bg-amber-100 px-1">?workflowId=…</code> 打开一个 Workflow 的 Guardian RSI 视图；全局视图需要显式使用 <code className="rounded bg-amber-100 px-1">?scope=all</code> 且仅管理员可访问。</div>}
+    {error && <div role="alert" className="mt-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">加载 Guardian RSI 数据失败：{error}</div>}
+    {loading && !stats && <div role="status" className="mt-8 text-sm text-gray-500">正在加载运行时救援数据…</div>}
+
+    {stats && <>
+      <section className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard label="Runtime Rescue Rate" value={percent(runtimeRescueRate)} detail={`${stats.rescued} 次救回 / ${stats.rescued + stats.failed} 次适用失败`} tone="green" />
+        <StatCard label="Repair Success Rate" value={percent(stats.successRate)} detail={`${stats.succeeded} 次修复后成功 / ${stats.applied} 次已应用`} tone="blue" />
+        <StatCard label="Lesson / Rule 命中" value={stats.applied} detail={`${stats.proposed} 次建议，${stats.notApplied} 次未应用`} tone="violet" />
+        <StatCard label="失败复发观察" value={stats.failed} detail={`${stats.analysisDegraded} 次分析降级，不阻断业务`} tone="amber" />
+      </section>
+
+      <section className="mt-6 grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
+        <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+          <div className="flex items-center justify-between"><div><h2 className="font-semibold text-gray-900">Repair Action Pareto</h2><p className="mt-1 text-xs text-gray-500">按动作统计命中、应用与成功数量</p></div><span className="text-xs text-gray-400">总 episode：{stats.total}</span></div>
+          <div className="mt-4 space-y-3">
+            {actionRows.length === 0 && <p className="py-6 text-center text-sm text-gray-400">还没有 Guardian episode</p>}
+            {actionRows.map((row) => <div key={row.action} className="rounded-xl bg-gray-50 px-3 py-2.5"><div className="flex items-center justify-between text-sm"><span className="font-mono text-gray-800">{row.action}</span><span className="text-gray-500">成功 {row.succeeded} / 应用 {row.applied} / 总计 {row.total}</span></div><div className="mt-2 h-1.5 overflow-hidden rounded-full bg-gray-200"><div className="h-full rounded-full bg-blue-500" style={{ width: `${row.total ? Math.min(100, row.succeeded / row.total * 100) : 0}%` }} /></div></div>)}
+          </div>
+        </div>
+        <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+          <h2 className="font-semibold text-gray-900">RSI 闭环状态</h2>
+          <div className="mt-4 space-y-3 text-sm">
+            <div className="flex justify-between border-b border-gray-100 pb-3"><span className="text-gray-500">建议阶段</span><strong>{stats.proposed} 条</strong></div>
+            <div className="flex justify-between border-b border-gray-100 pb-3"><span className="text-gray-500">结算阶段</span><strong>{stats.settled} 条</strong></div>
+            <div className="flex justify-between border-b border-gray-100 pb-3"><span className="text-gray-500">救援成功</span><strong className="text-emerald-600">{stats.rescued} 条</strong></div>
+            <div className="flex justify-between"><span className="text-gray-500">仍需慢环验证</span><strong>{stats.unverified} 条</strong></div>
+          </div>
+          <p className="mt-5 rounded-xl bg-indigo-50 px-3 py-2.5 text-xs leading-5 text-indigo-800">下一步：从 settled episode 生成离线 replay，经过 holdout 和 canary 后，才允许提升为 Workflow candidate 或 Guardian mechanism candidate。</p>
+        </div>
+      </section>
+
+      <section className="mt-6 rounded-2xl border border-gray-200 bg-white shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-5 py-4"><div><h2 className="font-semibold text-gray-900">最近 Repair Episodes</h2><p className="mt-1 text-xs text-gray-500">只展示脱敏运行证据，不展示 prompt、模型原始推理或业务 payload。</p></div><span className="text-xs text-gray-400">{episodes.length} 条</span></div>
+        <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-xs"><thead className="bg-gray-50 text-gray-500"><tr><th className="px-5 py-3 font-medium">时间</th><th className="px-5 py-3 font-medium">Workflow / Node</th><th className="px-5 py-3 font-medium">Failure signature</th><th className="px-5 py-3 font-medium">Action</th><th className="px-5 py-3 font-medium">Lesson</th><th className="px-5 py-3 font-medium">结果</th></tr></thead><tbody className="divide-y divide-gray-100">{episodes.map((episode) => <tr key={episode.episodeId} className="text-gray-700"><td className="whitespace-nowrap px-5 py-3">{time(episode.createdAt)}</td><td className="px-5 py-3"><div className="font-medium">{episode.workflowId}</div><div className="mt-0.5 font-mono text-[11px] text-gray-400">{episode.nodeId} · attempt {episode.attempt}/{episode.maxAttempts}</div></td><td className="max-w-[260px] truncate px-5 py-3 font-mono text-[11px]" title={episode.failureSignature}>{episode.failureSignature}</td><td className="px-5 py-3 font-mono text-[11px]">{episode.action}</td><td className="px-5 py-3">{episode.lessonIdHit ?? <span className="text-gray-400">model fallback</span>}</td><td className="px-5 py-3"><span className={`inline-flex rounded-full px-2 py-1 font-medium ${resolutionClass(episode.resolution)}`}>{resolutionLabel(episode.resolution)}</span><div className="mt-1 text-[11px] text-gray-400">{episode.phase} · {episode.executorType}</div></td></tr>)}{episodes.length === 0 && <tr><td colSpan={6} className="px-5 py-12 text-center text-sm text-gray-400">暂无运行时数据；下一次 Guardian 分析完成后会显示在这里。</td></tr>}</tbody></table></div>
+      </section>
+    </>}
+  </main>
+}

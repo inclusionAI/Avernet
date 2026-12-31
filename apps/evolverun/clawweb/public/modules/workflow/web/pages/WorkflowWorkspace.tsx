@@ -13,7 +13,8 @@ import ContextCompressionExperimentView from '../components/workflow-workspace/C
 import EditorTab from '../components/workflow-workspace/EditorTab'
 import ManagementTab from '../components/workflow-workspace/ManagementTab'
 import EvolutionTab from '../components/workflow-workspace/EvolutionTab'
-import CreateWorkflowModal, { type CreateWorkflowSubmitInput } from '../components/workflow-workspace/CreateWorkflowModal'
+import GuardianRsiDashboard from './GuardianRsiDashboard'
+import CreateWorkflowModal, { type CreateWorkflowSubmitInput } from '../components/workflow-workspace/CreateWorkflowModal' 
 import WorkflowPicker from '../components/workflow-workspace/WorkflowPicker'
 import StatusBadge from '../components/StatusBadge'
 import EmptyState from '../components/EmptyState'
@@ -32,12 +33,13 @@ const VIEW_META: Record<Exclude<WorkspaceView, 'dashboard' | 'workbench' | 'todo
   remedies: { title: '可复用经验', description: '查看经过边界审核、可复用的知识与修法' },
   editor: { title: '编辑器', description: '编辑工作流结构、节点与执行配置' },
   management: { title: '管理设置', description: '管理版本、权限、通知与回调配置' },
+  'guardian-rsi': { title: 'Guardian RSI', description: '观察实时救援、闭环验证与运行时自进化' },
 }
 
 function viewFromSearch(params: URLSearchParams): WorkspaceView {
   const tab = params.get('tab')
   if (tab === 'dashboard' || tab === 'todo-admin') return tab
-  if (tab === 'overview' || tab === 'compression' || tab === 'compression-experiment' || tab === 'editor' || tab === 'management' || tab === 'workbench') return tab
+  if (tab === 'overview' || tab === 'compression' || tab === 'compression-experiment' || tab === 'editor' || tab === 'management' || tab === 'workbench' || tab === 'guardian-rsi') return tab
   if (tab === 'evolution') {
     const section = params.get('evoTab')
     if (section === 'remedies') return section
@@ -507,6 +509,7 @@ function WorkspaceForUser({ user }: { user: ClientUser | null }) {
             {activeView === 'overview' && <OverviewTab workflow={selectedWorkflow} />}
             {activeView === 'compression' && <WorkflowCompressionView workflowId={workflowId} />}
             {activeView === 'management' && <ManagementTab workflowId={workflowId} workflowTitle={selectedWorkflow.workflow_title} onDeleted={handleDeleted} />}
+            {activeView === 'guardian-rsi' && <GuardianRsiDashboard />}
             {(activeView === 'diagnosis' || activeView === 'remedies') && <EvolutionTab
               workflowId={workflowId}
               runId={searchParams.get('runId') ?? undefined}
