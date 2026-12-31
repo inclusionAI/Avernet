@@ -317,7 +317,7 @@ async fn run_result_capacity_wait_requires_terminal_composition_and_snapshots_th
 
 #[tokio::test]
 async fn abnormal_run_result_is_private_and_rechecks_scope_before_send() {
-    use bcs_service_api::{SessionKind, SessionStatus, StateMachineResultPublishCommand};
+    use bcs_service_api::{BotRegistryCoreService, SessionKind, SessionStatus, StateMachineResultPublishCommand};
     use bcs_service_api::port::repo::message_delivery::{DeliveryLookup, MessageDeliveryRepoPort};
     let (support, flow, service, repo, contexts) = fixture().await;
     let cmd = StateMachineResultPublishCommand { run_id: "run-secret-test".into(), group_id: "group-1".into(),
@@ -354,6 +354,12 @@ async fn abnormal_run_result_is_private_and_rechecks_scope_before_send() {
     }
     let mut absent = cmd.clone(); absent.sender_bot_id = "unknown-worker".into();
     assert!(flow.prepare_state_machine_run_result(absent).await.unwrap().is_none());
+    // Use a registered Human in the parent's Session to rule out a registry miss.
+    assert_eq!(support.registry.get("human_1").await.unwrap().actor_kind, bcs_domain::ActorKind::Human);
+    let human = StateMachineResultPublishCommand {
+        run_id: "human-rerun".into(), sender_bot_id: "human_1".into(), ..cmd.clone()
+    };
+    assert!(flow.prepare_state_machine_run_result(human.clone()).await.unwrap().is_none());
     // A stale Session may still describe a Human creator as a Bot. The
     // authoritative registry must agree before reserving any capacity.
     let mut stale = session_support::test_session("group-1:system", "group-1", group.participants.clone());
@@ -361,8 +367,6 @@ async fn abnormal_run_result_is_private_and_rechecks_scope_before_send() {
     let stale_flow = BcsMessageFlow::new(support.group.clone(), support.routing.clone(), support.registry.clone(),
         support.bot_delivery.clone(), support.frontend_delivery.clone())
         .with_session_management(Arc::new(session_support::StaticSessionManagement::new(stale)));
-    let mut human = cmd.clone();
-    human.sender_bot_id = "human_1".into();
     assert!(stale_flow.prepare_state_machine_run_result(human).await.unwrap().is_none());
     let mut closed = group;
     closed.status = bcs_domain::GroupStatus::Closed;
