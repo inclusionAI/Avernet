@@ -1,6 +1,7 @@
 import { getCapabilities } from '@/capabilities';
 import { NotificationBell } from '@/components/Admin/NotificationBell';
 import { IconButton } from '@/components/ui';
+import { cn } from '@/utils/cn';
 import { PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react';
 import { useState } from 'react';
 import { AccountBadge, type AccountUser } from './AccountBadge';
@@ -123,17 +124,26 @@ export function AppSidebar({
     </>
   );
 
-  if (collapsed)
-    return (
-      // 右缘分割线按稿走 0.5px 发丝线 + 浅色（#EEE ≈ border-border/60），与 Bot 列表右缘 1px 分割线拉开层级
-      <aside className="relative hidden w-14 shrink-0 flex-col border-r border-divider bg-background py-1 lg:flex">
-        {shell}
-      </aside>
-    );
-
+  // 折叠↔展开过渡（2026-12-31 动画诉求）：两态共用同一 <aside> 节点（若拆双分支双渲染虽因
+  // 同位置同标签仍可复用节点，但类名拼装双份易漂移），宽度经 transition-[width] 在
+  // w-14(56px) ↔ --shell-sidebar-width(224px) 间滑动；toggle 瞬间内容整树换型，用 key
+  // 触发新树重挂并挂 shell-sidebar-content-fade-in 淡入（global.css），与宽度滑动叠加成
+  // 过渡。overflow-hidden 防展开途中整树文案溢出窄 rail 压到页面内容；
+  // motion-reduce 关宽度滑动（内容淡入由 global.css 的 reduce 媒体查询归零）。
   return (
-    <aside className="relative hidden w-[var(--shell-sidebar-width)] shrink-0 flex-col border-r border-divider bg-background py-1 lg:flex">
-      {shell}
+    // 右缘分割线按稿走 0.5px 发丝线 + 浅色（#EEE ≈ border-border/60），与 Bot 列表右缘 1px 分割线拉开层级
+    <aside
+      className={cn(
+        'relative hidden shrink-0 flex-col overflow-hidden border-r border-divider bg-background py-1 transition-[width] duration-300 ease-in-out motion-reduce:transition-none lg:flex',
+        collapsed ? 'w-14' : 'w-[var(--shell-sidebar-width)]',
+      )}
+    >
+      <div
+        key={collapsed ? 'rail-collapsed' : 'rail-expanded'}
+        className="shell-sidebar-content-fade-in flex min-h-0 flex-1 flex-col"
+      >
+        {shell}
+      </div>
     </aside>
   );
 }

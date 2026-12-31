@@ -75,3 +75,13 @@ it('无 badge 的模型项不渲染徽标与「查看介绍」', async () => {
   expect(screen.queryByText('推荐')).not.toBeInTheDocument();
   expect(screen.queryByText('查看介绍')).not.toBeInTheDocument();
 });
+
+it('切换模型在途时触发按钮禁用并展示 loading 转圈', () => {
+  render(
+    <BotModelSelector models={models} activeModelId="model-1" switching onSelect={jest.fn()} />,
+  );
+
+  const trigger = screen.getByRole('button', { name: 'Model 1' });
+  expect(trigger).toBeDisabled();
+  expect(trigger.querySelector('.animate-spin')).toBeInTheDocument();
+});

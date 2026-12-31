@@ -239,9 +239,9 @@ export function ResizableWorkspaceSidebar({
                 aria-controls={contentId}
                 aria-expanded={!collapsed}
                 onClick={toggleCollapsed}
-                className="absolute right-0 top-1/2 z-40 -mt-10 h-8 w-6 -translate-y-1/2 translate-x-1/2 rounded-full border border-border bg-background text-muted-foreground shadow-sm hover:border-primary hover:bg-background hover:text-primary"
+                className="absolute right-0 top-1/2 z-40 -mt-10 h-8 w-4 -translate-y-1/2 translate-x-1/2 rounded-full border border-border bg-background text-muted-foreground shadow-sm hover:border-primary hover:bg-background hover:text-primary"
               >
-                {collapsed ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronLeft className="h-3.5 w-3.5" />}
+                {collapsed ? <ChevronRight className="size-3" /> : <ChevronLeft className="size-3" />}
               </Button>
             </TooltipTrigger>
             <TooltipContent side="right">{collapsed ? '展开左栏' : '收起左栏'}</TooltipContent>
@@ -272,13 +272,13 @@ export function ResizableWorkspaceSidebar({
             aria-hidden="true"
             data-testid="workspace-sidebar-grip"
             className={cn(
-              'absolute left-1/2 top-1/2 flex h-8 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-sm transition-colors',
+              'absolute left-1/2 top-1/2 flex h-8 w-4 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-sm transition-colors',
               dragging
                 ? 'border-primary text-primary'
                 : 'border-border group-hover/resizer:border-primary group-hover/resizer:text-primary group-focus-visible/resizer:border-primary group-focus-visible/resizer:text-primary',
             )}
           >
-            <GripVertical className="h-3.5 w-3.5" />
+            <GripVertical className="size-3" />
           </span>
         </div>
       )}

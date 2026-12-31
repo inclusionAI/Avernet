@@ -445,6 +445,7 @@ export function DebugChatPanel({
                 models={botModels.models}
                 activeModelId={botModels.activeModelId}
                 loading={botModels.isLoadingModels}
+                switching={botModels.isSwitchingModel}
                 disabled={!session || composerDisabled || deletingSession}
                 onSelect={(modelId) => void botModels.selectModel(modelId)}
               />
