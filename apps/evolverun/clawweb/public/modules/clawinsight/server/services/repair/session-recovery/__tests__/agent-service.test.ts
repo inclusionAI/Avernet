@@ -856,3 +856,31 @@ it("resolves only a BCS target observed in an original send and fails closed on 
   expect(lookup).toHaveBeenCalledWith({ environment: "prod", ownerId: "owner", botId: "default" }, "bcs-cli:peer:12345678");
   expect(runtime.sendMessage).not.toHaveBeenCalled();
 });
+
+it("executes an approved restart once on the pinned instance and rejects device drift", async () => {
+  const deviceUuid = "DEVICE-" + "a".repeat(32);
+  target = { ...target, provider: "baas", deviceUuid };
+  const ack = await service.create({ ...request, execution_level: "approval" }, actor);
+  const load = async () => (await tasks.find(ack.task_id))!;
+  await vi.waitFor(async () => expect((await load()).execution?.jobId).toBe("job-1"));
+  await tasks.update(ack.task_id, (await load()).version, current => ({ ...current, version: current.version + 1, phase: "plan" }));
+  const action = { actionId: "restart", summary: "重启引擎", risk: "短暂中断", verification: "核验版本",
+    operationScope: { operation: "engine.restart", target: deviceUuid } };
+  await agent.report(await load(), { kind: "plan", phase: "plan", plan: {
+    summary: "重启", basis: "版本落后", scope: "当前实例", verification: "检查版本", actions: [action], owner_cooperation: [],
+  } });
+  const planned = await load();
+  await service.decide(planned.taskId, planned.plan!.digest, true, actor);
+  const input = { actionId: action.actionId, purpose: "重启已批准实例", clientRequestId: "restart",
+    engineOperation: { method: "POST", path: "/api/engine/restart" } };
+  target = { ...target, deviceUuid: "DEVICE-" + "b".repeat(32) };
+  await expect(agent.apply(await load(), input)).rejects.toMatchObject({ status: 409 });
+  expect(runtime.request).not.toHaveBeenCalled();
+  target = { ...target, deviceUuid };
+  vi.mocked(runtime.request!).mockResolvedValueOnce({ status: 200, body: { success: true } });
+  const receipt = await agent.apply(await load(), input);
+  expect(receipt.status).toBe("succeeded");
+  expect((await agent.apply(await load(), input)).toolCallId).toBe(receipt.toolCallId);
+  expect(runtime.request).toHaveBeenCalledTimes(1);
+  expect(runtime.request).toHaveBeenCalledWith(expect.objectContaining({ target: expect.objectContaining({ deviceUuid }), ...input.engineOperation }));
+});
