@@ -4,6 +4,7 @@ import { JSDOM } from 'jsdom';
 import { createRequire } from 'node:module';
 import { mock } from 'node:test';
 import { formatWithOptions } from 'node:util';
+import { readFileSync } from 'node:fs';
 import { notebookScenario } from './fixtures/notebook.mjs';
 
 const dom = new JSDOM('<main></main>', { url: 'http://preview.test' });
@@ -58,6 +59,14 @@ try {
   await ensureMosaic();
   assert.equal(button('证据拼图').getAttribute('aria-pressed'), 'true');
   assert.equal(mosaic().querySelectorAll('.c[data-seat]').length, 6);
+  // The host can be wide while the panel container is 320/360px. Keep this
+  // contract close to the theme so a future edit does not regress to viewport
+  // media queries and recreate the narrow-panel horizontal overflow.
+  const mosaicStyles = readFileSync(new URL('../../src/undercover-game/evidenceMosaicStyle.ts', import.meta.url), 'utf8');
+  assert.match(mosaicStyles, /min-width:0/);
+  assert.match(mosaicStyles, /overflow:hidden/);
+  assert.match(mosaicStyles, /container-type:inline-size/);
+  assert.match(mosaicStyles, /@container \(max-width:360px\)/);
   assert.equal(workflow().querySelectorAll('.step').length, 7);
   assert.doesNotMatch(mosaic().textContent, /雨伞/);
 

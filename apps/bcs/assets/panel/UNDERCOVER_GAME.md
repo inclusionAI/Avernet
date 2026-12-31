@@ -419,6 +419,26 @@ two minutes. The Edge walkthrough is at
 [test/undercover-game/recordings/evidence-mosaic-real.webm](test/undercover-game/recordings/evidence-mosaic-real.webm).
 It is a local visual-preview recording and does not send a real vote.
 
+### 真实 Run 验证记录
+
+Edge 录屏用于核对主题恢复、共享组件、键盘操作和副屏布局。该录屏打开的是
+`visual-preview` 本地 fixture，因此不把录屏中的模拟点击描述为真实牌局。
+副屏容器在 Edge 中分别收窄到 320px 和 360px 后，页面的
+`scrollWidth` 与 `clientWidth` 相等，证据卡在 320px 下改为单列，投票操作和
+工作流仍在同一滚动面内可达。
+
+真实对局流程取自同一套 BCS 的
+`singlebox/.dependencies/logs/bcs.log`。以下记录保留了 Run ID 和服务端日志的
+UTC 秒级时间戳，便于和面板显示的 `StateMachineRunGraph` 对照。
+
+| Run / 阶段 | 服务端证据 | 结论 |
+| --- | --- | --- |
+| `sm-3e038d51-a4b6-4644-8a6e-5635e1c4781c` 发言 | `speak_1` 22:40:18 派发并于 22:40:26 完成，`speak_2` 22:40:26–22:40:27，`speak_3` 于 22:48:24 完成并派发 `speak_4`，随后 `speak_4` 22:48:24–22:48:29、`speak_5` 22:48:29–22:48:35、`speak_6` 22:48:35–22:48:41，`collect` 22:48:41–22:48:48，Run 于 22:48:48 `run_complete` | 发言节点按前一节点完成后再推进，最终先收集再结束，面板展示为串行发言流程 |
+| `sm-2282fd6e-475e-4b7b-b9fd-65cc6aff9cb8` 投票 | `vote_start` 22:48:50–22:48:51 的 transition 明确派发 `vote_1`–`vote_6`。`vote_1` 22:48:51–22:49:00、`vote_2` 22:48:52–22:48:53、`vote_4` 22:48:52–22:48:54、`vote_5` 22:48:52–22:48:55、`vote_6` 22:48:52–22:49:00 同时在途，`vote_3` 于 22:49:34 完成 | 六个投票节点在 `vote_start` 后扇出，其中五个 Bot 投票节点有重叠区间，面板展示为并行投票列 |
+| 同一投票 Run 的计票 | `tally` 于 22:49:34 派发，22:49:44 完成并发出 `run_complete` | `tally` 等待最后一个投票节点完成后启动，面板的最终计票与真实 Run 汇合一致 |
+
+因此，真实 Run 证据由 BCS 日志提供，Edge 录屏只承担浏览器交互和响应式布局证据，两者没有互相冒充。
+
 Choose **回到现场** in the room toolbar. Mark **标记离席** before
 stepping away. The input closes, the clock keeps running and the timeline
 shows newly observed public items. The numbered seats stay in place even
