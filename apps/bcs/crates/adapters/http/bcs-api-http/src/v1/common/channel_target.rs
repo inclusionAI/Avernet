@@ -1,5 +1,5 @@
 use bcs_domain::{ActorKind, BindingTarget};
-use bcs_service_api::{BotDetailCommand, BotQueryService};
+use bcs_service_api::application::bot_query::{BotDetailCommand, BotQueryService};
 use bcs_service_api::application::v1::{AuthenticatedCaller, GetGroup, GroupDetail, GroupService};
 use serde::Serialize;
 

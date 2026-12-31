@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use bcs_config_api::ManifestConfig;
+use bcs_service_api::application::bot_query::BotQueryService;
 use bcs_service_api::application::v1::{
     AuthService as ApplicationAuthService, BotService, CollaborationDefinitionService, CollaborationTemplateService, EventSubscriptionService, FriendConnectionService, GroupService, InvitationService, InviteCodeService, RegisterService,
     SessionFileApplicationService, SessionMessageService, SessionService,
@@ -48,7 +49,7 @@ pub struct ApiState {
     pub register_service: Arc<dyn RegisterService>,
     pub friend_connection_service: Option<Arc<dyn FriendConnectionService>>,
     pub channel_service: Option<Arc<dyn ChannelService>>,
-    pub(crate) channel_bot_query: Option<Arc<dyn bcs_service_api::BotQueryService>>,
+    pub(crate) channel_bot_query: Option<Arc<dyn BotQueryService>>,
     pub(crate) dingtalk_callback_url: Option<String>,
     pub session_file_service: Option<Arc<dyn SessionFileApplicationService>>,
     pub session_file_url_projector: Option<SessionFileUrlProjector>,
@@ -197,7 +198,7 @@ impl ApiState {
     /// Use the deployment's external BCN endpoint, never the incoming Host header.
     pub fn with_channel_context(
         mut self,
-        bots: Arc<dyn bcs_service_api::BotQueryService>,
+        bots: Arc<dyn BotQueryService>,
         endpoint: Option<&str>,
     ) -> Self {
         self.channel_bot_query = Some(bots);
