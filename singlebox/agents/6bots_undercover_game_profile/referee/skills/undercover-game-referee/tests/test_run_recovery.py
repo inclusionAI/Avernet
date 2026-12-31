@@ -1,6 +1,7 @@
 """Recovery is driven by persisted phase and authenticated server facts."""
 import argparse
 import copy
+import io
 import json
 import os
 import tempfile
@@ -256,6 +257,60 @@ class RunRecoveryTest(unittest.TestCase):
         self.assertTrue(self.invoke("vote", "old-run", retry=False)["submitted"])
         self.assertEqual(len(self.submissions), 1)
         self.assertEqual(uc.load_state(self.session)["recovery"]["retries"], {})
+
+    def test_compatible_run_receipts(self):
+        identity = {"run_id": "one", "session_id": self.session}
+        for receipt in (identity, {"run": identity}, {"nodes": [identity]},
+                        {"run_id": "one", "run": identity, "nodes": [identity, identity]}):
+            with self.subTest(receipt=receipt):
+                self.assertEqual(uc._recovery.receipt_run_id(receipt, self.session), "one")
+
+    def test_invalid_run_receipt_keeps_reservation_without_resubmitting(self):
+        for receipt in ({"run": None}, {"nodes": [None]}, {"run_id": "   "},
+                        {"run_id": "one", "run": {"run_id": "two"}},
+                        {"run": {"run_id": "one", "session_id": "another-session"}},
+                        {"nodes": [{"run_id": "one"}, {"run_id": "two"}]}):
+            with self.subTest(receipt=receipt):
+                key = self.prepare("speak")
+                calls = []
+
+                def cli(*args, **kwargs):
+                    if "run" in args:
+                        calls.append(args)
+                        return 0, json.dumps(receipt), ""
+                    return self.cli(*args, **kwargs)
+
+                args = argparse.Namespace(session=self.session, retry=True, failed_run="old-run")
+                with patch.object(uc, "bcs_cli", side_effect=cli), patch.object(uc, "require_run_slot"), \
+                     patch("sys.stdout", new_callable=io.StringIO) as output, self.assertRaises(SystemExit):
+                    uc.cmd_open_round(args)
+                self.assertEqual(json.loads(output.getvalue())["error"], "SUBMISSION_UNCERTAIN")
+                self.assertEqual(len(calls), 1)
+                saved = uc.load_state(self.session)["recovery"]
+                self.assertEqual(saved["current"]["state"], "uncertain")
+                self.assertIsNone(saved["current"]["run_id"])
+                self.assertEqual(saved["retries"], {key: 1})
+                self.assertEqual(saved["processed"]["old-run"], saved["current"]["correlation"]["nonce"])
+                with patch("sys.stdout", new_callable=io.StringIO) as replay, self.assertRaises(SystemExit):
+                    self.invoke("speak", "old-run")
+                self.assertEqual(json.loads(replay.getvalue())["error"], "SUBMISSION_UNCERTAIN")
+                self.assertFalse(self.submissions)
+                self.assertEqual(uc.load_state(self.session)["recovery"], saved)
+
+    def test_conflicting_vote_receipt_can_reconcile_by_nonce(self):
+        key = self.prepare("vote", pk=True)
+        with patch.object(uc, "bcs_cli", side_effect=self.cli), patch.object(uc, "require_run_slot"), \
+             patch.object(uc, "submit_run", return_value={"run_id": "wrong", "run": {"run_id": "accepted"}}), \
+             patch("sys.stdout", new_callable=io.StringIO) as output, self.assertRaises(SystemExit):
+            uc.cmd_open_vote(argparse.Namespace(session=self.session, retry=True, failed_run="old-run"))
+        self.assertEqual(json.loads(output.getvalue())["error"], "SUBMISSION_UNCERTAIN")
+        self.assertNotIn("wrong", output.getvalue())
+        saved = uc.load_state(self.session)["recovery"]
+        self.record("accepted", "failed", "node_failed", saved["current"]["correlation"]["nonce"])
+        self.assertTrue(self.invoke("vote", "accepted")["submitted"])
+        self.assertEqual(self.invoke("vote", "accepted")["action"], "duplicate")
+        self.assertEqual(len(self.submissions), 1)
+        self.assertEqual(uc.load_state(self.session)["recovery"]["retries"], {key: 2})
 
     def test_lost_response_is_reconciled_by_nonce_without_blind_resubmission(self):
         self.prepare("speak")
