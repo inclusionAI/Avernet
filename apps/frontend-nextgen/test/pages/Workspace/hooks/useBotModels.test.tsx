@@ -12,6 +12,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-li
 jest.mock('@/services/workspace/botSessionService');
 
 const mockedListModels = botSessionService.listModels as jest.Mock;
+const mockedUpdateSessionModel = botSessionService.updateSessionModel as jest.Mock;
 
 const managedBot: ChatBotView = {
   botId: 'managed-bot:2088',
@@ -43,6 +44,7 @@ beforeEach(() => {
     ok: true,
     data: [{ modelId: 'model-1', name: 'Model 1', provider: 'provider' }],
   });
+  mockedUpdateSessionModel.mockReset();
 });
 
 it('capability 注入的模型徽标随模型列表合并', async () => {
@@ -107,10 +109,12 @@ it('好友 Bot 的模型选择按钮禁用', () => {
   expect(screen.getByRole('button', { name: /session-model/ })).toBeDisabled();
 });
 
-it('对话页仅打开模型选择器时加载，关闭后重开复用缓存', async () => {
+it('对话页进入会话即预加载模型列表，点开下拉直接展示且不重复拉取', async () => {
   render(<BotModelSelectorContainer chatBots={[managedBot]} session={{ ...session, botId: managedBot.botId }}
     activeIdentityId="human_900003" onSessionModelChange={jest.fn()} />);
-  expect(mockedListModels).not.toHaveBeenCalled();
+  // 未点击即完成预加载（触发按钮 loading 退场即列表就绪）。
+  await waitFor(() => expect(mockedListModels).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(screen.getByRole('button', { name: /session-model/ })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: /session-model/ }));
   await screen.findByText('Model 1');
   expect(mockedListModels).toHaveBeenCalledTimes(1);
@@ -119,6 +123,34 @@ it('对话页仅打开模型选择器时加载，关闭后重开复用缓存', a
   fireEvent.click(screen.getByRole('button', { name: /session-model/ }));
   await screen.findByText('Model 1');
   expect(mockedListModels).toHaveBeenCalledTimes(1);
+});
+
+it('切换模型请求在途时触发按钮转圈禁用，完成后恢复并回调会话更新', async () => {
+  type UpdateResult = Awaited<ReturnType<typeof botSessionService.updateSessionModel>>;
+  let finishUpdate!: (value: UpdateResult) => void;
+  mockedUpdateSessionModel.mockImplementationOnce(
+    () => new Promise<UpdateResult>((resolve) => { finishUpdate = resolve; }),
+  );
+  const onSessionModelChange = jest.fn();
+  const { container } = render(
+    <BotModelSelectorContainer chatBots={[managedBot]} session={{ ...session, botId: managedBot.botId }}
+      activeIdentityId="human_900003" onSessionModelChange={onSessionModelChange} />,
+  );
+  // 等预加载完成后开下拉（loading 中触发按钮禁用）。
+  await waitFor(() => expect(screen.getByRole('button', { name: /session-model/ })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: /session-model/ }));
+  fireEvent.click(await screen.findByText('Model 1'));
+
+  // 切换在途：触发按钮禁用并展示 loading 转圈。
+  const trigger = screen.getByRole('button', { name: /session-model/ });
+  await waitFor(() => expect(trigger).toBeDisabled());
+  expect(container.querySelector('.animate-spin')).toBeInTheDocument();
+  expect(onSessionModelChange).not.toHaveBeenCalled();
+  await act(async () => finishUpdate({ ok: true, data: { ...session, botId: managedBot.botId, model: 'model-1' } }));
+  // 切换完成：loading 退场，回调按序号更新会话模型。
+  await waitFor(() => expect(screen.getByRole('button', { name: /session-model/ })).not.toBeDisabled());
+  expect(container.querySelector('.animate-spin')).not.toBeInTheDocument();
+  expect(onSessionModelChange).toHaveBeenCalledWith(managedBot.botId, 'session-1', 'model-1');
 });
 
 it('模型请求未完成切换 Bot 时，旧响应不覆盖新上下文', async () => {

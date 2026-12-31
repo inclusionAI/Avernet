@@ -3,20 +3,21 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover
 import { useBotModels } from '@/pages/Workspace/hooks/useBotModels';
 import type { BotChatSessionView, BotModelView, ChatBotView } from '@/services/workspace/botSessionService';
 import { cn } from '@/utils/cn';
-import { Bot, Check, ChevronDown, Cpu } from 'lucide-react';
+import { Bot, Check, ChevronDown, Cpu, Loader2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 interface BotModelSelectorProps {
   models: BotModelView[];
   activeModelId: string | null;
   loading?: boolean;
+  /** 模型切换请求在途：触发按钮转圈并禁用，防止在途重复操作。 */
+  switching?: boolean;
   disabled?: boolean;
   onSelect: (modelId: string) => void;
-  onOpen?: () => void;
 }
 
 /** bot 单聊头部模型切换按钮，参考 open-claw 我的 Bot 会话模型选择器。 */
-export function BotModelSelector({ models, activeModelId, loading, disabled, onSelect, onOpen }: BotModelSelectorProps) {
+export function BotModelSelector({ models, activeModelId, loading, switching, disabled, onSelect }: BotModelSelectorProps) {
   const [open, setOpen] = useState(false);
   const activeModel = useMemo(
     () => models.find((model) => model.modelId === activeModelId) ?? null,
@@ -25,18 +26,22 @@ export function BotModelSelector({ models, activeModelId, loading, disabled, onS
   const label = activeModel?.name || activeModelId || '选择模型';
 
   return (
-    <Popover open={open} onOpenChange={(next) => { setOpen(next); if (next) onOpen?.(); }}>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
           variant="ghost"
           size="sm"
-          disabled={disabled || loading}
+          disabled={disabled || loading || switching}
           className={cn(
             'h-8 gap-1.5 rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground',
             open && 'border-primary text-primary',
           )}
         >
-          <Cpu className="h-3.5 w-3.5 text-muted-foreground" />
+          {switching ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+          ) : (
+            <Cpu className="h-3.5 w-3.5 text-muted-foreground" />
+          )}
           <span className="whitespace-nowrap">{label}</span>
           <ChevronDown className={cn('h-3 w-3 transition-transform', open && 'rotate-180')} />
         </Button>
@@ -131,15 +136,17 @@ export function BotModelSelectorContainer({
   onSessionModelChange,
 }: BotModelSelectorContainerProps) {
   const bot = chatBots.find((item) => item.botId === session?.botId) ?? null;
-  const botModels = useBotModels(bot, session, activeIdentityId, onSessionModelChange, false);
+  // 列表在进入会话时预加载（autoLoad），用户点开下拉即见完整模型列表，
+  // 不再等点击后拉取；切换中由 switching 驱动触发按钮 loading。
+  const botModels = useBotModels(bot, session, activeIdentityId, onSessionModelChange, true);
 
   return (
     <BotModelSelector
       models={botModels.models}
       activeModelId={botModels.activeModelId}
       loading={botModels.isLoadingModels}
+      switching={botModels.isSwitchingModel}
       disabled={bot?.isFriendBot}
-      onOpen={botModels.loadModels}
       onSelect={(modelId) => void botModels.selectModel(modelId)}
     />
   );

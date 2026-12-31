@@ -9,6 +9,8 @@ export interface UseBotModelsResult {
   models: BotModelView[];
   activeModelId: string | null;
   isLoadingModels: boolean;
+  /** 模型切换请求在途（updateSessionModel 未返回），驱动选择器切换 loading。 */
+  isSwitchingModel: boolean;
   loadModels: () => void;
   selectModel: (modelId: string) => Promise<boolean>;
 }
@@ -42,6 +44,7 @@ export function useBotModels(
   const [state, setState] = useState<{ key: string; models: BotModelView[]; loading: boolean }>({
     key: '', models: [], loading: false,
   });
+  const [switchingModelId, setSwitchingModelId] = useState<string | null>(null);
   const models = state.key === key ? state.models : [];
   const isLoadingModels = state.key === key && state.loading;
   const loadModels = useCallback(() => setRequest((current) => ({ key, revision: current.revision + 1 })), [key]);
@@ -74,19 +77,26 @@ export function useBotModels(
   const selectModel = useCallback(
     async (modelId: string) => {
       if (!bot || bot.isFriendBot || !session || !activeIdentityId || modelId === session.model) return false;
-      const res = await botSessionService.updateSessionModel(
-        bot, activeIdentityId, session.sessionId, modelId, subjectScoped,
-      );
-      if (!res.ok) {
-        toast.error(res.error.friendlyMessage);
-        return false;
+      // 切换在途去抖：避免连点触发并发 updateSessionModel。
+      if (switchingModelId) return false;
+      setSwitchingModelId(modelId);
+      try {
+        const res = await botSessionService.updateSessionModel(
+          bot, activeIdentityId, session.sessionId, modelId, subjectScoped,
+        );
+        if (!res.ok) {
+          toast.error(res.error.friendlyMessage);
+          return false;
+        }
+        onSessionModelChange(bot.botId, session.sessionId, modelId);
+        toast.success('模型已切换');
+        return true;
+      } finally {
+        setSwitchingModelId(null);
       }
-      onSessionModelChange(bot.botId, session.sessionId, modelId);
-      toast.success('模型已切换');
-      return true;
     },
-    [activeIdentityId, bot, onSessionModelChange, session, subjectScoped],
+    [activeIdentityId, bot, onSessionModelChange, session, subjectScoped, switchingModelId],
   );
 
-  return { models, activeModelId, isLoadingModels, loadModels, selectModel };
+  return { models, activeModelId, isLoadingModels, isSwitchingModel: switchingModelId !== null, loadModels, selectModel };
 }

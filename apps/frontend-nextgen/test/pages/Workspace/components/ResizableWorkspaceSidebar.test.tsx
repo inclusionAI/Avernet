@@ -87,13 +87,13 @@ describe('ResizableWorkspaceSidebar', () => {
 
   it('拖拽调宽胶囊附近提供一键收起按钮', () => {
     renderSidebar();
-    expect(screen.getByTestId('workspace-sidebar-grip')).toHaveClass('h-8', 'w-6', 'rounded-full');
+    expect(screen.getByTestId('workspace-sidebar-grip')).toHaveClass('h-8', 'w-4', 'rounded-full');
     expect(screen.getByRole('button', { name: '收起对话协作左栏' })).toHaveClass(
       'right-0',
       'top-1/2',
       '-mt-10',
       'h-8',
-      'w-6',
+      'w-4',
       'rounded-full',
     );
     expect(screen.getByRole('button', { name: '收起对话协作左栏' })).toHaveAttribute('aria-expanded', 'true');
@@ -111,7 +111,7 @@ describe('ResizableWorkspaceSidebar', () => {
     expect(screen.getByText('列表内容').parentElement).toHaveAttribute('aria-hidden', 'true');
     expect(screen.queryByRole('separator', { name: '调整对话协作左栏宽度' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '快捷入口' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '展开对话协作左栏' })).toHaveClass('h-8', 'w-6', 'rounded-full');
+    expect(screen.getByRole('button', { name: '展开对话协作左栏' })).toHaveClass('h-8', 'w-4', 'rounded-full');
     expect(screen.getByRole('button', { name: '展开对话协作左栏' })).toHaveAttribute('aria-expanded', 'false');
     expect(window.localStorage.getItem(WORKSPACE_SIDEBAR_COLLAPSED_STORAGE_KEY)).toBe('true');
   });
