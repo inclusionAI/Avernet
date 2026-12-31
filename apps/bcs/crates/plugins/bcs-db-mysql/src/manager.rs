@@ -236,26 +236,14 @@ impl MysqlDbManager {
             }
             Err(err) => {
                 let statements = tx_conn.statement_count();
-                // CR fix: a failed rollback was silently swallowed (`let _`).
-                // It is now logged, and a lock wait timeout is degraded to a
-                // Backend error that omits the retryable wording, so replay
-                // only ever happens after a CONFIRMED rollback.
+                // A failed rollback leaves the end state unknown and must never
+                // replay; `rollback_failure_outcome` degrades the surfaced error.
                 match tx_conn.rollback().await {
                     Err(rollback_error) => {
                         error!(db = %db, duration_ms = start.elapsed().as_millis(), statements,
                             error = %err, rollback_error = %rollback_error,
                             "mysql transaction failed and rollback also failed; transaction end state unknown");
-                        match err {
-                            DbError::LockWaitTimeout(_) => Err(DbError::Backend(
-                                // Deliberately avoids the retryable wording:
-                                // an unconfirmed rollback must never replay
-                                // (full original error stays in the log).
-                                format!(
-                                    "mysql transaction end state unknown; rollback also failed: {rollback_error}"
-                                )
-                            )),
-                            other => Err(other),
-                        }
+                        Err(rollback_failure_outcome(err))
                     }
                     _ => {
                         error!(db = %db, duration_ms = start.elapsed().as_millis(), statements,
@@ -464,6 +452,18 @@ fn prepared_exec_error(stage: &str, exec_err: &mysql_async::Error, close: Option
         message.push_str(&format!("; close failed: {close_err}"));
     }
     mysql_classify(message, exec_err)
+}
+
+/// Stable, non-retryable wording for a transaction whose rollback also failed.
+const ROLLBACK_FAILURE_OUTCOME_MSG: &str = "mysql transaction end state unknown: rollback also failed; outcome undefined, not replayable";
+
+/// Outcome when a rollback also failed (end state unknown, never replay): a structured `LockWaitTimeout` and a text-shaped foreign lock conflict the predicate still matches by substring are both replaced by the stable wording above; any other non-retryable original keeps its variant so caller match arms still see it.
+fn rollback_failure_outcome(err: DbError) -> DbError {
+    match err {
+        DbError::LockWaitTimeout(_) => DbError::Backend(ROLLBACK_FAILURE_OUTCOME_MSG.to_string()),
+        other if other.is_lock_wait_timeout() => DbError::Backend(ROLLBACK_FAILURE_OUTCOME_MSG.to_string()),
+        other => other,
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
