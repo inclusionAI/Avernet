@@ -189,24 +189,28 @@ it('wires a built-in default Insight principal verifier when the default startup
   expect((await wildcardUser.json()).code).toBe('UNAUTHORIZED');
 
   // Strictly-limited local dev fallback: a loopback `dev` request with no edge
-  // header and no SSO cookie keeps the baseline `dev_local` admin (the prior
-  // default verifier returned 401 here, regressing local development).
+  // header and no SSO cookie keeps the baseline `dev_local` identity (the prior
+  // default verifier returned 401 here, regressing local development). The
+  // permission boundary is restored: `dev_local` is not admin merely for being on
+  // a loopback host — its admin status follows the roster, and `admin-1` (not
+  // `dev_local`) is the configured admin here, so `isAdmin` is false.
   const anonymous = await fetch(`${base}/overview`);
   expect(anonymous.status).toBe(200);
-  expect(await anonymous.json()).toMatchObject({ scope: { userId: 'dev_local', isAdmin: true } });
+  expect(await anonymous.json()).toMatchObject({ scope: { userId: 'dev_local', isAdmin: false } });
 });
 
-it('serves a production SSO-cookie session and rejects forged / expired / non-string tokens through the default verifier', async () => {
+it('rejects an unsigned SSO-cookie session through the default verifier — the public runner has no signature verifier (forged normal-user and admin tokens stay 401, never 500)', async () => {
   const raw = new Database(':memory:'); const db = new SqliteDatabase(raw); state.db = db;
   await runMigrations(db, 'sqlite');
   // A production browser session reaches the assembled host with ONLY the SSO
   // `IAM_TOKEN` cookie (no ingress-set identity header, non-loopback Host). The
-  // default verifier structurally verifies the token — a non-blank string `sno`
-  // that is not the wildcard scope and (when present) a non-expired `exp` — and
-  // resolves the browser identity from it, restoring the original `/overview`
-  // 401 fix without trusting a signature the public runner cannot check. The
-  // `dev_local` fallback stays gated on a loopback host, so a non-loopback
-  // request without an SSO cookie is still rejected here.
+  // public runner has no IAM signature verifier, so — like `resolveAuthMeIdentity`
+  // for sensitive actions — the default principal verifier deliberately does NOT
+  // trust the unsigned base64 payload `sno`: a cookie-only request is
+  // unauthenticated, matching the baseline. Any caller could otherwise forge an
+  // identity (or, by setting `sno`/`sub` to a rostered admin, the wildcard
+  // `ownerUserId=*` scope). A real, server-verified SSO session is served only when
+  // a deployment wires `resolveVerifiedInsightPrincipal` (see the first test).
   vi.stubEnv('PORT', '0');
   let server: Server | undefined;
   const listen = express.application.listen;
@@ -223,22 +227,24 @@ it('serves a production SSO-cookie session and rejects forged / expired / non-st
     cookie: cookieHeaderFrom(...pairs),
   });
 
-  // A logged-in browser user carrying only the SSO cookie is served.
+  // A forged normal-user token carrying only the SSO cookie does not authenticate.
   const authed = await requestWithHost(base, '/overview', headers(['IAM_TOKEN', iamTokenCookie({ sno: '100001', sub: 'Example.User' })]));
-  expect(authed.status).toBe(200);
-  expect((authed.body.scope as { userId?: string }).userId).toBe('100001');
+  expect(authed.status).toBe(401);
+  expect((authed.body as { code?: string }).code).toBe('UNAUTHORIZED');
 
-  // The admin roster is consulted on the resolved identity (admin-1).
-  const adminCookie = await requestWithHost(base, '/overview', headers(['IAM_TOKEN', iamTokenCookie({ sno: 'admin-1' })]));
-  expect(adminCookie.status).toBe(200);
-  expect((adminCookie.body.scope as { isAdmin?: boolean }).isAdmin).toBe(true);
+  // Admin impersonation stays rejected: a forged `sno` set to the rostered admin
+  // (`admin-1`) cannot grant admin or open the global `ownerUserId=*` scope —
+  // the unsigned cookie is never consulted for identity.
+  const adminCookie = await requestWithHost(base, '/overview?ownerUserId=*', headers(['IAM_TOKEN', iamTokenCookie({ sno: 'admin-1', sub: 'Admin.User' })]));
+  expect(adminCookie.status).toBe(401);
+  expect((adminCookie.body as { code?: string }).code).toBe('UNAUTHORIZED');
 
   // Forged wildcard `sno:"*"` cannot open the global scope as its own identity.
   const wildcard = await requestWithHost(base, '/overview', headers(['IAM_TOKEN', iamTokenCookie({ sno: '*' })]));
   expect(wildcard.status).toBe(401);
   expect((wildcard.body as { code?: string }).code).toBe('UNAUTHORIZED');
 
-  // Non-string `sno` (numeric) never reaches `.trim()`; 401, not 500.
+  // Non-string `sno` (numeric) never reaches `.trim()`; 401, not a 500.
   const nonString = await requestWithHost(base, '/overview', headers(['IAM_TOKEN', iamTokenCookie({ sno: 12345 })]));
   expect(nonString.status).toBe(401);
   expect((nonString.body as { code?: string }).code).toBe('UNAUTHORIZED');
@@ -248,12 +254,11 @@ it('serves a production SSO-cookie session and rejects forged / expired / non-st
   expect(expired.status).toBe(401);
   expect((expired.body as { code?: string }).code).toBe('UNAUTHORIZED');
 
-  // A non-string `sub` (numeric) with a valid string `sno` is ignored, not a 500
-  // — `sub` is only a secondary admin-roster candidate; a malformed claim must not
-  // crash `adminUserRepo.hasRole` when the primary `sno` identity is valid.
+  // A non-string `sub` (numeric) alongside a valid string `sno` is also
+  // rejected (the unsigned cookie is not trusted at all) — and never a 500.
   const malformedSub = await requestWithHost(base, '/overview', headers(['IAM_TOKEN', iamTokenCookie({ sno: '100001', sub: 12345 })]));
-  expect(malformedSub.status).toBe(200);
-  expect((malformedSub.body.scope as { userId?: string }).userId).toBe('100001');
+  expect(malformedSub.status).toBe(401);
+  expect((malformedSub.body as { code?: string }).code).toBe('UNAUTHORIZED');
 
   // A non-loopback request with no SSO cookie and no identity header stays 401.
   const anonymous = await requestWithHost(base, '/overview', { Host: 'clawweb.example.test' });
