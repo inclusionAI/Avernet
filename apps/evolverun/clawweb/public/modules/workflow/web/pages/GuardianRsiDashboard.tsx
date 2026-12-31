@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { guardianRsiApi, type GuardianRepairEpisode as RepairEpisode, type GuardianRepairEpisodeStats as RepairEpisodeStats } from '../api/guardian-rsi'
+import { guardianRsiApi, type GuardianRepairEpisode as RepairEpisode, type GuardianRepairEpisodeStats as RepairEpisodeStats, type GuardianRepairEpisodeDetail } from '../api/guardian-rsi'
 
 function percent(value: number): string {
   return `${(value * 100).toFixed(1)}%`
@@ -8,6 +8,12 @@ function percent(value: number): string {
 
 function time(value: number): string {
   try { return new Date(value).toLocaleString() } catch { return String(value) }
+}
+
+function duration(value: number): string {
+  if (!Number.isFinite(value) || value < 0) return '—'
+  if (value < 1000) return `${value} ms`
+  return `${(value / 1000).toFixed(1)} s`
 }
 
 function resolutionLabel(value: RepairEpisode['resolution']): string {
@@ -40,14 +46,22 @@ type GuardianRsiDashboardProps = {
 
 export default function GuardianRsiDashboard(props: GuardianRsiDashboardProps = {}) {
   const [searchParams] = useSearchParams()
-  const workflowId = props.workflowId ?? searchParams.get('workflowId') ?? undefined
-  const globalMode = props.globalMode ?? (!workflowId && searchParams.get('scope') === 'all')
+  const requestedWorkflowId = props.workflowId ?? searchParams.get('workflowId') ?? undefined
+  const globalMode = props.globalMode ?? (!requestedWorkflowId && searchParams.get('scope') === 'all')
+  // Global mode is an explicit data-scope decision. Never let a stale URL or
+  // workspace selection leak into the query key, title, or detail endpoint.
+  const workflowId = globalMode ? undefined : requestedWorkflowId
   const scopeKey = workflowId ? `workflow:${workflowId}` : globalMode ? 'global' : 'none'
   const [loadedStats, setLoadedStats] = useState<RepairEpisodeStats | null>(null)
   const [dataScopeKey, setDataScopeKey] = useState<string | null>(null)
   const [episodes, setEpisodes] = useState<RepairEpisode[]>([])
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
+  const [selectedEpisodeId, setSelectedEpisodeId] = useState<string | null>(null)
+  const [selectedEpisode, setSelectedEpisode] = useState<GuardianRepairEpisodeDetail | null>(null)
+  const [detailRevision, setDetailRevision] = useState(0)
+  const [detailLoading, setDetailLoading] = useState(false)
+  const [detailError, setDetailError] = useState('')
 
   useEffect(() => {
     let active = true
@@ -56,6 +70,9 @@ export default function GuardianRsiDashboard(props: GuardianRsiDashboardProps = 
     setDataScopeKey(null)
     setEpisodes([])
     setError('')
+    setSelectedEpisodeId(null)
+    setSelectedEpisode(null)
+    setDetailError('')
     if (!workflowId && !globalMode) {
       setLoading(false)
       return () => { active = false }
@@ -73,6 +90,7 @@ export default function GuardianRsiDashboard(props: GuardianRsiDashboardProps = 
         if (!active) return
         setLoadedStats(statsResult.stats)
         setEpisodes(episodeResult.episodes)
+        setDetailRevision((revision) => revision + 1)
         setError('')
         setDataScopeKey(scopeKey)
       } catch (cause) {
@@ -95,6 +113,18 @@ export default function GuardianRsiDashboard(props: GuardianRsiDashboardProps = 
 
   const stats = dataScopeKey === scopeKey ? loadedStats : null
   const visibleEpisodes = dataScopeKey === scopeKey ? episodes : []
+  useEffect(() => {
+    if (!selectedEpisodeId || dataScopeKey !== scopeKey) return
+    let active = true
+    setDetailLoading(true)
+    setDetailError('')
+    const query = globalMode ? { scope: 'all' as const } : { workflowId }
+    void guardianRsiApi.getEpisode(selectedEpisodeId, query)
+      .then(result => { if (active) setSelectedEpisode(result.episode) })
+      .catch(cause => { if (active) { setSelectedEpisode(null); setDetailError(cause instanceof Error ? cause.message : String(cause)) } })
+      .finally(() => { if (active) setDetailLoading(false) })
+    return () => { active = false }
+  }, [dataScopeKey, detailRevision, globalMode, selectedEpisodeId, scopeKey, workflowId])
   const actionRows = useMemo(() => [...(stats?.byAction ?? [])].sort((a, b) => b.succeeded - a.succeeded), [stats])
   const runtimeRescueRate = stats?.rescueRate ?? (stats && (stats.rescued + stats.failed) > 0
     ? stats.rescued / (stats.rescued + stats.failed)
@@ -120,6 +150,9 @@ export default function GuardianRsiDashboard(props: GuardianRsiDashboardProps = 
         <StatCard label="Repair Success Rate" value={percent(stats.successRate)} detail={`${stats.succeeded} 次修复后成功 / ${stats.applied} 次已应用`} tone="blue" />
         <StatCard label="Lesson Precision" value={percent(stats.lessonPrecision)} detail={`${stats.lessonPrecisionNumerator} / ${stats.lessonPrecisionDenominator} 个 settled lesson 命中`} tone="violet" />
         <StatCard label="Failure-Signature Recurrence" value={percent(stats.failureSignatureRecurrenceRate)} detail={`${stats.failureSignatureRecurrenceNumerator} / ${stats.failureSignatureRecurrenceDenominator} 个救回后再次出现`} tone="amber" />
+        <StatCard label="Time to Recovery" value={duration(stats.timeToRecoveryMs)} detail={`${stats.timeToRecoveryMsDenominator} 个可配对的 proposal → rescue`} tone="violet" />
+        <StatCard label="Fallback Rate" value={percent(stats.fallbackRate)} detail={`${stats.fallbackNumerator} / ${stats.fallbackDenominator} 个 episode 分析降级`} tone="amber" />
+        <StatCard label="Cost per Rescue" value={duration(stats.costPerRescueMs)} detail="以 Guardian analysis latency 作为计算成本代理" tone="blue" />
       </section>
 
       <section className="mt-6 grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
@@ -144,8 +177,15 @@ export default function GuardianRsiDashboard(props: GuardianRsiDashboardProps = 
 
       <section className="mt-6 rounded-2xl border border-gray-200 bg-white shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-5 py-4"><div><h2 className="font-semibold text-gray-900">最近 Repair Episodes</h2><p className="mt-1 text-xs text-gray-500">只展示脱敏运行证据，不展示 prompt、模型原始推理或业务 payload。</p></div><span className="text-xs text-gray-400">{visibleEpisodes.length} 条</span></div>
-        <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-xs"><thead className="bg-gray-50 text-gray-500"><tr><th className="px-5 py-3 font-medium">时间</th><th className="px-5 py-3 font-medium">Workflow / Node</th><th className="px-5 py-3 font-medium">Failure signature</th><th className="px-5 py-3 font-medium">Action</th><th className="px-5 py-3 font-medium">Lesson</th><th className="px-5 py-3 font-medium">结果</th></tr></thead><tbody className="divide-y divide-gray-100">{visibleEpisodes.map((episode) => <tr key={episode.episodeId} className="text-gray-700"><td className="whitespace-nowrap px-5 py-3">{time(episode.createdAt)}</td><td className="px-5 py-3"><div className="font-medium">{episode.workflowId}</div><div className="mt-0.5 font-mono text-[11px] text-gray-400">{episode.nodeId} · attempt {episode.attempt}/{episode.maxAttempts}</div></td><td className="max-w-[260px] truncate px-5 py-3 font-mono text-[11px]" title={episode.failureSignature}>{episode.failureSignature}</td><td className="px-5 py-3 font-mono text-[11px]">{episode.action}</td><td className="px-5 py-3">{episode.lessonIdHit ?? <span className="text-gray-400">model fallback</span>}</td><td className="px-5 py-3"><span className={`inline-flex rounded-full px-2 py-1 font-medium ${resolutionClass(episode.resolution)}`}>{resolutionLabel(episode.resolution)}</span><div className="mt-1 text-[11px] text-gray-400">{episode.phase} · {episode.executorType}</div></td></tr>)}{visibleEpisodes.length === 0 && <tr><td colSpan={6} className="px-5 py-12 text-center text-sm text-gray-400">暂无运行时数据；下一次 Guardian 分析完成后会显示在这里。</td></tr>}</tbody></table></div>
+        <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-xs"><thead className="bg-gray-50 text-gray-500"><tr><th className="px-5 py-3 font-medium">时间</th><th className="px-5 py-3 font-medium">Workflow / Node</th><th className="px-5 py-3 font-medium">Failure signature</th><th className="px-5 py-3 font-medium">Action</th><th className="px-5 py-3 font-medium">Lesson</th><th className="px-5 py-3 font-medium">结果</th></tr></thead><tbody className="divide-y divide-gray-100">{visibleEpisodes.map((episode) => <tr key={episode.episodeId} className={`text-gray-700 ${selectedEpisodeId === episode.episodeId ? 'bg-blue-50/50' : ''}`}><td className="whitespace-nowrap px-5 py-3">{time(episode.createdAt)}</td><td className="px-5 py-3"><div className="font-medium">{episode.workflowId}</div><div className="mt-0.5 font-mono text-[11px] text-gray-400">{episode.nodeId} · attempt {episode.attempt}/{episode.maxAttempts}</div></td><td className="max-w-[260px] truncate px-5 py-3 font-mono text-[11px]" title={episode.failureSignature}>{episode.failureSignature}</td><td className="px-5 py-3 font-mono text-[11px]">{episode.action}</td><td className="px-5 py-3">{episode.lessonIdHit ?? <span className="text-gray-400">model fallback</span>}</td><td className="px-5 py-3"><button type="button" className="text-left" onClick={() => setSelectedEpisodeId(episode.episodeId)}><span className={`inline-flex rounded-full px-2 py-1 font-medium ${resolutionClass(episode.resolution)}`}>{resolutionLabel(episode.resolution)}</span><div className="mt-1 text-[11px] text-blue-600">查看脱敏详情</div></button><div className="mt-1 text-[11px] text-gray-400">{episode.phase} · {episode.executorType}</div></td></tr>)}{visibleEpisodes.length === 0 && <tr><td colSpan={6} className="px-5 py-12 text-center text-sm text-gray-400">暂无运行时数据；下一次 Guardian 分析完成后会显示在这里。</td></tr>}</tbody></table></div>
       </section>
+
+      {selectedEpisodeId && <section aria-label="Repair Episode detail" className="mt-6 rounded-2xl border border-blue-200 bg-blue-50/40 p-5 shadow-sm">
+        <div className="flex items-start justify-between gap-4"><div><h2 className="font-semibold text-gray-900">Repair Episode 脱敏详情</h2><p className="mt-1 text-xs text-gray-500">仅显示 allowlist telemetry；不包含 prompt、reasoning、业务 payload 或密钥。</p></div><button type="button" className="text-sm text-blue-700" onClick={() => { setSelectedEpisodeId(null); setSelectedEpisode(null) }}>关闭</button></div>
+        {detailLoading && <p role="status" className="mt-4 text-sm text-gray-600">正在加载详情…</p>}
+        {detailError && <p role="alert" className="mt-4 text-sm text-red-700">详情加载失败：{detailError}</p>}
+        {selectedEpisode && <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4"><div><dt className="text-xs text-gray-500">Episode</dt><dd className="mt-1 font-mono text-xs">{selectedEpisode.episodeId}</dd></div><div><dt className="text-xs text-gray-500">Workflow / Node</dt><dd className="mt-1">{selectedEpisode.workflowId} / {selectedEpisode.nodeId}</dd></div><div><dt className="text-xs text-gray-500">Resolution</dt><dd className="mt-1">{resolutionLabel(selectedEpisode.resolution)}</dd></div><div><dt className="text-xs text-gray-500">Analysis latency</dt><dd className="mt-1">{duration(selectedEpisode.analysisLatencyMs ?? 0)}</dd></div><div className="sm:col-span-2 lg:col-span-4"><dt className="text-xs text-gray-500">Failure signature</dt><dd className="mt-1 break-all font-mono text-xs">{selectedEpisode.failureSignature}</dd></div></dl>}
+      </section>}
     </>}
   </main>
 }
