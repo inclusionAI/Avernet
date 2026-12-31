@@ -737,6 +737,63 @@ class NonFinalCancellationAndPkBoundaryTest(unittest.TestCase):
                     self.assertTrue(opened.get("submitted"))
                     self.assertEqual((opened["round"], opened["phase"]), (2, "SPEAK_RUNNING"))
 
+    def test_read_only_status_then_late_collect_or_tally_still_blocks_next_external_action(self):
+        # status --failed-run is read-only and speeches-set/votes-set stay local, so a late
+        # node write before stopped is persisted can advance local phase while recovery.current
+        # still binds the cancelled run. Any subsequent status or external handoff still stops.
+        speeches = json.dumps({str(i): "平时偶尔会见到" for i in range(1, 7)})
+        pk_speeches = json.dumps({"1": "补充描述一下", "3": "换个角度说明"})
+        tie_votes = json.dumps({str(s): f"我投{t}号" for s, t in enumerate([3, 3, 1, 1, 3, 1], 1)})
+        elim_votes = json.dumps({str(s): "我投1号" if s != 1 else "我投3号" for s in range(1, 7)})
+        cases = [
+            ("SPEAK_RUNNING", "speak", False, uc.cmd_speeches_set,
+             {"round": 1, "stage": "regular", "attempt": 1, "flag": [], "json": speeches},
+             "AWAIT_VOTE_START", uc.cmd_open_vote, {"retry": False, "failed_run": None}),
+            ("PK_SPEAK_RUNNING", "speak", True, uc.cmd_speeches_set,
+             {"round": 1, "stage": "pk", "attempt": 1, "flag": [], "json": pk_speeches},
+             "AWAIT_PK_VOTE_START", uc.cmd_open_vote, {"retry": False, "failed_run": None}),
+            ("VOTE_RUNNING", "vote", False, uc.cmd_votes_set,
+             {"round": 1, "stage": "regular", "attempt": 1, "json": tie_votes},
+             "AWAIT_PK_SPEAK_START", uc.cmd_open_round, {"retry": False, "failed_run": None}),
+            ("VOTE_RUNNING", "vote", False, uc.cmd_votes_set,
+             {"round": 1, "stage": "regular", "attempt": 1, "json": elim_votes},
+             "AWAIT_NEXT_ROUND", uc.cmd_render_ping, {}),
+            ("PK_VOTE_RUNNING", "vote", True, uc.cmd_votes_set,
+             {"round": 1, "stage": "pk", "attempt": 1, "json": elim_votes},
+             "AWAIT_NEXT_ROUND", uc.cmd_open_round, {"retry": False, "failed_run": None}),
+        ]
+        for phase, kind, pk_stage, late_cmd, late_kwargs, next_phase, handoff_cmd, handoff_kwargs in cases:
+            with self.subTest(phase=phase, next_phase=next_phase, handoff=handoff_cmd.__name__):
+                self.submissions.clear(); self.facts.clear(); self.queries = 0
+                self.setup_state(phase, kind=kind, pk_stage=pk_stage, run_id="cancelled-run")
+                self.record("cancelled-run", "aborted", "user_aborted")
+                before = uc.state_path(self.session).read_bytes()
+                # 1. Read-only status --failed-run observes cancellation without persisting stopped.
+                inspected = self.call_json(uc.cmd_status, full=False, failed_run="cancelled-run")
+                self.assertEqual(inspected["run_result_action"]["action"], "stopped")
+                self.assertEqual(uc.state_path(self.session).read_bytes(), before)
+                # 2. A late local collect/tally write before stop persistence advances local phase,
+                #    leaving recovery.current bound to the cancelled run.
+                late = self.call_json(late_cmd, **late_kwargs)
+                self.assertTrue(late.get("ok"))
+                self.assertEqual(late["phase"], next_phase)
+                # 3. Ordinary status still queries BCS, reports stopped, and hides pending_ping.
+                after_late = self.call_json(uc.cmd_status, full=False, failed_run=None)
+                self.assertEqual(after_late["run_result_action"]["action"], "stopped")
+                self.assertIsNone(after_late["pending_ping"])
+                self.assertNotIn("command", after_late)
+                # 4. Next external transition persists stopped and blocks without submitting/pinging.
+                blocked = self.call_json(handoff_cmd, **handoff_kwargs)
+                self.assertEqual(blocked.get("error"), "RECOVERY_STOPPED")
+                self.assertEqual(self.submissions, [])
+                self.assertEqual(uc.load_state(self.session)["recovery"]["stopped"],
+                                 {"run_id": "cancelled-run", "reason": "user_aborted"})
+                # 5. Once persisted, further status and late writes short-circuit with 0 BCS queries.
+                self.queries = 0
+                self.assertEqual(self.call_json(uc.cmd_status, full=False, failed_run=None)["run_result_action"]["action"], "stopped")
+                self.assertEqual(self.call_json(late_cmd, **late_kwargs).get("error"), "RECOVERY_STOPPED")
+                self.assertEqual(self.queries, 0)
+
     def test_pk_speak_collected_then_failed_opens_pk_vote_while_abort_stops(self):
         self.setup_state("AWAIT_PK_VOTE_START", kind="speak", pk_stage=True, run_id="pk-speak-run")
         self.record("pk-speak-run", "failed", "publication_failed")

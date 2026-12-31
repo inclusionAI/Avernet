@@ -47,12 +47,17 @@ RUN_RESULT 独立于节点任务、回灌和 worker 消息。主持人先执行 
 `AWAIT_NEXT_ROUND` 后若发生非取消类失败，`scope` 同样按本轮是否含 PK 记录匹配
 `{round}:pk:vote`，返回 `follow-status` 保留下一轮交接指引，同时拒绝同轮更早的常规投票。
 
-非终局阶段绑定了运行记录时，普通交接命令（`open-round`、`open-vote`、`render-ping`）
-在推进下一阶段或派发遗言前同样核验前序绑定运行未被用户取消或范围失效；若前序运行
-在等待槽位前仍处于 `pending`/`running`，槽位释放后会再次复核，避免等待期间被取消的
-运行继续推进。一旦持久化 `recovery.stopped`，全阶段 `status` 和 `open-*` 直接短路停止
-且隐藏 `pending_ping`，迟到的 `speeches-set`/`votes-set` 写入与底层 `render-*` 渲染均
-拒绝执行，保持状态文件不变。
+非终局阶段绑定了运行记录时，普通外部交接命令（`open-round`、`open-vote`、`render-ping`）
+在推进下一阶段或派发遗言前同样核验前序绑定运行未被用户取消或范围失效，确认中止后
+持久化 `recovery.stopped`；若前序运行在等待槽位前仍处于 `pending`/`running`，槽位释放
+后会再次复核，避免等待期间被取消的运行继续推进。为保持 `status` 只读以及 `speeches-set`/
+`votes-set` 纯本地写入（沿用终局计票与查询的既有边界），仅经 `status --failed-run` 查到
+取消而尚未持久化 `recovery.stopped` 时，迟到的 `speeches-set`/`votes-set` 仍可推进本地
+阶段，但 `recovery.current` 仍指向原已中止运行：后续普通 `status` 仍返回 `stopped` 并
+隐藏 `pending_ping`，且任何外部交接或终局命令都会核验并持久化 `recovery.stopped`，不会
+提交新运行、派发遗言或发布揭晓。一旦持久化 `recovery.stopped`，全阶段 `status` 和
+`open-*` 直接短路停止且隐藏 `pending_ping`，迟到的 `speeches-set`/`votes-set` 写入与
+底层 `render-*` 渲染均在本地拒绝执行，保持状态文件不变。
 
 CLI 入口按职责拆为规则、YAML/副屏渲染和命令处理模块；依赖由原入口注入，所有现有命令、
 文件位置和状态版本保持兼容。拆分是满足每个修改源文件不超过 1,000 行的要求。
