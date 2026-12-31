@@ -223,6 +223,28 @@ async def test_query_is_read_only_and_uses_explicit_current_pointer(created):
     assert len(h.repository.get_collet(h.collet.id).rollouts) == 1
 
 
+async def test_missing_collet_query_is_an_expected_outcome_not_an_error(
+    created, caplog
+):
+    # Read-only callers (HTTP 404 map, background projection/sync loops) query a
+    # Collet that the runtime no longer persists. A missing Collet is an
+    # expected read outcome, not a pipeline failure, so the boundary span must
+    # classify it as ``state=expected`` at normal level instead of emitting a
+    # ``CONTEXT_COLLAB_ERROR`` line while still re-raising ``NotFound`` so the
+    # adapter 404 mapping and caller skip semantics stay unchanged.
+    h = created
+    with caplog.at_level(logging.INFO, logger="start"):
+        with pytest.raises(Missing):
+            await h.service.query_collet_rollout(99999)
+    records = [entry for entry in caplog.records if entry.name == "start"]
+    boundary = [entry for entry in records if "query_collet_rollout" in entry.getMessage()]
+    assert boundary and all(entry.levelno <= logging.INFO for entry in boundary)
+    assert "state=expected" in boundary[-1].getMessage()
+    assert not any(
+        entry.getMessage().startswith("CONTEXT_COLLAB_ERROR") for entry in records
+    )
+
+
 async def test_noop_replays_by_interactive_uuid_without_caller_revision(created):
     h = created
     values = await h.service.query_collet_rollout(h.collet.id)

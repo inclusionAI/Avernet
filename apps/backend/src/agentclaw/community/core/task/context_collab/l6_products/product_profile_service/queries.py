@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 
 from agentclaw.community.core.task.context_collab.errors import (
+    ContextCollabNotFoundError as Missing,
     ContextCollabValidationError as Invalid,
 )
 from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
@@ -35,7 +36,7 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
 class ProductProfileQueryMixin:
     """Read-only product rollout, stage, and clarification queries."""
 
-    @runtime_logged
+    @runtime_logged(expected=(Missing,))
     async def query_collet_rollout(
         self, collet_id: int, all_rollout: bool = True
     ) -> list[ColletRollout]:
