@@ -188,11 +188,13 @@ enum PublishError {
     /// A Card write treated as a content-class rejection (PUT 400). The client
     /// does not read the 400 response body, so this is the conservative
     /// approximation in [`FuseClientError::is_content_rejection`], not a parsed
-    /// verdict. The Fuse transport already records the failed write at warn
-    /// through its observation layer; an identical snapshot reproduces the
-    /// verdict so the write is not retried in place, and a later change that
-    /// rebuilds a corrected payload retries on the next publish. Surfacing it
-    /// at error reopens online-error patrols for what is treated as a
+    /// verdict: the actual root cause of a 400 is established by server-side
+    /// observation, not by this status-code classification. The Fuse transport
+    /// already records the failed write at warn through its observation layer;
+    /// an identical snapshot reproduces the verdict so the write is not
+    /// retried in place, and a later change that rebuilds a corrected payload
+    /// retries on the next publish. Surfacing it at error reopens
+    /// online-error patrols for what is treated, by this approximation, as a
     /// non-service fault.
     RejectedWrite(String),
     /// A transient infrastructure failure: backoff retry may still succeed.

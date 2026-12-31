@@ -149,6 +149,22 @@ impl A2aCatalogRepoPort for PublishingCardRows {
     }
 }
 
+/// A committed Card that is not a JSON object cannot be projected, so the
+/// publish fails locally before it reaches Fuse transport — the case the
+/// `Permanent` arm must keep at error since there is no transport-layer warn
+/// to fall back on.
+struct MalformedCardRows;
+#[async_trait]
+impl A2aCatalogRepoPort for MalformedCardRows {
+    async fn catalog_snapshot(&self, id: &str) -> ServiceResult<Option<CatalogCardSnapshot>> {
+        assert_eq!(id, "no-card-rejected", "only the rejected Bot publishes");
+        Ok(Some(CatalogCardSnapshot {
+            agent_card: Some(serde_json::json!("not-an-object")),
+            catalog_labels: Default::default(),
+        }))
+    }
+}
+
 /// Serve `status` for every request and report the collected request lines.
 ///
 /// The accept loop spawns eagerly: a bound-but-unpolled listener would park
@@ -397,6 +413,65 @@ async fn delete_content_rejection_stays_permanent() {
         rejection_levels(&logs),
         vec!["ERROR".to_owned()],
         "a DELETE 400 has no next-change self-heal and must stay at error, not warn"
+    );
+}
+
+/// A routing verdict (HTTP 404) reaches Fuse but the resource is unreachable,
+/// so it is not a content rejection: the write is published once and stays at
+/// error, pinning that a routing misconfiguration does not lose patrol
+/// visibility to the content-rejection downgrade and `is_content_rejection`
+/// does not silently grow beyond HTTP 400.
+#[tokio::test]
+async fn routing_404_rejection_stays_at_error() {
+    let (logs, _guard) = capture_card_sync_events();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let server = rejecting_server(listener, "404 Not Found");
+    let queue = Arc::new(CardChangeQueue::default());
+    let client = Arc::new(FuseClient::new(&BcsFuseConfig { url, ..Default::default() }).unwrap());
+    let worker = FuseCardSyncLifecycle::new(queue.clone(), client, Arc::new(PublishingControlPlane),
+        Some(Arc::new(PublishingCardRows)), Arc::new(NoopGroupCoreService), "test".into(), 1);
+    worker.initialize().await.unwrap();
+    queue.agent_changed("no-card-rejected");
+    let requests = server.await.expect("collected requests");
+    assert_eq!(requests, ["PUT /api/v2/agent-cards/no-card-rejected HTTP/1.1"]);
+    worker.shutdown().await.unwrap();
+    assert_eq!(
+        rejection_levels(&logs),
+        vec!["ERROR".to_owned()],
+        "a PUT 404 routing rejection must stay at error, not be downgraded to warn like a 400 content rejection"
+    );
+}
+
+/// A malformed local projection (a stored Card that is not a JSON object)
+/// fails before any Card write reaches Fuse, so there is no transport-layer
+/// warn to fall back on. It must surface at error and must not be silently
+/// downgraded: this pins that the over-broad permanent-branch downgrade the
+/// PR narrowed away cannot creep back over genuine local failures.
+#[tokio::test]
+async fn malformed_local_projection_stays_at_error_without_transport() {
+    let (logs, _guard) = capture_card_sync_events();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    // The server returns success if contacted; the invariant is that it is
+    // never contacted, because the projection fails before transport.
+    let server = rejecting_server(listener, "202 Accepted");
+    let queue = Arc::new(CardChangeQueue::default());
+    let client = Arc::new(FuseClient::new(&BcsFuseConfig { url, ..Default::default() }).unwrap());
+    let worker = FuseCardSyncLifecycle::new(queue.clone(), client, Arc::new(PublishingControlPlane),
+        Some(Arc::new(MalformedCardRows)), Arc::new(NoopGroupCoreService), "test".into(), 1);
+    worker.initialize().await.unwrap();
+    queue.agent_changed("no-card-rejected");
+    let requests = server.await.expect("collected requests");
+    assert!(
+        requests.is_empty(),
+        "a malformed local projection fails before transport, so no Card write is attempted"
+    );
+    worker.shutdown().await.unwrap();
+    assert_eq!(
+        rejection_levels(&logs),
+        vec!["ERROR".to_owned()],
+        "a malformed local projection has no transport warn fallback and must stay at error, not be downgraded to warn"
     );
 }
 
