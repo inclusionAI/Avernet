@@ -80,24 +80,100 @@ class TestProxypassAuth:
         assert resp.status_code == 401
 
     def test_valid_token(self, client, jwt_secret: str) -> None:
-        token = _sign(jwt_secret, {"sub": "u1", "exp": time.time() + 3600})
+        token = _sign(
+            jwt_secret,
+            {"sub": "u1", "target": "ARCA_123", "exp": time.time() + 3600},
+        )
         # stub resolver returns a fixed local destination; forward will fail
-        # to reach it, but the request must NOT be rejected as unauthorized.
+        # to reach it, but the request must NOT be rejected as unauthorized
+        # or forbidden.
         resp = client.get(
             "/proxypass/ARCA_123",
             headers={"X-PROXYPASS-TOKEN": token},
         )
-        assert resp.status_code != 401
+        assert resp.status_code not in (401, 403)
 
     def test_valid_token_via_query_param(self, client, jwt_secret: str) -> None:
-        token = _sign(jwt_secret, {"sub": "u1", "exp": time.time() + 3600})
+        token = _sign(
+            jwt_secret,
+            {"sub": "u1", "target": "ARCA_123", "exp": time.time() + 3600},
+        )
         resp = client.get(f"/proxypass/ARCA_123?x-proxypass-token={token}")
-        assert resp.status_code != 401
+        assert resp.status_code not in (401, 403)
 
     def test_valid_token_header_case_insensitive(self, client, jwt_secret: str) -> None:
-        token = _sign(jwt_secret, {"sub": "u1", "exp": time.time() + 3600})
+        token = _sign(
+            jwt_secret,
+            {"sub": "u1", "target": "ARCA_123", "exp": time.time() + 3600},
+        )
         resp = client.get(
             "/proxypass/ARCA_123",
             headers={"x-proxypass-token": token},
         )
-        assert resp.status_code != 401
+        assert resp.status_code not in (401, 403)
+
+    def test_missing_target_claim_returns_403(self, client, jwt_secret: str) -> None:
+        token = _sign(jwt_secret, {"sub": "u1", "exp": time.time() + 3600})
+        resp = client.get(
+            "/proxypass/ARCA_123",
+            headers={"X-PROXYPASS-TOKEN": token},
+        )
+        assert resp.status_code == 403
+
+    def test_mismatched_target_claim_returns_403(self, client, jwt_secret: str) -> None:
+        token = _sign(
+            jwt_secret,
+            {"sub": "u1", "target": "ARCA_OTHER", "exp": time.time() + 3600},
+        )
+        resp = client.get(
+            "/proxypass/ARCA_123",
+            headers={"X-PROXYPASS-TOKEN": token},
+        )
+        assert resp.status_code == 403
+
+    def test_target_list_match_allowed(self, client, jwt_secret: str) -> None:
+        token = _sign(
+            jwt_secret,
+            {
+                "sub": "u1",
+                "target": ["ARCA_111", "ARCA_123"],
+                "exp": time.time() + 3600,
+            },
+        )
+        resp = client.get(
+            "/proxypass/ARCA_123",
+            headers={"X-PROXYPASS-TOKEN": token},
+        )
+        assert resp.status_code not in (401, 403)
+
+    def test_target_list_mismatch_returns_403(self, client, jwt_secret: str) -> None:
+        token = _sign(
+            jwt_secret,
+            {
+                "sub": "u1",
+                "target": ["ARCA_111", "ARCA_222"],
+                "exp": time.time() + 3600,
+            },
+        )
+        resp = client.get(
+            "/proxypass/ARCA_123",
+            headers={"X-PROXYPASS-TOKEN": token},
+        )
+        assert resp.status_code == 403
+
+    @pytest.mark.parametrize(
+        "bad_target",
+        ["", [], [123, None, ""], {"ARCA_123": True}, 123, None],
+    )
+    def test_invalid_target_claim_types_return_403(
+        self, client, jwt_secret: str, bad_target
+    ) -> None:
+        token = _sign(
+            jwt_secret,
+            {"sub": "u1", "target": bad_target, "exp": time.time() + 3600},
+        )
+        resp = client.get(
+            "/proxypass/ARCA_123",
+            headers={"X-PROXYPASS-TOKEN": token},
+        )
+        assert resp.status_code == 403
