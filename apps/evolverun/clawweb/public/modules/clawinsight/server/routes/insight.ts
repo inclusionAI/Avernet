@@ -2,7 +2,7 @@ import { createMonitoringRouter } from "./monitoring.js";
 import type { MonitoringRuntime } from "../services/monitoring/monitoring-runtime.js";
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { asyncHandler } from "@avernet/clawweb-shared/server/middleware/async-handler";
-import { decodeJwtPayload, getRequestCookie } from "@avernet/clawweb-shared/server/middleware/admin-auth";
+import { getRequestCookie } from "@avernet/clawweb-shared/server/middleware/admin-auth";
 import {
   InsightConflictError,
   InsightNotFoundError,
@@ -50,6 +50,18 @@ type InsightRouterOptions = {
   autoRepairRepo?: InsightAutoRepairRepository | null;
   runtimeRepair?: RuntimeRepairRuntime;
   resolveRepairActor?: (req: Request) => Promise<{ userId: string; isAdmin: boolean } | null>;
+  /**
+   * Host-supplied, server-verified principal resolver for Insight reads/writes.
+   *
+   * Mirrors `resolveRepairActor`: when wired, it is the authoritative identity and
+   * supersedes the unverified headers/cookies a request carries. The public runner
+   * has no IAM signature verifier, so an unsigned `IAM_TOKEN` cookie must NOT be
+   * trusted directly (see `resolveAuthMeIdentity`, which intentionally excludes
+   * unsigned token decoding); internal hosts wire this hook with their own SSO
+   * verification. Without it, a request that only carries the SSO consent cookie is
+   * treated as unauthenticated.
+   */
+  resolvePrincipal?: (req: Request) => Promise<{ userId: string; isAdmin: boolean } | null>;
   governanceRepair?: GovernanceRepair | null;
   ruleEvolutionService?: RuleEvolutionService | null;
 };
@@ -61,37 +73,62 @@ function stringValue(value: unknown): string | undefined {
   return normalized || undefined;
 }
 
+/** Sentinel matching the repo layer's "no owner filter" scope; never a real identity. */
+const WILDCARD_SCOPE_USER_ID = "*";
+
+/** A `currentUserId`/principal id must be a single concrete user, never the wildcard
+ * scope, blank, or a non-string. Rejecting these as an authenticated identity is what
+ * stops a forged `sno:"*"` cookie (or `X-User-Id: *` header) from opening a global,
+ * cross-user scope without passing the admin gate. */
+function isValidUserId(userId: unknown): userId is string {
+  return typeof userId === "string" && userId.trim() !== "" && userId !== WILDCARD_SCOPE_USER_ID;
+}
+
 function resolveUserId(req: Request): string {
-  // Mirrors `collectIdentityCandidates` / `resolveWorkflowActorId`: a production
-  // browser session carries the SSO consent cookie (`IAM_TOKEN` / `_CHIPS-IAM_TOKEN`),
-  // not the `staff_id` cookie that only internal dev hosts set. The JWT payload `sno`
-  // (工号) is the canonical logged-in identity, and `getRequestCookie` reads it
-  // whether or not cookie-parser has populated `req.cookies`. Without this fallback
-  // a logged-in browser user gets HTTP 401 on `/api/insight/v1/overview`.
+  // The SSO consent cookie (`IAM_TOKEN` / `_CHIPS-IAM_TOKEN`) is request-controlled
+  // and only base64url-decodable here — its payload is unsigned, so trusting `sno`
+  // directly lets any caller forge an identity or the wildcard scope. Identity is
+  // therefore taken only from ingress-trusted headers / the dev `staff_id` cookie;
+  // a host with a real SSO verifier wires it through `resolvePrincipal` instead.
   const headerUserId = [
     req.header("X-Staff-Id"),
     req.header("staff_id"),
     req.header("X-User-Id"),
     getRequestCookie(req, "staff_id"),
   ].map((value) => value?.trim()).find(Boolean);
-  if (headerUserId) return headerUserId;
-
-  const iamToken = getRequestCookie(req, "IAM_TOKEN") ?? getRequestCookie(req, "_CHIPS-IAM_TOKEN");
-  if (iamToken) {
-    const sno = decodeJwtPayload(iamToken)?.sno?.trim();
-    if (sno) return sno;
-  }
+  if (headerUserId && headerUserId !== WILDCARD_SCOPE_USER_ID) return headerUserId;
 
   const host = req.get("host") ?? "";
   if (host.includes("localhost") || host.includes("127.0.0.1")) return "dev_local";
   throw new InsightUnauthorizedError("无法识别当前登录用户");
 }
 
-function resolveOwnerUserId(req: Request): string {
-  const currentUserId = resolveUserId(req);
+/** Resolve the authenticated actor for owner-scoped Insight reads/writes. When a
+ * host wires `resolvePrincipal` it is the single source of identity (its token is
+ * server-verified); otherwise the ingress-trusted headers/dev fallback applies. In
+ * both cases the resolved id is validated so the wildcard scope can never become the
+ * caller's own identity. */
+async function resolveVerifiedActor(
+  req: Request,
+  options: InsightRouterOptions,
+): Promise<{ userId: string; isAdmin: boolean }> {
+  if (options.resolvePrincipal) {
+    const principal = await options.resolvePrincipal(req);
+    if (!principal || !isValidUserId(principal.userId)) throw new InsightUnauthorizedError("无法识别当前登录用户");
+    return { userId: principal.userId, isAdmin: principal.isAdmin === true };
+  }
+  const userId = resolveUserId(req);
+  if (!isValidUserId(userId)) throw new InsightUnauthorizedError("无法识别当前登录用户");
+  return { userId, isAdmin: req.isAdmin === true };
+}
+
+async function resolveOwnerUserId(req: Request, options: InsightRouterOptions): Promise<string> {
+  const { userId: currentUserId, isAdmin } = await resolveVerifiedActor(req, options);
+  // Defense in depth: a non-admin can never reach the cross-user global (`"*"`)
+  // scope. Switching to any other user still requires a verified admin.
   const requestedOwnerUserId = stringValue(req.query.ownerUserId);
   if (!requestedOwnerUserId || requestedOwnerUserId === currentUserId) return currentUserId;
-  if (!req.isAdmin) throw new InsightUnauthorizedError("只有管理员可以切换用户范围");
+  if (!isAdmin) throw new InsightUnauthorizedError("只有管理员可以切换用户范围");
   return requestedOwnerUserId;
 }
 
@@ -174,12 +211,12 @@ function parseCompletionStates(value: unknown): CompletionState[] | undefined {
   return values as CompletionState[];
 }
 
-function parseScope(req: Request): InsightQueryScope {
+async function parseScope(req: Request, options: InsightRouterOptions): Promise<InsightQueryScope> {
   const from = parseDate(req.query.from, "from");
   const to = parseDate(req.query.to, "to");
   if (from && to && from > to) throw new InsightValidationError("from 不能晚于 to");
   return {
-    userId: resolveOwnerUserId(req),
+    userId: await resolveOwnerUserId(req, options),
     botId: stringValue(req.query.botId),
     from,
     to,
@@ -974,17 +1011,17 @@ export function createInsightRouter(service: InsightService | null, options: Ins
   }));
 
   router.get("/overview", asyncHandler(async (req, res) => {
-    res.json(await requireService(service).getOverview(parseScope(req)));
+    res.json(await requireService(service).getOverview(await parseScope(req, options)));
   }));
 
   router.get("/trend", asyncHandler(async (req, res) => {
-    res.json(await requireService(service).getTrend(parseScope(req), {
+    res.json(await requireService(service).getTrend(await parseScope(req, options), {
       includeAdminMetrics: req.isAdmin === true,
     }));
   }));
 
   router.get("/failure-tasks", asyncHandler(async (req, res) => {
-    const scope = parseScope(req);
+    const scope = await parseScope(req, options);
     res.json(await requireService(service).listFailureTasks({
       ...scope,
       failureClass: stringValue(req.query.failureClass),
@@ -995,7 +1032,7 @@ export function createInsightRouter(service: InsightService | null, options: Ins
   }));
 
   router.get("/failure-tasks/:sessionId/tasks/:taskIndex", asyncHandler(async (req, res) => {
-    const userId = resolveOwnerUserId(req);
+    const userId = await resolveOwnerUserId(req, options);
     const sessionId = stringValue(req.params.sessionId);
     if (!sessionId) throw new InsightValidationError("sessionId 不能为空");
     res.json(await requireService(service).getFailureTaskDetail(
@@ -1007,7 +1044,7 @@ export function createInsightRouter(service: InsightService | null, options: Ins
   }));
 
   router.get("/failure-tasks/:sessionId/tasks/:taskIndex/timeline", asyncHandler(async (req, res) => {
-    const userId = resolveOwnerUserId(req);
+    const userId = await resolveOwnerUserId(req, options);
     const sessionId = stringValue(req.params.sessionId);
     if (!sessionId) throw new InsightValidationError("sessionId 不能为空");
     res.json(await requireService(service).getTimeline(
@@ -1344,7 +1381,7 @@ export function createInsightRouter(service: InsightService | null, options: Ins
   }));
 
   router.get("/improvements", asyncHandler(async (req, res) => {
-    const result = await requireService(service).listImprovements(resolveOwnerUserId(req), {
+    const result = await requireService(service).listImprovements(await resolveOwnerUserId(req, options), {
       botId: stringValue(req.query.botId),
       status: stringValue(req.query.status),
       cursor: stringValue(req.query.cursor),

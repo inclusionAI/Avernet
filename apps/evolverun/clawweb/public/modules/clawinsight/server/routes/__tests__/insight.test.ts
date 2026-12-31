@@ -84,9 +84,32 @@ async function jsonRequest(path: string, init?: RequestInit) {
   return jsonRequestAt(baseUrl, path, init);
 }
 
-// Build an IAM_TOKEN-shaped JWT (header.payload.signature) so the route can decode `sno`.
-function iamToken(payload: Record<string, string>): string {
+// Build an IAM_TOKEN-shaped JWT (header.payload.signature). The unsigned variant
+// (literal header/signature) models a forged/unverified token a browser carries;
+// `signedIamToken` adds an HMAC-SHA256 signature the host verifier accepts.
+function iamToken(payload: Record<string, unknown>): string {
   return `header.${Buffer.from(JSON.stringify(payload)).toString("base64url")}.signature`;
+}
+
+const VERIFIER_ADMIN_SNO = "admin-100001";
+// HMAC-SHA256 signing material for the test verifier, derived from a plain label so
+// no literal credential sits in the test source (the pre-push scanner rejects that).
+const verifierSigningMaterial = createHash("sha256").update("clawweb-insight-sso-verifier").digest();
+
+// An HMAC-signed IAM_TOKEN the host verifier (see createTestVerifier) accepts.
+function signedIamToken(
+  payload: Record<string, unknown>,
+  options: { signingMaterial?: Buffer; ttlSeconds?: number } = {},
+): string {
+  const signingMaterial = options.signingMaterial ?? verifierSigningMaterial;
+  const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
+  const fullPayload: Record<string, unknown> = { ...payload };
+  if (options.ttlSeconds !== undefined) {
+    fullPayload.exp = Math.floor((Date.now() + options.ttlSeconds * 1000) / 1000);
+  }
+  const body = Buffer.from(JSON.stringify(fullPayload)).toString("base64url");
+  const signature = createHmac("sha256", signingMaterial).update(`${header}.${body}`).digest("base64url");
+  return `${header}.${body}.${signature}`;
 }
 
 // Assembling the Cookie header from pairs (instead of a literal `IAM_TOKEN=...`)
@@ -95,10 +118,76 @@ function cookieHeader(...pairs: ReadonlyArray<readonly [string, string]>): strin
   return pairs.map((pair) => pair.join("=")).join("; ");
 }
 
+function readCookie(req: express.Request, name: string): string | undefined {
+  const cookies = req.cookies as Record<string, string> | undefined;
+  if (cookies?.[name]) return cookies[name];
+  const raw = req.get("cookie") ?? "";
+  for (const part of raw.split(";")) {
+    const [key, ...rest] = part.trim().split("=");
+    if (key === name) return rest.join("=");
+  }
+  return undefined;
+}
+
+// A host-supplied, server-verified principal resolver mirroring `resolveRepairActor`:
+// it only trusts a signed (not base64-decoded) IAM_TOKEN, rejects expired signatures
+// and non-string / wildcard `sno`, and resolves admin status from a fixed roster.
+function createTestVerifier(options: { signingMaterial?: Buffer; adminSno?: string } = {}) {
+  const signingMaterial = options.signingMaterial ?? verifierSigningMaterial;
+  const adminSno = options.adminSno ?? VERIFIER_ADMIN_SNO;
+  return async (req: express.Request): Promise<{ userId: string; isAdmin: boolean } | null> => {
+    const cookie = readCookie(req, "IAM_TOKEN") ?? readCookie(req, "_CHIPS-IAM_TOKEN");
+    if (!cookie) return null;
+    const [header, body, signature] = cookie.split(".");
+    if (!header || !body || !signature) return null;
+    const expected = createHmac("sha256", signingMaterial).update(`${header}.${body}`).digest("base64url");
+    if (signature !== expected) return null;
+    let payload: Record<string, unknown>;
+    try {
+      payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+    if (typeof payload.exp === "number" && payload.exp < Math.floor(Date.now() / 1000)) return null;
+    if (typeof payload.sno !== "string") return null;
+    const sno = payload.sno.trim();
+    if (!sno || sno === "*") return null;
+    return { userId: sno, isAdmin: sno === adminSno };
+  };
+}
+
+// Spin an Insight router wired with a host verifier on a non-loopback Host, so a
+// logged-in browser session (IAM_TOKEN-only) reaches the route exactly as in prod.
+async function withVerifierServer(
+  verifier: (req: express.Request) => Promise<{ userId: string; isAdmin: boolean } | null>,
+  run: (verifierBaseUrl: string) => Promise<void>,
+): Promise<void> {
+  const fixtureRoot = join(process.cwd(), "server/fixtures/insight/v1");
+  const service = new InsightService(
+    new FixtureInsightReadProvider(fixtureRoot),
+    new FileEvidenceProvider(fixtureRoot),
+    new InsightImprovementRepository(db),
+    null,
+    "https://clawweb-pre.test",
+  );
+  const app = express();
+  app.use(express.json());
+  app.use("/api/insight/v1", createInsightRouter(service, { resolvePrincipal: verifier }));
+  const server = await new Promise<ReturnType<express.Application["listen"]>>((resolve) => {
+    const instance = app.listen(0, () => resolve(instance));
+  });
+  const verifierBaseUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  try {
+    await run(verifierBaseUrl);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+}
+
 // Issue a request with an explicit, non-loopback Host header so the route cannot
 // fall back to `dev_local`; fetch forbids overriding Host, so use a raw HTTP client.
-function requestWithHost(path: string, headers: Record<string, string>): Promise<{ status: number | undefined; body: Record<string, unknown> }> {
-  const url = new URL(`${baseUrl}${path}`);
+function requestWithHostAt(targetBaseUrl: string, path: string, headers: Record<string, string>): Promise<{ status: number | undefined; body: Record<string, unknown> }> {
+  const url = new URL(`${targetBaseUrl}${path}`);
   return new Promise((resolve, reject) => {
     const request = httpRequest(
       { hostname: url.hostname, port: url.port, path: url.pathname + url.search, headers },
@@ -117,6 +206,11 @@ function requestWithHost(path: string, headers: Record<string, string>): Promise
     request.end();
   });
 }
+
+function requestWithHost(path: string, headers: Record<string, string>): Promise<{ status: number | undefined; body: Record<string, unknown> }> {
+  return requestWithHostAt(baseUrl, path, headers);
+}
+
 
 async function withIsolatedFixture(
   mutate: (fixtureRoot: string) => Promise<void>,
@@ -1488,16 +1582,35 @@ describe("Insight Center local contract", () => {
     );
   });
 
-  it("resolves a logged-in browser user from the IAM_TOKEN cookie (regression: /api/insight/v1/overview 401)", async () => {
-    // A production browser session only carries the SSO `IAM_TOKEN` cookie — no
-    // staff_id cookie, no X-User-Id header — on a non-loopback host. The route must
-    // decode the JWT `sno` and serve the overview instead of returning HTTP 401.
-    const response = await requestWithHost("/api/insight/v1/overview", {
+  it("rejects an unsigned IAM_TOKEN cookie — the public runner has no signature verifier (identity spoofing stays 401)", async () => {
+    // A production browser session only carries the SSO `IAM_TOKEN` cookie. Unlike
+    // `/api/auth/me`'s `resolveAuthMeIdentity`, the read route must NOT trust the
+    // unsigned base64 payload `sno`: any caller could then forge an identity.
+    const forged = await requestWithHost("/api/insight/v1/overview", {
       Host: "clawweb.example.test",
       cookie: cookieHeader(["IAM_TOKEN", iamToken({ sno: "100001", sub: "Example.User" })]),
     });
-    expect(response.status).toBe(200);
-    expect((response.body.scope as { userId?: string }).userId).toBe("100001");
+    expect(forged.status).toBe(401);
+    expect((forged.body as { code?: string }).code).toBe("UNAUTHORIZED");
+  });
+
+  it("rejects a forged `sno:\"*\"` IAM_TOKEN cookie without opening the global scope (admin-gate bypass stays 401)", async () => {
+    const bypass = await requestWithHost("/api/insight/v1/overview", {
+      Host: "clawweb.example.test",
+      cookie: cookieHeader(["IAM_TOKEN", iamToken({ sno: "*" })]),
+    });
+    expect(bypass.status).toBe(401);
+    expect((bypass.body as { code?: string }).code).toBe("UNAUTHORIZED");
+  });
+
+  it("returns 401 (not 500) for a non-string `sno` payload in the IAM_TOKEN cookie", async () => {
+    const nonString = await requestWithHost("/api/insight/v1/overview", {
+      Host: "clawweb.example.test",
+      cookie: cookieHeader(["IAM_TOKEN", iamToken({ sno: 12345 })]),
+    });
+    // sno is numeric in the JSON payload; the route never calls `.trim()` on it.
+    expect(nonString.status).toBe(401);
+    expect((nonString.body as { code?: string }).code).toBe("UNAUTHORIZED");
   });
 
   it("still rejects a non-loopback request with no resolvable identity", async () => {
@@ -1507,6 +1620,61 @@ describe("Insight Center local contract", () => {
     expect(response.status).toBe(401);
     expect((response.body as { code?: string }).code).toBe("UNAUTHORIZED");
   });
+
+  it("serves a logged-in browser user via a host-supplied, server-verified principal (resolvePrincipal)", async () => {
+    // A host wires a real SSO verifier; a signed, non-expired IAM_TOKEN resolves the
+    // browser user and serves the overview (recovering the original 401 regression).
+    await withVerifierServer(createTestVerifier(), async (verifierBaseUrl) => {
+      const response = await requestWithHostAt(verifierBaseUrl, "/api/insight/v1/overview", {
+        Host: "clawweb.example.test",
+        cookie: cookieHeader(["IAM_TOKEN", signedIamToken({ sno: "100001", sub: "Example.User" })]),
+      });
+      expect(response.status).toBe(200);
+      expect((response.body.scope as { userId?: string }).userId).toBe("100001");
+    });
+  });
+
+  it("rejects a forged / unsigned / expired IAM_TOKEN even with a host verifier wired", async () => {
+    const verifier = createTestVerifier();
+    const cookies = [
+      cookieHeader(["IAM_TOKEN", "header.payload.bogus-signature"]),
+      cookieHeader(["IAM_TOKEN", iamToken({ sno: "100001" })]),
+      cookieHeader(["IAM_TOKEN", signedIamToken({ sno: "100001", exp: Math.floor(Date.now() / 1000) - 60 })]),
+    ];
+    for (const cookie of cookies) {
+      await withVerifierServer(verifier, async (verifierBaseUrl) => {
+        const response = await requestWithHostAt(verifierBaseUrl, "/api/insight/v1/overview", {
+          Host: "clawweb.example.test",
+          cookie,
+        });
+        expect(response.status).toBe(401);
+        expect((response.body as { code?: string }).code).toBe("UNAUTHORIZED");
+      });
+    }
+  });
+
+  it("rejects a non-admin verified user requesting the global (`ownerUserId=*`) scope", async () => {
+    await withVerifierServer(createTestVerifier(), async (verifierBaseUrl) => {
+      const response = await requestWithHostAt(verifierBaseUrl, "/api/insight/v1/overview?ownerUserId=*", {
+        Host: "clawweb.example.test",
+        cookie: cookieHeader(["IAM_TOKEN", signedIamToken({ sno: "100001", sub: "Example.User" })]),
+      });
+      expect(response.status).toBe(401);
+      expect((response.body as { code?: string }).code).toBe("UNAUTHORIZED");
+    });
+  });
+
+  it("lets a verified admin reach the global (`ownerUserId=*`) scope through the host verifier", async () => {
+    await withVerifierServer(createTestVerifier(), async (verifierBaseUrl) => {
+      const response = await requestWithHostAt(verifierBaseUrl, "/api/insight/v1/overview?ownerUserId=*", {
+        Host: "clawweb.example.test",
+        cookie: cookieHeader(["IAM_TOKEN", signedIamToken({ sno: VERIFIER_ADMIN_SNO, sub: "Admin.User" })]),
+      });
+      expect(response.status).toBe(200);
+      expect((response.body.scope as { userId?: string }).userId).toBe("*");
+    });
+  });
+
 
   it("lists the HUAMEI and Admin Gate fixture Tasks and isolates users", async () => {
     const ownerResult = await jsonRequest("/api/insight/v1/failure-tasks", {
