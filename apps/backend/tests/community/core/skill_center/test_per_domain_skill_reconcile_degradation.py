@@ -373,6 +373,25 @@ def _wrapped_cause(cause: BaseException) -> SkillSetRuntimeReconcileError:
             return wrapped
 
 
+def _chained_cause(
+    wrapper: type[BaseException], cause: BaseException
+) -> BaseException:
+    """Build ``wrapper`` chained from ``cause`` like ``raise wrapper from cause``.
+
+    Mirrors the conn-info builders' ``raise ConnInfoBuildError(...) from e``
+    without a raise statement in the test body, so the chained ``__cause__``
+    survives the ``Mock(side_effect=...)`` delivery that re-raises the same
+    instance.
+    """
+    try:
+        raise cause
+    except BaseException as exc:
+        try:
+            raise wrapper(f"{wrapper.__name__}: get_info failed: {exc}") from exc
+        except BaseException as wrapped:
+            return wrapped
+
+
 def _assert_pending_convergence(result) -> None:
     """The result contract the next batch retries against, unchanged either way."""
     assert result.status is RuntimeProjectionStatus.PENDING
@@ -936,40 +955,48 @@ async def test_unwrapped_resolver_escape_through_real_boundary_keeps_error_storm
     caplog,
     exception,
 ):
-    """Real-boundary counterpart for the OTHER production escape surface.
+    """Real-boundary counterpart for the production escape surface the
+    ``is_recoverable_runtime_transport_failure`` classifier keeps FAIL-CLOSED.
 
     ``SkillRuntimeDelivery.deliver`` calls
     ``self._device_contexts.resolve_for_bot`` BEFORE the runtime ``try``
     whose body the boundary wraps in ``SkillSetRuntimeReconcileError``, so a
     resolver failure escapes ``deliver`` UNWRAPPED the way the stubbed catch-all
     cases characterize — but driven end-to-end through the real boundary here.
-    Two resolver raise sites are the production escape surface the
-    reconcile-downgrade does NOT cover:
+    Two resolver raise sites carry a build failure the classifier must NOT
+    downgrade:
 
-    * a generic ``ConnInfoBuildError`` — the base class of
-      ``DeviceOfflineError``. The dedicated ``except DeviceOfflineError``
-      handler placed above the catch-all catches the offline SUBCLASS and
-      converges it as pending, but a generic base-class build failure (a
-      downstream info call that failed without proving the device is offline)
-      is not that subclass and falls through to the catch-all.
+    * a generic ``ConnInfoBuildError`` WITHOUT a recoverable transport cause —
+      the base class of ``DeviceOfflineError``. The dedicated
+      ``except DeviceOfflineError`` handler placed above the catch-all catches
+      the offline SUBCLASS and converges it as pending, but a generic base-class
+      build failure raised bare (a downstream info call that failed without a
+      chained recoverable cause, or without any ``__cause__`` at all) is not
+      that subclass and is not a proven recoverable transport failure, so it
+      falls through to the catch-all and stays fail-closed at ERROR. (A
+      ``ConnInfoBuildError`` chained from a recoverable adapter transport
+      failure the other ``_chained_cause`` case covers reaches the recoverable
+      WARNING downgrade instead — see
+      ``test_unwrapped_conninfo_build_error_with_recoverable_transport_cause_degrades_to_warning``.)
     * an ``UnknownProviderError`` — a binding-table data anomaly that the
       resolver docstring says should never happen in production, and which is
       never a transient condition.
 
-    Neither is a classified recoverable transport failure
-    (``is_recoverable_runtime_transport_failure`` answers ``False`` for plain
-    ``RuntimeError`` subclasses — only the adapter transport classes qualify,
-    and these are not them), so the catch-all keeps the historical
-    ``skill projection unavailable`` ERROR signature and preserves the full
-    chained traceback so the fault stays diagnosable at error level — never
-    the recoverable WARNING downgrade. The next batch still retries against
-    the pending ``delivery_uncertain`` result.
+    Neither carries a classified recoverable transport failure
+    (``is_recoverable_runtime_transport_failure`` answers ``False``: a bare
+    ``ConnInfoBuildError`` has no chained ``__cause__`` to re-derive from, and
+    an ``UnknownProviderError`` is not a ``ConnInfoBuildError`` at all), so the
+    catch-all keeps the historical ``skill projection unavailable`` ERROR
+    signature and preserves the full chained traceback so the fault stays
+    diagnosable at error level — never the recoverable WARNING downgrade. The
+    next batch still retries against the pending ``delivery_uncertain`` result.
 
     Together with ``test_unwrapped_programming_error_through_real_boundary_keeps_error_storm_signature``
-    (the ``_center_content_request`` ``ValueError``), this drives BOTH real
-    raise sites that escape ``deliver`` UNWRAPPED in production through the
-    real boundary and proves neither is downgraded: the catch-all is a
-    fail-closed guard for the real escape surface, not a storm reducer.
+    (the ``_center_content_request`` ``ValueError``), this drives both
+    non-recoverable real raise sites that escape ``deliver`` UNWRAPPED in
+    production through the real boundary and proves neither is downgraded: the
+    catch-all stays fail-closed for an undocumented / non-recoverable escape
+    while the recoverable downgrade fires only for the classified-cause case.
     """
     plan = _skill_only_plan()
     delivery = SkillRuntimeDelivery(
@@ -1007,6 +1034,183 @@ async def test_unwrapped_resolver_escape_through_real_boundary_keeps_error_storm
     # error level — never the recoverable WARNING downgrade.
     assert errors[0].exc_info is not None
     assert isinstance(errors[0].exc_info[1], type(exception))
+    assert not [
+        record
+        for record in caplog.records
+        if "transient runtime failure, will converge at the next batch"
+        in record.getMessage()
+    ]
+    assert not [
+        record
+        for record in caplog.records
+        if "reconcile failed, will converge at the next batch"
+        in record.getMessage()
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "cause",
+    [
+        DeviceAdapterHTTPStatusError(503, "baas unavailable"),
+        DeviceAdapterHTTPStatusError(500, "internal error"),
+        DeviceAdapterHTTPStatusError(429, "too many requests"),
+        DeviceAdapterHTTPStatusError(408, "request timeout"),
+        DeviceAdapterHTTPStatusError(425, "too early"),
+        DeviceAdapterTimeoutError("device-info deadline exceeded"),
+    ],
+    ids=[
+        "adapter_503",
+        "adapter_500",
+        "adapter_429",
+        "adapter_408",
+        "adapter_425",
+        "adapter_timeout",
+    ],
+)
+async def test_unwrapped_conninfo_build_error_with_recoverable_transport_cause_degrades_to_warning(
+    caplog,
+    cause,
+):
+    """The production-realistic resolver escape: ``resolve_for_bot`` raising a
+    generic ``ConnInfoBuildError`` whose chained ``__cause__`` is a recoverable
+    adapter transport failure downgrades at the catch-all to one WARNING.
+
+    ``SkillRuntimeDelivery.deliver`` calls
+    ``self._device_contexts.resolve_for_bot`` BEFORE the runtime ``try`` the
+    boundary wraps in ``SkillSetRuntimeReconcileError``, so the resolver
+    failure escapes ``deliver`` UNWRAPPED — the same surface
+    ``test_unwrapped_resolver_escape_through_real_boundary_keeps_error_storm_signature``
+    characterises. Every conn-info builder raises the base class with the
+    underlying failure chained as ``__cause__`` (``raise ConnInfoBuildError(...)
+    from e``), the dedicated device handlers above the catch-all only match
+    the offline / connection / not-bound SUBCLASSES, so the generic base-class
+    build failure reaches the outer ``except Exception`` catch-all, and
+    ``is_recoverable_runtime_transport_failure`` re-derives the verdict from
+    the chained cause: an adapter request deadline or a transient adapter HTTP
+    status (>= 500 or 408 / 425 / 429) is the same one-batch WARNING as a direct
+    transport escape. The WARNING carries bot_id / engine /
+    ``cause=<underlying cause type>`` / the build failure message with the
+    historical ``skill projection unavailable`` prefix so the alert grouping
+    keyed on it keeps matching the recoverable stream, and the result is the
+    pending ``delivery_uncertain`` convergence the next batch retries against
+    — no ERROR record, no swallowed traceback.
+    """
+    resolver_error = _chained_cause(ConnInfoBuildError, cause)
+    plan = _skill_only_plan()
+    delivery = SkillRuntimeDelivery(
+        pool_runtime=Mock(),
+        pool_layouts=_PoolLayouts(),
+        device_contexts=Mock(resolve_for_bot=Mock(side_effect=resolver_error)),
+        center_content=Mock(),
+    )
+    projection = PerDomainRuntimeProjection(skill_delivery=delivery)
+
+    with caplog.at_level(logging.WARNING):
+        result = await projection.apply(
+            plan=plan,
+            scope=_skill_scope(),
+            service_factory=Mock(),
+        )
+
+    _assert_pending_convergence(result)
+    warnings = [
+        record
+        for record in caplog.records
+        if record.levelno == logging.WARNING
+        and "[PerDomainRuntimeProjection]" in record.getMessage()
+        and "transient runtime failure, will converge at the next batch"
+        in record.getMessage()
+    ]
+    assert len(warnings) == 1, [record.getMessage() for record in caplog.records]
+    assert "bot_id=default" in warnings[0].getMessage()
+    assert "engine=openclaw" in warnings[0].getMessage()
+    # The cause type reported is the UNDERLYING transport failure the
+    # classifier re-derived the verdict from, not the ConnInfoBuildError
+    # wrapper — matching the wrapped branch's ``type(exc.__cause__)`` so the
+    # WARNING identifies the real recoverable failure.
+    assert f"cause={type(cause).__name__}" in warnings[0].getMessage(), (
+        warnings[0].getMessage()
+    )
+    assert "skill projection unavailable" in warnings[0].getMessage()
+    # The recoverable failure leaves the ERROR stream: no ERROR record, no
+    # traceback swallowed for diagnostics.
+    assert not [record for record in caplog.records if record.levelno >= logging.ERROR]
+    assert not [record for record in caplog.records if record.exc_info is not None]
+    # The wrapped-branch downgrade did not fire: the escape was unwrapped.
+    assert not [
+        record
+        for record in caplog.records
+        if "reconcile failed, will converge at the next batch"
+        in record.getMessage()
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "cause",
+    [
+        DeviceAdapterHTTPStatusError(400, "mapping payload rejected"),
+        DeviceAdapterHTTPStatusError(404, "route missing"),
+        # 501 = ENGINE_SKILL_MAPPING_UNSUPPORTED (permanent, non-retryable):
+        # excluded from the recoverable 5xx range even though it sits in 5xx.
+        DeviceAdapterHTTPStatusError(501, "engine skill mapping unsupported"),
+        # A programming error chained under the build failure is not a
+        # classified recoverable transport failure.
+        ValueError("programming error, not a transport failure"),
+    ],
+    ids=["adapter_400", "adapter_404", "adapter_501", "value_error"],
+)
+async def test_unwrapped_conninfo_build_error_with_unexpected_cause_keeps_error_storm_signature(
+    caplog,
+    cause,
+):
+    """A ``ConnInfoBuildError`` chained from a NON-recoverable cause stays
+    fail-closed at ERROR. The catch-all re-derives the verdict from the
+    chained ``__cause__`` exactly as it does for the recoverable case, but a
+    hard 4xx adapter rejection, a permanent ``501`` mapping-unsupported, and a
+    programming ``ValueError`` all answer ``False`` to
+    ``_is_recoverable_adapter_transport``, so the catch-all keeps the
+    byte-for-byte ``skill projection unavailable`` ERROR signature and the full
+    chained traceback — the dump includes the underlying cause via
+    ``logger.exception`` so the unexpected wrapped cause stays diagnosable and
+    counted at error level. The result is the same pending
+    ``delivery_uncertain`` convergence the next batch retries against.
+    """
+    resolver_error = _chained_cause(ConnInfoBuildError, cause)
+    plan = _skill_only_plan()
+    delivery = SkillRuntimeDelivery(
+        pool_runtime=Mock(),
+        pool_layouts=_PoolLayouts(),
+        device_contexts=Mock(resolve_for_bot=Mock(side_effect=resolver_error)),
+        center_content=Mock(),
+    )
+    projection = PerDomainRuntimeProjection(skill_delivery=delivery)
+
+    with caplog.at_level(logging.WARNING):
+        result = await projection.apply(
+            plan=plan,
+            scope=_skill_scope(),
+            service_factory=Mock(),
+        )
+
+    _assert_pending_convergence(result)
+    errors = [
+        record
+        for record in caplog.records
+        if record.levelno == logging.ERROR
+        and "[PerDomainRuntimeProjection]" in record.getMessage()
+    ]
+    assert len(errors) == 1, [record.getMessage() for record in caplog.records]
+    assert errors[0].getMessage() == (
+        "[PerDomainRuntimeProjection] skill projection unavailable "
+        "bot_id=default engine=openclaw"
+    )
+    assert errors[0].exc_info is not None
+    assert isinstance(errors[0].exc_info[1], ConnInfoBuildError)
+    # The chained non-recoverable cause is preserved on the traceback so the
+    # fault stays diagnosable at error level.
+    assert isinstance(errors[0].exc_info[1].__cause__, type(cause))
     assert not [
         record
         for record in caplog.records
@@ -1153,6 +1357,30 @@ def test_recoverable_runtime_transport_failure_classifies_raw_exception():
     ):
         assert is_recoverable_runtime_transport_failure(recoverable), recoverable
 
+    # A generic ConnInfoBuildError reaches the catch-all after the dedicated
+    # handlers caught its subclasses; the verdict is re-derived from the
+    # chained __cause__ the builder attached with ``raise ... from e``. A
+    # recoverable adapter transport chained under the build failure is the
+    # same recoverable verdict as a direct transport escape — the
+    # production-realistic resolver escape (resolve_for_bot raises a generic
+    # ConnInfoBuildError from e).
+    for recoverable in (
+        _chained_cause(ConnInfoBuildError, DeviceAdapterTimeoutError("deadline")),
+        _chained_cause(
+            ConnInfoBuildError, DeviceAdapterHTTPStatusError(503, "baas unavailable")
+        ),
+        _chained_cause(
+            ConnInfoBuildError, DeviceAdapterHTTPStatusError(500, "internal error")
+        ),
+        _chained_cause(
+            ConnInfoBuildError, DeviceAdapterHTTPStatusError(429, "too many requests")
+        ),
+        _chained_cause(
+            ConnInfoBuildError, DeviceAdapterHTTPStatusError(408, "request timeout")
+        ),
+    ):
+        assert is_recoverable_runtime_transport_failure(recoverable), recoverable
+
     for unexpected in (
         TypeError("'NoneType' object is not iterable"),
         ValueError("programming error, not a transport failure"),
@@ -1171,5 +1399,20 @@ def test_recoverable_runtime_transport_failure_classifies_raw_exception():
         DeviceOfflineError("device offline"),
         DeviceNotBoundError("no active binding"),
         DeviceConnectionUnavailableError("connection unavailable"),
+        # A bare ConnInfoBuildError with no chained cause cannot prove a
+        # recoverable transport failure, so it stays fail-closed.
+        ConnInfoBuildError("baas http-info build failed"),
+        UnknownProviderError("binding table carries an unknown provider"),
+        # A ConnInfoBuildError chained from a NON-recoverable cause (a hard
+        # 4xx, the permanent 501, or a programming error) stays fail-closed —
+        # the unwrap only downgrades a classified-recoverable transport cause.
+        _chained_cause(
+            ConnInfoBuildError, DeviceAdapterHTTPStatusError(400, "mapping rejected")
+        ),
+        _chained_cause(
+            ConnInfoBuildError,
+            DeviceAdapterHTTPStatusError(501, "engine skill mapping unsupported"),
+        ),
+        _chained_cause(ConnInfoBuildError, ValueError("programming error")),
     ):
         assert not is_recoverable_runtime_transport_failure(unexpected), unexpected

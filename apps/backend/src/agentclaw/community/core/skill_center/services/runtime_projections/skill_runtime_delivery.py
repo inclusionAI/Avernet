@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from agentclaw.community.core.devices.services.device_context import (
+    ConnInfoBuildError,
     DeviceConnectionUnavailableError,
     DeviceNotBoundError,
     DeviceOfflineError,
@@ -141,6 +142,36 @@ def is_recoverable_reconcile_failure(
     return False
 
 
+def _is_recoverable_adapter_transport(error: BaseException) -> bool:
+    """Whether ``error`` is itself a recoverable adapter transport failure.
+
+    The shared transport-only recoverable set used by both the wrapped and
+    the unwrapped catch-all verdicts: the adapter transport's explicit
+    request-deadline class (``DeviceAdapterTimeoutError``) and an adapter HTTP
+    status the runtime layout probe also classifies as transient (``>= 500``
+    or ``408``/``425``/``429``). A ``501`` is excluded even though it sits in
+    the 5xx range: the publish/verify semantics map it to
+    ``ENGINE_SKILL_MAPPING_UNSUPPORTED``, a permanent condition an Engine
+    upgrade — not a batch retry — would fix, so it is a hard, non-retryable
+    rejection. Device-resolution errors (offline / not-bound /
+    connection-unavailable) are NOT transport failures and stay out of this
+    set: the projection's own dedicated handlers placed above the catch-all
+    converge those as pending before the catch-all can see them.
+    """
+    if isinstance(error, DeviceAdapterTimeoutError):
+        return True
+    if isinstance(error, DeviceAdapterHTTPStatusError):
+        # 501 = ENGINE_SKILL_MAPPING_UNSUPPORTED (permanent,
+        # non-retryable): excluded from the recoverable 5xx range.
+        if error.status_code == 501:
+            return False
+        return (
+            error.status_code >= 500
+            or error.status_code in _TRANSIENT_ADAPTER_HTTP_STATUSES
+        )
+    return False
+
+
 def is_recoverable_runtime_transport_failure(error: BaseException) -> bool:
     """Whether an UNWRAPPED runtime exception is a recoverable transport failure.
 
@@ -163,18 +194,45 @@ def is_recoverable_runtime_transport_failure(error: BaseException) -> bool:
     adapter rejection, a not-found endpoint, or any unclassified exception —
     answers ``False`` so the catch-all stays fail-closed at ERROR and keeps
     the full traceback plus the historical storm signature intact.
+
+    A generic ``ConnInfoBuildError`` that escapes ``deliver`` UNWRAPPED is the
+    production-realistic resolver raise site the catch-all actually sees:
+    ``SkillRuntimeDelivery.deliver`` calls
+    ``self._device_contexts.resolve_for_bot`` BEFORE the runtime ``try`` the
+    boundary wraps in ``SkillSetRuntimeReconcileError``, so a conn-info build
+    failure escapes the boundary un-wrapped, and the projection's dedicated
+    device handlers above the catch-all only match the offline / connection /
+    not-bound SUBCLASSES — a base-class build failure (the downstream info
+    call that failed without proving the device is offline) is not one of
+    those subclasses. Each conn-info builder raises that base class with the
+    underlying failure chained as ``__cause__`` (``raise ConnInfoBuildError(...)
+    from e``), so the verdict is re-derived from that cause the same way the
+    wrapped-cause classifier re-derives its verdict from a chained cause: a
+    downstream info call that failed on a recoverable adapter transport
+    (an adapter request deadline, or a transient adapter HTTP status) is the
+    same one-batch WARNING as a direct transport escape — the production
+    recovery contract for a transient downstream BaaS/adapter 5xx during
+    resolution — while a permanent 4xx, a ``501`` mapping-unsupported, a
+    programming error, or a build failure with no recoverable cause keeps the
+    fail-closed ERROR plus the historical storm signature and the full
+    chained traceback.
     """
-    if isinstance(error, DeviceAdapterTimeoutError):
+    if _is_recoverable_adapter_transport(error):
         return True
-    if isinstance(error, DeviceAdapterHTTPStatusError):
-        # 501 = ENGINE_SKILL_MAPPING_UNSUPPORTED (permanent,
-        # non-retryable): excluded from the recoverable 5xx range.
-        if error.status_code == 501:
-            return False
-        return (
-            error.status_code >= 500
-            or error.status_code in _TRANSIENT_ADAPTER_HTTP_STATUSES
-        )
+    # A generic conn-info build failure reaches the catch-all after the
+    # dedicated device handlers caught their subclasses; re-derive the
+    # verdict from the underlying failure the builder chained as __cause__,
+    # not from the wrapper type. ``ConnInfoBuildError`` itself is a
+    # ``RuntimeError`` subclass, and the dedicated handlers above caught
+    # ``DeviceOfflineError`` / ``DeviceConnectionUnavailableError`` (its
+    # subclasses) and ``DeviceNotBoundError``, so any ``ConnInfoBuildError``
+    # reaching this point is the generic base-class form. A build failure
+    # without a recoverable transported cause answers False and keeps the
+    # fail-closed ERROR handler below.
+    if isinstance(error, ConnInfoBuildError):
+        cause = error.__cause__
+        if isinstance(cause, BaseException) and _is_recoverable_adapter_transport(cause):
+            return True
     return False
 
 

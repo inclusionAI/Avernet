@@ -254,24 +254,48 @@ class PerDomainRuntimeProjection(EngineRuntimeProjection):
                 # a delivery route that raises its transport call directly
                 # (the legacy device-sync route), a future adapter that stops
                 # swallowing, or a contract/response builder raising below the
-                # reconcile wrap. For those, a classified recoverable transport
-                # failure (an adapter request deadline, or a transient
-                # adapter HTTP status) is the same one-batch WARNING as the
-                # wrapped branch above — the next batch retries the same
-                # pending mapping, so a single poorly converged batch must not
-                # become a fleet-wide ERROR storm that displaces real faults in
-                # the error counters — and the message keeps the historical
-                # ``skill projection unavailable`` prefix so the alert grouping
-                # keyed on that message keeps matching the recoverable stream.
-                # Every other exception — programming errors, hard 4xx
-                # adapter rejections, endpoint-not-found, and anything
-                # unclassified — keeps the fail-closed
+                # reconcile wrap. The production-realistic escape the catch-all
+                # DOES see is a generic ``ConnInfoBuildError`` raised by
+                # ``resolve_for_bot`` BEFORE the boundary's runtime ``try``:
+                # the dedicated handlers above only match the offline /
+                # connection / not-bound subclasses, so a base-class build
+                # failure falls through to here, and ``is_recoverable_runtime_transport_failure``
+                # re-derives the verdict from the underlying failure the
+                # builder chained as ``__cause__`` — a downstream info call
+                # that failed on a recoverable adapter transport is the same
+                # one-batch WARNING as a direct transport escape. For those, a
+                # classified recoverable transport failure (an adapter request
+                # deadline, or a transient adapter HTTP status, including one
+                # chained under a conn-info build failure) is the same one-batch
+                # WARNING as the wrapped branch above — the next batch retries
+                # the same pending mapping, so a single poorly converged batch
+                # must not become a fleet-wide ERROR storm that displaces real
+                # faults in the error counters — and the message keeps the
+                # historical ``skill projection unavailable`` prefix so the
+                # alert grouping keyed on that message keeps matching the
+                # recoverable stream. Every other exception — programming
+                # errors, hard 4xx adapter rejections, endpoint-not-found, and
+                # anything unclassified — keeps the fail-closed
                 # ``logger.exception`` below so the full traceback stays
                 # diagnosable and the historical ``skill projection
                 # unavailable`` ERROR signature is preserved byte-for-byte for
                 # an unexpected cause (only the classified recoverable failure
                 # leaves the error stream).
                 if is_recoverable_runtime_transport_failure(exc):
+                    # Report the underlying cause type when the recoverable
+                    # failure is chained under a wrapper (a generic
+                    # ``ConnInfoBuildError`` from ``resolve_for_bot`` whose
+                    # ``__cause__`` is the real adapter transport failure),
+                    # so the WARNING identifies the transport failure the
+                    # classifier re-derived the verdict from — the same way the
+                    # wrapped branch reports ``type(exc.__cause__)``. A direct
+                    # transport escape carries no ``__cause__`` and reports its
+                    # own type.
+                    cause_name = (
+                        type(exc.__cause__).__name__
+                        if exc.__cause__ is not None
+                        else type(exc).__name__
+                    )
                     logger.warning(
                         "[PerDomainRuntimeProjection] skill projection "
                         "unavailable, transient runtime failure, will "
@@ -279,7 +303,7 @@ class PerDomainRuntimeProjection(EngineRuntimeProjection):
                         "cause=%s msg=%s",
                         plan.bot_id,
                         plan.engine,
-                        type(exc).__name__,
+                        cause_name,
                         str(exc),
                     )
                 else:
