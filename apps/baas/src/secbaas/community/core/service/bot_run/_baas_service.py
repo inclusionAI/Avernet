@@ -1191,7 +1191,6 @@ class BaasBotService(BotService):
         metadata = session_info.metadata or {}
         tenant = metadata.get("tenant", "")
         invoker = metadata.get("invoker", "")
-
         if not invoker:
             logger.debug("Skipping baas_bot_session persist: no invoker in metadata")
             return None
@@ -1221,11 +1220,6 @@ class BaasBotService(BotService):
             )
             return baas_session_id
         except Exception:
-            # baas_bot_session is a best-effort audit ledger: the WS delivery to
-            # the device has already succeeded by the time persistence runs, and
-            # no read path or concurrency gate depends on this row. A transient
-            # DB failure here is non-customer-impacting, so record it as a
-            # warning (with traceback) instead of surfacing a production error.
             logger.warning(
                 "Failed to persist session to baas_bot_session: bot_uuid=%s",
                 session_info.bot_id,
@@ -1244,15 +1238,9 @@ class BaasBotService(BotService):
         try:
             self._session_service.mark_completed(baas_session_id, result=result)
         except Exception:
-            # Best-effort audit write: the chat response has already been
-            # delivered to the caller, and baas_bot_session has no read path or
-            # concurrency gate riding on the COMPLETED status. A transient DB
-            # failure here must not surface as a customer-impacting production
-            # error, so log it as a warning (with traceback) for diagnosis.
-            logger.warning(
+            logger.exception(
                 "Failed to mark session COMPLETED: baas_session_id=%s",
                 baas_session_id,
-                exc_info=True,
             )
 
     def _mark_session_failed(
@@ -1266,14 +1254,9 @@ class BaasBotService(BotService):
         try:
             self._session_service.mark_failed(baas_session_id, err_msg=err_msg)
         except Exception:
-            # Best-effort audit write (see _mark_session_completed): the
-            # failure has already been surfaced to the caller; only the audit
-            # ledger update is at stake. Warn with traceback rather than
-            # raising a production error.
-            logger.warning(
+            logger.exception(
                 "Failed to mark session FAILED: baas_session_id=%s",
                 baas_session_id,
-                exc_info=True,
             )
 
 

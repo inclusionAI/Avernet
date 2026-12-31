@@ -30,7 +30,6 @@ from secbaas.community.api.bot_runtime import (
     WsConnectionInfo,
 )
 from secbaas.community.core.service.bot_run import (
-    BaasBotService,
     BaasBotServiceConfig,
     ChatFailure,
     ChatResult,
@@ -41,6 +40,7 @@ from secbaas.community.core.service.bot_run._async_chat_client import (
 from secbaas.community.core.service.bot_run._async_chat_client_pool import (
     AsyncChatClientPool,
 )
+from secbaas.community.core.service.bot_run._baas_service import BaasBotService
 from secbaas.community.core.service.bot_run._bot_run_utils import plan_session_id
 from secbaas.community.core.service.bot_run._chat_errors import RequestNotSentError
 from secbaas.community.plugins.bot.engine_adapter.aicoding.real import (
@@ -599,8 +599,15 @@ class TestCreateSessionPersistence:
         )
         mock_session_svc.mark_running.assert_called_once_with("SESSION-abc123")
 
-    def test_persist_failure_does_not_raise(self, service):
-        """If DefaultSessionService.create_session raises, persistence returns None silently."""
+    def test_persist_failure_does_not_raise(self, service, caplog):
+        """If create_session raises, it logs at WARNING (with traceback) and returns None.
+
+        A create failure writes no audit row, so nothing downstream reads it;
+        this is genuinely best-effort and is logged at WARNING with exc_info
+        preserved, while the chat flow is not broken.
+        """
+        import logging
+
         mock_session_svc = MagicMock()
         mock_session_svc.create_session.side_effect = Exception("DB down")
 
@@ -608,13 +615,19 @@ class TestCreateSessionPersistence:
         session_info = _make_session_info(metadata=metadata)
         conn_info = _make_conn_info()
 
-        # Must not raise
         with patch.object(service, "_session_service", mock_session_svc):
-            result = service._persist_session_create(
-                session_info=session_info,
-                conn_info=conn_info,
-            )
+            with caplog.at_level(logging.WARNING, logger="core-bot-run"):
+                result = service._persist_session_create(
+                    session_info=session_info,
+                    conn_info=conn_info,
+                )
         assert result is None
+        records = [r for r in caplog.records if "Failed to persist" in r.message]
+        assert records, "persist failure must be logged at WARNING"
+        assert all(r.levelno == logging.WARNING for r in records), (
+            "best-effort: WARNING"
+        )
+        assert any(r.exc_info is not None for r in records), "traceback preserved"
 
 
 # ==================== TestSendMessage ====================
@@ -933,41 +946,52 @@ class TestMarkSessionLifecycle:
         service._mark_session_failed(None, err_msg="x")
 
     @patch("secbaas.community.core.service.bot_run._baas_service.DefaultSessionService")
-    def test_mark_completed_db_failure_does_not_raise(self, mock_session_svc, service, caplog):
-        """If mark_completed DB call fails, it warns (not errors) and doesn't raise.
+    def test_mark_completed_db_failure_does_not_raise(
+        self, mock_session_svc, service, caplog
+    ):
+        """If mark_completed DB call fails, it logs at ERROR (with traceback) but doesn't raise.
 
-        The baas_bot_session write is a best-effort audit ledger with no
-        customer-impacting read path, so a transient failure is recorded at
-        WARNING level with a traceback rather than as a production ERROR.
+        The COMPLETED transition rides on the active-session read path: a row
+        left RUNNING stalls publish drain. DefaultSessionService now transitions
+        status first and treats the result/context write as best-effort, so this
+        except only fires on a genuine status-transition DB failure, logged at
+        ERROR (with traceback) rather than masked at WARNING.
         """
         import logging
 
         mock_session_svc.mark_completed.side_effect = Exception("DB error")
         with patch.object(service, "_session_service", mock_session_svc):
-            with caplog.at_level(logging.WARNING, logger="core-bot-run"):
+            with caplog.at_level(logging.ERROR, logger="core-bot-run"):
                 service._mark_session_completed("SESSION-123", result={"content": "x"})
-        assert any(
-            "Failed to mark session COMPLETED" in r.message
-            and r.levelno == logging.WARNING
-            for r in caplog.records
-        ), "best-effort audit failure must be logged at WARNING, not ERROR"
-        assert not any(r.levelno >= logging.ERROR for r in caplog.records)
+        records = [
+            r for r in caplog.records if "Failed to mark session COMPLETED" in r.message
+        ]
+        assert records, "mark_completed failure must be logged"
+        assert all(r.levelno == logging.ERROR for r in records), "must remain ERROR"
+        assert any(r.exc_info is not None for r in records), "traceback preserved"
 
     @patch("secbaas.community.core.service.bot_run._baas_service.DefaultSessionService")
-    def test_mark_failed_db_failure_does_not_raise(self, mock_session_svc, service, caplog):
-        """If mark_failed DB call fails, it warns (not errors) and doesn't raise."""
+    def test_mark_failed_db_failure_does_not_raise(
+        self, mock_session_svc, service, caplog
+    ):
+        """If mark_failed DB call fails, it logs at ERROR (with traceback) but doesn't raise.
+
+        Like mark_completed, the FAILED transition rides on the active-session
+        read path; a genuine DB failure stays ERROR with a traceback instead of
+        being masked at WARNING.
+        """
         import logging
 
         mock_session_svc.mark_failed.side_effect = Exception("DB error")
         with patch.object(service, "_session_service", mock_session_svc):
-            with caplog.at_level(logging.WARNING, logger="core-bot-run"):
+            with caplog.at_level(logging.ERROR, logger="core-bot-run"):
                 service._mark_session_failed("SESSION-123", err_msg="oops")
-        assert any(
-            "Failed to mark session FAILED" in r.message
-            and r.levelno == logging.WARNING
-            for r in caplog.records
-        ), "best-effort audit failure must be logged at WARNING, not ERROR"
-        assert not any(r.levelno >= logging.ERROR for r in caplog.records)
+        records = [
+            r for r in caplog.records if "Failed to mark session FAILED" in r.message
+        ]
+        assert records, "mark_failed failure must be logged"
+        assert all(r.levelno == logging.ERROR for r in records), "must remain ERROR"
+        assert any(r.exc_info is not None for r in records), "traceback preserved"
 
 
 # ==================== TestBuildBaseUrl ====================
