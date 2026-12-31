@@ -282,6 +282,15 @@ it('verifies a server-signed SSO cookie on the default startup path when the dep
     const signature = createHmac('sha256', Buffer.from(ssoSecretString, 'utf8')).update(`${header}.${body}`).digest('base64url');
     return `${header}.${body}.${signature}`;
   };
+  // Sign arbitrary header/payload segments so a malformed (non-object) header or
+  // payload can still be signature-verified up to the point the structure check
+  // rejects it — proving a malformed token is rejected (401), not a 500.
+  const signRaw = (headerObj: unknown, payloadObj: unknown): string => {
+    const header = Buffer.from(JSON.stringify(headerObj)).toString('base64url');
+    const body = Buffer.from(JSON.stringify(payloadObj)).toString('base64url');
+    const signature = createHmac('sha256', Buffer.from(ssoSecretString, 'utf8')).update(`${header}.${body}`).digest('base64url');
+    return `${header}.${body}.${signature}`;
+  };
   vi.stubEnv('CLAWWEB_INSIGHT_SSO_SECRET', ssoSecretString);
   vi.stubEnv('PORT', '0');
   let server: Server | undefined;
@@ -336,6 +345,44 @@ it('verifies a server-signed SSO cookie on the default startup path when the dep
   const wildcard = await requestWithHost(base, '/overview', hostHeaders(['IAM_TOKEN', sign({ sno: '*' })]));
   expect(wildcard.status).toBe(401);
   expect((wildcard.body as { code?: string }).code).toBe('UNAUTHORIZED');
+
+  // A signed token whose header segment decodes to JSON `null` is rejected as
+  // unauthenticated (401), not a 500 — accessing `.alg` on `null` would throw.
+  const nullHeader = await requestWithHost(base, '/overview', hostHeaders(['IAM_TOKEN', signRaw(null, { sno: '100001' })]));
+  expect(nullHeader.status).toBe(401);
+  expect((nullHeader.body as { code?: string }).code).toBe('UNAUTHORIZED');
+
+  // A signed token whose header is a JSON array (not a plain object) is rejected.
+  const arrayHeader = await requestWithHost(base, '/overview', hostHeaders(['IAM_TOKEN', signRaw(['HS256'], { sno: '100001' })]));
+  expect(arrayHeader.status).toBe(401);
+  expect((arrayHeader.body as { code?: string }).code).toBe('UNAUTHORIZED');
+
+  // A signed token whose payload segment decodes to JSON `null` is rejected as
+  // unauthenticated (401), not a 500 — accessing `.exp`/`.sno` on `null` throws.
+  const nullPayload = await requestWithHost(base, '/overview', hostHeaders(['IAM_TOKEN', signRaw({ alg: 'HS256', typ: 'JWT' }, null)]));
+  expect(nullPayload.status).toBe(401);
+  expect((nullPayload.body as { code?: string }).code).toBe('UNAUTHORIZED');
+
+  // A signed token whose payload is a JSON scalar (not a plain object) is rejected.
+  const scalarPayload = await requestWithHost(base, '/overview', hostHeaders(['IAM_TOKEN', signRaw({ alg: 'HS256', typ: 'JWT' }, 42)]));
+  expect(scalarPayload.status).toBe(401);
+  expect((scalarPayload.body as { code?: string }).code).toBe('UNAUTHORIZED');
+
+  // A correctly-signed token carrying `exp` as a string (expired) is rejected —
+  // a non-numeric `exp` must not bypass the expiry check.
+  const stringExpExpired = await requestWithHost(base, '/overview', hostHeaders(['IAM_TOKEN', sign({ sno: '100001', exp: String(Math.floor(Date.now() / 1000) - 60) })]));
+  expect(stringExpExpired.status).toBe(401);
+  expect((stringExpExpired.body as { code?: string }).code).toBe('UNAUTHORIZED');
+
+  // Even a future `exp` as a string is rejected: the field must be a number.
+  const stringExpFuture = await requestWithHost(base, '/overview', hostHeaders(['IAM_TOKEN', sign({ sno: '100001', exp: String(Math.floor(Date.now() / 1000) + 3600) })]));
+  expect(stringExpFuture.status).toBe(401);
+  expect((stringExpFuture.body as { code?: string }).code).toBe('UNAUTHORIZED');
+
+  // A signed token with no `exp` (a non-expiring session) is still served (200).
+  const noExp = await requestWithHost(base, '/overview', hostHeaders(['IAM_TOKEN', sign({ sno: '100001' })]));
+  expect(noExp.status).toBe(200);
+  expect(noExp.body).toMatchObject({ scope: { userId: '100001', isAdmin: false } });
 });
 
 it('preserves the baseline dev-identity admin on a loopback dev host (an explicitly identified dev user is admin; an identity-less request is not)', async () => {

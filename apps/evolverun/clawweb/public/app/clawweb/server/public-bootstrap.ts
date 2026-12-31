@@ -394,9 +394,12 @@ export function createClawWebBootstrap(options: {
       };
       // Verify the SSO cookie once the deployment has provisioned an HMAC secret.
       // Returns the trusted `sno` (and a `sub` admin-roster candidate) only when the
-      // HS256 signature matches (constant-time), the token is not expired, and the
-      // payload types are well-formed; a forged / expired / malformed token returns
-      // `null` so the caller is unauthenticated (401), never a 500.
+      // HS256 signature matches (constant-time), the header and payload are plain
+      // JSON objects (a `null` / array / scalar segment is rejected, not a 500),
+      // the `exp` claim is absent or a finite non-past number (a non-numeric `exp`
+      // such as a string is rejected, never bypassing the expiry check), and the
+      // `sno`/`sub` types are well-formed; a forged / expired / malformed token
+      // returns `null` so the caller is unauthenticated (401), never a 500.
       const resolveVerifiedSsoCookieIdentity = (
         request: express.Request,
       ): { userId: string; sub?: string } | null => {
@@ -405,28 +408,44 @@ export function createClawWebBootstrap(options: {
         if (!cookie) return null;
         const [header, body, signature] = cookie.split(".");
         if (!header || !body || !signature) return null;
-        let headerJson: { alg?: unknown };
+        // The JWT segments are request-controlled input: a malicious cookie may
+        // base64url-decode to JSON `null`, a number, an array, etc. Validate the
+        // decoded value is a plain object before touching its fields, so a
+        // malformed header (e.g. JSON `null`) is rejected as unauthenticated (401)
+        // rather than throwing `TypeError` on `.alg` and surfacing as a 500.
+        let headerJson: unknown;
         try {
-          headerJson = JSON.parse(Buffer.from(header, "base64url").toString("utf8")) as { alg?: unknown };
+          headerJson = JSON.parse(Buffer.from(header, "base64url").toString("utf8"));
         } catch {
           return null;
         }
-        if (headerJson.alg !== "HS256") return null;
+        if (typeof headerJson !== "object" || headerJson === null || Array.isArray(headerJson)) return null;
+        if ((headerJson as Record<string, unknown>).alg !== "HS256") return null;
         const expected = createHmac("sha256", ssoSecretKey).update(`${header}.${body}`).digest("base64url");
         const signatureBuf = Buffer.from(signature);
         const expectedBuf = Buffer.from(expected);
         if (signatureBuf.length !== expectedBuf.length || !timingSafeEqual(signatureBuf, expectedBuf)) return null;
-        let payload: Record<string, unknown>;
+        let payload: unknown;
         try {
-          payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as Record<string, unknown>;
+          payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
         } catch {
           return null;
         }
-        if (typeof payload.exp === "number" && payload.exp < Math.floor(Date.now() / 1000)) return null;
-        if (typeof payload.sno !== "string") return null;
-        const userId = payload.sno.trim();
+        if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return null;
+        const claims = payload as Record<string, unknown>;
+        // Strict expiry validation: a present `exp` must be a finite number, and a
+        // numeric `exp` in the past rejects. A non-numeric `exp` (e.g. a string) is
+        // malformed and rejected — a correctly-signed token carrying `exp` as a
+        // string must not bypass the expiry check. A token without `exp` is not
+        // rejected on expiry (a non-expiring session stays valid).
+        if (claims.exp !== undefined) {
+          if (typeof claims.exp !== "number" || !Number.isFinite(claims.exp as number)) return null;
+          if ((claims.exp as number) < Math.floor(Date.now() / 1000)) return null;
+        }
+        if (typeof claims.sno !== "string") return null;
+        const userId = claims.sno.trim();
         if (!userId || userId === WILDCARD_USER_ID) return null;
-        const sub = typeof payload.sub === "string" ? payload.sub.trim() : undefined;
+        const sub = typeof claims.sub === "string" ? claims.sub.trim() : undefined;
         if (!sub || sub === WILDCARD_USER_ID) return { userId };
         return { userId, sub };
       };
