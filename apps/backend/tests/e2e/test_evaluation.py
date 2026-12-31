@@ -156,6 +156,8 @@ def test_community_eval_environment(local_evaluation, resource_registry, e2e_rec
     cards = api("GET", service_bot + "/lifecycle")["items"]
     e2e_recorder.expect("version available", bool(cards), True)
     path = service_bot + f"/eval/versions/{cards[0]['version']}/environments"
+    api("POST", path, 422, body={"env_name": "eval-main"})
+    api("POST", path, 422, body={"instance_count": 9})
     created = api("POST", path, body={"default_tag": "eval", "ttl_minutes": 1})
     current = api("GET", path + "/current")
     e2e_recorder.expect(

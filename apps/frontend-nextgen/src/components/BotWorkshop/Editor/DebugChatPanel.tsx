@@ -71,6 +71,7 @@ export function DebugChatPanel({
   runtimeStage,
   ownerId,
   fullscreen = false,
+  workflowRunCardsVisible = true,
   composerDisabled = false,
   composerDisabledPlaceholder,
   onClose,
@@ -81,6 +82,7 @@ export function DebugChatPanel({
   runtimeStage?: BotRuntimeStage;
   ownerId?: string;
   fullscreen?: boolean;
+  workflowRunCardsVisible?: boolean;
   /** 外部整体禁用输入区（如查看正式运行服务 Bot 时禁止在调试面板发言）。 */
   composerDisabled?: boolean;
   composerDisabledPlaceholder?: string;
@@ -477,7 +479,8 @@ export function DebugChatPanel({
             <Empty compact title="暂无调试会话" description="新建会话后即可向当前 Bot 发送消息。" />
           ) : (
             <WorkflowRunMessageScope
-              authenticatedUserId={debug.historyReady ? identityId : null}
+              ready={workflowRunCardsVisible && !!debug.historyReady}
+              authenticatedUserId={identityId}
               conversationKey={conversationKey}
               onOpenWorkflowRun={debug.historyReady && spaceResolved ? openWorkflowRun : undefined}
             >

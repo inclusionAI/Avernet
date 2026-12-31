@@ -28,7 +28,7 @@ from agentclaw.community.core.agentswarm.repository import registry as om
 
 from tests.community.core.agentswarm.runtime.handler.test_swarm_slice import (
     TENANT, WORKER, _TestDB, FakeFactory, RepeatingLLMProvider, _build_env,
-    _enqueue_and_claim, _mk_run, _spawn_decision, _wait_decision,
+    _config, _enqueue_and_claim, _mk_run, _spawn_decision, _wait_decision,
     _finish_decision, _dispatch_row,
 )
 from agentclaw.community.plugins.local.agentswarm.llm_stub import (
@@ -728,3 +728,41 @@ class TestContinuePolicyOnResume:
             dm.AgentStatus.FAILED, dm.AgentStatus.COMPLETED}
         kinds = [g.kind for g in env.guard_repo.list_by_run(run.run_id, TENANT)]
         assert dm.GuardKind.DEDUPE_REJECT in kinds
+
+    def test_a_keyed_retry_survives_rewording_and_delivery_closes_it(self, db):
+        """The keyed lifecycle, end to end.
+
+        The retry's objective is reworded, so only the key can hold the work:
+        the replacement lands, its delivery puts the key back under dedup, and
+        a third spawn of the same key is refused after the worker is gone.
+        """
+        script = [
+            _spawn_decision("a1", "objective-a1", key="k1"),
+            _wait_decision("a1"),
+            # The retry: same key, reworded objective — only the key matches.
+            _spawn_decision("a1", "re-planned: objective a1", key="k1"),
+            _wait_decision("a1"),
+            # Delivered: the key is held again.
+            _spawn_decision("a1", "yet another wording", key="k1"),
+            _finish_decision("done after one keyed retry"),
+        ]
+        env = _build_env(db, script, _FailsOnceFactory({"a1"}),
+                         config=_config(spawn_keys_enabled=True))
+        run = _with_policy(_mk_run(goal="keyed retry lifecycle"), "continue")
+        claim = _enqueue_and_claim(env, run)
+
+        outcome = asyncio.run(env.handler.handle_slice(
+            run.run_id, TENANT, claim["claim_epoch"], worker_id=WORKER,
+        ))
+
+        assert outcome == "complete"
+        agents = env.agent_repo.list_by_run(run.run_id, TENANT)
+        assert len(agents) == 2
+        assert {a.task_spec.key for a in agents} == {"k1"}
+        assert {a.task_spec.objective for a in agents} == {
+            "objective-a1", "re-planned: objective a1"}
+        assert {a.status for a in agents} == {
+            dm.AgentStatus.FAILED, dm.AgentStatus.COMPLETED}
+        rejected = [g for g in env.guard_repo.list_by_run(run.run_id, TENANT)
+                    if g.kind is dm.GuardKind.DEDUPE_REJECT]
+        assert [g.details.get("key") for g in rejected] == ["k1"]

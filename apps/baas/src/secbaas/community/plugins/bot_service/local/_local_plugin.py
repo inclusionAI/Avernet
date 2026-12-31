@@ -56,6 +56,7 @@ class LocalBotServicePlugin(BotServicePlugin):
         stage: str,
         *,
         default_tag: str | None = None,
+        eval_env_id: str | None = None,
     ) -> BotBindingData:
         """Not available in local mode — raises PaasError.
 

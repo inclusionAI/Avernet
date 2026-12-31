@@ -172,10 +172,16 @@ def test_get_instances_returns_full_device_fields():
         ],
     }
     bot_repo = MagicMock()
+    bot_repo.get_by_binding_id.return_value = None
+    bot_repo.get_by_id_and_entity.return_value = {
+        "bot_id": "bot-001", "owner_id": "u001", "active_engine": "openclaw",
+    }
     bot_repo.get_by_id.return_value = {"active_engine": "openclaw"}
 
     router = _make_router(repo=repo, baas_service=baas, bot_repo=bot_repo)
-    result = router.get_instances(binding_id=1001, health_check=True)
+    result = router.get_instances(
+        binding_id=1001, operator=_make_operator("u001"), health_check=True
+    )
 
     # health_check + engine_type passthrough to BaaS get_bot
     baas.get_bot.assert_called_once_with(
@@ -217,7 +223,7 @@ def test_get_instances_rejects_teclaw_binding():
     baas = MagicMock()
     router = _make_router(repo=repo, baas_service=baas, bot_repo=None)
     with pytest.raises(BindingNotFoundError):
-        router.get_instances(binding_id=1001)
+        router.get_instances(binding_id=1001, operator=_make_operator("u001"))
 
     baas.get_bot.assert_not_called()
 
@@ -283,7 +289,7 @@ def test_get_instances_engine_type_defaults_openclaw_without_bot_repo():
         ]
     }
     router = _make_router(repo=repo, baas_service=baas, bot_repo=None)
-    result = router.get_instances(binding_id=1001)
+    result = router.get_instances(binding_id=1001, operator=_make_operator("u001"))
     assert result["devices"][0]["engine_type"] == "openclaw"
 
 
@@ -292,7 +298,7 @@ def test_get_instances_binding_not_found_raises():
     repo.get_by_id.return_value = None
     router = _make_router(repo=repo, baas_service=MagicMock())
     with pytest.raises(BindingNotFoundError):
-        router.get_instances(binding_id=9999)
+        router.get_instances(binding_id=9999, operator=_make_operator("u001"))
 
 
 def test_get_instances_non_baas_binding_raises():
@@ -300,7 +306,7 @@ def test_get_instances_non_baas_binding_raises():
     repo.get_by_id.return_value = _make_record(device_provider="arca")
     router = _make_router(repo=repo, baas_service=MagicMock())
     with pytest.raises(BindingNotFoundError):
-        router.get_instances(binding_id=1001)
+        router.get_instances(binding_id=1001, operator=_make_operator("u001"))
 
 
 def test_get_instances_non_active_binding_raises():
@@ -308,7 +314,7 @@ def test_get_instances_non_active_binding_raises():
     repo.get_by_id.return_value = _make_record(status="RELEASED")
     router = _make_router(repo=repo, baas_service=MagicMock())
     with pytest.raises(BindingNotFoundError):
-        router.get_instances(binding_id=1001)
+        router.get_instances(binding_id=1001, operator=_make_operator("u001"))
 
 
 def test_get_instances_env_mismatch_raises():
@@ -316,7 +322,7 @@ def test_get_instances_env_mismatch_raises():
     repo.get_by_id.return_value = _make_record(env="prod")
     router = _make_router(repo=repo, baas_service=MagicMock())
     with pytest.raises(BindingNotFoundError):
-        router.get_instances(binding_id=1001)
+        router.get_instances(binding_id=1001, operator=_make_operator("u001"))
 
 
 def test_get_instances_no_baas_service_raises():
@@ -324,7 +330,7 @@ def test_get_instances_no_baas_service_raises():
     repo.get_by_id.return_value = _make_record()
     router = _make_router(repo=repo, baas_service=None)
     with pytest.raises(DeviceServiceError):
-        router.get_instances(binding_id=1001)
+        router.get_instances(binding_id=1001, operator=_make_operator("u001"))
 
 
 # ---------------------------------------------------------------------------
@@ -350,7 +356,9 @@ def test_get_instances_by_bot_resolves_via_publish_ext():
         repo=repo, baas_service=baas, publish_repo=publish_repo, bot_repo=None
     )
 
-    result = router.get_instances_by_bot(bot_id="bot-001", health_check=False)
+    result = router.get_instances_by_bot(
+        bot_id="bot-001", operator=_make_operator("u001"), health_check=False
+    )
 
     assert result["bot_uuid"] == "bot-uuid-abc"
     assert result["devices"][0]["device_uuid"] == "DEVICE-001"
@@ -367,7 +375,7 @@ def test_get_instances_by_bot_no_publish_raises():
     publish_repo.get_latest_success_by_source_bot_id.return_value = None
     router = _make_router(repo=repo, baas_service=MagicMock(), publish_repo=publish_repo)
     with pytest.raises(dsr_mod.BotOnlinePublicationNotFoundError):
-        router.get_instances_by_bot(bot_id="bot-001")
+        router.get_instances_by_bot(bot_id="bot-001", operator=_make_operator("u001"))
     repo.get_by_id.assert_not_called()
 
 
@@ -379,14 +387,14 @@ def test_get_instances_by_bot_missing_binding_online_raises():
     )
     router = _make_router(repo=repo, baas_service=MagicMock(), publish_repo=publish_repo)
     with pytest.raises(BotPublishNotFoundError):
-        router.get_instances_by_bot(bot_id="bot-001")
+        router.get_instances_by_bot(bot_id="bot-001", operator=_make_operator("u001"))
 
 
 def test_get_instances_by_bot_no_publish_repo_raises():
     repo = MagicMock()
     router = _make_router(repo=repo, baas_service=MagicMock(), publish_repo=None)
     with pytest.raises(BotPublishNotFoundError):
-        router.get_instances_by_bot(bot_id="bot-001")
+        router.get_instances_by_bot(bot_id="bot-001", operator=_make_operator("u001"))
 
 
 # ---------------------------------------------------------------------------

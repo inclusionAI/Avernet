@@ -85,7 +85,9 @@ class LocalRelease:
             (root/'repo').symlink_to(layout[str(ROLES[role])],target_is_directory=True)
             shutil.copyfile(self.case/'runtime/tools/release_tools.py',root/'release_tools.py')
 
-    def start(self):return rpc(self.url,self.admin,'/admin/start',{})
+    def start(self, deadline_ms=None):
+        body = {} if deadline_ms is None else {'deadline_ms': deadline_ms}
+        return rpc(self.url, self.admin, '/admin/start', body)
     def freeze(self,artifacts):
         verify(self.case,self.environment)
         if self._fingerprint()!=self.fingerprint:raise ValueError('Release harness changed during the run')

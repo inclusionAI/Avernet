@@ -180,9 +180,10 @@ def test_list_containers_authorizes_and_requests_realtime_health(deps):
     result = deps.facade.list_containers("bot-1", actor_id="member", owner_id="owner")
 
     assert result == {"bot_id": "bot-1", "instances": [_container()]}
-    deps.device_service.get_instances_by_bot.assert_called_once_with(
-        bot_id="bot-1", health_check=True
-    )
+    call = deps.device_service.get_instances_by_bot.call_args
+    assert call.kwargs["bot_id"] == "bot-1"
+    assert call.kwargs["health_check"] is True
+    assert call.kwargs["operator"].staff_id == "member"
 
 
 def test_list_containers_masks_provider_failure(deps):

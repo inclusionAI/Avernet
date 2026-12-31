@@ -21,16 +21,22 @@ from websockets.frames import Close
 _SECRET = "ws-secret"
 
 
-def _build_jwt(secret: str = _SECRET, ttl: int = 300, target: str = "STUB") -> str:
+def _build_jwt(
+    secret: str = _SECRET,
+    ttl: int = 300,
+    target: Any = "STUB",
+    include_target: bool = True,
+) -> str:
     """Sign the same HS256 proxypass JWT that BaaS generates."""
 
     def _b64(data: bytes) -> str:
         return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
 
     header = _b64(json.dumps({"alg": "HS256", "typ": "JWT"}).encode())
-    payload = _b64(
-        json.dumps({"target": target, "exp": int(time.time()) + ttl}).encode()
-    )
+    claims: dict[str, Any] = {"exp": int(time.time()) + ttl}
+    if include_target:
+        claims["target"] = target
+    payload = _b64(json.dumps(claims).encode())
     signing_input = f"{header}.{payload}".encode()
     sig = hmac.new(secret.encode(), signing_input, hashlib.sha256).digest()
     return f"{header}.{payload}.{_b64(sig)}"
@@ -133,6 +139,95 @@ class TestWsRoutes:
             ) as ws:
                 ws.send_text("hello")
         assert created and created[0][0] == "wss://127.0.0.1:9999/sock"
+
+    def test_proxypass_ws_missing_target_closes_4403(
+        self, app: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        created = _patch_upstream_connect(monkeypatch, [])
+        with TestClient(app) as client:
+            with client.websocket_connect(
+                _ws_url(jwt=_build_jwt(include_target=False))
+            ) as ws:
+                msg = ws.receive()
+                assert msg["type"] == "websocket.close"
+                assert msg["code"] == 4403
+        assert created == []
+
+    def test_proxypass_ws_mismatched_target_closes_4403(
+        self, app: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        created = _patch_upstream_connect(monkeypatch, [])
+        with TestClient(app) as client:
+            with client.websocket_connect(
+                _ws_url(jwt=_build_jwt(target="OTHER_TARGET"))
+            ) as ws:
+                msg = ws.receive()
+                assert msg["type"] == "websocket.close"
+                assert msg["code"] == 4403
+        assert created == []
+
+    def test_proxypass_ws_list_target_match_connects(
+        self, app: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        created = _patch_upstream_connect(monkeypatch, [])
+        with TestClient(app) as client:
+            with client.websocket_connect(
+                _ws_url(jwt=_build_jwt(target=["OTHER", "STUB"]))
+            ) as ws:
+                ws.send_text("hello")
+        assert created and created[0][0] == "wss://127.0.0.1:9999/sock"
+
+    def test_proxypass_ws_list_target_mismatch_closes_4403(
+        self, app: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        created = _patch_upstream_connect(monkeypatch, [])
+        with TestClient(app) as client:
+            with client.websocket_connect(
+                _ws_url(jwt=_build_jwt(target=["OTHER_1", "OTHER_2"]))
+            ) as ws:
+                msg = ws.receive()
+                assert msg["type"] == "websocket.close"
+                assert msg["code"] == 4403
+        assert created == []
+
+    def test_proxypass_ws_rejects_local_target_4400(
+        self, app: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        created = _patch_upstream_connect(monkeypatch, [])
+        local_target = "LOCAL_dev1@tpl1:8080"
+        with TestClient(app) as client:
+            with client.websocket_connect(
+                _ws_url(
+                    target=f"{local_target}/ws",
+                    jwt=_build_jwt(target=local_target),
+                )
+            ) as ws:
+                msg = ws.receive()
+                assert msg["type"] == "websocket.close"
+                assert msg["code"] == 4400
+        assert created == []
+
+    def test_proxypass_ws_rejects_resolved_local_path_prefix_4400(
+        self, app: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from sandboxproxy.community.plugins.resolver.stub import StubTargetResolver
+
+        async def _fake_resolve(self, target_host: str) -> dict[str, str]:
+            return {
+                "baas_host": "http://baas.internal.example",
+                "local_path_prefix": "/api/v1/paas/devices/d@t/invoke-http/8080",
+            }
+
+        monkeypatch.setattr(StubTargetResolver, "resolve", _fake_resolve)
+        created = _patch_upstream_connect(monkeypatch, [])
+        with TestClient(app) as client:
+            with client.websocket_connect(
+                _ws_url(target="STUB/ws", jwt=_build_jwt(target="STUB"))
+            ) as ws:
+                msg = ws.receive()
+                assert msg["type"] == "websocket.close"
+                assert msg["code"] == 4400
+        assert created == []
 
     def test_wsrelay_closes_without_mng(self, app) -> None:
         from starlette.testclient import TestClient
@@ -324,9 +419,7 @@ class TestHelpers:
         from sandboxproxy.community.adapters.web.routes import _extra_headers
 
         assert _extra_headers({"x-target-bot-id": "b1"}) == {"x-target-bot-id": "b1"}
-        assert _extra_headers({"local_path_prefix": "/p"}) == {
-            "x-local-path-prefix": "/p"
-        }
+        assert _extra_headers({"local_path_prefix": "/p"}) == {}
 
     def test_upstream_url(self) -> None:
         from sandboxproxy.community.adapters.web.routes import _upstream_url

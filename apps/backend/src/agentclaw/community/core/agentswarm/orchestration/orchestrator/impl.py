@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from agentclaw.community.log import get_logger
 import time
 import uuid
@@ -21,7 +22,9 @@ from agentclaw.community.core.agentswarm.config.settings import (
 from agentclaw.community.plugin_api.agentswarm.llm import LLMProvider
 from agentclaw.community.core.agentswarm.orchestration.decision_parser import DecisionParser
 from agentclaw.community.core.agentswarm.orchestration.guards import GuardService
-from agentclaw.community.core.agentswarm.orchestration.state import RunState
+from agentclaw.community.core.agentswarm.orchestration.state import (
+    RunState, normalize_objective,
+)
 
 logger = get_logger("agentswarm")
 
@@ -63,6 +66,13 @@ _SUMMARY_SYSTEM = (
 # flattened to one bounded line because this prompt is re-sent every turn.
 _PROMPT_MAX_FAILED = 20
 _PROMPT_MAX_FAILED_ERROR_CHARS = 240
+# Same treatment for the live roster. In-flight is the half of the state the
+# model kept getting wrong — a bare count cannot tell it which subtasks are
+# already being worked on, so it re-dispatched them. Widths above 16 can only
+# come from duplicates, which is exactly when the cap keeps this line bounded.
+_PROMPT_MAX_IN_FLIGHT = 24
+_PROMPT_MAX_IN_FLIGHT_OBJECTIVE_CHARS = 200
+_PROMPT_MAX_KEY_CHARS = 64
 
 
 def _one_line(text: Any, limit: int) -> str:
@@ -157,6 +167,7 @@ def decision_to_dict(decision: Decision) -> dict[str, Any]:
                     "output_schema": e.output_schema,
                     "boundaries": e.boundaries,
                     "parent_goal": e.parent_goal,
+                    **({"key": e.key} if e.key else {}),
                 }
                 for e in decision.agents
             ],
@@ -170,6 +181,14 @@ def decision_to_dict(decision: Decision) -> dict[str, Any]:
     if isinstance(decision, FinishDecision):
         return {"kind": decision.kind.value, "answer": decision.answer}
     return {"kind": getattr(decision, "kind", None)}
+
+
+def _without_spawn_keys(parse: DecisionParse) -> DecisionParse:
+    """The parsed turn as it would have arrived before ``key`` existed."""
+    if not isinstance(parse.decision, SpawnDecision):
+        return parse
+    return replace(parse, decision=SpawnDecision(
+        agents=tuple(replace(a, key="") for a in parse.decision.agents)))
 
 
 class Orchestrator:
@@ -195,6 +214,10 @@ class Orchestrator:
         # provider costs one call, not one per turn.
         self._summaries: dict[str, dict[str, str]] = {}
         self._summary_attempts: set[tuple[str, str]] = set()
+        # Rollout gate: keys are written, asked for and deduped on only when
+        # every reader can decode them (see AgentSwarmOrchestrationConfig).
+        self._spawn_keys = bool(
+            getattr(config.orchestration, "spawn_keys_enabled", False))
 
     async def decide_turn(
         self,
@@ -203,6 +226,7 @@ class Orchestrator:
         result_getter: Any,
         on_progress: Any = None,
         on_llm_exchange: Any = None,
+        in_flight_getter: Any = None,
     ) -> dict[str, Any]:
         """Decide one orchestration turn (a planning turn inside the
         run's bounded slice).
@@ -231,8 +255,15 @@ class Orchestrator:
             "defer_refs": [],
         }
 
+        # The live roster the prompt and the dedup guard both need: durable
+        # rows, not a census the slice maintains by hand.
+        in_flight: tuple[dict[str, str], ...] = ()
+        if in_flight_getter is not None:
+            in_flight = tuple(await in_flight_getter(run.run_id))
+
         parse: DecisionParse = await self._decide_with_repair(
             run, state, result_getter, on_llm_exchange, result["guard_events"],
+            in_flight=in_flight,
         )
         if parse.decision is None:
             result["terminate"] = TerminationReason.NO_DECISION
@@ -283,6 +314,11 @@ class Orchestrator:
             return result
 
         if isinstance(decision, SpawnDecision):
+            # Spawns accepted earlier in this turn hold their work even though
+            # no row exists until _dispatch_spawn runs, and a retried objective
+            # is exempt from the objective dedup (its failure retired it): two
+            # copies in one batch would otherwise both dispatch.
+            accepted: list[dict[str, str]] = []
             for envelope in decision.agents:
                 # Two orthogonal guard axes, never the census: depth is
                 # the spawn's lineage level — the flat swarm spawns only
@@ -303,7 +339,10 @@ class Orchestrator:
                 )
                 guard = self._guards.check_name(state, envelope)
                 if guard is None:
-                    guard = self._guards.check_dedup(state, envelope.objective)
+                    guard = self._guards.check_dedup(
+                        state, envelope.objective, key=envelope.key,
+                        in_flight=in_flight, batch=tuple(accepted),
+                    )
                 if guard is None:
                     guard = self._guards.check_depth(state, _ORCHESTRATOR_SPAWN_DEPTH)
                 if guard is None:
@@ -332,7 +371,12 @@ class Orchestrator:
                                 refs=(envelope.name,), mode=WaitMode.ALL)
                     continue
                 result["spawn"].append(envelope)
+                accepted.append({"name": envelope.name,
+                                 "objective": envelope.objective,
+                                 "key": envelope.key})
                 state.last_spawn_objectives.append(envelope.objective)
+                if envelope.key:
+                    state.spawned_keys.add(normalize_objective(envelope.key))
                 state.total_agents_spawned += 1
             # P0-8: a fully guard-rejected batch is transient congestion
             # (width/depth) or overlap (dedupe), not a verdict on the run:
@@ -369,6 +413,7 @@ class Orchestrator:
     async def _decide_with_repair(
         self, run: Run, state: RunState, result_getter: Any,
         on_llm_exchange: Any = None, guard_events: list[GuardEvent] | None = None,
+        in_flight: tuple[dict[str, str], ...] = (),
     ) -> DecisionParse:
         results = (
             list(result_getter(run.run_id))
@@ -376,7 +421,8 @@ class Orchestrator:
             else []
         )
         await self._ensure_summaries(run, results)
-        prompt = self._build_prompt(run, state, result_getter, results=results)
+        prompt = self._build_prompt(run, state, result_getter, results=results,
+                                    in_flight_agents=in_flight)
         last_parse: DecisionParse | None = None
         for attempt in range(self._config.orchestration.repair_max + 1):
             request = CompletionRequest(
@@ -422,6 +468,7 @@ class Orchestrator:
                 )
                 prompt = self._repair_prompt(
                     run, state, result_getter, parse.error, truncated=truncated,
+                    in_flight=in_flight,
                 )
                 continue
 
@@ -465,6 +512,7 @@ class Orchestrator:
                 )
                 prompt = self._repair_prompt(
                     run, state, result_getter, last_parse.error,
+                    in_flight=in_flight,
                 )
                 continue
 
@@ -506,9 +554,15 @@ class Orchestrator:
                     )
                     prompt = self._repair_prompt(
                         run, state, result_getter, last_parse.error,
+                        in_flight=in_flight,
                     )
                     continue
 
+            if not self._spawn_keys:
+                # The gate: nothing downstream may see a key while the fleet
+                # cannot decode one, so the turn behaves exactly as before the
+                # field existed — the stored decision included.
+                parse = _without_spawn_keys(parse)
             if on_llm_exchange is not None:
                 on_llm_exchange(
                     request.system_prompt, request.user_prompt,
@@ -612,7 +666,8 @@ class Orchestrator:
         return _cut_utf8(text, min(limit_bytes, _SUMMARY_MAX_BYTES))
 
     def _build_prompt(self, run: Run, state: RunState, result_getter: Any,
-                      results: list[dict[str, Any]] | None = None) -> str:
+                      results: list[dict[str, Any]] | None = None,
+                      in_flight_agents: tuple[dict[str, str], ...] = ()) -> str:
         if results is None:
             results = list(result_getter(run.run_id)) if result_getter else []
         summaries = self._summaries.get(run.run_id, {})
@@ -662,8 +717,10 @@ class Orchestrator:
             shown = state.failed_agents[-_PROMPT_MAX_FAILED:]
             rendered = "; ".join(
                 f"agent={f.get('name')!r} "
-                f"objective={_one_line(f.get('objective'), 160)!r} "
-                f"error={_one_line(f.get('error'), _PROMPT_MAX_FAILED_ERROR_CHARS)!r}"
+                f"objective={_one_line(f.get('objective'), 160)!r}"
+                + (f" key={_one_line(f['key'], _PROMPT_MAX_KEY_CHARS)!r}"
+                   if self._spawn_keys and f.get("key") else "")
+                + f" error={_one_line(f.get('error'), _PROMPT_MAX_FAILED_ERROR_CHARS)!r}"
                 for f in shown
             )
             hidden = len(state.failed_agents) - len(shown)
@@ -678,12 +735,30 @@ class Orchestrator:
         # being worked on.
         in_flight = (state.total_agents_spawned - state.routed_result_count
                      - state.terminal_without_result)
+        in_flight_line = "in_flight=[]\n"
+        if in_flight_agents:
+            shown = in_flight_agents[:_PROMPT_MAX_IN_FLIGHT]
+            parts = []
+            for a in shown:
+                objective = _one_line(
+                    a.get("objective"), _PROMPT_MAX_IN_FLIGHT_OBJECTIVE_CHARS)
+                part = f"agent={a.get('name', '')!r} objective={objective!r}"
+                if self._spawn_keys and a.get("key"):
+                    part += f" key={_one_line(a['key'], _PROMPT_MAX_KEY_CHARS)!r}"
+                parts.append(part)
+            hidden = len(in_flight_agents) - len(shown)
+            in_flight_line = (
+                f"in_flight=[{'; '.join(parts)}]"
+                + (f" ({hidden} more not shown)" if hidden else "")
+                + "\n"
+            )
         return (
             f"goal={run.goal!r}\n"
             f"turns_used={state.turn_count}\n"
             f"agents_spawned={state.total_agents_spawned}\n"
             f"routed_results={state.routed_result_count}\n"
             f"in_flight_agents={in_flight}\n"
+            f"{in_flight_line}"
             f"{failed_line}"
             f"available_agents={[a.name for a in run.agent_catalog]}\n"
             f"{persona_line}"
@@ -692,7 +767,7 @@ class Orchestrator:
             f"{cap_note_line}"
             f"\n"
             f"Respond with one JSON decision only.\n"
-            f'{{"kind":"spawn_agent","agents":[{{"name":"...","objective":"..."}}]}} or\n'
+            f'{{"kind":"spawn_agent","agents":[{{"name":"...","objective":"..."{self._key_example()}}}]}} or\n'
             f'{{"kind":"wait","refs":["agent_name"],"mode":"all"}} (or "refs":[] to wait for every agent still in flight) or\n'
             f'{{"kind":"handoff","target":"agent_role"}} or\n'
             f'{{"kind":"finish","answer":"..."}}'
@@ -721,8 +796,10 @@ class Orchestrator:
         return options.resolved_max_tokens(configured)
 
     def _repair_prompt(self, run: Run, state: RunState, result_getter: Any,
-                       error: str | None, truncated: bool = False) -> str:
-        base = self._build_prompt(run, state, result_getter)
+                       error: str | None, truncated: bool = False,
+                       in_flight: tuple[dict[str, str], ...] = ()) -> str:
+        base = self._build_prompt(run, state, result_getter,
+                                  in_flight_agents=in_flight)
         head = "Your previous response failed to parse.\n"
         if truncated:
             head = (
@@ -734,7 +811,7 @@ class Orchestrator:
             f"{head}"
             f"Error: {error}\n\n"
             f"Please respond with exactly one JSON object matching one of:\n"
-            f'{{"kind":"spawn_agent","agents":[{{"name":"...","objective":"..."}}]}}\n'
+            f'{{"kind":"spawn_agent","agents":[{{"name":"...","objective":"..."{self._key_example()}}}]}}\n'
             f'{{"kind":"wait","refs":["..."],"mode":"all"}}  (or "refs":[] for all in flight)\n'
             f'{{"kind":"handoff","target":"..."}}\n'
             f'{{"kind":"finish","answer":"..."}}\n\n'
@@ -756,10 +833,14 @@ class Orchestrator:
             "into sub-tasks, spawn agents to execute them in parallel, wait for their "
             "results, and finish with a coherent answer. The user prompt reports "
             "routed_results (results delivered), in_flight_agents (spawned agents "
-            "still running), failed_agents (agents that ended in failure and will "
+            "still running) with the in_flight list naming each one's objective"
+            "{key_roster}, failed_agents (agents that ended in failure and will "
             "never deliver a result), and recent_guard_rejections (spawn entries "
             "the safety guards skipped — those agents were dropped, not "
-            "scheduled). A failure does not un-ask the subtask: if the goal still "
+            "scheduled). Work already in the in_flight list is NOT free to "
+            "re-dispatch: wait for it, and only replace it once it appears in "
+            "failed_agents.{key_rule} A failure does not un-ask the subtask: "
+            "if the goal still "
             "needs that part, dispatch a replacement agent for it (its objective "
             "is free to reuse — a failed agent no longer holds one); if the "
             "remaining results are enough, finish and say in the answer which "
@@ -786,7 +867,8 @@ class Orchestrator:
             "You have no pre-authored plan; "
             "you decide what to do next. Available agent roles: {names}. "
             "Respond with exactly one JSON decision per turn — no other text."
-        ).format(names=names)
+        ).format(names=names, key_roster=self._key_roster(),
+                 key_rule=self._key_rule())
         persona = state.active_persona if state is not None else None
         if persona is None:
             return base
@@ -794,6 +876,23 @@ class Orchestrator:
         if persona.instructions:
             prefix += f" Follow these instructions: {persona.instructions}"
         return f"{prefix} {base}"
+
+    def _key_roster(self) -> str:
+        return " and key" if self._spawn_keys else ""
+
+    def _key_rule(self) -> str:
+        if not self._spawn_keys:
+            return ""
+        return (
+            " Give every spawn a key naming its unit of work and reuse that "
+            "exact key if the work has to be retried later: a key that matches "
+            "a live or delivered agent is dropped as a duplicate, which is how "
+            "a re-planned objective is kept from becoming a second agent for "
+            "the same subtask."
+        )
+
+    def _key_example(self) -> str:
+        return ',"key":"..."' if self._spawn_keys else ""
 
     @staticmethod
     def _resolve_persona(run: Run, target: str) -> Any:

@@ -3,11 +3,16 @@
 Device / engine domain — engine binding, health probing, readiness, sandbox provisioning, OSS↔NAS migration.
 
 Connection authorization resolves the Bot linked to a binding first and uses
-its current `owner_id`. A published binding's `device_props.bolt_id` plus its
-immutable `entity_id` resolves the same Bot after handoff. Historical bindings
-with no linked Bot retain their standalone entity-owner rule. Lookup failures
-deny access; the retained entity never grants former-Owner access to a linked
-private Bot. Public visibility and existing collaborator checks remain in place.
+its current `owner_id`. Published bindings resolve via `device_props.bolt_id`
+and eval-sandbox bindings resolve via `device_props.bot_id` alongside the
+binding's `entity_id`. Historical bindings with no linked Bot retain their
+standalone entity-owner rule. Lookup failures deny access; the retained entity
+never grants former-Owner access to a linked private Bot. Public visibility and
+existing collaborator checks remain in place across `DeviceService`,
+`LocalDeviceService`, and `BaasDeviceService` before upstream connection lookup.
+Instance-list queries (`get_instances` / `get_instances_by_bot`) require
+`operator`, apply the same read-authorization boundary, and additionally permit
+configured `admin.super_admin`.
 
 For BaaS file writes, the device filesystem exposes `DeviceFileSystemReadOnlyError`
 only when the Engine upload response contains its explicit read-only marker. Other

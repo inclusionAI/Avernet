@@ -1,7 +1,7 @@
+import type { CompressionFieldParity } from "../../shared/compression-field-parity";
 import type {
   CompressionArmSummary,
   CompressionBenchCase,
-  CompressionEvidenceDigest,
   CompressionObservation,
   CompressionStepObservation,
   CompressionStepSummary,
@@ -146,33 +146,24 @@ export function CompressionStepTimeline({
   );
 }
 
-function DigestStatus({ row }: { row: CompressionEvidenceDigest }) {
-  const status = row.status ?? "unavailable";
-  const tone =
-    status === "match"
-      ? "bg-success/10 text-success"
-      : status === "mismatch"
-        ? "bg-destructive/10 text-destructive"
-        : "bg-muted text-muted-foreground";
-  return (
-    <span
-      className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${tone}`}
-    >
-      {status === "match"
-        ? "一致"
-        : status === "mismatch"
-          ? "不一致"
-          : "未完成"}
-    </span>
-  );
-}
+const evidenceStatuses = {
+  match: { label: "一致", tone: "bg-success/10 text-success" },
+  mismatch: { label: "不一致", tone: "bg-destructive/10 text-destructive" },
+  unavailable: { label: "无法核对", tone: "bg-muted text-muted-foreground" },
+} satisfies Record<CompressionFieldParity["status"], { label: string; tone: string }>;
+
+const evidenceLayerLabels = {
+  structured: "压缩后的结构化值",
+  prompt: "构建器序列化字段",
+  finalRequest: "宿主主请求",
+} satisfies Record<CompressionFieldParity["missingLayers"][number], string>;
 
 export function CompressionEvidenceIntegrity({
   events,
 }: {
   events: CompressionObservation[];
 }) {
-  const rows = events.flatMap((event) => event.evidence ?? []);
+  const rows = events.flatMap((event) => event.evidenceFields ?? []);
   if (rows.length === 0) return null;
   return (
     <section
@@ -183,7 +174,8 @@ export function CompressionEvidenceIntegrity({
         <div>
           <h3 className="text-sm font-semibold">evidenceCritical 三层证据链</h3>
           <p className="mt-1 text-[11px] text-muted-foreground">
-            只展示字段名、consumer 和 digest 状态；原始字段值不会进入 ClawWeb。
+            仅比较压缩后的结构化值 → 构建器序列化字段 →
+            宿主主请求；不核对压缩前源值，也不确认模型提供方是否收到请求。
           </p>
         </div>
         <span className="text-[11px] text-muted-foreground">
@@ -191,43 +183,42 @@ export function CompressionEvidenceIntegrity({
         </span>
       </div>
       <div className="overflow-x-auto rounded-lg border border-border">
-        <table className="w-full min-w-[640px] text-left text-[11px]">
+        <table className="w-full min-w-[480px] text-left text-[11px]">
           <caption className="sr-only">
-            evidenceCritical 三层 digest 完整性
+            关键字段一致性汇总
           </caption>
           <thead className="bg-muted text-muted-foreground">
             <tr>
               <th className="px-3 py-2">字段</th>
-              <th className="px-3 py-2">consumer</th>
+              <th className="px-3 py-2">使用方</th>
               <th className="px-3 py-2">状态</th>
-              <th className="px-3 py-2">structured digest</th>
-              <th className="px-3 py-2">prompt digest</th>
-              <th className="px-3 py-2">final request digest</th>
+              <th className="px-3 py-2">缺失观测层</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
-            {rows.map((row, index) => (
-              <tr key={`${row.field}-${index}`}>
-                <th scope="row" className="px-3 py-2 font-medium">
-                  {row.field}
-                </th>
-                <td className="px-3 py-2 text-muted-foreground">
-                  {row.consumer ?? "—"}
-                </td>
-                <td className="px-3 py-2">
-                  <DigestStatus row={row} />
-                </td>
-                <td className="max-w-[12rem] truncate px-3 py-2 font-mono text-muted-foreground">
-                  {row.layerDigests?.structured ?? "—"}
-                </td>
-                <td className="max-w-[12rem] truncate px-3 py-2 font-mono text-muted-foreground">
-                  {row.layerDigests?.prompt ?? "—"}
-                </td>
-                <td className="max-w-[12rem] truncate px-3 py-2 font-mono text-muted-foreground">
-                  {row.layerDigests?.finalRequest ?? "—"}
-                </td>
-              </tr>
-            ))}
+            {rows.map(({ field, consumer, status, missingLayers }, index) => {
+              const { label, tone } = evidenceStatuses[status];
+              return (
+                <tr key={`${field}-${index}`}>
+                  <th scope="row" className="break-all px-3 py-2 font-medium">
+                    {field}
+                  </th>
+                  <td className="break-all px-3 py-2 text-muted-foreground">
+                    {consumer ?? "—"}
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2">
+                    <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${tone}`}>
+                      {label}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2 text-muted-foreground">
+                    {missingLayers.length
+                      ? missingLayers.map((layer) => evidenceLayerLabels[layer]).join("、")
+                      : "—"}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -329,11 +320,12 @@ export function CompressionBenefitStrip({
           全口径 token 账本
         </span>
       </div>
-      <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid gap-2 sm:grid-cols-3 xl:grid-cols-7">
         {[
           ["原始输入", formatTokenCount(inputTokens)],
           ["压缩后", formatTokenCount(outputTokens)],
-          ["raw saved", formatTokenCount(rawSavedTokens ?? savedTokens)],
+          ["旧口径节省", formatTokenCount(savedTokens)],
+          ["raw saved", formatTokenCount(rawSavedTokens)],
           ["net saved", formatTokenCount(netSavedTokens)],
           [
             "cache/retry/replay",
@@ -436,7 +428,8 @@ export function CompressionArmComparison({
             <th className="px-3 py-2">事件数</th>
             <th className="px-3 py-2">输入</th>
             <th className="px-3 py-2">输出</th>
-            <th className="px-3 py-2">节省</th>
+            <th className="px-3 py-2">旧口径节省</th>
+            <th className="px-3 py-2">raw saved</th>
             <th className="px-3 py-2">net saved</th>
             <th className="px-3 py-2">生效</th>
             <th className="px-3 py-2">fallback</th>
@@ -455,6 +448,7 @@ export function CompressionArmComparison({
               <td className="px-3 py-2">{formatNumber(arm.inputTokens)}</td>
               <td className="px-3 py-2">{formatNumber(arm.outputTokens)}</td>
               <td className="px-3 py-2">{formatNumber(arm.savedTokens)}</td>
+              <td className="px-3 py-2">{formatNumber(arm.rawSavedTokens)}</td>
               <td className="px-3 py-2">{formatNumber(arm.netSavedTokens)}</td>
               <td className="px-3 py-2">{formatNumber(arm.effectiveCount)}</td>
               <td className="px-3 py-2">{formatNumber(arm.fallbackCount)}</td>
@@ -528,7 +522,7 @@ export function CompressionExperimentBenefit({
   const rows = [
     {
       label: "raw saved",
-      value: completeSum((item) => item.rawSavedTokens ?? item.savedTokens),
+      value: completeSum((item) => item.rawSavedTokens),
       tone: "bg-primary",
     },
     {
@@ -557,7 +551,7 @@ export function CompressionExperimentBenefit({
         <div>
           <h3 className="text-sm font-semibold">净收益瀑布</h3>
           <p className="mt-1 text-[11px] text-muted-foreground">
-            raw saved 只表示压缩节省；net saved 只有 producer
+            raw saved 仅展示明确上报的压缩节省；net saved 只有 producer
             上报成本扣除后才计算。
           </p>
         </div>

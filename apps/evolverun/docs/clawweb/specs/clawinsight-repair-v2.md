@@ -96,6 +96,10 @@ OCB 分别装配两套 Skill。Repair 初次执行、审批后续跑、重试和
 
 ### 4.1 TC 接口
 
+派单和结果查询都通过宿主核验登录身份。未登录返回 401，权限不足返回 403。全局管理员和接口白名单中的用户可跨 Owner 派单、查询结果。Bot Owner 可查询自己的结果，单凭 Owner 身份不能派单。
+
+白名单使用 `ce_app_config` 的 `runtime_repair_api_allowlist`，例如 `{"user_ids":["100001"]}`。按已核验的用户 ID 精确匹配。缺失、停用或格式错误时不授予额外权限。白名单不授予任务详情、审批、确认或终止权限。
+
 `POST /api/insight/v1/internal/monitoring/repairs` 接收内部派单。请求体为 JSON，最大 32 KiB，仅接受下表字段。反馈人可以与当前 Owner 不同，派单不赋予操作或审批权限。
 
 | 参数 | 要求与用途 |
@@ -206,7 +210,7 @@ CW「我的任务 → 修复」按 Bot Owner 展示 `runtime_repair`，列表、
 
 ## 7. 任务结果与数据隔离
 
-`GET /api/insight/v1/internal/monitoring/repairs/{task_id}` 由 Bot Owner 或管理员登录后在派单控制面查询。[路由](../../../clawweb/public/modules/clawinsight/server/routes/repair-v2.ts) 只读返回 [Repair 结果](../../../clawweb/public/modules/clawinsight/server/services/repair/repair-v2/ticket.ts)，重复查询不会推进状态。结果由 Repair 自己的任务、时间线和验收记录生成，不从自愈任务拼装。
+`GET /api/insight/v1/internal/monitoring/repairs/{task_id}` 在派单控制面查询，权限见第 4.1 节。[路由](../../../clawweb/public/modules/clawinsight/server/routes/repair-v2.ts) 只读返回 [Repair 结果](../../../clawweb/public/modules/clawinsight/server/services/repair/repair-v2/ticket.ts)，重复查询不会推进状态。结果由 Repair 自己的任务、时间线和验收记录生成，不从自愈任务拼装。
 
 | 字段 | 含义 |
 | --- | --- |

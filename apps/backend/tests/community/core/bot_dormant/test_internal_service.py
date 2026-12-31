@@ -23,6 +23,7 @@ def _make_policy_service(
     *,
     push_scope: str = "all",
     push_allowlist_owners: frozenset[str] = frozenset(),
+    gate_effective_from: datetime | None = None,
 ) -> DormantScanPolicyService:
     svc = MagicMock(spec=DormantScanPolicyService)
     svc.get_policy.return_value = DormantScanPolicy(
@@ -32,6 +33,7 @@ def _make_policy_service(
         env="test",
         push_scope=push_scope,
         push_allowlist_owners=push_allowlist_owners,
+        gate_effective_from=gate_effective_from,
     )
     return svc
 
@@ -41,6 +43,7 @@ def _make_svc(
     *,
     push_scope: str = "all",
     push_allowlist_owners: frozenset[str] = frozenset(),
+    gate_effective_from: datetime | None = None,
 ) -> DormantInternalService:
     return DormantInternalService(
         db=FakeDB(session),
@@ -48,6 +51,7 @@ def _make_svc(
         scan_policy=_make_policy_service(
             push_scope=push_scope,
             push_allowlist_owners=push_allowlist_owners,
+            gate_effective_from=gate_effective_from,
         ),
     )
 
@@ -72,14 +76,19 @@ class FakeDB:
 
 def _insert_bot(
     session, bot_id: str, status: str = "RECYCLED", owner_id: str = "ow",
-    entity_id: str = "123",
+    entity_id: str = "123", *, env: str | None = None, is_delete: int = 0,
+    gmt_modified: datetime | None = None,
 ) -> None:
-    session.add(BotModel(
+    now = datetime.now()
+    kwargs = dict(
         bot_id=bot_id, entity_id=entity_id, entity_type="staff",
         creator_id=owner_id, owner_id=owner_id, bot_name=bot_id,
-        bot_type="personal", status=status, is_delete=0,
-        gmt_create=datetime.now(), gmt_modified=datetime.now(),
-    ))
+        bot_type="personal", status=status, is_delete=is_delete,
+        gmt_create=now, gmt_modified=gmt_modified or now,
+    )
+    if env is not None:
+        kwargs["env"] = env
+    session.add(BotModel(**kwargs))
     session.commit()
 
 
@@ -225,6 +234,265 @@ def test_list_pending_recycle_gate_isolates_default_bot_per_owner():
              .filter(DormantNotifyLog.id == b_nid).first())
     assert a_row.send_status == "cancelled"
     assert b_row.send_status == "pending"
+
+
+@pytest.mark.unit
+def test_list_pending_recycle_gate_ignores_other_env_active_row(monkeypatch):
+    """Cross-env isolation: pre ACTIVE row (even with newer gmt_modified) must
+    not cancel prod RECYCLED notification when current env is prod."""
+    monkeypatch.setenv("SERVER_ENV", "prod")
+    monkeypatch.delenv("REAL_SERVER_ENV", raising=False)
+    monkeypatch.delenv("ALIPAY_APP_ENV", raising=False)
+
+    now = utc_now_naive()
+    session = _make_session()
+    _insert_bot(
+        session, "default", owner_id="200176", entity_id="200176",
+        status="ACTIVE", env="pre", gmt_modified=now + timedelta(minutes=5),
+    )
+    _insert_bot(
+        session, "default", owner_id="200176", entity_id="200176",
+        status="RECYCLED", env="prod", gmt_modified=now,
+    )
+    nid = _insert_notify(
+        session, bot_id="default", owner_id="200176",
+        notify_type="recycle", send_status="pending",
+    )
+
+    svc = _make_svc(session)
+    rows = svc.list_pending(limit=10)
+    assert [r["id"] for r in rows] == [nid]
+
+    row = (
+        session.query(DormantNotifyLog)
+        .filter(DormantNotifyLog.id == nid)
+        .first()
+    )
+    assert row.send_status == "pending"
+
+
+@pytest.mark.unit
+def test_list_pending_recycle_gate_cancels_when_current_env_active_despite_other_env_recycled(
+    monkeypatch,
+):
+    """Reverse cross-env: pre RECYCLED row (even with newer gmt_modified) must
+    not keep prod ACTIVE bot's recycle notification alive when current env is prod."""
+    monkeypatch.setenv("SERVER_ENV", "prod")
+    monkeypatch.delenv("REAL_SERVER_ENV", raising=False)
+    monkeypatch.delenv("ALIPAY_APP_ENV", raising=False)
+
+    now = utc_now_naive()
+    session = _make_session()
+    _insert_bot(
+        session, "default", owner_id="200176", entity_id="200176",
+        status="RECYCLED", env="pre", gmt_modified=now + timedelta(minutes=5),
+    )
+    _insert_bot(
+        session, "default", owner_id="200176", entity_id="200176",
+        status="ACTIVE", env="prod", gmt_modified=now,
+    )
+    nid = _insert_notify(
+        session, bot_id="default", owner_id="200176",
+        notify_type="recycle", send_status="pending",
+    )
+
+    svc = _make_svc(session)
+    rows = svc.list_pending(limit=10)
+    assert rows == []
+
+    row = (
+        session.query(DormantNotifyLog)
+        .filter(DormantNotifyLog.id == nid)
+        .first()
+    )
+    assert row.send_status == "cancelled"
+
+
+@pytest.mark.unit
+def test_list_pending_recycle_gate_cancels_when_only_other_env_recycled_row_exists(
+    monkeypatch,
+):
+    """If only another env has a RECYCLED row and current env has none, the
+    recycle notification must be cancelled."""
+    monkeypatch.setenv("SERVER_ENV", "prod")
+    monkeypatch.delenv("REAL_SERVER_ENV", raising=False)
+    monkeypatch.delenv("ALIPAY_APP_ENV", raising=False)
+
+    session = _make_session()
+    _insert_bot(
+        session, "default", owner_id="200176", entity_id="200176",
+        status="RECYCLED", env="pre",
+    )
+    nid = _insert_notify(
+        session, bot_id="default", owner_id="200176",
+        notify_type="recycle", send_status="pending",
+    )
+
+    svc = _make_svc(session)
+    rows = svc.list_pending(limit=10)
+    assert rows == []
+
+    row = (
+        session.query(DormantNotifyLog)
+        .filter(DormantNotifyLog.id == nid)
+        .first()
+    )
+    assert row.send_status == "cancelled"
+
+
+@pytest.mark.unit
+def test_list_pending_recycle_gate_ignores_soft_deleted_row(monkeypatch):
+    """A soft-deleted ACTIVE row in the same env (even with newer gmt_modified)
+    must be ignored when a live RECYCLED row exists."""
+    monkeypatch.setenv("SERVER_ENV", "prod")
+    monkeypatch.delenv("REAL_SERVER_ENV", raising=False)
+    monkeypatch.delenv("ALIPAY_APP_ENV", raising=False)
+
+    now = utc_now_naive()
+    session = _make_session()
+    _insert_bot(
+        session, "default", owner_id="200176", entity_id="ent_deleted",
+        status="ACTIVE", env="prod", is_delete=1,
+        gmt_modified=now + timedelta(minutes=5),
+    )
+    _insert_bot(
+        session, "default", owner_id="200176", entity_id="ent_live",
+        status="RECYCLED", env="prod", is_delete=0, gmt_modified=now,
+    )
+    nid = _insert_notify(
+        session, bot_id="default", owner_id="200176",
+        notify_type="recycle", send_status="pending",
+    )
+
+    svc = _make_svc(session)
+    rows = svc.list_pending(limit=10)
+    assert [r["id"] for r in rows] == [nid]
+
+    row = (
+        session.query(DormantNotifyLog)
+        .filter(DormantNotifyLog.id == nid)
+        .first()
+    )
+    assert row.send_status == "pending"
+
+
+@pytest.mark.unit
+def test_list_pending_recycle_gate_cancels_when_only_soft_deleted_row_exists(
+    monkeypatch,
+):
+    """If the current env only has a soft-deleted row (even RECYCLED), the
+    recycle notification must be cancelled."""
+    monkeypatch.setenv("SERVER_ENV", "prod")
+    monkeypatch.delenv("REAL_SERVER_ENV", raising=False)
+    monkeypatch.delenv("ALIPAY_APP_ENV", raising=False)
+
+    session = _make_session()
+    _insert_bot(
+        session, "default", owner_id="200176", entity_id="ent_deleted",
+        status="RECYCLED", env="prod", is_delete=1,
+    )
+    nid = _insert_notify(
+        session, bot_id="default", owner_id="200176",
+        notify_type="recycle", send_status="pending",
+    )
+
+    svc = _make_svc(session)
+    rows = svc.list_pending(limit=10)
+    assert rows == []
+
+    row = (
+        session.query(DormantNotifyLog)
+        .filter(DormantNotifyLog.id == nid)
+        .first()
+    )
+    assert row.send_status == "cancelled"
+
+
+@pytest.mark.unit
+def test_list_pending_cancels_stale_recycle_older_than_72h():
+    """Pending recycle notifications older than RECYCLE_STALE_TTL_HOURS (72h)
+    are bulk-cancelled, while fresh (< 72h) recycles are still returned."""
+    now = utc_now_naive()
+    session = _make_session()
+    _insert_bot(session, "bot_old_rec", status="RECYCLED")
+    _insert_bot(session, "bot_fresh_rec", status="RECYCLED")
+    old_id = _insert_notify(
+        session,
+        bot_id="bot_old_rec",
+        notify_type="recycle",
+        gmt_create=now - timedelta(hours=73),
+    )
+    fresh_id = _insert_notify(
+        session,
+        bot_id="bot_fresh_rec",
+        notify_type="recycle",
+        gmt_create=now - timedelta(hours=71),
+    )
+    dry_old_id = _insert_notify(
+        session,
+        bot_id="bot_dry_rec",
+        notify_type="recycle",
+        dry_run=1,
+        gmt_create=now - timedelta(hours=100),
+    )
+
+    svc = _make_svc(session)
+    rows = svc.list_pending(limit=10)
+    assert [r["id"] for r in rows] == [fresh_id]
+
+    session.expire_all()
+    old_row = session.query(DormantNotifyLog).filter(DormantNotifyLog.id == old_id).first()
+    assert old_row.send_status == "cancelled"
+    assert old_row.error_msg == "stale: recycle older than 72h"
+
+    dry_row = session.query(DormantNotifyLog).filter(DormantNotifyLog.id == dry_old_id).first()
+    assert dry_row.send_status == "pending"
+
+
+@pytest.mark.unit
+def test_list_pending_cancels_pre_cutover_recycle_even_under_empty_allowlist():
+    """Pending recycles created before policy.gate_effective_from are
+    bulk-cancelled before push-scope filtering so historical backlog cannot
+    resurface when switching to push_scope='all'."""
+    now = utc_now_naive()
+    cutover = now - timedelta(hours=1)
+    session = _make_session()
+    _insert_bot(session, "bot_pre_cut", status="RECYCLED")
+    _insert_bot(session, "bot_post_cut", status="RECYCLED")
+    pre_id = _insert_notify(
+        session,
+        bot_id="bot_pre_cut",
+        notify_type="recycle",
+        gmt_create=now - timedelta(hours=2),
+    )
+    post_id = _insert_notify(
+        session,
+        bot_id="bot_post_cut",
+        notify_type="recycle",
+        gmt_create=now - timedelta(minutes=30),
+    )
+
+    # Empty allowlist still converges pre-cutover recycles before returning [].
+    svc_wl = _make_svc(
+        session,
+        push_scope="allowlist",
+        push_allowlist_owners=frozenset(),
+        gate_effective_from=cutover,
+    )
+    assert svc_wl.list_pending(limit=10) == []
+
+    session.expire_all()
+    pre_row = session.query(DormantNotifyLog).filter(DormantNotifyLog.id == pre_id).first()
+    assert pre_row.send_status == "cancelled"
+    assert pre_row.error_msg == "stale: recycle before gate_effective_from"
+
+    post_row = session.query(DormantNotifyLog).filter(DormantNotifyLog.id == post_id).first()
+    assert post_row.send_status == "pending"
+
+    # Switching to push_scope='all' returns only the post-cutover recycle.
+    svc_all = _make_svc(session, push_scope="all", gate_effective_from=cutover)
+    rows = svc_all.list_pending(limit=10)
+    assert [r["id"] for r in rows] == [post_id]
 
 
 @pytest.mark.unit

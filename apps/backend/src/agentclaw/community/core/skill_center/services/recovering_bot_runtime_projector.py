@@ -18,12 +18,30 @@ from agentclaw.community.core.skill_center.runtime_projection_contract import (
     RuntimeProjectionResult,
     RuntimeProjectionStatus,
 )
+from agentclaw.community.core.skill_center.runtime_resolver import RuntimeNameConflictError
+from agentclaw.community.core.skill_center.errors import SkillRuntimeNameConflictError
+from agentclaw.community.core.skill_center.version_resolution_contract import (
+    SkillVersionResolutionError,
+)
+from agentclaw.community.core.skills_pool.mapping_intent import (
+    RuntimeMappingNameConflictError,
+)
 from agentclaw.community.core.skills_pool.models import PoolSkillMapping
 from agentclaw.community.log import get_logger
 
 
 logger = get_logger()
 _SKILL_ISSUE_PREFIXES = ("CENTER_CONTENT_", "SKILL_", "SKILLS_POOL_")
+# Deterministic, non-retryable desired-state plan errors. Per the rule book,
+# permanent non-retryable DEGRADED results do not enqueue Desktop Skill
+# recovery: retrying cannot fix conflicting or invalid desired state, and the
+# recovery task would only re-resolve the same plan error on every attempt.
+_DETERMINISTIC_PLAN_ERRORS: tuple[type[BaseException], ...] = (
+    RuntimeNameConflictError,
+    RuntimeMappingNameConflictError,
+    SkillRuntimeNameConflictError,
+    SkillVersionResolutionError,
+)
 
 
 class RecoveringBotRuntimeProjector(BotRuntimeProjectorProtocol):
@@ -72,9 +90,9 @@ class RecoveringBotRuntimeProjector(BotRuntimeProjectorProtocol):
                     bot_id=bot_id, owner_id=owner_id, entity_id=None, scope=scope,
                     retired_mappings=retired_mappings, legacy=deliver,
                 )
-        except Exception:
+        except Exception as exc:
             self._ensure_after_projection_exception(
-                scope=scope, bot_id=bot_id, owner_id=owner_id
+                scope=scope, bot_id=bot_id, owner_id=owner_id, exc=exc
             )
             raise
         result = self._ensure_if_unresolved(
@@ -128,9 +146,9 @@ class RecoveringBotRuntimeProjector(BotRuntimeProjectorProtocol):
                     entity_id=plan.bot.get("entity_id"), scope=scope,
                     retired_mappings=retired_mappings, legacy=deliver,
                 )
-        except Exception:
+        except Exception as exc:
             self._ensure_after_projection_exception(
-                scope=scope, bot_id=plan.bot_id, owner_id=plan.owner_id
+                scope=scope, bot_id=plan.bot_id, owner_id=plan.owner_id, exc=exc
             )
             raise
         result = self._ensure_if_unresolved(
@@ -214,9 +232,22 @@ class RecoveringBotRuntimeProjector(BotRuntimeProjectorProtocol):
         }
 
     def _ensure_after_projection_exception(
-        self, *, scope: ProjectionScope, bot_id: str, owner_id: str
+        self,
+        *,
+        scope: ProjectionScope,
+        bot_id: str,
+        owner_id: str,
+        exc: BaseException | None = None,
     ) -> None:
         if not scope.skills:
+            return
+        # A deterministic, non-retryable plan error (e.g. a Skill name
+        # conflict) cannot be repaired by re-projecting the same desired
+        # state: enqueueing recovery would reschedule a task that re-resolves
+        # the identical conflict on every attempt. Skip recovery for those,
+        # matching the rule that permanent non-retryable DEGRADED results do
+        # not enqueue Desktop Skill recovery.
+        if isinstance(exc, _DETERMINISTIC_PLAN_ERRORS):
             return
         try:
             self._recovery.ensure(owner_id=owner_id, bot_id=bot_id)

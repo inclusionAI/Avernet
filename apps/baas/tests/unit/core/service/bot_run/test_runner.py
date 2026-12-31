@@ -156,6 +156,7 @@ def _make_runner(
     mock_run_repo,
     mock_bot_service_plugin,
     dispatcher=None,
+    queue_repository=None,
 ):
     if dispatcher is None:
         dispatcher = MagicMock(spec=MessageDispatcher)
@@ -164,6 +165,7 @@ def _make_runner(
     return BotRunner(
         bot_service_selector=mock_selector,
         run_repository=mock_run_repo,
+        queue_repository=queue_repository,
         bot_service_plugin=mock_bot_service_plugin,
         binding_resolver=BotBindingResolver(mock_bot_service_plugin),
         dispatchers=[dispatcher],
@@ -1353,6 +1355,44 @@ class TestDBFirstFlow:
 
 
 class TestExplicitSessionIdReuse:
+    @pytest.mark.parametrize("explicit", [True, False])
+    async def test_eval_sessions_keep_the_same_local_key_in_distinct_runtimes(
+        self, mock_selector, mock_run_repo, mock_bot_service_plugin, context, explicit
+    ):
+        runner = _make_runner(mock_selector, mock_run_repo, mock_bot_service_plugin)
+        runner._eval_session_log = NoopEvalSessionLog()
+        root = "eval-" + "x" * 69
+        for idx, env_id in enumerate(("a" * 32, "b" * 32)):
+            mock_bot_service_plugin.get_binding.return_value = BotBindingData(
+                BOT_ID,
+                ENTITY_ID,
+                "service",
+                "openclaw",
+                binding_id=idx + 1,
+                device_provider="baas",
+                device_id=f"BOT-{idx}",
+            )
+            _, session_id = await runner.deliver_message(
+                bot_id=f"{BOT_ID}:{ENTITY_ID}",
+                message="hi",
+                context=context,
+                message_id=f"msg-{idx}",
+                metadata={
+                    "eval_env_id": env_id,
+                    "eval_id": root,
+                    "default_tag": "eval",
+                    "bot_options": {"lifecycle_stage": "eval"},
+                    **({"session_id": "shared"} if explicit else {}),
+                },
+            )
+            assert session_id == (
+                "shared" if explicit else f"agent:main:session:{root}:user:owner123"
+            )
+            assert len(session_id) <= 128
+            sent = runner._dispatchers[0].dispatch_send.await_args.kwargs
+            assert sent["binding_info"].device_id == f"BOT-{idx}"
+            assert sent["chat_metadata"]["eval_env_id"] == env_id
+
     @pytest.mark.asyncio
     async def test_explicit_session_id_non_teclaw_reused_no_pending(
         self,
@@ -1828,6 +1868,78 @@ class TestHandleTaskException:
 
 
 class TestRunnerAbort:
+    @pytest.mark.parametrize("env_id", [None, "original"])
+    async def test_direct_eval_abort_needs_a_verifiable_runtime_before_engine_notify(
+        self,
+        mock_selector,
+        mock_run_repo,
+        mock_bot_service_plugin,
+        mock_bot_service,
+        baas_binding_data,
+        env_id,
+    ):
+        from secbaas.community.api.eval_env import EvalEnvContext
+
+        mock_bot_service_plugin.get_binding.return_value = baas_binding_data
+        mock_bot_service.abort = AsyncMock()
+        mock_run_repo.get_by_run_id.return_value = MagicMock(
+            bot_id=f"{BOT_ID}:{ENTITY_ID}",
+            api_key_prefix=API_KEY_PREFIX,
+            result_extra={"session_id": "shared"},
+            metadata=EvalEnvContext("eval", env_id).to_metadata(),
+        )
+        queue = MagicMock()
+        queue.get_by_run_id.return_value = None
+        runner = _make_runner(
+            mock_selector,
+            mock_run_repo,
+            mock_bot_service_plugin,
+            queue_repository=queue,
+        )
+        await runner.abort(session_id="shared", run_id="direct")
+        if env_id:
+            mock_bot_service.abort.assert_awaited_once()
+            assert (
+                mock_bot_service_plugin.get_binding.await_args.kwargs["eval_env_id"]
+                == "original"
+            )
+        else:
+            mock_bot_service.abort.assert_not_awaited()
+
+    @pytest.mark.parametrize("expected", ["old-bot", APP_ID_BAAS])
+    async def test_queued_main_abort_never_reaches_replacement(
+        self,
+        mock_selector,
+        mock_run_repo,
+        mock_bot_service_plugin,
+        mock_bot_service,
+        baas_binding_data,
+        expected,
+    ):
+        mock_bot_service_plugin.get_binding.return_value = baas_binding_data
+        mock_bot_service.abort = AsyncMock()
+        mock_run_repo.get_by_run_id.return_value = MagicMock(
+            bot_id=f"{BOT_ID}:{ENTITY_ID}",
+            api_key_prefix=API_KEY_PREFIX,
+            result_extra={"session_id": "shared"},
+            metadata={
+                "bot_options": {"lifecycle_stage": "eval"},
+                "default_tag": "eval",
+            },
+        )
+        queue = MagicMock()
+        queue.get_by_run_id.return_value.meta = {
+            "eval_target": [None, baas_binding_data.binding_id, expected]
+        }
+        runner = _make_runner(
+            mock_selector,
+            mock_run_repo,
+            mock_bot_service_plugin,
+            queue_repository=queue,
+        )
+        await runner.abort(session_id="shared", run_id="run-1")
+        assert mock_bot_service.abort.await_count == int(expected == APP_ID_BAAS)
+
     @pytest.mark.asyncio
     async def test_abort_passes_context_with_tenant_from_run_metadata(
         self,

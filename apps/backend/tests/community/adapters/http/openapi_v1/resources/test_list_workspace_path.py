@@ -87,9 +87,15 @@ async def test_list_classifies_file_only_after_a_bad_directory_response(
 
     file_svc.list_dir.assert_awaited_once()
     if path and listing_status == 400:
-        file_svc.lookup_path_is_dir.assert_awaited_once_with(
-            **file_svc.list_dir.await_args.kwargs
-        )
+        # The probe reuses the listing's *resolution* kwargs only. ``checked``
+        # is a listing-only capability flag: ``lookup_path_is_dir`` has no such
+        # parameter, and splatting it in was a real-signature TypeError the
+        # AsyncMock double could not catch.
+        probe_kwargs = {
+            k: v for k, v in file_svc.list_dir.await_args.kwargs.items()
+            if k != "checked"
+        }
+        file_svc.lookup_path_is_dir.assert_awaited_once_with(**probe_kwargs)
     else:
         file_svc.lookup_path_is_dir.assert_not_awaited()
 
@@ -134,3 +140,54 @@ async def test_list_uses_classified_non_directory_verdict_without_second_probe()
     assert json.loads(response.body)["message"] == "path must refer to a directory"
     file_svc.list_dir.assert_awaited_once()
     file_svc.lookup_path_is_dir.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_checked_listing_kwarg_conforms_to_real_service_signatures():
+    """The checked listing must survive a signature-enforcing double.
+
+    ``MagicMock(spec=...)`` rejects calls the real class cannot accept, so this
+    pins the regression where the capability flag was splatted into a dict that
+    the 400-probe also consumed — ``lookup_path_is_dir`` has no ``checked``
+    parameter, and the TypeError it raised was swallowed into a misleading 502.
+    """
+    from unittest.mock import AsyncMock, MagicMock
+
+    from agentclaw.community.core.services.resource_file_service import (
+        ResourceFileService,
+    )
+
+    upstream_request = httpx.Request("POST", "http://device.test/api/file/list")
+    svc = MagicMock(spec=ResourceFileService)
+    svc.list_dir = AsyncMock(
+        side_effect=httpx.HTTPStatusError(
+            "Device list failed",
+            request=upstream_request,
+            response=httpx.Response(400, request=upstream_request),
+        )
+    )
+    svc.lookup_path_is_dir = AsyncMock(return_value=False)
+
+    runtime_context = object()
+    bot_repo = Mock(get_by_id_and_owner=Mock(return_value={"active_engine": "aicoding"}))
+
+    response = await list_resources(
+        page=PageParams(),
+        user_id="u1",
+        owner_id="u1",
+        bot_id="bot-1",
+        path="some/path",
+        type=None,
+        request=Request({"type": "http", "headers": [], "query_string": b""}),
+        target={"runtime_context": runtime_context},
+        bot_repo=bot_repo,
+        file_svc=svc,
+    )
+
+    # With a conforming probe the 400 resolves to the "path is a file" verdict,
+    # never a swallow-induced 502.
+    assert response.status_code == 400
+    svc.list_dir.assert_awaited_once()
+    svc.lookup_path_is_dir.assert_awaited_once()
+    assert "checked" not in svc.lookup_path_is_dir.await_args.kwargs
+    assert svc.list_dir.await_args.kwargs.get("checked") is True

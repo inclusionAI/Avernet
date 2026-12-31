@@ -50,6 +50,7 @@ class StubTeClawBotPlugin(TeClawBotPlugin):
         self,
         bot_config: dict[str, Any],
         *,
+        logical_id: str | None = None,
         callback_context: DeviceCallbackContext | None = None,
     ) -> BotCreateResult | BotAsyncTaskResult:
         """Create a new bot in the in-memory store.

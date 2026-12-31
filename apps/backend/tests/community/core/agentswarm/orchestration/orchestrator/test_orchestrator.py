@@ -98,6 +98,31 @@ class TestDecisionParser:
         )
         assert result.decision.agents[0].output_schema == {"type": "object"}
 
+    def test_parses_spawn_key(self):
+        p = DecisionParser()
+        result = p.parse(
+            json.dumps({
+                "kind": "spawn_agent",
+                "agents": [{"name": "a1", "objective": "task", "key": " t01-01 "}],
+            })
+        )
+        assert result.decision.agents[0].key == "t01-01"
+        # A reply without a key stays legal: the field is optional.
+        result = p.parse(json.dumps({
+            "kind": "spawn_agent",
+            "agents": [{"name": "a1", "objective": "task"}],
+        }))
+        assert result.decision.agents[0].key == ""
+
+    def test_spawn_key_must_be_a_string(self):
+        p = DecisionParser()
+        result = p.parse(json.dumps({
+            "kind": "spawn_agent",
+            "agents": [{"name": "a1", "objective": "task", "key": 7}],
+        }))
+        assert result.decision is None
+        assert "key" in result.error
+
     def test_parses_wait(self):
         p = DecisionParser()
         result = p.parse(
@@ -394,6 +419,102 @@ class TestGuardService:
         state.last_spawn_objectives = ["do task A"]
         assert g.check_dedup(state, "do task C") is None
 
+    def test_dedup_rejects_a_reworded_objective_under_a_live_key(self):
+        # The measured failure: a re-planned objective shares no text with the
+        # original, so only the key can tell the guard this is the same job.
+        g = GuardService()
+        state = RunState(run=_mk_run())
+        state.spawned_keys = {"t01-01"}
+        ge = g.check_dedup(
+            state,
+            "Count the integers n with 0 <= n < 90,000,000 whose digits sum to 27",
+            key="T01-01",
+        )
+        assert ge is not None
+        assert ge.kind.value == "dedupe_reject"
+        assert ge.details["key"] == "T01-01"
+
+    def test_dedup_allows_a_key_whose_agent_failed(self):
+        # "Never a second worker unless the first failed": a dead key is
+        # retired work, so the replacement spawn lands.
+        g = GuardService()
+        state = RunState(run=_mk_run())
+        state.spawned_keys = {"t01-01"}
+        state.dead_keys = {"t01-01"}
+        assert g.check_dedup(state, "reworded retry", key="t01-01") is None
+
+    def test_dedup_hint_names_the_agent_to_wait_on(self):
+        g = GuardService()
+        state = RunState(run=_mk_run())
+        state.last_spawn_objectives = ["do task A"]
+        ge = g.check_dedup(
+            state, "do task A",
+            in_flight=({"name": "worker_a_1", "objective": "do task A", "key": ""},),
+        )
+        assert ge.details["in_flight_agent"] == "worker_a_1"
+        assert "wait for that agent" in ge.details["hint"]
+
+    def test_dedup_rejects_a_key_held_by_a_live_agent_even_if_untracked(self):
+        # The roster is the authority on "still running": a death that has not
+        # reached state.dead_keys yet must not let a second worker through.
+        g = GuardService()
+        state = RunState(run=_mk_run())
+        assert g.check_dedup(
+            state, "reworded", key="t01-01",
+            in_flight=({"name": "w", "objective": "other", "key": "t01-01"},),
+        ) is not None
+
+    def test_dedup_hint_matches_the_live_agent_by_key(self):
+        # The reworded objective cannot name the holder; the key can.
+        g = GuardService()
+        state = RunState(run=_mk_run())
+        state.spawned_keys = {"t01-01"}
+        ge = g.check_dedup(
+            state, "a completely different wording", key="t01-01",
+            in_flight=({"name": "worker_t01-01_ab12",
+                        "objective": "Count the integers", "key": "t01-01"},),
+        )
+        assert ge.details["in_flight_agent"] == "worker_t01-01_ab12"
+        assert "worker_t01-01_ab12 is already on it" in ge.details["hint"]
+
+    def test_dedup_rejects_a_second_copy_accepted_in_the_same_batch(self):
+        # The failure retired the objective and the key, so both dedup paths
+        # exempt it; nothing but the batch itself knows the first copy was
+        # already accepted this turn.
+        g = GuardService()
+        state = RunState(run=_mk_run())
+        state.spawned_keys = {"t01-01"}
+        state.dead_keys = {"t01-01"}
+        state.dead_objectives = {"do task a"}
+        first = {"name": "worker_t01-01_aa", "objective": "do task A",
+                 "key": "t01-01"}
+        ge = g.check_dedup(state, "do task A", key="t01-01", batch=(first,))
+        assert ge is not None
+        assert ge.details["in_flight_agent"] == "worker_t01-01_aa"
+
+    def test_dedup_rejects_a_keyless_objective_the_batch_holds(self):
+        # Without a key, the rewritten objective is the only handle, and the
+        # batch copy is what tells a genuine retry from a second dispatch.
+        g = GuardService()
+        state = RunState(run=_mk_run())
+        state.dead_objectives = {"do task a"}
+        ge = g.check_dedup(
+            state, "do task A",
+            batch=({"name": "worker_a_aa", "objective": "do task A",
+                    "key": ""},),
+        )
+        assert ge is not None
+        assert ge.details["in_flight_agent"] == "worker_a_aa"
+
+    def test_dedup_allows_a_retry_the_batch_does_not_hold(self):
+        g = GuardService()
+        state = RunState(run=_mk_run())
+        state.dead_objectives = {"do task a"}
+        assert g.check_dedup(
+            state, "do task A", key="t01-01",
+            batch=({"name": "w", "objective": "other", "key": "t01-02"},),
+        ) is None
+
     def test_name_rejects_non_catalog_name(self):
         # The PRE incident shape: "rust_coder" carries the language first
         # and matches no catalog name ("coder"/"tester"/"reviewer").
@@ -493,12 +614,13 @@ class TestGuardService:
 
 class TestOrchestrator:
     @staticmethod
-    def _mk_orchestrator(script: list[str] | None = None):
+    def _mk_orchestrator(script: list[str] | None = None, spawn_keys: bool = False):
         stub = StubLLMProvider(script=script or [])
         parser = DecisionParser()
         guards = GuardService()
         config = AgentSwarmConfig(
-            orchestration=AgentSwarmOrchestrationConfig(repair_max=2),
+            orchestration=AgentSwarmOrchestrationConfig(
+                repair_max=2, spawn_keys_enabled=spawn_keys),
         )
         return Orchestrator(llm=stub, parser=parser, guards=guards, config=config)
 
@@ -515,6 +637,75 @@ class TestOrchestrator:
         assert result["terminate"] is None
         assert len(result["spawn"]) == 1
         assert result["spawn"][0].name == "researcher1"
+
+    def test_gate_hides_keys_while_the_fleet_cannot_decode_them(self):
+        # Rollout gate: with the field off, nothing about keys reaches the
+        # model, the stored decision, or the dispatched envelope — a
+        # volunteered key is dropped rather than written.
+        script = [json.dumps({
+            "kind": "spawn_agent",
+            "agents": [{"name": "researcher1", "objective": "do task A",
+                        "key": "t01-01"}],
+        })]
+        orch = self._mk_orchestrator(script)
+        run = _mk_run()
+        state = RunState(run=run)
+        exchange: list[dict] = []
+
+        asyncio.run(orch.decide_turn(
+            run, state, lambda rid: [],
+            on_llm_exchange=lambda s, u, raw, usage, decision: exchange.append(decision),
+        ))
+
+        assert orch._system_prompt(run).find("key") == -1
+        assert "key" not in orch._build_prompt(run, state, lambda rid: [])
+        assert "key" not in exchange[0]["agents"][0]
+
+    def test_gate_on_asks_for_keys_and_keeps_them(self):
+        script = [json.dumps({
+            "kind": "spawn_agent",
+            "agents": [{"name": "researcher1", "objective": "do task A",
+                        "key": "t01-01"}],
+        })]
+        orch = self._mk_orchestrator(script, spawn_keys=True)
+        run = _mk_run()
+        state = RunState(run=run)
+
+        result = asyncio.run(orch.decide_turn(run, state, lambda rid: []))
+
+        assert result["spawn"][0].key == "t01-01"
+        assert '"key":"..."' in orch._build_prompt(run, state, lambda rid: [])
+        assert "Give every spawn a key" in orch._system_prompt(run)
+
+    def test_one_batch_retrying_the_same_failed_subtask_spawns_once(self):
+        # Both copies name a work item whose worker failed, so the objective
+        # and the key are both retired and both dedup paths let a retry
+        # through. The second copy must still be refused: its sibling was
+        # accepted in this same turn and will hold the work once dispatched.
+        orch = self._mk_orchestrator([
+            json.dumps({
+                "kind": "spawn_agent",
+                "agents": [
+                    {"name": "researcher1", "objective": "do task A",
+                     "key": "t01-01"},
+                    {"name": "researcher2", "objective": "do task A",
+                     "key": "t01-01"},
+                ],
+            }),
+        ], spawn_keys=True)
+        run = _mk_run()
+        state = RunState(run=run)
+        state.spawned_keys = {"t01-01"}
+        state.dead_keys = {"t01-01"}
+        state.dead_objectives = {"do task a"}
+
+        result = asyncio.run(orch.decide_turn(run, state, lambda rid: []))
+
+        assert [e.name for e in result["spawn"]] == ["researcher1"]
+        rejected = [g for g in result["guard_events"]
+                    if g.kind.value == "dedupe_reject"]
+        assert len(rejected) == 1
+        assert rejected[0].details["in_flight_agent"] == "researcher1"
 
     def test_finish_decision_with_results(self):
         orch = self._mk_orchestrator([
@@ -1501,6 +1692,82 @@ class TestOrchestrator:
         assert "routed_results" in system
         assert "in_flight_agents" in system
         assert "recent_guard_rejections" in system
+
+    def test_prompt_names_the_live_agents(self):
+        # A count cannot tell the model which subtasks are already being
+        # worked on, which is what made it re-dispatch them; the roster can.
+        orch = self._mk_orchestrator([], spawn_keys=True)
+        run = _mk_run()
+        state = RunState(run=run)
+        roster = (
+            {"name": "worker_t01-01_ab12", "objective": "Compute t01-01",
+             "key": "t01-01"},
+            {"name": "worker_t01-02_cd34", "objective": "Compute t01-02",
+             "key": ""},
+        )
+        prompt = orch._build_prompt(run, state, lambda rid: [],
+                                   in_flight_agents=roster)
+        assert ("in_flight=[agent='worker_t01-01_ab12' "
+                "objective='Compute t01-01' key='t01-01'; "
+                "agent='worker_t01-02_cd34' objective='Compute t01-02']") in prompt
+        assert "in_flight=[]" in orch._build_prompt(run, state, lambda rid: [])
+
+    def test_prompt_bounds_the_live_roster(self):
+        orch = self._mk_orchestrator([])
+        run = _mk_run()
+        state = RunState(run=run)
+        roster = tuple(
+            {"name": f"worker_{i}", "objective": f"o{i}", "key": f"k{i}"}
+            for i in range(30)
+        )
+        prompt = orch._build_prompt(run, state, lambda rid: [],
+                                   in_flight_agents=roster)
+        assert "worker_23" in prompt
+        assert "worker_24" not in prompt
+        assert "(6 more not shown)" in prompt
+
+    def test_decide_turn_passes_the_live_roster_to_the_prompt(self):
+        orch = self._mk_orchestrator(
+            [json.dumps({"kind": "wait", "refs": []})], spawn_keys=True)
+        run = _mk_run()
+        state = RunState(run=run)
+        asked: list[str] = []
+
+        async def getter(rid):
+            asked.append(rid)
+            return ({"name": "worker_a_1", "objective": "do task A",
+                     "key": "k1"},)
+
+        prompts: list[str] = []
+
+        def capture(system, user, raw, usage, decision):
+            prompts.append(user)
+
+        asyncio.run(orch.decide_turn(
+            run, state, lambda rid: [], on_llm_exchange=capture,
+            in_flight_getter=getter,
+        ))
+        assert asked == [run.run_id]
+        assert "agent='worker_a_1' objective='do task A' key='k1'" in prompts[0]
+
+    def test_dedup_rejects_a_reworded_objective_under_a_live_key(self):
+        # End to end: the model re-plans the objective's wording, keeps the
+        # key, and the guard drops the second worker for the same subtask.
+        orch = self._mk_orchestrator([
+            json.dumps({
+                "kind": "spawn_agent",
+                "agents": [{"name": "researcher2",
+                            "objective": "reworded: research it again",
+                            "key": "t01-01"}],
+            }),
+        ], spawn_keys=True)
+        run = _mk_run()
+        state = RunState(run=run)
+        state.spawned_keys = {"t01-01"}
+        result = asyncio.run(orch.decide_turn(run, state, lambda rid: []))
+        assert result["spawn"] == []
+        assert [ge.kind.value for ge in result["guard_events"]] == ["dedupe_reject"]
+        assert result["terminate"] is None
 
     def test_system_prompt_states_spawn_naming_rule(self):
         # Proactive prompt injection: the rule must be present BEFORE any

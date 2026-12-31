@@ -4,6 +4,7 @@ from .contracts import Runtime, Output
 from .grading import code_grade
 from .evaluation import evaluation_request
 from .transcript import build_transcript
+from .peer import freeze, peer_delivery, peer_timing
 
 
 def run(case: dict, runtime: Runtime, output: Output, judge_timeout=120, poll_interval=2):
@@ -29,11 +30,16 @@ def run(case: dict, runtime: Runtime, output: Output, judge_timeout=120, poll_in
         output.write_json('run.json', info)
         started = time.monotonic()
         timeout = case['meta']['timeout_seconds']
-        deadline_ms = int((time.time() + timeout) * 1000)
+        submitted_at = time.time()
+        deadline_ms = int((submitted_at + timeout) * 1000)
+        if info['strategy'] == 'peer_to_peer':
+            info['peer_started_ms'] = int(submitted_at * 1000)
+            runtime.metadata['peer_deadline_ms'] = deadline_ms
         info.update(runtime.submit(case['sections']['Prompt'].strip(), case['entry_member']))
         info['phase'] = 'executing'
         output.write_json('run.json', info)
         progress(f"策略: {info['strategy']}; Group: {info.get('group_id')}; Session: {info.get('session_id')}")
+        peer = info['strategy'] == 'peer_to_peer'
         deadline = started + timeout
         last_notice = None
         result['execution_status'] = 'timeout'
@@ -54,6 +60,13 @@ def run(case: dict, runtime: Runtime, output: Output, judge_timeout=120, poll_in
             if last_notice is None or now - last_notice >= 30 or status != 'running':
                 progress(f"执行状态: {status}; 已执行 {int(now - started)}s / {case['meta']['timeout_seconds']}s")
                 last_notice = now
+            if peer and status in ('idle', 'running') and (status == 'idle' or now >= deadline):
+                reason = 'window' if now >= deadline else 'idle'
+                cutoff = deadline_ms if reason == 'window' else min(int(time.time() * 1000), deadline_ms)
+                runtime.metadata.update(peer_cutoff_ms=cutoff, peer_close_reason=reason)
+                result.update(execution_status='completed', peer_close_reason=reason, peer_cutoff_ms=cutoff)
+                progress(f'P2P 收卷: {reason}；截止时间: {cutoff}')
+                break
             if status == 'completed' and now >= deadline:
                 completed_at = evidence['session'].get('completed_at')
                 if type(completed_at) is not int or completed_at <= 0:
@@ -86,6 +99,8 @@ def run(case: dict, runtime: Runtime, output: Output, judge_timeout=120, poll_in
         try:
             boundary = runtime.quiesce(result['execution_status'])
             result['evidence_stable'] = boundary.get('evidence_stable') is True
+            if boundary.get('peer_cutoff_error'):
+                progress(f"P2P 工件无法按截止时间确认，跳过评分：{boundary['peer_cutoff_error']}")
             result['cleanup'] = boundary
         except Exception as error:
             result['cleanup'] = {'quiesce_error': type(error).__name__}
@@ -98,6 +113,13 @@ def run(case: dict, runtime: Runtime, output: Output, judge_timeout=120, poll_in
                         'group_messages_complete', 'member_evidence', 'evidence_origin'):
                 if key in collected.get('summary', {}):
                     result[key] = collected['summary'][key]
+            if 'peer_cutoff_ms' in result:
+                rows = freeze(evidence['messages'], info['session_id'], result['peer_cutoff_ms'])
+                evidence['messages'] = rows
+                delivery = peer_delivery(rows, runtime.metadata)
+                result['peer_delivery'] = delivery
+                result.update(peer_timing(delivery, info['peer_started_ms'], result['peer_cutoff_ms']))
+                output.write_text('artifacts/final.md', delivery['text'] if delivery else '')
             output.write_json('evidence/session.json', evidence['session'])
             output.write_json('evidence/group-messages.json', evidence['messages'])
             transcript = collected.get('transcript')
@@ -105,6 +127,8 @@ def run(case: dict, runtime: Runtime, output: Output, judge_timeout=120, poll_in
                 transcript = build_transcript(evidence['messages'], info.get('session_id', ''))
             if not isinstance(transcript, list):
                 raise ValueError('Judge transcript must be a message list')
+            if 'peer_cutoff_ms' in result:
+                transcript = freeze(transcript, info['session_id'], result['peer_cutoff_ms'])
             output.write_json('artifacts/transcript.json', transcript)
         except Exception as error:
             result['evidence_complete'] = False
@@ -134,6 +158,10 @@ def run(case: dict, runtime: Runtime, output: Output, judge_timeout=120, poll_in
             progress('未满足正式收卷/证据条件，未评分；仍交接分析报告')
         result['report_status'] = 'awaiting_evaluation_agent'
         info.update(finished_at=time.time(), phase='finished')
+        if 'peer_cutoff_ms' in result:
+            result['bench_seconds'] = round(info['finished_at'] - info['started_at'], 3)
+            if not (result['evidence_stable'] and result['evidence_complete']):
+                result['delivery_seconds'] = None
         output.save_result(info, result)
         output.write_json('evaluation-request.json', evaluation_request(case))
         progress(f"执行={result['execution_status']}；评分={result['grading_status']}；得分={result['score'] if result['score'] is not None else '未评分'}")

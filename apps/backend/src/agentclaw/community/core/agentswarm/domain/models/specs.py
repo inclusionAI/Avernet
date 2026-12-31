@@ -35,6 +35,10 @@ class TaskEnvelope:
     output_schema: dict[str, Any]
     boundaries: str
     parent_goal: str
+    # The unit of work's identity. Objectives get reworded between turns, so
+    # text cannot decide whether two spawns are the same job; a key can. Empty
+    # means the spawn carries no key and only its objective is compared.
+    key: str = ""
 
 
 @dataclass(frozen=True)

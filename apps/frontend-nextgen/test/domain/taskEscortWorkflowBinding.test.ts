@@ -102,3 +102,21 @@ test('service: active defaults never replace a retained, unavailable or missing 
     expect(bindingVersionPolicy('service', broken, { active: null, options: [] }).allowFollow).toBe(false);
   }
 });
+
+test('service drafts retain a pending ID outside the page and require an enabled live lock for staging', () => {
+  const live = {
+    ...unconfigured,
+    versionMode: 'lock' as const,
+    primaryReleaseId: '28',
+    bindingRevision: '7',
+    bindingEnabled: 1 as const,
+  };
+  const staged = { ...live, pendingReleaseId: '32' };
+  const policy = bindingVersionPolicy('service', staged, history);
+  const draft = draftFrom(staged, policy);
+  expect(draft.releaseId).toBe('32');
+  expect(toConfig(draft, staged, policy)?.primaryReleaseId).toBe('32');
+  expect(toConfig({ ...draft, releaseId: '28' }, staged, policy)?.primaryReleaseId).toBe('28');
+  expect(toConfig({ ...draft, enabled: false }, staged, policy)).toBeNull();
+  expect(toConfig({ ...draft, releaseId: published.releaseId }, { ...live, bindingEnabled: 0 }, policy)).toBeNull();
+});

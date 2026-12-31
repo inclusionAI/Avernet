@@ -106,22 +106,6 @@ pub(super) enum SessionCommands {
         title: String,
     },
 
-    /// Complete a running chat session (driver-only).
-    ///
-    /// ServiceInvocation sessions are rejected; use `service` commands instead.
-    Complete {
-        /// Session ID (format: {group_id}:{8_hex})
-        session: String,
-
-        /// Output payload (JSON literal or @path/to/file.json)
-        #[arg(long)]
-        output: Option<String>,
-
-        /// Error message (marks the session as failed)
-        #[arg(long)]
-        error: Option<String>,
-    },
-
     /// Add a bot participant to a session.
     AddMember {
         /// Session ID (format: {group_id}:{8_hex})

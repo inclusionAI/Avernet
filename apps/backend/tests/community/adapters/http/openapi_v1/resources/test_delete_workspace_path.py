@@ -38,7 +38,9 @@ async def test_delete_uses_one_parent_listing(entry, listing_status, status, del
     calls = []
     list_route = "/api/v1/file/list" if file_system is TeclawDeviceFileSystem else "/api/file/list"
 
-    def post(route, *, json):
+    def post(route, *, json, timeout=None):
+        # ``timeout`` is the transient-read attempt budget the baas read retry
+        # passes through; deletes/listings consume it without behavior change.
         calls.append((route, json))
         request = httpx.Request("POST", f"http://device.test{route}")
         if route == "/api/file/read":

@@ -43,6 +43,7 @@ from starlette.datastructures import Headers, QueryParams, URL, UploadFile
 from starlette.requests import HTTPConnection
 from starlette.responses import Response
 
+from agentclaw.community.core.acli_clis.errors import AcliEngineUnsupportedError
 from agentclaw.community.log import get_logger
 
 logger = get_logger()
@@ -313,6 +314,37 @@ def _route_path(request: Request) -> str:
         return ""
 
 
+# Mapped 5xx answers that are a deterministic per-bot capability refusal, not a
+# server malfunction. ``AcliEngineUnsupportedError`` (501, envelope subcode
+# 501001) is "this bot's engine *type* has no acli — now and after any reload":
+# every bot on such an engine that is asked for its CLIs answers 501, so an
+# ERROR-level ``[Public 501]`` per request would surface as a recurring
+# ONLINE_ERROR for a contract-correct answer. The same way an ordinary device
+# boot window once surfaced as a spurious ERROR-level ``[Public 502]`` before
+# ``engine_runtime/relay._require_active_binding`` reframed it to the
+# contract's 409, this keeps the 501 the caller sees (the contract and the
+# ``501001`` subcode the frontend hides the CLI affordance on) while logging
+# at WARNING. The traceback still ships, so the refusal stays observable. The
+# market-unconfigured 501 (501000) stays an error: that is a deployment-wide
+# gap an operator should see and fix, not a per-bot property.
+_CAPABILITY_REFUSAL_ERRORS: tuple[type[BaseException], ...] = (AcliEngineUnsupportedError,)
+
+
+def is_public_server_error(exc: BaseException, status: int) -> bool:
+    """Whether a mapped public failure should log at ``error`` rather than ``warning``.
+
+    Level follows the status — ``5xx`` is our failure, ``4xx`` the caller's —
+    except a deterministic capability refusal that happens to be a 5xx: a 501
+    the caller can do nothing about is not an outage, so it is not an online
+    error any more than a 409 is. Used by :func:`log_public_error` and the
+    app-level backstop so a mapped error raised in a dependency keeps the same
+    level as one raised in a handler.
+    """
+    if status < 500:
+        return False
+    return not isinstance(exc, _CAPABILITY_REFUSAL_ERRORS)
+
+
 def log_public_error(
     request: Request,
     exc: BaseException,
@@ -323,19 +355,21 @@ def log_public_error(
     """Log an error the public surface converted into an enveloped response.
 
     Level follows the status: ``5xx`` is our failure (``error``), ``4xx`` is the
-    caller's (``warning``). Both carry the traceback. That is deliberate for
-    4xx too — the errors reaching this path are raised *inside* a handler by a
-    service, so the traceback is a short chain of our own frames pointing at the
-    check that rejected the request, and knowing which of a handler's four
-    ``NotFound`` raises fired is the whole question when a caller reports a 404
-    they did not expect. Routine unauthenticated traffic does not come through
-    here: the auth seam raises in a dependency, which ``app.py`` answers and
-    logs without a traceback.
+    caller's (``warning``) — except a deterministic capability refusal that
+    answers 501, which logs at ``warning`` (see :func:`is_public_server_error`).
+    Both carry the traceback. That is deliberate for 4xx too — the errors
+    reaching this path are raised *inside* a handler by a service, so the
+    traceback is a short chain of our own frames pointing at the check that
+    rejected the request, and knowing which of a handler's four ``NotFound``
+    raises fired is the whole question when a caller reports a 404 they did
+    not expect. Routine unauthenticated traffic does not come through here:
+    the auth seam raises in a dependency, which ``app.py`` answers and logs
+    without a traceback.
     """
     try:
         if params is None:
             params = recall_call_params(request)
-        log = logger.error if status >= 500 else logger.warning
+        log = logger.error if is_public_server_error(exc, status) else logger.warning
         log(
             "[Public %s] %s on %s %s route=%s params={%s}: %s",
             status,

@@ -47,6 +47,7 @@ class NoopMessageDispatcher:
         chat_metadata: dict[str, str] | None = None,
         attachments: list[Any] | None = None,
         session_pending: bool = False,
+        run_metadata: dict[str, Any] | None = None,
     ) -> None:
         logger.warning(
             "NoopMessageDispatcher.dispatch_send called: run_id=%s, "
@@ -68,6 +69,7 @@ class NoopMessageDispatcher:
         chat_metadata: dict[str, str] | None = None,
         attachments: list[Any] | None = None,
         session_pending: bool = False,
+        run_metadata: dict[str, Any] | None = None,
     ) -> AsyncIterator[StreamChunk]:
         logger.warning(
             "NoopMessageDispatcher.dispatch_send_stream called: run_id=%s, "
@@ -94,6 +96,7 @@ class NoopMessageDispatcher:
         bot_id: str = "",
         attachments: list[Any] | None = None,
         session_pending: bool = False,
+        run_metadata: dict[str, Any] | None = None,
     ) -> None:
         logger.warning(
             "NoopMessageDispatcher.dispatch_inject called: run_id=%s, "

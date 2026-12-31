@@ -88,7 +88,8 @@ def test_openapi_contract():
 
 
 @pytest.mark.asyncio
-async def test_publish_eval_env_device_count_forwarded(resource_services):
+@pytest.mark.parametrize("device_count", [3, 9, 100])
+async def test_publish_eval_env_device_count_forwarded(resource_services, device_count):
     service = Mock()
     service.eval_publish = AsyncMock(return_value={
         "success": True, "publish_id": 7, "stage": "eval", "bot_uuid": "eval-bot",
@@ -99,12 +100,12 @@ async def test_publish_eval_env_device_count_forwarded(resource_services):
     result = await publish_eval_env(
         "bot-1", 7, request, "actor", "owner", service, *resource_services,
         quality_tasks,
-        device_count=3,
+        device_count=device_count,
     )
     assert result.code == 202000
     service.eval_publish.assert_awaited_once_with(
         publish_id=7, operator="actor", biz_id=result.data.quality_task_uuid,
-        default_tag="eval", ttl_seconds=None, device_count=3, resource_spec=None,
+        default_tag="eval", ttl_seconds=None, device_count=device_count, resource_spec=None,
     )
     assert result.data.quality_task_id == 1
 

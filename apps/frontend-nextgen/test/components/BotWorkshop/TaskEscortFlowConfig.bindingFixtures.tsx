@@ -41,6 +41,7 @@ export function stubApi({
   canManageBinding = true,
   neverConfigured = false,
   lockedReleaseId,
+  pendingReleaseId,
   lockUnavailable,
   bindingEnabled = 1,
   releaseOptions = releases,
@@ -54,6 +55,7 @@ export function stubApi({
   canManageBinding?: boolean;
   neverConfigured?: boolean;
   lockedReleaseId?: string;
+  pendingReleaseId?: string | null;
   lockUnavailable?: boolean;
   bindingEnabled?: 0 | 1;
   releaseOptions?: typeof releases;
@@ -65,7 +67,14 @@ export function stubApi({
   let current: typeof allowed = neverConfigured
     ? { ...grant, bindingEnabled: null, versionMode: null, bindingRevision: null }
     : lockedReleaseId
-    ? { ...grant, bindingEnabled, versionMode: 'lock', primaryReleaseId: lockedReleaseId, lockUnavailable }
+    ? {
+        ...grant,
+        bindingEnabled,
+        versionMode: 'lock',
+        primaryReleaseId: lockedReleaseId,
+        pendingReleaseId,
+        lockUnavailable,
+      }
     : grant;
   request.mockImplementation(async (url, options) => {
     if (url === riskConfig && options?.method === 'PUT') {
@@ -75,6 +84,18 @@ export function stubApi({
       };
       if (expectedRevision !== current.bindingRevision) {
         throw new BackendRequestError('stale revision', { status: 409, apiPath: url });
+      }
+      // Service lock changes and cancellations keep the online ID and revision until confirmed traffic cutover.
+      if (
+        current.botType === 'service' &&
+        current.versionMode === 'lock' &&
+        config.bindingEnabled === current.bindingEnabled
+      ) {
+        current = {
+          ...current,
+          pendingReleaseId: config.primaryReleaseId === current.primaryReleaseId ? null : config.primaryReleaseId,
+        };
+        return { ok: true, permissionId: current.id, ...current };
       }
       current = {
         ...current,

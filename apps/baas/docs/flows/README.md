@@ -6,6 +6,7 @@ Start with [Publish Lifecycle](publish-lifecycle.md). Use these existing contrac
 - [Service-bot binding lookup and request resilience](bot-binding-lookup.md)
 - [Bot run completion and timeout callbacks](bot-run-callback.md)
 - [Caller run binding and instance-status gate](caller-run-binding.md)
+- [Standard evaluation environment routing](eval-environment-routing.md)
 - [Open API message result polling](message-result-polling.md)
 - [Run and message-admission rate-limit boundaries](rate-limit.md)
 - [Session reads and eval-environment selection](session-reads.md)

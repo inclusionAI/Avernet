@@ -60,6 +60,7 @@ from ._bot_run_utils import (
     safe_client_msg,
     strip_agent_main_prefix,
 )
+from ._eval_env_headers import eval_headers
 from ._internal_protocols import BotService
 
 if TYPE_CHECKING:
@@ -381,12 +382,7 @@ class BaasBotService(BotService):
         pool_key = conn_info.target
         headers: dict[str, str] = {"x-proxypass-token": conn_info.token}
         if chat_metadata:
-            eval_id = chat_metadata.get("eval_id")
-            if eval_id:
-                headers["X-Eval-Id"] = str(eval_id)
-            default_tag = chat_metadata.get("default_tag")
-            if default_tag:
-                headers["X-Agentclaw-Default-Tag"] = str(default_tag)
+            headers.update(eval_headers(chat_metadata))
 
         client = await self._client_pool.get(
             pool_key,
@@ -517,12 +513,7 @@ class BaasBotService(BotService):
         pool_key = conn_info.target
         headers: dict[str, str] = {"x-proxypass-token": conn_info.token}
         if chat_metadata:
-            eval_id = chat_metadata.get("eval_id")
-            if eval_id:
-                headers["X-Eval-Id"] = str(eval_id)
-            default_tag = chat_metadata.get("default_tag")
-            if default_tag:
-                headers["X-Agentclaw-Default-Tag"] = str(default_tag)
+            headers.update(eval_headers(chat_metadata))
 
         client = await self._client_pool.get(
             pool_key,
@@ -1084,12 +1075,7 @@ class BaasBotService(BotService):
             base_url = self._build_base_url(conn_info, engine_type)
         headers: dict[str, str] = {"x-proxypass-token": conn_info.token}
         if metadata:
-            eval_id = metadata.get("eval_id")
-            if eval_id:
-                headers["X-Eval-Id"] = str(eval_id)
-            default_tag = metadata.get("default_tag")
-            if default_tag:
-                headers["X-Agentclaw-Default-Tag"] = str(default_tag)
+            headers.update(eval_headers(metadata))
         return AsyncSessionClient(
             base_url=base_url,
             headers=headers,

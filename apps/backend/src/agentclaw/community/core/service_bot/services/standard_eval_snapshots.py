@@ -8,6 +8,8 @@ from typing import Any
 def public_standard_environment(environment: dict[str, Any]) -> dict[str, Any]:
     """Hide routing headers, device IDs, and infrastructure bindings from clients."""
     return {
+        **{key: environment[key] for key in ("env_name", "eval_env_id", "instance_count", "ready_instance_count")
+           if key in environment},
         "supported": bool(environment.get("supported", True)),
         "default_tag": str(environment.get("default_tag") or "eval"),
         "build_status": str(environment.get("build_status") or ""),

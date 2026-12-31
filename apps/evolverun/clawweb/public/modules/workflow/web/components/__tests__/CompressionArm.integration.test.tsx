@@ -22,7 +22,7 @@ it('labels only explicitly assigned events without inferring compression status'
   render(<QueryClientProvider client={client}><CompressionPanel flowId="demo" /></QueryClientProvider>)
 
   await screen.findByText('压缩实验分组：基线组（baseline）')
-  expect(fetch).toHaveBeenCalledWith('/api/runs/demo/compression', { credentials: 'include' })
+  expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/runs/demo/compression?limit=500', { credentials: 'include' })
   const [baseline, experiment, legacy, invalid] = screen.getAllByRole('article')
   expect(within(baseline).getByText('压缩实验分组：基线组（baseline）')).toBeInTheDocument()
   expect(within(baseline).getByText('observed')).toBeInTheDocument()

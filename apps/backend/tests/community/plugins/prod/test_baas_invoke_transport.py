@@ -76,6 +76,8 @@ def test_baas_invoke_transport_post_calls_baas_service_invoke_http():
         method="POST",
         json={"x": 1},
         tenant="team_claw",
+        # no per-call budget passed → None keeps invoke_http's own default pacing
+        timeout=None,
         # cloud baas containers reach the engine via the agentclawproxy /proxypass
         # gateway, which authenticates with x-proxypass-token (openclawToken → 401).
         auth_header="x-proxypass-token",
@@ -148,6 +150,42 @@ def test_baas_invoke_transport_propagates_request_error():
 
 
 # ── DesktopBaasInvokeTransport ───────────────────────────────────────────
+
+
+def test_post_forwards_per_call_timeout_budget_to_invoke_http():
+    """The transient-read retry's budget rides the transport all the way down.
+
+    Cloud strategy: a ``timeout`` on ``post`` reaches ``invoke_http`` (which owns
+    the budget-split semantics: ≤5 s of it may go to resolving ``http_info``).
+    """
+    from agentclaw.community.core.devices.services.baas_invoke_transport import BaasInvokeTransport
+
+    svc = MagicMock()
+    svc.invoke_http.return_value = _ok_response()
+    transport = BaasInvokeTransport(
+        bind_id=42, engine_port=20003, tenant="team_claw", baas_service=svc
+    )
+
+    transport.post("/api/file/list", json={"dir_path": "/ws"}, timeout=25.0)
+
+    assert svc.invoke_http.call_args.kwargs["timeout"] == 25.0
+
+
+def test_desktop_post_applies_timeout_only_when_a_budget_is_set():
+    """Desktop strategy: ``timeout=None`` must fall back to the client default.
+
+    In httpx ``timeout=None`` passed explicitly would DISABLE the timeout, so
+    the kwarg can only be present when a real budget was given — a regression
+    here would silently hang every non-retry call on the shared pool client.
+    """
+    transport, mock_client = _desktop()
+    mock_client.post.return_value = _ok_response()
+
+    transport.post("/api/file/read", json={"file_path": "/ws/a"})
+    assert "timeout" not in mock_client.post.call_args.kwargs
+
+    transport.post("/api/file/read", json={"file_path": "/ws/a"}, timeout=25.0)
+    assert mock_client.post.call_args.kwargs["timeout"] == 25.0
 
 
 def test_desktop_baas_invoke_transport_post_uses_self_built_url():

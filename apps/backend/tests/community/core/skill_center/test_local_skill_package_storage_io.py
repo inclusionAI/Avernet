@@ -208,10 +208,16 @@ async def test_package_exists_lists_directory_without_reading_it_as_a_file():
     )
 
     assert await storage.exists() is True
+    from agentclaw.community.core.devices.services.baas_device_filesystem import (
+        _TRANSIENT_READ_ATTEMPT_TIMEOUT_SECONDS,
+    )
     assert transport.post.call_args_list == [
         call(
             "/api/file/list",
             json={"dir_path": DIRECTORY, "recursive": False},
+            # the listing goes through the transient-read retry, so it carries
+            # the attempt-timeout budget like every other read
+            timeout=_TRANSIENT_READ_ATTEMPT_TIMEOUT_SECONDS,
         )
     ]
 

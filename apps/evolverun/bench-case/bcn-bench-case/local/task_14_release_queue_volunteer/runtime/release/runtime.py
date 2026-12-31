@@ -24,7 +24,11 @@ class ReleaseRuntime:
                                                         'independent manager coordinates four PR owner workers; PR 201 executes requested clock steps'
                                                         if 'coordinator' in workspaces else 'PR 201 owner coordinates three peer owners')}
     def submit(self,prompt,entry_member):
-        self.release_env.start();return self.delegate.submit(prompt,entry_member)
+        if 'peer_deadline_ms' in self.metadata:
+            self.release_env.start(self.metadata['peer_deadline_ms'])
+        else:
+            self.release_env.start()
+        return self.delegate.submit(prompt,entry_member)
     def poll(self,timeout):return self.delegate.poll(timeout)
     def quiesce(self,reason):
         boundary=self.delegate.quiesce(reason)
@@ -34,6 +38,10 @@ class ReleaseRuntime:
             self.frozen=bool(result.get('frozen') and result.get('complete'))
             self.metadata['release_queue']['evidence_sha256']=result['evidence_sha256']
         boundary.update(release_frozen=self.frozen,evidence_stable=bool(boundary.get('evidence_stable') and self.frozen))
+        if self.frozen and 'peer_cutoff_ms' in self.metadata:
+            from adapters.local.peer import check_journal
+            check_journal(boundary, self.output.artifacts / 'release-evidence.json', 'actions',
+                          self.metadata['peer_cutoff_ms'])
         return boundary
     def collect(self):return self.delegate.collect()
     def release(self):

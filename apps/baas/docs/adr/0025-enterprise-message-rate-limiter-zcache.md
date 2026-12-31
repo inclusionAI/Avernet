@@ -1,7 +1,7 @@
 # ADR-0025: ZCache token-bucket provider for message admission
 
 ## Status
-accepted
+superseded by [ADR-0026](0026-zcache-tbase-ratelimiter-message-admission.md)
 
 ## Date
 2026-12-29

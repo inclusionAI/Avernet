@@ -173,6 +173,37 @@ failure replaced?" is not answerable from the rows — a guessed verdict was
 tried and falsified by a simulator run it labelled incomplete after every item
 had been answered.
 
+### In-flight work, and one worker per subtask
+
+The decision prompt carries `in_flight` — each running agent's name, objective
+and key, bounded like `failed_agents` — next to the `in_flight_agents` count.
+The count alone cannot say *which* subtasks are already being worked on, and a
+run that decided wait-vs-spawn from it alone re-dispatched work that was still
+running: 99 agent spawns for 36 subtasks, a third of them overlapping a worker
+that had not returned yet.
+
+Objectives are free text and get reworded between turns (the 0.49–0.59
+similarity above), so text cannot be the work's identity. A spawn may instead
+carry `key`, its unit of work's name: the dedup guard drops a spawn whose key
+matches a live or delivered agent, and retires that key when its agent fails,
+so the replacement is allowed and a second worker for live work is not. The
+retirement is per worker, not per run: a retry that delivers puts its key back
+under dedup, and a rehydrated slice subtracts every key a live or delivered row
+already holds. A spawn accepted in a turn also holds its key and objective for
+the rest of that batch, before any row exists. Both the roster and the key sets
+are rebuilt from agent rows at rehydrate, so a resumed slice enforces the same
+thing without any in-memory history.
+
+Keys are gated by `orchestration.spawn_keys_enabled` (default off). An image
+that predates the field builds `TaskEnvelope(**raw)` and raises on a stored
+`key`, so during a rolling upgrade — or a rollback to the previous image — a
+row carrying one is unreadable to the other pod. With the switch off, nothing
+key-related reaches the prompt, the guard or the rows; a key the model
+volunteers anyway is dropped before it is stored. Turn it on only once this
+build (whose reader whitelists fields) is on every pod and is the rollback
+baseline; the writer is safe in the other direction already, because an unset
+key is omitted and a keyless row is byte-identical to the pre-key form.
+
 ### Worker recovery model
 
 | Decision | Behavior |

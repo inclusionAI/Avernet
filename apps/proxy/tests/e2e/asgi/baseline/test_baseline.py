@@ -67,6 +67,9 @@ class TestBaselineLifecycle:
         assert client.get("/proxypass/ARCA_1").status_code == 401
 
     def test_proxypass_accepts_valid_token(self, client, jwt_secret: str) -> None:
-        token = _sign(jwt_secret, {"sub": "u1", "exp": time.time() + 3600})
+        token = _sign(
+            jwt_secret,
+            {"sub": "u1", "target": "ARCA_1", "exp": time.time() + 3600},
+        )
         resp = client.get("/proxypass/ARCA_1", headers={"X-PROXYPASS-TOKEN": token})
-        assert resp.status_code != 401
+        assert resp.status_code not in (401, 403)

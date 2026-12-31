@@ -218,6 +218,33 @@ class TestSizeCaps:
         assert parse.decision is None
         assert parse.error is not None and "parent_goal" in parse.error
 
+    def test_oversized_key_rejected(self):
+        agent = {"name": "a", "objective": "o", "key": "k" * (MAX_FIELD_CHARS + 1)}
+        parse = DecisionParser().parse(_spawn([agent]))
+        assert parse.decision is None
+        assert parse.error is not None and "key" in parse.error
+
+    def test_non_string_key_rejected(self):
+        agent = {"name": "a", "objective": "o", "key": ["t01-01"]}
+        parse = DecisionParser().parse(_spawn([agent]))
+        assert parse.decision is None
+        assert parse.error is not None and "key" in parse.error
+
+    def test_falsy_non_string_key_rejected(self):
+        # `key or ""` would have silently turned these into "no key" and
+        # skipped the type check, letting a non-string through as absent.
+        for value in (0, False, [], {}):
+            agent = {"name": "a", "objective": "o", "key": value}
+            parse = DecisionParser().parse(_spawn([agent]))
+            assert parse.decision is None, value
+            assert parse.error is not None and "key" in parse.error, value
+
+    def test_null_key_is_the_same_as_no_key(self):
+        agent = {"name": "a", "objective": "o", "key": None}
+        parse = DecisionParser().parse(_spawn([agent]))
+        assert parse.decision is not None
+        assert parse.decision.agents[0].key == ""
+
 
 class TestOutputSchemaValidation:
     """output_schema becomes a jsonschema validator key downstream (D42):

@@ -13,7 +13,7 @@ vi.mock('../../api/hooks', () => ({
   useAnalyzeRun: () => ({ isPending: false }), useResetAnalysisRun: () => ({ isPending: false }),
   useAnalysisProgress: () => ({}), useRunEvolutionAnalysis: () => ({ data: null, isLoading: false, refetch: vi.fn() }),
 }))
-vi.mock('@avernet/clawweb-shared/web/api/hooks', () => ({ useFlowApprovals: () => ({ data: { items: [] } }) }))
+vi.mock('@avernet/clawweb-shared/web/api/hooks', () => ({ useFlowApprovals: () => ({ data: { items: [] } }), useWorkflowAccess: () => ({ data: { workflowId: 'wf-access', canView: true, canEdit: true, canExecute: true, canDeploy: true }, isFetched: true }) }))
 vi.mock('../../components/RunSummaryHeader', () => ({ default: () => null }))
 vi.mock('../../components/NodeExecutionList', () => ({ default: ({ nodes, renderSubworkflowLinks, workflowSpec }: any) => <div><span>规格 {workflowSpec?.nodes?.map((n: any) => n.id).join(',') ?? '无'}</span>{nodes.filter((n: any) => n.executor_type === 'subworkflow').map((n: any) => <div key={n.node_id}>{renderSubworkflowLinks(n)}</div>)}</div> }))
 vi.mock('../../components/RunDagView', () => ({ default: ({ specNodes }: any) => <div>DAG: {specNodes.map((node: any) => node.id).join(',')}</div> }))

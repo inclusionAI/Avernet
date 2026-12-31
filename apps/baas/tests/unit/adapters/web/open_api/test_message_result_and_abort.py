@@ -363,6 +363,33 @@ class TestAbortMessage:
         )
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("target", [{"eval_env_id": "a"}, {}])
+    async def test_eval_abort_targets_only_the_stored_message_run(self, target):
+        """Stored eval metadata never widens the exact-run cancellation."""
+        record = _make_run_record(
+            metadata={
+                "bot_options": {"lifecycle_stage": "eval"},
+                "default_tag": "eval",
+                "session_id": "shared",
+                **target,
+            }
+        )
+        service = self._make_abort_service(
+            BotRunAbortResult(aborted=True, aborted_run_ids=["msg-001"])
+        )
+        with patch(
+            "secbaas.community.adapters.web.routers.open_api.message_router.validate_policy",
+            return_value=record.bot_id,
+        ):
+            await abort_message(
+                message_id="msg-001",
+                api_key_record=_make_api_key_record(),
+                bot_runner=self._make_runner(record),
+                bot_run_abort_service=service,
+            )
+        service.abort_by_run_id.assert_awaited_once_with(record.bot_id, "msg-001")
+
+    @pytest.mark.asyncio
     async def test_not_aborted_returns_aborted_false(self):
         """A completion race leaves aborted=false with no run IDs."""
         api_key = _make_api_key_record()

@@ -16,18 +16,15 @@ from avernet_e2e.marker import e2e_case
     ],
     summary="Update a named agent under optimistic concurrency and reconcile its live row with version history",
 )
-def test_definition_history(backend_client, resource_registry, e2e_recorder):
+def test_definition_history(signed_api, resource_registry, e2e_recorder):
     root = "/openapi/v1/agentswarm/agent/definitions"
-    owner = "owner-" + e2e_recorder.case_run_id
+    call, _owner = signed_api
 
     def command(action, payload, status=200):
-        response = backend_client.post(
-            root + "/" + action,
-            params={"tenant": "avernet"},
-            headers={"x-user-id": owner},
-            json=payload,
+        response = call(
+            "POST", root + "/" + action, status,
+            body=payload, query={"tenant": "avernet"}, raw=True,
         )
-        assert response.status_code == status, (action, response.status_code)
         return response.json()
 
     spec = {
@@ -51,6 +48,11 @@ def test_definition_history(backend_client, resource_registry, e2e_recorder):
         "instructions": "Review the revised draft",
     }
     current = command("update", change)
+    e2e_recorder.expect(
+        "revision allocates its own row",
+        current["definition_row_id"] != first["definition_row_id"],
+        True,
+    )
     command("update", change, 409)
     e2e_recorder.expect(
         "winning revision", command("get", key)["instructions"], change["instructions"]
@@ -75,15 +77,15 @@ def test_definition_history(backend_client, resource_registry, e2e_recorder):
     covers=["POST /openapi/v1/agentswarm/runs", "GET /openapi/v1/agentswarm/runs"],
     summary="Refuse a Bot-agent run without its passport source before allocating a run",
 )
-def test_missing_identity_cannot_start(backend_client, resource_registry, e2e_recorder):
+def test_missing_identity_cannot_start(signed_api, resource_registry, e2e_recorder):
     root = "/openapi/v1/agentswarm/runs"
     key = "unresolved-" + e2e_recorder.case_run_id
     query = {"tenant": "avernet"}
-    headers = {"x-user-id": key}
+    call, _owner = signed_api
 
     def matches():
-        response = backend_client.get(
-            root, params={**query, "keyword": key}, headers=headers
+        response = call(
+            "GET", root, actor=key, query={**query, "keyword": key}, raw=True,
         )
         response.raise_for_status()
         return response.json()["items"]
@@ -95,7 +97,7 @@ def test_missing_identity_cannot_start(backend_client, resource_registry, e2e_re
         "idempotency_key": key,
     }
     e2e_recorder.expect("initial run inventory", matches(), [])
-    result = backend_client.post(root, json=body, headers=headers)
+    result = call("POST", root, None, actor=key, body=body, raw=True)
     e2e_recorder.expect(
         "identity source required",
         (result.status_code, "identity_bot_id" in result.json()["error"]),

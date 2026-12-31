@@ -4,6 +4,7 @@ import { createContext, useContext, type ReactNode } from 'react';
 import { WorkflowRunCard } from './index';
 
 type CardContext = {
+  ready?: boolean;
   authenticatedUserId?: string | null;
   conversationKey: string;
   onOpenWorkflowRun?: (reference: WorkflowRunReference) => void;

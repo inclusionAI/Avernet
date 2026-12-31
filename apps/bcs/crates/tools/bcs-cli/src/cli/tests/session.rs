@@ -1,4 +1,4 @@
-use super::{Cli, Commands, ErrorKind, Parser, SessionCommands, TempDir, parse_json_arg};
+use super::{Cli, Commands, ErrorKind, Parser, SessionCommands};
 
 // ------------------------------------------------------------------
 // session subcommand parse tests
@@ -231,68 +231,15 @@ fn test_session_patch_parses_args() {
 }
 
 #[test]
-fn test_session_complete_parses_args() {
-    // with --output and --error
-    let cli = Cli::try_parse_from([
-        "bcs-cli",
-        "session",
-        "complete",
-        "g-1:aabb0011",
-        "--output",
-        r#"{"summary":"ok"}"#,
-        "--error",
-        "timeout",
-    ])
-    .unwrap();
-
-    match cli.command {
-        Commands::Session {
-            command:
-                SessionCommands::Complete {
-                    session,
-                    output,
-                    error,
-                },
-            ..
-        } => {
-            assert_eq!(session, "g-1:aabb0011");
-            assert_eq!(output.as_deref(), Some(r#"{"summary":"ok"}"#));
-            assert_eq!(error.as_deref(), Some("timeout"));
-        }
-        _ => panic!("expected session complete command"),
+fn retired_status_commands_are_rejected() {
+    for args in [
+        &["bcs-cli", "group-status", "--group", "g", "--status", "completed"][..],
+        &["bcs-cli", "terminate-group", "--group", "g"],
+        &["bcs-cli", "session", "complete", "g-1:aabb0011"],
+    ] {
+        let error = Cli::try_parse_from(args).err().unwrap();
+        assert_eq!(error.kind(), ErrorKind::InvalidSubcommand);
     }
-
-    // minimal (no optional args)
-    let cli2 = Cli::try_parse_from(["bcs-cli", "session", "complete", "g-1:aabb0011"]).unwrap();
-
-    match cli2.command {
-        Commands::Session {
-            command: SessionCommands::Complete { output, error, .. },
-            ..
-        } => {
-            assert!(output.is_none());
-            assert!(error.is_none());
-        }
-        _ => panic!("expected session complete command"),
-    }
-}
-
-#[test]
-fn test_session_complete_output_parse_json_arg() {
-    // parse_json_arg: JSON literal
-    let val = parse_json_arg(r#"{"summary":"ok"}"#).unwrap();
-    assert_eq!(val["summary"], "ok");
-
-    // parse_json_arg: @file
-    let dir = TempDir::new().unwrap();
-    let file_path = dir.path().join("output.json");
-    std::fs::write(&file_path, r#"{"result":42}"#).unwrap();
-    let at_arg = format!("@{}", file_path.display());
-    let val2 = parse_json_arg(&at_arg).unwrap();
-    assert_eq!(val2["result"], 42);
-
-    // parse_json_arg: bare @ is an error
-    assert!(parse_json_arg("@").is_err());
 }
 
 #[test]

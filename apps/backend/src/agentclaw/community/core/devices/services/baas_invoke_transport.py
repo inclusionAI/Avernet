@@ -104,7 +104,16 @@ class BaasTransport(Protocol):
     """
 
     @abstractmethod
-    def post(self, path: str, *, json: Any | None = None) -> httpx.Response: ...
+    def post(
+        self,
+        path: str,
+        *,
+        json: Any | None = None,
+        timeout: float | None = None,
+    ) -> httpx.Response: ...
+    # ``timeout`` is the per-call budget the transient-read retry passes so the
+    # whole call (attempt + backoff + attempt) stays below the ~60 s gateway cut;
+    # ``None`` keeps each strategy's own default for every other caller.
 
     @abstractmethod
     def post_multipart(
@@ -221,8 +230,17 @@ class BaasInvokeTransport(BaasTransport):
             )
         return response
 
-    def post(self, path: str, *, json: Any | None = None) -> httpx.Response:
-        return self._invoke("POST", path, json=json)
+    def post(
+        self,
+        path: str,
+        *,
+        json: Any | None = None,
+        timeout: float | None = None,
+    ) -> httpx.Response:
+        # ``invoke_http`` already owns per-call budget semantics: it spends at
+        # most 5 s of ``timeout`` resolving ``http_info`` and gives the rest to
+        # the container call, and ``None`` means "use the service defaults".
+        return self._invoke("POST", path, json=json, timeout=timeout)
 
     def get(self, path: str) -> httpx.Response:
         return self._invoke("GET", path)
@@ -278,9 +296,20 @@ class DesktopBaasInvokeTransport(BaasTransport):
         self._headers = headers
         self._client = client
 
-    def post(self, path: str, *, json: Any | None = None) -> httpx.Response:
+    def post(
+        self,
+        path: str,
+        *,
+        json: Any | None = None,
+        timeout: float | None = None,
+    ) -> httpx.Response:
+        # httpx only falls back to the client's default when the kwarg is
+        # *absent* — passing ``timeout=None`` explicitly would disable the
+        # timeout entirely — so the kwarg is added exactly when a budget is set.
+        request_kwargs: dict[str, float] = {} if timeout is None else {"timeout": timeout}
         return self._client.post(
-            self._invoke_url(path), json=json, headers=self._headers
+            self._invoke_url(path), json=json, headers=self._headers,
+            **request_kwargs,
         )
 
     def get(self, path: str) -> httpx.Response:

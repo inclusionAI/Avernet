@@ -8,7 +8,7 @@
 
 **Tech Stack:** FastAPI, Python, Injector, typed `HttpClient`, SQLAlchemy ORM, pytest.
 
-**Spec:** `spec/pipeline/openapi-bot-public-bcs-join/001-spec-output.md`
+**Spec:** `docs/specs/pipeline/openapi-bot-public-bcs-join/001-spec-output.md`
 
 ## Global Constraints
 
@@ -122,8 +122,8 @@ Expected: PASS.
 - Modify: `src/backend/tests/community/endpoints/test_openapi_bot_public_catalog.py`
 - Modify: `src/backend/docs/openapi-v1/bot-public-catalog-api.zh-CN.md`
 - Modify: `src/backend/docs/openapi-v1/README.md`
-- Modify: `spec/pipeline/openapi-bot-public-bcs-join/001-spec-output.md`
-- Modify: `spec/pipeline/openapi-bot-public-bcs-join/002-code-report.md`
+- Modify: `docs/specs/pipeline/openapi-bot-public-bcs-join/001-spec-output.md`
+- Modify: `docs/specs/pipeline/openapi-bot-public-bcs-join/002-code-report.md`
 - Modify: `/Users/helloworld/Desktop/codes/teamclaw/log.md`
 
 **Interfaces:**

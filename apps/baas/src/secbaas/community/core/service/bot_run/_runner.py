@@ -60,11 +60,17 @@ from ._bot_run_utils import (
 )
 from ._bot_service_selector import BotServiceSelector
 from ._engine_adapter_registry import BotEngineAdapterRegistry
+from ._eval_env_headers import (
+    binding_target,
+    can_notify_eval_abort,
+    check_existing_run,
+)
 from ._internal_protocols import BotService, MessageDispatcher
 from ._run_outcome import record_deliver_failure
 
 if TYPE_CHECKING:
     from secbaas.community.api.config_manage import SystemConfigManageService
+    from secbaas.community.core.repository.bot_run_queue import BotRunQueueRepository
     from secbaas.community.spi.bot.engine_adapter import BotEngineAdapter
 
 logger = get_logger("core-bot-run")
@@ -107,9 +113,11 @@ class BotRunner:
         eval_session_log: EvalSessionLog,
         default_request_timeout: float = 30.0,
         engine_adapter_registry: BotEngineAdapterRegistry | None = None,
+        queue_repository: BotRunQueueRepository | None = None,
     ):
         self._bot_service_selector = bot_service_selector
         self._run_repository = run_repository
+        self._queue_repository = queue_repository
         self._bot_service_plugin = bot_service_plugin
         self._binding_resolver = binding_resolver
         self._dispatchers = dispatchers
@@ -179,19 +187,9 @@ class BotRunner:
         # 1. 幂等检查
         existing_run = self._check_idempotency(run_id=message_id)
         if existing_run is not None:
-            actual_session_id = extract_session_id_from_record(existing_run)
-            if isinstance(actual_session_id, str) and actual_session_id.strip():
-                return message_id, actual_session_id
-            # The stored run carries no usable session (for example it failed
-            # before one was created). Report the miss instead of fabricating
-            # an empty-session success; callers treat None as "no session".
-            logger.warning(
-                "[runner.inject_message] existing run has no usable session: "
-                "run_id=%s status=%s",
-                message_id,
-                getattr(existing_run, "status", None),
+            return message_id, self._existing_session(
+                existing_run, metadata, "inject_message"
             )
-            return message_id, None
 
         # 2. DB-first: 入库（统一 caller token 剥离，原 metadata 只留内存链路）
         self._insert_run(
@@ -265,6 +263,7 @@ class BotRunner:
                 bot_id=bot_id,
                 attachments=attachments,
                 session_pending=session_pending,
+                run_metadata=metadata,
             )
         except Exception as e:
             self._mark_run_failed(message_id, e)
@@ -333,19 +332,9 @@ class BotRunner:
         # 1. 幂等检查
         existing_run = self._check_idempotency(run_id=message_id)
         if existing_run is not None:
-            actual_session_id = extract_session_id_from_record(existing_run)
-            if isinstance(actual_session_id, str) and actual_session_id.strip():
-                return message_id, actual_session_id
-            # The stored run carries no usable session (for example it failed
-            # before one was created). Report the miss instead of fabricating
-            # an empty-session success; routers map None to a business error.
-            logger.warning(
-                "[runner.deliver_message] existing run has no usable session: "
-                "run_id=%s status=%s",
-                message_id,
-                getattr(existing_run, "status", None),
+            return message_id, self._existing_session(
+                existing_run, metadata, "deliver_message"
             )
-            return message_id, None
 
         # 2. DB-first: 入库（统一 caller token 剥离，原 metadata 只留内存链路）
         self._insert_run(
@@ -451,6 +440,7 @@ class BotRunner:
                 chat_metadata=chat_metadata,
                 attachments=attachments,
                 session_pending=session_pending,
+                run_metadata=metadata,
             )
         except Exception as e:
             self._mark_run_failed(message_id, e)
@@ -615,6 +605,7 @@ class BotRunner:
                     chat_metadata=chat_metadata,
                     attachments=attachments,
                     session_pending=session_pending,
+                    run_metadata=metadata,
                 )
         except Exception as e:
             self._mark_run_failed(message_id, e)
@@ -749,6 +740,9 @@ class BotRunner:
         Args:
             session_id: 会话 ID（优先使用 run 记录中持久化的实际 session_id）
             run_id: 本次取消的 run ID
+
+        评测环境的 run 以队列快照中的运行目标为准：仅当当前解析到的 binding
+        与入队时一致才通知 engine，避免把取消发到重建后的运行时。
         """
         if not run_id:
             logger.warning("[runner.abort] missing run_id, skip engine notify")
@@ -774,6 +768,11 @@ class BotRunner:
             # 使用统一 binding 解析入口；lifecycle_stage 由 metadata[bot_options]
             # 自动提取，与正常 deliver_message/chat 路径保持一致。
             binding_info = await self._resolve_binding(bot_id=bot_id, metadata=metadata)
+            target = binding_target(metadata, binding_info)
+            if target and not can_notify_eval_abort(
+                self._queue_repository, run_id, target
+            ):
+                return
         except Exception as e:
             logger.warning(
                 "[runner.abort] binding resolution failed: run_id=%s bot_id=%s %s",
@@ -1275,6 +1274,23 @@ class BotRunner:
             and self._engine_adapter_registry.has(engine_type)
         ):
             return self._engine_adapter_registry.get(engine_type)
+        return None
+
+    @staticmethod
+    def _existing_session(existing_run, metadata, scope):
+        check_existing_run(getattr(existing_run, "metadata", None), metadata)
+        session_id = extract_session_id_from_record(existing_run)
+        if isinstance(session_id, str) and session_id.strip():
+            return session_id
+        # The stored run carries no usable session (for example it failed
+        # before one was created). Report the miss instead of fabricating
+        # an empty-session success; callers/routers treat None as a miss.
+        logger.warning(
+            "[runner.%s] existing run has no usable session: run_id=%s status=%s",
+            scope,
+            getattr(existing_run, "run_id", None),
+            getattr(existing_run, "status", None),
+        )
         return None
 
     def _check_idempotency(

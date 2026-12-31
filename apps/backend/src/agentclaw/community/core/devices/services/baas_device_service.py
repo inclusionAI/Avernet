@@ -8,7 +8,11 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Protocol, override
 
 from agentclaw.community.core.bot_management.engines import resolve_provisioning
-from agentclaw.community.core.devices.errors import DeviceServiceError, DeviceUnavailableError
+from agentclaw.community.core.devices.errors import (
+    DeviceNotFoundError,
+    DeviceServiceError,
+    DeviceUnavailableError,
+)
 from agentclaw.community.core.devices.models import (
     AllocatedDevice,
     DeviceConnectionInfo,
@@ -36,7 +40,10 @@ from agentclaw.community.core.devices.services.baas_container_init import (
 from agentclaw.community.core.devices.services.baas_exec_shell import execute_baas_shell_command
 from agentclaw.community.core.devices.services import baas_publish_lifecycle
 from agentclaw.community.core.devices.services.a2a_proxy_connection import resolve_proxy_face
-from agentclaw.community.core.devices.services.baas_connection_guard import fetch_baas_ws_info
+from agentclaw.community.core.devices.services.baas_connection_guard import (
+    fetch_baas_ws_info,
+    validate_binding_env,
+)
 from agentclaw.community.core.devices.services.baas_template_resolver import (
     BaasTemplateResolveError,
     BaasTemplateResolverProtocol,
@@ -849,10 +856,16 @@ class BaasDeviceService(DeviceService):
         """
         logger.info(f"[BaasDeviceService.get_device_connection] Getting connection for binding_id={binding_id}, device_uuid={device_uuid}")
 
+        record = self._repo.get_by_id(binding_id)
+        if record is None:
+            raise DeviceNotFoundError(f"binding {binding_id} not found")
+        validate_binding_env(binding_id, record)
+        bot = self._authorize_connection_access(record, operator)
+
         ws_info = fetch_baas_ws_info(
             baas_service=self._baas_service,
             binding_id=binding_id,
-            record=self._repo.get_by_id(binding_id),
+            record=record,
             operator=operator,
             device_uuid=device_uuid,
             ws_conn_mode=ws_conn_mode,
@@ -863,7 +876,6 @@ class BaasDeviceService(DeviceService):
 
         # 判断连接类型：桌面 bot 返回 "desktop"，服务 bot 返回 "baas"
         conn_type = "baas"
-        bot = self._resolve_bot_by_binding_id(binding_id)
         if bot and bot.get("bot_type") == "desktop":
             conn_type = "desktop"
 
@@ -959,7 +971,8 @@ class BaasDeviceService(DeviceService):
         if binding is None:
             return None
 
-        bolt_id = binding.device_props.get("bolt_id", "") if binding.device_props else ""
+        props = binding.device_props or {}
+        bolt_id = props.get("bolt_id") or props.get("bot_id") or ""
         if not bolt_id:
             return None
 

@@ -121,6 +121,51 @@ async def test_mixed_projection_with_only_mcp_pending_does_not_ensure_skill_reco
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "method",
+    ["project", "apply_plan"],
+)
+async def test_deterministic_plan_error_does_not_enqueue_recovery(method) -> None:
+    from agentclaw.community.core.skill_center.runtime_resolver import (
+        RuntimeNameConflictError,
+    )
+
+    delegate = MagicMock()
+    setattr(
+        delegate,
+        method,
+        AsyncMock(
+            side_effect=RuntimeNameConflictError(
+                "duplicate managed target: skill-validator"
+            )
+        ),
+    )
+    recovery = MagicMock()
+    projector = RecoveringBotRuntimeProjector(
+        delegate=delegate,
+        recovery=recovery,
+    )
+    kwargs = {
+        "scope": ProjectionScope(skills=True),
+        "bot_id": "desktop-1",
+        "owner_id": "owner-1",
+    }
+    if method == "apply_plan":
+        kwargs = {
+            "scope": ProjectionScope(skills=True),
+            "plan": MagicMock(bot_id="desktop-1", owner_id="owner-1"),
+        }
+
+    with pytest.raises(RuntimeNameConflictError, match="duplicate managed target"):
+        await getattr(projector, method)(**kwargs)
+
+    # A non-retryable name conflict cannot be repaired by re-projecting the
+    # same desired state, so the decorator must not enqueue a recovery task
+    # that would re-resolve the identical conflict on every attempt.
+    recovery.ensure.assert_not_called()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("method", ["project", "apply_plan"])
 async def test_skill_projection_exception_ensures_then_preserves_error(method) -> None:
     delegate = MagicMock()

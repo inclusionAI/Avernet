@@ -43,27 +43,85 @@ class GuardService:
             )
         return None
 
-    def check_dedup(self, state: RunState, objective: str) -> GuardEvent | None:
+    def check_dedup(self, state: RunState, objective: str, key: str = "",
+                    in_flight: tuple[dict[str, str], ...] = (),
+                    batch: tuple[dict[str, str], ...] = (),
+                    ) -> GuardEvent | None:
         # Dedup exists to stop a SECOND dispatch of work already in flight (or
         # already delivered). An agent that failed never dispatched a result
         # and never will, so its objective is unfinished work, not a
         # duplicate — re-spawning it is the retry the orchestrator owes the
-        # goal. state.dead_objectives is exactly that retired set.
+        # goal. state.dead_objectives/state.dead_keys are exactly that retired
+        # set. The key is the identity that survives rewording: a re-planned
+        # objective reads nothing like the original, so only a caller-supplied
+        # key can say "this is the same job".
+        #
+        # `batch` is what this turn has already accepted: those spawns hold
+        # their work from the moment they are accepted, even though no row
+        # exists until the handler dispatches them.
+        roster = in_flight + batch
+        normalized_key = normalize_objective(key)
         normalized = normalize_objective(objective)
+        live_keys = {normalize_objective(a.get("key")) for a in roster
+                     if a.get("key")}
+        if normalized_key and (
+                normalized_key in live_keys
+                or (normalized_key in state.spawned_keys
+                    and normalized_key not in state.dead_keys)):
+            return self._dedupe_reject(state, objective, key, roster,
+                                       "a spawn with this key is live or done")
+        if normalized and normalized in {
+                normalize_objective(a.get("objective", "")) for a in roster}:
+            # The objective below is exempt once its worker failed, so a live
+            # or just-accepted holder is the only thing standing between one
+            # failure and two workers for it.
+            return self._dedupe_reject(state, objective, key, roster,
+                                       "this objective is live or done")
         if normalized in state.dead_objectives:
             return None
         if normalized in [normalize_objective(o)
                           for o in state.last_spawn_objectives]:
-            return GuardEvent(
-                id=EventId(_gen_id()),
-                run_id=state.run.run_id,
-                tenant=state.run.tenant,
-                agent_id=None,
-                kind=GuardKind.DEDUPE_REJECT,
-                details={"objective": objective},
-                created_at=EpochMillis(_now_ms()),
-            )
+            return self._dedupe_reject(state, objective, key, roster,
+                                       "this objective is live or done")
         return None
+
+    @staticmethod
+    def _dedupe_reject(state: RunState, objective: str, key: str,
+                       roster: tuple[dict[str, str], ...],
+                       reason: str) -> GuardEvent:
+        # Name the agent to wait on: a rejection the orchestrator cannot act
+        # on just gets re-emitted next turn. The key outlives rewording, so it
+        # is the stronger match; the objective only helps when no key was sent.
+        normalized_key = normalize_objective(key)
+        normalized = normalize_objective(objective)
+
+        def is_holder(a: dict[str, str]) -> bool:
+            if normalized_key and a.get("key") and \
+                    normalize_objective(a["key"]) == normalized_key:
+                return True
+            return bool(normalized) and \
+                normalize_objective(a.get("objective")) == normalized
+
+        holder = next((a.get("name", "") for a in roster if is_holder(a)), "")
+        details = {"objective": objective, "reason": reason}
+        if key:
+            details["key"] = key
+        if holder:
+            details["in_flight_agent"] = holder
+            details["hint"] = (f"{holder} is already on it; wait for that "
+                               "agent instead of dispatching a second one")
+        else:
+            details["hint"] = ("this work is already dispatched or delivered; "
+                               "wait for its result instead of re-spawning it")
+        return GuardEvent(
+            id=EventId(_gen_id()),
+            run_id=state.run.run_id,
+            tenant=state.run.tenant,
+            agent_id=None,
+            kind=GuardKind.DEDUPE_REJECT,
+            details=details,
+            created_at=EpochMillis(_now_ms()),
+        )
 
     def check_name(self, state: RunState, envelope) -> GuardEvent | None:
         """A spawn name must be catalog-derived: exact match, or the

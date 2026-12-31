@@ -202,3 +202,17 @@ def test_compose_stored_arca_no_config_artifact_is_none():
     seam, _ = _ext_state()
     delivery = seam.compose_stored({"migration_path": "/tmp/m"}, PublishStage.ONLINE)
     assert delivery.config_artifact is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("old_ext", [None, {"bot_id": "source", "owner_id": "owner"}])
+def test_eval_zone_tags_teclaw_delivery_even_if_frozen_artifact_predates_stage(old_ext):
+    seam, _ = _ext_state()
+    artifact = {"engine_type": "teclaw", "version": 1}
+    if old_ext is not None:
+        artifact["engine_ext"] = old_ext.copy()
+    delivery = seam.compose_eval_delivery(
+        _record({"config_artifact": artifact}), default_tag="eval", device_provider=TECLAW_DEVICE_PROVIDER,
+    )
+    assert delivery.config_artifact["engine_ext"] == {**(old_ext or {}), "stage": "eval", "default_tag": "eval"}
+    assert artifact.get("engine_ext") == old_ext

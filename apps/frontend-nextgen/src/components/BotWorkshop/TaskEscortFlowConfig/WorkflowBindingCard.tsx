@@ -9,9 +9,11 @@ import { Switch } from '@/components/ui/Switch';
 import type { BotServiceMode } from '@/domain/botWorkshop';
 import {
   canUseBindingRelease,
+  changesServiceLock,
   draftFrom,
   retainedLockId,
   toConfig,
+  unchangedServiceLock,
   type BindingDraft,
   type WorkflowBindingConfig,
   type WorkflowBindingReleaseLabel,
@@ -67,7 +69,16 @@ export default function WorkflowBindingCard({
   const locked = permission?.versionMode === 'lock';
   const lockedReleaseId = retainedLockId(permission);
   const primary = releases.find((release) => release.releaseId === lockedReleaseId);
+  const serviceBot = permission?.botType === 'service';
+  const serviceLock = serviceBot && lockedReleaseId !== null;
+  const pendingId = permission?.pendingReleaseId ?? null;
+  const pending = releases.find((release) => release.releaseId === pendingId);
   const retainedReleaseId = primary ? null : lockedReleaseId;
+  const liveLabel = primary ? releaseLabel(primary) : `发布 ${permission?.primaryReleaseId ?? '未知'}`;
+  const pendingLabel = pending ? releaseLabel(pending) : `发布 ${pendingId}`;
+  const hasPending = Boolean(pendingId);
+  const enabled = permission?.bindingEnabled === 1 && !permission.lockUnavailable;
+  const online = serviceLock && enabled;
   const releasePlaceholder =
     state.releases.kind === 'loading'
       ? '正在读取发布列表…'
@@ -77,9 +88,7 @@ export default function WorkflowBindingCard({
       ? '请选择已发布版本'
       : '没有可选的发布版本';
   const newest = releases[0];
-  const hasNewRelease = Boolean(primary && newest && newest.deployNumber > primary.deployNumber);
-  const enabled = permission?.bindingEnabled === 1 && !permission.lockUnavailable;
-  const serviceBot = permission?.botType === 'service';
+  const hasNewRelease = Boolean(primary && newest && newest.deployNumber > (pending ?? primary).deployNumber);
   const needsLock = serviceBot && history !== null && !allowFollow && permission?.versionMode === 'follow';
   const canEdit =
     editable &&
@@ -88,10 +97,16 @@ export default function WorkflowBindingCard({
     !state.saveError &&
     !state.saving &&
     (allowFollow || Boolean(lockedReleaseId) || releases.length > 0);
-  const config = draft ? toConfig(draft, permission, policy) : null;
+  const changingLock = Boolean(permission && draft?.releaseId && changesServiceLock(permission, draft.releaseId));
+  const selection = draft ? toConfig(draft, permission, policy) : null;
+  const config = permission && selection && unchangedServiceLock(permission, selection) ? null : selection;
   const serviceHint =
     !serviceBot || !policy.typeMatches
       ? null
+      : online
+      ? '保存只会暂存所选版本，线上版本保持不变。待发布版本仅在确认切流后生效。'
+      : serviceLock
+      ? '请先启用原锁定版本并保存，再选择其他版本。'
       : !history
       ? '工作流发布情况尚未确认，服务 Bot 暂不能跟随默认运行版本。'
       : allowFollow
@@ -112,7 +127,7 @@ export default function WorkflowBindingCard({
     state.releases.kind === 'error' && state.releases.message !== permissionHint ? state.releases.message : null;
 
   function toggle(checked: boolean) {
-    if (!canEdit || permission?.lockUnavailable) return;
+    if (!canEdit || permission?.lockUnavailable || hasPending) return;
     const update = toConfig({ ...initialDraft, enabled: checked }, permission, policy);
     // A legacy service follow needs an explicit lock choice, not a policy rewrite by the switch.
     if (!update || needsLock) setEdits({ enabled: checked });
@@ -182,10 +197,11 @@ export default function WorkflowBindingCard({
               permission.versionMode && (
                 <Badge>
                   {locked
-                    ? `锁定 ${primary ? releaseLabel(primary) : `发布 ${permission.primaryReleaseId ?? '未知'}`}`
+                    ? `${online ? '线上版本：' : '锁定 '}${liveLabel}`
                     : `跟随默认运行版本${active ? ` · ${releaseLabel(active)}` : ''}`}
                 </Badge>
               )}
+            {hasPending && <Badge tone="warning">待发布版本：{pendingLabel}</Badge>}
             {hasNewRelease && (
               <Button
                 variant="ghost"
@@ -220,7 +236,7 @@ export default function WorkflowBindingCard({
         <Switch
           aria-label={`启用绑定：${title}`}
           checked={enabled}
-          disabled={!canEdit || permission?.lockUnavailable}
+          disabled={!canEdit || permission?.lockUnavailable || hasPending}
           loading={state.saving}
           onCheckedChange={toggle}
         />
@@ -235,6 +251,9 @@ export default function WorkflowBindingCard({
         </Button>
       </div>
       {permissionHint && <p className="text-xs text-muted-foreground">{permissionHint}</p>}
+      {hasPending && editable && (
+        <p className="text-xs text-muted-foreground">请先在「绑定态」中选回线上版本并保存，取消暂存后再停用绑定。</p>
+      )}
       {serviceHint && !locked && (
         <p className="text-xs text-muted-foreground">
           {editable && permission?.versionMode === null && active && activeReleaseId
@@ -297,7 +316,19 @@ export default function WorkflowBindingCard({
                 </ul>
               )}
               {permissionHint && <p className="text-xs text-muted-foreground">{permissionHint}</p>}
+              {online && <p>线上版本：{liveLabel}</p>}
+              {hasPending && <p>待发布版本：{pendingLabel}</p>}
               {serviceHint && <p className="text-xs text-muted-foreground">{serviceHint}</p>}
+              {editable && hasPending && online && (
+                <p>
+                  {draft.releaseId === lockedReleaseId
+                    ? '保存后将取消暂存，继续使用线上版本。'
+                    : '如需取消暂存，请选回线上版本并保存。取消暂存后才能停用绑定。'}
+                </p>
+              )}
+              {editable && changingLock && (!enabled || !draft.enabled) && (
+                <p>换版时绑定必须保持启用，不能同时更换版本和切换启用状态。</p>
+              )}
               {editable && needsLock && <p>当前保存的策略仍是跟随。请选择已发布版本并保存，才能改为锁定。</p>}
               {permission?.lockUnavailable && (
                 <p>
@@ -312,7 +343,7 @@ export default function WorkflowBindingCard({
                     <Switch
                       aria-label="启用绑定"
                       checked={draft.enabled}
-                      disabled={!canEdit}
+                      disabled={!canEdit || hasPending}
                       onCheckedChange={(enabled) => setEdits({ ...edits, enabled })}
                     />
                   </div>
@@ -337,7 +368,7 @@ export default function WorkflowBindingCard({
                       open={canEdit && pickingRelease}
                       onOpenChange={setPickingRelease}
                       value={canUseBindingRelease(draft.releaseId, permission, releases) ? draft.releaseId : ''}
-                      disabled={!canEdit || (releases.length === 0 && !retainedReleaseId)}
+                      disabled={!canEdit || (releases.length === 0 && !retainedReleaseId && !pendingId)}
                       onValueChange={(releaseId) => setEdits({ ...edits, releaseId })}
                     >
                       <SelectTrigger aria-label="锁定已发布版本">
@@ -346,13 +377,16 @@ export default function WorkflowBindingCard({
                       <SelectContent>
                         {retainedReleaseId && (
                           <SelectItem value={retainedReleaseId}>
-                            当前锁定（{state.releases.kind === 'ready' ? '不在列表' : '发布列表未确认'}） ·{' '}
-                            {retainedReleaseId}
+                            {online ? '线上版本' : '当前锁定'}（
+                            {state.releases.kind === 'ready' ? '不在列表' : '发布列表未确认'}） · {retainedReleaseId}
                           </SelectItem>
                         )}
+                        {pendingId && !pending && <SelectItem value={pendingId}>待发布版本 · {pendingId}</SelectItem>}
                         {releases.map((release) => (
                           <SelectItem key={release.releaseId} value={release.releaseId}>
                             {releaseLabel(release)}
+                            {online && release.releaseId === lockedReleaseId ? '（线上）' : ''}
+                            {release.releaseId === pendingId ? '（待发布）' : ''}
                           </SelectItem>
                         ))}
                       </SelectContent>

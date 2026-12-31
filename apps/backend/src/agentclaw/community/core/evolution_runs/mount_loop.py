@@ -27,6 +27,7 @@ from agentclaw.community.core.evolution_runs.control import (
     bot_feedback,
     bot_profiles,
     receipts,
+    rounds,
 )
 from agentclaw.community.core.evolution_runs.control.datasets import archive_inputs
 from agentclaw.community.core.evolution_runs.control.rounds import finish_round, is_loop
@@ -328,9 +329,11 @@ class MountRunLoopService:
         journal: RunJournal,
         *,
         evaluation_profiles: Mapping[str, dict] | None = None,
+        track_draft: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         self._journal = journal
         self._evaluation_profiles = evaluation_profiles or {}
+        self._track_draft = track_draft
 
     def submit(self, submission: MountRunSubmission, *, request_key: str) -> str:
         """Idempotently enqueue a new ``mount_v1`` run in ``ac_evolution_run``."""
@@ -497,6 +500,15 @@ class MountRunLoopService:
     ) -> dict[str, Any]:
         payload = dict(row["payload"])
         spec_data = dict(payload["spec"])
+        # A no-change round never enters the evaluation queue. Register before
+        # launch, outside the failure handler: storage outages leave a recoverable
+        # pending claim. Marker creation is idempotent after lost acknowledgements.
+        if (
+            self._track_draft
+            and spec_data.get("bot_experience")
+            and rounds.controls(payload)
+        ):
+            self._track_draft(row)
         try:
             spec_data = receipts.freeze_paired_total(
                 spec_data, self._evaluation_profiles
@@ -585,6 +597,25 @@ class MountRunLoopService:
                     updated["blocked_reason"] = settlement.next_mode.blocked_reason
                 if next_state.phase == "eval_queued":
                     return self._journal.move(row, "running", updated)
+                if (
+                    rounds.controls(updated)
+                    and next_state.phase == "completed"
+                    and (spec.paired_bot_eval or not spec.bot_experience)
+                    and not spec.params.get("analysis_only")
+                    and not settlement.candidate
+                    and not settlement.repo_patches
+                    and not updated.get("blocked_reason")
+                ):
+                    return rounds.finish_no_change(
+                        self._journal,
+                        row,
+                        updated,
+                        store=store,
+                        disabled=spec.paired_bot_eval
+                        and bot_profiles.disabled_at_execution(store, updated["spec"]),
+                    )
+                if rounds.controls(updated):
+                    return rounds.finish_unevaluated(self._journal, row, updated)
                 if is_loop(updated):
                     updated["loop_status"] = (
                         "stopped:no_candidate"
@@ -634,7 +665,7 @@ class MountRunLoopService:
                         )
                 if eval_settlement.scores is not None:
                     updated.update(scores=eval_settlement.scores, phase="completed")
-                    if is_loop(updated):
+                    if is_loop(updated) or rounds.controls(updated):
                         return finish_round(self._journal, row, updated, store=store)
                     return self._journal.move(row, "completed", updated)
                 if eval_settlement.baseline is not None:
@@ -654,12 +685,25 @@ class MountRunLoopService:
                         updated["feedback"] = bot_feedback.archive(
                             store, spec, mount_state, updated
                         )
+                        if (
+                            is_loop(updated) or rounds.controls(updated)
+                        ) and bot_profiles.disabled_at_execution(
+                            store, updated["spec"]
+                        ):
+                            updated.update(
+                                phase="completed",
+                                recommendation="hold",
+                                loop_status="stopped:profile_disabled",
+                            )
+                            if rounds.controls(updated):
+                                updated["consecutive_no_change"] = 0
+                            return rounds.complete(self._journal, row, updated)
                         if is_loop(updated):
-                            if bot_profiles.disabled_at_execution(store, updated["spec"]):
-                                updated.update(phase="completed", recommendation="hold",
-                                               loop_status="stopped:profile_disabled")
-                                return self._journal.move(row, "completed", updated)
-                            return finish_round(self._journal, row, updated, store=store)
+                            return finish_round(
+                                self._journal, row, updated, store=store
+                            )
+                        if rounds.controls(updated):
+                            return rounds.complete(self._journal, row, updated)
                     if updated["phase"] == "await_human_approval":
                         return self._journal.move(row, "completed", updated)
                 elif eval_settlement.promotion is not None:
@@ -671,13 +715,14 @@ class MountRunLoopService:
                     if (
                         eval_settlement.promotion.action
                         is PromotionAction.MANUAL_APPROVAL_REQUIRED
+                        and not rounds.controls(updated)
                     ):
                         updated["phase"] = "await_human_pr_approval"
                         if is_loop(updated):
                             updated["loop_status"] = "stopped:awaiting_approval"
                         return self._journal.move(row, "completed", updated)
 
-                if is_loop(updated):
+                if is_loop(updated) or rounds.controls(updated):
                     updated["phase"] = "completed"
                     return finish_round(self._journal, row, updated, store=store)
 

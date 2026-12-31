@@ -50,6 +50,8 @@ class StrategyTests(unittest.TestCase):
                 workspace = Path(env['OPENCLAW_WORKSPACE_DIR'])
                 self.assertEqual((workspace / 'AGENTS.md').read_bytes(), expected)
                 self.assertTrue((workspace / 'skills/bcs-coordination/SKILL.md').is_file())
+                self.assertFalse((workspace / '.bench-driver').exists())
+                self.assertFalse((workspace / 'TOOLS.md').exists())
 
     def test_solo_config_excludes_default_capabilities(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -149,8 +151,10 @@ class StrategyTests(unittest.TestCase):
         case = load_bench(CASES / 'task_04_peer_connectivity', 'peer-to-peer')[0]
         data = {'run': {'entry_member': 'a', 'session_id': 's', 'members': {'a': 'A', 'b': 'B'},
                         'member_names': {'a': 'A', 'b': 'B'}},
-                'session': {'session_id': 's', 'status': 'completed', 'completed_at': 12},
-                'result': {'group_messages_complete': True}, 'messages': []}
+                'session': {'session_id': 's', 'status': 'running'},
+                'result': {'group_messages_complete': True, 'peer_cutoff_ms': 12}, 'messages': [
+                    {'sender': 'A', 'role': 'assistant', 'timestamp': 11, 'content': 'BCN_PEER_OK'},
+                    {'sender': 'A', 'role': 'assistant', 'timestamp': 12, 'content': 'another topic'}]}
         transcript = []
         for sender, receiver, stamp, body, parent in [
             ('A', 'B', 1, 'please check', 'goal'), ('B', 'A', 6, 'BCN_PEER_ACK', 'receiptA')
@@ -173,10 +177,15 @@ class StrategyTests(unittest.TestCase):
                 (path / 'bcn-evidence.json').write_text(json.dumps(data))
                 return code_grade(case, directory, 5, events)
             self.assertEqual(grade(transcript), {'roundtrip': 1, 'delivery': 1})
+            data['messages'][-2]['content'] += '\n  - detail'
+            transcript[-1]['message']['content'][0]['text'] += '\n - detail'
+            self.assertEqual(grade(transcript), {'roundtrip': 1, 'delivery': 1})
             self.assertEqual(grade(transcript[:-1]), {'roundtrip': 0, 'delivery': 0})
-            data['session']['completed_at'] = 7
+            data['result']['peer_cutoff_ms'] = 7
             self.assertEqual(grade(transcript)['roundtrip'], 0)
-            data['session']['completed_at'] = 12
+            data['result']['peer_cutoff_ms'] = 12
+            data['messages'][0]['timestamp'] = 7
+            self.assertEqual(grade(transcript)['delivery'], 0)
             transcript[2]['inbound_id'] = 'different-request'
             self.assertEqual(grade(transcript)['roundtrip'], 0)
 

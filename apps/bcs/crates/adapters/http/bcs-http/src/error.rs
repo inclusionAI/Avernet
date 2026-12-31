@@ -36,6 +36,13 @@ pub enum HttpAdapterError {
     #[error("{0}")]
     Conflict(String),              // → "conflict"
 
+    #[error("{message}")]
+    #[strum(serialize = "conflict")]
+    ConflictStructured {
+        message: String,
+        params: serde_json::Value,
+    },
+
     #[error("{0}")]
     NotFound(String),              // → "not_found"
 
@@ -74,7 +81,7 @@ impl HttpAdapterError {
             Self::BadRequest(_) | Self::InvalidOpeningMessage(_) => StatusCode::BAD_REQUEST,
             Self::Unauthorized(_) => StatusCode::UNAUTHORIZED,
             Self::Forbidden(_) => StatusCode::FORBIDDEN,
-            Self::Conflict(_) => StatusCode::CONFLICT,
+            Self::Conflict(_) | Self::ConflictStructured { .. } => StatusCode::CONFLICT,
             Self::NotFound(_) => StatusCode::NOT_FOUND,
             Self::Gone(_) => StatusCode::GONE,
         }
@@ -100,7 +107,8 @@ impl HttpAdapterError {
     fn resolved_params(&self) -> serde_json::Value {
         match self {
             Self::Service(e) => e.error_params(),
-            Self::BadRequestStructured { params, .. } => params.clone(),
+            Self::BadRequestStructured { params, .. }
+            | Self::ConflictStructured { params, .. } => params.clone(),
             Self::BadRequest(reason)
             | Self::InvalidOpeningMessage(reason)
             | Self::Unauthorized(reason)

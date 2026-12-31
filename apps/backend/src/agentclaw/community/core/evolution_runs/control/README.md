@@ -8,6 +8,53 @@ caller role and operation before opening storage or runtime. The default
 `RsiControl` with a trusted [policy](policy.py), runtime, journal and cache.
 The Gateway forwards signed requests and serves the generated schema.
 
+## Standard task configuration
+
+With the mounted control enabled, read `GET /task-templates/{kind}` for
+`bot` or the host-provided `aicoding` template. Set `config_version` to 1 and
+use `target`, `strategy`, `inputs`, `evaluation`, `budget`, `early_stop` and
+`delivery`. POST the JSON to `/task-config:preview` to resolve editable defaults
+without scheduling work. Submit it to `/runs` with an idempotency key.
+[Translation](task_config.py) runs after replay lookup. Existing unversioned
+requests retain their defaults and admission checks.
+
+Scope lists replace the template list. A single star matches inside one path
+segment. A complete double-star segment matches zero or more segments.
+[Published Bot assets](publication.py) are filtered before expansion and
+pinned to concrete editable paths. Linked repositories use a tagged SDK rule
+to keep legacy wildcard semantics intact. Strategy defaults cannot authorize
+delivery. Both write options require an explicit request flag.
+
+## Dataset registration
+
+`GET /datasets` includes the current operator’s source rules in `sources`.
+A policy value of `*` accepts a concrete branch or directory for that exact
+repository. Clients send literal names to `POST /datasets`. A successful
+request queues an import. Use `GET /datasets/{dataset_id}/versions` to find
+ready versions and pin a dataset ID and version ID in the task inputs.
+`POST /datasets/{dataset_id}/versions` imports a new snapshot using the same
+source. The host checks access again when binding a version.
+
+## Management API
+
+[Workbench](workbench.py) reuses the same actor, tenant, ownership checks and
+journal as the run endpoints. All paths below are relative to the RSI prefix.
+
+- `GET /tasks` lists root tasks with the latest round and available capabilities.
+  Follow `next_cursor` with `cursor`. Incomplete links are counted separately in
+  `incomplete_chains` and never yield a partial winner. `GET /tasks/{tid}` includes
+  round summaries, reusable V1 settings if present, and the winning round's receipt.
+  Review the winning run ID, even when the last round differs.
+- `GET /experiments/compare?ids=first,second` accepts two to ten distinct roots.
+  Only aligned frozen inputs, evaluation conditions, scope, budget and complete
+  results produce passed-count deltas. Otherwise inspect `differences`.
+  Additional host templates appear in `capabilities.experiments`.
+- `GET /task-configs` returns the latest personal versions. POST a name and
+  config to create one. GET `/task-configs/{pid}/versions` for history, or POST
+  a new version there with the latest etag in `If-Match`. Both writes require
+  `Idempotency-Key`. Saved settings grant no execution rights. Re-submit
+  through the regular preview and run endpoints.
+
 ## Context Boundary
 
 ```yaml
@@ -473,7 +520,8 @@ ref by compare-and-swap. The active ref and publication are left alone.
 ## Bot execution policy
 
 A Bot prompt or bundle registration can provide partial `run_defaults` under
-`budget` and `evaluation`. A new Bot run resolves each field in order from the
+`budget`, `evaluation`, `early_stop` and the `delivery.min_passed_gain` and `delivery.min_judge_gain` thresholds.
+Defaults cannot authorize writes. A new Bot run resolves each field in order from the
 host defaults, registered defaults and the explicit run request. Read
 `bot_policy` on the strategy-input view for the frozen values. A restart or
 retry uses the saved budgets. A new evaluation can override its own limits.
@@ -482,6 +530,10 @@ These settings do not change the approved cases or grading rubric.
 | Run field | Default | Bounds |
 | --- | --- | --- |
 | `budget.max_rounds` | 1 | 1–10, multi-round requires evaluation feedback |
+| `early_stop.consecutive_no_change` | 2 | 1–10 consecutive completed Bot rounds without a candidate |
+| `early_stop.stop_on_all_passed` | true | Boolean, stop once every case passes |
+| `delivery.min_passed_gain` | 1 | 1–10000 additional passing cases |
+| `delivery.min_judge_gain` | 0.5 | Greater than 0 and at most 9 points on the 1–10 scale |
 | `budget.max_strategy_wakeups` | 1 | 0–3 per strategy slot |
 | `budget.strategy_idle_timeout_s` | 120 | 30–600 |
 | `budget.output_retry_count` | 1 | 0–3 format repairs in a supporting strategy |
@@ -849,17 +901,26 @@ including the first run. The default is 1. A larger budget requires
 Each round has its own strategy and evaluation deadlines. Use a runtime
 with support for the frozen `candidate_diffs_sha256` field.
 
-The scheduler verifies the final receipt and archives one evaluation.
-For candidate-only scoring it continues only when at least one case failed.
-Paired evaluation also requires a FAIL verdict. Approval, blocked evaluation,
-pending confirmation, missing candidates, cancellation, errors, all-pass and
-unscored-only results stop the loop. The round limit also stops a loop that
-still has failures. No comparison or gate is passed to the next strategy.
+New multi-round repository submissions use the [shared policy](loop_policy.py).
+Read `loop_policy` on the strategy-input endpoint for either target.
+Repository host defaults, strategy `run_defaults` and request fields apply
+in that order. They support `budget.max_rounds`, `early_stop.consecutive_no_change`
+(default 2, range 1–10), `early_stop.stop_on_all_passed` (default true),
+`delivery.min_passed_gain` (default 1, range 1–10000) and
+`delivery.max_regressions` (default 0, range 0–10000). Thresholds are counts.
+An unconfigured single repository run retains its existing review path.
+
+The scheduler verifies the final receipt and archives each evaluation.
+A paired PASS can continue while cases remain unsolved. Blocked or
+unconfirmed gates stop scheduling. A valid no-change consumes a round and
+preserves the last evaluated patch and feedback. The streak resets after a
+candidate. Candidate-only scoring stops on unscored-only results and never
+authorizes PR delivery. No comparison or gate is passed to the next strategy.
 
 The journal atomically completes the current run and queues one successor.
 A stale scheduler cannot create a second child. The child keeps the frozen
 release, runtime, input manifest, dataset, pins, permissions and profile.
-Only the immediately preceding candidate and archived feedback are bound.
+Only the most recently evaluated candidate and its feedback are bound.
 A later change to the archive or the candidate fails closed. A separate
 manual feedback binding supplies feedback only.
 
@@ -882,8 +943,22 @@ IDs. Do not substitute the last run ID. No candidate means a null selection.
 checks the frozen target, release and evaluation conditions. Existing runs
 need no backfill. Only complete, scored evaluations qualify. Paired PASS
 takes precedence over FAIL, then more passed cases, then a higher Judge mean.
-The first exact tie wins. Candidate-only repository scores can rank patches
-but never authorize delivery. The ranking does not change successor inputs.
+The first exact tie wins. Both targets first prefer candidates meeting the
+configured gain thresholds. If none qualify, the highest ranked complete
+candidate remains visible for diagnosis only. The ranking does not change
+successor inputs. The final transition persists the selection and
+`delivery_decision`, including eligibility, a reason code and an explanation.
+
+For a repository PR, the candidate must pass the existing gate on the full
+approval profile, with complete paired results for the same cases. Relative
+to both the first complete baseline and its own paired baseline, it must
+meet the minimum gain and stay within the regression limit. A threshold
+never relaxes the gate. Use the winning run's review endpoint. With the v1
+`delivery.create_pr_after_approval` flag, an approval queues the existing PR
+worker. [Recovery](auto_pr.py) rechecks the durable decision and evidence
+under the owner lock. Otherwise request `:create-pr` after approval. No path
+automatically merges the result.
+See [Bot delivery criteria](#bot-delivery-criteria) for draft handling.
 
 `selection_final` is true on a normally stopped chain. A running, failed,
 expired or cancelled chain can show an earlier best for inspection without
@@ -938,11 +1013,36 @@ and editing scope. It supplies observations only.
 
 In an automatic loop, the host also pins the evaluated changed files by
 digest separately from the observations. Each successor checks the hash
-and inherits the preceding candidate. It generates a cumulative patch
+and inherits the latest evaluated candidate. It generates a cumulative patch
 against the first frozen revision, preserving draft and approval checks.
 A non-regression PASS with failed cases can trigger another round.
-Blocked, incomplete or pending confirmation results, missing candidates,
-all-pass results, cancellation, errors and the budget limit stop scheduling.
-During scheduling no round may be approved. After a normal stop only the
-selected automatic evaluation can be reviewed under the existing policy. No round writes
-a draft or activates a revision automatically.
+
+A verified Bot strategy completion without a candidate consumes one round.
+It never starts an evaluation or replaces the last feedback. The immediate
+parent remains the preceding run. `prior_evaluation_run_id` points to the
+last evaluated run, or is null until one exists. A candidate resets the
+streak. At the configured threshold the loop ends with
+`stopped:consecutive_no_change`. The round budget is always a hard limit.
+Blocked, incomplete or pending confirmation results, cancellation and
+errors cannot authorize an automatic write. Older runs without a frozen
+`early_stop` policy keep their prior semantics.
+
+## Bot delivery criteria
+
+Only a complete, comparable PASS can qualify. The [Bot adapter](gain.py)
+checks the paired evidence. The [shared benefit checks](loop_gain.py)
+use the first complete published-version baseline across the loop and also
+check each candidate against its own live paired baseline. Both comparisons
+require non-decreasing pass counts and Judge means. Either `delivery.min_passed_gain`
+or `delivery.min_judge_gain` must be met for each comparison. Keyword
+grading requires the configured pass-count gain. Full comparisons retain both original arms.
+A strategy no-change can end the loop with an earlier winner.
+
+The final journal transition records the selection and `delivery_decision`.
+Read this object on any member's detail or result for `eligible`, `reason`,
+`explanation`, the winning round and the available baseline and candidate
+metrics. A decision measures eligibility. Check the final `auto_draft`
+receipt and the winner's guarded delivery status separately. A submission to
+the queue can still be held by a conflicting draft or lost authorization.
+Without owner opt-in an eligible candidate still requires manual review.
+No round activates a published version.

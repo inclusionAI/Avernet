@@ -50,6 +50,10 @@ from ._bot_run_utils import (
 )
 from ._bot_service_selector import BotServiceSelector
 from ._chat_errors import exception_ws_error_code
+from ._eval_env_headers import (
+    eval_session_lock_name,
+    queued_eval_binding_replaced,
+)
 from ._internal_protocols import (
     RequestExecutor,
     SessionLockService,
@@ -152,6 +156,7 @@ class SerializingExecutor:
     """给内层 ``RequestExecutor`` 加 session 串行的装饰器。
 
     - ``record.session_id`` 存在：先抢 ``{prefix}{session_id}`` 的分布式锁，
+      标准评测 run 按解析到的运行目标细化锁（见 ``eval_session_lock_name``），
       抢到才执行内层；抢不到说明同 session 有请求在执行 → 抛出
       RequeuedToPendingError，由 Worker 放回 PENDING，下个 tick 等前序完成后再认领
       （保证串行且不丢请求）。
@@ -183,6 +188,8 @@ class SerializingExecutor:
         lock_name = (
             f"{self._lock_prefix}{record.bot_id}:{record.env or 'dev'}:{session_id}"
         )
+        if eval_target := record.meta.get("eval_target"):
+            lock_name = eval_session_lock_name(self._lock_prefix, record, eval_target)
         with self._lock_service.try_lock(
             lock_name,
             expire_seconds=self._lock_expire_seconds,
@@ -335,6 +342,9 @@ class BotRunRequestExecutor:
                 metadata=metadata,
             )
 
+        if queued_eval_binding_replaced(metadata, binding_info, queue_meta):
+            self._repo.update_error(run.run_id, f"binding not found: {run.bot_id}")
+            return
         if binding_info is None:
             self._repo.update_error(run.run_id, f"binding not found: {run.bot_id}")
             return

@@ -407,16 +407,42 @@ class TestGetDeviceConnection:
         info.a2a_auth = ""
         return info
 
+    @staticmethod
+    def _conn_service(
+        *,
+        binding_id: int = 7,
+        entity_id: str = "u001",
+        repo=None,
+        bot_query=None,
+        baas_service=None,
+        a2a_issuance_gate=None,
+    ) -> BaasDeviceService:
+        if repo is None:
+            repo = MagicMock()
+            record = _make_binding_record(id=binding_id, entity_id=entity_id)
+            record.env = ""
+            repo.get_by_id.return_value = record
+        if bot_query is None:
+            bot_query = MagicMock()
+            bot_query.get_by_binding_id.return_value = None
+        return _make_service(
+            repo=repo,
+            bot_query=bot_query,
+            baas_service=baas_service,
+            a2a_issuance_gate=a2a_issuance_gate,
+        )
+
     def test_returns_baas_connection_with_bot_engine(self):
         baas = MagicMock()
         baas.get_ws_info.return_value = self._ws_info()
         bot_query = MagicMock()
         bot_query.get_by_binding_id.return_value = {
             "bot_id": "bot-1",
+            "owner_id": "u001",
             "bot_type": "personal",
             "active_engine": "claude_code",
         }
-        svc = _make_service(baas_service=baas, bot_query=bot_query)
+        svc = self._conn_service(baas_service=baas, bot_query=bot_query)
 
         result = svc.get_device_connection(binding_id=7, operator=_operator("u001"))
 
@@ -439,7 +465,7 @@ class TestGetDeviceConnection:
         openclaw's."""
         baas = MagicMock()
         baas.get_ws_info.return_value = self._ws_info()
-        svc = _make_service(baas_service=baas)
+        svc = self._conn_service(baas_service=baas)
 
         svc.get_device_connection(
             binding_id=7, operator=_operator("u001"), path="/api/claude_code/ws"
@@ -455,7 +481,7 @@ class TestGetDeviceConnection:
         test above because the shape, not the forwarding, is what broke."""
         baas = MagicMock()
         baas.get_ws_info.return_value = self._ws_info()
-        svc = _make_service(baas_service=baas)
+        svc = self._conn_service(baas_service=baas)
 
         svc.get_device_connection(
             binding_id=7, operator=_operator("u001"), path="/api/openclaw/ws"
@@ -467,7 +493,7 @@ class TestGetDeviceConnection:
         """Passing None would blank the default rather than keep it."""
         baas = MagicMock()
         baas.get_ws_info.return_value = self._ws_info()
-        svc = _make_service(baas_service=baas)
+        svc = self._conn_service(baas_service=baas)
 
         svc.get_device_connection(binding_id=7, operator=_operator("u001"))
 
@@ -480,7 +506,7 @@ class TestGetDeviceConnection:
         info = self._ws_info()
         info.a2a_base_url = "http://bot-a1b2-vc.stable.alipay.net:32196"
         baas.get_ws_info.return_value = info
-        svc = _make_service(baas_service=baas)
+        svc = self._conn_service(baas_service=baas)
 
         result = svc.get_device_connection(binding_id=7, operator=_operator("u001"))
 
@@ -489,7 +515,7 @@ class TestGetDeviceConnection:
     def test_an_absent_a2a_base_url_stays_absent(self):
         baas = MagicMock()
         baas.get_ws_info.return_value = self._ws_info()
-        svc = _make_service(baas_service=baas)
+        svc = self._conn_service(baas_service=baas)
 
         result = svc.get_device_connection(binding_id=7, operator=_operator("u001"))
 
@@ -514,7 +540,7 @@ class TestGetDeviceConnection:
     def test_gate_allows_operator_keeps_the_issued_face(self):
         baas = MagicMock()
         baas.get_ws_info.return_value = self._ws_info_with_a2a_face()
-        svc = _make_service(
+        svc = self._conn_service(
             baas_service=baas, a2a_issuance_gate=self._gate({"u001": True})
         )
 
@@ -527,7 +553,7 @@ class TestGetDeviceConnection:
         """名单外用户拿到空 a2a face：下游不装 a2a socket，前端探针落 v3。"""
         baas = MagicMock()
         baas.get_ws_info.return_value = self._ws_info_with_a2a_face()
-        svc = _make_service(
+        svc = self._conn_service(
             baas_service=baas, a2a_issuance_gate=self._gate({"u001": False})
         )
 
@@ -541,7 +567,7 @@ class TestGetDeviceConnection:
         +实例亲和），灰度身份必须取 caller_id——协作者不继承 owner 的桶。"""
         baas = MagicMock()
         baas.get_ws_info.return_value = self._ws_info_with_a2a_face()
-        svc = _make_service(
+        svc = self._conn_service(
             baas_service=baas,
             a2a_issuance_gate=self._gate({"u001": False, "u002": True}),
         )
@@ -566,8 +592,15 @@ class TestGetDeviceConnection:
         拿到 withheld=True 才禁得住推导兜底；名单成员则保留空地址推导。"""
         baas = MagicMock()
         baas.get_ws_info.return_value = self._ws_info()  # 无 a2a face
-        svc = _make_service(
+        bot_query = MagicMock()
+        bot_query.get_by_binding_id.return_value = {
+            "bot_id": "bot-public",
+            "owner_id": "u001",
+            "public": "1",
+        }
+        svc = self._conn_service(
             baas_service=baas,
+            bot_query=bot_query,
             a2a_issuance_gate=self._gate({"u001": False, "u002": True}),
         )
 
@@ -588,7 +621,7 @@ class TestGetDeviceConnection:
         baas.get_ws_info.return_value = self._ws_info_with_a2a_face()
         gate = MagicMock()
         gate.allows_face.side_effect = RuntimeError("config store down")
-        svc = _make_service(baas_service=baas, a2a_issuance_gate=gate)
+        svc = self._conn_service(baas_service=baas, a2a_issuance_gate=gate)
 
         result = svc.get_device_connection(binding_id=7, operator=_operator("u001"))
 
@@ -602,7 +635,7 @@ class TestGetDeviceConnection:
         different one."""
         baas = MagicMock()
         baas.get_ws_info.return_value = self._ws_info()
-        svc = _make_service(baas_service=baas)
+        svc = self._conn_service(baas_service=baas)
 
         result = svc.get_device_connection(
             binding_id=7, operator=_operator("u001"), ttl=60
@@ -616,10 +649,11 @@ class TestGetDeviceConnection:
         bot_query = MagicMock()
         bot_query.get_by_binding_id.return_value = {
             "bot_id": "desktop-1",
+            "owner_id": "u001",
             "bot_type": "desktop",
             "active_engine": "openclaw",
         }
-        svc = _make_service(baas_service=baas, bot_query=bot_query)
+        svc = self._conn_service(binding_id=8, baas_service=baas, bot_query=bot_query)
 
         result = svc.get_device_connection(
             binding_id=8,
@@ -641,10 +675,11 @@ class TestGetDeviceConnection:
         bot_query = MagicMock()
         bot_query.get_by_binding_id.return_value = {
             "bot_id": "desktop-1",
+            "owner_id": "u001",
             "bot_type": "desktop",
             "active_engine": "openclaw",
         }
-        svc = _make_service(baas_service=baas, bot_query=bot_query)
+        svc = self._conn_service(binding_id=8, baas_service=baas, bot_query=bot_query)
 
         result = svc.get_device_connection(binding_id=8, operator=_operator("u001"))
 
@@ -658,7 +693,7 @@ class TestGetDeviceConnection:
 
         baas = MagicMock()
         baas.get_ws_info.side_effect = BaasServiceError("ws down")
-        svc = _make_service(baas_service=baas)
+        svc = self._conn_service(binding_id=9, baas_service=baas)
 
         with caplog.at_level(logging.WARNING, logger="start"):
             with pytest.raises(BaasDeviceServiceError, match="device connection") as raised:
@@ -686,7 +721,7 @@ class TestGetDeviceConnection:
         record.env = binding_env
         repo.get_by_id.return_value = record
         baas = MagicMock()
-        svc = _make_service(repo=repo, baas_service=baas)
+        svc = self._conn_service(repo=repo, baas_service=baas)
 
         with (
             patch(
@@ -709,7 +744,7 @@ class TestGetDeviceConnection:
         record.status = DeviceBindingStatus.RELEASED.value
         repo.get_by_id.return_value = record
         baas = MagicMock()
-        svc = _make_service(repo=repo, baas_service=baas)
+        svc = self._conn_service(repo=repo, baas_service=baas)
 
         with patch(
             "agentclaw.community.core.devices.services.baas_connection_guard.env_utils.get_current_env",
@@ -738,7 +773,7 @@ class TestGetDeviceConnection:
         repo.get_by_id.return_value = record
         baas = MagicMock()
         baas.get_ws_info.return_value = self._ws_info()
-        svc = _make_service(repo=repo, baas_service=baas)
+        svc = self._conn_service(repo=repo, baas_service=baas)
 
         with patch(
             "agentclaw.community.core.devices.services.baas_connection_guard.env_utils.get_current_env",
@@ -756,7 +791,7 @@ class TestGetDeviceConnection:
         record.status = DeviceBindingStatus.RELEASED.value
         repo.get_by_id.return_value = record
         baas = MagicMock()
-        svc = _make_service(repo=repo, baas_service=baas)
+        svc = self._conn_service(repo=repo, baas_service=baas)
 
         with patch(
             "agentclaw.community.core.devices.services.baas_connection_guard.env_utils.get_current_env",
@@ -773,7 +808,7 @@ class TestGetDeviceConnection:
         baas = MagicMock()
         cause = BaasNoDevicesFoundError("BaaS API error: no devices found")
         baas.get_ws_info.side_effect = cause
-        svc = _make_service(baas_service=baas)
+        svc = self._conn_service(binding_id=10, baas_service=baas)
 
         with caplog.at_level(logging.WARNING, logger="start"):
             with pytest.raises(BaasDeviceUnavailableError, match="no devices found") as raised:
@@ -791,7 +826,7 @@ class TestGetDeviceConnection:
         baas = MagicMock()
         cause = BaasBotNotFoundError("BaaS bot not found: bot-missing-1")
         baas.get_ws_info.side_effect = cause
-        svc = _make_service(baas_service=baas)
+        svc = self._conn_service(binding_id=11, baas_service=baas)
 
         with caplog.at_level(logging.WARNING, logger="start"):
             with pytest.raises(BaasDeviceServiceError, match="bot not found") as raised:
@@ -808,7 +843,7 @@ class TestGetDeviceConnection:
         baas = MagicMock()
         cause = BaasTransientServiceError("BaaS transport failure: ReadTimeout")
         baas.get_ws_info.side_effect = cause
-        svc = _make_service(baas_service=baas)
+        svc = self._conn_service(binding_id=12, baas_service=baas)
 
         with caplog.at_level(logging.WARNING, logger="start"):
             with pytest.raises(BaasDeviceServiceError, match="ReadTimeout") as raised:

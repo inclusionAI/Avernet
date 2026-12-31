@@ -2,6 +2,7 @@
 
 import json
 import time
+from typing import Annotated
 
 from dependency_injector.wiring import Provide, inject
 from fastapi import APIRouter, Depends, Header, HTTPException, status
@@ -43,6 +44,7 @@ from secbaas.community.api.bot_interaction import (
     InteractionServiceError,
 )
 from secbaas.community.api.bot_runtime import (
+    BotBindingNotFoundError,
     BotChatContext,
     BotNotAvailableError,
     BotNotFoundError,
@@ -63,6 +65,12 @@ from secbaas.community.api.sse import (
 from secbaas.community.bootstrap import ApplicationContainer
 from secbaas.community.logger import get_logger
 from secbaas.community.spi.eval_env import EvalSessionLog
+
+from .eval_selectors import (
+    MessageEvalEnvDep,
+    confirm_abort_eval_env,
+    evaluation_metadata,
+)
 
 logger = get_logger("router-open-api")
 
@@ -94,8 +102,8 @@ async def deliver_message(
     eval_session_log: EvalSessionLog = Depends(
         Provide[ApplicationContainer.services.eval_session_log]
     ),
-    x_eval_id: str | None = Header(None, alias="X-Eval-Id"),
-    x_default_tag: str | None = Header(None, alias="X-Agentclaw-Default-Tag"),
+    x_eval_id: Annotated[str | None, Header(alias="X-Eval-Id")] = None,
+    eval_env: MessageEvalEnvDep = None,
 ) -> MessageResponse:
     """Message delivery endpoint
 
@@ -122,16 +130,11 @@ async def deliver_message(
 
     bot_id = validate_policy(api_key_record, bot_id)
 
-    metadata = request.metadata or {}
-    callback = None
-
     # 注入 eval 路由 Header 到 metadata — 委托 EvalSessionLogProtocol Plugin
-    if x_eval_id or x_default_tag:
-        metadata = eval_session_log.extract_eval_headers(
-            metadata=metadata,
-            x_eval_id=x_eval_id,
-            x_default_tag=x_default_tag,
-        )
+    metadata = evaluation_metadata(
+        request.metadata or {}, eval_session_log, x_eval_id, eval_env
+    )
+    callback = None
     if request.callback_url is not None:
         metadata["callback_url"] = request.callback_url
         callback = "http_callback"
@@ -189,6 +192,12 @@ async def deliver_message(
             status_code=status.HTTP_409_CONFLICT,
             detail={"code": 60001, "message": str(e)},
         )
+    except BotBindingNotFoundError as e:
+        logger.warning(f"deliver_message binding not found: bot_id={bot_id}, error={e}")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": 60001, "message": str(e)},
+        )
     except BotServiceError as e:
         logger.error(f"deliver_message bot service error: bot_id={bot_id}, error={e}")
         raise HTTPException(
@@ -235,8 +244,8 @@ async def deliver_message_stream(
     eval_session_log: EvalSessionLog = Depends(
         Provide[ApplicationContainer.services.eval_session_log]
     ),
-    x_eval_id: str | None = Header(None, alias="X-Eval-Id"),
-    x_default_tag: str | None = Header(None, alias="X-Agentclaw-Default-Tag"),
+    x_eval_id: Annotated[str | None, Header(alias="X-Eval-Id")] = None,
+    eval_env: MessageEvalEnvDep = None,
 ) -> StreamingResponse:
     """Streaming message delivery endpoint
 
@@ -264,12 +273,7 @@ async def deliver_message_stream(
     metadata["stream"] = "true"
 
     # 注入 eval 路由 Header 到 metadata — 委托 EvalSessionLogProtocol Plugin
-    if x_eval_id or x_default_tag:
-        metadata = eval_session_log.extract_eval_headers(
-            metadata=metadata,
-            x_eval_id=x_eval_id,
-            x_default_tag=x_default_tag,
-        )
+    metadata = evaluation_metadata(metadata, eval_session_log, x_eval_id, eval_env)
 
     logger.info(
         f"deliver_message_stream: bot_id={bot_id}, app_id={api_key_record.app_id}, "
@@ -299,6 +303,11 @@ async def deliver_message_stream(
     except BotNotAvailableError as e:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
+            detail={"code": 60001, "message": str(e)},
+        )
+    except BotBindingNotFoundError as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": 60001, "message": str(e)},
         )
     except BotServiceError as e:
@@ -546,6 +555,8 @@ async def abort_message(
     bot_run_abort_service: BotRunAbortService = Depends(
         Provide[ApplicationContainer.services.bot_run_abort_service]
     ),
+    x_eval_id: Annotated[str | None, Header(alias="X-Eval-Id")] = None,
+    eval_env: MessageEvalEnvDep = None,
 ) -> MessageAbortResponse:
     """Abort message delivery endpoint.
 
@@ -593,6 +604,7 @@ async def abort_message(
         session_id = extract_response_session_id(
             message_info.metadata, message_info.result_extra
         )
+        confirm_abort_eval_env(message_info.metadata, eval_env, message_id, x_eval_id)
         abort_result = await bot_run_abort_service.abort_by_run_id(bot_id, message_id)
         if abort_result.had_terminal:
             raise BotRunAlreadyTerminatedError(session_id)

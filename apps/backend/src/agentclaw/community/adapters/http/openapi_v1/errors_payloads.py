@@ -17,6 +17,7 @@ from agentclaw.community.core.bot_management.bot_quota import (
 from agentclaw.community.core.bot_management.errors import (
     BotCreationRetainedError,
 )
+from agentclaw.community.core.channel.errors import ChannelBindingConflictError
 from agentclaw.community.core.service_bot.errors import (
     ServicePublicationGateBlockedError,
     ServicePublicationGatePendingError,
@@ -39,6 +40,11 @@ from agentclaw.community.core.task.todos.errors import (
 
 def error_data(exc: Exception) -> object | None:
     """Return caller-actionable error data for explicitly admitted types."""
+    if isinstance(exc, ChannelBindingConflictError) and exc.target is not None:
+        return {
+            "error_code": "channel_binding_conflict",
+            "conflicting_target": exc.target,
+        }
     if isinstance(exc, ContextCollabTaskValidationError | ContextCollabTaskConflict):
         return {"reason": exc.reason.value}
     if isinstance(exc, BotEditLockRequiredError):

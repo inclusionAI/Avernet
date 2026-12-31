@@ -17,7 +17,15 @@ import asyncio
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.requests import HTTPConnection
 from fastapi_injector import attach_injector
+
+from agentclaw.community.adapters.http.openapi_v1.dependencies import (
+    require_principal,
+)
+from tests.community.adapters.http.agentswarm.principal_doubles import (
+    verified_caller,
+)
 
 from agentclaw.community.core.agentswarm.config.settings import (
     AgentSwarmConfig, LlmConfig,
@@ -29,6 +37,22 @@ OWNER = "20231101-old-bot-owner"
 OTHER_OWNER = "someone-else"
 OLD_BOT = "20231101_old_bot"
 TENANT = "tenant-identity-source"
+
+
+def _principal_from_header(connection: HTTPConnection) -> object:
+    """Resolve the caller from ``x-user-id``, as the local profile does.
+
+    Stands in for the signed principal the gateway would forward, so these
+    cases keep choosing the owner per request instead of being pinned to one.
+    """
+    from agentclaw.community.adapters.http.openapi_v1.errors import (
+        MissingPrincipalError,
+    )
+
+    user_id = (connection.headers.get("x-user-id") or "").strip()
+    if not user_id:
+        raise MissingPrincipalError("no authenticated caller")
+    return verified_caller(user_id)
 
 
 @pytest.fixture
@@ -52,9 +76,15 @@ def app_client(test_injector):
     asyncio.run(test_injector.get(DatabasePlugin).bootstrap())
     previous = getattr(app.state, "injector", None)
     attach_injector(app, test_injector)
+    # The router authenticates through the public surface's principal seam.
+    # These cases drive identity per request with ``x-user-id`` (the local
+    # profile's own header), so the replacement reads it back rather than
+    # returning one fixed caller — each case tests a different owner.
+    app.dependency_overrides[require_principal] = _principal_from_header
     try:
         yield TestClient(app), test_injector.get(DatabasePlugin)
     finally:
+        app.dependency_overrides.pop(require_principal, None)
         if previous is not None:
             attach_injector(app, previous)
 

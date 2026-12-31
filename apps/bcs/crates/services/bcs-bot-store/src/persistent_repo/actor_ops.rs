@@ -44,6 +44,19 @@ impl PersistentBotRepo {
                 e
             })?;
 
+        // When populating a cold cache entry for a DB-existing Bot without a
+        // caller-supplied `agent_code`, preserve the persisted dedicated column
+        // so memory cannot shadow DB with `None`.
+        let preserved_agent_code = if capabilities.agent_code.is_none()
+            && !self.bots.read().await.contains_key(&bot_id)
+        {
+            self.load_from_db(&bot_id, false)
+                .await
+                .and_then(|(caps, ..)| caps.agent_code)
+        } else {
+            None
+        };
+
         // Update memory
         let mut bots = self.bots.write().await;
 
@@ -80,6 +93,9 @@ impl PersistentBotRepo {
             if caps.visibility.is_empty() {
                 caps.visibility = "private".to_string();
             }
+            if caps.agent_code.is_none() {
+                caps.agent_code = preserved_agent_code;
+            }
             bots.insert(
                 bot_id.clone(),
                 RegisteredBotInner {
@@ -103,6 +119,63 @@ impl PersistentBotRepo {
         Ok(())
     }
 
+    pub(super) async fn update_capabilities_impl(
+        &self,
+        bot_id: &str,
+        capabilities: BotCapabilities,
+    ) -> ServiceResult<()> {
+        info!(bot_id = %bot_id, name = ?capabilities.name, "update_capabilities: replacing capabilities",);
+        let publication_guard = self
+            .begin_privacy_publication(&resolve_env(), bot_id)
+            .await;
+        let stored_session: Option<String> = {
+            let bots = self.bots.read().await;
+            bots.get(bot_id).and_then(|b| b.session_token.clone())
+        };
+        let exists_in_db = self.exists_in_db(bot_id).await;
+        if exists_in_db {
+            self.save_to_db(bot_id, &capabilities, stored_session.as_deref(), None)
+                .await?;
+        }
+
+        // Wholesale in-memory replacement (no `is_empty` skip, unlike
+        // `register`) so a PATCH that clears a field also takes effect in the
+        // live registry and runtime discovery, not only in the database.
+        // Session token / created_by / runtime state are on `RegisteredBotInner`
+        // and are left untouched here.
+        let updated_in_memory = {
+            let mut bots = self.bots.write().await;
+            if let Some(existing) = bots.get_mut(bot_id) {
+                let preserved_code = existing.capabilities.agent_code.take();
+                let preserved_runtime_cred = existing.capabilities.agent_token.take();
+                existing.last_heartbeat = Instant::now();
+                existing.capabilities = capabilities;
+                if let Some(code) = preserved_code {
+                    existing.capabilities.agent_code.get_or_insert(code);
+                }
+                if let Some(cred) = preserved_runtime_cred {
+                    existing.capabilities.agent_token.get_or_insert(cred);
+                }
+                info!(bot_id = %bot_id, "update_capabilities: replaced capabilities in memory");
+                true
+            } else {
+                info!(
+                    bot_id = %bot_id,
+                    "update_capabilities: skipped in-memory update because bot is not loaded"
+                );
+                false
+            }
+        };
+
+        if updated_in_memory || exists_in_db {
+            publication_guard.complete();
+            Ok(())
+        } else {
+            publication_guard.fail();
+            Err(ServiceError::BotNotFound(bot_id.to_string()))
+        }
+    }
+
     pub(super) async fn register_with_owner_and_token_impl(
         &self,
         bot_id: String,
@@ -124,6 +197,16 @@ impl PersistentBotRepo {
 
         self.sync_binding_channel_index(&bot_id, &capabilities)
             .await;
+
+        let preserved_agent_code = if capabilities.agent_code.is_none()
+            && !self.bots.read().await.contains_key(&bot_id)
+        {
+            self.load_from_db(&bot_id, false)
+                .await
+                .and_then(|(caps, ..)| caps.agent_code)
+        } else {
+            None
+        };
 
         let previous_token = {
             let mut bots = self.bots.write().await;
@@ -162,6 +245,9 @@ impl PersistentBotRepo {
                 let mut caps = capabilities;
                 if caps.visibility.is_empty() {
                     caps.visibility = "private".to_string();
+                }
+                if caps.agent_code.is_none() {
+                    caps.agent_code = preserved_agent_code;
                 }
                 bots.insert(
                     bot_id.clone(),

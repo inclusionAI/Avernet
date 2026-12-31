@@ -33,10 +33,8 @@ from secbaas.community.core.service.config import SystemConfigKey
 from secbaas.community.logger import get_logger
 from secbaas.community.tracer import get_tracer_plugin
 
-from ._bot_run_utils import (
-    CALLER_DEVICE_PROVIDER,
-    CALLER_SANDBOX_META_KEY,
-)
+from ._bot_run_utils import CALLER_DEVICE_PROVIDER, CALLER_SANDBOX_META_KEY
+from ._eval_env_headers import binding_target
 
 if TYPE_CHECKING:
     from secbaas.community.api.config_manage import SystemConfigManageService
@@ -122,6 +120,7 @@ class QueueTaskMessageDispatcher:
         chat_metadata: dict[str, str] | None = None,
         attachments: list[Any] | None = None,
         session_pending: bool = False,
+        run_metadata: dict[str, Any] | None = None,
     ) -> None:
         """队列化消息发送：只入库（PENDING），Worker 异步执行。
 
@@ -143,7 +142,14 @@ class QueueTaskMessageDispatcher:
             meta["session_pending"] = True
         self._stamp_queue_engine_type(meta, binding_info)
         self._stamp_caller_sandbox(meta, binding_info)
-        self._enqueue_work(run_id, bot_id, session_id, meta=meta)
+        self._enqueue_work(
+            run_id,
+            bot_id,
+            session_id,
+            meta=meta,
+            binding=binding_info,
+            run_metadata=run_metadata,
+        )
         logger.info(
             "[queue_dispatcher.dispatch_send] run_id=%s bot_id=%s session_id=%s",
             run_id,
@@ -163,6 +169,7 @@ class QueueTaskMessageDispatcher:
         bot_id: str = "",
         attachments: list[Any] | None = None,
         session_pending: bool = False,
+        run_metadata: dict[str, Any] | None = None,
     ) -> None:
         """队列化消息注入：只入库（PENDING），Worker 异步执行。
 
@@ -180,7 +187,14 @@ class QueueTaskMessageDispatcher:
             meta["session_pending"] = True
         self._stamp_queue_engine_type(meta, binding_info)
         self._stamp_caller_sandbox(meta, binding_info)
-        self._enqueue_work(run_id, bot_id, session_id, meta=meta)
+        self._enqueue_work(
+            run_id,
+            bot_id,
+            session_id,
+            meta=meta,
+            binding=binding_info,
+            run_metadata=run_metadata,
+        )
         logger.info(
             "[queue_dispatcher.dispatch_inject] run_id=%s bot_id=%s session_id=%s",
             run_id,
@@ -204,6 +218,7 @@ class QueueTaskMessageDispatcher:
         chat_metadata: dict[str, str] | None = None,
         attachments: list[Any] | None = None,
         session_pending: bool = False,
+        run_metadata: dict[str, Any] | None = None,
     ) -> AsyncIterator[StreamChunk]:
         """队列化流式发送：入队 + 轮询 chunk 表。
 
@@ -225,7 +240,14 @@ class QueueTaskMessageDispatcher:
             meta["session_pending"] = True
         self._stamp_queue_engine_type(meta, binding_info)
         self._stamp_caller_sandbox(meta, binding_info)
-        self._enqueue_work(run_id, bot_id, session_id, meta=meta)
+        self._enqueue_work(
+            run_id,
+            bot_id,
+            session_id,
+            meta=meta,
+            binding=binding_info,
+            run_metadata=run_metadata,
+        )
 
         logger.info(
             "[queue_dispatcher.dispatch_send_stream] run_id=%s bot_id=%s",
@@ -451,8 +473,14 @@ class QueueTaskMessageDispatcher:
         session_id: str | None,
         *,
         meta: dict | None = None,
+        binding: BotBindingInfo | None = None,
+        run_metadata: dict[str, Any] | None = None,
     ) -> None:
         """把队列工作项写入 ``baas_bot_run_queue``。"""
+        target = binding_target(run_metadata, binding)
+        if target is not None:
+            # Fence this run, not other environments using the same session ID.
+            meta = {**(meta or {}), "eval_target": target}
         trace_carrier: dict[str, str] = {}
         get_tracer_plugin().inject_context(trace_carrier)
         if trace_carrier:

@@ -25,10 +25,12 @@ from agentclaw.community.adapters.http.agentswarm.router import (
     register_exception_handlers, router,
 )
 from agentclaw.community.core.agentswarm.repository.audit.impl import AgentSwarmAuditWriter
-from agentclaw.community.plugin_api.auth import AuthPlugin, AuthenticatedIdentity
 from agentclaw.community.core.agentswarm.domain import models as dm
 from agentclaw.community.core.agentswarm.service.protocols import (
     RunEvents, SubmitRunRequest,
+)
+from tests.community.adapters.http.agentswarm.principal_doubles import (
+    attach_caller,
 )
 
 
@@ -81,27 +83,6 @@ class StubService:
         return "not_found"
 
 
-class AuthenticatedAuth:
-    """Every request resolves an authenticated end-user; the tenant is an
-    explicit API parameter, never taken from the principal."""
-
-    async def resolve_user_from_request(self, ctx) -> AuthenticatedIdentity:
-        return AuthenticatedIdentity(
-            id="cli-user", operatorName="cli-user", outUserNo="cli-staff",
-            tntInstId="irrelevant",
-        )
-
-    async def get_login_user(self, cookie: str, referer: str | None = None):
-        raise NotImplementedError
-
-    def is_operator_allowed(self, staff_id: str) -> bool:
-        return True
-
-    async def authorize_entity_access(self, ctx, requested_entity_id,
-                                       requested_entity_type):
-        return requested_entity_id, requested_entity_type
-
-
 class RecordingAuditWriter:
 
     def __init__(self) -> None:
@@ -124,9 +105,13 @@ def client(stub) -> TestClient:
     register_exception_handlers(app)
     inj = injector.Injector()
     inj.binder.bind(AgentSwarmServiceProtocol, to=stub)
-    inj.binder.bind(AuthPlugin, to=AuthenticatedAuth())
     inj.binder.bind(AgentSwarmAuditWriter, to=RecordingAuditWriter())
     app.state.injector = inj
+    # The router authenticates through the public surface's principal seam, so
+    # the CLI battery resolves one fixed verified caller instead of binding the
+    # SSO plugin (which this surface no longer consults). The tenant stays an
+    # explicit request field, never the principal's.
+    attach_caller(app, user_id="cli-user")
     return TestClient(app)
 
 

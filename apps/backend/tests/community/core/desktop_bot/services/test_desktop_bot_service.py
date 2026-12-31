@@ -2988,3 +2988,59 @@ def test_device_status_uses_pooled_transport(status, payload, error):
     http.get.assert_called_once_with(
         "/api/v1/bots/dev-1/device-status", params={"tenant": service._tenant}, timeout=10.0,
     )
+
+
+def test_restart_terminal_transition_failure_logs_warning_not_error(caplog):
+    """A recoverable raise from the guarded BaaS restart terminal transition
+    is a warning retry breadcrumb, not an ERROR.
+
+    The poll loop retries this transition until it commits or reaches the poll
+    timeout, where the persistent failure surfaces via the poll-timeout ERROR
+    log. Logging ERROR (with traceback) per retry attempt pollutes the error log
+    stream on a self-healing transient. Regression guard for the
+    ``guarded restart terminal transition failed`` alarm.
+    """
+    from agentclaw.community.core.desktop_bot.services.desktop_publish_lifecycle import (
+        DesktopPublishLifecycle,
+        DesktopPublishLifecycleHooks,
+        DesktopTerminalTransitionStatus,
+    )
+
+    lifecycle = DesktopPublishLifecycle(
+        baas=MagicMock(),
+        binding_repository=MagicMock(),
+        bot_repository=MagicMock(),
+        device_service=MagicMock(),
+        hooks=MagicMock(spec=DesktopPublishLifecycleHooks),
+    )
+    lifecycle._bot_repo.get_by_id_and_owner.return_value = {
+        "bot_id": "desktop_bot_x",
+        "owner_id": "u1",
+        "ext": {"start_status": "DOWNLOADING"},
+    }
+    lifecycle._binding_repo.transition_baas_restart_terminal.side_effect = (
+        RuntimeError("DB temporarily unavailable")
+    )
+
+    caplog.set_level("DEBUG")
+    result = lifecycle.transition_restart_terminal_if_current(
+        binding_id="1",
+        bot_id="desktop_bot_x",
+        owner_id="u1",
+        publish_id="140596",
+        status="ACTIVE",
+    )
+
+    assert result is DesktopTerminalTransitionStatus.RETRY
+    matching = [
+        record
+        for record in caplog.records
+        if "guarded restart terminal transition failed" in record.getMessage()
+    ]
+    assert matching, caplog.text
+    assert all(record.levelname != "ERROR" for record in matching)
+    assert any(record.levelname == "WARNING" for record in matching)
+    assert "will retry" in matching[0].getMessage()
+    assert (
+        lifecycle._binding_repo.transition_baas_restart_terminal.call_count == 1
+    )

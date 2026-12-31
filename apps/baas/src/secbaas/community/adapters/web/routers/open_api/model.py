@@ -131,6 +131,18 @@ class MessageAttachment(BaseModel):
         )
 
 
+_MESSAGE_METADATA_DESCRIPTION = (
+    "Optional metadata information. Recognized keys: "
+    "biz_task_id (str, optional): Caller-assigned business task identifier. Defaults to run_id when absent. "
+    "biz_scene (str, optional): Business scene/category tag. Defaults to 'default' when absent. "
+    "eval_id (str, optional): Evaluation observation root from X-Eval-Id. "
+    "default_tag (str, optional): Evaluation zone or legacy tag from X-Agentclaw-Default-Tag. "
+    "eval_env_id (str, optional): Lifecycle ID injected from X-Eval-Env-Id. If supplied in metadata, "
+    "it must match the header and cannot replace it. "
+    "bot_options.lifecycle_stage (str, optional): Bot lifecycle stage, set to 'eval' for eval routing."
+)
+
+
 class MessageRequest(BaseModel):
     """Message delivery request model"""
 
@@ -142,16 +154,7 @@ class MessageRequest(BaseModel):
         default=None, description="Attachment list"
     )
     metadata: dict[str, Any] | None = Field(
-        default=None,
-        description=(
-            "Optional metadata information."
-            "Recognized keys: "
-            "biz_task_id (str, optional): Caller-assigned business task identifier. Defaults to run_id when absent. "
-            "biz_scene (str, optional): Business scene/category tag. Defaults to 'default' when absent. "
-            "eval_id (str, optional): Eval environment routing identifier, injected from X-Eval-Id header. "
-            "default_tag (str, optional): Eval environment tag, injected from X-Agentclaw-Default-Tag header. "
-            "bot_options.lifecycle_stage (str, optional): Bot lifecycle stage, set to 'eval' for eval routing."
-        ),
+        default=None, description=_MESSAGE_METADATA_DESCRIPTION
     )
 
 
@@ -164,16 +167,7 @@ class StreamMessageRequest(BaseModel):
         default=None, description="Attachment list"
     )
     metadata: dict[str, Any] | None = Field(
-        default=None,
-        description=(
-            "Optional metadata information."
-            "Recognized keys: "
-            "biz_task_id (str, optional): Caller-assigned business task identifier. Defaults to run_id when absent. "
-            "biz_scene (str, optional): Business scene/category tag. Defaults to 'default' when absent. "
-            "eval_id (str, optional): Eval environment routing identifier, injected from X-Eval-Id header. "
-            "default_tag (str, optional): Eval environment tag, injected from X-Agentclaw-Default-Tag header. "
-            "bot_options.lifecycle_stage (str, optional): Bot lifecycle stage, set to 'eval' for eval routing."
-        ),
+        default=None, description=_MESSAGE_METADATA_DESCRIPTION
     )
 
 

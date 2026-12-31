@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from secbaas.community.api.bot_runtime import BotBindingInfo
+from secbaas.community.api.bot_runtime import BotBindingInfo, BotServiceError
 from secbaas.community.api.device_manage import ErrorCode, PaasError
 from secbaas.community.logger import get_logger
 from secbaas.community.spi.bot_service import CallerExecutionCredential
@@ -21,8 +21,10 @@ from ._bot_run_utils import (
     binding_data_to_info,
     build_caller_binding,
     extract_lifecycle_stage,
+    is_caller_mode,
     parse_bot_id,
 )
+from ._eval_env_headers import eval_env_selector
 
 if TYPE_CHECKING:
     from secbaas.community.spi.bot_service import BotServicePlugin
@@ -58,6 +60,9 @@ class BotBindingResolver:
         lifecycle_stage 显式传入时覆盖 metadata 提取；eval 阶段从
         metadata 顶层提取 ``default_tag`` 透传（按 tag 路由评测 binding），
         其余阶段恒为 None。
+
+        eval 阶段还可通过 metadata 的 ``eval_env_id`` 选择评测环境（校验见
+        :func:`eval_env_selector`）；所选环境不存在时返回 None，不回退其他环境。
         """
         stage = lifecycle_stage or extract_lifecycle_stage(metadata)
         default_tag: str | None = None
@@ -65,6 +70,7 @@ class BotBindingResolver:
             tag = metadata.get("default_tag")
             if tag:
                 default_tag = str(tag)
+        env_id = eval_env_selector(metadata, stage, default_tag)
         real_bot_id, entity_id = parse_bot_id(bot_id)
         if not real_bot_id:
             return None
@@ -74,6 +80,7 @@ class BotBindingResolver:
                 owner_id=entity_id or "",
                 stage=stage,
                 default_tag=default_tag,
+                **({"eval_env_id": env_id} if env_id is not None else {}),
             )
         except PaasError as e:
             if e.code == ErrorCode.NOT_FOUND:
@@ -86,7 +93,14 @@ class BotBindingResolver:
                 )
                 return None
             raise
-        return binding_data_to_info(data)
+        info = binding_data_to_info(data)
+        # 仅带 user_id、不带 caller_token 的请求，只有解析出 binding 后才能依据
+        # 引擎类型确认是否命中 caller 实例；TeClaw 没有 caller 运行时。
+        if env_id is not None and is_caller_mode(metadata, info):
+            raise BotServiceError(
+                "Cannot select both a caller instance and an evaluation environment"
+            )
+        return info
 
     async def resolve_caller_binding(
         self,

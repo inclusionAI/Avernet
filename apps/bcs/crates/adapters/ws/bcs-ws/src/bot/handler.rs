@@ -16,6 +16,7 @@ use tokio::sync::mpsc;
 use tracing::{debug, error, info, warn};
 
 use crate::bot::{BotDispatchOutcome, BotDispatchState, BotWsDispatchError, dispatch_frame};
+use crate::shared::is_connection_reset_without_closing_handshake;
 
 /// Handle a WebSocket connection from a bot.
 ///
@@ -442,11 +443,10 @@ mod log_tests {
     }
 }
 
-fn is_connection_reset_without_closing_handshake(error: &impl std::fmt::Display) -> bool {
-    error
-        .to_string()
-        .contains("Connection reset without closing handshake")
-}
+// The messages-only checker `is_connection_reset_without_closing_handshake`
+// lives in `crate::shared` (shared with the web handler); this module imports
+// it and keeps the io-level ECONNRESET classifier below, which is bot-side
+// only.
 
 /// True when the transport error chain carries the io-level abrupt peer TCP
 /// reset (ECONNRESET) — the same expected client lifecycle event as
@@ -477,10 +477,9 @@ fn is_io_connection_reset_by_peer(error: &(dyn std::error::Error + 'static)) -> 
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        is_connection_reset_without_closing_handshake, is_io_connection_reset_by_peer,
-        should_close_after_sending_bot_frame,
-    };
+    use crate::shared::is_connection_reset_without_closing_handshake;
+
+    use super::{is_io_connection_reset_by_peer, should_close_after_sending_bot_frame};
 
     #[test]
     fn closes_after_bot_kicked_event_frame() {
@@ -601,6 +600,19 @@ mod tests {
                 !is_io_connection_reset_by_peer(&DisplayOnlyError(text)),
                 "fallback must not classify {text} as a client disconnect"
             );
+        }
+    }
+
+    #[test]
+    fn does_not_classify_other_transport_errors_as_expected_disconnect() {
+        // Negative counterexample: genuine protocol/IO faults must stay on
+        // the ERROR + ProtocolError path, never be downgraded.
+        for error in [
+            "WebSocket protocol error: SendAfterClosing",
+            "IO error: Connection reset by peer",
+            "WebSocket protocol error: InvalidCloseSequence",
+        ] {
+            assert!(!is_connection_reset_without_closing_handshake(&error));
         }
     }
 }

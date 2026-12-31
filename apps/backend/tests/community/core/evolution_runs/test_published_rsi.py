@@ -8,6 +8,7 @@ import pytest
 from agentclaw.community.core.bot_genome.canonical import revision_id
 from agentclaw.community.core.bot_genome.capture import capture_spec
 from agentclaw.community.core.bot_genome.registry import DEFAULT_POLICY
+from agentclaw.community.core.evolution_runs.control.protocols import Rejected
 from agentclaw.community.core.evolution_runs.control.review import review_evidence
 from .test_draft_editor import case as case, run, submit
 
@@ -106,6 +107,11 @@ def test_published_input_sqlite_without_moving_draft(case, tmp_path, draft_text)
     ports.registry = NS(get=lambda: registry)
     c.ctx.bots = ports
     captured = freeze(c.ctx, c.bot, dict(allowed_genes=["persona/SOUL.md"]))
+    selected = {"allowed_genes": ["glob:persona/*.md"]}
+    assert freeze(c.ctx, c.bot, selected) == captured
+    assert selected["allowed_genes"] == ["persona/SOUL.md"]
+    with pytest.raises(Rejected, match="no_published_documents"):
+        freeze(c.ctx, c.bot, {"allowed_genes": ["glob:persona/NOT-*.md"]})
     assert captured["revision_ref"] == old.revision.id
     assert captured["publication"]["editor_revision"] == draft.revision.id
     assert (

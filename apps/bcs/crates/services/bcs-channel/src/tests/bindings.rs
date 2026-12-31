@@ -1,6 +1,35 @@
 use super::*;
 
 #[tokio::test]
+async fn create_conflict_carries_only_the_existing_target_not_the_requested_one() -> TestResult {
+    let harness = TestHarness::new(chat_group("new_group")).await?;
+    for (account, target) in [
+        ("robot_a", BindingTarget::Bot { bot_id: "original:entity".into() }),
+        ("robot_b", BindingTarget::Group { group_id: "original_group".into() }),
+    ] {
+        harness.binding_repo.create(active_binding(
+            account, account, target.clone(), Visibility::FullTranscript,
+        )).await?;
+        let error = harness.service.create_binding(CreateBindingCommand {
+            channel_type: channel_type(),
+            account_ref: account.into(),
+            target: BindingTarget::Group { group_id: "new_group".into() },
+            group_chat_scope: None,
+            outbound_visibility: Visibility::FullTranscript,
+            env: "pre".into(),
+            created_by: Some("caller".into()),
+            config: dingtalk_config(account),
+        }).await.unwrap_err();
+        assert!(!error.to_string().contains("original"));
+        assert!(matches!(error, ChannelUseCaseError::BindingConflict {
+            target: existing, ..
+        } if existing == target));
+    }
+    assert!(harness.binding_repo.get("generated_id").await?.is_none());
+    Ok(())
+}
+
+#[tokio::test]
 async fn create_binding_rejects_empty_account_and_target_refs() -> TestResult {
     let harness = TestHarness::new(manager_group("group_1")).await?;
 

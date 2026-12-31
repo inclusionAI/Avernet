@@ -458,6 +458,152 @@ async def test_abort_poll_loop_cancels_run_task_and_force_done(repo, queue):
     assert queue.get_by_run_id(run_id).status == "DONE"
 
 
+async def test_direct_eval_abort_only_cancels_the_authorized_running_message(
+    repo, queue
+):
+    """Exact-run abort keeps sibling evaluation environments untouched."""
+    from secbaas.community.api.eval_env import EvalEnvContext
+
+    service = _abort_service(_worker(queue, repo, _CompletingExecutor(repo)))
+    for rid in ("a", "b", "pending"):
+        repo.insert_run(
+            run_id=rid,
+            bot_id="bot-1",
+            api_key_prefix="key",
+            message_long="m",
+            metadata={
+                "session_id": "shared",
+                **EvalEnvContext("eval", rid).to_metadata(),
+            },
+        )
+        if rid != "pending":
+            repo.mark_running(rid)
+    outcome = await service.abort_by_run_id("bot-1", "a")
+    assert outcome.aborted_run_ids == ["a"]
+    assert repo.get_by_run_id("a").status == "ABORTED"
+    assert repo.get_by_run_id("b").status == "RUNNING"
+    assert repo.get_by_run_id("pending").status == "PENDING"
+    # PENDING work is eligible for exact-run cancellation and stays scoped.
+    pending = await service.abort_by_run_id("bot-1", "pending")
+    assert pending.aborted_run_ids == ["pending"]
+    assert repo.get_by_run_id("b").status == "RUNNING"
+    again = await service.abort_by_run_id("bot-1", "a")
+    assert again.had_terminal and not again.aborted_run_ids
+
+
+@pytest.mark.parametrize(
+    "queue_meta",
+    [{}, {"caller_sandbox_id": "sandbox"}, {"eval_target": [None, None, ""]}],
+)
+async def test_scoped_abort_without_snapshot_only_cancels_its_own_run(
+    repo, queue, queue_meta
+):
+    from secbaas.community.api.eval_env import EvalEnvContext
+
+    service = _abort_service(_worker(queue, repo, _CompletingExecutor(repo)))
+    for rid in ("original", "sibling"):
+        repo.insert_run(
+            run_id=rid,
+            bot_id="bot",
+            api_key_prefix="key",
+            message_long="m",
+            metadata={
+                "session_id": "shared",
+                **EvalEnvContext("eval").to_metadata(),
+                **({"user_id": "caller"} if "caller_sandbox_id" in queue_meta else {}),
+            },
+        )
+        queue.insert_queue(
+            run_id=rid,
+            bot_id="bot",
+            session_id="shared",
+            meta=queue_meta,
+        )
+        queue.claim_pending_by_bot("bot", "worker-1")
+        repo.mark_running(rid)
+    # Exact-run abort only reaches the named run, snapshot or not.
+    result = await service.abort_by_run_id("bot", "original")
+    assert result.aborted_run_ids == ["original"]
+    assert repo.get_by_run_id("sibling").status == "RUNNING"
+    assert queue.get_by_run_id("sibling").status == "RUNNING"
+    # The session entry point keeps the ordinary RUNNING-only queue semantics.
+    normal = _insert_with_session(repo, queue, "bot", "shared")
+    queue.claim_pending_by_bot("bot", "worker-1")
+    result = await service.abort_by_session_id("bot", "shared")
+    assert sorted(result.aborted_run_ids) == sorted([normal, "sibling"])
+    again = await service.abort_by_run_id("bot", "original")
+    assert again.had_terminal and not again.aborted_run_ids
+
+
+async def test_completed_eval_message_reports_terminal_without_touching_siblings(
+    repo, queue
+):
+    service = _abort_service(_worker(queue, repo, _CompletingExecutor(repo)))
+    for rid, target in [
+        ("done", ["a", 1, "BOT-a"]),
+        ("active", [None, 1, "BOT-a"]),
+        ("other", ["b", 2, "BOT-b"]),
+        ("waiting", ["a", 1, "BOT-a"]),
+    ]:
+        repo.insert_run(
+            run_id=rid,
+            bot_id="bot",
+            api_key_prefix="key",
+            message_long="m",
+            metadata={},
+        )
+        queue.insert_queue(
+            run_id=rid, bot_id="bot", session_id="shared", meta={"eval_target": target}
+        )
+        if rid != "waiting":
+            queue.claim_pending_by_bot("bot", "worker-1")
+            repo.mark_running(rid)
+    queue.mark_done("done", "worker-1")
+    repo.update_result("done", "finished", None)
+    result = await service.abort_by_run_id("bot", "done")
+    assert result.had_terminal and not result.aborted_run_ids
+    assert repo.get_by_run_id("done").status == "COMPLETED"
+    assert repo.get_by_run_id("active").status == "RUNNING"
+    assert repo.get_by_run_id("other").status == "RUNNING"
+    assert queue.get_by_run_id("waiting").status == "PENDING"
+
+
+async def test_eval_abort_by_run_id_never_widens_to_sibling_environments(repo, queue):
+    service = _abort_service(_worker(queue, repo, _CompletingExecutor(repo)))
+    for run_id, target in [
+        ("a", ["a", 1, "BOT-a"]),
+        ("b", ["b", 2, "BOT-b"]),
+        ("normal", None),
+    ]:
+        repo.insert_run(
+            run_id=run_id,
+            bot_id="bot-1",
+            api_key_prefix="test",
+            message_long="m",
+            metadata={},
+        )
+        queue.insert_queue(
+            run_id=run_id,
+            bot_id="bot-1",
+            session_id="shared",
+            meta={"eval_target": target} if target else {},
+        )
+        queue.claim_pending_by_bot("bot-1", "worker-1")
+
+    with pytest.raises(KeyError):
+        await service.abort_by_run_id("bot-1", "unknown")
+    scoped = await service.abort_by_run_id("bot-1", "a")
+    assert scoped.aborted_run_ids == ["a"]
+    assert queue.get_by_run_id("b").status == "RUNNING"
+    assert repo.get_by_run_id("b").status != "ABORTED"
+    again = await service.abort_by_run_id("bot-1", "a")
+    assert again.had_terminal and not again.aborted_run_ids
+    # The session entry point keeps the ordinary RUNNING-only queue semantics.
+    normal = await service.abort_by_session_id("bot-1", "shared")
+    assert sorted(normal.aborted_run_ids) == ["b", "normal"]
+    assert repo.get_by_run_id("b").status == "ABORTED"
+
+
 async def test_abort_runs_by_session_group_chat_other_bot_running_not_killed(
     repo, queue
 ):

@@ -14,7 +14,17 @@ from agentclaw.community.core.evolution_runs.experience_exporter import (
 )
 from agentclaw.community.core.evolution_runs.protocols import RunConflict
 
-from . import bot_catalog, bot_profiles, catalog, datasets, submissions, views
+from . import (
+    auto_pr,
+    bot_catalog,
+    bot_profiles,
+    catalog,
+    datasets,
+    submissions,
+    task_config,
+    views,
+    workbench,
+)
 from .bot_access import OWNER_OPERATIONS, check_owner_capacity, owner_enabled
 from .delivery import deliver
 from .experience_dataset import pin_retry
@@ -26,7 +36,8 @@ from .repositories import independent, resolve_independent
 from .review import review
 
 WRITES = (
-    datasets.WRITES
+    workbench.WRITES
+    | datasets.WRITES
     | bot_catalog.WRITES
     | bot_profiles.WRITES
     | {
@@ -194,11 +205,14 @@ class Service:
             bots,
         )
 
-    @contextmanager
     def write_lock(self, ctx):
+        return self.object_lock(ctx.objects)
+
+    @contextmanager
+    def object_lock(self, objects):
         """Serialize owner writes from both HTTP and draft reconciliation."""
         cache = self.cache()
-        lock = "rsi:control:" + digest(ctx.objects.root.encode())
+        lock = "rsi:control:" + digest(objects.root.encode())
         token = cache.acquire_lock_strict(lock, ttl=180)
         require(token, "write_busy", Failure.CONFLICT)
         try:
@@ -271,7 +285,7 @@ class Service:
             with self.write_lock(ctx):
                 saved = ctx.objects.read("requests/" + seed, True)
                 if saved:
-                    if ctx.bot_only:
+                    if ctx.bot_only and operation not in workbench.WRITES:
                         rid = (
                             ids.get("rid")
                             or ids.get("eid")
@@ -435,7 +449,24 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
         )
     if ctx.bot_only and op in ("run_create", "clone", "retry"):
         check_owner_capacity(ctx)
+    if op in workbench.READS | workbench.WRITES:
+        return workbench.dispatch(ctx, op, ids, q, body, etag, seed)
+    if op == "task_template":
+        return task_config.template(ctx, ids["kind"])
+    if op == "task_preview":
+        return task_config.preview(ctx, body)
     if op == "run_create":
+        if "config_version" in body:
+            require(not files, "unexpected_upload")
+            task = task_config.normalize(ctx, body)
+            return submissions.submit(
+                ctx,
+                files=files,
+                seed=seed,
+                fingerprint=fingerprint,
+                standard_config=body,
+                **task,
+            )
         return submissions.submit(ctx, body, files, seed, fingerprint)
     if op == "runs":
         return views.run_page(ctx, q)
@@ -477,7 +508,17 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
             "not_retryable",
             Failure.CONFLICT,
         )
-        for entry in api["inputs"]:
+        bindings = api["inputs"]
+        if spec.get("bot_experience") and isinstance(bindings, dict):
+            # Older Bot runs stored genome refs here. Only an input-free
+            # request can be retried without the original binding records.
+            require(
+                not api["request"].get("inputs"),
+                "input_snapshot_unavailable",
+                Failure.CONFLICT,
+            )
+            bindings = []
+        for entry in bindings:
             require(
                 objects.read("inputs/" + entry["input_id"])["status"] == "ready",
                 "input_archived",
@@ -494,13 +535,19 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
                 "target_changed",
             )
         frozen = deepcopy(spec)
+        frozen["api"]["inputs"] = deepcopy(bindings)
         # A retry replays only the failed round, with the same frozen inputs.
         frozen["max_rounds"] = 1
+        frozen["api"].pop("create_pr_after_approval", None)
+        frozen["api"].pop("task_config", None)
+        if "loop_policy" in frozen["api"]:
+            frozen["api"]["loop_policy"]["budget"]["max_rounds"] = 1
         frozen["api"]["origin"] = row["id"]
         if "bot_policy" in frozen["api"]:
-            frozen["api"]["bot_policy"]["delivery"] = {
-                "auto_apply_best_to_draft": False
-            }
+            bot_policy = frozen["api"]["bot_policy"]
+            if "budget" in bot_policy:
+                bot_policy["budget"]["max_rounds"] = 1
+            bot_policy["delivery"]["auto_apply_best_to_draft"] = False
             frozen["api"]["request"].pop("delivery", None)
         if api.get("experience_version"):
             pin_retry(ctx, row, frozen)
@@ -512,6 +559,13 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
             "resubmit_inline_parts",
         )
         original = {k: v for k, v in api["request"].items() if k != "delivery"}
+        thresholds = {
+            k: v
+            for k, v in api["request"].get("delivery", {}).items()
+            if k in {"min_passed_gain", "min_judge_gain", "max_regressions"}
+        }
+        if thresholds:
+            original["delivery"] = thresholds
         if api.get("owner_source") and api.get("inherit_candidate"):
             # A successor carries server-generated feedback, not a user input.
             original = {k: v for k, v in original.items() if k != "feedback"}
@@ -545,6 +599,14 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
             "status": "cancelled" if row["state"] == "queued" else "cancelling",
         }
     if op == "review":
+        if auto_pr.requested(row) and body.get("decision") == "approve":
+            require(
+                body.get("evaluation_id") == row["id"],
+                "approval_not_ready",
+                Failure.CONFLICT,
+            )
+            saved = review(ctx, row, body, before_save=auto_pr.track)
+            return saved | {"delivery": auto_pr.after_approval(ctx, row["id"])}
         return review(ctx, row, body)
     if op == "create_pr":
         require(

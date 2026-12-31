@@ -11,6 +11,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.community.adapters.http.agentswarm.principal_doubles import attach_caller
 from agentclaw.community.adapters.http.agentswarm.router import (
     register_exception_handlers, router,
 )
@@ -125,9 +126,9 @@ def client(stub, audit):
     register_exception_handlers(app)
     inj = injector.Injector()
     inj.binder.bind(AgentSwarmServiceProtocol, to=stub)
-    inj.binder.bind(AuthPlugin, to=_Auth())
     inj.binder.bind(AgentSwarmAuditWriter, to=audit)
     app.state.injector = inj
+    attach_caller(app, user_id=ME)
     return TestClient(app)
 
 

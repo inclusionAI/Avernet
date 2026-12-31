@@ -5,17 +5,6 @@ import {
   COMPRESSION_FIELD_LAYERS, MAX_COMPRESSION_EVIDENCE_FIELDS, readCompressionFieldParity,
 } from "../../shared/compression-field-parity.js";
 
-export type CompressionEvidenceDigest = {
-  field: string;
-  consumer?: string;
-  status?: "match" | "mismatch" | "unavailable" | string;
-  layerDigests?: {
-    structured?: string;
-    prompt?: string;
-    finalRequest?: string;
-  };
-};
-
 export type CompressionObservationRow = {
   id: number;
   observation_id: string;
@@ -65,6 +54,8 @@ type SafeSource = "event" | "structuredContext.stats" | "session.summary" | "ses
 export type NormalizedSource = {
   values: CompressionEvidence;
   source: SafeSource;
+  hasMetrics: boolean;
+  hasOutcome?: boolean;
   primary: boolean;
 };
 
@@ -248,6 +239,11 @@ function hasMetric(values: CompressionEvidence): boolean {
   return Object.keys(values).some((key) => key !== "schemaVersion" && key !== "phase" && key !== "status");
 }
 
+function primarySourceIndex(sources: ReadonlyArray<{ hasMetrics: boolean; hasOutcome?: boolean }>): number {
+  const metrics = sources.findIndex((source) => source.hasMetrics);
+  return metrics >= 0 ? metrics : sources.findIndex((source) => source.hasOutcome);
+}
+
 function phaseRecord(value: unknown): Record<string, unknown> | null {
   const phase = asRecord(value);
   if (!phase) return null;
@@ -307,7 +303,11 @@ function readEvidenceFields(value: unknown): ReturnType<typeof readCompressionFi
 function flattenCompressionSources(compression: Record<string, unknown>, includeDetailMetadata: boolean): NormalizedSource[] {
   const structuredContext = asRecord(compression.structuredContext);
   const structuredStats = asRecord(structuredContext?.stats);
-  const stats = mergeRecords(structuredStats, asRecord(compression.stats));
+  const arm = readCompressionArm(structuredStats?.arm);
+  // An arm labels canonical stats only. Unlabeled legacy stats must not fill
+  // holes in that observation's metrics or create a labeled observation.
+  const stats = arm !== undefined && structuredStats
+    ? structuredStats : mergeRecords(structuredStats, asRecord(compression.stats));
   const structuredSession = asRecord(structuredContext?.session);
   const directSession = asRecord(compression.session);
   const session = mergeRecords(directSession, structuredSession);
@@ -326,21 +326,35 @@ function flattenCompressionSources(compression: Record<string, unknown>, include
   const rootMetrics = expandMetricRecord(compression);
   const schemaVersion = safeSchemaVersion(readFirst(rootMetrics, ["schemaVersion", "schema_version"]));
 
-  const sources: NormalizedSource[] = [];
+  const sources: Array<Omit<NormalizedSource, "primary">> = [];
   const root = normalizeSafeMetrics(compression, undefined, schemaVersion);
-  if (hasMetric(root)) sources.push({ values: root, source: "event", primary: false });
+  if (hasMetric(root)) sources.push({ values: root, source: "event", hasMetrics: true });
   const statsValues = normalizeSafeMetrics(stats, "structuredContext.stats", schemaVersion);
-  if (hasMetric(statsValues)) {
+  // Retain explicit outcomes even when token counts are absent. In particular,
+  // the projection's default "observed" is not a reported compression outcome.
+  const outcome = statsValues.status ?? safeString(stats.action);
+  const hasReportedOutcome = outcome === "compressed" || outcome === "skipped" || outcome === "fallback"
+    || outcome === "failed" || outcome === "error";
+  if (hasReportedOutcome) statsValues.status = outcome;
+  const statsHaveMetrics = hasMetric(statsValues);
+  // Even overview reads need to reconcile an evidence-only source with its
+  // projection; whether details are returned must not change metric selection.
+  const evidenceFields = includeDetailMetadata || !statsHaveMetrics
+    ? readEvidenceFields(structuredStats?.evidence ?? structuredStats?.evidenceCritical ?? structuredStats?.evidence_critical)
+    : [];
+  // Valid evidence is an observation even without measurements. A bare arm
+  // marker is not; an arm on valid evidence still contributes missing metrics.
+  if (statsHaveMetrics || hasReportedOutcome || evidenceFields.length > 0) {
     if (includeDetailMetadata) {
       const steps = readCompressionSteps(structuredStats?.steps);
       if (steps.length) statsValues.steps = steps;
-      const evidenceFields = readEvidenceFields(structuredStats?.evidence ?? structuredStats?.evidenceCritical ?? structuredStats?.evidence_critical);
       if (evidenceFields.length) statsValues.evidenceFields = evidenceFields;
     }
-    sources.push({ values: statsValues, source: "structuredContext.stats", primary: false });
+    if (arm !== undefined) statsValues.arm = arm;
+    sources.push({ values: statsValues, source: "structuredContext.stats", hasMetrics: statsHaveMetrics, hasOutcome: hasReportedOutcome });
   }
   const summaryValues = normalizeSafeMetrics(summary, "session.summary", schemaVersion);
-  if (hasMetric(summaryValues)) sources.push({ values: summaryValues, source: "session.summary", primary: false });
+  if (hasMetric(summaryValues)) sources.push({ values: summaryValues, source: "session.summary", hasMetrics: true });
   for (const item of phases) {
     const record = phaseRecord(item);
     if (!record) continue;
@@ -350,16 +364,13 @@ function flattenCompressionSources(compression: Record<string, unknown>, include
       const metadata = phaseLabels(record);
       const phaseSource = phaseLabel(record.source);
       if (phaseSource) metadata.phaseSource = phaseSource;
-      sources.push({ values: { ...values, ...metadata }, source: "session.phase", primary: false });
+      sources.push({ values: { ...values, ...metadata }, source: "session.phase", hasMetrics: true });
     }
   }
 
-  // One source is the aggregate for summary metrics. Detail phase events remain
-  // visible in the flow timeline but are not double-counted in overview totals.
-  // A label decorates an existing observation; it never creates a metric source.
-  const arm = readCompressionArm(asRecord(structuredContext?.stats)?.arm);
-  if (arm !== undefined && hasMetric(statsValues)) statsValues.arm = arm;
-  return sources.map((source, index) => ({ ...source, primary: index === 0 }));
+  // The first metric source represents the envelope in overall totals.
+  const primaryIndex = primarySourceIndex(sources);
+  return sources.map((source, index) => ({ ...source, primary: index === primaryIndex }));
 }
 
 /**
@@ -474,14 +485,33 @@ export function compareEnvelopes(a: CompressionRawRow, b: CompressionRawRow, ord
 }
 
 const envelope = Symbol("compression envelope");
-export type ReadCompressionEvent = CompressionEvent & { [envelope]: string };
+const evidenceOnly = Symbol("compression source without metrics or outcome");
+const structuredFallback = Symbol("reported structured fallback for the envelope");
+const journalArm = Symbol("canonical compression arm metrics");
+export type ReadCompressionEvent = CompressionEvent & {
+  [envelope]: string;
+  [evidenceOnly]: boolean;
+  [structuredFallback]: boolean;
+  [journalArm]?: CompressionEvidence;
+};
 export const envelopeOf = (event: ReadCompressionEvent): string => event[envelope];
+export const isEvidenceOnly = (event: ReadCompressionEvent): boolean => event[evidenceOnly];
+export const hasStructuredFallback = (event: ReadCompressionEvent): boolean => event[structuredFallback];
+export const journalArmOf = (event: ReadCompressionEvent): CompressionEvidence | undefined => event[journalArm];
 
 function phaseKey(phase: CompressionEvidence[string] | undefined): string {
   return phase === "session.phase" || (typeof phase === "string" && /^session-phase-\d+$/.test(phase)) ? "" : String(phase ?? "");
 }
 
-type Entry = { source: Source; values: CompressionEvidence; row: CompressionRawRow; eventId: string };
+type Entry = {
+  source: Source;
+  values: CompressionEvidence;
+  row: CompressionRawRow;
+  eventId: string;
+  hasMetrics: boolean;
+  hasOutcome?: boolean;
+  journalArmMetrics?: CompressionEvidence;
+};
 
 function readEvidence(payload: unknown, includeDetailMetadata: boolean): NormalizedSource[] {
   // The journal stores the full envelope, which can legally exceed the limit
@@ -518,36 +548,60 @@ export function mergeCompressionEvents(
     const group = groups.get(key) ?? { anchor: row, entries: [] };
     groups.set(key, group);
     if (!isObservation(row)) {
-      group.entries.push(...readEvidence(row.payload_json, includeDetailMetadata).map(({ source, values }, index) => ({
-        source, values, row,
-        eventId: index === 0 ? row.event_id : `${row.event_id}:${source.replace(/[^a-z0-9]+/gi, "-")}:${index}`,
-      })));
+      let metricIndex = 0;
+      for (const { source, values, hasMetrics, hasOutcome } of readEvidence(row.payload_json, includeDetailMetadata)) {
+        // Adding detail-only metadata must not renumber the existing metric events.
+        const eventId = hasMetrics
+          ? (metricIndex === 0 ? row.event_id : `${row.event_id}:${source.replace(/[^a-z0-9]+/gi, "-")}:${metricIndex}`)
+          : `${row.event_id}:structuredContext-stats:${hasOutcome ? "outcome" : "evidence"}`;
+        if (hasMetrics) metricIndex += 1;
+        group.entries.push({
+          source, values, hasMetrics, hasOutcome, row, eventId,
+          // A matching projection may fill holes from outer envelope metrics.
+          // Keep canonical arm evidence separate from these legacy read values.
+          journalArmMetrics: includeArm && readCompressionArm(values.arm) ? values : undefined,
+        });
+      }
       continue;
     }
     const { source, values } = toObservationSource(row);
+    const eventId = `compression-observation:${row.observation_id}`;
     // Consume at most one legacy entry per projection. Repeated same-name
     // phases are legitimate and must retain both their metrics and metadata.
     const match = matchLegacy(group.entries, source, values);
     if (match) {
       match.row = row;
-      match.values = { ...match.values, ...values };
+      if (match.hasMetrics) {
+        match.values = { ...match.values, ...values, ...(match.hasOutcome ? { status: match.values.status } : {}) };
+      } else {
+        // A projection can copy tokens and algorithm labels from the envelope.
+        // A canonical source without measurements must not inherit them.
+        match.eventId = eventId;
+      }
     } else {
-      group.entries.push({ source, values, row, eventId: `compression-observation:${row.observation_id}` });
+      group.entries.push({ source, values, hasMetrics: true, row, eventId });
     }
   }
 
   return [...groups.entries()].sort(([, a], [, b]) => compareEnvelopes(a.anchor, b.anchor, order))
-    .flatMap(([key, { anchor, entries }]) => entries.sort((a, b) => sourcePriority[a.source] - sourcePriority[b.source])
-      .map(({ source, values, row, eventId }, index): ReadCompressionEvent => {
-        const compression: CompressionEvidence = { ...values, source, primary: index === 0 };
+    .flatMap(([key, { anchor, entries }]) => {
+      entries.sort((a, b) => sourcePriority[a.source] - sourcePriority[b.source]);
+      const primaryIndex = primarySourceIndex(entries);
+      const fellBack = entries.some((entry) => entry.hasOutcome && entry.values.status === "fallback");
+      return entries.map(({ source, values, row, eventId, hasMetrics, hasOutcome, journalArmMetrics }, index): ReadCompressionEvent => {
+        const compression: CompressionEvidence = { ...values, source, primary: index === primaryIndex };
         if (order === "overview" && !includeArm) delete compression.arm;
         return {
           [envelope]: key,
+          [evidenceOnly]: !hasMetrics && !hasOutcome,
+          [structuredFallback]: index === primaryIndex && fellBack,
+          [journalArm]: journalArmMetrics,
           id: Number(row.id), event_id: eventId, flow_id: row.flow_id, workflow_id: row.workflow_id, node_id: row.node_id,
           event_type: isObservation(row) ? "compression.observation" : row.event_type,
           producer: row.producer, event_seq: eventSequence(anchor), occurred_at_ms: timestamp(anchor),
           compression, ...compression, eventId, flowId: row.flow_id, workflowId: row.workflow_id,
           nodeId: row.node_id, timestamp: timestamp(anchor),
         };
-      }));
+      });
+    });
 }

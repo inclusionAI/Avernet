@@ -90,9 +90,10 @@ def test_get_instances_by_bot_returns_devices():
     assert d["device_uuid"] == "DEVICE-001"
     assert d["health_status"] == "ACTIVE"
     assert d["engine_type"] == "openclaw"
-    service.get_instances_by_bot.assert_called_once_with(
-        bot_id="bot-001", health_check=True
-    )
+    call = service.get_instances_by_bot.call_args
+    assert call.kwargs["bot_id"] == "bot-001"
+    assert call.kwargs["health_check"] is True
+    assert call.kwargs["operator"].staff_id == "100001"
 
 
 def test_get_instances_by_bot_defaults_health_check_false():
@@ -103,9 +104,10 @@ def test_get_instances_by_bot_defaults_health_check_false():
     resp = client.get("/api/v1/devices/bots/bot-001/instances")
 
     assert resp.status_code == 200
-    service.get_instances_by_bot.assert_called_once_with(
-        bot_id="bot-001", health_check=False
-    )
+    call = service.get_instances_by_bot.call_args
+    assert call.kwargs["bot_id"] == "bot-001"
+    assert call.kwargs["health_check"] is False
+    assert call.kwargs["operator"].staff_id == "100001"
 
 
 def test_get_instances_by_bot_resolution_failure_returns_40403():
@@ -141,7 +143,10 @@ def test_get_instances_by_binding_returns_devices():
     body = resp.json()
     assert body["success"] is True
     assert body["data"]["devices"][0]["device_uuid"] == "DEVICE-001"
-    service.get_instances.assert_called_once_with(binding_id=1001, health_check=True)
+    call = service.get_instances.call_args
+    assert call.kwargs["binding_id"] == 1001
+    assert call.kwargs["health_check"] is True
+    assert call.kwargs["operator"].staff_id == "100001"
 
 
 def test_get_instances_by_binding_not_found_returns_40403():

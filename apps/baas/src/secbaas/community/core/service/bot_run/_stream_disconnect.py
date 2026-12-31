@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from typing import TYPE_CHECKING
@@ -186,6 +186,34 @@ def log_stream_cancelled(
         chunk_count,
         abort_on_disconnect,
     )
+
+
+async def until_aborted(
+    stream: AsyncIterator[StreamChunk], signal: asyncio.Future[None]
+) -> AsyncGenerator[StreamChunk, None]:
+    """Stop a blocked engine read, never the consumer paused at a yield."""
+    try:
+        while not signal.done():
+            read = asyncio.ensure_future(anext(stream, None))
+            try:
+                await asyncio.wait((read, signal), return_when=asyncio.FIRST_COMPLETED)
+                if signal.done():
+                    break
+                chunk = read.result()
+            finally:
+                if not read.done():
+                    read.cancel()
+                    await asyncio.gather(read, return_exceptions=True)
+                elif not read.cancelled():
+                    read.exception()
+            if chunk is None:
+                return
+            yield chunk
+    finally:
+        signal.cancel()
+        if hasattr(stream, "aclose"):
+            await stream.aclose()
+    yield StreamChunk(type="aborted", content="aborted")
 
 
 class DirectStream:

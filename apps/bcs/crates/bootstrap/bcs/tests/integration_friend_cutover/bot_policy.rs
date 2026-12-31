@@ -59,12 +59,14 @@ impl bcs_service_api::port::channel_delivery::ChannelDeliveryPort for PolicyTest
     }
 }
 
+// Keep generated Bot DM group IDs within the channel length limit.
+const TEST_CHANNEL: &str = "policy-im";
 struct PolicyTestChannel;
 
 #[async_trait]
 impl bcs_channel_api::ChannelProvider for PolicyTestChannel {
     fn channel_type(&self) -> &'static str {
-        "policy-test-channel"
+        TEST_CHANNEL
     }
 
     fn validate_config(
@@ -98,7 +100,7 @@ impl bcs_channel_api::ChannelProvider for PolicyTestChannel {
 
 inventory::submit! {
     bcs::plugins::ChannelProviderFactory {
-        name: "policy-test-channel",
+        name: TEST_CHANNEL,
         build: |_context| Ok(Arc::new(PolicyTestChannel)),
     }
 }
@@ -574,7 +576,7 @@ async fn create_channel_binding(
         ))
         .header("x-avernet-principal", principal_header(owner))
         .json(&json!({
-            "channel_type":"policy-test-channel",
+            "channel_type":TEST_CHANNEL,
             "account_ref":"acct-policy-test",
             "target":{"group":{"group_id":group_id}},
             "outbound_visibility":"full_transcript",

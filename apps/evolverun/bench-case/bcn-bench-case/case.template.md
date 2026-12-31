@@ -15,6 +15,7 @@ workspace_files: []
 4. hybrid 默认代码分与模型分各50%；如需调整，在元数据增加 grading_weights: {automated: 0.1, llm_judge: 0.9}。
 5. automated 保留 Automated Checks，可删除模型Rubric；llm_judge 保留模型Rubric，可删除 Automated Checks；hybrid 同时保留两者。
 6. 当前 workspace_files 只能为空；不要把不可访问的真实系统或工具当作已具备条件。
+7. P2P 只描述群内协作和业务交付，不要求成员调用评测 Skill 或结束 Session。
 -->
 
 ## Prompt
@@ -56,8 +57,9 @@ def grade(transcript: list, workspace_path: str) -> dict:
     每个事件另含 sender 和 session_id，供区分群成员及本次任务。
 
     workspace_path：本次冻结的评测 artifacts 目录，不是某个成员的工作区。
-      final.md：根任务正式交付
+      final.md：正式交付。P2P 为截止前入口成员最后一条非空群答复，无答复时为空。
       bcn-evidence.json：run、result、session、messages 等原始群证据
+    P2P 按 result.peer_cutoff_ms 和实际消息判分，不依赖 Session.output 或 completed_at。
     可参考 local/task_00_connectivity/case.md 的身份/任务关联检查，
     或 local/task_01_singlebox_feedback_plan/case.md 的交付物检查。
     """

@@ -102,6 +102,31 @@ class TestResolveEvalBindingId:
             result = svc._resolve_eval_binding_id(bot_id="bot-1", default_tag="nonexistent")
         assert result == 20
 
+    @pytest.mark.parametrize("tag", ["eval", "default", "eval-test", "eval-v2", "eval-p-old", "eval-c-old"])
+    def test_tag_only_lookup_never_selects_named_standard_binding(self, tag):
+        svc = _make_instance_service()
+        svc._bot_repo.get_by_id.return_value = {"owner_id": "u1"}
+        named = _make_binding(device_props={
+            "AGENTCLAW_DEFAULT_TAG": "eval", "bot_id": "bot-1", "env_name": "eval-test",
+        })
+        svc._repo.list_bindings.return_value = (1, [named])
+
+        with pytest.raises(EvalBindingNotFoundError):
+            svc._resolve_eval_binding_id(bot_id="bot-1", default_tag=tag)
+
+    def test_legacy_fallback_skips_named_binding_but_keeps_legacy_candidate(self):
+        svc = _make_instance_service()
+        svc._bot_repo.get_by_id.return_value = {"owner_id": "u1"}
+        named = _make_binding(binding_id=1, device_props={
+            "AGENTCLAW_DEFAULT_TAG": "eval", "env_name": "eval-test",
+        })
+        legacy = _make_binding(binding_id=2, device_props={
+            "AGENTCLAW_DEFAULT_TAG": "eval-v2", "env_name": "eval-v2",
+        })
+        svc._repo.list_bindings.return_value = (2, [named, legacy])
+
+        assert svc._resolve_eval_binding_id(bot_id="bot-1", default_tag="eval-other") == 2
+
     def test_no_eval_binding_raises(self):
         """无评测沙箱 binding 时抛出 EvalBindingNotFoundError。"""
         bot_repo = MagicMock()

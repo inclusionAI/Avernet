@@ -48,12 +48,12 @@ API 入口为 `GET /api/bench/compression/runs`、`GET /api/bench/compression/ru
 
 ## 数据口径
 
-- 事件和实例聚合由 `/api/runs/:flowId/compression`、`/api/compression/overview` 读取。
+- 事件和实例聚合由 `/api/runs/:flowId/compression`、`/api/compression/overview` 读取。运行详情单次最多读取 500 条事件，避免运行中新增事件导致分页重复或遗漏；还有未读取事件时，页面标明时间线和指标仅基于已读取的部分。
 - 运行时间线在 `evidence.compression.structuredContext.stats.steps` 有上报时，按原顺序展示最多 64 个步骤的技术、输入/输出 token、耗时和触发规则。步骤来自事件记录，合并已有投影时保留；只有旧版 `stepsApplied` 技术名称时，仍显示原有标签，不推断分步指标。步骤不计入事件数或聚合 token。
-- `flow_runs` 是实例覆盖率的分母；没有 compression observation 的运行显示为「未观测」，不等同于压缩率为 0。
+- 实例覆盖率按本窗口实例表中的授权运行去重计算，包含窗口内上报观测但较早启动的运行。只有有效字段一致性证据的运行也标为「已观测」，不依赖投影或实验分组；未上报的 token 指标保持 `null`（页面显示「—」），这些证据不占数值聚合额度。没有压缩观测的运行才显示为「未观测」，不等同于压缩率为 0。
 - `fallback`、`error`、`skipped` 和「已进入 prompt」等状态来自上报事件；前端不会从普通运行日志猜测压缩结果。
-- 运行详情的「压缩实验分组」来自该条结构化上下文事件的 `evidence.compression.structuredContext.stats.arm`（`baseline` 或 `experiment`），不是整条运行的全局分组。未上报或取值无效时不显示标签，不据此推断是否压缩、生效或提升质量，也不改变聚合指标或离线实验结果。
-- 运行时间线只从 `evidence.compression.structuredContext.stats.evidence` 读取「关键字段一致性」。单次运行 API 的 `events[].compression.evidenceFields` 最多返回 32 个有效条目，每条包含 `field`、可选的 `consumer`、`status` 和 `missingLayers`。有事件投影时合并保留，未部署投影表时仍可从事件日志读取；不从旧版根级统计、会话或投影元数据推断，也不返回摘要、源路径或原值。
+- 运行详情的「压缩实验分组」来自该条结构化上下文事件的 `evidence.compression.structuredContext.stats.arm`（`baseline` 或 `experiment`），不是整条运行的全局分组。未上报或取值无效时不显示标签，不据此推断是否压缩、生效或提升质量，不改变既有总览指标或离线实验结果。大盘的 `armSummaries` 仅汇总已标注的结构化观测，不用未标注的旧版统计或投影回填值填补缺项；每项 token 总量、压缩比均值和耗时均值都要求组内对应数据完整，否则返回 `null`（页面显示「—」）。普通 `savedTokens` 仍可按单条事件已知的输入/输出量计算；`rawSavedTokens` 和 `netSavedTokens` 分别使用明确上报的值，不互相填补，也不以普通节省量冒充 raw saved。离线实验同样不以普通节省量填补 raw saved。
+- 运行详情只从 `evidence.compression.structuredContext.stats.evidence`（兼容 `evidenceCritical`、`evidence_critical`）读取「关键字段一致性」。单次运行 API 的 `events[].compression.evidenceFields` 最多返回 32 个有效条目，每条包含 `field`、可选的 `consumer`、`status` 和 `missingLayers`。即使同一条结构化观测没有上报数值，有效证据也会保留。仅含证据的条目不替代既有整体指标来源、不继承投影补齐的指标，也不占总览指标行数额度；明确上报的回退等结果仍计入总览；它仍参与分组完整性判断，分组缺项不由旧版统计或投影回填。无论是否有事件投影，都从事件日志读取证据；不从旧版根级统计、会话或投影元数据推断，也不返回摘要、源路径或原值。
 - 这项检查只比较**压缩后结构化值 → 构建器序列化的同一字段 → 主调用交给 OpenClaw 宿主的同一字段**；不验证压缩前内容或模型提供商是否收到。三层都观测到才有「一致」(`match`) 或「不一致」(`mismatch`)；任一层缺失则为「无法核对」(`unavailable`)，并列出 `structured`、`prompt`、`finalRequest` 中缺失的观测层。未上报或没有有效条目的历史运行不显示该区块。字段条目不计入聚合指标，也不进入大盘或离线实验。
 - 读 API 不可用时，页面显示能力不可用原因，不展示伪造的指标。
 

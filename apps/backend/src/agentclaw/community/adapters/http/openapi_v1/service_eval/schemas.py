@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from fastapi import UploadFile
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class ServiceBotEvalSubmissionForm(BaseModel):
@@ -98,6 +98,23 @@ class ServiceBotStandardEvalTaskForm(BaseModel):
 class ServiceBotStandardEvalEnvironmentCreateForm(BaseModel):
     """Create or prepare an isolated evaluation environment."""
 
+    model_config = ConfigDict(extra="forbid")
+    env_name: str | None = Field(
+        None,
+        pattern=r"^eval-[A-Za-z]{4,12}$",
+        description=(
+            "Optional evaluation environment name (eval-xxxx); generated when omitted. "
+            "The main environment names eval-main and default-main are reserved regardless of case."
+        ),
+    )
+    instance_count: int = Field(
+        default=1,
+        ge=1,
+        le=8,
+        strict=True,
+        description="Number of Bot instances prepared in this evaluation environment",
+    )
+
     default_tag: str = Field(
         default="eval",
         min_length=1,
@@ -110,3 +127,10 @@ class ServiceBotStandardEvalEnvironmentCreateForm(BaseModel):
         le=1440,
         description="Automatic expiry window in minutes for the isolated evaluation environment",
     )
+
+    @field_validator("env_name")
+    @classmethod
+    def reject_reserved_main_name(cls, value: str | None) -> str | None:
+        if value is not None and value.lower() in {"eval-main", "default-main"}:
+            raise ValueError("Reserved evaluation environment name")
+        return value

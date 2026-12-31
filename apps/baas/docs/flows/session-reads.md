@@ -37,13 +37,19 @@ optional `X-Agentclaw-Default-Tag` header:
   example, `eval-blue` selects the binding named `eval-blue`, not the generic
   `eval` binding.
 - The header is not silently ignored when malformed: an empty or invalid value
-  returns HTTP 422 before any binding lookup.
+  returns HTTP 422 before any binding lookup. Repeated header values that
+  disagree return HTTP 400 `Conflicting evaluation headers`.
 - A Bot-type API key cannot use the header to widen its scope. A `bot_id`
   other than the key's own Bot is rejected with HTTP 403; non-Bot keys still
   pass through the normal policy check.
 
-A tag that resolves to no binding does not fall back to the online binding; the
-read returns HTTP 404, matching the existing missing-binding behaviour.
+For `default` and `eval`, `X-Eval-Env-Id` selects a specific environment;
+see [standard evaluation environment routing](eval-environment-routing.md).
+The ID pattern is `^[A-Za-z0-9_-]{1,32}$` (malformed values return 422).
+Without an ID, the tag selects its binding. An ID alone implies `eval`;
+combining it with `eval-<name>` or `eval_<name>` returns HTTP 400. A tag that
+resolves to no binding, or an explicit ID that selects no environment, does
+not fall back to the online binding; the read returns HTTP 404.
 
 ## Failure boundaries
 
@@ -61,5 +67,5 @@ read returns HTTP 404, matching the existing missing-binding behaviour.
 - [Session read routing tests](../../tests/unit/adapters/web/open_api/test_session_read_routing.py)
   cover all five endpoints, valid and invalid tags, the no-header path, missing
   eval bindings, and Bot-key scope.
-- Verified against Avernet dev `00cadfa8`. Re-verify after the router or
+- Verified against Avernet dev `9c2d55e39`. Re-verify after the router or
   resolver moves.

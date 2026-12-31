@@ -27,8 +27,9 @@ BaaS has two independent rate-limit boundaries at the OpenAPI message entry:
    (per second) plus `burst`. `plugins.message_rate_limit_policy` selects the
    policy provider (`config_file` by default, or `bot_qpm_config`), and
    `plugins.message_rate_limiter` selects the limiter provider (community ships
-   only `noop`; the enterprise overlay registers `zcache`, an atomic ZCache Lua
-   token bucket, and selects it with `bot_qpm_config` on prepub and prod).
+   only `noop`; the enterprise overlay registers `zcache`, which calls the
+   ZCache/TBase native fixed-window `RATELIMITER` command, and selects it with
+   `bot_qpm_config` on prepub and prod).
    Enabling admission with `noop`, or with `config_file` and no `default`, is
    a `ConfigError` at composition time. When disabled, the service admits
    directly without resolving a policy.
@@ -42,9 +43,9 @@ BaaS has two independent rate-limit boundaries at the OpenAPI message entry:
    delivery handlers and runs after API-key validation. It parses the JSON
    body's `bot_id`, normalizes zero-padded entity IDs, authorizes the target
    through the existing Bot policy check, then calls `admit(bot_id=...)` with
-   the canonical `bot_id` returned by that check (so aliases share one bucket)
+   the canonical `bot_id` returned by that check (so aliases share one counter)
    once per HTTP request, including SSE. Authorization happens before budget
-   consumption, so an unauthorized target never consumes a token. Malformed or
+   consumption, so an unauthorized target never consumes budget. Malformed or
    botless bodies are left to the handler validation.
 4. **Decision.** A confirmed rejection becomes the shared 429 envelope:
    `{"code": 42901, "error_code": "MESSAGE_RATE_LIMITED", "message": ...}`
@@ -106,10 +107,13 @@ BaaS has two independent rate-limit boundaries at the OpenAPI message entry:
   session admission and mid-stream LLM-call limits.
 - Message admission is per request, not per run: it rejects before a run record
   exists and does not write `RATE_LIMIT` run status. Its `Retry-After` comes
-  from the limiter provider. The enterprise `zcache` provider refills a
-  server-side token bucket at `rate` capped at `burst` and derives
-  `Retry-After` from the deficit's refill time, rounded up to whole seconds
-  (at least 1); see [ADR-0025](../adr/0025-enterprise-message-rate-limiter-zcache.md).
+  from the limiter provider. The enterprise `zcache` provider runs the native
+  fixed-window command with window
+  `max(1, ceil(burst / rate * 1000))` milliseconds, admits up to `burst`
+  requests per window, and on rejection derives
+  `retry_after_seconds = max(1, expire_time_ms) / 1000` from the window's
+  remaining expiry (rounded up to whole seconds, at least 1). See
+  [ADR-0026](../adr/0026-zcache-tbase-ratelimiter-message-admission.md).
 - A rate-limited run is terminal. Polling
   `GET /openapi/v1/messages/{message_id}` returns `status=RATE_LIMIT` and the
   stored code, falling back to `"DEFAULT"` when none was stored. `FAILED`
@@ -121,7 +125,7 @@ BaaS has two independent rate-limit boundaries at the OpenAPI message entry:
 ## Contracts and evidence
 
 - Message admission: [ADR-0024](../adr/0024-openapi-message-rate-limiting.md),
-  [ADR-0025](../adr/0025-enterprise-message-rate-limiter-zcache.md),
+  [ADR-0026](../adr/0026-zcache-tbase-ratelimiter-message-admission.md),
   [OpenAPI dependency](../../src/secbaas/community/adapters/web/routers/open_api/dependencies.py),
   [service](../../src/secbaas/community/core/service/message_rate_limit/_service.py),
   [composition](../../src/secbaas/community/core/service/message_rate_limit/_builder.py),
@@ -142,6 +146,6 @@ BaaS has two independent rate-limit boundaries at the OpenAPI message entry:
   `tests/unit/plugins/message_rate_limit_policy/test_config_file.py` and
   `tests/unit/plugins/message_rate_limit_policy/test_bot_qpm_config.py`.
 
-Verified against Avernet dev `f8af457ed`. Source and tests at the target
+Verified against Avernet dev `9c2d55e39`. Source and tests at the target
 revision are authoritative; deployed upstream limits and runtime observations
 must be checked separately.

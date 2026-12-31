@@ -17,6 +17,11 @@ and do not call this lookup path.
    `lifecycle_stage` or run metadata, forwards metadata `default_tag` only for
    the `eval` stage, and calls
    `get_binding(bot_id, owner_id, stage, default_tag=...)`.
+   For `default` and `eval` tags, the resolver validates and passes the
+   optional `metadata.eval_env_id` from `X-Eval-Env-Id` to `get_binding`; an
+   ID outside the standard evaluation contract raises `CONFIG_INVALID`. The
+   real plugin adds `eval_env_id` to the binding query when present. See
+   [standard evaluation environment routing](eval-environment-routing.md).
 2. `get_binding` rejects an empty `base_url` with `CONFIG_INVALID`. For
    `stage == "all"` it tries `online → verify → draft` in order and returns the
    first success; `NOT_FOUND` moves to the next stage, and any other
@@ -75,7 +80,7 @@ selection and envelope normalization.
 | Retries or budget exhausted | `PLATFORM_UNAVAILABLE` with exception type/message and `bot_id`, `stage`, `attempts` |
 | HTTP 401/403, 429, other 4xx, 5xx | `AUTH_FAILED`, `RATE_LIMITED`, `CONFIG_INVALID`, `PLATFORM_ERROR`; no retry |
 | Envelope business failure | `NOT_FOUND` or `PLATFORM_ERROR`; no retry |
-| Missing binding (`NOT_FOUND`) | `resolve_binding` returns `None`; callers keep their existing missing-binding response (for example, Open API session read 404) |
+| Missing binding (`NOT_FOUND`) | `resolve_binding` returns `None`; message delivery on all four Open API/Gateway message routes returns HTTP 404 with `{"code": 60001, "message": "Bot binding not found: ..."}`; Open API session reads return 404. An explicit evaluation environment ID never falls back to another environment. |
 | Task cancellation | `asyncio.CancelledError` propagates without retry |
 
 ## Contracts and evidence
@@ -88,5 +93,5 @@ selection and envelope normalization.
   exhausted-retry attribution and concurrent session creation.
 - [Bot-service plugin tests](../../tests/unit/plugins/bot_service/test_bot_service_plugin.py)
   cover stage fallback, envelope mapping and engine normalization.
-- Verified against Avernet dev `a59315e4`. Re-verify after the resolver, plugin
+- Verified against Avernet dev `9c2d55e39`. Re-verify after the resolver, plugin
   or binding HTTP helpers move.

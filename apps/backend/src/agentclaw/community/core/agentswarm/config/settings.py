@@ -166,6 +166,11 @@ class AgentSwarmOrchestrationConfig:
     subagent_setup_delay_seconds: float = 0.0
     # One model-written summary per shortened result, at most a few per turn.
     result_summary_enabled: bool = True
+    # Rollout gate for the spawn ``key``: an image that predates the field
+    # builds ``TaskEnvelope(**raw)`` and would raise on a stored ``key``, so
+    # keys are only asked for, deduped on and persisted once every pod (and the
+    # rollback baseline) can read them. Off = the pre-key behaviour.
+    spawn_keys_enabled: bool = False
 
     @classmethod
     def from_block(cls, block: dict) -> "AgentSwarmOrchestrationConfig":
@@ -206,6 +211,8 @@ class AgentSwarmOrchestrationConfig:
                 block, "subagent_setup_delay_seconds", d.subagent_setup_delay_seconds),
             result_summary_enabled=_as_bool(
                 block, "result_summary_enabled", d.result_summary_enabled),
+            spawn_keys_enabled=_as_bool(
+                block, "spawn_keys_enabled", d.spawn_keys_enabled),
         )
         # A single attempt is setup() then run_task(); if their budgets do
         # not fit inside one slice, the slice cancels the attempt mid-phase,

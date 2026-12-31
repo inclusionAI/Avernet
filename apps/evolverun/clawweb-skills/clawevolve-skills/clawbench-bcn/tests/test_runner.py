@@ -201,12 +201,28 @@ class RunnerTests(unittest.TestCase):
             runtime.team = MagicMock(); runtime.client = MagicMock()
             runtime.gid = 'g'; runtime.sid = 'g:s'
             runtime.team.command.side_effect = RuntimeError('stop failed')
-            boundary = runtime.quiesce('timeout')
-            runtime.client.call.assert_called_once()
+            with patch('adapters.local.runtime.terminate_group') as terminate:
+                boundary = runtime.quiesce('timeout')
+                terminate.assert_called_once_with(runtime.client, 'g')
             self.assertFalse(boundary['evidence_stable'])
             self.assertTrue(boundary['group_terminated'])
             with self.assertRaises(RuntimeError): runtime.release()
             runtime.services.stop.assert_called_once()
+
+    def test_release_compensates_without_changing_evidence_boundary(self):
+        with tempfile.TemporaryDirectory() as d, patch('adapters.local.runtime.LocalServices'):
+            runtime = LocalRuntime({}, BENCH / 'profiles', FileOutput(d))
+            runtime.team = MagicMock()
+            runtime.client = MagicMock()
+            runtime.gid = 'g'
+            with patch('adapters.local.runtime.terminate_group', side_effect=[OSError(), {}]) as terminate:
+                boundary = runtime.quiesce('completed')
+                released = runtime.release()
+            self.assertEqual(terminate.call_count, 2)
+            self.assertFalse(boundary['evidence_stable'])
+            self.assertFalse(boundary['group_terminated'])
+            self.assertTrue(released['resources_released'])
+            runtime.client.call.assert_not_called()
 
     def test_uncertain_group_creation_never_claims_clean_release(self):
         with tempfile.TemporaryDirectory() as d, patch('adapters.local.runtime.LocalServices'):

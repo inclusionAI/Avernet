@@ -31,9 +31,14 @@ def _service(*, target: str) -> SingleboxBaasDeviceService:
         tenant="team_claw",
         engine_port=20010,
     )
+    repo = MagicMock()
+    repo.get_by_id.return_value = MagicMock(
+        id=7, entity_id="u001", status="ACTIVE", env="", device_props={},
+    )
     bot_query = MagicMock()
     bot_query.get_by_binding_id.return_value = {
         "bot_id": "bot-1",
+        "owner_id": "u001",
         "bot_type": "personal",
         "active_engine": "openclaw",
     }
@@ -44,7 +49,7 @@ def _service(*, target: str) -> SingleboxBaasDeviceService:
         source="test",
     )
     return SingleboxBaasDeviceService(
-        repository=MagicMock(),
+        repository=repo,
         baas_service=baas,
         bot_query=bot_query,
         bot_sync=MagicMock(),

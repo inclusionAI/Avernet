@@ -73,6 +73,7 @@ from agentclaw.community.utils.env_utils import get_current_env
 from agentclaw.community.plugin_api.device_adapter_transport import (
     DeviceAdapterEndpointNotFoundError,
     DeviceAdapterHTTPStatusError,
+    DeviceAdapterNotReadyError,
     DeviceAdapterTransport,
 )
 from agentclaw.community.core.engine_runtime.engine_runtime_service_protocol import EngineRuntimeRelayProtocol
@@ -465,7 +466,11 @@ stage.resolve_stage_bind_id`'s rule, shared with the connection service so a
             raise EngineUpstreamError(
                 f"engine returned HTTP {exc.status_code} for {path}"
             ) from exc
-        except ValueError as exc:
+        except DeviceAdapterNotReadyError:
+            raise EngineDeviceNotReadyError(
+                f"device not ready for {path}"
+            ) from None
+        except ValueError:
             # The transport contract documents a bare ``ValueError`` for
             # transport/HTTP failure in the production implementation, and
             # ``httpx``'s ``.json()`` raises ``JSONDecodeError`` — itself a
@@ -476,9 +481,11 @@ stage.resolve_stage_bind_id`'s rule, shared with the connection service so a
             # their engine config when the real fault is a malfunctioning
             # device. Both are upstream failures: 502.
             #
-            # Listed after the two specific subclasses above, which are also
-            # ``ValueError``s and must keep their own meanings.
-            raise EngineUpstreamError(f"engine transport failed for {path}") from exc
+            # Listed after the three specific subclasses above, which are also
+            # ``ValueError``s and must keep their own meanings. Suppress cause
+            # chaining so raw upstream text cannot reach formatted public
+            # error tracebacks.
+            raise EngineUpstreamError(f"engine transport failed for {path}") from None
 
     # ── normalisation ─────────────────────────────────────────────────────
 

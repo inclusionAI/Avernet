@@ -12,6 +12,7 @@ baas bot 走 BaaSService.invoke_http(get_http_info → http_url)。
 from __future__ import annotations
 
 import asyncio
+import random
 from typing import Any, Callable
 
 import httpx
@@ -25,6 +26,7 @@ from agentclaw.community.core.devices.services.device_filesystem import (
 )
 from agentclaw.community.core.devices.services.device_read_errors import raise_if_unavailable
 from agentclaw.community.core.devices.services.device_context import DeviceOfflineError
+from agentclaw.community.core.service_bot.baas_service_errors import BaasTransientServiceError
 from agentclaw.community.core.devices.services.baas_invoke_transport import (
     BaasTransport,
     DesktopBaasInvokeTransport,
@@ -45,6 +47,30 @@ _PROXY_ROUTING_ERRORS = frozenset({"BOT_NOT_FOUND", "NO_DEVICES_FOUND"})
 # capped before the bytes are pulled (the same 100 MB cap ``ArcaDeviceFileSystem``
 # and ``TeclawDeviceFileSystem`` enforce for ``enforce_download_limit=True``).
 _BAAS_DOWNLOAD_SIZE_LIMIT = 100 * 1024 * 1024  # 100 MB
+
+# Device-plane reads cross backend → agentclawproxy proxypass → sandbox pod, a
+# shared path that observably stalls for windows of tens of seconds (clustered
+# across unrelated bots in the same second), after which it answers normally
+# again. Those stalls surface as httpx read timeouts; ONE retry absorbs every
+# stall shorter than the caller's bounded latency budget and keeps an isolated
+# blip from failing a user's listing, while longer bursts still fail with the
+# original exception. Reads only — write/delete/rmtree are not idempotent and
+# must never be replayed.
+#
+# The whole retry must stay SOUTH of the ~60 s cut of the gateway in front of
+# these routes (see ``directory_download_guards``): with two attempts the
+# default 30 s read timeout made the worst case 30 + backoff + 30 = 60.5 s,
+# letting the gateway sever the connection before the caller ever saw the
+# classified 502/503. Each attempt therefore gets its own tighter budget:
+# 2 × 25 s + ≤0.75 s jittered backoff + transport overhead ≈ 51 s worst case,
+# which leaves real margin below the cut.
+_TRANSIENT_READ_ATTEMPT_TIMEOUT_SECONDS = 25.0
+_TRANSIENT_READ_RETRY_BACKOFF_SECONDS = 0.5
+_TRANSIENT_READ_ATTEMPTS = 2
+# The backoff is jittered (×U[0.5, 1.5)) rather than fixed so requests that
+# timed out in the same burst — the observed clustering — do not realign on a
+# single retry instant and hammer an already-stalled proxy in lockstep. It is
+# awaited, not ``time.sleep``: these methods run on the event loop.
 
 
 def _is_proxy_routing_failure(response: httpx.Response) -> bool:
@@ -105,6 +131,74 @@ class BaasDeviceFileSystem(DeviceFileSystem):
         self._path_mapper = path_mapper
         # for logging only
         self._bot_uuid: str = conn_info.get("paas_device_id", "")
+
+    async def _read_post_with_transient_retry(
+        self, path: str, *, json: dict[str, Any]
+    ) -> httpx.Response:
+        """One idempotent read POST, retried once on a transport timeout.
+
+        ``list_dir`` and ``read_file`` are read-only against the device, so
+        replaying them after a transport-level ``httpx.TimeoutException``
+        cannot double an effect — the same reasoning the desktop pool's
+        ``build_desktop_client`` and ``BaasInvokeTransport``'s 401 token refresh
+        already apply to their retry points. Only timeouts qualify: an
+        ``HTTPStatusError`` is the device *answering*, and re-asking it would
+        re-run a verdict the contract above deliberately keeps observable.
+        Exhausted retries re-raise the original exception untouched so callers
+        keep distinguishing unavailability from the classified 404/400 verdicts.
+        """
+        for attempt in range(1, _TRANSIENT_READ_ATTEMPTS + 1):
+            try:
+                return await asyncio.to_thread(
+                    self._transport.post, path, json=json,
+                    timeout=_TRANSIENT_READ_ATTEMPT_TIMEOUT_SECONDS,
+                )
+            except httpx.TimeoutException:
+                if attempt == _TRANSIENT_READ_ATTEMPTS:
+                    raise
+                logger.warning(
+                    "[%s] transport timeout on %s (attempt %d/%d), retrying",
+                    type(self).__name__, path, attempt, _TRANSIENT_READ_ATTEMPTS,
+                )
+                await asyncio.sleep(
+                    _TRANSIENT_READ_RETRY_BACKOFF_SECONDS
+                    * (0.5 + random.random())
+                )
+        raise RuntimeError("unreachable")  # pragma: no cover
+
+    async def list_dir_checked(
+        self, dir_path: str, *, recursive: bool = False
+    ) -> list[dict[str, Any]] | None:
+        """List through the checked seam — mirror of :meth:`read_file_checked`.
+
+        ``list_dir`` already classified every *status* verdict (device 404 →
+        ``None``, its 400 → :class:`DevicePathIsNotDirectoryError`, proxy
+        routing 404 → raise); what is left unclassified is exactly the
+        transport failure this bug series samples: an ``httpx`` read timeout
+        escaping as an unhandled 500 at the public listing endpoint. Route the
+        non-status remainder through :func:`raise_if_unavailable` so capable
+        callers (the openapi resources listing, via
+        :func:`checked_list_dir`) get the envelope's
+        ``DeviceConnectionUnavailableError`` → 502 semantics instead.
+        """
+        try:
+            return await self.list_dir(dir_path, recursive=recursive)
+        except httpx.HTTPStatusError as error:
+            if (
+                isinstance(self._transport, DesktopBaasInvokeTransport)
+                and error.response.status_code == 404
+            ):
+                try:
+                    payload = error.response.json()
+                except ValueError:
+                    payload = None
+                detail = payload.get("detail") if isinstance(payload, dict) else None
+                if isinstance(detail, dict) and detail.get("error") == "NO_DEVICES_FOUND":
+                    raise DeviceOfflineError("Device is offline") from error
+            raise
+        except Exception as error:
+            raise_if_unavailable(error)
+            raise
 
     async def read_file_checked(self, file_path: str, *, enforce_download_limit: bool = False) -> bytes | None:
         try:
@@ -184,8 +278,7 @@ class BaasDeviceFileSystem(DeviceFileSystem):
                     "Contact admin for assistance."
                 )
         try:
-            resp = await asyncio.to_thread(
-                self._transport.post,
+            resp = await self._read_post_with_transient_retry(
                 "/api/file/read",
                 json={"file_path": file_path},
             )
@@ -338,8 +431,7 @@ class BaasDeviceFileSystem(DeviceFileSystem):
             type(self).__name__, self._bot_uuid, dir_path, recursive,
         )
         try:
-            resp = await asyncio.to_thread(
-                self._transport.post,
+            resp = await self._read_post_with_transient_retry(
                 "/api/file/list",
                 json={"dir_path": dir_path, "recursive": recursive},
             )
@@ -404,7 +496,23 @@ class BaasDeviceFileSystem(DeviceFileSystem):
             )
             raise
         except Exception as e:
-            logger.error("[%s.list_dir] error: %s", type(self).__name__, e)
+            # Transient transport failures are what ``list_dir_checked``
+            # classifies (``raise_if_unavailable``) into the envelope's
+            # DeviceConnectionUnavailableError → 502/503 semantics, so once the
+            # retry budget is spent they are bounded blips, not defects — log
+            # them at WARNING, mirroring the 5xx-transient classification path,
+            # so a prolonged stall does not keep emitting ERROR-grade alarms
+            # after classification. Everything the classifier does NOT own
+            # (programming errors, hard statuses, unexpected exceptions) keeps
+            # the ERROR + stacktrace the fail-closed contract demands.
+            if isinstance(e, (httpx.RequestError, BaasTransientServiceError)):
+                logger.warning(
+                    "[%s.list_dir] transient transport failure "
+                    "(classified as device unavailability): %s",
+                    type(self).__name__, e,
+                )
+            else:
+                logger.error("[%s.list_dir] error: %s", type(self).__name__, e)
             raise
 
     async def exists(self, path: str) -> bool:

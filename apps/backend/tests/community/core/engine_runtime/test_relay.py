@@ -14,6 +14,8 @@ import json
 import threading
 
 import pytest
+from fastapi import FastAPI, Request
+from fastapi.testclient import TestClient
 
 from agentclaw.community.core.bot_management.services.bot_service import (
     BotNotFoundError,
@@ -36,6 +38,7 @@ from agentclaw.community.core.engine_runtime.relay import EngineRuntimeRelay
 from agentclaw.community.plugin_api.device_adapter_transport import (
     DeviceAdapterEndpointNotFoundError,
     DeviceAdapterHTTPStatusError,
+    DeviceAdapterNotReadyError,
     DeviceAdapterTimeoutError,
 )
 
@@ -599,6 +602,66 @@ async def test_timeout_propagates_unwrapped():
         await _relay(transport=transport).call(
             bot_id=BOT, owner_id=OWNER, stage="draft", method="GET", path="/api/sessions"
         )
+
+
+@pytest.mark.asyncio
+async def test_transport_not_ready_becomes_engine_device_not_ready():
+    """DeviceAdapterNotReadyError must map to 409 EngineDeviceNotReadyError, not 502."""
+    transport = _Transport(
+        raises=DeviceAdapterNotReadyError("Adapter device is not ready")
+    )
+    with pytest.raises(EngineDeviceNotReadyError):
+        await _relay(transport=transport).call(
+            bot_id=BOT, owner_id=OWNER, stage="draft", method="GET", path="/api/sessions"
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stage", ["draft", "verify", "online"])
+@pytest.mark.parametrize(
+    ("transport_exc", "expected_exc"),
+    [
+        (
+            DeviceAdapterNotReadyError("Adapter device is not ready"),
+            EngineDeviceNotReadyError,
+        ),
+        (
+            ValueError("Failed to resolve adapter connection (exc_type=BaasTransientServiceError)"),
+            EngineUpstreamError,
+        ),
+        (
+            DeviceAdapterTimeoutError("Adapter request timed out: GET /api/sessions"),
+            DeviceAdapterTimeoutError,
+        ),
+    ],
+)
+async def test_transport_errors_map_consistently_across_stages(
+    stage, transport_exc, expected_exc
+):
+    """After device resolution succeeds, transport errors map uniformly on draft, verify, and online."""
+    resolver = _Resolver()
+    transport = _Transport(raises=transport_exc)
+    publish_repo = _PublishRepo(
+        {100: [_PublishRecord({"binding": {"online": 42, "verify": 41}})]}
+    )
+    relay = _relay(
+        bot_service=_service_bot_service(100),
+        resolver=resolver,
+        transport=transport,
+        publish_repo=publish_repo,
+        binding_repo=_BindingStatusRepo({1: "ACTIVE", 41: "ACTIVE", 42: "ACTIVE"}),
+    )
+
+    with pytest.raises(expected_exc):
+        await relay.call(
+            bot_id=BOT,
+            owner_id=OWNER,
+            stage=stage,
+            method="GET",
+            path="/api/sessions",
+        )
+
+    assert len(transport.calls) == 1
 
 
 @pytest.mark.asyncio
@@ -1170,3 +1233,170 @@ def test_a_collaborator_lookup_failure_refuses():
 
     with pytest.raises(BotNotFoundError):
         _relay(collaborators=_Broken()).resolve_bot(BOT, OWNER, "u2")
+
+
+@pytest.mark.parametrize(
+    ("failure_mode", "expected_status", "expected_message"),
+    [
+        pytest.param("baas_no_active_devices", 409, "Bot device is not ready", id="no-active-devices"),
+        pytest.param("baas_bot_not_found", 409, "Bot device is not ready", id="bot-not-found"),
+        pytest.param("baas_unstructured_404", 502, "Engine service error", id="unstructured-404"),
+        pytest.param("baas_502", 502, "Engine service error", id="baas-502"),
+        pytest.param("baas_read_timeout", 502, "Engine service error", id="baas-read-timeout"),
+        pytest.param("adapter_connect_error", 502, "Engine service error", id="adapter-connect-error"),
+        pytest.param("adapter_read_timeout", 504, "Engine request timed out", id="adapter-read-timeout"),
+    ],
+)
+def test_relay_public_error_logging_does_not_leak_upstream_sentinels(
+    caplog, failure_mode, expected_status, expected_message
+):
+    """Real OpenAPI @envelope_errors + error_logging must never log or return upstream sentinels."""
+    import logging
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    import httpx
+
+    from agentclaw.community.adapters.http.openapi_v1.responses import envelope_errors
+    from agentclaw.community.core.service_bot.services.baas_service import BaasService
+    from agentclaw.community.core.service_bot.services.deploy.managed_composer import (
+        ManagedDeployConfigComposer,
+    )
+    from agentclaw.community.plugins.community.device_adapter_transport import (
+        CommunityDeviceAdapterTransport,
+    )
+    from agentclaw.community.plugins.local.http_client import LocalHttpClient
+    from tests.community.adapters.http.openapi_v1.conftest import (
+        mount_public_error_handlers,
+    )
+    from tests.community.core.service_bot.services.deploy._noop_storage_policy import (
+        NoopStoragePolicy,
+    )
+
+    sentinel = "dummy-upstream-traceback-sentinel"
+    baas_http = LocalHttpClient(base_url="http://baas.fake")
+    general_http = LocalHttpClient(base_url="")
+
+    def _baas_err(status_code: int, payload: dict) -> MagicMock:
+        resp = MagicMock()
+        resp.status_code = status_code
+        resp.text = json.dumps(payload)
+        req = httpx.Request("GET", "http://baas.fake/api/v1/bots/bot-uuid-relay/http-info")
+        resp.raise_for_status.side_effect = httpx.HTTPStatusError(
+            message=f"HTTP {status_code}: {sentinel}",
+            request=req,
+            response=httpx.Response(status_code=status_code, json=payload, request=req),
+        )
+        return resp
+
+    if failure_mode == "baas_no_active_devices":
+        baas_http.set_response(
+            "get", _baas_err(404, {"detail": {"error": "NO_ACTIVE_DEVICES", "diagnostic": sentinel}})
+        )
+    elif failure_mode == "baas_bot_not_found":
+        baas_http.set_response(
+            "get", _baas_err(404, {"detail": {"error": "BOT_NOT_FOUND", "diagnostic": sentinel}})
+        )
+    elif failure_mode == "baas_unstructured_404":
+        baas_http.set_response(
+            "get", _baas_err(404, {"error": "unknown_not_found", "message": sentinel})
+        )
+    elif failure_mode == "baas_502":
+        baas_http.set_response("get", _baas_err(502, {"detail": sentinel}))
+    elif failure_mode == "baas_read_timeout":
+        def _baas_timeout(*_args, **_kwargs):
+            raise httpx.ReadTimeout(sentinel)
+
+        baas_http.set_override("get", _baas_timeout)
+    else:
+        ok_resp = MagicMock()
+        ok_resp.raise_for_status.return_value = None
+        ok_resp.json.return_value = {
+            "code": 0,
+            "data": {
+                "http_url": "https://adapter.internal/proxypass/target/api/sessions",
+                "token": "dummy",
+                "target": "TECLAW_bot@1:20003",
+            },
+        }
+        baas_http.set_response("get", ok_resp)
+        if failure_mode == "adapter_connect_error":
+            def _adapter_connect(*_args, **_kwargs):
+                raise httpx.ConnectError(sentinel)
+
+            general_http.set_override("get", _adapter_connect)
+        else:
+            def _adapter_timeout(*_args, **_kwargs):
+                raise httpx.ReadTimeout(sentinel)
+
+            general_http.set_override("get", _adapter_timeout)
+
+    binding_repo = MagicMock()
+    binding_repo.get_by_id.return_value = SimpleNamespace(device_id="bot-uuid-relay")
+    baas_service = BaasService(
+        deploy_composer=ManagedDeployConfigComposer(
+            storage_path=MagicMock(),
+            sandbox_registry=MagicMock(),
+            bot_repo=MagicMock(),
+            storage_policy=NoopStoragePolicy(),
+        ),
+        startup_script_reader=MagicMock(**{"get_body.return_value": ""}),
+        baas_api_base="http://baas.fake",
+        tenant="team_claw",
+        template_uuid="tpl",
+        bot_repo=MagicMock(),
+        bot_publish_repo=MagicMock(),
+        system_config_service=MagicMock(),
+        storage_path=MagicMock(),
+        device_binding_repo=binding_repo,
+        default_ttl_minutes=10080,
+        sandbox_registry=MagicMock(),
+        http_client=baas_http,
+        general_http_client=general_http,
+        secret_resolver=MagicMock(),
+        common_whitelist_service=MagicMock(),
+        outbound_rule_provider=MagicMock(),
+    )
+
+    class _BaasResolver(_Resolver):
+        def resolve_for_bot(self, bot_id, user_id, *, device_uuid=None):
+            return DeviceContext(
+                provider="baas",
+                conn_info={"binding_id": 1, "engine_port": 20003},
+                binding_id=1,
+                bot_id=bot_id,
+                user_id=user_id,
+                bot_type="personal",
+            )
+
+    relay = _relay(
+        resolver=_BaasResolver(),
+        transport=CommunityDeviceAdapterTransport(baas_service),
+    )
+
+    app = FastAPI()
+    mount_public_error_handlers(app)
+
+    @app.get("/openapi/v1/bots/{bot_id}/sessions")
+    @envelope_errors
+    async def list_sessions(bot_id: str, request: Request):
+        await relay.call(
+            bot_id=bot_id,
+            owner_id=OWNER,
+            stage="draft",
+            method="GET",
+            path="/api/sessions",
+        )
+        return {"ok": True}
+
+    with caplog.at_level(logging.INFO):
+        response = TestClient(app).get(f"/openapi/v1/bots/{BOT}/sessions")
+
+    assert response.status_code == expected_status
+    body = response.json()
+    assert body["code"] == expected_status * 1000
+    assert body["message"] == expected_message
+    assert body["data"] is None
+    assert "Traceback (most recent call last):" in caplog.text
+    assert sentinel not in response.text
+    assert sentinel not in caplog.text

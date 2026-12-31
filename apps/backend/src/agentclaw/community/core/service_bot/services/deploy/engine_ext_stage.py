@@ -118,19 +118,20 @@ def restamp_stage(
     ``default_tag`` on the stamp is a backend-owned business identifier and is
     also written to the final delivery artifact.
 
-    No-op (returns the input unchanged) when there is no composed artifact — the
-    ARCA mount path pins ``migration_path`` instead of ``config_artifact`` — or when
-    the artifact carries no ``engine_ext``. Never mutates the input: only the top
-    dict and its ``engine_ext`` are shallow-copied; the rest is shared (read-only).
+    No-op for absent artifacts and for legacy artifacts without a stage, except
+    when explicitly targeting the Eval zone. Its CREATE identity depends on the
+    tag even when the original snapshot predates stage stamping. Only the delivery
+    copy is changed, never the stored snapshot.
     """
-    if not config_artifact or KEY_STAGE not in config_artifact.get("engine_ext", {}):
-        # No artifact, or an artifact whose engine_ext wasn't backend-enriched at
-        # build — nothing to re-stamp. (The build injection always seeds ``stage``,
-        # so a missing ``stage`` means this isn't an enriched external artifact.)
+    if not config_artifact:
+        return config_artifact
+    engine_ext = config_artifact.get("engine_ext") or {}
+    eval_zone = stage == PublishStage.EVAL and stage_stamp is not None and stage_stamp.default_tag == "eval"
+    if KEY_STAGE not in engine_ext and not eval_zone:
         return config_artifact
     engine_stage = STAGE_VALUE[stage] if stage_stamp is None else stage_stamp.stage
     stamped = {
-        **config_artifact["engine_ext"],
+        **engine_ext,
         KEY_STAGE: engine_stage,
     }
     if stage_stamp is not None and stage_stamp.default_tag is not None:

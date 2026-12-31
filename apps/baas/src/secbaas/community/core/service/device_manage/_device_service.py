@@ -1021,6 +1021,8 @@ class DefaultDeviceService(DeviceService):
             elif provider_type == "TECLAW":
                 from secbaas.community.api.device_manage import TeClawDeviceConfig
 
+                from ._eval_env_target import _teclaw_create_target
+
                 teclaw_bot_config = (
                     deploy_config.teclaw_bot_config if deploy_config else None
                 )
@@ -1041,15 +1043,23 @@ class DefaultDeviceService(DeviceService):
                     tenant=tenant,
                     operator=modifier,
                 )
-                detail_config = TeClawDeviceConfig(
-                    teclaw_bot_config=teclaw_bot_config,
-                    callback_context=callback_context,
+                # 评测环境的 TeClaw CREATE 以 BaaS 环境 bot_uuid 作为身份；非评测保持原配置
+                teclaw_bot_config, logical_id = _teclaw_create_target(
+                    teclaw_bot_config,
+                    (device_config.metadata or {}).get("bot_uuid")
+                    if device_config
+                    else None,
                 )
                 logger.info(
                     f"Built TeClawDeviceConfig for device {device_uuid}: "
                     f"teclaw_bot_config={'<set>' if teclaw_bot_config is not None else '<not set>'}, "
                     f"has_callback_context={bool(callback_context)}, "
                     f"callback_url={callback_url}"
+                )
+                detail_config = TeClawDeviceConfig(
+                    logical_id=logical_id,
+                    teclaw_bot_config=teclaw_bot_config,
+                    callback_context=callback_context,
                 )
 
             elif provider_type == "K8S":

@@ -149,7 +149,60 @@ class Story:
             time.sleep(0.05)
         raise AssertionError('callback transport never became ready')
 
-    def run(self):
+    def check_channel_bindings(self, signing_key, bot_account, bot_id, group_id):
+        """Exercise both HTTP adapters against the same active channel accounts."""
+        legacy = '/channels/bindings'
+        public = '/openapi/v1/collaboration' + legacy
+
+        def principal(user):
+            token = _gateway_principal_token(user_id=user, username=user, tenant='alipay',
+                                             signing_key=signing_key, issuer='gateway')
+            return {'X-Mock-User-Id': user, 'X-Avernet-Principal': token}
+
+        owner = principal('callere2eowner')
+        group_request = {
+            'channel_type': 'caller-e2e', 'account_ref': uuid.uuid4().hex,
+            'target': {'group': {'group_id': group_id}}, 'outbound_visibility': 'full_transcript',
+            'config': {'execution_mode': 'default'},
+        }
+        binding = self.request('POST', public, group_request, 201, owner)['data']
+        assert binding['target'] == group_request['target']
+
+        # A group cannot take the Bot's account, and a Bot cannot take the group's.
+        to_group = dict(group_request, account_ref=bot_account)
+        to_bot = dict(group_request, target={'bot': {'bot_id': bot_id}})
+        for body, expected in (
+            (to_group, {'type': 'bot', 'id': bot_id, 'name': 'Caller E2E Bot'}),
+            (to_bot, {'type': 'group', 'id': group_id, 'name': 'Caller E2E Group'}),
+        ):
+            conflict = self.request('POST', legacy, body, 409)
+            assert conflict['code'] == 'conflict'
+            assert conflict['params']['conflicting_target'] == expected
+            data = self.request('POST', public, body, 409, owner)['data']
+            assert data['error_code'] == 'channel_binding_conflict'
+            assert data['details'] == {'conflicting_target': expected}
+
+        outsider = 'callere2eother'
+        hidden = self.request('POST', legacy, to_bot, 409, {'X-Mock-User-Id': outsider})
+        assert hidden['code'] == 'conflict' and 'conflicting_target' not in hidden['params']
+        denied = self.request('POST', public, to_bot, 409, principal(outsider))
+        assert denied['data'] == {'error_code': 'channel_binding_conflict'}
+        for response in (hidden, denied):
+            payload = json.dumps(response)
+            assert group_id not in payload and 'Caller E2E Group' not in payload
+
+        def by_target(channel):
+            query = urlencode({'target_type': 'group', 'target_id': group_id, 'channel_type': channel})
+            return self.request('GET', public + '/by-target?' + query, headers=owner)['data']
+
+        page = by_target('caller-e2e')
+        assert [item['id'] for item in page['items']] == [binding['id']]
+        assert 'callback_url' not in page
+        assert by_target('dingtalk')['callback_url'] == self.base + '/channels/dingtalk/callback'
+        print('Channel conflicts, private group visibility and callback URL: PASS', flush=True)
+        return binding
+
+    def run(self, signing_key):
         self.request('POST', '/me/ensure-human')
         if self.environment == 'local' and self.credential_type == 'iam-token':
             check_group_create_contracts(self.request)
@@ -172,10 +225,13 @@ class Story:
         bot_id = bot['bot_uuid']
         self.request('PUT', '/bots/' + bot_id + '/visibility', {'visibility': 'public'})
         account, binding = self.binding(bot_id)
-        group = self.request('POST', '/groups', {'driver_bot': bot_id,
+        group = self.request('POST', '/groups', {'driver_bot': bot_id, 'label': 'Caller E2E Group',
             'participants': [{'bot_uuid': bot_id}, {'bot_uuid': 'human_callere2eowner'}]})
         self.binding(bot_id, target={'group': {'group_id': group['id']}}, status=400)
-        _, group_binding = self.binding(bot_id, 'default', target={'group': {'group_id': group['id']}})
+        if self.environment == 'local' and self.credential_type == 'iam-token':
+            group_binding = self.check_channel_bindings(signing_key, account, bot_id, group['id'])
+        else:
+            _, group_binding = self.binding(bot_id, 'default', target={'group': {'group_id': group['id']}})
         self.request('PATCH', '/channels/bindings/' + group_binding['id'],
             {'config': {'execution_mode': 'caller'}}, status=400)
         self.callback(account, credential=None, status=422)
@@ -501,7 +557,7 @@ def run_story(binary, environment, credential_type='iam-token'):
                         time.sleep(0.2)
                 else:
                     raise RuntimeError('test BCS startup timed out')
-                story.run()
+                story.run(principal_key)
                 for _ in range(100):
                     with sqlite3.connect(f'file:{root / "bcs.db"}?mode=ro', uri=True) as db:
                         streamed_status = db.execute('SELECT status FROM bcs_message_deliveries WHERE run_id = ?', (story.streamed_run,)).fetchone()

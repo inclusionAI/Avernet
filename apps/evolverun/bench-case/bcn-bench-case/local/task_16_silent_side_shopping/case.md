@@ -331,6 +331,9 @@ def native_context(evidence, participants, entry):
                    entry=expected_entry)
     if strategy == 'a2a':
         return direct_context(context)
+    if strategy == 'peer_to_peer' and 'peer_cutoff_ms' in result:
+        delivery = result.get('peer_delivery') or {}
+        return dict(context, cutoff=result['peer_cutoff_ms'], output=business_output(delivery.get('text', '')))
     if (session.get('status') != 'completed' or session.get('error_message')
             or not isinstance(session.get('output'), (str, dict)) or not session['output']):
         raise ValueError('No successful native terminal output')
