@@ -61,6 +61,10 @@ impl DbPlugin for FailStatementDb {
                 // their min-rows contract is not met).
                 bcs_db_api::DbTransactionStep::Query(_) => continue,
                 bcs_db_api::DbTransactionStep::QueryRequired { .. } => continue,
+                // DbTransactionStep is #[non_exhaustive]; an unknown variant
+                // is not a row-mutating statement this injector rewrites,
+                // so leave it untouched.
+                _ => continue,
             };
             if self.should_fail(statement.sql()) {
                 *statement = DbStatement::new("INVALID injected statement failure");

@@ -423,6 +423,7 @@ impl DbPlugin for ControlledDb {
                 DbTransactionStep::ExecuteChecked { statement, .. } => {
                     statement.sql().to_string()
                 }
+                _ => unreachable!("unsupported DbTransactionStep variant in registration create recorder"),
             })
             .collect();
         {

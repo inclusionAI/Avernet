@@ -42,6 +42,7 @@ pub type DbResult<T> = Result<T, DbError>;
 
 /// Database plugin failures.
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum DbError {
     /// A transactional conditional write did not match its required row count.
     /// This error must be returned before committing, with all steps rolled back.
@@ -277,7 +278,6 @@ pub enum DbValue {
 }
 
 /// SQL syntax flavor selected by service-owned stores.
-///
 /// This is not a backend capability negotiation mechanism. `DbPlugin` still
 /// receives raw SQL as-is; services use this enum only to choose their own SQL
 /// branch when they intentionally support both MySQL-compatible backends and local SQLite.

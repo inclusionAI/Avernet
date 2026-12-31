@@ -321,6 +321,7 @@ impl DbPlugin for Probe {
                 | DbTransactionStep::QueryRequired { statement, .. }
                 | DbTransactionStep::Execute(statement)
                 | DbTransactionStep::ExecuteChecked { statement, .. } => statement.sql().to_string(),
+                _ => unreachable!("unsupported DbTransactionStep variant in bot policy commit recorder"),
             })
             .collect::<Vec<_>>();
         self.transactions.lock().unwrap().push(sqls);

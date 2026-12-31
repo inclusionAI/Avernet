@@ -245,6 +245,7 @@ impl DbPlugin for FailInjectDb {
                 DbTransactionStep::QueryRequired { statement, .. } => statement.sql(),
                 DbTransactionStep::Execute(statement) => statement.sql(),
                 DbTransactionStep::ExecuteChecked { statement, .. } => statement.sql(),
+                _ => unreachable!("unsupported DbTransactionStep variant in authority lifecycle chain"),
             };
             self.armed(sql)
         });

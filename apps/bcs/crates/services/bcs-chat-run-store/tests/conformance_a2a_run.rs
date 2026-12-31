@@ -99,7 +99,8 @@ impl DbPlugin for CountedDb {
         for step in &steps {
             let statement=match step {bcs_db_api::DbTransactionStep::Query(s)|bcs_db_api::DbTransactionStep::Execute(s)=>s,
                 bcs_db_api::DbTransactionStep::QueryRequired {statement,..}=>statement,
-                bcs_db_api::DbTransactionStep::ExecuteChecked {statement,..}=>statement};
+                bcs_db_api::DbTransactionStep::ExecuteChecked {statement,..}=>statement,
+                _ => unreachable!("unsupported DbTransactionStep variant in conformance recorder")};
             self.calls.lock().unwrap().push(statement.sql().into());
         }
         self.inner.transaction(steps).await

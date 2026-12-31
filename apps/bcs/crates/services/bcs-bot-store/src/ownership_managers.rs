@@ -110,6 +110,7 @@ mod tests {
                         DbTransactionStep::Execute(s) | DbTransactionStep::Query(s) => s,
                         DbTransactionStep::QueryRequired { statement, .. } => statement,
                         DbTransactionStep::ExecuteChecked { statement, .. } => statement,
+                        _ => unreachable!("unsupported DbTransactionStep variant in ownership manager step builder"),
                     };
                     assert!(statement.params().len() <= 500);
                 }

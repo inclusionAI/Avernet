@@ -434,7 +434,18 @@ pub struct DbExecuteResult {
 }
 
 /// A single transaction step.
+///
+/// `#[non_exhaustive]` keeps out-of-tree `DbPlugin` adapters (the production
+/// database access layer is built as a separate crate from this one) compiling
+/// when a new step variant is added here: their exhaustive `match` is forced
+/// to grow a wildcard arm rather than fail to compile, and a wildcard that
+/// simply surfaces an unsupported step (instead of silently downgrading) is
+/// the expected adapter behavior. The in-repo backends (`bcs-db-mysql`,
+/// `bcs-db-local`) and the test doubles below stay explicit about every
+/// current variant and route an unknown variant to a terminal
+/// [`crate::DbError::Unsupported`].
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum DbTransactionStep {
     /// Query within a transaction. Returning zero rows is still success.
     ///

@@ -181,6 +181,7 @@ impl DbPlugin for ProbeDb {
             | DbTransactionStep::Query(s)
             | DbTransactionStep::QueryRequired { statement: s, .. }
             | DbTransactionStep::ExecuteChecked { statement: s, .. } => s.sql().to_owned(),
+            _ => unreachable!("unsupported DbTransactionStep variant in group card template recorder"),
         }).collect::<Vec<_>>();
         if self.fail_template.load(std::sync::atomic::Ordering::SeqCst) {
             for (step, sql) in steps.iter_mut().zip(&sql) {

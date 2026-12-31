@@ -95,6 +95,7 @@ impl DbPlugin for ScriptedDb {
             | Some(DbTransactionStep::QueryRequired { statement, .. })
             | Some(DbTransactionStep::Execute(statement)) => statement,
             Some(DbTransactionStep::ExecuteChecked { statement, .. }) => statement,
+            Some(_) => panic!("unsupported DbTransactionStep variant in diagnostic logging scenarios"),
             None => panic!("empty transaction"),
         };
         match self.take("transaction", statement) {

@@ -206,5 +206,8 @@ fn db_error_kind(e: &DbError) -> &'static str {
         DbError::QueryRowsMissing {..} => "missing_rows", DbError::LockWaitTimeout(_) => "lock_wait_timeout",
         DbError::CommitFailed(_) => "commit_failed",
         DbError::Conversion(_) => "decode", DbError::Timeout => "timeout", DbError::Unsupported(_) => "unsupported",
-        DbError::Backend(_) => "backend" }
+        DbError::Backend(_) => "backend",
+        // DbError is #[non_exhaustive]; an unknown variant is bucketed as a
+        // backend-side failure rather than silently misclassified.
+        _ => "backend" }
 }

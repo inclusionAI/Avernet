@@ -328,6 +328,17 @@ impl DbPlugin for LocalSqliteDbPlugin {
                     }
                     results.push(DbTransactionStepResult::Executed(result));
                 }
+                // `DbTransactionStep` is `#[non_exhaustive]` so future
+                // variants can be added without an API break for
+                // out-of-tree adapters; a step the bundled SQLite
+                // backend does not recognize must fail closed (the Err
+                // path rolls the whole transaction back) rather than be
+                // silently downgraded into a plain query/execute.
+                other => {
+                    return Err(DbError::Unsupported(format!(
+                        "unsupported DbTransactionStep variant on SQLite plugin: {other:?}"
+                    )));
+                }
             }
             // Between-step deadline check (Task-0 方案 A): stop
             // before the next step, roll the whole transaction

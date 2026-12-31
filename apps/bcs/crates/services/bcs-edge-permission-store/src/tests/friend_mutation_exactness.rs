@@ -49,6 +49,9 @@ impl DbPlugin for RecordingTransactionDb {
                 | bcs_db_api::DbTransactionStep::QueryRequired { statement, .. }
                 | bcs_db_api::DbTransactionStep::Execute(statement)
                 | bcs_db_api::DbTransactionStep::ExecuteChecked { statement, .. } => statement,
+                // DbTransactionStep is #[non_exhaustive]; a variant this
+                // exactness shim does not recognize is a programming error.
+                _ => unreachable!("unsupported DbTransactionStep variant in friend mutation exactness recorder"),
             };
             let mut recorded = self.record(statement.clone());
             // MySQL's row-lock suffix is deliberately stripped only at the
@@ -67,6 +70,7 @@ impl DbPlugin for RecordingTransactionDb {
                 bcs_db_api::DbTransactionStep::ExecuteChecked { expected_affected_rows, .. } => {
                     bcs_db_api::DbTransactionStep::ExecuteChecked { statement: recorded, expected_affected_rows }
                 }
+                _ => unreachable!("unsupported DbTransactionStep variant in friend mutation exactness recorder"),
             }
         }).collect();
         self.inner.transaction(steps).await

@@ -90,10 +90,13 @@ impl DbPlugin for MysqlDbPlugin {
         // still running is not interruptible by the deadline.
         let deadline = options.deadline();
         let started = std::time::Instant::now();
-        let steps = steps
-            .into_iter()
-            .map(PreparedTransactionStep::from)
-            .collect::<Vec<_>>();
+        let steps = {
+            let mut prepared = Vec::with_capacity(steps.len());
+            for step in steps {
+                prepared.push(PreparedTransactionStep::try_from_step(step)?);
+            }
+            prepared
+        };
 
         self.mysql
             .with_transaction(&self.db, move |tx| {
@@ -207,17 +210,26 @@ enum PreparedTransactionStep {
     ExecuteChecked(DbStatement, u64),
 }
 
-impl From<DbTransactionStep> for PreparedTransactionStep {
-    fn from(step: DbTransactionStep) -> Self {
+impl PreparedTransactionStep {
+    fn try_from_step(step: DbTransactionStep) -> DbResult<Self> {
         match step {
-            DbTransactionStep::Query(statement) => Self::Query(statement),
+            DbTransactionStep::Query(statement) => Ok(Self::Query(statement)),
             DbTransactionStep::QueryRequired { statement, min_rows } => {
-                Self::QueryRequired(statement, min_rows)
+                Ok(Self::QueryRequired(statement, min_rows))
             }
-            DbTransactionStep::Execute(statement) => Self::Execute(statement),
+            DbTransactionStep::Execute(statement) => Ok(Self::Execute(statement)),
             DbTransactionStep::ExecuteChecked { statement, expected_affected_rows } => {
-                Self::ExecuteChecked(statement, expected_affected_rows)
+                Ok(Self::ExecuteChecked(statement, expected_affected_rows))
             }
+            // `DbTransactionStep` is `#[non_exhaustive]` so future
+            // variants can be added without an API break for
+            // out-of-tree adapters; a step the bundled MySQL backend
+            // does not recognize must surface as a terminal
+            // (non-retryable) Unsupported error rather than be silently
+            // downgraded into a plain query/execute.
+            other => Err(DbError::Unsupported(format!(
+                "unsupported DbTransactionStep variant on MySQL plugin: {other:?}"
+            ))),
         }
     }
 }

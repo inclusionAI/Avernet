@@ -329,6 +329,7 @@ fn recorded_sql(steps: &[DbTransactionStep]) -> Vec<String> {
             DbTransactionStep::ExecuteChecked {
                 statement, ..
             } => statement.sql().to_string(),
+            _ => unreachable!("unsupported DbTransactionStep variant in recorded_sql"),
         })
         .collect()
 }
