@@ -859,6 +859,69 @@ async def test_executor_stream_error_chunk_marks_failed():
     repo.update_result.assert_not_called()
 
 
+async def test_executor_stream_command_timeout_marks_timeout(caplog):
+    """stream 模式：底层 command 超时（``TimeoutError("Command timeout for ...")``）
+    应与非流式路径对称落 ``TIME_OUT``，而非被通用异常兜底误记为 FAILED 流式失败。
+
+    复现 [CDO-20261231][secbaas][ONLINE_ERROR] BotRunExecutor 流式执行失败：command timeout：
+    修复前 ``_do_send_stream`` 用 ``except Exception`` 吞掉 ``TimeoutError``，走
+    ``persist_stream_exception`` 以 ERROR 级记 ``stream failed ...: command timeout``
+    且终态为 FAILED；修复后透传到 ``execute()`` 的 ``except TimeoutError`` →
+    ``update_timeout``。
+    """
+    repo = MagicMock()
+    plugin = MagicMock()
+    selector = MagicMock()
+
+    repo.get_by_run_id.return_value = _run(
+        run_id="r-stream-timeout",
+        bot_id="bot-1:ent",
+        metadata={"request_type": "chat", "stream": "true"},
+    )
+    plugin.get_binding = AsyncMock(return_value=_binding_data())
+
+    async def _timeout_stream(*a, **kw):
+        raise TimeoutError("Command timeout for mng-xxx")
+        yield  # pragma: no cover - makes this an async generator
+
+    bot_svc = MagicMock()
+    bot_svc.send_message_stream = _timeout_stream
+    selector.select.return_value = bot_svc
+
+    chunk_repo = MagicMock()
+    executor = BotRunRequestExecutor(
+        repo,
+        BotBindingResolver(plugin),
+        selector,
+        chunk_repo,
+        MagicMock(),
+        _api_key_repo(),
+        MagicMock(),
+    )
+
+    with caplog.at_level(logging.DEBUG):
+        await executor.execute(
+            _queue_rec(
+                run_id="r-stream-timeout", bot_id="bot-1:ent", session_id="sess-to"
+            )
+        )
+
+    # 终态落 TIME_OUT，而非 FAILED 流式失败
+    repo.update_timeout.assert_called_once_with(
+        "r-stream-timeout", "Task execution timeout"
+    )
+    repo.update_error.assert_not_called()
+    repo.update_result.assert_not_called()
+
+    # 不得再以 ERROR 级 "stream failed ...: command timeout" 上报超时
+    error_lines = [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno >= logging.ERROR and "stream failed" in record.getMessage()
+    ]
+    assert not error_lines, caplog.text
+
+
 # ----------------------------- stream engine_type 透传 -----------------------------
 
 

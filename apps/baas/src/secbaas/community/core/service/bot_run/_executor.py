@@ -679,6 +679,16 @@ class BotRunRequestExecutor:
                 ):
                     _flush_buffers()
                     last_flush_ts = time.monotonic()
+        except TimeoutError:
+            # 流式中底层 command 超时（如 LocalPaasService 的
+            # ``TimeoutError("Command timeout for ...")``）按超时终态处理，与
+            # ``_do_send`` 非流式路径对称：交由 ``execute()`` 外层
+            # ``except TimeoutError`` 落 ``TIME_OUT``，而非被下面的通用异常兜底
+            # 误记为 FAILED 流式失败 —— 避免超时以 ERROR 级
+            # ``[BotRunExecutor] stream failed ...: command timeout`` 上报，
+            # 也避免把真实超时原因换成 "stream execution failed" 丢失上下文。
+            _flush_buffers()
+            raise
         except Exception as e:
             _flush_buffers()
             run_outcome.persist_stream_exception(
