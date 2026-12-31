@@ -582,3 +582,53 @@ it('emits a one-time warning when a provisioned SSO secret fails to verify a pre
   expect(mismatchWarnings()).toBe(1);
 });
 
+it('does not emit the SSO-mismatch warning when no secret is provisioned — the unsigned cookie is ignored, never a "verification failure"', async () => {
+  const raw = new Database(':memory:'); const db = new SqliteDatabase(raw); state.db = db;
+  await runMigrations(db, 'sqlite');
+  // Open follow-up from the approving reviewer: cover the no-secret path. The
+  // prior test exercises a *provisioned* secret throughout; this one provisions
+  // none (no `vi.stubEnv('CLAWWEB_INSIGHT_SSO_SECRET', ...)`, and an empty
+  // `configSources: []` so the YAML path is empty too). Without a secret,
+  // `resolveVerifiedSsoCookieIdentity` short-circuits at `!ssoSecretKey`
+  // BEFORE the verifier runs, so a presented cookie is simply "not consulted"
+  // rather than "failed to verify" — the one-time mismatch warning must never
+  // fire (it is unreachable, not merely deduplicated). The request still
+  // fail-closes (401) because the unsigned cookie carries no trusted identity
+  // on a non-loopback dev host, matching the baseline.
+  const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const mismatchWarnings = (): number =>
+    warnSpy.mock.calls.filter((call) => /CLAWWEB_INSIGHT_SSO_SECRET/.test(String(call[0] ?? ''))).length;
+
+  vi.stubEnv('PORT', '0');
+  let server: Server | undefined;
+  const listen = express.application.listen;
+  vi.spyOn(express.application, 'listen').mockImplementation(function (this: express.Application, ...args: Parameters<typeof listen>) {
+    server = listen.apply(this, args); return server;
+  });
+  lifecycle = await createClawWebBootstrap().start({
+    environment: 'dev', profile: 'public', config: { auth: { admins: ['admin-1'] } }, configSources: [],
+  });
+  if (!server!.listening) await once(server!, 'listening');
+  const base = `http://127.0.0.1:${(server!.address() as { port: number }).port}/api/insight/v1`;
+  const hostHeaders = (...pairs: ReadonlyArray<readonly [string, string]>): Record<string, string> => ({
+    Host: 'clawweb.example.test',
+    cookie: cookieHeaderFrom(...pairs),
+  });
+
+  // No secret provisioned: a presented (unsigned, un-verifiable) SSO cookie is
+  // simply ignored — the caller is unauthenticated (401), and the verifier never
+  // reaches the warn path because there is no secret to verify against.
+  const presented = await requestWithHost(base, '/overview', hostHeaders(['IAM_TOKEN', iamTokenCookie({ sno: '100001', sub: 'Example.User' })]));
+  expect(presented.status).toBe(401);
+  expect((presented.body as { code?: string }).code).toBe('UNAUTHORIZED');
+  expect(mismatchWarnings()).toBe(0);
+
+  // A second such request also never warns (the warn path is unreachable without
+  // a secret — not deduplicated, so a steady stream of un-verifiable cookies
+  // cannot trip the one-time warning either).
+  const again = await requestWithHost(base, '/overview', hostHeaders(['IAM_TOKEN', iamTokenCookie({ sno: 'admin-1', sub: 'Admin.User' })]));
+  expect(again.status).toBe(401);
+  expect((again.body as { code?: string }).code).toBe('UNAUTHORIZED');
+  expect(mismatchWarnings()).toBe(0);
+});
+
