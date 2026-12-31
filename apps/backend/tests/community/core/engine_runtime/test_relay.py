@@ -24,6 +24,7 @@ from agentclaw.community.core.devices.services.device_context import (
     ConnInfoBuildError,
     DeviceContext,
     DeviceNotBoundError,
+    DeviceOfflineError,
     UnknownProviderError,
 )
 from agentclaw.community.core.bot_collaborator.models import PermissionLevel
@@ -756,6 +757,24 @@ async def test_bare_value_error_from_the_transport_is_an_upstream_error():
     """
     transport = _Transport(raises=ValueError("connect failed"))
     with pytest.raises(EngineUpstreamError):
+        await _relay(transport=transport).call(
+            bot_id=BOT, owner_id=OWNER, stage="draft", method="GET", path="/api/sessions"
+        )
+
+
+@pytest.mark.asyncio
+async def test_transport_device_offline_is_device_not_ready():
+    """The transport boundary now translates a deterministic
+    "runtime/sandbox no longer exists" adapter 500 into the provider-neutral
+    ``DeviceOfflineError`` (a ``RuntimeError``, not a ``ValueError``).
+
+    That must degrade the same way the resolver-stage offline state does
+    (``ConnInfoBuildError`` -> ``EngineDeviceNotReadyError``): the runtime is
+    gone and the caller should retry, not receive a raw 500 from the
+    ``ValueError`` clause missing it.
+    """
+    transport = _Transport(raises=DeviceOfflineError("device no longer available"))
+    with pytest.raises(EngineDeviceNotReadyError):
         await _relay(transport=transport).call(
             bot_id=BOT, owner_id=OWNER, stage="draft", method="GET", path="/api/sessions"
         )

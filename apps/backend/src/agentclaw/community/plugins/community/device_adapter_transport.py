@@ -123,6 +123,13 @@ class CommunityDeviceAdapterTransport(DeviceAdapterTransport):
             return DeviceAdapterTimeoutError(
                 f"Adapter returned HTTP 504: {exc.response.text}"
             )
+        # The community transport is runtime-agnostic: it does not embed any
+        # deployment's gateway-specific error envelope. A deterministic
+        # "device no longer exists" condition is raised as the provider-neutral
+        # ``DeviceOfflineError`` by the owning deployment's transport (see the
+        # contract in ``plugin_api/device_adapter_transport.py`` and
+        # ``core/devices/services/README.md``); every 5xx/4xx seen here stays a
+        # ``DeviceAdapterHTTPStatusError`` so callers keep full visibility.
         return DeviceAdapterHTTPStatusError(status_code, exc.response.text)
 
     async def invoke(

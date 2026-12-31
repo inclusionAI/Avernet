@@ -181,6 +181,23 @@ def test_404_retains_structured_route_missing_evidence(payload, standard_route_m
     assert caught.value.standard_route_missing is standard_route_missing
 
 
+def test_invoke_keeps_device_adapter_error_for_other_500_bodies():
+    """The community transport is runtime-agnostic and does not embed any
+    deployment's gateway error envelope: a 5xx stays ``DeviceAdapterHTTPStatusError``
+    so callers keep full visibility (the owning deployment's transport raises the
+    provider-neutral ``DeviceOfflineError`` for the deterministic offline case)."""
+    transport, _ = _transport(_response(500, {"detail": "internal error"}))
+
+    with pytest.raises(DeviceAdapterHTTPStatusError) as caught:
+        asyncio.run(
+            transport.invoke(
+                conn_info={"binding_id": 1}, method="GET", path="/api/cron"
+            )
+        )
+
+    assert caught.value.status_code == 500
+
+
 def test_invoke_maps_explicit_timeout():
     transport, baas = _transport()
     baas.invoke_http.side_effect = httpx.ReadTimeout(
@@ -391,6 +408,32 @@ def test_invoke_multipart_maps_http_504_to_timeout_error():
         )
     assert isinstance(caught.value, TimeoutError)
     assert isinstance(caught.value.__cause__, httpx.HTTPStatusError)
+
+
+def test_invoke_multipart_keeps_device_adapter_error_for_other_500_bodies():
+    """The multipart path shares ``_map_status_error`` with ``invoke`` and likewise
+    keeps a 5xx as ``DeviceAdapterHTTPStatusError`` — the community transport does
+    not translate any deployment-specific 500 envelope to ``DeviceOfflineError``,
+    consistent with the invoke path."""
+    transport, baas = _transport()
+    baas.get_http_info.return_value = HttpConnectionInfo(
+        http_url="https://proxy.example/upload", token="token-1", target="device"
+    )
+    client = MagicMock()
+    client.__enter__.return_value = client
+    client.__exit__.return_value = False
+    client.post.return_value = _response(500, {"detail": "internal error"})
+
+    with (
+        patch("httpx.Client", return_value=client),
+        pytest.raises(DeviceAdapterHTTPStatusError) as caught,
+    ):
+        asyncio.run(
+            transport.invoke_multipart(
+                {"binding_id": 1}, "/upload", files={}, data={}
+            )
+        )
+    assert caught.value.status_code == 500
 
 
 @pytest.mark.parametrize("timeout", [None, 1.0])

@@ -577,11 +577,17 @@ class CronRuntimeTargetMixin:
         for target, result in zip(targets, results):
             if isinstance(result, Exception):
                 message = str(result)
-                reason = (
-                    "cron_api_timeout"
-                    if isinstance(result, CronApiTimeoutError)
-                    else "cron_api_failed"
-                )
+                if isinstance(result, CronApiTimeoutError):
+                    reason = "cron_api_timeout"
+                elif isinstance(result, DeviceOfflineError):
+                    # 与读路径 classify_cron_fetch_exception /
+                    # _fetch_runtime_target_crons 同口径:下游沙箱已回收/不存在,
+                    # transport 边界翻译为 DeviceOfflineError 后,多实例写操作同样
+                    # 降级 device_unavailable,而不是 cron_api_failed,消除同类
+                    # 确定性 ERROR 噪音并保持读/写口径一致。
+                    reason = "device_unavailable"
+                else:
+                    reason = "cron_api_failed"
                 failed.append(self._failed_target(target, reason, message))
                 response_items.append(
                     self._runtime_target_result_item(

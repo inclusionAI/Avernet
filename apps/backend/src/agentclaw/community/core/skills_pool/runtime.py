@@ -13,7 +13,10 @@ from injector import inject
 from agentclaw.community.core.devices.services.device_context_resolver import (
     DeviceContextResolver,
 )
-from agentclaw.community.core.devices.services.device_context import DeviceContext
+from agentclaw.community.core.devices.services.device_context import (
+    DeviceContext,
+    DeviceOfflineError,
+)
 from agentclaw.community.core.skill_center.center_content_distribution import (
     CenterContentRequest,
 )
@@ -156,6 +159,24 @@ class SkillsPoolRuntime:
             return self._unavailable_apply_result(
                 "runtime_mapping_apply_http_rejected",
                 error_type=f"HTTP_{error.status_code}",
+            )
+        except DeviceOfflineError as error:
+            # The transport boundary signals a deterministic "device no longer
+            # exists" state as the provider-neutral ``DeviceOfflineError`` (a
+            # ``RuntimeError``, so the ``DeviceAdapterHTTPStatusError`` clause
+            # above would otherwise miss it and let the generic ``Exception``
+            # below escalate to ``logger.exception`` + the unknown-outcome
+            # reason). Degrade at WARNING and keep the explicit unavailable
+            # reason instead.
+            logger.warning(
+                "[skills_pool.runtime] logical mapping apply skipped, "
+                "device unavailable bot_id=%s: %s",
+                context.bot_id,
+                error,
+            )
+            return self._unavailable_apply_result(
+                "runtime_mapping_apply_device_unavailable",
+                error_type=type(error).__name__,
             )
         except Exception as error:
             logger.exception(
