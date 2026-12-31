@@ -6,7 +6,6 @@ use serde_json::json;
 use super::Commands;
 use super::authentication::create_client;
 use super::environment::get_token;
-use super::input::parse_json_arg;
 use super::session_args::SessionCommands;
 use super::session_file_commands;
 
@@ -285,48 +284,6 @@ pub(super) async fn execute(
                             .and_then(|v| v.as_str())
                             .unwrap_or("?");
                         println!("✓ Patched: {} title=\"{}\"", sid, new_title);
-                    }
-                }
-
-                SessionCommands::Complete {
-                    session,
-                    output,
-                    error,
-                } => {
-                    let output_json = output
-                        .as_deref()
-                        .map(parse_json_arg)
-                        .transpose()
-                        .map_err(|e| anyhow!("--output: {}", e))?;
-
-                    debug_request!(
-                        debug,
-                        "POST",
-                        &format!("/sessions/{}/complete", &session),
-                        json!({
-                            "output": &output_json,
-                            "error": &error,
-                        })
-                    );
-
-                    let result = client
-                        .complete_session(&session, output_json.as_ref(), error.as_deref())
-                        .await?;
-
-                    debug_response!(debug, "200", &result);
-
-                    if json {
-                        println!("{}", serde_json::to_string(&result)?);
-                    } else if result.get("already_completed").and_then(|v| v.as_bool())
-                        == Some(true)
-                    {
-                        println!("↺ Already completed: {}", session);
-                    } else {
-                        let status = result
-                            .get("status")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("completed");
-                        println!("✓ Completed: {} status={}", session, status);
                     }
                 }
 

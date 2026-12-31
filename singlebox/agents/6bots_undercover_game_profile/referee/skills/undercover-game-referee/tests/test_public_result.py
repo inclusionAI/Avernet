@@ -29,7 +29,6 @@ class PublicResultTest(unittest.TestCase):
         self.result_file = "undercover-result-v1-r1-a2.json"
         self.uploads = 0
         self.lose_response = False
-        self.close_fails = False
         self.cli = patch.object(uc, "bcs_cli", side_effect=self.call_cli)
         self.cli.start()
         self.addCleanup(self.cli.stop)
@@ -40,8 +39,7 @@ class PublicResultTest(unittest.TestCase):
                 "owner": {"actor_kind": "Bot", "actor_id": "referee-1"}}
 
     def call_cli(self, *args, **kwargs):
-        if args[2] == "complete":
-            return (1, "", "unavailable") if self.close_fails else (0, '{"status":"completed"}', "")
+        self.assertEqual(args[:3], ("--json", "session", "file"))
         action = args[3]
         if action == "list":
             return 0, json.dumps({"items": [self.metadata()] if self.remote else [], "total": int(bool(self.remote))}), ""
@@ -66,7 +64,7 @@ class PublicResultTest(unittest.TestCase):
                 self.assertEqual(exc.code, 2)
         return json.loads(out.getvalue())
 
-    def test_reveal_publishes_fact_result_and_finish_does_not_upload_again(self):
+    def test_reveal_publishes_fact_result_and_retry_does_not_upload_again(self):
         self.assertEqual(self.invoke(uc.cmd_reveal)["winner"], "civilian")
         self.assertEqual(self.remote["gameSessionId"], self.state["session_id"])
         self.assertEqual(self.remote["hostActorId"], "referee-1")
@@ -75,7 +73,6 @@ class PublicResultTest(unittest.TestCase):
         self.assertIn("secret-undercover-word", self.remote["summary"])
         self.assertNotIn("private raw", json.dumps(self.remote))
         self.assertNotIn("raw vote", json.dumps(self.remote))
-        self.assertTrue(self.invoke(uc.cmd_finish)["completed"])
         self.assertTrue(self.invoke(uc.cmd_publish_result)["published"])
         self.assertEqual(self.uploads, 1)
         self.assertEqual(self.invoke(uc.cmd_reveal)["error"], "ALREADY_REVEALED")
@@ -103,16 +100,6 @@ class PublicResultTest(unittest.TestCase):
         self.assertEqual(self.invoke(uc.cmd_reveal)["error"], "NOT_FINISHED")
         self.assertEqual(self.uploads, 0)
 
-    def test_close_failure_preserves_public_result(self):
-        self.invoke(uc.cmd_reveal)
-        self.close_fails = True
-        before = uc.load_state(self.state["session_id"])
-        self.assertEqual(self.invoke(uc.cmd_finish)["error"], "FINISH_FAILED")
-        self.assertEqual(uc.load_state(self.state["session_id"]), before)
-        self.close_fails = False
-        self.assertTrue(self.invoke(uc.cmd_finish)["completed"])
-        self.assertEqual(self.uploads, 1)
-
     def test_pk_finale_publishes_both_ballots_under_pk_result_identity(self):
         rnd = self.state["rounds"][0]
         rnd.update(tallied=True, votes={"1": {"display": "我投3号", "target": 3}}, counts={"3": 1}, tie=True)
@@ -128,7 +115,6 @@ class PublicResultTest(unittest.TestCase):
         self.assertIn("PK 投票", self.remote["summary"])
         self.assertIn("我投3号", self.remote["summary"])
         self.assertIn("我投2号", self.remote["summary"])
-        self.assertTrue(self.invoke(uc.cmd_finish)["completed"])
 
 
 if __name__ == "__main__":

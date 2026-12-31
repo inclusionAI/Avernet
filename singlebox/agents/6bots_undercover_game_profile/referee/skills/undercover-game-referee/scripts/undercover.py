@@ -65,7 +65,7 @@ NEXT_ACTION = {
     "pending_ping 为空（平票，或出局的是人类）：**不要派任何任务**，直接 open-round——"
     "开票稿的回灌就是这一步的唤醒源，bcs_assign_task 会打断你自己这次激活。",
     "FINISHED": "本局已经结束、真相也公布过了。只说一句「本局已结束，新建会话再来一局」，"
-    "**不要再 reveal、不要 bcs_task_complete**。仅维护者确认故障已修复并明确要求重试关闭当前会话时，调用 finish --session；其余情况不调脚本。"
+    "**不要再 reveal、不要 bcs_task_complete**。结束当前激活。"
     "如果你是刚被一个新会话叫醒的，那说明 --session 传错了：新会话应该看到 NO_GAME。",
 }
 
@@ -154,7 +154,7 @@ def work_dir(session_id: str) -> Path:
 #
 # 认错局的代价在这几条上也最大：status 让主持人以为本局已结束，reveal / my-word 直接
 # 把答案念出来，begin / init 会往错的地方写。所以它们必须显式给 --session。
-SESSION_REQUIRED_COMMANDS = ("status", "begin", "init", "reveal", "publish-result", "finish", "my-word")
+SESSION_REQUIRED_COMMANDS = ("status", "begin", "init", "reveal", "publish-result", "my-word")
 
 
 def known_states() -> list[tuple[str, str, Path]]:
@@ -972,7 +972,7 @@ def render_vote_yaml(state: dict[str, Any]) -> tuple[str, list[str]]:
         "PK 再平票或零有效票不再追加 PK；下一轮或遗言任务由开票稿回灌唤醒后安排。\n"
         "4. verdict=finished：刚判胜未揭晓，执行 "
         "undercover.py reveal --session '<当前会话ID>'，以 finale_header 开头，公布词对、"
-        "全员身份词、胜负转折；执行 uc finish --session '<当前会话ID>'。"
+        "全员身份词、胜负转折，然后结束激活。"
         "这是终局唯一允许公开全员词语和身份的分支；命令失败须如实报告。\n"
         "本节点的上下文是 state_machine，不能使用 bcs_task_complete；"
         "禁止 bcs_route（包括路由给自己）、查工具用法、派任务、open-round、open-vote 或提交运行。"
@@ -1394,7 +1394,7 @@ def cmd_status(args: argparse.Namespace) -> None:
         if state.get("public_result") and not state.get("revealed_at"):
             brief["next_action"] = (
                 "终局结果已生成，但尚未确认发布及揭晓。报告发布失败；维护者确认修复后，"
-                "核对当前会话，重试 reveal --session；成功后按返回主持稿，再 finish --session。"
+                "核对当前会话，重试 reveal --session；成功后按返回主持稿公布结果，结束激活。"
             )
         # 一个新会话永远不该看到 FINISHED——它自己的状态文件还不存在，只会是 NO_GAME。
         brief["note"] = (
@@ -1792,7 +1792,7 @@ def cmd_votes_set(args: argparse.Namespace) -> None:
             "ping": ping,
             "next_action": (
                 "本次刚判胜，真相尚未公布。保持在当前计票节点：先 reveal --session '<当前会话ID>'，"
-                "公布终局稿，再执行 uc finish --session '<当前会话ID>'。"
+                "公布终局稿后结束激活。"
                 "不要等待 ECHO，不调用 bcs_task_complete 或 bcs_route。"
                 if verdict == "finished"
                 else "报 PK 名单和开票稿后结束当前节点。回灌后 open-round 开始本轮 PK 发言。"
@@ -2133,27 +2133,6 @@ def cmd_publish_result(args: argparse.Namespace) -> None:
     emit({"ok": True, "published": True, "file_id": state["result_file_id"]})
 
 
-def cmd_finish(args: argparse.Namespace) -> None:
-    with locked(args.session):
-        state = load_state(args.session)
-        if state["phase"] != "FINISHED":
-            die("NOT_FINISHED", "本局还没结束，不能关闭会话。")
-        if not state.get("revealed_at"):
-            die("NOT_REVEALED", "本局尚未执行 reveal；先按终局步骤公布答案，再 finish。")
-        if state.get("public_result"):
-            publish_public_result(state)
-    # The server accepts repeated completion, including after a lost response.
-    # Keep the reveal record intact so closing can be retried independently.
-    code, out, err = bcs_cli("--json", "session", "complete", args.session)
-    if code != 0 or last_json(out) is None:
-        die(
-            "FINISH_FAILED",
-            f"关闭会话失败（exit={code}）：{(err or out)[:300]}。"
-            "本局结果已公布，但尚未确认 BCS 会话关闭。请维护者排障后仅重试 finish --session，勿重复 reveal。",
-        )
-    emit({"ok": True, "session_id": args.session, "completed": True})
-
-
 def cmd_reveal(args: argparse.Namespace) -> None:
     # 真相只许公布一次。
     #
@@ -2292,7 +2271,6 @@ def main() -> None:
 
     with_session(sub.add_parser("publish-result", help="重试发布已生成的终局结果，不重复揭晓")).set_defaults(func=cmd_publish_result)
 
-    with_session(sub.add_parser("finish", help="公布终局后关闭 BCS 会话；失败修复后可重试")).set_defaults(func=cmd_finish)
 
     p = with_session(sub.add_parser("speeches-set", help="提交本轮发言：检查、遮蔽、落盘"))
     p.add_argument("--round", type=int, default=None, help="当前节点指令中的主轮号；PK 必填")

@@ -364,34 +364,24 @@ async fn group_input_validation_happens_before_http() {
     cli.fail(&[], &["create-group", "--participants", "bot-worker"], "--driver");
     cli.fail(&[], &["create-group", "--driver", "bot-source", "--manager", "bot-source", "--participants", "bot-worker"], "cannot be used with");
     cli.fail(&[], &["list-groups", "--batch-size", "0"], "Batch size must be greater than 0");
+    cli.fail(&[], &["group-status", "--group", "group-a", "--status", "completed"], "unrecognized subcommand");
+    cli.fail(&[], &["terminate-group", "--group", "group-a"], "unrecognized subcommand");
     assert!(cli.server.received_requests().await.unwrap().is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn group_get_status_terminate_and_add_member_render_real_responses() {
+async fn group_get_and_add_member_render_real_responses() {
     let cli = Cli::new().await;
     let detail = json!({"id": "group-a", "status": "active", "driver_bot": "bot-source"});
     // The existing get-group client uses an unauthenticated read.
     Mock::given(method("GET")).and(path("/groups/group-a"))
         .and(|r: &Request| !r.headers.contains_key("authorization")).respond_with(ResponseTemplate::new(200).set_body_json(&detail))
         .expect(2).mount(&cli.server).await;
-    let status = json!({"id": "group-a", "status": "closed"});
-    api("PUT", "/groups/group-a/status").and(body_json(json!({"status": "closed", "reason": "Resolved"})))
-        .respond_with(ResponseTemplate::new(200).set_body_json(&status)).expect(2).mount(&cli.server).await;
-    let terminated = json!({"id": "group-a", "status": "completed"});
-    api("POST", "/groups/group-a/terminate").and(|r: &Request| r.body.is_empty())
-        .respond_with(ResponseTemplate::new(200).set_body_json(&terminated)).expect(2).mount(&cli.server).await;
     api("POST", "/groups/group-a/members").and(body_json(json!({"bot_uuid": "bot-worker"})))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"member": {"role": "worker"}})))
         .expect(1).mount(&cli.server).await;
     assert_eq!(serde_json::from_str::<Value>(&stdout(&cli.ok(&["--json"], &["get-group", "--id", "group-a"]))).unwrap(), detail);
     assert!(stdout(&cli.ok(&["--no-json"], &["get-group", "--id", "group-a"])).starts_with("Group: {"));
-    let args = ["group-status", "--group", "group-a", "--status", "closed", "--reason", "Resolved"];
-    assert_eq!(serde_json::from_str::<Value>(&stdout(&cli.ok(&["--json"], &args))).unwrap(), status);
-    assert_eq!(stdout(&cli.ok(&["--no-json"], &args)), "✓ Group status updated:\n  Group: group-a\n  Status: closed\n  Reason: Resolved\n");
-    let args = ["terminate-group", "--group", "group-a"];
-    assert_eq!(serde_json::from_str::<Value>(&stdout(&cli.ok(&["--json"], &args))).unwrap(), terminated);
-    assert_eq!(stdout(&cli.ok(&["--no-json"], &args)), "✓ Group terminated:\n  Group: group-a\n  Status: completed\n");
     // Use the saved session, not an ambient token, for this authenticated write.
     let output = cli.command(&[], &["add-member", "--group", "group-a", "--bot-uuid", "bot-worker"])
         .env_remove("BCN_BOT_TOKEN").assert().success().get_output().clone();
@@ -477,8 +467,6 @@ async fn group_commands_propagate_backend_errors() {
         ("GET", "/groups/group-a", vec!["get-group", "--id", "group-a"]),
         ("GET", "/groups/my", vec!["list-groups"]),
         ("POST", "/groups/group-a/members", vec!["add-member", "--group", "group-a", "--bot-uuid", "bot-worker"]),
-        ("PUT", "/groups/group-a/status", vec!["group-status", "--group", "group-a", "--status", "closed"]),
-        ("POST", "/groups/group-a/terminate", vec!["terminate-group", "--group", "group-a"]),
     ] {
         let cli = Cli::new().await;
         let mock = if route == "/groups/group-a" {

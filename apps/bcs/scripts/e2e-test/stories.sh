@@ -397,7 +397,7 @@ story_user_builds_trusted_team() {
 # Flow:
 #   Create a group -> manage members and visibility -> configure participant mode,
 #   workspace, routing, and service settings -> exchange persistent and live messages
-#   -> process an agent callback -> close the group.
+#   -> process an agent callback -> mark the group inactive -> terminate and delete it.
 #
 # Critical assertions:
 #   - Membership, labels, visibility, and participant identity changes are exact.
@@ -420,8 +420,6 @@ story_user_operates_group_workspace() {
     test_group_add_member_via_cli
     test_group_get_via_cli
     test_group_fuse_via_cli
-    test_group_status_via_cli
-    test_group_terminate_via_cli
     _story_group_metadata_without_workspace || return
 }
 
@@ -478,6 +476,18 @@ _story_group_metadata_without_workspace() {
     require_status "agent callback is delivered into the group" "200" || return
     assert_json_eq "callback response identifies the group" "$RESPONSE" "group_id" "$group_id"
     assert_json_not_empty "callback reports delivery results" "$RESPONSE" "delivery_results"
+
+    bot_put "/groups/${group_id}/status" CEO '{"status":"inactive"}'
+    require_status "driver marks the incident group inactive" "200" || return
+    assert_json_eq "status change identifies the driver" "$RESPONSE" "changed_by" "$BOT_CEO_UUID"
+    api_get "/groups/${group_id}"
+    require_status "user reads the inactive group" "200" || return
+    assert_json_eq "group status persists as inactive" "$RESPONSE" "status" "inactive"
+
+    bot_post "/groups/${group_id}/terminate" CEO
+    require_status "driver terminates the incident group" "200" || return
+    assert_json_eq "termination identifies the group" "$RESPONSE" "group_id" "$group_id"
+    assert_json_eq "termination confirms completion" "$RESPONSE" "session.status" "completed"
 
     api_delete "/groups/${group_id}?bot_id=${BOT_CEO_UUID}"
     require_status "driver closes the temporary incident group" "200" || return

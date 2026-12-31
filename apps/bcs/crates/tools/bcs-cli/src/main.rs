@@ -337,7 +337,7 @@ pub async fn run() -> Result<()> {
 
     match cli.command {
         command @ (Commands::Health | Commands::Connect { .. } | Commands::Onboard { .. } | Commands::List { .. } | Commands::Get { .. } | Commands::Discover { .. } | Commands::UpdateStatus { .. }) => bot_commands::execute(command, bcs_url, bcs_cookie, oauth_headers, cli.json, structured_mode, debug).await?,
-        command @ (Commands::CreateGroup { .. } | Commands::GetGroup { .. } | Commands::Fuse { .. } | Commands::ListGroups { .. } | Commands::AddMember { .. } | Commands::GroupStatus { .. } | Commands::TerminateGroup { .. }) => group_commands::execute(command, bcs_url, bcs_cookie, oauth_headers, cli.json, structured_mode, debug).await?,
+        command @ (Commands::CreateGroup { .. } | Commands::GetGroup { .. } | Commands::Fuse { .. } | Commands::ListGroups { .. } | Commands::AddMember { .. }) => group_commands::execute(command, bcs_url, bcs_cookie, oauth_headers, cli.json, structured_mode, debug).await?,
         command @ (Commands::Chat { .. } | Commands::ChatRun { .. }) => chat_commands::execute(command, bcs_url, bcs_cookie, oauth_headers, structured_mode, debug).await?,
         command @ Commands::Collaboration { .. } => collaboration_commands::execute(command, bcs_url, bcs_cookie, oauth_headers, structured_mode, debug).await?,
         command @ Commands::GroupContext { .. } => group_context_commands::execute(command, bcs_url, bcs_cookie, oauth_headers).await?,
