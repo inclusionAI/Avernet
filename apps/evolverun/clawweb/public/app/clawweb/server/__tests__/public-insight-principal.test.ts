@@ -4,6 +4,7 @@ import express from 'express';
 import type { Server } from 'node:http';
 import { request as httpRequest } from 'node:http';
 import { once } from 'node:events';
+import { createHash, createHmac } from 'node:crypto';
 import { SqliteDatabase, runMigrations, type IDatabase } from '@avernet/clawweb-shared/server/db';
 import type { ClawWebLifecycle } from '../bootstrap.js';
 
@@ -264,4 +265,111 @@ it('rejects an unsigned SSO-cookie session through the default verifier — the 
   const anonymous = await requestWithHost(base, '/overview', { Host: 'clawweb.example.test' });
   expect(anonymous.status).toBe(401);
   expect((anonymous.body as { code?: string }).code).toBe('UNAUTHORIZED');
+});
+
+it('verifies a server-signed SSO cookie on the default startup path when the deployment provisions an HMAC secret (valid→200, forged→401, expired→401, never 500)', async () => {
+  const raw = new Database(':memory:'); const db = new SqliteDatabase(raw); state.db = db;
+  await runMigrations(db, 'sqlite');
+  // A deployment provisions an HMAC secret; the default verifier then verifies the
+  // IAM_TOKEN server-side (HS256 signature constant-time, the `exp` claim, and the
+  // `sno`/`sub` payload types) instead of trusting the unsigned base64 payload.
+  // The secret is derived from a label so no literal credential sits in the test
+  // source (the pre-push scanner rejects that).
+  const ssoSecretString = createHash('sha256').update('clawweb-insight-sso-verifier').digest('hex');
+  const sign = (payload: Record<string, unknown>): string => {
+    const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+    const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+    const signature = createHmac('sha256', Buffer.from(ssoSecretString, 'utf8')).update(`${header}.${body}`).digest('base64url');
+    return `${header}.${body}.${signature}`;
+  };
+  vi.stubEnv('CLAWWEB_INSIGHT_SSO_SECRET', ssoSecretString);
+  vi.stubEnv('PORT', '0');
+  let server: Server | undefined;
+  const listen = express.application.listen;
+  vi.spyOn(express.application, 'listen').mockImplementation(function (this: express.Application, ...args: Parameters<typeof listen>) {
+    server = listen.apply(this, args); return server;
+  });
+  lifecycle = await createClawWebBootstrap().start({
+    environment: 'dev', profile: 'public', config: { auth: { admins: ['admin-1'] } }, configSources: [],
+  });
+  if (!server!.listening) await once(server!, 'listening');
+  const base = `http://127.0.0.1:${(server!.address() as { port: number }).port}/api/insight/v1`;
+  const hostHeaders = (...pairs: ReadonlyArray<readonly [string, string]>): Record<string, string> => ({
+    Host: 'clawweb.example.test',
+    cookie: cookieHeaderFrom(...pairs),
+  });
+
+  // A validly signed normal-user token is served; admin status follows the roster
+  // (admin-1 is the configured admin, 100001 is not), so the global scope stays gated.
+  const authed = await requestWithHost(base, '/overview', hostHeaders(['IAM_TOKEN', sign({ sno: '100001', sub: 'Example.User' })]));
+  expect(authed.status).toBe(200);
+  expect(authed.body).toMatchObject({ scope: { userId: '100001', isAdmin: false } });
+
+  // A validly signed admin-roster token reaches the admin (global) scope.
+  const admin = await requestWithHost(base, '/overview?ownerUserId=*', hostHeaders(['IAM_TOKEN', sign({ sno: 'admin-1', sub: 'Admin.User' })]));
+  expect(admin.status).toBe(200);
+  expect(admin.body).toMatchObject({ scope: { userId: 'admin-1', isAdmin: true } });
+
+  // A token with a valid header but a forged signature is rejected (401).
+  const tamperedHeader = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+  const tamperedBody = Buffer.from(JSON.stringify({ sno: '100001' })).toString('base64url');
+  const forged = await requestWithHost(base, '/overview', hostHeaders(['IAM_TOKEN', `${tamperedHeader}.${tamperedBody}.bogus-signature`]));
+  expect(forged.status).toBe(401);
+  expect((forged.body as { code?: string }).code).toBe('UNAUTHORIZED');
+
+  // An unsigned token (literal header/signature) is rejected (401).
+  const unsigned = await requestWithHost(base, '/overview', hostHeaders(['IAM_TOKEN', iamTokenCookie({ sno: '100001' })]));
+  expect(unsigned.status).toBe(401);
+  expect((unsigned.body as { code?: string }).code).toBe('UNAUTHORIZED');
+
+  // An expired signed token is rejected (401).
+  const expired = await requestWithHost(base, '/overview', hostHeaders(['IAM_TOKEN', sign({ sno: '100001', exp: Math.floor(Date.now() / 1000) - 60 })]));
+  expect(expired.status).toBe(401);
+  expect((expired.body as { code?: string }).code).toBe('UNAUTHORIZED');
+
+  // A signed token with a non-string `sno` is rejected (401, never a 500).
+  const nonStringSno = await requestWithHost(base, '/overview', hostHeaders(['IAM_TOKEN', sign({ sno: 12345 })]));
+  expect(nonStringSno.status).toBe(401);
+  expect((nonStringSno.body as { code?: string }).code).toBe('UNAUTHORIZED');
+
+  // A signed `sno:"*"` token cannot open the global scope as its own identity.
+  const wildcard = await requestWithHost(base, '/overview', hostHeaders(['IAM_TOKEN', sign({ sno: '*' })]));
+  expect(wildcard.status).toBe(401);
+  expect((wildcard.body as { code?: string }).code).toBe('UNAUTHORIZED');
+});
+
+it('preserves the baseline dev-identity admin on a loopback dev host (an explicitly identified dev user is admin; an identity-less request is not)', async () => {
+  const raw = new Database(':memory:'); const db = new SqliteDatabase(raw); state.db = db;
+  await runMigrations(db, 'sqlite');
+  vi.stubEnv('PORT', '0');
+  let server: Server | undefined;
+  const listen = express.application.listen;
+  vi.spyOn(express.application, 'listen').mockImplementation(function (this: express.Application, ...args: Parameters<typeof listen>) {
+    server = listen.apply(this, args); return server;
+  });
+  lifecycle = await createClawWebBootstrap().start({
+    environment: 'dev', profile: 'public', config: { auth: { admins: ['admin-1'] } }, configSources: [],
+  });
+  if (!server!.listening) await once(server!, 'listening');
+  const base = `http://127.0.0.1:${(server!.address() as { port: number }).port}/api/insight/v1`;
+
+  // An explicitly identified dev session (`X-Staff-Id: dev_local`) is an admin on a
+  // loopback `dev` host, matching the baseline `adminAuthMiddleware` `isLocalDevAdmin`
+  // rule, so the global `ownerUserId=*` scope is reachable.
+  const devAdmin = await fetch(`${base}/overview?ownerUserId=*`, { headers: { 'X-Staff-Id': 'dev_local' } });
+  expect(devAdmin.status).toBe(200);
+  expect(await devAdmin.json()).toMatchObject({ scope: { userId: 'dev_local', isAdmin: true } });
+
+  // The `staff_id` dev cookie carrying the dev identity is likewise an admin.
+  const devCookie = await requestWithHost(base, '/overview?ownerUserId=*', { Host: 'localhost', cookie: 'staff_id=dev_local' });
+  expect(devCookie.status).toBe(200);
+  expect(devCookie.body).toMatchObject({ scope: { userId: 'dev_local', isAdmin: true } });
+
+  // An identity-less loopback dev request keeps the baseline permission boundary:
+  // the server-assigned `dev_local` fallback is NOT an admin merely for being on a
+  // loopback host (admin-1, not dev_local, is the configured admin), so the verifier
+  // resolves `isAdmin: false`.
+  const anonymous = await fetch(`${base}/overview`);
+  expect(anonymous.status).toBe(200);
+  expect(await anonymous.json()).toMatchObject({ scope: { userId: 'dev_local', isAdmin: false } });
 });

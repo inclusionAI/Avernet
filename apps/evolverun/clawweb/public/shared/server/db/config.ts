@@ -29,6 +29,11 @@ type YamlSignatureConfig = {
   publicKeyB64?: string;
 };
 
+type YamlInsightConfig = {
+  /** HMAC-SHA256 secret enabling server-side verification of the `IAM_TOKEN` cookie on the default startup path. */
+  ssoHmacSecret?: string;
+};
+
 type YamlLangfuseConfig = {
   host?: string;
   publicKey?: string;
@@ -127,6 +132,7 @@ type YamlLogAnalysisConfig = {
 type YamlAppConfig = {
   database?: YamlDatabaseConfig;
   signature?: YamlSignatureConfig;
+  insight?: YamlInsightConfig;
   langfuse?: YamlLangfuseConfig;
   analysis?: YamlAnalysisConfig;
   approval?: Record<string, unknown>;

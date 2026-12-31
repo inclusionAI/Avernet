@@ -76,8 +76,10 @@ import {
   resolveDynamicAdminConfig,
   resolveAutoHealConfig,
   resolveSignatureConfig,
+  resolveInsightSsoConfig,
   resolveFlowControlConfig,
 } from "@avernet/clawweb-shared/server/db";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { adminAuthMiddleware, getRequestCookie } from "@avernet/clawweb-shared/server/middleware/admin-auth";
 import { AdminUserRepository } from "@avernet/clawweb-shared/server/repositories/admin-user-repository";
 import { BotWorkflowPermissionRepository } from "@avernet/clawweb-shared/server/repositories/bot-workflow-permission-repository";
@@ -335,34 +337,98 @@ export function createClawWebBootstrap(options: {
       // The default startup path (cli.ts calls `createClawWebBootstrap()` with no
       // options) must still serve a logged-in user, so the public runner wires a
       // built-in Insight principal verifier unless the deployment supplies its own.
-      // The public runner has NO IAM/SSO signature verifier: the SSO consent cookie
-      // (`IAM_TOKEN` / `_CHIPS-IAM_TOKEN`) is request-controlled and only base64url-
-      // decodable, so trusting its unsigned `sno` would let any caller forge an
-      // identity (and, by setting `sno`/`sub` to a rostered admin, the wildcard
-      // `ownerUserId=*` scope) — the original baseline returns 401 for such a
-      // request. This therefore mirrors `resolveAuthMeIdentity` (auth-me.ts),
-      // which intentionally EXCLUDES unsigned `IAM_TOKEN` decoding for sensitive
-      // actions: identity is resolved ONLY from
+      // Identity is resolved in order of decreasing trust:
       //   1. Ingress-trusted headers a deployment's SSO-terminating edge injects on
       //      the backend (`X-Staff-Id` / `staff_id` / `X-User-Id`) — only the edge
       //      can set them, so they are the highest-trust channel and are never
-      //      overridden by a cookie. The admin gate is resolved from the dynamic
-      //      admin roster keyed on that trusted identity, never the
-      //      `adminAuthMiddleware`-derived `req.isAdmin`.
-      //   2. A strictly-limited loopback `dev` fallback (the `staff_id` dev cookie,
+      //      overridden by a cookie.
+      //   2. The SSO consent cookie (`IAM_TOKEN` / `_CHIPS-IAM_TOKEN`), verified
+      //      server-side — but ONLY when the deployment provisions an HMAC secret
+      //      (`CLAWWEB_INSIGHT_SSO_SECRET` / `insight.ssoHmacSecret`). The public
+      //      runner has no IAM/SSO signature verifier of its own, and the cookie is
+      //      request-controlled, so without the secret its unsigned base64 payload
+      //      is NOT trusted (a cookie-only request stays 401, matching the baseline,
+      //      and a forged `sno`/`sub` set to a rostered admin cannot open the
+      //      wildcard `ownerUserId=*` scope). With the secret, the verifier checks
+      //      the HS256 signature (constant-time), the `exp` claim, and the
+      //      `sno`/`sub` payload types — a valid SSO session is served (200) and a
+      //      forged / expired / malformed one is rejected (401, never 500). A
+      //      deployment with a non-HMAC SSO verifier wires `resolveVerifiedInsightPrincipal`.
+      //   3. A strictly-limited loopback `dev` fallback (the `staff_id` dev cookie,
       //      then `dev_local`) so local development without an edge keeps the
-      //      baseline 200 — never reachable from a non-loopback host, and with the
-      //      baseline permission boundary (`dev_local`'s admin status tracks the
-      //      roster, it is not granted admin merely for being on a loopback host).
+      //      baseline 200 — never reachable from a non-loopback host.
+      // The admin gate is always resolved from the dynamic admin roster keyed on
+      // the trusted identity, never the `adminAuthMiddleware`-derived `req.isAdmin`.
+      // The loopback dev permission boundary matches `adminAuthMiddleware`: an
+      // explicitly identified dev session (`X-Staff-Id` / `staff_id` / verified SSO
+      // cookie equal to the dev user) is an admin on a loopback `dev` host, exactly
+      // as the baseline `isLocalDevAdmin` rule granted; a server-assigned `dev_local`
+      // fallback (no caller identity) keeps the roster boundary, not the dev bypass.
       // The wildcard `*` and blank are rejected as an identity (defense in depth).
-      // A request carrying only the unsigned SSO cookie (no edge header) is
-      // unauthenticated here, matching the baseline; a deployment that terminates
-      // SSO and wants to serve the cookie directly wires a real verifier through
-      // `resolveVerifiedInsightPrincipal`, which always overrides this default.
       const WILDCARD_USER_ID = "*";
+      const DEV_USER_ID = "dev_local";
       const isLoopbackHost = (request: express.Request): boolean => {
         const host = (request.get("host") ?? "").toLowerCase();
         return /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/.test(host);
+      };
+      const ssoSecret = resolveInsightSsoConfig().hmacSecret;
+      const ssoSecretKey = ssoSecret ? Buffer.from(ssoSecret, "utf8") : null;
+      // Resolve the admin gate for a trusted identity. `explicitDevIdentity` is
+      // true when the identity came from a caller-supplied source (an edge header,
+      // the `staff_id` cookie, or a verified SSO cookie) — the baseline
+      // `adminAuthMiddleware` treats a loopback request carrying the dev user id as
+      // an admin (`isLocalDevAdmin`), independent of the roster; preserve that for
+      // a strictly-limited local dev host. It is false for the server-assigned
+      // `dev_local` fallback (no caller identity), which keeps the roster boundary.
+      const resolveAdminStatus = async (
+        request: express.Request,
+        userId: string,
+        explicitDevIdentity: boolean,
+        sub?: string,
+      ): Promise<boolean> => {
+        if (context.environment === "dev" && isLoopbackHost(request) && explicitDevIdentity && userId === DEV_USER_ID) {
+          return true;
+        }
+        const candidates = sub && sub !== WILDCARD_USER_ID && sub !== userId ? [userId, sub] : [userId];
+        return adminUserRepo.hasRole(candidates, "admin");
+      };
+      // Verify the SSO cookie once the deployment has provisioned an HMAC secret.
+      // Returns the trusted `sno` (and a `sub` admin-roster candidate) only when the
+      // HS256 signature matches (constant-time), the token is not expired, and the
+      // payload types are well-formed; a forged / expired / malformed token returns
+      // `null` so the caller is unauthenticated (401), never a 500.
+      const resolveVerifiedSsoCookieIdentity = (
+        request: express.Request,
+      ): { userId: string; sub?: string } | null => {
+        if (!ssoSecretKey) return null;
+        const cookie = getRequestCookie(request, "IAM_TOKEN") ?? getRequestCookie(request, "_CHIPS-IAM_TOKEN");
+        if (!cookie) return null;
+        const [header, body, signature] = cookie.split(".");
+        if (!header || !body || !signature) return null;
+        let headerJson: { alg?: unknown };
+        try {
+          headerJson = JSON.parse(Buffer.from(header, "base64url").toString("utf8")) as { alg?: unknown };
+        } catch {
+          return null;
+        }
+        if (headerJson.alg !== "HS256") return null;
+        const expected = createHmac("sha256", ssoSecretKey).update(`${header}.${body}`).digest("base64url");
+        const signatureBuf = Buffer.from(signature);
+        const expectedBuf = Buffer.from(expected);
+        if (signatureBuf.length !== expectedBuf.length || !timingSafeEqual(signatureBuf, expectedBuf)) return null;
+        let payload: Record<string, unknown>;
+        try {
+          payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as Record<string, unknown>;
+        } catch {
+          return null;
+        }
+        if (typeof payload.exp === "number" && payload.exp < Math.floor(Date.now() / 1000)) return null;
+        if (typeof payload.sno !== "string") return null;
+        const userId = payload.sno.trim();
+        if (!userId || userId === WILDCARD_USER_ID) return null;
+        const sub = typeof payload.sub === "string" ? payload.sub.trim() : undefined;
+        if (!sub || sub === WILDCARD_USER_ID) return { userId };
+        return { userId, sub };
       };
       const resolveDefaultInsightPrincipal = async (request: express.Request): Promise<{ userId: string; isAdmin: boolean } | null> => {
         const headerValues = [
@@ -374,28 +440,30 @@ export function createClawWebBootstrap(options: {
           (value): value is string => value !== undefined && value !== "" && value !== WILDCARD_USER_ID,
         );
         if (headerUserId) {
-          return { userId: headerUserId, isAdmin: await adminUserRepo.hasRole([headerUserId], "admin") };
+          return { userId: headerUserId, isAdmin: await resolveAdminStatus(request, headerUserId, true) };
         }
         // An explicit-but-invalid identity header (e.g. the wildcard `*` or blank) is
         // NOT a no-identity local-dev request: rejecting it (rather than falling back
         // to `dev_local`) keeps a forged scope from silently becoming the dev admin,
         // matching the baseline route where `X-Staff-Id: *` is a 401.
         if (headerValues.some((value) => value !== undefined && value !== "")) return null;
-        // The unsigned `IAM_TOKEN` cookie is deliberately NOT consulted: the public
-        // runner cannot verify its signature, so a cookie-only request stays
-        // unauthenticated (401) on a non-loopback host, matching the baseline and
-        // closing the identity-spoofing hole (a forged `sno` set to a rostered admin
-        // cannot reach the global scope). A host wires a real verifier through
-        // `resolveVerifiedInsightPrincipal` to serve cookie sessions.
+        // A deployment-provisioned SSO secret enables server-side HMAC verification
+        // of the `IAM_TOKEN` cookie: a valid SSO session is served (200) and a forged
+        // / expired / malformed one is rejected (401, never 500). Without the secret
+        // the unsigned cookie is not consulted and a cookie-only request stays 401.
+        const ssoIdentity = resolveVerifiedSsoCookieIdentity(request);
+        if (ssoIdentity) {
+          return { userId: ssoIdentity.userId, isAdmin: await resolveAdminStatus(request, ssoIdentity.userId, true, ssoIdentity.sub) };
+        }
         // Loopback `dev` keeps the baseline behavior for local development: the
-        // `staff_id` dev cookie, then `dev_local`. `isAdmin` is resolved from the
-        // roster, not granted unconditionally, restoring the baseline permission
-        // boundary (identity-less loopback dev is `dev_local`, admin only if the
-        // roster actually lists it).
+        // `staff_id` dev cookie (an explicit identity — admin on loopback `dev` when
+        // it is the dev user), then the server-assigned `dev_local` fallback whose
+        // admin status follows the roster (restoring the baseline permission boundary
+        // — identity-less loopback dev is not admin merely for being on a loopback host).
         if (context.environment === "dev" && isLoopbackHost(request)) {
           const cookieStaffId = getRequestCookie(request, "staff_id")?.trim();
           if (cookieStaffId && cookieStaffId !== WILDCARD_USER_ID) {
-            return { userId: cookieStaffId, isAdmin: await adminUserRepo.hasRole([cookieStaffId], "admin") };
+            return { userId: cookieStaffId, isAdmin: await resolveAdminStatus(request, cookieStaffId, true) };
           }
           return { userId: "dev_local", isAdmin: await adminUserRepo.hasRole(["dev_local"], "admin") };
         }

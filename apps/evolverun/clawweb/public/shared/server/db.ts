@@ -309,6 +309,27 @@ export function resolveSignatureConfig(configPath?: string): { publicKeyB64: str
   return { publicKeyB64 };
 }
 
+/**
+ * Resolve the Insight SSO token-verification config from env var > yaml.
+ *
+ * The public runner has no IAM/SSO signature verifier of its own, so by default
+ * the unsigned `IAM_TOKEN` cookie is not trusted for Identity (a cookie-only
+ * request stays unauthenticated, matching the baseline). A deployment that
+ * terminates SSO provisions `CLAWWEB_INSIGHT_SSO_SECRET` (or `insight.ssoHmacSecret`
+ * in the YAML) to enable server-side HMAC-SHA256 verification of the cookie on the
+ * default startup path: the verifier then checks the signature (constant-time),
+ * the `exp` claim, and the `sno`/`sub` payload types, so a valid SSO session is
+ * served (200) and a forged / expired / malformed one is rejected (401) — never a
+ * 500. Without the secret the unsigned cookie is not consulted. A deployment with
+ * a non-HMAC SSO verifier still wires `resolveVerifiedInsightPrincipal`, which
+ * always overrides this default.
+ */
+export function resolveInsightSsoConfig(configPath?: string): { hmacSecret: string } {
+  const yaml = readYamlConfig(configPath);
+  const hmacSecret = getEnv("CLAWWEB_INSIGHT_SSO_SECRET") ?? yaml.insight?.ssoHmacSecret ?? "";
+  return { hmacSecret };
+}
+
 /** Resolve Langfuse config from env var > yaml. */
 export function resolveLangfuseConfig(configPath?: string): { publicKey: string; secretKey: string; host: string } {
   const yaml = readYamlConfig(configPath);
