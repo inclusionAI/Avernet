@@ -66,7 +66,7 @@ it('treats scope=all as authoritative when a stale workflowId is also present', 
   guardianRsiApi.listEpisodes.mockResolvedValue({ total: 0, limit: 30, offset: 0, episodes: [] })
   render(<MemoryRouter initialEntries={['/workflows/workspace?workflowId=wf-1&tab=guardian-rsi&scope=all']}><__TEST_ONLY__ /></MemoryRouter>)
   expect(await screen.findByText(/全局视图（仅管理员）/)).toBeTruthy()
-  expect(screen.queryByText('Workflow：wf-1')).not.toBeInTheDocument()
+  expect(screen.queryByText('Workflow：wf-1')).toBeNull()
   expect(guardianRsiApi.getStats).toHaveBeenCalledWith({ scope: 'all' })
   expect(guardianRsiApi.listEpisodes).toHaveBeenCalledWith({ scope: 'all', limit: 30 })
 })
