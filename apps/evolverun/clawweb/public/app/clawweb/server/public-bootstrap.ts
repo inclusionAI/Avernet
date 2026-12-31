@@ -32,6 +32,9 @@ import {
   createRunsRouter,
   createWorkflowsRouter,
   createWorkflowBindingManagementRouter,
+  createGuardianRsiInternalRouter,
+  createGuardianRsiRouter,
+  GuardianRsiRepository,
 } from "@avernet/workflow/server";
 import { createAutoHealRouter } from "@avernet/workflow/server/routes/auto-heal";
 import { createSubworkflowObservabilityRouter } from "@avernet/workflow/server/routes/subworkflow-observability";
@@ -234,10 +237,12 @@ export function createClawWebBootstrap(options: {
         });
       });
       app.use("/api/evolve", clawevolve.publicRouter);
+      const guardianRsiRepo = new GuardianRsiRepository(db);
       const repairExecution = repairConfig
         ? createRepairAisExecution(db, new AistudioService(aisConfig), repairConfig.gitStore, repairConfig.snapshotId, getClawWebPublicBaseUrl())
         : undefined;
       const botPermRepo = new BotWorkflowPermissionRepository(db);
+      app.use("/api/workflows", createGuardianRsiRouter(guardianRsiRepo, botPermRepo));
       const deployHistoryRepo = new WorkflowDeployHistoryRepository(db);
       const workflowSpecRepo = new WorkflowSpecRepository(db, deployHistoryRepo);
       const publicBaseUrl = getClawWebPublicBaseUrl();
@@ -339,6 +344,10 @@ export function createClawWebBootstrap(options: {
           });
         },
       });
+      // Guardian RSI receives engine-originated repair episodes. Keep it behind the
+      // same shared internal-engine quota as the other signed engine endpoints.
+      app.use("/api/internal/workflows/guardian-rsi", internalEngineRateLimit,
+        createGuardianRsiInternalRouter(guardianRsiRepo));
       const approvalCardRepo = new ApprovalCardRepository(db);
       // Mount first so the current-card session path and workbench search/detail
       // cannot be shadowed by the legacy approval router.

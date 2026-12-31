@@ -16,5 +16,11 @@ export type Migration = {
    * physical schema that drifted from the declared one.
    */
   selfHealing?: boolean;
+  /**
+   * Keep the repair runnable on every startup, but record its migration
+   * version only once. This is useful when a repair is a durable schema
+   * migration as well as a recurring drift check.
+   */
+  recordLedgerOnce?: boolean;
   migrate?: (db: IDatabase) => Promise<void>;
 };

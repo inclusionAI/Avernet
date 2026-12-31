@@ -45,6 +45,7 @@ vi.mock('../schema.js', async importOriginal => {
     ],
   };
 });
+vi.mock('../schema-guardian-rsi.js', () => ({ guardianRsiMigrations: [] }));
 
 const mutableMigrations = migrations as Migration[];
 const ordinary = migrations[1];

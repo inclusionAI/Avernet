@@ -36,6 +36,7 @@ describe('task escort workspace sidebar', () => {
     expect(screen.getByText('TASK GUARD')).toBeInTheDocument()
     expect(screen.getByText('分析与改进')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /数据大盘/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Guardian RSI 全局' })).toBeInTheDocument()
     const activeItem = screen.getByRole('button', { name: /问题与优化.*7/ })
     expect(activeItem).toHaveAttribute('aria-current', 'page')
     expect(activeItem.querySelector('.bg-primary')).toBeInTheDocument()
@@ -57,7 +58,7 @@ describe('task escort workspace sidebar', () => {
   it('uses one consistent SVG icon system for workspace modules', () => {
     renderSidebar(true)
 
-    for (const name of ['数据大盘', '运行概览', '上下文压缩', '上下文压缩实验', '问题与优化 7', '可复用经验 1', '编辑器', '管理设置']) {
+    for (const name of ['数据大盘', 'Guardian RSI 全局', '运行概览', '上下文压缩', '上下文压缩实验', '问题与优化 7', '可复用经验 1', '编辑器', '管理设置']) {
       const icon = screen.getByRole('button', { name }).querySelector('svg')
       expect(icon).toBeInTheDocument()
       expect(icon).toHaveAttribute('aria-hidden', 'true')

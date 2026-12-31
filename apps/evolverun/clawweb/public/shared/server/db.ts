@@ -217,7 +217,11 @@ async function runMigrations(db: IDatabase, dbType: DbType, onSqliteDeferred?: (
         }
       }
     }
-    if (canDdl) {
+    // Most historical self-healing probes intentionally retain their
+    // existing ledger behavior. A repair that also represents a durable
+    // schema migration can opt into a one-time ledger record while remaining
+    // runnable on every startup.
+    if (canDdl && (!migration.recordLedgerOnce || migration.version > current)) {
       try {
         await db.exec(
           "INSERT INTO schema_version (version, description) VALUES (?, ?)",

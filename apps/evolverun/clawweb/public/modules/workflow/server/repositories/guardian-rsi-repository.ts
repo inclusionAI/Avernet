@@ -1,0 +1,245 @@
+import { epochToDb, type IDatabase } from "@avernet/clawweb-shared/server/db";
+import type {
+  CreateGuardianRepairEpisodeInput,
+  GuardianRepairEpisode,
+  GuardianRepairEpisodeQuery,
+  GuardianRepairEpisodeStats,
+  GuardianRepairEpisodePhase,
+  GuardianRepairEpisodeResolution,
+  GuardianRepairEpisodeScope,
+} from "../contracts/guardian-rsi.js";
+
+export class GuardianRepairEpisodeConflictError extends Error {
+  readonly code = "GUARDIAN_REPAIR_EPISODE_CONFLICT";
+
+  constructor(episodeId: string) {
+    super(`Guardian repair episode ${episodeId} already exists with different content`);
+    this.name = "GuardianRepairEpisodeConflictError";
+  }
+}
+
+type GuardianRepairEpisodeDbRow = {
+  id: number;
+  outcome_id: string;
+  lesson_id: string | null;
+  workflow_id: string | null;
+  node_id: string | null;
+  action: string;
+  applied: number;
+  succeeded: number;
+  verdict: string;
+  created_by: string | null;
+  gmt_create: number | string;
+  gmt_modified: number | string;
+  evidence_json: string | null;
+  event_key: string | null;
+};
+
+function createdAt(row: GuardianRepairEpisodeDbRow, db: IDatabase): number {
+  const epoch = db.dialect.dbToEpoch(row.gmt_create);
+  return epoch == null ? Date.now() : epoch * 1000;
+}
+
+function parseStoredEpisode(row: GuardianRepairEpisodeDbRow, db: IDatabase): GuardianRepairEpisode {
+  if (!row.evidence_json) throw new Error(`Guardian repair episode ${row.outcome_id} has no evidence payload`);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(row.evidence_json);
+  } catch {
+    throw new Error(`Guardian repair episode ${row.outcome_id} has invalid evidence payload`);
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error(`Guardian repair episode ${row.outcome_id} has invalid evidence payload`);
+  }
+  const episode = parsed as Partial<GuardianRepairEpisode>;
+  return {
+    episodeId: String(episode.episodeId ?? row.event_key ?? row.outcome_id),
+    phase: episode.phase as GuardianRepairEpisodePhase,
+    resolution: episode.resolution as GuardianRepairEpisodeResolution,
+    flowId: String(episode.flowId ?? ""),
+    workflowId: String(episode.workflowId ?? row.workflow_id ?? ""),
+    runId: episode.runId ?? null,
+    nodeId: String(episode.nodeId ?? row.node_id ?? ""),
+    executorType: String(episode.executorType ?? ""),
+    attempt: Number(episode.attempt ?? 0),
+    maxAttempts: Number(episode.maxAttempts ?? 0),
+    failureSignature: String(episode.failureSignature ?? ""),
+    observedFailureMode: String(episode.observedFailureMode ?? ""),
+    proposedFailureReason: episode.proposedFailureReason ?? null,
+    action: String(episode.action ?? ""),
+    lessonIdHit: episode.lessonIdHit ?? row.lesson_id ?? null,
+    analysisStatus: episode.analysisStatus ?? null,
+    applied: Boolean(episode.applied ?? row.applied),
+    succeeded: Boolean(episode.succeeded ?? row.succeeded),
+    analysisLatencyMs: episode.analysisLatencyMs ?? null,
+    createdAt: Number(episode.createdAt ?? createdAt(row, db)),
+    source: "clawmind-guardian",
+    scope: episode.scope as GuardianRepairEpisodeScope,
+    evidence: episode.evidence ?? null,
+  };
+}
+
+export class GuardianRsiRepository {
+  constructor(private readonly db: IDatabase) {}
+
+  async recordRepairEpisode(input: CreateGuardianRepairEpisodeInput): Promise<{ episode: GuardianRepairEpisode; duplicate: boolean }> {
+    const evidenceJson = JSON.stringify(input);
+    const findExisting = async (db: IDatabase): Promise<GuardianRepairEpisodeDbRow | null> => (
+      (await db.query<GuardianRepairEpisodeDbRow>(
+        "SELECT * FROM workflow_healing_outcomes WHERE event_key = ? LIMIT 1",
+        [input.episodeId],
+      ))[0] ?? null
+    );
+    const resolveExisting = (row: GuardianRepairEpisodeDbRow): { episode: GuardianRepairEpisode; duplicate: boolean } => {
+      if (row.action !== "repair_episode" || row.evidence_json !== evidenceJson) {
+        throw new GuardianRepairEpisodeConflictError(input.episodeId);
+      }
+      return { episode: parseStoredEpisode(row, this.db), duplicate: true };
+    };
+
+    try {
+      return await this.db.transaction(async (tx) => {
+        const existing = await findExisting(tx);
+        if (existing) return resolveExisting(existing);
+        const now = tx.dialect.now();
+        const episodeCreatedAt = epochToDb(tx.dbType, Math.floor(input.createdAt / 1000));
+        await tx.exec(
+          `INSERT INTO workflow_healing_outcomes
+           (outcome_id, lesson_id, workflow_id, node_id, action, applied, succeeded, verdict, note,
+            created_by, gmt_create, gmt_modified, evidence_json, event_key)
+           VALUES (?, ?, ?, ?, 'repair_episode', ?, ?, ?, NULL, ?, ?, ?, ?, ?)`,
+          [
+            input.episodeId, input.lessonIdHit ?? null, input.workflowId, input.nodeId,
+            input.applied ? 1 : 0, input.succeeded ? 1 : 0, input.resolution,
+            input.source, episodeCreatedAt, now, evidenceJson, input.episodeId,
+          ],
+        );
+        const row = await findExisting(tx);
+        if (!row) throw new Error("记录 Guardian repair episode 失败");
+        return { episode: parseStoredEpisode(row, tx), duplicate: false };
+      });
+    } catch (error) {
+      if (!(error instanceof Error) || !/duplicate|unique constraint|unique key/i.test(error.message)) throw error;
+      const existing = await findExisting(this.db);
+      if (!existing) throw error;
+      return resolveExisting(existing);
+    }
+  }
+
+  async findRepairEpisode(episodeId: string): Promise<GuardianRepairEpisode | null> {
+    const row = (await this.db.query<GuardianRepairEpisodeDbRow>(
+      `SELECT * FROM workflow_healing_outcomes
+       WHERE action = 'repair_episode' AND event_key = ? LIMIT 1`,
+      [episodeId],
+    ))[0];
+    return row ? parseStoredEpisode(row, this.db) : null;
+  }
+
+  private repairEpisodeFilter(options: GuardianRepairEpisodeQuery = {}): { where: string; params: unknown[] } {
+    const clauses = ["action = 'repair_episode'", "event_key IS NOT NULL", "evidence_json IS NOT NULL"];
+    const params: unknown[] = [];
+    if (options.workflowId?.trim()) {
+      clauses.push("workflow_id = ?");
+      params.push(options.workflowId.trim());
+    }
+    const workflowIds = (options.workflowIds ?? []).map((id) => id.trim()).filter(Boolean);
+    if (workflowIds.length > 0) {
+      clauses.push(`workflow_id IN (${workflowIds.map(() => "?").join(",")})`);
+      params.push(...workflowIds);
+    }
+    if (options.fromMs !== undefined) {
+      clauses.push("gmt_create >= ?");
+      params.push(epochToDb(this.db.dbType, Math.floor(options.fromMs / 1000)));
+    }
+    if (options.toMs !== undefined) {
+      clauses.push("gmt_create <= ?");
+      params.push(epochToDb(this.db.dbType, Math.floor(options.toMs / 1000)));
+    }
+    return { where: clauses.join(" AND "), params };
+  }
+
+  private parseRows(rows: GuardianRepairEpisodeDbRow[]): GuardianRepairEpisode[] {
+    const episodes: GuardianRepairEpisode[] = [];
+    for (const row of rows) {
+      try {
+        episodes.push(parseStoredEpisode(row, this.db));
+      } catch {
+        // A malformed legacy audit row must not make telemetry reads fail.
+      }
+    }
+    return episodes;
+  }
+
+  private async queryEpisodes(options: GuardianRepairEpisodeQuery = {}): Promise<GuardianRepairEpisode[]> {
+    const { where, params } = this.repairEpisodeFilter(options);
+    const rows = await this.db.query<GuardianRepairEpisodeDbRow>(
+      `SELECT * FROM workflow_healing_outcomes WHERE ${where} ORDER BY gmt_create DESC, id DESC`,
+      params,
+    );
+    const episodes = this.parseRows(rows);
+    if (!options.flowId?.trim()) return episodes;
+    return episodes.filter((episode) => episode.flowId === options.flowId?.trim());
+  }
+
+  async listRepairEpisodes(options: GuardianRepairEpisodeQuery = {}): Promise<{ rows: GuardianRepairEpisode[]; total: number }> {
+    const limit = Math.min(Math.max(Number(options.limit ?? 50), 1), 200);
+    const offset = Math.max(Number(options.offset ?? 0), 0);
+    if (options.flowId?.trim()) {
+      const episodes = await this.queryEpisodes(options);
+      return { rows: episodes.slice(offset, offset + limit), total: episodes.length };
+    }
+
+    const { where, params } = this.repairEpisodeFilter(options);
+    const totalRow = (await this.db.query<{ total: number | string }>(
+      `SELECT COUNT(*) AS total FROM workflow_healing_outcomes WHERE ${where}`,
+      params,
+    ))[0];
+    const rows = await this.db.query<GuardianRepairEpisodeDbRow>(
+      `SELECT * FROM workflow_healing_outcomes WHERE ${where}
+       ORDER BY gmt_create DESC, id DESC LIMIT ? OFFSET ?`,
+      [...params, limit, offset],
+    );
+    return { rows: this.parseRows(rows), total: Number(totalRow?.total ?? rows.length) };
+  }
+
+  async getRepairEpisodeStats(options: Omit<GuardianRepairEpisodeQuery, "limit" | "offset"> = {}): Promise<GuardianRepairEpisodeStats> {
+    const episodes = await this.queryEpisodes(options);
+    const total = episodes.length;
+    const applied = episodes.filter((episode) => episode.applied).length;
+    const succeeded = episodes.filter((episode) => episode.succeeded).length;
+    const byAction = new Map<string, { action: string; total: number; applied: number; succeeded: number }>();
+    const byResolution = new Map<string, { resolution: string; total: number }>();
+    for (const episode of episodes) {
+      const action = byAction.get(episode.action) ?? { action: episode.action, total: 0, applied: 0, succeeded: 0 };
+      action.total += 1;
+      action.applied += episode.applied ? 1 : 0;
+      action.succeeded += episode.succeeded ? 1 : 0;
+      byAction.set(episode.action, action);
+      const resolution = byResolution.get(episode.resolution) ?? { resolution: episode.resolution, total: 0 };
+      resolution.total += 1;
+      byResolution.set(episode.resolution, resolution);
+    }
+    const settledEpisodes = episodes.filter((episode) => episode.phase === "settled");
+    const failed = settledEpisodes.filter((episode) => episode.resolution === "failed").length;
+    const rescued = settledEpisodes.filter((episode) => episode.resolution === "rescued").length;
+    const applicableSettled = rescued + failed;
+    return {
+      total,
+      received: total,
+      applied,
+      succeeded,
+      failed,
+      rescued,
+      notApplied: episodes.filter((episode) => episode.resolution === "not-applied").length,
+      analysisDegraded: episodes.filter((episode) => episode.resolution === "analysis-degraded").length,
+      proposed: episodes.filter((episode) => episode.phase === "proposed").length,
+      settled: episodes.filter((episode) => episode.phase === "settled").length,
+      unverified: episodes.filter((episode) => episode.applied && episode.phase !== "settled").length,
+      appliedRate: total ? Number((applied / total).toFixed(4)) : 0,
+      successRate: applied ? Number((succeeded / applied).toFixed(4)) : 0,
+      rescueRate: applicableSettled ? Number((rescued / applicableSettled).toFixed(4)) : 0,
+      byAction: [...byAction.values()],
+      byResolution: [...byResolution.values()],
+    };
+  }
+}

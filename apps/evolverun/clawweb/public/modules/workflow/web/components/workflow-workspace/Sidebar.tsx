@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-export type WorkspaceView = 'dashboard' | 'workbench' | 'todo-admin' | 'overview' | 'compression' | 'compression-experiment' | 'diagnosis' | 'remedies' | 'editor' | 'management'
+export type WorkspaceView = 'dashboard' | 'workbench' | 'todo-admin' | 'overview' | 'compression' | 'compression-experiment' | 'diagnosis' | 'remedies' | 'editor' | 'management' | 'guardian-rsi' | 'guardian-rsi-global'
 
 type WorkspaceIcon = WorkspaceView
 type NavItem = { key: WorkspaceView; label: string; icon: WorkspaceIcon; count?: number }
@@ -27,6 +27,8 @@ function NavIcon({ name }: { name: WorkspaceIcon }) {
     remedies: <><path d="m12 3 8 4.5-8 4.5-8-4.5L12 3Z" /><path d="m4 12 8 4.5 8-4.5" /><path d="m4 16.5 8 4.5 8-4.5" /></>,
     editor: <><path d="m8 9-3 3 3 3" /><path d="m16 9 3 3-3 3" /><path d="m14 5-4 14" /></>,
     management: <><path d="M4 7h10" /><path d="M18 7h2" /><circle cx="16" cy="7" r="2" /><path d="M4 17h2" /><path d="M10 17h10" /><circle cx="8" cy="17" r="2" /></>,
+    'guardian-rsi': <><path d="M12 3 20 7v5c0 4.5-3.1 7.7-8 9-4.9-1.3-8-4.5-8-9V7l8-4Z" /><path d="M12 8v4l2.5 2.5" /><circle cx="12" cy="12" r=".8" /></>,
+    'guardian-rsi-global': <><path d="M12 3 20 7v5c0 4.5-3.1 7.7-8 9-4.9-1.3-8-4.5-8-9V7l8-4Z" /><path d="M8 12h8M12 8v8" /></>,
   }
   return <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">{paths[name]}</svg>
 }
@@ -47,6 +49,7 @@ export default function Sidebar({ activeView, onViewChange, isAdmin, isBenchAdmi
     { key: 'compression', label: '上下文压缩', icon: 'compression' },
     { key: 'diagnosis', label: '问题与优化', icon: 'diagnosis', count: counts?.diagnosis },
     { key: 'remedies', label: '可复用经验', icon: 'remedies', count: counts?.remedies },
+    { key: 'guardian-rsi', label: 'Guardian RSI', icon: 'guardian-rsi' },
   ]
   const configItems: NavItem[] = [
     { key: 'editor', label: '编辑器', icon: 'editor' },
@@ -66,6 +69,7 @@ export default function Sidebar({ activeView, onViewChange, isAdmin, isBenchAdmi
         {isAdmin && <NavButton compact={compact} item={{ key: 'dashboard', label: '数据大盘', icon: 'dashboard' }} active={activeView === 'dashboard'} onClick={() => onViewChange('dashboard')} />}
         <NavButton compact={compact} item={{ key: 'workbench', label: '工作台', icon: 'workbench' }} active={activeView === 'workbench'} onClick={() => onViewChange('workbench')} />
         {isAdmin && <NavButton compact={compact} item={{ key: 'todo-admin', label: '待办管理', icon: 'todo-admin' }} active={activeView === 'todo-admin'} onClick={() => onViewChange('todo-admin')} />}
+        {isAdmin && <NavButton compact={compact} item={{ key: 'guardian-rsi-global', label: 'Guardian RSI 全局', icon: 'guardian-rsi-global' }} active={activeView === 'guardian-rsi-global'} onClick={() => onViewChange('guardian-rsi-global')} />}
         {(isAdmin || isBenchAdmin) && <NavButton compact={compact} item={{ key: 'compression-experiment', label: '上下文压缩实验', icon: 'compression-experiment' }} active={activeView === 'compression-experiment'} onClick={() => onViewChange('compression-experiment')} />}
       </div>
 
