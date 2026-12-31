@@ -518,34 +518,52 @@ export function createClawWebBootstrap(options: {
         return { userId, sub };
       };
       const resolveDefaultInsightPrincipal = async (request: express.Request): Promise<{ userId: string; isAdmin: boolean } | null> => {
+        // Identity-header sources in baseline `resolveUserId` precedence order.
+        // `X-Staff-Id` (index 0, the work id) and `X-User-Id` (index 2, the
+        // account) are admin-eligible channels (the roster is keyed on the work
+        // id, with `X-User-Id` the co-present account channel). The `staff_id`
+        // *header* (index 1) is a baseline identity channel for selecting whose
+        // data the caller asks for (`resolveUserId` lists it), but the baseline
+        // `adminAuthMiddleware` → `collectIdentityCandidates` NEVER collects the
+        // `staff_id` *header* for the admin gate — only `X-User-Id` header, the
+        // `staff_id` *cookie*, and the IAM_TOKEN `sno`/`sub`. Tracking the
+        // principal's source lets the admin gate consult an admin-eligible
+        // principal (sourced from `X-Staff-Id` / `X-User-Id`) while excluding a
+        // `staff_id`-*header* principal from admin elevation, so data-ownership
+        // identity and admin-authorization identity stay distinct: a request
+        // carrying ONLY `staff_id: <rostered admin>` is authenticated as that
+        // identity for owner scope but stays a non-admin (the global
+        // `ownerUserId=*` query and the admin write endpoints 401), matching the
+        // baseline reject the prior round left open when the `staff_id` header was
+        // the primary principal rather than a co-present secondary channel.
+        const STAFF_ID_HEADER_INDEX = 1;
         const headerValues = [
           request.header("X-Staff-Id"),
           request.header("staff_id"),
           request.header("X-User-Id"),
         ].map((value) => value?.trim());
-        // Every non-empty, non-wildcard identity header the edge injected can
-        // select the principal (owner scope = highest-trust single id,
-        // `X-Staff-Id` first), mirroring the baseline `resolveUserId`. The admin
-        // gate consults the selected principal PLUS any co-present *baseline*
-        // admin channel among these headers — `X-User-Id` (the account) —
-        // never the `staff_id` *header* (see `resolveAdminStatus`). A worker who
-        // supplies their own `X-Staff-Id` together with a rostered admin account
-        // sent through the `staff_id` *header* is therefore authenticated as the
-        // worker but NOT elevated to admin, matching the baseline reject, while a
-        // co-present rostered `X-User-Id` account still grants admin and a
-        // principal that is itself the rostered admin stays admin.
         const headerCandidates = headerValues.filter(
           (value): value is string => value !== undefined && value !== "" && value !== WILDCARD_USER_ID,
         );
         const headerUserId = headerCandidates[0];
         if (headerUserId) {
-          // Admin gate candidates: the selected principal (always — its roster
-          // match is the legal admin/work-id→account mapping) plus the co-present
-          // `X-User-Id` baseline admin channel. `staff_id` *header* is excluded,
-          // so pairing a worker id with a rostered account via `staff_id` is not
-          // an admin escalation.
-          const adminHeaderCandidates = [headerUserId, headerValues[2]]
-            .filter((value): value is string => value !== undefined && value !== "" && value !== WILDCARD_USER_ID);
+          // Source the principal by matching its value back to the earliest
+          // header with a non-wildcard candidate (that first header is exactly
+          // where `headerUserId` came from). A principal sourced from the
+          // `staff_id` *header* is the owner identity but NOT an admin candidate,
+          // so a `staff_id`-only request has no admin-eligible principal and a
+          // rostered account delivered through it stays a non-admin. `X-Staff-Id`
+          // and `X-User-Id` principals stay legal admin candidates (their roster
+          // match is the admin/work-id→account mapping); the co-present
+          // `X-User-Id` baseline admin channel is always consulted.
+          const principalSourceIndex = headerValues.findIndex(
+            (value) => value !== undefined && value !== "" && value !== WILDCARD_USER_ID,
+          );
+          const principalAdminEligible = principalSourceIndex !== STAFF_ID_HEADER_INDEX;
+          const adminHeaderCandidates = [
+            principalAdminEligible ? headerUserId : undefined,
+            headerValues[2],
+          ].filter((value): value is string => value !== undefined && value !== "" && value !== WILDCARD_USER_ID);
           return { userId: headerUserId, isAdmin: await resolveAdminStatus(request, adminHeaderCandidates, true) };
         }
         // An explicit-but-invalid identity header (e.g. the wildcard `*` or blank) is

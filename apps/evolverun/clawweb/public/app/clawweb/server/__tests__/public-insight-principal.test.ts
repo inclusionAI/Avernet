@@ -701,3 +701,64 @@ it('resolves the admin gate from every co-present baseline admin channel (X-User
   expect(await devBypass.json()).toMatchObject({ scope: { userId: '100001', isAdmin: true } });
 });
 
+it('does not elevate the staff_id *header* principal to admin when it is the only identity (the baseline admin gate never collects it), so a global query and an admin write both resolve to a non-admin and the real route 401s', async () => {
+  const raw = new Database(':memory:'); const db = new SqliteDatabase(raw); state.db = db;
+  await runMigrations(db, 'sqlite');
+  // The prior round excluded the `staff_id` *header* from the *co-present*
+  // secondary admin channel, but when no `X-Staff-Id` / `X-User-Id` is present the
+  // `staff_id` header is still the *primary* principal and was feeding the admin
+  // gate, so a request carrying only `staff_id: <rostered admin account>` was
+  // elevated to admin and reached the global `ownerUserId=*` scope. The baseline
+  // `resolveUserId` trusts the `staff_id` *header* for owner identity, but the
+  // baseline `adminAuthMiddleware` → `collectIdentityCandidates` NEVER collects
+  // the `staff_id` *header* for admin (it collects `X-User-Id` header, the
+  // `staff_id` *cookie*, and the IAM_TOKEN `sno`/`sub`). The fix separates
+  // data-ownership identity from admin-authorization identity: the principal
+  // sourced from the `staff_id` header is the owner identity but NOT an admin
+  // candidate, so a `staff_id`-only request has no admin-eligible principal and
+  // the rostered account stays a non-admin. On the real Insight route that
+  // means the global `/overview?ownerUserId=*` query (gated by the actor's
+  // `isAdmin` in `resolveOwnerUserId`) and the admin write endpoints
+  // (`requireAdmin` / `requireAdminMaintenance`) all return 401; the assembled
+  // host's verifier mock surfaces the resolved principal directly so we assert
+  // `isAdmin: false` (the same convention as the staff_id-header-as-secondary
+  // case above, whose comment notes "on a real route the global `ownerUserId=*`
+  // scope would 401").
+  vi.stubEnv('PORT', '0');
+  let server: Server | undefined;
+  const listen = express.application.listen;
+  vi.spyOn(express.application, 'listen').mockImplementation(function (this: express.Application, ...args: Parameters<typeof listen>) {
+    server = listen.apply(this, args); return server;
+  });
+  lifecycle = await createClawWebBootstrap().start({
+    environment: 'dev', profile: 'public', config: { auth: { admins: ['admin-account'] } }, configSources: [],
+  });
+  if (!server!.listening) await once(server!, 'listening');
+  const base = `http://127.0.0.1:${(server!.address() as { port: number }).port}/api/insight/v1`;
+
+  // A request carrying ONLY the `staff_id: admin-account` *header* (no
+  // `X-Staff-Id`, no `X-User-Id`, non-loopback host) — `admin-account` is the only
+  // rostered admin. The owner identity is `admin-account` (matching baseline
+  // `resolveUserId`), but the admin gate has no admin-eligible candidate, so the
+  // resolved principal is a non-admin even though the value is rostered: the
+  // principal was sourced from the `staff_id` header and is excluded from admin.
+  const staffHeaderOnly = await requestWithHost(base, '/overview?ownerUserId=*', { Host: 'insight.example', staff_id: 'admin-account' });
+  expect(staffHeaderOnly.status).toBe(200);
+  expect(staffHeaderOnly.body).toMatchObject({ scope: { userId: 'admin-account', isAdmin: false } });
+
+  // The `staff_id`-only request is authenticated (200, the owner scope still
+  // follows the baseline identity channel) but the admin gate stays closed, so
+  // on the real route the global query (`resolveOwnerUserId` 401) and the admin
+  // write endpoints (`requireAdmin` 401) would all reject it.
+  const staffHeaderNonAdmin = await requestWithHost(base, '/overview', { Host: 'insight.example', staff_id: '100001' });
+  expect(staffHeaderNonAdmin.status).toBe(200);
+  expect(staffHeaderNonAdmin.body).toMatchObject({ scope: { userId: '100001', isAdmin: false } });
+
+  // Contrast: a rostered admin delivered through the admin-eligible `X-Staff-Id`
+  // header still reaches the global scope (admin per the roster), so the gate is
+  // only narrowed for the `staff_id` *header*, not the work-id header.
+  const adminByStaffIdHeader = await fetch(`${base}/overview?ownerUserId=*`, { headers: { 'X-Staff-Id': 'admin-account' } });
+  expect(adminByStaffIdHeader.status).toBe(200);
+  expect(await adminByStaffIdHeader.json()).toMatchObject({ scope: { userId: 'admin-account', isAdmin: true } });
+});
+

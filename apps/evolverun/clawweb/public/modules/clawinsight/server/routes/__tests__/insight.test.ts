@@ -1717,6 +1717,74 @@ describe("Insight Center local contract", () => {
     });
   });
 
+  it("rejects a staff_id-HEADER-only request from the global scope and from an admin write (the principal is a non-admin because the baseline admin gate never collects the staff_id header)", async () => {
+    // Review follow-up asking for literal 401 on a request carrying ONLY the
+    // `staff_id` *header* (no `X-Staff-Id` / `X-User-Id`): the prior round excluded
+    // the `staff_id` header from the *co-present* secondary admin channel but
+    // left it driving the admin gate when it was the *primary* principal. The
+    // fixed `resolveDefaultInsightPrincipal` separates data-ownership identity
+    // from admin-authorization identity: the principal sourced from the
+    // `staff_id` header is the owner identity but NOT an admin candidate, so even
+    // a rostered admin value stays a non-admin. This verifier mirrors that fixed
+    // algorithm (source-index rule + roster) and proves, on the REAL Insight
+    // route, that such a request (a) on its own scope is served (200 — the
+    // `staff_id` header is a baseline identity channel for owner scope),
+    // (b) on the global `ownerUserId=*` scope is 401 (`resolveOwnerUserId` rejects
+    // a non-admin scope switch), and (c) on an admin WRITE (`requireAdmin` on
+    // POST /admin/improvements/:id/reject) is 401 — the privilege escalation is
+    // closed at the route, not just at the principal resolution.
+    const staffIdAdminRoster = new Set(["admin-account"]);
+    const staffIdHeaderVerifier = async (req: express.Request): Promise<{ userId: string; isAdmin: boolean } | null> => {
+      const WILDCARD = "*";
+      const STAFF_ID_HEADER_INDEX = 1;
+      const headerValues = [
+        req.header("X-Staff-Id"),
+        req.header("staff_id"),
+        req.header("X-User-Id"),
+      ].map((value) => value?.trim());
+      const headerCandidates = headerValues.filter(
+        (value): value is string => value !== undefined && value !== "" && value !== WILDCARD,
+      );
+      const headerUserId = headerCandidates[0];
+      if (!headerUserId) return null;
+      const principalSourceIndex = headerValues.findIndex(
+        (value) => value !== undefined && value !== "" && value !== WILDCARD,
+      );
+      const principalAdminEligible = principalSourceIndex !== STAFF_ID_HEADER_INDEX;
+      const adminCandidates = [
+        principalAdminEligible ? headerUserId : undefined,
+        headerValues[2],
+      ].filter((value): value is string => value !== undefined && value !== "" && value !== WILDCARD);
+      return { userId: headerUserId, isAdmin: adminCandidates.some((candidate) => staffIdAdminRoster.has(candidate)) };
+    };
+    const staffHeaderOnly = (value: string) => ({ Host: "clawweb.example.test", staff_id: value });
+
+    await withVerifierServer(staffIdHeaderVerifier, async (verifierBaseUrl) => {
+      // Own scope: authenticated as the `staff_id`-header identity, served 200.
+      const own = await requestWithHostAt(verifierBaseUrl, "/api/insight/v1/overview", staffHeaderOnly("admin-account"));
+      expect(own.status).toBe(200);
+      expect((own.body.scope as { userId?: string }).userId).toBe("admin-account");
+
+      // Global scope: a non-admin cannot switch to `ownerUserId=*` — 401.
+      const globalScope = await requestWithHostAt(verifierBaseUrl, "/api/insight/v1/overview?ownerUserId=*", staffHeaderOnly("admin-account"));
+      expect(globalScope.status).toBe(401);
+      expect((globalScope.body as { code?: string }).code).toBe("UNAUTHORIZED");
+
+      // Admin write: `requireAdmin` runs before the service, so a non-admin is
+      // rejected at the gate (401) regardless of the (unseeded) improvement id /
+      // body — the write never reaches the service.
+      const adminWrite = await requestWithHostMethod(
+        verifierBaseUrl,
+        "POST",
+        "/api/insight/v1/admin/improvements/1/reject",
+        { ...staffHeaderOnly("admin-account"), "Content-Type": "application/json" },
+        JSON.stringify({ reasonCode: "NO_ACTION_NEEDED", version: 1 }),
+      );
+      expect(adminWrite.status).toBe(401);
+      expect((adminWrite.body as { code?: string }).code).toBe("UNAUTHORIZED");
+    });
+  });
+
   it("ignores the legacy `req.isAdmin` for overview's global scope when the verifier says non-admin (identity conflict)", async () => {
     // The old adminAuthMiddleware may set `req.isAdmin = true` from a cookie the
     // verifier does not acknowledge; the verifier's verdict still governs the
