@@ -816,6 +816,102 @@ async def test_unwrapped_programming_error_keeps_error_storm_signature(caplog):
 
 
 @pytest.mark.asyncio
+async def test_unwrapped_programming_error_through_real_boundary_keeps_error_storm_signature(
+    caplog,
+):
+    """Real-boundary counterpart to the stubbed catch-all programming-error
+    case: a programming error raised by the REAL delivery boundary — not a
+    ``deliver`` stub — reaches the projection's outer catch-all and stays
+    fail-closed at ERROR with the byte-for-byte storm signature and the full
+    chained traceback, exactly as the stubbed characterization proves in
+    isolation.
+
+    ``SkillRuntimeDelivery._center_content_request`` raises ``ValueError`` for
+    a center mapping that lacks the structured identity the Center contract
+    requires, and that raise site sits ABOVE ``deliver``'s
+    ``_apply_pool_mappings`` broad ``except Exception`` wrap — the content
+    request is built before the runtime call is made — so the ``ValueError``
+    escapes ``deliver`` UNWRAPPED the way the stubbed catch-all case
+    characterizes, but driven end-to-end through the real boundary here: a
+    POOL_ACTIVE layout that routes delivery through the mapping path, a
+    desktop bot that makes the content-request builder actually run, and a
+    center mapping carrying a null identity. This is the ``ValueError``
+    bypassing the broad ``except Exception`` path the review asked to cover
+    through the actual boundary rather than only by stubbing ``deliver``.
+    ``is_recoverable_runtime_transport_failure`` answers ``False`` for a
+    ``ValueError`` (a programming error is not a classified transient transport
+    failure), so the catch-all keeps the historical ``skill projection
+    unavailable`` ERROR signature, preserves the full chained traceback so the
+    fault stays diagnosable at error level, and never applies the recoverable
+    WARNING downgrade. The next batch still retries against the pending
+    ``delivery_uncertain`` result, unchanged from the stubbed characterization.
+    """
+    center_mapping = PoolSkillMapping(
+        corpus="center",
+        relative_path="skills/c1",
+        link_name="c1",
+    )
+    plan = SimpleNamespace(
+        bot_id=_BOT_ID,
+        owner_id=_OWNER_ID,
+        bot={"env": "pre", "entity_id": _OWNER_ID, "active_engine": "openclaw"},
+        engine="openclaw",
+        projection=SimpleNamespace(
+            skill_mappings=(center_mapping,), skill_assets=()
+        ),
+    )
+    delivery = SkillRuntimeDelivery(
+        pool_runtime=Mock(),
+        pool_layouts=_PoolLayouts(),
+        device_contexts=Mock(
+            resolve_for_bot=Mock(return_value=SimpleNamespace(bot_type="desktop"))
+        ),
+        center_content=Mock(),
+    )
+    projection = PerDomainRuntimeProjection(skill_delivery=delivery)
+
+    with caplog.at_level(logging.WARNING):
+        result = await projection.apply(
+            plan=plan,
+            scope=_skill_scope(),
+            service_factory=Mock(),
+        )
+
+    _assert_pending_convergence(result)
+    errors = [
+        record
+        for record in caplog.records
+        if record.levelno == logging.ERROR
+        and "[PerDomainRuntimeProjection]" in record.getMessage()
+    ]
+    assert len(errors) == 1, [record.getMessage() for record in caplog.records]
+    # The historical catch-all storm signature is preserved byte-for-byte for
+    # an unexpected cause raised by the real boundary: no appended cause=
+    # suffix, so the alert grouping keyed on the exact message still matches.
+    assert errors[0].getMessage() == (
+        "[PerDomainRuntimeProjection] skill projection unavailable "
+        "bot_id=default engine=openclaw"
+    )
+    # The real boundary raised a programming-error ValueError UNWRAPPED; the
+    # catch-all preserved the full chained traceback so the fault stays
+    # diagnosable at error level — never the recoverable WARNING downgrade.
+    assert errors[0].exc_info is not None
+    assert isinstance(errors[0].exc_info[1], ValueError)
+    assert not [
+        record
+        for record in caplog.records
+        if "transient runtime failure, will converge at the next batch"
+        in record.getMessage()
+    ]
+    assert not [
+        record
+        for record in caplog.records
+        if "reconcile failed, will converge at the next batch"
+        in record.getMessage()
+    ]
+
+
+@pytest.mark.asyncio
 async def test_unwrapped_transport_failure_through_real_legacy_route_degrades_to_warning(
     caplog,
 ):
