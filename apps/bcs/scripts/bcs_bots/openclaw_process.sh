@@ -60,7 +60,7 @@ openclaw_record_gateway_instance() {
 openclaw_gateway_title_matches() {
     local trimmed
     trimmed="$(_openclaw_trim_ws "${1:-}")"
-    [ "$trimmed" = "openclaw-gateway" ]
+    [ "$trimmed" = "openclaw-gateway" ] || [ "$trimmed" = "openclaw" ]
 }
 
 _openclaw_recorded_instance_matches() {

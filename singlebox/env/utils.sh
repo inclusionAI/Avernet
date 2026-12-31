@@ -276,7 +276,7 @@ stop_process_if_owned() {
             local trimmed_cmd="$command"
             trimmed_cmd="${trimmed_cmd#"${trimmed_cmd%%[![:space:]]*}"}"
             trimmed_cmd="${trimmed_cmd%"${trimmed_cmd##*[![:space:]]}"}"
-            if ! [[ "$command" =~ $cmd_pattern ]] && [ "$trimmed_cmd" != openclaw-gateway ]; then
+            if ! [[ "$command" =~ $cmd_pattern ]] && [ "$trimmed_cmd" != openclaw-gateway ] && [ "$trimmed_cmd" != openclaw ]; then
                 log_error "Refusing to stop ${label} PID ${pid}: command does not match expected service (${command:-unknown})"
                 return 1
             fi

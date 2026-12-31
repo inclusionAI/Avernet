@@ -2216,7 +2216,7 @@ class SingleboxCleanupTests(unittest.TestCase):
             'warn() { echo "WARN: $*"; }\n'
             'info() { echo "INFO: $*"; }\n'
             'process_cwd() { printf "%s\\n" "$REPO_ROOT"; }\n'
-            'process_command() { printf "openclaw-gateway   \\n"; }\n'
+            'process_command() { printf "openclaw  \\n"; }\n'
             f'port_pids() {{ [ "$1" = "30001" ] && {{ printf "%s\\n" "{other_proc.pid}"; return 0; }}; return 1; }}\n'
             'terminate_process() { kill "$1" 2>/dev/null || true; }\n'
             f'eval "$(awk \'/^stop_pid_if_owned\\(\\)/,/^source /\' "{REPO / "apps/bcs/scripts/start_bcs_bots.sh"}" | sed \'$d\')"\n'
