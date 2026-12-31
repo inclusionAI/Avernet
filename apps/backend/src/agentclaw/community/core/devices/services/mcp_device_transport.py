@@ -462,10 +462,11 @@ def _delete_mcp(transport: Any, server_code: str):
         # remove_mcp 以凭据安全的 digest 记录（与 Create 路径在 push_single_mcp
         # 落 digest 一致），并如实记失败。原始 BaaS message / URL / 凭据不落日志。
         raise
-    except Exception as error:
+    except Exception:
         # 不再吞掉删除失败让其冒泡为成功：透传给 remove_mcp 的 catch-all 据安全
-        # digest 如实记失败（False）。日志只记类型名，不落原始异常文本（可能
-        # 携带 URL/凭据）。404 已在上方 status check 作为成功返回，到这里的为
-        # 非稳态、非类型化的真正异常。
-        logger.error("[_delete_mcp] Failed: %s", format_safe_mcp_error_digest(error))
+        # digest 如实记失败（False），原始异常文本（可能携带 URL/凭据）不落
+        # 日志。404 已在上方 status check 作为成功返回，到这里的为非稳态、非
+        # 类型化的真正异常。此处只透传不再记 ERROR —— 删除失败的日志归口由
+        # remove_mcp 统一落一次（避免同一非类型化删除失败在 _delete_mcp 与
+        # remove_mcp 各记一行 ERROR 造成日志噪声）。
         raise

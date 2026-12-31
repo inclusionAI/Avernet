@@ -846,6 +846,28 @@ class TestRemoveMcp:
             "non-2xx delete must surface the bounded HTTP_4XX reason in the safe digest"
         )
 
+    def test_non_typed_delete_failure_logs_a_single_error(self, caplog):
+        # 一个非类型化、非离线的删除失败（如 transport 抛 KeyError/RuntimeError）经真实
+        # _delete_mcp 的 catch-all 透传至 remove_mcp 的 catch-all 落 ERROR。两处都曾
+        # 各记一行 ERROR 造成日志噪声；现 _delete_mcp 只透传不记，故全路径只产生一行
+        # ERROR（来自 remove_mcp），且为统一的安全 digest（不落原始异常文本/凭据）。
+        t = FakeTransport(RuntimeError("boom: secret-token-xyz@example.com"))
+        with caplog.at_level(logging.ERROR):
+            assert mcp_transport.remove_mcp(t, "mcp.test.server") is False
+
+        errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+        assert len(errors) == 1, (
+            "non-typed delete failure must reach the ERROR channel exactly once "
+            "(_delete_mcp only re-raises; remove_mcp logs the single safe digest)"
+        )
+        msg = errors[0]
+        assert "Failed to remove MCP" in msg, (
+            "the single delete-failure ERROR is owned by remove_mcp's safe digest"
+        )
+        assert "secret-token-xyz@example.com" not in msg, (
+            "raw exception text / credentials must not leak into logs"
+        )
+
 
 class TestUpdateMcp:
     def test_success(self):
