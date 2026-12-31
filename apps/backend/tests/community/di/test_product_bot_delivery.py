@@ -277,3 +277,5 @@ def test_container_installs_named_delivery_without_enterprise_runtime_bindings(
     resolver.get_secret.return_value = SimpleNamespace(secret_value="resolved-root-key")
     assert execution.bot._headers()["Authorization"] == "Bearer resolved-root-key"
     resolver.get_secret.assert_called_once_with("nonprod-key-reference")
+
+# Temporary marker for automated PR script E2E verification.
