@@ -8,7 +8,6 @@ use bcs_service_api::{BotRepoPort, types::agent_registration::AgentBotQuery};
 async fn fixture() -> (Arc<bcs_db_local::LocalSqliteDbPlugin>, PersistentBotRepo) {
     let db = database::sqlite().await;
     db.execute(DbStatement::with_params("UPDATE bcs_providers SET config = ?", vec![r#"{"downlink":{"auth_mode":"agentpass-subbots"}}"#.into()])).await.unwrap();
-    db.execute(DbStatement::new("ALTER TABLE bcs_providers ADD COLUMN disabled INTEGER DEFAULT 0")).await.unwrap();
     let env = bcs_config::resolve_env_str();
     for (id, token) in [("bot_A", "token_A"), ("bot_B", "token_B")] {
         db.execute(DbStatement::with_params("INSERT INTO bcs_bots (bot_uuid,env,name,agent_code,session_token,created_by,provider_id,provider_bot_ref,status) VALUES (?,?,?,?,?,?,?,?,?)", vec![id.into(), env.clone().into(), id.into(), "parent".into(), token.into(), "owner".into(), "provider-a".into(), format!("parent:{id}").into(), "hidden".into()])).await.unwrap();

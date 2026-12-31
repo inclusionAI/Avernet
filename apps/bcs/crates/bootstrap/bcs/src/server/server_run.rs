@@ -638,6 +638,22 @@ impl BcsServer {
         let (addr, handle) = self.run_on_random_port().await?;
         Ok((addr, handle, state))
     }
+
+    /// Tests that need both the shared services state and an in-process router
+    /// can dispatch sensitive provider-admin requests without cleartext HTTP.
+    #[cfg(any(test, feature = "test-utils"))]
+    pub async fn run_on_random_port_with_state_and_router(
+        self,
+    ) -> Result<(
+        std::net::SocketAddr,
+        tokio::task::JoinHandle<Result<()>>,
+        Arc<BcsServerState>,
+        Router,
+    )> {
+        let state = self.state.clone();
+        let (addr, handle, router) = self.run_on_random_port_with_router().await?;
+        Ok((addr, handle, state, router))
+    }
 }
 
 #[cfg(test)]

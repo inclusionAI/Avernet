@@ -303,13 +303,20 @@ impl DbA2aBotStore {
         params.push(serde_json::to_string(&record.catalog_labels).map_err(error)?.into());
         params.push(DbValue::from(match record.status { bcs_service_api::ActorStatus::Online=>"online", bcs_service_api::ActorStatus::Hidden=>"hidden" }));
         params.push(DbValue::from(user_visibility_to_storage(record.user_visibility)));
-        params.push(record.agent_id.clone().map(DbValue::from).unwrap_or(DbValue::Null));
+        // A Gateway Bot may already have an identity before it has a Card.
+        // Preserve it atomically when there was no Card snapshot to copy from.
+        let identity_assignment=if previous.is_none() && record.agent_id.is_none() {
+            ""
+        } else {
+            params.push(record.agent_id.clone().map(DbValue::from).unwrap_or(DbValue::Null));
+            "agent_code=?,"
+        };
         params.push(self.env.clone().into());params.push(record.bot_uuid.clone().into());
         params.push(record.provider_id.clone().into());params.push(record.provider_bot_ref.clone().into());
         let predicate=if let Some(expected)=expected {params.push(i64::try_from(expected).map_err(error)?.into());" AND agent_card_revision=?"} else {""};
         let results=self.db.transaction(vec![
             DbTransactionStep::Execute(DbStatement::with_params(format!(
-                "UPDATE bcs_bots SET {visibility_assignment}name=?,{bot_info_assignment},agent_card=?,agent_card_url=?,catalog_labels=?,status=?,user_visibility=?,agent_code=?,agent_card_revision=agent_card_revision+1,gmt_modified=CURRENT_TIMESTAMP WHERE env=? AND bot_uuid=? AND provider_id=? AND provider_bot_ref=? AND is_deleted=0 AND connection_mode='gateway' AND agent_card_revision<9223372036854775807{predicate}"),params).with_transaction_stop_on_no_rows()),
+                "UPDATE bcs_bots SET {visibility_assignment}name=?,{bot_info_assignment},agent_card=?,agent_card_url=?,catalog_labels=?,status=?,user_visibility=?,{identity_assignment}agent_card_revision=agent_card_revision+1,gmt_modified=CURRENT_TIMESTAMP WHERE env=? AND bot_uuid=? AND provider_id=? AND provider_bot_ref=? AND is_deleted=0 AND connection_mode='gateway' AND agent_card_revision<9223372036854775807{predicate}"),params).with_transaction_stop_on_no_rows()),
             DbTransactionStep::Query(DbStatement::with_params(
                 "SELECT bot_uuid,provider_id,provider_bot_ref,agent_card,agent_card_url,agent_card_revision,catalog_labels,visibility,status,user_visibility,agent_code FROM bcs_bots WHERE env=? AND bot_uuid=?",vec![self.env.clone().into(),record.bot_uuid.clone().into()])),
         ]).await.map_err(|failure|if failure.is_duplicate_key() {ServiceError::Conflict("Bot name is already in use in this Provider".into())} else {error(failure)})?;

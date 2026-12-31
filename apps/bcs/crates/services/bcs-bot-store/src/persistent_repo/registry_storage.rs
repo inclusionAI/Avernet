@@ -8,7 +8,7 @@ use tracing::{info, warn};
 
 use bcs_config::resolve_env_str as resolve_env;
 use bcs_db_api::{
-    DbRow, DbStatement, DbTransactionStep, DbValue as Value,
+    DbRow, DbSqlFlavor, DbStatement, DbTransactionStep, DbValue as Value,
     db_get_column, db_get_column_opt,
 };
 use bcs_edge_permission_store::bot_policy_sql::seed_statement;
@@ -43,6 +43,7 @@ pub(super) struct CapabilitiesColumns {
 /// write uses the profile-only [`project_profile_columns`] sibling so a
 /// profile write can never touch the registry-owned identity fields.
 pub(super) fn project_capabilities_columns(
+    flavor: DbSqlFlavor,
     bot_uuid: &str,
     caps: &BotCapabilities,
     hidden: bool,
@@ -60,7 +61,7 @@ pub(super) fn project_capabilities_columns(
     };
     let bot_info_json = serde_json::to_string(&bot_info)
         .map_err(|e| ServiceError::InternalError(e.to_string()))?;
-    let (bot_info_assignment, bot_info_params) = bot_info_json_set(vec![
+    let mut json_updates = vec![
         ("$.summary", serde_json::to_value(&bot_info.summary)?),
         ("$.domains", serde_json::to_value(&bot_info.domains)?),
         ("$.skills", serde_json::to_value(&bot_info.skills)?),
@@ -69,9 +70,18 @@ pub(super) fn project_capabilities_columns(
             "$.binding_channels",
             serde_json::to_value(&bot_info.binding_channels)?,
         ),
-        ("$.agent_code", serde_json::to_value(&bot_info.agent_code)?),
         ("$.agent_token", serde_json::to_value(&bot_info.agent_token)?),
-    ])?;
+    ];
+    // Preserve both `bcs_bots.agent_code` and `bot_info.$.agent_code` on UPDATE
+    // when `caps.agent_code` is `None` (e.g. re-ensure without identity change,
+    // or routine reconnect/save on an unbackfilled row whose column is NULL),
+    // so neither column nor legacy JSON is wiped or drifts out of sync.
+    // Whole-row INSERTs still serialize the complete `bot_info` document via
+    // `bot_info_json`.
+    if bot_info.agent_code.is_some() {
+        json_updates.push(("$.agent_code", serde_json::to_value(&bot_info.agent_code)?));
+    }
+    let (bot_info_assignment, bot_info_params) = crate::card_bot_info_json_set(flavor, json_updates)?;
     Ok(CapabilitiesColumns {
         name: caps.name.as_deref().unwrap_or(bot_uuid).to_string(),
         visibility: if caps.visibility.is_empty() {
@@ -158,7 +168,7 @@ impl PersistentBotRepo {
             .map(|created_by| created_by.to_string())
             .or(existing_created_by);
 
-        let columns = project_capabilities_columns(bot_uuid, caps, hidden)?;
+        let columns = project_capabilities_columns(self.flavor, bot_uuid, caps, hidden)?;
 
         // Check if record exists
         let exists = self.exists_in_db(bot_uuid).await;
@@ -168,38 +178,36 @@ impl PersistentBotRepo {
             // use update_created_by_in_db() / save_created_by() for that.
             // Only overwrite session_token when we have a value; None means
             // the caller doesn't know the token — preserve whatever is in DB.
+            // Only overwrite the dedicated `agent_code` column when
+            // `caps.agent_code` is `Some(...)`, matching `project_capabilities_columns`
+            // (which omits `$.agent_code` when `None`), so routine saves / re-ensure
+            // calls that omit identity preserve both column and JSON in sync.
             // Update only lifecycle-owned JSON fields so private control-plane
             // attributes and forward-compatible keys remain authoritative.
-            let bot_info_assignment = columns.bot_info_assignment;
-            let bot_info_params = columns.bot_info_params;
+            let mut set_clauses = vec![
+                "name = CASE WHEN agent_card IS NULL THEN ? ELSE name END".to_string(),
+                columns.bot_info_assignment,
+            ];
+            let mut params = vec![Value::from(columns.name.as_str())];
+            params.extend(columns.bot_info_params);
             if let Some(token) = session_token {
-                let sql = format!(
-                    "UPDATE bcs_bots SET name = CASE WHEN agent_card IS NULL THEN ? ELSE name END, {bot_info_assignment}, session_token = ?, visibility = ?, agent_code = ?, updated_at = CURRENT_TIMESTAMP WHERE bot_uuid = ? AND env = ?"
-                );
-                let mut params = vec![Value::from(columns.name.as_str())];
-                params.extend(bot_info_params);
-                params.extend([
-                    Value::from(token),
-                    Value::from(columns.visibility.as_str()),
-                    columns.agent_code.clone(),
-                    Value::from(bot_uuid),
-                    Value::from(env.as_str()),
-                ]);
-                self.db_execute_affected(&sql, params).await
-            } else {
-                let sql = format!(
-                    "UPDATE bcs_bots SET name = CASE WHEN agent_card IS NULL THEN ? ELSE name END, {bot_info_assignment}, visibility = ?, agent_code = ?, updated_at = CURRENT_TIMESTAMP WHERE bot_uuid = ? AND env = ?"
-                );
-                let mut params = vec![Value::from(columns.name.as_str())];
-                params.extend(bot_info_params);
-                params.extend([
-                    Value::from(columns.visibility.as_str()),
-                    columns.agent_code.clone(),
-                    Value::from(bot_uuid),
-                    Value::from(env.as_str()),
-                ]);
-                self.db_execute_affected(&sql, params).await
+                set_clauses.push("session_token = ?".to_string());
+                params.push(Value::from(token));
             }
+            set_clauses.push("visibility = ?".to_string());
+            params.push(Value::from(columns.visibility.as_str()));
+            if let Some(agent_code) = caps.agent_code.as_deref() {
+                set_clauses.push("agent_code = ?".to_string());
+                params.push(Value::from(agent_code));
+            }
+            set_clauses.push("updated_at = CURRENT_TIMESTAMP".to_string());
+            params.push(Value::from(bot_uuid));
+            params.push(Value::from(env.as_str()));
+            let sql = format!(
+                "UPDATE bcs_bots SET {} WHERE bot_uuid = ? AND env = ?",
+                set_clauses.join(", ")
+            );
+            self.db_execute_affected(&sql, params).await
         } else {
             // INSERT new record — None maps to SQL NULL.
             // P.6: explicitly write status='online' on first INSERT (do NOT rely
@@ -366,9 +374,14 @@ impl PersistentBotRepo {
             _ => bcs_service_api::ActorKind::Bot,
         };
 
-        // agent_code transition: prefer the dedicated `agent_code` column;
-        // fall back to the legacy `bot_info.agent_code` JSON for rows written
-        // before the column existed (historical data not yet backfilled).
+        // `bcs_bots.agent_code` is the sole authoritative Agent identity column
+        // across SQL lookup, discovery, and registry reload paths
+        // (`control_plane_record_from_row` retains its legacy display fallback).
+        // Returning `None` when the column is NULL allows `ws_dispatch`'s
+        // credential backfill to self-heal unaffiliated (non-Provider) rows on
+        // reconnect when both non-empty `agent_token` and `agent_code_header`
+        // are present. Provider-affiliated unbackfilled rows are rejected by
+        // `BotCore::protect_provider_identity` and must be backfilled via SQL.
         let col_agent_code: Option<String> = db_get_column_opt(row, "agent_code").ok().flatten();
         let agent_code = match (col_agent_code, bot_info.agent_code) {
             (Some(code), _) => {
@@ -379,19 +392,19 @@ impl PersistentBotRepo {
                 );
                 Some(code)
             }
-            (None, Some(code)) => {
+            (None, Some(_)) => {
                 warn!(
                     request_id = %bcs_observability::CurrentRequestId,
                     bot_uuid = %bot_uuid,
-                    source = "bot_info_fallback",
-                    "load_from_mysql: agent_code missing in column, fell back to bot_info JSON"
+                    source = "column_missing_legacy_json",
+                    "load_from_mysql: agent_code column is NULL despite legacy bot_info.agent_code; ignoring JSON fallback (run SQL backfill; WS reconnect self-heal only applies to unaffiliated bots)"
                 );
-                Some(code)
+                None
             }
             (None, None) => {
                 info!(
                     bot_uuid = %bot_uuid,
-                    "load_from_mysql: agent_code absent in both column and bot_info"
+                    "load_from_mysql: agent_code absent in dedicated column"
                 );
                 None
             }

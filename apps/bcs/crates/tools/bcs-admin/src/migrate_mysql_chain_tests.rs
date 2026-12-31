@@ -16,6 +16,9 @@ use bcs_db_migrations as migration_chain_migrations;
 #[path = "bot_policy_mysql.rs"]
 mod bot_policy_mysql;
 
+#[path = "../../../services/bcs-bot-store/tests/support/agent_code_backfill.rs"]
+mod agent_code_backfill;
+
 #[path = "../../../services/bcs-bot-store/tests/support/a2a_mysql_cases.rs"]
 mod a2a_store_contract;
 
@@ -236,6 +239,9 @@ async fn check_full_mysql_chain(db: Arc<dyn DbPlugin>, global: &MigrateGlobalArg
         assert_chain_columns(db).await?;
         assert_direct_queue_indexes(db).await?;
         assert_history_lookup_plans(db).await?;
+        assert_agent_code_lookup_plans(migrated_db.clone()).await?;
+        assert_agent_code_mysql_write_contract(migrated_db.clone()).await?;
+        agent_code_backfill::verify(migrated_db.as_ref(), bcs_db_api::DbSqlFlavor::Mysql).await;
         task_handle_contract::verify(migrated_db.clone(), false).await?;
         history_window_tests::verify_history_windows(global).await?;
         let records = chain_history(db).await?;
@@ -451,6 +457,407 @@ async fn assert_history_lookup_plans(db: &dyn DbPlugin) -> Result<()> {
             println!("history identity lookup: column={column} keys={count} index={index} rows={}", db_get_column::<i64>(&rows[0], "rows")?);
         }
     }
+    Ok(())
+}
+
+struct CapturedQuery {
+    sql: String,
+    params: Vec<DbValue>,
+}
+
+struct CapturingDbPlugin {
+    inner: Arc<dyn DbPlugin>,
+    queries: std::sync::Mutex<Vec<CapturedQuery>>,
+}
+
+impl CapturingDbPlugin {
+    fn new(inner: Arc<dyn DbPlugin>) -> Self {
+        Self {
+            inner,
+            queries: std::sync::Mutex::new(Vec::new()),
+        }
+    }
+
+    fn take_single_query(&self, label: &str) -> CapturedQuery {
+        let mut queries = self.queries.lock().expect("captured queries mutex");
+        assert_eq!(
+            queries.len(),
+            1,
+            "{label}: expected exactly 1 production SQL query, captured {}",
+            queries.len(),
+        );
+        queries.remove(0)
+    }
+}
+
+#[async_trait::async_trait]
+impl DbPlugin for CapturingDbPlugin {
+    async fn query(&self, statement: DbStatement) -> bcs_db_api::DbResult<Vec<bcs_db_api::DbRow>> {
+        self.queries.lock().expect("captured queries mutex").push(CapturedQuery {
+            sql: statement.sql().to_string(),
+            params: statement.params().to_vec(),
+        });
+        self.inner.query(statement).await
+    }
+
+    async fn execute(&self, statement: DbStatement) -> bcs_db_api::DbResult<bcs_db_api::DbExecuteResult> {
+        self.inner.execute(statement).await
+    }
+
+    async fn transaction(
+        &self,
+        steps: Vec<bcs_db_api::DbTransactionStep>,
+    ) -> bcs_db_api::DbResult<Vec<bcs_db_api::DbTransactionStepResult>> {
+        self.inner.transaction(steps).await
+    }
+
+    async fn health_check(&self) -> bcs_db_api::DbResult<bcs_db_api::DbHealth> {
+        self.inner.health_check().await
+    }
+}
+
+async fn explain_captured_agent_code_plan(
+    db: &dyn DbPlugin,
+    label: &str,
+    captured: CapturedQuery,
+    max_rows: i64,
+) -> Result<()> {
+    assert!(
+        !captured.sql.contains("JSON_EXTRACT(b.bot_info")
+            && !captured.sql.contains("json_extract(b.bot_info")
+            && !captured.sql.contains("b.agent_code IS NULL")
+            && !captured.sql.contains("COALESCE(b.is_deleted")
+            && !captured.sql.contains("COALESCE(b.actor_kind"),
+        "{label}: captured production SQL unexpectedly contains legacy fallback/COALESCE: {}",
+        captured.sql,
+    );
+    let explain_sql = format!("EXPLAIN {}", captured.sql);
+    let rows = db.query(DbStatement::with_params(explain_sql, captured.params)).await?;
+    let key = bcs_db_api::db_get_column_opt::<String>(&rows[0], "key")?.unwrap_or_default();
+    let access_type = db_get_column::<String>(&rows[0], "type")?;
+    let examined = db_get_column::<i64>(&rows[0], "rows")?;
+    assert_eq!(
+        key, "idx_agent_code",
+        "{label}: expected idx_agent_code, got key={key} type={access_type} rows={examined} sql={}",
+        captured.sql,
+    );
+    assert_ne!(access_type, "ALL", "{label}: unexpected full table scan");
+    assert!(
+        examined <= max_rows,
+        "{label}: expected <= {max_rows} rows examined, got {examined}",
+    );
+    println!("agent_code lookup plan (captured): case={label} key={key} type={access_type} rows={examined}");
+    Ok(())
+}
+
+async fn assert_agent_code_lookup_plans(db: Arc<dyn DbPlugin>) -> Result<()> {
+    use bcs_service_api::{BotRepoPort, types::agent_registration::AgentBotQuery};
+    let env = bcs_config::resolve_env_str();
+    // Populate 2,000 Bots (distinct agent_codes, 20-subbot high-duplication parent,
+    // and NULL agent_code rows) so MySQL EXPLAIN reflects realistic index selection.
+    for start in (0..2_000).step_by(200) {
+        let values = (start..start + 200).map(|i| {
+            let ac = if i < 20 {
+                "'agent-code-plan-hot'".to_string()
+            } else if i % 10 == 0 {
+                "NULL".to_string()
+            } else {
+                format!("'agent-code-plan-{i}'")
+            };
+            format!(
+                "('agent-code-plan-{i:04}', 'Bot {i}', '{{\"summary\":\"ok\"}}', '{}', 'online', 'bot', 0, {ac})",
+                env.replace('\'', "''")
+            )
+        }).collect::<Vec<_>>().join(",");
+        db.execute(DbStatement::new(format!(
+            "INSERT INTO bcs_bots (bot_uuid, name, bot_info, env, status, actor_kind, is_deleted, agent_code) VALUES {values}"
+        ))).await?;
+    }
+    db.execute(DbStatement::with_params(
+        "UPDATE bcs_bots SET bot_info = '{\"agent_code\":\"agent-code-plan-legacy-only\",\"summary\":\"legacy\"}' WHERE bot_uuid = 'agent-code-plan-0020'",
+        vec![],
+    )).await?;
+    db.query(DbStatement::new("ANALYZE TABLE bcs_bots")).await?;
+
+    // Capture the EXACT production SQL + bind parameters emitted by PersistentBotRepo
+    // and run MySQL EXPLAIN on every captured statement so the plan gate cannot drift
+    // from production queries.
+    let capturing = Arc::new(CapturingDbPlugin::new(db.clone()));
+    let repo = bcs_bot_store::PersistentBotRepo::with_sql_flavor(
+        capturing.clone(),
+        bcs_db_api::DbSqlFlavor::Mysql,
+    );
+
+    // 1. find_agent_registration point hit
+    assert_eq!(
+        repo.find_agent_registration("agent-code-plan-1501").await?.map(|b| b.bot_id),
+        Some("agent-code-plan-1501".to_string()),
+    );
+    explain_captured_agent_code_plan(
+        db.as_ref(),
+        "registration_point",
+        capturing.take_single_query("registration_point"),
+        10,
+    )
+    .await?;
+
+    // 2. find_agent_registration legacy JSON-only miss
+    assert!(repo.find_agent_registration("agent-code-plan-legacy-only").await?.is_none());
+    explain_captured_agent_code_plan(
+        db.as_ref(),
+        "registration_legacy_json_only_miss",
+        capturing.take_single_query("registration_legacy_json_only_miss"),
+        10,
+    )
+    .await?;
+
+    // 3. query_agent_bots high-duplication parent end-page cursor
+    let end_page = repo.query_agent_bots(&AgentBotQuery {
+        agent_code: "agent-code-plan-hot".into(),
+        bot_uuid: None,
+        provider_id: None,
+        cursor: Some("agent-code-plan-0019".into()),
+        limit: 2,
+        implicit_only: false,
+    }).await?;
+    assert!(end_page.is_empty());
+    explain_captured_agent_code_plan(
+        db.as_ref(),
+        "agent_bots_hot_parent_end_page",
+        capturing.take_single_query("agent_bots_hot_parent_end_page"),
+        40,
+    )
+    .await?;
+
+    // 4. query_agent_bots implicit_only on high-duplication parent
+    let implicit_page = repo.query_agent_bots(&AgentBotQuery {
+        agent_code: "agent-code-plan-hot".into(),
+        bot_uuid: None,
+        provider_id: None,
+        cursor: None,
+        limit: 2,
+        implicit_only: true,
+    }).await?;
+    assert_eq!(implicit_page.len(), 2);
+    explain_captured_agent_code_plan(
+        db.as_ref(),
+        "agent_bots_implicit_only",
+        capturing.take_single_query("agent_bots_implicit_only"),
+        40,
+    )
+    .await?;
+
+    // 5. query_agent_bots repo-level LIMIT 1 negative miss
+    let negative_miss = repo.query_agent_bots(&AgentBotQuery {
+        agent_code: "agent-code-plan-nonexistent".into(),
+        bot_uuid: None,
+        provider_id: None,
+        cursor: None,
+        limit: 1,
+        implicit_only: false,
+    }).await?;
+    assert!(negative_miss.is_empty());
+    explain_captured_agent_code_plan(
+        db.as_ref(),
+        "agent_bots_negative_miss_limit_1",
+        capturing.take_single_query("agent_bots_negative_miss_limit_1"),
+        10,
+    )
+    .await?;
+
+    // Remove synthetic rows so subsequent contracts see a clean bcs_bots table.
+    db.execute(DbStatement::new("DELETE FROM bcs_bots WHERE bot_uuid LIKE 'agent-code-plan-%'")).await?;
+    Ok(())
+}
+
+/// Native MySQL verification for conditional `JSON_SET` (`card_bot_info_json_set`)
+/// and dedicated `agent_code` column omission on `caps.agent_code == None`:
+/// proves whole-document INSERT omits the key via `skip_serializing_if`, and
+/// conditional UPDATE keeps `JSON_TYPE(bot_info) = 'OBJECT'` on object and
+/// legacy string-wrapped roots, preserves sibling keys + both
+/// `agent_code` column and `bot_info.$.agent_code`, and reads back consistently.
+/// (OceanBase is not present in CI; see rollout.md for OceanBase pre-prod checks.)
+async fn assert_agent_code_mysql_write_contract(db: Arc<dyn DbPlugin>) -> Result<()> {
+    use bcs_service_api::{BotCapabilities, BotRepoPort};
+
+    let env = bcs_config::resolve_env_str();
+    let repo = bcs_bot_store::PersistentBotRepo::with_sql_flavor(
+        db.clone(),
+        bcs_db_api::DbSqlFlavor::Mysql,
+    );
+
+    // 1. Whole-document INSERT with agent_code == None omits $.agent_code (not JSON null).
+    repo.register(
+        "agent-code-write-insert".into(),
+        BotCapabilities {
+            name: Some("Fresh MySQL Bot".into()),
+            summary: Some("fresh".into()),
+            visibility: "protected".into(),
+            agent_code: None,
+            ..Default::default()
+        },
+    )
+    .await?;
+    let insert_rows = db
+        .query(DbStatement::with_params(
+            "SELECT agent_code, bot_info, JSON_VALID(bot_info) AS valid, \
+             JSON_TYPE(bot_info) AS root_type, \
+             JSON_CONTAINS_PATH(bot_info, 'one', '$.agent_code') AS has_ac \
+             FROM bcs_bots WHERE bot_uuid = ? AND env = ?",
+            vec![DbValue::from("agent-code-write-insert"), DbValue::from(env.as_str())],
+        ))
+        .await?;
+    assert_eq!(bcs_db_api::db_get_column_opt::<String>(&insert_rows[0], "agent_code")?, None);
+    assert_eq!(db_get_column::<i64>(&insert_rows[0], "valid")?, 1);
+    assert_eq!(db_get_column::<String>(&insert_rows[0], "root_type")?, "OBJECT");
+    assert_eq!(db_get_column::<i64>(&insert_rows[0], "has_ac")?, 0);
+    let insert_info: serde_json::Value =
+        serde_json::from_str(&db_get_column::<String>(&insert_rows[0], "bot_info")?)?;
+    assert!(!insert_info.as_object().unwrap().contains_key("agent_code"));
+
+    // 2. Backfilled row updated with caps.agent_code == None (±session_token) via conditional JSON_SET:
+    //    must keep JSON_TYPE = OBJECT, preserve sibling keys and both column + JSON agent_code.
+    db.execute(DbStatement::with_params(
+        "INSERT INTO bcs_bots (bot_uuid, env, agent_code, name, bot_info, visibility, status, actor_kind, is_deleted) \
+         VALUES (?, ?, ?, ?, ?, 'protected', 'online', 'bot', 0)",
+        vec![
+            DbValue::from("agent-code-write-keep"),
+            DbValue::from(env.as_str()),
+            DbValue::from("agent-mysql-keep"),
+            DbValue::from("Keep Bot"),
+            DbValue::from(r#"{"agent_code":"agent-mysql-keep","summary":"init","custom_private":{"keep":true}}"#),
+        ],
+    ))
+    .await?;
+    for (label, summary) in [
+        ("register_plain", "after-register"),
+        ("save_storage_plain", "after-save"),
+        ("update_caps_plain", "after-update"),
+        ("register_with_owner_session", "after-session-register"),
+        ("save_storage_session", "after-session-save"),
+    ] {
+        if matches!(label, "save_storage_plain" | "save_storage_session") {
+            db.execute(DbStatement::new(
+                "UPDATE bcs_bots SET bot_info = JSON_QUOTE(bot_info) WHERE bot_uuid = 'agent-code-write-keep'",
+            )).await?;
+        }
+        let caps = BotCapabilities {
+            name: Some("Keep Bot".into()),
+            summary: Some(summary.into()),
+            domains: vec!["ops".into()],
+            visibility: "protected".into(),
+            agent_code: None,
+            ..Default::default()
+        };
+        match label {
+            "register_plain" => repo.register("agent-code-write-keep".into(), caps).await?,
+            "save_storage_plain" | "save_storage_session" => {
+                repo.save_to_storage("agent-code-write-keep", &caps).await?
+            }
+            "update_caps_plain" => {
+                repo.update_capabilities("agent-code-write-keep", caps).await?
+            }
+            "register_with_owner_session" => {
+                repo.register_with_owner_and_token(
+                    "agent-code-write-keep".into(),
+                    caps,
+                    "85020",
+                    "mysql-write-session",
+                )
+                .await?
+            }
+            _ => unreachable!(),
+        }
+        let rows = db
+            .query(DbStatement::with_params(
+                "SELECT agent_code, bot_info, JSON_VALID(bot_info) AS valid, \
+                 JSON_TYPE(bot_info) AS root_type, \
+                 JSON_TYPE(JSON_EXTRACT(bot_info, '$.agent_code')) AS ac_type, \
+                 JSON_UNQUOTE(JSON_EXTRACT(bot_info, '$.agent_code')) AS ac_val \
+                 FROM bcs_bots WHERE bot_uuid = ? AND env = ?",
+                vec![DbValue::from("agent-code-write-keep"), DbValue::from(env.as_str())],
+            ))
+            .await?;
+        assert_eq!(db_get_column::<i64>(&rows[0], "valid")?, 1, "{label}: invalid JSON");
+        assert_eq!(
+            db_get_column::<String>(&rows[0], "root_type")?,
+            "OBJECT",
+            "{label}: conditional JSON_SET must not stringify bot_info",
+        );
+        assert_eq!(
+            bcs_db_api::db_get_column_opt::<String>(&rows[0], "agent_code")?.as_deref(),
+            Some("agent-mysql-keep"),
+            "{label}: agent_code column drifted",
+        );
+        assert_eq!(
+            bcs_db_api::db_get_column_opt::<String>(&rows[0], "ac_type")?.as_deref(),
+            Some("STRING"),
+            "{label}: $.agent_code JSON type drifted",
+        );
+        assert_eq!(
+            bcs_db_api::db_get_column_opt::<String>(&rows[0], "ac_val")?.as_deref(),
+            Some("agent-mysql-keep"),
+            "{label}: $.agent_code value drifted",
+        );
+        let parsed: serde_json::Value =
+            serde_json::from_str(&db_get_column::<String>(&rows[0], "bot_info")?)?;
+        assert_eq!(parsed["summary"], summary, "{label}: summary not updated");
+        assert_eq!(parsed["domains"], serde_json::json!(["ops"]), "{label}: domains not updated");
+        assert_eq!(parsed["custom_private"]["keep"], serde_json::json!(true), "{label}: sibling dropped");
+        assert_eq!(
+            repo.find_agent_registration("agent-mysql-keep").await?.map(|b| b.bot_id),
+            Some("agent-code-write-keep".to_string()),
+            "{label}: find_agent_registration readback mismatch",
+        );
+        assert_eq!(
+            repo.load_from_storage("agent-code-write-keep").await.and_then(|c| c.agent_code).as_deref(),
+            Some("agent-mysql-keep"),
+            "{label}: load_from_storage readback mismatch",
+        );
+    }
+
+    // 3. Unbackfilled JSON-only row preserves $.agent_code on None UPDATE and heals on Some(...).
+    db.execute(DbStatement::with_params(
+        "INSERT INTO bcs_bots (bot_uuid, env, agent_code, name, bot_info, visibility, status, actor_kind, is_deleted) \
+         VALUES (?, ?, NULL, ?, ?, 'protected', 'online', 'bot', 0)",
+        vec![
+            DbValue::from("agent-code-write-legacy"),
+            DbValue::from(env.as_str()),
+            DbValue::from("Legacy Bot"),
+            DbValue::from(r#"{"agent_code":"agent-mysql-legacy","summary":"old","sibling":"keep"}"#),
+        ],
+    ))
+    .await?;
+    let mut legacy_caps = repo
+        .load_from_storage("agent-code-write-legacy")
+        .await
+        .expect("legacy row exists");
+    assert_eq!(legacy_caps.agent_code, None);
+    legacy_caps.summary = Some("routine-before-heal".into());
+    repo.save_to_storage("agent-code-write-legacy", &legacy_caps).await?;
+    let before_heal = db
+        .query(DbStatement::with_params(
+            "SELECT agent_code, bot_info, JSON_TYPE(bot_info) AS root_type FROM bcs_bots WHERE bot_uuid = ? AND env = ?",
+            vec![DbValue::from("agent-code-write-legacy"), DbValue::from(env.as_str())],
+        ))
+        .await?;
+    assert_eq!(bcs_db_api::db_get_column_opt::<String>(&before_heal[0], "agent_code")?, None);
+    assert_eq!(db_get_column::<String>(&before_heal[0], "root_type")?, "OBJECT");
+    let before_json: serde_json::Value =
+        serde_json::from_str(&db_get_column::<String>(&before_heal[0], "bot_info")?)?;
+    assert_eq!(before_json["agent_code"], "agent-mysql-legacy");
+    assert_eq!(before_json["sibling"], "keep");
+
+    legacy_caps.agent_code = Some("agent-mysql-legacy".into());
+    repo.save_to_storage("agent-code-write-legacy", &legacy_caps).await?;
+    assert_eq!(
+        repo.find_agent_registration("agent-mysql-legacy").await?.map(|b| b.bot_id),
+        Some("agent-code-write-legacy".to_string()),
+    );
+
+    db.execute(DbStatement::new("DELETE FROM permission_profiles WHERE bot_id LIKE 'agent-code-write-%'")).await?;
+    db.execute(DbStatement::new("DELETE FROM bcs_bots WHERE bot_uuid LIKE 'agent-code-write-%'")).await?;
+    println!("agent_code MySQL write contract passed (INSERT omission + conditional JSON_SET object/sibling/readback parity)");
     Ok(())
 }
 
