@@ -129,7 +129,6 @@ start_openclaw() {
         if bot_runtime_matches_local "$bot_id" "$profile" "$port" "$profile_source"; then
             pass "OpenClaw ($bot_id) already running on port $port with matching local profile/workspace; reusing it" >&2
             START_OPENCLAW_PID="$(echo "$existing_pids" | head -1)"
-            openclaw_record_gateway_instance "$profile_dir" "$START_OPENCLAW_PID" "$port"
             echo "$START_OPENCLAW_PID"
             return 0
         fi
