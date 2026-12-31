@@ -628,7 +628,7 @@ def test_engine_runtime_base_does_not_swallow_its_leaves():
 def test_transport_errors_are_siblings_and_map_independently():
     """They are NOT a hierarchy, so each needs its own entry.
 
-    ``DeviceAdapterTimeoutError`` extends ``TimeoutError``; the other two are
+    ``DeviceAdapterTimeoutError`` extends ``TimeoutError``; the other three are
     independent ``ValueError`` subclasses. Asserted because assuming a
     base/leaf relationship here would justify a wrong "fix" to the mapping
     order — and because if the transport ever *did* introduce one, the missing
@@ -637,19 +637,31 @@ def test_transport_errors_are_siblings_and_map_independently():
     from agentclaw.community.plugin_api.device_adapter_transport import (
         DeviceAdapterEndpointNotFoundError,
         DeviceAdapterHTTPStatusError,
+        DeviceAdapterNotReadyError,
         DeviceAdapterTimeoutError,
     )
 
-    assert not issubclass(
-        DeviceAdapterEndpointNotFoundError, DeviceAdapterHTTPStatusError
+    value_errors = (
+        DeviceAdapterEndpointNotFoundError,
+        DeviceAdapterHTTPStatusError,
+        DeviceAdapterNotReadyError,
     )
-    assert not issubclass(
-        DeviceAdapterHTTPStatusError, DeviceAdapterEndpointNotFoundError
-    )
+    for err_cls in value_errors:
+        assert issubclass(err_cls, ValueError)
+        for other_cls in value_errors:
+            if err_cls is not other_cls:
+                assert not issubclass(err_cls, other_cls)
     assert not issubclass(DeviceAdapterTimeoutError, ValueError)
 
-    assert _lookup(DeviceAdapterEndpointNotFoundError("gone"))[0] == 404
-    assert _lookup(DeviceAdapterHTTPStatusError(503, "busy"))[0] == 502
+    assert _lookup(DeviceAdapterEndpointNotFoundError("gone")) == (404, "Not found")
+    assert _lookup(DeviceAdapterNotReadyError("offline")) == (
+        409,
+        "Bot device is not ready",
+    )
+    assert _lookup(DeviceAdapterHTTPStatusError(503, "busy")) == (
+        502,
+        "Engine service error",
+    )
 
 
 def test_transport_timeout_maps_to_504():
