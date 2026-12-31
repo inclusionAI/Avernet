@@ -191,13 +191,28 @@ curl --noproxy '*' -fsS "${BCS_HTTP_URL}/health"
 ./singlebox/singlebox.sh restart
 ```
 
-清理 BCS 中间状态：
+清理本地中间状态：
 
 ```bash
-./singlebox/singlebox.sh clean bcs
+./singlebox/singlebox.sh clean bots                           # 仅停 Bot 并清理运行日志（保留会话与工作区）
+./singlebox/singlebox.sh clean bcs                            # 停 BCS 并删除本地 SQLite 数据库与生成配置
+./singlebox/singlebox.sh clean bcs_bots                       # 联合重置默认 5bot（profile/session/workspace）与 BCS 数据库
+./singlebox/singlebox.sh clean bcs_bots --profile-dir <dir>   # 联合重置指定动态 Bot 组（含匹配的附带 Claude 运行态）与 BCS 数据库
+./singlebox/singlebox.sh clean all                            # 默认 5bot 全栈本地重置（Bot、BCS 数据库、BCSFuse 运行态；不支持 --profile-dir）
 ```
 
-`clean bcs` 只停止 BCS，并删除其 SQLite 数据库和生成的运行配置；不会停止 Bot，也不会删除 Bot 身份、工作区或插件链接。如需停止 Bot，请先单独执行 `stop bots`。普通 `start` / `restart` 保留 `bcs.db*` 和 Bot 工作区。
+普通 `start` / `restart` 与 `clean bots`（含混合部署附带的 Claude 工作区）均保留 `bcs.db*`、Bot 会话与工作区；`clean bcs_frontend` 仅清理 BCS 生成配置（不清理前端日志，也不删除 `bcs.db*`）；`clean bbs_demo` 清理 BCS 生成配置与 BCSFuse 运行态数据（不删除 `bcs.db*`）。需要彻底重建本地环境时请执行 `clean bcs_bots`（动态/混合 Bot 组请携带 `--profile-dir <dir>`）或 `clean all`（仅面向默认 5bot 栈，传 `--profile-dir` 会被拒绝）。
+
+| 清理目标 | 运行日志 | Bot 会话与工作区 | BCS 数据库（`bcs.db*`）与生成配置 |
+| --- | --- | --- | --- |
+| `clean bots` | 清理 Bot 运行日志 | 保留（含附带的 Claude 工作区） | 保留 |
+| `clean bcs` | 保留 | 保留 | 删除 `bcs.db*` 与 BCS 生成配置 |
+| `clean bcs_bots` | 清理 Bot 运行日志 | 删除默认 5bot 的 profile、会话与工作区（传 `--profile-dir <dir>` 时删除对应动态组及匹配的附带 Claude 运行态） | 删除 `bcs.db*` 与 BCS 生成配置 |
+| `clean bcs_frontend` | 保留（不清理前端日志） | 保留 | 仅删除 BCS 生成配置（保留 `bcs.db*`） |
+| `clean bbs_demo` | 清理 BCSFuse 运行日志 | 保留 | 删除 BCS 生成配置与 BCSFuse 运行态数据（保留 `bcs.db*`） |
+| `clean all` | 清理默认 5bot 与 BCSFuse 运行日志 | 删除默认 5bot 的 profile、会话与工作区（拒绝 `--profile-dir`；不清理附带的混合 Claude 运行态） | 删除 `bcs.db*`、BCS 生成配置与 BCSFuse 运行态数据 |
+
+> 说明：`--profile-dir <dir>` 仅支持 `bots`、`bcs_bots`、`hybrid`、`bcs_frontend`、`bcsfuse`（`clean all --profile-dir` 会被拒绝）。执行 `clean bcs_bots --profile-dir <dir>` 时，`--profile-dir` 限定本次清理的本地 Bot 文件及匹配的附带 Claude 运行态（后者要求非空 `BOTS_PROFILE_DIR`），同时仍会删除当前实例共享的 `bcs.db*`，共享同一数据库的其他 Bot 组本地会话可能因此失效。
 
 ## 9. 常见问题
 

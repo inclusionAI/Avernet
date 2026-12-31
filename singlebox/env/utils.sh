@@ -252,7 +252,8 @@ stop_process_if_owned() {
     local pid="$1"
     local owner_dir="$2"
     local label="${3:-process}"
-    local cwd
+    local cmd_pattern="${4:-}" profile_dir="${5:-}"
+    local cwd command
 
     if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
         return 0
@@ -260,49 +261,125 @@ stop_process_if_owned() {
 
     cwd="$(process_cwd "$pid")"
     if [ -z "$cwd" ]; then
-        log_warn "Skipping ${label} PID ${pid}: cannot verify process cwd"
+        log_error "Refusing to stop ${label} PID ${pid}: cannot verify process cwd"
         return 1
     fi
 
-    if path_is_under_dir "$cwd" "$owner_dir"; then
-        terminate_process "$pid" "$label"
-        return 0
+    if ! path_is_under_dir "$cwd" "$owner_dir"; then
+        log_error "Refusing to stop ${label} PID ${pid}: process is outside current checkout (cwd=${cwd})"
+        return 1
     fi
 
-    log_warn "Skipping ${label} PID ${pid}: process is outside current checkout (cwd=${cwd})"
-    return 1
+    if [ -n "$cmd_pattern" ]; then
+        command="$(process_command "$pid")"
+        if [ -n "$profile_dir" ]; then
+            local trimmed_cmd="$command"
+            trimmed_cmd="${trimmed_cmd#"${trimmed_cmd%%[![:space:]]*}"}"
+            trimmed_cmd="${trimmed_cmd%"${trimmed_cmd##*[![:space:]]}"}"
+            if ! [[ "$command" =~ $cmd_pattern ]] && [ "$trimmed_cmd" != openclaw-gateway ] && [ "$trimmed_cmd" != openclaw ]; then
+                log_error "Refusing to stop ${label} PID ${pid}: command does not match expected service (${command:-unknown})"
+                return 1
+            fi
+            if ! openclaw_process_matches_state_dir "$pid" "$profile_dir"; then
+                log_error "Refusing to stop ${label} PID ${pid}: command does not match expected service (${command:-unknown}; OPENCLAW_STATE_DIR does not match ${profile_dir})"
+                return 1
+            fi
+        elif ! [[ "$command" =~ $cmd_pattern ]]; then
+            log_error "Refusing to stop ${label} PID ${pid}: command does not match expected service (${command:-unknown})"
+            return 1
+        fi
+    fi
+
+    terminate_process "$pid" "$label"
+    return 0
 }
 
+# Ordinary stop skips foreign listeners. Start and cleanup callers verify
+# the port afterwards. Always propagate a failed probe (rc=2).
 stop_port_processes_if_owned() {
     local port="$1"
     local owner_dir="$2"
     local label="${3:-process}"
-    local pids
+    local cmd_pattern="${4:-}" policy="${5:-skip}" profile_dir="${6:-}"
+    local pids=""
     local pid
+    local probe_rc=0
+    local stop_rc=0
 
-    pids="$(lsof -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null || true)"
-    if [ -z "$pids" ]; then
+    pids="$(port_listening_pids "$port")" || probe_rc=$?
+    if [ "$probe_rc" -eq 1 ]; then
         return 0
+    fi
+    if [ "$probe_rc" -ne 0 ]; then
+        return "$probe_rc"
     fi
 
     for pid in $pids; do
-        stop_process_if_owned "$pid" "$owner_dir" "${label} on port ${port}" || true
+        stop_process_if_owned "$pid" "$owner_dir" "${label} on port ${port}" "$cmd_pattern" "$profile_dir" || stop_rc=1
     done
+    [ "$policy" = strict ] || return 0
+    return "$stop_rc"
 }
 
 require_port_available_after_owned_stop() {
     local port="$1"
     local service_name="$2"
     local override_hint="${3:-choose another port}"
+    local probe_rc=0
 
-    if ! port_is_listening "$port"; then
+    port_is_listening "$port" || probe_rc=$?
+    if [ "$probe_rc" -eq 1 ]; then
         return 0
+    fi
+    if [ "$probe_rc" -ne 0 ]; then
+        log_error "Cannot verify port ${port} is free after stopping owned ${service_name} processes (probe exit=${probe_rc})."
+        return 1
     fi
 
     log_error "Port ${port} is still in use by a process outside this checkout after stopping owned ${service_name} processes."
     log_error "Owner: $(port_listener_summary "$port")"
     log_error "Stop the external process manually or ${override_hint}."
     return 1
+}
+
+# Verify that a cleanup target is non-empty, non-root, free of `..` path
+# traversal components, and has no symlink component at the target or any
+# intermediate parent below trusted_root (or below / when no trusted_root is
+# provided).
+path_is_safe_cleanup_target() {
+    local target="$1"
+    local trusted_root="${2:-}"
+    [ -n "$target" ] && [ "$target" != / ] || return 1
+    case "/$target/" in
+        */../*) return 1 ;;
+    esac
+    local cur="$target"
+    while [ "$cur" != / ] && [ "${cur%/}" != "$cur" ]; do
+        cur="${cur%/}"
+    done
+    local stop="$trusted_root"
+    if [ -n "$stop" ]; then
+        case "/$stop/" in
+            */../*) return 1 ;;
+        esac
+        while [ "$stop" != / ] && [ "${stop%/}" != "$stop" ]; do
+            stop="${stop%/}"
+        done
+        [ -L "$stop" ] && return 1
+    fi
+    [ -n "$cur" ] && [ "$cur" != / ] || return 1
+    while [ -n "$cur" ] && [ "$cur" != / ]; do
+        if [ -L "$cur" ]; then
+            return 1
+        fi
+        if [ -n "$stop" ] && [ "$cur" = "$stop" ]; then
+            break
+        fi
+        local parent="${cur%/*}"
+        [ "$parent" != "$cur" ] || break
+        cur="$parent"
+    done
+    return 0
 }
 
 stop_matching_processes_if_owned() {
@@ -346,10 +423,151 @@ kill_process_by_path() {
     fi
 }
 
-# 检查端口是否在监听
+# Pre-check that a target path (and any nested directory tree) can be removed
+# cleanly before starting destructive multi-component cleanup.
+path_allows_recursive_deletion() {
+    local target="$1"
+    local label="${2:-path}"
+    if [ ! -e "$target" ] && [ ! -L "$target" ]; then
+        return 0
+    fi
+
+    local parent probe=""
+    parent="$(dirname "$target")"
+    if [ ! -d "$parent" ] || [ ! -w "$parent" ] || [ ! -x "$parent" ]; then
+        log_error "Refusing to clean ${label}: parent directory is not writable/searchable: ${parent}"
+        return 1
+    fi
+    if ! probe="$(mktemp "${parent}/.singlebox-rm-preflight.XXXXXX" 2>/dev/null)"; then
+        log_error "Refusing to clean ${label}: parent directory is not writable: ${parent}"
+        return 1
+    fi
+    rm -f -- "$probe" || {
+        log_error "Refusing to clean ${label}: failed to remove preflight probe in ${parent}"
+        return 1
+    }
+
+    if [ -L "$target" ] || [ ! -d "$target" ]; then
+        return 0
+    fi
+
+    if [ ! -r "$target" ] || [ ! -w "$target" ] || [ ! -x "$target" ]; then
+        log_error "Refusing to clean ${label}: directory is not readable/writable/searchable: ${target}"
+        return 1
+    fi
+    if ! probe="$(mktemp "${target}/.singlebox-rm-preflight.XXXXXX" 2>/dev/null)"; then
+        log_error "Refusing to clean ${label}: directory is not writable (read-only filesystem or permission denied): ${target}"
+        return 1
+    fi
+    rm -f -- "$probe" || {
+        log_error "Refusing to clean ${label}: failed to remove preflight probe in ${target}"
+        return 1
+    }
+
+    local sub="" find_err="" find_rc=0
+    find_err="$(mktemp "${TMPDIR:-/tmp}/singlebox-find-err.XXXXXX" 2>/dev/null)" || {
+        log_error "Refusing to clean ${label}: cannot create temporary file for permission preflight"
+        return 1
+    }
+    while IFS= read -r -d '' sub; do
+        if [ ! -r "$sub" ] || [ ! -w "$sub" ] || [ ! -x "$sub" ]; then
+            rm -f -- "$find_err"
+            log_error "Refusing to clean ${label}: nested directory is not writable/searchable: ${sub}"
+            return 1
+        fi
+    done < <(find "$target" -type d -print0 2>"$find_err") || find_rc=$?
+    if [ "$find_rc" -ne 0 ] || [ -s "$find_err" ]; then
+        rm -f -- "$find_err"
+        log_error "Refusing to clean ${label}: failed to inspect directory permissions under ${target}"
+        return 1
+    fi
+    rm -f -- "$find_err"
+    return 0
+}
+
+# Cross-check kernel TCP listener table when lsof reports no listener.
+#   rc=0: kernel reports a listener on this port (contradicts empty lsof)
+#   rc=1: kernel confirms no listener on this port
+#   rc=2: kernel table unavailable or unreadable
+_tcp_port_has_kernel_listener() {
+    local port="$1" hex_port file
+    printf -v hex_port '%04X' "$port"
+    if [ -e /proc/net/tcp ] || [ -e /proc/net/tcp6 ]; then
+        local readable=0
+        for file in /proc/net/tcp /proc/net/tcp6; do
+            [ -e "$file" ] || continue
+            [ -r "$file" ] || return 2
+            readable=1
+            if grep -qE "^[[:space:]]*[0-9]+:[[:space:]]*[0-9A-Fa-f]+:${hex_port}[[:space:]]+[0-9A-Fa-f]+:[0-9A-Fa-f]+[[:space:]]+0A([[:space:]]|$)" "$file" 2>/dev/null; then
+                return 0
+            fi
+        done
+        [ "$readable" -eq 1 ] && return 1
+        return 2
+    fi
+    if [ "$(uname -s)" = Darwin ] && command -v netstat >/dev/null 2>&1; then
+        local ns_out=""
+        ns_out="$(netstat -an -p tcp 2>/dev/null)" || return 2
+        if printf '%s\n' "$ns_out" | grep -Eq "[.:]${port}[[:space:]].*[[:space:]]LISTEN([[:space:]]|$)"; then
+            return 0
+        fi
+        return 1
+    fi
+    return 2
+}
+
+# Tri-state TCP listener PID lookup using lsof:
+#   rc=0: one or more listeners found (PIDs printed to stdout)
+#   rc=1: confirmed no listener on this port
+#   rc=2: probe failed (invalid port, lsof missing, lsof error, or kernel mismatch)
+port_listening_pids() {
+    local port="$1" pids="" rc=0 err_file="" err_msg="" kernel_rc=0
+    case "$port" in
+        ''|*[!0-9]*)
+            log_error "Invalid port for listener probe: ${port}"
+            return 2
+            ;;
+    esac
+    if [ "$port" -lt 1 ] || [ "$port" -gt 65535 ]; then
+        log_error "Port out of range (1..65535) for listener probe: ${port}"
+        return 2
+    fi
+    if ! command -v lsof >/dev/null 2>&1; then
+        log_error "Cannot probe port ${port}: lsof not found"
+        return 2
+    fi
+    err_file="$(mktemp "${TMPDIR:-/tmp}/lsof-probe.XXXXXX" 2>/dev/null)" || {
+        log_error "Failed to create temporary file while probing port ${port}"
+        return 2
+    }
+    pids="$(lsof -w -nP -tiTCP:"$port" -sTCP:LISTEN 2>"$err_file")" || rc=$?
+    err_msg="$(cat "$err_file" 2>/dev/null || true)"
+    rm -f -- "$err_file"
+    if [ "$rc" -eq 0 ] && [ -n "$pids" ]; then
+        printf '%s\n' "$pids"
+        return 0
+    fi
+    if [ "$rc" -eq 1 ] && [ -z "$pids" ]; then
+        if [ -n "$err_msg" ]; then
+            log_error "Failed to probe listening processes on port ${port} (lsof stderr: ${err_msg})"
+            return 2
+        fi
+        _tcp_port_has_kernel_listener "$port" || kernel_rc=$?
+        if [ "$kernel_rc" -eq 0 ]; then
+            log_error "Failed to probe listening processes on port ${port}: lsof reported no listener, but kernel TCP table still shows a listener"
+            return 2
+        fi
+        return 1
+    fi
+    log_error "Failed to probe listening processes on port ${port} (lsof exit=${rc}${err_msg:+; ${err_msg}})"
+    return 2
+}
+
+# 检查端口是否在监听 (tri-state: 0=监听中, 1=确认无监听, 2=探测失败)
 port_is_listening() {
-    local port="$1"
-    lsof -nP -iTCP:"$port" -sTCP:LISTEN > /dev/null 2>&1
+    local port="$1" rc=0
+    port_listening_pids "$port" >/dev/null || rc=$?
+    return "$rc"
 }
 
 port_listener_summary() {
@@ -406,10 +624,14 @@ find_available_port_near() {
     esac
 
     port=$((start_port + 1))
-    while [ "$scanned" -lt "$max_scan" ]; do
-        if ! port_is_listening "$port"; then
+    while [ "$scanned" -lt "$max_scan" ] && [ "$port" -le 65535 ]; do
+        local probe_rc=0
+        port_is_listening "$port" || probe_rc=$?
+        if [ "$probe_rc" -eq 1 ]; then
             echo "$port"
             return 0
+        elif [ "$probe_rc" -ne 0 ]; then
+            return 1
         fi
         port=$((port + 1))
         scanned=$((scanned + 1))
@@ -694,15 +916,12 @@ check_python3_version() {
     [ "$py_major" -ge 3 ] && [ "$py_minor" -ge 12 ]
 }
 
-# 检查端口是否可用 (未被占用返回 0, 已被占用返回 1)
+# 检查端口是否可用 (确认未被占用返回 0, 已被占用或探测失败返回 1)
 # 用法: check_port_available 8888 && echo "available" || echo "in use"
 check_port_available() {
-    local port="$1"
-    if port_is_listening "$port"; then
-        return 1
-    else
-        return 0
-    fi
+    local port="$1" rc=0
+    port_is_listening "$port" || rc=$?
+    [ "$rc" -eq 1 ]
 }
 
 # 检查指定服务列表的前置依赖

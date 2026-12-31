@@ -61,12 +61,22 @@ print(json.dumps({
   "collaboration_definition_yaml": sys.argv[3]
 }, ensure_ascii=False))
 ' "$BOT_CEO_UUID" "$BOT_PM_UUID" "$definition_yaml")
+    local group_id="" _create_rc=0
+    _bot_mutating=true
     bot_post "/groups" CEO "$create_body"
-    require_status "user creates a structured collaboration group" "200" || return
-    local group_id
-    group_id=$(json_path "$RESPONSE" "id")
-    assert_not_empty "structured group has an id" "$group_id"
-    [[ -n "$group_id" ]] || return
+    if require_status "user creates a structured collaboration group" "200"; then
+        group_id=$(json_path "$RESPONSE" "id")
+        assert_not_empty "structured group has an id" "$group_id"
+        if [[ -n "$group_id" ]]; then
+            group_fixture_track "$group_id" "$BOT_CEO_UUID" || _create_rc=1
+        else
+            _create_rc=1
+        fi
+    else
+        _create_rc=1
+    fi
+    _bot_finish_mutation
+    [[ $_create_rc -eq 0 ]] || return
 
     api_get "/groups/${group_id}"
     require_status "user reads the structured collaboration group" "200" || return
@@ -243,14 +253,22 @@ print(json.dumps({
   }]
 }, separators=(",", ":")))
 ' "$BOT_PM_UUID" "$BOT_ENG_UUID" "$(mock_sink_base_url)")
+    local group_id="" subscription_id="" _create_rc=0
+    _bot_mutating=true
     api_request_headers POST "${public_prefix}/groups" "$group_body" \
         "X-Avernet-Principal: ${principal}"
-    require_status "user creates a Group with an inline Event Subscription" "201" || return
-
-    local group_id subscription_id
-    group_id=$(json_path "$RESPONSE" "data.group_id")
-    subscription_id=$(json_path "$RESPONSE" "data.event_subscriptions.0.subscription_id")
-    assert_not_empty "Event Webhook Group has an id" "$group_id"
+    if require_status "user creates a Group with an inline Event Subscription" "201"; then
+        group_id=$(json_path "$RESPONSE" "data.group_id")
+        subscription_id=$(json_path "$RESPONSE" "data.event_subscriptions.0.subscription_id")
+        assert_not_empty "Event Webhook Group has an id" "$group_id"
+        if [[ -n "$group_id" ]]; then
+            group_fixture_track "$group_id" "$BOT_PM_UUID" || _create_rc=1
+        fi
+    else
+        _create_rc=1
+    fi
+    _bot_finish_mutation
+    [[ $_create_rc -eq 0 ]] || return
     assert_not_empty "inline Event Subscription is returned" "$subscription_id"
     [[ -n "$group_id" && -n "$subscription_id" ]] || return
 
@@ -524,12 +542,22 @@ print(json.dumps({
   "collaboration_definition_yaml": sys.argv[3]
 }, ensure_ascii=False))
 ' "$BOT_CEO_UUID" "$provider_bot_uuid" "$definition_yaml")
+    local group_id="" _create_rc=0
+    _bot_mutating=true
     api_post "/groups" "$create_body"
-    require_status "user creates a judged Provider state-machine group" "200" || return
-    local group_id
-    group_id=$(json_path "$RESPONSE" "id")
-    assert_not_empty "judged Provider group receives an id" "$group_id"
-    [[ -n "$group_id" ]] || return
+    if require_status "user creates a judged Provider state-machine group" "200"; then
+        group_id=$(json_path "$RESPONSE" "id")
+        assert_not_empty "judged Provider group receives an id" "$group_id"
+        if [[ -n "$group_id" ]]; then
+            group_fixture_track "$group_id" "$BOT_CEO_UUID" || _create_rc=1
+        else
+            _create_rc=1
+        fi
+    else
+        _create_rc=1
+    fi
+    _bot_finish_mutation
+    [[ $_create_rc -eq 0 ]] || return
 
     curl --noproxy '*' -fsS -X POST \
         "$(mock_view_base_url)/control/provider/clear" >/dev/null || return

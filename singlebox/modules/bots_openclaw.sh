@@ -66,8 +66,8 @@ bots_dynamic_runtime_matches() {
 
 bots_dynamic_group_fully_running() {
     local count=0
-    local name profile port source summary domains skills scopes runtime lifecycle
-    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime lifecycle; do
+    local name profile port source summary domains skills scopes runtime
+    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime; do
         count=$((count + 1))
         if [ "$runtime" = "rule" ]; then
             bots_dynamic_rule_profile_ready "$profile" || return 1
@@ -156,8 +156,8 @@ bots_dynamic_agent_model_fields_json() {
 
 bots_dynamic_check_profile_configs() {
     local has_error=false
-    local name profile port source summary domains skills scopes runtime lifecycle profile_dir
-    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime lifecycle; do
+    local name profile port source summary domains skills scopes runtime profile_dir
+    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime; do
         [ "$runtime" = "openclaw" ] || continue
         profile_dir="$(bcs_bot_profile_dir "$profile")"
         if [ -f "${profile_dir}/openclaw.json" ] && ! bots_dynamic_config_matches "$name" "$profile" "$port" "$source"; then
@@ -176,12 +176,17 @@ bots_dynamic_check_profile_configs() {
 
 bots_dynamic_check_ports_free() {
     local has_error=false
-    local name profile port source summary domains skills scopes runtime lifecycle listener
-    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime lifecycle; do
+    local name profile port source summary domains skills scopes runtime listener probe_rc
+    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime; do
         [ "$runtime" = "openclaw" ] || continue
-        if port_is_listening "$port"; then
+        probe_rc=0
+        port_is_listening "$port" || probe_rc=$?
+        if [ "$probe_rc" -eq 0 ]; then
             listener="$(port_listener_summary "$port")"
             log_error "${name} port ${port} is already in use. Current listener: ${listener}"
+            has_error=true
+        elif [ "$probe_rc" -ne 1 ]; then
+            log_error "Failed to probe ${name} port ${port} (probe exit=${probe_rc})"
             has_error=true
         fi
     done < <(bots_dynamic_specs)
@@ -527,6 +532,12 @@ bots_dynamic_start_openclaw() {
 
     while [ "$waited" -lt 30 ]; do
         if port_is_listening "$port"; then
+            if ! type -t openclaw_record_gateway_instance >/dev/null 2>&1; then
+                source "$(dirname "${BASH_SOURCE[0]}")/../../apps/bcs/scripts/bcs_bots/openclaw_process.sh" || true
+            fi
+            if type -t openclaw_record_gateway_instance >/dev/null 2>&1; then
+                openclaw_record_gateway_instance "$profile_dir" "$pid" "$port"
+            fi
             log_info "${name} gateway started on port ${port} (PID: ${pid})"
             return 0
         fi

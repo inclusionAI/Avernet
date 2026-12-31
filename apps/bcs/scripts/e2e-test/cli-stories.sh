@@ -64,16 +64,26 @@ _cli_json_is_array() {
 }
 
 _cli_story_create_pm_group() {
-    local topic="$1"
+    local topic="$1" rc=0
     CLI_STORY_GROUP_ID=""
-    _cli_story_run "operator creates a CLI-managed group" PM create-group \
+    _bot_mutating=true
+    if _cli_story_run "operator creates a CLI-managed group" PM create-group \
         --driver "$BOT_PM_UUID" \
         --participants "$BOT_PM_UUID,$BOT_ENG_UUID" \
         --context "Release coordination through bcs-cli" \
-        --topic "$topic" || return
-    CLI_STORY_GROUP_ID=$(printf '%s' "$BCS_CLI_STDOUT" | grep -oE 'ID: [A-Za-z0-9_-]+' | head -1 | sed 's/ID: //')
-    assert_not_empty "CLI-created group returns an id" "$CLI_STORY_GROUP_ID"
-    [[ -n "$CLI_STORY_GROUP_ID" ]]
+        --topic "$topic"; then
+        CLI_STORY_GROUP_ID=$(printf '%s' "$BCS_CLI_STDOUT" | grep -oE 'ID: [A-Za-z0-9_-]+' | head -1 | sed 's/ID: //')
+        assert_not_empty "CLI-created group returns an id" "$CLI_STORY_GROUP_ID"
+        if [[ -n "$CLI_STORY_GROUP_ID" ]]; then
+            group_fixture_track "$CLI_STORY_GROUP_ID" "$BOT_PM_UUID" || rc=1
+        else
+            rc=1
+        fi
+    else
+        rc=$?
+    fi
+    _bot_finish_mutation
+    return "$rc"
 }
 
 _cli_register_and_onboard_fixture() {
@@ -271,16 +281,26 @@ runtime:
     api_get "/groups/${trial_group_id}"
     require_status "one-shot custom collaboration fixture is removed from service" "404" || return
 
-    _cli_story_run "operator creates the custom collaboration group" PM \
+    local _create_rc=0
+    _bot_mutating=true
+    if _cli_story_run "operator creates the custom collaboration group" PM \
         collaboration create "$yaml_file" --driver "$BOT_PM_UUID" \
         --binding "planner=$BOT_PM_UUID" --binding "reviewer=$BOT_ENG_UUID" \
         --context "Review release readiness through a custom workflow" \
-        --topic "CLI custom release workflow" || {
+        --topic "CLI custom release workflow"; then
+        group_id=$(json_path "$BCS_CLI_STDOUT" "id")
+        assert_not_empty "custom collaboration group returns an id" "$group_id"
+        if [[ -n "$group_id" ]]; then
+            group_fixture_track "$group_id" "$BOT_PM_UUID" || _create_rc=1
+        fi
+    else
+        _create_rc=$?
+    fi
+    _bot_finish_mutation
+    if [[ $_create_rc -ne 0 ]]; then
         rm -f "$yaml_file"
-        return
-    }
-    group_id=$(json_path "$BCS_CLI_STDOUT" "id")
-    assert_not_empty "custom collaboration group returns an id" "$group_id"
+        return "$_create_rc"
+    fi
     assert_contains "custom collaboration group contains its driver" "$BCS_CLI_STDOUT" "$BOT_PM_UUID"
     assert_contains "custom collaboration group contains its reviewer" "$BCS_CLI_STDOUT" "$BOT_ENG_UUID"
     rm -f "$yaml_file"
