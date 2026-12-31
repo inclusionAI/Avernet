@@ -782,6 +782,35 @@ fn scope_epoch_insert_sql(flavor: DbSqlFlavor) -> &'static str {
     }
 }
 
+/// Insert-only (non-locking-on-duplicate) scope-epoch creation SQL for the
+/// group-store create/update units of work. Unlike [`scope_epoch_insert_sql`]
+/// (used by the subscription/group-change/delete mutations, which take the
+/// epoch row's exclusive `FOR UPDATE` lock as their linearization point), this
+/// variant deliberately avoids the exclusive lock on an existing row.
+///
+/// `INSERT IGNORE` (MySQL) / `ON CONFLICT DO NOTHING` (SQLite) inserts the row
+/// only at creation — the exclusive lock is held only while the row is actually
+/// being inserted (the creation-time linearization point). When the row
+/// already exists (a group UPDATE, or a legacy backfilled row), it acquires at
+/// most a shared lock and modifies nothing, so a later group update does NOT
+/// serialize against a concurrent append's shared lock (`SELECT ... LOCK IN
+/// SHARE MODE`) on the same row and does not re-introduce the 1205 lock-wait
+/// the append shared-lock change removed. The step stays idempotent: a
+/// duplicate key (including a backfilled legacy row) is silently ignored and
+/// the existing epoch is preserved.
+fn scope_epoch_insert_ignore_sql(flavor: DbSqlFlavor) -> &'static str {
+    match flavor {
+        DbSqlFlavor::Mysql => {
+            "INSERT IGNORE INTO bcs_event_scope_epochs (env, scope_type, scope_id, epoch) \
+             VALUES (?, ?, ?, 0)"
+        }
+        DbSqlFlavor::Sqlite => {
+            "INSERT INTO bcs_event_scope_epochs (env, scope_type, scope_id, epoch) \
+             VALUES (?, ?, ?, 0) ON CONFLICT(env, scope_type, scope_id) DO NOTHING"
+        }
+    }
+}
+
 /// Idempotent group-scope epoch row creation, exported for the group-store
 /// creation and update units of work (CR fix, 1205 rework blocker).
 ///
@@ -790,16 +819,21 @@ fn scope_epoch_insert_sql(flavor: DbSqlFlavor) -> &'static str {
 /// shared lock (`QueryRequired`, min one row) can never hit a missing row
 /// for groups born after this change. Existing groups are backfilled by the
 /// dedicated migration; this step keeps the invariant true for new ones.
-/// Unlike the append plan, creation/mutation paths MAY use this row-creation
-/// upsert — the exclusive lock it takes is the intended creation-time
-/// linearization, not a per-append serialization.
+/// Unlike the append plan, this step is the group-store create/update row
+/// creation: on MySQL `INSERT IGNORE` takes an exclusive lock only while the
+/// row is actually being inserted (the intended creation-time linearization),
+/// and acquires at most a shared lock when the row already exists, so a group
+/// UPDATE never takes an exclusive epoch-row lock that would serialize against
+/// a concurrent append's shared lock on the same row (and re-introduce 1205); it
+/// is NOT a per-append serialization. Mutation plans use the exclusive
+/// [`scope_epoch_insert_sql`] form; see [`scope_epoch_insert_ignore_sql`].
 pub fn group_scope_epoch_upsert_step(
     env: &str,
     group_id: &str,
     flavor: DbSqlFlavor,
 ) -> DbTransactionStep {
     DbTransactionStep::Execute(DbStatement::with_params(
-        scope_epoch_insert_sql(flavor),
+        scope_epoch_insert_ignore_sql(flavor),
         vec![
             DbValue::from(env),
             DbValue::from("group"),

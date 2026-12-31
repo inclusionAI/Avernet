@@ -169,9 +169,12 @@ impl MySqlGroupStore {
         // in the SAME unit of work as the group row (§18.3). The append plan
         // now takes the shared epoch lock as `QueryRequired`, so a group born
         // through this path without an epoch row would fail closed on its
-        // first append. The creation-time upsert is idempotent and only takes
-        // the exclusive lock at creation/mutation time — never on the append
-        // path itself.
+        // first append. The epoch row is created with an idempotent
+        // INSERT-IGNORE-style step (see `group_scope_epoch_upsert_step`): it
+        // inserts the row only at creation and, on an update where the row
+        // already exists, takes no exclusive lock — so a group update does NOT
+        // serialize against a concurrent append's shared lock and does not
+        // re-introduce the 1205 lock-wait the append shared-lock change removed.
         steps.push(bcs_event_store::group_scope_epoch_upsert_step(
             env.as_str(),
             g_id.as_str(),
