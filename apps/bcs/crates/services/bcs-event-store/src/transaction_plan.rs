@@ -1099,6 +1099,10 @@ mod tests {
                     | DbTransactionStep::ExecuteChecked { statement, .. } => {
                         statement
                     }
+                    // DbTransactionStep is #[non_exhaustive]; the plan
+                    // builder only emits the variants above, so any other
+                    // variant here is a programming error.
+                    _ => unreachable!("unsupported DbTransactionStep variant in plan step inspection"),
                 };
                 assert_eq!(
                     statement.sql().matches('?').count(),
@@ -1134,6 +1138,7 @@ mod tests {
             | DbTransactionStep::QueryRequired { statement, .. }
             | DbTransactionStep::Execute(statement)
             | DbTransactionStep::ExecuteChecked { statement, .. } => statement.sql(),
+            _ => unreachable!("unsupported DbTransactionStep variant in step_sql helper"),
         }
     }
 
