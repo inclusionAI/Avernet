@@ -195,6 +195,52 @@ def test_default_bot_short_circuits_the_lookup(client, bot_repo):
     bot_repo.get_by_id.assert_not_called()
 
 
+def test_default_bot_rejects_cross_user_entity_id_on_get(client, bot_repo):
+    resp = client.get("/openapi/v1/bots/default/harness/dim-report?entity_id=victim_user")
+    assert resp.status_code == 404
+    bot_repo.get_by_id.assert_not_called()
+
+
+def test_default_bot_rejects_cross_user_entity_id_on_post(client, bot_repo, engine):
+    resp = client.post(
+        "/openapi/v1/bots/default/harness/apply",
+        json={"entity_type": "staff", "entity_id": "victim_user", "patch_id_list": [1]},
+    )
+    assert resp.status_code == 404
+    bot_repo.get_by_id.assert_not_called()
+
+
+def test_default_bot_rejects_query_body_entity_id_smuggling(client, bot_repo, engine):
+    resp = client.post(
+        "/openapi/v1/bots/default/harness/apply?entity_id=u1",
+        json={"entity_type": "staff", "entity_id": "victim_user", "patch_id_list": [1]},
+    )
+    assert resp.status_code == 404
+    bot_repo.get_by_id.assert_not_called()
+
+
+def test_default_bot_refuses_ungranted_application(client, bot_repo):
+    from types import SimpleNamespace
+
+    client.app.dependency_overrides[require_principal] = lambda: SimpleNamespace(app_id=77)
+    resp = client.get("/openapi/v1/bots/default/harness/dim-report?entity_id=u1")
+    assert resp.status_code == 404
+
+
+def test_apply_by_record_id_rejects_mismatched_bot_id(client, record_repo, engine):
+    record = _planned_record()
+    record.id = 9
+    record.bot_id = "other-bot"
+    record_repo.get_by_id.return_value = record
+    engine.apply = AsyncMock(return_value=record)
+    resp = client.post(
+        "/openapi/v1/bots/b1/harness/apply",
+        json={"entity_type": "staff", "entity_id": "u1", "record_id": 9},
+    )
+    assert resp.status_code == 404
+    engine.apply.assert_not_awaited()
+
+
 def test_bot_without_owner_is_404(client, bot_repo):
     bot_repo.get_by_id.return_value = {"id": 78, "bot_id": "b1"}
     resp = client.get("/openapi/v1/bots/b1/harness/dim-report?entity_id=u1")

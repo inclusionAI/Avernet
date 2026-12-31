@@ -74,7 +74,28 @@ router = APIRouter(
 )
 
 
+async def _extract_requested_entity_ids(request: Request) -> list[str]:
+    """Collect any ``entity_id`` supplied in query params and/or JSON body."""
+    entity_ids: list[str] = []
+    query_eid = request.query_params.get("entity_id")
+    if isinstance(query_eid, str) and query_eid.strip():
+        entity_ids.append(query_eid.strip())
+    if request.method in ("POST", "PUT", "PATCH"):
+        try:
+            raw_body = await request.body()
+            if raw_body:
+                payload = json.loads(raw_body)
+                if isinstance(payload, dict):
+                    body_eid = payload.get("entity_id")
+                    if isinstance(body_eid, str) and body_eid.strip():
+                        entity_ids.append(body_eid.strip())
+        except Exception:
+            pass
+    return entity_ids
+
+
 async def require_harness_bot_access(
+    request: Request,
     caller: ActingCallerDep,
     bot_id: Annotated[str, Path(..., description="Bot ID")],
     bot_repo: BotRepository = Injected(BotRepository),
@@ -87,6 +108,10 @@ async def require_harness_bot_access(
     owner_id, user_id)``. Once the grant resolves, the owner is read from the
     resolved bot record and the usual owner/collaborator check is applied.
 
+    For the logical ``default`` bot (which is per-user and not uniquely keyed
+    by ``bot_id``), the caller may only target their own ``entity_id`` and
+    application callers must still hold a live grant.
+
     This keeps the wire contract unchanged: callers still supply only ``bot_id``
     on the path and ``user_id`` as the query parameter; the owner is resolved
     from the repository rather than demanded as a parameter.
@@ -94,6 +119,25 @@ async def require_harness_bot_access(
     user_id = caller.user_id
 
     if bot_id == "default":
+        requested_entity_ids = await _extract_requested_entity_ids(request)
+        if any(eid != user_id for eid in requested_entity_ids):
+            raise HTTPException(status_code=404, detail="Not found")
+        owner_id = user_id
+        if caller.is_application:
+            if caller.grants is None:
+                raise HTTPException(status_code=404, detail="Not found")
+            try:
+                record = caller.grants.find(
+                    bot_id=bot_id,
+                    owner_id=owner_id,
+                    user_id=user_id,
+                    app_id=caller.app_id,
+                )
+            except Exception as exc:
+                logger.warning("[harness] grant lookup failed: %s", exc)
+                raise HTTPException(status_code=404, detail="Not found") from exc
+            if record is None:
+                raise HTTPException(status_code=404, detail="Not found")
         return user_id
 
     bot = bot_repo.get_by_id(bot_id)
@@ -342,6 +386,8 @@ async def harness_apply(
         record = patch_record_repo.get_by_id(body.record_id)
         if record is None:
             raise HTTPException(status_code=404, detail=f"Patch record {body.record_id} not found")
+        if record.bot_id and record.bot_id != bot_id:
+            raise HTTPException(status_code=404, detail="Not found")
         if record.status not in (PatchStatus.PLANNED, PatchStatus.PREVIEWED):
             raise HTTPException(status_code=400, detail=f"Patch record status is {record.status.value}, cannot apply")
 

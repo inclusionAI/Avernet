@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 
 from agentclaw.community.core.workspace.protected_entries import IDENTITY_FILE_NAMES
 from agentclaw.community.core.bot_config_surface.coords import BotConfigCoords
-from agentclaw.community.core.errors import InternalError
+from agentclaw.community.core.errors import DomainError, InternalError, ValidationError
 from agentclaw.community.core.ports.identity_file_port import IdentityFileSnapshotPort
 from agentclaw.community.core.workspace.path_factory import WorkspacePathFactory
 from agentclaw.community.core.workspace.constants import DEFAULT_ENGINE_TYPE
@@ -487,29 +487,34 @@ class IdentityService(IdentityFileSnapshotPort):
             operator_id=operator_id,
         )
 
-    # ── generic device-or-local file I/O (by absolute path) ──────────────
-    # Used by patch_engine ``update_file`` for arbitrary workspace/skill files,
-    # where the caller already holds a resolved absolute path (NOT an identity
-    # file_type). Kept path-based + arca/local exactly as before; teclaw/baas skill
-    # addressing is owned by skill_center, out of scope for identity consolidation.
+    # ── generic sandbox file I/O (managed arca sandbox only) ─────────────
+    # Used by patch_engine ``update_file`` for workspace/skill files.
+    # Host local filesystem fallback is forbidden; calls without a bound arca
+    # sandbox fail closed.
+
+    def _require_arca_device_fs(self, bot_id: str | None, owner_id: str | None):
+        if not bot_id or not owner_id:
+            raise ValidationError("bot_id and owner_id are required for managed sandbox file access")
+        device_provider, sandbox_id = device_info_lookup.get_device_info(
+            bot_id, owner_id, self._bot_repo
+        )
+        if device_provider != "arca" or not sandbox_id:
+            raise ValidationError(
+                f"Managed arca sandbox required for file access (provider={device_provider!r})"
+            )
+        ctx = self._resolver.resolve_for_bot(bot_id, owner_id)
+        return self._device_fs_dispatcher.dispatch(ctx)
 
     async def read_file(
         self, file_path: Path, bot_id: str | None = None, owner_id: str | None = None
     ) -> str:
-        """Generic file read by absolute path (arca device or local FS)."""
+        """Read a file inside a managed arca sandbox (no host FS fallback)."""
         try:
-            if bot_id and owner_id:
-                device_provider, sandbox_id = device_info_lookup.get_device_info(
-                    bot_id, owner_id, self._bot_repo
-                )
-                if device_provider == "arca" and sandbox_id:
-                    ctx = self._resolver.resolve_for_bot(bot_id, owner_id)
-                    device_fs = self._device_fs_dispatcher.dispatch(ctx)
-                    content_bytes = await device_fs.read_file(str(file_path))
-                    return content_bytes.decode("utf-8") if content_bytes else ""
-            if file_path.exists():
-                return file_path.read_text(encoding="utf-8")
-            return ""
+            device_fs = self._require_arca_device_fs(bot_id, owner_id)
+            content_bytes = await device_fs.read_file(str(file_path))
+            return content_bytes.decode("utf-8") if content_bytes else ""
+        except DomainError:
+            raise
         except Exception as e:
             logger.error(f"[IdentityService.read_file] Error reading {file_path}: {e}")
             raise InternalError(f"Failed to read file: {str(e)}") from e
@@ -521,19 +526,12 @@ class IdentityService(IdentityFileSnapshotPort):
         bot_id: str | None = None,
         owner_id: str | None = None,
     ) -> None:
-        """Generic file write by absolute path (arca device or local FS)."""
+        """Write a file inside a managed arca sandbox (no host FS fallback)."""
         try:
-            if bot_id and owner_id:
-                device_provider, sandbox_id = device_info_lookup.get_device_info(
-                    bot_id, owner_id, self._bot_repo
-                )
-                if device_provider == "arca" and sandbox_id:
-                    ctx = self._resolver.resolve_for_bot(bot_id, owner_id)
-                    device_fs = self._device_fs_dispatcher.dispatch(ctx)
-                    await device_fs.write_file(str(file_path), content.encode("utf-8"))
-                    return
-            file_path.parent.mkdir(parents=True, exist_ok=True)
-            file_path.write_text(content, encoding="utf-8")
+            device_fs = self._require_arca_device_fs(bot_id, owner_id)
+            await device_fs.write_file(str(file_path), content.encode("utf-8"))
+        except DomainError:
+            raise
         except Exception as e:
             logger.error(f"[IdentityService.write_file] Error writing {file_path}: {e}")
             raise InternalError(f"Failed to write file: {str(e)}") from e
