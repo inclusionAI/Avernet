@@ -144,6 +144,7 @@ def cmd_status(api, args: argparse.Namespace) -> None:
     result_action = api.recovery().inspect(args.session, getattr(args, "failed_run", None))
     state = api.load_state(args.session)
     ping = state["pending_ping"]
+    stopped = bool(state.get("recovery", {}).get("stopped")) or (result_action or {}).get("action") == "stopped"
     brief = {
         "phase": state["phase"],
         "referee_uuid": state["referee_uuid"],
@@ -156,7 +157,7 @@ def cmd_status(api, args: argparse.Namespace) -> None:
         # 的只是一句「我准备好了」，而每一次 bcs_assign_task 都会让 BCS 往裁判自
         # 己的会话里灌一条 [任务状态]，那条灌入会打断裁判当时正在跑的激活。
         # 平票那一轮改成：开票稿回灌把裁判叫醒，它直接 open-round。
-        "pending_ping": (ping or {}).get("bot_name") if (ping or {}).get("kind") == "eulogy" else None,
+        "pending_ping": None if stopped else ((ping or {}).get("bot_name") if (ping or {}).get("kind") == "eulogy" else None),
         "next_action": api.NEXT_ACTION.get(state["phase"], "先跑 status"),
     }
     pending_reveal = state["phase"] == "FINISHED" and not state.get("revealed_at")
@@ -208,6 +209,11 @@ def cmd_status(api, args: argparse.Namespace) -> None:
 def prepare_speak_run(api, session_id: str, retry: bool, *, reserve=None) -> dict[str, Any]:
     with api.locked(session_id):
         state = api.load_state(session_id)
+        saved = state.get("recovery", {})
+        if saved.get("stopped"):
+            api.die("RECOVERY_STOPPED", "本局已停止，不能渲染或启动新的发言运行。")
+        if reserve is None and (saved.get("current") or {}).get("state") == "uncertain":
+            api.die("SUBMISSION_UNCERTAIN", "上次提交尚未确认，不能通过底层渲染绕过核验。")
         pk = state["phase"] in ("AWAIT_PK_SPEAK_START", "PK_SPEAK_RUNNING")
         if retry:
             # open-* 已核实失败 run，恢复次数随本次阶段状态一起保存。
@@ -301,6 +307,8 @@ def cmd_speeches_set(api, args: argparse.Namespace) -> None:
         flags[int(seat)] = reason
     with api.locked(args.session):
         state = api.load_state(args.session)
+        if state.get("recovery", {}).get("stopped"):
+            api.die("RECOVERY_STOPPED", "本局已停止，不再接受迟到的发言汇总写入。")
         api.require_phase(state, "SPEAK_RUNNING", "PK_SPEAK_RUNNING")
         api.require_submission(state, args, "speak")
         rnd = api.current_stage(state)
@@ -352,6 +360,11 @@ def cmd_speeches_set(api, args: argparse.Namespace) -> None:
 def prepare_vote_run(api, session_id: str, retry: bool, *, reserve=None) -> dict[str, Any]:
     with api.locked(session_id):
         state = api.load_state(session_id)
+        saved = state.get("recovery", {})
+        if saved.get("stopped"):
+            api.die("RECOVERY_STOPPED", "本局已停止，不能渲染或启动新的投票运行。")
+        if reserve is None and (saved.get("current") or {}).get("state") == "uncertain":
+            api.die("SUBMISSION_UNCERTAIN", "上次提交尚未确认，不能通过底层渲染绕过核验。")
         if retry:
             # 恢复前已核验服务端失败；本地仍保留当前投票阶段。
             # 允许按 SX 重开当前尝试，同时保留常规/PK 阶段边界。
@@ -415,6 +428,8 @@ def cmd_votes_set(api, args: argparse.Namespace) -> None:
     payload = json.loads(args.json)
     with api.locked(args.session):
         state = api.load_state(args.session)
+        if state.get("recovery", {}).get("stopped"):
+            api.die("RECOVERY_STOPPED", "本局已停止，不再接受迟到的计票写入。")
         api.require_phase(state, "VOTE_RUNNING", "PK_VOTE_RUNNING")
         api.require_submission(state, args, "vote")
         pk = api.is_pk(state)
@@ -578,9 +593,17 @@ def cmd_votes_set(api, args: argparse.Namespace) -> None:
 
 def cmd_render_ping(api, args: argparse.Namespace) -> None:
     state = api.load_state(args.session)
+    if state.get("recovery", {}).get("stopped"):
+        api.die("RECOVERY_STOPPED", "本局已停止，不派发遗言或预备任务。")
     ping = state["pending_ping"]
     if not ping:
         api.die("NO_PING", "当前没有待发的遗言或预备任务。")
+    if "recovery" in state:
+        api.recovery().require_active_handoff(args.session)
+        state = api.load_state(args.session)
+        ping = state["pending_ping"]
+        if not ping:
+            api.die("NO_PING", "当前没有待发的遗言或预备任务。")
     if ping["kind"] == "eulogy":
         # 遗言是整局唯一一条只流向人类玩家的线索通道：Bot 收不到群广播，也看不到
         # 别人的任务回执，所以出局者的推理只会落到人类眼里，不会污染场上任何一个

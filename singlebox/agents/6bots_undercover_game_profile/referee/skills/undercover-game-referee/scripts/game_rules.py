@@ -55,6 +55,8 @@ def speech_seats(api, state: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def require_submission(api, state: dict[str, Any], args: argparse.Namespace, kind: str) -> None:
+    if state.get("recovery", {}).get("stopped"):
+        api.die("RECOVERY_STOPPED", "本局已停止，不再接受节点提交；不念稿、不覆盖记录。")
     stage = "pk" if api.is_pk(state) else "regular"
     current = state.get("recovery", {}).get("current")
     if current and (getattr(args, "round", None) is None or getattr(args, "attempt", None) is None):

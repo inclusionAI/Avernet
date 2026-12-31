@@ -17,7 +17,8 @@ RUNNING = {"SPEAK_RUNNING": "speak", "PK_SPEAK_RUNNING": "speak",
 
 def scope(state, kind):
     pk = state["phase"].startswith(("PK_", "AWAIT_PK_"))
-    if state["phase"] == "FINISHED":  # The phase no longer distinguishes the final ballot.
+    if state["phase"] == "FINISHED" or (state["phase"] == "AWAIT_NEXT_ROUND" and kind == "vote"):
+        # Neither phase distinguishes whether the tallied ballot was PK.
         pk = bool(state["rounds"] and state["rounds"][-1].get("pk"))
     return f"{state['round']}:{'pk' if pk else 'regular'}:{kind}"
 
@@ -223,13 +224,55 @@ class Recovery:
             action = "follow-status"
         return {"action": action, "failed_run_id": run_id, "phase": phase}
 
+    def verify_active_handoff(self, session, *, state=None):
+        """Caller holds the serial lock. Verify the bound previous run was not cancelled."""
+        state = self.api.load_state(session) if state is None else state
+        if "recovery" not in state:
+            return None
+        saved = state["recovery"]
+        if saved.get("stopped"):
+            self.api.die("RECOVERY_STOPPED", "本局已停止，不再继续推进。")
+        current = saved.get("current")
+        if (not isinstance(current, dict) or current.get("state") != "submitted"
+                or not isinstance(current.get("run_id"), str) or not current["run_id"]):
+            self.api.die("SUBMISSION_UNCERTAIN", "上次提交尚未确认，不能继续推进。请维护者核对服务端运行 ID。")
+        run, terminal = self.facts(state, current["run_id"])
+        correlation = current.get("correlation")
+        if (correlation is not None and not isinstance(correlation, dict)) or (
+                isinstance(correlation, dict) and "nonce" in correlation and not matches_submission(current, run)):
+            self.api.die("SUBMISSION_UNCERTAIN", "无法核对上一运行的提交标识，停止继续推进。")
+        if run["status"] in ("pending", "running", "completed"):
+            if terminal is not None:
+                self.api.die("RUN_RESULT_UNAVAILABLE", "运行状态与终态摘要不一致，停止继续推进。")
+            return run["status"]
+        if run["status"] in ("aborted", "failed"):
+            reason = self.terminal_reason(run, terminal)
+            if run["status"] == "aborted" or reason == "user_aborted" or reason is None:
+                with self.api.locked(session):
+                    latest = self.api.load_state(session)
+                    latest.setdefault("recovery", {})["stopped"] = {
+                        "run_id": current["run_id"],
+                        "reason": reason or "scope_invalid",
+                    }
+                    self.api.save_state(latest)
+                self.api.die("RECOVERY_STOPPED", "上一运行已中止或范围失效，停止继续推进。")
+            return run["status"]
+        self.api.die("RUN_RESULT_UNAVAILABLE", "无法核实上一运行状态，停止继续推进。")
+
+    def require_active_handoff(self, session):
+        with self.serial(session):
+            return self.verify_active_handoff(session)
+
     def inspect(self, session, failed_run=None):
         with self.serial(session):
             state = self.api.load_state(session)
             stopped = state.get("recovery", {}).get("stopped")
-            if state["phase"] == "FINISHED" and stopped:
+            if stopped:
+                message = ("本局已停止，不发布或揭晓终局结果。" if state["phase"] == "FINISHED"
+                           else "本局已停止，不自动重开或继续推进。")
+                run_id = stopped.get("run_id") if isinstance(stopped, dict) else None
                 return {"action": "stopped", "code": "RECOVERY_STOPPED", "phase": state["phase"],
-                        "failed_run_id": stopped["run_id"], "message": "本局已停止，不发布或揭晓终局结果。"}
+                        "failed_run_id": run_id, "message": message}
             current = state.get("recovery", {}).get("current")
             if not failed_run:
                 if not current or state["phase"] == "FINISHED":
@@ -255,6 +298,8 @@ class Recovery:
         failed_run = getattr(args, "failed_run", None)
         with self.serial(session):
             state = api.load_state(session)
+            if state.get("recovery", {}).get("stopped"):
+                api.die("RECOVERY_STOPPED", "本局自动恢复已停止，请维护者排障或新建会话。")
             current = state.get("recovery", {}).get("current")
             recovery_action = None
             if args.retry or failed_run:
@@ -272,8 +317,7 @@ class Recovery:
                 # Run identity is never evidence that the request was not sent.
                 api.bcs_cli("collaborate", "permission", "--session", session)
                 api.die("SUBMISSION_UNCERTAIN", "上次提交尚未确认，不能再次提交。请维护者核对服务端运行 ID。")
-            if state.get("recovery", {}).get("stopped"):
-                api.die("RECOVERY_STOPPED", "本局自动恢复已停止，请维护者排障或新建会话。")
+            handoff_status = None
             if not args.retry and not failed_run:
                 # Validate the local phase before recording an uncertain
                 # submission. A wrong open-* command must leave the previous
@@ -282,8 +326,11 @@ class Recovery:
                 allowed = (("AWAIT_START", "AWAIT_NEXT_ROUND", "AWAIT_PK_SPEAK_START") if kind == "speak"
                            else ("AWAIT_VOTE_START", "AWAIT_PK_VOTE_START"))
                 api.require_phase(state, *allowed)
+                handoff_status = self.verify_active_handoff(session, state=state)
             busy = None if args.retry else api.self_lock_hint(session, "AWAIT_NEXT_ROUND" if kind == "speak" else "AWAIT_VOTE_START")
             api.require_run_slot(session, busy)
+            if handoff_status in ("pending", "running"):
+                self.verify_active_handoff(session)
             # prepare_* validates the latest phase under the state lock and
             # saves once, after writing the files. Stage the reservation in
             # that same snapshot so a local failure leaves the old run usable.
