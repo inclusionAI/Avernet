@@ -236,6 +236,37 @@ def is_recoverable_runtime_transport_failure(error: BaseException) -> bool:
     return False
 
 
+def summarize_recoverable_cause(error: BaseException | None) -> str:
+    """Structured, non-secret diagnostic for a recoverable runtime cause.
+
+    The recoverable WARNING line names the cause so a SUSTAINED warning rate
+    per ``bot_id``/``engine`` is the observable for a recoverable failure that
+    stops converging, but it must NOT replay the cause's own message: an
+    adapter ``DeviceAdapterHTTPStatusError`` embeds the response body in its
+    ``str()``, and a validation response can echo request fields including a
+    short-lived signed URL (the same hazard the runtime guards against at
+    ``skills_pool/runtime.py:124-129`` — "Preserve only structured non-secret
+    diagnostics"). Preserve only the class name and, for an HTTP-status error,
+    the numeric status code — never the raw message text. A
+    ``ConnInfoBuildError`` that carries the real adapter failure as
+    ``__cause__`` (the conn-info builders' ``raise ConnInfoBuildError(...) from
+    e`` form) is unwrapped to that cause first, so the reported detail is the
+    underlying transport failure's class + status, matching the recoverable
+    verdict ``is_recoverable_runtime_transport_failure`` re-derived from the
+    same cause; a ``ConnInfoBuildError`` with no chained cause reports its
+    own class.
+    """
+    if error is None:
+        return ""
+    if isinstance(error, ConnInfoBuildError):
+        error = error.__cause__ or error
+    name = type(error).__name__
+    status = getattr(error, "status_code", None)
+    if isinstance(status, int):
+        return f"{name}(HTTP_{status})"
+    return name
+
+
 class SkillRuntimeDelivery:
     """Deliver one resolved Skill plan without exposing layout compatibility.
 
@@ -895,4 +926,5 @@ __all__ = [
     "SkillRuntimeDelivery",
     "is_recoverable_reconcile_failure",
     "is_recoverable_runtime_transport_failure",
+    "summarize_recoverable_cause",
 ]

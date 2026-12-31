@@ -63,6 +63,7 @@ from agentclaw.community.core.skill_center.services.runtime_projections.skill_ru
     SkillRuntimeDelivery,
     is_recoverable_reconcile_failure,
     is_recoverable_runtime_transport_failure,
+    summarize_recoverable_cause,
 )
 from agentclaw.community.core.skills_pool.models import (
     PoolSkillMapping,
@@ -1090,11 +1091,14 @@ async def test_unwrapped_conninfo_build_error_with_recoverable_transport_cause_d
     the chained cause: an adapter request deadline or a transient adapter HTTP
     status (>= 500 or 408 / 425 / 429) is the same one-batch WARNING as a direct
     transport escape. The WARNING carries bot_id / engine /
-    ``cause=<underlying cause type>`` / the build failure message with the
-    historical ``skill projection unavailable`` prefix so the alert grouping
-    keyed on it keeps matching the recoverable stream, and the result is the
-    pending ``delivery_uncertain`` convergence the next batch retries against
-    — no ERROR record, no swallowed traceback.
+    ``cause=<underlying cause type>`` / a structured non-secret cause detail
+    (class name plus numeric HTTP status, never the adapter response body the
+    build failure message would otherwise embed — a validation response can
+    echo a short-lived signed URL, the same hazard ``skills_pool/runtime.py``
+    guards against) with the historical ``skill projection unavailable`` prefix
+    so the alert grouping keyed on it keeps matching the recoverable stream,
+    and the result is the pending ``delivery_uncertain`` convergence the next
+    batch retries against — no ERROR record, no swallowed traceback.
     """
     resolver_error = _chained_cause(ConnInfoBuildError, cause)
     plan = _skill_only_plan()
@@ -1416,3 +1420,170 @@ def test_recoverable_runtime_transport_failure_classifies_raw_exception():
         _chained_cause(ConnInfoBuildError, ValueError("programming error")),
     ):
         assert not is_recoverable_runtime_transport_failure(unexpected), unexpected
+
+
+# A deliberately distinctive, secret-like payload the adapter would only ever
+# surface via ``response_text``: a validation response can echo request fields
+# including a short-lived signed URL (see ``skills_pool/runtime.py:124-129``).
+# The recoverable WARNING must NEVER replay it.
+_SECRET_RESPONSE_TEXT = "sig=shortlived-signed-url-0xBEEF private-token-42"
+
+
+@pytest.mark.asyncio
+async def test_recoverable_warning_never_leaks_adapter_response_text_wrapped(caplog):
+    """A recoverable adapter HTTP error raised below the real mapping wrapper
+    downgrades to one WARNING, but the WARNING must NOT replay the adapter's
+    ``response_text``: the wrapper branch builds the ``msg=`` detail from
+    ``summarize_recoverable_cause``, which preserves only the class name and
+    the numeric HTTP status — never the response body the status error
+    embeds in its ``str()``."""
+    delivery, pool_runtime = _delivery_with_publish_error(
+        DeviceAdapterHTTPStatusError(503, _SECRET_RESPONSE_TEXT)
+    )
+    projection = PerDomainRuntimeProjection(skill_delivery=delivery)
+
+    with caplog.at_level(logging.WARNING):
+        result = await projection.apply(
+            plan=_skill_only_plan(),
+            scope=_skill_scope(),
+            service_factory=Mock(),
+        )
+
+    _assert_pending_convergence(result)
+    warnings = [
+        record
+        for record in caplog.records
+        if record.levelno == logging.WARNING
+        and "[PerDomainRuntimeProjection]" in record.getMessage()
+        and "reconcile failed, will converge at the next batch" in record.getMessage()
+    ]
+    assert len(warnings) == 1, [record.getMessage() for record in caplog.records]
+    message = warnings[0].getMessage()
+    assert "cause=DeviceAdapterHTTPStatusError" in message
+    # The structured, non-secret detail: class name + numeric status only.
+    assert "HTTP_503" in message
+    # The adapter response body is NEVER replayed in the warning text.
+    assert _SECRET_RESPONSE_TEXT not in message
+    assert "signed-url" not in message
+    assert "private-token" not in message
+    # No ERROR record and no swallowed traceback for a transient.
+    assert not [record for record in caplog.records if record.levelno >= logging.ERROR]
+    assert not [record for record in caplog.records if record.exc_info is not None]
+
+
+@pytest.mark.asyncio
+async def test_recoverable_warning_never_leaks_adapter_response_text_catch_all(caplog):
+    """A recoverable adapter HTTP error escaping the delivery boundary
+    UNWRAPPED reaches the catch-all, where the one-batch WARNING is built the
+    same non-secret way: ``summarize_recoverable_cause`` reports only the class
+    name + numeric HTTP status, so the adapter ``response_text`` (which may
+    carry a short-lived signed URL) never reaches the warning line. A
+    generic ``ConnInfoBuildError`` whose own message embeds the underlying
+    error's ``str()`` (the conn-info builder's ``raise ConnInfoBuildError(...)
+    from e``) is unwrapped to its chained ``__cause__`` first, so the same
+    guard holds for the production-realistic resolver escape."""
+    # Direct unwrapped adapter escape at the catch-all.
+    direct_projection = _projection_with_deliver_error(
+        DeviceAdapterHTTPStatusError(503, _SECRET_RESPONSE_TEXT)
+    )
+    with caplog.at_level(logging.WARNING):
+        await direct_projection.apply(
+            plan=_skill_only_plan(),
+            scope=_skill_scope(),
+            service_factory=Mock(),
+        )
+    direct_warning = [
+        record
+        for record in caplog.records
+        if record.levelno == logging.WARNING
+        and "[PerDomainRuntimeProjection]" in record.getMessage()
+        and "transient runtime failure, will converge at the next batch"
+        in record.getMessage()
+    ]
+    assert len(direct_warning) == 1, [
+        record.getMessage() for record in caplog.records
+    ]
+    direct_msg = direct_warning[0].getMessage()
+    assert "cause=DeviceAdapterHTTPStatusError" in direct_msg
+    assert "HTTP_503" in direct_msg
+    assert _SECRET_RESPONSE_TEXT not in direct_msg
+    assert "signed-url" not in direct_msg
+    assert "private-token" not in direct_msg
+
+    caplog.clear()
+    # Production-realistic resolver escape: the build failure message itself
+    # embeds the underlying error's ``str()`` (so its ``str()`` carries the
+    # secret payload); the catch-all must unwrap it before reporting.
+    resolver_error = _chained_cause(
+        ConnInfoBuildError, DeviceAdapterHTTPStatusError(503, _SECRET_RESPONSE_TEXT)
+    )
+    delivery = SkillRuntimeDelivery(
+        pool_runtime=Mock(),
+        pool_layouts=_PoolLayouts(),
+        device_contexts=Mock(resolve_for_bot=Mock(side_effect=resolver_error)),
+        center_content=Mock(),
+    )
+    chained_projection = PerDomainRuntimeProjection(skill_delivery=delivery)
+    with caplog.at_level(logging.WARNING):
+        await chained_projection.apply(
+            plan=_skill_only_plan(),
+            scope=_skill_scope(),
+            service_factory=Mock(),
+        )
+    chained_warning = [
+        record
+        for record in caplog.records
+        if record.levelno == logging.WARNING
+        and "[PerDomainRuntimeProjection]" in record.getMessage()
+        and "transient runtime failure, will converge at the next batch"
+        in record.getMessage()
+    ]
+    assert len(chained_warning) == 1, [
+        record.getMessage() for record in caplog.records
+    ]
+    chained_msg = chained_warning[0].getMessage()
+    assert "cause=DeviceAdapterHTTPStatusError" in chained_msg
+    assert "HTTP_503" in chained_msg
+    assert _SECRET_RESPONSE_TEXT not in chained_msg
+    # The ConnInfoBuildError message embeds the underlying str(), so the
+    # secret payload would leak if the catch-all logged ``str(exc)``.
+    assert "signed-url" not in chained_msg
+    assert "private-token" not in chained_msg
+
+
+def test_summarize_recoverable_cause_preserves_only_non_secret_diagnostics():
+    """``summarize_recoverable_cause`` reports the class name plus a numeric
+    HTTP status and NEVER the exception's message — so an adapter status
+    error's response body stays out of any log line that uses it. A
+    ``ConnInfoBuildError`` carrying the real failure as ``__cause__`` is
+    unwrapped to that cause first, mirroring the verdict re-derivation in
+    ``is_recoverable_runtime_transport_failure``; a build failure with no
+    chained cause reports its own class. ``None`` (no carried cause at all)
+    reports the empty string the warning's ``msg=`` placeholder formats."""
+    assert summarize_recoverable_cause(None) == ""
+
+    status_error = DeviceAdapterHTTPStatusError(503, "leaked-body-text")
+    summary = summarize_recoverable_cause(status_error)
+    assert summary == "DeviceAdapterHTTPStatusError(HTTP_503)"
+    assert "leaked-body-text" not in summary
+
+    timeout_error = DeviceAdapterTimeoutError("publish deadline exceeded")
+    assert summarize_recoverable_cause(timeout_error) == "DeviceAdapterTimeoutError"
+    assert "publish deadline exceeded" not in summarize_recoverable_cause(timeout_error)
+
+    chained = _chained_cause(ConnInfoBuildError, status_error)
+    # Unwrapped to the underlying cause: class + status, not the build
+    # failure message that embeds ``str(cause)``.
+    assert summarize_recoverable_cause(chained) == "DeviceAdapterHTTPStatusError(HTTP_503)"
+    assert "leaked-body-text" not in summarize_recoverable_cause(chained)
+
+    bare_build = ConnInfoBuildError("bare build failure: no chained cause")
+    assert summarize_recoverable_cause(bare_build) == "ConnInfoBuildError"
+    assert "bare build failure" not in summarize_recoverable_cause(bare_build)
+
+    for unexpected in (
+        TypeError("'NoneType' is not iterable"),
+        ValueError("never classified recoverable"),
+    ):
+        assert summarize_recoverable_cause(unexpected) == type(unexpected).__name__
+        assert str(unexpected) not in summarize_recoverable_cause(unexpected)

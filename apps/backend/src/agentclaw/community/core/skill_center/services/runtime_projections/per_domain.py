@@ -26,6 +26,7 @@ from agentclaw.community.core.skill_center.services.runtime_projections.skill_ru
     SkillRuntimeDelivery,
     is_recoverable_reconcile_failure,
     is_recoverable_runtime_transport_failure,
+    summarize_recoverable_cause,
 )
 from agentclaw.community.core.skills_pool.models import (
     PoolSkillMapping,
@@ -185,21 +186,25 @@ class PerDomainRuntimeProjection(EngineRuntimeProjection):
                     # batch retries the same pending mappings against the same
                     # pending result below, so a single poorly converged batch
                     # must not become a fleet-wide ERROR storm. The per-batch
-                    # WARNING line carries bot_id/engine/cause plus the cause
-                    # message, so a SUSTAINED WARNING rate per bot_id/engine is
-                    # the observable for a recoverable failure that stops
-                    # converging (a chronic 503/500 downstream, or a device that
-                    # never comes back): surface it with an alert on that
-                    # stream, not by replaying the error-level traceback every
-                    # batch. The message keeps the historical
-                    # ``skill projection unavailable`` prefix so the existing
-                    # alert grouping keyed on that message keeps matching, only
-                    # at a corrected level; an unexpected cause keeps the
-                    # fail-closed ERROR branch below and is always counted at
-                    # error level.
-                    cause_msg = (
-                        str(exc.__cause__) if exc.__cause__ is not None else ""
-                    )
+                    # WARNING line carries bot_id/engine/cause plus a
+                    # structured non-secret cause detail, so a SUSTAINED
+                    # WARNING rate per bot_id/engine is the observable for a
+                    # recoverable failure that stops converging (a chronic
+                    # 503/500 downstream, or a device that never comes back):
+                    # surface it with an alert on that stream, not by replaying
+                    # the error-level traceback every batch. The message keeps
+                    # the historical ``skill projection unavailable`` prefix so
+                    # the existing alert grouping keyed on that message keeps
+                    # matching, only at a corrected level; an unexpected cause
+                    # keeps the fail-closed ERROR branch below and is always
+                    # counted at error level. The cause detail is built by
+                    # ``summarize_recoverable_cause`` so the adapter HTTP
+                    # status error's response body — which a validation
+                    # response can echo with a short-lived signed URL (see
+                    # ``skills_pool/runtime.py:124-129``) — is never replayed
+                    # in the warning text; only the class name and numeric
+                    # status are preserved.
+                    cause_msg = summarize_recoverable_cause(exc.__cause__)
                     logger.warning(
                         "[PerDomainRuntimeProjection] skill projection "
                         "unavailable, reconcile failed, will converge at the "
@@ -304,7 +309,16 @@ class PerDomainRuntimeProjection(EngineRuntimeProjection):
                         plan.bot_id,
                         plan.engine,
                         cause_name,
-                        str(exc),
+                        # Same non-secret cause detail as the wrapped branch:
+                        # ``summarize_recoverable_cause`` unwraps a
+                        # ``ConnInfoBuildError`` (whose own message embeds the
+                        # underlying error's ``str()``, including an adapter
+                        # response body that may carry a short-lived signed
+                        # URL) to its chained ``__cause__``, then reports only
+                        # the class name and numeric HTTP status — mirroring the
+                        # ``skills_pool/runtime.py:124-129`` guard against
+                        # replaying validation response bodies.
+                        summarize_recoverable_cause(exc),
                     )
                 else:
                     logger.exception(
