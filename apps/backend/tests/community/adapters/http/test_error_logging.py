@@ -25,10 +25,15 @@ from agentclaw.community.adapters.http.error_logging import (
     REDACTED,
     capture_call_params,
     format_call_params,
+    is_public_server_error,
     log_public_error,
     params_suffix,
     recall_call_params,
     remember_call_params,
+)
+from agentclaw.community.core.acli_clis.errors import (
+    AcliEngineUnsupportedError,
+    AcliMarketNotConfiguredError,
 )
 
 
@@ -298,3 +303,35 @@ def test_log_survives_a_request_without_method_or_path(caplog):
     with caplog.at_level(logging.DEBUG):
         log_public_error(bare, ValueError("boom"), status=404)
     assert "[Public 404]" in caplog.records[-1].getMessage()
+
+
+# A deterministic capability refusal answers 501: the bot's engine *type* has no
+# acli, now and after a reload, so it is not an outage and must not surface as an
+# ERROR-level ``[Public 501]`` the way a server-side 5xx is. The market-unconfigured
+# 501 stays an error — that is a deployment gap an operator should fix.
+def test_is_public_server_error_excludes_the_engine_capability_refusal():
+    assert is_public_server_error(AcliEngineUnsupportedError(), 501) is False
+    assert is_public_server_error(AcliMarketNotConfiguredError(), 501) is True
+    assert is_public_server_error(ValueError("boom"), 501) is True
+    assert is_public_server_error(ValueError("boom"), 502) is True
+    assert is_public_server_error(AcliEngineUnsupportedError(), 404) is False
+
+
+@pytest.mark.parametrize(
+    ("exc", "status", "expected_level"),
+    [
+        (AcliEngineUnsupportedError(), 501, logging.WARNING),
+        (AcliMarketNotConfiguredError(), 501, logging.ERROR),
+        (ValueError("boom"), 501, logging.ERROR),
+    ],
+)
+def test_capability_refusal_501_logs_at_warning_not_error(caplog, exc, status, expected_level):
+    request = _request(method="GET", path="/openapi/v1/bots/default/clis")
+    with caplog.at_level(logging.DEBUG):
+        log_public_error(request, exc, status=status, params={"bot_id": "default"})
+
+    record = caplog.records[-1]
+    assert record.levelno == expected_level
+    assert record.exc_info is not None
+    assert f"[Public {status}]" in record.getMessage()
+
