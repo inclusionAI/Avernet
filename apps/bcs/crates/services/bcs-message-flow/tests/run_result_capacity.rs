@@ -151,8 +151,8 @@ impl Fixture {
         }).await
     }
 
-    async fn scan(&self) -> Result<(), bcs_service_api::ManagedDeliveryError> {
-        self.service.recover_capacity(&self.preparation(), WAIT).await
+    async fn scan(&self) -> Result<Option<usize>, bcs_service_api::ManagedDeliveryError> {
+        self.service.recover_capacity_page(&self.preparation(), WAIT).await
     }
 }
 
@@ -179,7 +179,7 @@ async fn full() -> (Database, Row, Row) {
     assert_eq!(waiting.state.status, Status::WaitingCapacity);
     assert!(f.transition(&waiting, Event::CapacityAvailable).await.is_err());
     assert!(f.transition(&waiting, Event::StartSend).await.is_err());
-    f.scan().await.unwrap();
+    assert_eq!(f.scan().await.unwrap(), Some(1));
     let held = f.receipt().await;
     assert!(held.available_at_ms > held.updated_at_ms);
     assert_eq!(held.attempt_no, 0);
@@ -241,7 +241,7 @@ async fn capacity_release_reopens_same_file_and_reconciles_both_commit_outcomes(
     }).await.unwrap();
     stop.send(true).unwrap();
     worker.await.unwrap().unwrap();
-    f.scan().await.unwrap();
+    assert_eq!(f.scan().await.unwrap(), Some(0));
     let uncertain = f.receipt().await;
     assert_eq!(uncertain.state.status, Status::Unknown);
     assert_eq!(uncertain.attempt_no, 1);
@@ -259,6 +259,7 @@ async fn capacity_release_reopens_same_file_and_reconciles_both_commit_outcomes(
 }
 
 enum Probe {
+    Allow,
     Stall,
     StallFirst,
     OnlyCreator,
@@ -321,10 +322,41 @@ async fn page_with_one_free_slot() -> (Database, Fixture) {
 }
 
 #[tokio::test]
+async fn capacity_scan_returns_one_failure_and_logs_each_other_failed_delivery() {
+    let (_path, f) = page_with_one_free_slot().await;
+    f.db.execute(DbStatement::new(
+        "UPDATE bcs_message_deliveries SET target_bot_id='other-bot' WHERE session_id IN ('lane-32','lane-33')"
+    )).await.unwrap();
+    f.db.execute(DbStatement::new(
+        "CREATE TRIGGER fail_promotion BEFORE UPDATE OF status ON bcs_message_deliveries
+         WHEN OLD.status='waiting_capacity' AND NEW.status='queued'
+         BEGIN SELECT RAISE(ABORT, 'promotion unavailable'); END"
+    )).await.unwrap();
+    let checks = CountChecks { calls: AtomicUsize::new(0), probe: Probe::Allow };
+    let (result, events) = bcs_test_support::capture_request_logs(
+        "capacity-failures", f.service.recover_capacity(&checks, WAIT),
+    ).await;
+    assert!(result.unwrap_err().to_string().contains("promotion unavailable"));
+    assert_eq!(f.db.promotions.load(Ordering::SeqCst), 32);
+    let mut waiting: std::collections::BTreeMap<_, _> = f.repo.waiting_capacity(
+        chrono::Utc::now().timestamp_millis(), 32,
+    ).await.unwrap().into_iter().map(|c| (c.delivery.delivery_id, c.delivery.target_bot_id)).collect();
+    assert_eq!(waiting.len(), 32);
+    for event in events.iter().filter(|e| e["fields"]["message"] == "additional RunResult capacity check failed") {
+        assert_eq!(event["level"], "WARN");
+        let fields = &event["fields"];
+        assert!(fields["error"].as_str().unwrap().contains("promotion unavailable"));
+        let bot = waiting.remove(fields["delivery_id"].as_str().unwrap()).unwrap();
+        assert_eq!(fields["bot_id"], bot);
+    }
+    assert_eq!(waiting.len(), 1, "only the returned failure skips the warning");
+}
+
+#[tokio::test]
 async fn stalled_authorization_only_backs_off_probed_heads_within_one_page_budget() {
     let (_path, f) = page_with_one_free_slot().await;
     let checks = CountChecks { calls: AtomicUsize::new(0), probe: Probe::Stall };
-    f.service.recover_capacity(&checks, Duration::from_millis(50)).await.unwrap();
+    assert_eq!(f.service.recover_capacity_page(&checks, Duration::from_millis(50)).await.unwrap(), Some(32));
     assert_eq!(checks.calls.load(Ordering::SeqCst), 1);
     let rows = f.repo.list_deliveries(None).await.unwrap();
     assert_eq!(rows.iter().filter(|r| r.state.status == Status::WaitingCapacity).count(), 32);

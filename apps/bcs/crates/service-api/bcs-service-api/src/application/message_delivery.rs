@@ -172,6 +172,17 @@ pub trait ManagedMessageDeliveryService: Send + Sync {
         preparation: &dyn ManagedDeliveryPreparationService,
         timeout: std::time::Duration,
     ) -> Result<(), ManagedDeliveryError>;
+    /// Run one recovery pass and report the number of due heads scanned,
+    /// including deferred ones. Only Some(0) allows a longer idle interval.
+    /// Implementations without a count keep the 2.0 polling cadence.
+    async fn recover_capacity_page(
+        &self,
+        preparation: &dyn ManagedDeliveryPreparationService,
+        timeout: std::time::Duration,
+    ) -> Result<Option<usize>, ManagedDeliveryError> {
+        self.recover_capacity(preparation, timeout).await?;
+        Ok(None)
+    }
     /// Coalesced release hint. A periodic scan covers missed notifications.
     async fn capacity_released(&self);
     /// A transient pre-send read failed. Retain the original unstarted Send.

@@ -8,6 +8,12 @@ All notable BCS changes are documented here. Items follow
 
 ### Added
 
+- `bcs-service-api` 2.1.0 adds `ManagedMessageDeliveryService::recover_capacity_page`.
+  Implementations can report the number of due lane heads scanned, including
+  deferred deliveries. The scheduler waits five seconds after an empty page
+  unless a slot is released. The default calls `recover_capacity` once and
+  preserves the one-second polling interval for existing implementations.
+
 - Normal Group creation through `POST /groups` and
   `POST /openapi/v1/collaboration/groups` accepts `human_mention_notify_mode`:
   `all`, `driver_bot_only`, or `none`. Omission defaults to `all`; null and
@@ -42,6 +48,12 @@ All notable BCS changes are documented here. Items follow
   `start_initial_run` applies only when an initial Session is created.
 
 ### Breaking
+
+- **`bcs-service-api` 2.0.0.** External implementations of
+  `ManagedMessageDeliveryService` must implement `recover_capacity`,
+  `capacity_released` and `defer_preparation`. Update exhaustive matches
+  to handle the `WaitingCapacity` status and `CapacityAvailable` event. See the
+  [delivery upgrade and rollback guidance](docs/message-delivery-service-api.md#异常-runresult-等待准入).
 
 - Rename `collaboration.experimental_fixed_loop_execution` to
   `collaboration.loop_execution_enabled`. Update existing configuration files;

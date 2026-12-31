@@ -14,7 +14,13 @@ fn now() -> i64 { chrono::Utc::now().timestamp_millis() }
 #[derive(Default)]
 struct ScanOutcome {
     deferred: Vec<(PersistedMessageDelivery, bool)>,
-    failure: Option<ManagedDeliveryError>,
+    failures: Vec<ScanFailure>,
+}
+
+struct ScanFailure {
+    bot_id: String,
+    delivery_id: String,
+    error: ManagedDeliveryError,
 }
 
 impl ManagedMessageDelivery {
@@ -22,13 +28,14 @@ impl ManagedMessageDelivery {
         &self,
         preparation: &dyn ManagedDeliveryPreparationService,
         timeout: Duration,
-    ) -> Result<(), ManagedDeliveryError> {
+    ) -> Result<usize, ManagedDeliveryError> {
         let start = Instant::now();
         let batch = self.repo.waiting_capacity(now(), PAGE).await;
         self.observe_operation("capacity_batch", start.elapsed().as_secs_f64(),
             batch.as_ref().map_or(0, Vec::len), batch.is_ok());
         let candidates = batch?;
-        if candidates.is_empty() { return Ok(()); }
+        let scanned = candidates.len();
+        if scanned == 0 { return Ok(0); }
 
         // Never hold a policy or writer lock during authorization. The version
         // and capacity are checked again after the reads, inside promotion.
@@ -61,15 +68,24 @@ impl ManagedMessageDelivery {
         let mut page = ScanOutcome::default();
         while let Some(batch) = work.next().await {
             page.deferred.extend(batch.deferred);
-            page.failure = page.failure.or(batch.failure);
+            page.failures.extend(batch.failures);
         }
         if let Some(live) = &self.policy {
             if live.snapshot.read().await.version != policy.version {
                 page.deferred.retain(|(_, unavailable)| *unavailable);
             }
         }
-        self.defer_capacity(page.deferred).await?;
-        page.failure.map_or(Ok(()), Err)
+        // Preserve the write error's precedence. Report every lane failure
+        // that the caller won't see, including multiple failures on one Bot.
+        let mut failures = page.failures.into_iter();
+        let result = match self.defer_capacity(page.deferred).await {
+            Err(error) => Err(error),
+            Ok(()) => failures.next().map_or(Ok(scanned), |failure| Err(failure.error)),
+        };
+        for ScanFailure { bot_id, delivery_id, error } in failures {
+            tracing::warn!(%bot_id, %delivery_id, %error, "additional RunResult capacity check failed");
+        }
+        result
     }
 
     async fn check_bot(
@@ -123,7 +139,9 @@ impl ManagedMessageDelivery {
                         | ManagedDeliveryError::Lifecycle(bcs_service_api::core::message_delivery::DeliveryLifecycleError::StaleVersion { .. })) => {
                         if let Some(hook) = &self.instrumentation { hook.event("capacity_conflict", &row); }
                     }
-                    Err(error) => { outcome.failure.get_or_insert(error); }
+                    Err(error) => outcome.failures.push(ScanFailure {
+                        bot_id: row.target_bot_id, delivery_id: row.delivery_id, error,
+                    }),
                 }
             }
         }

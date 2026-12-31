@@ -312,6 +312,11 @@ async fn run_result_capacity_wait_requires_terminal_composition_and_snapshots_th
     assert_eq!(waiting.state.status, Status::WaitingCapacity);
     assert_eq!(waiting.expire_at_ms, Some(5_100));
     assert_eq!(waiting.target_bot_id, "bot-driver");
+    // The expired waiter belongs to the expiry scan and must not keep capacity polling active.
+    let service = Arc::new(ManagedMessageDelivery::new(repo));
+    let flow = Arc::new(flow);
+    let preparation = QueuedGroupPreparation { flow: Arc::downgrade(&flow), deliveries: service.clone() };
+    assert_eq!(service.recover_capacity_page(&preparation, std::time::Duration::from_secs(1)).await.unwrap(), Some(0));
     assert!(support.bot_delivery.frames().await.is_empty());
 }
 

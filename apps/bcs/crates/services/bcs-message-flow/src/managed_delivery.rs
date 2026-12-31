@@ -548,7 +548,14 @@ impl ManagedMessageDelivery {
 #[async_trait]
 impl ManagedMessageDeliveryService for ManagedMessageDelivery {
     async fn recover_capacity(&self, preparation: &dyn bcs_service_api::ManagedDeliveryPreparationService, timeout: std::time::Duration) -> Result<(), ManagedDeliveryError> {
-        self.check_capacity(preparation, timeout).await
+        self.check_capacity(preparation, timeout).await.map(|_| ())
+    }
+    async fn recover_capacity_page(
+        &self,
+        preparation: &dyn bcs_service_api::ManagedDeliveryPreparationService,
+        timeout: std::time::Duration,
+    ) -> Result<Option<usize>, ManagedDeliveryError> {
+        self.check_capacity(preparation, timeout).await.map(Some)
     }
     async fn capacity_released(&self) { self.capacity_released.notified().await }
     async fn defer_preparation(&self, row: PersistedMessageDelivery) -> Result<(), ManagedDeliveryError> {

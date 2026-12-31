@@ -157,12 +157,14 @@ impl DeliveryRuntime {
     async fn capacity_loop(&self) {
         let mut backoff = Duration::from_millis(250);
         loop {
-            match self.service.recover_capacity(self.preparation.as_ref(), self.config.io_timeout).await {
-                Ok(()) => {
+            match self.service.recover_capacity_page(self.preparation.as_ref(), self.config.io_timeout).await {
+                Ok(scanned) => {
                     backoff = Duration::from_millis(250);
+                    // An empty page can still hide deferred heads or a missed release.
+                    let poll = if scanned == Some(0) { Duration::from_secs(5) } else { Duration::from_secs(1) };
                     tokio::select! {
                         _ = self.service.capacity_released() => tokio::time::sleep(self.config.tick).await,
-                        _ = tokio::time::sleep(Duration::from_secs(1)) => {}
+                        _ = tokio::time::sleep(poll) => {}
                     }
                 }
                 Err(error) => {

@@ -43,21 +43,88 @@ impl ManagedDeliveryPreparationService for Probe {
     }
 }
 
+fn private_result() -> Result<AdmitMessageDeliveries, Box<dyn std::error::Error>> {
+    let mut result = command("run-result:vote", "lane");
+    result.flow_kind = DeliveryFlowKind::System;
+    result.message.run_id = "vote".into();
+    result.message.sender_id = "system".into();
+    result.message.sender_type = SenderType::System;
+    result.message.message_type = "system".into();
+    result.message.visibility_domain = bcs_domain::MessageVisibilityDomain::ManagerWorker;
+    result.message.owner_bot_id = Some("bot".into());
+    result.message.audience = Some(bcs_domain::MessageAudience::directed(["bot".to_owned()])?);
+    result.targets[0].semantic_projection_json["state_machine_run_result"] = serde_json::json!("vote");
+    Ok(result)
+}
+
+#[tokio::test(start_paused = true)]
+async fn idle_capacity_scan_backs_off_and_release_interrupts_the_wait()
+-> Result<(), Box<dyn std::error::Error>> {
+    check_capacity_polling(true, Duration::from_secs(5)).await?;
+    // A 2.0 implementation runs one scan but cannot report an empty page.
+    check_capacity_polling(false, Duration::from_secs(1)).await
+}
+
+async fn check_capacity_polling(reports_count: bool, idle: Duration)
+-> Result<(), Box<dyn std::error::Error>> {
+    use tokio::sync::mpsc;
+    use tokio::time::{Instant, timeout};
+
+    struct Scans(mpsc::UnboundedSender<usize>);
+    impl bcs_service_api::application::message_delivery::DeliveryInstrumentation for Scans {
+        fn operation(&self, name: &'static str, _: f64, rows: usize, success: bool) {
+            if name == "capacity_batch" {
+                assert!(success);
+                self.0.send(rows).unwrap();
+            }
+        }
+        fn event(&self, _: &'static str, _: &PersistedMessageDelivery) {}
+    }
+
+    async fn next_scan(scans: &mut mpsc::UnboundedReceiver<usize>, after: Duration) -> usize {
+        let start = Instant::now();
+        let rows = timeout(after + Duration::from_millis(10), scans.recv()).await.unwrap().unwrap();
+        assert!(start.elapsed() >= after, "early capacity scan after {:?}", start.elapsed());
+        rows
+    }
+
+    let (tx, mut scans) = mpsc::unbounded_channel();
+    let repo = Arc::new(MemoryMessageRepo::new());
+    let service = Arc::new(ManagedMessageDelivery::new(repo.clone()).with_instrumentation(Arc::new(Scans(tx))));
+    let io = Arc::new(RecordingIo {
+        service: service.clone(), sent: Default::default(), aborts: Default::default(),
+        fail_send: false, fail_registration: false,
+    });
+    let mut worker = runtime(service.clone(), io);
+    if !reports_count {
+        worker.service = Arc::new(failing_delivery::FailingDelivery::new(service.clone()));
+    }
+    let tick = Duration::from_millis(100);
+    worker.config.tick = tick;
+    worker.config.pause_dispatch = true;
+    let (stop, shutdown) = tokio::sync::watch::channel(false);
+    let task = tokio::spawn(worker.run(shutdown));
+    assert_eq!(next_scan(&mut scans, Duration::ZERO).await, 0);
+    assert_eq!(next_scan(&mut scans, idle).await, 0);
+
+    let holder = service.admit(command("holder", "other")).await?.deliveries.remove(0);
+    let mut result = private_result()?;
+    result.targets[0].max_queued = 1;
+    repo.compose_run_result_transaction(Some(result), vec![], || Ok(())).await?;
+    service.transition(event(&holder, Event::CancelRequested)).await?;
+    assert_eq!(next_scan(&mut scans, tick).await, 1);
+    // Even a deferred candidate keeps the active polling interval.
+    next_scan(&mut scans, Duration::from_secs(1)).await;
+    stop.send(true)?;
+    task.await??;
+    Ok(())
+}
+
 async fn run_case(private: bool, fault_at: usize, fault: Fault) -> Result<(), Box<dyn std::error::Error>> {
     let repo = Arc::new(MemoryMessageRepo::new());
     let service = Arc::new(ManagedMessageDelivery::new(repo.clone()));
     if private {
-        let mut result = command("run-result:vote", "lane");
-        result.flow_kind = DeliveryFlowKind::System;
-        result.message.run_id = "vote".into();
-        result.message.sender_id = "system".into();
-        result.message.sender_type = SenderType::System;
-        result.message.message_type = "system".into();
-        result.message.visibility_domain = bcs_domain::MessageVisibilityDomain::ManagerWorker;
-        result.message.owner_bot_id = Some("bot".into());
-        result.message.audience = Some(bcs_domain::MessageAudience::directed(["bot".to_owned()])?);
-        result.targets[0].semantic_projection_json["state_machine_run_result"] = serde_json::json!("vote");
-        repo.compose_run_result_transaction(Some(result), vec![], || Ok(())).await?;
+        repo.compose_run_result_transaction(Some(private_result()?), vec![], || Ok(())).await?;
     } else {
         service.admit(command("ordinary", "lane")).await?;
     }
