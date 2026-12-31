@@ -1015,8 +1015,16 @@ export function createInsightRouter(service: InsightService | null, options: Ins
   }));
 
   router.get("/trend", asyncHandler(async (req, res) => {
+    // Admin trend metrics follow the *verified* actor, not the `req.isAdmin` flag
+    // that `adminAuthMiddleware` derives from cookies/headers. That middleware can
+    // grant admin via a cookie the host verifier does not acknowledge, so a
+    // verified non-admin must never receive site-wide metrics even when
+    // `req.isAdmin` is true (and vice-versa). `parseScope` resolves the same
+    // verified actor for the scope, keeping the admin gate and the metric flag
+    // from disagreeing about who is an admin.
+    const { isAdmin } = await resolveVerifiedActor(req, options);
     res.json(await requireService(service).getTrend(await parseScope(req, options), {
-      includeAdminMetrics: req.isAdmin === true,
+      includeAdminMetrics: isAdmin,
     }));
   }));
 

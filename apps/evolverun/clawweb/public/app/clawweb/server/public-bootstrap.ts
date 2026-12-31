@@ -151,6 +151,20 @@ export function createClawWebBootstrap(options: {
   compressionLaunch?: import("@avernet/clawevolve").ClawevolveModuleOptions["compressionLaunch"];
   /** Verify the session and admin role server-side. Without a verifier, todo administration is denied even in dev. */
   resolveVerifiedTodoAdminPrincipal?: (request: express.Request) => Promise<{ userId: string; isAdmin: boolean } | null>;
+  /**
+   * Server-verified browser principal for Insight Center reads/writes
+   * (`/api/insight/v1/...`). Wired through to `createInsightRouter` as its
+   * `resolvePrincipal`: when present it is the authoritative identity for
+   * owner-scoped Insight access (inclusive of the admin gate), superseding
+   * the unsigned `IAM_TOKEN` cookie and the `adminAuthMiddleware`-derived
+   * `req.isAdmin`. Without it the public runner has no SSO signature verifier,
+   * so the route falls back to ingress-trusted headers / the dev `staff_id`
+   * cookie — never the unsigned token — keeping forged identities at 401.
+   * A deployment that terminates SSO at an edge supplies a verifier here so a
+   * logged-in browser session carrying only the SSO cookie is served instead of
+   * rejected (the original `/overview` 401 regression).
+   */
+  resolveVerifiedInsightPrincipal?: (request: express.Request) => Promise<{ userId: string; isAdmin: boolean } | null>;
 } = {}): ClawWebBootstrap {
   return {
     async start(context) {
@@ -316,7 +330,10 @@ export function createClawWebBootstrap(options: {
       app.use("/api/bench", clawevolve.benchRouter);
       app.use("/api/insight/v1", createSessionRecoveryRouter(options.sessionRecovery));
       app.use("/api/insight/v1", createInsightManagementRuntime(db).router);
-      app.use("/api/insight/v1", createInsightRouter(insight.service));
+      app.use("/api/insight/v1", createInsightRouter(insight.service,
+        options.resolveVerifiedInsightPrincipal
+          ? { resolvePrincipal: options.resolveVerifiedInsightPrincipal }
+          : {}));
       // Keep browser approval identity separate from authenticated engine delivery/ACKs.
       const ordinaryPublicKeyB64 = resolveSignatureConfig().publicKeyB64;
       const engineAuth = createInternalEngineAuth({ environment: context.environment, publicKeyB64: ordinaryPublicKeyB64 });

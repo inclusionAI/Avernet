@@ -158,9 +158,14 @@ function createTestVerifier(options: { signingMaterial?: Buffer; adminSno?: stri
 
 // Spin an Insight router wired with a host verifier on a non-loopback Host, so a
 // logged-in browser session (IAM_TOKEN-only) reaches the route exactly as in prod.
+// `legacyAdminFlag` (optional) installs the legacy `adminAuthMiddleware` shape that
+// sets `req.isAdmin` from a cookie/header before the Insight router runs, modelling
+// the identity-conflict case the verifier must override for the admin gate and the
+// trend admin-metric flag.
 async function withVerifierServer(
   verifier: (req: express.Request) => Promise<{ userId: string; isAdmin: boolean } | null>,
   run: (verifierBaseUrl: string) => Promise<void>,
+  options: { legacyAdminFlag?: boolean } = {},
 ): Promise<void> {
   const fixtureRoot = join(process.cwd(), "server/fixtures/insight/v1");
   const service = new InsightService(
@@ -172,6 +177,12 @@ async function withVerifierServer(
   );
   const app = express();
   app.use(express.json());
+  if (options.legacyAdminFlag !== undefined) {
+    app.use((req, _res, next) => {
+      req.isAdmin = options.legacyAdminFlag === true;
+      next();
+    });
+  }
   app.use("/api/insight/v1", createInsightRouter(service, { resolvePrincipal: verifier }));
   const server = await new Promise<ReturnType<express.Application["listen"]>>((resolve) => {
     const instance = app.listen(0, () => resolve(instance));
@@ -1673,6 +1684,61 @@ describe("Insight Center local contract", () => {
       expect(response.status).toBe(200);
       expect((response.body.scope as { userId?: string }).userId).toBe("*");
     });
+  });
+
+  it("ignores the legacy `req.isAdmin` for overview's global scope when the verifier says non-admin (identity conflict)", async () => {
+    // The old adminAuthMiddleware may set `req.isAdmin = true` from a cookie the
+    // verifier does not acknowledge; the verifier's verdict still governs the
+    // admin gate, so a verified non-admin stays 401 for the global scope.
+    await withVerifierServer(createTestVerifier(), async (verifierBaseUrl) => {
+      const response = await requestWithHostAt(verifierBaseUrl, "/api/insight/v1/overview?ownerUserId=*", {
+        Host: "clawweb.example.test",
+        cookie: cookieHeader(["IAM_TOKEN", signedIamToken({ sno: "100001", sub: "Example.User" })]),
+      });
+      expect(response.status).toBe(401);
+      expect((response.body as { code?: string }).code).toBe("UNAUTHORIZED");
+    }, { legacyAdminFlag: true });
+  });
+
+  it("ignores the legacy `req.isAdmin` for trend admin metrics and the global scope when the verifier says non-admin", async () => {
+    // The reviewer's identity-conflict case for `/trend`: even with `req.isAdmin`
+    // forced true by the legacy middleware, a verified non-admin never receives
+    // site-wide admin metrics or reaches the global trend scope —
+    // `includeAdminMetrics` follows the verified actor.
+    await withVerifierServer(createTestVerifier(), async (verifierBaseUrl) => {
+      const globalScope = await requestWithHostAt(verifierBaseUrl, "/api/insight/v1/trend?ownerUserId=*", {
+        Host: "clawweb.example.test",
+        cookie: cookieHeader(["IAM_TOKEN", signedIamToken({ sno: "100001", sub: "Example.User" })]),
+      });
+      expect(globalScope.status).toBe(401);
+      expect((globalScope.body as { code?: string }).code).toBe("UNAUTHORIZED");
+
+      // On the user's own scope the trend is still served, but with no admin
+      // metrics regardless of the legacy `req.isAdmin` flag.
+      const ownScope = await requestWithHostAt(verifierBaseUrl, "/api/insight/v1/trend", {
+        Host: "clawweb.example.test",
+        cookie: cookieHeader(["IAM_TOKEN", signedIamToken({ sno: "100001", sub: "Example.User" })]),
+      });
+      expect(ownScope.status).toBe(200);
+      const points = (ownScope.body.points as Array<Record<string, unknown>>) ?? [];
+      for (const point of points) {
+        expect(point).not.toHaveProperty("overallTaskCount");
+        expect(point).not.toHaveProperty("repairBotCapabilityFailureTaskCount");
+      }
+    }, { legacyAdminFlag: true });
+  });
+
+  it("lets a verified admin reach the global trend scope even when the legacy middleware denies req.isAdmin", async () => {
+    // The verifier's admin identity overrides a stale `req.isAdmin = false` in
+    // the other direction too — a verified admin still gets the global trend
+    // scope and admin metrics.
+    await withVerifierServer(createTestVerifier(), async (verifierBaseUrl) => {
+      const response = await requestWithHostAt(verifierBaseUrl, "/api/insight/v1/trend?ownerUserId=*", {
+        Host: "clawweb.example.test",
+        cookie: cookieHeader(["IAM_TOKEN", signedIamToken({ sno: VERIFIER_ADMIN_SNO, sub: "Admin.User" })]),
+      });
+      expect(response.status).toBe(200);
+    }, { legacyAdminFlag: false });
   });
 
 
