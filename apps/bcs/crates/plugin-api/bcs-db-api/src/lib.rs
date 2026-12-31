@@ -41,7 +41,16 @@ pub use transaction::{
 pub type DbResult<T> = Result<T, DbError>;
 
 /// Database plugin failures.
+///
+/// Marked `#[non_exhaustive]` so that downstream crates which match on this
+/// error type must include a catch-all arm: adding a new variant (for a new
+/// backend recovery class) then never breaks a downstream exhaustive match
+/// with an E0004 at a submodule bump. A catch-all that preserves the most
+/// appropriate existing behavior should be chosen — new, unrecognized
+/// recovery variants are backend-class failures and are handled like the
+/// existing backend variants.
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum DbError {
     /// A transactional conditional write did not match its required row count.
     /// This error must be returned before committing, with all steps rolled back.

@@ -65,10 +65,19 @@ fn map_registration_tx_error(err: DbError) -> ServiceError {
 /// Deterministic local rollbacks whose whole effect the
 /// next iteration's fresh read re-classifies (the manager
 /// paths' same retry rule).
+///
+/// [`DbError::LockWaitTimeoutRolledBack`] is a confirmed-clean
+/// rollback (the wrapper saw the recovery rollback succeed, or
+/// the transaction never started), so the next attempt's fresh
+/// pre-read re-classifies it exactly like any other `Backend`
+/// failure — it stays inside the bounded retry budget instead
+/// of degrading to a hard `registration_failed`. Timeout stays
+/// terminal (the caller must not auto-retry an uncertain outcome).
 fn deterministic_rollback(err: &DbError) -> bool {
     match err {
         DbError::ConditionFailed { .. }
-        | DbError::Backend(_) => true,
+        | DbError::Backend(_)
+        | DbError::LockWaitTimeoutRolledBack(_) => true,
         _ => false,
     }
 }
@@ -672,5 +681,58 @@ impl PersistentBotRepo {
             ownership_version: owned,
             owner_edges,
         }))
+    }
+}
+
+#[cfg(test)]
+mod deterministic_rollback_tests {
+    use super::*;
+
+    fn confirmed_lock_wait() -> DbError {
+        DbError::Backend(
+            "ERROR HY000 (1205): Lock wait timeout exceeded; try restarting transaction".into(),
+        )
+        .into_lock_wait_rollback_confirmed()
+    }
+
+    #[test]
+    fn confirmed_lock_wait_rollback_stays_in_retry_budget() {
+        // Regression guard: `DbError::LockWaitTimeoutRolledBack` was
+        // added to the shared error type without updating this
+        // predicate, so a confirmed-clean rollback fell through to
+        // `_ => false` and degraded the bounded retry into a hard
+        // `registration_failed`. A confirmed rollback left no
+        // committed state, so the next iteration's fresh pre-read
+        // re-classifies it exactly like any other `Backend` failure.
+        let err = confirmed_lock_wait();
+        assert!(matches!(err, DbError::LockWaitTimeoutRolledBack(_)));
+        assert!(deterministic_rollback(&err));
+    }
+
+    #[test]
+    fn bare_backend_lock_wait_still_retries() {
+        // An unconfirmed lock-wait (recovery rollback did not confirm)
+        // stays a plain `Backend` variant and keeps retrying via the
+        // existing `Backend(_)` arm.
+        let err = DbError::Backend(
+            "ERROR HY000 (1205): Lock wait timeout exceeded; try restarting transaction".into(),
+        );
+        assert!(deterministic_rollback(&err));
+    }
+
+    #[test]
+    fn timeout_stays_terminal() {
+        // A deadline elapsed is an uncertain outcome the caller must
+        // not auto-retry; it stays outside the deterministic-rollback
+        // set and surfaces as `initialization_uncertain`.
+        assert!(!deterministic_rollback(&DbError::Timeout));
+    }
+
+    #[test]
+    fn condition_failed_still_retries() {
+        assert!(deterministic_rollback(&DbError::ConditionFailed {
+            expected: 1,
+            actual: 0,
+        }));
     }
 }

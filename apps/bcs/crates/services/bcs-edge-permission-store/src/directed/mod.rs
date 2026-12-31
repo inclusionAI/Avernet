@@ -204,5 +204,8 @@ fn integer(row: &DbRow, name: &str) -> ServiceResult<i64> {
 fn db_error_kind(e: &DbError) -> &'static str {
     match e { DbError::ConditionFailed {..} => "condition", DbError::InvalidInput(_) => "input",
         DbError::Conversion(_) => "decode", DbError::Timeout => "timeout", DbError::Unsupported(_) => "unsupported",
-        DbError::Backend(_) => "backend", DbError::LockWaitTimeoutRolledBack(_) => "backend" }
+        DbError::Backend(_) => "backend", DbError::LockWaitTimeoutRolledBack(_) => "backend",
+        // `DbError` is `#[non_exhaustive]`: any future recovery-class variant
+        // is a backend-class failure, so it carries the backend diagnostic label.
+        _ => "backend" }
 }
