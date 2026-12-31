@@ -5,7 +5,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/Textarea';
 import type { BotChannel, BotChannelInput, ChannelBindingMode, ChannelStage } from '@/domain/botAdvancedConfig';
 import { serviceBotStageLabel } from '@/domain/botWorkshop';
-import { bcnBindingErrorMessage } from '@/services/botWorkshop/botBcnChannelService';
+import { bcnBindingErrorMessage } from '@/services/dingTalkBindingError';
 import { Loader2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { BcnChannelFields, ChannelSwitch } from './ChannelModeFields';

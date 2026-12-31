@@ -1,6 +1,6 @@
 import type { GroupContextDelivery } from '@/domain/collaboration/types';
-import { backendRequest } from '../httpClient';
-import type { BackendApiEnvelope } from '../types';
+import { backendRequest, BackendRequestError } from '../httpClient';
+import { isEnvelopeSuccessAnyDialect, type BackendApiEnvelope } from '../types';
 
 /**
  * 渠道绑定（钉钉机器人等）OpenAPI 控制器。
@@ -81,6 +81,7 @@ export interface ChannelBindingDto {
 
 export interface ChannelBindingPage {
   items: ChannelBindingDto[];
+  callback_url?: string;
 }
 
 /** 按 target 查询绑定列表。channel_type 省略时后端返回全部渠道。 */
@@ -98,11 +99,16 @@ export async function listBindingsByTarget(query: {
 
 /** 创建绑定。 */
 export async function createChannelBinding(body: CreateChannelBindingRequest) {
-  return backendRequest<BackendApiEnvelope<ChannelBindingDto>>(BASE, {
+  const response = await backendRequest<BackendApiEnvelope<ChannelBindingDto>>(BASE, {
     method: 'POST',
     data: body,
     injectUserId: false,
+    suppressErrorNotification: true,
   });
+  if (!isEnvelopeSuccessAnyDialect(response)) {
+    throw new BackendRequestError(response?.message || '钉钉机器人绑定失败', { apiPath: BASE, data: response });
+  }
+  return response;
 }
 
 /** 更新绑定：`{active}` 启停 或 `{config}` 全量替换配置（二者互斥）。 */

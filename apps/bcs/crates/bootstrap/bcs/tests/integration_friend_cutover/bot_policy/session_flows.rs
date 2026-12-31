@@ -7,6 +7,7 @@ async fn channel_server() -> RecordedServer {
     let dir = helpers::create_temp_bots_dir();
     let db_path = dir.path().join("policy-ac03.sqlite");
     let mut config = test_config(&db_path, dir.path());
+    config.bcs_endpoint = Some("https://bcn.example.test/".into());
     config.channels.enabled = true;
     config.channels.providers.insert(
         TEST_CHANNEL.to_string(),
@@ -62,7 +63,47 @@ async fn channel_conflict_only_discloses_readable_bot_or_group() {
                 assert!(!body.to_string().contains(id));
                 assert!(!body.to_string().contains(name));
             }
+
+            let response = post_session(
+                &server,
+                "/openapi/v1/collaboration/channels/bindings".into(),
+                ("x-avernet-principal", principal_header(user)),
+                json!({
+                    "channel_type":TEST_CHANNEL,
+                    "account_ref":format!("account-{kind}"),
+                    "target":{"group":{"group_id":group_id}},
+                    "outbound_visibility":"full_transcript",
+                    "config":{}
+                }),
+            ).await;
+            assert_eq!(response.status(), 409);
+            let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let v1: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(v1["data"]["error_code"], "channel_binding_conflict");
+            assert!(!v1.to_string().contains("do-not-return"));
+            if user == "alice" {
+                assert_eq!(v1["data"]["details"]["conflicting_target"],
+                    body["params"]["conflicting_target"]);
+            } else {
+                assert!(v1["data"].get("details").is_none());
+                assert!(!v1.to_string().contains(id));
+                assert!(!v1.to_string().contains(name));
+            }
         }
+    }
+    for (kind, channel, expected) in [
+        ("group", "dingtalk", Some("https://bcn.example.test/channels/dingtalk/callback")),
+        ("group", TEST_CHANNEL, None),
+        ("bot", "dingtalk", None),
+    ] {
+        let response = http()
+            .get(format!("http://{addr}/openapi/v1/collaboration/channels/bindings/by-target"))
+            .header("x-avernet-principal", principal_header("alice"))
+            .query(&[("target_type", kind), ("target_id", group_id), ("channel_type", channel)])
+            .send().await.unwrap();
+        assert_eq!(response.status(), 200);
+        let body: serde_json::Value = response.json().await.unwrap();
+        assert_eq!(body["data"]["callback_url"].as_str(), expected);
     }
     server.shutdown().await;
 }

@@ -42,3 +42,14 @@ def test_group_context_delivery_is_consistent_across_binding_schemas() -> None:
     for config_schema in config_schemas:
         option = _group_context_delivery(config_schema)
         assert {key: option[key] for key in expected} == expected
+
+
+def test_group_callback_and_visible_conflict_details_are_optional() -> None:
+    paths = _contract()["paths"]
+    response = paths[f"{BINDINGS_PATH}/by-target"]["get"]["responses"]["200"]
+    page = response["content"]["application/json"]["schema"]["properties"]["data"]
+    assert "callback_url" not in page["required"]
+    assert page["properties"]["callback_url"]["format"] == "uri"
+    conflict = paths[BINDINGS_PATH]["post"]["responses"]["409"]
+    assert conflict["x-error-codes"] == ["channel_binding_conflict"]
+    assert "data.details.conflicting_target" in conflict["description"]

@@ -110,8 +110,8 @@ It reads that one Bot or collaboration Group through the authenticated Human's
 detail service after the create lock is released. Only a matching, readable
 destination adds `params.conflicting_target` with `type`, full `id` and nullable
 `name`. Denied, missing or slow reads keep the generic conflict. No binding
-configuration or roster is returned. The separate V1 collaboration endpoint
-keeps its existing error envelope.
+configuration or roster is returned. The [V1 collaboration endpoint](../bcs-api-http/CONTEXT.md#provides)
+shares this visibility check and places the result in `data.details.conflicting_target`.
 
 ## Runtime ownership
 

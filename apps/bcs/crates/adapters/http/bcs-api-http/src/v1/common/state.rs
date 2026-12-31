@@ -48,6 +48,8 @@ pub struct ApiState {
     pub register_service: Arc<dyn RegisterService>,
     pub friend_connection_service: Option<Arc<dyn FriendConnectionService>>,
     pub channel_service: Option<Arc<dyn ChannelService>>,
+    pub(crate) channel_bot_query: Option<Arc<dyn bcs_service_api::BotQueryService>>,
+    pub(crate) dingtalk_callback_url: Option<String>,
     pub session_file_service: Option<Arc<dyn SessionFileApplicationService>>,
     pub session_file_url_projector: Option<SessionFileUrlProjector>,
     pub collaboration_template_service: Option<Arc<dyn CollaborationTemplateService>>,
@@ -103,6 +105,8 @@ impl ApiState {
             register_service,
             friend_connection_service: None,
             channel_service: None,
+            channel_bot_query: None,
+            dingtalk_callback_url: None,
             session_file_service: None,
             session_file_url_projector: None,
             collaboration_template_service: None,
@@ -187,6 +191,26 @@ impl ApiState {
     /// Fail-closed (handler returns `internal` if None) until bootstrap mounts it.
     pub fn with_channel_service(mut self, service: Arc<dyn ChannelService>) -> Self {
         self.channel_service = Some(service);
+        self
+    }
+
+    /// Use the deployment's external BCN endpoint, never the incoming Host header.
+    pub fn with_channel_context(
+        mut self,
+        bots: Arc<dyn bcs_service_api::BotQueryService>,
+        endpoint: Option<&str>,
+    ) -> Self {
+        self.channel_bot_query = Some(bots);
+        self.dingtalk_callback_url = endpoint.and_then(|base| {
+            let base = url::Url::parse(base.trim()).ok()?;
+            if !matches!(base.scheme(), "http" | "https") || !base.has_host()
+                || !base.username().is_empty() || base.password().is_some()
+                || base.query().is_some() || base.fragment().is_some()
+            {
+                return None;
+            }
+            Some(format!("{}/channels/dingtalk/callback", base.as_str().trim_end_matches('/')))
+        });
         self
     }
 

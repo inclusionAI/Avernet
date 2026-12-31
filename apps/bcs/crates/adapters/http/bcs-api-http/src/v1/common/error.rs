@@ -3,7 +3,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use bcs_service_api::application::v1::ApplicationError;
 
-use super::{BlockingBotDetails, Envelope, ErrorData, RequestId};
+use super::{BlockingBotDetails, Envelope, ErrorData, ErrorDetails, RequestId, VisibleBindingTarget};
 
 pub struct ErrorResponse {
     status: StatusCode,
@@ -11,10 +11,15 @@ pub struct ErrorResponse {
     error_code: String,
     message: String,
     request_id: String,
-    details: Option<BlockingBotDetails>,
+    details: Option<ErrorDetails>,
 }
 
 impl ErrorResponse {
+    pub(crate) fn with_binding_target(mut self, target: Option<VisibleBindingTarget>) -> Self {
+        self.details = target.map(|conflicting_target| ErrorDetails::ChannelBinding { conflicting_target });
+        self
+    }
+
     pub(crate) fn with_public_message(mut self, message: &'static str) -> Self {
         self.message = message.to_string();
         self
@@ -136,7 +141,7 @@ pub fn application_error_response(
         // must translate this variant WITHOUT the list (see the legacy/A2A
         // adapters), never by forwarding this response.
         ApplicationError::NonPublicParticipants { blocking_bot_ids } => {
-            details = Some(BlockingBotDetails { blocking_bot_ids });
+            details = Some(ErrorDetails::BlockingBots(BlockingBotDetails { blocking_bot_ids }));
             (
                 StatusCode::CONFLICT,
                 40_900,
@@ -336,9 +341,9 @@ mod tests {
         assert_eq!(response.request_id, "request-123");
         assert_eq!(
             response.details,
-            Some(BlockingBotDetails {
+            Some(ErrorDetails::BlockingBots(BlockingBotDetails {
                 blocking_bot_ids: vec!["d:2".to_string()],
-            })
+            }))
         );
     }
 

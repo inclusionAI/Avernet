@@ -11,6 +11,7 @@ use bcs_service_api::application::channel::{ChannelService, ChannelUseCaseError}
 
 use crate::v1::common::{
     ApiState, Envelope, ErrorResponse, RequestId, application_error_response, invalid_request,
+    visible_binding_target,
 };
 use crate::v1::openapi::dto::channel::{
     ChannelBindingDto, ChannelBindingPage, CreateChannelBindingRequest, ListBindingsByTargetQuery,
@@ -122,10 +123,23 @@ async fn create_binding(
     let Json(body) = body.map_err(|error| invalid_request(&request_id, error.body_text()))?;
     let user = require_authenticated_user(&caller)
         .map_err(|error| application_error_response(&request_id, error))?;
-    let binding = channel_service(&state, &request_id)?
+    let result = channel_service(&state, &request_id)?
         .create_binding(body.into_command(user.id.clone()))
-        .await
-        .map_err(|error| application_error_response(&request_id, map_channel_error(error)))?;
+        .await;
+    let binding = match result {
+        Ok(binding) => binding,
+        Err(ChannelUseCaseError::BindingConflict { message, target }) => {
+            let visible = visible_binding_target(
+                state.channel_bot_query.as_deref(),
+                Some(state.group_service.as_ref()),
+                caller,
+                target,
+            ).await;
+            let error = ApplicationError::conflict("channel_binding_conflict", message);
+            return Err(application_error_response(&request_id, error).with_binding_target(visible));
+        }
+        Err(error) => return Err(application_error_response(&request_id, map_channel_error(error))),
+    };
     Ok((
         StatusCode::CREATED,
         Json(Envelope::success(
@@ -155,7 +169,7 @@ async fn list_bindings(
         Json(Envelope::success(
             20_000,
             "OK",
-            ChannelBindingPage { items },
+            ChannelBindingPage { items, callback_url: None },
             request_id.0,
         )),
     )
@@ -171,6 +185,10 @@ async fn list_bindings_by_target(
     let Query(query) = query.map_err(|error| invalid_request(&request_id, error.body_text()))?;
     let (target, channel_type) = normalize_target_query(query)
         .map_err(|message| invalid_request(&request_id, message))?;
+    let callback_url = match (&target, channel_type.as_deref()) {
+        (bcs_domain::BindingTarget::Group { .. }, Some("dingtalk")) => state.dingtalk_callback_url.clone(),
+        _ => None,
+    };
     require_authenticated_user(&caller)
         .map_err(|error| application_error_response(&request_id, error))?;
     let bindings = channel_service(&state, &request_id)?
@@ -183,7 +201,7 @@ async fn list_bindings_by_target(
         Json(Envelope::success(
             20_000,
             "OK",
-            ChannelBindingPage { items },
+            ChannelBindingPage { items, callback_url },
             request_id.0,
         )),
     )

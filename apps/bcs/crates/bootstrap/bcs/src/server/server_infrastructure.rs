@@ -828,6 +828,7 @@ impl BcsServer {
         // handlers fail-closed as 500 internal_error instead.
         let openapi_v1 = if channel_bridge_enabled(&config) {
             openapi_v1.with_channel_service(channel_service.clone())
+                .with_channel_context(use_cases.bot_query.clone(), config.bcs_endpoint.as_deref())
         } else {
             openapi_v1
         };

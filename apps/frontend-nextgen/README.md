@@ -52,6 +52,17 @@ Deploy the compatible Backend before this frontend. Regression coverage is in
 `ChannelConfigPanel.test.tsx`, `useBotAdvancedConfig.test.ts` and
 `useBotBcnChannels.test.ts`.
 
+## Collaboration group DingTalk bindings
+
+The [group panel](src/pages/Workspace/components/ManagePanel/DingTalkConfigPanel.tsx)
+uses the [BCN V1 binding API](../bcs/api-contracts/v1/openapi/channel-bindings.yaml).
+It reads visible destinations from `data.details.conflicting_target` and shares
+the [conflict messages](src/services/dingTalkBindingError.ts) and
+[callback instructions](src/components/DingTalkCallbackNotice.tsx) with the Bot
+editor. After saving or reopening a group, the panel shows a copyable address
+when the group has one binding and the by-target response supplies `callback_url`.
+See the [group panel tests](test/pages/Workspace/components/ManagePanel/DingTalkConfigPanel.test.tsx).
+
 ## Creation template model catalog
 
 The AgentCoding creation dialog appends public `ext_config.model_providers[].models`
