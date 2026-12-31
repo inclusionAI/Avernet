@@ -31,7 +31,13 @@ pub struct LockWaitRetryBudget {
     /// Because the check lives in the caller-side retry helper — not in any
     /// single `DbPlugin` — the budget is honored regardless of which backend
     /// is plugged in, so a foreign access-layer adapter benefits from the
-    /// same total cap as the bundled MySQL plugin.
+    /// same total cap as the bundled MySQL plugin. In addition to the hard
+    /// ceiling, the loop measures each failed attempt's own duration: a
+    /// single attempt that already consumed at least half the deadline is
+    /// not retried, because a second like-for-like attempt could only blow
+    /// past the ceiling (a ~10 s 1205 cannot be followed by another ~10 s
+    /// attempt under a 12 s budget). Brief lock waits stay well under half
+    /// and still use the full `max_attempts` budget.
     pub deadline: Option<Duration>,
 }
 
@@ -73,9 +79,13 @@ impl LockWaitRetryBudget {
 ///    the last lock-wait error the moment the total elapsed time (every
 ///    failed attempt plus every backoff) reaches that deadline, so a burst
 ///    of contention cannot push the replay past an upstream caller's own
-///    timeout. Setting the deadline is the recommended way to enforce a
-///    total latency ceiling at call sites that have one; without it the
-///    replay is bounded by `max_attempts` alone.
+///    timeout. It also fails closed when a single failed attempt already
+///    consumed at least half the deadline, since a second like-for-like
+///    attempt could only exceed the ceiling — keeping a ~10 s 1205 from
+///    being followed by another ~10 s attempt under a 12 s budget. Setting
+///    the deadline is the recommended way to enforce a total latency ceiling
+///    at call sites that have one; without it the replay is bounded by
+///    `max_attempts` alone.
 ///
 /// Plans that cannot promise (1) must call [`DbPlugin::transaction`] directly
 /// and document their fail-fast tradeoff at the call site.
@@ -87,12 +97,33 @@ pub async fn transaction_with_lock_wait_retry(
     let started = Instant::now();
     let mut attempt = 0_usize;
     loop {
+        // Time each attempt from its own start so the remaining-budget
+        // guard below can reason about a single attempt's lock-wait cost.
+        let attempt_started = Instant::now();
         match db.transaction(steps.clone()).await {
             Ok(results) => return Ok(results),
             Err(error) => {
                 if attempt + 1 < budget.max_attempts && error.is_lock_wait_timeout() {
                     if let Some(deadline) = budget.deadline {
+                        // Hard ceiling: the whole budget is already spent,
+                        // so fail closed with the last lock-wait error.
                         if started.elapsed() >= deadline {
+                            return Err(error);
+                        }
+                        // Remaining-budget guard: the just-finished attempt
+                        // spent its time inside the backend's lock wait. A
+                        // single attempt that already consumed at least half
+                        // the total deadline means a second like it would
+                        // push the replay well past the ceiling (the 1205
+                        // lock-wait-timeout that motivates this path is a
+                        // ~10 s wait, but the budget is only 12 s, so without
+                        // this guard the loop would start another ~10 s
+                        // attempt and only fail closed after ~20 s). Fail
+                        // closed now instead of starting an attempt that can
+                        // only blow past the deadline. Brief lock waits
+                        // (e.g. a fast 1213 deadlock) stay well under half and
+                        // still spend the full `max_attempts` budget.
+                        if attempt_started.elapsed() >= deadline / 2 {
                             return Err(error);
                         }
                     }
@@ -779,6 +810,78 @@ mod lock_wait_retry_tests {
         // Two attempts ran; the deadline stopped the loop before the third
         // attempt because the 200 ms backoff crossed the 50 ms budget.
         assert_eq!(always_timeout.attempts.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn fails_closed_when_one_attempt_already_consumed_most_of_the_budget() {
+        // The hard deadline alone is not enough to honor the total latency
+        // ceiling: a 1205 lock wait surfaces only after the backend's own
+        // ~10 s lock-wait-timeout, so a single failed attempt can already
+        // spend most of the total deadline inside the backend. Without the
+        // remaining-budget guard the loop would start a second like-for-like
+        // attempt and only fail closed after that second ~10 s wait pushes
+        // the total well past the ceiling. The guard measures the
+        // just-finished attempt's duration and refuses to retry when a
+        // single attempt already consumed at least half the deadline, so
+        // the 12 s budget cannot be turned into a ~20 s one by two ~10 s
+        // lock waits.
+        //
+        // The mock spends 30 ms per attempt (a scaled stand-in for the ~10 s
+        // 1205 wait) and never succeeds. With a 50 ms deadline the first
+        // attempt's 30 ms already crosses half the budget (25 ms) but not
+        // the hard ceiling (50 ms), so the loop must fail closed after that
+        // single attempt instead of starting a second one. (The real-sleep
+        // duration is robust to jitter: anything >= 25 ms trips the guard,
+        // and anything >= 50 ms trips the hard ceiling — both stop after one
+        // attempt.)
+        struct SlowLockWaitDb {
+            attempts: AtomicUsize,
+        }
+        #[async_trait]
+        impl DbPlugin for SlowLockWaitDb {
+            async fn query(&self, _statement: DbStatement) -> DbResult<Vec<DbRow>> {
+                Ok(Vec::new())
+            }
+            async fn execute(&self, _statement: DbStatement) -> DbResult<DbExecuteResult> {
+                Ok(DbExecuteResult::default())
+            }
+            async fn transaction(
+                &self,
+                _steps: Vec<DbTransactionStep>,
+            ) -> DbResult<Vec<DbTransactionStepResult>> {
+                self.attempts.fetch_add(1, Ordering::SeqCst);
+                tokio::time::sleep(Duration::from_millis(30)).await;
+                Err(DbError::LockWaitTimeout(
+                    "mysql transaction execute failed: ERROR HY000 (1205)".to_string(),
+                ))
+            }
+            async fn health_check(&self) -> DbResult<crate::DbHealth> {
+                Ok(crate::DbHealth::healthy())
+            }
+        }
+        let db = SlowLockWaitDb {
+            attempts: AtomicUsize::new(0),
+        };
+        let err = transaction_with_lock_wait_retry(
+            &db,
+            steps(),
+            LockWaitRetryBudget {
+                max_attempts: 3,
+                backoff_ms: &[0, 0],
+                deadline: Some(Duration::from_millis(50)),
+            },
+        )
+        .await
+        .expect_err("a single attempt past half the budget must not be retried");
+        assert!(
+            matches!(err, DbError::LockWaitTimeout(_)),
+            "the last lock-wait error is surfaced unchanged"
+        );
+        assert_eq!(
+            db.attempts.load(Ordering::SeqCst),
+            1,
+            "the remaining-budget guard stops the replay after one slow attempt"
+        );
     }
 
     #[tokio::test]
