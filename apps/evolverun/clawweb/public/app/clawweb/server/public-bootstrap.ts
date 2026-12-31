@@ -373,50 +373,12 @@ export function createClawWebBootstrap(options: {
       };
       const ssoSecret = resolveInsightSsoConfig().hmacSecret;
       const ssoSecretKey = ssoSecret ? Buffer.from(ssoSecret, "utf8") : null;
-      // Resolve the admin gate for a trusted identity. `explicitDevIdentity` is
-      // true when the identity came from a caller-supplied source (an edge header,
-      // the `staff_id` cookie, or a verified SSO cookie) — the baseline
-      // `adminAuthMiddleware` treats a loopback request carrying the dev user id as
-      // an admin (`isLocalDevAdmin`), independent of the roster; preserve that for
-      // a strictly-limited local dev host. It is false for the server-assigned
-      // `dev_local` fallback (no caller identity), which keeps the roster boundary.
-      // Resolve the admin gate for the trusted identities this request presents.
-      // `candidates` is the set of ids the request carries AND that are eligible
-      // to drive the admin gate: always the selected principal (the verified
-      // identity this caller is, so a roster keyed on the work id still grants
-      // admin), PLUS any *co-present* baseline admin channel — the `X-User-Id`
-      // header (the account), the verified SSO `sno`/`sub`, or the dev `staff_id`
-      // cookie. The baseline `adminAuthMiddleware` granted admin when ANY
-      // collected candidate matched the roster, so a *co-present* rostered
-      // account still grants admin. Crucially the baseline admin gate does NOT
-      // consult the `staff_id` *header* (it collects the `staff_id` *cookie* and
-      // `X-User-Id`/IAM_TOKEN, never the header): the `staff_id` header is trusted
-      // only for selecting *whose* data the caller asks for (`resolveUserId`),
-      // never for admin elevation. Widening the admin gate to the `staff_id`
-      // *header* would let a worker pair their own `X-Staff-Id` with a rostered
-      // admin account sent through the `staff_id` header and gain global data
-      // access — a privilege escalation the baseline rejects, flagged in review.
-      // So the co-present admin channel is `X-User-Id` only; the principal stays a
-      // candidate (its roster match is the legal work-id/admin mapping), while
-      // identity-conflict spoofing via the `staff_id` header is denied.
-      // `explicitDevIdentity` marks a *caller-supplied* identity (a header /
-      // verified SSO / `staff_id` cookie); the server-assigned `dev_local`
-      // fallback passes no candidates here (it calls `hasRole` directly), keeping
-      // the roster boundary.
-      const resolveAdminStatus = async (
-        request: express.Request,
-        candidates: readonly string[],
-        explicitDevIdentity: boolean,
-      ): Promise<boolean> => {
-        // Mirror the baseline `isLocalDevAdmin` rule: a loopback `dev` request
-        // carrying the `dev_local` identity in ANY caller-supplied candidate is an
-        // admin regardless of the roster (so `X-User-Id: dev_local` is admin even
-        // when another header is the principal), exactly as the baseline granted.
-        if (context.environment === "dev" && isLoopbackHost(request) && explicitDevIdentity && candidates.includes(DEV_USER_ID)) {
-          return true;
-        }
-        return adminUserRepo.hasRole([...candidates], "admin");
-      };
+      // The admin gate is resolved inside `resolveDefaultInsightPrincipal` from a
+      // single, unified candidate set split by the role each identity plays (data
+      // ownership vs. admin authorization), so the two concerns stay distinct and
+      // the gate neither widens nor narrows the baseline `adminAuthMiddleware` →
+      // `collectIdentityCandidates` roster match. See that function for the exact
+      // channel split.
       // A provisioned HMAC secret whose value does not match the IAM signing key
       // would otherwise silently produce 401 for every authenticated Insight
       // request — the verifier returns null, the caller is unauthenticated, and
@@ -518,87 +480,106 @@ export function createClawWebBootstrap(options: {
         return { userId, sub };
       };
       const resolveDefaultInsightPrincipal = async (request: express.Request): Promise<{ userId: string; isAdmin: boolean } | null> => {
-        // Identity-header sources in baseline `resolveUserId` precedence order.
-        // `X-Staff-Id` (index 0, the work id) and `X-User-Id` (index 2, the
-        // account) are admin-eligible channels (the roster is keyed on the work
-        // id, with `X-User-Id` the co-present account channel). The `staff_id`
-        // *header* (index 1) is a baseline identity channel for selecting whose
-        // data the caller asks for (`resolveUserId` lists it), but the baseline
-        // `adminAuthMiddleware` → `collectIdentityCandidates` NEVER collects the
-        // `staff_id` *header* for the admin gate — only `X-User-Id` header, the
-        // `staff_id` *cookie*, and the IAM_TOKEN `sno`/`sub`. Tracking the
-        // principal's source lets the admin gate consult an admin-eligible
-        // principal (sourced from `X-Staff-Id` / `X-User-Id`) while excluding a
-        // `staff_id`-*header* principal from admin elevation, so data-ownership
-        // identity and admin-authorization identity stay distinct: a request
-        // carrying ONLY `staff_id: <rostered admin>` is authenticated as that
-        // identity for owner scope but stays a non-admin (the global
-        // `ownerUserId=*` query and the admin write endpoints 401), matching the
-        // baseline reject the prior round left open when the `staff_id` header was
-        // the primary principal rather than a co-present secondary channel.
-        const STAFF_ID_HEADER_INDEX = 1;
+        // Resolve the trusted identity values this request presents, then split
+        // them by the role each plays. Data-ownership identity (whose data the
+        // caller asks for) follows the baseline `resolveUserId` precedence order:
+        //   `X-Staff-Id` header → `staff_id` header → `X-User-Id` header → the
+        //   `staff_id` cookie → a verified SSO `sno` → the loopback `dev` fallback.
+        // Admin-authorization identity is a *narrower* channel set, the baseline
+        //   `adminAuthMiddleware` → `collectIdentityCandidates` roster match: the
+        //   `X-User-Id` header (the account / direct override), the `staff_id`
+        //   *cookie*, and the IAM_TOKEN `sno`/`sub`. The baseline admin gate granted
+        //   admin when ANY such candidate matched the roster.
+        // The two concerns must stay distinct: `X-Staff-Id` (a work id) and the
+        //   `staff_id` *header* are baseline identity channels but are NOT baseline
+        //   admin channels — the baseline never collects them for the admin gate.
+        //   The prior rounds let a rostered account delivered through them elevate
+        //   a caller to admin (a privilege regression vs. the baseline, flagged in
+        //   review), and conversely dropped a co-present verified SSO account when a
+        //   header principal was selected (a 401 regression). The fix unifies the
+        //   admin candidate sources so the gate neither widens nor narrows the
+        //   baseline: roster candidates are the baseline admin channels only, and
+        //   are consulted in full whenever the request presents them — independent
+        //   of which channel supplied the owner principal.
+        const isPresent = (value: string | undefined): value is string =>
+          value !== undefined && value !== "" && value !== WILDCARD_USER_ID;
         const headerValues = [
           request.header("X-Staff-Id"),
           request.header("staff_id"),
           request.header("X-User-Id"),
         ].map((value) => value?.trim());
-        const headerCandidates = headerValues.filter(
-          (value): value is string => value !== undefined && value !== "" && value !== WILDCARD_USER_ID,
-        );
+        const headerCandidates = headerValues.filter(isPresent);
         const headerUserId = headerCandidates[0];
-        if (headerUserId) {
-          // Source the principal by matching its value back to the earliest
-          // header with a non-wildcard candidate (that first header is exactly
-          // where `headerUserId` came from). A principal sourced from the
-          // `staff_id` *header* is the owner identity but NOT an admin candidate,
-          // so a `staff_id`-only request has no admin-eligible principal and a
-          // rostered account delivered through it stays a non-admin. `X-Staff-Id`
-          // and `X-User-Id` principals stay legal admin candidates (their roster
-          // match is the admin/work-id→account mapping); the co-present
-          // `X-User-Id` baseline admin channel is always consulted.
-          const principalSourceIndex = headerValues.findIndex(
-            (value) => value !== undefined && value !== "" && value !== WILDCARD_USER_ID,
-          );
-          const principalAdminEligible = principalSourceIndex !== STAFF_ID_HEADER_INDEX;
-          const adminHeaderCandidates = [
-            principalAdminEligible ? headerUserId : undefined,
-            headerValues[2],
-          ].filter((value): value is string => value !== undefined && value !== "" && value !== WILDCARD_USER_ID);
-          return { userId: headerUserId, isAdmin: await resolveAdminStatus(request, adminHeaderCandidates, true) };
-        }
-        // An explicit-but-invalid identity header (e.g. the wildcard `*` or blank) is
-        // NOT a no-identity local-dev request: rejecting it (rather than falling back
-        // to `dev_local`) keeps a forged scope from silently becoming the dev admin,
-        // matching the baseline route where `X-Staff-Id: *` is a 401.
-        if (headerValues.some((value) => value !== undefined && value !== "")) return null;
-        // A deployment-provisioned SSO secret enables server-side HMAC verification
-        // of the `IAM_TOKEN` cookie: a valid SSO session is served (200) and a forged
+        // `staff_id` cookie is a trusted-internal identity channel inside the `dev`
+        // deployment's trust boundary (the baseline `resolveUserId` consulted
+        // `cookies.staff_id` regardless of host); production never trusts the
+        // unsigned `staff_id` cookie alone and authenticates through the verified
+        // SSO cookie (HMAC) or an ingress-set identity header. Gate it to `dev` so
+        // it cannot open an admin path in production.
+        const cookieStaffId = context.environment === "dev" ? getRequestCookie(request, "staff_id")?.trim() : undefined;
+        const cookieStaffIdTrusted =
+          cookieStaffId && cookieStaffId !== WILDCARD_USER_ID ? cookieStaffId : undefined;
+        // A deployment-provisioned HMAC secret enables server-side verification of
+        // the `IAM_TOKEN` cookie: a valid SSO session is served (200) and a forged
         // / expired / not-yet-valid / malformed one is rejected (401, never 500).
-        // Without the secret the unsigned `IAM_TOKEN` cookie is not consulted at all
-        // — a request carrying only it (no trusted-internal `staff_id` cookie below)
-        // stays 401, matching the baseline.
+        // Without the secret the unsigned cookie is not consulted at all. The
+        // verified `sno`/`sub` are trusted admin candidates (only the genuine SSO
+        // user can produce such a cookie, so there is no pairing attack against it).
         const ssoIdentity = resolveVerifiedSsoCookieIdentity(request);
+        // Admin roster candidates — the baseline admin channels actually present,
+        // never the `X-Staff-Id` or `staff_id` *header*. Consulted in full regardless
+        // of which channel supplied the owner principal, so a co-present verified SSO
+        // account (e.g. a rostered admin whose signed cookie arrives alongside an
+        // edge-injected `X-Staff-Id` work id) still resolves admin, while a value
+        // delivered only through `X-Staff-Id` can never elevate a caller — a rostered
+        // account through `X-Staff-Id` alone matches the baseline reject.
+        const adminRosterCandidates: string[] = [];
+        if (isPresent(headerValues[2])) adminRosterCandidates.push(headerValues[2]);
+        if (cookieStaffIdTrusted) adminRosterCandidates.push(cookieStaffIdTrusted);
         if (ssoIdentity) {
-          const ssoCandidates = ssoIdentity.sub ? [ssoIdentity.userId, ssoIdentity.sub] : [ssoIdentity.userId];
-          return { userId: ssoIdentity.userId, isAdmin: await resolveAdminStatus(request, ssoCandidates, true) };
+          adminRosterCandidates.push(ssoIdentity.userId);
+          if (ssoIdentity.sub) adminRosterCandidates.push(ssoIdentity.sub);
         }
-        // A trusted-internal identity channel preserved across hosts inside the
-        // `dev` deployment's trust boundary: the `staff_id` cookie is an explicit
-        // identity honored on any `dev` host, matching the baseline `resolveUserId`
-        // which consulted `cookies.staff_id` regardless of host. A logged-in
+        // Loopback `dev` identity-bypass candidates — every caller-supplied
+        // identity (owner channels plus the verified SSO `sno`/`sub`). Mirrors the
+        // baseline `isLocalDevAdmin` rule that a loopback `dev` request carrying the
+        // dev user id in ANY candidate is an admin regardless of the roster (the dev
+        // user can present `dev_local` through an edge `X-Staff-Id`, a `staff_id`
+        // header/cookie, an `X-User-Id` header, or a verified SSO `sno`/`sub`). Only
+        // the loopback `dev` boundary is reachable from the local developer; a
+        // non-loopback or production host never grants this bypass.
+        const devBypassCandidates: string[] = [];
+        for (const value of headerCandidates) devBypassCandidates.push(value);
+        if (cookieStaffIdTrusted) devBypassCandidates.push(cookieStaffIdTrusted);
+        if (ssoIdentity) {
+          devBypassCandidates.push(ssoIdentity.userId);
+          if (ssoIdentity.sub) devBypassCandidates.push(ssoIdentity.sub);
+        }
+        const resolveAdminStatus = async (): Promise<boolean> => {
+          if (context.environment === "dev" && isLoopbackHost(request) && devBypassCandidates.includes(DEV_USER_ID)) {
+            return true;
+          }
+          return adminUserRepo.hasRole(adminRosterCandidates, "admin");
+        };
+        if (headerUserId) {
+          return { userId: headerUserId, isAdmin: await resolveAdminStatus() };
+        }
+        // An explicit-but-invalid identity header (the wildcard `*` or blank) is
+        // NOT a no-identity local-dev request: rejecting it (rather than falling
+        // back to `dev_local`) keeps a forged scope from silently becoming the dev
+        // admin, matching the baseline route where `X-Staff-Id: *` is a 401.
+        if (headerValues.some((value) => value !== undefined && value !== "")) return null;
+        if (ssoIdentity) {
+          return { userId: ssoIdentity.userId, isAdmin: await resolveAdminStatus() };
+        }
+        // A trusted-internal `dev` identity preserved across hosts: a logged-in
         // internal dev reaching a shared dev box or tunnel by its own (non-loopback)
         // hostname and carrying only a valid `staff_id` cookie stays authenticated
         // (200) instead of regressing to 401. The `environment` boundary — not the
-        // request `host` — scopes this trusted channel; production never trusts the
-        // unsigned `staff_id` cookie alone and authenticates through the verified SSO
-        // cookie (HMAC) or an ingress-set identity header. The admin status still
-        // follows the roster (plus the loopback-dev identity bypass), never the
-        // `adminAuthMiddleware`-derived `req.isAdmin`.
-        if (context.environment === "dev") {
-          const cookieStaffId = getRequestCookie(request, "staff_id")?.trim();
-          if (cookieStaffId && cookieStaffId !== WILDCARD_USER_ID) {
-            return { userId: cookieStaffId, isAdmin: await resolveAdminStatus(request, [cookieStaffId], true) };
-          }
+        // request `host` — scopes this trusted channel; production authenticates
+        // through the verified SSO cookie (HMAC) or an ingress-set identity header.
+        if (cookieStaffIdTrusted) {
+          return { userId: cookieStaffIdTrusted, isAdmin: await resolveAdminStatus() };
         }
         // Loopback `dev` keeps the baseline local-development fallback: a loopback
         // request with NO caller identity falls back to the server-assigned

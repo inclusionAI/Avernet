@@ -154,8 +154,11 @@ it('wires a built-in default Insight principal verifier when the default startup
   // The default startup path (cli.ts calls `createClawWebBootstrap()` with no
   // options) must serve a logged-in browser session, so the public runner wires a
   // built-in Insight principal verifier when no deployment-supplied verifier is
-  // provided. `isAdmin` is resolved from the admin roster (`admin-1` here) keyed
-  // on the trusted identity, never the `adminAuthMiddleware`-derived `req.isAdmin`.
+  // provided. `isAdmin` is resolved from the baseline admin channels (`admin-1`
+  // here is rostered) — the `X-User-Id` header, the `staff_id` cookie, and a
+  // verified SSO `sno`/`sub` — never the `adminAuthMiddleware`-derived `req.isAdmin`
+  // and never the `X-Staff-Id` / `staff_id` *header* (a work id / owner-only channel
+  // the baseline admin gate does not collect).
   vi.stubEnv('PORT', '0');
   let server: Server | undefined;
   const listen = express.application.listen;
@@ -173,15 +176,29 @@ it('wires a built-in default Insight principal verifier when the default startup
   expect(state.resolvePrincipal).toBeTruthy();
   expect(typeof state.resolvePrincipal).toBe('function');
 
-  // A logged-in edge user (ingress-set `X-Staff-Id`) is served, with admin status
-  // resolved from the admin roster rather than `req.isAdmin`.
+  // A logged-in edge user (ingress-set `X-Staff-Id`, a work id) is served — the
+  // owner identity follows the edge header so the request is not 401. The admin
+  // gate, though, never consults `X-Staff-Id` (the baseline `adminAuthMiddleware`
+  // does not collect it): `admin-1` is rostered but delivered only through the
+  // work-id header, so the gate stays closed and `isAdmin` is false (matching the
+  // baseline, where `GET /overview?ownerUserId=*` with only `X-Staff-Id: admin-1`
+  // 401s in `resolveOwnerUserId`).
   const user = await fetch(`${base}/overview`, { headers: { 'X-Staff-Id': '100001' } });
   expect(user.status).toBe(200);
   expect(await user.json()).toMatchObject({ scope: { userId: '100001', isAdmin: false } });
 
-  const admin = await fetch(`${base}/overview`, { headers: { 'X-Staff-Id': 'admin-1' } });
-  expect(admin.status).toBe(200);
-  expect(await admin.json()).toMatchObject({ scope: { userId: 'admin-1', isAdmin: true } });
+  const rosteredWorkIdAlone = await fetch(`${base}/overview`, { headers: { 'X-Staff-Id': 'admin-1' } });
+  expect(rosteredWorkIdAlone.status).toBe(200);
+  expect(await rosteredWorkIdAlone.json()).toMatchObject({ scope: { userId: 'admin-1', isAdmin: false } });
+
+  // The roster is still reachable through a baseline admin channel: a co-present
+  // `X-User-Id: admin-1` (the account / direct-override header) opens the gate even
+  // when `X-Staff-Id` (a work id) is the selected owner principal, so a rostered
+  // admin is not dropped. The global scope is gated by the actor's resolved
+  // `isAdmin`, exercised directly here against the surfaced principal.
+  const adminByAccount = await fetch(`${base}/overview?ownerUserId=*`, { headers: { 'X-Staff-Id': '100001', 'X-User-Id': 'admin-1' } });
+  expect(adminByAccount.status).toBe(200);
+  expect(await adminByAccount.json()).toMatchObject({ scope: { userId: '100001', isAdmin: true } });
 
   // The wildcard `*` identity is still rejected — the default verifier never
   // trusts a forged scope.
@@ -754,11 +771,85 @@ it('does not elevate the staff_id *header* principal to admin when it is the onl
   expect(staffHeaderNonAdmin.status).toBe(200);
   expect(staffHeaderNonAdmin.body).toMatchObject({ scope: { userId: '100001', isAdmin: false } });
 
-  // Contrast: a rostered admin delivered through the admin-eligible `X-Staff-Id`
-  // header still reaches the global scope (admin per the roster), so the gate is
-  // only narrowed for the `staff_id` *header*, not the work-id header.
-  const adminByStaffIdHeader = await fetch(`${base}/overview?ownerUserId=*`, { headers: { 'X-Staff-Id': 'admin-account' } });
-  expect(adminByStaffIdHeader.status).toBe(200);
-  expect(await adminByStaffIdHeader.json()).toMatchObject({ scope: { userId: 'admin-account', isAdmin: true } });
+  // Contrast blocked too: the `X-Staff-Id` *header* is a baseline identity
+  // channel for owner scope but NOT a baseline admin channel (`adminAuthMiddleware`
+  // never collects it), so a rostered account delivered ONLY through `X-Staff-Id`
+  // cannot elevate the caller — even on a loopback `dev` host the value is not a
+  // roster candidate and (not being `dev_local`) triggers no dev bypass, so the
+  // global `ownerUserId=*` query that the prior round let through now resolves to a
+  // non-admin and the real route 401s in `resolveOwnerUserId`. This matches the
+  // baseline, which does not authorize admin via that header.
+  const staffIdHeaderOnly = await fetch(`${base}/overview?ownerUserId=*`, { headers: { 'X-Staff-Id': 'admin-account' } });
+  expect(staffIdHeaderOnly.status).toBe(200);
+  expect(await staffIdHeaderOnly.json()).toMatchObject({ scope: { userId: 'admin-account', isAdmin: false } });
+});
+
+it('does not authorize admin via the X-Staff-Id header alone on a non-loopback host either, but still reaches admin through the co-present verified SSO account (review issue: unify admin candidate sources; keep the signature-verified account)', async () => {
+  const raw = new Database(':memory:'); const db = new SqliteDatabase(raw); state.db = db;
+  await runMigrations(db, 'sqlite');
+  // Two regressions flagged in the latest review of the admin gate in
+  // `public-bootstrap.ts`. The target (baseline) admin middleware collects
+  // `X-User-Id` header, the `staff_id` *cookie*, and the IAM_TOKEN `sno`/`sub` —
+  // never the `X-Staff-Id` *header* — so the gate must:
+  //   (1) NOT grant admin when a rostered account reaches it only through the
+  //       `X-Staff-Id` header (a work id), on a production-shaped (non-loopback)
+  //       host; and
+  //   (2) STILL grant admin to a legitimate rostered admin whose signed SSO
+  //       cookie arrives alongside an edge-injected `X-Staff-Id` work-id header —
+  //       the verified SSO account is a baseline admin channel and must be
+  //       consulted even when `X-Staff-Id` is the selected owner principal
+  //       (the prior round returned a non-admin here, regressing the admin's
+  //       global / write access to a 401).
+  const ssoSecretString = createHash('sha256').update('clawweb-insight-sso-verifier').digest('hex');
+  const sign = (payload: Record<string, unknown>): string => {
+    const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+    const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+    const signature = createHmac('sha256', Buffer.from(ssoSecretString, 'utf8')).update(`${header}.${body}`).digest('base64url');
+    return `${header}.${body}.${signature}`;
+  };
+  vi.stubEnv('CLAWWEB_INSIGHT_SSO_SECRET', ssoSecretString);
+  vi.stubEnv('PORT', '0');
+  let server: Server | undefined;
+  const listen = express.application.listen;
+  vi.spyOn(express.application, 'listen').mockImplementation(function (this: express.Application, ...args: Parameters<typeof listen>) {
+    server = listen.apply(this, args); return server;
+  });
+  lifecycle = await createClawWebBootstrap().start({
+    environment: 'dev', profile: 'public', config: { auth: { admins: ['admin-account'] } }, configSources: [],
+  });
+  if (!server!.listening) await once(server!, 'listening');
+  const base = `http://127.0.0.1:${(server!.address() as { port: number }).port}/api/insight/v1`;
+  const hostHeaders = (...pairs: ReadonlyArray<readonly [string, string]>): Record<string, string> => ({
+    Host: 'clawweb.example.test',
+    cookie: cookieHeaderFrom(...pairs),
+  });
+
+  // (1) A production-shaped request carrying ONLY `X-Staff-Id: admin-account`
+  // (the only rostered admin) reaches the gate through no baseline admin channel —
+  // `X-Staff-Id` is the owner identity but not an admin candidate, the host is
+  // non-loopback so no dev bypass, and there is no co-present `X-User-Id` / SSO
+  // account — so the resolved principal is a non-admin even though the value is
+  // rostered. On the real route the global `ownerUserId=*` query and the admin
+  // write endpoints would 401.
+  const staffIdAlone = await requestWithHost(base, '/overview?ownerUserId=*', { Host: 'clawweb.example.test', 'X-Staff-Id': 'admin-account' });
+  expect(staffIdAlone.status).toBe(200);
+  expect(staffIdAlone.body).toMatchObject({ scope: { userId: 'admin-account', isAdmin: false } });
+
+  // (2) A legitimate rostered admin carries their own edge work-id header
+  // (`X-Staff-Id: 100001`) AND their validly signed SSO cookie whose `sub` account
+  // (`admin-account`) is rostered. The owner principal is the work-id header, but
+  // the gate consults the co-present verified SSO account (`sub: admin-account`)
+  // and grants admin — recovering the global scope and admin write access the
+  // prior round wrongly 401ed.
+  const adminBySso = await requestWithHost(base, '/overview?ownerUserId=*', { Host: 'clawweb.example.test', 'X-Staff-Id': '100001', ...hostHeaders(['IAM_TOKEN', sign({ sno: '100001', sub: 'admin-account' })]) });
+  expect(adminBySso.status).toBe(200);
+  expect(adminBySso.body).toMatchObject({ scope: { userId: '100001', isAdmin: true } });
+
+  // Sanity: the same SSO cookie WITHOUT a rostered account (sub is a normal user)
+  // keeps the worker a non-admin, so the gate is not opened by a verified-but-
+  // unrostered account paired with a work-id header.
+  const workerBySso = await requestWithHost(base, '/overview?ownerUserId=*', { Host: 'clawweb.example.test', 'X-Staff-Id': '100001', ...hostHeaders(['IAM_TOKEN', sign({ sno: '100001', sub: 'Example.User' })]) });
+  expect(workerBySso.status).toBe(200);
+  expect(workerBySso.body).toMatchObject({ scope: { userId: '100001', isAdmin: false } });
 });
 
