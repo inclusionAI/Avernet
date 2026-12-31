@@ -19,6 +19,7 @@ from agentclaw.community.core.expert_chat.errors import (
     ConnectionError,
     SessionCreateError,
 )
+from agentclaw.community.core.devices.services.device_context import DeviceOfflineError
 from agentclaw.community.log import get_logger
 from agentclaw.community.plugin_api.device_adapter_transport import (
     DeviceAdapterEndpointNotFoundError,
@@ -359,6 +360,24 @@ class ExpertChatSessionRuntimeMixin:
                     data,
                 )
                 raise Exception(f"Invalid response from adapter: {data}")
+        except DeviceOfflineError as error:
+            # The transport boundary signals a deterministic "device no longer
+            # exists" state as the provider-neutral ``DeviceOfflineError`` (a
+            # ``RuntimeError``). It is a retryable unavailable state, not a
+            # hard session-create failure: surface it as the retryable
+            # ``50201`` error code (the same code ``_raise_session_create_error``
+            # uses for connection-refused / gateway 5xx) at WARNING, instead of
+            # degrading to ``5003`` and exposing the raw exception message.
+            logger.warning(
+                "[ExpertChatService] Device unavailable when creating session: %s: %s",
+                type(error).__name__,
+                error,
+            )
+            raise SessionCreateError(
+                "Bot服务暂不可用，请稍后重试",
+                error_code="50201",
+                original_error=str(error),
+            ) from error
         except Exception as error:
             self._raise_session_create_error(error, "POST /api/sessions")
 

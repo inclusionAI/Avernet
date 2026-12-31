@@ -18,7 +18,6 @@ from agentclaw.community.core.service_bot.baas_service_errors import (
 from agentclaw.community.core.service_bot.services.baas_service import (
     HttpConnectionInfo,
 )
-from agentclaw.community.core.devices.services.device_context import DeviceOfflineError
 from agentclaw.community.plugin_api.device_adapter_transport import (
     DeviceAdapterEndpointNotFoundError,
     DeviceAdapterHTTPStatusError,
@@ -182,81 +181,11 @@ def test_404_retains_structured_route_missing_evidence(payload, standard_route_m
     assert caught.value.standard_route_missing is standard_route_missing
 
 
-# 下游 engine adapter 在 Arca 沙箱已回收/不存在时以 HTTP 500 + 结构化信封回包：
-# {"success":false,"message":"报错类型: 沙箱信息前置校验失败, 原始信息:
-# sandbox info not exist","code":"11-50003",...}。按 core/devices/services/README.md
-# 的边界契约，transport 边界把它翻译为 provider-neutral 的 DeviceOfflineError，
-# 让聚合层与其它 caller 统一走 device_unavailable 降级，避免在 cron core 硬编码
-# provider 专属 code 并消除 5xx ERROR 噪音。
-_SANDBOX_NOT_EXIST_BODY = {
-    "success": False,
-    "message": "报错类型: 沙箱信息前置校验失败, 原始信息: sandbox info not exist",
-    "code": "11-50003",
-    "data": None,
-}
-
-
-def test_invoke_maps_sandbox_unavailable_500_to_device_offline():
-    transport, _ = _transport(_response(500, dict(_SANDBOX_NOT_EXIST_BODY)))
-
-    with pytest.raises(DeviceOfflineError) as caught:
-        asyncio.run(
-            transport.invoke(
-                conn_info={"binding_id": 1}, method="GET", path="/api/cron"
-            )
-        )
-
-    # 翻译为 provider-neutral DeviceOfflineError，且保留原文供诊断。
-    assert "sandbox info not exist" in str(caught.value)
-
-
-def test_is_runtime_sandbox_unavailable_response_envelope():
-    """只有 success False + 精确 code 11-50003 + message 含 sandbox info not exist
-    才认定沙箱已回收/不存在；任意一项缺失或非结构化信封均 fail-closed。"""
-    from agentclaw.community.plugins.community.device_adapter_transport import (
-        is_runtime_sandbox_unavailable_response,
-    )
-
-    import json
-
-    full = json.dumps(dict(_SANDBOX_NOT_EXIST_BODY))
-    assert is_runtime_sandbox_unavailable_response(full) is True
-    # message 大小写变体仍按归一后匹配，避免上游措辞漂移静默失效。
-    assert (
-        is_runtime_sandbox_unavailable_response(
-            json.dumps(
-                {
-                    "success": False,
-                    "message": "原始信息: Sandbox Info Not Exist",
-                    "code": "11-50003",
-                }
-            )
-        )
-        is True
-    )
-    # fail-closed：任意一项缺失或非结构化信封均不认定，避免裸子串误判无关 500。
-    assert is_runtime_sandbox_unavailable_response(
-        json.dumps({"success": False, "message": "sandbox info not exist"})
-    ) is False  # 缺 code
-    assert is_runtime_sandbox_unavailable_response(
-        json.dumps({"success": False, "code": "11-50003"})
-    ) is False  # 缺 message
-    assert is_runtime_sandbox_unavailable_response(
-        json.dumps(
-            {"success": True, "message": "sandbox info not exist", "code": "11-50003"}
-        )
-    ) is False  # success 非 False
-    assert (
-        is_runtime_sandbox_unavailable_response(
-            '{"detail":"upstream 11-50003 sandbox info not exist failure"}'
-        )
-        is False
-    )  # 非结构化信封
-    assert is_runtime_sandbox_unavailable_response("not-json-body") is False
-
-
 def test_invoke_keeps_device_adapter_error_for_other_500_bodies():
-    """无结构化沙箱信封的 500 仍按 DeviceAdapterHTTPStatusError 上抛，保留 ERROR 可见性。"""
+    """The community transport is runtime-agnostic and does not embed any
+    deployment's gateway error envelope: a 5xx stays ``DeviceAdapterHTTPStatusError``
+    so callers keep full visibility (the owning deployment's transport raises the
+    provider-neutral ``DeviceOfflineError`` for the deterministic offline case)."""
     transport, _ = _transport(_response(500, {"detail": "internal error"}))
 
     with pytest.raises(DeviceAdapterHTTPStatusError) as caught:
@@ -481,42 +410,11 @@ def test_invoke_multipart_maps_http_504_to_timeout_error():
     assert isinstance(caught.value.__cause__, httpx.HTTPStatusError)
 
 
-def test_invoke_multipart_maps_sandbox_unavailable_500_to_device_offline():
-    """``invoke_multipart`` 与 ``invoke`` 共用 ``_map_status_error``，下游沙箱已
-    回收/不存在时同样把确定性 500 信封翻译为 provider-neutral ``DeviceOfflineError``，
-    而非 ``DeviceAdapterHTTPStatusError`` 一路上抛落 ERROR。封 README "invoke /
-    invoke_multipart 经此翻译" 的真实 seam 回归。"""
-    transport, baas = _transport()
-    baas.get_http_info.return_value = HttpConnectionInfo(
-        http_url="https://proxy.example/api/skills/local/apply",
-        token="token-1",
-        target="device",
-    )
-    client = MagicMock()
-    client.__enter__.return_value = client
-    client.__exit__.return_value = False
-    client.post.return_value = _response(500, dict(_SANDBOX_NOT_EXIST_BODY))
-
-    with (
-        patch("httpx.Client", return_value=client),
-        pytest.raises(DeviceOfflineError) as caught,
-    ):
-        asyncio.run(
-            transport.invoke_multipart(
-                {"binding_id": 1, "engine_port": 20003},
-                "/api/skills/local/apply",
-                files={"file": ("weather.zip", b"zip", "application/zip")},
-                data={"skill_name": "weather"},
-            )
-        )
-    # 翻译为 provider-neutral DeviceOfflineError 且保留原文供诊断。
-    assert "sandbox info not exist" in str(caught.value)
-    assert isinstance(caught.value.__cause__, httpx.HTTPStatusError)
-
-
 def test_invoke_multipart_keeps_device_adapter_error_for_other_500_bodies():
-    """无结构化沙箱信封的 500 在 multipart 路径上仍按 DeviceAdapterHTTPStatusError
-    上抛，保留 ERROR 可见性，与 invoke 路径口径一致。"""
+    """The multipart path shares ``_map_status_error`` with ``invoke`` and likewise
+    keeps a 5xx as ``DeviceAdapterHTTPStatusError`` — the community transport does
+    not translate any deployment-specific 500 envelope to ``DeviceOfflineError``,
+    consistent with the invoke path."""
     transport, baas = _transport()
     baas.get_http_info.return_value = HttpConnectionInfo(
         http_url="https://proxy.example/upload", token="token-1", target="device"

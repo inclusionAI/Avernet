@@ -6,10 +6,12 @@ import asyncio
 import logging
 import json
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
 from agentclaw.community.core.devices.services.device_context import DeviceContext
+from agentclaw.community.core.devices.services.device_context import DeviceOfflineError
 from agentclaw.community.core.skills_pool import runtime as skills_pool_runtime
 from agentclaw.community.core.skills_pool.models import (
     MappingProjectionStatus,
@@ -482,6 +484,40 @@ async def test_http_failure_never_switches_write_protocol(status_code: int) -> N
     assert [call["path"] for call in transport.calls] == [
         "/api/skills/mappings/apply"
     ]
+
+
+@pytest.mark.asyncio
+async def test_device_offline_apply_degrades_to_unavailable_without_error_log(
+    monkeypatch,
+) -> None:
+    """A DeviceOfflineError from the transport boundary is a deterministic
+    "device no longer exists" state (a RuntimeError, so the
+    DeviceAdapterHTTPStatusError clause above misses it). It must degrade to
+    the explicit ``runtime_mapping_apply_device_unavailable`` unavailable
+    result at WARNING, instead of falling into the generic ``except Exception``
+    that does ``logger.exception`` + the unknown-outcome reason."""
+    from agentclaw.community.core.skills_pool import runtime as runtime_module
+
+    log = MagicMock()
+    monkeypatch.setattr(runtime_module, "logger", log)
+
+    transport = ApplyTransport(DeviceOfflineError("device no longer available"))
+    runtime = OpenClawSkillsPoolRuntime(
+        resolver=FakeResolver(),
+        adapter_transport=transport,
+        probe_service=FakeProbe(),
+    )
+
+    result = await runtime.apply_mappings(
+        context=_context(),
+        engine="openclaw",
+        mappings=[],
+    )
+
+    assert result.status is MappingProjectionStatus.PENDING
+    assert result.evidence["reason"] == "runtime_mapping_apply_device_unavailable"
+    log.warning.assert_called_once()
+    log.exception.assert_not_called()
 
 
 @pytest.mark.asyncio

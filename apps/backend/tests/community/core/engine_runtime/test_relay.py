@@ -773,7 +773,7 @@ async def test_transport_device_offline_is_device_not_ready():
     gone and the caller should retry, not receive a raw 500 from the
     ``ValueError`` clause missing it.
     """
-    transport = _Transport(raises=DeviceOfflineError("sandbox info not exist"))
+    transport = _Transport(raises=DeviceOfflineError("device no longer available"))
     with pytest.raises(EngineDeviceNotReadyError):
         await _relay(transport=transport).call(
             bot_id=BOT, owner_id=OWNER, stage="draft", method="GET", path="/api/sessions"

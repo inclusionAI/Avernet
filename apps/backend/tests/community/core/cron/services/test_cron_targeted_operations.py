@@ -21,9 +21,6 @@ from agentclaw.community.core.runtime_binding.errors import CallerInstanceNotRea
 from agentclaw.community.plugin_api.device_adapter_transport import (
     DeviceAdapterHTTPStatusError,
 )
-from agentclaw.community.plugins.community.device_adapter_transport import (
-    is_runtime_sandbox_unavailable_response,
-)
 
 
 def service(*, caller=False, provider="baas", devices=("instance-a", "instance-b")):
@@ -875,40 +872,35 @@ async def test_list_running_crons_transport_failures_classified_through_real_fet
         log.error.assert_called_once()
 
 
-# 下游 Arca 沙箱已回收/不存在时，engine adapter 以 HTTP 500 + 结构化信封回包，
-# 经 transport 边界 (is_runtime_sandbox_unavailable_response -> _map_status_error)
-# 翻译为 provider-neutral 的 DeviceOfflineError（见 plugins/community/
-# device_adapter_transport）。复用 transport 的判定函数驱动真实 list_all_crons
-# 的 caller_binding -> classify_cron_fetch_exception 分支：DeviceOfflineError
-# 降级为 WARNING + device_unavailable，而通用 5xx 信封仍保持 ERROR + cron_api_failed。
-_SANDBOX_NOT_EXIST_BODY = (
-    '{"success":false,"message":"报错类型: 沙箱信息前置校验失败, '
-    '原始信息: sandbox info not exist","code":"11-50003","data":null}'
-)
+# The owning deployment's transport translates a deterministic "device no longer
+# exists" condition into the provider-neutral ``DeviceOfflineError`` (a
+# ``RuntimeError``). The runtime-agnostic community cron core only consumes that
+# contract: ``list_all_crons`` (``caller_binding`` -> ``classify_cron_fetch_exception``)
+# degrades a ``DeviceOfflineError`` to ``device_unavailable`` + WARNING (no ERROR),
+# while a generic 5xx stays ``cron_api_failed`` + ERROR.
 _GENERIC_500_BODY = '{"detail":"upstream failure"}'
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("transport_body", "reason", "warns"),
+    ("raises", "reason", "warns"),
     [
-        (_SANDBOX_NOT_EXIST_BODY, "device_unavailable", True),
-        (_GENERIC_500_BODY, "cron_api_failed", False),
+        (DeviceOfflineError("device no longer available"), "device_unavailable", True),
+        (DeviceAdapterHTTPStatusError(500, _GENERIC_500_BODY), "cron_api_failed", False),
     ],
 )
-async def test_list_all_crons_caller_binding_sandbox_envelope_degraded(
-    monkeypatch, transport_body, reason, warns
+async def test_list_all_crons_caller_binding_offline_vs_5xx_classified(
+    monkeypatch, raises, reason, warns
 ):
-    """经真实 list_all_crons 的 caller_binding -> classify_cron_fetch_exception 分支
-    验证：transport 边界把沙箱不存在信封经 is_runtime_sandbox_unavailable_response
-    识别并翻译为 DeviceOfflineError 后，cron 聚合降级为 device_unavailable
-    (WARNING，无 ERROR 告警)；其余 5xx 信封保持 cron_api_failed + ERROR。"""
+    """Drive the real ``list_all_crons`` ``caller_binding`` ->
+    ``classify_cron_fetch_exception`` branch: when the owning transport raises the
+    provider-neutral ``DeviceOfflineError`` for a deterministic "device no longer
+    exists" state, the cron aggregation degrades to ``device_unavailable`` +
+    WARNING (no ERROR); a generic adapter 5xx stays ``cron_api_failed`` + ERROR.
+    The deployment-specific envelope -> ``DeviceOfflineError`` translation lives in
+    the owning deployment's transport, not in this runtime-agnostic cron core.
+    """
     from agentclaw.community.core.cron.services import cron_relay
-
-    # 复用 transport 边界的判定函数：沙箱不存在信封被识别为 True，其余 5xx 为 False。
-    assert is_runtime_sandbox_unavailable_response(transport_body) is (
-        reason == "device_unavailable"
-    )
 
     log = MagicMock()
     monkeypatch.setattr(cron_relay, "logger", log)
@@ -933,11 +925,9 @@ async def test_list_all_crons_caller_binding_sandbox_envelope_degraded(
     async def invoke(conn, *args, **kwargs):
         if conn.get("binding") != 99:
             return {"success": True, "data": [{"id": "personal-job"}]}
-        if is_runtime_sandbox_unavailable_response(transport_body):
-            raise DeviceOfflineError(
-                "Adapter runtime sandbox unavailable: " + transport_body
-            )
-        raise DeviceAdapterHTTPStatusError(500, transport_body)
+        # The caller binding routes the failing target; every other bot resolves
+        # to a healthy binding that returns cron data.
+        raise raises
 
     svc._transport.invoke = AsyncMock(side_effect=invoke)
 
@@ -957,18 +947,19 @@ async def test_list_all_crons_caller_binding_sandbox_envelope_degraded(
 
 
 @pytest.mark.asyncio
-async def test_list_all_crons_real_transport_seam_maps_sandbox_500_to_device_unavailable(
+async def test_list_all_crons_real_transport_seam_keeps_generic_5xx_as_cron_api_failed(
     monkeypatch,
 ):
-    """跨真实 transport -> relay seam 的回归用例（不 mock transport.invoke）。
+    """Real ``CommunityDeviceAdapterTransport`` -> relay seam regression guard.
 
-    上一个用例用 ``AsyncMock`` 直接让 ``transport.invoke`` 抛 ``DeviceOfflineError``，
-    只锁住了 relay 侧分类；本用例注入真实 ``CommunityDeviceAdapterTransport``，让其经
-    BaaS ``invoke_http`` 返回的 httpx 500（携带沙箱不存在信封）-> 真实
-    ``_map_status_error`` -> ``is_runtime_sandbox_unavailable_response`` -> 翻译为
-    ``DeviceOfflineError`` -> 真实 ``classify_cron_fetch_exception`` 降级为
-    ``device_unavailable`` + WARNING（无 ERROR）。任一侧（transport 翻译 / relay
-    分类）静默改坏时本用例会失败，覆盖两者之间的真实 seam。
+    The community transport is runtime-agnostic and must NOT translate any
+    deployment-specific 500 envelope into ``DeviceOfflineError``. A generic 5xx
+    returned by BaaS ``invoke_http`` -> real ``_map_status_error`` stays a
+    ``DeviceAdapterHTTPStatusError`` -> real ``classify_cron_fetch_exception``
+    classifies it as ``cron_api_failed`` + ERROR (not ``device_unavailable``).
+    If the gateway-specific translation were reintroduced into the public
+    transport this guard would fail, so it locks the scope boundary the
+    transport contract documents.
     """
     import httpx
 
@@ -990,9 +981,9 @@ async def test_list_all_crons_real_transport_seam_maps_sandbox_500_to_device_una
     svc._device_provider.get_device.side_effect = lambda *, binding_id: {
         "status": "ACTIVE", "device_provider": "local", "device_id": "sandbox"
     }
-    # 真实 transport 的 _binding_id 读 conn_info["binding_id"]，所以 resolver 返回带
-    # binding_id 的 conn_info，让 HTTPStatusError -> DeviceOfflineError -> relay 分类
-    # 的端到端 seam 真实驱动（而非 mock invoke 抛 DeviceOfflineError）。
+    # The real transport reads ``conn_info["binding_id"]``; the resolver returns a
+    # binding_id-bearing conn_info so the HTTPStatusError stays a
+    # DeviceAdapterHTTPStatusError (never a DeviceOfflineError) end-to-end.
     svc._resolver.resolve_for_bot.return_value = SimpleNamespace(
         conn_info={"binding_id": 2, "engine_port": 20003}
     )
@@ -1002,18 +993,11 @@ async def test_list_all_crons_real_transport_seam_maps_sandbox_500_to_device_una
         )
     )
 
-    sandbox_envelope = {
-        "success": False,
-        "message": "报错类型: 沙箱信息前置校验失败, 原始信息: sandbox info not exist",
-        "code": "11-50003",
-        "data": None,
-    }
-
     def invoke_http(*, bind_id, **kwargs):
         if bind_id == 99:
             return httpx.Response(
                 500,
-                json=dict(sandbox_envelope),
+                json={"detail": "internal error"},
                 request=httpx.Request("GET", "https://proxy.example/api/cron"),
             )
         return httpx.Response(
@@ -1024,8 +1008,8 @@ async def test_list_all_crons_real_transport_seam_maps_sandbox_500_to_device_una
 
     baas = MagicMock()
     baas.invoke_http.side_effect = invoke_http
-    # 注入真实 transport（替换 AsyncMock），让 transport.invoke -> _map_status_error
-    # 真实驱动，跨真实 transport -> relay seam 端到端验证降级与无 ERROR 噪音。
+    # Inject the real transport (replacing the AsyncMock) so transport.invoke ->
+    # _map_status_error is driven for real across the transport -> relay seam.
     svc._transport = CommunityDeviceAdapterTransport(baas)
 
     result = await svc.list_all_crons(
@@ -1033,12 +1017,12 @@ async def test_list_all_crons_real_transport_seam_maps_sandbox_500_to_device_una
     )
 
     assert [row["id"] for row in result["data"]] == ["personal-job"]
-    assert [f["reason"] for f in result["failed_targets"]] == ["device_unavailable"]
+    # Generic 5xx stays cron_api_failed + ERROR; the public transport must not
+    # downgrade it to device_unavailable.
+    assert [f["reason"] for f in result["failed_targets"]] == ["cron_api_failed"]
     output = "\n".join(call.args[0] % call.args[1:] for call in log.mock_calls if call.args)
-    assert "[list_all_crons] Device unavailable" in output
-    log.error.assert_not_called()
-
-
+    assert "[list_all_crons] Failed to fetch crons" in output
+    log.error.assert_called_once()
 
 
 @pytest.mark.asyncio

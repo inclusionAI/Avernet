@@ -2376,11 +2376,10 @@ class TestForwardRequestUsesResolver:
 
         async def invoke(conn_info, method, path, body=None, params=None, *, timeout=None):
             if conn_info.get("device_uuid") == "DEVICE-002":
-                # transport 边界已把"沙箱已不存在"500 翻译为 provider-neutral
-                # DeviceOfflineError,经 asyncio.gather 回到聚合层。
-                raise DeviceOfflineError(
-                    "Adapter runtime sandbox unavailable: sandbox info not exist"
-                )
+                # The owning transport raises the provider-neutral
+                # ``DeviceOfflineError`` for the deterministic "device no longer
+                # exists" state, propagated back through gather to the aggregator.
+                raise DeviceOfflineError("device no longer available")
             return {"success": True, "data": {"id": "task-o", "enabled": False}}
 
         transport = MagicMock()
@@ -2421,9 +2420,7 @@ class TestForwardRequestUsesResolver:
                 "runtime_stage": "online",
                 "publish_id": 202,
                 "reason": "device_unavailable",
-                "message": (
-                    "Adapter runtime sandbox unavailable: sandbox info not exist"
-                ),
+                "message": "device no longer available",
                 "device_uuid": "DEVICE-002",
             }
         ]

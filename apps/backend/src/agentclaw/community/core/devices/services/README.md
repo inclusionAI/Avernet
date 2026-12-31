@@ -127,33 +127,27 @@ Teclaw 的 `delete_file` 与 `delete_tree` 共用 `/api/v1/file/remove`。每轮
 ## 适配器 transport 边界的离线翻译
 
 `DeviceAdapterTransport`（`plugin_api/device_adapter_transport.py`）是拨号到
-engine adapter 的 HTTP 边界，归 device 列按 profile 装配（community →
-`CommunityDeviceAdapterTransport`；corp/local-k8s/singlebox →
-`HttpDeviceAdapterTransport`）。owner transport 负责把**确定性**的"runtime/
-sandbox 已回收/不存在"响应翻译成 provider-neutral `DeviceOfflineError`，而不是
-把链路 5xx 当 `DeviceAdapterHTTPStatusError` 一路上抛落 ERROR。
+engine adapter 的 HTTP 边界，按 profile 装配对应实现。`invoke` /
+`invoke_multipart` 的契约是 provider-neutral 的：owning transport 负责把**确定性**
+的"device/runtime 已不可用"判定翻译成 `DeviceOfflineError`，而不是把链路 5xx 当
+`DeviceAdapterHTTPStatusError` 一路上抛落 ERROR。本仓的 community transport
+（`CommunityDeviceAdapterTransport`）保持 runtime-agnostic，不内嵌任何部署的
+网关专属错误码；corp / local-k8s / singlebox 等 transport 不在本仓，企业发行版
+各自在 transport 边界落地同款 `DeviceOfflineError` 翻译即可。
 
-community transport 的判定（`plugins/community/device_adapter_transport.py` 的
-`is_runtime_sandbox_unavailable_response`）是 fail-closed：仅在 adapter 返回
-HTTP 500 且响应体为结构化信封、`success is False`、`code` 精确为 `11-50003`、
-`message`（小写归一后）含 `sandbox info not exist` 四项全中时才翻译为
-`DeviceOfflineError`；非 JSON / 非 dict / 任一字段缺失或 `success != False` 均
-不吞，仍按 `DeviceAdapterHTTPStatusError` 上抛保留可见性。其余 5xx/4xx 不变。
-
-下游聚合口径一致：cron 读路径（`cron_runtime_targets` 的
+下游 caller 对 `DeviceOfflineError`（`RuntimeError`，非 `DeviceAdapterHTTPStatusError`）
+统一降级而非 ERROR：cron 读路径（`cron_runtime_targets` 的
 `classify_cron_fetch_exception` / `_fetch_runtime_target_crons`）与多实例写路径
-（`_forward_multi_instance_request`）对 `DeviceOfflineError` 统一降级
-`device_unavailable` + WARNING；engine 运行时 relay（`core/engine_runtime/relay.py`）
-对 `DeviceOfflineError` 降级为 `EngineDeviceNotReadyError`，与 resolve 阶段
-`ConnInfoBuildError` 同口径。`device_unavailable` 已是 OpenAPI routines 与
-`/api/cron` 允许的 `failed_target` reason，不引入新契约值。
+（`_forward_multi_instance_request`）降级 `device_unavailable` + WARNING；engine
+运行时 relay（`core/engine_runtime/relay.py`）降级为 `EngineDeviceNotReadyError`，
+与 resolve 阶段 `ConnInfoBuildError` 同口径；notify probe、skills mapping apply、
+expert-chat session 创建按各自已有"暂不可用 / 可重试"语义降级。`device_unavailable`
+已是 OpenAPI routines 与 `/api/cron` 允许的 `failed_target` reason，不引入新契约值，
+两个接口面与前端标签保持一致。
 
-注意覆盖边界：`invoke` / `invoke_multipart` 经此翻译；`stream` 是原始流式
-透传（不 `raise_for_status`、不读 body），**不**在此翻译——非 2xx（含该 500）以
-`DeviceAdapterStreamResponse.status_code` 透出给 caller 自行解读。corp/
-local-k8s/singlebox 走 `agentclaw.corp` 的 `HttpDeviceAdapterTransport`，不在本
-仓；企业发行版需在各自 transport 边界落地同款翻译（见上文"已确认才返回 None"
-段，企业部署需要同时更新公共版本与企业 provider）。
+注意覆盖边界：`invoke` / `invoke_multipart` 经各 transport 翻译；`stream` 是原始
+流式透传（不 `raise_for_status`、不读 body），**不**在此翻译——非 2xx 以
+`DeviceAdapterStreamResponse.status_code` 透出给 caller 自行解读。
 
 ## 2 个 Dispatcher
 

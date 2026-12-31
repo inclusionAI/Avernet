@@ -24,7 +24,6 @@ from agentclaw.community.core.service_bot.baas_service_errors import (
 from agentclaw.community.core.service_bot.services.baas_service import (
     BaasService,
 )
-from agentclaw.community.core.devices.services.device_context import DeviceOfflineError
 from agentclaw.community.log import get_logger
 from agentclaw.community.plugin_api.device_adapter_transport import (
     DeviceAdapterEndpointNotFoundError,
@@ -48,39 +47,6 @@ def _is_standard_route_missing(response_text: str) -> bool:
     except (TypeError, ValueError):
         return False
     return payload == {"detail": "Not Found"}
-
-
-# engine adapter 在 Arca 沙箱已回收/不存在时以 HTTP 500 + 结构化信封回包，这是
-# 确定性"无可列任务"而非链路 5xx 故障。按 core/devices/services/README.md 的
-# 边界契约，在 transport 边界统一翻译为 provider-neutral 的 DeviceOfflineError，
-# 让 cron 聚合及其它 caller 都走 device_unavailable 降级 (WARNING)，避免在
-# cron core 硬编码 provider 专属 code、并消除 adapter 5xx 的 ERROR 噪音。
-_RUNTIME_SANDBOX_UNAVAILABLE_CODE = "11-50003"
-_RUNTIME_SANDBOX_UNAVAILABLE_MESSAGE = "sandbox info not exist"
-
-
-def is_runtime_sandbox_unavailable_response(response_text: str) -> bool:
-    """HTTP 500 信封同时满足 ``success is False``、``code`` 精确为 ``11-50003``、
-    ``message`` 含 ``sandbox info not exist`` 才认定沙箱已回收/不存在。
-
-    fail-closed：必须解析出结构化信封且三项全部命中，避免裸子串匹配对无关 500
-    响应（响应体恰好含该数字串或片段）误判为下线。
-    """
-
-    try:
-        payload = json.loads(response_text)
-    except (TypeError, ValueError):
-        return False
-    if not isinstance(payload, dict):
-        return False
-    if payload.get("success") is not False:
-        return False
-    if payload.get("code") != _RUNTIME_SANDBOX_UNAVAILABLE_CODE:
-        return False
-    message = payload.get("message")
-    if not isinstance(message, str):
-        return False
-    return _RUNTIME_SANDBOX_UNAVAILABLE_MESSAGE in message.lower()
 
 
 def _binding_id(conn_info: dict[str, Any]) -> int:
@@ -157,16 +123,13 @@ class CommunityDeviceAdapterTransport(DeviceAdapterTransport):
             return DeviceAdapterTimeoutError(
                 f"Adapter returned HTTP 504: {exc.response.text}"
             )
-        if status_code == 500 and is_runtime_sandbox_unavailable_response(
-            exc.response.text
-        ):
-            # 下游沙箱已回收/不存在属预期业务态:在 transport 边界翻译为
-            # provider-neutral 的 DeviceOfflineError，统一走 device_unavailable
-            # 降级 (WARNING) 而非 ERROR + cron_api_failed；其余 5xx/4xx 仍按
-            # DeviceAdapterHTTPStatusError 上抛保留可见性。
-            return DeviceOfflineError(
-                f"Adapter runtime sandbox unavailable: {exc.response.text}"
-            )
+        # The community transport is runtime-agnostic: it does not embed any
+        # deployment's gateway-specific error envelope. A deterministic
+        # "device no longer exists" condition is raised as the provider-neutral
+        # ``DeviceOfflineError`` by the owning deployment's transport (see the
+        # contract in ``plugin_api/device_adapter_transport.py`` and
+        # ``core/devices/services/README.md``); every 5xx/4xx seen here stays a
+        # ``DeviceAdapterHTTPStatusError`` so callers keep full visibility.
         return DeviceAdapterHTTPStatusError(status_code, exc.response.text)
 
     async def invoke(
