@@ -78,7 +78,7 @@ import {
   resolveSignatureConfig,
   resolveFlowControlConfig,
 } from "@avernet/clawweb-shared/server/db";
-import { adminAuthMiddleware } from "@avernet/clawweb-shared/server/middleware/admin-auth";
+import { adminAuthMiddleware, getRequestCookie } from "@avernet/clawweb-shared/server/middleware/admin-auth";
 import { AdminUserRepository } from "@avernet/clawweb-shared/server/repositories/admin-user-repository";
 import { BotWorkflowPermissionRepository } from "@avernet/clawweb-shared/server/repositories/bot-workflow-permission-repository";
 import { getClawWebPublicBaseUrl } from "@avernet/clawweb-shared/server/env";
@@ -157,12 +157,14 @@ export function createClawWebBootstrap(options: {
    * `resolvePrincipal`: when present it is the authoritative identity for
    * owner-scoped Insight access (inclusive of the admin gate), superseding
    * the unsigned `IAM_TOKEN` cookie and the `adminAuthMiddleware`-derived
-   * `req.isAdmin`. Without it the public runner has no SSO signature verifier,
-   * so the route falls back to ingress-trusted headers / the dev `staff_id`
-   * cookie — never the unsigned token — keeping forged identities at 401.
-   * A deployment that terminates SSO at an edge supplies a verifier here so a
-   * logged-in browser session carrying only the SSO cookie is served instead of
-   * rejected (the original `/overview` 401 regression).
+   * `req.isAdmin`. A deployment that terminates SSO at an edge supplies a real
+   * SSO signature verifier here so a logged-in browser session carrying only
+   * the SSO cookie is served instead of rejected (the original `/overview`
+   * 401 regression). When omitted, the public runner wires a built-in default
+   * that resolves identity from the ingress-trusted `X-Staff-Id` / `staff_id` /
+   * `X-User-Id` headers (and the loopback `dev` `staff_id` cookie) — never the
+   * unsigned token — with `isAdmin` taken from the dynamic admin roster keyed on
+   * that trusted identity, so the default startup path is not unauthenticated.
    */
   resolveVerifiedInsightPrincipal?: (request: express.Request) => Promise<{ userId: string; isAdmin: boolean } | null>;
 } = {}): ClawWebBootstrap {
@@ -330,10 +332,44 @@ export function createClawWebBootstrap(options: {
       app.use("/api/bench", clawevolve.benchRouter);
       app.use("/api/insight/v1", createSessionRecoveryRouter(options.sessionRecovery));
       app.use("/api/insight/v1", createInsightManagementRuntime(db).router);
-      app.use("/api/insight/v1", createInsightRouter(insight.service,
-        options.resolveVerifiedInsightPrincipal
-          ? { resolvePrincipal: options.resolveVerifiedInsightPrincipal }
-          : {}));
+      // The default startup path (cli.ts calls `createClawWebBootstrap()` with no
+      // options) must serve a logged-in browser session, so the public runner wires a
+      // built-in Insight principal verifier unless the deployment supplies its own.
+      // The public runner has no IAM/SSO signature verifier, so identity is taken
+      // ONLY from the ingress-trusted channel a deployment's SSO-terminating edge sets
+      // — `X-Staff-Id` / `staff_id` / `X-User-Id` headers (and the loopback `dev`
+      // `staff_id` cookie for local development) — never the unsigned `IAM_TOKEN`
+      // cookie. The wildcard `*` and blank are rejected as an identity (defense in
+      // depth), and `isAdmin` is resolved from the same dynamic admin roster
+      // `adminAuthMiddleware` consults, keyed on the trusted header identity rather
+      // than the unverified token. A deployment that supplies its own
+      // `resolveVerifiedInsightPrincipal` (e.g. a real SSO signature verifier) always
+      // overrides this default.
+      const WILDCARD_USER_ID = "*";
+      const resolveDefaultInsightPrincipal = async (request: express.Request): Promise<{ userId: string; isAdmin: boolean } | null> => {
+        const headerUserId = [
+          request.header("X-Staff-Id"),
+          request.header("staff_id"),
+          request.header("X-User-Id"),
+        ].map((value) => value?.trim()).find((value): value is string => value !== undefined && value !== "" && value !== WILDCARD_USER_ID);
+        if (headerUserId) {
+          return { userId: headerUserId, isAdmin: await adminUserRepo.hasRole([headerUserId], "admin") };
+        }
+        // Loopback `dev` may identify via the `staff_id` cookie, mirroring
+        // `resolveAuthMeIdentity` so local development is unaffected.
+        if (context.environment === "dev") {
+          const host = (request.get("host") ?? "").toLowerCase();
+          if (/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/.test(host)) {
+            const cookieStaffId = getRequestCookie(request, "staff_id")?.trim();
+            if (cookieStaffId && cookieStaffId !== WILDCARD_USER_ID) {
+              return { userId: cookieStaffId, isAdmin: await adminUserRepo.hasRole([cookieStaffId], "admin") };
+            }
+          }
+        }
+        return null;
+      };
+      const resolveInsightPrincipal = options.resolveVerifiedInsightPrincipal ?? resolveDefaultInsightPrincipal;
+      app.use("/api/insight/v1", createInsightRouter(insight.service, { resolvePrincipal: resolveInsightPrincipal }));
       // Keep browser approval identity separate from authenticated engine delivery/ACKs.
       const ordinaryPublicKeyB64 = resolveSignatureConfig().publicKeyB64;
       const engineAuth = createInternalEngineAuth({ environment: context.environment, publicKeyB64: ordinaryPublicKeyB64 });

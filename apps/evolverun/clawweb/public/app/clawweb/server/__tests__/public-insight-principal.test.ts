@@ -102,3 +102,50 @@ it('wires a host-supplied resolveVerifiedInsightPrincipal through to the Insight
   expect(wildcard.status).toBe(401);
   expect((await wildcard.json()).code).toBe('UNAUTHORIZED');
 });
+
+it('wires a built-in default Insight principal verifier when the default startup path supplies none, so a logged-in edge user is not 401', async () => {
+  const raw = new Database(':memory:'); const db = new SqliteDatabase(raw); state.db = db;
+  await runMigrations(db, 'sqlite');
+  // The default startup path (cli.ts calls `createClawWebBootstrap()` with no
+  // options) must serve a logged-in browser session, so the public runner wires a
+  // built-in Insight principal verifier from the ingress-trusted `X-Staff-Id`
+  // channel when no deployment-supplied verifier is provided. The unsigned
+  // `IAM_TOKEN` cookie is not consulted for the identity, and `isAdmin` is
+  // resolved from the admin roster (`admin-1` here) keyed on that trusted header.
+  vi.stubEnv('PORT', '0');
+  let server: Server | undefined;
+  const listen = express.application.listen;
+  vi.spyOn(express.application, 'listen').mockImplementation(function (this: express.Application, ...args: Parameters<typeof listen>) {
+    server = listen.apply(this, args); return server;
+  });
+  lifecycle = await createClawWebBootstrap().start({
+    environment: 'dev', profile: 'public', config: { auth: { admins: ['admin-1'] } }, configSources: [],
+  });
+  if (!server!.listening) await once(server!, 'listening');
+  const base = `http://127.0.0.1:${(server!.address() as { port: number }).port}/api/insight/v1`;
+
+  // The bootstrap wired a verifier even though none was supplied: the route no
+  // longer runs with `resolvePrincipal` absent.
+  expect(state.resolvePrincipal).toBeTruthy();
+  expect(typeof state.resolvePrincipal).toBe('function');
+
+  // A logged-in edge user (ingress-set `X-Staff-Id`) is served, with admin status
+  // resolved from the admin roster rather than `req.isAdmin`.
+  const user = await fetch(`${base}/overview`, { headers: { 'X-Staff-Id': '100001' } });
+  expect(user.status).toBe(200);
+  expect(await user.json()).toMatchObject({ scope: { userId: '100001', isAdmin: false } });
+
+  const admin = await fetch(`${base}/overview`, { headers: { 'X-Staff-Id': 'admin-1' } });
+  expect(admin.status).toBe(200);
+  expect(await admin.json()).toMatchObject({ scope: { userId: 'admin-1', isAdmin: true } });
+
+  // The wildcard `*` and a request with no trusted identity are still rejected —
+  // the default verifier never trusts the unsigned cookie or a forged scope.
+  const anonymous = await fetch(`${base}/overview`);
+  expect(anonymous.status).toBe(401);
+  expect((await anonymous.json()).code).toBe('UNAUTHORIZED');
+
+  const wildcardUser = await fetch(`${base}/overview`, { headers: { 'X-Staff-Id': '*' } });
+  expect(wildcardUser.status).toBe(401);
+  expect((await wildcardUser.json()).code).toBe('UNAUTHORIZED');
+});

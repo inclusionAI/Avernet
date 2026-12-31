@@ -1070,16 +1070,25 @@ export function createInsightRouter(service: InsightService | null, options: Ins
     ));
   }));
 
+  // Owner-scoped improvement reads/writes share the same trusted identity as
+  // `/overview` and `/trend`: the verified actor (`resolvePrincipal` when a host
+  // wires it, otherwise the ingress-trusted headers / dev fallback). Listing uses
+  // `resolveOwnerUserId`, but create / detail / handoff / handled / reject /
+  // self-repair-handoff / update previously called `resolveUserId` directly, so a
+  // logged-in browser session carrying only the verified SSO cookie (no identity
+  // header) could list improvements yet got 401 opening a detail — or on
+  // create/update — because the detail path ignored the verifier. Resolving all of
+  // them through `resolveVerifiedActor` keeps the read/write identity consistent.
   router.post("/improvements", asyncHandler(async (req, res) => {
-    const actorUserId = resolveUserId(req);
+    const { userId: actorUserId, isAdmin } = await resolveVerifiedActor(req, options);
     const body = bodyRecord(req);
     const requestedOwnerUserId = normalizeString(body.ownerUserId, "ownerUserId", { max: 128 });
-    if (requestedOwnerUserId && requestedOwnerUserId !== actorUserId && !req.isAdmin) {
+    if (requestedOwnerUserId && requestedOwnerUserId !== actorUserId && !isAdmin) {
       throw new InsightUnauthorizedError("只有管理员可以为其他用户创建改进项");
     }
     const ownerUserId = requestedOwnerUserId || actorUserId;
     const requestedSourceUserId = normalizeString(body.sourceOwnerUserId, "sourceOwnerUserId", { max: 128 });
-    if (requestedSourceUserId && requestedSourceUserId !== actorUserId && !req.isAdmin) {
+    if (requestedSourceUserId && requestedSourceUserId !== actorUserId && !isAdmin) {
       throw new InsightUnauthorizedError("只有管理员可以使用其他用户的失败任务创建改进项");
     }
     const sourceUserId = requestedSourceUserId || ownerUserId;
@@ -1091,13 +1100,13 @@ export function createInsightRouter(service: InsightService | null, options: Ins
       actorUserId,
       ownerUserId,
       sourceUserId,
-      sourceType: req.isAdmin && (requestedOwnerUserId || requestedSourceUserId) ? "ADMIN_SELECTED" : "USER_SELECTED",
+      sourceType: isAdmin && (requestedOwnerUserId || requestedSourceUserId) ? "ADMIN_SELECTED" : "USER_SELECTED",
     }, idempotencyKey, body);
     res.status(result.created ? 201 : 200).json(result.improvement);
   }));
 
   router.post("/improvements/batch", asyncHandler(async (req, res) => {
-    const actorUserId = resolveUserId(req);
+    const { userId: actorUserId, isAdmin } = await resolveVerifiedActor(req, options);
     const body = bodyRecord(req);
     if (!Array.isArray(body.items) || body.items.length === 0 || body.items.length > 50) {
       throw new InsightValidationError("items 必须包含 1 到 50 个改进项");
@@ -1109,12 +1118,12 @@ export function createInsightRouter(service: InsightService | null, options: Ins
     const items = body.items.map((raw, index) => {
       const item = asRecord(raw, `items[${index}]`);
       const requestedOwnerUserId = normalizeString(item.ownerUserId, `items[${index}].ownerUserId`, { max: 128 });
-      if (requestedOwnerUserId && requestedOwnerUserId !== actorUserId && !req.isAdmin) {
+      if (requestedOwnerUserId && requestedOwnerUserId !== actorUserId && !isAdmin) {
         throw new InsightUnauthorizedError("只有管理员可以为其他用户创建改进项");
       }
       const ownerUserId = requestedOwnerUserId || actorUserId;
       const requestedSourceUserId = normalizeString(item.sourceOwnerUserId, `items[${index}].sourceOwnerUserId`, { max: 128 });
-      if (requestedSourceUserId && requestedSourceUserId !== actorUserId && !req.isAdmin) {
+      if (requestedSourceUserId && requestedSourceUserId !== actorUserId && !isAdmin) {
         throw new InsightUnauthorizedError("只有管理员可以使用其他用户的失败任务创建改进项");
       }
       const sourceUserId = requestedSourceUserId || ownerUserId;
@@ -1123,7 +1132,7 @@ export function createInsightRouter(service: InsightService | null, options: Ins
           actorUserId,
           ownerUserId,
           sourceUserId,
-          sourceType: req.isAdmin && (requestedOwnerUserId || requestedSourceUserId)
+          sourceType: isAdmin && (requestedOwnerUserId || requestedSourceUserId)
             ? "ADMIN_SELECTED" as const
             : "USER_SELECTED" as const,
         },
@@ -1400,21 +1409,21 @@ export function createInsightRouter(service: InsightService | null, options: Ins
 
   router.get("/improvements/:improvementId", asyncHandler(async (req, res) => {
     res.json(await requireService(service).getImprovement(
-      resolveUserId(req),
+      (await resolveVerifiedActor(req, options)).userId,
       parseImprovementId(req.params.improvementId),
     ));
   }));
 
   router.get("/improvements/:improvementId/handoff", asyncHandler(async (req, res) => {
     res.json(await requireService(service).getImprovementHandoff(
-      resolveUserId(req),
+      (await resolveVerifiedActor(req, options)).userId,
       parseImprovementId(req.params.improvementId),
     ));
   }));
 
   router.post("/improvements/:improvementId/handled", asyncHandler(async (req, res) => {
     res.json(await requireService(service).markImprovementHandled(
-      resolveUserId(req),
+      (await resolveVerifiedActor(req, options)).userId,
       parseImprovementId(req.params.improvementId),
       bodyRecord(req),
     ));
@@ -1422,7 +1431,7 @@ export function createInsightRouter(service: InsightService | null, options: Ins
 
   router.post("/improvements/:improvementId/reject", asyncHandler(async (req, res) => {
     res.json(await requireService(service).rejectImprovement(
-      resolveUserId(req),
+      (await resolveVerifiedActor(req, options)).userId,
       parseImprovementId(req.params.improvementId),
       bodyRecord(req),
     ));
@@ -1430,7 +1439,7 @@ export function createInsightRouter(service: InsightService | null, options: Ins
 
   router.post("/improvements/:improvementId/self-repair-handoff", asyncHandler(async (req, res) => {
     res.json(await requireService(service).recordSelfRepairHandoff(
-      resolveUserId(req),
+      (await resolveVerifiedActor(req, options)).userId,
       parseImprovementId(req.params.improvementId),
       bodyRecord(req),
     ));
@@ -1438,7 +1447,7 @@ export function createInsightRouter(service: InsightService | null, options: Ins
 
   router.patch("/improvements/:improvementId", asyncHandler(async (req, res) => {
     res.json(await requireService(service).updateImprovement(
-      resolveUserId(req),
+      (await resolveVerifiedActor(req, options)).userId,
       parseImprovementId(req.params.improvementId),
       bodyRecord(req),
     ));

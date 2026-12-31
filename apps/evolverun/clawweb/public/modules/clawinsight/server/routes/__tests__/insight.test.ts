@@ -222,6 +222,37 @@ function requestWithHost(path: string, headers: Record<string, string>): Promise
   return requestWithHostAt(baseUrl, path, headers);
 }
 
+// Variant of `requestWithHostAt` for non-GET methods with a request body, so the
+// improvements create/update flows can be driven through a non-loopback Host with
+// only the SSO cookie (the identity-conflict case `fetch` cannot express because it
+// forbids overriding the `Host` header).
+function requestWithHostMethod(
+  targetBaseUrl: string,
+  method: string,
+  path: string,
+  headers: Record<string, string>,
+  body?: string,
+): Promise<{ status: number | undefined; body: Record<string, unknown> }> {
+  const url = new URL(`${targetBaseUrl}${path}`);
+  return new Promise((resolve, reject) => {
+    const request = httpRequest(
+      { hostname: url.hostname, port: url.port, path: url.pathname + url.search, method, headers },
+      (response) => {
+        const chunks: Buffer[] = [];
+        response.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
+        response.once("end", () => {
+          const text = Buffer.concat(chunks).toString("utf8");
+          let parsed: Record<string, unknown> = {};
+          try { parsed = text ? (JSON.parse(text) as Record<string, unknown>) : {}; } catch { parsed = {}; }
+          resolve({ status: response.statusCode, body: parsed });
+        });
+      },
+    );
+    request.once("error", reject);
+    request.end(body);
+  });
+}
+
 
 async function withIsolatedFixture(
   mutate: (fixtureRoot: string) => Promise<void>,
@@ -1739,6 +1770,91 @@ describe("Insight Center local contract", () => {
       });
       expect(response.status).toBe(200);
     }, { legacyAdminFlag: false });
+  });
+
+  it("serves improvement list, detail, create and update through one verified SSO identity", async () => {
+    // The owner-scoped improvement read/write endpoints must share one trusted
+    // identity, the verified actor — like `/overview` and `/trend`. A logged-in
+    // browser session carrying only a verified SSO cookie (no identity header,
+    // non-loopback Host) could list improvements but got 401 opening a detail,
+    // and on create/update, because the detail path called `resolveUserId`
+    // (ingress headers only) instead of the verifier. They now all resolve
+    // through the verifier, so the same verified cookie reaches every read/write.
+    await withVerifierServer(createTestVerifier(), async (verifierBaseUrl) => {
+      const verified = (extra: Record<string, string> = {}) => ({
+        Host: "clawweb.example.test",
+        cookie: cookieHeader(["IAM_TOKEN", signedIamToken({ sno: "100001", sub: "Example.User" })]),
+        ...extra,
+      });
+      const forged = (extra: Record<string, string> = {}) => ({
+        Host: "clawweb.example.test",
+        cookie: cookieHeader(["IAM_TOKEN", iamToken({ sno: "100001", sub: "Example.User" })]),
+        ...extra,
+      });
+
+      // List reaches the service through the verified identity (200, own scope),
+      // not 401; a forged cookie is unauthenticated.
+      const list = await requestWithHostAt(verifierBaseUrl, "/api/insight/v1/improvements", verified());
+      expect(list.status).toBe(200);
+      expect(list.body).toMatchObject({ items: [] });
+      const listForged = await requestWithHostAt(verifierBaseUrl, "/api/insight/v1/improvements", forged());
+      expect(listForged.status).toBe(401);
+      expect((listForged.body as { code?: string }).code).toBe("UNAUTHORIZED");
+
+      // Detail no longer 401s on the missing identity header: the verified
+      // identity reaches the lookup, which 404s for an absent improvement. A
+      // forged cookie stays 401 at the auth gate, before the lookup.
+      const detail = await requestWithHostAt(verifierBaseUrl, "/api/insight/v1/improvements/9999999", verified());
+      expect(detail.status).toBe(404);
+      expect((detail.body as { code?: string }).code).toBe("NOT_FOUND");
+      const detailForged = await requestWithHostAt(verifierBaseUrl, "/api/insight/v1/improvements/9999999", forged());
+      expect(detailForged.status).toBe(401);
+      expect((detailForged.body as { code?: string }).code).toBe("UNAUTHORIZED");
+
+      // Create reaches the service (validation 400 for the missing required
+      // botId/title, not an identity 401); a forged cookie is rejected at 401.
+      const create = await requestWithHostMethod(
+        verifierBaseUrl,
+        "POST",
+        "/api/insight/v1/improvements",
+        verified({ "Content-Type": "application/json", "Idempotency-Key": "verified-improvement-create-1" }),
+        JSON.stringify({}),
+      );
+      expect(create.status).toBe(400);
+      expect((create.body as { code?: string }).code).toBe("INVALID_ARGUMENT");
+      const createForged = await requestWithHostMethod(
+        verifierBaseUrl,
+        "POST",
+        "/api/insight/v1/improvements",
+        forged({ "Content-Type": "application/json", "Idempotency-Key": "verified-improvement-create-2" }),
+        JSON.stringify({}),
+      );
+      expect(createForged.status).toBe(401);
+      expect((createForged.body as { code?: string }).code).toBe("UNAUTHORIZED");
+
+      // Update reaches the service (validation 400 for the missing title,
+      // not an identity 401); a forged cookie is rejected at 401. `version` is the
+      // only field present, which fails the "at least one of title/userGuidance/
+      // status" rule before any lookup.
+      const update = await requestWithHostMethod(
+        verifierBaseUrl,
+        "PATCH",
+        "/api/insight/v1/improvements/9999999",
+        verified({ "Content-Type": "application/json" }),
+        JSON.stringify({ version: 1 }),
+      );
+      expect(update.status).toBe(400);
+      expect((update.body as { code?: string }).code).toBe("INVALID_ARGUMENT");
+      const updateForged = await requestWithHostMethod(
+        verifierBaseUrl,
+        "PATCH",
+        "/api/insight/v1/improvements/9999999",
+        forged({ "Content-Type": "application/json" }),
+        JSON.stringify({ version: 1 }),
+      );
+      expect(updateForged.status).toBe(401);
+      expect((updateForged.body as { code?: string }).code).toBe("UNAUTHORIZED");
+    });
   });
 
 
