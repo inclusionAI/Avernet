@@ -195,32 +195,18 @@ class RunnerTests(unittest.TestCase):
             with patch('adapters.local.config.__file__', str(root / 'scripts/config.py')), patch('adapters.local.config.shutil.which', return_value='/bin/tool'), patch('adapters.local.config.subprocess.check_output', return_value='v20.19.0'):
                 with self.assertRaisesRegex(ValueError, 'Node.js'): load_local_config(model)
 
-    def test_bot_stop_failure_prevents_stable_evidence(self):
+    def test_group_cleanup_attempted_even_when_bot_stop_fails(self):
         with tempfile.TemporaryDirectory() as d, patch('adapters.local.runtime.LocalServices'):
             runtime = LocalRuntime({}, BENCH / 'profiles', FileOutput(d))
             runtime.team = MagicMock(); runtime.client = MagicMock()
             runtime.gid = 'g'; runtime.sid = 'g:s'
-            runtime.session = {'status': 'completed'}
             runtime.team.command.side_effect = RuntimeError('stop failed')
             boundary = runtime.quiesce('timeout')
-            runtime.client.call.assert_not_called()
+            runtime.client.call.assert_called_once()
             self.assertFalse(boundary['evidence_stable'])
-            self.assertTrue(boundary['session_terminal'])
+            self.assertTrue(boundary['group_terminated'])
             with self.assertRaises(RuntimeError): runtime.release()
             runtime.services.stop.assert_called_once()
-
-    def test_group_cleanup_uses_observed_session_status_without_writes(self):
-        for status, terminal in [('running', False), ('completed', True)]:
-            with self.subTest(status=status), tempfile.TemporaryDirectory() as d, patch('adapters.local.runtime.LocalServices'):
-                runtime = LocalRuntime({}, BENCH / 'profiles', FileOutput(d))
-                runtime.team = MagicMock()
-                runtime.client = MagicMock()
-                runtime.gid, runtime.sid = 'g', 'g:s'
-                runtime.session = {'status': status}
-                self.assertEqual(runtime.quiesce(status)['evidence_stable'], terminal)
-                self.assertEqual(runtime.release()['resources_released'], terminal)
-                runtime.client.call.assert_not_called()
-                runtime.team.command.assert_called_once_with('stop')
 
     def test_uncertain_group_creation_never_claims_clean_release(self):
         with tempfile.TemporaryDirectory() as d, patch('adapters.local.runtime.LocalServices'):
