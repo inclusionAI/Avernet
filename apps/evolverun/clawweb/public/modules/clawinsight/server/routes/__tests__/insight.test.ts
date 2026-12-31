@@ -1772,6 +1772,60 @@ describe("Insight Center local contract", () => {
     }, { legacyAdminFlag: false });
   });
 
+  it("routes admin review / maintenance endpoints through the verified principal (SSO-cookie-only admin reaches /admin/*, non-admin and forged stay 401)", async () => {
+    // The admin review / maintenance routes (`requireAdmin` / `requireAdminMaintenance`)
+    // previously kept `resolveUserId` + the cookie-derived `req.isAdmin`, so an admin
+    // carrying only a server-verified SSO cookie (no ingress identity header, non
+    // loopback) was unauthenticated on `/admin/*` — the same 401 class already fixed
+    // for the improvement read/write paths — and the admin gate still trusted an
+    // unsigned cookie. They now resolve through `resolveVerifiedActor`, so the
+    // verifier's `isAdmin` governs the gate: a verified admin reaches `/admin/*` on
+    // a production cookie-only session, a verified non-admin is 401, and forged /
+    // anonymous cookies stay 401 (never the legacy `req.isAdmin`).
+    await withVerifierServer(createTestVerifier(), async (verifierBaseUrl) => {
+      const admin = await requestWithHostAt(
+        verifierBaseUrl,
+        "/api/insight/v1/admin/improvements?pageSize=20",
+        {
+          Host: "clawweb.example.test",
+          cookie: cookieHeader(["IAM_TOKEN", signedIamToken({ sno: VERIFIER_ADMIN_SNO, sub: "Admin.User" })]),
+        },
+      );
+      expect(admin.status).toBe(200);
+      expect(Array.isArray((admin.body as { items?: unknown }).items)).toBe(true);
+
+      const nonAdmin = await requestWithHostAt(
+        verifierBaseUrl,
+        "/api/insight/v1/admin/improvements?pageSize=20",
+        {
+          Host: "clawweb.example.test",
+          cookie: cookieHeader(["IAM_TOKEN", signedIamToken({ sno: "100001", sub: "Example.User" })]),
+        },
+      );
+      expect(nonAdmin.status).toBe(401);
+      expect((nonAdmin.body as { code?: string }).code).toBe("UNAUTHORIZED");
+
+      const forged = await requestWithHostAt(
+        verifierBaseUrl,
+        "/api/insight/v1/admin/improvements?pageSize=20",
+        {
+          Host: "clawweb.example.test",
+          cookie: cookieHeader(["IAM_TOKEN", iamToken({ sno: VERIFIER_ADMIN_SNO })]),
+        },
+      );
+      expect(forged.status).toBe(401);
+      expect((forged.body as { code?: string }).code).toBe("UNAUTHORIZED");
+
+      const noCookie = await requestWithHostAt(
+        verifierBaseUrl,
+        "/api/insight/v1/admin/improvements?pageSize=20",
+        { Host: "clawweb.example.test" },
+      );
+      expect(noCookie.status).toBe(401);
+      expect((noCookie.body as { code?: string }).code).toBe("UNAUTHORIZED");
+    }, { legacyAdminFlag: true });
+  });
+
   it("resolves the verified actor once per /trend request, not once for the admin flag and again for the scope", async () => {
     // `/trend` needs the verified actor both for the own-vs-global scope and for
     // the `includeAdminMetrics` flag. The route must resolve the verifier a single

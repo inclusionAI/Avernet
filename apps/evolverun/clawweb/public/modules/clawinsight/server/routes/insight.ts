@@ -361,16 +361,31 @@ function normalizeCleanupScope(body: Record<string, unknown>): InsightFailureTas
   };
 }
 
-function requireAdminMaintenance(req: Request): string {
-  const actorUserId = resolveUserId(req);
-  if (!req.isAdmin) throw new InsightUnauthorizedError("只有管理员可以清理失败任务数据");
-  return actorUserId;
+/** Resolve the actor for an admin review / maintenance route and enforce the
+ * admin gate on the **verified** principal. Owner-scoped reads/writes already
+ * resolve through `resolveVerifiedActor`; these admin-only routes previously
+ * still called `resolveUserId` + the cookie-derived `req.isAdmin`, so an admin
+ * carrying only a server-verified SSO cookie (no ingress identity header) was
+ * unauthenticated on `/admin/*` (a 401 the same class of bug as the improvement
+ * detail path), and the admin gate still trusted unsigned-cookie `req.isAdmin`.
+ * Routing them through `resolveVerifiedActor` keeps the single identity
+ * contract across every Insight endpoint: the verifier's `isAdmin` governs the
+ * gate, and the default startup path (no verifier wired) keeps its identical
+ * `resolveUserId` + `req.isAdmin === true` behavior. */
+async function requireAdminMaintenance(req: Request, options: InsightRouterOptions): Promise<string> {
+  const actor = await resolveVerifiedActor(req, options);
+  if (!actor.isAdmin) throw new InsightUnauthorizedError("只有管理员可以清理失败任务数据");
+  return actor.userId;
 }
 
-function requireAdmin(req: Request, message = "只有管理员可以执行该操作"): string {
-  const actorUserId = resolveUserId(req);
-  if (!req.isAdmin) throw new InsightUnauthorizedError(message);
-  return actorUserId;
+async function requireAdmin(
+  req: Request,
+  options: InsightRouterOptions,
+  message = "只有管理员可以执行该操作",
+): Promise<string> {
+  const actor = await resolveVerifiedActor(req, options);
+  if (!actor.isAdmin) throw new InsightUnauthorizedError(message);
+  return actor.userId;
 }
 
 function authorizeAgent(req: Request, options: InsightRouterOptions, scope: string): string {
@@ -731,14 +746,14 @@ export function createInsightRouter(service: InsightService | null, options: Ins
   }));
 
   router.post("/admin/failure-tasks/cleanup/preview", asyncHandler(async (req, res) => {
-    requireAdminMaintenance(req);
+    await requireAdminMaintenance(req, options);
     const scope = normalizeCleanupScope(bodyRecord(req));
     const result = await requireInternalWriter(options).previewCleanup(scope);
     res.json({ success: true, data: { ...result, botIds: scope.botIds ?? null, sourceDt: scope.sourceDt ?? null } });
   }));
 
   router.post("/admin/failure-tasks/cleanup/execute", asyncHandler(async (req, res) => {
-    const actorUserId = requireAdminMaintenance(req);
+    const actorUserId = await requireAdminMaintenance(req, options);
     const scope = normalizeCleanupScope(bodyRecord(req));
     const result = await requireInternalWriter(options).cleanup(scope);
     console.info(
@@ -1169,7 +1184,7 @@ export function createInsightRouter(service: InsightService | null, options: Ins
   }));
 
   router.get("/admin/improvements", asyncHandler(async (req, res) => {
-    requireAdmin(req, "只有管理员可以查看全部改进项");
+    await requireAdmin(req, options, "只有管理员可以查看全部改进项");
     res.json(await requireService(service).listAdminImprovements({
       ownerUserId: stringValue(req.query.ownerUserId),
       botId: stringValue(req.query.botId),
@@ -1182,14 +1197,14 @@ export function createInsightRouter(service: InsightService | null, options: Ins
   }));
 
   router.get("/admin/improvements/:improvementId", asyncHandler(async (req, res) => {
-    requireAdmin(req, "只有管理员可以查看全部改进项详情");
+    await requireAdmin(req, options, "只有管理员可以查看全部改进项详情");
     res.json(await requireService(service).getAdminImprovement(
       parseImprovementId(req.params.improvementId),
     ));
   }));
 
   router.get("/admin/governance/rule-evolution", asyncHandler(async (req, res) => {
-    requireAdmin(req, "只有管理员可以查看规则进化建议");
+    await requireAdmin(req, options, "只有管理员可以查看规则进化建议");
     if (!options.ruleEvolutionService) throw new InsightDataNotReadyError("规则进化服务不可用");
     const status = stringValue(req.query.status)?.toUpperCase();
     if (status && !["PENDING", "APPROVED", "REJECTED"].includes(status)) {
@@ -1199,7 +1214,7 @@ export function createInsightRouter(service: InsightService | null, options: Ins
   }));
 
   router.post("/admin/governance/rule-evolution/:proposalId/review", asyncHandler(async (req, res) => {
-    const actorUserId = requireAdmin(req, "只有管理员可以审核规则进化建议");
+    const actorUserId = await requireAdmin(req, options, "只有管理员可以审核规则进化建议");
     if (!options.ruleEvolutionService) throw new InsightDataNotReadyError("规则进化服务不可用");
     const result = await options.ruleEvolutionService.review(
       actorUserId,
@@ -1210,7 +1225,7 @@ export function createInsightRouter(service: InsightService | null, options: Ins
   }));
 
   router.post("/admin/improvements/:improvementId/review", asyncHandler(async (req, res) => {
-    const actorUserId = requireAdmin(req, "只有管理员可以审核治理 Action");
+    const actorUserId = await requireAdmin(req, options, "只有管理员可以审核治理 Action");
     const body = bodyRecord(req);
     const insightService = requireService(service);
     const decision = String(body.decision ?? "").trim().toUpperCase();
@@ -1330,7 +1345,7 @@ export function createInsightRouter(service: InsightService | null, options: Ins
   }));
 
   router.post("/admin/improvements/:improvementId/force-resolved", asyncHandler(async (req, res) => {
-    const actorUserId = requireAdmin(req, "只有管理员可以强制推进改进项验收");
+    const actorUserId = await requireAdmin(req, options, "只有管理员可以强制推进改进项验收");
     const body = bodyRecord(req);
     res.json({ improvement: await requireService(service).recordForcedVerificationResult({
       ...body,
@@ -1341,7 +1356,7 @@ export function createInsightRouter(service: InsightService | null, options: Ins
   }));
 
   router.post("/admin/improvements/:improvementId/handled", asyncHandler(async (req, res) => {
-    const actorUserId = requireAdmin(req, "只有管理员可以推进改进项验收");
+    const actorUserId = await requireAdmin(req, options, "只有管理员可以推进改进项验收");
     res.json(await requireService(service).markAdminImprovementHandled(
       actorUserId,
       parseImprovementId(req.params.improvementId),
@@ -1350,7 +1365,7 @@ export function createInsightRouter(service: InsightService | null, options: Ins
   }));
 
   router.post("/admin/improvements/:improvementId/reject", asyncHandler(async (req, res) => {
-    const actorUserId = requireAdmin(req, "只有管理员可以驳回改进项");
+    const actorUserId = await requireAdmin(req, options, "只有管理员可以驳回改进项");
     res.json(await requireService(service).rejectAdminImprovement(
       actorUserId,
       parseImprovementId(req.params.improvementId),
@@ -1359,7 +1374,7 @@ export function createInsightRouter(service: InsightService | null, options: Ins
   }));
 
   router.post("/admin/improvements/:improvementId/reopen", asyncHandler(async (req, res) => {
-    const actorUserId = requireAdmin(req, "只有管理员可以恢复改进项");
+    const actorUserId = await requireAdmin(req, options, "只有管理员可以恢复改进项");
     res.json(await requireService(service).reopenAdminImprovement(
       actorUserId,
       parseImprovementId(req.params.improvementId),
