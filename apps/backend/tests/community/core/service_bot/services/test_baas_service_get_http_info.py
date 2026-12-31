@@ -142,14 +142,21 @@ def test_get_http_info_binding_not_found_raises(baas_service, fake_binding_repo)
 
 
 def test_get_http_info_404_raises(baas_service, http, caplog):
-    """Unstructured 404 -> raise generic BaasServiceError (not BaasBotNotFoundError) and log ERROR."""
-    http.set_response("get", _err_resp(404, {"error": "bot_not_found", "message": "Bot not found"}))
+    """Unstructured 404 -> raise generic BaasServiceError without logging or leaking response body."""
+    sentinel = "dummy-unstructured-404-body-sentinel"
+    http.set_response(
+        "get",
+        _err_resp(404, {"error": "bot_not_found", "message": sentinel}),
+    )
 
     with caplog.at_level(logging.INFO):
         with pytest.raises(BaasServiceError, match="404") as caught:
             baas_service.get_http_info(bind_id=42, port=20010, path="/x")
     assert type(caught.value) is BaasServiceError
+    assert caught.value.__cause__ is None
+    assert sentinel not in str(caught.value)
     assert any(r.levelno == logging.ERROR for r in caplog.records)
+    assert sentinel not in caplog.text
 
 
 @pytest.mark.parametrize(

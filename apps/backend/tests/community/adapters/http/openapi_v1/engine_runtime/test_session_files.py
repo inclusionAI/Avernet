@@ -1136,6 +1136,7 @@ def test_baas_not_ready_http_info_returns_enveloped_409_across_session_file_rout
     assert body["code"] == 409000
     assert body["message"] == "Bot device is not ready"
     assert body["data"] is None
+    assert "Traceback (most recent call last):" in caplog.text
     for marker in ("dummy-offline-marker", "dummy-not-found-marker"):
         assert marker not in response.text
         assert marker not in caplog.text
@@ -1179,9 +1180,46 @@ def test_baas_transient_http_info_returns_enveloped_502_across_session_file_rout
     assert body["code"] == 502000
     assert body["message"] == "Engine service error"
     assert body["data"] is None
+    assert "Traceback (most recent call last):" in caplog.text
     for marker in ("dummy-baas-502-upstream", "dummy-baas-timeout-detail"):
         assert marker not in response.text
         assert marker not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("method", "suffix"),
+    [
+        pytest.param("GET", "", id="list"),
+        pytest.param("DELETE", "/sr_1", id="delete"),
+        pytest.param("GET", "/sr_1/content", id="content"),
+    ],
+)
+def test_baas_unstructured_404_returns_enveloped_502_without_leaking_body(
+    client, runtime_bindings, caplog, method, suffix,
+):
+    from agentclaw.community.plugins.local.http_client import LocalHttpClient
+
+    sentinel = "dummy-unstructured-404-session-files-sentinel"
+    baas_http = LocalHttpClient(base_url="http://baas.fake")
+    baas_http.set_response(
+        "get",
+        _baas_http_error_response(404, {"error": "unknown_not_found", "message": sentinel}),
+    )
+    general_http = LocalHttpClient(base_url="")
+    _wire_baas_backed_session_files(
+        client, runtime_bindings, baas_http=baas_http, general_http=general_http
+    )
+
+    with caplog.at_level("INFO"):
+        response = client.request(method, _base() + suffix)
+
+    body = fails(response, 502)
+    assert body["code"] == 502000
+    assert body["message"] == "Engine service error"
+    assert body["data"] is None
+    assert "Traceback (most recent call last):" in caplog.text
+    assert sentinel not in response.text
+    assert sentinel not in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -1238,8 +1276,56 @@ def test_direct_adapter_timeout_returns_enveloped_504_across_session_file_routes
     assert body["code"] == 504000
     assert body["message"] == "Engine request timed out"
     assert body["data"] is None
+    assert "Traceback (most recent call last):" in caplog.text
     for marker in (dummy_auth, dummy_timeout_detail):
         assert marker not in response.text
         assert marker not in caplog.text
     if suffix == "/sr_1/content":
         async_client.aclose.assert_awaited_once()
+
+
+def test_direct_adapter_returned_504_on_content_returns_enveloped_504_and_closes_stream_and_client(
+    client, runtime_bindings, caplog, monkeypatch,
+):
+    import httpx
+    from unittest.mock import AsyncMock, MagicMock
+    from agentclaw.community.plugins.local.http_client import LocalHttpClient
+
+    dummy_auth = "dummy-proxypass-credential"
+    sentinel = "dummy-adapter-504-body-sentinel"
+    adapter_url = "https://adapter.internal/proxypass/target/api/session-files/sr_1/content"
+    baas_http = LocalHttpClient(base_url="http://baas.fake")
+    baas_http.set_response("get", _baas_http_ok_response(adapter_url, dummy_auth))
+    general_http = LocalHttpClient(base_url="")
+
+    stream_response = MagicMock()
+    stream_response.status_code = 504
+    stream_response.headers = {"x-internal-error": sentinel}
+    stream_response.aclose = AsyncMock()
+
+    async_client = MagicMock()
+    async_client.build_request.return_value = httpx.Request("GET", adapter_url)
+    async_client.send = AsyncMock(return_value=stream_response)
+    async_client.aclose = AsyncMock()
+    monkeypatch.setattr(
+        "agentclaw.community.plugins.community.device_adapter_transport.httpx.AsyncClient",
+        lambda **_kwargs: async_client,
+    )
+
+    _wire_baas_backed_session_files(
+        client, runtime_bindings, baas_http=baas_http, general_http=general_http
+    )
+
+    with caplog.at_level("INFO"):
+        response = client.get(_base() + "/sr_1/content")
+
+    body = fails(response, 504)
+    assert body["code"] == 504000
+    assert body["message"] == "Engine request timed out"
+    assert body["data"] is None
+    assert "Traceback (most recent call last):" in caplog.text
+    for marker in (dummy_auth, sentinel):
+        assert marker not in response.text
+        assert marker not in caplog.text
+    stream_response.aclose.assert_awaited_once()
+    async_client.aclose.assert_awaited_once()

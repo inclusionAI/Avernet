@@ -4482,13 +4482,18 @@ class BaasService:  # pragma: no cover
                     f"BaaS HTTP connection resolution unavailable: {e.response.status_code}"
                 ) from e
             logger.error(
-                f"[BaasService.get_http_info] {_sanitize_baas_error_text(e.response.status_code, e.response.text)}"
+                "[BaasService.get_http_info] BaaS API error: "
+                "status=%s bind_id=%s device_id=%s tenant=%s port=%s path=%s",
+                e.response.status_code,
+                bind_id,
+                device_id,
+                effective_tenant,
+                port,
+                path,
             )
             raise BaasServiceError(
-                _sanitize_baas_error_text(
-                    e.response.status_code, e.response.text
-                )
-            )
+                f"BaaS API error: {e.response.status_code}"
+            ) from None
         except httpx.RequestError as e:
             raise BaasTransientServiceError(
                 f"Failed to get http info: {type(e).__name__}"

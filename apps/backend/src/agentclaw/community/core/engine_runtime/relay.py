@@ -466,11 +466,11 @@ stage.resolve_stage_bind_id`'s rule, shared with the connection service so a
             raise EngineUpstreamError(
                 f"engine returned HTTP {exc.status_code} for {path}"
             ) from exc
-        except DeviceAdapterNotReadyError as exc:
+        except DeviceAdapterNotReadyError:
             raise EngineDeviceNotReadyError(
                 f"device not ready for {path}"
-            ) from exc
-        except ValueError as exc:
+            ) from None
+        except ValueError:
             # The transport contract documents a bare ``ValueError`` for
             # transport/HTTP failure in the production implementation, and
             # ``httpx``'s ``.json()`` raises ``JSONDecodeError`` — itself a
@@ -482,8 +482,10 @@ stage.resolve_stage_bind_id`'s rule, shared with the connection service so a
             # device. Both are upstream failures: 502.
             #
             # Listed after the three specific subclasses above, which are also
-            # ``ValueError``s and must keep their own meanings.
-            raise EngineUpstreamError(f"engine transport failed for {path}") from exc
+            # ``ValueError``s and must keep their own meanings. Suppress cause
+            # chaining so raw upstream text cannot reach formatted public
+            # error tracebacks.
+            raise EngineUpstreamError(f"engine transport failed for {path}") from None
 
     # ── normalisation ─────────────────────────────────────────────────────
 

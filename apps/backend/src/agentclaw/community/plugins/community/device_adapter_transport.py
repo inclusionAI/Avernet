@@ -151,12 +151,12 @@ class CommunityDeviceAdapterTransport(DeviceAdapterTransport):
             if isinstance(exc, httpx.TimeoutException):
                 raise DeviceAdapterTimeoutError(
                     f"Adapter request timed out: {method} {path}"
-                ) from exc
+                ) from None
             raise ValueError(
                 f"Failed to connect to adapter (exc_type={type(exc).__name__})"
-            ) from exc
+            ) from None
         except BaasServiceError as exc:
-            raise _map_baas_error(exc) from exc
+            raise _map_baas_error(exc) from None
 
     async def invoke_multipart(
         self,
@@ -205,12 +205,12 @@ class CommunityDeviceAdapterTransport(DeviceAdapterTransport):
             if isinstance(exc, httpx.TimeoutException):
                 raise DeviceAdapterTimeoutError(
                     f"Adapter request timed out: POST {path}"
-                ) from exc
+                ) from None
             raise ValueError(
                 f"Failed to connect to adapter (exc_type={type(exc).__name__})"
-            ) from exc
+            ) from None
         except BaasServiceError as exc:
-            raise _map_baas_error(exc) from exc
+            raise _map_baas_error(exc) from None
 
     async def stream(
         self,
@@ -250,12 +250,12 @@ class CommunityDeviceAdapterTransport(DeviceAdapterTransport):
             if isinstance(exc, httpx.TimeoutException):
                 raise DeviceAdapterTimeoutError(
                     f"Adapter stream timed out: {method} {path}"
-                ) from exc
+                ) from None
             raise ValueError(
                 f"Failed to open adapter stream (exc_type={type(exc).__name__})"
-            ) from exc
+            ) from None
         except BaasServiceError as exc:
-            raise _map_baas_error(exc) from exc
+            raise _map_baas_error(exc) from None
 
         closed = False
 

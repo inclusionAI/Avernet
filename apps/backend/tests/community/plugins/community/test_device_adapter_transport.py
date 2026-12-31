@@ -269,7 +269,7 @@ def test_transport_maps_baas_not_ready_errors_without_leaking_text(
     assert f"exc_type={expected_exc_type}" in str(caught.value)
     assert "dummy-" not in str(caught.value)
     assert "NO_ACTIVE_DEVICES" not in str(caught.value)
-    assert caught.value.__cause__ is baas_error
+    assert caught.value.__cause__ is None
 
 
 @pytest.mark.parametrize("method_name", ["invoke", "invoke_multipart", "stream"])
@@ -307,7 +307,7 @@ def test_transport_maps_baas_transient_and_generic_errors_to_sanitized_value_err
     assert not isinstance(caught.value, DeviceAdapterNotReadyError)
     assert f"exc_type={expected_exc_type}" in str(caught.value)
     assert "dummy-" not in str(caught.value)
-    assert caught.value.__cause__ is baas_error
+    assert caught.value.__cause__ is None
 
 
 @pytest.mark.parametrize("method_name", ["invoke", "invoke_multipart", "stream"])
@@ -343,6 +343,7 @@ def test_transport_sanitizes_direct_connect_errors(method_name):
     assert type(caught.value) is ValueError
     assert "exc_type=ConnectError" in str(caught.value)
     assert raw_detail not in str(caught.value)
+    assert caught.value.__cause__ is None
     if method_name == "stream":
         async_client.aclose.assert_awaited_once()
 
@@ -366,7 +367,7 @@ def test_invoke_multipart_maps_timeout(timeout):
                 {"binding_id": 1}, "/upload", files={}, data={}, timeout=timeout
             )
         )
-    assert isinstance(caught.value.__cause__, httpx.ReadTimeout)
+    assert caught.value.__cause__ is None
 
 
 def test_invoke_multipart_maps_http_504_to_timeout_error():
@@ -409,7 +410,7 @@ def test_stream_maps_timeout_and_closes_client(timeout):
         asyncio.run(
             transport.stream({"binding_id": 1}, "POST", "/stream", timeout=timeout)
         )
-    assert isinstance(caught.value.__cause__, httpx.ReadTimeout)
+    assert caught.value.__cause__ is None
     client.aclose.assert_awaited_once()
 
 
