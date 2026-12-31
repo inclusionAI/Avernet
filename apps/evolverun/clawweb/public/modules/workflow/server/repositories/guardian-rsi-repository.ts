@@ -220,9 +220,41 @@ export class GuardianRsiRepository {
       byResolution.set(episode.resolution, resolution);
     }
     const settledEpisodes = episodes.filter((episode) => episode.phase === "settled");
+    const metricEligibleSettledEpisodes = settledEpisodes.filter((episode) => episode.resolution !== "analysis-degraded");
     const failed = settledEpisodes.filter((episode) => episode.resolution === "failed").length;
     const rescued = settledEpisodes.filter((episode) => episode.resolution === "rescued").length;
     const applicableSettled = rescued + failed;
+
+    // Recurrence is deliberately conservative: only a strictly later createdAt
+    // in this query's selected range counts, and the workflow/signature pair is
+    // matched exactly. Episodes sharing a timestamp are not ordered guesses.
+    const settledByTime = new Map<number, GuardianRepairEpisode[]>();
+    for (const episode of metricEligibleSettledEpisodes) {
+      const group = settledByTime.get(episode.createdAt) ?? [];
+      group.push(episode);
+      settledByTime.set(episode.createdAt, group);
+    }
+    const laterWorkflowSignatures = new Set<string>();
+    let failureSignatureRecurrenceNumerator = 0;
+    for (const createdAt of [...settledByTime.keys()].sort((a, b) => b - a)) {
+      const group = settledByTime.get(createdAt) ?? [];
+      for (const episode of group) {
+        if (episode.resolution === "rescued"
+          && laterWorkflowSignatures.has(JSON.stringify([episode.workflowId, episode.failureSignature]))) {
+          failureSignatureRecurrenceNumerator += 1;
+        }
+      }
+      for (const episode of group) {
+        laterWorkflowSignatures.add(JSON.stringify([episode.workflowId, episode.failureSignature]));
+      }
+    }
+
+    // Lesson precision excludes analysis-degraded settled rows and all
+    // non-settled/unverified rows from both the numerator and denominator.
+    const lessonPrecisionEligibleEpisodes = metricEligibleSettledEpisodes.filter((episode) =>
+      Boolean(episode.lessonIdHit?.trim()));
+    const lessonPrecisionNumerator = lessonPrecisionEligibleEpisodes.filter((episode) => episode.succeeded).length;
+    const lessonPrecisionDenominator = lessonPrecisionEligibleEpisodes.length;
     return {
       total,
       received: total,
@@ -238,6 +270,16 @@ export class GuardianRsiRepository {
       appliedRate: total ? Number((applied / total).toFixed(4)) : 0,
       successRate: applied ? Number((succeeded / applied).toFixed(4)) : 0,
       rescueRate: applicableSettled ? Number((rescued / applicableSettled).toFixed(4)) : 0,
+      failureSignatureRecurrenceNumerator,
+      failureSignatureRecurrenceDenominator: rescued,
+      failureSignatureRecurrenceRate: rescued
+        ? Number((failureSignatureRecurrenceNumerator / rescued).toFixed(4))
+        : 0,
+      lessonPrecisionNumerator,
+      lessonPrecisionDenominator,
+      lessonPrecision: lessonPrecisionDenominator
+        ? Number((lessonPrecisionNumerator / lessonPrecisionDenominator).toFixed(4))
+        : 0,
       byAction: [...byAction.values()],
       byResolution: [...byResolution.values()],
     };

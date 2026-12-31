@@ -118,8 +118,8 @@ export default function GuardianRsiDashboard(props: GuardianRsiDashboardProps = 
       <section className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Runtime Rescue Rate" value={percent(runtimeRescueRate)} detail={`${stats.rescued} 次救回 / ${stats.rescued + stats.failed} 次适用失败`} tone="green" />
         <StatCard label="Repair Success Rate" value={percent(stats.successRate)} detail={`${stats.succeeded} 次修复后成功 / ${stats.applied} 次已应用`} tone="blue" />
-        <StatCard label="Lesson / Rule 命中" value={stats.applied} detail={`${stats.proposed} 次建议，${stats.notApplied} 次未应用`} tone="violet" />
-        <StatCard label="失败复发观察" value={stats.failed} detail={`${stats.analysisDegraded} 次分析降级，不阻断业务`} tone="amber" />
+        <StatCard label="Lesson Precision" value={percent(stats.lessonPrecision)} detail={`${stats.lessonPrecisionNumerator} / ${stats.lessonPrecisionDenominator} 个 settled lesson 命中`} tone="violet" />
+        <StatCard label="Failure-Signature Recurrence" value={percent(stats.failureSignatureRecurrenceRate)} detail={`${stats.failureSignatureRecurrenceNumerator} / ${stats.failureSignatureRecurrenceDenominator} 个救回后再次出现`} tone="amber" />
       </section>
 
       <section className="mt-6 grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">

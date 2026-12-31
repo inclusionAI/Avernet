@@ -293,6 +293,8 @@ async function stats(
       succeeded: "repair action reported succeeded",
       unverified: "applied episode whose phase is not settled",
       rescueRate: "rescued settled episodes / (rescued settled episodes + failed settled episodes)",
+      failureSignatureRecurrence: "rescued settled episodes whose exact workflowId + failureSignature appears again at a strictly later createdAt / rescued settled episodes; matching stays within the selected data range",
+      lessonPrecision: "succeeded settled episodes with lessonIdHit / settled episodes with lessonIdHit; analysis-degraded and unverified episodes are excluded from the denominator",
     } });
   } catch (error) {
     res.status(500).json({ error: "Internal Server Error", message: error instanceof Error ? error.message : String(error) });

@@ -66,6 +66,14 @@ export type GuardianRepairEpisodeStats = {
   successRate: number;
   /** rescued settled episodes / (rescued settled episodes + failed settled episodes) */
   rescueRate: number;
+  /** Rescued settled episodes whose exact workflowId + failureSignature appears again later / rescued settled episodes. */
+  failureSignatureRecurrenceNumerator: number;
+  failureSignatureRecurrenceDenominator: number;
+  failureSignatureRecurrenceRate: number;
+  /** Succeeded metric-eligible settled episodes with lessonIdHit / metric-eligible settled episodes with lessonIdHit. */
+  lessonPrecisionNumerator: number;
+  lessonPrecisionDenominator: number;
+  lessonPrecision: number;
   byAction: Array<{ action: string; total: number; applied: number; succeeded: number }>;
   byResolution: Array<{ resolution: string; total: number }>;
 };

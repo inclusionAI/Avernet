@@ -176,6 +176,44 @@ describe("Workflow Guardian RSI routes", () => {
     });
   });
 
+  it("computes settled recurrence and lesson precision without cross-workflow or degraded rows", async () => {
+    const episodes = [
+      baseEpisode({ episodeId: "rescue-a", workflowId: "wf-a", failureSignature: "sig-a", lessonIdHit: "lesson-good", createdAt: 1_700_000_001_000 }),
+      baseEpisode({ episodeId: "rescue-b", workflowId: "wf-a", failureSignature: "sig-b", lessonIdHit: null, createdAt: 1_700_000_002_000 }),
+      baseEpisode({ episodeId: "later-failure", workflowId: "wf-a", failureSignature: "sig-a", resolution: "failed", succeeded: false, lessonIdHit: "lesson-bad", createdAt: 1_700_000_003_000 }),
+      baseEpisode({ episodeId: "other-workflow", workflowId: "wf-other", failureSignature: "sig-b", lessonIdHit: "lesson-good", createdAt: 1_700_000_004_000 }),
+      baseEpisode({ episodeId: "degraded", workflowId: "wf-a", failureSignature: "sig-a", phase: "settled", resolution: "analysis-degraded", applied: false, succeeded: false, lessonIdHit: "lesson-degraded", createdAt: 1_700_000_005_000 }),
+      baseEpisode({ episodeId: "proposed", workflowId: "wf-a", failureSignature: "sig-b", phase: "proposed", resolution: "not-applied", applied: false, succeeded: false, lessonIdHit: "lesson-proposed", createdAt: 1_700_000_006_000 }),
+    ];
+    for (const episode of episodes) {
+      expect((await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", episode)).status).toBe(201);
+    }
+
+    const response = await request("/api/workflows/wf-a/guardian-rsi/stats", "GET", undefined, { "X-User-Id": "viewer" });
+    expect(response.status).toBe(200);
+    expect((await response.json()).stats).toMatchObject({
+      failureSignatureRecurrenceNumerator: 1,
+      failureSignatureRecurrenceDenominator: 2,
+      failureSignatureRecurrenceRate: 0.5,
+      lessonPrecisionNumerator: 1,
+      lessonPrecisionDenominator: 2,
+      lessonPrecision: 0.5,
+    });
+  });
+
+  it("returns zero for empty lesson and recurrence populations", async () => {
+    const response = await request("/api/workflows/wf-a/guardian-rsi/stats", "GET", undefined, { "X-User-Id": "viewer" });
+    expect(response.status).toBe(200);
+    expect((await response.json()).stats).toMatchObject({
+      failureSignatureRecurrenceNumerator: 0,
+      failureSignatureRecurrenceDenominator: 0,
+      failureSignatureRecurrenceRate: 0,
+      lessonPrecisionNumerator: 0,
+      lessonPrecisionDenominator: 0,
+      lessonPrecision: 0,
+    });
+  });
+
   it("requires explicit global scope and administrator access", async () => {
     await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", baseEpisode({ episodeId: "global" }));
     expect((await request("/api/workflows/guardian-rsi/episodes")).status).toBe(400);
