@@ -31,6 +31,7 @@ from agentclaw.community.adapters.http.openapi_v1.dependencies import require_pr
 import agentclaw.community.adapters.http.openapi_v1.harness.router as harness_router_module
 from agentclaw.community.adapters.http.openapi_v1.harness import build_harness_router
 from agentclaw.community.adapters.http.openapi_v1.harness.router import router
+from agentclaw.community.api.bot_app_grant_service import BotAppGrantServiceProtocol
 from agentclaw.community.api.content_scanner_service import ContentScannerProtocol
 from agentclaw.community.api.patch_engine_service import PatchEngineProtocol
 from agentclaw.community.api.patch_library_service import PatchLibraryProtocol
@@ -224,6 +225,63 @@ def test_default_bot_refuses_ungranted_application(client, bot_repo):
 
     client.app.dependency_overrides[require_principal] = lambda: SimpleNamespace(app_id=77)
     resp = client.get("/openapi/v1/bots/default/harness/dim-report?entity_id=u1")
+    assert resp.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_default_bot_invalid_json_body_is_handled_gracefully():
+    from starlette.requests import Request
+    from agentclaw.community.adapters.http.openapi_v1.harness.router import (
+        _extract_requested_entity_ids,
+    )
+
+    async def _receive():
+        return {"type": "http.request", "body": b"{invalid-json", "more_body": False}
+
+    req = Request({"type": "http", "method": "POST", "path": "/", "query_string": b"", "headers": []}, _receive)
+    assert await _extract_requested_entity_ids(req) == []
+
+
+def test_default_bot_application_grant_enforcement(
+    bot_repo, collaborator, scan_repo, patch_repo, record_repo, engine, lib, scanner, planner,
+):
+    from types import SimpleNamespace
+
+    grant_service = MagicMock()
+
+    class _M(Module):
+        def configure(self, binder):
+            binder.bind(BotRepository, to=bot_repo)
+            binder.bind(CollaboratorServiceProtocol, to=collaborator)
+            binder.bind(HarnessScanRecordRepository, to=scan_repo)
+            binder.bind(HarnessPatchRepository, to=patch_repo)
+            binder.bind(HarnessPatchRecordRepository, to=record_repo)
+            binder.bind(ContentScannerProtocol, to=scanner)
+            binder.bind(PatchPlannerProtocol, to=planner)
+            binder.bind(PatchEngineProtocol, to=engine)
+            binder.bind(PatchLibraryProtocol, to=lib)
+            binder.bind(BotAppGrantServiceProtocol, to=grant_service)
+
+    app = FastAPI()
+    app.include_router(router)
+    mount_public_error_handlers(app)
+    attach_injector(app, Injector([_M()]))
+    app.dependency_overrides[require_principal] = lambda: SimpleNamespace(app_id=77)
+    app_client = user_scoped_client(app, "u1")
+
+    # 1. Live grant present -> 200.
+    grant_service.find.return_value = {"app_id": 77, "bot_id": "default", "owner_id": "u1"}
+    resp = app_client.get("/openapi/v1/bots/default/harness/dim-report?entity_id=u1")
+    assert resp.status_code == 200
+
+    # 2. No grant found -> masked 404.
+    grant_service.find.return_value = None
+    resp = app_client.get("/openapi/v1/bots/default/harness/dim-report?entity_id=u1")
+    assert resp.status_code == 404
+
+    # 3. Grant lookup raises -> fail-closed masked 404.
+    grant_service.find.side_effect = RuntimeError("grant store down")
+    resp = app_client.get("/openapi/v1/bots/default/harness/dim-report?entity_id=u1")
     assert resp.status_code == 404
 
 

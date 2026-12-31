@@ -14,10 +14,19 @@ from __future__ import annotations
 
 import json
 
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
 import pytest
 from fastapi.testclient import TestClient
 
-from agentclaw.community.adapters.http.harness.router import _progress_store
+from agentclaw.community.adapters.http.harness.router import (
+    _ScanProgress,
+    _extract_from_patch_record_id,
+    _extract_from_scan_id,
+    _progress_store,
+    _resolve_authoritative_owner,
+)
 from agentclaw.community.api.patch_engine_service import PatchEngineProtocol
 from agentclaw.community.api.patch_planner_service import PatchPlannerProtocol
 from agentclaw.community.core.bot_collaborator.services.collaborator_lock_service import (
@@ -454,7 +463,25 @@ def test_offline_batch_accepts_safe_update_file_patch_path(client, world):
 
 
 def test_batch_create_scan_records_rejects_malformed_patch_ids(client):
-    resp = client.post(
+    for bad_patch_ids in ("not-json", '["str-id"]', "[true]", '{"a": 1}'):
+        resp = client.post(
+            "/api/harness/diagnose/records",
+            json={
+                "bot_id": _BOT_ID,
+                "entity_id": _OWNER,
+                "records": [
+                    {
+                        "scan_dim": "capability",
+                        "health_score": 90,
+                        "duration_ms": 12,
+                        "patch_ids": bad_patch_ids,
+                    }
+                ],
+            },
+        )
+        assert resp.status_code == 400, f"patch_ids={bad_patch_ids!r} -> {resp.status_code}"
+
+    ok_resp = client.post(
         "/api/harness/diagnose/records",
         json={
             "bot_id": _BOT_ID,
@@ -464,9 +491,147 @@ def test_batch_create_scan_records_rejects_malformed_patch_ids(client):
                     "scan_dim": "capability",
                     "health_score": 90,
                     "duration_ms": 12,
-                    "patch_ids": "not-json",
+                    "patch_ids": "[1, 2]",
                 }
             ],
         },
     )
+    assert ok_resp.status_code == 200, ok_resp.text
+
+
+# ── 6. Edge-case coverage for extractors, preview/apply guards, template updates ──
+
+
+def test_empty_bot_id_on_patches_returns_400_and_missing_records_return_404(client, world):
+    _seed_harness_world(world)
+    headers = {"x-user-id": _OWNER}
+
+    # Empty bot_id reaches handler validation (400) rather than crashing in extractor.
+    resp = client.get(
+        "/api/harness/patches",
+        headers=headers,
+        params={"bot_id": "", "entity_id": _OWNER},
+    )
     assert resp.status_code == 400
+
+    # Non-existent scan_id and patch record_id return 404 (not 403/500).
+    assert client.get("/api/harness/diagnose/999999", headers=headers).status_code == 404
+    assert (
+        client.post(
+            "/api/harness/patch-records/999999/rollback",
+            headers=headers,
+            params={"entity_id": _OWNER},
+        ).status_code
+        == 404
+    )
+
+
+def test_in_memory_progress_store_scan_authz_and_preview_scan_id_checks(client, world):
+    ids = _seed_harness_world(world)
+    _progress_store[501] = _ScanProgress(
+        scan_id=501,
+        bot_id=_BOT_ID,
+        entity_id=_OWNER,
+    )
+    _progress_store[502] = _ScanProgress(
+        scan_id=502,
+        bot_id=_OTHER_BOT_ID,
+        entity_id=_STRANGER,
+    )
+
+    # Owner can poll in-memory scan; stranger gets 403.
+    assert client.get("/api/harness/diagnose/501", headers={"x-user-id": _OWNER}).status_code == 200
+    assert client.get("/api/harness/diagnose/501", headers={"x-user-id": _STRANGER}).status_code == 403
+
+    # Preview with missing scan_id -> 404; cross-bot scan_id -> 403; matching scan_id -> 200.
+    resp = client.post(
+        "/api/harness/preview",
+        headers={"x-user-id": _OWNER},
+        json={"bot_id": _BOT_ID, "entity_id": _OWNER, "scan_id": 999999, "patch_id_list": [ids["patch_id"]]},
+    )
+    assert resp.status_code == 404
+
+    resp = client.post(
+        "/api/harness/preview",
+        headers={"x-user-id": _OWNER},
+        json={"bot_id": _BOT_ID, "entity_id": _OWNER, "scan_id": 502, "patch_id_list": [ids["patch_id"]]},
+    )
+    assert resp.status_code == 403
+
+    resp = client.post(
+        "/api/harness/preview",
+        headers={"x-user-id": _OWNER},
+        json={"bot_id": _BOT_ID, "entity_id": _OWNER, "scan_id": 501, "patch_id_list": [ids["patch_id"]]},
+    )
+    assert resp.status_code == 200
+
+
+def test_admin_apply_rejects_mismatched_record_bot_id(client, world):
+    ids = _seed_harness_world(world)
+    resp = client.post(
+        "/api/harness/admin/apply",
+        headers={"x-user-id": _ADMIN},
+        json={
+            "bot_id": _OTHER_BOT_ID,
+            "entity_id": _ADMIN,
+            "record_id": ids["planned_record_id"],
+        },
+    )
+    assert resp.status_code == 403
+
+
+def test_admin_update_template_validates_operations_paths(client, world):
+    _seed_harness_world(world)
+    headers = {"x-user-id": _ADMIN}
+    created = client.post(
+        "/api/harness/templates",
+        headers=headers,
+        json={"name": "tpl-update-guard", "layer": "L1", "target": {"files": [], "sections": []}},
+    )
+    assert created.status_code == 200
+    tpl_id = created.json()["id"]
+
+    bad = client.put(
+        f"/api/harness/templates/{tpl_id}",
+        headers=headers,
+        json={"operations": [{"op": "update_file", "target": "../../etc/passwd"}]},
+    )
+    assert bad.status_code == 400
+
+    good = client.put(
+        f"/api/harness/templates/{tpl_id}",
+        headers=headers,
+        json={"operations": [{"op": "update_file", "target": "skills/demo/SKILL.md"}]},
+    )
+    assert good.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_permission_extractors_fail_closed_on_repo_errors_and_missing_injector():
+    # Non-dict bot object with owner_id attribute is resolved accurately.
+    obj_repo = MagicMock()
+    obj_repo.get_by_id.return_value = SimpleNamespace(owner_id=_OWNER)
+    ctx_obj = SimpleNamespace(injector=MagicMock(get=MagicMock(return_value=obj_repo)))
+    params = _resolve_authoritative_owner(_BOT_ID, _STRANGER, ctx_obj)
+    assert params.owner_id == _OWNER
+
+    # BotRepository error fails closed (sentinel owner, never caller-spoofed owner).
+    failing_repo = MagicMock()
+    failing_repo.get_by_id.side_effect = RuntimeError("db down")
+    ctx_fail = SimpleNamespace(injector=MagicMock(get=MagicMock(return_value=failing_repo)))
+    params = _resolve_authoritative_owner(_BOT_ID, _STRANGER, ctx_fail)
+    assert params.owner_id != _STRANGER
+    assert params.owner_id is not None
+
+    # _extract_from_scan_id edge cases: None, invalid int, missing injector, DB error.
+    ctx_no_inj = SimpleNamespace(injector=None)
+    assert (await _extract_from_scan_id(None, ctx_no_inj)).bot_id is None
+    assert (await _extract_from_scan_id("not-an-int", ctx_no_inj)).bot_id is None
+    assert (await _extract_from_scan_id(7, ctx_no_inj)).owner_id is not None
+    assert (await _extract_from_scan_id(7, ctx_fail)).owner_id is not None
+
+    # _extract_from_patch_record_id edge cases: None, invalid int, missing injector, DB error.
+    assert (await _extract_from_patch_record_id(None, ctx_no_inj)).bot_id is None
+    assert (await _extract_from_patch_record_id("not-an-int", ctx_no_inj)).bot_id is None
+    assert (await _extract_from_patch_record_id(9, ctx_no_inj)).owner_id is not None
+    assert (await _extract_from_patch_record_id(9, ctx_fail)).owner_id is not None

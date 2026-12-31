@@ -242,6 +242,8 @@ async def test_rollback_update_file_rejects_when_modified(patch_engine, tmp_skil
     [
         "",
         "   ",
+        " skills/test-skill/SKILL.md",
+        "skills/test-skill/SKILL.md ",
         ".",
         "/",
         "../etc/passwd",
@@ -329,3 +331,64 @@ def test_validate_serialized_patch_content_rejects_unsafe_update_file():
     ])
     with pytest.raises(PatchPathValidationError):
         validate_serialized_patch_content(payload)
+
+
+@pytest.mark.parametrize("empty_content", ["", "   "])
+def test_validate_serialized_patch_content_allows_blank(empty_content):
+    assert validate_serialized_patch_content(empty_content) is None
+
+
+@pytest.mark.parametrize(
+    "invalid_content",
+    [
+        "{not-json",
+        json.dumps({"op": "update_file", "target": "skills/a/SKILL.md"}),
+        json.dumps(["not-an-object"]),
+    ],
+)
+def test_validate_serialized_patch_content_rejects_malformed_json_shapes(invalid_content):
+    with pytest.raises(PatchPathValidationError):
+        validate_serialized_patch_content(invalid_content)
+
+
+@pytest.mark.asyncio
+async def test_rollback_update_file_returns_false_when_write_raises_engine_error(
+    tmp_skill_path, bot_profile_mock,
+):
+    src_content = tmp_skill_path.read_text()
+    dst_content = src_content + "\n## Patched\n"
+
+    identity = MagicMock()
+
+    async def read_file(file_path: Path, bot_id=None, owner_id=None):
+        return dst_content
+
+    async def write_file(file_path: Path, content: str, bot_id=None, owner_id=None):
+        raise PatchEngineError("write", "sandbox write denied")
+
+    identity.read_file = read_file
+    identity.write_file = write_file
+
+    engine = PatchEngine(
+        bot_profile=bot_profile_mock,
+        scanner=MagicMock(),
+        db=MagicMock(),
+        patch_record_repo=MagicMock(),
+        identity_service=identity,
+    )
+    patch_def = PatchDefinition(
+        template_id=1,
+        name="test",
+        layer=1,
+        content=json.dumps([
+            {
+                "op": "update_file",
+                "target": SKILL_REL_PATH,
+                "template": "",
+                "detail": {"src_content": src_content, "dst_content": dst_content},
+            }
+        ]),
+    )
+    ok, msg = await engine.rollback_by_patch(ENTITY_TYPE, ENTITY_ID, BOT_ID, patch_def)
+    assert not ok
+    assert msg == "sandbox write denied"
