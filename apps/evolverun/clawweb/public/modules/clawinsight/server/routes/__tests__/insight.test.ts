@@ -1772,6 +1772,48 @@ describe("Insight Center local contract", () => {
     }, { legacyAdminFlag: false });
   });
 
+  it("resolves the verified actor once per /trend request, not once for the admin flag and again for the scope", async () => {
+    // `/trend` needs the verified actor both for the own-vs-global scope and for
+    // the `includeAdminMetrics` flag. The route must resolve the verifier a single
+    // time and reuse that resolution, so a host-wired (potentially expensive /
+    // stateful) SSO verifier runs once per request rather than twice. A wrapped
+    // verifier counts its invocations; one `/trend` request must observe exactly
+    // one call, and an `/overview` request (the single-resolution baseline) must
+    // likewise observe one.
+    let verifierCalls = 0;
+    const verifier = async (req: express.Request): Promise<{ userId: string; isAdmin: boolean } | null> => {
+      verifierCalls += 1;
+      return createTestVerifier()(req);
+    };
+    await withVerifierServer(verifier, async (verifierBaseUrl) => {
+      const trend = await requestWithHostAt(verifierBaseUrl, "/api/insight/v1/trend", {
+        Host: "clawweb.example.test",
+        cookie: cookieHeader(["IAM_TOKEN", signedIamToken({ sno: "100001", sub: "Example.User" })]),
+      });
+      expect(trend.status).toBe(200);
+      expect(verifierCalls).toBe(1);
+
+      // A second, separate `/trend` request is its own single resolution: the
+      // count rises by exactly one, not two (the regression would have added two
+      // per request — once for the flag, once for the scope).
+      const trendAgain = await requestWithHostAt(verifierBaseUrl, "/api/insight/v1/trend", {
+        Host: "clawweb.example.test",
+        cookie: cookieHeader(["IAM_TOKEN", signedIamToken({ sno: "100001", sub: "Example.User" })]),
+      });
+      expect(trendAgain.status).toBe(200);
+      expect(verifierCalls).toBe(2);
+
+      // The admin-gated global scope also resolves once: the scope switch and the
+      // admin-metric flag share the single resolution.
+      const adminTrend = await requestWithHostAt(verifierBaseUrl, "/api/insight/v1/trend?ownerUserId=*", {
+        Host: "clawweb.example.test",
+        cookie: cookieHeader(["IAM_TOKEN", signedIamToken({ sno: VERIFIER_ADMIN_SNO, sub: "Admin.User" })]),
+      });
+      expect(adminTrend.status).toBe(200);
+      expect(verifierCalls).toBe(3);
+    });
+  });
+
   it("follows the verified actor for trend admin metrics against real statistics (points non-empty, admin fields gated both ways)", async () => {
     // Uses a user with real seeded statistics so the admin field check is shown to
     // actually take effect, not just that an empty response omits fields. A

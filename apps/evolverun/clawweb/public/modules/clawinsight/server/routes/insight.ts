@@ -122,14 +122,27 @@ async function resolveVerifiedActor(
   return { userId, isAdmin: req.isAdmin === true };
 }
 
-async function resolveOwnerUserId(req: Request, options: InsightRouterOptions): Promise<string> {
-  const { userId: currentUserId, isAdmin } = await resolveVerifiedActor(req, options);
-  // Defense in depth: a non-admin can never reach the cross-user global (`"*"`)
-  // scope. Switching to any other user still requires a verified admin.
+/** Resolve the owner scope from an already-resolved verified actor. A route that
+ * needs both the actor's `isAdmin` and its owner scope (`/trend`, where the admin
+ * flag drives `includeAdminMetrics` and the scope drives the query) calls this
+ * with the single resolved actor instead of dispatching `resolveVerifiedActor`
+ * twice (once for the flag, again through `parseScope` → `resolveOwnerUserId`),
+ * so a host-wired verifier runs once per request rather than twice. Defense in
+ * depth is unchanged: a non-admin can never reach the cross-user global (`"*"`)
+ * scope and switching to any other user still requires a verified admin. */
+function ownerUserIdForActor(
+  actor: { userId: string; isAdmin: boolean },
+  req: Request,
+): string {
+  const { userId: currentUserId, isAdmin } = actor;
   const requestedOwnerUserId = stringValue(req.query.ownerUserId);
   if (!requestedOwnerUserId || requestedOwnerUserId === currentUserId) return currentUserId;
   if (!isAdmin) throw new InsightUnauthorizedError("只有管理员可以切换用户范围");
   return requestedOwnerUserId;
+}
+
+async function resolveOwnerUserId(req: Request, options: InsightRouterOptions): Promise<string> {
+  return ownerUserIdForActor(await resolveVerifiedActor(req, options), req);
 }
 
 function parseDate(value: unknown, name: string): string | undefined {
@@ -212,11 +225,22 @@ function parseCompletionStates(value: unknown): CompletionState[] | undefined {
 }
 
 async function parseScope(req: Request, options: InsightRouterOptions): Promise<InsightQueryScope> {
+  return parseScopeFromActor(await resolveVerifiedActor(req, options), req);
+}
+
+/** Build the query scope from an already-resolved verified actor, so a route that
+ * resolves the actor for its own sake (e.g. `/trend` needs `isAdmin` for
+ * `includeAdminMetrics`) does not trigger a second verifier invocation through
+ * `parseScope` → `resolveOwnerUserId`. */
+function parseScopeFromActor(
+  actor: { userId: string; isAdmin: boolean },
+  req: Request,
+): InsightQueryScope {
   const from = parseDate(req.query.from, "from");
   const to = parseDate(req.query.to, "to");
   if (from && to && from > to) throw new InsightValidationError("from 不能晚于 to");
   return {
-    userId: await resolveOwnerUserId(req, options),
+    userId: ownerUserIdForActor(actor, req),
     botId: stringValue(req.query.botId),
     from,
     to,
@@ -1019,12 +1043,12 @@ export function createInsightRouter(service: InsightService | null, options: Ins
     // that `adminAuthMiddleware` derives from cookies/headers. That middleware can
     // grant admin via a cookie the host verifier does not acknowledge, so a
     // verified non-admin must never receive site-wide metrics even when
-    // `req.isAdmin` is true (and vice-versa). `parseScope` resolves the same
-    // verified actor for the scope, keeping the admin gate and the metric flag
-    // from disagreeing about who is an admin.
-    const { isAdmin } = await resolveVerifiedActor(req, options);
-    res.json(await requireService(service).getTrend(await parseScope(req, options), {
-      includeAdminMetrics: isAdmin,
+    // `req.isAdmin` is true (and vice-versa). The actor is resolved once and shared
+    // with the scope (`parseScopeFromActor`), so a host-wired verifier runs once
+    // per request rather than once for the flag and again for the scope.
+    const actor = await resolveVerifiedActor(req, options);
+    res.json(await requireService(service).getTrend(parseScopeFromActor(actor, req), {
+      includeAdminMetrics: actor.isAdmin,
     }));
   }));
 

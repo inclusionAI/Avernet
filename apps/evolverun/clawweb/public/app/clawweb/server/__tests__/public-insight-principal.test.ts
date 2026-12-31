@@ -513,3 +513,72 @@ it('preserves the baseline trusted-internal staff_id cookie across a non-loopbac
   expect(noIdentity.status).toBe(401);
   expect((noIdentity.body as { code?: string }).code).toBe('UNAUTHORIZED');
 });
+
+it('emits a one-time warning when a provisioned SSO secret fails to verify a presented cookie (silent-mismatch detection) — never on no-cookie / no-secret / success, and at most once per process', async () => {
+  const raw = new Database(':memory:'); const db = new SqliteDatabase(raw); state.db = db;
+  await runMigrations(db, 'sqlite');
+  // A deployment provisions an HMAC secret whose value does not match the
+  // browser's IAM signing key (or the token is otherwise un-verifiable). Without
+  // a signal the operator sees only silent 401s indistinguishable from "no cookie".
+  // The verifier now surfaces this with a single one-time warning — it never logs
+  // the cookie, signature, or secret, and an attacker cannot flood it (once per
+  // process). Filter the spy by the sentinel marker so unrelated `console.warn`
+  // calls (e.g. the background repair poll) do not count.
+  const ssoSecretString = createHash('sha256').update('clawweb-insight-sso-verifier').digest('hex');
+  const sign = (payload: Record<string, unknown>): string => {
+    const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+    const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+    const signature = createHmac('sha256', Buffer.from(ssoSecretString, 'utf8')).update(`${header}.${body}`).digest('base64url');
+    return `${header}.${body}.${signature}`;
+  };
+  const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const mismatchWarnings = (): number =>
+    warnSpy.mock.calls.filter((call) => /CLAWWEB_INSIGHT_SSO_SECRET/.test(String(call[0] ?? ''))).length;
+
+  vi.stubEnv('CLAWWEB_INSIGHT_SSO_SECRET', ssoSecretString);
+  vi.stubEnv('PORT', '0');
+  let server: Server | undefined;
+  const listen = express.application.listen;
+  vi.spyOn(express.application, 'listen').mockImplementation(function (this: express.Application, ...args: Parameters<typeof listen>) {
+    server = listen.apply(this, args); return server;
+  });
+  lifecycle = await createClawWebBootstrap().start({
+    environment: 'dev', profile: 'public', config: { auth: { admins: ['admin-1'] } }, configSources: [],
+  });
+  if (!server!.listening) await once(server!, 'listening');
+  const base = `http://127.0.0.1:${(server!.address() as { port: number }).port}/api/insight/v1`;
+  const hostHeaders = (...pairs: ReadonlyArray<readonly [string, string]>): Record<string, string> => ({
+    Host: 'clawweb.example.test',
+    cookie: cookieHeaderFrom(...pairs),
+  });
+
+  // A non-loopback request with no SSO cookie is unauthenticated (401) but does
+  // NOT warn — no cookie was presented, so there is nothing to "fail to verify".
+  const noCookie = await requestWithHost(base, '/overview', { Host: 'clawweb.example.test' });
+  expect(noCookie.status).toBe(401);
+  expect(mismatchWarnings()).toBe(0);
+
+  // A validly signed cookie is served (200) and does NOT warn.
+  const valid = await requestWithHost(base, '/overview', hostHeaders(['IAM_TOKEN', sign({ sno: '100001', sub: 'Example.User' })]));
+  expect(valid.status).toBe(200);
+  expect(mismatchWarnings()).toBe(0);
+
+  // First failing verification (an unsigned cookie the HMAC verifier rejects)
+  // surfaces the one-time warning exactly once.
+  const forged = await requestWithHost(base, '/overview', hostHeaders(['IAM_TOKEN', iamTokenCookie({ sno: '100001' })]));
+  expect(forged.status).toBe(401);
+  expect(mismatchWarnings()).toBe(1);
+
+  // A second failing verification (a signed-but-expired token) is still 401 but
+  // does NOT warn again — the warning fires at most once per process, so a
+  // noisy attacker (or a steady stream of mismatched tokens) cannot flood the log.
+  const expired = await requestWithHost(base, '/overview', hostHeaders(['IAM_TOKEN', sign({ sno: '100001', exp: Math.floor(Date.now() / 1000) - 60 })]));
+  expect(expired.status).toBe(401);
+  expect(mismatchWarnings()).toBe(1);
+
+  // A subsequent valid cookie (200) is still served, and still no further warning.
+  const validAgain = await requestWithHost(base, '/overview', hostHeaders(['IAM_TOKEN', sign({ sno: '100001', sub: 'Example.User' })]));
+  expect(validAgain.status).toBe(200);
+  expect(mismatchWarnings()).toBe(1);
+});
+

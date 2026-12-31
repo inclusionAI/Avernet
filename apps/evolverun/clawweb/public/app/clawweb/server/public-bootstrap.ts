@@ -392,24 +392,48 @@ export function createClawWebBootstrap(options: {
         const candidates = sub && sub !== WILDCARD_USER_ID && sub !== userId ? [userId, sub] : [userId];
         return adminUserRepo.hasRole(candidates, "admin");
       };
-      // Verify the SSO cookie once the deployment has provisioned an HMAC secret.
-      // Returns the trusted `sno` (and a `sub` admin-roster candidate) only when the
-      // HS256 signature matches (constant-time), the header and payload are plain
-      // JSON objects (a `null` / array / scalar segment is rejected, not a 500),
-      // the `exp` claim is absent or a finite not-yet-past number (a non-numeric
-      // `exp` such as a string is rejected, never bypassing the expiry check; the
-      // closed `<= now` boundary rejects a token whose `exp` equals the current
-      // second), the `nbf` claim is absent or a finite already-effective number (a
-      // future / non-numeric `nbf` is rejected so a correctly-signed but
-      // not-yet-valid token cannot read data early), and the `sno`/`sub` types are
-      // well-formed; a forged / expired / not-yet-valid / malformed token returns
-      // `null` so the caller is unauthenticated (401), never a 500.
+      // A provisioned HMAC secret whose value does not match the IAM signing key
+      // would otherwise silently produce 401 for every authenticated Insight
+      // request — the verifier returns null, the caller is unauthenticated, and
+      // no signal distinguishes "no cookie presented" from "cookie did not
+      // verify". Emit a single one-time warning on the first verification failure
+      // so operators can confirm the configured secret / signing algorithm; it
+      // never logs the cookie, signature, or secret, and fires at most once per
+      // process so a noisy attacker cannot flood the log.
+      let ssoVerifyFailureWarned = false;
+      const warnSsoVerifyFailureOnce = (): void => {
+        if (ssoVerifyFailureWarned) return;
+        ssoVerifyFailureWarned = true;
+        console.warn(
+          "[clawweb] Insight SSO cookie was presented but failed server-side verification (HS256 signature, alg, exp, nbf, or payload shape). If authenticated Insight requests still return 401, verify CLAWWEB_INSIGHT_SSO_SECRET matches the IAM signing key and the token is HS256-signed. This warning is emitted at most once per process.",
+        );
+      };
       const resolveVerifiedSsoCookieIdentity = (
         request: express.Request,
       ): { userId: string; sub?: string } | null => {
         if (!ssoSecretKey) return null;
         const cookie = getRequestCookie(request, "IAM_TOKEN") ?? getRequestCookie(request, "_CHIPS-IAM_TOKEN");
         if (!cookie) return null;
+        const identity = verifyInsightSsoCookie(cookie, ssoSecretKey);
+        if (!identity) warnSsoVerifyFailureOnce();
+        return identity;
+      };
+      // Verify a presented SSO cookie against a provisioned HMAC secret. Returns
+      // the trusted `sno` (and a `sub` admin-roster candidate) only when the HS256
+      // signature matches (constant-time), the header and payload are plain JSON
+      // objects (a `null` / array / scalar segment is rejected, not a 500), the
+      // `exp` claim is absent or a finite not-yet-past number (a non-numeric `exp`
+      // such as a string is rejected, never bypassing the expiry check; the closed
+      // `<= now` boundary rejects a token whose `exp` equals the current second),
+      // the `nbf` claim is absent or a finite already-effective number (a future
+      // / non-numeric `nbf` is rejected so a correctly-signed but not-yet-valid
+      // token cannot read data early), and the `sno`/`sub` types are well-formed;
+      // a forged / expired / not-yet-valid / malformed token returns `null` so the
+      // caller is unauthenticated (401), never a 500.
+      const verifyInsightSsoCookie = (
+        cookie: string,
+        secretKey: Buffer,
+      ): { userId: string; sub?: string } | null => {
         const [header, body, signature] = cookie.split(".");
         if (!header || !body || !signature) return null;
         // The JWT segments are request-controlled input: a malicious cookie may
@@ -425,7 +449,7 @@ export function createClawWebBootstrap(options: {
         }
         if (typeof headerJson !== "object" || headerJson === null || Array.isArray(headerJson)) return null;
         if ((headerJson as Record<string, unknown>).alg !== "HS256") return null;
-        const expected = createHmac("sha256", ssoSecretKey).update(`${header}.${body}`).digest("base64url");
+        const expected = createHmac("sha256", secretKey).update(`${header}.${body}`).digest("base64url");
         const signatureBuf = Buffer.from(signature);
         const expectedBuf = Buffer.from(expected);
         if (signatureBuf.length !== expectedBuf.length || !timingSafeEqual(signatureBuf, expectedBuf)) return null;
