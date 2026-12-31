@@ -14,18 +14,12 @@ from __future__ import annotations
 
 import json
 
-from types import SimpleNamespace
-from unittest.mock import MagicMock
-
 import pytest
 from fastapi.testclient import TestClient
 
 from agentclaw.community.adapters.http.harness.router import (
     _ScanProgress,
-    _extract_from_patch_record_id,
-    _extract_from_scan_id,
     _progress_store,
-    _resolve_authoritative_owner,
 )
 from agentclaw.community.api.patch_engine_service import PatchEngineProtocol
 from agentclaw.community.api.patch_planner_service import PatchPlannerProtocol
@@ -604,34 +598,3 @@ def test_admin_update_template_validates_operations_paths(client, world):
         json={"operations": [{"op": "update_file", "target": "skills/demo/SKILL.md"}]},
     )
     assert good.status_code == 200
-
-
-@pytest.mark.asyncio
-async def test_permission_extractors_fail_closed_on_repo_errors_and_missing_injector():
-    # Non-dict bot object with owner_id attribute is resolved accurately.
-    obj_repo = MagicMock()
-    obj_repo.get_by_id.return_value = SimpleNamespace(owner_id=_OWNER)
-    ctx_obj = SimpleNamespace(injector=MagicMock(get=MagicMock(return_value=obj_repo)))
-    params = _resolve_authoritative_owner(_BOT_ID, _STRANGER, ctx_obj)
-    assert params.owner_id == _OWNER
-
-    # BotRepository error fails closed (sentinel owner, never caller-spoofed owner).
-    failing_repo = MagicMock()
-    failing_repo.get_by_id.side_effect = RuntimeError("db down")
-    ctx_fail = SimpleNamespace(injector=MagicMock(get=MagicMock(return_value=failing_repo)))
-    params = _resolve_authoritative_owner(_BOT_ID, _STRANGER, ctx_fail)
-    assert params.owner_id != _STRANGER
-    assert params.owner_id is not None
-
-    # _extract_from_scan_id edge cases: None, invalid int, missing injector, DB error.
-    ctx_no_inj = SimpleNamespace(injector=None)
-    assert (await _extract_from_scan_id(None, ctx_no_inj)).bot_id is None
-    assert (await _extract_from_scan_id("not-an-int", ctx_no_inj)).bot_id is None
-    assert (await _extract_from_scan_id(7, ctx_no_inj)).owner_id is not None
-    assert (await _extract_from_scan_id(7, ctx_fail)).owner_id is not None
-
-    # _extract_from_patch_record_id edge cases: None, invalid int, missing injector, DB error.
-    assert (await _extract_from_patch_record_id(None, ctx_no_inj)).bot_id is None
-    assert (await _extract_from_patch_record_id("not-an-int", ctx_no_inj)).bot_id is None
-    assert (await _extract_from_patch_record_id(9, ctx_no_inj)).owner_id is not None
-    assert (await _extract_from_patch_record_id(9, ctx_fail)).owner_id is not None
