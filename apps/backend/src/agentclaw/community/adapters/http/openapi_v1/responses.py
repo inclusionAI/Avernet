@@ -309,7 +309,7 @@ from agentclaw.community.core.skill_center.errors import (
     McpPermissionDeniedError,
     LocalSkillTooLargeError,
 )
-from agentclaw.community.adapters.http.openapi_v1 import errors_skill_center
+from agentclaw.community.adapters.http.openapi_v1 import errors_device, errors_skill_center
 from agentclaw.community.core.services.identity import (
     InvalidIdentityEntityTypeError,
     InvalidIdentityFileTypeError,
@@ -897,8 +897,7 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     ContextCollabVersionConflict: (409, "Context version conflict"),
     ContextCollabValidationError: (422, "Invalid context collab request"),
     ContextCollabParentEventError: (422, "Parent event not found"),
-    DevicePathIsNotDirectoryError: (400, "Path is not a directory"),
-    DevicePathForbiddenError: (403, "Path is not accessible"),
+    **errors_device.DEVICE_ENVELOPE_ERRORS,
     # Raw ``httpx`` escapes: upstream HTTP calls no service translated. An
     # ``HTTPStatusError`` answered a non-2xx status; a ``RequestError`` (timeout,
     # dropped connection) never got an answer at all. Either way the caller is
