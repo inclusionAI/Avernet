@@ -217,20 +217,34 @@ async def test_write_file_classifies_only_the_explicit_read_only_verdict(status,
 
 @pytest.mark.asyncio
 async def test_delete_tree_calls_transport_post():
-    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    from agentclaw.community.core.devices.services.baas_device_filesystem import (
+        BaasDeviceFileSystem,
+        _TRANSIENT_REMOVE_ATTEMPT_TIMEOUT_SECONDS,
+    )
     transport = _make_transport()
     fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
     assert await fs.delete_tree("/dir") is True
-    transport.post.assert_called_once_with("/api/file/rmtree", json={"target_path": "/dir"})
+    transport.post.assert_called_once_with(
+        "/api/file/rmtree",
+        json={"target_path": "/dir"},
+        timeout=_TRANSIENT_REMOVE_ATTEMPT_TIMEOUT_SECONDS,
+    )
 
 
 @pytest.mark.asyncio
 async def test_delete_file_calls_transport_post():
-    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    from agentclaw.community.core.devices.services.baas_device_filesystem import (
+        BaasDeviceFileSystem,
+        _TRANSIENT_REMOVE_ATTEMPT_TIMEOUT_SECONDS,
+    )
     transport = _make_transport()
     fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
     assert await fs.delete_file("/foo.txt") is True
-    transport.post.assert_called_once_with("/api/file/remove", json={"target_path": "/foo.txt"})
+    transport.post.assert_called_once_with(
+        "/api/file/remove",
+        json={"target_path": "/foo.txt"},
+        timeout=_TRANSIENT_REMOVE_ATTEMPT_TIMEOUT_SECONDS,
+    )
 
 
 @pytest.mark.asyncio
@@ -962,7 +976,23 @@ async def test_list_dir_checked_preserves_status_verdicts():
 
 
 @pytest.mark.asyncio
-async def test_list_dir_checked_maps_desktop_no_devices_to_offline():
+@pytest.mark.parametrize(
+    "marker",
+    ["NO_DEVICES_FOUND", "NO_ACTIVE_DEVICES", "MACHINE_NOT_FOUND", "BOT_NOT_FOUND"],
+)
+async def test_list_dir_checked_maps_proxy_routing_404_to_offline(marker):
+    """Every transparent-proxy routing 404 is the device gone, not an absent
+    directory — the checked seam upgrades the whole ``_PROXY_ROUTING_ERRORS``
+    set to ``DeviceOfflineError`` for the capable caller.
+
+    ``list_dir`` itself already re-raised every proxy-routing 404 (it cannot
+    tell absence from "device gone"), but the checked seam only mapped
+    ``NO_DEVICES_FOUND`` to ``DeviceOfflineError``, leaking
+    ``NO_ACTIVE_DEVICES`` / ``MACHINE_NOT_FOUND`` — which secbaas'
+    ``invoke-http`` router raises as 404 *before* the request reaches the
+    device — and ``BOT_NOT_FOUND`` as bare 404s. All four now share the
+    envelope's 502/503 offline semantics.
+    """
     from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
     from agentclaw.community.core.devices.services.device_context import DeviceOfflineError
     from agentclaw.community.core.devices.services.baas_invoke_transport import (
@@ -971,7 +1001,7 @@ async def test_list_dir_checked_maps_desktop_no_devices_to_offline():
 
     gone = httpx.Response(
         status_code=404,
-        json={"detail": {"error": "NO_DEVICES_FOUND"}},
+        json={"detail": {"error": marker, "message": "gone", "bot_uuid": "b1"}},
         request=httpx.Request("POST", "http://fake/api/file/list"),
     )
     transport = DesktopBaasInvokeTransport(
@@ -983,6 +1013,40 @@ async def test_list_dir_checked_maps_desktop_no_devices_to_offline():
 
     with pytest.raises(DeviceOfflineError):
         await fs.list_dir_checked("/ws")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "marker",
+    ["NO_DEVICES_FOUND", "NO_ACTIVE_DEVICES", "MACHINE_NOT_FOUND", "BOT_NOT_FOUND"],
+)
+async def test_read_file_checked_maps_proxy_routing_404_to_offline(marker):
+    """The checked read seam mirrors the checked list seam: every
+    transparent-proxy routing 404 reaching it is device unavailability, so the
+    whole ``_PROXY_ROUTING_ERRORS`` set maps to ``DeviceOfflineError`` instead
+    of leaking the new ``NO_ACTIVE_DEVICES`` / ``MACHINE_NOT_FOUND`` markers as
+    bare 404s.
+    """
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    from agentclaw.community.core.devices.services.device_context import DeviceOfflineError
+    from agentclaw.community.core.devices.services.baas_invoke_transport import (
+        DesktopBaasInvokeTransport,
+    )
+
+    gone = httpx.Response(
+        status_code=404,
+        json={"detail": {"error": marker, "message": "gone", "bot_uuid": "b1"}},
+        request=httpx.Request("POST", "http://fake/api/file/read"),
+    )
+    transport = DesktopBaasInvokeTransport(
+        baas_base_url="http://baas", tenant="t", bot_uuid="BOT-x",
+        engine_port=20003, headers={}, client=MagicMock(),
+    )
+    transport.post = MagicMock(return_value=gone)
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+
+    with pytest.raises(DeviceOfflineError):
+        await fs.read_file_checked("/ws/f.txt")
 
 
 # --- budget-aware retry timing: attempts stay south of the ~60 s gateway cut ---
@@ -1016,6 +1080,36 @@ async def test_transient_retry_budget_stays_below_gateway_cut(no_retry_backoff):
         await fs.list_dir("/ws")
     for call in transport.post.call_args_list:
         assert call.kwargs.get("timeout") == mod._TRANSIENT_READ_ATTEMPT_TIMEOUT_SECONDS
+
+
+@pytest.mark.asyncio
+async def test_delete_retry_budget_stays_below_gateway_cut():
+    """The idempotent-delete retry must fit under the ~60 s gateway cut too.
+
+    The delete path calls the same gateway, so two default-timeout attempts
+    (2 × 30 s + 1.0 s backoff = 61 s worst case) would hand a slow delete back
+    to a gateway hangup before the caller ever saw the classified ``False`` —
+    the symmetric of the read bug the read budget test pins. The constants
+    themselves are asserted (not a test-local twin), so shrinking the margin
+    trips this test. No backoff patch: the real 1.0 s constant is part of the
+    budget and is the single brief sleep this test pays.
+    """
+    from agentclaw.community.core.devices.services import baas_device_filesystem as mod
+
+    worst_case = (
+        mod._REMOVE_MAX_ATTEMPTS * mod._TRANSIENT_REMOVE_ATTEMPT_TIMEOUT_SECONDS
+        + mod._REMOVE_RETRY_BACKOFF_SECONDS  # fixed (non-jittered) backoff
+    )
+    assert worst_case < _GATEWAY_CUT_SECONDS
+    # And the budget reaches the transport: every attempt is capped.
+    transport = _make_transport(side_effect=[_status_response(500), _status_response(500)])
+    fs = mod.BaasDeviceFileSystem(
+        transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p
+    )
+    assert await fs.delete_tree("/dir") is False
+    assert transport.post.call_count == mod._REMOVE_MAX_ATTEMPTS
+    for post_call in transport.post.call_args_list:
+        assert post_call.kwargs.get("timeout") == mod._TRANSIENT_REMOVE_ATTEMPT_TIMEOUT_SECONDS
 
 
 @pytest.mark.asyncio
@@ -1164,28 +1258,42 @@ def _status_response(status_code, *, content=b""):
 async def test_delete_tree_retries_once_on_transient_500_and_succeeds(monkeypatch):
     """AC1: the live production sample — 500 once, 2xx on retry → True, 2 calls."""
     _no_remove_backoff(monkeypatch)
-    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    from agentclaw.community.core.devices.services.baas_device_filesystem import (
+        BaasDeviceFileSystem,
+        _TRANSIENT_REMOVE_ATTEMPT_TIMEOUT_SECONDS,
+    )
     transport = _make_transport(
         side_effect=[_status_response(500), _ok_response()]
     )
     fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
     assert await fs.delete_tree("/dir") is True
     assert transport.post.call_count == 2
-    transport.post.assert_called_with("/api/file/rmtree", json={"target_path": "/dir"})
+    transport.post.assert_called_with(
+        "/api/file/rmtree",
+        json={"target_path": "/dir"},
+        timeout=_TRANSIENT_REMOVE_ATTEMPT_TIMEOUT_SECONDS,
+    )
 
 
 @pytest.mark.asyncio
 async def test_delete_file_retries_once_on_transient_500_and_succeeds(monkeypatch):
     """AC1 sibling: the same bounded retry covers the single-file remove."""
     _no_remove_backoff(monkeypatch)
-    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    from agentclaw.community.core.devices.services.baas_device_filesystem import (
+        BaasDeviceFileSystem,
+        _TRANSIENT_REMOVE_ATTEMPT_TIMEOUT_SECONDS,
+    )
     transport = _make_transport(
         side_effect=[_status_response(500), _ok_response()]
     )
     fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
     assert await fs.delete_file("/foo.txt") is True
     assert transport.post.call_count == 2
-    transport.post.assert_called_with("/api/file/remove", json={"target_path": "/foo.txt"})
+    transport.post.assert_called_with(
+        "/api/file/remove",
+        json={"target_path": "/foo.txt"},
+        timeout=_TRANSIENT_REMOVE_ATTEMPT_TIMEOUT_SECONDS,
+    )
 
 
 @pytest.mark.asyncio

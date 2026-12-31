@@ -103,6 +103,16 @@ _TRANSIENT_READ_ATTEMPTS = 2
 # replaying it would either re-run a refused mutation or mask its verdict.
 _REMOVE_MAX_ATTEMPTS = 2
 _REMOVE_RETRY_BACKOFF_SECONDS = 1.0
+# The delete retry shares the read path's per-attempt timeout budget: with
+# 2 attempts and a 1.0 s backoff it must likewise stay south of the ~60 s
+# gateway cut in front of these routes (2 × 25 s + 1.0 s + transport overhead
+# ≈ 51 s worst case). Without it the delete ``transport.post`` falls back to
+# httpx's 30 s default and a slow delete on both attempts waits ~61 s before
+# the caller ever sees the classified ``False`` — letting the gateway hang
+# up first, the exact failure mode ``_TRANSIENT_READ_ATTEMPT_TIMEOUT_SECONDS``
+# closed for reads. Same value, documented separately because the delete
+# path keeps its own fixed (non-jittered) backoff.
+_TRANSIENT_REMOVE_ATTEMPT_TIMEOUT_SECONDS = _TRANSIENT_READ_ATTEMPT_TIMEOUT_SECONDS
 
 
 def _is_proxy_routing_failure(response: httpx.Response) -> bool:
@@ -251,17 +261,22 @@ class BaasDeviceFileSystem(DeviceFileSystem):
         try:
             return await self.list_dir(dir_path, recursive=recursive)
         except httpx.HTTPStatusError as error:
+            # ``list_dir`` already classified a device-level 404 to ``None``
+            # and re-raised every proxy-routing 404 (it cannot tell absence
+            # from "device gone"). The checked seam upgrades the latter to
+            # :class:`DeviceOfflineError` so capable callers get the
+            # envelope's 502/503 offline semantics. Every transparent-proxy
+            # marker means unavailability — ``NO_DEVICES_FOUND`` *and* the
+            # ``NO_ACTIVE_DEVICES`` / ``MACHINE_NOT_FOUND`` 404s secbaas'
+            # ``invoke-http`` router raises before the request reaches the
+            # device — so judge with the full ``_PROXY_ROUTING_ERRORS`` set,
+            # not just ``NO_DEVICES_FOUND``.
             if (
                 isinstance(self._transport, DesktopBaasInvokeTransport)
                 and error.response.status_code == 404
+                and _is_proxy_routing_failure(error.response)
             ):
-                try:
-                    payload = error.response.json()
-                except ValueError:
-                    payload = None
-                detail = payload.get("detail") if isinstance(payload, dict) else None
-                if isinstance(detail, dict) and detail.get("error") == "NO_DEVICES_FOUND":
-                    raise DeviceOfflineError("Device is offline") from error
+                raise DeviceOfflineError("Device is offline") from error
             raise
         except Exception as error:
             raise_if_unavailable(error)
@@ -271,14 +286,18 @@ class BaasDeviceFileSystem(DeviceFileSystem):
         try:
             return await self.read_file(file_path, enforce_download_limit=enforce_download_limit)
         except httpx.HTTPStatusError as error:
-            if isinstance(self._transport, DesktopBaasInvokeTransport) and error.response.status_code == 404:
-                try:
-                    payload = error.response.json()
-                except ValueError:
-                    payload = None
-                detail = payload.get("detail") if isinstance(payload, dict) else None
-                if isinstance(detail, dict) and detail.get("error") == "NO_DEVICES_FOUND":
-                    raise DeviceOfflineError("Device is offline") from error
+            # Mirror of :meth:`list_dir_checked`: a proxy-routing 404 reaching
+            # this seam is the device gone, not the file missing — upgrade
+            # the whole ``_PROXY_ROUTING_ERRORS`` set (``NO_DEVICES_FOUND`` and
+            # the ``NO_ACTIVE_DEVICES`` / ``MACHINE_NOT_FOUND`` router 404s)
+            # to :class:`DeviceOfflineError` for the checked caller, instead
+            # of passing the new markers through as a bare 404.
+            if (
+                isinstance(self._transport, DesktopBaasInvokeTransport)
+                and error.response.status_code == 404
+                and _is_proxy_routing_failure(error.response)
+            ):
+                raise DeviceOfflineError("Device is offline") from error
             raise
         except Exception as error:
             raise_if_unavailable(error)
@@ -518,6 +537,7 @@ class BaasDeviceFileSystem(DeviceFileSystem):
                 resp = await asyncio.to_thread(
                     self._transport.post, endpoint,
                     json={"target_path": target_path},
+                    timeout=_TRANSIENT_REMOVE_ATTEMPT_TIMEOUT_SECONDS,
                 )
                 resp.raise_for_status()
                 return True
