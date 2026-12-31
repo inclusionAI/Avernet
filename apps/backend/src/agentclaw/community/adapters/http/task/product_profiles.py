@@ -9,6 +9,7 @@ from agentclaw.community.adapters.http.auth.models import AuthenticatedUser
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.task_recruitment import (
     TaskAdmission,
     task_admission_scope,
+    validate_search_query,
     validate_selector,
 )
 from agentclaw.community.adapters.http.openapi_v1.contracts import Envelope
@@ -232,8 +233,9 @@ class ProfileCreate(ProductRequest):
         if self.collaboration is None and not self.stages:
             raise ValueError("legacy stages cannot be empty")
         if self.collaboration is not None:
-            if "target_bot" in self.collaboration.parameters:
-                raise ValueError("target_bot cannot be stored in a Profile")
+            for reserved_param in ("target_bot", "search_query"):
+                if reserved_param in self.collaboration.parameters:
+                    raise ValueError(f"{reserved_param} cannot be stored in a Profile")
             try:
                 collaboration_options(self.collaboration)
             except Exception as exc:
@@ -321,6 +323,11 @@ class ColletSelection(CollaborationSelection):
                 validate_selector(self.parameters["target_bot"])
             except ContextCollabValidationError as exc:
                 raise ValueError("invalid task target") from exc
+        if "search_query" in self.parameters:
+            try:
+                validate_search_query(self.parameters["search_query"])
+            except ContextCollabValidationError as exc:
+                raise ValueError("invalid search_query") from exc
         return self
 
 
@@ -361,7 +368,11 @@ class ColletCreate(ProductRequest):
             if not self.candidate_scope_hook or not self.collaboration:
                 raise ValueError("an explicit candidate hook requires a HandOff")
         if self.candidate_scope_hook or (
-            self.collaboration and "target_bot" in self.collaboration.parameters
+            self.collaboration
+            and (
+                "target_bot" in self.collaboration.parameters
+                or "search_query" in self.collaboration.parameters
+            )
         ):
             if self.profile_id is not None or self.initiator_bot_uuid is None:
                 raise ValueError("candidate selection requires a profile-free request and initiator")
@@ -521,7 +532,9 @@ async def create_collet(
     selection = private_body.collaboration
     registered = selection is not None and goal_entry.formal(selection.request_id)
     if selection is not None and (
-        private_body.candidate_scope_hook or "target_bot" in selection.parameters
+        private_body.candidate_scope_hook
+        or "target_bot" in selection.parameters
+        or "search_query" in selection.parameters
     ):
         parameters = dict(selection.parameters)
         if not binding:
@@ -531,6 +544,7 @@ async def create_collet(
             caller=current_actor_context().actor.principal_id,
             selector=parameters.pop("target_bot", None),
             hook=binding["candidate_scope_binding"].hook,
+            search_query=parameters.pop("search_query", None),
         )
         options = collaboration_options(
             selection.model_copy(update={"parameters": parameters})
@@ -586,6 +600,7 @@ async def query_rollouts(
     all_rollout: bool = True,
     service: ProductProfileServiceProtocol = Injected(ProductProfileServiceProtocol),
 ) -> Envelope[dict]:
+    await goal_entry.authorize_product_access(request, collet_id=collet_id)
     result = await service.query_collet_rollout(collet_id, all_rollout)
     return envelope(
         {
@@ -622,6 +637,7 @@ async def interactive(
     request: Request,
     service: ProductProfileServiceProtocol = Injected(ProductProfileServiceProtocol),
 ) -> Envelope[dict]:
+    await goal_entry.authorize_product_access(request, rollout_id=rollout_id)
     result = await service.interactive(
         rollout_id,
         private_body.interactive_uuid,
@@ -642,6 +658,7 @@ async def stage_messages(
     limit: int = Query(default=50, ge=1, le=MAX_STAGE_MESSAGES),
     service: ProductProfileServiceProtocol = Injected(ProductProfileServiceProtocol),
 ) -> Envelope[dict]:
+    await goal_entry.authorize_product_access(request, stage_rollout_id=stage_rollout_id)
     result = await service.query_stage_rollout_details(stage_rollout_id, limit=limit)
     return envelope(asdict(result), request)
 

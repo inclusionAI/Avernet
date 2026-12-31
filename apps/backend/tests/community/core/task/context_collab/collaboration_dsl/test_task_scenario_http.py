@@ -320,3 +320,24 @@ def test_initial_target_does_not_require_business_hook(endpoint):
     assert client.post(BASE + "/collets", json=obj).status_code == 200
     assert calls[0][1].hook == "initiator_bot_space_candidates"
     assert calls[0][1].selector == {"bot_name": "FeaturePro"}
+
+
+def test_search_query_forwarded_and_validated(endpoint):
+    _, client, calls = endpoint
+    obj = body()
+    obj["collaboration"]["parameters"].pop("target_bot")
+    obj["collaboration"]["parameters"]["search_query"] = "UCT2.0 策略失败定位"
+    assert client.post(BASE + "/collets", json=obj).status_code == 200
+    assert calls[0][1].search_query == "UCT2.0 策略失败定位"
+    assert "search_query" not in calls[0][2]["collaboration"].selection["parameters"]
+    for bad in (None, "", "   ", 123, "x" * 2049):
+        invalid = body()
+        invalid["collaboration"]["parameters"].pop("target_bot")
+        invalid["collaboration"]["parameters"]["search_query"] = bad
+        assert client.post(BASE + "/collets", json=invalid).status_code == 422
+    profile = {
+        "name": "profile",
+        "stages": "",
+        "collaboration": obj["collaboration"],
+    }
+    assert client.post(BASE + "/profiles", json=profile).status_code == 422

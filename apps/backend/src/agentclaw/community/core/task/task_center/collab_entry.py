@@ -352,6 +352,12 @@ def _lookup(storage, request_id, authenticated_bot):
         return Submission(entry, storage, key, bound.intent_digest)
 
 
+from ..context_collab.l6_products.product_profile_service.task_recruitment import (
+    active_task_admission,
+    task_admission_scope,
+)
+
+
 async def _create_registered(
     adapter, authenticated_bot, products, content, options, binding
 ):
@@ -362,13 +368,28 @@ async def _create_registered(
     )
     if submission is None:
         raise Invalid("missing execution registration")
-    with creation_participant(submission.attach):
-        result = await products.create_product_collet(
-            None,
-            content,
-            collaboration=replace(options, request_id=submission.request_key),
-            candidate_scope_binding=binding,
-        )
+    admission = active_task_admission()
+    default_query = submission.request.task_spec.goal.objective.strip()[:2048]
+
+    async def _run_create():
+        with creation_participant(submission.attach):
+            return await products.create_product_collet(
+                None,
+                content,
+                collaboration=replace(options, request_id=submission.request_key),
+                candidate_scope_binding=binding,
+            )
+
+    if (
+        admission is not None
+        and admission.selector is None
+        and admission.search_query is None
+        and default_query
+    ):
+        with task_admission_scope(replace(admission, search_query=default_query)):
+            result = await _run_create()
+    else:
+        result = await _run_create()
     await asyncio.to_thread(submission.verify, result.id)
     # A committed receipt must survive a transient projection/delivery outage.
     # The durable watermark and pending wake will be picked up by reconciliation.

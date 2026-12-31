@@ -277,3 +277,10 @@ def test_container_installs_named_delivery_without_enterprise_runtime_bindings(
     resolver.get_secret.return_value = SimpleNamespace(secret_value="resolved-root-key")
     assert execution.bot._headers()["Authorization"] == "Bearer resolved-root-key"
     resolver.get_secret.assert_called_once_with("nonprod-key-reference")
+
+
+def test_product_profile_runtime_alone_does_not_bind_collaboration_sync():
+    from agentclaw.community.core.task.task_center.collab_sync import CollaborationSync
+
+    inj = Injector([ProductProfileRuntimeModule()], auto_bind=False)
+    assert not inj.binder.has_explicit_binding_for(CollaborationSync)

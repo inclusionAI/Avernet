@@ -123,6 +123,8 @@ def tick(state: RuntimeState):
         recruitment = state.snapshot.get("task_recruitment", {})
         if "initial_target_uuid" in recruitment and rollout["id"] == frame["root_id"]:
             frame["initial_target_uuid"] = recruitment["initial_target_uuid"]
+        if "initial_search_query" in recruitment and rollout["id"] == frame["root_id"]:
+            frame["initial_search_query"] = recruitment["initial_search_query"]
         record = invocation(
             state, f"{rollout['id']}:root", state.snapshot["body"], frame
         )
@@ -180,6 +182,9 @@ def composite(state, key, record):
     if "initial_target_uuid" in child_frame:
         if method != "sequence" or not children or children[0]["method"] != "open":
             raise Invalid("targeted recruitment requires a leading open")
+    if "initial_search_query" in child_frame:
+        if method != "sequence" or not children or children[0]["method"] != "open":
+            raise Invalid("initial search query requires a leading open")
     active = 0
     for index, child in enumerate(children):
         child_key = key + f"/{index}"
@@ -197,6 +202,7 @@ def composite(state, key, record):
                 continue
         current = invocation(state, child_key, child, child_frame)
         child_frame.pop("initial_target_uuid", None)
+        child_frame.pop("initial_search_query", None)
         evaluate(state, child_key, current)
         if current["status"] == "FAILED":
             failed(record, current.get("error_msg", "child_execution_failed"))
@@ -230,6 +236,8 @@ def recruit(state, key, record):
         }
         if "initial_target_uuid" in frame:
             payload["target_bot"] = frame["initial_target_uuid"]
+        if "initial_search_query" in frame:
+            payload["search_query"] = frame["initial_search_query"]
         enqueue(record, "recruit", payload)
 
 
