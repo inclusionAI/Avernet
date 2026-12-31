@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use async_trait::async_trait;
 use bcs_db_api::{
@@ -532,6 +532,9 @@ impl MessageRepoPort for MySqlMessageStore {
                 debug!(message_id = %existing.message_id, attempt, "idempotent client_msg_id duplicate restored during append-event replay");
                 return Ok(existing);
             }
+            // Time each attempt from its own start so `next_retry`'s per-attempt
+            // half-budget guard can reason about a single lock-wait's cost.
+            let attempt_started = Instant::now();
             match self.db.transaction(steps.clone()).await {
                 Ok(results) => {
                     let session_seq = match results.get(2) {
@@ -568,23 +571,21 @@ impl MessageRepoPort for MySqlMessageStore {
                     });
                 }
                 Err(error) => {
-                    if attempt + 1 < budget.max_attempts && error.is_lock_wait_timeout() {
-                        // Stop replaying once the budget's total wall-clock
-                        // deadline is reached, like the shared helper.
-                        if let Some(deadline) = budget.deadline
-                            && started.elapsed() >= deadline
-                        {
-                            return Err(MessageRepoError::StorageError(format!(
-                                "transaction: {error}"
-                            )));
+                    if error.is_lock_wait_timeout() {
+                        // Delegate to the shared `next_retry` decision so the append hot path applies
+                        // the same fail-closed discipline as the shared helper: the hard total-deadline
+                        // ceiling AND the per-attempt half-budget guard (a single ~10 s 1205 that
+                        // already ate half the 12 s deadline is not retried against a second ~10 s wait).
+                        match budget.next_retry(attempt, attempt_started.elapsed(), started.elapsed()) {
+                            Ok(backoff) => {
+                                if !backoff.is_zero() {
+                                    tokio::time::sleep(backoff).await;
+                                }
+                                attempt += 1;
+                                continue;
+                            }
+                            Err(()) => return Err(MessageRepoError::StorageError(format!("transaction: {error}"))),
                         }
-                        let backoff =
-                            budget.backoff_ms.get(attempt).copied().unwrap_or_default();
-                        if backoff > 0 {
-                            tokio::time::sleep(Duration::from_millis(backoff)).await;
-                        }
-                        attempt += 1;
-                        continue;
                     }
                     // A concurrent request committed the same `client_msg_id`
                     // between this attempt's lookup and the INSERT; restore its

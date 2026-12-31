@@ -59,6 +59,43 @@ impl LockWaitRetryBudget {
         backoff_ms: &[100, 400],
         deadline: Some(Duration::from_secs(12)),
     };
+
+    /// Decide whether the just-finished (rolled-back) lock-wait attempt can be
+    /// replayed. Consolidates the `max_attempts` budget, the hard total-deadline
+    /// ceiling, and the per-attempt remaining-budget guard so every replay loop
+    /// (the shared helper and the append hot path's manual loop) apply one
+    /// identical fail-closed discipline. `attempt` is the count of attempts
+    /// already run (0 after the first failure); `attempt_elapsed` / `total_elapsed`
+    /// are the just-finished attempt's and the whole replay's elapsed time.
+    /// Returns `Ok(backoff)` to replay after sleeping, or `Err(())` to fail closed
+    /// with the last lock-wait error. Callers gate on
+    /// [`DbError::is_lock_wait_timeout`] first — only those are replayable.
+    pub fn next_retry(
+        &self,
+        attempt: usize,
+        attempt_elapsed: Duration,
+        total_elapsed: Duration,
+    ) -> Result<Duration, ()> {
+        // No attempts left under the max_attempts budget.
+        if attempt + 1 >= self.max_attempts {
+            return Err(());
+        }
+        if let Some(deadline) = self.deadline {
+            // Hard ceiling: the whole budget is already spent.
+            if total_elapsed >= deadline {
+                return Err(());
+            }
+            // A single attempt that already consumed at least half the deadline
+            // cannot be followed by a like-for-like attempt without exceeding
+            // the ceiling (a ~10 s 1205 under a 12 s budget). Brief lock waits
+            // (a fast 1213) stay well under half and still use the full budget.
+            if attempt_elapsed >= deadline / 2 {
+                return Err(());
+            }
+        }
+        let backoff = self.backoff_ms.get(attempt).copied().unwrap_or(0);
+        Ok(Duration::from_millis(backoff))
+    }
 }
 
 /// Run `steps` in one transaction, replaying the identical steps after a
@@ -98,41 +135,30 @@ pub async fn transaction_with_lock_wait_retry(
     let mut attempt = 0_usize;
     loop {
         // Time each attempt from its own start so the remaining-budget
-        // guard below can reason about a single attempt's lock-wait cost.
+        // guard inside `next_retry` can reason about a single attempt's
+        // lock-wait cost.
         let attempt_started = Instant::now();
         match db.transaction(steps.clone()).await {
             Ok(results) => return Ok(results),
             Err(error) => {
-                if attempt + 1 < budget.max_attempts && error.is_lock_wait_timeout() {
-                    if let Some(deadline) = budget.deadline {
-                        // Hard ceiling: the whole budget is already spent,
-                        // so fail closed with the last lock-wait error.
-                        if started.elapsed() >= deadline {
-                            return Err(error);
+                if error.is_lock_wait_timeout() {
+                    match budget.next_retry(
+                        attempt,
+                        attempt_started.elapsed(),
+                        started.elapsed(),
+                    ) {
+                        Ok(backoff) => {
+                            if !backoff.is_zero() {
+                                tokio::time::sleep(backoff).await;
+                            }
+                            attempt += 1;
+                            continue;
                         }
-                        // Remaining-budget guard: the just-finished attempt
-                        // spent its time inside the backend's lock wait. A
-                        // single attempt that already consumed at least half
-                        // the total deadline means a second like it would
-                        // push the replay well past the ceiling (the 1205
-                        // lock-wait-timeout that motivates this path is a
-                        // ~10 s wait, but the budget is only 12 s, so without
-                        // this guard the loop would start another ~10 s
-                        // attempt and only fail closed after ~20 s). Fail
-                        // closed now instead of starting an attempt that can
-                        // only blow past the deadline. Brief lock waits
-                        // (e.g. a fast 1213 deadlock) stay well under half and
-                        // still spend the full `max_attempts` budget.
-                        if attempt_started.elapsed() >= deadline / 2 {
-                            return Err(error);
-                        }
+                        // Both the hard-deadline ceiling and the per-attempt
+                        // remaining-budget guard fail closed here, surfacing
+                        // the last lock-wait error unchanged.
+                        Err(()) => return Err(error),
                     }
-                    let backoff = budget.backoff_ms.get(attempt).copied().unwrap_or_default();
-                    if backoff > 0 {
-                        tokio::time::sleep(Duration::from_millis(backoff)).await;
-                    }
-                    attempt += 1;
-                    continue;
                 }
                 return Err(error);
             }
