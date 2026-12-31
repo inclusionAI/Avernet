@@ -43,9 +43,11 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from agentclaw.community.core.devices.services.device_context import (
+    ConnInfoBuildError,
     DeviceConnectionUnavailableError,
     DeviceNotBoundError,
     DeviceOfflineError,
+    UnknownProviderError,
 )
 from agentclaw.community.core.skill_center.errors import (
     SkillSetRuntimeReconcileError,
@@ -249,9 +251,15 @@ class _LegacyOnlyLayouts:
     so with pool-only mappings and nothing retired the delivery boundary
     routes through ``_apply_legacy_device_sync`` instead of
     ``_apply_pool_mappings`` — a delivery route that does NOT wrap its
-    transport call in ``SkillSetRuntimeReconcileError``. That is the surface
-    on which an unwrapped recoverable transport failure actually reaches the
-    projection's outer catch-all in production, the path the stubbed
+    service call in ``SkillSetRuntimeReconcileError``, so an exception that
+    escapes ``service.project_skills`` reaches the projection's outer
+    catch-all UNWRAPPED. The production ``SkillSetService.project_skills``
+    swallows a recoverable transport failure and returns ``False`` (converges
+    as pending without raising), so this route does NOT actually reach the
+    catch-all for a recoverable transport failure in production; paired with
+    a deliberately raising service it exercises the catch-all's
+    defensive-guard CONTRACT for an unwrapped recoverable transport escape
+    through the real legacy routing — the path the stubbed
     ``_projection_with_deliver_error`` cases below characterize in isolation.
     """
 
@@ -280,7 +288,11 @@ class _RaisingLegacyDeviceSyncFactory:
     classifier that runs. ``create`` returns a service whose
     ``project_skills`` raises the recoverable adapter failure under test, so
     the catch-all classifier runs end-to-end through the real delivery
-    boundary rather than a ``deliver`` stub.
+    boundary rather than a ``deliver`` stub. This raising service is a
+    non-production shape: the production ``SkillSetService.project_skills``
+    swallows a recoverable transport failure and returns ``False``, so the
+    catch-all downgrade is exercised here as a defensive-guard CONTRACT, not as
+    evidence of production reachability on the legacy route.
     """
 
     def __init__(self, failure: BaseException) -> None:
@@ -912,30 +924,138 @@ async def test_unwrapped_programming_error_through_real_boundary_keeps_error_sto
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "exception",
+    [
+        ConnInfoBuildError("baas http-info build failed"),
+        UnknownProviderError("binding table carries an unknown provider"),
+    ],
+    ids=["conn_info_build_error", "unknown_provider_error"],
+)
+async def test_unwrapped_resolver_escape_through_real_boundary_keeps_error_storm_signature(
+    caplog,
+    exception,
+):
+    """Real-boundary counterpart for the OTHER production escape surface.
+
+    ``SkillRuntimeDelivery.deliver`` calls
+    ``self._device_contexts.resolve_for_bot`` BEFORE the runtime ``try``
+    whose body the boundary wraps in ``SkillSetRuntimeReconcileError``, so a
+    resolver failure escapes ``deliver`` UNWRAPPED the way the stubbed catch-all
+    cases characterize — but driven end-to-end through the real boundary here.
+    Two resolver raise sites are the production escape surface the
+    reconcile-downgrade does NOT cover:
+
+    * a generic ``ConnInfoBuildError`` — the base class of
+      ``DeviceOfflineError``. The dedicated ``except DeviceOfflineError``
+      handler placed above the catch-all catches the offline SUBCLASS and
+      converges it as pending, but a generic base-class build failure (a
+      downstream info call that failed without proving the device is offline)
+      is not that subclass and falls through to the catch-all.
+    * an ``UnknownProviderError`` — a binding-table data anomaly that the
+      resolver docstring says should never happen in production, and which is
+      never a transient condition.
+
+    Neither is a classified recoverable transport failure
+    (``is_recoverable_runtime_transport_failure`` answers ``False`` for plain
+    ``RuntimeError`` subclasses — only the adapter transport classes qualify,
+    and these are not them), so the catch-all keeps the historical
+    ``skill projection unavailable`` ERROR signature and preserves the full
+    chained traceback so the fault stays diagnosable at error level — never
+    the recoverable WARNING downgrade. The next batch still retries against
+    the pending ``delivery_uncertain`` result.
+
+    Together with ``test_unwrapped_programming_error_through_real_boundary_keeps_error_storm_signature``
+    (the ``_center_content_request`` ``ValueError``), this drives BOTH real
+    raise sites that escape ``deliver`` UNWRAPPED in production through the
+    real boundary and proves neither is downgraded: the catch-all is a
+    fail-closed guard for the real escape surface, not a storm reducer.
+    """
+    plan = _skill_only_plan()
+    delivery = SkillRuntimeDelivery(
+        pool_runtime=Mock(),
+        pool_layouts=_PoolLayouts(),
+        device_contexts=Mock(resolve_for_bot=Mock(side_effect=exception)),
+        center_content=Mock(),
+    )
+    projection = PerDomainRuntimeProjection(skill_delivery=delivery)
+
+    with caplog.at_level(logging.WARNING):
+        result = await projection.apply(
+            plan=plan,
+            scope=_skill_scope(),
+            service_factory=Mock(),
+        )
+
+    _assert_pending_convergence(result)
+    errors = [
+        record
+        for record in caplog.records
+        if record.levelno == logging.ERROR
+        and "[PerDomainRuntimeProjection]" in record.getMessage()
+    ]
+    assert len(errors) == 1, [record.getMessage() for record in caplog.records]
+    # The historical catch-all storm signature is preserved byte-for-byte for
+    # an unexpected cause raised by the real boundary: no appended cause=
+    # suffix, so the alert grouping keyed on the exact message still matches.
+    assert errors[0].getMessage() == (
+        "[PerDomainRuntimeProjection] skill projection unavailable "
+        "bot_id=default engine=openclaw"
+    )
+    # The real boundary raised the resolver failure UNWRAPPED; the catch-all
+    # preserved the full chained traceback so the fault stays diagnosable at
+    # error level — never the recoverable WARNING downgrade.
+    assert errors[0].exc_info is not None
+    assert isinstance(errors[0].exc_info[1], type(exception))
+    assert not [
+        record
+        for record in caplog.records
+        if "transient runtime failure, will converge at the next batch"
+        in record.getMessage()
+    ]
+    assert not [
+        record
+        for record in caplog.records
+        if "reconcile failed, will converge at the next batch"
+        in record.getMessage()
+    ]
+
+
+@pytest.mark.asyncio
 async def test_unwrapped_transport_failure_through_real_legacy_route_degrades_to_warning(
     caplog,
 ):
-    """End-to-end through the REAL delivery boundary: a recoverable transport
-    failure raised UNWRAPPED by a delivery route that does not swallow its
-    transport call reaches the projection's outer catch-all at the same level
-    a raw exception does — but driven through ``SkillRuntimeDelivery.deliver``
+    """End-to-end through the REAL delivery boundary's legacy routing: a
+    recoverable transport failure raised UNWRAPPED (by a service shape that
+    does NOT swallow it) reaches the projection's outer catch-all at the same
+    level a raw exception does — but driven through ``SkillRuntimeDelivery.deliver``
     rather than a ``deliver`` stub.
 
     The boundary routes here to ``_apply_legacy_device_sync`` (a non-pool
     layout makes the mapping route NOT own delivery, pool-only mappings with
     nothing retired, no center content), and the legacy device-sync service
     raises an adapter request deadline. The legacy route does not wrap its
-    service call in ``SkillSetRuntimeReconcileError``, so the failure escapes
-    ``deliver`` UNWRAPPED and the catch-all — the path the storm signature
-    aggregates on — is the handler that runs. ``is_recoverable_runtime_transport_failure``
-    classifies the raw adapter deadline on the same recoverable set as the
-    wrapped branch, so the catch-all emits the one-batch WARNING carrying
-    bot_id/engine/cause with the historical ``skill projection unavailable``
-    prefix, returns the pending ``delivery_uncertain`` result the next batch
-    retries against, and leaves the ERROR stream (no ERROR record, no swallowed
-    traceback). This proves the catch-all classifier is reachable for the
-    non-swallowing routes in production without stubbing ``deliver``: the
-    scope of the defensive guard the catch-all block documents above."""
+    service call in ``SkillSetRuntimeReconcileError``, so an exception that
+    escapes ``service.project_skills`` escapes ``deliver`` UNWRAPPED and the
+    catch-all — the path the storm signature aggregates on — is the handler
+    that runs. ``is_recoverable_runtime_transport_failure`` classifies the raw
+    adapter deadline on the same recoverable set as the wrapped branch, so the
+    catch-all emits the one-batch WARNING carrying bot_id/engine/cause with the
+    historical ``skill projection unavailable`` prefix, returns the pending
+    ``delivery_uncertain`` result the next batch retries against, and leaves
+    the ERROR stream (no ERROR record, no swallowed traceback).
+
+    The production ``SkillSetService.project_skills`` SWALLOWS a recoverable
+    transport failure (``except Exception`` logs and returns ``False``), so
+    ``_apply_legacy_device_sync`` converges as pending WITHOUT raising and the
+    catch-all does not run for a recoverable transport failure on this route in
+    production. The raising service here deliberately does NOT swallow, so this
+    case exercises the catch-all's defensive-guard CONTRACT for an unwrapped
+    recoverable transport escape through the real legacy ROUTING (the routing
+    is real; the service shape is the non-production escape) — it is not
+    evidence that the catch-all downgrade is production-reachable on the legacy
+    route. The recoverable downgrade stays a defensive guard for an escape,
+    not the per-batch storm reducer."""
     delivery = _delivery_with_legacy_device_sync_raising()
     projection = PerDomainRuntimeProjection(skill_delivery=delivery)
 
