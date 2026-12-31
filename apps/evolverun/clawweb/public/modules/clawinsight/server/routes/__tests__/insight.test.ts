@@ -1826,6 +1826,102 @@ describe("Insight Center local contract", () => {
     }, { legacyAdminFlag: true });
   });
 
+  it("routes an admin maintenance WRITE (reject) through the verified principal: a cookie-only admin rejects the improvement with the legacy flag false, and a non-admin stays 401 even with the legacy flag forced true", async () => {
+    // Reviewer follow-up (the only remaining, optional suggestion on the approved
+    // head): exercise the admin review/maintenance WRITE endpoints — not only the
+    // GET list — through the verified principal, and cover the
+    // legacy-admin-marker-false scenario the existing suite did not.
+    // `requireAdmin` / `requireAdminMaintenance` resolve the actor through
+    // `resolveVerifiedActor`, so the verifier's `isAdmin` governs the gate rather
+    // than the cookie-derived `req.isAdmin`. POST /admin/improvements/:id/reject is
+    // a real maintenance write: it must (a) let a verified admin carrying only a
+    // signed SSO cookie complete the write even when the legacy `req.isAdmin` flag
+    // is false, and (b) reject a verified non-admin even when the legacy
+    // `req.isAdmin` flag is forced true. Forged and cookieless requests stay 401.
+    const seededId = 777001;
+    const seededAt = new Date().toISOString();
+    const rejectPath = `/api/insight/v1/admin/improvements/${seededId}/reject`;
+    const adminCookie = cookieHeader(["IAM_TOKEN", signedIamToken({ sno: VERIFIER_ADMIN_SNO, sub: "Admin.User" })]);
+    const userCookie = cookieHeader(["IAM_TOKEN", signedIamToken({ sno: "100001", sub: "Example.User" })]);
+    const rejectBody = JSON.stringify({ reasonCode: "NO_ACTION_NEEDED", version: 1 });
+    const rejectHeaders = (cookie: string) => ({
+      Host: "clawweb.example.test",
+      "Content-Type": "application/json",
+      cookie,
+    });
+
+    // Seed a fresh, owner-visible ACTIVE improvement the admin can reject. The shared
+    // module test DB is reused by withVerifierServer's service, so the verifier
+    // route reads the same row. DELETE-then-INSERT keeps the seed idempotent across
+    // reruns and other-suite pollution out of the persisted state.
+    await db.exec(`DELETE FROM insight_improvement_item WHERE id = ?`, [seededId]);
+    await db.exec(
+      `INSERT INTO insight_improvement_item
+         (id, owner_user_id, bot_owner_user_id, bot_id, title, source_type,
+          data_as_of, batch_id, content_fingerprint, idempotency_key,
+          status, version, created_by, gmt_create)
+       VALUES (?, 'owner-a', 'owner-a', 'repair-bot', '待驳回治理项', 'USER_SELECTED',
+               ?, 'verifier-admin-write', 'verifier-admin-write-fp', 'verifier-admin-write-key',
+               'ACTIVE', 1, 'owner-a', ?)`,
+      [seededId, seededAt, seededAt],
+    );
+
+    try {
+      // (a) + (b) legacy-admin-false: a verified cookie-only admin performs the
+      // maintenance write even though the legacy `req.isAdmin` flag is false. The
+      // gate follows the verifier, so the write reaches the service and the
+      // improvement is archived — a completed write, not merely a non-401.
+      await withVerifierServer(createTestVerifier(), async (verifierBaseUrl) => {
+        const adminReject = await requestWithHostMethod(
+          verifierBaseUrl, "POST", rejectPath,
+          rejectHeaders(adminCookie), rejectBody,
+        );
+        expect(adminReject.status).toBe(200);
+        expect(adminReject.body).toEqual(expect.objectContaining({
+          improvementId: seededId,
+          status: "ARCHIVED",
+          version: 2,
+        }));
+
+        // A verified non-admin carrying only a signed SSO cookie is 401 at the
+        // admin gate (the verifier says non-admin), never completing the write.
+        const nonAdminReject = await requestWithHostMethod(
+          verifierBaseUrl, "POST", rejectPath,
+          rejectHeaders(userCookie), rejectBody,
+        );
+        expect(nonAdminReject.status).toBe(401);
+        expect((nonAdminReject.body as { code?: string }).code).toBe("UNAUTHORIZED");
+      }, { legacyAdminFlag: false });
+
+      // (b) the other direction with a WRITE: the legacy `req.isAdmin` flag forced
+      // true cannot open the gate for a verified non-admin, and forged / cookieless
+      // requests stay 401 — the verifier's `isAdmin` governs the admin write, not
+      // the cookie-derived flag.
+      await withVerifierServer(createTestVerifier(), async (verifierBaseUrl) => {
+        const nonAdminForced = await requestWithHostMethod(
+          verifierBaseUrl, "POST", rejectPath,
+          rejectHeaders(userCookie), rejectBody,
+        );
+        expect(nonAdminForced.status).toBe(401);
+        expect((nonAdminForced.body as { code?: string }).code).toBe("UNAUTHORIZED");
+
+        const forgedReject = await requestWithHostMethod(
+          verifierBaseUrl, "POST", rejectPath,
+          rejectHeaders(cookieHeader(["IAM_TOKEN", iamToken({ sno: VERIFIER_ADMIN_SNO })])), rejectBody,
+        );
+        expect(forgedReject.status).toBe(401);
+
+        const noCookieReject = await requestWithHostMethod(
+          verifierBaseUrl, "POST", rejectPath,
+          { Host: "clawweb.example.test", "Content-Type": "application/json" }, rejectBody,
+        );
+        expect(noCookieReject.status).toBe(401);
+      }, { legacyAdminFlag: true });
+    } finally {
+      await db.exec(`DELETE FROM insight_improvement_item WHERE id = ?`, [seededId]);
+    }
+  });
+
   it("resolves the verified actor once per /trend request, not once for the admin flag and again for the scope", async () => {
     // `/trend` needs the verified actor both for the own-vs-global scope and for
     // the `includeAdminMetrics` flag. The route must resolve the verifier a single
