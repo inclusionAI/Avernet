@@ -268,6 +268,24 @@ it('shares the socket-peer auth quota between ordinary and strict engine routes 
   expect(await nodes.findByFlowId(insert.flow_id)).toEqual(before);
 });
 
+it('rate-limits Guardian RSI episode ingestion before signature authorization', async () => {
+  await start('prod', publicKeyB64);
+  const path = '/workflows/guardian-rsi/repair-episodes';
+  let lastStatus = 0;
+  for (let i = 0; i < 120; i++) {
+    const response = await post(path, {});
+    lastStatus = response.status;
+    await response.arrayBuffer();
+  }
+  expect(lastStatus).toBe(401);
+
+  const limited = await post(path, {});
+  expect(limited.status).toBe(429);
+  expect(limited.headers.get('cache-control')).toBe('private, no-store');
+  expect(await limited.json()).toEqual({ success: false, error: 'Too Many Requests', message: expect.any(String) });
+  expect(raw.prepare("SELECT COUNT(*) AS count FROM workflow_healing_outcomes WHERE action = 'repair_episode'").get()).toEqual({ count: 0 });
+});
+
 it('mounts the signed result-save block write, rejects bad requests, and returns its top-level outcomes', async () => {
   await start('prod', publicKeyB64);
   expect((await post('/runs', insert, signed(insert))).status).toBe(201);
