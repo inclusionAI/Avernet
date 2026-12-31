@@ -57,6 +57,20 @@ it('does not fetch global telemetry without an explicit scope=all', async () => 
   expect(guardianRsiApi.listEpisodes).not.toHaveBeenCalled()
 })
 
+it('honors explicit workflow mode when the URL keeps scope=all', async () => {
+  guardianRsiApi.getStats.mockResolvedValue({ stats: {
+    total: 0, received: 0, applied: 0, succeeded: 0, failed: 0, rescued: 0,
+    notApplied: 0, analysisDegraded: 0, proposed: 0, settled: 0, unverified: 0,
+    appliedRate: 0, successRate: 0, rescueRate: 0, byAction: [], byResolution: [],
+  } })
+  guardianRsiApi.listEpisodes.mockResolvedValue({ total: 0, limit: 30, offset: 0, episodes: [] })
+  render(<MemoryRouter initialEntries={['/workflows/workspace?workflowId=wf-1&tab=guardian-rsi&scope=all']}><__TEST_ONLY__ workflowId="wf-1" globalMode={false} /></MemoryRouter>)
+  expect(await screen.findByText('Guardian RSI 运行时护航')).toBeTruthy()
+  expect(screen.getByText(/Workflow：wf-1/)).toBeTruthy()
+  expect(guardianRsiApi.getStats).toHaveBeenCalledWith({ workflowId: 'wf-1' })
+  expect(guardianRsiApi.listEpisodes).toHaveBeenCalledWith({ workflowId: 'wf-1', limit: 30 })
+})
+
 it('treats scope=all as authoritative when a stale workflowId is also present', async () => {
   guardianRsiApi.getStats.mockResolvedValue({ stats: {
     total: 1, received: 1, applied: 1, succeeded: 1, failed: 0, rescued: 1,
