@@ -210,21 +210,26 @@ class PerDomainRuntimeProjection(EngineRuntimeProjection):
                         cause_msg,
                     )
                 else:
-                    # Keeps the ``skill projection unavailable`` prefix the
-                    # baseline catch-all used, so the alert grouping keyed on
-                    # that message still matches an unexpected wrapped cause;
-                    # the full chained traceback is preserved via
-                    # ``logger.exception`` so a programming error stays
-                    # diagnosable and counted at error level (the same
-                    # fail-closed outcome the baseline branch produced, retired
-                    # here only for the classified-recoverable subset above).
+                    # Byte-for-byte the baseline catch-all message: the observed
+                    # ``skill projection unavailable bot_id=... engine=...``
+                    # storm the error-counter family aggregates on came from the
+                    # broad ``except Exception``, and an unexpected wrapped
+                    # cause is the same fail-closed ERROR that branch produced —
+                    # so the message keeps that exact signature (no appended
+                    # ``reconcile failed with an unexpected cause ... cause=``
+                    # suffix) and the alert grouping keyed on it stays unified
+                    # across both fail-closed ERROR branches instead of
+                    # splitting the family by which handler caught the escape.
+                    # The chained ``__cause__`` (type, message, full traceback)
+                    # is preserved by ``logger.exception`` so a programming
+                    # error stays diagnosable and counted at error level. The
+                    # classified-recoverable subset above is the only wrapped
+                    # path that leaves the error stream.
                     logger.exception(
                         "[PerDomainRuntimeProjection] skill projection "
-                        "unavailable, reconcile failed with an unexpected cause "
-                        "bot_id=%s engine=%s cause=%s",
+                        "unavailable bot_id=%s engine=%s",
                         plan.bot_id,
                         plan.engine,
-                        cause_name,
                     )
                 results.append(
                     RuntimeProjectionResult.pending(

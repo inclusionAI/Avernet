@@ -502,7 +502,10 @@ async def test_programming_error_in_publish_keeps_error_with_traceback(caplog):
     """Fail-closed counterexample through the real mapping wrapper: a
     programming error (``TypeError``) wrapped by the reconcile boundary is
     NOT a transient failure, so it keeps the ERROR line plus the full
-    chained traceback — the WARNING downgrade must not swallow it."""
+    chained traceback — the WARNING downgrade must not swallow it, and the
+    ERROR message keeps the byte-for-byte storm signature so the alert
+    family the error-counter dashboard aggregates on stays unified across
+    both fail-closed ERROR branches."""
     delivery, pool_runtime = _delivery_with_publish_error(
         TypeError("'NoneType' object is not iterable")
     )
@@ -524,17 +527,22 @@ async def test_programming_error_in_publish_keeps_error_with_traceback(caplog):
         for record in caplog.records
         if record.levelno == logging.ERROR
         and "[PerDomainRuntimeProjection]" in record.getMessage()
-        and "reconcile failed with an unexpected cause" in record.getMessage()
     ]
     assert len(errors) == 1, [record.getMessage() for record in caplog.records]
-    # The full chained traceback is preserved for an unexpected wrapped cause.
+    # The historical catch-all storm signature is preserved byte-for-byte
+    # for an unexpected wrapped cause: exactly the message the observed
+    # storm aggregated on, so the alert grouping keyed on it stays unified
+    # across the wrapped branch and the outer catch-all branch below.
+    assert errors[0].getMessage() == (
+        "[PerDomainRuntimeProjection] skill projection unavailable "
+        "bot_id=default engine=openclaw"
+    )
+    # The full chained traceback is preserved for an unexpected wrapped
+    # cause; the underlying cause type rides on ``__cause__`` (logged by
+    # ``logger.exception``), not the message line, so the storm signature
+    # is not split by a cause= suffix.
     assert errors[0].exc_info is not None
-    assert "bot_id=default" in errors[0].getMessage()
-    assert "engine=openclaw" in errors[0].getMessage()
-    assert "cause=TypeError" in errors[0].getMessage()
-    # The historical log-signature prefix is preserved so an unexpected
-    # wrapped cause keeps the same grouping the baseline catch-all produced.
-    assert "skill projection unavailable" in errors[0].getMessage()
+    assert isinstance(errors[0].exc_info[1].__cause__, TypeError)
     # The WARNING classification must not have been applied.
     assert not [
         record
@@ -547,7 +555,8 @@ async def test_programming_error_in_publish_keeps_error_with_traceback(caplog):
 async def test_hard_rejection_4xx_keeps_error_with_traceback(caplog):
     """Negative counterexample for the HTTP-status condition: a non-transient
     adapter status (400) is a hard rejection, not a recoverable reconcile
-    failure, so it keeps ERROR with its traceback."""
+    failure, so it keeps ERROR with its traceback and the byte-for-byte storm
+    signature."""
     delivery, pool_runtime = _delivery_with_publish_error(
         DeviceAdapterHTTPStatusError(400, "mapping payload rejected")
     )
@@ -566,11 +575,18 @@ async def test_hard_rejection_4xx_keeps_error_with_traceback(caplog):
         record
         for record in caplog.records
         if record.levelno == logging.ERROR
-        and "reconcile failed with an unexpected cause" in record.getMessage()
+        and "[PerDomainRuntimeProjection]" in record.getMessage()
     ]
-    assert len(errors) == 1
-    assert "cause=DeviceAdapterHTTPStatusError" in errors[0].getMessage()
+    assert len(errors) == 1, [record.getMessage() for record in caplog.records]
+    assert errors[0].getMessage() == (
+        "[PerDomainRuntimeProjection] skill projection unavailable "
+        "bot_id=default engine=openclaw"
+    )
     assert errors[0].exc_info is not None
+    assert isinstance(
+        errors[0].exc_info[1].__cause__, DeviceAdapterHTTPStatusError
+    )
+    assert errors[0].exc_info[1].__cause__.status_code == 400
     assert not [
         record
         for record in caplog.records
@@ -581,8 +597,9 @@ async def test_hard_rejection_4xx_keeps_error_with_traceback(caplog):
 @pytest.mark.asyncio
 async def test_unchained_wrap_without_cause_stays_fail_closed(caplog):
     """A reconcile wrap that carries no cause at all cannot be classified, so
-    the projection reports it fail-closed: ERROR with traceback and
-    ``cause=unknown``, never the transient WARNING downgrade."""
+    the projection reports it fail-closed: ERROR with the byte-for-byte storm
+    signature and a traceback carrying the bare wrap (no ``__cause__``),
+    never the transient WARNING downgrade."""
     delivery = Mock()
 
     async def _raise_unchained_wrap(**_kwargs):
@@ -603,11 +620,19 @@ async def test_unchained_wrap_without_cause_stays_fail_closed(caplog):
         record
         for record in caplog.records
         if record.levelno == logging.ERROR
-        and "reconcile failed with an unexpected cause" in record.getMessage()
+        and "[PerDomainRuntimeProjection]" in record.getMessage()
     ]
     assert len(errors) == 1, [record.getMessage() for record in caplog.records]
-    assert "cause=unknown" in errors[0].getMessage()
+    assert errors[0].getMessage() == (
+        "[PerDomainRuntimeProjection] skill projection unavailable "
+        "bot_id=default engine=openclaw"
+    )
+    # The bare wrap with no chained cause stays fail-closed at ERROR; the
+    # storm-signature message carries no cause= suffix, and the traceback
+    # shows the uncaused ``SkillSetRuntimeReconcileError`` itself.
     assert errors[0].exc_info is not None
+    assert isinstance(errors[0].exc_info[1], SkillSetRuntimeReconcileError)
+    assert errors[0].exc_info[1].__cause__ is None
     assert not [
         record
         for record in caplog.records

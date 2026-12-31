@@ -73,10 +73,23 @@ from agentclaw.community.plugin_api.device_adapter_transport import (
 _TRANSIENT_ADAPTER_HTTP_STATUSES: frozenset[int] = frozenset({408, 425, 429})
 
 #: Runtime-call failure classes the delivery boundary treats as recoverable:
-#: the device-resolution connection failures the projections already converge
-#: as pending, and the adapter transport's explicit request-deadline class.
-#: ``DeviceAdapterHTTPStatusError`` is deliberately absent — its recoverability
-#: depends on the instance's status code, checked separately.
+#: the adapter transport's explicit request-deadline class, and the
+#: device-resolution connection/unbound/offline classes. The device entries
+#: are defensive for the WRAPPED form only: ``PerDomainRuntimeProjection.apply``
+#: places dedicated ``except DeviceOfflineError`` /
+#: ``DeviceConnectionUnavailableError`` / ``DeviceNotBoundError`` handlers
+#: above the reconcile-wrap handler, so the UNWRAPPED device errors never
+#: reach this classifier — but a device error that the runtime layer carries
+#: as the ``__cause__`` of a ``SkillSetRuntimeReconcileError`` wrap is a
+#: different exception type and bypasses those dedicated handlers, so the
+#: cause is re-classified here. In the production-bound ``SkillsPoolRuntime``
+#: the runtime's own ``publish_mappings`` / ``verify_mappings`` / ``probe``
+#: swallow a device resolution failure into a PENDING result before it can
+#: propagate, so the wrapped device cause is a guard for the escape that does
+#: not swallow, not the per-batch path (see the real-runtime reproduction in
+#: the degrade suite). ``DeviceAdapterHTTPStatusError`` is deliberately
+#: absent — its recoverability depends on the instance's status code, which
+#: is checked separately.
 _RECOVERABLE_RECONCILE_CAUSES: tuple[type[BaseException], ...] = (
     DeviceAdapterTimeoutError,
     DeviceConnectionUnavailableError,
