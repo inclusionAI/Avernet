@@ -89,6 +89,18 @@ vi.mock('@avernet/clawinsight', async () => {
         if (!principal) { res.status(401).json({ code: 'UNAUTHORIZED' }); return; }
         res.status(200).json({ scope: { userId: principal.userId, isAdmin: principal.isAdmin } });
       });
+      // An admin-gated proxy endpoint mirroring the real Insight router's
+      // admin gate: the global `ownerUserId=*` read (gated in `resolveOwnerUserId`
+      // by `req.isAdmin`) and the admin write endpoints (gated by
+      // `requireAdmin` / `requireAdminMaintenance`) all 401 when the resolved
+      // principal is null or not an admin. Surfacing the gate here lets a test
+      // assert the real-route 401 (not just the resolved `isAdmin: false`).
+      router.all('/admin-gated', async (req, res) => {
+        if (!options.resolvePrincipal) { res.status(401).json({ code: 'NO_VERIFIER' }); return; }
+        const principal = await options.resolvePrincipal(req);
+        if (!principal || !principal.isAdmin) { res.status(401).json({ code: 'UNAUTHORIZED' }); return; }
+        res.status(200).json({ ok: true });
+      });
       return router;
     },
   };
@@ -504,6 +516,63 @@ it('scopes the loopback dev admin bypass to the baseline admin identity sources 
   const anonymous = await fetch(`${base}/overview`);
   expect(anonymous.status).toBe(200);
   expect(await anonymous.json()).toMatchObject({ scope: { userId: 'dev_local', isAdmin: false } });
+});
+
+it('pins the identity-less loopback dev fallback `isAdmin` to false even when the roster contains dev_local, so an anonymous request is never admin and the global read / admin writes 401 (review anon-admin regression)', async () => {
+  const raw = new Database(':memory:'); const db = new SqliteDatabase(raw); state.db = db;
+  await runMigrations(db, 'sqlite');
+  // Regression flagged in the latest review: the identity-less loopback `dev`
+  // fallback (the final branch of `resolveDefaultInsightPrincipal`) previously
+  // resolved `isAdmin` from `adminUserRepo.hasRole(['dev_local'], 'admin')`. So a
+  // deployment whose dynamic admin roster happened to contain `dev_local`
+  // elevated a request carrying NO identity header and NO cookie at all to admin
+  // on a loopback `dev` host — reaching the global `ownerUserId=*` scope and the
+  // admin write endpoints, exactly what the baseline rejects. The baseline
+  // `adminAuthMiddleware` → `collectIdentityCandidates` collects identity from
+  // `X-User-Id` header, the `staff_id` *cookie*, and the IAM_TOKEN `sno`/`sub`; an
+  // identity-less request yields an empty candidate list, so the baseline
+  // `isLocalDevAdmin` rule (`candidates.includes(devUserId)`) and the roster
+  // match (`candidates.some(admins.has)`) both miss — `req.isAdmin` is `false`,
+  // regardless of whether the roster contains `dev_local`. The anonymous
+  // fallback must match: `isAdmin` is pinned to `false` (dev_local is just the
+  // server-assigned data-ownership identity so local development without an
+  // edge/SSO cookie keeps the baseline 200 on the dev user's OWN scope; it is
+  // never an admin authorization candidate). Here the roster explicitly contains
+  // `dev_local`, and the anonymous fallback still resolves non-admin.
+  vi.stubEnv('PORT', '0');
+  let server: Server | undefined;
+  const listen = express.application.listen;
+  vi.spyOn(express.application, 'listen').mockImplementation(function (this: express.Application, ...args: Parameters<typeof listen>) {
+    server = listen.apply(this, args); return server;
+  });
+  lifecycle = await createClawWebBootstrap().start({
+    environment: 'dev', profile: 'public', config: { auth: { admins: ['dev_local'] } }, configSources: [],
+  });
+  if (!server!.listening) await once(server!, 'listening');
+  const base = `http://127.0.0.1:${(server!.address() as { port: number }).port}/api/insight/v1`;
+
+  // The roster contains `dev_local`, but an entirely identity-less loopback
+  // request surfaces a non-admin principal: the server-assigned `dev_local`
+  // fallback owns the data (own-scope 200) but its admin status is pinned false,
+  // not derived from the roster — the prior round returned `isAdmin: true` here.
+  const own = await fetch(`${base}/overview`);
+  expect(own.status).toBe(200);
+  expect(await own.json()).toMatchObject({ scope: { userId: 'dev_local', isAdmin: false } });
+
+  // The global `ownerUserId=*` read is gated by the actor's `isAdmin`: an
+  // anonymous non-admin cannot switch to the global scope, so the real-route
+  // `resolveOwnerUserId` rejects it (401). The admin-gated proxy mirrors that
+  // gate.
+  const globalRead = await fetch(`${base}/admin-gated`);
+  expect(globalRead.status).toBe(401);
+  expect((await globalRead.json()).code).toBe('UNAUTHORIZED');
+
+  // An admin write — gated by `requireAdmin` / `requireAdminMaintenance` on the
+  // actor's `isAdmin` — likewise rejects the anonymous non-admin (401) even though
+  // the roster contains `dev_local`.
+  const adminWrite = await fetch(`${base}/admin-gated`, { method: 'POST' });
+  expect(adminWrite.status).toBe(401);
+  expect((await adminWrite.json()).code).toBe('UNAUTHORIZED');
 });
 
 it('preserves the baseline trusted-internal staff_id cookie across a non-loopback dev host (an internal dev with only the staff_id cookie stays 200, never 401)', async () => {

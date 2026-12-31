@@ -583,12 +583,22 @@ export function createClawWebBootstrap(options: {
         }
         // Loopback `dev` keeps the baseline local-development fallback: a loopback
         // request with NO caller identity falls back to the server-assigned
-        // `dev_local` user whose admin status follows the roster (restoring the
-        // baseline permission boundary — identity-less loopback dev is not admin
-        // merely for being on a loopback host). A non-loopback `dev` request with no
-        // explicit identity stays 401 (no cookie forgery path).
+        // `dev_local` user so local development without an edge/SSO cookie keeps the
+        // baseline 200 on the dev user's own scope. But unlike a request that
+        // *delivers* `dev_local` through an admin channel, an identity-less request
+        // presents NO admin candidate, so the baseline `adminAuthMiddleware` →
+        // `collectIdentityCandidates` collects an empty roster-candidate list and
+        // resolves `req.isAdmin = false` (its `isLocalDevAdmin` rule requires
+        // `candidates.includes(devUserId)` — a value the caller must actually carry,
+        // not merely a roster entry that happens to match the server-assigned id).
+        // The anonymous fallback must match: `isAdmin` is fixed to `false` so a
+        // roster that happens to contain `dev_local` cannot elevate an anonymous
+        // loopback request to admin (which would otherwise reach the global
+        // `ownerUserId=*` scope and the admin write endpoints), restoring the
+        // baseline permission boundary where no-identity requests are never admin.
+        // A non-loopback `dev` request with no explicit identity stays 401.
         if (context.environment === "dev" && isLoopbackHost(request)) {
-          return { userId: "dev_local", isAdmin: await adminUserRepo.hasRole(["dev_local"], "admin") };
+          return { userId: "dev_local", isAdmin: false };
         }
         return null;
       };
