@@ -65,6 +65,15 @@ logger = get_logger()
 _TRANSIENT_ADAPTER_HTTP_STATUSES = frozenset({500, 502, 503})
 _MAPPING_INVOKE_ATTEMPTS = 2
 _MAPPING_INVOKE_RETRY_BACKOFF_S = 0.3
+# Single shared wall-clock budget across every retry attempt inside one
+# publish/verify mapping invocation. ``publish_mappings`` and
+# ``verify_mappings`` run sequentially inside the synchronous Skill/SkillSet
+# HTTP mutation, so reusing a 60s gateway on a stalled adapter (a 5xx that
+# takes the full per-attempt timeout to surface) would push ``publish + verify``
+# past the gateway budget. Bounding the whole retry loop — not each attempt —
+# keeps the worst case at this budget for a single operation and lets the
+# convergence loop defer the recovery to its next tick instead of timing out.
+_MAPPING_INVOKE_TIMEOUT_S = 30.0
 
 
 class SkillsPoolRuntime:
@@ -848,6 +857,7 @@ class SkillsPoolRuntime:
         user_id: str,
         path: str,
         body: dict[str, Any],
+        timeout: float = _MAPPING_INVOKE_TIMEOUT_S,
     ) -> dict[str, Any]:
         context_started_at = time.perf_counter()
         try:
@@ -873,7 +883,7 @@ class SkillsPoolRuntime:
             "POST",
             path,
             body=body,
-            timeout=30.0,
+            timeout=timeout,
         )
 
     async def _invoke_with_transient_retry(
@@ -885,7 +895,8 @@ class SkillsPoolRuntime:
         body: dict[str, Any],
         label: str,
     ) -> dict[str, Any]:
-        """Invoke the adapter, retrying once after a transient server-side 5xx.
+        """Invoke the adapter under a shared wall-clock budget, retrying once
+        after a transient server-side 5xx.
 
         Skill layout publish/verify are full-snapshot, idempotent projections
         against a containerized engine adapter that periodically answers 5xx
@@ -893,23 +904,50 @@ class SkillsPoolRuntime:
         symlink write that the publish applies). Publishing the complete
         snapshot again converges to the same target state, so a single bounded
         retry absorbs that self-healing failure inside the current request
-        instead of surfacing a noisy ERROR the CDO patrol flags and deferring
-        recovery to a later tick. Non-transient statuses (501 unsupported, 4xx
-        contract rejections) and timeouts/504 (whose commit outcome is
-        genuinely unknown) re-raise immediately so callers' existing
-        classification still applies and a snapshot that may already have
-        committed is never re-issued blindly.
+        instead of surfacing an error-level log that triggers false-positive
+        alerts and deferring recovery to a later tick. Non-transient statuses
+        (501 unsupported, 4xx contract rejections) and timeouts/504 (whose
+        commit outcome is genuinely unknown) re-raise immediately so callers'
+        existing classification still applies and a snapshot that may already
+        have committed is never re-issued blindly.
+
+        The retry loop shares a single ``_MAPPING_INVOKE_TIMEOUT_S`` budget
+        across both attempts and passes the remaining slice to ``_invoke``: a
+        stalled 5xx that takes the full budget to surface leaves no room for a
+        second attempt, so the retry is skipped — which also confirms the
+        failure was not a sub-second transient blip — and recovery defers to
+        the next convergence tick instead of pushing the synchronous publish/
+        verify mutation past the gateway timeout.
         """
+        started_at = time.perf_counter()
         for attempt in range(1, _MAPPING_INVOKE_ATTEMPTS + 1):
+            remaining = _MAPPING_INVOKE_TIMEOUT_S - (
+                time.perf_counter() - started_at
+            )
             try:
                 return await self._invoke(
-                    bot_id=bot_id, user_id=user_id, path=path, body=body
+                    bot_id=bot_id,
+                    user_id=user_id,
+                    path=path,
+                    body=body,
+                    timeout=max(remaining, 0.0),
                 )
             except DeviceAdapterHTTPStatusError as error:
                 if (
                     error.status_code not in _TRANSIENT_ADAPTER_HTTP_STATUSES
                     or attempt >= _MAPPING_INVOKE_ATTEMPTS
                 ):
+                    raise
+                # Skip the retry when the first attempt already exhausted the
+                # shared wall-clock budget: there is no room left for the
+                # backoff plus a second attempt, and a graceful PENDING
+                # restart on the next convergence tick is cheaper than
+                # burning past the gateway timeout on a stalled adapter.
+                remaining_after_attempt = _MAPPING_INVOKE_TIMEOUT_S - (
+                    time.perf_counter() - started_at
+                )
+                backoff = _MAPPING_INVOKE_RETRY_BACKOFF_S * attempt
+                if remaining_after_attempt <= backoff:
                     raise
                 logger.warning(
                     "[skills_pool.runtime] %s transient adapter %s retrying "
@@ -921,7 +959,7 @@ class SkillsPoolRuntime:
                     attempt,
                     _MAPPING_INVOKE_ATTEMPTS,
                 )
-                await asyncio.sleep(_MAPPING_INVOKE_RETRY_BACKOFF_S * attempt)
+                await asyncio.sleep(backoff)
         # Unreachable: the loop either returns a response or re-raises on the
         # final attempt.
         raise RuntimeError(  # pragma: no cover
