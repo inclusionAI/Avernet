@@ -945,7 +945,7 @@ def test_compose_conn_info_ws_info_failure_already_returns_unavailable(
 
 
 @pytest.mark.parametrize("actor,allowed", [("new-owner", True), ("old-owner", False), ("outsider", False)])
-def test_handoff_binding_entity_is_not_owner_authority(actor, allowed):
+def test_handoff_binding_entity_is_not_owner_authority(actor, allowed, monkeypatch):
     repo = MagicMock()
     repo.get_by_id.return_value = _make_record(entity_id="old-owner", status="ACTIVE")
     query = MagicMock()
@@ -953,6 +953,9 @@ def test_handoff_binding_entity_is_not_owner_authority(actor, allowed):
         "bot_id": "handoff-bot", "owner_id": "new-owner", "entity_id": "old-owner", "public": "0",
     }
     service = _make_service(repo=repo, bot_query=query)
+    injector = MagicMock()
+    injector.get.return_value.check_collaborator_permission.return_value = {"has_permission": False}
+    monkeypatch.setattr("agentclaw.community.di.get_app_injector", lambda: injector)
     if allowed:
         assert isinstance(service.get_device_connection(binding_id=1, operator=_make_operator(actor)), DeviceConnectionInfo)
     else:

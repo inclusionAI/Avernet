@@ -14,6 +14,7 @@ class ServiceRuntimeDevicePort(Protocol):
         self,
         *,
         bot_id: str,
+        operator: OperatorContext,
         health_check: bool = False,
     ) -> dict[str, Any]: ...
 

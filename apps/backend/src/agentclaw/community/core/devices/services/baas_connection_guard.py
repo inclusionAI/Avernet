@@ -47,8 +47,8 @@ def _normalize_binding_env(raw_env: object) -> str | None:
     return normalized
 
 
-def validate_binding_for_connection(binding_id: int, record: Any | None) -> None:
-    """Validate binding environment isolation and lifecycle state before BaaS lookup."""
+def validate_binding_env(binding_id: int, record: Any | None) -> None:
+    """Validate binding environment isolation before authorization or BaaS lookup."""
     if record is None:
         return
 
@@ -66,6 +66,14 @@ def validate_binding_for_connection(binding_id: int, record: Any | None) -> None
             raise DeviceNotFoundError(
                 f"binding {binding_id} not found in current environment"
             )
+
+
+def validate_binding_for_connection(binding_id: int, record: Any | None) -> None:
+    """Validate binding environment isolation and lifecycle state before BaaS lookup."""
+    if record is None:
+        return
+
+    validate_binding_env(binding_id, record)
 
     if getattr(record, "status", None) == DeviceBindingStatus.RELEASED.value:
         raise InvalidDeviceStatusError("cannot get connection for released device")

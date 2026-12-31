@@ -860,11 +860,14 @@ class DeviceServiceRouter(DeviceProviderRouterMixin, DeviceService):
         self,
         *,
         binding_id: int,
+        operator: OperatorContext,
         health_check: bool = False,
     ) -> dict[str, Any]:
         """实例列表 + 容器信息 + 健康四态（binding_id 入口）。委托 DeviceInstanceService。"""
         return self._instance_service().get_instances(
-            binding_id=binding_id, health_check=health_check
+            binding_id=binding_id,
+            operator=operator,
+            health_check=health_check,
         )
 
     @override
@@ -872,11 +875,14 @@ class DeviceServiceRouter(DeviceProviderRouterMixin, DeviceService):
         self,
         *,
         bot_id: str,
+        operator: OperatorContext,
         health_check: bool = False,
     ) -> dict[str, Any]:
         """实例列表 + 容器信息 + 健康四态（bot_id 入口）。委托 DeviceInstanceService。"""
         return self._instance_service().get_instances_by_bot(
-            bot_id=bot_id, health_check=health_check
+            bot_id=bot_id,
+            operator=operator,
+            health_check=health_check,
         )
 
     @override

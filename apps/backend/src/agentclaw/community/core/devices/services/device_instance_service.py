@@ -27,6 +27,9 @@ from agentclaw.community.core.devices.errors import (
 from agentclaw.community.core.devices.models import DeviceBindingStatus, OperatorContext
 from agentclaw.community.core.repository.protocols.devices import DeviceBindingRepository
 from agentclaw.community.core.devices.repository.record import DeviceBindingRecord
+from agentclaw.community.core.devices.services.binding_identity import (
+    authorize_binding_read_access,
+)
 from agentclaw.community.core.devices.services.device_service import (
     BAAS_DEVICE_PROVIDER,
     DeviceService,
@@ -304,7 +307,8 @@ class DeviceInstanceService:
         if self._bot_repo is None:
             return engine_type
         try:
-            bolt_id = (record.device_props or {}).get("bolt_id")
+            props = record.device_props or {}
+            bolt_id = props.get("bolt_id") or props.get("bot_id")
             if bolt_id:
                 bot = self._bot_repo.get_by_id(bolt_id)
                 if bot and bot.get("active_engine"):
@@ -317,24 +321,44 @@ class DeviceInstanceService:
             )
         return engine_type
 
+    def _check_instances_read_permission(
+        self, record: DeviceBindingRecord, operator: OperatorContext,
+    ) -> None:
+        """Authorize read access to a binding's device instances."""
+        authorize_binding_read_access(
+            record=record,
+            operator=operator,
+            bot_query=self._bot_repo,
+            collaborator_service_factory=(
+                self._collaborator_service_factory
+                if self._collaborator_service_factory is not None
+                else lambda: None
+            ),
+            allow_super_admin=True,
+            denied_message="仅 Bot 所有者、超级管理员、协作者或公开 Bot 可查看设备实例信息",
+        )
+
     # ── 公开入口 ────────────────────────────────────────────────
 
     def get_instances(
         self,
         *,
         binding_id: int,
+        operator: OperatorContext,
         health_check: bool = False,
     ) -> dict[str, Any]:
         """实例列表 + 容器信息 + 健康四态（binding_id 入口）。
 
-        校验 binding → bot_uuid + engine_type → 调 BaaS 查设备列表 →
+        校验 binding → 读权限校验 → bot_uuid + engine_type → 调 BaaS 查设备列表 →
         逐条合成 health_status，透传 BaaS 原始 6 字段。
 
         Raises:
             BindingNotFoundError: binding 校验不通过
+            InvalidDeviceStatusError: operator 无读权限
             DeviceServiceError: BaasService 不可用
         """
         record, bot_uuid = self._validate_binding_for_instances(binding_id)
+        self._check_instances_read_permission(record, operator)
         engine_type = self._resolve_engine_type(record)
 
         baas_service = self._get_baas_service()
@@ -435,6 +459,7 @@ class DeviceInstanceService:
         self,
         *,
         bot_id: str,
+        operator: OperatorContext,
         health_check: bool = False,
     ) -> dict[str, Any]:
         """实例列表 + 容器信息 + 健康四态（bot_id 入口，对话页下拉）。
@@ -444,9 +469,14 @@ class DeviceInstanceService:
         Raises:
             BotPublishNotFoundError: bot_id 无 success 发布单 / ext.binding.online 缺失
             BindingNotFoundError: 解析出的 binding 校验不通过
+            InvalidDeviceStatusError: operator 无读权限
         """
         binding_id = self._resolve_binding_id_by_bot_id(bot_id)
-        return self.get_instances(binding_id=binding_id, health_check=health_check)
+        return self.get_instances(
+            binding_id=binding_id,
+            operator=operator,
+            health_check=health_check,
+        )
 
     # ── 实例重启（§2）────────────────────────────────────────────
 
