@@ -381,20 +381,28 @@ export function createClawWebBootstrap(options: {
       // a strictly-limited local dev host. It is false for the server-assigned
       // `dev_local` fallback (no caller identity), which keeps the roster boundary.
       // Resolve the admin gate for the trusted identities this request presents.
-      // `candidates` is the full set of trusted ids the request carries (a header
-      // value, a verified SSO `sno`/`sub`, or the dev `staff_id` cookie) so the gate
-      // matches the baseline `adminAuthMiddleware`, which granted admin when ANY
-      // collected candidate matched the roster — not just the single selected
-      // principal. Resolving admin from the selected principal alone would silently
-      // downgrade an admin whose roster entry is a *co-present* identity: an edge
-      // that injects both `X-Staff-Id` (工号) and `X-User-Id` (账号) with the roster
-      // keyed on the account would see the selected `X-Staff-Id` miss the roster
-      // while the co-present account matches — losing `/admin/*` write and `/trend`
-      // admin metrics. The principal's owner scope stays the single highest-trust
-      // id; only the admin gate widens to the candidate set.
-      // `explicitDevIdentity` marks a *caller-supplied* identity (header / verified
-      // SSO / staff_id cookie); the server-assigned `dev_local` fallback passes no
-      // candidates here (it calls `hasRole` directly), keeping the roster boundary.
+      // `candidates` is the set of ids the request carries AND that are eligible
+      // to drive the admin gate: always the selected principal (the verified
+      // identity this caller is, so a roster keyed on the work id still grants
+      // admin), PLUS any *co-present* baseline admin channel — the `X-User-Id`
+      // header (the account), the verified SSO `sno`/`sub`, or the dev `staff_id`
+      // cookie. The baseline `adminAuthMiddleware` granted admin when ANY
+      // collected candidate matched the roster, so a *co-present* rostered
+      // account still grants admin. Crucially the baseline admin gate does NOT
+      // consult the `staff_id` *header* (it collects the `staff_id` *cookie* and
+      // `X-User-Id`/IAM_TOKEN, never the header): the `staff_id` header is trusted
+      // only for selecting *whose* data the caller asks for (`resolveUserId`),
+      // never for admin elevation. Widening the admin gate to the `staff_id`
+      // *header* would let a worker pair their own `X-Staff-Id` with a rostered
+      // admin account sent through the `staff_id` header and gain global data
+      // access — a privilege escalation the baseline rejects, flagged in review.
+      // So the co-present admin channel is `X-User-Id` only; the principal stays a
+      // candidate (its roster match is the legal work-id/admin mapping), while
+      // identity-conflict spoofing via the `staff_id` header is denied.
+      // `explicitDevIdentity` marks a *caller-supplied* identity (a header /
+      // verified SSO / `staff_id` cookie); the server-assigned `dev_local`
+      // fallback passes no candidates here (it calls `hasRole` directly), keeping
+      // the roster boundary.
       const resolveAdminStatus = async (
         request: express.Request,
         candidates: readonly string[],
@@ -515,17 +523,30 @@ export function createClawWebBootstrap(options: {
           request.header("staff_id"),
           request.header("X-User-Id"),
         ].map((value) => value?.trim());
-        // Every non-empty, non-wildcard identity header the edge injected is a
-        // trusted candidate: the owner scope takes the highest-trust single id
-        // (`X-Staff-Id` first), but the admin gate checks the full set so a
-        // co-present header keyed in the roster is not dropped (see
-        // `resolveAdminStatus`).
+        // Every non-empty, non-wildcard identity header the edge injected can
+        // select the principal (owner scope = highest-trust single id,
+        // `X-Staff-Id` first), mirroring the baseline `resolveUserId`. The admin
+        // gate consults the selected principal PLUS any co-present *baseline*
+        // admin channel among these headers — `X-User-Id` (the account) —
+        // never the `staff_id` *header* (see `resolveAdminStatus`). A worker who
+        // supplies their own `X-Staff-Id` together with a rostered admin account
+        // sent through the `staff_id` *header* is therefore authenticated as the
+        // worker but NOT elevated to admin, matching the baseline reject, while a
+        // co-present rostered `X-User-Id` account still grants admin and a
+        // principal that is itself the rostered admin stays admin.
         const headerCandidates = headerValues.filter(
           (value): value is string => value !== undefined && value !== "" && value !== WILDCARD_USER_ID,
         );
         const headerUserId = headerCandidates[0];
         if (headerUserId) {
-          return { userId: headerUserId, isAdmin: await resolveAdminStatus(request, headerCandidates, true) };
+          // Admin gate candidates: the selected principal (always — its roster
+          // match is the legal admin/work-id→account mapping) plus the co-present
+          // `X-User-Id` baseline admin channel. `staff_id` *header* is excluded,
+          // so pairing a worker id with a rostered account via `staff_id` is not
+          // an admin escalation.
+          const adminHeaderCandidates = [headerUserId, headerValues[2]]
+            .filter((value): value is string => value !== undefined && value !== "" && value !== WILDCARD_USER_ID);
+          return { userId: headerUserId, isAdmin: await resolveAdminStatus(request, adminHeaderCandidates, true) };
         }
         // An explicit-but-invalid identity header (e.g. the wildcard `*` or blank) is
         // NOT a no-identity local-dev request: rejecting it (rather than falling back
