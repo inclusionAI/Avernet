@@ -36,21 +36,28 @@ export default function GuardianRsiDashboard() {
   const [searchParams] = useSearchParams()
   const workflowId = searchParams.get('workflowId') ?? undefined
   const globalMode = !workflowId && searchParams.get('scope') === 'all'
-  const [stats, setStats] = useState<RepairEpisodeStats | null>(null)
+  const scopeKey = workflowId ? `workflow:${workflowId}` : globalMode ? 'global' : 'none'
+  const [loadedStats, setLoadedStats] = useState<RepairEpisodeStats | null>(null)
+  const [dataScopeKey, setDataScopeKey] = useState<string | null>(null)
   const [episodes, setEpisodes] = useState<RepairEpisode[]>([])
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     let active = true
+    let inFlight = false
+    setLoadedStats(null)
+    setDataScopeKey(null)
+    setEpisodes([])
+    setError('')
     if (!workflowId && !globalMode) {
       setLoading(false)
-      setStats(null)
-      setEpisodes([])
-      setError('')
       return () => { active = false }
     }
     const load = async () => {
+      if (!active || inFlight) return
+      inFlight = true
+      setLoading(true)
       try {
         const query = globalMode ? { scope: 'all' as const } : { workflowId }
         const [statsResult, episodeResult] = await Promise.all([
@@ -58,12 +65,19 @@ export default function GuardianRsiDashboard() {
           guardianRsiApi.listEpisodes({ ...query, limit: 30 }),
         ])
         if (!active) return
-        setStats(statsResult.stats)
+        setLoadedStats(statsResult.stats)
         setEpisodes(episodeResult.episodes)
         setError('')
+        setDataScopeKey(scopeKey)
       } catch (cause) {
-        if (active) setError(cause instanceof Error ? cause.message : String(cause))
+        if (active) {
+          setLoadedStats(null)
+          setEpisodes([])
+          setDataScopeKey(null)
+          setError(cause instanceof Error ? cause.message : String(cause))
+        }
       } finally {
+        inFlight = false
         if (active) setLoading(false)
       }
     }
@@ -71,8 +85,10 @@ export default function GuardianRsiDashboard() {
     void load()
     const timer = window.setInterval(() => { void load() }, 10_000)
     return () => { active = false; window.clearInterval(timer) }
-  }, [globalMode, workflowId])
+  }, [globalMode, scopeKey, workflowId])
 
+  const stats = dataScopeKey === scopeKey ? loadedStats : null
+  const visibleEpisodes = dataScopeKey === scopeKey ? episodes : []
   const actionRows = useMemo(() => [...(stats?.byAction ?? [])].sort((a, b) => b.succeeded - a.succeeded), [stats])
   const runtimeRescueRate = stats?.rescueRate ?? (stats && (stats.rescued + stats.failed) > 0
     ? stats.rescued / (stats.rescued + stats.failed)
@@ -121,8 +137,8 @@ export default function GuardianRsiDashboard() {
       </section>
 
       <section className="mt-6 rounded-2xl border border-gray-200 bg-white shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-5 py-4"><div><h2 className="font-semibold text-gray-900">最近 Repair Episodes</h2><p className="mt-1 text-xs text-gray-500">只展示脱敏运行证据，不展示 prompt、模型原始推理或业务 payload。</p></div><span className="text-xs text-gray-400">{episodes.length} 条</span></div>
-        <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-xs"><thead className="bg-gray-50 text-gray-500"><tr><th className="px-5 py-3 font-medium">时间</th><th className="px-5 py-3 font-medium">Workflow / Node</th><th className="px-5 py-3 font-medium">Failure signature</th><th className="px-5 py-3 font-medium">Action</th><th className="px-5 py-3 font-medium">Lesson</th><th className="px-5 py-3 font-medium">结果</th></tr></thead><tbody className="divide-y divide-gray-100">{episodes.map((episode) => <tr key={episode.episodeId} className="text-gray-700"><td className="whitespace-nowrap px-5 py-3">{time(episode.createdAt)}</td><td className="px-5 py-3"><div className="font-medium">{episode.workflowId}</div><div className="mt-0.5 font-mono text-[11px] text-gray-400">{episode.nodeId} · attempt {episode.attempt}/{episode.maxAttempts}</div></td><td className="max-w-[260px] truncate px-5 py-3 font-mono text-[11px]" title={episode.failureSignature}>{episode.failureSignature}</td><td className="px-5 py-3 font-mono text-[11px]">{episode.action}</td><td className="px-5 py-3">{episode.lessonIdHit ?? <span className="text-gray-400">model fallback</span>}</td><td className="px-5 py-3"><span className={`inline-flex rounded-full px-2 py-1 font-medium ${resolutionClass(episode.resolution)}`}>{resolutionLabel(episode.resolution)}</span><div className="mt-1 text-[11px] text-gray-400">{episode.phase} · {episode.executorType}</div></td></tr>)}{episodes.length === 0 && <tr><td colSpan={6} className="px-5 py-12 text-center text-sm text-gray-400">暂无运行时数据；下一次 Guardian 分析完成后会显示在这里。</td></tr>}</tbody></table></div>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-5 py-4"><div><h2 className="font-semibold text-gray-900">最近 Repair Episodes</h2><p className="mt-1 text-xs text-gray-500">只展示脱敏运行证据，不展示 prompt、模型原始推理或业务 payload。</p></div><span className="text-xs text-gray-400">{visibleEpisodes.length} 条</span></div>
+        <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-xs"><thead className="bg-gray-50 text-gray-500"><tr><th className="px-5 py-3 font-medium">时间</th><th className="px-5 py-3 font-medium">Workflow / Node</th><th className="px-5 py-3 font-medium">Failure signature</th><th className="px-5 py-3 font-medium">Action</th><th className="px-5 py-3 font-medium">Lesson</th><th className="px-5 py-3 font-medium">结果</th></tr></thead><tbody className="divide-y divide-gray-100">{visibleEpisodes.map((episode) => <tr key={episode.episodeId} className="text-gray-700"><td className="whitespace-nowrap px-5 py-3">{time(episode.createdAt)}</td><td className="px-5 py-3"><div className="font-medium">{episode.workflowId}</div><div className="mt-0.5 font-mono text-[11px] text-gray-400">{episode.nodeId} · attempt {episode.attempt}/{episode.maxAttempts}</div></td><td className="max-w-[260px] truncate px-5 py-3 font-mono text-[11px]" title={episode.failureSignature}>{episode.failureSignature}</td><td className="px-5 py-3 font-mono text-[11px]">{episode.action}</td><td className="px-5 py-3">{episode.lessonIdHit ?? <span className="text-gray-400">model fallback</span>}</td><td className="px-5 py-3"><span className={`inline-flex rounded-full px-2 py-1 font-medium ${resolutionClass(episode.resolution)}`}>{resolutionLabel(episode.resolution)}</span><div className="mt-1 text-[11px] text-gray-400">{episode.phase} · {episode.executorType}</div></td></tr>)}{visibleEpisodes.length === 0 && <tr><td colSpan={6} className="px-5 py-12 text-center text-sm text-gray-400">暂无运行时数据；下一次 Guardian 分析完成后会显示在这里。</td></tr>}</tbody></table></div>
       </section>
     </>}
   </main>

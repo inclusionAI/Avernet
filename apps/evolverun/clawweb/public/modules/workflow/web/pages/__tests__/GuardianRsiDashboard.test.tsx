@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import React from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { act, cleanup, render, screen } from '@testing-library/react'
+import { MemoryRouter, useNavigate } from 'react-router-dom'
 
 const guardianRsiApi = vi.hoisted(() => ({ getStats: vi.fn(), listEpisodes: vi.fn() }))
 vi.mock('../../api/guardian-rsi', () => ({ guardianRsiApi }))
@@ -60,3 +60,41 @@ it('loads global telemetry only when scope=all is explicit', async () => {
 // Kept as a local indirection so the test can mock the page without importing workspace wiring.
 import GuardianRsiDashboard from '../GuardianRsiDashboard'
 const __TEST_ONLY__ = GuardianRsiDashboard
+
+
+function ScopeSwitcher() {
+  const navigate = useNavigate()
+  return <button onClick={() => navigate('/workflows/workspace?workflowId=wf-2&tab=guardian-rsi')}>切换到 wf-2</button>
+}
+
+it('clears workflow A data when switching to workflow B fails', async () => {
+  guardianRsiApi.getStats
+    .mockResolvedValueOnce({ stats: {
+      total: 1, received: 1, applied: 1, succeeded: 1, failed: 0, rescued: 1,
+      notApplied: 0, analysisDegraded: 0, proposed: 0, settled: 1, unverified: 0,
+      appliedRate: 1, successRate: 1, rescueRate: 1, byAction: [], byResolution: [],
+    } })
+    .mockRejectedValueOnce(new Error('workflow B permission denied'))
+  guardianRsiApi.listEpisodes
+    .mockResolvedValueOnce({ total: 1, limit: 30, offset: 0, episodes: [{
+      episodeId: 'A-1', phase: 'settled', resolution: 'rescued', flowId: 'flow-a', workflowId: 'wf-1', runId: null,
+      nodeId: 'node-a', executorType: 'http', attempt: 1, maxAttempts: 1,
+      failureSignature: 'workflow-a-only', observedFailureMode: 'timeout', proposedFailureReason: null,
+      action: 'retry', lessonIdHit: 'LESSON-A', analysisStatus: 'succeeded', applied: true, succeeded: true,
+      analysisLatencyMs: 1, createdAt: Date.now(), source: 'clawmind-guardian', scope: 'attempt', evidence: null,
+    }] })
+    .mockRejectedValueOnce(new Error('workflow B permission denied'))
+
+  render(<MemoryRouter initialEntries={['/workflows/workspace?workflowId=wf-1&tab=guardian-rsi']}>
+    <ScopeSwitcher />
+    <__TEST_ONLY__ />
+  </MemoryRouter>)
+  expect(await screen.findByText('LESSON-A')).toBeTruthy()
+
+  await act(async () => {
+    screen.getByText('切换到 wf-2').click()
+  })
+  expect((await screen.findByRole('alert')).textContent).toContain('workflow B permission denied')
+  expect(screen.queryByText('LESSON-A')).toBeNull()
+  expect(screen.queryByText('workflow-a-only')).toBeNull()
+})

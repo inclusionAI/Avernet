@@ -3,7 +3,7 @@ import express from "express";
 import { generateKeyPairSync, sign } from "node:crypto";
 import Database from "better-sqlite3";
 import { SqliteDatabase, runMigrations } from "@avernet/clawweb-shared/server/db";
-import { signatureMiddleware } from "@avernet/clawweb-shared/server/middleware/signature";
+import { createRequiredInternalEngineSignature } from "@avernet/clawweb-shared/server/middleware/internal-engine-signature";
 import { GuardianRsiRepository } from "../../repositories/guardian-rsi-repository.js";
 import { createGuardianRsiInternalRouter, createGuardianRsiRouter } from "../guardian-rsi.js";
 import type { GuardianRepairEpisode } from "../../contracts/guardian-rsi.js";
@@ -67,11 +67,18 @@ beforeEach(async () => {
     auth: (_req, _res, next) => next(),
   }));
   app.use("/signed", createGuardianRsiInternalRouter(repo, {
-    auth: signatureMiddleware({ publicKeyB64 }),
+    auth: createRequiredInternalEngineSignature(publicKeyB64),
   }));
   app.use("/api/workflows", createGuardianRsiRouter(repo, {
     getViewByIdsForOwner: async () => ({ restrictedIds: new Set(["workflow-1"]), viewableIds: new Set(["workflow-1", "wf-a"]) }),
   } as never));
+  app.use("/api/broken-workflows", createGuardianRsiRouter(repo, {
+    getViewByIdsForOwner: async () => { throw new Error("permission database unavailable"); },
+  } as never));
+  app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    if (res.headersSent) return;
+    res.status(500).json({ error: "Internal Server Error", message: error instanceof Error ? error.message : String(error) });
+  });
   server = await new Promise<ReturnType<express.Application["listen"]>>((resolve) => {
     const instance = app.listen(0, () => resolve(instance));
   });
@@ -155,6 +162,12 @@ describe("Workflow Guardian RSI routes", () => {
     expect((await request("/api/workflows/guardian-rsi/episodes")).status).toBe(400);
     expect((await request("/api/workflows/guardian-rsi/episodes?scope=all")).status).toBe(403);
     expect((await request("/api/workflows/guardian-rsi/episodes?scope=all", "GET", undefined, { "X-Test-Admin": "true" })).status).toBe(200);
+  });
+
+  it("returns an error response when the workflow permission lookup fails", async () => {
+    const response = await request("/api/broken-workflows/wf-a/guardian-rsi/stats", "GET", undefined, { "X-User-Id": "viewer" });
+    expect(response.status).toBe(500);
+    expect(await response.json()).toMatchObject({ error: "Internal Server Error", message: "permission database unavailable" });
   });
 
   it("keeps workflow reads behind the workflow ACL", async () => {

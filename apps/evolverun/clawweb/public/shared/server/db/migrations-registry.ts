@@ -11,15 +11,17 @@ import { retryAuditProducerMigrations } from '../schema-retry-audit-producers.js
 import { auditedRetryNodeMigrations } from '../schema-audited-retry-node.js';
 
 import { workflowBindingMigrations } from '../schema-workflow-binding.js';
+import { guardianRsiMigrations } from '../schema-guardian-rsi.js';
+import type { Migration } from '../schema-types.js';
 
 /** Unified registrations, freshly collected per run to preserve upstream registry behavior. */
 export function collectMigrations() {
   // v155/v156 are retired no-DDL tombstones, retained for ledger compatibility.
   // v170 notification-table DDL is retired; do not reuse it or alter existing tables/ledger entries.
-  const registry = [
+  const registry: Migration[] = [
     ...migrations, ...workflowSnapshotMigrations, ...ordinaryRunRequestMigrations,
     ...aistudioTrainMigrations, ...distributedLockMigrations, ...approvalConsumptionMigrations,
-    ...approvalInputSnapshotMigrations, ...runRecoveryBatchMigrations, ...workflowBindingMigrations,
+    ...approvalInputSnapshotMigrations, ...runRecoveryBatchMigrations, ...workflowBindingMigrations, ...guardianRsiMigrations,
   ].sort((left, right) => left.version - right.version);
   for (const { version } of aistudioTrainMigrations) {
     if (registry.filter(migration => migration.version === version).length !== 1) {
@@ -53,6 +55,11 @@ export function collectMigrations() {
   for (const { version } of workflowBindingMigrations) {
     if (registry.filter(migration => migration.version === version).length !== 1) {
       throw new Error(`Conflicting workflow binding migration version ${version}`);
+    }
+  }
+  for (const { version } of guardianRsiMigrations) {
+    if (registry.filter(migration => migration.version === version).length !== 1) {
+      throw new Error(`Conflicting Guardian RSI migration version ${version}`);
     }
   }
   return registry;

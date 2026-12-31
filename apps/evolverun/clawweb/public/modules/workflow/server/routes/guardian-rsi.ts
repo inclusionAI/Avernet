@@ -1,6 +1,7 @@
 import { Router, type Request, type Response, type RequestHandler } from "express";
 import { resolveSignatureConfig, type IDatabase } from "@avernet/clawweb-shared/server/db";
-import { signatureMiddleware } from "@avernet/clawweb-shared/server/middleware/signature";
+import { asyncHandler } from "@avernet/clawweb-shared/server/middleware/async-handler";
+import { createRequiredInternalEngineSignature } from "@avernet/clawweb-shared/server/middleware/internal-engine-signature";
 import type { BotWorkflowPermissionRepository } from "@avernet/clawweb-shared/server/repositories/bot-workflow-permission-repository";
 import { requireWorkflowAccess } from "@avernet/clawweb-shared/server/services/workflow-access";
 import {
@@ -200,9 +201,13 @@ export function createGuardianRsiInternalRouter(
   options: { auth?: RequestHandler } = {},
 ): Router {
   const router = Router();
-  router.post("/repair-episodes", options.auth ?? signatureMiddleware(resolveSignatureConfig()), async (req, res) => {
-    await recordEpisode(repo, req, res);
-  });
+  router.post(
+    "/repair-episodes",
+    options.auth ?? createRequiredInternalEngineSignature(resolveSignatureConfig().publicKeyB64),
+    asyncHandler(async (req, res) => {
+      await recordEpisode(repo, req, res);
+    }),
+  );
   return router;
 }
 
@@ -322,12 +327,24 @@ export function createGuardianRsiRouter(
   botPermRepo: BotWorkflowPermissionRepository | null = null,
 ): Router {
   const router = Router();
-  router.get("/guardian-rsi/stats", (req, res) => { void stats(repo, req, res, null, botPermRepo); });
-  router.get("/guardian-rsi/episodes/:episodeId", (req, res) => { void detail(repo, req, res, null, botPermRepo); });
-  router.get("/guardian-rsi/episodes", (req, res) => { void listEpisodes(repo, req, res, null, botPermRepo); });
-  router.get("/:workflowId/guardian-rsi/stats", (req, res) => { void stats(repo, req, res, String(req.params.workflowId), botPermRepo); });
-  router.get("/:workflowId/guardian-rsi/episodes/:episodeId", (req, res) => { void detail(repo, req, res, String(req.params.workflowId), botPermRepo); });
-  router.get("/:workflowId/guardian-rsi/episodes", (req, res) => { void listEpisodes(repo, req, res, String(req.params.workflowId), botPermRepo); });
+  router.get("/guardian-rsi/stats", asyncHandler(async (req, res) => {
+    await stats(repo, req, res, null, botPermRepo);
+  }));
+  router.get("/guardian-rsi/episodes/:episodeId", asyncHandler(async (req, res) => {
+    await detail(repo, req, res, null, botPermRepo);
+  }));
+  router.get("/guardian-rsi/episodes", asyncHandler(async (req, res) => {
+    await listEpisodes(repo, req, res, null, botPermRepo);
+  }));
+  router.get("/:workflowId/guardian-rsi/stats", asyncHandler(async (req, res) => {
+    await stats(repo, req, res, String(req.params.workflowId), botPermRepo);
+  }));
+  router.get("/:workflowId/guardian-rsi/episodes/:episodeId", asyncHandler(async (req, res) => {
+    await detail(repo, req, res, String(req.params.workflowId), botPermRepo);
+  }));
+  router.get("/:workflowId/guardian-rsi/episodes", asyncHandler(async (req, res) => {
+    await listEpisodes(repo, req, res, String(req.params.workflowId), botPermRepo);
+  }));
   return router;
 }
 
