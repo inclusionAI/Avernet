@@ -44,13 +44,29 @@ function owned(row: LockRow | null, token: string, version: number): Distributed
     remainingMs: Number(row.expires_at_ms) - Number(row.db_now_ms) };
 }
 
+const schemaReadiness = new WeakMap<IDatabase, Promise<void>>();
+
+function ensureDistributedLockSchema(db: IDatabase): Promise<void> {
+  const existing = schemaReadiness.get(db);
+  if (existing) return existing;
+  const current = Promise.resolve().then(() => assertDistributedLockSchema(db)).catch(error => {
+    if (schemaReadiness.get(db) === current) schemaReadiness.delete(db);
+    throw error;
+  });
+  schemaReadiness.set(db, current);
+  return current;
+}
+
+/** Clear cached distributed-lock schema readiness for a database handle. */
+export function resetDistributedLockSchemaCache(db: IDatabase): void {
+  schemaReadiness.delete(db);
+}
+
 /** Unique insert + conditional UPDATE are the authority. No transaction spans business work. */
 export class DistributedLockRepository {
-  private readiness?: Promise<void>;
   constructor(private readonly db: IDatabase) {}
-  private async ready(): Promise<void> {
-    this.readiness ??= assertDistributedLockSchema(this.db).catch(error => { this.readiness = undefined; throw error; });
-    await this.readiness;
+  private ready(): Promise<void> {
+    return ensureDistributedLockSchema(this.db);
   }
   private async get(lockId: string): Promise<LockRow | null> {
     const rows = await this.db.query<LockRow>(
