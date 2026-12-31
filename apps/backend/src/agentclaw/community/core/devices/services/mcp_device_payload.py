@@ -27,19 +27,21 @@ ALLOWED_MCP_DELIVERY_REASONS: frozenset[str] = frozenset({
     "PAYLOAD_PREPARE_FAILED",
 })
 
-#: Typed delivery reasons raised *before* any device round trip — the
-#: requested MCP has no usable endpoint for the target env in MCP Center, or
-#: the payload could not be prepared from its config. These are deterministic
-#: config-level skips, not transport/runtime faults: MCP Center simply hasn't
-#: published the endpoint (and may never). Like a offline machine, they are a
-#: known steady state, so callers de-escalate them to WARNING instead of the
-#: ERROR alert channel (CDO ONLINE_ERROR 误报) — see ``DeviceOfflineError``
-#: handling. Transport-level reasons (HTTP_*, NETWORK_ERROR, TIMEOUT ...) stay
-#: ERROR, since they signal a real delivery failure worth aggregating.
-PAYLOAD_PREP_DELIVERY_REASONS: frozenset[str] = frozenset({
-    "MISSING_ENDPOINT",
-    "PAYLOAD_PREPARE_FAILED",
-})
+#: Typed delivery reasons raised *before* any device round trip because the
+#: requested MCP has no usable endpoint for the target env in MCP Center.
+#: This is a deterministic config-level skip, not a transport/runtime fault:
+#: MCP Center simply hasn't published the endpoint (and may never). Like an
+#: offline machine, it is a known steady state, so callers de-escalate it to
+#: WARNING instead of the ERROR-level alerting channel — see
+#: ``DeviceOfflineError`` handling. Transport-level reasons (HTTP_*,
+#: NETWORK_ERROR, TIMEOUT ...) stay ERROR, since they signal a real delivery
+#: failure worth aggregating.
+#:
+#: ``PAYLOAD_PREPARE_FAILED`` is intentionally NOT included here: it has no
+#: raise site today, and if it is introduced later for an actual payload /
+#: serialization defect it should surface at ERROR until given an explicit
+#: warning path — silently downgrading it would mask a real bug.
+PAYLOAD_PREP_DELIVERY_REASONS: frozenset[str] = frozenset({"MISSING_ENDPOINT"})
 
 
 class McpDeliveryReasonError(RuntimeError):
@@ -82,12 +84,12 @@ def is_payload_prep_delivery_failure(exc: BaseException) -> bool:
     """True if ``exc`` is a typed delivery failure caused by a config-level
     payload-preparation skip rather than a transport/runtime fault.
 
-    The reason is one of :data:`PAYLOAD_PREP_DELIVERY_REASONS` (e.g.
-    ``MISSING_ENDPOINT`` — the MCP Center has no usable endpoint for the
-    requested env). The caller still re-raises ``exc`` so the per-MCP / per-Bot
-    projection records the skip, but logs it at WARNING — the same treatment
-    given a offline device — so a steady-state config gap does not pollute the
-    ERROR alert channel (CDO ONLINE_ERROR 误报). Transport-level
+    The reason is one of :data:`PAYLOAD_PREP_DELIVERY_REASONS` — currently
+    only ``MISSING_ENDPOINT`` (the MCP Center has no usable endpoint for the
+    requested env). The caller still re-raises ``exc`` so the per-MCP /
+    per-Bot projection records the skip, but logs it at WARNING — the same
+    treatment given an offline device — so a steady-state config gap does not
+    pollute the ERROR-level alerting channel. Transport-level
     ``McpDeliveryReasonError`` reasons stay ERROR, since they signal a real
     delivery failure worth aggregating.
     """
@@ -95,6 +97,35 @@ def is_payload_prep_delivery_failure(exc: BaseException) -> bool:
         isinstance(exc, McpDeliveryReasonError)
         and exc.safe_reason in PAYLOAD_PREP_DELIVERY_REASONS
     )
+
+
+def log_mcp_delivery_failure(
+    logger,
+    exc: BaseException,
+    warn_template: str,
+    warn_context: tuple,
+    error_template: str,
+    error_context: tuple,
+) -> None:
+    """Log a typed delivery failure at the level matching its reason code.
+
+    ``MISSING_ENDPOINT`` (the MCP Center has no usable endpoint for the target
+    env) is a steady-state config skip, not a runtime fault: warn so it stays
+    off the ERROR-level alerting channel, like an offline device. Transport /
+    runtime reasons stay ERROR so real delivery failures keep surfacing for
+    error aggregation. The caller still re-raises ``exc`` so the per-MCP /
+    per-Bot projection records the skip.
+
+    The credential-safe digest (:func:`format_safe_mcp_error_digest`) is
+    appended as the final positional arg of both templates, so each call site
+    keeps its own message wording while sharing the level decision and the
+    secret-free redaction.
+    """
+    digest = format_safe_mcp_error_digest(exc)
+    if is_payload_prep_delivery_failure(exc):
+        logger.warning(warn_template, *warn_context, digest)
+    else:
+        logger.error(error_template, *error_context, digest)
 
 
 class DeviceMCPConfig:

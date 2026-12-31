@@ -509,7 +509,7 @@ class TestPushSingleErrorLogs:
     def test_payload_prep_missing_endpoint_logs_warning_not_error(self, caplog):
         # MISSING_ENDPOINT (the MCP Center has no usable endpoint for the
         # target env) is a steady-state config skip, not a runtime fault. It
-        # must not reach the ERROR/CDO ONLINE_ERROR channel — warn instead —
+        # must not reach the ERROR-level alerting channel — warn instead —
         # while still raising the typed reason so the projection records the
         # skip (mirrors the offline-device warning treatment).
         typed_err = mcp_transport.McpDeliveryReasonError(

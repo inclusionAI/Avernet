@@ -17,7 +17,7 @@ from agentclaw.community.core.devices.services.device_context import (
 )
 from agentclaw.community.core.devices.services.mcp_device_payload import (
     format_safe_mcp_error_digest,
-    is_payload_prep_delivery_failure,
+    log_mcp_delivery_failure,
 )
 from agentclaw.community.core.mcp.services.detail_delivery import McpDetailNotDispatchedError
 from agentclaw.community.log import get_logger
@@ -111,22 +111,19 @@ async def deliver_mcp_detail_batch(
                 # and class-name-only for everything else, keeping error
                 # aggregation actionable without leaking URLs or credentials.
                 #
-                # A payload-prep delivery failure (e.g. MISSING_ENDPOINT — the
-                # MCP Center has no usable endpoint for the target env) is a
-                # steady-state config skip, not a runtime fault; treat it like
-                # a offline device and warn instead of ERROR so it does not
-                # pollute the CDO ONLINE_ERROR alert channel.
-                if is_payload_prep_delivery_failure(e):
-                    logger.warning(
-                        "[MCPSyncService] 跳过 %s 同步: bot_id=%s, error=%s "
-                        "(no usable endpoint; check MCP Center config)",
-                        server_code, bot_id, format_safe_mcp_error_digest(e),
-                    )
-                else:
-                    logger.error(
-                        "[MCPSyncService] 同步 %s 异常, bot_id=%s, error=%s",
-                        server_code, bot_id, format_safe_mcp_error_digest(e),
-                    )
+                # ``MISSING_ENDPOINT`` (the MCP Center has no usable endpoint
+                # for the target env) is a steady-state config skip, not a
+                # runtime fault; treat it like an offline device and warn
+                # instead of ERROR so it does not pollute the ERROR-level
+                # alerting channel.
+                log_mcp_delivery_failure(
+                    logger, e,
+                    "[MCPSyncService] 跳过 %s 同步: bot_id=%s, error=%s "
+                    "(no usable endpoint; check MCP Center config)",
+                    (server_code, bot_id),
+                    "[MCPSyncService] 同步 %s 异常, bot_id=%s, error=%s",
+                    (server_code, bot_id),
+                )
                 return False
 
     results = await asyncio.gather(

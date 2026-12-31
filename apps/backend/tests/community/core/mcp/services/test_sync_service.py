@@ -1858,7 +1858,7 @@ class TestErrorDigestInLogs:
     async def test_per_bot_payload_prep_reason_logs_warning_not_error(self, caplog):
         # MISSING_ENDPOINT (the MCP Center has no usable endpoint for the
         # target env) is a steady-state config skip, not a runtime fault. The
-        # per-bot fan-out must not put it on the ERROR/CDO ONLINE_ERROR channel;
+        # per-bot fan-out must not put it on the ERROR-level alerting channel;
         # the bot still records a failed delivery with the typed reason text.
         from agentclaw.community.core.devices.services.mcp_device_payload import (
             McpDeliveryReasonError,
