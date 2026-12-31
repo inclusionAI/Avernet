@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use bcs_db_api::{
@@ -522,12 +522,10 @@ impl MessageRepoPort for MySqlMessageStore {
         // duplicate the pre-check misses is caught by the PK collision and
         // restored. Any other failure (an ambiguous commit outcome) fails
         // closed with no replay.
-        // The append path shares the canonical three-attempt / 100-400 ms
-        // budget (`DEFAULT_GROUP_APPEND`); its `deadline` is left `None` for
-        // now, bounded by `max_attempts` alone, matching the historical
-        // behavior. A caller-specific latency ceiling can be set here later
-        // without touching every retry site.
+        // The append path shares the shared `DEFAULT_GROUP_APPEND` budget,
+        // whose 12 s total deadline caps a burst of ~10 s 1205 lock waits.
         let budget = bcs_db_api::LockWaitRetryBudget::DEFAULT_GROUP_APPEND;
+        let started = Instant::now();
         let mut attempt = 0;
         loop {
             if let Some(existing) = self.find_existing_by_client_msg_id(&msg).await? {
@@ -571,6 +569,15 @@ impl MessageRepoPort for MySqlMessageStore {
                 }
                 Err(error) => {
                     if attempt + 1 < budget.max_attempts && error.is_lock_wait_timeout() {
+                        // Stop replaying once the budget's total wall-clock
+                        // deadline is reached, like the shared helper.
+                        if let Some(deadline) = budget.deadline
+                            && started.elapsed() >= deadline
+                        {
+                            return Err(MessageRepoError::StorageError(format!(
+                                "transaction: {error}"
+                            )));
+                        }
                         let backoff =
                             budget.backoff_ms.get(attempt).copied().unwrap_or_default();
                         if backoff > 0 {

@@ -38,14 +38,20 @@ pub struct LockWaitRetryBudget {
 impl LockWaitRetryBudget {
     /// Shared default: 3 total attempts with a 100/400 ms backoff that stays
     /// well under one second, so upstream caller timeouts are not
-    /// meaningfully extended on top of the already-consumed lock waits. No
-    /// total wall-clock deadline is imposed (the replay is bounded by
-    /// `max_attempts` alone); set [`Self::deadline`] at a call site that
-    /// must stay below a caller-specific latency ceiling.
+    /// meaningfully extended on top of the already-consumed lock waits. A
+    /// total wall-clock deadline of 12 s is imposed on top of `max_attempts`:
+    /// short lock waits (e.g. a brief deadlock) still spend the full
+    /// three-attempt budget, but a burst of ~10 s lock waits (the 1205
+    /// lock-wait-timeout that motivates this whole path) cannot push the
+    /// replay much past the first retry before the loop fails closed with the
+    /// last lock-wait error. The cap engages only on lock-wait retries
+    /// (`is_lock_wait_timeout`), so a successful or non-lock-wait attempt is
+    /// never shortened by it. Callers that need a tighter or looser ceiling
+    /// can still override [`Self::deadline`] at the call site.
     pub const DEFAULT_GROUP_APPEND: Self = Self {
         max_attempts: 3,
         backoff_ms: &[100, 400],
-        deadline: None,
+        deadline: Some(Duration::from_secs(12)),
     };
 }
 
@@ -796,6 +802,33 @@ mod lock_wait_retry_tests {
         .await;
         assert!(result.is_ok(), "two timeouts fit the 3-attempt budget");
         assert_eq!(within_budget.attempts.load(Ordering::SeqCst), 3);
+    }
+
+    #[test]
+    fn default_group_append_budget_is_bounded_by_a_total_wall_clock_deadline() {
+        // The shared `DEFAULT_GROUP_APPEND` budget is what every append /
+        // session-create / group-write / collaboration lock-wait replay
+        // site uses, so it must carry a real total wall-clock deadline:
+        // without one a burst of ~10 s 1205 lock waits could push the
+        // replay to roughly 3 × 10 s before `max_attempts` alone stops it.
+        // A `None` deadline here would regress the latency ceiling that the
+        // append hot path relies on, so fail the build rather than silently
+        // reverting to the historical unbounded behavior.
+        let budget = LockWaitRetryBudget::DEFAULT_GROUP_APPEND;
+        let deadline = budget
+            .deadline
+            .expect("DEFAULT_GROUP_APPEND must set a total wall-clock deadline");
+        // Cap the whole lock-wait replay well under a typical upstream
+        // caller timeout while still leaving room for one retry on a
+        // ~10 s 1205 lock wait (the root-cause contention burst).
+        assert!(
+            deadline <= Duration::from_secs(15),
+            "the total deadline must stay tight: got {deadline:?}"
+        );
+        assert!(
+            deadline >= Duration::from_secs(10),
+            "the total deadline must still allow at least one retry on a ~10 s 1205: got {deadline:?}"
+        );
     }
 
     #[test]
