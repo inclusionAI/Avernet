@@ -436,9 +436,24 @@ it('verifies a server-signed SSO cookie on the default startup path when the dep
   expect(noExp.body).toMatchObject({ scope: { userId: '100001', isAdmin: false } });
 });
 
-it('preserves the baseline dev-identity admin on a loopback dev host (an explicitly identified dev user is admin; an identity-less request is not)', async () => {
+it('scopes the loopback dev admin bypass to the baseline admin identity sources (X-Staff-Id / staff_id *header* alone or combined do NOT grant admin; the staff_id *cookie* and X-User-Id header, being baseline admin channels, do; an identity-less request is not admin)', async () => {
   const raw = new Database(':memory:'); const db = new SqliteDatabase(raw); state.db = db;
   await runMigrations(db, 'sqlite');
+  // The baseline `adminAuthMiddleware` `isLocalDevAdmin` grants a loopback `dev`
+  // request admin status when the dev user id reaches it through a channel
+  // `collectIdentityCandidates` collects for the admin gate — the `X-User-Id`
+  // *header*, the `staff_id` *cookie*, and the IAM_TOKEN `sno`/`sub` — never the
+  // `X-Staff-Id` *header* or the `staff_id` *header* (those are baseline
+  // data-ownership channels only). The prior round let the loopback dev bypass
+  // consult every caller-supplied identity including those two headers, so a
+  // request carrying only `staff_id: dev_local` as a *header* (even paired with an
+  // unrelated work id like `X-Staff-Id: 100001`) was elevated to admin and reached
+  // the global `ownerUserId=*` scope — a privilege widening vs. the baseline. The
+  // bypass now consults only the baseline admin channels: a `dev_local` delivered
+  // only through `X-Staff-Id` / `staff_id` *header* does NOT trigger it, so those
+  // principals resolve to a non-admin (the real route then 401s on the global query
+  // and the admin write endpoints, exactly as for any non-admin); a `dev_local`
+  // delivered through an `X-User-Id` *header* or the `staff_id` *cookie* still does.
   vi.stubEnv('PORT', '0');
   let server: Server | undefined;
   const listen = express.application.listen;
@@ -450,18 +465,37 @@ it('preserves the baseline dev-identity admin on a loopback dev host (an explici
   });
   if (!server!.listening) await once(server!, 'listening');
   const base = `http://127.0.0.1:${(server!.address() as { port: number }).port}/api/insight/v1`;
+  const expectScope = async (path: string, headers: Record<string, string>, userId: string, isAdmin: boolean): Promise<void> => {
+    const scope = (await requestWithHost(base, path, headers)).body;
+    expect(scope).toMatchObject({ scope: { userId, isAdmin } });
+  };
 
-  // An explicitly identified dev session (`X-Staff-Id: dev_local`) is an admin on a
-  // loopback `dev` host, matching the baseline `adminAuthMiddleware` `isLocalDevAdmin`
-  // rule, so the global `ownerUserId=*` scope is reachable.
-  const devAdmin = await fetch(`${base}/overview?ownerUserId=*`, { headers: { 'X-Staff-Id': 'dev_local' } });
-  expect(devAdmin.status).toBe(200);
-  expect(await devAdmin.json()).toMatchObject({ scope: { userId: 'dev_local', isAdmin: true } });
+  // `X-Staff-Id: dev_local` *header* alone on a loopback `dev` host: the owner
+  // identity is `dev_local` (a baseline `resolveUserId` channel), but the header is
+  // NOT a baseline admin channel, so the dev bypass does NOT fire — a non-admin on
+  // the global `ownerUserId=*` scope (the prior round let this through as admin).
+  await expectScope('/overview?ownerUserId=*', { Host: 'localhost', 'X-Staff-Id': 'dev_local' }, 'dev_local', false);
 
-  // The `staff_id` dev cookie carrying the dev identity is likewise an admin.
-  const devCookie = await requestWithHost(base, '/overview?ownerUserId=*', { Host: 'localhost', cookie: 'staff_id=dev_local' });
-  expect(devCookie.status).toBe(200);
-  expect(devCookie.body).toMatchObject({ scope: { userId: 'dev_local', isAdmin: true } });
+  // The `staff_id: dev_local` *header* alone (no `X-Staff-Id`, no `X-User-Id`) on a
+  // loopback `dev` host likewise resolves to a non-admin — the baseline admin gate
+  // never collects the `staff_id` *header*, so the dev bypass never sees it.
+  await expectScope('/overview?ownerUserId=*', { Host: 'localhost', staff_id: 'dev_local' }, 'dev_local', false);
+
+  // Reviewer's exact escalation: `X-Staff-Id: 100001` paired with
+  // `staff_id: dev_local` *header* (Host localhost). The owner identity is the work
+  // id `100001`; the `staff_id` *header* is not a bypass channel, so the dev bypass
+  // does NOT fire even though `dev_local` is present — `100001` is a non-admin on
+  // the global scope (and on an admin write), matching the baseline reject.
+  await expectScope('/overview?ownerUserId=*', { Host: 'localhost', 'X-Staff-Id': '100001', staff_id: 'dev_local' }, '100001', false);
+
+  // Contrast (baseline-legal): a `dev_local` delivered through the `X-User-Id`
+  // *header* — a baseline admin channel — DOES trigger the dev bypass on a
+  // loopback `dev` host, so a worker pairing it with their work id reaches admin.
+  await expectScope('/overview?ownerUserId=*', { Host: 'localhost', 'X-Staff-Id': '100001', 'X-User-Id': 'dev_local' }, '100001', true);
+
+  // Contrast (baseline-legal): the `staff_id` *cookie* carrying `dev_local` is a
+  // baseline admin channel, so the dev bypass fires and the global scope opens.
+  await expectScope('/overview?ownerUserId=*', { Host: 'localhost', cookie: 'staff_id=dev_local' }, 'dev_local', true);
 
   // An identity-less loopback dev request keeps the baseline permission boundary:
   // the server-assigned `dev_local` fallback is NOT an admin merely for being on a

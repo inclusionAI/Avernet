@@ -1785,6 +1785,93 @@ describe("Insight Center local contract", () => {
     });
   });
 
+  it("rejects a loopback dev request that carries dev_local only through the X-Staff-Id / staff_id *header* (alone and combined) from the global scope and an admin write — the loopback dev bypass stays limited to the baseline admin identity channels", async () => {
+    // The latest review of `public-bootstrap.ts` flagged that the loopback `dev`
+    // admin bypass (`isLocalDevAdmin`) was consulting every caller-supplied
+    // identity, so a request carrying `dev_local` only through the `X-Staff-Id`
+    // *header* or the `staff_id` *header* — neither of which the baseline
+    // `adminAuthMiddleware` → `collectIdentityCandidates` collects for the admin
+    // gate (it collects the `X-User-Id` *header*, the `staff_id` *cookie*, and the
+    // IAM_TOKEN `sno`/`sub`) — was elevated to admin and reached the global
+    // `ownerUserId=*` scope. The bypass in the production default verifier now
+    // consults only those baseline admin channels (its `isAdmin:false` for the
+    // header-only / combined `dev_local` cases is verified directly against the
+    // assembled host's real `resolveDefaultInsightPrincipal` in
+    // `public-insight-principal.test.ts`). This test pins the route-level
+    // consequence on the REAL Insight route: a dev-bypass dev_local principal that
+    // the gate resolves as a non-admin is 401'd by `resolveOwnerUserId` on the
+    // global `ownerUserId=*` query and by `requireAdmin` on an admin write. The
+    // verifier mirrors only the gate's "baseline admin channels" contract (the
+    // `X-User-Id` *header*; `dev_local` via it triggers the loopback dev bypass),
+    // never the `X-Staff-Id` / `staff_id` *header*, so a `dev_local` delivered
+    // through those two headers stays a non-admin on both the global read and the
+    // admin write, while a rostered account through `X-User-Id` still reaches admin.
+    const devBypassAdminRoster = new Set(["admin-account"]);
+    const isLoopbackHostString = (host: string): boolean =>
+      /(?:^|\.)(localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/.test(host) ||
+      /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/.test(host);
+    const devBypassVerifier = async (req: express.Request): Promise<{ userId: string; isAdmin: boolean } | null> => {
+      const WILDCARD = "*";
+      const isPresent = (value: string | undefined): value is string =>
+        value !== undefined && value !== "" && value !== WILDCARD;
+      const headerValues = [req.header("X-Staff-Id"), req.header("staff_id"), req.header("X-User-Id")].map(
+        (value) => value?.trim(),
+      );
+      const userId = headerValues.find(isPresent);
+      if (!userId) return null;
+      // Baseline admin channels only — the `X-User-Id` *header*; deliberately NOT
+      // the `X-Staff-Id` / `staff_id` *header* (the baseline collects neither for admin).
+      const adminChannels = headerValues.slice(2).filter(isPresent);
+      const host = (req.get("host") ?? "").toLowerCase();
+      const isLoopback = isLoopbackHostString(host);
+      const isAdmin =
+        (isLoopback && adminChannels.includes("dev_local")) ||
+        adminChannels.some((candidate) => devBypassAdminRoster.has(candidate.toLowerCase()));
+      return { userId, isAdmin };
+    };
+
+    await withVerifierServer(devBypassVerifier, async (verifierBaseUrl) => {
+      const loopbackHost = { Host: "localhost" };
+      // Each header-only / combined `dev_local` request resolves to a non-admin
+      // (the loopback dev bypass does NOT fire for these channels), so the global
+      // `ownerUserId=*` query and the admin write both 401 — proving the privilege
+      // escalation is closed at the route, not just at the principal resolution.
+      for (const headers of [
+        { ...loopbackHost, "X-Staff-Id": "dev_local" },
+        { ...loopbackHost, staff_id: "dev_local" },
+        { ...loopbackHost, "X-Staff-Id": "100001", staff_id: "dev_local" },
+      ]) {
+        const globalScope = await requestWithHostAt(
+          verifierBaseUrl,
+          "/api/insight/v1/overview?ownerUserId=*",
+          headers,
+        );
+        expect(globalScope.status).toBe(401);
+        expect((globalScope.body as { code?: string }).code).toBe("UNAUTHORIZED");
+
+        const adminWrite = await requestWithHostMethod(
+          verifierBaseUrl,
+          "POST",
+          "/api/insight/v1/admin/improvements/dev-bypass/reject",
+          { ...headers, "Content-Type": "application/json" },
+          JSON.stringify({ reasonCode: "NO_ACTION_NEEDED", version: 1 }),
+        );
+        expect(adminWrite.status).toBe(401);
+        expect((adminWrite.body as { code?: string }).code).toBe("UNAUTHORIZED");
+      }
+
+      // Contrast (baseline-legal): a `dev_local` delivered through the `X-User-Id`
+      // *header* — a baseline admin channel — DOES trigger the loopback dev bypass,
+      // so the same worker reaches the global scope (the gate stays open for real admins).
+      const globalAdmin = await requestWithHostAt(
+        verifierBaseUrl,
+        "/api/insight/v1/overview?ownerUserId=*",
+        { ...loopbackHost, "X-Staff-Id": "100001", "X-User-Id": "dev_local" },
+      );
+      expect(globalAdmin.status).toBe(200);
+    });
+  });
+
   it("ignores the legacy `req.isAdmin` for overview's global scope when the verifier says non-admin (identity conflict)", async () => {
     // The old adminAuthMiddleware may set `req.isAdmin = true` from a cookie the
     // verifier does not acknowledge; the verifier's verdict still governs the

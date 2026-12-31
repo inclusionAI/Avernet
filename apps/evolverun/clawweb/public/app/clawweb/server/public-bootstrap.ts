@@ -540,21 +540,21 @@ export function createClawWebBootstrap(options: {
           adminRosterCandidates.push(ssoIdentity.userId);
           if (ssoIdentity.sub) adminRosterCandidates.push(ssoIdentity.sub);
         }
-        // Loopback `dev` identity-bypass candidates — every caller-supplied
-        // identity (owner channels plus the verified SSO `sno`/`sub`). Mirrors the
-        // baseline `isLocalDevAdmin` rule that a loopback `dev` request carrying the
-        // dev user id in ANY candidate is an admin regardless of the roster (the dev
-        // user can present `dev_local` through an edge `X-Staff-Id`, a `staff_id`
-        // header/cookie, an `X-User-Id` header, or a verified SSO `sno`/`sub`). Only
-        // the loopback `dev` boundary is reachable from the local developer; a
-        // non-loopback or production host never grants this bypass.
-        const devBypassCandidates: string[] = [];
-        for (const value of headerCandidates) devBypassCandidates.push(value);
-        if (cookieStaffIdTrusted) devBypassCandidates.push(cookieStaffIdTrusted);
-        if (ssoIdentity) {
-          devBypassCandidates.push(ssoIdentity.userId);
-          if (ssoIdentity.sub) devBypassCandidates.push(ssoIdentity.sub);
-        }
+        // Loopback `dev` identity-bypass — the baseline `isLocalDevAdmin` rule: a
+        // loopback `dev` request is an admin when the dev user id reaches it through
+        // one of the SAME identity channels the baseline `adminAuthMiddleware` →
+        // `collectIdentityCandidates` collects for the admin gate (the `X-User-Id`
+        // header, the `staff_id` *cookie*, and the verified SSO `sno`/`sub`),
+        // regardless of the roster. The baseline never collects the `X-Staff-Id`
+        // *header* or the `staff_id` *header* for admin, so the dev bypass must not
+        // either: a request that delivers `dev_local` ONLY through those
+        // owner-identity headers (e.g. `X-Staff-Id: dev_local`, or
+        // `staff_id: dev_local` as a header — even paired with an unrelated work id
+        // like `X-Staff-Id: 100001`) does NOT trigger the dev bypass and is not
+        // elevated to admin, matching the baseline reject (`ownerUserId=*` and the
+        // admin write endpoints 401). Only the loopback `dev` boundary is reachable
+        // from the local developer; a non-loopback or production host never grants it.
+        const devBypassCandidates = adminRosterCandidates;
         const resolveAdminStatus = async (): Promise<boolean> => {
           if (context.environment === "dev" && isLoopbackHost(request) && devBypassCandidates.includes(DEV_USER_ID)) {
             return true;
