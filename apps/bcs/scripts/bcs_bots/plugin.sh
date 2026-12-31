@@ -31,6 +31,58 @@ _bcs_bot_path_has_symlink() {
     return 1
 }
 
+_bcs_bot_dir_tree_writable() {
+    local dir="$1" entry
+    [ -r "$dir" ] && [ -w "$dir" ] && [ -x "$dir" ] || return 1
+    for entry in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do
+        [ -e "$entry" ] || [ -L "$entry" ] || continue
+        if [ -d "$entry" ] && [ ! -L "$entry" ]; then
+            _bcs_bot_dir_tree_writable "$entry" || return 1
+        fi
+    done
+    return 0
+}
+
+_bcs_bot_path_allows_recursive_deletion() {
+    local target="$1" label="$2" parent probe=""
+    if [ ! -e "$target" ] && [ ! -L "$target" ]; then
+        return 0
+    fi
+    parent="$(dirname "$target")"
+    if [ ! -d "$parent" ] || [ ! -w "$parent" ] || [ ! -x "$parent" ]; then
+        fail "Refusing to clean ${label}: parent directory is not writable/searchable: ${parent}"
+        return 1
+    fi
+    if ! probe="$(mktemp "${parent}/.bcs-bots-rm-preflight.XXXXXX" 2>/dev/null)"; then
+        fail "Refusing to clean ${label}: parent directory is not writable: ${parent}"
+        return 1
+    fi
+    rm -f -- "$probe" || {
+        fail "Refusing to clean ${label}: failed to remove preflight probe in ${parent}"
+        return 1
+    }
+    if [ -L "$target" ] || [ ! -d "$target" ]; then
+        return 0
+    fi
+    if [ ! -r "$target" ] || [ ! -w "$target" ] || [ ! -x "$target" ]; then
+        fail "Refusing to clean ${label}: directory is not readable/writable/searchable: ${target}"
+        return 1
+    fi
+    if ! probe="$(mktemp "${target}/.bcs-bots-rm-preflight.XXXXXX" 2>/dev/null)"; then
+        fail "Refusing to clean ${label}: directory is not writable: ${target}"
+        return 1
+    fi
+    rm -f -- "$probe" || {
+        fail "Refusing to clean ${label}: failed to remove preflight probe in ${target}"
+        return 1
+    }
+    if ! _bcs_bot_dir_tree_writable "$target"; then
+        fail "Refusing to clean ${label}: nested directory is not readable/writable/searchable under ${target}"
+        return 1
+    fi
+    return 0
+}
+
 clean_profiles() {
     info "Cleaning profile directories..."
     local profile_root="${OPENCLAW_PROFILE_ROOT:-$HOME}"
@@ -80,6 +132,8 @@ clean_profiles() {
             fail "Refusing to clean unsafe bot workspace directory: ${workspace_dir}"
             return 1
         fi
+        _bcs_bot_path_allows_recursive_deletion "$profile_dir" "${bot_id} bot profile directory" || return 1
+        _bcs_bot_path_allows_recursive_deletion "$workspace_dir" "${bot_id} bot workspace directory" || return 1
     done
     for spec in "${bot_specs[@]}"; do
         bot_id="${spec%%:*}"

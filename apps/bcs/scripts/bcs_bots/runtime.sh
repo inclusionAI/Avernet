@@ -129,6 +129,7 @@ start_openclaw() {
         if bot_runtime_matches_local "$bot_id" "$profile" "$port" "$profile_source"; then
             pass "OpenClaw ($bot_id) already running on port $port with matching local profile/workspace; reusing it" >&2
             START_OPENCLAW_PID="$(echo "$existing_pids" | head -1)"
+            openclaw_record_gateway_instance "$profile_dir" "$START_OPENCLAW_PID" "$port"
             echo "$START_OPENCLAW_PID"
             return 0
         fi
@@ -171,6 +172,7 @@ start_openclaw() {
     for i in $(seq 1 30); do
         if health_ready "$port"; then
             START_OPENCLAW_PID="$pid"
+            openclaw_record_gateway_instance "$profile_dir" "$pid" "$port"
             pass "OpenClaw ($bot_id) started on port $port (PID $pid)" >&2
             echo "$pid"
             return 0
@@ -237,6 +239,7 @@ stop_all() {
 
 stop_bots() {
     local force="${1:-false}"
+    local policy="${2:-strict}"
 
     info "Stopping OpenClaw bots..."
 
@@ -263,7 +266,7 @@ stop_bots() {
                 echo "$pids" | xargs kill -9 2>/dev/null || true
             fi
         else
-            stop_port_if_owned "$port" "OpenClaw bot" "$(openclaw_cmd_pattern "$profile")" "$(profile_dir_for "$profile")" || return 1
+            stop_port_if_owned "$port" "OpenClaw bot" "$(openclaw_cmd_pattern "$profile")" "$(profile_dir_for "$profile")" "$policy" || return 1
         fi
     done
 

@@ -178,8 +178,11 @@ _bots_dynamic_exec_matches_binary() {
         return 0
     fi
     if [ "$mode" = "any_rule" ]; then
-        local exec_base="${exec_token##*/}" bin_base="${binary##*/}"
-        [ "$exec_base" = "bcs-rule-bot" ] || [ "$exec_base" = "$bin_base" ]
+        # In any_rule mode, allow custom binary names (e.g. switched
+        # CARGO_TARGET_DIR or custom BCS_RULE_BOT_BIN) as long as the parsed
+        # command carries explicit rule-host flags (`run` + `--manifest` +
+        # `--profile-root`), so unrelated reused PIDs are still ignored.
+        [ -n "$exec_token" ]
         return $?
     fi
     return 1
@@ -215,7 +218,7 @@ _bots_dynamic_extract_rule_args_from_ps() {
         esac
     fi
 
-    awk -v rest="$rest" '
+    awk -v rest="$rest" -v mode="$mode" '
         function extract_flag(s, target,    i, best_pos, sep, next_pos, p, f, flen, val, flags) {
             flags[1] = "--manifest"
             flags[2] = "--bcs-url"
@@ -260,10 +263,11 @@ _bots_dynamic_extract_rule_args_from_ps() {
             return val
         }
         BEGIN {
-            printf "%s\037%s\037%s\n",
-                extract_flag(rest, "--manifest"),
-                extract_flag(rest, "--bcs-url"),
-                extract_flag(rest, "--profile-root")
+            m = extract_flag(rest, "--manifest")
+            u = extract_flag(rest, "--bcs-url")
+            p = extract_flag(rest, "--profile-root")
+            if (mode == "any_rule" && (m == "" || p == "")) exit 1
+            printf "%s\037%s\037%s\n", m, u, p
         }
     '
 }
@@ -330,6 +334,9 @@ _bots_dynamic_read_rule_args() {
             esac
             idx=$((idx + 1))
         done
+        if [ "$mode" = "any_rule" ] && { [ -z "$cmd_manifest" ] || [ -z "$cmd_profile_root" ]; }; then
+            return 1
+        fi
         printf '%s\037%s\037%s\n' "$cmd_manifest" "$cmd_bcs_url" "$cmd_profile_root"
         return 0
     fi
@@ -393,9 +400,11 @@ bots_dynamic_rule_pid_state() {
     # profiles; treat it as an independent instance (rc=2) rather than a conflict.
     [ "$canon_profile_root" = "$expected_profile_root" ] || return 2
 
-    # Same profile root: any mismatch in binary path (e.g. switched
-    # CARGO_TARGET_DIR), manifest, BCS URL, or signal permission must block
-    # destructive reset (rc=3) instead of being silently skipped.
+    # Same profile root: when no expected_manifest is provided (e.g. default
+    # 5-bot reset), any active rule host sharing this profile root conflicts.
+    # Otherwise, any mismatch in binary path, manifest, BCS URL, or signal
+    # permission must block destructive reset (rc=3) instead of being skipped.
+    [ -n "$expected_manifest" ] || return 3
     [ "$exact_binary" = true ] || return 3
     [ -n "$cmd_manifest" ] && [ -n "$cmd_bcs_url" ] || return 3
     canon_manifest="$(_bots_dynamic_canonical_path "$cmd_manifest" "$pid")" || return 3
@@ -406,8 +415,10 @@ bots_dynamic_rule_pid_state() {
 }
 
 bots_dynamic_check_rule_profile_ownership() {
-    local manifest candidate state
-    manifest="$(bots_dynamic_manifest)" || return 1
+    local manifest="" candidate state
+    if bots_dynamic_enabled; then
+        manifest="$(bots_dynamic_manifest)" || return 1
+    fi
     # Check every historical spelling, even if we also have a current host.
     for candidate in "${DEP_DIR}"/bots_*_rule.pid; do
         [ -f "$candidate" ] || continue

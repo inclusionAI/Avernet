@@ -341,6 +341,12 @@ bcs_baas_provider_stop() {
 
 bcs_baas_provider_clean_preflight() {
     local pid
+    if [ -e "$BCS_BAAS_PROVIDER_PID_FILE" ] || [ -L "$BCS_BAAS_PROVIDER_PID_FILE" ]; then
+        path_allows_recursive_deletion "$BCS_BAAS_PROVIDER_PID_FILE" "BCS BaaS Provider PID file" || return 1
+    fi
+    if [ -e "$BCS_BAAS_PROVIDER_STATE_FILE" ] || [ -L "$BCS_BAAS_PROVIDER_STATE_FILE" ]; then
+        path_allows_recursive_deletion "$BCS_BAAS_PROVIDER_STATE_FILE" "BCS BaaS Provider state file" || return 1
+    fi
     if [ -f "$BCS_BAAS_PROVIDER_PID_FILE" ]; then
         pid="$(cat "$BCS_BAAS_PROVIDER_PID_FILE" 2>/dev/null || true)"
         stop_process_if_owned "$pid" "$PROJECT_ROOT" "BCS BaaS Provider bridge" || return 1

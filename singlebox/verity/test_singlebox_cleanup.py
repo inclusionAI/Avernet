@@ -135,7 +135,8 @@ class SingleboxCleanupTests(unittest.TestCase):
         for fname in ('bcs.db', 'bcs.db-shm', 'bcs.db-wal', 'unrelated.txt'):
             (self.bcs_data / fname).write_text(fname)
         for fname in ('bcs-config.toml', 'bcs-config-local.toml', 'catalog-labels.toml', 'keep.toml'):
-            (self.bcs_config_dir / fname).write_text(fname)
+            content = 'port = 21000\n' if fname.startswith('bcs-config') else fname
+            (self.bcs_config_dir / fname).write_text(content)
 
         self.run_bash(
             f'BCS_DATA_DIR="{self.bcs_data}"\n'
@@ -194,7 +195,7 @@ class SingleboxCleanupTests(unittest.TestCase):
             conn.execute("INSERT INTO messages (body) VALUES ('keep-me')")
             conn.commit()
         cfg = self.bcs_config_dir / 'bcs-config.toml'
-        cfg.write_text('generated')
+        cfg.write_text('port = 21000\n')
 
         self.run_bash(
             f'BCS_DATA_DIR="{self.bcs_data}"\n'
@@ -208,7 +209,7 @@ class SingleboxCleanupTests(unittest.TestCase):
             rows = conn.execute('SELECT body FROM messages').fetchall()
         self.assertEqual(rows, [('keep-me',)])
 
-        cfg.write_text('generated-again')
+        cfg.write_text('port = 21000\n')
         self.run_bash(
             f'BCS_DATA_DIR="{self.bcs_data}"\n'
             f'BCS_RUNTIME_CONFIG_DIR="{self.bcs_config_dir}"\n'
@@ -226,7 +227,7 @@ class SingleboxCleanupTests(unittest.TestCase):
         db = self.bcs_data / 'bcs.db'
         db.write_text('keep-live-bcs')
         cfg = self.bcs_config_dir / 'bcs-config.toml'
-        cfg.write_text('keep')
+        cfg.write_text('port = 21000\n')
 
         # 1. bcs_stop returns 0, but BCS port is still listening -> must refuse DB deletion.
         proc_port = self.run_bash(
@@ -259,7 +260,7 @@ class SingleboxCleanupTests(unittest.TestCase):
         db = self.bcs_data / 'bcs.db'
         db.write_text('keep')
         cfg = self.bcs_config_dir / 'bcs-config.toml'
-        cfg.write_text('keep')
+        cfg.write_text('port = 21000\n')
 
         proc = self.run_bash(
             f'BCS_DATA_DIR="{self.bcs_data}"\n'
@@ -814,7 +815,7 @@ class SingleboxCleanupTests(unittest.TestCase):
         db = self.bcs_data / 'bcs.db'
         db.write_text('keep-when-bots-fail')
         cfg = self.bcs_config_dir / 'bcs-config.toml'
-        cfg.write_text('cfg')
+        cfg.write_text('port = 21000\n')
         proc = self.run_bash(
             f'BCS_DATA_DIR="{self.bcs_data}"\n'
             f'BCS_RUNTIME_CONFIG_DIR="{self.bcs_config_dir}"\n'
@@ -875,7 +876,7 @@ class SingleboxCleanupTests(unittest.TestCase):
         db = self.bcs_data / 'bcs.db'
         db.write_text('bcs-db')
         cfg = self.bcs_config_dir / 'bcs-config.toml'
-        cfg.write_text('bcs-cfg')
+        cfg.write_text('port = 21000\n')
 
         self.write_dynamic_manifest('openclaw')
         profile = self.openclaw_root / 'profiles' / 'helper'
@@ -903,7 +904,7 @@ class SingleboxCleanupTests(unittest.TestCase):
             'restart_service bots\n'
         )
         self.assertEqual(db.read_text(), 'bcs-db')
-        self.assertEqual(cfg.read_text(), 'bcs-cfg')
+        self.assertEqual(cfg.read_text(), 'port = 21000\n')
         self.assertEqual(session.read_text(), '{"bot_uuid":"bot_keep","token":"tok"}')
         self.assertTrue((workspace / 'AGENTS.md').exists())
 
@@ -2110,6 +2111,314 @@ class SingleboxCleanupTests(unittest.TestCase):
         self.assertFalse(claude_marker.exists(), 'Claude runtime must not be deleted when OpenClaw dir preflight fails')
         self.assertTrue(session.exists())
         self.assertTrue((workspace / 'MEMORY.md').exists())
+
+    def test_retitled_gateway_trailing_space_and_recorded_instance_metadata_on_both_entrypoints(self):
+        import shutil
+        node_bin = shutil.which('node')
+        if not node_bin:
+            self.skipTest('node not available')
+
+        self.write_dynamic_manifest('openclaw')
+        profile_dir = self.openclaw_root / 'profiles' / 'helper'
+        other_state = self.root / 'other_state' / 'helper'
+        profile_dir.mkdir(parents=True)
+        other_state.mkdir(parents=True)
+
+        # Spawn a real retitled node child WITHOUT OPENCLAW_STATE_DIR in env
+        # (simulates macOS where `ps eww` omits env vars for retitled Node),
+        # and stub process_command to return "openclaw-gateway  " (trailing spaces).
+        clean_env = {k: v for k, v in os.environ.items() if not k.startswith('OPENCLAW_')}
+        own_proc = subprocess.Popen(
+            [node_bin, '-e', 'process.title = "openclaw-gateway"; setInterval(() => {}, 60000);'],
+            cwd=self.root,
+            env=clean_env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        self.addCleanup(lambda: (own_proc.kill() if own_proc.poll() is None else None, own_proc.wait()))
+
+        other_proc = subprocess.Popen(
+            [node_bin, '-e', 'process.title = "openclaw-gateway"; setInterval(() => {}, 60000);'],
+            cwd=self.root,
+            env=clean_env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        self.addCleanup(lambda: (other_proc.kill() if other_proc.poll() is None else None, other_proc.wait()))
+
+        # Record gateway instance metadata ONLY for own_proc under profile_dir.
+        rec = self.run_bash(
+            f'source "{REPO / "apps/bcs/scripts/bcs_bots/openclaw_process.sh"}"\n'
+            f'openclaw_record_gateway_instance "{profile_dir}" "{own_proc.pid}" ""\n'
+        )
+        self.assertEqual(rec.returncode, 0, rec.stdout + rec.stderr)
+
+        # 1) Dynamic entrypoint: other_proc (unrecorded, no env) MUST NOT be stopped and returns non-zero.
+        proc_other = self.run_bash(
+            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+            f'OPENCLAW_PROFILE_ROOT="{self.openclaw_root / "profiles"}"\n'
+            'OPENCLAW_PROFILE_PREFIX=""\n'
+            f'OPENCLAW_WORKSPACE_ROOT="{self.openclaw_root / "workspaces"}"\n'
+            'bots_dynamic_stop_rule_host() { return 0; }\n'
+            'bots_dynamic_config_matches() { return 0; }\n'
+            'process_command() { printf "openclaw-gateway   \\n"; }\n'
+            f'port_listening_pids() {{ [ "$1" = "31001" ] && {{ printf "%s\\n" "{other_proc.pid}"; return 0; }}; return 1; }}\n'
+            'bots_dynamic_stop',
+            check=False,
+        )
+        self.assertNotEqual(proc_other.returncode, 0)
+        self.assertIsNone(other_proc.poll(), 'Unrecorded retitled gateway must NOT be stopped')
+
+        # 2) Dynamic entrypoint: own_proc (matching recorded PID + lstart + state dir, trailing spaces in ps) IS stopped.
+        proc_own = self.run_bash(
+            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+            f'OPENCLAW_PROFILE_ROOT="{self.openclaw_root / "profiles"}"\n'
+            'OPENCLAW_PROFILE_PREFIX=""\n'
+            f'OPENCLAW_WORKSPACE_ROOT="{self.openclaw_root / "workspaces"}"\n'
+            'bots_dynamic_stop_rule_host() { return 0; }\n'
+            'bots_dynamic_config_matches() { return 0; }\n'
+            'process_command() { printf "openclaw-gateway   \\n"; }\n'
+            f'port_listening_pids() {{ if [ "$1" = "31001" ] && kill -0 {own_proc.pid} 2>/dev/null && ! ps -p {own_proc.pid} -o stat= 2>/dev/null | grep -q "^Z"; then printf "%s\\n" "{own_proc.pid}"; return 0; fi; return 1; }}\n'
+            'bots_dynamic_stop',
+            check=False,
+        )
+        self.assertEqual(proc_own.returncode, 0, proc_own.stdout + proc_own.stderr)
+        own_proc.wait(timeout=5)
+        self.assertIsNotNone(own_proc.poll(), 'Recorded retitled gateway with trailing spaces must be stopped')
+
+        # 3) Default 5-bot entrypoint (start_bcs_bots.sh stop_port_if_owned):
+        #    Must refuse unrecorded other_proc AND return non-zero (not swallow failure).
+        proc_5bot_refuse = self.run_bash(
+            f'source "{REPO / "apps/bcs/scripts/bcs_bots/openclaw_process.sh"}"\n'
+            f'REPO_ROOT="{self.root}"\n'
+            'warn() { echo "WARN: $*"; }\n'
+            'info() { echo "INFO: $*"; }\n'
+            'process_cwd() { printf "%s\\n" "$REPO_ROOT"; }\n'
+            'process_command() { printf "openclaw-gateway   \\n"; }\n'
+            f'port_pids() {{ [ "$1" = "30001" ] && {{ printf "%s\\n" "{other_proc.pid}"; return 0; }}; return 1; }}\n'
+            'terminate_process() { kill "$1" 2>/dev/null || true; }\n'
+            f'eval "$(awk \'/^stop_pid_if_owned\\(\\)/,/^source /\' "{REPO / "apps/bcs/scripts/start_bcs_bots.sh"}" | sed \'$d\')"\n'
+            f'stop_port_if_owned 30001 "OpenClaw bot" "$(openclaw_cmd_pattern ceo)" "{profile_dir}"',
+            check=False,
+        )
+        self.assertNotEqual(proc_5bot_refuse.returncode, 0)
+        self.assertIsNone(other_proc.poll(), 'Default 5-bot stop must preserve non-matching retitled gateway and fail')
+
+        # 4) Default 5-bot entrypoint: once recorded, stops own instance cleanly (rc=0).
+        rec2 = self.run_bash(
+            f'source "{REPO / "apps/bcs/scripts/bcs_bots/openclaw_process.sh"}"\n'
+            f'openclaw_record_gateway_instance "{profile_dir}" "{other_proc.pid}" ""\n'
+        )
+        self.assertEqual(rec2.returncode, 0, rec2.stdout + rec2.stderr)
+        proc_5bot_own = self.run_bash(
+            f'source "{REPO / "apps/bcs/scripts/bcs_bots/openclaw_process.sh"}"\n'
+            f'REPO_ROOT="{self.root}"\n'
+            'warn() { echo "WARN: $*"; }\n'
+            'info() { echo "INFO: $*"; }\n'
+            'process_cwd() { printf "%s\\n" "$REPO_ROOT"; }\n'
+            'process_command() { printf "openclaw-gateway   \\n"; }\n'
+            f'port_pids() {{ [ "$1" = "30001" ] && {{ printf "%s\\n" "{other_proc.pid}"; return 0; }}; return 1; }}\n'
+            'terminate_process() { kill "$1" 2>/dev/null || true; }\n'
+            f'eval "$(awk \'/^stop_pid_if_owned\\(\\)/,/^source /\' "{REPO / "apps/bcs/scripts/start_bcs_bots.sh"}" | sed \'$d\')"\n'
+            f'stop_port_if_owned 30001 "OpenClaw bot" "$(openclaw_cmd_pattern ceo)" "{profile_dir}"',
+            check=False,
+        )
+        self.assertEqual(proc_5bot_own.returncode, 0, proc_5bot_own.stdout + proc_5bot_own.stderr)
+        other_proc.wait(timeout=5)
+        self.assertIsNotNone(other_proc.poll())
+
+    def test_cross_terminal_bcs_clean_preserves_live_sqlite_db_and_rejects_portless_config(self):
+        import sqlite3
+        custom_cfg = self.root / 'custom-bcs-cfg-r10'
+        custom_cfg.mkdir()
+        (custom_cfg / 'bcs-config.toml').write_text('port = 29123\n')
+
+        db_path = self.bcs_data / 'bcs.db'
+        conn = sqlite3.connect(db_path)
+        conn.execute('PRAGMA journal_mode=WAL')
+        conn.execute('CREATE TABLE items (id INTEGER PRIMARY KEY, val TEXT)')
+        conn.execute("INSERT INTO items (val) VALUES ('row1'), ('row2')")
+        conn.commit()
+        self.addCleanup(conn.close)
+
+        # Record BCS instance metadata (custom config dir + port 29123) into default BCS_DATA_DIR.
+        live_proc = subprocess.Popen(
+            ['sleep', '60'],
+            cwd=self.root,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        self.addCleanup(lambda: (live_proc.kill() if live_proc.poll() is None else None, live_proc.wait()))
+
+        rec = self.run_bash(
+            f'BCS_DATA_DIR="{self.bcs_data}"\n'
+            f'bcs_record_instance_meta "{live_proc.pid}" 29123 "{custom_cfg}" "{self.bcs_data}"\n'
+        )
+        self.assertEqual(rec.returncode, 0, rec.stdout + rec.stderr)
+
+        # 1) Fresh terminal WITHOUT BCS_CONFIG_DIR and WITHOUT BCS_PORT=29123:
+        #    Must detect recorded port 29123 / live instance / open SQLite connection,
+        #    fail closed, and preserve all 3 SQLite files with committed rows intact.
+        proc_clean = self.run_bash(
+            'BCS_PORT=21000\n'
+            f'BCS_DATA_DIR="{self.bcs_data}"\n'
+            f'BCS_RUNTIME_CONFIG_DIR="{self.bcs_config_dir}"\n'
+            'bcs_stop() { return 0; }\n'
+            f'port_listening_pids() {{ [ "$1" = "29123" ] && {{ printf "%s\\n" "{live_proc.pid}"; return 0; }}; return 1; }}\n'
+            'bcs_clean',
+            check=False,
+        )
+        self.assertNotEqual(proc_clean.returncode, 0)
+        self.assertTrue(db_path.exists())
+        conn.close()
+        with sqlite3.connect(db_path) as check_conn:
+            rows = [r[0] for r in check_conn.execute('SELECT val FROM items ORDER BY id').fetchall()]
+        self.assertEqual(rows, ['row1', 'row2'], 'Committed SQLite rows must survive failed cross-terminal clean')
+
+        # 2) Generated config missing top-level `port =` -> fail closed and keep DB.
+        live_proc.kill()
+        live_proc.wait()
+        (self.bcs_data / '.bcs-instance.meta').unlink(missing_ok=True)
+        (self.bcs_config_dir / 'bcs-config.toml').write_text('[database]\nport = 3306\n')
+        proc_portless = self.run_bash(
+            'BCS_PORT=21000\n'
+            f'BCS_DATA_DIR="{self.bcs_data}"\n'
+            f'BCS_RUNTIME_CONFIG_DIR="{self.bcs_config_dir}"\n'
+            'bcs_stop() { return 0; }\n'
+            'port_listening_pids() { return 1; }\n'
+            'bcs_clean',
+            check=False,
+        )
+        self.assertNotEqual(proc_portless.returncode, 0)
+        self.assertIn('missing top-level port', proc_portless.stdout + proc_portless.stderr)
+        self.assertTrue(db_path.exists())
+
+    def test_custom_rule_binary_name_and_default_5bot_reset_check_active_rule_host(self):
+        self.write_dynamic_manifest('rule')
+        profile_root = self.openclaw_root / 'profiles'
+        profile = profile_root / 'helper'
+        (profile / '.bcs').mkdir(parents=True)
+        session = profile / '.bcs' / 'session.json'
+        session.write_text('{"bot_uuid":"rule_custom","token":"tok"}')
+
+        custom_bin = self.root / 'my-custom-rule-host'
+        custom_bin.write_text('#!/usr/bin/env bash\nsleep 60\n')
+        custom_bin.chmod(0o755)
+
+        rule_proc = subprocess.Popen(
+            [str(custom_bin), 'run', '--manifest', str(self.profile_dir / 'bots.json'),
+             '--bcs-url', 'ws://127.0.0.1:21000/ws/bot', '--profile-root', str(profile_root)],
+            cwd=self.root,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        self.addCleanup(lambda: (rule_proc.kill() if rule_proc.poll() is None else None, rule_proc.wait()))
+        hist_pid = self.dep_dir / 'bots_legacy_spelling_rule.pid'
+        hist_pid.write_text(f'{rule_proc.pid}\n')
+
+        # 1) F1: Custom binary name + historical PID spelling under different path spellings -> blocks dynamic reset.
+        for spelling in (str(self.profile_dir), f'{self.profile_dir}/', f'./{self.profile_dir.relative_to(self.root)}'):
+            with self.subTest(spelling=spelling):
+                proc_f1 = self.run_bash(
+                    f'cd "{self.root}"\n'
+                    f'BOTS_PROFILE_DIR="{spelling}"\n'
+                    'BCS_PORT=21000\n'
+                    f'OPENCLAW_PROFILE_ROOT="{profile_root}"\n'
+                    'OPENCLAW_PROFILE_PREFIX=""\n'
+                    'bots_dynamic_reset',
+                    check=False,
+                )
+                self.assertNotEqual(proc_f1.returncode, 0)
+                self.assertIsNone(rule_proc.poll())
+                self.assertTrue(session.exists())
+
+        # 2) F2: Default 5-bot reset sharing OPENCLAW_PROFILE_ROOT while rule host is alive -> blocks reset.
+        proc_f2 = self.run_bash(
+            'BOTS_PROFILE_DIR=""\n'
+            'BCS_PORT=21000\n'
+            f'OPENCLAW_PROFILE_ROOT="{profile_root}"\n'
+            'OPENCLAW_PROFILE_PREFIX=""\n'
+            'bots_run_stack_script() { echo "UNEXPECTED_STACK_RESET"; return 0; }\n'
+            'bots_reset_local_state',
+            check=False,
+        )
+        self.assertNotEqual(proc_f2.returncode, 0)
+        self.assertNotIn('UNEXPECTED_STACK_RESET', proc_f2.stdout + proc_f2.stderr)
+        self.assertIsNone(rule_proc.poll())
+        self.assertTrue(session.exists())
+
+        # 3) Counterexample: unrelated reused PID (sleep) does NOT deadlock reset.
+        rule_proc.kill()
+        rule_proc.wait()
+        unrelated = subprocess.Popen(['sleep', '60'], cwd=self.root, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(lambda: (unrelated.kill() if unrelated.poll() is None else None, unrelated.wait()))
+        hist_pid.write_text(f'{unrelated.pid}\n')
+
+        proc_reused = self.run_bash(
+            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+            'BCS_PORT=21000\n'
+            f'OPENCLAW_PROFILE_ROOT="{profile_root}"\n'
+            'OPENCLAW_PROFILE_PREFIX=""\n'
+            'bots_dynamic_reset',
+            check=False,
+        )
+        self.assertEqual(proc_reused.returncode, 0, proc_reused.stdout + proc_reused.stderr)
+        self.assertIsNone(unrelated.poll(), 'Unrelated reused PID must remain alive')
+        self.assertFalse(session.exists())
+
+    def test_claude_bots_preflight_blocks_delete_when_workspace_unwritable_and_status_reports_unknown_on_rc2(self):
+        # 1) F5: Claude workspace unwritable -> claude_bots_clean fails before deleting config or state.
+        claude_cfg = self.dep_dir / 'claude-cfg'
+        claude_ws = self.dep_dir / 'claude-ws'
+        claude_cfg.mkdir(parents=True)
+        claude_ws.mkdir(parents=True)
+        (claude_cfg / 'settings.json').write_text('{}')
+        (claude_ws / 'README.md').write_text('keep')
+        state_file = self.dep_dir / 'claude_bots_state.json'
+        state_file.write_text(json.dumps({'claude_config_dir': str(claude_cfg), 'workspace': str(claude_ws)}))
+
+        fake_mktemp = self.root / 'fake_mktemp_claude'
+        fake_mktemp.mkdir()
+        (fake_mktemp / 'mktemp').write_text('#!/usr/bin/env bash\nexit 1\n')
+        (fake_mktemp / 'mktemp').chmod(0o755)
+
+        proc_claude = self.run_bash(
+            f'source "{REPO / "singlebox/modules/claude_bots.sh"}"\n'
+            f'CLAUDE_BOTS_STATE_FILE="{state_file}"\n'
+            'claude_bots_clean',
+            extra_env={'PATH': f'{fake_mktemp}:{os.environ.get("PATH", "")}'},
+            check=False,
+        )
+        self.assertNotEqual(proc_claude.returncode, 0)
+        self.assertTrue((claude_cfg / 'settings.json').exists())
+        self.assertTrue((claude_ws / 'README.md').exists())
+        self.assertTrue(state_file.exists())
+
+        # 2) F7: lsof rc=2 -> bots_dynamic_status and bots_status print Unknown (not Stopped) and return non-zero.
+        self.write_dynamic_manifest('openclaw')
+        proc_dyn_status = self.run_bash(
+            f'BOTS_PROFILE_DIR="{self.profile_dir}"\n'
+            f'OPENCLAW_PROFILE_ROOT="{self.openclaw_root / "profiles"}"\n'
+            'OPENCLAW_PROFILE_PREFIX=""\n'
+            'port_is_listening() { return 2; }\n'
+            'bots_dynamic_status',
+            check=False,
+        )
+        self.assertNotEqual(proc_dyn_status.returncode, 0)
+        self.assertIn('Unknown', proc_dyn_status.stdout)
+        self.assertNotIn('Stopped', proc_dyn_status.stdout)
+
+        proc_5bot_status = self.run_bash(
+            'BOTS_PROFILE_DIR=""\n'
+            f'OPENCLAW_PROFILE_ROOT="{self.openclaw_root / "profiles"}"\n'
+            'OPENCLAW_PROFILE_PREFIX=""\n'
+            'port_is_listening() { return 2; }\n'
+            'bots_status',
+            check=False,
+        )
+        self.assertNotEqual(proc_5bot_status.returncode, 0)
+        self.assertIn('Unknown', proc_5bot_status.stdout)
+        self.assertNotIn('Stopped', proc_5bot_status.stdout)
 
 
 if __name__ == '__main__':

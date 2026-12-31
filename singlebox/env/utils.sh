@@ -273,7 +273,10 @@ stop_process_if_owned() {
     if [ -n "$cmd_pattern" ]; then
         command="$(process_command "$pid")"
         if [ -n "$profile_dir" ]; then
-            if ! [[ "$command" =~ $cmd_pattern ]] && [ "$command" != openclaw-gateway ]; then
+            local trimmed_cmd="$command"
+            trimmed_cmd="${trimmed_cmd#"${trimmed_cmd%%[![:space:]]*}"}"
+            trimmed_cmd="${trimmed_cmd%"${trimmed_cmd##*[![:space:]]}"}"
+            if ! [[ "$command" =~ $cmd_pattern ]] && [ "$trimmed_cmd" != openclaw-gateway ]; then
                 log_error "Refusing to stop ${label} PID ${pid}: command does not match expected service (${command:-unknown})"
                 return 1
             fi

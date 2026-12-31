@@ -532,6 +532,12 @@ bots_dynamic_start_openclaw() {
 
     while [ "$waited" -lt 30 ]; do
         if port_is_listening "$port"; then
+            if ! type -t openclaw_record_gateway_instance >/dev/null 2>&1; then
+                source "$(dirname "${BASH_SOURCE[0]}")/../../apps/bcs/scripts/bcs_bots/openclaw_process.sh" || true
+            fi
+            if type -t openclaw_record_gateway_instance >/dev/null 2>&1; then
+                openclaw_record_gateway_instance "$profile_dir" "$pid" "$port"
+            fi
             log_info "${name} gateway started on port ${port} (PID: ${pid})"
             return 0
         fi

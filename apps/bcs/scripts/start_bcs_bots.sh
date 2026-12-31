@@ -506,7 +506,7 @@ stop_pid_if_owned() {
     if [ -n "$cmd_pattern" ]; then
         command="$(process_command "$pid")"
         if [ -n "$profile_dir" ]; then
-            if ! [[ "$command" =~ $cmd_pattern ]] && [ "$command" != openclaw-gateway ]; then
+            if ! [[ "$command" =~ $cmd_pattern ]] && ! openclaw_gateway_title_matches "$command"; then
                 warn "Skipping $label PID $pid: command does not match expected service (${command:-unknown})"
                 return 1
             fi
@@ -528,9 +528,12 @@ stop_port_if_owned() {
     local port="$1"
     local label="$2"
     local cmd_pattern="${3:-}"
+    local profile_dir="${4:-}"
+    local policy="${5:-strict}"
     local pids=""
     local pid
     local probe_rc=0
+    local stop_rc=0
 
     pids="$(port_pids "$port")" || probe_rc=$?
     if [ "$probe_rc" -eq 1 ]; then
@@ -540,8 +543,10 @@ stop_port_if_owned() {
         return 1
     fi
     for pid in $pids; do
-        stop_pid_if_owned "$pid" "$label on port $port" "$cmd_pattern" "${4:-}" || true
+        stop_pid_if_owned "$pid" "$label on port $port" "$cmd_pattern" "$profile_dir" || stop_rc=1
     done
+    [ "$policy" = strict ] || return 0
+    return "$stop_rc"
 }
 
 source "$SCRIPT_DIR/bcs_bots/model_config.sh" || exit $?
@@ -1138,7 +1143,11 @@ case "${1:-start}" in
                 fi
             done
         fi
-        stop_bots false || exit 1
+        if [ "$1" = reset-bots ] && [ -n "$_saved_specs" ]; then
+            stop_bots false defer || exit 1
+        else
+            stop_bots false || exit 1
+        fi
         if [ "$1" = clean-bots ]; then
             for port in $BOT1_PORT $BOT2_PORT $BOT3_PORT $BOT4_PORT $BOT5_PORT; do
                 require_port_free_for_cleanup "$port" "Bot" "clean bot logs" || exit 1
@@ -1148,7 +1157,7 @@ case "${1:-start}" in
             for _spec in $_saved_specs; do
                 _profile="${_spec%%:*}"
                 stop_port_if_owned "${_spec#*:}" "OpenClaw bot (saved port)" \
-                    "$(openclaw_cmd_pattern "$_profile")" "$(profile_dir_for "$_profile")" || exit 1
+                    "$(openclaw_cmd_pattern "$_profile")" "$(profile_dir_for "$_profile")" defer || exit 1
             done
             for port in $BOT1_PORT $BOT2_PORT $BOT3_PORT $BOT4_PORT $BOT5_PORT $_saved_ports; do
                 require_port_free_for_cleanup "$port" "Bot" "reset local bot profiles" || exit 1

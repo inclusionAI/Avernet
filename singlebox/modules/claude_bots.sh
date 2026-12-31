@@ -233,7 +233,9 @@ claude_bots_clean_preflight() {
             log_error "Refusing to clean unsafe Claude ${label} path: ${runtime_path}"
             return 1
         fi
+        path_allows_recursive_deletion "$runtime_path" "Claude ${label} path" || return 1
     done
+    path_allows_recursive_deletion "$CLAUDE_BOTS_STATE_FILE" "Claude bots state file" || return 1
 }
 
 claude_bots_clean() {

@@ -521,6 +521,27 @@ esac""")
             finally:
                 child.kill()
 
+    def test_reset_bots_preflights_all_workspaces_before_deleting_any(self):
+        self.seed_bot_files(with_openclaw_json=True)
+        # Simulate unwritable 5th bot workspace (customer-service) via mktemp failure.
+        mktemp_path = self.root / "bin/mktemp"
+        real_mktemp = str(mktemp_path.resolve())
+        mktemp_path.unlink()
+        self.addCleanup(lambda: (mktemp_path.unlink(missing_ok=True), mktemp_path.symlink_to(real_mktemp)))
+        self.stub(mktemp_path, f'''
+case "$*" in
+    */workspace/customer-service/workspace*)
+        exit 1
+        ;;
+esac
+exec "{real_mktemp}" "$@"''')
+        output = self.launch("reset-bots", expected=1, check_bot_files=False)
+        self.assertIn("workspace directory", output)
+        # All 5 bots' profiles and workspaces must remain untouched.
+        for profile in ("ceo", "product-manager", "engineering", "verification", "customer-service"):
+            self.assertTrue((self.root / (".openclaw-" + profile) / ".bcs/session.json").is_file(), profile)
+            self.assertTrue((self.root / "workspace" / profile / "workspace/MEMORY.md").is_file(), profile)
+
 
 if __name__ == "__main__":
     unittest.main()

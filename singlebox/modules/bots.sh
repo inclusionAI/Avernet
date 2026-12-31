@@ -638,7 +638,7 @@ bots_dynamic_status() {
     bots_dynamic_validate_manifest || return 1
     echo "  Bots (--profile-dir ${BOTS_PROFILE_DIR}):"
 
-    local name profile port source summary domains skills scopes runtime session_file bot_uuid behavior
+    local name profile port source summary domains skills scopes runtime session_file bot_uuid behavior probe_rc status_rc=0
     while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime; do
         session_file="$(bcs_bot_profile_dir "$profile")/.bcs/session.json"
         bot_uuid="$(bots_session_bot_uuid "$session_file")"
@@ -651,16 +651,24 @@ bots_dynamic_status() {
             fi
         elif [ "$runtime" = "rule" ]; then
             echo "    ${name}: Stopped (runtime: rule, profile: ${profile})"
-        elif port_is_listening "$port"; then
-            if [ -n "$bot_uuid" ]; then
-                echo "    ${name}: Running (port: ${port}, profile: ${profile}, bot_uuid: ${bot_uuid})"
-            else
-                echo "    ${name}: Port occupied (port: ${port}, profile: ${profile}, session: missing bot_uuid)"
-            fi
         else
-            echo "    ${name}: Stopped (port: ${port}, profile: ${profile})"
+            probe_rc=0
+            port_is_listening "$port" || probe_rc=$?
+            if [ "$probe_rc" -eq 0 ]; then
+                if [ -n "$bot_uuid" ]; then
+                    echo "    ${name}: Running (port: ${port}, profile: ${profile}, bot_uuid: ${bot_uuid})"
+                else
+                    echo "    ${name}: Port occupied (port: ${port}, profile: ${profile}, session: missing bot_uuid)"
+                fi
+            elif [ "$probe_rc" -eq 1 ]; then
+                echo "    ${name}: Stopped (port: ${port}, profile: ${profile})"
+            else
+                echo "    ${name}: Unknown (port: ${port}, profile: ${profile}, probe exit: ${probe_rc})"
+                status_rc=1
+            fi
         fi
     done < <(bots_dynamic_specs)
+    return "$status_rc"
 }
 
 bots_dynamic_ready() {
@@ -1086,10 +1094,18 @@ bots_reset_local_state() {
         hybrid_clean_attached_claude_runtime_preflight || return 1
     fi
 
-    local spec_name spec_profile spec_port spec_profile_dir
+    bots_dynamic_check_rule_profile_ownership || return 1
+
+    local spec_name spec_profile spec_port spec_profile_dir spec_workspace_dir ws_root
+    ws_root="${OPENCLAW_WORKSPACE_ROOT:-${BCS_DIR}/bcs_bots_test_dir}"
     while IFS='|' read -r spec_name spec_profile spec_port; do
         spec_profile_dir="$(bcs_bot_profile_dir "$spec_profile")"
         path_allows_recursive_deletion "$spec_profile_dir" "${spec_name} bot profile directory" || return 1
+        case "${OPENCLAW_WORKSPACE_LAYOUT:-}" in
+            profile) spec_workspace_dir="${ws_root}/${spec_profile}/workspace" ;;
+            *) spec_workspace_dir="${ws_root}/${spec_name}/workspace" ;;
+        esac
+        path_allows_recursive_deletion "$spec_workspace_dir" "${spec_name} bot workspace directory" || return 1
     done < <(bots_specs)
 
     mkdir -p "${LOG_DIR}" || return 1
@@ -1112,20 +1128,26 @@ bots_status() {
     fi
 
     echo "  Bots:"
-    local spec name profile port session_file bot_uuid
+    local spec name profile port session_file bot_uuid probe_rc status_rc=0
     while IFS='|' read -r name profile port; do
         session_file="$(bcs_bot_profile_dir "$profile")/.bcs/session.json"
         bot_uuid="$(bots_session_bot_uuid "$session_file")"
-        if port_is_listening "$port"; then
+        probe_rc=0
+        port_is_listening "$port" || probe_rc=$?
+        if [ "$probe_rc" -eq 0 ]; then
             if [ -n "$bot_uuid" ]; then
                 echo "    ${name}: Running (port: ${port}, profile: ${profile}, bot_uuid: ${bot_uuid})"
             else
                 echo "    ${name}: Port occupied (port: ${port}, profile: ${profile}, session: missing bot_uuid)"
             fi
-        else
+        elif [ "$probe_rc" -eq 1 ]; then
             echo "    ${name}: Stopped (port: ${port}, profile: ${profile})"
+        else
+            echo "    ${name}: Unknown (port: ${port}, profile: ${profile}, probe exit: ${probe_rc})"
+            status_rc=1
         fi
     done < <(bots_specs)
+    return "$status_rc"
 }
 
 bots_ready() {

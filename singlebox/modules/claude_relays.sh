@@ -239,6 +239,7 @@ claude_relays_stop() {
 claude_relays_clean_preflight() {
     local pid_file pid
     if [ -d "$CLAUDE_RELAY_STATE_DIR" ]; then
+        path_allows_recursive_deletion "$CLAUDE_RELAY_STATE_DIR" "Claude relay state directory" || return 1
         for pid_file in "$CLAUDE_RELAY_STATE_DIR"/*.pid; do
             [ -f "$pid_file" ] || continue
             pid="$(cat "$pid_file" 2>/dev/null || true)"
