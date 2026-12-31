@@ -139,6 +139,131 @@ async fn sqlite_db() -> Arc<dyn DbPlugin> {
     db
 }
 
+#[tokio::test]
+async fn sqlite_append_to_missing_session_stops_before_binding_and_returns_session_not_found() {
+    use bcs_domain::{MessageVisibilityDomain, NewMessage, SenderType};
+    use bcs_service_api::port::NewEvent;
+    use bcs_service_api::port::repo::{
+        AppendEventRecord, AppendMessageWithEvent, MessageRepoError, MessageRepoPort,
+    };
+    use bcs_service_api::types::{EventScope, EventSubject, EVENT_SCHEMA_VERSION_V1};
+
+    let db = sqlite_db().await;
+    let repo = MySqlMessageStore::sqlite(db.clone(), "dev".into());
+    let message = |message_type: &str| NewMessage {
+        group_id: "contract-group".into(),
+        session_id: "contract-group:missing".into(),
+        sender_id: "bot-a".into(),
+        sender_type: SenderType::Bot,
+        message_type: message_type.into(),
+        content: serde_json::json!({"text": "hello"}),
+        client_msg_id: None,
+        owner_bot_id: None,
+        created_at: 1,
+        run_id: "run-1".into(),
+        visibility_domain: MessageVisibilityDomain::Chat,
+        audience: None,
+    };
+    for result in [
+        repo.append_message(message("chat")).await,
+        repo.append_message_with_id("missing-session-message".into(), message("chat")).await,
+    ] {
+        assert!(
+            matches!(&result, Err(MessageRepoError::SessionNotFound(session)) if session == "contract-group:missing"),
+            "{result:?}"
+        );
+    }
+    let event = NewEvent {
+        event_id: "evt-missing-session".into(),
+        event_type: "message.created".into(),
+        schema_version: EVENT_SCHEMA_VERSION_V1.into(),
+        producer: "test".into(),
+        producer_key: "message.created:missing-session-message".into(),
+        occurred_at: "2026-12-31T00:00:00.000Z".into(),
+        subject: EventSubject {
+            subject_type: "message".into(),
+            id: "missing-session-message".into(),
+        },
+        scope: EventScope {
+            group_id: Some("contract-group".into()),
+            session_id: Some("contract-group:missing".into()),
+            ..Default::default()
+        },
+        stream_key: "session:contract-group:missing".into(),
+        actor: None,
+        correlation_id: None,
+        causation_event_id: None,
+        trace_id: None,
+        data: Default::default(),
+    };
+    let result = repo
+        .append_message_with_event(AppendMessageWithEvent {
+            message_id: "missing-session-message".into(),
+            message: message("chat"),
+            event: AppendEventRecord {
+                event,
+                recorded_at: "2026-12-31T00:00:00.001Z".into(),
+                retention_until_ms: 2_000_000_000_000,
+                env: "dev".into(),
+            },
+        })
+        .await;
+    assert!(matches!(result, Err(MessageRepoError::SessionNotFound(_))), "{result:?}");
+
+    let rows = db
+        .query(DbStatement::new(
+            "SELECT COUNT(*) AS c FROM bcs_messages WHERE session_id = 'contract-group:missing'",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(bcs_db_api::db_get_column::<i64>(&rows[0], "c").unwrap(), 0);
+    let rows = db
+        .query(DbStatement::new(
+            "SELECT COUNT(*) AS c FROM bcs_events WHERE event_id = 'evt-missing-session'",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(bcs_db_api::db_get_column::<i64>(&rows[0], "c").unwrap(), 0);
+    let rows = db
+        .query(DbStatement::new(
+            "SELECT current_msg_seq FROM bcs_group_sessions WHERE session_id = 'contract-group:abcd1234'",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(bcs_db_api::db_get_column::<i64>(&rows[0], "current_msg_seq").unwrap(), 0);
+}
+
+#[tokio::test]
+async fn sqlite_append_to_deleted_session_is_session_not_found() {
+    use bcs_domain::{MessageVisibilityDomain, NewMessage, SenderType};
+    use bcs_service_api::port::repo::{MessageRepoError, MessageRepoPort};
+
+    let db = sqlite_db().await;
+    db.execute(DbStatement::new(
+        "DELETE FROM bcs_group_sessions WHERE session_id = 'contract-group:abcd1234'",
+    ))
+    .await
+    .unwrap();
+    let repo = MySqlMessageStore::sqlite(db, "dev".into());
+    let result = repo
+        .append_message(NewMessage {
+            group_id: "contract-group".into(),
+            session_id: "contract-group:abcd1234".into(),
+            sender_id: "bot-a".into(),
+            sender_type: SenderType::Bot,
+            message_type: "chat".into(),
+            content: serde_json::json!({"text": "hello"}),
+            client_msg_id: None,
+            owner_bot_id: None,
+            created_at: 1,
+            run_id: "run-1".into(),
+            visibility_domain: MessageVisibilityDomain::Chat,
+            audience: None,
+        })
+        .await;
+    assert!(matches!(result, Err(MessageRepoError::SessionNotFound(_))), "{result:?}");
+}
+
 #[path = "support/history_identity.rs"]
 mod history_identity;
 

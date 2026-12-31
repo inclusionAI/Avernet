@@ -145,6 +145,11 @@ impl MySqlMessageStore {
         let content_str = msg.content.to_string();
 
         // Allocate the sequence and insert the logical message in one transaction.
+        // A missing Session row stops the transaction at this UPDATE (committing
+        // the empty prefix) instead of letting the SELECT return zero rows and
+        // the INSERT fail while resolving its bound sequence with a raw
+        // InvalidInput ("transaction parameter 3 references missing row 0 from
+        // step 1"). The caller then receives SessionNotFound deterministically.
         let seq_update = DbStatement::with_params(
             "UPDATE bcs_group_sessions SET current_msg_seq = current_msg_seq + 1 \
              WHERE env = ? AND session_id = ?",
@@ -152,7 +157,7 @@ impl MySqlMessageStore {
                 DbValue::from(self.env.as_str()),
                 DbValue::from(msg.session_id.as_str()),
             ],
-        );
+        ).with_transaction_stop_on_no_rows();
         let seq_select = DbStatement::with_params(
             "SELECT current_msg_seq FROM bcs_group_sessions WHERE env = ? AND session_id = ?",
             vec![
@@ -202,8 +207,16 @@ impl MySqlMessageStore {
             }
         };
 
-        let session_seq: i64 = match &tx_results[1] {
-            bcs_db_api::DbTransactionStepResult::Rows(rows) => {
+        // stop-on-no-rows ends the transaction after the UPDATE matched no
+        // Session row; only its first result is returned.
+        if matches!(
+            tx_results.first(),
+            Some(bcs_db_api::DbTransactionStepResult::Executed(result)) if result.affected_rows == 0
+        ) {
+            return Err(MessageRepoError::SessionNotFound(msg.session_id.clone()));
+        }
+        let session_seq: i64 = match tx_results.get(1) {
+            Some(bcs_db_api::DbTransactionStepResult::Rows(rows)) => {
                 let row = rows.first().ok_or_else(|| {
                     MessageRepoError::SessionNotFound(msg.session_id.clone())
                 })?;
@@ -438,6 +451,8 @@ impl MessageRepoPort for MySqlMessageStore {
             SenderType::System => "system",
         };
         let mut steps = vec![
+            // Same early stop as append_with_identity: a missing Session row
+            // ends the transaction before the SELECT/INSERT bindings run.
             DbTransactionStep::Execute(DbStatement::with_params(
                 "UPDATE bcs_group_sessions SET current_msg_seq = current_msg_seq + 1 \
                  WHERE env = ? AND session_id = ?",
@@ -445,7 +460,7 @@ impl MessageRepoPort for MySqlMessageStore {
                     DbValue::from(self.env.as_str()),
                     DbValue::from(msg.session_id.as_str()),
                 ],
-            )),
+            ).with_transaction_stop_on_no_rows()),
             DbTransactionStep::Query(DbStatement::with_params(
                 "SELECT current_msg_seq FROM bcs_group_sessions \
                  WHERE env = ? AND session_id = ?",
@@ -490,6 +505,12 @@ impl MessageRepoPort for MySqlMessageStore {
             .transaction(steps)
             .await
             .map_err(|error| MessageRepoError::StorageError(format!("transaction: {error}")))?;
+        if matches!(
+            results.first(),
+            Some(bcs_db_api::DbTransactionStepResult::Executed(result)) if result.affected_rows == 0
+        ) {
+            return Err(MessageRepoError::SessionNotFound(msg.session_id.clone()));
+        }
         let session_seq = match results.get(1) {
             Some(bcs_db_api::DbTransactionStepResult::Rows(rows)) => {
                 let row = rows

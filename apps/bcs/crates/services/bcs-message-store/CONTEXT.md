@@ -33,6 +33,11 @@ treating an existing record as their successful write. This does not make
 ordinary client_msg_id lookups a database uniqueness constraint or guarantee
 external delivery. Memory, SQLite and MySQL Text/Prepared share this contract.
 
+Plain append transactions stop at the Session sequence UPDATE when the Session
+row is missing (stop-on-no-rows) and return MessageRepoError::SessionNotFound
+before the SELECT/INSERT bindings run; no message, Event, or sequence change
+commits and no missing-row binding error is raised.
+
 Delivery decoding failures emit rate-limited column names/types and a fixed error
 category, never row values or serde errors that could include message/header data.
 Delivery JSON columns accept either strings or UTF-8 JSON bytes returned by DB
