@@ -721,6 +721,121 @@ class TestBaasServiceErrorClassification:
         assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
 
 
+class TestBaasInvokeTransportRealSeamClassification:
+    """Lock the real transport seam the transport-agnostic tests inject around.
+
+    ``TestBaasServiceErrorClassification`` injects BaaS failures through
+    ``FakeTransport`` (the exception is raised at the verb layer). The defect
+    path is ``BaasInvokeTransport.post`` → ``_http_info`` →
+    ``BaasService.get_http_info`` raising, which then propagates into
+    ``_request_with_transient_retry``. Drive the real transport with a fake
+    ``BaasService`` whose ``get_http_info`` raises the three families, so the
+    ``get_http_info``-raises-in-``post`` chain is exercised end-to-end through
+    the sync path rather than only proved statically.
+    """
+
+    def _make_transport(self, exc):
+        from agentclaw.community.core.devices.services.baas_invoke_transport import (
+            BaasInvokeTransport,
+        )
+
+        baas_service = MagicMock()
+        baas_service.get_http_info.side_effect = exc
+        transport = BaasInvokeTransport(
+            bind_id=42, engine_port=20003, tenant="team_claw", baas_service=baas_service
+        )
+        return transport, baas_service
+
+    def test_offline_raised_in_get_http_info_folds_to_device_offline(self, caplog):
+        transport, baas_service = self._make_transport(
+            BaasNoActiveDevicesError(status_code=404)
+        )
+        with patch.object(mcp_transport, "convert_to_device_format", return_value=_make_config()), \
+                patch.object(mcp_transport, "time") as time_mock, \
+                caplog.at_level(logging.WARNING):
+            with pytest.raises(mcp_transport.DeviceOfflineError):
+                mcp_transport.push_single_mcp(transport, {"server_code": "mcp.test.server"})
+        # Real seam: get_http_info is the call site that raised; offline is 0 retries.
+        assert baas_service.get_http_info.call_count == 1
+        time_mock.sleep.assert_not_called()
+        assert not [r for r in caplog.records if r.levelno >= logging.ERROR], (
+            "offline steady state must stay off the ERROR channel through the real seam"
+        )
+
+    def test_transient_raised_in_get_http_info_retries_then_classifies(self, caplog):
+        transport, baas_service = self._make_transport(
+            BaasTransientServiceError(
+                "BaaS transport failure: https://user:secret-token-xyz@example.com"
+            )
+        )
+        with patch.object(mcp_transport, "convert_to_device_format", return_value=_make_config()), \
+                patch.object(mcp_transport, "time") as time_mock, \
+                caplog.at_level(logging.ERROR):
+            with pytest.raises(mcp_transport.McpDeliveryReasonError) as excinfo:
+                mcp_transport.push_single_mcp(transport, {"server_code": "mcp.test.server"})
+        assert excinfo.value.safe_reason == "BAAS_TRANSIENT_ERROR"
+        # Real seam: get_http_info raised on every retry attempt (1 + 2 + 4 window).
+        assert baas_service.get_http_info.call_count == 4
+        assert [c.args[0] for c in time_mock.sleep.call_args_list] == [1, 2, 4]
+        errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+        assert any(
+            "McpDeliveryReasonError (BAAS_TRANSIENT_ERROR) <- BaasTransientServiceError" in msg
+            for msg in errors
+        ), "digest must carry the bounded transient reason plus the original class via the real seam"
+        joined = " ".join(errors)
+        for forbidden in ("secret-token-xyz", "example.com"):
+            assert forbidden not in joined, "raw BaaS message must stay redacted via the real seam"
+
+    def test_bot_rejection_raised_in_get_http_info_classifies_immediately(self, caplog):
+        transport, baas_service = self._make_transport(
+            BaasServiceError("BaaS API error: bot is not active")
+        )
+        with patch.object(mcp_transport, "convert_to_device_format", return_value=_make_config()):
+            with caplog.at_level(logging.ERROR):
+                with pytest.raises(mcp_transport.McpDeliveryReasonError) as excinfo:
+                    mcp_transport.push_single_mcp(transport, {"server_code": "mcp.test.server"})
+        assert excinfo.value.safe_reason == "BAAS_API_ERROR"
+        # Real seam: bot-level rejection is 0 retries — get_http_info raises once.
+        assert baas_service.get_http_info.call_count == 1
+        errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+        joined = " ".join(errors)
+        assert "BAAS_API_ERROR" in joined and "BaasServiceError" in joined
+        assert "bot is not active" not in joined, "raw BaaS message must stay redacted via the real seam"
+
+    def test_three_families_keep_distinct_digests_through_the_real_seam(self):
+        """The whole point of the fix: through the real transport seam the three
+        ``get_http_info`` failures must NOT collapse into one token — they keep the
+        credential-safe digests dev distinguishes, locking the seam."""
+        digests = []
+        with patch.object(mcp_transport, "convert_to_device_format", return_value=_make_config()):
+            transport, _ = self._make_transport(BaasNoActiveDevicesError(status_code=404))
+            with pytest.raises(mcp_transport.DeviceOfflineError) as excinfo:
+                mcp_transport.push_single_mcp(transport, {"server_code": "mcp.test.server"})
+            digests.append(format_safe_mcp_error_digest(excinfo.value))
+
+            transport, _ = self._make_transport(
+                BaasTransientServiceError("BaaS transport failure: 503")
+            )
+            with patch.object(mcp_transport, "time"):
+                with pytest.raises(mcp_transport.McpDeliveryReasonError) as excinfo:
+                    mcp_transport.push_single_mcp(transport, {"server_code": "mcp.test.server"})
+            digests.append(format_safe_mcp_error_digest(excinfo.value))
+
+            transport, _ = self._make_transport(
+                BaasServiceError("BaaS API error: bot is not active")
+            )
+            with pytest.raises(mcp_transport.McpDeliveryReasonError) as excinfo:
+                mcp_transport.push_single_mcp(transport, {"server_code": "mcp.test.server"})
+            digests.append(format_safe_mcp_error_digest(excinfo.value))
+
+        assert digests == [
+            "DeviceOfflineError",
+            "McpDeliveryReasonError (BAAS_TRANSIENT_ERROR) <- BaasTransientServiceError",
+            "McpDeliveryReasonError (BAAS_API_ERROR) <- BaasServiceError",
+        ]
+        assert len(set(digests)) == 3, "the three digests must stay distinct through the real seam"
+
+
 class TestBaasClassificationDeclareDeleteBranches:
     """BaaS 解析路径异常的离线/拒绝分流在 Declare(filter_servers) 与
     Delete(remove_mcp/_delete_mcp) 两个受影响分支同样生效，且与 Create 路径
