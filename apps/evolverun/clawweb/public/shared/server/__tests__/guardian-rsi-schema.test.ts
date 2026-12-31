@@ -54,6 +54,67 @@ describe('Guardian RSI schema migration', () => {
     }
   });
 
+  it('widens legacy MySQL Guardian identifiers without shrinking wider columns', async () => {
+    const executed: string[] = [];
+    const db = {
+      dbType: 'mysql',
+      dialect: mysqlDialect,
+      query: async <T>(sql: string): Promise<T[]> => {
+        if (sql.includes('information_schema.TABLES')) return [{ TABLE_NAME: 'workflow_healing_outcomes' } as T];
+        if (sql.includes('information_schema.COLUMNS') && sql.includes('CHARACTER_MAXIMUM_LENGTH')) {
+          return [
+            { COLUMN_NAME: 'workflow_id', CHARACTER_MAXIMUM_LENGTH: 64 },
+            { COLUMN_NAME: 'node_id', CHARACTER_MAXIMUM_LENGTH: 64 },
+          ] as T[];
+        }
+        if (sql.includes('information_schema.COLUMNS')) return [
+          { COLUMN_NAME: 'event_key' },
+          { COLUMN_NAME: 'evidence_json' },
+        ] as T[];
+        if (sql.includes('information_schema.STATISTICS')) return [];
+        return [];
+      },
+      exec: async (sql: string) => { executed.push(sql); },
+    } as unknown as IDatabase;
+
+    await migration.migrate!(db);
+
+    expect(executed.filter(sql => sql.includes('MODIFY COLUMN workflow_id VARCHAR(190) NULL'))).toHaveLength(1);
+    expect(executed.filter(sql => sql.includes('MODIFY COLUMN node_id VARCHAR(190) NULL'))).toHaveLength(1);
+  });
+
+  it('does not alter Guardian identifiers already at or above the contract length', async () => {
+    const executed: string[] = [];
+    const db = {
+      dbType: 'mysql',
+      dialect: mysqlDialect,
+      query: async <T>(sql: string): Promise<T[]> => {
+        if (sql.includes('information_schema.TABLES')) return [{ TABLE_NAME: 'workflow_healing_outcomes' } as T];
+        if (sql.includes('information_schema.COLUMNS') && sql.includes('CHARACTER_MAXIMUM_LENGTH')) {
+          return [
+            { COLUMN_NAME: 'workflow_id', CHARACTER_MAXIMUM_LENGTH: 190 },
+            { COLUMN_NAME: 'node_id', CHARACTER_MAXIMUM_LENGTH: 255 },
+          ] as T[];
+        }
+        if (sql.includes('information_schema.COLUMNS')) return [
+          { COLUMN_NAME: 'event_key' },
+          { COLUMN_NAME: 'evidence_json' },
+        ] as T[];
+        if (sql.includes('information_schema.STATISTICS')) return [{
+          INDEX_NAME: 'uk_healing_outcome_event', NON_UNIQUE: 0, COLUMN_NAME: 'event_key',
+          SEQ_IN_INDEX: 1, SUB_PART: null,
+        } as T];
+        return [];
+      },
+      exec: async (sql: string) => { executed.push(sql); },
+    } as unknown as IDatabase;
+
+    await migration.migrate!(db);
+
+    expect(executed.some(sql => sql.includes('MODIFY COLUMN workflow_id'))).toBe(false);
+    expect(executed.some(sql => sql.includes('MODIFY COLUMN node_id'))).toBe(false);
+  });
+
   it('replaces an index with the reserved name when it does not enforce event_key uniqueness', async () => {
     const raw = new Database(':memory:');
     const db = new SqliteDatabase(raw);

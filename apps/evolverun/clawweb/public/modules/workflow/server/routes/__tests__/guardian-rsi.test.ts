@@ -127,6 +127,25 @@ describe("Workflow Guardian RSI routes", () => {
     expect(conflict.status).toBe(409);
   });
 
+  it("enforces the MySQL VARCHAR(190) workflow and node identifier boundary", async () => {
+    const identifier = "n".repeat(190);
+    const accepted = await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", baseEpisode({
+      episodeId: "boundary-190",
+      flowId: identifier,
+      workflowId: identifier,
+      nodeId: identifier,
+    }));
+    expect(accepted.status).toBe(201);
+
+    const rejected = await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", baseEpisode({
+      episodeId: "boundary-191",
+      workflowId: `${identifier}x`,
+      nodeId: `${identifier}x`,
+    }));
+    expect(rejected.status).toBe(400);
+    expect(await rejected.json()).toMatchObject({ error: "Bad Request" });
+  });
+
   it("validates the redacted episode contract before persistence", async () => {
     const missing = { ...baseEpisode() } as Record<string, unknown>;
     delete missing.action;

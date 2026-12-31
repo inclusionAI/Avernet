@@ -37,6 +37,19 @@ it('surfaces a telemetry load failure without crashing the dashboard', async () 
   expect((await screen.findByRole('alert')).textContent).toContain('ClawWeb unavailable')
 })
 
+it('uses the workspace-selected workflow when the URL has no workflowId', async () => {
+  guardianRsiApi.getStats.mockResolvedValue({ stats: {
+    total: 0, received: 0, applied: 0, succeeded: 0, failed: 0, rescued: 0,
+    notApplied: 0, analysisDegraded: 0, proposed: 0, settled: 0, unverified: 0,
+    appliedRate: 0, successRate: 0, rescueRate: 0, byAction: [], byResolution: [],
+  } })
+  guardianRsiApi.listEpisodes.mockResolvedValue({ total: 0, limit: 30, offset: 0, episodes: [] })
+  render(<MemoryRouter initialEntries={['/workflows/workspace?tab=guardian-rsi']}><__TEST_ONLY__ workflowId="wf-default" /></MemoryRouter>)
+  await screen.findByText('Guardian RSI 运行时护航')
+  expect(guardianRsiApi.getStats).toHaveBeenCalledWith({ workflowId: 'wf-default' })
+  expect(guardianRsiApi.listEpisodes).toHaveBeenCalledWith({ workflowId: 'wf-default', limit: 30 })
+})
+
 it('does not fetch global telemetry without an explicit scope=all', async () => {
   render(<MemoryRouter initialEntries={['/workflows/workspace?tab=guardian-rsi']}><__TEST_ONLY__ /></MemoryRouter>)
   expect(await screen.findByText(/请通过/)).toBeTruthy()

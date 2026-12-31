@@ -32,10 +32,16 @@ function StatCard({ label, value, detail, tone = 'blue' }: { label: string; valu
   return <div className={`rounded-2xl border p-4 ${styles}`}><p className="text-xs font-medium opacity-70">{label}</p><p className="mt-2 text-2xl font-semibold">{value}</p><p className="mt-1 text-xs opacity-70">{detail}</p></div>
 }
 
-export default function GuardianRsiDashboard() {
+type GuardianRsiDashboardProps = {
+  /** The workspace owns the selected workflow; URL state is only a standalone fallback. */
+  workflowId?: string
+  globalMode?: boolean
+}
+
+export default function GuardianRsiDashboard(props: GuardianRsiDashboardProps = {}) {
   const [searchParams] = useSearchParams()
-  const workflowId = searchParams.get('workflowId') ?? undefined
-  const globalMode = !workflowId && searchParams.get('scope') === 'all'
+  const workflowId = props.workflowId ?? searchParams.get('workflowId') ?? undefined
+  const globalMode = props.globalMode ?? (!workflowId && searchParams.get('scope') === 'all')
   const scopeKey = workflowId ? `workflow:${workflowId}` : globalMode ? 'global' : 'none'
   const [loadedStats, setLoadedStats] = useState<RepairEpisodeStats | null>(null)
   const [dataScopeKey, setDataScopeKey] = useState<string | null>(null)

@@ -13,6 +13,8 @@ interface SqliteIndexColumnRow {
 interface MysqlColumnRow {
   COLUMN_NAME?: string;
   column_name?: string;
+  CHARACTER_MAXIMUM_LENGTH?: number | string | null;
+  character_maximum_length?: number | string | null;
 }
 
 interface MysqlIndexRow {
@@ -49,6 +51,26 @@ async function hasColumn(db: IDatabase, table: string, column: string): Promise<
     [table, column],
   );
   return rows.some(row => String(row.COLUMN_NAME ?? row.column_name ?? '').toLowerCase() === column.toLowerCase());
+}
+
+async function repairGuardianIdentifierLengths(db: IDatabase, table: string): Promise<void> {
+  if (db.dbType === 'sqlite') return;
+
+  const rows = await db.query<MysqlColumnRow>(
+    `SELECT COLUMN_NAME, CHARACTER_MAXIMUM_LENGTH FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?
+       AND COLUMN_NAME IN ('workflow_id', 'node_id')`,
+    [table],
+  );
+  for (const column of ['workflow_id', 'node_id'] as const) {
+    const row = rows.find(item => String(item.COLUMN_NAME ?? item.column_name ?? '').toLowerCase() === column);
+    const length = Number(row?.CHARACTER_MAXIMUM_LENGTH ?? row?.character_maximum_length);
+    if (Number.isFinite(length) && length < 190) {
+      await db.exec(db.dialect.renderDdl(
+        `ALTER TABLE ${table} MODIFY COLUMN ${column} VARCHAR(190) NULL`,
+      ));
+    }
+  }
 }
 
 async function inspectUniqueIndex(
@@ -115,6 +137,11 @@ async function migrateGuardianRsiSchema(db: IDatabase): Promise<void> {
         `ALTER TABLE ${table} ADD COLUMN event_key VARCHAR(128) COMMENT '处置审计事件幂等键'`,
       ));
     }
+
+    // v138 widened workflow_id but legacy installations may still have
+    // node_id (or both identifiers) at VARCHAR(64). Keep the repair monotonic:
+    // widen only undersized columns and never shrink an existing wider schema.
+    await repairGuardianIdentifierLengths(db, table);
 
     const index = await inspectUniqueIndex(db, table, 'uk_healing_outcome_event', 'event_key');
     if (index.valid) return;

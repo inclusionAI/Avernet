@@ -2,6 +2,9 @@ export type GuardianRepairEpisodePhase = "proposed" | "settled";
 export type GuardianRepairEpisodeResolution = "rescued" | "failed" | "not-applied" | "analysis-degraded";
 export type GuardianRepairEpisodeScope = "attempt" | "run" | "workflow";
 
+/** MySQL healing-outcomes.workflow_id/node_id columns are VARCHAR(190). */
+export const GUARDIAN_RSI_IDENTIFIER_MAX_LENGTH = 190;
+
 export type GuardianRepairEpisodeEvidence = {
   errorClass?: string;
   rescueAttempt?: boolean;

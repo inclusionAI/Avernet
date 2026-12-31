@@ -15,6 +15,7 @@ import type {
   GuardianRepairEpisodeResolution,
   GuardianRepairEpisodeScope,
 } from "../contracts/guardian-rsi.js";
+import { GUARDIAN_RSI_IDENTIFIER_MAX_LENGTH } from "../contracts/guardian-rsi.js";
 
 const phases = new Set<GuardianRepairEpisodePhase>(["proposed", "settled"]);
 const resolutions = new Set<GuardianRepairEpisodeResolution>(["rescued", "failed", "not-applied", "analysis-degraded"]);
@@ -68,8 +69,8 @@ export function parseGuardianRepairEpisodePayload(value: unknown): { episode?: G
   const stringFields: Array<[string, string, number, string]> = [
     ["episodeId", "episode_id", 64, "episodeId"],
     ["flowId", "flow_id", 255, "flowId"],
-    ["workflowId", "workflow_id", 255, "workflowId"],
-    ["nodeId", "node_id", 255, "nodeId"],
+    ["workflowId", "workflow_id", GUARDIAN_RSI_IDENTIFIER_MAX_LENGTH, "workflowId"],
+    ["nodeId", "node_id", GUARDIAN_RSI_IDENTIFIER_MAX_LENGTH, "nodeId"],
     ["executorType", "executor_type", 128, "executorType"],
     ["failureSignature", "failure_signature", 512, "failureSignature"],
     ["observedFailureMode", "observed_failure_mode", 255, "observedFailureMode"],

@@ -49,6 +49,11 @@ vi.mock('../../components/workflow-workspace/EvolutionTab', () => ({ default: ()
 vi.mock('../../components/workflow-workspace/ApprovalWorkbench', () => ({ default: () => <div>审批工作台内容</div> }))
 vi.mock('../../components/workflow-workspace/ApprovalTodoAdmin', () => ({ default: vi.fn(() => <div>待办管理内容</div>) }))
 vi.mock('../Dashboard', () => ({ default: () => <div>管理员大盘内容</div> }))
+vi.mock('../GuardianRsiDashboard', () => ({
+  default: ({ workflowId, globalMode }: { workflowId?: string; globalMode?: boolean }) => (
+    <div>{globalMode ? 'Guardian RSI 全局内容' : `Guardian RSI 工作流 ${workflowId}`}</div>
+  ),
+}))
 
 import { useClientUser, clearCachedClientUserForTests } from '@avernet/clawweb-shared/web/hooks/useClientUser'
 import { deferred } from '../../test/deferred'
@@ -85,6 +90,29 @@ describe('unified task escort navigation', () => {
     expect(screen.getByText('运行概览内容')).toBeInTheDocument()
     expect(queryHooks.diagnoses).not.toHaveBeenCalled()
     expect(queryHooks.lessons).not.toHaveBeenCalled()
+  })
+
+  it('passes the workspace default workflow to Guardian RSI when the URL omits workflowId', () => {
+    renderWorkspace('/workflows/workspace?tab=guardian-rsi')
+
+    expect(screen.getByText('Guardian RSI 工作流 wf-1')).toBeInTheDocument()
+  })
+
+  it('opens the administrator Guardian RSI global view without a workflow', () => {
+    queryHooks.workflows.mockReturnValue({ ...queryHooks.workflows(), data: [] })
+    renderWorkspace('/workflows/workspace?tab=guardian-rsi&scope=all')
+
+    expect(screen.getByRole('button', { name: 'Guardian RSI 全局' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByText('Guardian RSI 全局内容')).toBeInTheDocument()
+    expect(screen.queryByText('暂无可访问的工作流')).not.toBeInTheDocument()
+  })
+
+  it('falls back to the workflow Guardian RSI view for non-admin global deep links', () => {
+    queryHooks.user.mockReturnValue({ userId: 'user-1', isAdmin: false })
+    renderWorkspace('/workflows/workspace?tab=guardian-rsi&scope=all')
+
+    expect(screen.queryByRole('button', { name: 'Guardian RSI 全局' })).not.toBeInTheDocument()
+    expect(screen.getByText('Guardian RSI 工作流 wf-1')).toBeInTheDocument()
   })
 
   it('opens the workflow-level compression dashboard as an independent workspace view', async () => {
