@@ -933,18 +933,41 @@ class TestMarkSessionLifecycle:
         service._mark_session_failed(None, err_msg="x")
 
     @patch("secbaas.community.core.service.bot_run._baas_service.DefaultSessionService")
-    def test_mark_completed_db_failure_does_not_raise(self, mock_session_svc, service):
-        """If mark_completed DB call fails, it logs but doesn't raise."""
+    def test_mark_completed_db_failure_does_not_raise(self, mock_session_svc, service, caplog):
+        """If mark_completed DB call fails, it warns (not errors) and doesn't raise.
+
+        The baas_bot_session write is a best-effort audit ledger with no
+        customer-impacting read path, so a transient failure is recorded at
+        WARNING level with a traceback rather than as a production ERROR.
+        """
+        import logging
+
         mock_session_svc.mark_completed.side_effect = Exception("DB error")
         with patch.object(service, "_session_service", mock_session_svc):
-            service._mark_session_completed("SESSION-123", result={"content": "x"})
+            with caplog.at_level(logging.WARNING, logger="core-bot-run"):
+                service._mark_session_completed("SESSION-123", result={"content": "x"})
+        assert any(
+            "Failed to mark session COMPLETED" in r.message
+            and r.levelno == logging.WARNING
+            for r in caplog.records
+        ), "best-effort audit failure must be logged at WARNING, not ERROR"
+        assert not any(r.levelno >= logging.ERROR for r in caplog.records)
 
     @patch("secbaas.community.core.service.bot_run._baas_service.DefaultSessionService")
-    def test_mark_failed_db_failure_does_not_raise(self, mock_session_svc, service):
-        """If mark_failed DB call fails, it logs but doesn't raise."""
+    def test_mark_failed_db_failure_does_not_raise(self, mock_session_svc, service, caplog):
+        """If mark_failed DB call fails, it warns (not errors) and doesn't raise."""
+        import logging
+
         mock_session_svc.mark_failed.side_effect = Exception("DB error")
         with patch.object(service, "_session_service", mock_session_svc):
-            service._mark_session_failed("SESSION-123", err_msg="oops")
+            with caplog.at_level(logging.WARNING, logger="core-bot-run"):
+                service._mark_session_failed("SESSION-123", err_msg="oops")
+        assert any(
+            "Failed to mark session FAILED" in r.message
+            and r.levelno == logging.WARNING
+            for r in caplog.records
+        ), "best-effort audit failure must be logged at WARNING, not ERROR"
+        assert not any(r.levelno >= logging.ERROR for r in caplog.records)
 
 
 # ==================== TestBuildBaseUrl ====================
