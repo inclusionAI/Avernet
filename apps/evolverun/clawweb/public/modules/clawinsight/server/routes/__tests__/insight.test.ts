@@ -1772,6 +1772,95 @@ describe("Insight Center local contract", () => {
     }, { legacyAdminFlag: false });
   });
 
+  it("follows the verified actor for trend admin metrics against real statistics (points non-empty, admin fields gated both ways)", async () => {
+    // Uses a user with real seeded statistics so the admin field check is shown to
+    // actually take effect, not just that an empty response omits fields. A
+    // verified admin receives non-empty trend points WITH the admin-only
+    // `overallTaskCount` / `repairBotCapabilityFailureTaskCount` fields (even when
+    // the legacy `req.isAdmin` flag is forced false), while a verified non-admin
+    // receives its own non-empty points WITHOUT those fields (even when the legacy
+    // `req.isAdmin` flag is forced true) — the verifier governs the metric flag.
+    const isolatedDb = new SqliteDatabase(new Database(":memory:"));
+    await runMigrations(isolatedDb, "sqlite");
+    const fixtureRoot = join(process.cwd(), "server/fixtures/insight/v1");
+    const sourceDt = new Date().toISOString().slice(0, 10).replaceAll("-", "");
+    await isolatedDb.exec(
+      `INSERT INTO insight_metric_daily
+       (source_dt, owner_user_id, bot_id, bot_name, is_cron,
+        total_task_count, valid_task_count, complete_task_count,
+        capability_task_count, capability_complete_task_count, auto_complete_task_count,
+        failure_distribution_json, batch_id, data_as_of)
+       VALUES
+        (?, 'owner-a', 'repair-bot', 'Repair Bot', 0, 10, 10, 6, 8, 5, 4, '{}', 'verifier-trend', ?),
+        (?, '100001', 'user-bot', 'User Bot', 0, 2, 2, 1, 2, 1, 1, '{}', 'verifier-trend', ?)`,
+      [sourceDt, new Date().toISOString(), sourceDt, new Date().toISOString()],
+    );
+    // A recent repair-bot improvement item so `repairBotKeys` includes
+    // `owner-a\0repair-bot` and the admin `repairBotCapabilityFailureTaskCount`
+    // (capability_task_count 8 − capability_complete_task_count 5 = 3) surfaces.
+    await isolatedDb.exec(
+      `INSERT INTO insight_improvement_item
+       (owner_user_id, bot_owner_user_id, bot_id, title, source_type,
+        data_as_of, batch_id, content_fingerprint, idempotency_key,
+        status, version, created_by, gmt_create)
+       VALUES ('owner-a', 'owner-a', 'repair-bot', '近期改进项', 'USER_SELECTED',
+               ?, 'verifier-trend', 'verifier-trend-fingerprint', 'verifier-trend-key',
+               'ACTIVE', 1, 'owner-a', ?)`,
+      [new Date().toISOString(), Math.floor(Date.now() / 1000)],
+    );
+    const service = new InsightService(
+      new DbInsightReadProvider(
+        new InsightTaskIndexRepository(isolatedDb),
+        new InsightMetricDailyRepository(isolatedDb),
+      ),
+      new FileEvidenceProvider(fixtureRoot),
+      new InsightImprovementRepository(isolatedDb),
+      null,
+      "https://clawweb-pre.test",
+    );
+    const verifier = createTestVerifier();
+    const app = express();
+    app.use(express.json());
+    const admin = (req: express.Request, _res: express.Response, next: express.NextFunction) => {
+      req.isAdmin = false; // legacy middleware denies admin; the verifier must override
+      next();
+    };
+    app.use(admin);
+    app.use("/api/insight/v1", createInsightRouter(service, { resolvePrincipal: verifier }));
+    const trendServer = await new Promise<ReturnType<express.Application["listen"]>>((resolve) => {
+      const instance = app.listen(0, () => resolve(instance));
+    });
+    const trendBaseUrl = `http://127.0.0.1:${(trendServer.address() as { port: number }).port}`;
+    try {
+      // Verified admin, global scope, legacy `req.isAdmin=false`: gets the global
+      // scope AND non-empty points with the admin-only metric fields.
+      const adminTrend = await requestWithHostAt(trendBaseUrl, "/api/insight/v1/trend?ownerUserId=*", {
+        Host: "clawweb.example.test",
+        cookie: cookieHeader(["IAM_TOKEN", signedIamToken({ sno: VERIFIER_ADMIN_SNO, sub: "Admin.User" })]),
+      });
+      expect(adminTrend.status).toBe(200);
+      const adminPoints = (adminTrend.body.points as Array<Record<string, unknown>>) ?? [];
+      expect(adminPoints.length).toBe(1);
+      expect(adminPoints[0]).toMatchObject({ date: sourceDt, overallTaskCount: 12, repairBotCapabilityFailureTaskCount: 3 });
+
+      // Verified non-admin, own scope, legacy `req.isAdmin=false`: served, with
+      // its own non-empty points, but WITHOUT the admin-only metric fields even
+      // though the verifier says non-admin (so the legacy flag could not grant them).
+      const userTrend = await requestWithHostAt(trendBaseUrl, "/api/insight/v1/trend", {
+        Host: "clawweb.example.test",
+        cookie: cookieHeader(["IAM_TOKEN", signedIamToken({ sno: "100001", sub: "Example.User" })]),
+      });
+      expect(userTrend.status).toBe(200);
+      const userPoints = (userTrend.body.points as Array<Record<string, unknown>>) ?? [];
+      expect(userPoints.length).toBe(1);
+      expect(userPoints[0]).toMatchObject({ date: sourceDt, totalTaskCount: 2 });
+      expect(userPoints[0]).not.toHaveProperty("overallTaskCount");
+      expect(userPoints[0]).not.toHaveProperty("repairBotCapabilityFailureTaskCount");
+    } finally {
+      await new Promise<void>((resolve) => trendServer.close(() => resolve()));
+    }
+  });
+
   it("serves improvement list, detail, create and update through one verified SSO identity", async () => {
     // The owner-scoped improvement read/write endpoints must share one trusted
     // identity, the verified actor — like `/overview` and `/trend`. A logged-in
