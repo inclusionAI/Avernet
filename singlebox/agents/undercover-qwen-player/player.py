@@ -23,7 +23,11 @@ class DecisionError(ValueError):
 def _leaks(text: str, word: str) -> bool:
     compact = "".join(character for character in text if character.isalnum())
     pairs = (word[index : index + 2] for index in range(len(word) - 1))
-    return word in compact or any(pair in compact for pair in pairs)
+    return (
+        word in compact
+        or any(pair in compact for pair in pairs)
+        or all(character in text for character in word)
+    )
 
 
 class Player:

@@ -1,8 +1,17 @@
 import asyncio
 import json
 import unittest
+from unittest.mock import AsyncMock
 
 from player import DecisionError, Player
+
+
+def speech_task(word: str) -> str:
+    return (
+        "[State Machine Task]\nnode_id: speak_1\ndisplay_name: 1号发言\n\n"
+        "[Input]\n公开信息\n\n[Upstream Outputs]\n前序发言\n\n"
+        f"[Instruction]\n你是 1 号，你的词是【{word}】。第 1 轮发言。"
+    )
 
 
 def vote_task(instruction: str, history: list | None = None) -> str:
@@ -55,10 +64,21 @@ class PlayerTest(unittest.IsolatedAsyncioTestCase):
         async def generate(prompt: str) -> str:
             return next(responses)
 
-        task = (
-            "[State Machine Task]\nnode_id: speak_1\ndisplay_name: 1号发言\n\n"
-            "[Input]\n公开信息\n\n[Upstream Outputs]\n前序发言\n\n"
-            "[Instruction]\n你是 1 号，你的词是【苹果】。第 1 轮发言。"
-        )
         with self.assertRaises(DecisionError):
-            await Player(generate).reply(task)
+            await Player(generate).reply(speech_task("苹果"))
+
+    async def test_speech_retries_split_word_but_allows_a_shared_character(
+        self,
+    ) -> None:
+        generate = AsyncMock(side_effect=["下雨时撑开伞", "下雨时出门常带着。"])
+        reply = await Player(generate).reply(speech_task("雨伞"))
+        self.assertEqual(reply, "下雨时出门常带着。")
+
+    async def test_speech_rejects_reordered_and_repeated_word_characters(self) -> None:
+        for word, line in (
+            ("雨伞", "伞上还滴着雨。"),
+            ("自行车", "车子要靠自己出力才能前行。"),
+            ("泡泡糖", "糖果能吹出泡来。"),
+        ):
+            with self.subTest(word=word), self.assertRaises(DecisionError):
+                await Player(AsyncMock(return_value=line)).reply(speech_task(word))
