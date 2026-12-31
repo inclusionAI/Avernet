@@ -426,6 +426,9 @@ Edge 录屏用于核对主题恢复、共享组件、键盘操作和副屏布局
 副屏容器在 Edge 中分别收窄到 320px 和 360px 后，页面的
 `scrollWidth` 与 `clientWidth` 相等，证据卡在 320px 下改为单列，投票操作和
 工作流仍在同一滚动面内可达。
+Windows Edge 的 CDP 复核在 320px 视口下测得页面 `305/305`、Evidence Mosaic
+`252/252`，在 360px 视口下测得页面 `345/345`、Evidence Mosaic `292/292`，
+两种宽度下六张证据卡和 Workflow 的 `scrollWidth/clientWidth` 也都相等。
 
 真实对局流程取自同一套 BCS 的
 `singlebox/.dependencies/logs/bcs.log`。以下记录保留了 Run ID 和服务端日志的
