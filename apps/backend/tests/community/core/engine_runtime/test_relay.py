@@ -36,6 +36,7 @@ from agentclaw.community.core.engine_runtime.relay import EngineRuntimeRelay
 from agentclaw.community.plugin_api.device_adapter_transport import (
     DeviceAdapterEndpointNotFoundError,
     DeviceAdapterHTTPStatusError,
+    DeviceAdapterNotReadyError,
     DeviceAdapterTimeoutError,
 )
 
@@ -599,6 +600,66 @@ async def test_timeout_propagates_unwrapped():
         await _relay(transport=transport).call(
             bot_id=BOT, owner_id=OWNER, stage="draft", method="GET", path="/api/sessions"
         )
+
+
+@pytest.mark.asyncio
+async def test_transport_not_ready_becomes_engine_device_not_ready():
+    """DeviceAdapterNotReadyError must map to 409 EngineDeviceNotReadyError, not 502."""
+    transport = _Transport(
+        raises=DeviceAdapterNotReadyError("Adapter device is not ready")
+    )
+    with pytest.raises(EngineDeviceNotReadyError):
+        await _relay(transport=transport).call(
+            bot_id=BOT, owner_id=OWNER, stage="draft", method="GET", path="/api/sessions"
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stage", ["draft", "verify", "online"])
+@pytest.mark.parametrize(
+    ("transport_exc", "expected_exc"),
+    [
+        (
+            DeviceAdapterNotReadyError("Adapter device is not ready"),
+            EngineDeviceNotReadyError,
+        ),
+        (
+            ValueError("Failed to resolve adapter connection (exc_type=BaasTransientServiceError)"),
+            EngineUpstreamError,
+        ),
+        (
+            DeviceAdapterTimeoutError("Adapter request timed out: GET /api/sessions"),
+            DeviceAdapterTimeoutError,
+        ),
+    ],
+)
+async def test_transport_errors_map_consistently_across_stages(
+    stage, transport_exc, expected_exc
+):
+    """After device resolution succeeds, transport errors map uniformly on draft, verify, and online."""
+    resolver = _Resolver()
+    transport = _Transport(raises=transport_exc)
+    publish_repo = _PublishRepo(
+        {100: [_PublishRecord({"binding": {"online": 42, "verify": 41}})]}
+    )
+    relay = _relay(
+        bot_service=_service_bot_service(100),
+        resolver=resolver,
+        transport=transport,
+        publish_repo=publish_repo,
+        binding_repo=_BindingStatusRepo({1: "ACTIVE", 41: "ACTIVE", 42: "ACTIVE"}),
+    )
+
+    with pytest.raises(expected_exc):
+        await relay.call(
+            bot_id=BOT,
+            owner_id=OWNER,
+            stage=stage,
+            method="GET",
+            path="/api/sessions",
+        )
+
+    assert len(transport.calls) == 1
 
 
 @pytest.mark.asyncio

@@ -31,6 +31,10 @@ class DeviceAdapterTimeoutError(TimeoutError):
     """The adapter transport exceeded its request deadline or received HTTP 504."""
 
 
+class DeviceAdapterNotReadyError(ValueError):
+    """The target bot device is offline or not ready to accept HTTP requests."""
+
+
 class DeviceAdapterEndpointNotFoundError(ValueError):
     """The adapter returned HTTP 404, retaining whether it is the standard route miss."""
 
@@ -94,6 +98,8 @@ class DeviceAdapterTransport(Plugin, Protocol):
             ``{"success": bool, "data": ...}``).
 
         Raises:
+            DeviceAdapterNotReadyError: The target bot device has no active
+                instance or is not ready to accept requests.
             DeviceAdapterEndpointNotFoundError: The runtime has no such endpoint.
             DeviceAdapterHTTPStatusError: The runtime returned another HTTP error
                 (other than 404 or 504).
@@ -120,6 +126,12 @@ class DeviceAdapterTransport(Plugin, Protocol):
         The caller owns ``response.close`` and must call it after the body is
         exhausted or abandoned. Implementations must not expose request-only
         credentials in the response headers.
+
+        Raises:
+            DeviceAdapterNotReadyError: The target bot device has no active
+                instance or is not ready to accept requests.
+            DeviceAdapterTimeoutError: When opening the adapter stream times out.
+            ValueError: On transport or connection-resolution failure.
         """
         ...
 
@@ -133,5 +145,16 @@ class DeviceAdapterTransport(Plugin, Protocol):
         headers: Mapping[str, str] | None = None,
         timeout: float | None = None,
     ) -> dict[str, Any]:
-        """POST one replayable multipart request to the adapter."""
+        """POST one replayable multipart request to the adapter.
+
+        Raises:
+            DeviceAdapterNotReadyError: The target bot device has no active
+                instance or is not ready to accept requests.
+            DeviceAdapterEndpointNotFoundError: The runtime has no such endpoint.
+            DeviceAdapterHTTPStatusError: The runtime returned another HTTP error
+                (other than 404 or 504).
+            DeviceAdapterTimeoutError: When the request times out or receives
+                HTTP 504 Gateway Timeout from the adapter.
+            ValueError: On transport or connection-resolution failure.
+        """
         ...

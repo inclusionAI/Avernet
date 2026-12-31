@@ -317,6 +317,7 @@ from agentclaw.community.core.services.identity import (
 from agentclaw.community.plugin_api.device_adapter_transport import (
     DeviceAdapterEndpointNotFoundError,
     DeviceAdapterHTTPStatusError,
+    DeviceAdapterNotReadyError,
     DeviceAdapterTimeoutError,
 )
 from agentclaw.community.plugin_api.auth_relationship import (
@@ -808,13 +809,10 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     # explicit business statuses. The timeout subclass keeps its own mapping.
     CronApiTimeoutError: (504, "Cron relay timed out"),
     CronRelayError: (502, "Cron relay service error"),
-    # Transport errors that reach a handler without the relay translating them
-    # (e.g. a future caller using the transport directly). The relay already
-    # converts the first two; these are the backstop.
+    # Transport backstops (siblings, not a hierarchy) for direct callers.
     DeviceAdapterTimeoutError: (504, "Engine request timed out"),
     DeviceAdapterEndpointNotFoundError: (404, "Not found"),
-    # A sibling of the entry above, not its base — see the block comment. Order
-    # between these two is therefore free.
+    DeviceAdapterNotReadyError: (409, "Bot device is not ready"),
     DeviceAdapterHTTPStatusError: (502, "Engine service error"),
     # MCP category (Track B). These share no base with BotServiceError, so their
     # order among themselves is free — but they must sit above the BotServiceError

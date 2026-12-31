@@ -15,14 +15,20 @@ from typing import Any, Optional
 import httpx
 from injector import inject
 
+from agentclaw.community.core.service_bot.baas_service_errors import (
+    BaasBotNotFoundError,
+    BaasNoActiveDevicesError,
+    BaasNoDevicesFoundError,
+    BaasServiceError,
+)
 from agentclaw.community.core.service_bot.services.baas_service import (
     BaasService,
-    BaasServiceError,
 )
 from agentclaw.community.log import get_logger
 from agentclaw.community.plugin_api.device_adapter_transport import (
     DeviceAdapterEndpointNotFoundError,
     DeviceAdapterHTTPStatusError,
+    DeviceAdapterNotReadyError,
     DeviceAdapterStreamResponse,
     DeviceAdapterTimeoutError,
     DeviceAdapterTransport,
@@ -54,6 +60,23 @@ def _binding_id(conn_info: dict[str, Any]) -> int:
     if binding_id <= 0:
         raise ValueError("BaaS adapter connection requires a valid binding_id")
     return binding_id
+
+
+def _map_baas_error(exc: BaasServiceError) -> Exception:
+    if isinstance(
+        exc,
+        (
+            BaasNoActiveDevicesError,
+            BaasNoDevicesFoundError,
+            BaasBotNotFoundError,
+        ),
+    ):
+        return DeviceAdapterNotReadyError(
+            f"Adapter device is not ready (exc_type={type(exc).__name__})"
+        )
+    return ValueError(
+        f"Failed to resolve adapter connection (exc_type={type(exc).__name__})"
+    )
 
 
 class CommunityDeviceAdapterTransport(DeviceAdapterTransport):
@@ -129,9 +152,11 @@ class CommunityDeviceAdapterTransport(DeviceAdapterTransport):
                 raise DeviceAdapterTimeoutError(
                     f"Adapter request timed out: {method} {path}"
                 ) from exc
-            raise ValueError(f"Failed to connect to adapter: {exc}") from exc
+            raise ValueError(
+                f"Failed to connect to adapter (exc_type={type(exc).__name__})"
+            ) from exc
         except BaasServiceError as exc:
-            raise ValueError(f"Failed to resolve adapter connection: {exc}") from exc
+            raise _map_baas_error(exc) from exc
 
     async def invoke_multipart(
         self,
@@ -181,9 +206,11 @@ class CommunityDeviceAdapterTransport(DeviceAdapterTransport):
                 raise DeviceAdapterTimeoutError(
                     f"Adapter request timed out: POST {path}"
                 ) from exc
-            raise ValueError(f"Failed to connect to adapter: {exc}") from exc
+            raise ValueError(
+                f"Failed to connect to adapter (exc_type={type(exc).__name__})"
+            ) from exc
         except BaasServiceError as exc:
-            raise ValueError(f"Failed to resolve adapter connection: {exc}") from exc
+            raise _map_baas_error(exc) from exc
 
     async def stream(
         self,
@@ -224,9 +251,11 @@ class CommunityDeviceAdapterTransport(DeviceAdapterTransport):
                 raise DeviceAdapterTimeoutError(
                     f"Adapter stream timed out: {method} {path}"
                 ) from exc
-            raise ValueError(f"Failed to open adapter stream: {exc}") from exc
+            raise ValueError(
+                f"Failed to open adapter stream (exc_type={type(exc).__name__})"
+            ) from exc
         except BaasServiceError as exc:
-            raise ValueError(f"Failed to resolve adapter connection: {exc}") from exc
+            raise _map_baas_error(exc) from exc
 
         closed = False
 

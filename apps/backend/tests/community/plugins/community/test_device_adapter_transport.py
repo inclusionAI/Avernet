@@ -8,13 +8,20 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import httpx
 import pytest
 
-from agentclaw.community.core.service_bot.services.baas_service import (
+from agentclaw.community.core.service_bot.baas_service_errors import (
+    BaasBotNotFoundError,
+    BaasNoActiveDevicesError,
+    BaasNoDevicesFoundError,
     BaasServiceError,
+    BaasTransientServiceError,
+)
+from agentclaw.community.core.service_bot.services.baas_service import (
     HttpConnectionInfo,
 )
 from agentclaw.community.plugin_api.device_adapter_transport import (
     DeviceAdapterEndpointNotFoundError,
     DeviceAdapterHTTPStatusError,
+    DeviceAdapterNotReadyError,
     DeviceAdapterTimeoutError,
 )
 from agentclaw.community.plugins.community.device_adapter_transport import (
@@ -210,14 +217,134 @@ def test_invoke_maps_default_timeout():
 
 def test_invoke_maps_baas_resolution_error():
     transport, baas = _transport()
-    baas.invoke_http.side_effect = BaasServiceError("no active device")
+    raw_detail = "dummy-raw-baas-detail"
+    baas.invoke_http.side_effect = BaasServiceError(raw_detail)
 
-    with pytest.raises(ValueError, match="resolve adapter connection"):
+    with pytest.raises(ValueError, match="resolve adapter connection") as caught:
         asyncio.run(
             transport.invoke(
                 conn_info={"binding_id": 1}, method="GET", path="/api/test"
             )
         )
+    assert type(caught.value) is ValueError
+    assert raw_detail not in str(caught.value)
+    assert "exc_type=BaasServiceError" in str(caught.value)
+
+
+def _transient_read_timeout() -> BaasTransientServiceError:
+    err = BaasTransientServiceError("dummy-raw-timeout-detail")
+    err.__cause__ = httpx.ReadTimeout("dummy-raw-timeout-detail")
+    return err
+
+
+@pytest.mark.parametrize("method_name", ["invoke", "invoke_multipart", "stream"])
+@pytest.mark.parametrize(
+    ("baas_error", "expected_exc_type"),
+    [
+        (BaasNoActiveDevicesError(status_code=404), "BaasNoActiveDevicesError"),
+        (BaasNoDevicesFoundError("dummy-no-devices-detail"), "BaasNoDevicesFoundError"),
+        (BaasBotNotFoundError("dummy-bot-not-found-detail"), "BaasBotNotFoundError"),
+    ],
+)
+def test_transport_maps_baas_not_ready_errors_without_leaking_text(
+    method_name, baas_error, expected_exc_type
+):
+    transport, baas = _transport()
+    baas.invoke_http.side_effect = baas_error
+    baas.get_http_info.side_effect = baas_error
+
+    async def _call():
+        if method_name == "invoke":
+            return await transport.invoke({"binding_id": 1}, "GET", "/api/test")
+        if method_name == "invoke_multipart":
+            return await transport.invoke_multipart(
+                {"binding_id": 1}, "/upload", files={}, data={}
+            )
+        return await transport.stream({"binding_id": 1}, "GET", "/stream")
+
+    with pytest.raises(DeviceAdapterNotReadyError) as caught:
+        asyncio.run(_call())
+
+    assert isinstance(caught.value, ValueError)
+    assert f"exc_type={expected_exc_type}" in str(caught.value)
+    assert "dummy-" not in str(caught.value)
+    assert "NO_ACTIVE_DEVICES" not in str(caught.value)
+    assert caught.value.__cause__ is baas_error
+
+
+@pytest.mark.parametrize("method_name", ["invoke", "invoke_multipart", "stream"])
+@pytest.mark.parametrize(
+    ("baas_error_factory", "expected_exc_type"),
+    [
+        (lambda: BaasTransientServiceError("dummy-502-body"), "BaasTransientServiceError"),
+        (lambda: BaasTransientServiceError("dummy-connect-error"), "BaasTransientServiceError"),
+        (_transient_read_timeout, "BaasTransientServiceError"),
+        (lambda: BaasServiceError("dummy-generic-error"), "BaasServiceError"),
+    ],
+)
+def test_transport_maps_baas_transient_and_generic_errors_to_sanitized_value_error(
+    method_name, baas_error_factory, expected_exc_type
+):
+    transport, baas = _transport()
+    baas_error = baas_error_factory()
+    baas.invoke_http.side_effect = baas_error
+    baas.get_http_info.side_effect = baas_error
+
+    async def _call():
+        if method_name == "invoke":
+            return await transport.invoke({"binding_id": 1}, "GET", "/api/test")
+        if method_name == "invoke_multipart":
+            return await transport.invoke_multipart(
+                {"binding_id": 1}, "/upload", files={}, data={}
+            )
+        return await transport.stream({"binding_id": 1}, "GET", "/stream")
+
+    with pytest.raises(ValueError) as caught:
+        asyncio.run(_call())
+
+    assert type(caught.value) is ValueError
+    assert not isinstance(caught.value, DeviceAdapterTimeoutError)
+    assert not isinstance(caught.value, DeviceAdapterNotReadyError)
+    assert f"exc_type={expected_exc_type}" in str(caught.value)
+    assert "dummy-" not in str(caught.value)
+    assert caught.value.__cause__ is baas_error
+
+
+@pytest.mark.parametrize("method_name", ["invoke", "invoke_multipart", "stream"])
+def test_transport_sanitizes_direct_connect_errors(method_name):
+    transport, baas = _transport()
+    raw_detail = "https://internal.example/path?marker=dummy-connect-detail"
+    connect_err = httpx.ConnectError(raw_detail)
+    baas.invoke_http.side_effect = connect_err
+    baas.get_http_info.return_value = HttpConnectionInfo(
+        http_url="https://proxy.example/path", token="dummy", target="device"
+    )
+    sync_client = MagicMock()
+    sync_client.__enter__.return_value = sync_client
+    sync_client.post.side_effect = connect_err
+    async_client = MagicMock()
+    async_client.send = AsyncMock(side_effect=connect_err)
+    async_client.aclose = AsyncMock()
+
+    async def _call():
+        if method_name == "invoke":
+            return await transport.invoke({"binding_id": 1}, "GET", "/api/test")
+        if method_name == "invoke_multipart":
+            with patch("httpx.Client", return_value=sync_client):
+                return await transport.invoke_multipart(
+                    {"binding_id": 1}, "/upload", files={}, data={}
+                )
+        with patch("httpx.AsyncClient", return_value=async_client):
+            return await transport.stream({"binding_id": 1}, "GET", "/stream")
+
+    with pytest.raises(ValueError) as caught:
+        asyncio.run(_call())
+
+    assert type(caught.value) is ValueError
+    assert "exc_type=ConnectError" in str(caught.value)
+    assert raw_detail not in str(caught.value)
+    if method_name == "stream":
+        async_client.aclose.assert_awaited_once()
 
 
 @pytest.mark.parametrize("timeout", [None, 1.0])
