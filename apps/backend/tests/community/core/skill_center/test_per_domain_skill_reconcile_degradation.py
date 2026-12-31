@@ -83,6 +83,19 @@ from agentclaw.community.plugin_api.device_adapter_transport import (
 from agentclaw.community.core.skills_pool.runtime import (
     OpenClawSkillsPoolRuntime,
 )
+from agentclaw.community.core.service_bot.baas_service_errors import (
+    BaasServiceError,
+    BaasTransientServiceError,
+)
+from agentclaw.community.core.devices.services.conn_info_builders.baas_builder import (
+    BaasConnInfoBuilder,
+)
+from agentclaw.community.core.devices.services.device_context_resolver import (
+    DeviceContextResolver,
+)
+from agentclaw.community.core.devices.repository.record import (
+    DeviceBindingRecord,
+)
 
 _BOT_ID = "default"
 _OWNER_ID = "owner-1"
@@ -1073,22 +1086,35 @@ async def test_unwrapped_conninfo_build_error_with_recoverable_transport_cause_d
     caplog,
     cause,
 ):
-    """The production-realistic resolver escape: ``resolve_for_bot`` raising a
-    generic ``ConnInfoBuildError`` whose chained ``__cause__`` is a recoverable
-    adapter transport failure downgrades at the catch-all to one WARNING.
+    """Synthetic characterization of the catch-all classifier's ``__cause__``
+    re-derivation contract for a ``ConnInfoBuildError`` chained from a
+    ``DeviceAdapter*`` recoverable transport cause — NOT a production-routing
+    claim. The production BaaS/arca/local builders do NOT chain a
+    ``DeviceAdapter*`` cause under ``ConnInfoBuildError``: a real BaaS
+    transient exits ``get_ws_info`` as ``BaasTransientServiceError`` and the
+    builder raises it as ``DeviceConnectionUnavailableError`` (caught by the
+    dedicated handler above the catch-all), while a real non-transient exits as
+    a bare ``BaasServiceError`` with no ``status_code`` (kept fail-closed at
+    ERROR — see ``test_real_baas_builder_escape_routes_through_real_resolver``
+    above for that production routing). Here ``_chained_cause`` deliberately
+    synthesizes a ``DeviceAdapter*``-chained build failure to characterize the
+    catch-all classifier in isolation: IF a ``ConnInfoBuildError`` ever arrived
+    at the catch-all with a classified recoverable adapter transport cause,
+    ``is_recoverable_runtime_transport_failure`` would re-derive the verdict
+    from that chained cause and downgrades it to one WARNING. That validates
+    the cause-derivation contract the real routing exercises through the
+    dedicated handler / fail-closed branches above, against the inputs the
+    production boundary actually produces.
 
-    ``SkillRuntimeDelivery.deliver`` calls
+    The flow under test: ``SkillRuntimeDelivery.deliver`` calls
     ``self._device_contexts.resolve_for_bot`` BEFORE the runtime ``try`` the
-    boundary wraps in ``SkillSetRuntimeReconcileError``, so the resolver
-    failure escapes ``deliver`` UNWRAPPED — the same surface
-    ``test_unwrapped_resolver_escape_through_real_boundary_keeps_error_storm_signature``
-    characterises. Every conn-info builder raises the base class with the
-    underlying failure chained as ``__cause__`` (``raise ConnInfoBuildError(...)
-    from e``), the dedicated device handlers above the catch-all only match
-    the offline / connection / not-bound SUBCLASSES, so the generic base-class
-    build failure reaches the outer ``except Exception`` catch-all, and
-    ``is_recoverable_runtime_transport_failure`` re-derives the verdict from
-    the chained cause: an adapter request deadline or a transient adapter HTTP
+    boundary wraps in ``SkillSetRuntimeReconcileError``, so a synthetic
+    ``ConnInfoBuildError`` raised there escapes ``deliver`` UNWRAPPED. The
+    dedicated device handlers above the catch-all only match the offline /
+    connection / not-bound SUBCLASSES, so the generic base-class build failure
+    reaches the outer ``except Exception`` catch-all, and
+    ``is_recoverable_runtime_transport_failure`` re-derives the verdict from the
+    chained cause: an adapter request deadline or a transient adapter HTTP
     status (>= 500 or 408 / 425 / 429) is the same one-batch WARNING as a direct
     transport escape. The WARNING carries bot_id / engine /
     ``cause=<underlying cause type>`` / a structured non-secret cause detail
@@ -1227,6 +1253,188 @@ async def test_unwrapped_conninfo_build_error_with_unexpected_cause_keeps_error_
         if "reconcile failed, will converge at the next batch"
         in record.getMessage()
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "ws_failure, expect_storm",
+    [
+        # The REAL BaasService.get_ws_info_by_bot_uuid raises BaasTransientServiceError
+        # for a downstream 5xx (status >= 500) — see baas_service.py:2656-2659.
+        (BaasTransientServiceError("BaaS API transient error: 503"), False),
+        # ... and for an httpx transport failure (ConnectError/ReadError/...). The
+        # production builder maps both to DeviceConnectionUnavailableError (a
+        # ConnInfoBuildError subclass the dedicated handler converges as pending).
+        (BaasTransientServiceError("BaaS transport failure: ConnectError"), False),
+        # A non-transient BaasServiceError (an HTTP 4xx, a non-zero ``code`` envelope,
+        # or a generic ``except Exception`` from ``get_ws_info`` — see
+        # baas_service.py:2660/2673-2678) is NOT transient: it has no status_code
+        # the classifier could prove recoverable, so it stays fail-closed ERROR.
+        (BaasServiceError("BaaS API error: mapping payload rejected"), True),
+    ],
+    ids=["baas_5xx_transient", "baas_transport_transient", "baas_4xx_non_transient"],
+)
+async def test_real_baas_builder_escape_routes_through_real_resolver(
+    caplog,
+    ws_failure,
+    expect_storm,
+):
+    """Production routing of a real resolver escape, proven against the REAL
+    ``BaasConnInfoBuilder`` through the REAL ``DeviceContextResolver`` and the
+    REAL ``SkillRuntimeDelivery.deliver`` → ``PerDomainRuntimeProjection.apply``
+    chain — the surface the synthetic ``_chained_cause(ConnInfoBuildError,
+    DeviceAdapter*)`` cases below deliberately do NOT drive.
+
+    The fake ``baas_service`` mirrors the REAL
+    ``BaasService.get_ws_info_by_bot_uuid`` output contract exactly: a downstream
+    HTTP 5xx (``status >= 500``) and an ``httpx.RequestError`` both exit
+    ``get_ws_info`` as ``BaasTransientServiceError`` (baas_service.py:2656-2672);
+    a 4xx / non-zero ``code`` / generic ``except Exception`` exit as a bare
+    ``BaasServiceError`` with no ``status_code`` and no chained httpx cause
+    (baas_service.py:2660/2673-2678). So the real ``BaasConnInfoBuilder.build``
+    ``except`` translator (``BaasTransientServiceError`` →
+    ``DeviceConnectionUnavailableError``; anything else → generic
+    ``ConnInfoBuildError(...) from e``) and the projection handlers all run for
+    real — no synthetic ``DeviceAdapter*`` chain the real builder never produces.
+
+    **A real BaaS 5xx / transport failure exits ``get_ws_info`` as
+    ``BaasTransientServiceError``**, which the real builder raises as
+    ``DeviceConnectionUnavailableError`` — a ``ConnInfoBuildError`` subclass the
+    projection's DEDICATED ``except (DeviceConnectionUnavailableError,
+    DeviceNotBoundError)`` handler catches ABOVE the reconcile-wrap handler and
+    the catch-all: one ``transient device connection failure`` WARNING plus the
+    pending ``SKILL_RUNTIME_UNAVAILABLE`` convergence the next batch retries
+    against. It NEVER reaches the catch-all and NEVER emits the ``skill
+    projection unavailable`` ERROR storm. That proves the catch-all recoverable
+    downgrade is NOT the per-batch storm reducer the original fix aimed to be: a
+    real downstream transient already converges at the dedicated handler before
+    the classifier can see it, so the downgrade is a defensive guard for an
+    escape the real BaaS builder does not produce for a transient, not the
+    per-batch path.
+
+    **A real non-transient ``BaasServiceError`` (4xx / generic) exits as a bare
+    ``BaasServiceError``** with no ``status_code`` and no chained transport cause,
+    which the real builder raises as a generic ``ConnInfoBuildError`` chaining
+    that ``BaasServiceError`` as ``__cause__``. The dedicated handlers above the
+    catch-all only match the offline / connection / not-bound SUBCLASSES, so this
+    generic build failure reaches the outer ``except Exception`` catch-all, where
+    ``is_recoverable_runtime_transport_failure`` answers ``False`` — a
+    ``BaasServiceError`` carrying no provably-transient ``status_code`` is not a
+    classified adapter transport failure — so the catch-all stays fail-closed at
+    ERROR with the byte-for-byte ``skill projection unavailable`` storm signature
+    and the full chained traceback. The genuine non-transient fault is NOT
+    masked behind the recoverable downgrade: only a provably-transient cause
+    leaves the error stream, and the real BaaS chain routes exactly one
+    recoverable shape (the ``BaasTransientServiceError``) to the dedicated
+    pending handler before the classifier runs.
+    """
+    binding = DeviceBindingRecord(
+        id=1,
+        entity_id=_OWNER_ID,
+        entity_type="staff",
+        device_id="dev-1",
+        device_provider="baas",
+        env="pre",
+        device_props={},
+        status="ACTIVE",
+        apply_reason=None,
+        applied_by=_OWNER_ID,
+        release_reason=None,
+        released_by=None,
+        released_at=None,
+        last_alive_at=None,
+        gmt_create=None,
+        gmt_modified=None,
+    )
+    fake_baas_service = Mock()
+    fake_baas_service.get_ws_info = Mock(side_effect=ws_failure)
+    baas_builder = BaasConnInfoBuilder(
+        baas_service=fake_baas_service,
+        bot_repository=Mock(),
+        device_binding_repository=Mock(),
+        sandbox_client=None,
+    )
+    binding_repository = Mock()
+    binding_repository.get_active_by_bot_and_owner = Mock(return_value=binding)
+    resolver = DeviceContextResolver(
+        binding_repository=binding_repository,
+        bot_repository=Mock(),
+        arca_builder=Mock(),
+        baas_builder=baas_builder,
+        teclaw_builder=Mock(),
+        local_builder=Mock(),
+    )
+    delivery = SkillRuntimeDelivery(
+        pool_runtime=Mock(),
+        pool_layouts=_PoolLayouts(),
+        device_contexts=resolver,
+        center_content=Mock(),
+    )
+    projection = PerDomainRuntimeProjection(skill_delivery=delivery)
+
+    with caplog.at_level(logging.WARNING):
+        result = await projection.apply(
+            plan=_skill_only_plan(),
+            scope=_skill_scope(),
+            service_factory=Mock(),
+        )
+
+    # Both branches keep the contract the next batch retries against.
+    assert result.status is RuntimeProjectionStatus.PENDING
+    assert result.issues[0].code == "SKILL_RUNTIME_UNAVAILABLE"
+
+    per_domain_records = [
+        record
+        for record in caplog.records
+        if "[PerDomainRuntimeProjection]" in record.getMessage()
+    ]
+    storm_errors = [
+        record
+        for record in per_domain_records
+        if record.levelno >= logging.ERROR
+        and "skill projection unavailable" in record.getMessage()
+    ]
+    recoverable_downgrade_warnings = [
+        record
+        for record in per_domain_records
+        if "transient runtime failure, will converge at the next batch"
+        in record.getMessage()
+    ]
+    dedicated_handler_warnings = [
+        record
+        for record in per_domain_records
+        if "transient device connection failure" in record.getMessage()
+    ]
+
+    if expect_storm:
+        # The non-transient BaasServiceError escaped the builder as a generic
+        # ConnInfoBuildError the catch-all re-classified: a BaasServiceError with
+        # no provably-transient status is NOT recoverable, so the catch-all stays
+        # fail-closed with the historical storm signature and the real chained
+        # cause preserved on the traceback.
+        assert len(storm_errors) == 1, [r.getMessage() for r in per_domain_records]
+        assert storm_errors[0].getMessage() == (
+            "[PerDomainRuntimeProjection] skill projection unavailable "
+            "bot_id=default engine=openclaw"
+        )
+        assert storm_errors[0].exc_info is not None
+        assert isinstance(storm_errors[0].exc_info[1], ConnInfoBuildError)
+        assert isinstance(storm_errors[0].exc_info[1].__cause__, BaasServiceError)
+        assert not recoverable_downgrade_warnings
+        assert not dedicated_handler_warnings
+    else:
+        # The transient already converged at the dedicated handler ABOVE the
+        # catch-all: the catch-all recoverable downgrade never ran, and the
+        # historical ERROR storm never fired. This is the proof the downgrade is
+        # a defensive guard, not the per-batch storm reducer: the real BaaS
+        # transient reaches the dedicated pending handler before the classifier.
+        assert not storm_errors
+        assert not recoverable_downgrade_warnings
+        assert len(dedicated_handler_warnings) == 1, [
+            r.getMessage() for r in per_domain_records
+        ]
+        assert "bot_id=default" in dedicated_handler_warnings[0].getMessage()
+        assert "engine=openclaw" in dedicated_handler_warnings[0].getMessage()
 
 
 @pytest.mark.asyncio
