@@ -174,11 +174,23 @@ checks for running mounts outside the recent history page.
 A recoverable strategy slot persists the session, binding, digest and send
 time before dispatch. A replacement worker can reattach to the verified
 session or use the completed receipt. Do not resend an uncertain prompt.
-The first evaluation claim pins an absolute execution deadline bounded by the
-configured run deadline. A restart consumes this budget and cannot extend it.
-The built-in keyword profile allows up to 16200 seconds per evaluation.
-Direct provider requests without a remote handle can finish during a short
-shutdown drain. An unknown result still expires under its original claim.
+The slot fixes one absolute work deadline before preparation: the run deadline
+minus a 90-second settlement reserve for prompt slots, or minus 10 seconds and
+capped at 600 seconds from claim for ordinary Bot slots. Preparation, the first
+exchange and verified reattachment consume that same deadline; a prior marker
+can only shorten it, and a legacy non-prompt send proof caps it at its send
+time plus 600 seconds. Exhausted budget raises `strategy_deadline` before any
+new work starts. A reply still being committed by the live lease owner is
+waited out without starting new work; a non-recoverable or non-reattachable
+prior becomes `strategy_delivery_uncertain` after a 5-second result grace past
+its deadline. The first evaluation claim pins an absolute execution deadline
+bounded by the configured run deadline. A restart consumes this budget and
+cannot extend it. The built-in keyword profile allows up to 16200 seconds per
+evaluation. Direct provider requests without a remote handle can finish during
+a short shutdown drain. An unknown result still expires under its original
+claim. Dispatcher shutdown marks active evaluation leases before cancelling
+their tasks so an adapter can distinguish rollover shutdown from an ordinary
+task timeout and preserve live environments accordingly.
 
 [Bot evaluation](bot_evaluation.py) saves private content by hash and commits
 the hash under the lease. Check the run, conditions, revisions and patch

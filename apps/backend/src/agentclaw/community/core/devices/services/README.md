@@ -118,6 +118,26 @@ Teclaw 的 `delete_file` 与 `delete_tree` 共用 `/api/v1/file/remove`。每轮
 后缀的转换路径均为歧义，fail-closed 返回 `False`。其余失败同样返回 `False`。见
 [文件系统测试](../../../../../../tests/community/plugins/prod/test_teclaw_device_filesystem.py)。
 
+### `list_dir` 重试与 checked 列举
+
+BaaS 文件系统对幂等读操作 `list_dir` / `read_file` 的 `httpx.TimeoutException`
+做一次有界重试：最多 2 次尝试，每次超时 25 秒，失败后等待
+`0.5 * U[0.5, 1.5)` 秒抖动退避（最坏约 51 秒，低于约 60 秒的网关切断）；注入的
+错误映射只应用一次。`HTTPStatusError` 和非超时的传输错误不重试；重试耗尽后
+原样抛出最后一次超时。上传、删除、`rmtree` 等变更操作仍只尝试一次。
+
+`list_dir_checked` 与 `read_file_checked` 对齐：状态码裁定沿用 `list_dir`
+分类，剩余失败经 `raise_if_unavailable` 判定；desktop 透明代理返回带
+`NO_DEVICES_FOUND` 的 404 归类为 `DeviceOfflineError`。新增
+`CheckedDirectoryListing` 协议和 `checked_list_dir` 辅助函数用于给支持该能力的
+BaaS provider 提供分类列表；旧 provider 继续使用普通 `list_dir`。
+
+`ResourceFileService.list_dir(..., checked=True)` 让公开面 OpenAPI 资源列表
+（`adapters/http/openapi_v1/resources/router.py` 中的 `_list_dir_or_empty`）
+走 checked 路径，`DeviceOfflineError` / `DeviceConnectionUnavailableError`
+沿用既有响应包络 502 语义；console `file_router.list_files` 也走 checked，
+并将两者映射为 HTTP 503。默认 `checked=False`，保留既有调用方行为。
+
 ## BaaS 连接查询的环境隔离与错误分级
 
 `BaasDeviceService.get_device_connection` 经 `fetch_baas_ws_info`（`baas_connection_guard.py`）统一校验和归类。传入 binding 记录时，先归一化其 `env`（`prod`/`gray`→`prod`，`pre`/`prepub`→`pre`，`stable`/`dev`→`dev`，其余转小写）并与当前环境比较：不一致记录 WARNING 并抛 `DeviceNotFoundError`；`RELEASED` 状态抛 `InvalidDeviceStatusError`。BaaS `get_ws_info` 失败按类型分级：`BaasNoActiveDevicesError` 与 `BaasNoDevicesFoundError`（后者记 WARNING）转 `BaasDeviceUnavailableError`；`BaasBotNotFoundError`、`BaasTransientServiceError` 记 WARNING 后转 `BaasDeviceServiceError`；其他 `BaasServiceError` 记 ERROR 后转 `BaasDeviceServiceError`。`path` 仅在提供时原样透传（保留前导斜杠）。

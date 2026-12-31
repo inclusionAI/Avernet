@@ -17,9 +17,10 @@ The configured `EvalBindingResolverProtocol` validates the existing Bot/owner,
 deployment and zone before returning a ready binding. No selector means the
 zone's main environment; an explicit miss never probes another binding or stage.
 Without a registered resolver, Community keeps the legacy tag lookup and rejects
-explicit lifecycle IDs. The tag-only eligibility check is `DeviceBindingRecord.eval_tag_for_legacy_lookup` in
-`core/devices/repository/record.py`.
-exclude named standard bindings, even as fallback candidates for legacy tags.
+explicit lifecycle IDs. The tag-only eligibility check is
+`DeviceBindingRecord.eval_tag_for_legacy_lookup` in
+`core/devices/repository/record.py`. It excludes named standard bindings, even
+as fallback candidates for legacy tags.
 
 Standard evaluation responses expose the lifecycle ID, name and capacity, not
 infrastructure credentials or routing headers. Environment names stay in Backend.
@@ -62,6 +63,14 @@ The synchronous build runs OpenClaw stage generation with `asyncio.run()`.
 `POST /api/service-bot/build` awaits that build in a worker thread so the
 request loop stays available. Check the nested build result and both
 configuration flags even when the HTTP envelope reports success.
+
+Step-2.1 build migration runs `sudo rsync -av --delete` from the source Bot's
+live NFS workspace. A source entry that disappears during the copy (for example
+a local `.nfs*` silly-rename) makes rsync exit 24. `_run_local_command(...,
+tolerated_returncodes=frozenset())` remains fail-closed by default; only the
+migration rsync whitelists `_RSYNC_VANISHED_SOURCE_EXIT_CODE = 24`, logs a
+WARNING and continues. Other non-zero exits (23 partial transfer/I/O, protocol
+errors, timeouts, missing command) still raise `BotBuildMigrationError`.
 
 ## Container-list request scheduling
 
