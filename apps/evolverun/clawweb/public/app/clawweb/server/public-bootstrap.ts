@@ -380,17 +380,34 @@ export function createClawWebBootstrap(options: {
       // an admin (`isLocalDevAdmin`), independent of the roster; preserve that for
       // a strictly-limited local dev host. It is false for the server-assigned
       // `dev_local` fallback (no caller identity), which keeps the roster boundary.
+      // Resolve the admin gate for the trusted identities this request presents.
+      // `candidates` is the full set of trusted ids the request carries (a header
+      // value, a verified SSO `sno`/`sub`, or the dev `staff_id` cookie) so the gate
+      // matches the baseline `adminAuthMiddleware`, which granted admin when ANY
+      // collected candidate matched the roster — not just the single selected
+      // principal. Resolving admin from the selected principal alone would silently
+      // downgrade an admin whose roster entry is a *co-present* identity: an edge
+      // that injects both `X-Staff-Id` (工号) and `X-User-Id` (账号) with the roster
+      // keyed on the account would see the selected `X-Staff-Id` miss the roster
+      // while the co-present account matches — losing `/admin/*` write and `/trend`
+      // admin metrics. The principal's owner scope stays the single highest-trust
+      // id; only the admin gate widens to the candidate set.
+      // `explicitDevIdentity` marks a *caller-supplied* identity (header / verified
+      // SSO / staff_id cookie); the server-assigned `dev_local` fallback passes no
+      // candidates here (it calls `hasRole` directly), keeping the roster boundary.
       const resolveAdminStatus = async (
         request: express.Request,
-        userId: string,
+        candidates: readonly string[],
         explicitDevIdentity: boolean,
-        sub?: string,
       ): Promise<boolean> => {
-        if (context.environment === "dev" && isLoopbackHost(request) && explicitDevIdentity && userId === DEV_USER_ID) {
+        // Mirror the baseline `isLocalDevAdmin` rule: a loopback `dev` request
+        // carrying the `dev_local` identity in ANY caller-supplied candidate is an
+        // admin regardless of the roster (so `X-User-Id: dev_local` is admin even
+        // when another header is the principal), exactly as the baseline granted.
+        if (context.environment === "dev" && isLoopbackHost(request) && explicitDevIdentity && candidates.includes(DEV_USER_ID)) {
           return true;
         }
-        const candidates = sub && sub !== WILDCARD_USER_ID && sub !== userId ? [userId, sub] : [userId];
-        return adminUserRepo.hasRole(candidates, "admin");
+        return adminUserRepo.hasRole([...candidates], "admin");
       };
       // A provisioned HMAC secret whose value does not match the IAM signing key
       // would otherwise silently produce 401 for every authenticated Insight
@@ -498,11 +515,17 @@ export function createClawWebBootstrap(options: {
           request.header("staff_id"),
           request.header("X-User-Id"),
         ].map((value) => value?.trim());
-        const headerUserId = headerValues.find(
+        // Every non-empty, non-wildcard identity header the edge injected is a
+        // trusted candidate: the owner scope takes the highest-trust single id
+        // (`X-Staff-Id` first), but the admin gate checks the full set so a
+        // co-present header keyed in the roster is not dropped (see
+        // `resolveAdminStatus`).
+        const headerCandidates = headerValues.filter(
           (value): value is string => value !== undefined && value !== "" && value !== WILDCARD_USER_ID,
         );
+        const headerUserId = headerCandidates[0];
         if (headerUserId) {
-          return { userId: headerUserId, isAdmin: await resolveAdminStatus(request, headerUserId, true) };
+          return { userId: headerUserId, isAdmin: await resolveAdminStatus(request, headerCandidates, true) };
         }
         // An explicit-but-invalid identity header (e.g. the wildcard `*` or blank) is
         // NOT a no-identity local-dev request: rejecting it (rather than falling back
@@ -517,7 +540,8 @@ export function createClawWebBootstrap(options: {
         // stays 401, matching the baseline.
         const ssoIdentity = resolveVerifiedSsoCookieIdentity(request);
         if (ssoIdentity) {
-          return { userId: ssoIdentity.userId, isAdmin: await resolveAdminStatus(request, ssoIdentity.userId, true, ssoIdentity.sub) };
+          const ssoCandidates = ssoIdentity.sub ? [ssoIdentity.userId, ssoIdentity.sub] : [ssoIdentity.userId];
+          return { userId: ssoIdentity.userId, isAdmin: await resolveAdminStatus(request, ssoCandidates, true) };
         }
         // A trusted-internal identity channel preserved across hosts inside the
         // `dev` deployment's trust boundary: the `staff_id` cookie is an explicit
@@ -534,7 +558,7 @@ export function createClawWebBootstrap(options: {
         if (context.environment === "dev") {
           const cookieStaffId = getRequestCookie(request, "staff_id")?.trim();
           if (cookieStaffId && cookieStaffId !== WILDCARD_USER_ID) {
-            return { userId: cookieStaffId, isAdmin: await resolveAdminStatus(request, cookieStaffId, true) };
+            return { userId: cookieStaffId, isAdmin: await resolveAdminStatus(request, [cookieStaffId], true) };
           }
         }
         // Loopback `dev` keeps the baseline local-development fallback: a loopback

@@ -632,3 +632,57 @@ it('does not emit the SSO-mismatch warning when no secret is provisioned — the
   expect(mismatchWarnings()).toBe(0);
 });
 
+it('resolves the admin gate from every co-present trusted identity, not just the selected principal (a roster-keyed co-present header grants admin)', async () => {
+  const raw = new Database(':memory:'); const db = new SqliteDatabase(raw); state.db = db;
+  await runMigrations(db, 'sqlite');
+  // The baseline `adminAuthMiddleware` granted admin when ANY collected identity
+  // candidate matched the roster (`candidates.some(admins.has)`). An edge that
+  // injects both `X-Staff-Id` (工号) and `X-User-Id` (账号) — with the roster keyed
+  // on the account — must not regress: the owner scope follows the highest-trust
+  // single id (`X-Staff-Id`), but the admin gate must check the full set so the
+  // co-present rostered account still grants admin. Resolving admin from the
+  // single selected id would silently downgrade this admin to a non-admin
+  // (losing `/admin/*` write and `/trend` admin metrics), the regression flagged
+  // in review. The loopback `dev` identity bypass likewise considers every
+  // co-present candidate (matching the baseline `isLocalDevAdmin`).
+  vi.stubEnv('PORT', '0');
+  let server: Server | undefined;
+  const listen = express.application.listen;
+  vi.spyOn(express.application, 'listen').mockImplementation(function (this: express.Application, ...args: Parameters<typeof listen>) {
+    server = listen.apply(this, args); return server;
+  });
+  lifecycle = await createClawWebBootstrap().start({
+    environment: 'dev', profile: 'public', config: { auth: { admins: ['admin-account'] } }, configSources: [],
+  });
+  if (!server!.listening) await once(server!, 'listening');
+  const base = `http://127.0.0.1:${(server!.address() as { port: number }).port}/api/insight/v1`;
+
+  // The principal is the highest-trust `X-Staff-Id` (工号 `100001`); the admin gate
+  // still fires because the co-present `X-User-Id` (`admin-account`) is the only
+  // rostered admin — the gate no longer drops a co-present identity.
+  const adminByAccount = await fetch(`${base}/overview?ownerUserId=*`, { headers: { 'X-Staff-Id': '100001', 'X-User-Id': 'admin-account' } });
+  expect(adminByAccount.status).toBe(200);
+  expect(await adminByAccount.json()).toMatchObject({ scope: { userId: '100001', isAdmin: true } });
+
+  // Without the co-present admin header the same 工号 is a non-admin: the gate does
+  // not invent an admin from the work id alone.
+  const nonAdmin = await fetch(`${base}/overview`, { headers: { 'X-Staff-Id': '100001' } });
+  expect(nonAdmin.status).toBe(200);
+  expect(await nonAdmin.json()).toMatchObject({ scope: { userId: '100001', isAdmin: false } });
+
+  // The `staff_id` identity header (a second ingress-set identity channel) is a
+  // co-present candidate too: `X-Staff-Id` is the principal scope, the rostered
+  // `admin-account` arrives via `staff_id`, so admin still grants.
+  const adminByStaffHeader = await fetch(`${base}/overview?ownerUserId=*`, { headers: { 'X-Staff-Id': '100001', staff_id: 'admin-account' } });
+  expect(adminByStaffHeader.status).toBe(200);
+  expect(await adminByStaffHeader.json()).toMatchObject({ scope: { userId: '100001', isAdmin: true } });
+
+  // The loopback `dev` identity bypass considers every co-present candidate, not
+  // only the selected principal (matching the baseline `isLocalDevAdmin`): a
+  // co-present `X-User-Id: dev_local` grants admin even when `X-Staff-Id` is the
+  // selected principal, so the global scope is reachable.
+  const devBypass = await fetch(`${base}/overview?ownerUserId=*`, { headers: { 'X-Staff-Id': '100001', 'X-User-Id': 'dev_local' } });
+  expect(devBypass.status).toBe(200);
+  expect(await devBypass.json()).toMatchObject({ scope: { userId: '100001', isAdmin: true } });
+});
+
