@@ -15,13 +15,15 @@ import pytest
 
 from secbaas.community.core.repository.bot_session import BotSessionRecord
 from secbaas.community.core.service.bot_session import (
-    DefaultSessionService,
     PaginatedResult,
     SessionClosedError,
     SessionError,
     SessionNotFoundError,
     SessionService,
     SessionStatus,
+)
+from secbaas.community.core.service.bot_session._session_service import (
+    DefaultSessionService,
 )
 
 
@@ -284,6 +286,42 @@ def test_mark_failed_without_device_status(service, mock_repo):
     assert call_kwargs["err_msg"] == "Container not found"
     # Result is None when not provided
     assert call_kwargs["result"] is None
+
+
+def test_mark_completed_transitions_status_even_when_result_write_fails(
+    service, mock_repo
+):
+    """A result/context write failure must not block the COMPLETED transition.
+
+    Guards against oversized `result` payloads (overflowing the Text column)
+    leaving a row stuck RUNNING, which would stall publish drain.
+    """
+    mock_repo.update_context.side_effect = Exception("oversized payload")
+
+    service.mark_completed("SESSION-test", result={"output": "x" * 10_000})
+
+    # Status transitions first regardless of the result/context write failure.
+    mock_repo.update_status.assert_called_once_with(
+        session_id="SESSION-test",
+        status=SessionStatus.COMPLETED.value,
+    )
+    # The best-effort write was attempted and swallowed (not re-raised).
+    mock_repo.update_context.assert_called_once()
+
+
+def test_mark_failed_transitions_status_even_when_context_write_fails(
+    service, mock_repo
+):
+    """An err_msg/result write failure must not block the FAILED transition."""
+    mock_repo.update_context.side_effect = Exception("oversized payload")
+
+    service.mark_failed("SESSION-test", err_msg="boom")
+
+    mock_repo.update_status.assert_called_once_with(
+        session_id="SESSION-test",
+        status=SessionStatus.FAILED.value,
+    )
+    mock_repo.update_context.assert_called_once()
 
 
 def test_sync_session_lifecycle_success(service, mock_repo):
