@@ -853,6 +853,23 @@ pub fn group_scope_epoch_upsert_step(
 /// an orphan `bcs_event_scope_epochs` row for a nonexistent group. The
 /// winner sees its own just-inserted group row within the transaction and
 /// inserts exactly one epoch row.
+///
+/// CR fix (1205 rework, P3 alignment): like the group-store create/update
+/// step ([`group_scope_epoch_upsert_step`]), this is insert-only on both
+/// backends — `INSERT IGNORE` (MySQL) / `ON CONFLICT DO NOTHING` (SQLite).
+/// The earlier MySQL `... ON DUPLICATE KEY UPDATE epoch = epoch` form was a
+/// no-op write that still upgrades to an exclusive (X) lock on an *existing*
+/// epoch row; the DM creation unit of work does not route through the bounded
+/// lock-wait retry, so that X lock could wait out — and re-introduce the HY000
+/// 1205 against — a concurrent append's shared lock (`LOCK IN SHARE MODE`)
+/// on the same scope epoch row. The insert-only form holds an exclusive lock
+/// only while the row is actually being inserted (the creation-time
+/// linearization point) and acquires at most a shared lock when the row
+/// already exists (a legacy/backfilled row, or a DM recreated under the same
+/// pair key), which is compatible with a concurrent append and preserves the
+/// existing epoch. The `bcs_groups` race guard is unchanged: a loser whose
+/// candidate row was never inserted still selects zero rows and writes
+/// nothing, so no orphan epoch row is left for a nonexistent group.
 pub fn group_scope_epoch_upsert_dm_creation_step(
     env: &str,
     group_id: &str,
@@ -872,10 +889,9 @@ pub fn group_scope_epoch_upsert_dm_creation_step(
 fn scope_epoch_insert_dm_creation_sql(flavor: DbSqlFlavor) -> &'static str {
     match flavor {
         DbSqlFlavor::Mysql => {
-            "INSERT INTO bcs_event_scope_epochs (env, scope_type, scope_id, epoch) \
+            "INSERT IGNORE INTO bcs_event_scope_epochs (env, scope_type, scope_id, epoch) \
              SELECT env, 'group', group_id, 0 FROM bcs_groups \
-             WHERE group_id = ? AND env = ? AND dm_pair_key = ? \
-             ON DUPLICATE KEY UPDATE epoch = epoch"
+             WHERE group_id = ? AND env = ? AND dm_pair_key = ?"
         }
         DbSqlFlavor::Sqlite => {
             "INSERT INTO bcs_event_scope_epochs (env, scope_type, scope_id, epoch) \
@@ -1290,6 +1306,59 @@ mod tests {
         assert!(
             !sqlite.contains("DO UPDATE"),
             "group write must not take an exclusive epoch row lock: {sqlite}"
+        );
+    }
+
+    #[test]
+    fn dm_creation_scope_epoch_step_is_insert_only_for_both_backends() {
+        // 1205 rework regression (P3, DM group-creation path): the DM
+        // creation unit of work creates the scope epoch row through
+        // [`group_scope_epoch_upsert_dm_creation_step`], guarded by the
+        // caller's canonical `bcs_groups` row (only the unique-index winner
+        // inserts an epoch row). It must be insert-only on both backends for
+        // the same reason as the group-store create/update step: the MySQL
+        // `... ON DUPLICATE KEY UPDATE epoch = epoch` no-op upgrades to an
+        // exclusive (X) lock on an *existing* epoch row (a legacy backfilled
+        // row, or a DM recreated under the same pair key), and the DM creation
+        // unit of work does not route through the bounded lock-wait retry, so
+        // that X lock would wait out — and re-introduce HY000 1205 against — a
+        // concurrent append's shared lock (`LOCK IN SHARE MODE`) on the same
+        // scope epoch row. Pin the insert-only shape for both flavors: MySQL
+        // `INSERT IGNORE` and SQLite `ON CONFLICT DO NOTHING`, neither of which
+        // writes `epoch` on an existing row, while still carrying the
+        // `bcs_groups` race guard (a loser selects zero rows and writes
+        // nothing, so no orphan epoch row is left for a nonexistent group).
+        let mysql = step_sql(&group_scope_epoch_upsert_dm_creation_step(
+            "dev",
+            "dm-group",
+            "dm:bot-a|bot-b",
+            DbSqlFlavor::Mysql,
+        ))
+        .to_string();
+        assert!(mysql.contains("INSERT IGNORE"), "{mysql}");
+        assert!(mysql.contains("FROM bcs_groups"), "guard must reflect the canonical row: {mysql}");
+        assert!(mysql.contains("dm_pair_key = ?"), "race guard must survive: {mysql}");
+        assert!(
+            !mysql.contains("ON DUPLICATE KEY UPDATE"),
+            "DM creation must not take an exclusive epoch row lock: {mysql}"
+        );
+
+        let sqlite = step_sql(&group_scope_epoch_upsert_dm_creation_step(
+            "dev",
+            "dm-group",
+            "dm:bot-a|bot-b",
+            DbSqlFlavor::Sqlite,
+        ))
+        .to_string();
+        assert!(
+            sqlite.contains("ON CONFLICT(env, scope_type, scope_id) DO NOTHING"),
+            "{sqlite}"
+        );
+        assert!(sqlite.contains("FROM bcs_groups"), "guard must reflect the canonical row: {sqlite}");
+        assert!(sqlite.contains("dm_pair_key = ?"), "race guard must survive: {sqlite}");
+        assert!(
+            !sqlite.contains("DO UPDATE"),
+            "DM creation must not take an exclusive epoch row lock: {sqlite}"
         );
     }
 
