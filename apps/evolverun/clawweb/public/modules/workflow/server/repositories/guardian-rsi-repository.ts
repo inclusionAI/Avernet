@@ -1,4 +1,7 @@
 import { epochToDb, type IDatabase } from "@avernet/clawweb-shared/server/db";
+import {
+  guardianMechanismRegistryKey,
+} from "./guardian-mechanism-registry.js";
 import type {
   CreateGuardianRepairEpisodeInput,
   GuardianRepairEpisode,
@@ -7,6 +10,10 @@ import type {
   GuardianRepairEpisodePhase,
   GuardianRepairEpisodeResolution,
   GuardianRepairEpisodeScope,
+  GuardianMechanismQuery,
+  GuardianMechanismRegistryStore,
+  GuardianMechanismRevision,
+  GuardianMechanismUpsertInput,
 } from "../contracts/guardian-rsi.js";
 
 export class GuardianRepairEpisodeConflictError extends Error {
@@ -16,6 +23,47 @@ export class GuardianRepairEpisodeConflictError extends Error {
     super(`Guardian repair episode ${episodeId} already exists with different content`);
     this.name = "GuardianRepairEpisodeConflictError";
   }
+}
+
+type GuardianMechanismDbRow = {
+  id: number;
+  mechanism_id: string;
+  revision: string;
+  workflow_id: string | null;
+  status: string;
+  policy_digest: string;
+  operator_catalog_digest: string | null;
+  provenance_json: string | null;
+  gmt_create: number | string;
+  gmt_modified: number | string;
+};
+
+function mechanismTime(value: number | string, db: IDatabase): number {
+  const epoch = db.dialect.dbToEpoch(value);
+  return epoch == null ? Date.now() : epoch * 1000;
+}
+
+function parseMechanism(row: GuardianMechanismDbRow, db: IDatabase): GuardianMechanismRevision {
+  let provenance: Record<string, unknown> | null = null;
+  if (row.provenance_json) {
+    try {
+      const parsed: unknown = JSON.parse(row.provenance_json);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) provenance = parsed as Record<string, unknown>;
+    } catch {
+      provenance = null;
+    }
+  }
+  return {
+    mechanismId: row.mechanism_id,
+    revision: row.revision,
+    workflowId: row.workflow_id,
+    status: row.status as GuardianMechanismRevision["status"],
+    policyDigest: row.policy_digest,
+    operatorCatalogDigest: row.operator_catalog_digest,
+    provenance,
+    createdAt: mechanismTime(row.gmt_create, db),
+    updatedAt: mechanismTime(row.gmt_modified, db),
+  };
 }
 
 type GuardianRepairEpisodeDbRow = {
@@ -79,7 +127,7 @@ function parseStoredEpisode(row: GuardianRepairEpisodeDbRow, db: IDatabase): Gua
   };
 }
 
-export class GuardianRsiRepository {
+export class GuardianRsiRepository implements GuardianMechanismRegistryStore {
   constructor(private readonly db: IDatabase) {}
 
   async recordRepairEpisode(input: CreateGuardianRepairEpisodeInput): Promise<{ episode: GuardianRepairEpisode; duplicate: boolean }> {
@@ -124,6 +172,64 @@ export class GuardianRsiRepository {
       if (!existing) throw error;
       return resolveExisting(existing);
     }
+  }
+
+  async listMechanisms(options: GuardianMechanismQuery = {}): Promise<GuardianMechanismRevision[]> {
+    const clauses: string[] = [];
+    const params: unknown[] = [];
+    if (options.workflowId?.trim()) {
+      clauses.push("(workflow_id IS NULL OR workflow_id = ?)");
+      params.push(options.workflowId.trim());
+    }
+    if (options.includeRetired !== true) clauses.push("status <> 'retired'");
+    const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+    const rows = await this.db.query<GuardianMechanismDbRow>(
+      `SELECT * FROM guardian_mechanism_registry ${where} ORDER BY gmt_modified DESC, id DESC`,
+      params,
+    );
+    return rows.map(row => parseMechanism(row, this.db));
+  }
+
+  async upsertMechanism(input: GuardianMechanismUpsertInput): Promise<GuardianMechanismRevision> {
+    const now = Date.now();
+    const workflowId = input.workflowId?.trim() || null;
+    const mechanismId = input.mechanismId.trim();
+    const revision = input.revision.trim();
+    const registryKey = guardianMechanismRegistryKey({ mechanismId, revision, workflowId });
+    const prior = (await this.db.query<GuardianMechanismDbRow>(
+      "SELECT * FROM guardian_mechanism_registry WHERE registry_key = ? LIMIT 1",
+      [registryKey],
+    ))[0];
+    const createdAt = prior ? mechanismTime(prior.gmt_create, this.db) : (input.createdAt ?? now);
+    const updatedAt = input.updatedAt ?? now;
+    const provenanceJson = input.provenance == null ? null : JSON.stringify(input.provenance);
+    if (prior) {
+      await this.db.exec(
+        `UPDATE guardian_mechanism_registry
+         SET status = ?, policy_digest = ?, operator_catalog_digest = ?, provenance_json = ?,
+             gmt_modified = ?
+         WHERE registry_key = ?`,
+        [input.status, input.policyDigest.trim(), input.operatorCatalogDigest?.trim() || null, provenanceJson,
+          epochToDb(this.db.dbType, Math.floor(updatedAt / 1000)), registryKey],
+      );
+    } else {
+      await this.db.exec(
+        `INSERT INTO guardian_mechanism_registry
+         (registry_key, mechanism_id, revision, workflow_id, status, policy_digest, operator_catalog_digest,
+          provenance_json, gmt_create, gmt_modified)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [registryKey, mechanismId, revision, workflowId, input.status, input.policyDigest.trim(),
+          input.operatorCatalogDigest?.trim() || null, provenanceJson,
+          epochToDb(this.db.dbType, Math.floor(createdAt / 1000)),
+          epochToDb(this.db.dbType, Math.floor(updatedAt / 1000))],
+      );
+    }
+    const row = (await this.db.query<GuardianMechanismDbRow>(
+      "SELECT * FROM guardian_mechanism_registry WHERE registry_key = ? LIMIT 1",
+      [registryKey],
+    ))[0];
+    if (!row) throw new Error("Guardian mechanism registry write failed");
+    return parseMechanism(row, this.db);
   }
 
   async findRepairEpisode(episodeId: string): Promise<GuardianRepairEpisode | null> {

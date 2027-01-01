@@ -171,4 +171,31 @@ export const guardianRsiMigrations = [{
   selfHealing: true,
   recordLedgerOnce: true,
   migrate: migrateGuardianRsiSchema,
+}, {
+  version: 178,
+  description: 'Add the read-only Guardian mechanism registry baseline',
+  recordLedgerOnce: true,
+  sql: [
+    `CREATE TABLE IF NOT EXISTS guardian_mechanism_registry (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  registry_key VARCHAR(64) NOT NULL,
+  mechanism_id VARCHAR(128) NOT NULL,
+  revision VARCHAR(64) NOT NULL,
+  workflow_id VARCHAR(190),
+  status VARCHAR(32) NOT NULL,
+  policy_digest VARCHAR(128) NOT NULL,
+  operator_catalog_digest VARCHAR(128),
+  provenance_json TEXT,
+  gmt_create INTEGER NOT NULL DEFAULT (unixepoch()),
+  gmt_modified INTEGER NOT NULL DEFAULT (unixepoch()),
+  UNIQUE (registry_key),
+  INDEX idx_guardian_mechanism_scope (workflow_id, status, gmt_modified)
+)`,
+    `INSERT OR IGNORE INTO guardian_mechanism_registry
+      (registry_key, mechanism_id, revision, workflow_id, status, policy_digest,
+       operator_catalog_digest, provenance_json)
+     VALUES ('792e804fe67ea9e7ab6ed0e140be6bc770e044db0640ca5710506ec94792e632',
+       'guardian-policy', '1', NULL, 'baseline', 'builtin:guardian-policy-v1',
+       'builtin:operators-v1', '{"source":"clawmind-guardian","promotion":"manual-only"}')`,
+  ],
 }];

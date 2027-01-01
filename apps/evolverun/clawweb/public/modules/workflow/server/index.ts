@@ -34,5 +34,7 @@ export type { ExecutableWorkflowPrincipalResolver } from "./routes/workflows-exe
 
 export { createWorkflowBindingManagementRouter, type WorkflowPermissionPrincipalResolver } from "./routes/workflow-bot-permission-version-config.js";
 export { createGuardianRsiInternalRouter, createGuardianRsiRouter } from "./routes/guardian-rsi.js";
+export { createGuardianRsiExperimentRouter } from "./routes/guardian-rsi-experiment.js";
 export { GuardianRsiRepository, GuardianRepairEpisodeConflictError } from "./repositories/guardian-rsi-repository.js";
 export * from "./contracts/guardian-rsi.js";
+export * from "./contracts/guardian-rsi-experiment.js";

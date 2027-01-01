@@ -34,6 +34,7 @@ import {
   createWorkflowBindingManagementRouter,
   createGuardianRsiInternalRouter,
   createGuardianRsiRouter,
+  createGuardianRsiExperimentRouter,
   GuardianRsiRepository,
 } from "@avernet/workflow/server";
 import { createAutoHealRouter } from "@avernet/workflow/server/routes/auto-heal";
@@ -243,6 +244,7 @@ export function createClawWebBootstrap(options: {
         : undefined;
       const botPermRepo = new BotWorkflowPermissionRepository(db);
       app.use("/api/workflows", createGuardianRsiRouter(guardianRsiRepo, botPermRepo));
+      app.use("/api/workflows", createGuardianRsiExperimentRouter(guardianRsiRepo, botPermRepo));
       const deployHistoryRepo = new WorkflowDeployHistoryRepository(db);
       const workflowSpecRepo = new WorkflowSpecRepository(db, deployHistoryRepo);
       const publicBaseUrl = getClawWebPublicBaseUrl();

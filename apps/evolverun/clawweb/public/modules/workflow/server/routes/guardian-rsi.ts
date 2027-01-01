@@ -14,8 +14,15 @@ import type {
   GuardianRepairEpisodePhase,
   GuardianRepairEpisodeResolution,
   GuardianRepairEpisodeScope,
+  GuardianRepairEpisodeExperimentArm,
 } from "../contracts/guardian-rsi.js";
-import { GUARDIAN_RSI_IDENTIFIER_MAX_LENGTH } from "../contracts/guardian-rsi.js";
+import {
+  GUARDIAN_RSI_DIGEST_LENGTH,
+  GUARDIAN_RSI_EVIDENCE_IDENTIFIER_MAX_LENGTH,
+  GUARDIAN_RSI_IDENTIFIER_MAX_LENGTH,
+  GUARDIAN_RSI_EVIDENCE_IDENTIFIER_PATTERN,
+  GUARDIAN_RSI_DIGEST_PATTERN,
+} from "../contracts/guardian-rsi.js";
 
 const phases = new Set<GuardianRepairEpisodePhase>(["proposed", "settled"]);
 const resolutions = new Set<GuardianRepairEpisodeResolution>(["rescued", "failed", "not-applied", "analysis-degraded"]);
@@ -23,6 +30,9 @@ const scopes = new Set<GuardianRepairEpisodeScope>(["attempt", "run", "workflow"
 const failureModes = new Set(["timeout", "tool-not-found", "output-contract", "param-type-mismatch", "prompt-ambiguity", "other"]);
 const actions = new Set(["patch-prompt", "adjust-params", "adjust-timeout", "skip-retry", "retry-as-is", "retry"]);
 const analysisStatuses = new Set(["succeeded", "failed", "timed-out", "cancelled", "invalid-response"]);
+const experimentArms = new Set<GuardianRepairEpisodeExperimentArm>(["baseline", "candidate", "holdout"]);
+const MAX_EVIDENCE_REF_LENGTH = 512;
+const MAX_EVIDENCE_REFS = 16;
 
 function textOrNull(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -141,10 +151,66 @@ export function parseGuardianRepairEpisodePayload(value: unknown): { episode?: G
     if (raw.errorClass !== undefined && typeof raw.errorClass !== "string") return { error: "invalid evidence.errorClass" };
     if (raw.failureReason !== undefined && typeof raw.failureReason !== "string") return { error: "invalid evidence.failureReason" };
     if (raw.rescueAttempt !== undefined && typeof raw.rescueAttempt !== "boolean") return { error: "invalid evidence.rescueAttempt" };
+    if (raw.experimentArm !== undefined && (typeof raw.experimentArm !== "string" || !experimentArms.has(raw.experimentArm as GuardianRepairEpisodeExperimentArm))) {
+      return { error: "invalid evidence.experimentArm" };
+    }
+    const parseEvidenceIdentifier = (field: "experimentId" | "mechanismRevisionId"): string | undefined | null => {
+      const value = raw[field];
+      if (value === undefined) return undefined;
+      return typeof value === "string"
+        && value.length <= GUARDIAN_RSI_EVIDENCE_IDENTIFIER_MAX_LENGTH
+        && GUARDIAN_RSI_EVIDENCE_IDENTIFIER_PATTERN.test(value)
+        ? value
+        : null;
+    };
+    const parseEvidenceDigest = (field: "manifestDigest"): string | undefined | null => {
+      const value = raw[field];
+      if (value === undefined) return undefined;
+      return typeof value === "string"
+        && value.length === GUARDIAN_RSI_DIGEST_LENGTH
+        && GUARDIAN_RSI_DIGEST_PATTERN.test(value)
+        ? value
+        : null;
+    };
+    const experimentId = parseEvidenceIdentifier("experimentId");
+    const manifestDigest = parseEvidenceDigest("manifestDigest");
+    const mechanismRevisionId = parseEvidenceIdentifier("mechanismRevisionId");
+    if (experimentId === null) return { error: "invalid evidence.experimentId" };
+    if (manifestDigest === null) return { error: "invalid evidence.manifestDigest" };
+    if (mechanismRevisionId === null) return { error: "invalid evidence.mechanismRevisionId" };
+    const parseRefs = (field: "artifactRefs" | "traceRefs"): string[] | null => {
+      const value = raw[field];
+      if (value === undefined) return [];
+      if (!Array.isArray(value) || value.length > MAX_EVIDENCE_REFS) return null;
+      const refs = value.map(item => {
+        if (typeof item !== "string") return null;
+        const trimmed = item.trim();
+        return trimmed && trimmed.length <= MAX_EVIDENCE_REF_LENGTH && !/[\u0000-\u001f\u007f]/.test(trimmed) ? trimmed : null;
+      });
+      if (refs.some(ref => ref === null)) return null;
+      return [...new Set(refs as string[])];
+    };
+    const artifactRefs = parseRefs("artifactRefs");
+    const traceRefs = parseRefs("traceRefs");
+    const pairKey = raw.pairKey === undefined
+      ? undefined
+      : typeof raw.pairKey === "string" && raw.pairKey.trim() && raw.pairKey.trim().length <= MAX_EVIDENCE_REF_LENGTH && !/[\u0000-\u001f\u007f]/.test(raw.pairKey)
+        ? raw.pairKey.trim()
+        : null;
+    if (artifactRefs === null) return { error: "invalid evidence.artifactRefs" };
+    if (traceRefs === null) return { error: "invalid evidence.traceRefs" };
+    if (pairKey === null) return { error: "invalid evidence.pairKey" };
     evidence = {
       ...(typeof raw.errorClass === "string" ? { errorClass: raw.errorClass.slice(0, 255) } : {}),
       ...(typeof raw.failureReason === "string" ? { failureReason: raw.failureReason.slice(0, 2000) } : {}),
       ...(typeof raw.rescueAttempt === "boolean" ? { rescueAttempt: raw.rescueAttempt } : {}),
+      ...(experimentArms.has(raw.experimentArm as GuardianRepairEpisodeExperimentArm) ? { experimentArm: raw.experimentArm as GuardianRepairEpisodeExperimentArm } : {}),
+      ...(experimentId !== undefined ? { experimentId } : {}),
+      ...(manifestDigest !== undefined ? { manifestDigest } : {}),
+      ...(mechanismRevisionId !== undefined ? { mechanismRevisionId } : {}),
+      ...(pairKey ? { pairKey } : {}),
+      ...(artifactRefs.length > 0 ? { artifactRefs } : {}),
+      ...(traceRefs.length > 0 ? { traceRefs } : {}),
     };
   }
 
@@ -304,6 +370,29 @@ async function stats(
   }
 }
 
+async function mechanisms(
+  repo: GuardianRsiRepository | null,
+  req: Request,
+  res: Response,
+  workflowId: string | null,
+  botPermRepo: BotWorkflowPermissionRepository | null,
+): Promise<void> {
+  if (!repo) {
+    res.status(503).json({ error: "Service Unavailable", message: "Guardian RSI repository not configured" });
+    return;
+  }
+  if (!await requireReadAccess(req, res, botPermRepo, workflowId)) return;
+  try {
+    const rows = await repo.listMechanisms({ workflowId });
+    res.json({ mechanisms: rows, semantics: {
+      workflowScope: "global mechanisms plus mechanisms explicitly registered for this workflow",
+      promotion: "read-only view; promotion remains manual and is not performed by ClawWeb",
+    } });
+  } catch (error) {
+    res.status(500).json({ error: "Internal Server Error", message: error instanceof Error ? error.message : String(error) });
+  }
+}
+
 async function detail(
   repo: GuardianRsiRepository | null,
   req: Request,
@@ -340,6 +429,9 @@ export function createGuardianRsiRouter(
   botPermRepo: BotWorkflowPermissionRepository | null = null,
 ): Router {
   const router = Router();
+  router.get("/guardian-rsi/mechanisms", asyncHandler(async (req, res) => {
+    await mechanisms(repo, req, res, null, botPermRepo);
+  }));
   router.get("/guardian-rsi/stats", asyncHandler(async (req, res) => {
     await stats(repo, req, res, null, botPermRepo);
   }));
@@ -348,6 +440,9 @@ export function createGuardianRsiRouter(
   }));
   router.get("/guardian-rsi/episodes", asyncHandler(async (req, res) => {
     await listEpisodes(repo, req, res, null, botPermRepo);
+  }));
+  router.get("/:workflowId/guardian-rsi/mechanisms", asyncHandler(async (req, res) => {
+    await mechanisms(repo, req, res, String(req.params.workflowId), botPermRepo);
   }));
   router.get("/:workflowId/guardian-rsi/stats", asyncHandler(async (req, res) => {
     await stats(repo, req, res, String(req.params.workflowId), botPermRepo);

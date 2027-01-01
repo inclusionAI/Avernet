@@ -1,12 +1,61 @@
 // @vitest-environment jsdom
 import React from 'react'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
 
-const guardianRsiApi = vi.hoisted(() => ({ getStats: vi.fn(), listEpisodes: vi.fn(), getEpisode: vi.fn() }))
+const guardianRsiApi = vi.hoisted(() => ({ getStats: vi.fn(), getMechanisms: vi.fn(), listEpisodes: vi.fn(), getEpisode: vi.fn() }))
+const guardianRsiExperimentApi = vi.hoisted(() => ({ get: vi.fn(), exportUrl: vi.fn() }))
 vi.mock('../../api/guardian-rsi', () => ({ guardianRsiApi }))
+vi.mock('../../api/guardian-rsi-experiment', () => ({ guardianRsiExperimentApi }))
+beforeEach(() => {
+  guardianRsiApi.getMechanisms.mockResolvedValue({ mechanisms: [] })
+  guardianRsiExperimentApi.get.mockRejectedValue(new Error('experiment export unavailable'))
+  guardianRsiExperimentApi.exportUrl.mockImplementation(({ format }: { format: string }) => `/export?format=${format}`)
+})
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals() })
+
+it('renders the mechanism version and status from the protected registry read', async () => {
+  guardianRsiApi.getStats.mockResolvedValue({ stats: {
+    total: 0, received: 0, applied: 0, succeeded: 0, failed: 0, rescued: 0,
+    notApplied: 0, analysisDegraded: 0, proposed: 0, settled: 0, unverified: 0,
+    appliedRate: 0, successRate: 0, rescueRate: 0, failureSignatureRecurrenceNumerator: 0, failureSignatureRecurrenceDenominator: 0, failureSignatureRecurrenceRate: 0,
+    lessonPrecisionNumerator: 0, lessonPrecisionDenominator: 0, lessonPrecision: 0, timeToRecoveryMsNumerator: 0, timeToRecoveryMsDenominator: 0, timeToRecoveryMs: 0,
+    fallbackNumerator: 0, fallbackDenominator: 0, fallbackRate: 0, costPerRescueMsNumerator: 0, costPerRescueMsDenominator: 0, costPerRescueMs: 0,
+    byAction: [], byResolution: [],
+  } })
+  guardianRsiApi.getMechanisms.mockResolvedValue({ mechanisms: [{
+    mechanismId: 'guardian-policy', revision: 'candidate-7', workflowId: 'wf-1', status: 'candidate',
+    policyDigest: 'sha256:candidate-7', operatorCatalogDigest: 'ops-7', provenance: null, createdAt: Date.now(), updatedAt: Date.now(),
+  }] })
+  guardianRsiApi.listEpisodes.mockResolvedValue({ total: 0, limit: 30, offset: 0, episodes: [] })
+  render(<MemoryRouter initialEntries={['/workflows/workspace?workflowId=wf-1&tab=guardian-rsi']}><__TEST_ONLY__ /></MemoryRouter>)
+  expect(await screen.findByText('Guardian Mechanism Registry')).toBeTruthy()
+  expect(screen.getByText('guardian-policy@candidate-7')).toBeTruthy()
+  expect(screen.getByText('candidate')).toBeTruthy()
+})
+
+it('keeps core telemetry visible when mechanism registry fails independently', async () => {
+  guardianRsiApi.getStats.mockResolvedValue({ stats: {
+    total: 1, received: 1, applied: 1, succeeded: 1, failed: 0, rescued: 1,
+    notApplied: 0, analysisDegraded: 0, proposed: 0, settled: 1, unverified: 0,
+    appliedRate: 1, successRate: 1, rescueRate: 1, failureSignatureRecurrenceNumerator: 0,
+    failureSignatureRecurrenceDenominator: 0, failureSignatureRecurrenceRate: 0,
+    lessonPrecisionNumerator: 0, lessonPrecisionDenominator: 0, lessonPrecision: 0,
+    timeToRecoveryMsNumerator: 0, timeToRecoveryMsDenominator: 0, timeToRecoveryMs: 0,
+    fallbackNumerator: 0, fallbackDenominator: 0, fallbackRate: 0,
+    costPerRescueMsNumerator: 0, costPerRescueMsDenominator: 0, costPerRescueMs: 0,
+    byAction: [], byResolution: [],
+  } })
+  guardianRsiApi.listEpisodes.mockResolvedValue({ total: 1, limit: 30, offset: 0, episodes: [] })
+  guardianRsiApi.getMechanisms.mockRejectedValue(new Error('mechanism registry unavailable'))
+
+  render(<MemoryRouter initialEntries={['/workflows/workspace?workflowId=wf-1&tab=guardian-rsi']}><__TEST_ONLY__ /></MemoryRouter>)
+
+  expect(await screen.findByText('Runtime Rescue Rate')).toBeTruthy()
+  expect(screen.getByText(/机制登记读取失败，已保留统计和救援记录：mechanism registry unavailable/)).toBeTruthy()
+  expect(screen.queryByText(/加载 Guardian RSI 数据失败/)).toBeNull()
+})
 
 it('renders rescue statistics and the latest redacted episode', async () => {
   guardianRsiApi.getStats.mockResolvedValue({ stats: {
