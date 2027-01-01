@@ -1975,6 +1975,16 @@ def _engine_error_state_error(message: str) -> BotServiceError:
     return BotChatExecutionError(f"Failed to send message: {message}")
 
 
+def _rate_limit_error() -> BotServiceError:
+    """构造 LLM/会话限流终态：预期可重试，落 RATE_LIMIT 终态、不得记为运行失败。"""
+    from secbaas.community.api.bot_runtime import BotRateLimitError
+
+    return BotRateLimitError(
+        "本次模型调用失败，请更换模型或稍后重试。",
+        error_code="LLM_CALL_RATE_LIMIT_EXCEEDED",
+    )
+
+
 @pytest.mark.asyncio
 async def test_executor_stream_exception_preserves_error_code_and_rate_limit():
     """queued-stream 异常经统一 persist_run_failure 保留 chat_error_code 与 RATE_LIMIT。"""
@@ -2099,6 +2109,45 @@ async def test_executor_caller_abort_logged_info_not_error(caplog):
     )
     repo.update_error.assert_not_called()
     repo.update_result.assert_not_called()
+
+
+async def test_executor_rate_limit_logged_warning_not_error(caplog):
+    """LLM/会话限流是预期可重试终态：保留 RATE_LIMIT 终态，但不得以 ERROR 记为运行失败。"""
+    repo = MagicMock()
+    repo.get_by_run_id.return_value = _run(
+        run_id="r-rl",
+        bot_id="bot-1:ent",
+        metadata={"request_type": "chat"},
+    )
+    executor = _make_send_executor(repo, _rate_limit_error())
+
+    with caplog.at_level(logging.INFO):
+        await executor.execute(
+            _queue_rec(run_id="r-rl", bot_id="bot-1:ent", session_id="sess-rl")
+        )
+
+    error_lines = [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno >= logging.ERROR
+        and "[BotRunExecutor] failed" in record.getMessage()
+    ]
+    assert not error_lines, caplog.text
+    warns = [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno == logging.WARNING
+        and "[BotRunExecutor] run rate-limited" in record.getMessage()
+    ]
+    assert warns, caplog.text
+    assert "r-rl" in warns[0]
+    repo.update_rate_limit.assert_called_once_with(
+        run_id="r-rl",
+        error="本次模型调用失败，请更换模型或稍后重试。",
+        error_code="LLM_CALL_RATE_LIMIT_EXCEEDED",
+    )
+    repo.update_error.assert_not_called()
+    repo.update_aborted.assert_not_called()
 
 
 async def test_executor_error_state_still_logs_error(caplog):
