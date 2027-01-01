@@ -349,16 +349,40 @@ class QueueTaskMessageDispatcher:
                     if run and run.status == "COMPLETED":
                         # 水位写失败/缓存抖动致残留 chunk 未经位号读到时，从 DB 兜底
                         # 读出后干净终止，避免挂起到 total timeout 丢掉已落库的输出。
-                        tail_chunks, _ = consume_chunk_records(
-                            self._chunk_repository.get_chunks_after(run_id, last_seq)
-                        )
-                        for sc in tail_chunks:
+                        # get_chunks_after 默认每页 50 行，单页返回会截断并随 finally
+                        # 删除超出本页的尾部（含 final），故分页推进游标读到空页或
+                        # 终态 chunk 为止。
+                        async for sc in self._drain_completed_chunks(run_id, last_seq):
                             yield sc
                         return
 
         finally:
             if self._should_cleanup_chunks():
                 self._cleanup_chunks(run_id)
+
+    async def _drain_completed_chunks(
+        self, run_id: str, last_seq: int
+    ) -> AsyncIterator[StreamChunk]:
+        """COMPLETED 兜底：分页读出全部未投递的残留 chunk 后干净终止。
+
+        ``get_chunks_after`` 默认每页 50 行，单页只读一批会漏掉超出本页的尾部
+        （含 ``final``）并随 ``finally`` 物理删除，造成流式输出截断丢失。这里推进
+        ``last_seq`` 循环读页，直到读到空页、命中 ``TERMINAL_CHUNK_TYPES`` 或游标
+        不再推进（防御性兜底，避免空转死循环）为止。
+        """
+        while True:
+            page, page_max_seq = consume_chunk_records(
+                self._chunk_repository.get_chunks_after(run_id, last_seq)
+            )
+            if not page:
+                return
+            for sc in page:
+                yield sc
+            if page[-1].type in TERMINAL_CHUNK_TYPES:
+                return
+            if page_max_seq <= last_seq:
+                return
+            last_seq = max(last_seq, page_max_seq)
 
     def _should_cleanup_chunks(self) -> bool:
         """是否在流结束后清理 chunk 记录。
