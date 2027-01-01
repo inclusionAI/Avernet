@@ -1608,3 +1608,127 @@ async def test_delete_tree_retry_proxy_routing_404_stays_false(monkeypatch):
     fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
     assert await fs.delete_tree("/dir") is False
     assert transport.post.call_count == 2
+
+
+def _structured_offline_response(status_code: int, error: str) -> httpx.Response:
+    """secbaas' structured device-offline envelope: a JSON ``detail`` dict.
+
+    Mirrors ``bot_service/http_router.py``'s ``_device_creation_http_exception``
+    (502 ``MACHINE_OFFLINE`` / ``MACHINE_NOT_CONNECTED``) and the 503 facade
+    handler (``DEVICE_OFFLINE``): the proxy raises this *before* the request
+    reaches the device to say the device is down — a steady state, not a
+    transient blip, so the delete retry must short-circuit instead of
+    replaying against a device the router already says is offline.
+    """
+    import json as _json
+    return httpx.Response(
+        status_code=status_code,
+        content=_json.dumps(
+            {"detail": {"error": error, "message": "offline", "bot_uuid": "b1"}}
+        ).encode(),
+        request=httpx.Request("POST", "http://fake/"),
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "status_code, error",
+    [
+        pytest.param(502, "MACHINE_OFFLINE", id="502-machine-offline"),
+        pytest.param(502, "MACHINE_NOT_CONNECTED", id="502-machine-not-connected"),
+        pytest.param(503, "DEVICE_OFFLINE", id="503-device-offline"),
+    ],
+)
+async def test_delete_tree_short_circuits_on_structured_offline_5xx(
+    monkeypatch, status_code, error
+):
+    """A steady structured-offline 502/503 never retries — the router says the
+    device is down before the request reached it, so a replay cannot reach a
+    device it already confirmed offline. Single call, ``False``."""
+    _no_remove_backoff(monkeypatch)
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    transport = _make_transport(response=_structured_offline_response(status_code, error))
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+    assert await fs.delete_tree("/dir") is False
+    assert transport.post.call_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "status_code, error",
+    [
+        pytest.param(502, "MACHINE_OFFLINE", id="502-machine-offline"),
+        pytest.param(503, "DEVICE_OFFLINE", id="503-device-offline"),
+    ],
+)
+async def test_delete_file_short_circuits_on_structured_offline_5xx(
+    monkeypatch, status_code, error
+):
+    """``delete_file`` honours the same structured-offline short-circuit."""
+    _no_remove_backoff(monkeypatch)
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    transport = _make_transport(response=_structured_offline_response(status_code, error))
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+    assert await fs.delete_file("/f") is False
+    assert transport.post.call_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status_code", [500, 502, 503, 504])
+async def test_delete_tree_retries_once_on_generic_5xx_then_succeeds(
+    monkeypatch, status_code
+):
+    """A generic (non-offline) 5xx is the transient class the live incident
+    sample belongs to — clear once, the retry clears it → True, 2 calls."""
+    _no_remove_backoff(monkeypatch)
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    transport = _make_transport(
+        side_effect=[_status_response(status_code), _ok_response()]
+    )
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+    assert await fs.delete_tree("/dir") is True
+    assert transport.post.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "status_code, body",
+    [
+        # a 502 with no/empty body or a non-offline code stays transient and retries
+        pytest.param(502, b"", id="502-empty"),
+        pytest.param(503, b"", id="503-empty"),
+        pytest.param(
+            502,
+            b'{"detail": {"error": "BAD_GATEWAY", "message": "upstream gone"}}',
+            id="502-bad-gateway-not-offline-code",
+        ),
+    ],
+)
+async def test_delete_tree_retries_generic_unstructured_5xx(monkeypatch, status_code, body):
+    """A 5xx that does not carry a structured-offline ``detail`` is not a
+    known-steady state — it may be a transient gateway blip (the live-incident
+    class), so it still earns the one bounded retry (→ False here once the
+    retry also fails). 2 calls, not 1."""
+    _no_remove_backoff(monkeypatch)
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    transport = _make_transport(
+        side_effect=[_status_response(status_code, content=body), _status_response(status_code, content=body)]
+    )
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+    assert await fs.delete_tree("/dir") is False
+    assert transport.post.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status_code", [501, 505])
+async def test_delete_tree_does_not_retry_permanent_5xx(monkeypatch, status_code):
+    """Permanent 5xx (``501`` capability-declined, ``505``+) is a steady
+    verdict the replay cannot change — single call, ``False``. The historical
+    ``>= 500`` arm would have wasted one replay on the capability refusal."""
+    _no_remove_backoff(monkeypatch)
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    transport = _make_transport(response=_status_response(status_code))
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+    assert await fs.delete_tree("/dir") is False
+    assert transport.post.call_count == 1
+

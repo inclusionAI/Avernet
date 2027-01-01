@@ -109,6 +109,15 @@ _TRANSIENT_READ_ATTEMPTS = 2
 # class; a server that cannot answer twice in a row still fails with the
 # historical ``False``.
 #
+# The retryable 5xx class is bounded to ``_REMOVE_RETRYABLE_STATUS_CODES``
+# (500/502/503/504): the live incident WAS an HTTP 500, so 500 stays in;
+# 502/503/504 are the rest of the transient gateway/service class. A steady
+# structured-offline 502/503 (``MACHINE_OFFLINE`` / ``MACHINE_NOT_CONNECTED`` /
+# ``DEVICE_OFFLINE`` — see ``_DEVICE_OFFLINE_REMOVE_RESPONSE_CODES``) is not a
+# blip, so it short-circuits to ``False`` before the retry fires instead of
+# replaying a device known to be down, and permanent 5xx (``501``, ``505+``)
+# likewise get no wasted replay.
+#
 # Deviation from the teclaw precedent (#5442, ``_remove_idempotent``), which
 # retries only ``httpx.RequestError`` and replays no status answer: the teclaw
 # incident class was a read *timeout*, while this BaaS incident WAS an HTTP 500
@@ -123,6 +132,34 @@ _TRANSIENT_READ_ATTEMPTS = 2
 # replaying it would either re-run a refused mutation or mask its verdict.
 _REMOVE_MAX_ATTEMPTS = 2
 _REMOVE_RETRY_BACKOFF_SECONDS = 1.0
+
+# The server-error statuses a delete MAY retry once. The live incident the
+# retry exists to absorb was an HTTP 500 (a transient proxy 500 during a
+# sandbox restart), so 500 stays in; 502/503/504 are the rest of the transient
+# 5xx class (gateway/bad-gateway/service-unavailable/gateway-timeout). The
+# permanent 5xx codes do not: ``501 Not Implemented`` is the engine declining
+# the operation for capability reasons (a steady ``CapabilityNotSupported``
+# answer), and the rare 505+ codes are likewise deterministic — replaying a
+# refused mutation cannot change its verdict, so they fail closed at once
+# like the 4xx verdicts. See ``_DEVICE_OFFLINE_REMOVE_RESPONSE_CODES`` for the
+# 502/503 subset that is steady, not transient, and short-circuits before the
+# retry even fires.
+_REMOVE_RETRYABLE_STATUS_CODES = frozenset({500, 502, 503, 504})
+
+# The structured-offline responses secbaas' transparent-proxy ``invoke-http``
+# router raises *before* the request reaches the device — a steady provider
+# state, not a transient blip, so retrying the delete cannot help and only
+# burns the bounded latency budget against the ~60 s gateway cut. They carry
+# a JSON ``detail`` dict whose ``error`` is one of: ``MACHINE_OFFLINE`` /
+# ``MACHINE_NOT_CONNECTED`` (HTTP 502) and ``DEVICE_OFFLINE`` (HTTP 503) —
+# see secbaas ``bot_service/http_router.py``'s ``_device_creation_http_exception``
+# and the 503 facade handler. ``MACHINE_NOT_FOUND`` is a 404 here, not a 5xx,
+# so it is excluded (it travels the fail-closed retry-404 path); a generic /
+# non-structured 502 or 503 (no such body, or a different code) stays
+# transient and keeps its retry — the live-incident-adjacent class.
+_DEVICE_OFFLINE_REMOVE_RESPONSE_CODES = frozenset(
+    {"MACHINE_OFFLINE", "MACHINE_NOT_CONNECTED", "DEVICE_OFFLINE"}
+)
 # The delete retry shares the read path's per-attempt timeout budget: with
 # 2 attempts and a 1.0 s backoff it must likewise stay south of the ~60 s
 # gateway cut in front of these routes (2 × 25 s + 1.0 s + transport overhead
@@ -213,6 +250,35 @@ def _engine_names_the_missing_path(response: httpx.Response) -> bool:
         isinstance(detail, str)
         and bool(detail.strip())
         and detail != _ROUTE_MISS_404_DETAIL
+    )
+
+
+def _is_structured_offline_failure(response: httpx.Response) -> bool:
+    """True when a 5xx body is secbaas' steady structured-offline answer.
+
+    The transparent-proxy ``invoke-http`` router answers a device that is
+    known to be offline/unreachable with a JSON ``HTTPException`` whose
+    ``detail`` dict's ``error`` is one of the provider-offline codes —
+    ``MACHINE_OFFLINE`` / ``MACHINE_NOT_CONNECTED`` (HTTP 502) or
+    ``DEVICE_OFFLINE`` (HTTP 503), per secbaas ``bot_service/http_router.py``
+    — *before* the request reaches the device. That is a steady provider
+    state, not a transient blip: replaying the delete cannot change it, so the
+    delete retry short-circuits to ``False`` instead of burning its bounded
+    latency budget. Anything unparseable, non-JSON, dict-less, or a different
+    code (a generic 502/503, a ``BAD_GATEWAY`` 502 that may be transient)
+    stays out and keeps its one retry — matching the live-incident-adjacent
+    class the retry exists to absorb.
+    """
+    try:
+        payload = response.json()
+    except ValueError:
+        return False
+    if not isinstance(payload, dict):
+        return False
+    detail = payload.get("detail")
+    candidates = (detail, payload) if isinstance(detail, dict) else (payload,)
+    return any(
+        c.get("error") in _DEVICE_OFFLINE_REMOVE_RESPONSE_CODES for c in candidates
     )
 
 
@@ -556,9 +622,20 @@ class BaasDeviceFileSystem(DeviceFileSystem):
         delete to the caller as ``False`` (the HTTP adapters turn that into
         their failure status). A transient failure — transport-level
         (:class:`httpx.RequestError`: timeout, reset, unreachable) or a
-        server-error status (>= 500, the class the live incident observed) —
-        is retried exactly once after a short backoff. Retrying stops there:
-        two transient failures in a row surface ``False`` like before.
+        server-error status in ``_REMOVE_RETRYABLE_STATUS_CODES`` (the 5xx
+        class the live incident observed) — is retried exactly once after a
+        short backoff. Retrying stops there: two transient failures in a row
+        surface ``False`` like before.
+
+        A steady structured-offline 502/503 never gets that retry: secbaas'
+        transparent-proxy ``invoke-http`` router answers
+        ``MACHINE_OFFLINE`` / ``MACHINE_NOT_CONNECTED`` / ``DEVICE_OFFLINE``
+        *before* the request reaches the device, a steady provider state the
+        replay cannot change, so a delete that hits it short-circuits to
+        ``False`` right away instead of burning the latency budget against a
+        device known to be down (``_is_structured_offline_failure``). A
+        permanent 5xx outside the retryable set (``501`` capability-declined,
+        ``505+``) likewise gets no replay.
 
         Status answers are final on the attempt that produced them, with one
         nuance: the retry's 404 is the goal met ONLY when the body is the
@@ -596,7 +673,25 @@ class BaasDeviceFileSystem(DeviceFileSystem):
                     )
                     return True
                 if (
-                    e.response.status_code >= 500
+                    e.response.status_code in (502, 503)
+                    and _is_structured_offline_failure(e.response)
+                ):
+                    # A steady provider-offline answer (not a transient
+                    # blip): the replay cannot reach a device the router
+                    # already says is down, so fail closed at once instead
+                    # of spending the bounded retry against it. Kept at
+                    # WARNING (not ERROR) like the >= 500 retry/abstain
+                    # arms: this is unavailability, not a defect — same
+                    # posture as ``list_dir``'s classified 5xx.
+                    logger.warning(
+                        "[%s.%s] structured device-offline response "
+                        "(HTTP %d) — not retrying: %s",
+                        type(self).__name__, op,
+                        e.response.status_code, e,
+                    )
+                    return False
+                if (
+                    e.response.status_code in _REMOVE_RETRYABLE_STATUS_CODES
                     and attempt + 1 < _REMOVE_MAX_ATTEMPTS
                 ):
                     logger.warning(
