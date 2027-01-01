@@ -546,7 +546,6 @@ class BotRunRequestExecutor:
         chat_metadata: dict[str, str] | None = None,
     ) -> None:
         """流式发送：消费 bot_service.send_message_stream，逐 chunk 写 chunk 表 + ZCache watermark。
-
         200ms 批量窗口合并 delta/agent chunks，stream_flush_max_content_bytes 字节阈值提前 flush，
         相邻同类型事件合并；非 delta/agent（final/error）先 flush 缓冲再立即写入。
         """
@@ -692,9 +691,10 @@ class BotRunRequestExecutor:
         finally:
             if not next_task.done():
                 next_task.cancel()
-
-        # flush 残留 buffer：缓存写已 best-effort，DB 异常才会逸出（→ except Exception → FAILED）
-        _flush_buffers()
+        try:  # 末尾 flush 在 try 之外，其内置 TimeoutError 不应改写成功流为 TIME_OUT → FAILED
+            _flush_buffers()
+        except TimeoutError as e:
+            raise RuntimeError(f"trailing stream flush failed: {e}") from e
 
         tracker.finalize(
             self._repo,

@@ -1115,6 +1115,124 @@ async def test_executor_stream_trailing_flush_cache_error_best_effort(caplog):
     assert warn_watermark, caplog.text
 
 
+async def test_executor_stream_trailing_flush_db_timeout_marks_failed(caplog):
+    """stream 正常结束的末尾 ``_flush_buffers`` 的 DB 写若抛内置 ``TimeoutError``（如
+    socket.timeout），不应被 ``execute()`` 的 ``except TimeoutError`` 误判为 TIME_OUT：
+    末尾 flush 已用 ``try/except`` 包成 ``RuntimeError``，落到 ``except Exception`` 记为
+    FAILED；delta 仅 ``insert_chunk`` 一次。
+    """
+    repo = MagicMock()
+    plugin = MagicMock()
+    selector = MagicMock()
+
+    repo.get_by_run_id.return_value = _run(
+        run_id="r-stream-trailing-flush-db-to",
+        bot_id="bot-1:ent",
+        metadata={"request_type": "chat", "stream": "true"},
+    )
+    plugin.get_binding = AsyncMock(return_value=_binding_data())
+
+    async def _stream_delta_only(*a, **kw):
+        yield StreamChunk(type="delta", content="hi")
+
+    bot_svc = MagicMock()
+    bot_svc.send_message_stream = _stream_delta_only
+    selector.select.return_value = bot_svc
+
+    chunk_repo = MagicMock()
+    # 末尾 flush 写 delta 时 DB 抛内置 TimeoutError（缓存写是 best-effort，不会先抛）
+    chunk_repo.insert_chunk.side_effect = TimeoutError("db write timeout")
+    executor = BotRunRequestExecutor(
+        repo,
+        BotBindingResolver(plugin),
+        selector,
+        chunk_repo,
+        MagicMock(),
+        _api_key_repo(),
+        MagicMock(),
+        stream_flush_interval_seconds=10.0,
+    )
+    with caplog.at_level(logging.DEBUG):
+        await executor.execute(
+            _queue_rec(
+                run_id="r-stream-trailing-flush-db-to",
+                bot_id="bot-1:ent",
+                session_id="sess-tft2",
+            )
+        )
+
+    # 末尾 flush 的 DB 超时落 FAILED，而非 TIME_OUT；流未成功
+    repo.update_error.assert_called()
+    repo.update_timeout.assert_not_called()
+    repo.update_result.assert_not_called()
+    # delta insert 仅尝试一次（末尾 flush 失败即向上抛，不二次 flush）
+    assert chunk_repo.insert_chunk.call_count == 1
+    assert chunk_repo.insert_chunk.call_args[1]["chunk_type"] == "delta"
+
+
+async def test_executor_stream_timeout_mid_flush_insert_failure_no_duplicate():
+    """stream 命令超时分支的 ``_flush_buffers`` 期内若 DB ``insert_chunk`` 抛错（delta
+    已成功落库、之后 agent 写失败），``stream_command_timeout`` 标志位使外层
+    ``except Exception`` 直接 ``raise`` 而不再二次 flush，故 delta 仅 ``insert_chunk``
+    一次（非重复写）；终态仍按命令超时落 ``TIME_OUT``，非 FAILED。
+    """
+    repo = MagicMock()
+    plugin = MagicMock()
+    selector = MagicMock()
+
+    repo.get_by_run_id.return_value = _run(
+        run_id="r-stream-timeout-midflush-fail",
+        bot_id="bot-1:ent",
+        metadata={"request_type": "chat", "stream": "true"},
+    )
+    plugin.get_binding = AsyncMock(return_value=_binding_data())
+
+    async def _stream_delta_agent_then_timeout(*a, **kw):
+        yield StreamChunk(type="delta", content="hi")
+        yield StreamChunk(type="agent", metadata={"k": "v"})
+        raise TimeoutError("Command timeout for mng-xxx")
+
+    bot_svc = MagicMock()
+    bot_svc.send_message_stream = _stream_delta_agent_then_timeout
+    selector.select.return_value = bot_svc
+
+    chunk_repo = MagicMock()
+    # delta 写成功；紧随其后的 agent 写抛 TimeoutError
+    chunk_repo.insert_chunk.side_effect = [
+        None,
+        TimeoutError("db agent insert timeout"),
+    ]
+    executor = BotRunRequestExecutor(
+        repo,
+        BotBindingResolver(plugin),
+        selector,
+        chunk_repo,
+        MagicMock(),
+        _api_key_repo(),
+        MagicMock(),
+        stream_flush_interval_seconds=10.0,
+    )
+    await executor.execute(
+        _queue_rec(
+            run_id="r-stream-timeout-midflush-fail",
+            bot_id="bot-1:ent",
+            session_id="sess-mf",
+        )
+    )
+
+    # delta 仅落库一次；agent 写入失败但未触发二次 flush 重复写 delta
+    delta_inserts = [
+        c
+        for c in chunk_repo.insert_chunk.call_args_list
+        if c[1]["chunk_type"] == "delta"
+    ]
+    assert len(delta_inserts) == 1, chunk_repo.insert_chunk.call_args_list
+    # 命令超时落 TIME_OUT，而非 FAILED
+    repo.update_timeout.assert_called_once()
+    repo.update_error.assert_not_called()
+    repo.update_result.assert_not_called()
+
+
 async def test_executor_stream_cancellation_propagates_uncaught(caplog):
     """stream 超时分类仅针对内置 ``TimeoutError``；调用方取消（``asyncio.CancelledError``，
     属 ``BaseException``）须原样透传，既不被 ``except TimeoutError`` 误记为 TIME_OUT，

@@ -755,6 +755,88 @@ class TestDispatchSendStream:
         assert "attachments" in call_kwargs["meta"]
         assert call_kwargs["meta"]["attachments"][0]["attachment_id"] == "att_1"
 
+    @pytest.mark.asyncio
+    async def test_stream_completed_drains_residual_when_watermark_write_failed(self):
+        """水位 best-effort 写失败的场景：final chunk 的 watermark 未落库，缓存水位停在
+        delta 的 seq；run 翻 COMPLETED 后消费侧应从 DB 兜底读出残留 final 并干净终止，
+        而非挂起到 total timeout 丢掉已落库的输出。
+        """
+        d = _make_dispatcher()
+        # watermark 停在 delta 的 seq：final 的水位 write 失败，缓存不再推进
+        d._cache_plugin.get.return_value = "1:delta"
+        delta_rec = MagicMock()
+        delta_rec.seq = 1
+        delta_rec.chunk_type = "delta"
+        delta_rec.content = "hi"
+        delta_rec.metadata = None
+        final_rec = MagicMock()
+        final_rec.seq = 2
+        final_rec.chunk_type = "final"
+        final_rec.content = "done"
+        final_rec.metadata = None
+        run = MagicMock()
+        run.status = "COMPLETED"
+        d._run_repository.get_by_run_id.return_value = run
+        # 首轮按水位读回 delta；COMPLETED 兜底读回残留 final
+        d._chunk_repository.get_chunks_after.side_effect = [[delta_rec], [final_rec]]
+
+        chunks = []
+        async for c in d.dispatch_send_stream(
+            bot_service=MagicMock(),
+            run_id="run-1",
+            session_id="sess-1",
+            message="hello",
+            binding_info=_make_binding_info(),
+            bot_id="bot-1",
+        ):
+            chunks.append(c)
+
+        # delta 与 final 都已投递，且不在 final 之前喷出 "stream timeout"
+        assert [c.type for c in chunks] == ["delta", "final"]
+        assert chunks[0].content == "hi"
+        assert chunks[1].content == "done"
+        assert d._chunk_repository.get_chunks_after.call_count == 2
+
+    @pytest.mark.asyncio
+    async def test_stream_db_fallback_when_watermark_unavailable(self):
+        """水位全程不可用（缓存抖动/读失败）时，消费侧应限频回查 DB、把已落库的
+        chunks 投递出来并干净终止，而不是空转挂起。
+        """
+        d = _make_dispatcher()
+        d._cache_plugin.get.return_value = None
+        delta_rec = MagicMock()
+        delta_rec.seq = 1
+        delta_rec.chunk_type = "delta"
+        delta_rec.content = "hi"
+        delta_rec.metadata = None
+        final_rec = MagicMock()
+        final_rec.seq = 2
+        final_rec.chunk_type = "final"
+        final_rec.content = "done"
+        final_rec.metadata = None
+        run = MagicMock()
+        run.status = "COMPLETED"
+        d._run_repository.get_by_run_id.return_value = run
+        d._chunk_repository.get_chunks_after.return_value = [delta_rec, final_rec]
+
+        chunks = []
+        async for c in d.dispatch_send_stream(
+            bot_service=MagicMock(),
+            run_id="run-1",
+            session_id="sess-1",
+            message="hello",
+            binding_info=_make_binding_info(),
+            bot_id="bot-1",
+        ):
+            chunks.append(c)
+
+        # 水位缺失期间通过 DB 兜底读到 delta+final 并遇 final 干净终止
+        assert [c.type for c in chunks] == ["delta", "final"]
+        assert all(
+            not (c.type == "error" and "timeout" in (c.content or "").lower())
+            for c in chunks
+        )
+
 
 class TestShouldCleanupChunks:
     def test_no_system_config_service(self):
