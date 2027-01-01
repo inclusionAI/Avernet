@@ -629,6 +629,46 @@ class TestCreateSessionPersistence:
         )
         assert any(r.exc_info is not None for r in records), "traceback preserved"
 
+    def test_persist_mark_running_failure_compensates_to_failed(self, service, caplog):
+        """A mark_running failure after a PENDING row is created compensates to FAILED.
+
+        A PENDING row is counted by the active-session drain read path (no time
+        window), so leaving it PENDING would stall publish drain. A genuine
+        transition failure is surfaced at ERROR with traceback and the row is
+        compensated to FAILED so it no longer counts; metadata is not set because
+        the row is already terminal and downstream markers must no-op.
+        """
+        import logging
+
+        mock_session_svc = MagicMock()
+        mock_session_svc.create_session.return_value = "SESSION-abc123"
+        mock_session_svc.mark_running.side_effect = Exception("DB down")
+
+        metadata = {"tenant": TENANT, "invoker": INVOKER}
+        session_info = _make_session_info(metadata=metadata)
+        conn_info = _make_conn_info()
+
+        with patch.object(service, "_session_service", mock_session_svc):
+            with caplog.at_level(logging.ERROR, logger="core-bot-run"):
+                result = service._persist_session_create(
+                    session_info=session_info,
+                    conn_info=conn_info,
+                )
+        assert result is None
+        mock_session_svc.mark_running.assert_called_once_with("SESSION-abc123")
+        mock_session_svc.mark_failed.assert_called_once_with("SESSION-abc123")
+        assert "baas_session_id" not in session_info.metadata, (
+            "compensated row is terminal; downstream markers must no-op"
+        )
+        records = [
+            r for r in caplog.records if "Failed to mark session RUNNING" in r.message
+        ]
+        assert records, "mark_running failure must be logged at ERROR"
+        assert all(r.levelno == logging.ERROR for r in records), (
+            "genuine transition failure: ERROR"
+        )
+        assert any(r.exc_info is not None for r in records), "traceback preserved"
+
 
 # ==================== TestSendMessage ====================
 

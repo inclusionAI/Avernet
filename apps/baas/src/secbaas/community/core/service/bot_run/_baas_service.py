@@ -1176,17 +1176,8 @@ class BaasBotService(BotService):
         session_info: SessionInfo,
         conn_info: WsConnectionInfo,
     ) -> str | None:
-        """Persist session to baas_bot_session table via DefaultSessionService.
-
-        Requires 'tenant' in metadata (set by router layer). Skips persistence
-        if 'invoker' is missing (internal/testing calls without api_key_prefix).
-
-        Args:
-            session_info: The locally registered SessionInfo.
-            conn_info: The resolved WS connection info (contains device target).
-
-        Returns:
-            The baas_session_id if persisted, None otherwise.
+        """Persist session to baas_bot_session via DefaultSessionService.
+        A mark_running failure after create compensates to FAILED to avoid drain stall.
         """
         metadata = session_info.metadata or {}
         tenant = metadata.get("tenant", "")
@@ -1194,7 +1185,6 @@ class BaasBotService(BotService):
         if not invoker:
             logger.debug("Skipping baas_bot_session persist: no invoker in metadata")
             return None
-
         device_uuid = conn_info.target
         try:
             baas_session_id = self._session_service.create_session(
@@ -1205,20 +1195,6 @@ class BaasBotService(BotService):
                 tenant=tenant,
                 trace_id=metadata.get("trace_id"),
             )
-            self._session_service.mark_running(baas_session_id)
-
-            # Store baas_session_id in metadata for later mark_completed/mark_failed
-            if session_info.metadata is not None:
-                session_info.metadata["baas_session_id"] = baas_session_id
-
-            logger.info(
-                "Persisted session to baas_bot_session: baas_session_id=%s, "
-                "bot_uuid=%s, device_uuid=%s",
-                baas_session_id,
-                session_info.bot_id,
-                device_uuid,
-            )
-            return baas_session_id
         except Exception:
             logger.warning(
                 "Failed to persist session to baas_bot_session: bot_uuid=%s",
@@ -1226,6 +1202,30 @@ class BaasBotService(BotService):
                 exc_info=True,
             )
             return None
+        try:
+            self._session_service.mark_running(baas_session_id)
+        except Exception:
+            logger.error(
+                "Failed to mark session RUNNING after create; "
+                "compensating to FAILED: baas_session_id=%s",
+                baas_session_id,
+                exc_info=True,
+            )
+            try:
+                self._session_service.mark_failed(baas_session_id)
+            except Exception:
+                pass
+            return None
+        if session_info.metadata is not None:
+            session_info.metadata["baas_session_id"] = baas_session_id
+        logger.info(
+            "Persisted session to baas_bot_session: baas_session_id=%s, "
+            "bot_uuid=%s, device_uuid=%s",
+            baas_session_id,
+            session_info.bot_id,
+            device_uuid,
+        )
+        return baas_session_id
 
     def _mark_session_completed(
         self,
