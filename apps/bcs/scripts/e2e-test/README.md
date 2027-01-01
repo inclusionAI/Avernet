@@ -2,8 +2,57 @@
 
 `e2e.sh` runs HTTP/Workbench user journeys against the shared Singlebox stack.
 `../caller_e2e_coverage.sh` and `../oauth_e2e_coverage.sh` run isolated companion
-processes. All producers finish before `../e2e_coverage.sh` aggregates their
-runtime profiles. Unit-test profiles are outside this E2E report.
+processes. All producers — the `e2e.sh` stories plus the four companion
+producers listed below — finish before `../e2e_coverage.sh` aggregates their
+runtime profiles into a single merged report; the changed-line gate measures
+changed production lines against that merged profile. Standalone `cargo test`
+runs that are not wired as companion producers stay outside this report. See
+[Companion producers and aggregation caliber](#companion-producers-and-aggregation-caliber)
+for the boundary between the e2e-reachable and contract-companion calibers.
+
+## Companion producers and aggregation caliber
+
+`e2e_coverage.sh` aggregates four companion producers in addition to the
+`e2e.sh` HTTP/Workbench stories: `caller_e2e_coverage.sh`,
+`oauth_e2e_coverage.sh`, `cell_e2e_coverage.sh` and
+`db_contract_e2e_coverage.sh`. Each is a wired producer (run through
+`ci/companion_coverage.py` in the parallel phase, or invoked directly in the
+standalone flow) that finishes before aggregation and contributes runtime
+coverage of the production code it exercises. They are not standalone
+`cargo test` runs; they are emitted through the production API surface.
+
+The aggregate covers production source only. Every companion's own test
+source is excluded by the `--ignore-filename-regex` filter in
+`e2e_coverage.sh`, so harness code never pads the production totals; only the
+production lines those suites execute are counted.
+
+Two calibers compose the merged changed-line coverage:
+
+- The `e2e.sh` stories and the `caller`, `oauth` and `cell` companions reach
+  production lines through the shared SQLite e2e stack or isolated public
+  surfaces. Their coverage is e2e-reachable.
+- The `db_contract` companion covers database error-contract lines the SQLite
+  e2e stack can never reach through HTTP: MySQL driver error-header parsing
+  (`mysql_async` and mysql CLI shapes, produced only by a real MySQL driver),
+  the file-backed busy-BEGIN `LockWaitTimeoutRolledBack` marker, the
+  session-insert rollback-confirmed retry arm, the directed busy-lock
+  classification, and the bot-store deterministic-rollback branches. These
+  lines are structurally unreachable from any e2e story, so the bcs-db-api
+  error-tests suite (`--lib`) and the conformance / begin-busy / directed
+  integration suites drive them through the production code on purpose. Their
+  runtime coverage is intentionally aggregated — the same companion caliber as
+  `cell_failover` — so the changed-line gate reports the contract lines' real
+  coverage by the contract suites rather than zero.
+
+The contract-companion coverage is reported as part of the merged gate so an
+e2e-unreachable contract line that lacks a passing contract suite surfaces as
+real uncovered, not as silently padded. The singlebox coverage run records the
+merged changed-line percentage in `changed_line_coverage.json`; the contract
+suites' own pass/fail is asserted independently by `ci/companion_coverage.py`.
+The gate owner may calibrate the e2e-reachable-only percentage by extending
+`--changed-skip-regex` to exclude the contract-only production files if a
+separate e2e-reachable caliber is desired; until then the merged caliber is
+the documented contract between this report and the changed-line gate.
 
 ## Bot identity and cleanup
 

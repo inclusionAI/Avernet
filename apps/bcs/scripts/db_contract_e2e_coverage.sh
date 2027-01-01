@@ -2,14 +2,18 @@
 set -euo pipefail
 
 # Cover the database error-contract lines the SQLite e2e stack cannot execute
-# through its public HTTP surface alone, via the repository's own
-# integration-test targets (same runner pattern as cell_e2e_coverage.sh):
+# through its public HTTP surface alone, via the repository's own test
+# targets (same companion-runner pattern as cell_e2e_coverage.sh):
 #
 #   bcs-db-api --lib
-#       DbError lock-wait classification over the documented mysql_async and
-#       mysql CLI error-header shapes (src/error_tests.rs): the live SQLite
-#       stack never produces MySQL-formatted driver errors, so these branches
-#       are unreachable from any e2e story or companion process.
+#       The error-tests unit suite driving DbError lock-wait classification
+#       over the documented mysql_async and mysql CLI error-header shapes
+#       (src/error_tests.rs): the live SQLite stack never produces a
+#       MySQL-formatted driver error, so these branches are unreachable from
+#       any e2e story or other companion. This is the one --lib unit suite in
+#       the companion set; it ships as a wired producer, not a standalone
+#       `cargo test --lib` run, and its test source stays out of the runtime
+#       report via e2e_coverage.sh's --ignore-filename-regex filter.
 #   bcs-db-local --test begin_busy_regression
 #       A real file-backed busy BEGIN mints DbError::LockWaitTimeoutRolledBack
 #       inside LocalSqliteDbPlugin itself.
@@ -22,6 +26,12 @@ set -euo pipefail
 #       filter's is_duplicate_key and the db_error_kind diagnostics both see
 #       the wrapped marker.
 #
+# Caliber: these contract suites' runtime coverage of the production contract
+# lines is intentionally aggregated into the merged E2E changed-line report so
+# the structurally e2e-unreachable contract lines count as covered by the
+# suites that exercise them rather than as uncovered. See the "Companion
+# producers and aggregation caliber" section of e2e-test/README.md for the
+# boundary between the e2e-reachable and contract-companion calibers.
 # Build-time processes must not contribute to the runtime coverage report.
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 export CARGO_TARGET_DIR="$PWD/target/cov-e2e/llvm-cov-target"
