@@ -239,3 +239,53 @@ def test_get_bot_log_response_false_transport_is_sanitized(baas_service, caplog)
         for r in caplog.records
     )
     assert not any(r.levelno >= logging.ERROR for r in caplog.records)
+
+
+def test_get_bot_500_non_html_body_not_logged(baas_service, http, caplog):
+    """A non-HTML 5xx body is not logged any more than an HTML one.
+
+    The 5xx branch logs only ``status`` + ``is_html`` flag and never the raw
+    response body, so a 500 with a non-HTML JSON body must not surface in the
+    log line or the raised message, while still classifying as transient at
+    WARNING (no ERROR). The redaction is body-agnostic, so anything in the
+    upstream body — diagnostic markers or otherwise — stays out of the log.
+    """
+    gateway_body = (
+        '{"trace_tag":"trace-bb-3322-cc","detail":"upstream-blip-9X","repeat":3}'
+    )
+    http.set_response("get", _err_resp(500, gateway_body))
+
+    with caplog.at_level(logging.INFO):
+        with pytest.raises(BaasTransientServiceError, match="500") as caught:
+            baas_service.get_bot("bot-uuid-001")
+
+    # No raw body content leaks into the raised message.
+    assert "upstream-blip-9X" not in str(caught.value)
+    assert "trace-bb-3322-cc" not in str(caught.value)
+    # No raw body content is echoed into the log line.
+    assert "upstream-blip-9X" not in caplog.text
+    assert "trace-bb-3322-cc" not in caplog.text
+    # Logged at WARNING (transient), never ERROR.
+    assert not any(r.levelno >= logging.ERROR for r in caplog.records)
+
+
+def test_get_bot_transient_is_caught_by_base_error_handler(baas_service, http, caplog):
+    """Legacy ``except BaasServiceError`` callers still catch the new subclass.
+
+    ``BaasTransientServiceError`` subclasses ``BaasServiceError``, so an
+    existing call site that handles the generic error keeps working unchanged
+    when a gateway 5xx now resolves to the transient type — caller compatibility.
+    """
+    http.set_response("get", _err_resp(502, "<html>502 Bad Gateway</html>"))
+
+    with caplog.at_level(logging.INFO):
+        caught: BaasServiceError | None = None
+        try:
+            baas_service.get_bot("bot-uuid-001")
+        except BaasServiceError as exc:  # legacy generic handler, unchanged.
+            caught = exc
+
+    assert isinstance(caught, BaasTransientServiceError)
+    assert isinstance(caught, BaasServiceError)
+    assert not any(r.levelno >= logging.ERROR for r in caplog.records)
+
