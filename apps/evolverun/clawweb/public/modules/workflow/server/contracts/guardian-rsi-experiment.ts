@@ -62,6 +62,63 @@ export type GuardianExperimentReferences = {
   truncated: boolean;
 };
 
+export type GuardianExperimentExportFormat = "json" | "csv" | "manifest" | "config";
+
+export type GuardianExperimentConfig = {
+  source: "derived-contract";
+  recorded: false;
+  contractVersion: "guardian-rsi-experiment/v1";
+  scope: GuardianRsiExperimentView["scope"];
+  arms: readonly GuardianExperimentArm[];
+  armField: "episode.evidence.experimentArm";
+  explicitPairKeyField: "episode.evidence.pairKey";
+  defaultPairKey: "workflow-flow-run-node-failure-signature";
+  outcome: "settled resolution rescued vs failed";
+  confidenceLevel: 0.95;
+  note: string;
+};
+
+export type GuardianExperimentArtifactManifestEntry = {
+  ref: string;
+  kind: "artifact-ref";
+};
+
+export type GuardianExperimentArtifactManifest = {
+  contractVersion: "guardian-rsi-artifact-manifest/v1";
+  readOnly: true;
+  truncated: boolean;
+  artifacts: GuardianExperimentArtifactManifestEntry[];
+};
+
+export type GuardianExperimentExportEpisode = {
+  episodeId: string;
+  workflowId: string;
+  flowId: string;
+  runId: string | null;
+  nodeId: string;
+  createdAt: number;
+  phase: GuardianRepairEpisode["phase"];
+  resolution: GuardianRepairEpisode["resolution"];
+  arm: GuardianExperimentArm | null;
+  applied: boolean;
+  succeeded: boolean;
+  artifactRefs: string[];
+  traceRefs: string[];
+  detailPath: string;
+};
+
+export type GuardianRsiEvidencePackage = {
+  contractVersion: "guardian-rsi-evidence-package/v1";
+  readOnly: true;
+  deterministic: true;
+  generatedAt: number;
+  scope: GuardianRsiExperimentView["scope"];
+  experiment: GuardianRsiExperimentView;
+  experimentConfig: GuardianExperimentConfig;
+  artifactManifest: GuardianExperimentArtifactManifest;
+  episodes: GuardianExperimentExportEpisode[];
+};
+
 export type GuardianRsiExperimentView = {
   contractVersion: "guardian-rsi-experiment/v1";
   readOnly: true;

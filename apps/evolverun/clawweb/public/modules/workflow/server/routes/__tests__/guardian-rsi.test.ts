@@ -154,6 +154,34 @@ describe("Workflow Guardian RSI routes", () => {
     expect((await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", { ...baseEpisode(), source: "other" })).status).toBe(400);
   });
 
+  it("accepts bounded experiment evidence and rejects unsafe references", async () => {
+    const accepted = await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", baseEpisode({
+      episodeId: "experiment-evidence",
+      evidence: {
+        experimentArm: "candidate",
+        pairKey: "wf-1|flow-1|node-1|timeout",
+        artifactRefs: ["artifact://episode/1", "artifact://episode/1"],
+        traceRefs: ["trace-1"],
+      },
+    }));
+    expect(accepted.status).toBe(201);
+    const row = await db.query<{ evidence_json: string }>("SELECT evidence_json FROM workflow_healing_outcomes WHERE event_key = ?", ["experiment-evidence"]);
+    expect(JSON.parse(row[0]!.evidence_json)).toMatchObject({
+      evidence: {
+        experimentArm: "candidate",
+        pairKey: "wf-1|flow-1|node-1|timeout",
+        artifactRefs: ["artifact://episode/1"],
+        traceRefs: ["trace-1"],
+      },
+    });
+
+    const rejected = await request("/api/internal/workflows/guardian-rsi/repair-episodes", "POST", baseEpisode({
+      episodeId: "experiment-evidence-invalid",
+      evidence: { experimentArm: "unknown", artifactRefs: ["\u0000bad"] } as never,
+    }));
+    expect(rejected.status).toBe(400);
+  });
+
   it("serves workflow-scoped statistics and recent episodes", async () => {
     const episodes = [
       baseEpisode({ episodeId: "rescued", workflowId: "wf-a", flowId: "flow-a", createdAt: 1_700_000_001_000 }),

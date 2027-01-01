@@ -17,4 +17,9 @@ describe('Guardian RSI Experiment View API', () => {
     await guardianRsiExperimentApi.get({ scope: 'all' })
     expect(fetchJson).toHaveBeenLastCalledWith('/api/workflows/guardian-rsi/experiments?scope=all')
   })
+
+  it('builds export URLs without changing the workflow or global scope', () => {
+    expect(guardianRsiExperimentApi.exportUrl({ workflowId: 'wf/1', format: 'csv', fromMs: 10 })).toBe('/api/workflows/wf%2F1/guardian-rsi/experiments/export?format=csv&fromMs=10')
+    expect(guardianRsiExperimentApi.exportUrl({ scope: 'all', format: 'manifest' })).toBe('/api/workflows/guardian-rsi/experiments/export?format=manifest&scope=all')
+  })
 })

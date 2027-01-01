@@ -4,6 +4,11 @@ import type { BotWorkflowPermissionRepository } from "@avernet/clawweb-shared/se
 import { requireWorkflowAccess } from "@avernet/clawweb-shared/server/services/workflow-access";
 import { GuardianRsiRepository } from "../repositories/guardian-rsi-repository.js";
 import { buildGuardianRsiExperimentView } from "../services/guardian-rsi-experiment-view.js";
+import {
+  buildGuardianRsiEvidencePackage,
+  renderGuardianRsiEvidenceCsv,
+} from "../services/guardian-rsi-evidence-export.js";
+import type { GuardianExperimentExportFormat } from "../contracts/guardian-rsi-experiment.js";
 
 function textOrNull(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -47,30 +52,51 @@ function detailPath(workflowId: string | null, episodeId: string): string {
     : `/api/workflows/guardian-rsi/episodes/${encodedEpisodeId}?scope=all`;
 }
 
-async function experiment(
+const MAX_EXPERIMENT_EPISODES = 200;
+
+type ExperimentLoad = {
+  view: ReturnType<typeof buildGuardianRsiExperimentView>;
+  episodes: Awaited<ReturnType<GuardianRsiRepository["listRepairEpisodes"]>>["rows"];
+};
+
+async function loadExperiment(
   repo: GuardianRsiRepository | null,
   req: Request,
   res: Response,
   workflowId: string | null,
   botPermRepo: BotWorkflowPermissionRepository | null,
-): Promise<void> {
+): Promise<ExperimentLoad | null> {
   if (!repo) {
     res.status(503).json({ error: "Service Unavailable", message: "Guardian RSI repository not configured" });
-    return;
+    return null;
   }
-  if (!await requireReadAccess(req, res, botPermRepo, workflowId)) return;
+  if (!await requireReadAccess(req, res, botPermRepo, workflowId)) return null;
   const fromMs = parseNonNegativeInteger(req.query.fromMs);
   const toMs = parseNonNegativeInteger(req.query.toMs);
   if (fromMs === null || toMs === null) {
     res.status(400).json({ error: "Bad Request", message: "fromMs and toMs must be non-negative integers" });
-    return;
+    return null;
   }
   try {
     const query = { workflowId, ...(fromMs === undefined ? {} : { fromMs }), ...(toMs === undefined ? {} : { toMs }) };
     const [stats, listed] = await Promise.all([
       repo.getRepairEpisodeStats(query),
-      repo.listRepairEpisodes({ ...query, limit: 200, offset: 0 }),
+      repo.listRepairEpisodes({ ...query, limit: MAX_EXPERIMENT_EPISODES, offset: 0 }),
     ]);
+    if (listed.total > MAX_EXPERIMENT_EPISODES) {
+      res.status(413).json({
+        error: "Payload Too Large",
+        message: `Guardian RSI evidence scope contains ${listed.total} episodes; narrow the time range to at most ${MAX_EXPERIMENT_EPISODES} episodes`,
+      });
+      return null;
+    }
+    if (listed.total !== listed.rows.length || stats.total !== listed.total) {
+      res.status(409).json({
+        error: "Conflict",
+        message: "Guardian RSI evidence changed while the bounded snapshot was being read; retry the request",
+      });
+      return null;
+    }
     const view = buildGuardianRsiExperimentView({
       stats,
       episodes: listed.rows,
@@ -78,12 +104,61 @@ async function experiment(
       fromMs,
       toMs,
       detailPath: episode => detailPath(workflowId, episode.episodeId),
-      truncated: listed.total > listed.rows.length,
+      truncated: false,
     });
-    res.json({ experiment: view });
+    return { view, episodes: listed.rows };
   } catch (error) {
     res.status(500).json({ error: "Internal Server Error", message: error instanceof Error ? error.message : String(error) });
+    return null;
   }
+}
+
+async function experiment(
+  repo: GuardianRsiRepository | null,
+  req: Request,
+  res: Response,
+  workflowId: string | null,
+  botPermRepo: BotWorkflowPermissionRepository | null,
+): Promise<void> {
+  const loaded = await loadExperiment(repo, req, res, workflowId, botPermRepo);
+  if (loaded) res.json({ experiment: loaded.view });
+}
+
+function exportFormat(value: unknown): GuardianExperimentExportFormat | null {
+  return value === undefined || value === "json" ? "json"
+    : value === "csv" || value === "manifest" || value === "config" ? value
+      : null;
+}
+
+async function exportExperiment(
+  repo: GuardianRsiRepository | null,
+  req: Request,
+  res: Response,
+  workflowId: string | null,
+  botPermRepo: BotWorkflowPermissionRepository | null,
+): Promise<void> {
+  const format = exportFormat(req.query.format);
+  if (!format) {
+    res.status(400).json({ error: "Bad Request", message: "format must be json, csv, manifest, or config" });
+    return;
+  }
+  const loaded = await loadExperiment(repo, req, res, workflowId, botPermRepo);
+  if (!loaded) return;
+  const pkg = buildGuardianRsiEvidencePackage({
+    view: loaded.view,
+    episodes: loaded.episodes,
+    detailPath: episode => detailPath(workflowId, episode.episodeId),
+  });
+  if (format === "csv") {
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", 'attachment; filename="guardian-rsi-experiment.csv"');
+    res.send(renderGuardianRsiEvidenceCsv(pkg));
+    return;
+  }
+  const body = format === "manifest" ? pkg.artifactManifest : format === "config" ? pkg.experimentConfig : pkg;
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="guardian-rsi-experiment-${format}.json"`);
+  res.send(JSON.stringify(body));
 }
 
 export function createGuardianRsiExperimentRouter(
@@ -91,8 +166,14 @@ export function createGuardianRsiExperimentRouter(
   botPermRepo: BotWorkflowPermissionRepository | null = null,
 ): Router {
   const router = Router();
+  router.get("/guardian-rsi/experiments/export", asyncHandler(async (req, res) => {
+    await exportExperiment(repo, req, res, null, botPermRepo);
+  }));
   router.get("/guardian-rsi/experiments", asyncHandler(async (req, res) => {
     await experiment(repo, req, res, null, botPermRepo);
+  }));
+  router.get("/:workflowId/guardian-rsi/experiments/export", asyncHandler(async (req, res) => {
+    await exportExperiment(repo, req, res, String(req.params.workflowId), botPermRepo);
   }));
   router.get("/:workflowId/guardian-rsi/experiments", asyncHandler(async (req, res) => {
     await experiment(repo, req, res, String(req.params.workflowId), botPermRepo);

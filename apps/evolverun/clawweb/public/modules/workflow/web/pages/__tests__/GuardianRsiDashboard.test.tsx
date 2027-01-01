@@ -5,8 +5,14 @@ import { act, cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
 
 const guardianRsiApi = vi.hoisted(() => ({ getStats: vi.fn(), getMechanisms: vi.fn(), listEpisodes: vi.fn(), getEpisode: vi.fn() }))
+const guardianRsiExperimentApi = vi.hoisted(() => ({ get: vi.fn(), exportUrl: vi.fn() }))
 vi.mock('../../api/guardian-rsi', () => ({ guardianRsiApi }))
-beforeEach(() => { guardianRsiApi.getMechanisms.mockResolvedValue({ mechanisms: [] }) })
+vi.mock('../../api/guardian-rsi-experiment', () => ({ guardianRsiExperimentApi }))
+beforeEach(() => {
+  guardianRsiApi.getMechanisms.mockResolvedValue({ mechanisms: [] })
+  guardianRsiExperimentApi.get.mockRejectedValue(new Error('experiment export unavailable'))
+  guardianRsiExperimentApi.exportUrl.mockImplementation(({ format }: { format: string }) => `/export?format=${format}`)
+})
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals() })
 
 it('renders the mechanism version and status from the protected registry read', async () => {

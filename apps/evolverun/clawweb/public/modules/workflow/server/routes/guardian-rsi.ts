@@ -14,6 +14,7 @@ import type {
   GuardianRepairEpisodePhase,
   GuardianRepairEpisodeResolution,
   GuardianRepairEpisodeScope,
+  GuardianRepairEpisodeExperimentArm,
 } from "../contracts/guardian-rsi.js";
 import { GUARDIAN_RSI_IDENTIFIER_MAX_LENGTH } from "../contracts/guardian-rsi.js";
 
@@ -23,6 +24,9 @@ const scopes = new Set<GuardianRepairEpisodeScope>(["attempt", "run", "workflow"
 const failureModes = new Set(["timeout", "tool-not-found", "output-contract", "param-type-mismatch", "prompt-ambiguity", "other"]);
 const actions = new Set(["patch-prompt", "adjust-params", "adjust-timeout", "skip-retry", "retry-as-is", "retry"]);
 const analysisStatuses = new Set(["succeeded", "failed", "timed-out", "cancelled", "invalid-response"]);
+const experimentArms = new Set<GuardianRepairEpisodeExperimentArm>(["baseline", "candidate", "holdout"]);
+const MAX_EVIDENCE_REF_LENGTH = 512;
+const MAX_EVIDENCE_REFS = 16;
 
 function textOrNull(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -141,10 +145,39 @@ export function parseGuardianRepairEpisodePayload(value: unknown): { episode?: G
     if (raw.errorClass !== undefined && typeof raw.errorClass !== "string") return { error: "invalid evidence.errorClass" };
     if (raw.failureReason !== undefined && typeof raw.failureReason !== "string") return { error: "invalid evidence.failureReason" };
     if (raw.rescueAttempt !== undefined && typeof raw.rescueAttempt !== "boolean") return { error: "invalid evidence.rescueAttempt" };
+    if (raw.experimentArm !== undefined && (typeof raw.experimentArm !== "string" || !experimentArms.has(raw.experimentArm as GuardianRepairEpisodeExperimentArm))) {
+      return { error: "invalid evidence.experimentArm" };
+    }
+    const parseRefs = (field: "artifactRefs" | "traceRefs"): string[] | null => {
+      const value = raw[field];
+      if (value === undefined) return [];
+      if (!Array.isArray(value) || value.length > MAX_EVIDENCE_REFS) return null;
+      const refs = value.map(item => {
+        if (typeof item !== "string") return null;
+        const trimmed = item.trim();
+        return trimmed && trimmed.length <= MAX_EVIDENCE_REF_LENGTH && !/[\u0000-\u001f\u007f]/.test(trimmed) ? trimmed : null;
+      });
+      if (refs.some(ref => ref === null)) return null;
+      return [...new Set(refs as string[])];
+    };
+    const artifactRefs = parseRefs("artifactRefs");
+    const traceRefs = parseRefs("traceRefs");
+    const pairKey = raw.pairKey === undefined
+      ? undefined
+      : typeof raw.pairKey === "string" && raw.pairKey.trim() && raw.pairKey.trim().length <= MAX_EVIDENCE_REF_LENGTH && !/[\u0000-\u001f\u007f]/.test(raw.pairKey)
+        ? raw.pairKey.trim()
+        : null;
+    if (artifactRefs === null) return { error: "invalid evidence.artifactRefs" };
+    if (traceRefs === null) return { error: "invalid evidence.traceRefs" };
+    if (pairKey === null) return { error: "invalid evidence.pairKey" };
     evidence = {
       ...(typeof raw.errorClass === "string" ? { errorClass: raw.errorClass.slice(0, 255) } : {}),
       ...(typeof raw.failureReason === "string" ? { failureReason: raw.failureReason.slice(0, 2000) } : {}),
       ...(typeof raw.rescueAttempt === "boolean" ? { rescueAttempt: raw.rescueAttempt } : {}),
+      ...(experimentArms.has(raw.experimentArm as GuardianRepairEpisodeExperimentArm) ? { experimentArm: raw.experimentArm as GuardianRepairEpisodeExperimentArm } : {}),
+      ...(pairKey ? { pairKey } : {}),
+      ...(artifactRefs.length > 0 ? { artifactRefs } : {}),
+      ...(traceRefs.length > 0 ? { traceRefs } : {}),
     };
   }
 

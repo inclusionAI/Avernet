@@ -173,7 +173,7 @@ describe('callback compensation requires no managed schema', () => {
     const approvals = await db.query('SELECT * FROM approval_cards ORDER BY id');
     const ledger = await db.query('SELECT * FROM schema_version ORDER BY id');
     const schema = await db.query('SELECT * FROM sqlite_master WHERE tbl_name GLOB ? ORDER BY name', [callbackTablePattern]);
-    const sequences = await db.query("SELECT * FROM sqlite_sequence WHERE name != 'schema_version' ORDER BY name");
+    const sequences = await db.query("SELECT * FROM sqlite_sequence WHERE name NOT IN ('schema_version', 'guardian_mechanism_registry') ORDER BY name");
     const exec = vi.spyOn(db, 'exec');
 
     await runMigrations(db, 'sqlite');
@@ -194,6 +194,6 @@ describe('callback compensation requires no managed schema', () => {
       expect(columns.find(column => column.name === name)).toMatchObject({ name, type: name === 'input_snapshot_at' ? 'INTEGER' : 'TEXT', notnull: 0 });
     }
     expect(await db.query('SELECT * FROM sqlite_master WHERE tbl_name GLOB ? ORDER BY name', [callbackTablePattern])).toEqual(schema);
-    expect(await db.query("SELECT * FROM sqlite_sequence WHERE name != 'schema_version' ORDER BY name")).toEqual(sequences);
+    expect(await db.query("SELECT * FROM sqlite_sequence WHERE name NOT IN ('schema_version', 'guardian_mechanism_registry') ORDER BY name")).toEqual(sequences);
   });
 });

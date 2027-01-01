@@ -1,7 +1,7 @@
 import { fetchJson } from '@avernet/clawweb-shared/web/api/client'
-import type { GuardianRsiExperimentView } from '../../server/contracts/guardian-rsi-experiment.js'
+import type { GuardianRsiExperimentView, GuardianExperimentExportFormat, GuardianRsiEvidencePackage } from '../../server/contracts/guardian-rsi-experiment.js'
 
-export type { GuardianRsiExperimentView }
+export type { GuardianRsiExperimentView, GuardianExperimentExportFormat, GuardianRsiEvidencePackage }
 
 type GuardianRsiExperimentQuery = {
   workflowId?: string
@@ -27,5 +27,12 @@ function path(params: GuardianRsiExperimentQuery): string {
 export const guardianRsiExperimentApi = {
   get(params: GuardianRsiExperimentQuery = {}): Promise<{ experiment: GuardianRsiExperimentView }> {
     return fetchJson(path(params))
+  },
+  exportUrl(params: GuardianRsiExperimentQuery & { format?: GuardianExperimentExportFormat } = {}): string {
+    const { format, ...query } = params
+    const suffix = format ? `export?format=${encodeURIComponent(format)}${queryString(query).replace(/^\?/, '&')}` : `export${queryString(query)}`
+    return query.workflowId
+      ? `/api/workflows/${encodeURIComponent(query.workflowId)}/guardian-rsi/experiments/${suffix}`
+      : `/api/workflows/guardian-rsi/experiments/${suffix}`
   },
 }

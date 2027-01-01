@@ -27,7 +27,7 @@ type EpisodeWithMetadata = {
 
 const Z95 = 1.96;
 
-function asExperimentEvidence(episode: GuardianRepairEpisode): ExperimentEvidence {
+export function asGuardianExperimentEvidence(episode: GuardianRepairEpisode): ExperimentEvidence {
   const raw = episode.evidence as unknown;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
   const value = raw as Record<string, unknown>;
@@ -151,7 +151,7 @@ function pairedComparison(entries: EpisodeWithMetadata[]): GuardianExperimentPai
 
 export function buildGuardianRsiExperimentView(input: GuardianRsiExperimentBuildInput): GuardianRsiExperimentView {
   const entries = input.episodes.map((episode): EpisodeWithMetadata => {
-    const evidence = asExperimentEvidence(episode);
+    const evidence = asGuardianExperimentEvidence(episode);
     return {
       episode,
       arm: evidence.experimentArm ?? null,

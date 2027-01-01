@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { guardianRsiApi, type GuardianRepairEpisode as RepairEpisode, type GuardianRepairEpisodeStats as RepairEpisodeStats, type GuardianRepairEpisodeDetail, type GuardianMechanismRevision } from '../api/guardian-rsi'
+import GuardianRsiExperimentPaperView from '../components/GuardianRsiExperimentPaperView'
 
 function percent(value: number): string {
   return `${(value * 100).toFixed(1)}%`
@@ -165,6 +166,8 @@ export default function GuardianRsiDashboard(props: GuardianRsiDashboardProps = 
         {mechanisms.length === 0 && <p className="text-sm text-gray-500">当前范围尚未注册 Guardian mechanism。</p>}
       </div>
     </section>}
+
+    <GuardianRsiExperimentPaperView workflowId={workflowId} globalMode={globalMode} />
 
     {stats && <>
       <section className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

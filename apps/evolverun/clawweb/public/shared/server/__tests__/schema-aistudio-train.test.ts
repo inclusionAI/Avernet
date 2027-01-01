@@ -18,6 +18,7 @@ import { workflowBindingMigrations } from '../schema-workflow-binding.js';
 import { readFileSync } from 'node:fs';
 import { SqliteDatabase } from '../db/sqlite-database.js';
 import { runMigrations, allMigrations } from '../db.js';
+import { guardianRsiMigrations } from '../schema-guardian-rsi.js';
 
 describe('AIStudio schema migration', () => {
   it('uses the next free migration after all latest-dev registrations through 154 and is registered in the runner', () => {
@@ -60,6 +61,11 @@ describe('AIStudio schema migration', () => {
       for (const migration of recoveryScheduleMigrations) await migration.migrate!(db);
       for (const ddl of workflowBindingMigrations.flatMap(m => m.sql)) await db.exec(db.dialect.renderDdl(ddl));
       for (const ddl of recoveryPlanObservationMigration.sql) await db.exec(db.dialect.renderDdl(ddl));
+      // Provision the current Guardian RSI registry before taking the no-DDL
+      // snapshot. The test is about retired AIStudio IDs; newer additive
+      // migrations must already exist so they cannot look like side effects of
+      // replaying the retired registrations.
+      for (const ddl of guardianRsiMigrations[1].sql) await db.exec(db.dialect.renderDdl(ddl));
       const schema=raw.prepare('SELECT * FROM sqlite_master ORDER BY name').all();
       await runMigrations(db,'sqlite');
       expect(raw.prepare('SELECT MAX(version) AS v FROM schema_version').get()).toEqual({v:Math.max(...allMigrations.map(m => m.version))});
@@ -104,6 +110,11 @@ describe('AIStudio schema migration', () => {
       for (const migration of recoveryScheduleMigrations) await migration.migrate!(db);
       for (const ddl of workflowBindingMigrations.flatMap(m => m.sql)) await db.exec(db.dialect.renderDdl(ddl));
       for (const ddl of recoveryPlanObservationMigration.sql) await db.exec(db.dialect.renderDdl(ddl));
+      // Provision the current Guardian RSI registry before taking the no-DDL
+      // snapshot. The test is about retired AIStudio IDs; newer additive
+      // migrations must already exist so they cannot look like side effects of
+      // replaying the retired registrations.
+      for (const ddl of guardianRsiMigrations[1].sql) await db.exec(db.dialect.renderDdl(ddl));
       const schema=raw.prepare('SELECT * FROM sqlite_master ORDER BY name').all();
       const ledger=raw.prepare('SELECT * FROM schema_version ORDER BY id').all();
       await runMigrations(db,'sqlite');

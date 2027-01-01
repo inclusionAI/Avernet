@@ -5,10 +5,16 @@ export type GuardianRepairEpisodeScope = "attempt" | "run" | "workflow";
 /** MySQL healing-outcomes.workflow_id/node_id columns are VARCHAR(190). */
 export const GUARDIAN_RSI_IDENTIFIER_MAX_LENGTH = 190;
 
+export type GuardianRepairEpisodeExperimentArm = "baseline" | "candidate" | "holdout";
+
 export type GuardianRepairEpisodeEvidence = {
   errorClass?: string;
   rescueAttempt?: boolean;
   failureReason?: string;
+  experimentArm?: GuardianRepairEpisodeExperimentArm;
+  pairKey?: string;
+  artifactRefs?: string[];
+  traceRefs?: string[];
 };
 
 /** Redacted, append-only evidence for one ClawMind Guardian decision and outcome. */

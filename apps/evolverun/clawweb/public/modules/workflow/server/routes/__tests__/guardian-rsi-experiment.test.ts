@@ -86,4 +86,41 @@ describe("Guardian RSI Experiment View route", () => {
     expect((await request("/api/workflows/guardian-rsi/experiments?scope=all")).status).toBe(403);
     expect((await request("/api/workflows/guardian-rsi/experiments?scope=all", { "X-Test-Admin": "true" })).status).toBe(200);
   });
+
+  it("exports JSON, CSV, manifest, and config through the same read scope", async () => {
+    const json = await request("/api/workflows/wf-1/guardian-rsi/experiments/export?format=json", { "X-User-Id": "viewer" });
+    expect(json.status).toBe(200);
+    expect(json.headers.get("content-disposition")).toContain("guardian-rsi-experiment-json.json");
+    expect((await json.json()).experimentConfig).toMatchObject({ recorded: false, source: "derived-contract" });
+
+    const csv = await request("/api/workflows/wf-1/guardian-rsi/experiments/export?format=csv", { "X-User-Id": "viewer" });
+    expect(csv.status).toBe(200);
+    expect(csv.headers.get("content-type")).toContain("text/csv");
+    expect((await csv.text()).split("\n")[0]).toContain("rowType,arm,episodeId,workflowId,flowId");
+
+    const manifest = await request("/api/workflows/wf-1/guardian-rsi/experiments/export?format=manifest", { "X-User-Id": "viewer" });
+    expect((await manifest.json()).artifacts).toEqual([{ ref: "sha256:candidate", kind: "artifact-ref" }]);
+
+    const config = await request("/api/workflows/wf-1/guardian-rsi/experiments/export?format=config", { "X-User-Id": "viewer" });
+    expect((await config.json()).scope).toEqual({ workflowId: "wf-1", fromMs: null, toMs: null });
+  });
+
+  it("does not bypass global admin scope for exports", async () => {
+    expect((await request("/api/workflows/guardian-rsi/experiments/export?format=json&scope=all")).status).toBe(403);
+    expect((await request("/api/workflows/guardian-rsi/experiments/export?format=unknown&scope=all", { "X-Test-Admin": "true" })).status).toBe(400);
+  });
+
+  it("fails closed when a bounded evidence snapshot exceeds the supported limit", async () => {
+    for (let index = 0; index < 199; index += 1) {
+      await new GuardianRsiRepository(db).recordRepairEpisode(episode({
+        episodeId: `extra-${index}`,
+        flowId: `flow-${index}`,
+        createdAt: 1_700_000_000_000 + index + 1,
+        evidence: { experimentArm: "candidate" } as never,
+      }));
+    }
+    const response = await request("/api/workflows/wf-1/guardian-rsi/experiments", { "X-User-Id": "viewer" });
+    expect(response.status).toBe(413);
+    expect(await response.json()).toMatchObject({ error: "Payload Too Large" });
+  });
 });
