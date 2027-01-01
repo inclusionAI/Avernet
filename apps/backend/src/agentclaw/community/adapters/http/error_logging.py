@@ -44,6 +44,10 @@ from starlette.requests import HTTPConnection
 from starlette.responses import Response
 
 from agentclaw.community.core.acli_clis.errors import AcliEngineUnsupportedError
+from agentclaw.community.core.devices.services.device_context import (
+    DeviceConnectionUnavailableError,
+    DeviceOfflineError,
+)
 from agentclaw.community.log import get_logger
 
 logger = get_logger()
@@ -329,20 +333,52 @@ def _route_path(request: Request) -> str:
 # gap an operator should see and fix, not a per-bot property.
 _CAPABILITY_REFUSAL_ERRORS: tuple[type[BaseException], ...] = (AcliEngineUnsupportedError,)
 
+# Provider-confirmed device-unavailability states — a deterministic, expected,
+# self-healing lifecycle of the downstream device, not a server malfunction. The
+# ``DeviceOfflineError`` contract is "BaaS answered 404/503 with
+# ``detail.error=NO_ACTIVE_DEVICES``" (``BaasConnInfoBuilder``); the
+# ``DeviceConnectionUnavailableError`` contract is a transient provider
+# connection failure (BaaS 5xx / transport timeout / runtime-binding race) with
+# unknown device state. Both are 5xx on the wire (mapped upstream-dependency
+# 502 in ``ENVELOPE_ERRORS``), but logging either at ``error`` floods the
+# CDO alarm/ticket pipeline with one ``[Public 502]`` line per request for a
+# state the operator cannot act on per-request — the exact noise the
+# 2026-11-26 engine-config classification carved out of ``bot_management``
+# (``except DeviceOfflineError: logger.info``, ``except
+# DeviceConnectionUnavailableError: logger.warning``), and that the legacy
+# ``resources/file_router`` and ``channel`` router reframe to a retryable 503.
+# This seam is the shared public-surface grading point, so grading the device
+# states down here — not at each route — keeps that contract uniform whether
+# the error was raised in the handler or in a dependency, matching the existing
+# capability-refusal carve-out. The traceback still ships (``log_public_error``
+# logs at ``warning`` with ``exc_info``), so the state stays observable; only
+# the operator-paging level is removed, not the diagnosis.
+_DEVICE_UNAVAILABLE_ERRORS: tuple[type[BaseException], ...] = (
+    DeviceOfflineError,
+    DeviceConnectionUnavailableError,
+)
+
 
 def is_public_server_error(exc: BaseException, status: int) -> bool:
     """Whether a mapped public failure should log at ``error`` rather than ``warning``.
 
     Level follows the status — ``5xx`` is our failure, ``4xx`` the caller's —
-    except a deterministic capability refusal that happens to be a 5xx: a 501
-    the caller can do nothing about is not an outage, so it is not an online
-    error any more than a 409 is. Used by :func:`log_public_error` and the
-    app-level backstop so a mapped error raised in a dependency keeps the same
-    level as one raised in a handler.
+    except a deterministic state that happens to be a 5xx but is not an outage:
+
+    a 501 capability refusal the caller can do nothing about, and a
+    provider-confirmed device-unavailability state (offline, or transiently
+    unreachable with unknown device state) that is expected and self-healing.
+    Neither is an online error any more than a 409 is, so neither feeds the
+    CDO alarm/ticket pipeline as an ERROR-level ``[Public 502]``/``[Public
+    503]``. Used by :func:`log_public_error` and the app-level backstop so a
+    mapped error raised in a dependency keeps the same level as one raised in
+    a handler.
     """
     if status < 500:
         return False
-    return not isinstance(exc, _CAPABILITY_REFUSAL_ERRORS)
+    return not isinstance(exc, _CAPABILITY_REFUSAL_ERRORS) and not isinstance(
+        exc, _DEVICE_UNAVAILABLE_ERRORS
+    )
 
 
 def log_public_error(
