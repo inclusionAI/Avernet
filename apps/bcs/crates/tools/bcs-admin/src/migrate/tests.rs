@@ -26,7 +26,7 @@ fn migrate_args(dir: &Path) -> MigrateArgs {
         only: Vec::new(),
         from: None,
         to: None,
-    }
+            }
 }
 
 #[test]
@@ -434,3 +434,61 @@ fn retired_task_lookup_accepts_its_original_record() {
     applied.checksum = "corrupt".into();
     assert!(validate_mysql_migration_record(&plan, &applied).is_err());
 }
+
+/// The 052 (SQLite) event-scope epoch backfill cut-over gate: the shared
+/// straggler query reads zero on a fully migrated database, surfaces a group
+/// row without its scope epoch row with its exact env/group_id, drives the
+/// operator-facing `--verify-epoch-backfill` path to fail the release gate on
+/// that straggler, and passes again once the missing epoch row is backfilled.
+#[tokio::test]
+async fn epoch_backfill_verify_reports_zero_on_a_migrated_sqlite_db_and_detects_stragglers(
+) -> Result<()> {
+    use bcs_db_api::DbStatement;
+
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("epoch-backfill-verify.sqlite");
+    let db = open_sqlite_db(&path)?;
+
+    // The fully-applied SQLite migration chain (which includes 052) leaves
+    // every bcs_groups row with its scope epoch row. There are no groups yet,
+    // so the cut-over invariant trivially holds and the verify reports zero.
+    bcs_db_migrations::run_sqlite_migrations(&db).await?;
+    assert!(epoch_backfill_verify::query_epoch_backfill_stragglers(&db).await?.is_empty());
+
+    // A group row inserted without its epoch row is exactly the gap the
+    // backfill closes; the verify must surface it as a straggler, named by
+    // its env and group_id so an operator can find it.
+    db.execute(DbStatement::new(
+        "INSERT INTO bcs_groups (group_id, status, driver_bot, env) \
+         VALUES ('stray-group', 'active', 'driver', 'verify-lane')",
+    ))
+    .await?;
+    let stragglers = epoch_backfill_verify::query_epoch_backfill_stragglers(&db).await?;
+    assert_eq!(stragglers.len(), 1, "a group without an epoch row is a straggler");
+    assert_eq!(stragglers[0].env, "verify-lane");
+    assert_eq!(stragglers[0].group_id, "stray-group");
+
+    // The operator-facing `--verify-epoch-backfill` path opens its own
+    // connection and must fail the release gate (non-zero exit) when a
+    // straggler exists, naming the offending group in the error.
+    let err = epoch_backfill_verify::verify_sqlite_epoch_backfill(&path)
+        .await
+        .expect_err("verify must fail when a straggler exists");
+    let msg = err.to_string();
+    assert!(msg.contains("INCOMPLETE"), "{msg}");
+    assert!(msg.contains("stray-group"), "{msg}");
+    assert!(msg.contains("verify-lane"), "{msg}");
+
+    // Backfilling the missing epoch row clears the straggler and the gate
+    // passes again — the same recovery the migration itself performs.
+    db.execute(DbStatement::new(
+        "INSERT INTO bcs_event_scope_epochs (env, scope_type, scope_id, epoch) \
+         VALUES ('verify-lane', 'group', 'stray-group', 0)",
+    ))
+    .await?;
+    assert!(epoch_backfill_verify::query_epoch_backfill_stragglers(&db).await?.is_empty());
+    let report = epoch_backfill_verify::verify_sqlite_epoch_backfill(&path).await?;
+    assert!(report.contains("stragglers=0"), "{report}");
+    Ok(())
+}
+

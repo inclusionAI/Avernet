@@ -73,6 +73,13 @@ enum Commands {
 enum DbCommands {
     /// Emit or apply BCS SQL migrations.
     Migrate(migrate::MigrateArgs),
+
+    /// Verify the 056/052 event-scope epoch backfill cut-over gate: fail
+    /// (exit non-zero) when any `bcs_groups` row still lacks its scope epoch
+    /// row. No migration is applied; run after `db migrate --apply` before the
+    /// cut-over.
+    #[command(name = "verify-epoch-backfill")]
+    VerifyEpochBackfill(migrate::epoch_backfill_verify::EpochBackfillVerifyArgs),
 }
 
 #[derive(Debug, Subcommand)]
@@ -98,6 +105,14 @@ async fn main() -> Result<()> {
     match cli.command {
         Commands::Db { command } => match command {
             DbCommands::Migrate(args) => migrate::run_migrate(
+                &args,
+                &migrate::MigrateGlobalArgs {
+                    config_dir: cli.global.config_dir.clone(),
+                    config_file: cli.global.config.clone(),
+                },
+            )
+            .await,
+            DbCommands::VerifyEpochBackfill(args) => migrate::epoch_backfill_verify::run(
                 &args,
                 &migrate::MigrateGlobalArgs {
                     config_dir: cli.global.config_dir.clone(),

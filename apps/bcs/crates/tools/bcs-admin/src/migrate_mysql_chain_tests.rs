@@ -373,6 +373,26 @@ async fn check_full_mysql_chain(db: Arc<dyn DbPlugin>, global: &MigrateGlobalArg
             Ok(())
         }).await?;
         assert!(apply_mysql_migrations(&args, global).await?.contains("applied_versions=0\npending_versions=0"));
+
+        // The 056 event-scope epoch backfill cut-over gate: the migrated chain
+        // has real groups (seeded by the contracts above), every one with its
+        // scope epoch row, so `--verify-epoch-backfill` reports zero stragglers;
+        // reintroducing a group without its epoch row must fail the gate so a
+        // binary that ships before the backfill never cuts over silently.
+        let report = epoch_backfill_verify::verify_mysql_epoch_backfill(global).await?;
+        assert!(report.contains("stragglers=0"), "epoch backfill verify on the migrated mysql chain: {report}");
+        db.execute(DbStatement::new(
+            "INSERT INTO bcs_groups (group_id, status, driver_bot, env) \
+             VALUES ('stray-mysql-group', 'active', 'driver', 'test')",
+        ))
+        .await?;
+        let err = epoch_backfill_verify::verify_mysql_epoch_backfill(global)
+            .await
+            .expect_err("epoch backfill verify must fail on a mysql straggler");
+        let msg = err.to_string();
+        assert!(msg.contains("INCOMPLETE"), "{msg}");
+        assert!(msg.contains("stray-mysql-group"), "{msg}");
+        assert!(msg.contains("stragglers=1"), "{msg}");
         Ok(())
     }.await;
     let cleanup = drop_chain_tables(db).await;
