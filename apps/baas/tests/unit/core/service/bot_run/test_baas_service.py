@@ -2774,8 +2774,9 @@ class TestSendMessageStreamErrorChunk:
                 ):
                     pass
 
-            # 超时属执行量的非预期终态，不应在这里落会话 FAILED 标记
-            mock_failed.assert_not_called()
+            # 超时透传落 TIME_OUT，但 baas_bot_session 仍须标记 FAILED，
+            # 避免永久 RUNNING 阻塞 device drain（_mark_session_failed 在透传前调用）。
+            mock_failed.assert_called_once_with("SESSION-xyz", err_msg=_MOCK_ANY)
             mock_completed.assert_not_called()
 
     @pytest.mark.asyncio
@@ -2814,8 +2815,9 @@ class TestSendMessageStreamErrorChunk:
                 ):
                     pass
 
-            # 解析阶段即超时，不应落会话 FAILED 标记，也不应触达连接池取连接
-            mock_failed.assert_not_called()
+            # 解析阶段即超时：透传裸 TimeoutError 落 TIME_OUT，但仍须标记会话 FAILED
+            # 避免永久 RUNNING；且不应触达连接池取连接。
+            mock_failed.assert_called_once_with("SESSION-xyz", err_msg=_MOCK_ANY)
             mock_completed.assert_not_called()
             mock_pool.get.assert_not_called()
 

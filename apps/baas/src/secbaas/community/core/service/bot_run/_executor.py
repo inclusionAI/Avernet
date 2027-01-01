@@ -540,13 +540,8 @@ class BotRunRequestExecutor:
     ) -> None:
         """流式发送：消费 bot_service.send_message_stream，逐 chunk 写 chunk 表 + ZCache watermark。
 
-        200ms 批量窗口合并 delta / agent chunks，并由 ``stream_flush_max_content_bytes``
-        字节阈值提前 flush，避免单条 chunk content 在 ZDAS tracer 等非参数化内联
-        SQL 路径下过大触发 1064：
-        - delta / agent chunks 统一进入一个有序 buffer，200ms / 字节阈值 / 非 delta/agent 事件触发 flush
-        - flush 时按到达顺序写出，相邻同类型事件合并（delta 拼接文本，agent 合并为 JSON array）
-        - 非 delta/agent（final/error）先 flush 缓冲，再立即写入
-        - ZCache watermark: cache.set(f"run:{run_id}:seq", f"{seq}:{chunk_type}", ttl=120)
+        200ms 批量窗口合并 delta/agent chunks，stream_flush_max_content_bytes 字节阈值提前 flush，
+        相邻同类型事件合并；非 delta/agent（final/error）先 flush 缓冲再立即写入。
         """
 
         seq = 0
@@ -652,7 +647,7 @@ class BotRunRequestExecutor:
         )
         # 常驻 next 任务用 asyncio.wait 等 flush 间隔；超时只返回不取消 __anext__
         # （wait_for 会关闭 async generator 丢失后续 chunk。仅流式迭代透传的底层
-        # 超时按 TIME_OUT 处理；缓存/DB 超时仍走 except Exception → FAILED）。
+        # 超时按 TIME_OUT 处理；缓存/DB 错误仍走 except Exception → FAILED）。
         next_task: asyncio.Task[Any] = asyncio.ensure_future(stream_iter.__anext__())
         stream_command_timeout = False
         try:
@@ -666,8 +661,10 @@ class BotRunRequestExecutor:
                     except StopAsyncIteration:
                         break
                     except TimeoutError:
-                        _flush_buffers()
+                        # 先置位再 flush：若 flush 期缓存/DB 抛错，外层 except Exception
+                        # 见标志位即直接 raise（不再二次 flush 重复 insert_chunk），且缓存错误落 FAILED。
                         stream_command_timeout = True
+                        _flush_buffers()
                         raise
                     _handle_chunk(chunk)
                     next_task = asyncio.ensure_future(stream_iter.__anext__())
@@ -693,8 +690,11 @@ class BotRunRequestExecutor:
             if not next_task.done():
                 next_task.cancel()
 
-        # flush 残留 buffer
-        _flush_buffers()
+        # flush 残留 buffer；末尾 flush 在 try 之外，其内置 TimeoutError 不应改写成功流为 TIME_OUT
+        try:
+            _flush_buffers()
+        except TimeoutError as e:
+            raise RuntimeError(f"trailing stream flush failed: {e}") from e
 
         tracker.finalize(
             self._repo,

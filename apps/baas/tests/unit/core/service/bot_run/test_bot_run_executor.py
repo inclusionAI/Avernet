@@ -974,6 +974,124 @@ async def test_executor_stream_non_timeout_error_marks_failed_not_timeout():
     repo.update_result.assert_not_called()
 
 
+async def test_executor_stream_timeout_flush_failure_no_duplicate_chunks():
+    """stream 超时：若 timeout 分支的 ``_flush_buffers`` 因缓存写入失败，外层
+    ``except Exception`` 见已置 ``stream_command_timeout=True`` 即直接 raise，
+    不再二次 flush，避免重复 ``insert_chunk``，且该缓存错误按非 TimeoutError 经
+    ``execute()`` 落 FAILED 而非误记 TIME_OUT。
+    """
+    repo = MagicMock()
+    plugin = MagicMock()
+    selector = MagicMock()
+
+    repo.get_by_run_id.return_value = _run(
+        run_id="r-stream-timeout-flush-fail",
+        bot_id="bot-1:ent",
+        metadata={"request_type": "chat", "stream": "true"},
+    )
+    plugin.get_binding = AsyncMock(return_value=_binding_data())
+
+    async def _stream_then_timeout(*a, **kw):
+        yield StreamChunk(type="delta", content="hi")
+        raise TimeoutError("Command timeout for mng-xxx")
+
+    bot_svc = MagicMock()
+    bot_svc.send_message_stream = _stream_then_timeout
+    selector.select.return_value = bot_svc
+
+    cache_plugin = MagicMock()
+    cache_plugin.set.side_effect = RuntimeError("cache write failed")
+    chunk_repo = MagicMock()
+    executor = BotRunRequestExecutor(
+        repo,
+        BotBindingResolver(plugin),
+        selector,
+        chunk_repo,
+        cache_plugin,
+        _api_key_repo(),
+        MagicMock(),
+        stream_flush_interval_seconds=10.0,
+    )
+    await executor.execute(
+        _queue_rec(
+            run_id="r-stream-timeout-flush-fail",
+            bot_id="bot-1:ent",
+            session_id="sess-tof",
+        )
+    )
+
+    # delta 仅 insert 一次，未因二次 flush 重复写入
+    delta_inserts = [
+        c
+        for c in chunk_repo.insert_chunk.call_args_list
+        if c[1]["chunk_type"] == "delta"
+    ]
+    assert len(delta_inserts) == 1, chunk_repo.insert_chunk.call_args_list
+
+    # 缓存写入失败属非超时错误 → FAILED，而非误记 TIME_OUT
+    repo.update_error.assert_called_once()
+    repo.update_timeout.assert_not_called()
+    repo.update_result.assert_not_called()
+
+
+async def test_executor_stream_trailing_flush_timeout_marks_failed_not_timeout():
+    """stream 正常结束的末尾 ``_flush_buffers`` 若抛内置 ``TimeoutError``，
+    不应逸出到 ``execute()`` 的 ``except TimeoutError`` 被记为 TIME_OUT（与 :654
+    注释承诺的“缓存/DB 超时仍走 except Exception → FAILED”一致）。
+    """
+    repo = MagicMock()
+    plugin = MagicMock()
+    selector = MagicMock()
+
+    repo.get_by_run_id.return_value = _run(
+        run_id="r-stream-trailing-flush-timeout",
+        bot_id="bot-1:ent",
+        metadata={"request_type": "chat", "stream": "true"},
+    )
+    plugin.get_binding = AsyncMock(return_value=_binding_data())
+
+    async def _stream_only_delta(*a, **kw):
+        yield StreamChunk(type="delta", content="hi")
+        # 仅产出 delta 后结束，残留 pending 由末尾 flush 写出
+
+    bot_svc = MagicMock()
+    bot_svc.send_message_stream = _stream_only_delta
+    selector.select.return_value = bot_svc
+
+    cache_plugin = MagicMock()
+    cache_plugin.set.side_effect = TimeoutError("cache set timeout")
+    chunk_repo = MagicMock()
+    executor = BotRunRequestExecutor(
+        repo,
+        BotBindingResolver(plugin),
+        selector,
+        chunk_repo,
+        cache_plugin,
+        _api_key_repo(),
+        MagicMock(),
+        stream_flush_interval_seconds=10.0,
+    )
+    await executor.execute(
+        _queue_rec(
+            run_id="r-stream-trailing-flush-timeout",
+            bot_id="bot-1:ent",
+            session_id="sess-tft",
+        )
+    )
+
+    delta_inserts = [
+        c
+        for c in chunk_repo.insert_chunk.call_args_list
+        if c[1]["chunk_type"] == "delta"
+    ]
+    assert len(delta_inserts) == 1, chunk_repo.insert_chunk.call_args_list
+
+    # 末尾 flush 的内置 TimeoutError 经降级后落 FAILED，而非 TIME_OUT
+    repo.update_error.assert_called_once()
+    repo.update_timeout.assert_not_called()
+    repo.update_result.assert_not_called()
+
+
 # ----------------------------- stream engine_type 透传 -----------------------------
 
 

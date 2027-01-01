@@ -468,10 +468,7 @@ class BaasBotService(BotService):
         attachments: list[Any] | None = None,
         session_pending: bool = False,
     ) -> AsyncIterator[StreamChunk]:
-        """流式发送消息，逐 chunk 产出 StreamChunk。
-        与 send_message 相同的解析逻辑，但调用 client.send_message_stream 返回 AsyncIterator；
-        会话状态在流结束后标记完成/失败。
-        """
+        """流式发送消息，逐 chunk 产出 StreamChunk；会话状态在流结束后标记完成/失败。"""
         if session_pending:
             await self._materialize_session(
                 session_id=session_id,
@@ -499,9 +496,9 @@ class BaasBotService(BotService):
             conn_info = await self._resolve_ws_connection_for_binding(
                 binding_info, session_id, context
             )
-        except TimeoutError:
-            # 解析阶段超时（含连接管理器 command timeout）透传裸 TimeoutError，
-            # 不包成 BotServiceError，与下方迭代阶段对称，交由上游落 TIME_OUT。
+        except TimeoutError as e:
+            # 解析超时透传裸 TimeoutError 落 TIME_OUT，仍标记会话失败避免永久 RUNNING 阻塞 device drain。
+            self._mark_session_failed(baas_session_id, err_msg=safe_client_msg(e))
             raise
         except Exception as e:
             logger.warning("Failed to resolve WS connection: %s", e)
@@ -549,7 +546,10 @@ class BaasBotService(BotService):
             raise BotServiceError(
                 f"Concurrent request on session {session_id}: {e}"
             ) from e
-        except (BotServiceError, TimeoutError):
+        except (BotServiceError, TimeoutError) as e:
+            # 迭代阶段底层超时透传裸 TimeoutError 交由 executor 落 TIME_OUT，仍标记会话失败避免永久 RUNNING。
+            if isinstance(e, TimeoutError):
+                self._mark_session_failed(baas_session_id, err_msg=safe_client_msg(e))
             raise
         except Exception as e:
             logger.warning("Failed to send message stream: %s", e)

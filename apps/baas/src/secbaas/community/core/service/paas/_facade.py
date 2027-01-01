@@ -905,7 +905,6 @@ class PaasServiceFacade(PaasServiceFacadeProtocol):
         # Validate port range per docstring contract
         self._validate_port(port)
 
-        # Parse raw_paas_device_id (without @template_id suffix) and template_id
         raw_id, template_id = self._parse_device_id(paas_device_id)
 
         self._logger.info(
@@ -915,7 +914,6 @@ class PaasServiceFacade(PaasServiceFacadeProtocol):
 
         service = None
         try:
-            # Step 1 & 2: Parse device ID and lookup template per D-05
             template = self._device_template_service.get_by_template_id(
                 template_id=template_id,
             )
@@ -936,7 +934,6 @@ class PaasServiceFacade(PaasServiceFacadeProtocol):
                 tenant_name=template.tenant, template_uuid=template.template_uuid
             )
 
-            # Step 4: Delegate to service polymorphic method per D-05
             return await service.resolve_ws_conn_info(
                 raw_id, port, path, ws_conn_mode=ws_conn_mode
             )
@@ -991,6 +988,9 @@ class PaasServiceFacade(PaasServiceFacadeProtocol):
                     str(e),
                 ),
             ) from e
+        except TimeoutError:
+            # 内置 TimeoutError（含连接管理器 command timeout）保持裸异常上抛，交由 service/executor 落 TIME_OUT。
+            raise
         except Exception as e:
             self._logger.error(f"resolve_ws_conn_info failed for {paas_device_id}: {e}")
             raise DeviceFacadeException(
