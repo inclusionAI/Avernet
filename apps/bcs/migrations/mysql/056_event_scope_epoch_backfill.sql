@@ -23,8 +23,13 @@
 -- see bootstrap/bcs/src/lib.rs `run`): a binary that ships before this
 -- migration makes every pre-existing group's first event append fail closed
 -- (`QueryRowsMissing`). Apply this migration BEFORE the cut-over using
--- `bcs-admin`, and confirm zero stragglers remain before starting the new
--- binary:
+-- `bcs-admin db migrate --apply`, then run the dedicated cut-over gate and
+-- confirm zero stragglers remain before starting the new binary:
+--     bcs-admin db verify-epoch-backfill
+-- The gate exits non-zero while any straggler remains and the report lists
+-- each offending env/group_id (capped at 100), so wire it into the release
+-- checklist as a gate rather than a hand-run query. The underlying straggler
+-- query the gate runs is, for reference/audit only:
 --     SELECT g.env, g.group_id
 --     FROM bcs_groups g
 --     WHERE NOT EXISTS (
