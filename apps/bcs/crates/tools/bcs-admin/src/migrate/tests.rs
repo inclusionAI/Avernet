@@ -492,3 +492,78 @@ async fn epoch_backfill_verify_reports_zero_on_a_migrated_sqlite_db_and_detects_
     Ok(())
 }
 
+/// The operator-facing `bcs-admin db verify-epoch-backfill` CLI entry routes by
+/// dialect: with an explicit SQLite dialect and file path it short-circuits
+/// `resolve_dialect` and `resolve_sqlite_path` before reading the BCS config, so
+/// the gate runs against a throwaway SQLite file exactly the way an operator
+/// pins it on the command line. Both `--dialect sqlite --sqlite-path` and
+/// `--sqlite-path` alone must resolve to the SQLite verifier, source the shared
+/// straggler query, and fail the release gate on a straggler the same way the
+/// direct verifier path does.
+#[tokio::test]
+async fn verify_epoch_backfill_run_routes_explicit_sqlite_path_with_and_without_dialect(
+) -> Result<()> {
+    use bcs_db_api::DbStatement;
+
+    async fn run_gate(
+        dialect: Option<MigrationDialect>,
+        sqlite_path: PathBuf,
+    ) -> Result<()> {
+        let args = epoch_backfill_verify::EpochBackfillVerifyArgs {
+            dialect,
+            sqlite_path: Some(sqlite_path),
+        };
+        let global = MigrateGlobalArgs {
+            config_dir: None,
+            config_file: None,
+        };
+        epoch_backfill_verify::run(&args, &global).await
+    }
+
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("run-gate.sqlite");
+    let db = open_sqlite_db(&path)?;
+    bcs_db_migrations::run_sqlite_migrations(&db).await?;
+
+    // No groups yet, so the cut-over invariant holds and the CLI entry returns
+    // Ok. `--dialect sqlite --sqlite-path` exercises the explicit-dialect early
+    // return in `resolve_dialect` and the explicit-path early return in
+    // `resolve_sqlite_path`, neither of which reads the BCS config.
+    run_gate(Some(MigrationDialect::Sqlite), path.clone()).await?;
+
+    // `--sqlite-path` alone (no `--dialect`) must still pick SQLite from the
+    // path alone, exercising the `sqlite_path.is_some()` branch of
+    // `resolve_dialect` that the explicit-dialect call above skipped.
+    run_gate(None, path.clone()).await?;
+
+    // A group row without its scope epoch row must surface from `run` as an Err
+    // naming the offending group, so the operator-facing CLI exits non-zero on
+    // the gate the same way the direct verifier path does.
+    db.execute(DbStatement::new(
+        "INSERT INTO bcs_groups (group_id, status, driver_bot, env) \
+         VALUES ('stray-run-group', 'active', 'driver', 'run-lane')",
+    ))
+    .await?;
+    let err = run_gate(None, path.clone())
+        .await
+        .expect_err("run must surface a straggler as a non-zero gate failure");
+    let msg = err.to_string();
+    assert!(msg.contains("INCOMPLETE"), "{msg}");
+    assert!(msg.contains("stray-run-group"), "{msg}");
+    assert!(msg.contains("run-lane"), "{msg}");
+    assert!(msg.contains("stragglers=1"), "{msg}");
+
+    // Backfilling the missing epoch row clears the straggler, so `run` returns
+    // Ok again — the same recovery a re-run of the cut-over gate expects to find.
+    db.execute(DbStatement::new(
+        "INSERT INTO bcs_event_scope_epochs (env, scope_type, scope_id, epoch) \
+         VALUES ('run-lane', 'group', 'stray-run-group', 0)",
+    ))
+    .await?;
+    assert!(epoch_backfill_verify::query_epoch_backfill_stragglers(&db)
+        .await?
+        .is_empty());
+    run_gate(Some(MigrationDialect::Sqlite), path.clone()).await?;
+    Ok(())
+}
+
