@@ -117,8 +117,10 @@ async def test_read_file_raises_on_proxy_routing_404():
 async def test_read_file_returns_none_on_json_404_that_is_not_a_proxy_error():
     """Only the proxy's own markers re-raise; a device 404 with a JSON body is absence.
 
-    The proxy emits exactly two 404s of its own, so any other 404 — whatever its body
-    looks like — travelled through it from the device.
+    The transparent-proxy router answers 404 for its own routing failures — the
+    full ``_PROXY_ROUTING_ERRORS`` set (``BOT_NOT_FOUND`` / ``NO_DEVICES_FOUND`` /
+    ``NO_ACTIVE_DEVICES`` / ``MACHINE_NOT_FOUND``) — so any other 404, whatever
+    its body looks like, travelled through it from the device.
     """
     from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
     err_resp = httpx.Response(
@@ -1410,10 +1412,22 @@ async def test_delete_tree_stops_after_two_transient_500s(monkeypatch, caplog):
         assert await fs.delete_tree("/dir") is False
     assert transport.post.call_count == 2
     error_messages = [r.getMessage() for r in caplog.records if r.levelno >= _logging.ERROR]
-    assert any(
-        message.startswith("[BaasDeviceFileSystem.delete_tree] error: ")
-        for message in error_messages
-    ), error_messages
+    # Pin the final-failure ERROR line byte-for-byte, not just its prefix. The
+    # online-error patrol keys on the exact rendered
+    # ``[BaasDeviceFileSystem.delete_tree] error: <e>`` shape, so a future
+    # refactor that alters the helper's logging — a renamed class/op, a
+    # reworded ``error:`` prefix, or an appended suffix — must fail here and not
+    # slip past a permissive ``startswith``. The expected tail is derived from
+    # the same deterministic 500 response the transport returns, so it tracks
+    # the installed httpx's ``HTTPStatusError`` rendering in lockstep with what
+    # the helper logs (no hard-coded prose that drifts with the httpx version).
+    try:
+        _status_response(500).raise_for_status()
+    except httpx.HTTPStatusError as _expected:
+        _expected_message = (
+            "[BaasDeviceFileSystem.delete_tree] error: " + str(_expected)
+        )
+    assert _expected_message in error_messages, (error_messages, _expected_message)
 
 
 @pytest.mark.asyncio
