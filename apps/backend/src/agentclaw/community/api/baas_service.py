@@ -155,7 +155,17 @@ class BaasServiceProtocol(Protocol):
         self,
         bot_uuid: str,
     ) -> Dict[str, Any]:
-        """Query BaaS bot detail / status; return fallback released status on 404."""
+        """Query BaaS bot detail / status; return fallback released status on 404.
+
+        A 404 yields the honored ``{"status": "RELEASED"}`` fallback. A gateway
+        / BaaS 5xx (incl. an HTML-from-gateway 502 burst) and any
+        ``httpx`` transport failure (connect / read timeout / DNS) raise a
+        retryable ``BaasTransientServiceError`` logged at WARNING with no raw
+        body, symmetric with :meth:`get_ws_info` / :meth:`get_http_info`. A
+        non-404 4xx keeps the sanitized ``BaasServiceError``. ``except
+        BaasServiceError`` callers keep working — ``BaasTransientServiceError``
+        is a subclass.
+        """
         ...
 
     def get_ws_info(

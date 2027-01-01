@@ -1653,6 +1653,25 @@ class BaasService:  # pragma: no cover
                     bot_uuid, e.response.status_code, type(e).__name__,
                 )
                 raise BaasServiceError("BaaS bot health query failed") from None
+            if e.response.status_code >= 500:
+                # A gateway / BaaS 5xx — including a transient HTML-from-gateway
+                # 502 burst — is an upstream outage, not a permanent BaaS
+                # decision. Match ``get_ws_info`` / ``get_http_info`` (PR #5857):
+                # classify as a retryable ``BaasTransientServiceError`` and log
+                # at WARNING with no raw body, so a self-healing gateway blip is
+                # not surfaced as an ERROR-level alert. The 4xx
+                # path below keeps the honoured sanitized body.
+                logger.warning(
+                    "[BaasService.get_bot] BaaS transient error: "
+                    "bot_uuid=%s tenant=%s status=%s is_html=%s",
+                    bot_uuid,
+                    self._tenant,
+                    e.response.status_code,
+                    _is_html_response(e.response.text),
+                )
+                raise BaasTransientServiceError(
+                    f"BaaS bot query transient error: {e.response.status_code}"
+                ) from e
             logger.error(
                 f"[BaasService.get_bot] {_sanitize_baas_error_text(e.response.status_code, e.response.text)}"
             )
@@ -1661,6 +1680,25 @@ class BaasService:  # pragma: no cover
                     e.response.status_code, e.response.text
                 )
             )
+        except httpx.RequestError as e:
+            # Transport failure (connect/read timeout/DNS). Same transient
+            # contract as ``get_http_info`` -> ``BaasTransientServiceError``.
+            if not log_response:
+                logger.warning(
+                    "event=baas.get_bot.failed bot_uuid=%s error_type=%s",
+                    bot_uuid, type(e).__name__,
+                )
+                raise BaasServiceError("BaaS bot health query failed") from None
+            logger.warning(
+                "[BaasService.get_bot] transport failure: bot_uuid=%s "
+                "tenant=%s error_type=%s",
+                bot_uuid,
+                self._tenant,
+                type(e).__name__,
+            )
+            raise BaasTransientServiceError(
+                f"Failed to get bot in BaaS: {type(e).__name__}"
+            ) from e
         except BaasServiceError:
             raise
         except Exception as e:
