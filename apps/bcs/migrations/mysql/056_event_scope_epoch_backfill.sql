@@ -20,30 +20,36 @@
 -- this INSERT can never overwrite a live epoch.
 --
 -- Deployment gate (MySQL/OceanBase is NOT auto-migrated at service startup,
--- see bootstrap/bcs/src/lib.rs `run`): a binary that ships before this
+-- see bootstrap/bcs/src/lib.rs `run`). A binary that ships before this
 -- migration makes every pre-existing group's first event append fail closed
--- (`QueryRowsMissing`). Apply this migration BEFORE the cut-over using
--- `bcs-admin db migrate --apply`, then run the dedicated cut-over gate and
--- confirm zero stragglers remain before starting the new binary:
---     bcs-admin db verify-epoch-backfill
--- The gate exits non-zero while any straggler remains and the report lists
--- each offending env/group_id (capped at 100), so wire it into the release
--- checklist as a gate rather than a hand-run query. The underlying straggler
--- query the gate runs is, for reference/audit only:
+-- (`QueryRowsMissing`), so cut over in this fixed, unconditional order:
+--   1. Apply 056 while it is still pending: `bcs-admin db migrate --apply`
+--      (runs the INSERT IGNORE ... SELECT below once and registers 056).
+--   2. Stop writes from the prior binary. It is the only writer during the
+--      window, and only the NEW binary writes the scope epoch row at
+--      group-create time, so a group the prior binary creates in the window
+--      keeps no epoch row.
+--   3. Re-run the backfill directly against this database by executing the
+--      `INSERT IGNORE ... SELECT` at the bottom of this file. It is idempotent
+--      and safe to re-run, so it backfills any group the prior binary created
+--      in the window. `bcs-admin db migrate --apply` (including `--only 56`)
+--      applies only PENDING migrations; once 056 is registered as applied it
+--      does NOT re-run, so this re-backfill step runs the statement from this
+--      file directly rather than relying on `db migrate --apply`.
+--   4. Run the cut-over gate and confirm zero stragglers before starting the
+--      new binary: `bcs-admin db verify-epoch-backfill`. Exit non-zero means a
+--      straggler remains; repeat step 3 then this gate until it reads zero.
+-- The gate is wired into the release checklist as a gate, not a hand-run
+-- query: it exits non-zero while any straggler remains and the report lists
+-- each offending env/group_id (capped at 100). The underlying straggler query
+-- the gate runs is, for reference/audit only:
 --     SELECT g.env, g.group_id
 --     FROM bcs_groups g
 --     WHERE NOT EXISTS (
 --       SELECT 1 FROM bcs_event_scope_epochs e
 --       WHERE e.env = g.env AND e.scope_type = 'group' AND e.scope_id = g.group_id
 --     );
--- The result set must be empty. If not, stop writes from the prior binary
--- (which is still the only writer during this window), re-run this migration
--- to backfill any groups the prior binary created during the window, then
--- re-run the cut-over gate until it reads zero. The creation-time epoch write
--- covers only groups the NEW binary creates after the cut-over; a group
--- created during the window by the prior binary keeps no epoch row and is NOT
--- covered automatically, so its first event append after cut-over fails
--- closed as QueryRowsMissing unless re-running this migration backfills it.
+-- The result set must be empty.
 INSERT IGNORE INTO bcs_event_scope_epochs (env, scope_type, scope_id, epoch)
 SELECT env, 'group', group_id, 0
 FROM bcs_groups g

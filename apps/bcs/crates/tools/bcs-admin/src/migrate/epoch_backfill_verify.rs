@@ -173,7 +173,7 @@ pub(crate) async fn verify_mysql_epoch_backfill(global: &MigrateGlobalArgs) -> R
             )
         } else {
             let mut message = format!(
-                "MySQL/OceanBase event scope epoch backfill INCOMPLETE: {} group(s) missing the scope epoch row (first event append would fail closed as QueryRowsMissing)\ndatasource={}\nstragglers={}\nstop writes from the prior binary, re-apply migration 056_event_scope_epoch_backfill.sql BEFORE the cut-over, then re-run this gate until stragglers=0; the creation-time epoch write covers only groups the new binary creates after cut-over, so a group created during the backfill window by the prior binary is not covered automatically and fails closed as QueryRowsMissing on its first append unless migration 056 backfills it.\n",
+                "MySQL/OceanBase event scope epoch backfill INCOMPLETE: {} group(s) missing the scope epoch row (first event append would fail closed as QueryRowsMissing)\ndatasource={}\nstragglers={}\nfollow the 056_event_scope_epoch_backfill.sql cut-over order: stop writes from the prior binary, re-run the 056 `INSERT IGNORE ... SELECT` backfill directly against this database (it is idempotent; `bcs-admin db migrate --apply` does not re-run an already-applied 056), then re-run this gate until stragglers=0; the creation-time epoch write covers only groups the new binary creates after cut-over, so a group the prior binary created during the backfill window keeps no epoch row and fails closed as QueryRowsMissing on its first append unless that INSERT backfills it.\n",
                 stragglers.len(),
                 mysql_db.datasource_name,
                 stragglers.len(),
@@ -201,7 +201,7 @@ pub(crate) async fn verify_sqlite_epoch_backfill(sqlite_path: &Path) -> Result<S
         ))
     } else {
         let mut message = format!(
-            "SQLite event scope epoch backfill INCOMPLETE: {} group(s) missing the scope epoch row (first event append would fail closed as QueryRowsMissing)\ndatabase={}\nstragglers={}\nre-run the SQLite migration chain to backfill the missing scope epoch rows before serving traffic.\n",
+            "SQLite event scope epoch backfill INCOMPLETE: {} group(s) missing the scope epoch row (first event append would fail closed as QueryRowsMissing)\ndatabase={}\nstragglers={}\nfollow the 052_event_scope_epoch_backfill.sql cut-over order: re-run the 052 `INSERT OR IGNORE ... SELECT` backfill directly against this database (it is idempotent; the SQLite chain auto-applies 052 once at startup and `bcs-admin db migrate --apply` does not re-run an already-applied 052), then re-run this gate until stragglers=0.\n",
             stragglers.len(),
             sqlite_path.display(),
             stragglers.len(),
