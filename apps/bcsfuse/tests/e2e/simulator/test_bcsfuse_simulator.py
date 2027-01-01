@@ -303,3 +303,214 @@ def test_bcsfuse_batch_and_recommend(
         bcsfuse_sim_client.get(f"/v1/workers/{worker_id}").status_code,
         404,
     )
+
+
+def _create_worker(client, registry, description):
+    worker_id = f"sim-p0-{uuid4().hex[:12]}"
+    base_url, headers = str(client.base_url), dict(client.headers)
+    registry.register(
+        "bcsfuse_worker",
+        worker_id,
+        lambda: _delete_worker_idempotent(base_url, headers, worker_id),
+    )
+    response = client.post(
+        f"/v1/workers/{worker_id}/sync",
+        json={
+            "name": worker_id,
+            "description": description,
+            "availability": "public",
+            "runtime_state": "online",
+            "profile": {"profile_id": "default", "display_name": worker_id},
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["worker_id"] == worker_id
+    return worker_id
+
+
+def _search(client, query, **filters):
+    response = client.post(
+        "/v1/search", json={"query": query, "top_k": 5, "filters": filters}
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["query"] == query and body["top_k"] == 5
+    assert body["results_count"] == len(body["results"]) <= 5
+    return {item["worker_id"]: item for item in body["results"]}
+
+
+def _recommended_ids(client, query):
+    response = client.post(
+        "/v1/recommend",
+        json={"question": query, "topK": 5, "enable_rerank": False, "type": "search"},
+    )
+    assert response.status_code == 200, response.text
+    return [item["worker_id"] for item in response.json()["recommendations"]]
+
+
+@e2e_case(
+    id="BCSFUSE-SEARCH-002",
+    layer="simulator",
+    suite="bcsfuse-simulator",
+    covers=[
+        "POST /v1/workers/{worker_id}/sync",
+        "POST /v1/search",
+        "DELETE /v1/workers/{worker_id}",
+    ],
+    state="ready",
+    summary="Direct search recalls the newly indexed worker with its profile",
+)
+def test_direct_search(bcsfuse_sim_client, resource_registry, e2e_recorder):
+    client = bcsfuse_sim_client
+    query = f"specialty{uuid4().hex[:12]}"
+    worker = _create_worker(client, resource_registry, query)
+    hits = _search(client, query)
+    e2e_recorder.expect("worker_recalled", worker in hits, True)
+    e2e_recorder.expect("profile_id", hits[worker]["profile_id"], "default")
+    e2e_recorder.expect("description", hits[worker]["short_profile"], query)
+
+
+@e2e_case(
+    id="BCSFUSE-SEARCH-003",
+    layer="simulator",
+    suite="bcsfuse-simulator",
+    covers=[
+        "POST /v1/workers/{worker_id}/sync",
+        "POST /v1/search",
+        "DELETE /v1/workers/{worker_id}",
+    ],
+    state="ready",
+    summary="Worker ID filter excludes an equally relevant worker",
+)
+def test_search_filter(bcsfuse_sim_client, resource_registry, e2e_recorder):
+    client = bcsfuse_sim_client
+    query = f"specialty{uuid4().hex[:12]}"
+    worker = _create_worker(client, resource_registry, query)
+    other = _create_worker(client, resource_registry, query)
+    hits = _search(client, query)
+    e2e_recorder.expect("both_recalled", {worker, other} <= hits.keys(), True)
+    filtered = _search(client, query, worker_id=[worker])
+    e2e_recorder.expect("only_requested_worker", list(filtered), [worker])
+
+
+@e2e_case(
+    id="BCSFUSE-SEARCH-004",
+    layer="simulator",
+    suite="bcsfuse-simulator",
+    covers=[
+        "POST /v1/workers/{worker_id}/sync",
+        "POST /v1/search",
+        "PUT /v1/workers/{worker_id}/offline",
+        "PUT /v1/workers/{worker_id}/online",
+        "DELETE /v1/workers/{worker_id}",
+    ],
+    state="ready",
+    summary="Default search follows offline and online transitions",
+)
+def test_search_online_state(bcsfuse_sim_client, resource_registry, e2e_recorder):
+    client = bcsfuse_sim_client
+    query = f"specialty{uuid4().hex[:12]}"
+    worker = _create_worker(client, resource_registry, query)
+    e2e_recorder.expect("initial", worker in _search(client, query), True)
+    for state, visible in (("offline", False), ("online", True)):
+        response = client.put(f"/v1/workers/{worker}/{state}")
+        assert response.status_code == 200, response.text
+        e2e_recorder.expect(state, worker in _search(client, query), visible)
+
+
+@e2e_case(
+    id="BCSFUSE-SEARCH-005",
+    layer="simulator",
+    suite="bcsfuse-simulator",
+    covers=[
+        "POST /v1/workers/{worker_id}/sync",
+        "POST /v1/search",
+        "PATCH /v1/workers/{worker_id}",
+        "DELETE /v1/workers/{worker_id}",
+    ],
+    state="ready",
+    summary="Fresh and repeated searches return current content after update",
+)
+def test_search_after_update(bcsfuse_sim_client, resource_registry, e2e_recorder):
+    client = bcsfuse_sim_client
+    query = f"specialty{uuid4().hex[:12]}"
+    worker = _create_worker(client, resource_registry, query)
+    original = _search(client, query)
+    e2e_recorder.expect("before_update", original[worker]["short_profile"], query)
+    updated = f"revised{uuid4().hex[:12]}"
+    response = client.patch(f"/v1/workers/{worker}", json={"description": updated})
+    assert response.status_code == 200, response.text
+    current = _search(client, updated)
+    e2e_recorder.expect("after_update", current[worker]["short_profile"], updated)
+    # Hybrid retrieval may still match the old query, but never serve stale content.
+    repeated = _search(client, query)
+    e2e_recorder.expect(
+        "old_query_fresh",
+        worker not in repeated or repeated[worker]["short_profile"] == updated,
+        True,
+    )
+
+
+@e2e_case(
+    id="BCSFUSE-SEARCH-006",
+    layer="simulator",
+    suite="bcsfuse-simulator",
+    covers=[
+        "POST /v1/workers/{worker_id}/sync",
+        "POST /v1/search",
+        "POST /v1/recommend",
+        "DELETE /v1/workers/{worker_id}",
+    ],
+    state="ready",
+    summary="Deleted workers disappear from search and recommendation",
+)
+def test_search_after_delete(bcsfuse_sim_client, resource_registry, e2e_recorder):
+    client = bcsfuse_sim_client
+    query = f"specialty{uuid4().hex[:12]}"
+    worker = _create_worker(client, resource_registry, query)
+    e2e_recorder.expect("search_before", worker in _search(client, query), True)
+    e2e_recorder.expect(
+        "recommend_before", worker in _recommended_ids(client, query), True
+    )
+    response = client.delete(f"/v1/workers/{worker}")
+    assert response.status_code == 200, response.text
+    e2e_recorder.expect("search_after", worker in _search(client, query), False)
+    e2e_recorder.expect(
+        "recommend_after", worker in _recommended_ids(client, query), False
+    )
+
+
+@e2e_case(
+    id="BCSFUSE-WORKER-002",
+    layer="simulator",
+    suite="bcsfuse-simulator",
+    covers=[
+        "POST /v1/workers/{worker_id}/sync",
+        "GET /v1/workers/{worker_id}/config",
+        "PUT /v1/workers/{worker_id}/config",
+        "DELETE /v1/workers/{worker_id}",
+    ],
+    state="ready",
+    summary="Stale writes cannot overwrite committed worker configuration",
+)
+def test_config_version_conflict(bcsfuse_sim_client, resource_registry, e2e_recorder):
+    client = bcsfuse_sim_client
+    query = f"specialty{uuid4().hex[:12]}"
+    worker = _create_worker(client, resource_registry, query)
+    path = f"/v1/workers/{worker}/config"
+    initial = client.get(path).raise_for_status().json()
+    version = initial["version"]
+    target = not initial["fusion_enable"]
+    saved = client.put(path, json={"version": version, "fusion_enable": target})
+    assert saved.status_code == 200, saved.text
+    committed = saved.json()["version"]
+    e2e_recorder.expect("version_advanced", committed > version, True)
+    stale = client.put(path, json={"version": version, "fusion_enable": not target})
+    e2e_recorder.expect("conflict_status", stale.status_code, 409)
+    e2e_recorder.expect(
+        "conflict_code", stale.json()["detail"]["code"], "VERSION_CONFLICT"
+    )
+    current = client.get(path).raise_for_status().json()
+    e2e_recorder.expect(
+        "preserved", (current["version"], current["fusion_enable"]), (committed, target)
+    )

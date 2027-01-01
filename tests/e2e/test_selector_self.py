@@ -281,3 +281,29 @@ def test_multiple_domains_union_without_word_collisions():
         *(set(one["selected_cases"]) for one in singles)
     )
     assert not both["unknown_mapping_paths"]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "apps/bcsfuse/src/app/tc/search.py",
+        "apps/bcsfuse/packages/search-core/src/search_core/application/search.py",
+        "apps/bcsfuse/src/app/tc/routes.py",
+        "apps/bcsfuse/configs/application.yaml",
+    ],
+)
+def test_bcsfuse_keeps_shared_smoke_and_runs_all_ready_simulator_cases(path):
+    from avernet_e2e.discovery import scan_cases
+    from avernet_e2e.domain_registry import representative_cases
+    from avernet_e2e.selector import select_cases
+
+    cases = scan_cases(ROOT)
+    expected = {case.id for case in representative_cases(cases)}
+    expected.update(
+        case.id
+        for case in cases
+        if case.app == "bcsfuse" and case.layer == "simulator" and case.state == "ready"
+    )
+    result = select_cases(ROOT, base_ref="origin/dev", paths=[path])
+    assert result["selected_cases"] == sorted(expected)
+    assert "BCSFUSE-SEARCH-001" in result["selected_cases"]
